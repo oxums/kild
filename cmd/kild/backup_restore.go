@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -180,7 +181,11 @@ func finishRestore(ctx context.Context, c *apiClient, r apiRestore, raw json.Raw
 		if flagJSON {
 			return printRaw(raw)
 		}
-		stderr.step("restore", gOK, "Already swapped in"+stderr.paint(rDim, stderr.dot()+"changeset "+r.ChangesetID))
+		text := "Already swapped in"
+		if r.ChangesetID != "" { // none for a high-availability group
+			text += stderr.paint(rDim, stderr.dot()+"changeset "+r.ChangesetID)
+		}
+		stderr.step("restore", gOK, text)
 		return nil
 	}
 	if r.PreviewUntil != nil && !flagJSON {
@@ -195,7 +200,7 @@ func finishRestore(ctx context.Context, c *apiClient, r apiRestore, raw json.Raw
 	stderr.step("restore", gOK, "Ready: "+r.TargetResourceName+" restored into a staged copy"+stderr.paint(rDim, stderr.dot()+"live data untouched"+stderr.dot()+r.ID))
 	stderr.blank()
 	stderr.panel("Next steps", stderr.cmdRows([][2]string{
-		{"kild backup restores swap " + r.ID, "put it live (a changeset you review and deploy)"},
+		{"kild backup restores swap " + r.ID, "put it live (a changeset you review and deploy; a high-availability group restarts at once)"},
 		{"kild backup restores abort " + r.ID, "discard the staged copy"},
 	}))
 	return nil
@@ -205,13 +210,23 @@ func finishRestore(ctx context.Context, c *apiClient, r apiRestore, raw json.Raw
 func swapRestore(ctx context.Context, c *apiClient, r apiRestore, env apiEnv) error {
 	name := r.TargetResourceName
 	if !flagYes {
+		v, err := envView(ctx, c, env.ID)
+		if err != nil {
+			return err
+		}
+		when := "once you deploy the changeset"
+		if slices.ContainsFunc(v.Resources, func(x apiResource) bool {
+			return x.ID == r.TargetResourceID && x.HA != nil && x.HA.Part == "database"
+		}) {
+			when = "at once: it is a high-availability group, which restarts from the copy, and there is no changeset to review"
+		}
 		if !interactive() {
-			return &cliError{What: "Swapping needs confirmation", Why: "It replaces " + name + "'s data in " + env.Name + " once deployed, and prompts are off (no TTY, or --json).",
+			return &cliError{What: "Swapping needs confirmation", Why: "It replaces " + name + "'s data in " + env.Name + " " + when + ". Prompts are off (no TTY, or --json).",
 				Fix: "Confirm with --yes:", Cmd: "kild backup restores swap " + r.ID + " --yes", Code: "confirmation_required"}
 		}
-		stderr.step("swap", gWarn, "Swapping makes the restored copy "+name+"'s data in "+env.Name+" once you deploy the changeset.")
+		stderr.step("swap", gWarn, "Swapping makes the restored copy "+name+"'s data in "+env.Name+" "+when+".")
 		var typed string
-		err := ask("swap", "Type "+name+" to confirm", name, &typed, false, func(s string) error {
+		err = ask("swap", "Type "+name+" to confirm", name, &typed, false, func(s string) error {
 			if strings.TrimSpace(s) != name {
 				return errors.New("type " + name + " exactly")
 			}
@@ -231,6 +246,11 @@ func swapRestore(ctx context.Context, c *apiClient, r apiRestore, env apiEnv) er
 	}
 	if flagJSON {
 		return printRaw(raw)
+	}
+	if out.ChangesetID == "" {
+		stderr.step("swap", gOK, "Swapped. The group of "+name+" restarts from the restored copy now.")
+		stderr.note("", "Follow it: kild db ha "+name)
+		return nil
 	}
 	stderr.step("swap", gOK, "Swap staged as changeset "+out.ChangesetID+stderr.paint(rDim, stderr.dot()+"nothing is live until you deploy it"))
 	stderr.blank()

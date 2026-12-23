@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/store"
@@ -92,7 +93,7 @@ type BackupPolicyRow struct {
 // SwapResult is the answer to a swap.
 type SwapResult struct {
 	Restore     *store.Restore `json:"restore"`
-	ChangesetID string         `json:"changesetId" doc:"The staged changeset; review and deploy it to put the restored data live."`
+	ChangesetID string         `json:"changesetId" doc:"The staged changeset; review and deploy it to put the restored data live. Empty for a high-availability group: it restarts from the restored data at once."`
 }
 
 func (s *Server) registerBackups() {
@@ -671,16 +672,33 @@ func (s *Server) registerBackups() {
 	huma.Register(s.api, huma.Operation{OperationID: "swap-restore", Method: http.MethodPost, Path: "/v1/restores/{id}/swap", Tags: tags,
 		Summary: "Swap the restored data in",
 		Description: "Stages a changeset that adds the restored volume and points the resource at it. confirm must be the target resource's name. " +
-			"Review and deploy the changeset to go live; the old volume stays (detached) until you delete it."},
+			"Review and deploy the changeset to go live; the old volume stays (detached) until you delete it. " +
+			"A high-availability group has no changeset: it restarts from the restored data at once, so this asks for what a deploy asks for (deploy rights, approval, open windows)."},
 		func(ctx context.Context, in *confirmIn) (*swapOut, error) {
 			r, err := getRestore(ctx, authz.Edit, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			p, _ := me(ctx)
+			head, err := s.st.GetRevision(ctx, r.TargetEnvironmentID, 0)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if head.Document != nil && head.Document.Resources[r.TargetResourceID].InHA(domain.HADatabase) {
+				e, pr, err := s.Authz.Env(ctx, p, authz.Deploy, r.TargetEnvironmentID)
+				if err == nil {
+					err = s.approvalGate(ctx, p, e)
+				}
+				if err == nil {
+					err = s.gates.Ahead(ctx, p, e, pr)
+				}
+				if err != nil {
+					return nil, s.fail(err)
+				}
+			}
 			if in.Body.Confirm != r.TargetResourceName {
 				return nil, confirmRequired("Swapping the data of "+r.TargetResourceName, fmt.Sprintf(`{"confirm": %q}`, r.TargetResourceName))
 			}
-			p, _ := me(ctx)
 			r, err = svc.Swap(ctx, r.ID, in.Body.Confirm, p.User.ID)
 			if err != nil {
 				return nil, s.fail(err)

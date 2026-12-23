@@ -45,6 +45,9 @@ type apiResource struct {
 	Hostname string     `json:"hostname"`
 	URL      string     `json:"url,omitempty"`
 	Status   *apiStatus `json:"status,omitempty"`
+	HA       *struct {
+		Part string `json:"part"`
+	} `json:"ha,omitempty"`
 }
 
 type apiView struct {

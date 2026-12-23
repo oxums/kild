@@ -26,6 +26,7 @@ import { backupable, counterpart, problemOf, restoreInput, restoreProgress, step
 import * as ops from "./ops";
 import { ProblemCard, RestoreTestBadge, StateDot, Stepper, TierChips } from "./parts";
 import { PitrHelp, WizardMoments } from "./pitr/PitrSection";
+import { isGroup } from "@/data/ha/parts";
 import { Preview } from "./pitr/Preview";
 import { stamp } from "./pitr/time";
 import { putRestore, useRestores, useTimeline } from "./queries";
@@ -278,11 +279,11 @@ function PickTarget({
             <Layers size={14} className="mt-0.5 shrink-0 text-fg-subtle" />
             {moment ? (
               <span>
-                Kild rebuilds {subject.name} as it was at that moment, in a <b className="font-medium text-fg">separate copy</b> you can look into. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in and deploy the change.
+                Kild rebuilds {subject.name} as it was at that moment, in a <b className="font-medium text-fg">separate copy</b> you can look into. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in{isGroup(target) ? "" : " and deploy the change"}.
               </span>
             ) : (
               <span>
-                Kild first backs up {target?.name ?? "the target"}'s current data, then restores into a <b className="font-medium text-fg">staged copy</b> and checks it. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in and deploy the change.
+                Kild first backs up {target?.name ?? "the target"}'s current data, then restores into a <b className="font-medium text-fg">staged copy</b> and checks it. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in{isGroup(target) ? "" : " and deploy the change"}.
               </span>
             )}
           </motion.div>
@@ -319,6 +320,8 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
   const ok = typed === r.targetResourceName;
   // Restored to a moment: the copy runs, so look before you swap.
   const look = ready && !staged && !!r.targetTime;
+  // A high-availability group has nothing to stage: it restarts from the copy at once.
+  const group = isGroup(useQuery(envQuery(r.targetEnvironmentId)).data?.resources.find((x) => x.id === r.targetResourceId));
 
   const swap = async () => {
     if (await ops.swapRestore(r, typed)) setStaged(true);
@@ -357,23 +360,23 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
           {staged || r.state === "swapped" ? (
             <motion.div key="staged" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={bouncy} className="flex flex-col items-start gap-2">
               <CircleCheck size={22} className="text-live" />
-              <p className="text-[13px] text-fg">Staged in the changeset bar</p>
-              <p className="text-xs text-pretty text-fg-muted">{r.targetResourceName} switches to the restored data when you deploy the change. Discard it there to keep the current data.</p>
+              <p className="text-[13px] text-fg">{group ? "Swapped in" : "Staged in the changeset bar"}</p>
+              <p className="text-xs text-pretty text-fg-muted">{group ? `The high-availability group of ${r.targetResourceName} restarts from the restored copy now, and its other members copy it again.` : `${r.targetResourceName} switches to the restored data when you deploy the change. Discard it there to keep the current data.`}</p>
               <Button
                 variant="primary"
                 className="mt-1"
                 onClick={() => {
                   onClose();
-                  setBackupsUi({ review: r.targetEnvironmentId, sheet: null });
+                  if (!group) setBackupsUi({ review: r.targetEnvironmentId, sheet: null });
                 }}
               >
-                Review changes
+                {group ? "Done" : "Review changes"}
               </Button>
             </motion.div>
           ) : ready ? (
             <motion.div key="swap" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col gap-2">
               <p className="text-[13px] text-fg">Ready to swap in</p>
-              <p className="text-xs text-pretty text-fg-muted">This stages a change that points {r.targetResourceName} at the restored copy. {r.preRestoreBackupId ? "Its current data is kept as the backup taken before the restore." : "Its current data stays in the continuous archive, and its old volume is kept."}</p>
+              <p className="text-xs text-pretty text-fg-muted">{group ? <><b className="font-medium text-warning">This is live at once.</b> {r.targetResourceName} is a high-availability group: it restarts from the restored copy, and there is no change to review first.</> : <>This stages a change that points {r.targetResourceName} at the restored copy.</>} {r.preRestoreBackupId ? "Its current data is kept as the backup taken before the restore." : "Its current data stays in the continuous archive, and its old volume is kept."}</p>
               <Field label={<>Type <span className="font-mono text-fg">{r.targetResourceName}</span> to confirm</>} htmlFor="bk-swap">
                 <Input id="bk-swap" mono autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ok && void swap()} aria-invalid={typed !== "" && !ok ? true : undefined} />
               </Field>

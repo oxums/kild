@@ -164,6 +164,14 @@ func TestDatabaseHA(t *testing.T) {
 	owner.fails(409, "part_of_group", "POST", "/v1/databases/"+m2+"/ha", map[string]any{"action": "switchover"})
 	owner.fails(422, "high_availability", "POST", "/v1/databases/"+pg+"/upgrade", map[string]any{"action": "rehearse", "image": "postgres:17"})
 
+	// A restore swapped into a group is live at once, so what holds a deploy holds it too.
+	swap := &store.Restore{ID: domain.NewID("rst"), BackupID: "bkp_1", Purpose: "restore", SourceEnvironmentID: envID, SourceResourceID: pg, TargetEnvironmentID: envID, TargetResourceID: pg, TargetResourceName: "Postgres", State: store.RestoreReady, Work: json.RawMessage(`{}`)}
+	must(h.st.Tx(ctx, func(tx store.Tx) error { return tx.CreateRestore(ctx, swap) }))
+	owner.ok("PUT", env+"/gates", map[string]any{"windows": freeze}, nil)
+	owner.fails(423, "deploys_held", "POST", "/v1/restores/"+swap.ID+"/swap", map[string]any{"confirm": "Postgres"})
+	owner.ok("PUT", env+"/gates", map[string]any{"windows": []any{}, "confirmWeaken": true}, nil)
+	owner.fails(428, "confirmation_required", "POST", "/v1/restores/"+swap.ID+"/swap", map[string]any{"confirm": "postgres"})
+
 	// A person's settings stay a person's. Its members start anew one after the other, not all at once.
 	n := len(deps(pg))
 	apply(map[string]any{"op": "update", "resourceId": pg, "patch": map[string]any{"variables": map[string]any{"TZ": "UTC"}}})

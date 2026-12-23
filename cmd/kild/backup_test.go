@@ -330,3 +330,24 @@ func TestBackupDownload(t *testing.T) {
 		t.Errorf("overwrote without --force: %v", err)
 	}
 }
+
+func TestSwapIntoGroup(t *testing.T) {
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		"GET /v1/environments/env_prod/view": reply(map[string]any{"environment": map[string]any{"id": "env_prod", "name": "production"},
+			"resources": []any{map[string]any{"id": "res_db", "kind": "database", "name": "db", "ha": map[string]any{"of": "res_db", "part": "database"}}}}),
+		"GET /v1/restores/{id}":       reply(map[string]any{"id": "rst_1", "targetEnvironmentId": "env_prod", "targetResourceId": "res_db", "targetResourceName": "db", "state": "ready"}),
+		"POST /v1/restores/{id}/swap": reply(map[string]any{"restore": map[string]any{"id": "rst_1", "state": "swapped"}, "changesetId": ""}),
+	})
+	_, _, err := runBackup(t, f, false, false, "restores", "swap", "rst_1")
+	var ce *cliError
+	if !errors.As(err, &ce) || ce.Code != "confirmation_required" || !strings.Contains(ce.Why, "at once") {
+		t.Fatalf("it does not say that a group restarts at once: %+v", err)
+	}
+	_, errOut, err := runBackup(t, f, false, true, "restores", "swap", "rst_1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(errOut, "changeset") || !strings.Contains(errOut, "restarts from the restored copy now") {
+		t.Fatalf("it says that something is staged:\n%s", errOut)
+	}
+}

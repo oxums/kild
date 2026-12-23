@@ -2,6 +2,8 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { envQuery } from "@/api/queries";
+import type { EnvironmentView } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { setBackupsApi, type BackupsApi } from "./api";
 import { Progress } from "./RestoreWizard";
@@ -65,5 +67,19 @@ describe("Swap in", () => {
     await act(async () => swapButton().click());
     expect(swapRestore).toHaveBeenCalledWith("rst_1", "Postgres");
     expect(el.textContent).toContain("Staged in the changeset bar");
+  });
+
+  it("says before and after that a high-availability group is live at once", async () => {
+    const swapRestore = vi.fn(async () => ({ restore: { ...restore, state: "swapped" as const }, changesetId: "" }));
+    setBackupsApi({ swapRestore } as unknown as BackupsApi);
+    queryClient.setQueryData(envQuery("e1").queryKey, { resources: [{ id: "pg", ha: { of: "pg", part: "database" } }] } as unknown as EnvironmentView);
+    await act(async () => root.render(<QueryClientProvider client={queryClient}><Progress restore={restore} onClose={() => {}} /></QueryClientProvider>));
+    expect(el.textContent).toContain("This is live at once.");
+    expect(el.textContent).not.toContain("stages a change");
+    await act(async () => type(el.querySelector<HTMLInputElement>("#bk-swap")!, "Postgres"));
+    await act(async () => swapButton().click());
+    expect(el.textContent).toContain("restarts from the restored copy now");
+    expect(el.textContent).not.toContain("changeset bar");
+    queryClient.removeQueries({ queryKey: envQuery("e1").queryKey });
   });
 });

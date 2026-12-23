@@ -190,8 +190,10 @@ fn prints_and_exits() {
 #[test]
 fn signals_and_the_end_on_a_second_control_connection() {
     let g = Guest::new();
-    let output = g.opened(Output {});
-    let mut first = g.run("trap 'exit 7' TERM; while :; do sleep 0.05; done");
+    let mut output = g.opened(Output {});
+    let mut first = g.run("trap 'exit 7' TERM; echo ready; while :; do sleep 0.05; done");
+    // Started comes before the shell has set its trap: a signal sent then would just end it.
+    assert!(matches!(output.next(), Some(Msg::Stdout(d)) if d == b"ready\n"));
     let mut second = g.opened(Control {});
     assert!(first.next().is_none(), "the first control connection is still open");
     second.send(Ping { id: 42 });

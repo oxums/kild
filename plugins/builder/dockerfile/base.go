@@ -1,7 +1,6 @@
 package dockerfile
 
 import (
-	"os"
 	"regexp"
 	"strings"
 
@@ -116,7 +115,7 @@ func (f *frontend) BaseImages(j *bk.Job) []*builderv1.BaseImage {
 		if path == "" {
 			return nil
 		}
-		b, err := os.ReadFile(path) //nolint:gosec // inside the job's checkout
+		b, err := j.Checkout.ReadFile(path)
 		if err != nil {
 			return nil
 		}

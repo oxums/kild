@@ -116,7 +116,75 @@ func Fetch(ctx context.Context, c *Config, src *builderv1.Source, dir string, lo
 	if st, err := os.Stat(co.Root); err != nil || !st.IsDir() {
 		return nil, fmt.Errorf("the root directory %q does not exist in the source. Check the service's root directory setting", src.GetRootDir())
 	}
+	if !co.inside(co.Root) {
+		return nil, fmt.Errorf("the root directory %q is a link that leads out of the source, and Kild builds only the source's own files. "+
+			"Set the service's root directory to a real folder of the repository, or commit the folder instead of a link to it", src.GetRootDir())
+	}
 	return co, nil
+}
+
+// inside reports whether p, with every link followed, is in the checkout.
+func (co *Checkout) inside(p string) bool {
+	top, err := filepath.EvalSymlinks(co.Dir)
+	if err != nil {
+		return false
+	}
+	if p, err = filepath.EvalSymlinks(p); err != nil {
+		return false
+	}
+	rel, err := filepath.Rel(top, p)
+	return err == nil && filepath.IsLocal(rel)
+}
+
+// ReadFile reads a file of the checkout (p is below Dir). A link that leads
+// out of the checkout is refused: the source is not trusted, and this process
+// can read files of the host that a build must never see.
+func (co *Checkout) ReadFile(p string) ([]byte, error) {
+	root, err := os.OpenRoot(co.Dir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	rel, err := filepath.Rel(co.Dir, p)
+	if err != nil {
+		return nil, err
+	}
+	return root.ReadFile(rel)
+}
+
+// Closed runs f, a planner that reads (and may write) the checkout with this
+// process's rights, while no link in it leads out of it: Railpack copies the
+// source's php.ini into its plan, so php.ini -> /var/lib/kild/... would put a
+// file of the host into the image. The links are back afterwards, as they
+// belong into the image; BuildKit itself never follows them out of the context.
+func (co *Checkout) Closed(f func() error) (err error) {
+	links := map[string]string{}
+	err = filepath.WalkDir(co.Dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.Type()&os.ModeSymlink == 0 || co.inside(p) {
+			return err
+		}
+		links[p], err = os.Readlink(p)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("look for links in the source: %w", err)
+	}
+	defer func() {
+		for p, to := range links {
+			if _, there := os.Lstat(p); there == nil {
+				continue // the planner made a file of its own there
+			}
+			if lerr := os.Symlink(to, p); lerr != nil && err == nil {
+				err = fmt.Errorf("put a link of the source back: %w", diskHint(lerr))
+			}
+		}
+	}()
+	for p := range links {
+		if err := os.Remove(p); err != nil {
+			return fmt.Errorf("take a link that leads out of the source away: %w", err)
+		}
+	}
+	return f()
 }
 
 // clone runs git with a hardened environment (docs/07, "Cloning untrusted
@@ -346,6 +414,13 @@ func untar(r io.Reader, dir string, limit int64) error {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return diskHint(err)
 	}
+	// Everything goes through root: a link the archive made earlier (s -> ., then
+	// s/t -> ..) can lead a later path out of dir, which no look at the names shows.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return diskHint(err)
+	}
+	defer func() { _ = root.Close() }()
 	var total int64
 	for {
 		h, err := tr.Next()
@@ -362,27 +437,30 @@ func untar(r io.Reader, dir string, limit int64) error {
 		if !filepath.IsLocal(filepath.FromSlash(name)) {
 			return fmt.Errorf("the source archive has an unsafe path %q (absolute or leaving the archive)", h.Name)
 		}
-		target := filepath.Join(dir, filepath.FromSlash(name))
+		target := filepath.FromSlash(name)
+		failed := func(err error) error {
+			return fmt.Errorf("unpack %q of the source archive (a path must not lead out of the archive through a link): %w", h.Name, diskHint(err))
+		}
 		switch h.Typeflag {
 		case tar.TypeDir:
-			if err := os.MkdirAll(target, 0o750); err != nil {
-				return diskHint(err)
+			if err := root.MkdirAll(target, 0o750); err != nil {
+				return failed(err)
 			}
 		case tar.TypeReg:
 			total += h.Size
 			if total > limit {
 				return fmt.Errorf("the source is larger than %d MB (maxSourceMB). Exclude build output and dependencies, or raise the limit", limit>>20)
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
-				return diskHint(err)
+			if err := root.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+				return failed(err)
 			}
 			mode := os.FileMode(0o644)
 			if h.Mode&0o111 != 0 {
 				mode = 0o755
 			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
+			f, err := root.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
 			if err != nil {
-				return diskHint(err)
+				return failed(err)
 			}
 			_, err = io.CopyN(f, tr, h.Size)
 			if cerr := f.Close(); err == nil {
@@ -396,11 +474,11 @@ func untar(r io.Reader, dir string, limit int64) error {
 			if path.IsAbs(h.Linkname) || !filepath.IsLocal(filepath.FromSlash(dest)) {
 				return fmt.Errorf("the source archive has a link %q pointing outside the source (%q)", h.Name, h.Linkname)
 			}
-			if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
-				return diskHint(err)
+			if err := root.MkdirAll(filepath.Dir(target), 0o750); err != nil {
+				return failed(err)
 			}
-			if err := os.Symlink(h.Linkname, target); err != nil {
-				return err
+			if err := root.Symlink(h.Linkname, target); err != nil {
+				return failed(err)
 			}
 		default: // hard links, devices, fifos: not part of a source tree
 		}

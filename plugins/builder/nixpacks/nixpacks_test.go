@@ -85,6 +85,24 @@ func TestDetectNeedsConfigUnlessAsked(t *testing.T) {
 	}
 }
 
+// The source is not trusted: .nixpacks -> a folder of the host must not make
+// nixpacks write there.
+func TestPrepareStaysInTheSource(t *testing.T) {
+	t.Setenv("KILD_FAKE_NIXPACKS", "1")
+	f := fe(t, os.Args[0])
+	dir, host := t.TempDir(), t.TempDir()
+	if err := os.Symlink(host, filepath.Join(dir, ".nixpacks")); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+	j := &bk.Job{Req: &builderv1.BuildRequest{}, Checkout: &bk.Checkout{Dir: dir, Root: dir}, Dir: t.TempDir(), Log: func(string) {}}
+	if _, _, err := f.Prepare(context.Background(), nil, j); err != nil {
+		t.Fatal(err)
+	}
+	if es, _ := os.ReadDir(host); len(es) != 0 {
+		t.Fatalf("nixpacks wrote %v on the host", es)
+	}
+}
+
 func TestPrepareKeepsSecretsOut(t *testing.T) {
 	t.Setenv("KILD_FAKE_NIXPACKS", "1")
 	f := fe(t, os.Args[0])

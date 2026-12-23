@@ -134,19 +134,33 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 		}
 		return nil, connect.NewError(connect.CodeAborted, errors.New(msg))
 	}
-	var md map[string]any
 	b, err := os.ReadFile(meta)
-	if err == nil {
-		err = json.Unmarshal(b, &md)
-	}
 	if err != nil {
 		return nil, fmt.Errorf("buildctl finished but its metadata file is unreadable: %w", err)
 	}
-	dig, _ := md["containerimage.digest"].(string)
-	if dig == "" {
-		return nil, errors.New("buildctl finished but reported no image digest; was the image pushed?")
+	dig, err := pushedDigest(b)
+	if err != nil {
+		return nil, err
 	}
 	return &SolveResult{Digest: dig}, nil
+}
+
+// pushedDigest reads the image's digest from buildctl's metadata file. A
+// BuildKit in a microVM is not trusted, and the digest becomes part of URLs and
+// image references, so anything else is refused.
+func pushedDigest(b []byte) (string, error) {
+	var md map[string]any
+	if err := json.Unmarshal(b, &md); err != nil {
+		return "", fmt.Errorf("buildctl finished but its metadata file is unreadable: %w", err)
+	}
+	dig, _ := md["containerimage.digest"].(string)
+	if dig == "" {
+		return "", errors.New("buildctl finished but reported no image digest; was the image pushed?")
+	}
+	if !digestRe.MatchString(dig) {
+		return "", fmt.Errorf("BuildKit reported %.80q as the image's digest, which is not one, so the image is not used. Deploy again; if it stays, look for a build step that changes BuildKit itself", dig)
+	}
+	return dig, nil
 }
 
 // cacheAttrs renders a cache ref for buildctl. A local import whose directory

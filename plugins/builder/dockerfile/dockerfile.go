@@ -95,6 +95,10 @@ func (f *frontend) find(co *bk.Checkout, src *builderv1.Source) (string, string)
 	return "", ""
 }
 
+func readErr(rel string, err error) error {
+	return fmt.Errorf("read the Dockerfile %s: %w. Check the service's Dockerfile path (relative to the root directory); if it is a link, it must lead to a file of the same repository", rel, err)
+}
+
 func (f *frontend) Detect(_ context.Context, _ *bk.Builder, co *bk.Checkout, src *builderv1.Source) (*builderv1.DetectResponse, error) {
 	if text := src.GetDockerfileInline(); text != "" {
 		return &builderv1.DetectResponse{Matched: true, Plan: Parse(text)}, nil
@@ -103,13 +107,13 @@ func (f *frontend) Detect(_ context.Context, _ *bk.Builder, co *bk.Checkout, src
 	if path == "" {
 		return &builderv1.DetectResponse{Matched: false}, nil
 	}
-	b, err := os.ReadFile(path)
+	b, err := co.ReadFile(path)
 	if err != nil {
 		if src.GetConfigPath() != "" {
 			return &builderv1.DetectResponse{Matched: false, Plan: &builderv1.Plan{Warnings: []string{
 				fmt.Sprintf("no Dockerfile at %s (relative to the root directory): check the Dockerfile path setting", rel)}}}, nil
 		}
-		return nil, err
+		return nil, readErr(rel, err)
 	}
 	p := Parse(string(b))
 	p.DockerfilePath = rel
@@ -124,9 +128,9 @@ func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]strin
 	if path == "" {
 		return nil, nil, fmt.Errorf("no Dockerfile in the root directory (looked for %s). Add one, set the service's Dockerfile path, or use the Railpack builder", strings.Join(f.names(), ", "))
 	}
-	b, err := os.ReadFile(path)
+	b, err := j.Checkout.ReadFile(path)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read the Dockerfile %s: %w. Check the service's Dockerfile path (relative to the root directory)", rel, err)
+		return nil, nil, readErr(rel, err)
 	}
 	plan := j.Req.GetPlan()
 	if len(plan.GetSteps()) == 0 {

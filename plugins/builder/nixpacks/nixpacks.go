@@ -117,7 +117,8 @@ func (f *frontend) binary() (string, error) {
 	return p, nil
 }
 
-func (f *frontend) run(ctx context.Context, args ...string) ([]byte, error) {
+// run runs nixpacks on the checkout, which is not trusted (bk.Checkout.Closed).
+func (f *frontend) run(ctx context.Context, co *bk.Checkout, args ...string) (out []byte, err error) {
 	bin, err := f.binary()
 	if err != nil {
 		return nil, err
@@ -127,7 +128,7 @@ func (f *frontend) run(ctx context.Context, args ...string) ([]byte, error) {
 	defer cancel()
 	cmd := exec.CommandContext(cctx, bin, args...) //nolint:gosec // configured binary, arguments built here
 	cmd.Env = append(os.Environ(), "NO_COLOR=1")
-	out, err := cmd.CombinedOutput()
+	err = co.Closed(func() (err error) { out, err = cmd.CombinedOutput(); return err })
 	if cctx.Err() != nil && ctx.Err() == nil {
 		return out, fmt.Errorf("nixpacks %s took longer than %s (planTimeoutSeconds)", args[0], t)
 	}
@@ -207,11 +208,11 @@ func ToPlan(providers string, raw []byte) (*builderv1.Plan, error) {
 func (f *frontend) Detect(ctx context.Context, _ *bk.Builder, co *bk.Checkout, src *builderv1.Source) (*builderv1.DetectResponse, error) {
 	_ = src
 	file := HasConfig(co.Root, f.cfg.Get().ConfigFiles)
-	providers, err := f.run(ctx, "detect", co.Root)
+	providers, err := f.run(ctx, co, "detect", co.Root)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
-	raw, err := f.run(ctx, "plan", co.Root, "--format", "json")
+	raw, err := f.run(ctx, co, "plan", co.Root, "--format", "json")
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
@@ -257,7 +258,7 @@ func (f *frontend) Prepare(ctx context.Context, _ *bk.Builder, j *bk.Job) ([]str
 		j.Log(fmt.Sprintf("warning: %d build secret(s) are not given to Nixpacks: it would bake them into the image as build arguments. Use Railpack or a Dockerfile (secret mounts) if the build needs them", len(r.Secrets)))
 		r.Secrets = nil
 	}
-	if _, err := f.run(ctx, args...); err != nil {
+	if _, err := f.run(ctx, j.Checkout, args...); err != nil {
 		return nil, nil, err
 	}
 	dir := filepath.Join(j.Checkout.Root, ".nixpacks")
@@ -266,7 +267,7 @@ func (f *frontend) Prepare(ctx context.Context, _ *bk.Builder, j *bk.Job) ([]str
 	}
 	plan := r.GetPlan()
 	if len(plan.GetSteps()) == 0 {
-		if raw, err := f.run(ctx, "plan", j.Checkout.Root, "--format", "json"); err == nil {
+		if raw, err := f.run(ctx, j.Checkout, "plan", j.Checkout.Root, "--format", "json"); err == nil {
 			plan, _ = ToPlan("", raw)
 		}
 	}

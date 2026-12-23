@@ -4,7 +4,11 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -107,6 +111,114 @@ func TestUntarRefusesEscapes(t *testing.T) {
 	}
 	if err := untar(bytes.NewReader(tgz(t, tar.Header{Name: "big", Typeflag: tar.TypeReg})), filepath.Join(t.TempDir(), "y"), 0); err == nil {
 		t.Error("size limit not enforced")
+	}
+}
+
+func symlink(t *testing.T, to, at string) {
+	t.Helper()
+	if err := os.Symlink(to, at); err != nil {
+		t.Skipf("no symlinks here: %v", err)
+	}
+}
+
+// s -> . makes s/t -> .. look like a link inside the archive, but it leads out.
+func TestUntarRefusesChainedLinks(t *testing.T) {
+	symlink(t, "x", filepath.Join(t.TempDir(), "probe"))
+	top := t.TempDir()
+	hs := []tar.Header{{Name: "s", Typeflag: tar.TypeSymlink, Linkname: "."}, {Name: "s/t", Typeflag: tar.TypeSymlink, Linkname: ".."}}
+	for _, h := range []tar.Header{{Name: "s/t/evil", Typeflag: tar.TypeReg}, {Name: "t/evil", Typeflag: tar.TypeDir}, {Name: "t/evil", Typeflag: tar.TypeSymlink, Linkname: "x"}} {
+		err := untar(bytes.NewReader(tgz(t, append(hs, h)...)), filepath.Join(top, "src"), 1<<20)
+		if err == nil || !strings.Contains(err.Error(), "must not lead out") {
+			t.Errorf("%s: %v", h.Name, err)
+		}
+		if _, err := os.Lstat(filepath.Join(top, "evil")); err == nil {
+			t.Fatalf("%s was written outside the source", h.Name)
+		}
+		_ = os.RemoveAll(filepath.Join(top, "src"))
+	}
+	if err := untar(bytes.NewReader(tgz(t, hs[0], tar.Header{Name: "s/fine", Typeflag: tar.TypeReg})), filepath.Join(top, "ok"), 1<<20); err != nil {
+		t.Errorf("a link inside the source: %v", err)
+	}
+}
+
+// A root directory that is a link out of the source would make a folder of
+// the host the build context.
+func TestFetchRefusesRootOutside(t *testing.T) {
+	symlink(t, "x", filepath.Join(t.TempDir(), "probe"))
+	b := tgz(t, tar.Header{Name: "real/a", Typeflag: tar.TypeReg}, tar.Header{Name: "in", Typeflag: tar.TypeSymlink, Linkname: "real"},
+		tar.Header{Name: "s", Typeflag: tar.TypeSymlink, Linkname: "."}, tar.Header{Name: "s/out", Typeflag: tar.TypeSymlink, Linkname: ".."})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(b) }))
+	defer srv.Close()
+	fetch := func(root string) error {
+		_, err := Fetch(t.Context(), &Config{}, &builderv1.Source{RootDir: root, Kind: &builderv1.Source_Archive{Archive: &builderv1.ArchiveSource{
+			Url: srv.URL, Digest: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}}}, filepath.Join(t.TempDir(), "src"), func(string) {})
+		return err
+	}
+	if err := fetch("in"); err != nil {
+		t.Errorf("a link to a folder of the source: %v", err)
+	}
+	if err := fetch("out"); err == nil || !strings.Contains(err.Error(), "leads out of the source") {
+		t.Errorf("a root directory outside the source: %v", err)
+	}
+}
+
+// Railpack and Nixpacks run on the host: while they read the source, no link
+// in it may reach the host's files (php.ini -> the server's key).
+func TestClosedHidesTheHost(t *testing.T) {
+	host, dir := t.TempDir(), t.TempDir()
+	write := func(p string) {
+		if err := os.WriteFile(p, []byte("data"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(host, "key"))
+	write(filepath.Join(dir, "a"))
+	links := map[string]string{"php.ini": filepath.Join(host, "key"), "etc": host, "via": "php.ini", "dangling": filepath.Join(host, "new"), "fine": "a"}
+	for at, to := range links {
+		symlink(t, to, filepath.Join(dir, at))
+	}
+	co := &Checkout{Dir: dir, Root: dir}
+	ran := errors.New("ran")
+	err := co.Closed(func() error {
+		for _, p := range []string{"php.ini", "etc/key", "via", "dangling"} {
+			if _, err := os.ReadFile(filepath.Join(dir, p)); err == nil {
+				t.Errorf("%s reaches the host", p)
+			}
+		}
+		if _, err := os.ReadFile(filepath.Join(dir, "fine")); err != nil {
+			t.Errorf("a link inside the source: %v", err)
+		}
+		write(filepath.Join(dir, "dangling")) // what the planner writes stays, and stays here
+		return ran
+	})
+	if !errors.Is(err, ran) {
+		t.Fatalf("err %v", err)
+	}
+	if _, err := os.Lstat(filepath.Join(host, "new")); err == nil {
+		t.Error("the planner wrote to the host through a link")
+	}
+	delete(links, "dangling")
+	for at, to := range links {
+		if got, err := os.Readlink(filepath.Join(dir, at)); err != nil || got != to {
+			t.Errorf("%s -> %q (%v) afterwards, want %q", at, got, err, to)
+		}
+	}
+	for p, ok := range map[string]bool{"a": true, "fine": true, "php.ini": false, "via": false, "etc/key": false} {
+		if _, err := co.ReadFile(filepath.Join(dir, p)); (err == nil) != ok {
+			t.Errorf("ReadFile %s: %v", p, err)
+		}
+	}
+}
+
+func TestPushedDigest(t *testing.T) {
+	good := "sha256:" + strings.Repeat("a", 64)
+	if d, err := pushedDigest([]byte(`{"containerimage.digest":"` + good + `"}`)); err != nil || d != good {
+		t.Errorf("%q %v", d, err)
+	}
+	for _, bad := range []string{`{}`, `x`, `{"containerimage.digest":"` + good + `/../../../other"}`, `{"containerimage.digest":"latest"}`} {
+		if d, err := pushedDigest([]byte(bad)); err == nil {
+			t.Errorf("%s: took %q", bad, d)
+		}
 	}
 }
 

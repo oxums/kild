@@ -118,21 +118,21 @@ type rpPlan struct {
 	} `json:"deploy"`
 }
 
-// prepare runs `railpack prepare` on dir and reads its outputs.
-func (f *frontend) prepare(ctx context.Context, b *bk.Builder, dir, out string, extra []string) (*info, *rpPlan, []byte, error) {
+// prepare runs `railpack prepare` on the checkout and reads its outputs.
+func (f *frontend) prepare(ctx context.Context, b *bk.Builder, co *bk.Checkout, out string, extra []string) (*info, *rpPlan, []byte, error) {
 	c := f.cfg.Get()
 	bin, err := bk.Railpack(ctx, &c.Config, b.Env.StateDir)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	planPath, infoPath := filepath.Join(out, "railpack-plan.json"), filepath.Join(out, "railpack-info.json")
-	args := append([]string{"prepare", dir, "--plan-out", planPath, "--info-out", infoPath, "--hide-pretty-plan"}, extra...)
+	args := append([]string{"prepare", co.Root, "--plan-out", planPath, "--info-out", infoPath, "--hide-pretty-plan"}, extra...)
 	var stdout []byte
 	for attempt := 0; attempt < 2; attempt++ { // exit 75 is transient per Railpack's docs: retry once
 		cctx, cancel := context.WithTimeout(ctx, time.Duration(max(5, c.PrepareTimeoutSeconds))*time.Second)
 		cmd := exec.CommandContext(cctx, bin, args...) //nolint:gosec // pinned binary
 		cmd.Env = append(os.Environ(), "NO_COLOR=1")
-		stdout, err = cmd.CombinedOutput()
+		err = co.Closed(func() (err error) { stdout, err = cmd.CombinedOutput(); return err })
 		timedOut := cctx.Err() != nil
 		cancel()
 		if timedOut && ctx.Err() == nil {
@@ -243,7 +243,7 @@ func (f *frontend) Detect(ctx context.Context, b *bk.Builder, co *bk.Checkout, s
 	if err != nil {
 		return nil, err
 	}
-	in, p, _, err := f.prepare(ctx, b, co.Root, out, nil)
+	in, p, _, err := f.prepare(ctx, b, co, out, nil)
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
 	}
@@ -293,7 +293,7 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 	if err := os.MkdirAll(out, 0o750); err != nil {
 		return nil, nil, err
 	}
-	in, p, _, err := f.prepare(ctx, b, j.Checkout.Root, out, extra)
+	in, p, _, err := f.prepare(ctx, b, j.Checkout, out, extra)
 	if err != nil {
 		return nil, nil, err
 	}

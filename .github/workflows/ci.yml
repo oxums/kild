@@ -365,7 +365,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: ["sync:14", "sync:19", "async:16", "async:18", "voters:18", "moves:17", "moves:19", "two:15", "archive:18"]
+        part: ["sync:14", "sync:19", "async:16", "async:18", "voters:18", "moves:17", "moves:19", "two:15", "two:18", "archive:18"]
         include:
           - { part: "sync:18", os: ubuntu-24.04-arm }
           - { part: "moves:18", os: ubuntu-24.04-arm }

@@ -65,6 +65,7 @@ type flow struct {
 	want    *probe // waits until pos reaches it
 	last    probe
 	lastMsg time.Time
+	mute    bool // a status could not be sent: the connection is over, only the reader still uses it
 }
 
 type received struct {
@@ -401,7 +402,7 @@ func (f *flow) connect(ctx context.Context, repl *pgconn.PgConn) error {
 	if err != nil {
 		return err
 	}
-	f.conn, f.fe, f.stop, f.msgs = h.Conn, h.Frontend, make(chan struct{}), make(chan received)
+	f.conn, f.fe, f.stop, f.msgs, f.mute = h.Conn, h.Frontend, make(chan struct{}), make(chan received), false
 	f.fe.SendQuery(&pgproto3.Query{String: fmt.Sprintf(`START_REPLICATION SLOT "%s" PHYSICAL %s TIMELINE %d`, f.ch.Slot, f.pos, f.ch.Timeline)})
 	if err := f.flush(); err != nil {
 		return err
@@ -472,15 +473,22 @@ func (f *flow) close() {
 
 // tell sends a status. archived is confirmed only when it moved; otherwise the
 // flush position is 0, "no news" (see status). It is never moved back.
-func (f *flow) tell(archived LSN) error {
-	if f.conn == nil {
-		return nil
+//
+// A status that can't be sent does not end the session: a server that stops
+// closes the connection right after its goodbye, which may be here unread. The
+// reader ends it, with the goodbye or with the reason, and gets some time for it.
+func (f *flow) tell(archived LSN) {
+	if f.conn == nil || f.mute {
+		return
 	}
 	if archived > 0 {
 		f.fe.Send(&pgproto3.CopyData{Data: status(max(f.pos, archived), archived, time.Now())})
 	}
 	f.fe.Send(&pgproto3.CopyData{Data: status(max(f.pos, f.ch.End), 0, time.Now())})
-	return f.flush()
+	if f.flush() != nil {
+		f.mute = true
+		_ = f.conn.SetReadDeadline(time.Now().Add(setConnect.Get(f.w.m.cfg, config.Instance)))
+	}
 }
 
 func (f *flow) loop(ctx context.Context) error {
@@ -505,9 +513,7 @@ func (f *flow) loop(ctx context.Context) error {
 	f.probe(ctx)
 	w.baseIfDue(ctx, f.l, f.ch)
 	if f.verify == nil { // nothing to compare: what the archive holds can be confirmed right away
-		if err := f.tell(f.ch.End); err != nil {
-			return err
-		}
+		f.tell(f.ch.End)
 	}
 	var ended error // why the stream is over, once it is
 	over := false
@@ -579,9 +585,7 @@ func (f *flow) loop(ctx context.Context) error {
 			}
 			w.problem(nil)
 			if c.size() > 0 {
-				if err := f.tell(f.ch.End); err != nil && !over {
-					return err
-				}
+				f.tell(f.ch.End)
 			}
 
 		case r := <-f.probes:
@@ -616,9 +620,7 @@ func (f *flow) loop(ctx context.Context) error {
 				every = n
 				tick.Reset(every)
 			}
-			if err := f.tell(0); err != nil && !over {
-				return err
-			}
+			f.tell(0)
 			if f.lost != nil && !over {
 				if pc, err := m.connect(ctx, f.l, "kild-pitr", false); err == nil { // it does not stop: begin again
 					closeConn(ctx, pc)
@@ -716,7 +718,7 @@ func chainEnd(err error) (code, reason string) {
 func (f *flow) message(m walMsg) error {
 	if m.keepalive {
 		if m.reply { // a server that shuts down waits for this
-			return f.tell(0)
+			f.tell(0)
 		}
 		return nil
 	}
@@ -730,9 +732,7 @@ func (f *flow) message(m walMsg) error {
 		}
 		f.verify, b, f.pos = f.verify[n:], b[n:], f.pos+LSN(n)
 		if len(f.verify) == 0 { // same history: confirm what the archive holds, also when nothing new follows
-			if err := f.tell(f.ch.End); err != nil {
-				return err
-			}
+			f.tell(f.ch.End)
 		}
 	}
 	for len(b) > 0 {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -957,6 +958,25 @@ func TestCoversLooksWhetherItRunsAgain(t *testing.T) {
 	r.host.with(func() { r.host.hidden = false })
 	if until, ok := r.m.Covers(r.ctx, r.env.ID, r.db); ok && !r.hasRow(until, "nobody saw this") {
 		t.Fatal("the archive claims a commit it never saw")
+	}
+}
+
+// A server that stops says goodbye and closes the connection. A status that is
+// on its way at that moment must not hide the goodbye.
+func TestGoodbyeWhileAStatusIsSent(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(170002, segTest))
+	ours, theirs := net.Pipe()
+	f := &flow{w: &worker{m: r.m}, ch: &Chain{}, conn: ours, fe: pgproto3.NewFrontend(ours, ours), msgs: make(chan received), stop: make(chan struct{})}
+	defer f.disconnect()
+	go receive(f.fe, f.msgs, f.stop)
+	be := pgproto3.NewBackend(theirs, theirs)
+	be.Send(&pgproto3.CommandComplete{CommandTag: []byte("COPY 0")})
+	must(t, be.Flush())
+	must(t, theirs.Close())
+	f.tell(0)
+	if got := <-f.msgs; !f.mute || !got.clean {
+		t.Fatalf("the goodbye was lost: %+v", got)
 	}
 }
 

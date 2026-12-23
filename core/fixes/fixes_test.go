@@ -91,6 +91,7 @@ var samples = []struct{ text, code string }{
 	{`a file that every microVM starts with is not on this machine, and this version of Kild cannot download it: /var/lib/kild-agent/components/agent-microvm/helpers/kild-init-amd64.`, "microvm_guest_missing"},
 	{`the disk is full: this image's disk could not be made in /var/lib/kild-agent/components/agent-microvm/images (1.0 GiB compressed): write: no space left on device`, "microvm_disk_full"},
 	{`connect the VM to its network: nft: exit status 1. It needs the kernel module nft_fwd_netdev: sudo modprobe nft_fwd_netdev`, "microvm_network"},
+	{`web was not deployed, and what runs now goes on: its volume data would start empty. Its data is in the directories of agent:dir, and this deployment would use the disk images of agent:image, because the setting deploy.instance.v is agent:image for this project.`, "volumes_would_be_empty"},
 	{`volume env_1-data has no disk image under /var/lib/kild-agent/block-volumes. A microVM mounts volumes of the v/image driver only, not directories (v/dir).`, "microvm_volume_driver"},
 	{`the filesystem of the volume data is damaged (there is no ext4 on its disk), so it was not mounted and nothing in it was changed.`, "microvm_volume_damaged"},
 	{`the VM did not answer within 10s (bootTimeoutMs in the c/microvm settings). A machine that is very busy, or that is a virtual machine itself, may need longer`, "microvm_start_failed"},

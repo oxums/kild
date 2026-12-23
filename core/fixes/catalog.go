@@ -20,6 +20,8 @@ var (
 // microvms is the guide about c/microvm; its Troubleshooting has every message.
 const microvms = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx"
 
+const troubleshooting = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/troubleshooting.mdx"
+
 // distro is one command per distribution family.
 func distro(deb, rpm string) []Step {
 	return []Step{{Text: "Debian / Ubuntu", Command: deb}, {Text: "Fedora / RHEL", Command: rpm}}
@@ -492,12 +494,21 @@ var builtin = []Pattern{
 			do("Restart the agent. Running services go on", restartAgent),
 		),
 	}},
+	{Match: `its volume [^\n]* would start empty|the volume [^\n]* could start empty`, Hint: Hint{
+		Code: "volumes_would_be_empty", Title: "The service would start without the data of its volumes", Docs: troubleshooting + "#a-deployment-is-refused-because-a-volume-would-start-empty",
+		Why: "Its container backend or volume driver is not the one that has the data, because a setting, the environment's binding or the default changed. Nothing was stopped and no data was touched.",
+		Steps: steps(
+			do("Go back: set the setting to what it was, as the message says, and deploy again"),
+			do("Or leave only this service where it is: in its Settings › Deploy, choose the backend it had under Container backend, by name and not Default. Then deploy"),
+			do("Or move it: make a backup, choose the new backend there, deploy, and restore the backup into the volume"),
+		),
+	}},
 	{Match: `has no disk image under [^\n]*microVM`, Hint: Hint{
 		Code: "microvm_volume_driver", Title: "This volume is not one a microVM can mount", Docs: microvms + "#a-service-cannot-be-moved-to-microvms",
 		Why: "A microVM mounts disk images (v/image). This volume is a directory of the driver for containers: the backend was changed without the volume driver.",
 		Steps: steps(
 			do("Make a backup of the volume: it starts empty on the other driver"),
-			do("In the service's Settings › Deploy, set Container backend to Default and then to microvm again, which picks the driver too. In a project file, set bindings.volumeDriver"),
+			do("In the service's Settings › Deploy, set Container backend to container and then to microvm again, which picks the driver too. In a project file, set bindings.volumeDriver"),
 			do("Deploy, and restore the backup into the volume"),
 		),
 	}},

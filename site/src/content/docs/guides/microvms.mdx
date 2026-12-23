@@ -153,7 +153,7 @@ kild config set deploy.instance.v agent:image --scope project --id <project id>
 These are the settings **Default container backend** and **Default volume driver**. Always set both.
 
 <Aside type="caution">
-The defaults also move services that are there already and have no backend of their own, each at its next deploy. Those with volumes then start on empty ones. In a project with data, choose the backend service by service.
+The defaults also move services that are there already and have no backend of their own, each at its next deploy. Those that have data in volumes go on running where they are, and their next deploy is [refused](/guides/troubleshooting/#a-deployment-is-refused-because-a-volume-would-start-empty), because the volumes would start empty. In a project with data, choose the backend service by service.
 </Aside>
 
 ### For sandboxes
@@ -268,13 +268,13 @@ Changing the settings of **microvm** restarts the component and not the VMs. New
 
 ## Go back, or remove it
 
-For one service: set **Container backend** to **Default** or **container** and deploy. Its volumes from before are there again; what it wrote since stays in the disk image. Restore a backup to take it along.
+For one service: set **Container backend** to **container** and deploy. (**Default** is refused for a service with volumes: it is not clear enough that they change.) Its volumes from before are there again; what it wrote since stays in the disk image. Restore a backup to take it along.
 
 To remove microVMs from the machine:
 
 <Steps>
 
-1. Move everything away first: each service that uses them, and the settings if you changed them (`kild config reset sandbox.backend`, and `deploy.instance.c` and `deploy.instance.v` with the same `--scope` and `--id`). Deploy. Kild cannot manage a VM whose component is gone.
+1. Move everything away first: each service that uses them, and the settings if you changed them (`kild config reset sandbox.backend`, and `deploy.instance.c` and `deploy.instance.v` with the same `--scope` and `--id`). Choose **container** by its name on services that have volumes. Deploy. Kild cannot manage a VM whose component is gone.
 
 2. Remove the images that nothing uses: `sudo kild agent images prune --min-age 1s`. This has to happen while the component is there. Images that your containers use are kept.
 
@@ -376,7 +376,7 @@ Is **microvm** missing in the menu, or is "Can't run on microvm" all you get? [A
 |---|---|---|
 | **no volume driver here makes those**, or **A microVM needs disk image volumes** | The service has volumes and there is no `v/image` | Add **Disk image volumes** in **Settings › Components** |
 | **starts on empty volumes there** | A warning: the data stays with the old driver | [Move it with a backup](#move-a-service-that-has-volumes) |
-| **has no disk image under …, not directories (v/dir)** | The service runs on microVMs with the volume driver for containers. This happens with a project file or a default that names only the backend | In a project file, add `volumeDriver: "agent:image"`. With a default, set `deploy.instance.v` too. In the dashboard, set **Container backend** to **Default**, then to **microvm** again, and deploy |
+| **has no disk image under …, not directories (v/dir)** | The service runs on microVMs with the volume driver for containers. This happens with a project file or a default that names only the backend | In a project file, add `volumeDriver: "agent:image"`. With a default, set `deploy.instance.v` too. In the dashboard, set **Container backend** to **container**, then to **microvm** again, and deploy |
 | **disk image volumes cannot share a size** | The volume is in a size group | Open the volume and set **Size** to **Own size** |
 | **deploys on it fail until it runs again** | The component is down | [The component does not start](#the-component-does-not-start) |
 | **a microVM runs this node's own architecture** | The service asks for another processor | Set its architecture to the machine's, or leave it empty |

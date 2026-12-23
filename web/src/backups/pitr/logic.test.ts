@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { restoreInput, targetMismatch, wizard } from "../logic";
 import type { Backup } from "../types";
 import type { PitrStatus, PitrTimeline } from "./api";
-import { baseMoment, chipOf, costText, judge, keyMove, quickPicks, settle, spansOf, totalFor } from "./logic";
+import { baseMoment, chipOf, costText, judge, keyMove, quickPicks, settle, spansOf, thin, totalFor } from "./logic";
 
 const T = (s: string) => Date.parse(`2026-12-21T${s}Z`);
 const now = T("14:00:00");
@@ -157,4 +157,13 @@ describe("the wizard", () => {
     expect(targetMismatch(b, { kind: "database", name: "cache", icon: "redis", source: { image: "redis:7" } } as never)).toContain("runs redis");
     expect(targetMismatch(b, { kind: "database", name: "pg", icon: "postgres", source: { image: "postgres:17" } } as never)).toBeNull();
   });
+});
+
+it("thins out base backups that would run into each other, never pinned ones or the newest", () => {
+  const xs = Array.from({ length: 366 }, (_, i) => ({ i, pinned: i === 1 || i === 100 }));
+  const out = thin(xs, 60);
+  expect(out.length).toBeLessThanOrEqual(62);
+  expect(out.map((x) => x.i)).toEqual(expect.arrayContaining([1, 100, 365]));
+  expect(thin(xs.slice(0, 7), 60)).toHaveLength(7);
+  expect(thin([], 60)).toEqual([]);
 });

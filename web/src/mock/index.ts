@@ -1,6 +1,6 @@
 // The in-browser backend: `?mock=1` or an unreachable server in dev.
 // Dev hooks on window.__kildMock: drop(), resync(), goodbye(reason), crash(id?),
-// reset(), server.
+// reset(), server, pitr(scene), upgrade(refusal).
 import type { KildApi } from "@/api/api";
 import type { LiveSocket } from "@/live/socket";
 import { getSetting } from "@/settings/store";
@@ -21,6 +21,10 @@ export interface MockHooks {
   crash(id?: string): void;
   /** Back to the seed data (reloads the page). */
   reset(): void;
+  /** Shows a state of point-in-time recovery (src/backups/pitr/mock.ts SCENES), once a database's backups were opened. */
+  pitr?(scene: string, envId?: string, resourceId?: string): void;
+  /** Refuses upgrades: "ha" for a database with several servers, "forbidden" for a person without the rights, nothing to stop. After the upgrade sheet was opened. */
+  upgrade?(refusal?: "ha" | "forbidden", resourceId?: string): void;
 }
 
 declare global {

@@ -2,8 +2,10 @@
 // switch with what it costs, the window and the destination, and once there is
 // an archive, the band to pick a moment on.
 import { AnimatePresence, motion } from "motion/react";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { DocsLink } from "@/forms/widgets/common";
 import { localZone } from "@/gates/time";
+import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { Button, useBusy } from "@/ui/button";
@@ -16,7 +18,7 @@ import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
 import { problemOf, until, type Moment, type Subject } from "../logic";
 import { ProblemCard, useNow } from "../parts";
-import { useDestinations } from "../queries";
+import { useDestinations, useTimeline } from "../queries";
 import { openRestoreAt } from "../store";
 import type { Problem } from "../types";
 import type { PitrInput, PitrStatus } from "./api";
@@ -33,13 +35,26 @@ const DAY = 24 * HOUR;
 /** Only Postgres has it: a database whose engine Kild can't name is asked, anything else is not. */
 const mayHave = (s: Subject) => s.kind === "database" && (!s.engine || s.engine === "postgres");
 
+/** Whether its backups, once loaded, show an archive: then the skeletons are as high as the card with a band. */
+const useHasBase = (s: Subject) => !!useTimeline(s.envId, s.resourceId).data?.pages.some((p) => p.items.some((b) => b.method === "base"));
+
+/** The guide's troubleshooting section, left of a problem's buttons. */
+export const PitrHelp = () => (
+  <span className="mr-auto self-center pl-[22px]">
+    <DocsLink href="../site/src/content/docs/guides/point-in-time-recovery.mdx#troubleshooting" className="text-xs">
+      Troubleshooting
+    </DocsLink>
+  </span>
+);
+
 export function PitrSection({ subject }: { subject: Subject }) {
   const q = usePitr(subject.envId, subject.resourceId, mayHave(subject));
+  const hasBase = useHasBase(subject);
   if (!mayHave(subject)) return null;
   if (!q.data) {
     if (subject.engine !== "postgres") return null; // it may well have none: say nothing until the server does
-    if (q.isError) return <ProblemCard problem={problemOf(q.error)} actions={<Button size="sm" onClick={() => q.refetch()}>Retry</Button>} />;
-    return <Skeleton className="h-[132px] rounded-lg" />;
+    if (q.isError) return <ProblemCard problem={problemOf(q.error)} actions={<><PitrHelp /><Button size="sm" onClick={() => q.refetch()}>Retry</Button></>} />;
+    return <Skeleton className={cn("rounded-lg", hasBase ? "h-[424px]" : "h-[150px]")} />;
   }
   return q.data.available || q.data.enabled ? <Card subject={subject} status={q.data} /> : null;
 }
@@ -56,7 +71,7 @@ function Card({ subject, status: s }: { subject: Subject; status: PitrStatus }) 
   const windowMs = draft.windowMs ?? s.windowMs;
   const destinationId = draft.destinationId ?? s.destinationId;
   const archive = s.enabled || !!timeline.data?.windows.length;
-  const shown = problem ?? (s.state === "attention" ? s.problem : null);
+  const shown = problem ?? s.problem;
 
   const run = (p: Promise<boolean>) => {
     setProblem(null);
@@ -91,24 +106,24 @@ function Card({ subject, status: s }: { subject: Subject; status: PitrStatus }) 
       </div>
       <div className="flex flex-col gap-0.5 text-xs text-pretty text-fg-muted">
         <p>{s.enabled ? <Kept s={s} now={now} /> : costText(s.estimate, windowMs)}</p>
-        {!s.enabled && <p>Restores {subject.name} to any second. Protection starts now; earlier moments can't be restored.</p>}
+        {!s.enabled && <p>Restores {subject.name} to any second. {archive ? "Turning it on starts a new archive; the moments on the band can still be restored." : "Protection starts now; earlier moments can't be restored."}</p>}
       </div>
       <Where windowMs={windowMs} destinationId={destinationId} disabled={busy.busy} onChange={(x) => void change(x)} />
       {s.warnings.map((w) => (
-        <p key={w} className="rounded-md bg-warning/10 px-2.5 py-1.5 text-xs text-pretty text-warning">
+        <p key={w} className="rounded-md bg-warning/10 px-2.5 py-1.5 text-xs text-pretty wrap-anywhere text-warning">
           {w}
         </p>
       ))}
       <AnimatePresence initial={false}>
         {shown && (
           <motion.div key="problem" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-            <ProblemCard problem={shown} className="m-px" />
+            <ProblemCard problem={shown} actions={<PitrHelp />} className="m-px" />
           </motion.div>
         )}
         {archive && (
           <motion.div key="band" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="-mx-3 overflow-hidden px-3">
             {timeline.isError && !timeline.data ? (
-              <ProblemCard problem={problemOf(timeline.error)} actions={<Button size="sm" onClick={() => timeline.refetch()}>Retry</Button>} />
+              <ProblemCard className="my-px" problem={problemOf(timeline.error)} actions={<><PitrHelp /><Button size="sm" onClick={() => timeline.refetch()}>Retry</Button></>} />
             ) : (
               <MomentPicker subject={subject} status={s} timeline={timeline.data} onRestore={(m) => openRestoreAt(subject.envId, subject, m)} />
             )}
@@ -136,6 +151,7 @@ const PRESETS = [1, 7, 14, 30].map((d) => d * DAY);
 function Where({ windowMs, destinationId, disabled, onChange }: { windowMs: number; destinationId: string; disabled: boolean; onChange(v: Pick<PitrInput, "windowMs" | "destinationId">): void }) {
   const dests = useDestinations().data ?? [];
   const [custom, setCustom] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
   const days = Number(custom);
   const bad = custom !== null && custom !== "" && !(days * DAY >= HOUR && days <= 366);
   const apply = () => {
@@ -144,42 +160,46 @@ function Where({ windowMs, destinationId, disabled, onChange }: { windowMs: numb
   };
   const windows = [...new Set([...PRESETS, windowMs])].sort((a, b) => a - b);
   return (
-    <div className="flex h-8 items-center gap-2 text-xs text-fg-subtle">
+    <div ref={box} className="flex h-8 items-center gap-2 text-xs text-fg-subtle">
       <span>Keep</span>
-      {custom === null ? (
+      <span className="relative">
+        {/* Stays under the field: a select that unmounts while its menu closes hands the focus to something else, which would blur and close the field at once. */}
         <Select
           aria-label="How far back it can be restored"
-          className="w-28"
+          className={cn("w-28", custom !== null && "invisible")}
           disabled={disabled}
           value={String(windowMs)}
-          onChange={(v) => (v === "custom" ? setCustom(String(windowMs / DAY)) : Number(v) !== windowMs && onChange({ windowMs: Number(v) }))}
+          onChange={(v) => (v === "custom" ? void requestAnimationFrame(() => requestAnimationFrame(() => setCustom(String(+(windowMs / DAY).toFixed(2))))) : Number(v) !== windowMs && onChange({ windowMs: Number(v) }))}
           items={[...windows.map((w) => ({ value: String(w), label: lengthText(w) })), { value: "custom", label: "Custom…" }]}
         />
-      ) : (
-        <span className="relative w-28">
-          <Input
-            // oxlint-disable-next-line jsx-a11y/no-autofocus -- it replaces the select that was just used
-            autoFocus
-            inputMode="decimal"
-            aria-label="Days to keep"
-            aria-invalid={bad || undefined}
-            title="Days, from 0.05 (about an hour) to 366. Enter saves, Escape cancels."
-            value={custom}
-            onChange={(e) => setCustom(e.target.value)}
-            onBlur={apply}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !bad) apply();
-              if (e.key === "Escape") {
-                e.preventDefault();
-                e.stopPropagation();
-                setCustom(null);
-              }
-            }}
-            className="pr-10"
-          />
-          <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">days</span>
-        </span>
-      )}
+        {custom !== null && (
+          <span className="absolute inset-0">
+            <Input
+              // oxlint-disable-next-line jsx-a11y/no-autofocus -- it replaces the select that was just used
+              autoFocus
+              inputMode="decimal"
+              aria-label="Days to keep"
+              aria-invalid={bad || undefined}
+              title="Days, from 0.05 (about an hour) to 366. Enter saves, Escape cancels."
+              value={custom}
+              onFocus={(e) => e.target.select()}
+              onChange={(e) => setCustom(e.target.value)}
+              onBlur={apply}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !bad) apply();
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setCustom(null);
+                }
+                if (e.key === "Enter" || e.key === "Escape") requestAnimationFrame(() => box.current?.querySelector("button")?.focus());
+              }}
+              className="pr-10"
+            />
+            <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2">days</span>
+          </span>
+        )}
+      </span>
       <span>on</span>
       <Select
         aria-label="Where the archive is kept"
@@ -195,13 +215,17 @@ function Where({ windowMs, destinationId, disabled, onChange }: { windowMs: numb
 }
 
 /** The band inside the restore wizard, for a database that has an archive. */
-export function WizardMoments({ subject, onRestore }: { subject: Subject; onRestore(m: Moment): void }) {
+export function WizardMoments({ subject, initial, onRestore }: { subject: Subject; initial?: Moment; onRestore(m: Moment): void }) {
   const s = usePitr(subject.envId, subject.resourceId, mayHave(subject)).data;
   const t = usePitrTimeline(subject.envId, subject.resourceId, !!s?.earliest).data;
+  const hasBase = useHasBase(subject);
+  // Known to have an archive: its place is kept, so the backups under it don't jump.
+  if (!t && hasBase && (!s || s.earliest)) return <Skeleton className="mb-4 h-[290px] rounded-lg" />;
   if (!s?.earliest || !t?.windows.length) return null;
   return (
-    <div className="mb-4 border-b border-line pb-3">
-      <MomentPicker subject={subject} status={s} timeline={t} onRestore={onRestore} />
+    // Clipped: marks and the playhead are moved by translated full-width layers.
+    <div className="-mx-3 mb-4 overflow-hidden border-b border-line px-3 pb-3">
+      <MomentPicker subject={subject} status={s} timeline={t} initial={initial} onRestore={onRestore} />
     </div>
   );
 }

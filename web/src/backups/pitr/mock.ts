@@ -2,7 +2,10 @@
 // is protected, with a gap two days ago and a live end that grows. Try: turn it
 // off and on again (it has a replication slot of its own, so the first time
 // asks: 428), take a base backup, restore to before the last console write.
+// Every other state: window.__kildMock.pitr("behind"), see SCENES below;
+// "protected" goes back.
 import { ApiError } from "@/api/api";
+import { queryClient } from "@/app/queryClient";
 import type { Result } from "@/data/types";
 import { jsonBytes } from "@/live/frames";
 import { createMockBackups } from "@/mock/backups";
@@ -26,6 +29,8 @@ interface Archive {
   gaps: PitrTimeline["gaps"];
   bases: PitrTimeline["bases"];
   marks: PitrTimeline["marks"];
+  /** A scene: what the server says about it, over what is worked out here. */
+  says?: Partial<Pick<PitrStatus, "state" | "problem" | "warnings" | "estimate" | "nextBaseAt">>;
 }
 
 const H = 3_600_000;
@@ -60,6 +65,56 @@ function seed(now: number): Archive {
   };
 }
 
+const ago = (now: number, from: number, to = 0) => ({ from: iso(now - from), to: iso(now - to) });
+
+/** States that need a broken destination, a sleeping database or a long wait. The texts are core/pitr's. */
+export const SCENES: Record<string, (now: number) => Archive> = {
+  protected: seed,
+  off: (now) => ({ ...seed(now), enabled: false, chainId: "", windows: [], gaps: [], bases: [] }),
+  ended: (now) => ({ ...seed(now), enabled: false, chainId: "", windows: [{ chainId: "chn_a", ...ago(now, 6 * D, 2 * D), live: false }], gaps: [] }),
+  starting: (now) => ({ ...seed(now), windows: [], gaps: [], bases: [], says: { state: "starting", nextBaseAt: null } }),
+  behind: (now) => ({
+    ...seed(now),
+    windows: [{ chainId: "chn_b", ...ago(now, 7 * D, 42 * 60_000), live: true }],
+    gaps: [],
+    says: {
+      state: "behind",
+      problem: { code: "destination", what: "The archive can't be written to offsite", why: "Get \"https://s3.eu-central-1.example.com/kild-backups-production/pitr/res_pg/chn_b/000000010000000A000000FF.lz4?x-id=PutObject\": dial tcp 203.0.113.17:443: connect: connection refused", fix: "Test the destination (`kild backup destinations test offsite`). Until it works again Postgres keeps the log, up to the limit." },
+    },
+  }),
+  asleep: (now) => ({ ...seed(now), windows: [{ chainId: "chn_b", ...ago(now, 5 * D, 9 * H), live: true }], gaps: [], says: { state: "asleep" } }),
+  stopped: (now) => ({ ...seed(now), windows: [{ chainId: "chn_b", ...ago(now, 5 * D, 9 * H), live: true }], gaps: [], says: { state: "stopped" } }),
+  attention: (now) => ({
+    ...seed(now),
+    chainId: "",
+    windows: [{ chainId: "chn_b", ...ago(now, 7 * D, 2 * H), live: false }],
+    gaps: [],
+    says: {
+      state: "attention",
+      nextBaseAt: null,
+      problem: { code: "replication_refused", what: "Postgres refuses replication connections", why: 'Its pg_hba.conf has no line for them: FATAL: no pg_hba.conf entry for replication connection from host "127.0.0.1", user "a_database_user_with_a_rather_long_name_for_production", no encryption.', fix: 'Add this line to the file that "SHOW hba_file;" names: `host replication a_database_user_with_a_rather_long_name_for_production 127.0.0.1/32 scram-sha-256`. Then run `SELECT pg_reload_conf();`' },
+      warnings: ["The archive ended, and its replication slot is still in the database, which keeps log for it. Kild removes it as soon as the database runs and lets Kild log in. By hand: SELECT pg_drop_replication_slot('kild_pitr_01jfa7x2v9c4e8w3n5q6t0r1ys');"],
+    },
+  }),
+  gaps: (now) => {
+    const at = [7 * D, 6 * D, 5.8 * D, 4 * D, 3 * D, 2.2 * D, 2 * D, 5 * H, 4 * H, 0];
+    const why: [string, string][] = [
+      ["slot_lost", "The destination was away for too long, so Postgres dropped the log it kept for the archive."],
+      ["clock_back", "The database's clock was set back, so the same moment would exist twice."],
+      ["objects_missing", "Parts of the archive are missing at the destination."],
+      ["turned_off", "Point-in-time recovery was turned off."],
+    ];
+    const windows = [0, 2, 4, 6, 8].map((i) => ({ chainId: `chn_${i}`, ...ago(now, at[i]!, at[i + 1]), live: i === 8 }));
+    return { ...seed(now), chainId: "chn_8", windows, gaps: why.map(([code, reason], i) => ({ from: windows[i]!.to, to: windows[i + 1]!.from, code, reason })) };
+  },
+  minutes: (now) => ({ ...seed(now), windows: [{ chainId: "chn_b", ...ago(now, 6 * 60_000), live: true }], gaps: [], bases: [{ backupId: "bkp_base1", chainId: "chn_b", at: iso(now - 6 * 60_000), pinned: false }] }),
+  year: (now) => ({ ...seed(now), windowMs: 366 * D, windows: [{ chainId: "chn_b", ...ago(now, 366 * D), live: true }], gaps: [], bases: Array.from({ length: 366 }, (_, i) => ({ backupId: `bkp_${i}`, chainId: "chn_b", at: iso(now - (366 - i) * D), pinned: i % 90 === 0 })) }),
+  pinned: (now) => {
+    const bases = [40, 21].map((n) => ({ backupId: `bkp_pin${n}`, chainId: `chn_${n}`, at: iso(now - n * D - 400), pinned: true }));
+    return { ...seed(now), enabled: false, chainId: "", gaps: [], bases, windows: bases.map((b) => ({ chainId: b.chainId, from: b.at, to: b.at, live: false })) };
+  },
+};
+
 export function mockPitr(): PitrApi {
   const server = mockServer();
   if (!server) throw new Error("The mock backend isn't running");
@@ -90,12 +145,12 @@ export function createMockPitr(server: MockServer): PitrApi {
   /** Moves the live end: a piece is archived every flush, two seconds late. */
   const grow = (a: Archive) => {
     const w = a.windows.find((x) => x.live);
-    if (w) w.to = iso(Math.max(Date.parse(w.to), Math.floor(Date.now() / FLUSH) * FLUSH - 2000));
+    if (w && !a.says?.state) w.to = iso(Math.max(Date.parse(w.to), Math.floor(Date.now() / FLUSH) * FLUSH - 2000));
     return a;
   };
   const live = (rid: string, a: Archive): LiveStatus => {
     const w = a.windows.find((x) => x.live);
-    return { resourceId: rid, state: !a.enabled ? "off" : w ? "protected" : "starting", chainId: a.chainId || undefined, coveredAt: w?.to ?? null, earliest: null, problem: null };
+    return { resourceId: rid, state: a.says?.state ?? (!a.enabled ? "off" : w ? "protected" : "starting"), chainId: a.chainId || undefined, coveredAt: w?.to ?? null, earliest: null, problem: a.says?.problem ?? null };
   };
   const status = (envId: string, rid: string): PitrStatus => {
     const a = grow(get(envId, rid));
@@ -117,6 +172,7 @@ export function createMockPitr(server: MockServer): PitrApi {
       estimate: pg ? { logPerDay: 1.2 * GB, baseBytes: 1.1 * GB, perDay: 2.3 * GB, total: 1.1 * GB * (windowMs / D + 2) + 1.2 * GB * (windowMs / D + 1) } : null,
       warnings: [],
       nextBaseAt: a.enabled && last ? iso(Date.parse(last.at) + D) : null,
+      ...a.says,
     };
   };
 
@@ -129,6 +185,18 @@ export function createMockPitr(server: MockServer): PitrApi {
     setTimeout(beat, 5000);
   };
   setTimeout(beat, 5000);
+
+  // oxlint-disable-next-line no-underscore-dangle -- the documented dev hook name
+  const hooks = typeof window === "undefined" ? undefined : window.__kildMock;
+  if (hooks)
+    hooks.pitr = (scene, envId = "env_staging", rid = "res_pg") => {
+      const make = SCENES[scene];
+      if (!make) throw new Error(`No such scene. There are: ${Object.keys(SCENES).join(", ")}`);
+      const a = (all()[`${envId}|${rid}`] = make(Date.now()));
+      server.persist();
+      emit(envId, "pitr.status", rid, live(rid, a), false);
+      void queryClient.invalidateQueries({ queryKey: ["backups"] });
+    };
 
   function takeBase(envId: string, rid: string): Backup {
     const list = holder.backups!.backups;
@@ -171,12 +239,13 @@ export function createMockPitr(server: MockServer): PitrApi {
         const a = (all()[`${envId}|${rid}`] ??= structuredClone(none));
         grow(a);
         const end = () => a.windows.forEach((w) => (w.live = false));
+        delete a.says;
         if (body.enabled) {
           if (engineOf(r) !== "postgres") throw fail(422, `${r.name} is not a Postgres database`, "Point-in-time recovery replays Postgres' write-ahead log; other engines have none that Kild can read.", "Use scheduled backups for it: they can run every hour (its Backups setting).", "not_postgres");
           if (server.headResource(rid)?.status?.state !== "active") throw fail(422, `${r.name} is not running`, "Kild checks the running database before it starts an archive.", "Deploy it, or wake it by connecting to it, then turn this on.", "not_running");
           if (body.windowMs && body.windowMs < H) throw fail(422, "That window is too short", "A window under an hour holds less than one base backup.", "Choose an hour or more.", "bad_window");
           if (!a.enabled && !a.accepted && !body.confirm)
-            throw new ApiError(428, "This database has replication slots of its own", 'To keep an outage from filling the disk, Kild sets max_slot_wal_keep_size, and Postgres applies that to every slot: replica_1. A replica that is away for longer than that has to be set up again. Repeat the request with "confirm": "yes", or set max_slot_wal_keep_size yourself first: Kild then leaves it alone.', "confirmation_required");
+            throw new ApiError(428, "This database has replication slots of its own", 'To keep an outage from filling the disk, Kild sets max_slot_wal_keep_size, and Postgres applies that to every slot: replica_1. A replica that is away for longer than that has to be set up again. If you set max_slot_wal_keep_size yourself first, Kild leaves it alone. Confirm to accept the limit.', "confirmation_required");
           const dest = body.destinationId || a.destinationId || "bdst_local";
           const fresh = !a.enabled || dest !== a.destinationId;
           if (fresh) end();

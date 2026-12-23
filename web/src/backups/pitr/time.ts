@@ -68,8 +68,12 @@ function fmt(tz: string, day: boolean) {
 export const clock = (t: number, tz: string) => fmt(tz, false).format(t);
 /** "Mon 21 Dec, 14:02:07" */
 export const stamp = (t: number, tz: string) => fmt(tz, true).format(t);
-/** The time alone today, with its day otherwise. */
-export const shortStamp = (t: number, tz: string, now: number) => (toWall(t, tz).slice(0, 10) === toWall(now, tz).slice(0, 10) ? clock(t, tz) : stamp(t, tz));
+/** The time alone today, with its day otherwise; with its offset in the hour that clocks going back repeat. */
+export function shortStamp(t: number, tz: string, now: number): string {
+  const wall = toWall(t, tz);
+  const s = wall.slice(0, 10) === toWall(now, tz).slice(0, 10) ? clock(t, tz) : stamp(t, tz);
+  return instantsOf(wall, tz)?.length === 2 ? `${s} ${offsetText(t, tz)}` : s;
+}
 
 /** "12 s ago", "4 min ago", "3 h ago", "2 days ago". */
 export function since(ms: number): string {

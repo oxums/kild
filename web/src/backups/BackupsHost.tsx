@@ -22,12 +22,13 @@ export function BackupsHost() {
   const restore = useLast(ui.restore);
   const logs = useLast(ui.logs);
   const review = useLast(ui.review);
+  // One boundary each: in a shared one the open sheet would vanish while the next screen's code loads, and come back over it for screen readers.
   return (
-    <Suspense fallback={null}>
-      {sheet && <BackupsSheet {...sheet} open={!!ui.sheet} />}
-      {restore && <RestoreWizard key={restore.seq} {...restore} open={!!ui.restore} onClose={() => setBackupsUi({ restore: null })} />}
-      {logs && <RunLogsDialog key={logs.backupId} {...logs} open={!!ui.logs} resourceId={sheet?.subject?.resourceId ?? ""} onClose={() => setBackupsUi({ logs: null })} />}
-      {review && <ReviewSheet envId={review} open={!!ui.review} onOpenChange={(o) => !o && setBackupsUi({ review: null })} />}
-    </Suspense>
+    <>
+      <Suspense fallback={null}>{sheet && <BackupsSheet {...sheet} open={!!ui.sheet} />}</Suspense>
+      <Suspense fallback={null}>{restore && <RestoreWizard key={restore.seq} {...restore} open={!!ui.restore} onClose={() => setBackupsUi({ restore: null })} />}</Suspense>
+      <Suspense fallback={null}>{logs && <RunLogsDialog key={logs.backupId} {...logs} open={!!ui.logs} resourceId={sheet?.subject?.resourceId ?? ""} onClose={() => setBackupsUi({ logs: null })} />}</Suspense>
+      <Suspense fallback={null}>{review && <ReviewSheet envId={review} open={!!ui.review} onOpenChange={(o) => !o && setBackupsUi({ review: null })} />}</Suspense>
+    </>
   );
 }

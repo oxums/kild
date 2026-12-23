@@ -25,7 +25,7 @@ import { backups } from "./api";
 import { backupable, counterpart, problemOf, restoreInput, restoreProgress, stepsOf, subjectOf, targetMismatch, tierChips, wizard, type Moment, type Subject, type WizardStep } from "./logic";
 import * as ops from "./ops";
 import { ProblemCard, RestoreTestBadge, StateDot, Stepper, TierChips } from "./parts";
-import { WizardMoments } from "./pitr/PitrSection";
+import { PitrHelp, WizardMoments } from "./pitr/PitrSection";
 import { Preview } from "./pitr/Preview";
 import { stamp } from "./pitr/time";
 import { putRestore, useRestores, useTimeline } from "./queries";
@@ -71,7 +71,7 @@ export function RestoreWizard({ envId, subject, backupId, moment, restoreId, ope
             {s.step === "backup" &&
               (subj ? (
                 <>
-                  <WizardMoments subject={subj} onRestore={(m) => dispatch({ type: "pickMoment", moment: m })} />
+                  <WizardMoments subject={subj} initial={s.moment} onRestore={(m) => dispatch({ type: "pickMoment", moment: m })} />
                   <PickBackup subject={subj} value={s.backupId} onPick={(id) => dispatch({ type: "pickBackup", id })} />
                 </>
               ) : (
@@ -165,7 +165,7 @@ function BackupChoice({ b, selected, onPick }: { b: Backup; selected: boolean; o
       type="button"
       onClick={onPick}
       className={cn(
-        "k-ring flex h-11 items-center gap-2.5 rounded-md px-2.5 text-left transition-[background-color,box-shadow,scale] duration-150 active:scale-[0.99]",
+        "k-ring flex h-11 shrink-0 items-center gap-2.5 rounded-md px-2.5 text-left transition-[background-color,box-shadow,scale] duration-150 active:scale-[0.99]",
         selected ? "bg-accent/10 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_45%,transparent)]" : "hover:bg-tint/[0.04]",
       )}
     >
@@ -173,7 +173,9 @@ function BackupChoice({ b, selected, onPick }: { b: Backup; selected: boolean; o
       <span className="w-36 shrink-0 font-mono text-xs text-fg tabular">{when.format(new Date(b.createdAt))}</span>
       <span className="min-w-0 flex-1 truncate text-xs text-fg-muted">{b.note || ago(b.createdAt)}</span>
       {b.pinned && <span className="text-2xs text-warning">pinned</span>}
-      <TierChips tiers={tierChips(b.tiers)} />
+      <span className="contents max-sm:hidden">
+        <TierChips tiers={tierChips(b.tiers)} />
+      </span>
       <RestoreTestBadge test={b.restoreTest} />
       <span className="w-14 text-right font-mono text-xs text-fg-muted tabular">{bytes(b.storedBytes)}</span>
       <span className="grid size-4 place-items-center">{selected && <Check size={14} className="text-accent" />}</span>
@@ -286,7 +288,7 @@ function PickTarget({
           </motion.div>
         )}
       </AnimatePresence>
-      {problem && <ProblemCard problem={problem} />}
+      {problem && <ProblemCard problem={problem} actions={moment && <PitrHelp />} />}
       <div className="flex justify-end gap-2 border-t border-line pt-3">
         <Button variant="primary" icon={ArchiveRestore} disabled={!resourceId || !!mismatch || !from} onClick={start}>
           {moment ? "Restore a copy to look at" : "Start restore"}
@@ -323,7 +325,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
   };
 
   return (
-    <div className={cn("grid", look ? "gap-4" : "grid-cols-[1fr_240px] gap-6")}>
+    <div className={cn("grid", look ? "grid-cols-[minmax(0,1fr)] gap-4" : "grid-cols-[minmax(0,1fr)] gap-6 sm:grid-cols-[minmax(0,1fr)_240px]")}>
       {look && <Preview restore={r} />}
       <div className={look ? "hidden" : "flex flex-col gap-4"}>
         {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a spring-animated bar */}
@@ -336,6 +338,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
             problem={r.error}
             actions={
               <>
+                {r.targetTime && <PitrHelp />}
                 <Button size="sm" variant="ghost" onClick={async () => (await ops.abortRestore(r)) && onClose()}>
                   Abort…
                 </Button>
@@ -349,7 +352,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
           />
         )}
       </div>
-      <div className={cn("flex flex-col gap-3 border-line", look ? "border-t pt-4" : "border-l pl-5")}>
+      <div className={cn("flex flex-col gap-3 border-line", look ? "border-t pt-4" : "max-sm:border-t max-sm:pt-4 sm:border-l sm:pl-5")}>
         <AnimatePresence mode="wait" initial={false}>
           {staged || r.state === "swapped" ? (
             <motion.div key="staged" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={bouncy} className="flex flex-col items-start gap-2">

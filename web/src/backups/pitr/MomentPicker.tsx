@@ -20,7 +20,7 @@ import { judge, quickPicks, settle, spansOf } from "./logic";
 import { bandMenu } from "./ops";
 import { instantsOf, offsetText, shortStamp, skippedEdges, stamp, toWall } from "./time";
 
-export function MomentPicker({ subject, status, timeline, onRestore, tz = localZone() }: { subject: Subject; status: PitrStatus; timeline: PitrTimeline | undefined; onRestore(m: Moment): void; tz?: string }) {
+export function MomentPicker({ subject, status, timeline, initial, onRestore, tz = localZone() }: { subject: Subject; status: PitrStatus; timeline: PitrTimeline | undefined; initial?: Moment; onRestore(m: Moment): void; tz?: string }) {
   const ids = useId();
   const tick = useNow(1000);
   const sec = Math.floor(tick / 1000) * 1000;
@@ -28,7 +28,7 @@ export function MomentPicker({ subject, status, timeline, onRestore, tz = localZ
   // While dragging, the present and the archive's end stand still under the pointer.
   const [frozen, setFrozen] = useState<typeof fresh | null>(null);
   const { now, spans } = frozen ?? fresh;
-  const [at, setAt] = useState<number | null>(null);
+  const [at, setAt] = useState(initial ? Date.parse(initial.targetTime) : null);
   // What was typed, while it is what counts: it may be a time that exists twice, or never.
   const [wall, setWall] = useState<string | null>(null);
   const spring = useSpring("snappy");
@@ -57,7 +57,7 @@ export function MomentPicker({ subject, status, timeline, onRestore, tz = localZ
     return bandMenu(subject, v?.ok ? v.moment : null, onRestore, status.enabled);
   };
 
-  // One line under the moment: what is wrong with it, or what to know about it, and what to press.
+  // Under the moment: what is wrong with it, or what to know about it, and what to press.
   let note = "";
   let offer: { t: number; label: string }[] = [];
   if (twice) {
@@ -124,9 +124,9 @@ export function MomentPicker({ subject, status, timeline, onRestore, tz = localZ
           </Fragment>
         ))}
       </fieldset>
-      <div className="flex min-h-24 flex-col gap-2 border-t border-line pt-2.5">
-        <div className="flex h-8 items-center gap-2">
-          <div className="min-w-0 flex-1 tabular" aria-live="polite">
+      <div className="flex min-h-29 flex-col gap-2 border-t max-sm:min-h-40 border-line pt-2.5">
+        <div className="flex min-h-8 flex-wrap items-center gap-2">
+          <div className="min-w-52 flex-1 tabular" aria-live="polite">
             {at === null ? (
               <p className="truncate text-xs text-fg-subtle">Click the band, pick a moment or type one.</p>
             ) : (
@@ -144,9 +144,9 @@ export function MomentPicker({ subject, status, timeline, onRestore, tz = localZ
         </div>
         <AnimatePresence mode="popLayout" initial={false}>
           {note && (
-            <motion.output key={twice ? "twice" : skipped ? "skipped" : "verdict"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex items-start gap-2">
-              <span className="min-w-0 flex-1 text-xs text-pretty text-fg-muted">{note}</span>
-              <span className="flex shrink-0 flex-wrap justify-end gap-1.5">
+            <motion.output key={twice ? "twice" : skipped ? "skipped" : "verdict"} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring} className="flex flex-col gap-2">
+              <span className="text-xs text-pretty text-fg-muted">{note}</span>
+              <span className="flex flex-wrap gap-1.5 empty:hidden">
                 {offer.map((x) => (
                   <Button
                     key={x.t}

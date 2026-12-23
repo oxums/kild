@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { instantsOf, lengthText, rfc3339, since, skippedEdges, toWall } from "./time";
+import { instantsOf, lengthText, rfc3339, since, skippedEdges, toWall, shortStamp } from "./time";
 
 const iso = (a: number[] | null) => a?.map((t) => new Date(t).toISOString().replace(".000", ""));
 
@@ -33,6 +33,13 @@ describe("wall time to instants", () => {
     expect(rfc3339(b!, "Europe/Rome")).toBe("2026-10-25T02:30:15+01:00");
     expect(rfc3339(b!, "America/St_Johns")).toBe("2026-10-24T23:00:15-02:30");
     expect(toWall(a!, "UTC")).toBe("2026-10-25T00:30:15");
+  });
+
+  it("short times name their offset in the hour that exists twice, only there", () => {
+    const at = (iso: string) => shortStamp(Date.parse(iso), "Europe/Rome", Date.parse("2026-10-25T14:00:00Z"));
+    expect(at("2026-10-25T00:30:15Z")).toBe("02:30:15 +02:00");
+    expect(at("2026-10-25T01:30:15Z")).toBe("02:30:15 +01:00");
+    expect(at("2026-10-25T02:30:15Z")).toBe("03:30:15");
   });
 
   it("words", () => {

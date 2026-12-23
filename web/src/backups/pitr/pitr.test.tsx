@@ -86,6 +86,26 @@ describe("turning it on", () => {
   });
 });
 
+it("says the problem in full, with the guide, while the archive is only behind", async () => {
+  const problem = { code: "destination", what: "The archive can't be written", why: "Connection refused.", fix: "Test the destination." };
+  setPitrApi({ status: async () => status({ state: "behind", problem }), timeline: async () => timeline } as unknown as PitrApi);
+  await show(<PitrSection subject={subject} />);
+  await settled();
+  expect(el.textContent).toContain("Connection refused.");
+  expect(el.querySelector('a[href*="point-in-time-recovery"]')?.getAttribute("href")).toContain("#troubleshooting");
+});
+
+it("explains a mark inside a gap instead of moving past what happened", async () => {
+  const gap = { from: "2026-11-01T00:00:00Z", to: "2026-11-02T00:00:00Z", code: "slot_lost", reason: "The log was dropped." };
+  const t: PitrTimeline = { ...timeline, windows: [{ ...timeline.windows[0]!, to: gap.from, live: false }, { chainId: "a", from: gap.to, to: "2026-12-01T00:00:00Z", live: true }], gaps: [gap], marks: [{ at: "2026-11-01T23:00:00Z", kind: "write", text: "Changed data", detail: "" }] };
+  vi.useFakeTimers({ now: Date.parse("2026-11-03T00:00:00Z"), toFake: ["Date"] });
+  await show(<MomentPicker subject={subject} status={status({ coveredAt: "2026-11-03T00:00:00Z" })} timeline={t} onRestore={() => {}} tz="UTC" />);
+  await act(async () => el.querySelector<HTMLElement>('[aria-label^="Just before"]')!.click());
+  expect(el.textContent).toContain("The log was dropped.");
+  expect(button("Restore to this moment").disabled).toBe(true);
+  vi.useRealTimers();
+});
+
 it("says that a replication slot is left, also while it is off", async () => {
   setPitrApi({ status: async () => status({ enabled: false, state: "off", warnings: ["Its slot is still in the database."] }), timeline: async () => timeline } as unknown as PitrApi);
   await show(<PitrSection subject={subject} />);

@@ -41,7 +41,7 @@ export function Preview({ restore: r }: { restore: Restore }) {
         />
         <span className="min-w-0 flex-1 truncate text-xs text-fg-subtle tabular">
           {r.targetTime && `${r.targetResourceName} as it was at ${stamp(Date.parse(r.targetTime), tz)}. `}
-          {running && `The copy runs until ${shortStamp(until, tz, now).replace(/:\d\d$/, "")}.`}
+          {running && `The copy runs until ${shortStamp(until, tz, now).replace(/:\d\d(?= |$)/, "")}.`}
         </span>
       </div>
       <div className="h-[340px]">

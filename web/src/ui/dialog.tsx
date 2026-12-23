@@ -54,7 +54,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         >
           <Header title={title} description={description} />
           {children && <div className="min-h-0 overflow-y-auto px-5 pt-3 pb-4 text-[13px]">{children}</div>}
-          {footer && <div className="flex items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
+          {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
           {!children && !footer && <div className="h-4" />}
         </Base.Popup>
       </Base.Portal>
@@ -80,7 +80,7 @@ export function Sheet({ open, onOpenChange, side = "right", title, description, 
         >
           <Header title={title} description={description} />
           <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-4 text-[13px]">{children}</div>
-          {footer && <div className="flex items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
+          {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
         </Base.Popup>
       </Base.Portal>
     </Base.Root>

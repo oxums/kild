@@ -16,12 +16,14 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Tip } from "@/ui/tooltip";
 import type { PitrStatus, PitrTimeline } from "./api";
-import { beforeMark, gapText, keyMove, lastOf, settle, type Span } from "./logic";
+import { beforeMark, firstOf, gapText, keyMove, lastOf, settle, thin, type Span } from "./logic";
 import { lengthText, offsetText, shortStamp, since, stamp } from "./time";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 type Zoom = "all" | "day" | "hour";
+/** More base backups than this in view would run into each other. */
+const MAX_TICKS = 60;
 
 const hatch = "repeating-linear-gradient(135deg, color-mix(in oklab, var(--color-warning) 70%, transparent) 0 3px, color-mix(in oklab, var(--color-warning) 14%, transparent) 3px 8px)";
 
@@ -54,11 +56,16 @@ export function Band({
 }) {
   const snappy = useSpring("snappy");
   const spring = held ? { duration: 0 } : snappy;
-  const [zoom, setZoom] = useState<Zoom>("all");
+  const [chosen, setZoom] = useState<Zoom | null>(null);
   // The middle of the view; null follows the present.
   const [center, setCenter] = useState<number | null>(null);
   const track = useRef<HTMLDivElement>(null);
 
+  const first = firstOf(spans);
+  const newest = lastOf(spans);
+  // Until one is chosen: the closest that shows the whole archive, so one of a few minutes isn't a sliver.
+  const age = first === null ? Infinity : now - first;
+  const zoom = chosen ?? (age <= HOUR ? "hour" : age <= DAY && status.windowMs > DAY ? "day" : "all");
   const width = zoom === "hour" ? HOUR : zoom === "day" ? DAY : Math.max(DAY, status.windowMs);
   // The present moves in steps far smaller than a pixel, not on every tick.
   const grain = Math.max(1000, Math.floor(width / 2_000_000) * 1000);
@@ -67,12 +74,12 @@ export function Band({
     const b = c === null ? end : Math.min(end, Math.floor((c + width / 2) / 1000) * 1000);
     return [b - width, b];
   };
-  const [a, b] = view(center);
+  // An archive that ended before the view is shown where it ended.
+  const [a, b] = view(center ?? (newest !== null && newest < end - width ? newest : null));
   const pct = (t: number) => Math.min(100, Math.max(0, ((t - a) / width) * 100));
   const inView = (t: number) => t >= a && t <= b;
   const clip = (from: number, to: number) => `inset(0% ${100 - pct(to)}% 0% ${pct(from)}%)`;
 
-  const newest = lastOf(spans);
   const at = value ?? newest ?? b;
   const pick = (t: number | null) => t !== null && onPick(t);
   // Typed or picked outside the view, or left behind by the present: show it.
@@ -97,7 +104,7 @@ export function Band({
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- right-click; the same menu is behind the card's More button and Shift+F10 on the slider
     <div onContextMenu={onContextMenu} className="flex flex-col gap-1">
       <div className="flex h-7 items-center gap-2">
-        <LiveEdge status={status} newest={newest} now={now} tz={tz} />
+        <LiveEdge status={status} newest={timeline ? newest : undefined} now={now} tz={tz} />
         <Segmented<Zoom> size="sm" aria-label="Zoom" value={zoom} onChange={setView} items={zooms} />
       </div>
       <Slider.Root
@@ -131,7 +138,7 @@ export function Band({
                       tabIndex={-1}
                       aria-label={`Just before: ${m.text}, ${stamp(t, tz)}`}
                       onPointerDown={(e) => e.stopPropagation()}
-                      onClick={() => pick(settle(beforeMark(m.at), spans))}
+                      onClick={() => onPick(beforeMark(m.at))}
                       className="group pointer-events-auto absolute top-0 left-0 grid size-3.5 -translate-x-1/2 place-items-center"
                     >
                       <span className={cn("size-1.5 rounded-full transition-[scale] duration-150 ease-out group-hover:scale-150 group-active:scale-125", m.kind === "deployment" ? "bg-accent" : "bg-ram")} />
@@ -153,16 +160,13 @@ export function Band({
                   <motion.div data-gap role="img" aria-label={gapText(g, tz, now)} className="absolute inset-0" style={{ backgroundImage: hatch }} initial={false} animate={{ clipPath: clip(Date.parse(g.from), Date.parse(g.to)) }} transition={spring} />
                 </Tip>
               ))}
-              {timeline?.bases.map(
-                (x) =>
-                  inView(Date.parse(x.at)) && (
-                    <motion.div key={x.backupId} className="pointer-events-none absolute inset-0" initial={false} animate={{ x: `${pct(Date.parse(x.at))}%` }} transition={spring}>
-                      <Tip content={`Base backup, ${shortStamp(Date.parse(x.at), tz, now)}${x.pinned ? ", pinned" : ""}`}>
-                        <span className={cn("pointer-events-auto absolute bottom-0 left-0 h-2.5 w-1 rounded-t-[1px]", x.pinned ? "bg-warning" : "bg-fg/60")} />
-                      </Tip>
-                    </motion.div>
-                  ),
-              )}
+              {thin(timeline?.bases.filter((x) => inView(Date.parse(x.at))) ?? [], MAX_TICKS).map((x) => (
+                <motion.div key={x.backupId} className="pointer-events-none absolute inset-0" initial={false} animate={{ x: `${pct(Date.parse(x.at))}%` }} transition={spring}>
+                  <Tip content={`Base backup, ${shortStamp(Date.parse(x.at), tz, now)}${x.pinned ? ", pinned" : ""}`}>
+                    <span className={cn("pointer-events-auto absolute bottom-0 left-0 h-2.5 w-1 rounded-t-[1px]", x.pinned ? "bg-warning" : "bg-fg/60")} />
+                  </Tip>
+                </motion.div>
+              ))}
             </div>
             {newest !== null && status.state === "protected" && inView(newest) && (
               <motion.span className="pointer-events-none absolute inset-0" aria-hidden initial={false} animate={{ x: `${pct(newest)}%` }} transition={spring}>
@@ -204,8 +208,8 @@ export function Band({
   );
 }
 
-/** "Up to 14:32:07, 12 s ago", ticking. */
-function LiveEdge({ status, newest, now, tz }: { status: PitrStatus; newest: number | null; now: number; tz: string }) {
+/** "Up to 14:32:07, 12 s ago", ticking. newest is undefined until the archive is loaded. */
+function LiveEdge({ status, newest, now, tz }: { status: PitrStatus; newest: number | null | undefined; now: number; tz: string }) {
   const covered = status.coveredAt ? Math.min(now, Date.parse(status.coveredAt)) : null;
   const text =
     covered === null || newest === null

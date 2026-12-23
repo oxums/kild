@@ -20,7 +20,7 @@ export const cachedPitr = (s: Subject) => queryClient.getQueryData<PitrStatus>(p
 type Track = (request: Promise<unknown>) => unknown;
 
 /** Turns the archive on or off, or changes it. False when the person said no; throws what the server refused. track gets each request, not the time a question is open. */
-export async function savePitr(s: Subject, body: PitrInput, track?: Track): Promise<boolean> {
+export async function savePitr(s: Subject, input: PitrInput, track?: Track): Promise<boolean> {
   const put = (b: PitrInput) => {
     const p = pitrApi.put(s.envId, s.resourceId, b);
     track?.(p);
@@ -28,11 +28,11 @@ export async function savePitr(s: Subject, body: PitrInput, track?: Track): Prom
   };
   let v: PitrStatus;
   try {
-    v = await put(body);
+    v = await put(input);
   } catch (err) {
     if (!(err instanceof ApiError && err.status === 428 && err.code === "confirmation_required")) throw err;
     if (!(await confirm({ title: err.message, body: err.detail, confirmLabel: "Turn on anyway" }))) return false;
-    v = await put({ ...body, confirm: "yes" });
+    v = await put({ ...input, confirm: "yes" });
   }
   // The answer to a change is not measured: keep the estimate that was.
   queryClient.setQueryData<PitrStatus>(pk.status(s.envId, s.resourceId), (old) => ({ ...v, estimate: v.estimate ?? old?.estimate ?? null }));

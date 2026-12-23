@@ -121,6 +121,9 @@ function seed(server: MockServer): State {
     });
   }
   add("res_pg", "env_staging", now - 3 * H, { trigger: "manual", note: "bad key: made before the key rotation", keyId: "k_2024", tiers: ["last"] });
+  // The base backups of its archive (src/backups/pitr/mock.ts seed()).
+  for (const [n, at] of [7, 6, 5, 4, 3].map((n) => [n, now - n * D]).concat([[2, now - 2 * D + 2 * H], [1, now - D + 2 * H]]) as [number, number][])
+    add("res_pg", "env_staging", at, { id: `bkp_base${n}`, method: "base", trigger: "manual", pinned: n === 6, meta: { chain: n > 2 ? "chn_a" : "chn_b", end_time: iso(at) } });
   for (let i = 0; i < 5; i++) add("res_redis", "env_prod", day3(i + 1), { tiers: ["daily", ...(i < 3 ? ["last"] : [])], destinationId: "bdst_offsite" });
   add("vol_redis", "env_prod", day3(2), { method: "archive", engine: "", trigger: "manual", tiers: ["last"] });
   s.backups.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
@@ -340,7 +343,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
       if (!r?.steps || r.state === "aborted" || r.state === "failed") return;
       const now = iso(Date.now());
       const prev = r.steps[i - 1];
-      if (prev?.state === "running") Object.assign(prev, { state: "done", finishedAt: now, message: STEP_DONE[prev.name] ?? "" });
+      if (prev?.state === "running") Object.assign(prev, { state: "done", finishedAt: now, message: r.targetTime && prev.name === "cleanup" ? "The copy keeps running so you can look at it." : (STEP_DONE[prev.name] ?? "") });
       const step = r.steps[i];
       if (!step) {
         r.state = "ready";

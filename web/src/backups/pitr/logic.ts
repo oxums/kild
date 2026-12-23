@@ -111,6 +111,12 @@ export function quickPicks(t: PitrTimeline | undefined, spans: readonly Span[], 
   });
 }
 
+/** At most max things, evenly thinned out; pinned ones always stay, and the newest does. */
+export function thin<T extends { pinned: boolean }>(xs: readonly T[], max: number): T[] {
+  const every = Math.ceil(xs.length / max);
+  return xs.filter((x, i) => x.pinned || (xs.length - 1 - i) % every === 0);
+}
+
 /** One second before an event. */
 export const beforeMark = (at: string) => floorSec(Date.parse(at)) - SECOND;
 

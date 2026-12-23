@@ -326,7 +326,7 @@ func (t *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if t.p.draining.Load() {
 		return nil, errDraining
 	}
-	r = r.Clone(r.Context())
+	r = whole(r.Clone(r.Context()))
 	r.Header.Set("Authorization", t.auth)
 	t.p.inflight.Add(1)
 	resp, err := t.next.RoundTrip(r)

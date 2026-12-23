@@ -55,6 +55,7 @@ func Dial(socket, tokenFile string) (*Client, error) {
 // Over is a client of the agent behind hc: the local socket's, or a node's
 // connection (core/nodes), which needs no token.
 func Over(hc connect.HTTPClient) *Client {
+	hc = component.Whole(hc)
 	return &Client{Agent: agentv1connect.NewAgentServiceClient(hc, base), HTTP: hc}
 }
 

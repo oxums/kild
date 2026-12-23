@@ -56,6 +56,19 @@ func notUpgrade(r *store.Restore) error {
 	return fmt.Errorf("%w: %s is a Postgres upgrade, not a restore; use kild db upgrade %s (Settings, Image)", store.ErrConflict, r.ID, r.TargetResourceName)
 }
 
+// upgradedAt is when the last upgrade of a restore's target, or the way back
+// from one, was done. Rehearsals and what failed changed nothing.
+func upgradedAt(ctx context.Context, ops store.Ops, r *store.Restore) (at time.Time, err error) {
+	err = eachRestore(ctx, ops, store.RestoreFilter{EnvironmentID: r.TargetEnvironmentID, Purpose: PurposeUpgrade, States: []string{store.RestoreSwapped}}, func(o *store.Restore) {
+		for _, s := range o.Steps { // not UpdatedAt, which moves when the old volume is deleted
+			if o.TargetResourceID == r.TargetResourceID && s.FinishedAt != nil && s.FinishedAt.After(at) {
+				at = *s.FinishedAt
+			}
+		}
+	})
+	return at, err
+}
+
 // Logf writes into a run's log (GET /v1/restores/{id}/logs).
 func (s *Service) Logf(id string) func(string, ...any) {
 	return func(f string, a ...any) { s.logs.Printf(id, f, a...) }

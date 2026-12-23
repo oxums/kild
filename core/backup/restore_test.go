@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -743,4 +744,33 @@ func mustServing(t *testing.T, r *rig, envID string) *domain.Deployment {
 	serving, err := r.st.ServingDeployments(r.ctx, envID)
 	must(t, err)
 	return serving[r.dbID]
+}
+
+// A restore that began before the target got another major version holds files
+// the new one does not start with, however long ago it became ready.
+func TestSwapAfterUpgrade(t *testing.T) {
+	r := newRig(t)
+	b := r.backup()
+	up := func(state string, at time.Time) *store.Restore {
+		return &store.Restore{ID: domain.NewID("rst"), Purpose: PurposeUpgrade, SourceEnvironmentID: r.staging.ID, SourceResourceID: r.dbID, TargetEnvironmentID: r.staging.ID, TargetResourceID: r.dbID,
+			TargetResourceName: "db", State: state, Steps: []store.RestoreStep{{Name: "switch", State: store.StepDone, FinishedAt: &at}}}
+	}
+	must(t, r.st.Tx(r.ctx, func(tx store.Tx) error {
+		return tx.CreateRestore(r.ctx, up(store.RestoreSwapped, time.Now().Add(-time.Minute)))
+	}))
+	rs, err := r.svc.StartRestore(r.ctx, RestoreRequest{BackupID: b.ID, TargetEnvironmentID: r.staging.ID})
+	must(t, err)
+	must(t, r.svc.RunRestore(r.ctx, rs))
+	late, failed := up(store.RestoreSwapped, time.Now().Add(time.Second)), up(store.RestoreFailed, time.Now().Add(time.Second))
+	must(t, r.st.Tx(r.ctx, func(tx store.Tx) error {
+		return errors.Join(tx.CreateRestore(r.ctx, failed), tx.CreateRestore(r.ctx, late))
+	}))
+	var p *Problem
+	if _, err := r.svc.Swap(r.ctx, rs.ID, "db", "usr_test"); !errors.As(err, &p) || p.Code != "upgraded_meanwhile" {
+		t.Fatalf("it is swapped in all the same: %v", err)
+	}
+	late.State = store.RestoreFailed
+	must(t, r.st.Tx(r.ctx, func(tx store.Tx) error { return tx.UpdateRestore(r.ctx, late) }))
+	_, err = r.svc.Swap(r.ctx, rs.ID, "db", "usr_test")
+	must(t, err)
 }

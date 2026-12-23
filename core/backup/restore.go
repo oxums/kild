@@ -1000,6 +1000,12 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 		} else if cur.PreviewUntil != nil {
 			return fmt.Errorf("%w: someone started the restored copy of %s again; swap it once more", store.ErrConflict, id)
 		}
+		if at, err := upgradedAt(ctx, tx, r); err != nil {
+			return err
+		} else if at.After(r.CreatedAt) {
+			return problemf("upgraded_meanwhile", tres.Name+" got another Postgres version after this restore began", "The restored copy has the files of the version before, and the version that runs now does not start with them.",
+				"Abort it (kild backup restores abort "+r.ID+") and start the restore again: Kild then prepares the copy for the version that runs.", nil)
+		}
 		if tres.InHA(domain.HADatabase) { // every member has to start again from this data (core/pgha)
 			if s.o.SwapGroup == nil || w.SwapImage != "" {
 				return problemf("group_image", tres.Name+" is a high-availability group on another Postgres version", "This backup only starts with "+firstOf(w.SwapImage, "its own image")+", and every member of the group runs the group's image.",

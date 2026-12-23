@@ -534,7 +534,7 @@ function CheckBar({ check, dirty, fn, busy, compiled }: { check: Check; dirty: b
       <span className="grid size-3 place-items-center" aria-hidden>
         {check.state === "checking" ? <SpinnerFill size={11} /> : errs.length ? <CircleAlert size={12} className="text-danger" /> : <Braces size={12} className="text-fg-faint" />}
       </span>
-      <Tip content={all.length > 1 ? all.join("\n") : undefined}>
+      <Tip content={all.length ? all.join("\n") : undefined}>
         <span className={cn("min-w-0 flex-1 truncate", tone)}>{text}</span>
       </Tip>
       {all.length > 1 && <span className="shrink-0 text-fg-subtle tabular">{all.length} problems</span>}

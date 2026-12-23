@@ -18,7 +18,7 @@ import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { devboxesApi, type Devbox } from "./api";
-import { busy, can } from "./logic";
+import { busy, can, portHint } from "./logic";
 import { dropDevbox, putDevbox, qks } from "./queries";
 
 export type Me = { id: string; manager: boolean };
@@ -32,22 +32,23 @@ export async function openEditor(b: Devbox) {
   const w = window.open("", "_blank");
   if (w) w.opener = null;
   try {
-    let url = b.ports?.find((p) => p.editor)?.openUrl;
-    if (!url) url = (await devboxesApi.get(b.id)).devbox.ports?.find((p) => p.editor)?.openUrl;
-    if (!url) throw new Error("Its editor has no address yet. Wait until its setup log says the editor started, or Rebuild it if setup failed.");
-    if (w) w.location.href = url;
-    else window.open(url, "_blank", "noopener");
+    let ed = b.ports?.find((p) => p.editor);
+    // The copy here may be a while old: ask again before saying the editor is not there.
+    if (!ed?.openUrl || ed.state !== "ready") ed = (await devboxesApi.get(b.id)).devbox.ports?.find((p) => p.editor);
+    if (!ed?.openUrl) throw new Error("Its editor has no address yet. Wait until its setup log says the editor started, or Rebuild it if setup failed.");
+    if (ed.state === "not_listening") throw new Error(ed.message || portHint(ed.state, ed.port));
+    if (w) w.location.href = ed.openUrl;
+    else window.open(ed.openUrl, "_blank", "noopener");
   } catch (e) {
     w?.close();
     toast({ title: `Couldn't open ${b.name}'s editor`, description: errText(e), tone: "danger" });
   }
 }
 
-/** Copies the gateway's ssh command for its sandbox (GET /v1/ssh?resourceId=). */
+/** Copies the gateway's ssh command for it (GET /v1/ssh?resourceId=). Its own id, not its sandbox's: a rebuild keeps it. */
 export async function copySsh(b: Devbox) {
-  if (!b.sandboxId) return;
   try {
-    const info = await shellApi.ssh(b.sandboxId);
+    const info = await shellApi.ssh(b.id);
     if (!info.command) {
       toast({
         title: "No SSH command",
@@ -95,12 +96,17 @@ export async function stopDevbox(b: Devbox, me: Me) {
 
 export async function rebuildDevbox(b: Devbox) {
   const failed = b.state === "setup_failed" || b.state === "failed";
-  if (!failed) {
+  // Without a volume its files are only in the sandbox a rebuild replaces.
+  const lost = !b.volumeDriver;
+  if (!failed || lost) {
     const ok = await confirm({
-      title: `Rebuild ${b.name}?`,
-      body: "It is set up again from its devcontainer.json in a new sandbox. Files under /workspaces stay; running processes, open terminals and anything installed outside /workspaces are gone.",
+      title: lost ? `Rebuild ${b.name} and lose its files?` : `Rebuild ${b.name}?`,
+      body: lost
+        ? `Its environment has no volume driver, so its files are only in its sandbox, and a rebuild makes a new one. Everything not pushed to ${b.repository} is lost. To keep files from the next dev box on, add a volume driver in Settings → Components.`
+        : "It is set up again from its devcontainer.json in a new sandbox. Files under /workspaces stay; running processes, open terminals and anything installed outside /workspaces are gone.",
       confirmLabel: "Rebuild",
       danger: true,
+      hold: lost,
     });
     if (!ok) return;
   }
@@ -172,12 +178,12 @@ export function devboxMenu(b: Devbox, me: Me, openShell: () => void, onGone?: ()
     { kind: "item", label: "Open in browser IDE", icon: Code2, shortcut: ["o"], disabled: c.open, onSelect: () => void openEditor(b) },
     { kind: "item", label: "Open shell", icon: SquareTerminal, shortcut: ["t"], disabled: c.shell, onSelect: openShell },
     { kind: "item", label: "Copy SSH command", icon: Copy, disabled: c.ssh, onSelect: () => void copySsh(b) },
-    { kind: "item", label: "SSH, VS Code and JetBrains…", icon: KeyRound, disabled: c.ssh, onSelect: () => b.sandboxId && openSandboxSsh(b.sandboxId) },
+    { kind: "item", label: "SSH, VS Code and JetBrains…", icon: KeyRound, disabled: c.ssh, onSelect: () => openSandboxSsh(b.id) },
     { kind: "separator" },
     b.state === "stopped"
       ? { kind: "item", label: "Start", icon: Play, shortcut: ["s"], disabled: c.start, onSelect: () => void startDevbox(b).catch(swallow) }
       : { kind: "item", label: "Stop", icon: Square, shortcut: ["s"], disabled: c.stop, onSelect: () => void stopDevbox(b, me).catch(swallow) },
-    { kind: "item", label: b.state === "setup_failed" || b.state === "failed" ? "Retry setup" : "Rebuild…", icon: Hammer, shortcut: ["r"], disabled: c.rebuild, onSelect: () => void rebuildDevbox(b).catch(swallow) },
+    { kind: "item", label: (b.state === "setup_failed" || b.state === "failed") && b.volumeDriver ? "Retry setup" : "Rebuild…", icon: Hammer, shortcut: ["r"], disabled: c.rebuild, onSelect: () => void rebuildDevbox(b).catch(swallow) },
     { kind: "separator" },
     { kind: "item", label: "Copy repository", icon: Copy, onSelect: () => copy(b.branch ? `${b.repository}@${b.branch}` : b.repository, "Repository") },
     { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(b.id, "Dev box ID") },

@@ -14,6 +14,7 @@ import { useSpring } from "@/lib/motion";
 import { copy } from "@/sandboxes/actions";
 import { BackendMessage } from "@/sandboxes/BackendMessage";
 import { SandboxTerminal } from "@/sandboxes/SandboxTerminal";
+import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
@@ -23,12 +24,12 @@ import { Skeleton } from "@/ui/skeleton";
 import { SpinnerScan } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import type { Devbox, DevboxGitPush, DevboxPort, Devcontainer } from "./api";
 import { fixedByToken, pushBanner } from "./gitcreds";
 import { devboxMenu, openEditor, rebuildDevbox, startDevbox, stopDevbox, type Me } from "./actions";
 import type { Pane } from "./DevboxesPage";
-import { IdleLine, StateMark } from "./parts";
+import { IdleLine, LogLines, StateMark } from "./parts";
 import { busy, can, cutOff, portHint, portStateText, stateLabel, stateTone, stepLabel, type PortState } from "./logic";
 import { useDevbox } from "./queries";
 
@@ -40,45 +41,51 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b
   const b = q.data ? { ...listed, ports: q.data.devbox.ports, config: q.data.devbox.config ?? listed.config } : listed;
   const c = can(b, me);
   const fallback = useSetting("ui.devboxes.default_pane");
-  const tab: Pane = pane ?? (fallback === "shell" && !c.shell ? "shell" : "overview");
+  const tab: Pane = pane ?? (fallback === "shell" && b.state === "running" && !c.shell ? "shell" : "overview");
   const failed = b.state === "setup_failed" || b.state === "failed";
   const step = busy(b.state) ? stepLabel(b.step) : "";
   return (
     <>
-      <header className="flex items-center gap-3 border-b border-line px-4 py-3">
+      {/* Narrow: the title keeps its room and the buttons wrap under it. */}
+      <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-4 py-3">
         <StateMark b={b} />
-        <div className="min-w-0 flex-1">
-          <h2 className="truncate font-display text-[15px] font-semibold">{b.name}</h2>
-          <p className="flex min-w-0 items-center gap-1 truncate text-2xs text-fg-subtle">
-            <span className={toneText[stateTone(b.state)]}>{stateLabel[b.state]}</span>
-            {step && <span className="truncate">· {step}</span>}
+        <div className="min-w-0 flex-1 basis-56">
+          <Truncated as="div" className="font-display text-[15px] font-semibold">
+            <h2 className="contents">{b.name}</h2>
+          </Truncated>
+          <p className="flex min-w-0 items-center gap-1 text-2xs text-fg-subtle">
+            <span className={cn("shrink-0", toneText[stateTone(b.state)])}>{stateLabel[b.state]}</span>
+            {step && <span className="shrink-0">· {step}</span>}
             {b.state === "running" && (
               <>
                 <span>·</span>
-                <IdleLine b={b} />
+                <IdleLine b={b} className="shrink-0" />
               </>
             )}
             <span>·</span>
-            <span className="truncate font-mono">
+            <Truncated className="min-w-0 font-mono">
               {b.repository}
               {b.branch && `@${b.branch}`}
-            </span>
-            <span className="shrink-0 tabular-nums">
-              · {cores(b.cpu)} CPU · {bytes(b.memoryBytes)} · {bytes(b.diskBytes)} disk
-              {b.nodeName && ` · on ${b.nodeName}`}
-            </span>
+            </Truncated>
           </p>
         </div>
-        <Button size="sm" variant={c.open ? "secondary" : "primary"} icon={Code2} disabled={!!c.open} title={c.open || "Open its browser editor in a new tab (O)"} onClick={() => openEditor(b)}>
-          Open in browser IDE
-        </Button>
-        <IconButton label={c.shell || "Open shell (T)"} size="icon-sm" icon={SquareTerminal} disabled={!!c.shell} onClick={() => onPane("shell")} />
-        {b.state === "stopped" ? (
-          <IconButton label={c.start || "Start (S)"} size="icon-sm" icon={Play} disabled={!!c.start} onClick={() => startDevbox(b).catch(swallow)} />
-        ) : (
-          <IconButton label={c.stop || "Stop (S)"} size="icon-sm" icon={Square} disabled={!!c.stop} onClick={() => stopDevbox(b, me).catch(swallow)} />
-        )}
-        <DropdownMenu align="end" entries={devboxMenu(b, me, () => onPane("shell"), onGone)} trigger={<IconButton label="More" size="icon-sm" icon={MoreHorizontal} />} />
+        <div className="flex items-center gap-3">
+          <Tip content={c.open || "Open its browser editor in a new tab"} shortcut={c.open ? undefined : ["o"]}>
+            {/* The span takes the hover: a disabled button has no tooltip of its own. */}
+            <span className="inline-flex">
+              <Button size="sm" variant={c.open ? "secondary" : "primary"} icon={Code2} disabled={!!c.open} onClick={() => openEditor(b)}>
+                Open in browser IDE
+              </Button>
+            </span>
+          </Tip>
+          <IconButton label={c.shell || "Open shell (T)"} size="icon-sm" icon={SquareTerminal} disabled={!!c.shell} onClick={() => onPane("shell")} />
+          {b.state === "stopped" ? (
+            <IconButton label={c.start || "Start (S)"} size="icon-sm" icon={Play} disabled={!!c.start} onClick={() => startDevbox(b).catch(swallow)} />
+          ) : (
+            <IconButton label={c.stop || "Stop (S)"} size="icon-sm" icon={Square} disabled={!!c.stop} onClick={() => stopDevbox(b, me).catch(swallow)} />
+          )}
+          <DropdownMenu align="end" entries={devboxMenu(b, me, () => onPane("shell"), onGone)} trigger={<IconButton label="More" size="icon-sm" icon={MoreHorizontal} />} />
+        </div>
       </header>
 
       <Banners b={b} me={me} failed={failed} retry={c.rebuild} git={b.state === "running" ? q.data?.git : undefined} onGit={onGit} />
@@ -115,7 +122,7 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           <Log lines={q.data?.log} fetching={q.isFetching} error={q.error} onRetry={() => void q.refetch()} />
           <Ports ports={b.ports ?? []} owner={b.ownerId === me.id} running={b.state === "running"} />
-          <Container config={b.config} folder={b.folder} image={b.image} />
+          <Container b={b} />
         </div>
       )}
     </>
@@ -133,10 +140,10 @@ function Banner({ tone, icon: Icon, children, action }: { tone: "warning" | "dan
       exit={{ opacity: 0, scale: 0.98 }}
       transition={spring}
       role={tone === "info" ? "status" : "alert"}
-      className={cn("mx-4 mt-3 flex items-start gap-2.5 rounded-md px-3 py-2 text-[13px] text-pretty", cls)}
+      className={cn("mx-4 mt-3 flex flex-wrap items-start gap-x-2.5 gap-y-2 rounded-md px-3 py-2 text-[13px] text-pretty", cls)}
     >
       <Icon size={15} className="mt-0.5 shrink-0" />
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1 basis-56 break-words select-text">{children}</div>
       {action}
     </motion.div>
   );
@@ -165,7 +172,9 @@ function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; fail
       )}
       {b.removedAt && (
         <Banner key="removed" tone="warning" icon={TriangleAlert}>
-          {b.ownerId === me.id ? "You" : "Its owner"} left the project on {new Date(b.removedAt).toLocaleString()}: this dev box is stopped and deleted after devbox.member_grace. Push anything you need to {b.repository} before then.
+          <SettingText
+            text={`${b.ownerId === me.id ? "You" : "Its owner"} left the project on ${new Date(b.removedAt).toLocaleString()}, so this dev box is stopped, and is deleted for good once the time in devbox.member_grace is over. If they come back before that, it is kept.`}
+          />
         </Banner>
       )}
       {b.notice && (
@@ -186,12 +195,12 @@ function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; fail
           action={
             !retry && (
               <Button size="xs" icon={Hammer} onClick={() => rebuildDevbox(b).catch(swallow)}>
-                Retry setup
+                {b.volumeDriver ? "Retry setup" : "Rebuild…"}
               </Button>
             )
           }
         >
-          <span className="font-medium">{b.state === "setup_failed" ? `Setup failed${b.step ? ` at ${b.step}` : ""}.` : "It could not be made."}</span> {b.message || "Its log below says what went wrong."}
+          <span className="font-medium">{b.state === "setup_failed" ? `Setup failed${b.step ? ` at ${b.step}` : ""}.` : "It could not be made."}</span> <SettingText text={b.message || "Its log below says what went wrong."} />
         </Banner>
       )}
     </AnimatePresence>
@@ -249,7 +258,7 @@ function Log({ lines, fetching, error, onRetry }: { lines?: string[]; fetching: 
           }}
           className="h-48 overflow-auto rounded-md bg-surface-2 px-3 py-2 font-mono text-2xs leading-[18px] whitespace-pre-wrap text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]"
         >
-          {lines.length ? lines.map((l, i) => <div key={i} className={cn(/^(ERROR|error)/.test(l) && "text-danger", l.startsWith("> ") && "text-fg")}>{l}</div>) : <span className="text-fg-subtle">Nothing yet.</span>}
+          {lines.length ? <LogLines lines={lines} /> : <span className="text-fg-subtle">Nothing yet.</span>}
         </pre>
       )}
     </Section>
@@ -273,7 +282,7 @@ function Ports({ ports, owner, running }: { ports: DevboxPort[]; owner: boolean;
                   <Lock size={13} className="shrink-0 text-fg-subtle" aria-label="Private" />
                 </Tip>
                 <span className="w-14 shrink-0 font-mono text-fg-muted tabular-nums">{p.port}</span>
-                <span className="min-w-0 flex-1 truncate text-fg">{p.label || (p.editor ? "Editor" : `Port ${p.port}`)}</span>
+                <Truncated className="min-w-0 flex-1 text-fg">{p.label || (p.editor ? "Editor" : `Port ${p.port}`)}</Truncated>
                 <Tip content={p.message || portHint(p.state, p.port)}>
                   <span className={cn("w-24 shrink-0 text-right text-2xs", portTone[p.state])}>
                     {portStateText[p.state]}
@@ -297,31 +306,36 @@ function Ports({ ports, owner, running }: { ports: DevboxPort[]; owner: boolean;
   );
 }
 
-function Container({ config, folder, image }: { config?: Devcontainer; folder: string; image?: string }) {
+function Container({ b }: { b: Devbox }) {
+  const { config, folder, image }: { config?: Devcontainer; folder: string; image?: string } = b;
   const rows: [string, ReactNode][] = [];
-  rows.push(["Read from", config?.path ? <code key="v" className="font-mono">{config.path}</code> : "No devcontainer.json: the default image (devbox.default_image)"]);
+  rows.push(["Size", <span key="v" className="tabular-nums">{cores(b.cpu)} CPU · {bytes(b.memoryBytes)} memory · {bytes(b.diskBytes)} disk</span>]);
+  if (b.nodeName) rows.push(["Runs on", b.nodeName]);
+  rows.push(["Read from", config?.path ? <code key="v" className="font-mono">{config.path}</code> : <SettingText key="v" text="No devcontainer.json: the default image (devbox.default_image)" />]);
   if (config?.dockerfile) rows.push(["Dockerfile", <code key="v" className="font-mono">{config.dockerfile}{config.context ? ` (context ${config.context})` : ""}</code>]);
-  if (image || config?.image) rows.push(["Image", <code key="v" className="truncate font-mono">{image || config?.image}</code>]);
+  if (image || config?.image) rows.push(["Image", <code key="v" className="font-mono">{image || config?.image}</code>]);
   rows.push(["Folder", <code key="v" className="font-mono">{config?.workspaceFolder || folder}</code>]);
   if (config?.remoteUser) rows.push(["User", <code key="v" className="font-mono">{config.remoteUser}</code>]);
   if (config?.forwardPorts?.length) rows.push(["Forwards", <span key="v" className="font-mono tabular-nums">{config.forwardPorts.join(", ")}</span>]);
-  if (config?.extensions?.length) rows.push(["Extensions", `${config.extensions.length} installed in the browser editor`]);
+  if (config?.extensions?.length) rows.push(["Extensions", <span key="v">{config.extensions.join(", ")}</span>]);
   return (
     <Section icon={FileCode2} title="Dev container">
       <dl className="grid grid-cols-[6.5rem_1fr] gap-x-3 gap-y-1.5 text-[13px]">
         {rows.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-fg-subtle">{k}</dt>
-            <dd className="min-w-0 truncate text-fg">{v}</dd>
+            <dd className="min-w-0 text-fg">
+              <Truncated as="div">{v}</Truncated>
+            </dd>
           </div>
         ))}
       </dl>
       {!!config?.features?.length && (
         <div className="flex flex-wrap gap-1.5" aria-label="Features">
           {config.features.map((f) => (
-            <span key={f.ref} className="rounded-full bg-surface-2 px-2 py-0.5 font-mono text-2xs text-fg-muted">
+            <Truncated key={f.ref} className="max-w-full rounded-full bg-surface-2 px-2 py-0.5 font-mono text-2xs text-fg-muted">
               {f.ref}
-            </span>
+            </Truncated>
           ))}
         </div>
       )}

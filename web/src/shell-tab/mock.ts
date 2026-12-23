@@ -190,7 +190,7 @@ export function mockShellApi(): ShellApi {
       sessions.delete(id);
     },
     ssh: async (rid) => {
-      const user = rid?.startsWith("sandbox_") ? rid : rid ? "app.production.demo" : undefined; // a sandbox is reached by its id
+      const user = /^(sandbox|devbox)_/.test(rid ?? "") ? rid : rid ? "app.production.demo" : undefined; // a sandbox is reached by its id
       return {
         enabled: true,
         listening: true,

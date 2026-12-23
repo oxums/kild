@@ -9,7 +9,7 @@ import { queryClient } from "@/app/queryClient";
 import { deleteDevbox as sdkDelete } from "@/gen/api/sdk.gen";
 import { confirm } from "@/ui/confirm";
 import { toast, Toaster } from "@/ui/toast";
-import { deleteDevbox, stopDevbox } from "./actions";
+import { deleteDevbox, openEditor, rebuildDevbox, stopDevbox } from "./actions";
 import { devboxesApi, setDevboxesApi, type Devbox, type DevboxesApi } from "./api";
 import { devboxOf, qks } from "./queries";
 
@@ -97,4 +97,33 @@ it("a failed stop says why, and what the dev box really does is read again", asy
   expect(text()).toContain("Couldn't stop web main");
   expect(text()).toContain("Its sandbox did not answer.");
   expect(queryClient.getQueryState(qks.list("prj_1"))!.isInvalidated).toBe(true); // an open page reads it again: running, with its countdown
+});
+
+describe("a rebuild", () => {
+  it("says the files are lost when there is no volume, also after a failed setup", async () => {
+    const rebuild = vi.fn(async () => B);
+    setDevboxesApi({ rebuild } as unknown as DevboxesApi);
+    await act(async () => rebuildDevbox({ ...B, state: "setup_failed" }));
+    expect(vi.mocked(confirm).mock.calls[0]![0]).toMatchObject({ title: "Rebuild web main and lose its files?", danger: true, hold: true });
+    vi.mocked(confirm).mockClear();
+    await act(async () => rebuildDevbox({ ...B, state: "setup_failed", volumeDriver: "v/local" }));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(rebuild).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("the editor", () => {
+  const port = { port: 13337, editor: true, url: "https://e", openUrl: "https://e/?kild_token=t", message: "" };
+  it("is asked for again when the copy here says it does not listen, and opens once it does", async () => {
+    const w = { opener: 1, location: { href: "" }, close: vi.fn() };
+    vi.stubGlobal("open", vi.fn(() => w));
+    const get = vi.fn(async () => ({ devbox: { ...B, ports: [{ ...port, state: "ready" }] } }));
+    setDevboxesApi({ get } as unknown as DevboxesApi);
+    await act(async () => openEditor({ ...B, ports: [{ ...port, state: "not_listening" }] } as Devbox));
+    expect(w.location.href).toBe(port.openUrl);
+    get.mockResolvedValue({ devbox: { ...B, ports: [{ ...port, state: "not_listening", message: "The editor did not start: read /tmp/kild-editor.log." }] } });
+    await act(async () => openEditor(B));
+    expect(w.close).toHaveBeenCalled();
+    expect(text()).toContain("read /tmp/kild-editor.log");
+  });
 });

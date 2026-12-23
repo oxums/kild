@@ -38,8 +38,9 @@ export const useDevboxes = (projectId: string) =>
 
 /**
  * One dev box with its log. While it is busy the log is refetched every
- * ui.devboxes.log_refresh (0: on events only). A port that is out of reach comes
- * back without an event, so then it is asked again as often as the list.
+ * ui.devboxes.log_refresh (0: on events only). A port changes without an event
+ * (your app starts to listen, its machine comes back), so while one is not
+ * ready the dev box is asked again as often as the list.
  */
 export function useDevbox(id: string | undefined) {
   return useQuery({
@@ -50,7 +51,7 @@ export function useDevbox(id: string | undefined) {
     refetchInterval: (q) => {
       const every = getSetting("ui.devboxes.log_refresh");
       const b = q.state.data?.devbox;
-      if (b?.state === "running" && b.ports?.some((p) => p.state === "error")) return getSetting("ui.devboxes.list_refresh") || false;
+      if (b?.state === "running" && b.ports?.some((p) => p.state !== "ready")) return getSetting("ui.devboxes.list_refresh") || false;
       return every > 0 && b && busy(b.state) ? every : false;
     },
   });
@@ -101,6 +102,11 @@ export function putPrebuild(projectId: string, p: Prebuild) {
   if (queryClient.getQueryData(qks.prebuild(p.id))) void queryClient.invalidateQueries({ queryKey: qks.prebuild(p.id) });
 }
 
+export function dropPrebuild(projectId: string, id: string) {
+  queryClient.setQueryData<DevboxPrebuilds>(qks.prebuilds(projectId), (d) => (d ? { ...d, items: d.items.filter((x) => x.id !== id) } : d));
+  queryClient.removeQueries({ queryKey: qks.prebuild(id) });
+}
+
 export const putPrebuildSettings = (projectId: string, c: PrebuildConfig) =>
   queryClient.setQueryData<DevboxPrebuilds>(qks.prebuilds(projectId), (d) => (d ? { ...d, settings: { ...c, targets: c.targets ?? [] } } : d));
 
@@ -125,6 +131,8 @@ export function useDevboxesLive(projectId: string) {
       case "devbox.prebuild.updated":
         if (ev.payload.case === "json") putPrebuild(projectId, parseJsonBytes<Prebuild>(ev.payload.value));
         return;
+      case "devbox.prebuild.deleted":
+        return dropPrebuild(projectId, ev.id);
       case "devbox.prebuilds.updated":
         if (ev.payload.case === "json") putPrebuildSettings(projectId, parseJsonBytes<PrebuildConfig>(ev.payload.value));
     }

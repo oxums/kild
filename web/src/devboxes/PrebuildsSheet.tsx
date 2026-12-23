@@ -18,14 +18,17 @@ import { useSpring } from "@/lib/motion";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
 import { Sheet } from "@/ui/dialog";
+import { confirm } from "@/ui/confirm";
 import { EmptyState } from "@/ui/empty-state";
 import { Field, Input } from "@/ui/input";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic, SpinnerScan } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
+import { Truncated } from "@/ui/tooltip";
 import { devboxesApi, type Prebuild, type PrebuildConfig, type PrebuildTarget } from "./api";
-import { branchOk } from "./logic";
+import { branchOk, stepLabel } from "./logic";
+import { LogLines } from "./parts";
 import { putPrebuild, putPrebuildSettings, useDevboxPrebuilds, usePrebuild } from "./queries";
 
 const FIRST = "-";
@@ -86,6 +89,16 @@ function Targets({ projectId, settings }: { projectId: string; settings: Prebuil
     }
   };
 
+  const drop = async (t: PrebuildTarget) => {
+    const ok = await confirm({
+      title: `Stop prebuilding ${key(t)}?`,
+      body: "Its finished prebuilds are deleted too, so new dev boxes of that branch set themselves up from the start. Dev boxes already made keep working.",
+      confirmLabel: "Stop prebuilding",
+      danger: true,
+    });
+    if (ok) await save({ ...settings, targets: targets.filter((x) => key(x) !== key(t)) }, `${key(t)} is no longer prebuilt`);
+  };
+
   const run = (t: PrebuildTarget) =>
     toast.promise(devboxesApi.runPrebuild(projectId, t), {
       loading: `Prebuilding ${key(t)}…`,
@@ -118,7 +131,7 @@ function Targets({ projectId, settings }: { projectId: string; settings: Prebuil
                 transition={spring}
                 className="flex h-9 items-center gap-2 rounded-md bg-surface-2 pr-1 pl-3 text-[13px] shadow-[inset_0_0_0_1px_var(--color-line)]"
               >
-                <span className="min-w-0 flex-1 truncate font-mono">{key(t)}</span>
+                <Truncated className="min-w-0 flex-1 font-mono">{key(t)}</Truncated>
                 <Button size="xs" icon={Play} onClick={() => run(t).catch(() => {})}>
                   Run now
                 </Button>
@@ -127,7 +140,7 @@ function Targets({ projectId, settings }: { projectId: string; settings: Prebuil
                   size="icon-sm"
                   variant="ghost"
                   icon={Trash2}
-                  onClick={() => save({ ...settings, targets: targets.filter((x) => key(x) !== key(t)) }, `${key(t)} is no longer prebuilt`).catch(() => {})}
+                  onClick={() => drop(t).catch(() => {})}
                 />
               </motion.li>
             ))}
@@ -181,11 +194,13 @@ function List({ items }: { items: Prebuild[] }) {
                     {p.state === "building" ? <SpinnerClassic size={14} className="text-building" /> : <span className={cn("size-1.5 rounded-full bg-current", stateCls[p.state])} />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-mono text-[13px] text-fg">
-                      {p.repository}@{p.branch}
-                      {p.commit && <span className="text-fg-subtle"> {p.commit.slice(0, 7)}</span>}
+                    <span className="flex gap-2 font-mono text-[13px] text-fg">
+                      <Truncated className="min-w-0">
+                        {p.repository}@{p.branch}
+                      </Truncated>
+                      {p.commit && <span className="shrink-0 text-fg-subtle">{p.commit.slice(0, 7)}</span>}
                     </span>
-                    <span className="block truncate text-2xs text-fg-subtle">{p.message || p.step || " "}</span>
+                    <Truncated className="block text-2xs text-fg-subtle">{p.message || stepLabel(p.step) || " "}</Truncated>
                   </span>
                   <span className="flex w-20 shrink-0 flex-col items-end text-2xs leading-4">
                     <span className={stateCls[p.state]}>{stateText[p.state]}</span>
@@ -216,7 +231,7 @@ function PrebuildLog({ id }: { id: string }) {
         </p>
       ) : (
         <pre className="max-h-56 min-h-16 overflow-auto rounded-md bg-surface-2 px-3 py-2 pr-7 font-mono text-2xs leading-[18px] whitespace-pre-wrap text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]">
-          {q.data ? (q.data.log?.length ? q.data.log.join("\n") : "Nothing logged yet.") : " "}
+          {q.data ? q.data.log?.length ? <LogLines lines={q.data.log} /> : "Nothing logged yet." : " "}
         </pre>
       )}
     </div>

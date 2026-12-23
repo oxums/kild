@@ -35,7 +35,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { toneText } from "@/ui/status";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import type { Devbox, DevboxLimits } from "./api";
 import { CreateDevboxDialog } from "./CreateDevboxDialog";
 import { DevboxDetail } from "./DevboxDetail";
@@ -45,6 +45,9 @@ import { can, quotaFill, quotaOf, quotaText, stateLabel, stateTone, stepLabel } 
 import { GitCredentialsSheet } from "./GitCredentialsSheet";
 import { PrebuildsSheet } from "./PrebuildsSheet";
 import { useDevboxes, useDevboxesLive, useGitCredentialsLive } from "./queries";
+
+/** The list's width: narrower in a small window, so the open dev box keeps its room. */
+const LIST = "w-64 shrink-0 lg:w-80";
 
 export type Pane = "overview" | "shell";
 
@@ -108,7 +111,7 @@ function DevboxesPage(p: {
           <h1 className="font-display text-2xl font-semibold">Dev boxes</h1>
           <span className="text-[13px] text-fg-subtle">{project?.name ?? " "}</span>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           {limits && <Quotas items={all} me={me.id} limits={limits} />}
           <Segmented
             size="sm"
@@ -120,23 +123,33 @@ function DevboxesPage(p: {
               { value: "all", label: "Everyone", icon: Boxes },
             ]}
           />
-          <Button size="sm" icon={KeyRound} title="Your own token per git host, so your dev boxes can push" onClick={() => p.onGit(true)}>
-            Git credentials
-          </Button>
+          <Tip content="Your own token per git host, so your dev boxes can push">
+            <Button size="sm" icon={KeyRound} onClick={() => p.onGit(true)}>
+              Git credentials
+            </Button>
+          </Tip>
           <Button size="sm" icon={Clock} onClick={() => p.onPrebuilds(true)}>
             Prebuilds
           </Button>
-          <Button variant="primary" size="sm" icon={Plus} disabled={limits && !limits.enabled} title={limits && !limits.enabled ? "Dev boxes are off here (devbox.enabled)" : undefined} onClick={() => p.onCreating(true)}>
-            New dev box
-          </Button>
+          <Tip content={limits && !limits.enabled ? "Dev boxes are off here (devbox.enabled)" : null}>
+            <span className="inline-flex">
+              <Button variant="primary" size="sm" icon={Plus} disabled={limits && !limits.enabled} onClick={() => p.onCreating(true)}>
+                New dev box
+              </Button>
+            </span>
+          </Tip>
         </div>
       </header>
 
       {list.isPending ? (
-        <div className="flex flex-col gap-1.5" aria-busy>
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-[76px] w-80 rounded-[12px]" />
-          ))}
+        // The same two panes and card size as the loaded page, so nothing moves when it arrives.
+        <div className="flex min-h-0 flex-1 gap-4" aria-busy>
+          <div className={cn("flex flex-col gap-1.5", LIST)}>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[81px] rounded-[12px]" />
+            ))}
+          </div>
+          <Skeleton className="flex-1 rounded-lg" />
         </div>
       ) : list.error ? (
         <EmptyState icon={Laptop} title="Couldn't load dev boxes" body={errText(list.error)} action={<Button size="sm" onClick={() => list.refetch()}>Try again</Button>} />
@@ -166,7 +179,7 @@ function DevboxesPage(p: {
         />
       ) : (
         <div className="flex min-h-0 flex-1 gap-4">
-          <ul className="flex w-80 shrink-0 flex-col gap-1.5 overflow-y-auto pb-12" aria-label="Dev boxes">
+          <ul className={cn("flex flex-col gap-1.5 overflow-y-auto pb-12", LIST)} aria-label="Dev boxes">
             <AnimatePresence initial={false}>
               {items.map((b) => (
                 <Card key={b.id} b={b} me={me} ownerName={list.data?.owners?.[b.ownerId]} active={current?.id === b.id} onOpen={(pane) => p.onSelect(b.id, pane)} onGone={() => p.onSelect(undefined)} />
@@ -177,7 +190,7 @@ function DevboxesPage(p: {
             {current ? (
               <DevboxDetail key={current.id} b={current} me={me} pane={p.pane} onPane={(pane) => p.onSelect(current.id, pane)} onGone={() => p.onSelect(undefined)} onGit={(host) => p.onGit(true, host)} />
             ) : (
-              <EmptyState icon={Laptop} title="This dev box is gone" body="It was deleted. Pick another one on the left." />
+              <EmptyState icon={Laptop} title="This dev box is gone" body="It was deleted." action={<Button size="sm" onClick={() => p.onSelect(undefined)}>Show the others</Button>} />
             )}
           </section>
         </div>
@@ -195,7 +208,7 @@ function DevboxesPage(p: {
 function Quotas({ items, me, limits }: { items: Devbox[]; me: string; limits: DevboxLimits }) {
   const q = quotaOf(items, me);
   return (
-    <div className="hidden items-center gap-3 md:flex" aria-label="Your dev box quotas">
+    <div className="flex items-center gap-3" aria-label="Your dev box quotas">
       <Meter label={quotaText(q.running, limits.maxRunning, "running")} fill={quotaFill(q.running, limits.maxRunning)} tip="Yours running or starting now (devbox.user.max_running). Stopped ones keep their files and don't count." />
       <Meter label={quotaText(q.total, limits.maxTotal, "dev boxes")} fill={quotaFill(q.total, limits.maxTotal)} tip="All of yours here (devbox.user.max_total)." />
       {limits.maxDiskBytes > 0 && (
@@ -263,7 +276,7 @@ function Card({ b, me, ownerName, active, onOpen, onGone }: { b: Devbox; me: Me;
       >
         <span className="flex items-center gap-2 pr-7">
           <StateMark b={b} />
-          <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-fg">{b.name}</span>
+          <Truncated className="min-w-0 flex-1 text-[13px] font-medium text-fg">{b.name}</Truncated>
           <NodeTag name={b.nodeName} />
           {warn && (
             <Tip content={warn}>
@@ -276,10 +289,10 @@ function Card({ b, me, ownerName, active, onOpen, onGone }: { b: Devbox; me: Me;
             </Tip>
           )}
         </span>
-        <span className="truncate pl-[22px] font-mono text-2xs text-fg-subtle">
+        <Truncated className="ml-[22px] font-mono text-2xs text-fg-subtle">
           {b.repository}
           {b.branch && <span className="text-fg-muted">@{b.branch}</span>}
-        </span>
+        </Truncated>
         {/* One reserved line: state, step, countdown and failures swap in place. */}
         <span className="flex h-4 items-center gap-1.5 pl-[22px] text-2xs leading-4">
           <span className={cn("shrink-0", toneText[stateTone(b.state)])}>{stateLabel[b.state]}</span>
@@ -291,7 +304,7 @@ function Card({ b, me, ownerName, active, onOpen, onGone }: { b: Devbox; me: Me;
               <IdleLine b={b} className="truncate" />
             </>
           ) : b.state === "setup_failed" || b.state === "failed" ? (
-            <span className="truncate text-fg-subtle">· {b.message || "See its log"}</span>
+            <Truncated className="min-w-0 text-fg-subtle">· {b.message || "See its log"}</Truncated>
           ) : null}
         </span>
       </button>

@@ -8,7 +8,7 @@ import { useSetting } from "@/settings/store";
 import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import type { Devbox } from "./api";
-import { idleOf, spinnerOf, stateTone } from "./logic";
+import { idleOf, logTone, spinnerOf, stateTone } from "./logic";
 import { qks } from "./queries";
 
 export function StateMark({ b }: { b: Pick<Devbox, "state" | "step"> }) {
@@ -27,6 +27,17 @@ export function StateMark({ b }: { b: Pick<Devbox, "state" | "step"> }) {
     </span>
   );
 }
+
+const logCls = { step: "text-fg", done: "text-live", error: "text-danger" };
+
+/** The lines of a setup or prebuild log, steps and errors standing out. */
+export const LogLines = ({ lines }: { lines: string[] }) => {
+  return lines.map((l, i) => {
+    const tone = logTone(l);
+    // oxlint-disable-next-line react/no-array-index-key -- the log only grows at its end
+    return <div key={i} className={tone ? logCls[tone] : undefined}>{l}</div>;
+  });
+};
 
 /** Re-renders every ui.devboxes.countdown_tick while mounted. */
 export function useNow(on: boolean) {

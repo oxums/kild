@@ -100,16 +100,26 @@ export function can(b: BoxLike, me: { id: string; manager: boolean }): Record<Ac
   const notOwner = "Only its owner opens it: dev boxes are personal";
   const running = b.state === "running";
   const editor = b.ports?.find((p) => p.editor);
-  const notRunning = busy(b.state) ? "Wait until it is running" : "Start it first";
+  const failed = b.state === "setup_failed" || b.state === "failed";
+  const notRunning = busy(b.state) ? "Wait until it is running" : failed ? "Its setup failed: fix what its log says, then Retry setup" : "Start it first";
+  // After a failed setup its sandbox stays up, so its owner can look inside and fix it.
+  const inside = !owner ? notOwner : !running && b.state !== "setup_failed" ? notRunning : !b.sandboxId ? "It has no sandbox yet" : false;
   return {
     open: !owner ? notOwner : !running ? notRunning : !editor ? "Its editor has no port yet. If it stays so, Rebuild it" : editor.state === "error" ? editor.message || "The router cannot serve its editor" : !editor.url ? "Its editor's address is not ready yet" : false,
-    shell: !owner ? notOwner : !running ? notRunning : !b.sandboxId ? "It has no sandbox yet" : false,
-    ssh: !owner ? notOwner : !b.sandboxId ? "It has no sandbox yet" : false,
-    start: !owner ? "Only its owner starts it" : b.state === "stopped" ? false : b.state === "failed" || b.state === "setup_failed" ? "Rebuild it instead" : "It is not stopped",
-    stop: !owner && !me.manager ? "Only its owner or a project admin stops it" : running || b.state === "setting_up" || b.state === "starting" || b.state === "creating" ? false : "It is not running",
+    shell: inside,
+    ssh: inside,
+    start: !owner ? "Only its owner starts it" : b.state === "stopped" ? false : failed ? "Rebuild it instead" : "It is not stopped",
+    stop: !owner && !me.manager ? "Only its owner or a project admin stops it" : running || b.state === "setup_failed" || b.state === "setting_up" || b.state === "starting" || b.state === "creating" ? false : "It is not running",
     rebuild: !owner ? "Only its owner rebuilds it" : b.state === "stopping" || b.state === "creating" ? "Wait until it settles" : false,
     delete: !owner && !me.manager ? "Only its owner or a project admin deletes it" : false,
   };
+}
+
+/** A line of the setup log: a step, how it ended, or what a command printed (devbox_setup.go: ▸, ✓, ✗). */
+export function logTone(line: string): "step" | "done" | "error" | null {
+  if (line.startsWith("▸ ")) return "step";
+  if (line.startsWith("✓ ")) return "done";
+  return line.startsWith("✗ ") || /^(npm ERR!|error:|error |fatal:)/i.test(line) ? "error" : null;
 }
 
 /** "12m 05s"-style time left; "stopping" once past. */
@@ -152,14 +162,14 @@ export interface Quota {
   diskBytes: number;
 }
 
-/** Your running and total dev boxes and their disk, counted like the server does (ops_devboxes.go list-devboxes). */
-export function quotaOf(items: Pick<BoxLike, "ownerId" | "state" | "diskBytes">[], me: string): Quota {
+/** Your running and total dev boxes and their disk, counted like the server does (devbox.go checkQuota): a failed setup whose sandbox is still up runs too. */
+export function quotaOf(items: Pick<BoxLike, "ownerId" | "state" | "diskBytes" | "sandboxId">[], me: string): Quota {
   const q = { running: 0, total: 0, diskBytes: 0 };
   for (const b of items) {
     if (b.ownerId !== me) continue;
     q.total++;
     q.diskBytes += b.diskBytes;
-    if (b.state === "creating" || b.state === "setting_up" || b.state === "running" || b.state === "starting") q.running++;
+    if (b.state === "creating" || b.state === "setting_up" || b.state === "running" || b.state === "starting" || (b.state === "setup_failed" && b.sandboxId)) q.running++;
   }
   return q;
 }

@@ -67,7 +67,7 @@ export function mockDevboxes(): DevboxesApi {
     const step = async (state: Devbox["state"], s: string, msg: string, ms: number) => {
       if (!alive(r, gen)) return false;
       save(r, { state, step: s, message: msg });
-      log(r, `> ${msg}`);
+      log(r, `▸ ${msg}`);
       await sleep(ms);
       return alive(r, gen);
     };
@@ -81,14 +81,14 @@ export function mockDevboxes(): DevboxesApi {
     if (!alive(r, gen)) return;
     if (r.box.repository.endsWith("/fail")) {
       log(r, "npm ERR! code ENOENT");
-      log(r, "ERROR: postCreateCommand exited with 1");
+      log(r, "✗ postCreateCommand (npm install) exited with 1.");
       save(r, {
         state: "setup_failed",
         message: "postCreateCommand (npm install) exited with 1: package.json is missing. Fix the command in .devcontainer/devcontainer.json, push, then Retry setup.",
       });
       return;
     }
-    log(r, "Editor listening on 13337.");
+    log(r, "✓ Ready.");
     save(r, { state: "running", step: "", message: "", ports: ports(r.box), startedAt: new Date().toISOString(), idleAt: new Date(Date.now() + LIMITS.idleMs).toISOString() });
   }
 
@@ -235,6 +235,12 @@ export function mockDevboxes(): DevboxesApi {
       if (body.targets.length > 50) throw new ApiError(422, "Too many branches", "At most 50 branches are prebuilt per project. Remove some first.", "invalid");
       const c = clone({ ...body, targets: body.targets ?? [] });
       configs.set(projectId, c);
+      // A branch taken off the list takes its prebuilds along (devbox_prebuild.go unprebuild).
+      for (const p of [...prebuilds.values()]) {
+        if (p.projectId !== projectId || c.targets.some((t) => t.repository === p.repository && t.branch === p.branch)) continue;
+        prebuilds.delete(p.id);
+        emit(projectId, "devbox.prebuild.deleted", p.id, { id: p.id });
+      }
       emit(projectId, "devbox.prebuilds.updated", projectId, c);
       return clone(c);
     },
@@ -245,12 +251,12 @@ export function mockDevboxes(): DevboxesApi {
           Object.assign(p, { state: "failed", message: "Cancelled: a newer push of the same branch replaced it.", finishedAt: now() });
           emit(projectId, "devbox.prebuild.updated", p.id, p);
         }
-      const p: Prebuild = { id: `prebuild_${Math.random().toString(36).slice(2, 12)}`, projectId, environmentId: env?.id ?? "", repository: t.repository, branch: t.branch, source: "g/github", state: "building", step: "boot", message: "Starting a sandbox.", commit: Math.random().toString(16).slice(2, 14).padEnd(40, "0"), log: ["> Starting a sandbox."], createdAt: now() };
+      const p: Prebuild = { id: `prebuild_${Math.random().toString(36).slice(2, 12)}`, projectId, environmentId: env?.id ?? "", repository: t.repository, branch: t.branch, source: "g/github", state: "building", step: "boot", message: "Starting a sandbox.", commit: Math.random().toString(16).slice(2, 14).padEnd(40, "0"), log: ["▸ Starting a sandbox."], createdAt: now() };
       prebuilds.set(p.id, p);
       emit(projectId, "devbox.prebuild.updated", p.id, p);
       void sleep(2500).then(() => {
         if (p.state !== "building") return;
-        p.log = [...(p.log ?? []), "> Running onCreateCommand.", "> Saving the prebuild."];
+        p.log = [...(p.log ?? []), "▸ Running onCreateCommand.", "▸ Saving the prebuild.", "✓ Ready."];
         Object.assign(p, { state: "ready", step: "", message: "", snapshotId: `snap_${p.id.slice(-6)}`, finishedAt: now() });
         emit(projectId, "devbox.prebuild.updated", p.id, p);
       });

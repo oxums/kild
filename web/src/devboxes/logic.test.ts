@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchOk, can, cutOff, defaultName, fromGiB, idleOf, leftText, nameOk, parsePositive, portHint, quotaBlock, quotaFill, quotaOf, quotaText, spinnerOf, stateLabel, stateTone, stepLabel, toGiB, type BoxLike } from "./logic";
+import { branchOk, can, cutOff, defaultName, fromGiB, idleOf, leftText, logTone, nameOk, parsePositive, portHint, quotaBlock, quotaFill, quotaOf, quotaText, spinnerOf, stateLabel, stateTone, stepLabel, toGiB, type BoxLike } from "./logic";
 
 const box = (p: Partial<BoxLike> = {}): BoxLike => ({
   state: "running",
@@ -29,6 +29,9 @@ describe("dev box states", () => {
     expect(spinnerOf({ state: "stopping" })).toBe("classic");
     expect(spinnerOf({ state: "running" })).toBeNull();
     expect(spinnerOf({ state: "setup_failed" })).toBeNull();
+  });
+  it("tells the setup log's lines apart by the server's marks", () => {
+    expect(["▸ Checking out acme/web.", "✓ Ready.", "✗ clone failed", "npm ERR! code ENOENT", "added 12 packages", "errors.go"].map(logTone)).toEqual(["step", "done", "error", "error", null, null]);
   });
   it("names setup steps", () => {
     expect(stepLabel("build")).toBe("Building the image");
@@ -68,6 +71,10 @@ describe("dev box actions", () => {
     expect(can(box({ state: "setting_up" }), owner).open).toMatch(/Wait/);
     expect(can(box({ state: "setup_failed" }), owner).start).toMatch(/Rebuild/);
     expect(can(box({ state: "setup_failed" }), owner).rebuild).toBe(false);
+    // a failed setup keeps its sandbox: look inside, or stop it
+    expect(can(box({ state: "setup_failed" }), owner)).toMatchObject({ shell: false, ssh: false, stop: false, open: expect.stringMatching(/Retry setup/) });
+    expect(can(box({ state: "failed" }), owner)).toMatchObject({ shell: expect.any(String), ssh: expect.any(String), stop: expect.any(String) });
+    expect(can(box({ state: "stopped" }), owner).ssh).toMatch(/Start it/);
     expect(can(box({ state: "stopping" }), owner).rebuild).toMatch(/Wait/);
     expect(can(box({ ports: [] }), owner).open).toMatch(/no port/);
     expect(can(box({ ports: [{ editor: true, state: "ready" }] }), owner).open).toMatch(/not ready/);
@@ -106,9 +113,9 @@ describe("idle countdown", () => {
 });
 
 describe("quotas", () => {
-  const items: BoxLike[] = [box(), box({ state: "stopped" }), box({ state: "setting_up" }), box({ ownerId: "u9" })];
+  const items: BoxLike[] = [box(), box({ state: "stopped" }), box({ state: "setting_up" }), box({ ownerId: "u9" }), box({ state: "setup_failed" }), box({ state: "setup_failed", sandboxId: undefined })];
   it("counts only mine, like the server", () => {
-    expect(quotaOf(items, "u1")).toEqual({ running: 2, total: 3, diskBytes: 30 * 1024 ** 3 });
+    expect(quotaOf(items, "u1")).toEqual({ running: 3, total: 5, diskBytes: 50 * 1024 ** 3 });
   });
   it("says it as text and a fill", () => {
     expect(quotaText(1, 2, "running")).toBe("1 of 2 running");

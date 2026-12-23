@@ -68,6 +68,7 @@ type fakePG struct {
 	flushed  LSN           // the log on disk; 0 = all of it. Later commits were acknowledged with synchronous_commit = off
 	rude     bool          // Postgres 19 with wal_sender_shutdown_timeout: says goodbye before everything was sent
 	linger   time.Duration // a stop ends the SQL connections first, and the rest of the log follows after this
+	mortal   bool          // the user may not change settings
 	deaf     bool          // its postgresql.conf has an error: a reload changes nothing
 	silent   bool          // takes connections and never answers
 	based    func()        // runs once, when a base backup has everything and did not end yet
@@ -375,6 +376,9 @@ func (p *fakePG) answer(sql string) ([][]string, *pgproto3.ErrorResponse) {
 		}
 		return nil, nil
 	case strings.HasPrefix(sql, "ALTER SYSTEM SET max_slot_wal_keep_size"):
+		if p.mortal {
+			return nil, pgErr("42501", `permission denied to set parameter "max_slot_wal_keep_size"`)
+		}
 		if !p.deaf {
 			p.settings["max_slot_wal_keep_size"] = setting{strings.Trim(sql[strings.Index(sql, "'"):], "'MB"), "configuration file"}
 		}

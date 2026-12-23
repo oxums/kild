@@ -527,6 +527,21 @@ func TestLimitIsNotApplied(t *testing.T) {
 	}
 }
 
+// Only a superuser may limit the log. The message is the way out: a limit
+// somebody else set is enough.
+func TestLimitNeedsASuperuser(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(170002, segTest))
+	r.pg.mortal = true
+	r.on()
+	r.eventually("refused", func() bool { p := r.status().Problem; return p != nil && p.Code == "no_superuser" })
+	if p := r.status().Problem; len(r.pg.slotList()) != 0 || !strings.Contains(p.Fix, "ALTER SYSTEM SET max_slot_wal_keep_size = '") {
+		t.Fatalf("slots %v, fix %q", r.pg.slotList(), p.Fix)
+	}
+	r.pg.with(func() { r.pg.settings["max_slot_wal_keep_size"] = setting{"10240", "configuration file"} })
+	r.protected()
+}
+
 // The limit shrinks with the disk, but not under slots of the user's own that
 // were accepted with it.
 func TestLimitUnderOtherSlots(t *testing.T) {

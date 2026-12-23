@@ -292,7 +292,10 @@ func (m *Manager) setKeep(ctx context.Context, pc *pgconn.PgConn, l *backup.Live
 	}); err != nil {
 		return Keep{}, err
 	}
-	if _, err := m.rows(ctx, pc, fmt.Sprintf("ALTER SYSTEM SET max_slot_wal_keep_size = '%dMB'", n)); err != nil {
+	if _, err := m.rows(ctx, pc, fmt.Sprintf("ALTER SYSTEM SET max_slot_wal_keep_size = '%dMB'", n)); pgCode(err) == "42501" {
+		return Keep{}, backup.NewProblem("no_superuser", "Kild may not limit the log "+l.Name+" keeps", "While the archive is behind, Postgres keeps its log, and without a limit that could fill the disk. The user in the database's variables may not set one. "+pgMessage(err),
+			fmt.Sprintf("Run in it as a superuser, one at a time: ALTER SYSTEM SET max_slot_wal_keep_size = '%dMB'; SELECT pg_reload_conf(); Kild then leaves your limit alone.", n), err)
+	} else if err != nil {
 		return Keep{}, fmt.Errorf("limit the log the archive may keep: %w", err)
 	}
 	if _, err := m.rows(ctx, pc, "SELECT pg_reload_conf()"); err != nil {

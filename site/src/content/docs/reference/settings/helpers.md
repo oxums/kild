@@ -160,6 +160,45 @@ Refuse archive entries (and raw downloads without a pinned size) bigger than thi
 | Scopes | instance |
 | Environment | `KILD_HELPERS_EXTRACT_MAX_BYTES` |
 
+### `helpers.f-wasm.sha256`
+
+**f-wasm sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_F_WASM_SHA256` |
+
+### `helpers.f-wasm.url`
+
+**f-wasm download URL override** · _advanced_
+
+Download f-wasm for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_F_WASM_URL` |
+
+### `helpers.f-wasm.version`
+
+**f-wasm version override** · _advanced_
+
+Use this version of f-wasm instead of the pinned 0.1.0. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_F_WASM_VERSION` |
+
 ### `helpers.firecracker.sha256`
 
 **firecracker sha256 override** · _advanced_
@@ -237,6 +276,84 @@ Use this version of grype instead of the pinned 0.124.0. Set url and sha256 too.
 | Default | `""` |
 | Scopes | instance |
 | Environment | `KILD_HELPERS_GRYPE_VERSION` |
+
+### `helpers.kild-guest-kernel.sha256`
+
+**kild-guest-kernel sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_KILD_GUEST_KERNEL_SHA256` |
+
+### `helpers.kild-guest-kernel.url`
+
+**kild-guest-kernel download URL override** · _advanced_
+
+Download kild-guest-kernel for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_KILD_GUEST_KERNEL_URL` |
+
+### `helpers.kild-guest-kernel.version`
+
+**kild-guest-kernel version override** · _advanced_
+
+Use this version of kild-guest-kernel instead of the pinned 6.18.70. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_KILD_GUEST_KERNEL_VERSION` |
+
+### `helpers.kild-init.sha256`
+
+**kild-init sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_KILD_INIT_SHA256` |
+
+### `helpers.kild-init.url`
+
+**kild-init download URL override** · _advanced_
+
+Download kild-init for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_KILD_INIT_URL` |
+
+### `helpers.kild-init.version`
+
+**kild-init version override** · _advanced_
+
+Use this version of kild-init instead of the pinned 0.1.0. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_KILD_INIT_VERSION` |
 
 ### `helpers.lock.poll`
 

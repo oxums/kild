@@ -272,6 +272,7 @@ Kild goes back to what was before, and says so. These stay on the page until you
 | … **is not a member of** … | The name after `--to` is wrong | The message lists the members |
 | … **is a single Postgres** | There is no other member | [Make it highly available](#make-a-database-highly-available) first |
 | … **is arranged like that already** | Nothing would change | Add a machine, or change the number of replicas or a setting first |
+| **Type the database's name to confirm** | The API and scripts have to say that they mean it. The message has what will happen | Send `confirm` with the database's name, or add `--yes` |
 | **The time to go back is over** | `pgha.revert.window` has passed | `kild config set pgha.revert.window 0`, then try again |
 
 ### A part of the group can't be changed
@@ -295,8 +296,17 @@ Kild goes back to what was before, and says so. These stay on the page until you
 | **Kild can't reach the primary** | The database works for whoever reaches it. Only the line to Kild is broken | Repair it: `kild nodes list` |
 | **Nothing heard yet** | Kild just started, or the change is seconds old | Wait a moment |
 | **The certificates of** … **group end on** … | The members prove who they are with certificates that Kild renews. It could not | Bring every machine of the group back, or arrange it again: `kild db ha db --convert` |
+
+### Backups and restores
+
+| Message | Meaning | Do |
+|---|---|---|
 | **Moments around the failover of** … **can't be restored** | What the old primary had not sent was never in the archive | Nothing is broken. Restore to a moment before or after. [More](/guides/point-in-time-recovery/#gaps) |
+| **That moment was lost in a failover** | The same, when you choose such a moment | Take the moment before or after it that the message names |
+| **This base backup can't be restored** | What it holds was not copied to the new primary before the failover | Start the restore to the same moment again: Kild picks another base backup |
 | **The archive waits for the primary of** … | A failover is on its way | It goes on by itself |
+| **The high-availability group of** … **does not take the archive's replication slot** | The members could not be told to keep it, so the archive would get a gap | Look at the group with `kild db ha db`, bring its members back, and wait for the next try |
+| … **is a high-availability group on another Postgres version** | Every member runs the group's image, and the backup needs another one | Go back to a single Postgres with `--revert`, then swap the restore in |
 
 ### It runs, but something is wrong
 

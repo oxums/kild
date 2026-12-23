@@ -41,7 +41,7 @@ Images the create dialog offers in one click: [{"name":"Alpine","image":"cr.hf.c
 
 **Sandbox backend** · _advanced_
 
-Container backend instance id sandboxes run on. Empty: the first c/gvisor instance, else the agent's "agent:gvisor", else c/fake (development). Pause, resume and snapshots need a backend that checkpoints (c/gvisor).
+Container backend instance id sandboxes run on. Empty: the first c/gvisor instance, else the agent's "agent:gvisor", else c/fake (development). Pause, resume and snapshots need a backend that checkpoints (c/gvisor). On c/microvm a sandbox whose time is over is deleted, and dev boxes do not start.
 
 | | |
 |---|---|

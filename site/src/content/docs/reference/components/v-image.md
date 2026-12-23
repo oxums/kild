@@ -18,6 +18,7 @@ Each volume is an ext4 disk of its own in one file, for microVMs. Sizes are enfo
 | Contracts | volume 1.0 |
 | Provides | `volume.block` |
 | Live reload | yes: config changes apply without a restart |
+| Docs | <https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#volumes> |
 
 ## Configuration
 

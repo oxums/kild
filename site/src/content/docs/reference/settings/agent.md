@@ -22,6 +22,23 @@ cgroup v2 parent for workloads; passed to c/container. Change it only to run two
 | Scopes | instance |
 | Environment | `KILD_AGENT_CGROUP_PARENT` |
 
+## agent.component
+
+### `agent.component.delete_wait`
+
+**Wait before a backend is deleted** · _advanced_
+
+How long Kild waits for a container backend to say what still runs on it, before it deletes one that does not answer.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_COMPONENT_DELETE_WAIT` |
+
 ## agent.components
 
 ### `agent.components.defaults`

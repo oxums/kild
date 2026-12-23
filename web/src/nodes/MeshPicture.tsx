@@ -12,7 +12,7 @@ import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import type { MeshOverview, MeshPath, Node } from "./api";
 import { describe } from "./logic";
 import { pathMenu } from "./menus";
@@ -57,7 +57,8 @@ export function MeshPicture({ nodes, o, now, entriesOf, onOpen }: { nodes: Node[
   const move: Transition = reduce ? { duration: 0 } : bouncy;
   return (
     <div className="overflow-x-auto overflow-y-hidden">
-      <div className="relative" style={{ height: p.h, minWidth: MIN_W }}>
+      {/* Tiles and labels are items as wide as this, moved sideways: what sticks out of them is empty and must not scroll. */}
+      <div className="relative overflow-x-clip" style={{ height: p.h, minWidth: MIN_W }}>
         <svg aria-hidden className="absolute inset-0 size-full" viewBox={`0 0 1000 ${p.h}`} preserveAspectRatio="none">
           <AnimatePresence initial={false}>
             {drawn.map(({ p: x, a, b }) => (
@@ -154,7 +155,7 @@ function Tile({ n, at, now, move, problem, entries, onOpen, onHot }: { n: Node; 
       >
         <Server size={14} aria-hidden className="shrink-0 text-fg-muted" />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13px] leading-4 font-medium text-fg">{name}</span>
+          <Truncated className="text-[13px] leading-4 font-medium text-fg">{name}</Truncated>
           <span className={cn("tabular flex min-w-0 items-center gap-1 text-2xs leading-4", toneText[s.tone])}>
             <StateDot tone={s.tone} />
             <span className="truncate">{n.state === "unreachable" ? "Unreachable" : s.word}</span>

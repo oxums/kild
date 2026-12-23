@@ -121,22 +121,23 @@ type Service struct {
 	Images     ImageStore    // toolchains and compiles (toolchains.go, compile.go); nil: the registry is off
 	Data       *DataAPI      // the functions' way to the data API (token.go); nil: they get no tokens
 
-	key    []byte
-	kick   chan struct{}
-	mu     sync.Mutex
-	conns  map[string]functionv1connect.FunctionServiceClient
-	caps   map[string]*functionv1.Capabilities // each runner's, as last asked
-	exps   map[string][]string                 // what each function's component exports, as its runner last said
-	egress map[string]sentEgress               // what runners that enforce egress were given (egress.go)
-	cons   map[string]*consumer                // queue consumers by key
-	fires  map[string]bool                     // schedule firings running here
-	rate   map[string]*window                  // recorded HTTP invocations per function this second
-	counts map[string]*Count                   // every invocation since this server started, per function
-	booked map[string]bool                     // schedule firings this server has booked
-	gw     gateway                             // isolate functions' domains (gateway.go)
-	srv    servingCache                        // Serving's answers (fastpath.go)
-	recw   recordWriter                        // invocation records, after the answer (fastpath.go)
-	door   door                                // where runners pass on requests to the data API (token.go)
+	key     []byte
+	keyOnce sync.Once
+	kick    chan struct{}
+	mu      sync.Mutex
+	conns   map[string]functionv1connect.FunctionServiceClient
+	caps    map[string]*functionv1.Capabilities // each runner's, as last asked
+	exps    map[string][]string                 // what each function's component exports, as its runner last said
+	egress  map[string]sentEgress               // what runners that enforce egress were given (egress.go)
+	cons    map[string]*consumer                // queue consumers by key
+	fires   map[string]bool                     // schedule firings running here
+	rate    map[string]*window                  // recorded HTTP invocations per function this second
+	counts  map[string]*Count                   // every invocation since this server started, per function
+	booked  map[string]bool                     // schedule firings this server has booked
+	gw      gateway                             // isolate functions' domains (gateway.go)
+	srv     servingCache                        // Serving's answers (fastpath.go)
+	recw    recordWriter                        // invocation records, after the answer (fastpath.go)
+	door    door                                // where runners pass on requests to the data API (token.go)
 
 	egressLocks sync.Map // runner/function → *sync.Mutex
 	streams     sync.Map // runner → *fnstream.Client (stream.go)
@@ -250,19 +251,18 @@ func (s *Service) Kick() {
 
 // TokenKey loads (or generates and stores) the trigger token key.
 func (s *Service) TokenKey() []byte {
-	if s.key != nil {
-		return s.key
-	}
-	k := SetTokenKey.Reveal(s.Config, config.Instance)
-	if k == "" {
-		b := make([]byte, 32)
-		_, _ = rand.Read(b)
-		k = hex.EncodeToString(b)
-		if err := s.Config.Set(config.Ref{Scope: config.ScopeInstance}, SetTokenKey.Key, k, "system"); err != nil {
-			s.Log.Warn("could not store the function trigger token key; trigger tokens change at the next restart", "err", err)
+	s.keyOnce.Do(func() {
+		k := SetTokenKey.Reveal(s.Config, config.Instance)
+		if k == "" {
+			b := make([]byte, 32)
+			_, _ = rand.Read(b)
+			k = hex.EncodeToString(b)
+			if err := s.Config.Set(config.Ref{Scope: config.ScopeInstance}, SetTokenKey.Key, k, "system"); err != nil {
+				s.Log.Warn("could not store the function trigger token key; trigger tokens change at the next restart", "err", err)
+			}
 		}
-	}
-	s.key = []byte(k)
+		s.key = []byte(k)
+	})
 	return s.key
 }
 

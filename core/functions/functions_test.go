@@ -109,7 +109,7 @@ func TestIsolateEgress(t *testing.T) {
 
 func TestTokenAndSchedule(t *testing.T) {
 	s := &Service{Config: config.NewResolver(nil, nil), Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	s.key = []byte("k")
+	s.keyOnce.Do(func() { s.key = []byte("k") })
 	a, b := s.Token("env_1", "res_1"), s.Token("env_1", "res_2")
 	if a == b || a != s.Token("env_1", "res_1") || len(a) != 40 {
 		t.Errorf("tokens %s %s: stable per function, distinct across functions", a, b)

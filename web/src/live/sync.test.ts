@@ -263,6 +263,16 @@ describe("connectLiveToQueries", () => {
     off();
   });
 
+  it("applies the rest of a batch after an event without a body", async () => {
+    qc.setQueryData(qk.env("e1"), view());
+    const off = connectLiveToQueries(client, qc);
+    handler(ev({ topic: "instance", kind: "component.index", payload: json(null) }));
+    handler(ev({ seq: 11n, kind: "resource.updated", id: "a", payload: patch({ name: "later" }) }));
+    await vi.advanceTimersByTimeAsync(100);
+    expect(qc.getQueryData<EnvironmentView>(qk.env("e1"))!.resources[0]!.name).toBe("later");
+    off();
+  });
+
   it("routes drafts by the signed-in user from the session cache", async () => {
     qc.setQueryData(qk.env("e1"), view());
     qc.setQueryData(qk.session, { user: { id: "u_me", email: "", name: "Me", role: "owner" }, setupComplete: true });

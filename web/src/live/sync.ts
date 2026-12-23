@@ -422,8 +422,9 @@ function applyComponent(qc: QueryClient, ev: Event) {
     return;
   }
   if (ev.payload.case !== "json") return;
-  const msg = parseJsonBytes<{ instance?: ComponentInstance; transition?: ComponentTransition }>(ev.payload.value);
-  if (!msg.instance) return;
+  // component.index is about the index, not an instance, and its payload is null when the list changed.
+  const msg = parseJsonBytes<{ instance?: ComponentInstance; transition?: ComponentTransition } | null>(ev.payload.value);
+  if (!msg?.instance) return;
   const instance = msg.instance;
   // Only state changes are lifecycle transitions; created/updated carry a placeholder one.
   const transition = ev.kind === "component.state" ? msg.transition : undefined;

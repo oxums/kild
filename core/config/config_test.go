@@ -91,6 +91,20 @@ func (s *racyStore) ListOverrides(refs []Ref) ([]Override, error) {
 	return rows, err
 }
 
+func TestDurationInDays(t *testing.T) {
+	d := Register(Def{Key: "test.days", Kind: Duration, Default: 0})
+	for in, want := range map[string]float64{"14d": 14 * 24 * 3600e3, "1.5d": 36 * 3600e3, "36h": 36 * 3600e3} {
+		if got, err := d.Normalize(in); err != nil || got != want {
+			t.Errorf("%s: %v %v, want %v", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"d", "1h2d", "infd", "nand", "two d"} {
+		if got, err := d.Normalize(in); err == nil {
+			t.Errorf("%q is %v", in, got)
+		}
+	}
+}
+
 // A value that a setting cannot have is passed over, and Refused names it, without a secret's value.
 func TestRefused(t *testing.T) {
 	size := Register(Def{Key: "test.refused.size", Kind: Int, Default: 3})

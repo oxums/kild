@@ -19,6 +19,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -108,9 +109,14 @@ func (d *Def) Normalize(v any) (any, error) {
 		n, ok := toFloat(v)
 		if !ok {
 			if s, isStr := v.(string); isStr && d.Kind == Duration {
+				if days, ok := strings.CutSuffix(s, "d"); ok { // time.ParseDuration knows no days
+					if f, err := strconv.ParseFloat(days, 64); err == nil {
+						s = strconv.FormatFloat(f*24, 'f', -1, 64) + "h"
+					}
+				}
 				dur, err := time.ParseDuration(s)
 				if err != nil {
-					return fail("want milliseconds or a duration like 300ms: %v", err)
+					return fail("want milliseconds or a duration like 300ms, 36h or 14d: %v", err)
 				}
 				n, ok = float64(dur.Milliseconds()), true
 			}

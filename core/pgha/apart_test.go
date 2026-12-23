@@ -1,6 +1,7 @@
 package pgha
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -159,6 +160,137 @@ func TestOneCannotBeLookedAt(t *testing.T) {
 		t.Fatalf("%+v", s)
 	}
 	r.whole()
+}
+
+// Looking at the data takes longer than a part that did not start is left alone: nobody looks a second time meanwhile.
+func TestOneLookAtATime(t *testing.T) {
+	t.Parallel()
+	r := parted(t, nil)
+	r.split("rack-1", false)
+	looks, goOn := make(chan bool, 10), make(chan bool)
+	r.looked = func() { looks <- true; <-goOn }
+	r.m.pass(r.ctx)
+	<-looks
+	r.again()
+	r.m.pass(r.ctx)
+	select {
+	case <-looks:
+		t.Error("two look at the same data, and one of them may delete what the other one started")
+	case <-time.After(300 * time.Millisecond):
+	}
+	close(goOn)
+	r.m.wg.Wait()
+	if s := r.looks(2); s.Health != HealthOK || r.copies["main-db-2"] != 2 {
+		t.Fatalf("%+v, copied %d times", s, r.copies["main-db-2"])
+	}
+	r.whole()
+}
+
+// A machine that hangs is not waited for without an end: people are told, it is tried again, and no change of the group waits for it.
+func TestLookHangs(t *testing.T) {
+	t.Parallel()
+	r := parted(t, nil)
+	r.set("pgha.start_timeout", 10_000)
+	p := *r.group().named("main-db-2")
+	r.hangs[p.Volume] = true
+	r.split("rack-1", false)
+	ctx, cancel := context.WithTimeout(r.ctx, 25*time.Second)
+	defer cancel()
+	r.m.pass(ctx)
+	r.m.wg.Wait()
+	if ctx.Err() != nil || r.m.starts(p.ID) {
+		t.Fatal("it waits for good")
+	}
+	has(t, r.look().Detail, "main-db-2 waits", "did not finish within 10s")
+	delete(r.hangs, p.Volume)
+	if s := r.looks(2); s.Health != HealthOK {
+		t.Fatalf("%+v", s)
+	}
+	r.whole()
+}
+
+// Two led on their own. What the second has stays until the first has the data again: it could be needed.
+func TestTwoPartedOneByOne(t *testing.T) {
+	t.Parallel()
+	part := func(r *rig) {
+		for i, n := range []string{"main-db-2", "main-db-3"} {
+			d := r.data(n)
+			d.TL, d.Line = d.TL+1, 98+i
+			d.Log = append(d.Log, row{d.TL, 900 + i})
+		}
+	}
+	left := func(r *rig) (out []string) {
+		for _, n := range []string{"main-db-2", "main-db-3"} {
+			if d := r.data(n); d != nil && d.Line >= 98 {
+				out = append(out, n)
+			}
+		}
+		return out
+	}
+	after := func(r *rig) {
+		s := r.look()
+		names := left(r)
+		if len(names) != 1 {
+			r.t.Fatalf("the old data is left on %v", names)
+		}
+		has(r.t, s.Detail, names[0]+" led on its own", "as soon as no other member copies")
+		if at := slices.IndexFunc(s.Members, func(m MemberView) bool { return m.Name == names[0] }); s.Members[at].State != "waits" {
+			r.t.Fatalf("%+v", s.Members[at])
+		}
+	}
+	t.Run("on their return", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, "rack-1", "rack-2")
+		g := r.converted(func(q *Request) { q.Replicas = 2 })
+		unmet := map[string]*Unmet{}
+		for _, n := range []string{"main-db-2", "main-db-3"} {
+			p := g.named(n)
+			must(t, r.Stop(r.ctx, r.env.ID, p.ID))
+			unmet[p.ID], r.slow[n] = &Unmet{Since: r.data(n).TL + 1}, true
+		}
+		part(r)
+		_, err := r.m.change(r.ctx, r.db, func(_ store.Tx, cur *Group) (bool, error) { cur.Unmet = unmet; return true, nil })
+		must(t, err)
+		r.writes(1)
+		r.look()
+		for range 3 { // the minutes pass, and the first still copies
+			r.m.mu.Lock()
+			for _, p := range g.Members {
+				delete(r.m.tries, p.ID)
+			}
+			r.m.mu.Unlock()
+			after(r)
+		}
+		r.mu.Lock()
+		r.slow = map[string]bool{}
+		r.mu.Unlock()
+		r.look()
+		if s := r.looks(3); s.Health != HealthOK || len(left(r)) != 0 {
+			t.Fatalf("%+v", s)
+		}
+		r.whole()
+	})
+	t.Run("in a change", func(t *testing.T) { // which does not wait for the second one
+		t.Parallel()
+		r := newRig(t, "rack-1", "rack-2")
+		r.converted(func(q *Request) { q.Replicas = 2 })
+		r.set("pgha.voter.memory", 256<<20)
+		r.m.crash = func(at string) error {
+			if at == "after start" {
+				part(r)
+			}
+			return nil
+		}
+		must(t, r.m.Convert(r.ctx, r.req()))
+		r.works(r.done())
+		if len(left(r)) != 1 {
+			t.Fatalf("the old data is left on %v", left(r))
+		}
+		if s := r.looks(3); s.Health != HealthOK || len(left(r)) != 0 {
+			t.Fatalf("%+v", s)
+		}
+		r.whole()
+	})
 }
 
 // The same with pgha.fresh_copy off: nothing is deleted, and nobody can start it by accident.
@@ -434,52 +566,6 @@ func TestMeetScriptDies(t *testing.T) {
 	}
 }
 
-// What scriptMeet deletes and what it leaves, with a shell.
-func TestMeetScript(t *testing.T) {
-	t.Parallel()
-	sh, err := exec.LookPath("sh")
-	if err != nil {
-		t.Skip("there is no shell here")
-	}
-	for name, c := range map[string]struct {
-		timeline, history string
-		fresh, says       string
-		gone              bool
-		breaks            func(dir string) error
-	}{
-		"older":                       {"3", "00000003.history", "on", "", false, nil},
-		"its own":                     {"4", "00000004.history", "on", "gone", true, nil},
-		"later":                       {"11", "0000000B.history", "on", "gone", true, nil},
-		"before its first checkpoint": {"3", "00000004.history", "on", "gone", true, nil},
-		"off":                         {"4", "00000004.history", "off", "apart", false, nil},
-		"deleted halfway": {"4", "00000004.history", "on", "gone", true, func(dir string) error {
-			return errors.Join(os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600), os.Remove(filepath.Join(dir, "PG_VERSION")), os.Remove(filepath.Join(dir, "global/pg_control")))
-		}},
-		"deleted halfway, and off": {"4", "00000004.history", "off", "apart", false, func(dir string) error { return os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600) }},
-		"nothing copied yet":       {"4", "00000004.history", "on", "", false, func(dir string) error { return os.Remove(filepath.Join(dir, "PG_VERSION")) }},
-	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			must(t, os.Mkdir(filepath.Join(dir, "pg_wal"), 0o700))
-			must(t, os.Mkdir(filepath.Join(dir, "global"), 0o700))
-			for f, text := range map[string]string{"PG_VERSION": "15", "pg_wal/" + c.history: "x", ".hidden": "x", "global/pg_control": "x"} {
-				must(t, os.WriteFile(filepath.Join(dir, f), []byte(text), 0o600))
-			}
-			if c.breaks != nil {
-				must(t, c.breaks(dir))
-			}
-			cmd := exec.Command(sh, "-c", `pg_controldata() { echo "Latest checkpoint's TimeLineID:       `+c.timeline+`"; }; `+scriptMeet)
-			cmd.Dir, cmd.Env = dir, append(os.Environ(), "KILD_DATA=.", "KILD_SINCE=4", "KILD_FRESH="+c.fresh)
-			out, err := cmd.CombinedOutput()
-			left, rerr := os.ReadDir(dir)
-			must(t, rerr)
-			if err != nil || strings.TrimSpace(string(out)) != c.says || (len(left) == 0) != c.gone {
-				t.Fatalf("%v: %q, %d files left", err, out, len(left))
-			}
-		})
-	}
-}
 // Which programs scriptMark takes for work, with a shell and a /proc of files.
 func TestMarkScript(t *testing.T) {
 	t.Parallel()
@@ -515,5 +601,51 @@ func TestMarkScript(t *testing.T) {
 	}
 }
 
+// What scriptMeet deletes and what it leaves, with a shell.
+func TestMeetScript(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("there is no shell here")
+	}
+	for name, c := range map[string]struct {
+		timeline, history string
+		fresh, says       string
+		gone              bool
+		breaks            func(dir string) error
+	}{
+		"older":                       {"3", "00000003.history", "on", "", false, nil},
+		"its own":                     {"4", "00000004.history", "on", "gone", true, nil},
+		"later":                       {"11", "0000000B.history", "on", "gone", true, nil},
+		"before its first checkpoint": {"3", "00000004.history", "on", "gone", true, nil},
+		"off":                         {"4", "00000004.history", "off", "apart", false, nil},
+		"deleted halfway": {"4", "00000004.history", "on", "gone", true, func(dir string) error {
+			return errors.Join(os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600), os.Remove(filepath.Join(dir, "PG_VERSION")), os.Remove(filepath.Join(dir, "global/pg_control")))
+		}},
 		// The machine died right after the mark, and somebody promoted this member then. Those that copied it have the mark too.
 		"an old mark":              {"3", "00000003.history", "on", "", false, func(dir string) error { return os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600) }},
+		"deleted halfway, and off": {"4", "00000004.history", "off", "apart", false, func(dir string) error { return os.WriteFile(filepath.Join(dir, ".kild-apart"), nil, 0o600) }},
+		"nothing copied yet":       {"4", "00000004.history", "on", "", false, func(dir string) error { return os.Remove(filepath.Join(dir, "PG_VERSION")) }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			must(t, os.Mkdir(filepath.Join(dir, "pg_wal"), 0o700))
+			must(t, os.Mkdir(filepath.Join(dir, "global"), 0o700))
+			for f, text := range map[string]string{"PG_VERSION": "15", "pg_wal/" + c.history: "x", ".hidden": "x", "global/pg_control": "x"} {
+				must(t, os.WriteFile(filepath.Join(dir, f), []byte(text), 0o600))
+			}
+			if c.breaks != nil {
+				must(t, c.breaks(dir))
+			}
+			cmd := exec.Command(sh, "-c", `pg_controldata() { echo "Latest checkpoint's TimeLineID:       `+c.timeline+`"; }; `+scriptMeet)
+			cmd.Dir, cmd.Env = dir, append(os.Environ(), "KILD_DATA=.", "KILD_SINCE=4", "KILD_FRESH="+c.fresh)
+			out, err := cmd.CombinedOutput()
+			left, rerr := os.ReadDir(dir)
+			must(t, rerr)
+			if err != nil || strings.TrimSpace(string(out)) != c.says || (len(left) == 0) != c.gone {
+				t.Fatalf("%v: %q, %d files left", err, out, len(left))
+			}
+		})
+	}
+}

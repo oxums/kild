@@ -78,6 +78,7 @@ const STATES: Record<string, string> = {
   silent: "Does not answer",
   stuck: "Gets nothing from the primary",
   "stays out": "Stays out: it led on its own",
+  waits: "Waits for another copy to finish",
   crashed: "Crashed",
   "start failed": "Did not start",
   "restart failed": "Did not start again",

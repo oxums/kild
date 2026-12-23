@@ -234,6 +234,8 @@ func (m *Manager) view(ctx context.Context, g *Group) *State {
 		}
 		if m.kept(ctx, g, p) {
 			v.State = "stays out"
+		} else if u := g.Unmet[p.ID]; u != nil && u.Apart {
+			v.State = "waits"
 		} else if s != nil && s.members[p.ID] != nil && s.members[p.ID].help != "" {
 			v.State = "stuck"
 		}
@@ -350,6 +352,8 @@ func judgeGroup(g *Group, s *sight, t Tuning, now time.Time) health {
 				help += " " + g.apart(p) + " To delete its data and copy the primary's: kild config set pgha.fresh_copy true."
 			} else if u != nil && u.Trouble != "" {
 				help += " " + g.unseen(p)
+			} else if u != nil && u.Apart {
+				help += " " + p.Name + " led on its own while the group had another primary. It copies the primary's data as soon as no other member copies."
 			} else if x != nil && x.help != "" {
 				help += " " + x.help
 			}

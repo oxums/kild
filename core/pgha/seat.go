@@ -894,8 +894,9 @@ const dropRoleSQL = `DO $kild$ BEGIN IF EXISTS (SELECT FROM pg_roles WHERE rolna
 // Such data can't be rewound, so it is what pgha.fresh_copy is about. It is
 // only deleted while somebody leads, whose data this member copies then. The
 // first look may take minutes, when the machine has to download the image, so
-// all of that is asked again right before the deletion.
-func (m *Manager) meet(ctx context.Context, g *Group, p Part) (_ bool, err error) {
+// all of that is asked again right before the deletion. While another member
+// copies, this one keeps what it has (errTurn): it may be needed after all.
+func (m *Manager) meet(ctx context.Context, g *Group, p Part) (ok bool, err error) {
 	u := g.Unmet[p.ID]
 	if u == nil {
 		return true, nil
@@ -905,7 +906,10 @@ func (m *Manager) meet(ctx context.Context, g *Group, p Part) (_ bool, err error
 		return false, nil
 	}
 	defer func() { // people see it on the page
-		if err == nil || ctx.Err() != nil || short(err.Error()) == u.Trouble {
+		if !ok && !errors.Is(err, errTurn) { // the others need not wait for one that can't be started
+			m.noTurn(p)
+		}
+		if err == nil || errors.Is(err, errTurn) || ctx.Err() != nil || short(err.Error()) == u.Trouble {
 			return
 		}
 		why := short(err.Error())
@@ -918,28 +922,50 @@ func (m *Manager) meet(ctx context.Context, g *Group, p Part) (_ bool, err error
 			return true, nil
 		})
 	}()
-	if err := m.World.Gone(ctx, g.EnvironmentID, p.ID); err != nil {
+	fresh := setFresh.Get(m.Config, m.chainOf(ctx, g))
+	if u.Apart && fresh && !m.turn(ctx, g, p) {
+		return false, errTurn
+	}
+	limit := setStart.Get(m.Config, m.chainOf(ctx, g))
+	within := func(f func(ctx context.Context) error) error { // a machine that hangs would keep this member out, and every change of the group waiting (halt)
+		wctx, cancel := context.WithTimeout(ctx, limit)
+		defer cancel()
+		err := f(wctx)
+		if err != nil && ctx.Err() == nil && wctx.Err() != nil {
+			return fmt.Errorf("its machine did not finish within %s (pgha.start_timeout)", limit)
+		}
+		return err
+	}
+	if err := within(func(ctx context.Context) error { return m.World.Gone(ctx, g.EnvironmentID, p.ID) }); err != nil {
 		return false, err
 	}
-	look := func(fresh string) (bool, error) {
-		out, err := m.World.Volume(ctx, g.EnvironmentID, p, g.Image, scriptMeet, map[string]string{"KILD_DATA": m.dataDir(ctx, g, p.ID), "KILD_SINCE": strconv.Itoa(u.Since), "KILD_FRESH": fresh})
-		if err != nil && !errors.Is(err, store.ErrNotFound) { // that one never ran
-			return false, err
-		}
-		return strings.TrimSpace(out) == "apart", nil
+	look := func(del string) (apart bool, err error) {
+		err = within(func(ctx context.Context) error {
+			out, err := m.World.Volume(ctx, g.EnvironmentID, p, g.Image, scriptMeet, map[string]string{"KILD_DATA": m.dataDir(ctx, g, p.ID), "KILD_SINCE": strconv.Itoa(u.Since), "KILD_FRESH": del})
+			if errors.Is(err, store.ErrNotFound) { // that one never ran
+				err = nil
+			}
+			apart = strings.TrimSpace(out) == "apart"
+			return err
+		})
+		return apart, err
 	}
 	apart, err := look("off")
 	if err != nil {
 		return false, err
 	}
+	wait := false
 	switch {
 	case !apart:
-	case !setFresh.Get(m.Config, m.chainOf(ctx, g)):
+	case !fresh:
 		m.Logger.Warn("a member led on its own while the group had another primary. Its data stays, and it does not start: pgha.fresh_copy is off", "group", g.ResourceID, "member", p.Name)
 	default:
 		cur, err := m.get(ctx, m.Store, g.ResourceID)
 		if err != nil || cur == nil || cur.Gen != g.Gen || cur.Primary != lead.ID || cur.Unmet[p.ID] == nil || cur.Op != nil && (g.Op == nil || cur.Op.ID != g.Op.ID) || m.primary(ctx, g, *lead) == 0 {
 			return false, err
+		}
+		if wait = !m.turn(ctx, g, p); wait {
+			break
 		}
 		m.Logger.Warn("a member led on its own while the group had another primary. That data is deleted, and it copies the primary's", "group", g.ResourceID, "member", p.Name, "primary", lead.Name)
 		if apart, err = look("on"); err != nil {
@@ -956,7 +982,44 @@ func (m *Manager) meet(ctx context.Context, g *Group, p Part) (_ bool, err error
 		}
 		return true, nil
 	})
+	if err == nil && wait {
+		err = errTurn
+	}
 	return err == nil && !apart, err
+}
+
+// errTurn: a member's data has to go, and another member copies now.
+var errTurn = errors.New("another member copies the data first")
+
+// turn says that a member may give up the data it has, and has the others wait
+// from then on: none of them copies now. One that was told to and does not
+// answer counts for as long as a start may take, and one with a problem that
+// people know of does not count.
+func (m *Manager) turn(ctx context.Context, g *Group, p Part) bool {
+	c := m.chainOf(ctx, g)
+	others := slices.DeleteFunc(slices.Clone(g.Members), func(q Part) bool { return q.ID == p.ID || m.gone(q.Node) })
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now, s := time.Now(), m.seen[g.ResourceID]
+	for _, q := range others {
+		var x *memberSight
+		if s != nil && s.gen == g.Gen {
+			x = s.members[q.ID]
+		}
+		if x == nil && now.Before(m.tries["began:"+q.ID]) || x != nil && x.help == "" && (x.state == "creating replica" || now.Before(m.tries["copied:"+q.ID])) {
+			return false
+		}
+	}
+	m.tries["began:"+p.ID], m.tries["copied:"+p.ID] = now.Add(setStart.Get(m.Config, c)), now.Add(setCopy.Get(m.Config, c))
+	return true
+}
+
+// noTurn takes a turn back: this member copies nothing after all.
+func (m *Manager) noTurn(p Part) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.tries, "began:"+p.ID)
+	delete(m.tries, "copied:"+p.ID)
 }
 
 // kept says that a member's data is its own and nobody may delete it.
@@ -981,16 +1044,19 @@ func (m *Manager) follow(ctx context.Context, g *Group) (bool, error) {
 	var mu sync.Mutex
 	var errs []error
 	if g.Op.Deployments == nil { // the engine may start them at once, so their data is looked at before
-		met := map[string]bool{}
+		met, later := map[string]bool{}, map[string]bool{}
 		each(here, func(p Part) {
 			ok, err := m.meet(ctx, g, p)
 			mu.Lock()
 			defer mu.Unlock()
+			if later[p.ID] = errors.Is(err, errTurn); later[p.ID] { // after this change, when the other one has the data (heal)
+				return
+			}
 			if met[p.ID] = ok; err != nil {
 				errs = append(errs, fmt.Errorf("look at the data of %s: %w", p.Name, err))
 			}
 		})
-		all := !slices.ContainsFunc(here, func(p Part) bool { return !met[p.ID] })
+		all := !slices.ContainsFunc(here, func(p Part) bool { return !met[p.ID] && !later[p.ID] })
 		late := time.Since(g.Op.StepAt) > setStart.Get(m.Config, m.chainOf(ctx, g))
 		if late && slices.ContainsFunc(here, func(p Part) bool { return met[p.ID] }) { // the others start when this is over (heal), which may take as long as a whole copy
 			all = true
@@ -1372,8 +1438,9 @@ func (m *Manager) back(ctx context.Context, g *Group, be *store.BackupError) (bo
 // they decide as they do whenever they lose a primary.
 //
 // shortcut: the member that did not make it is not looked at before it starts
-// here (Unmet), since it may have to be the next to lead. If it led for a moment
-// and another one does now, unstick sees that it gets nothing.
+// here (Unmet), since it may have to be the next to lead. It can only have led for
+// a moment, before the address went to it (Served), so it has no rows of
+// anybody's. If another one leads now, unstick sees that it gets nothing.
 func (m *Manager) asItWas(ctx context.Context, g *Group, be *store.BackupError) error {
 	old := *g.Op.Was
 	if err := m.commit(ctx, g, Change{EnvironmentID: g.EnvironmentID, By: g.Op.By, Message: "High availability of " + g.Name + ": as it was", Edit: func(tx store.Tx, doc *domain.Document) error {

@@ -135,7 +135,7 @@ func (m *Manager) heal(ctx context.Context, g *Group, s *sight) {
 		if !anew && d.State != domain.DeployPaused || p.Node != "" && m.gone(p.Node) {
 			continue
 		}
-		if !m.again(p.ID, healAgain) {
+		if m.starts(p.ID) || !m.again(p.ID, healAgain) { // looking at its data may take longer than that
 			continue
 		}
 		m.starting(p.ID, true)
@@ -146,7 +146,7 @@ func (m *Manager) heal(ctx context.Context, g *Group, s *sight) {
 			dep := ""
 			ok, err := m.meet(ctx, g, p)
 			if !ok {
-				if err != nil && ctx.Err() == nil {
+				if err != nil && ctx.Err() == nil && !errors.Is(err, errTurn) {
 					m.Logger.Warn("a member that was away does not start yet", "resource", p.ID, "group", g.ResourceID, "err", err)
 				}
 				m.mu.Lock()
@@ -184,11 +184,6 @@ func (m *Manager) heal(ctx context.Context, g *Group, s *sight) {
 func (m *Manager) unstick(ctx context.Context, g *Group, s *sight) {
 	c := m.chainOf(ctx, g)
 	after := setStuck.Get(m.Config, c)
-	copying := func(p Part) bool { // it was told to, or does it for another reason
-		x := s.members[p.ID]
-		return x != nil && x.help == "" && (x.state == "creating replica" || !m.again("copied:"+p.ID, 0))
-	}
-	busy := slices.ContainsFunc(g.Members, copying)
 	for _, p := range g.Members {
 		x := s.members[p.ID]
 		if x == nil || s.at.Sub(x.moved) < after || !m.again("stuck:"+p.ID, after) { // never the primary: it follows by itself
@@ -209,13 +204,12 @@ func (m *Manager) unstick(ctx context.Context, g *Group, s *sight) {
 			help = p.Name + " gets nothing from the primary and can't get on by itself. Only a new copy of the data helps, and pgha.fresh_copy is off. Turn it on: kild config set pgha.fresh_copy true."
 		} else if (x.state == "running" || out != "") && !m.again("copied:"+p.ID, 0) { // without data the copy was cut off, and nothing is there to lose
 			help = p.Name + " gets nothing from the primary, and a new copy of the data did not change that. Its log says why: kild logs " + p.Name + "."
-		} else if busy { // what this one has may still be needed
+		} else if !m.turn(ctx, g, p) { // what this one has may still be needed
 			help = p.Name + " gets nothing from the primary. It copies the data again when another member is done with that."
 		} else if err := m.recopy(ctx, g, p, env); err != nil {
+			m.noTurn(p)
 			help = p.Name + " gets nothing from the primary, and Kild can't have it copy the data again: " + strings.TrimSuffix(err.Error(), ".") + ". What it has stays, and Kild tries again every " + after.String() + ". Usually the two machines don't reach each other: kild nodes list shows them, and kild logs " + p.Name + " says more."
 		} else {
-			busy = true
-			m.again("copied:"+p.ID, setCopy.Get(m.Config, c)) // or until it follows (look)
 			m.Logger.Warn("a replica got nothing from the primary any more and copies everything again", "group", g.ResourceID, "member", p.Name, "since", x.moved)
 		}
 		m.found(g, p.ID, func(x *memberSight) {

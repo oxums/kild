@@ -119,6 +119,7 @@ type world struct {
 	early  int               // so many answers to /primary come from one that holds the lead and does not take writes yet
 	looked func()            // after Kild looked at a volume
 	bad    map[string]int    // volumes that can't be looked at, so many times
+	hangs  map[string]bool   // volumes on a machine that hangs: a look at them never ends
 	hold   bool              // nobody is elected
 	broken map[string]bool   // parts whose container never starts: by part, or image
 	images map[string]*ImageFacts
@@ -584,10 +585,16 @@ func (w *world) Gone(_ context.Context, _, res string) error {
 	return nil
 }
 
-func (w *world) Volume(_ context.Context, _ string, member Part, image, script string, env map[string]string) (string, error) {
+func (w *world) Volume(ctx context.Context, _ string, member Part, image, script string, env map[string]string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	vol := member.Volume
+	if w.hangs[vol] {
+		w.mu.Unlock()
+		<-ctx.Done()
+		w.mu.Lock()
+		return "", ctx.Err()
+	}
 	if w.bad[vol] > 0 {
 		if w.bad[vol]--; w.looked != nil {
 			defer func() { w.mu.Unlock(); w.looked(); w.mu.Lock() }()
@@ -1331,7 +1338,7 @@ func openRig(t *testing.T, image, mount, dataDir string, nodes ...string) *rig {
 	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(dir, "k.db"), Secrets: ks})
 	must(t, err)
 	t.Cleanup(func() { _ = st.Close() })
-	w := &world{t: t, st: st, off: map[string]bool{}, cut: map[string]bool{}, blind: map[string]bool{}, late: map[string]bool{}, vols: map[string]*fakeVol{}, procs: map[string]*proc{}, dcs: map[string]*cluster{}, slow: map[string]bool{}, deaf: map[string]bool{}, bad: map[string]int{}, says: map[string]string{}, copies: map[string]int{}, broken: map[string]bool{},
+	w := &world{t: t, st: st, off: map[string]bool{}, cut: map[string]bool{}, blind: map[string]bool{}, late: map[string]bool{}, vols: map[string]*fakeVol{}, procs: map[string]*proc{}, dcs: map[string]*cluster{}, slow: map[string]bool{}, deaf: map[string]bool{}, bad: map[string]int{}, hangs: map[string]bool{}, says: map[string]string{}, copies: map[string]int{}, broken: map[string]bool{},
 		images: map[string]*ImageFacts{haImage: {Patroni: "5.0.0", Major: 18, Libc: "glibc 2.41", Controls: []string{"plpgsql"}}}}
 	for _, n := range append([]string{placement.Server}, nodes...) {
 		w.nodes = append(w.nodes, placement.Node{ID: n, Name: n, Arch: "amd64", MemoryFree: 8 << 30, MemoryTotal: 16 << 30})

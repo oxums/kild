@@ -1,6 +1,7 @@
 package dns
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -64,16 +65,11 @@ func hasRec(rs []Rec, r Rec) bool {
 }
 
 // sameSet compares type, data and proxied, not TTL (providers raise TTLs).
-func sameSet(a, b []Rec) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for _, r := range a {
-		if !hasRec(b, r) {
-			return false
-		}
-	}
-	return true
+func sameSet(a, b []Rec) bool { return len(a) == len(b) && within(a, b) }
+
+// within: b has every record of a.
+func within(a, b []Rec) bool {
+	return !slices.ContainsFunc(a, func(r Rec) bool { return !hasRec(b, r) })
 }
 
 func describe(rs []Rec, zone string) string {
@@ -144,10 +140,14 @@ func (s *Service) survey(ctx context.Context) (*Pass, error) {
 	if !known {
 		return nil, errMachines
 	}
-	v4, v6 := s.addresses(ctx)
+	v4, v6, lookup := s.ownAddresses(ctx, ms)
 	v4, v6 = s.withMachines(v4, v6, ms)
 	for _, w := range wants {
 		s.plan(ctx, zones, w, v4, v6, ms)
+		// Without the server's own address the records would name the nodes alone.
+		if lookup != nil && len(ms) > 0 && len(w.Records) > 0 && (w.Records[0].Type == "A" || w.Records[0].Type == "AAAA") {
+			w.held = fmt.Errorf("the address records stay as they are: this server's own public address is not known right now, because looking up %s (server.public_url) failed: %w; Kild tries again on its own, or set the address so no lookup is needed: kild config set dns.address.ipv4 <your public IPv4>", config.PublicHost(s.Config), lookup)
+		}
 	}
 	p := &Pass{Wants: wants, Zones: zones, Errors: errs}
 	if p.Managed, err = s.listManaged(ctx, KindManaged); err != nil {
@@ -219,10 +219,13 @@ func (s *Service) reconcile(ctx context.Context, force bool, only string, repair
 		return err
 	}
 	byZone := map[string][]*Want{}
-	keep := map[string]bool{} // hosts whose records stay as they are this pass
+	keep := map[string]bool{}  // hosts whose records stay as they are this pass
+	held := map[string]error{} // and why, for zones to try again soon
 	for _, w := range p.Wants {
 		switch {
 		case w.Zone == nil:
+		case w.State == "" && w.held != nil:
+			keep[w.Host], held[zoneKey(w.Zone.Instance, w.Zone.Zone)] = true, w.held
 		case w.State == "":
 			k := zoneKey(w.Zone.Instance, w.Zone.Zone)
 			byZone[k] = append(byZone[k], w)
@@ -238,13 +241,13 @@ func (s *Service) reconcile(ctx context.Context, force bool, only string, repair
 		k := zoneKey(z.Instance, z.Zone)
 		mine := slices.DeleteFunc(slices.Clone(p.Managed), func(m *Managed) bool { return zoneKey(m.Instance, m.Zone) != k })
 		orphans := slices.DeleteFunc(slices.Clone(p.Orphans), func(m *Managed) bool { return zoneKey(m.Instance, m.Zone) != k })
-		if (only != "" && k != only) || len(byZone[k])+len(mine)+len(orphans) == 0 {
+		if (only != "" && k != only) || len(byZone[k])+len(mine)+len(orphans) == 0 && held[k] == nil {
 			continue
 		}
 		if !force && !s.due(k) {
 			continue
 		}
-		if err := s.reconcileZone(ctx, z, byZone[k], keep, mine, orphans, repair); err != nil {
+		if err := cmp.Or(s.reconcileZone(ctx, z, byZone[k], keep, mine, orphans, repair), held[k]); err != nil {
 			s.failed(ctx, z, err)
 			errs = append(errs, fmt.Errorf("%s at %s: %w", z.Zone, z.InstanceName, err))
 			continue
@@ -391,6 +394,7 @@ func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, 
 			m = &Managed{Instance: z.Instance, Zone: z.Zone, Name: wt.Name}
 		}
 		m.Host, m.ProjectID, m.EnvironmentID, m.ResourceID = wt.Host, wt.ProjectID, wt.EnvironmentID, wt.ResourceID
+		half := m.State == StatePending // the last write failed: any part of m.Records may be there
 		m.State, m.Found, m.Message, m.Notes = "", nil, "", nil
 		st := &step{want: wt, m: m}
 		steps = append(steps, st)
@@ -427,12 +431,12 @@ func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, 
 		case sameSet(rel, recs):
 		case len(rel) == 0:
 			st.write = recs
-			if len(m.Records) > 0 {
+			if len(m.Records) > 0 && !half {
 				s.notify(ctx, notify.Notification{Event: "dns.drift", Severity: notify.Warning, Title: "DNS records of " + wt.Host + " were deleted by hand; Kild recreated them",
 					Body: describe(recs, z.Zone), ProjectID: wt.ProjectID, EnvironmentID: wt.EnvironmentID, ResourceID: wt.ResourceID, DedupKey: "dns.drift:" + wt.Host})
 				m.Notes = append(m.Notes, "Recreated: the records had been deleted by hand.")
 			}
-		case sameSet(rel, m.Records) || repair[wt.Host] || SetDrift.Get(s.Config, config.Instance) == "repair":
+		case sameSet(rel, m.Records) || half && within(rel, m.Records) || repair[wt.Host] || SetDrift.Get(s.Config, config.Instance) == "repair":
 			// what Kild wrote last (the wanted value moved), or a repair
 			st.write = recs
 			for _, r := range rel {
@@ -453,6 +457,11 @@ func (s *Service) reconcileZone(ctx context.Context, z ZoneInfo, wants []*Want, 
 		}
 		if m.State != StateConflict && m.State != StateDrift || st.write != nil {
 			m.State = StatePending
+			for _, r := range st.write { // with what was there before, until all of it is written
+				if !hasRec(m.Records, r) {
+					m.Records = append(m.Records, r)
+				}
+			}
 		}
 	}
 

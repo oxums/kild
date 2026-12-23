@@ -111,6 +111,7 @@ type Want struct {
 	Records []Rec     `json:"records,omitempty"` // what Kild writes, marker last
 	State   string    `json:"state,omitempty"`   // "" when the records can be written; else error, ambiguous, manual, or none (no zone)
 	Message string    `json:"message,omitempty"`
+	held    error     // why the records stay as they are this pass
 }
 
 // Rec is a record in JSON form.
@@ -355,24 +356,35 @@ func wantsOf(doc *domain.Document, project, env string) []*Want {
 // addresses are the A and AAAA data for this server: dns.address.ipv4/ipv6,
 // else what server.public_url's host is or resolves to.
 func (s *Service) addresses(ctx context.Context) (v4, v6 []string) {
+	ms, _ := s.machines()
+	v4, v6, _ = s.ownAddresses(ctx, ms)
+	return v4, v6
+}
+
+// ownAddresses is addresses, and why they are not known when the lookup failed
+// (a host that does not exist is an answer, not a failure).
+func (s *Service) ownAddresses(ctx context.Context, ms []Machine) (v4, v6 []string, err error) {
 	v4 = splitList(SetIPv4.Get(s.Config, config.Instance))
 	v6 = splitList(SetIPv6.Get(s.Config, config.Instance))
 	if len(v4)+len(v6) > 0 {
-		return v4, v6
+		return v4, v6, nil
 	}
 	h := config.PublicHost(s.Config)
 	if h == "" || h == "localhost" || strings.HasSuffix(h, ".localhost") {
-		return nil, nil
+		return nil, nil, nil
 	}
 	ips := []string{h}
 	if net.ParseIP(h) == nil {
 		if s.Resolver == nil {
-			return nil, nil
+			return nil, nil, nil
 		}
-		var err error
 		if ips, err = s.Resolver.LookupHost(ctx, h); err != nil {
-			return nil, nil
+			if no := (*net.DNSError)(nil); errors.As(err, &no) && no.IsNotFound {
+				err = nil
+			}
+			return nil, nil, err
 		}
+		ips = withoutMachines(ips, ms)
 	}
 	for _, a := range ips {
 		if ip := net.ParseIP(a); ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() {
@@ -383,7 +395,7 @@ func (s *Service) addresses(ctx context.Context) (v4, v6 []string) {
 			v6 = append(v6, ip.String())
 		}
 	}
-	return v4, v6
+	return v4, v6, nil
 }
 
 // plan fills w's zone, name and records; v4 and v6 already hold those of ms.

@@ -1,12 +1,18 @@
 package dns
 
 import (
+	"context"
 	"errors"
+	"net"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/config"
+	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
 	"github.com/lu2000luk/kild/plugins/dns/fake"
 )
 
@@ -110,6 +116,111 @@ func TestMachinesFollowTheWildcard(t *testing.T) {
 	one(t, m, "example.test", "shop", "CNAME")
 	if got := data(m, "apps.test", "*", "A"); got != "192.0.2.1 192.0.2.2" {
 		t.Fatalf("A %s", got)
+	}
+}
+
+// server.public_url is registered by cmd/kild, which these tests do not import.
+func init() {
+	if _, ok := config.Lookup("server.public_url"); !ok {
+		config.NewString("server.public_url", "")
+	}
+}
+
+type lookup func() ([]string, error)
+
+func (lookup) LookupCNAME(_ context.Context, h string) (string, error) { return h + ".", nil }
+func (l lookup) LookupHost(context.Context, string) ([]string, error)  { return l() }
+
+// The server's own address comes from a lookup unless it is set: one that fails must not take the address away.
+func TestFailedLookupKeepsTheServersAddress(t *testing.T) {
+	f := newFx(t)
+	m := f.provider("dns_a", "example.test")
+	f.set("server.public_url", "https://kild.other.test")
+	f.domains("shop.example.test")
+	var fail error
+	f.svc.Resolver = lookup(func() ([]string, error) { return []string{"192.0.2.1"}, fail })
+	ms := []Machine{{Addresses: []string{"192.0.2.2"}}}
+	f.svc.Machines = func() ([]Machine, bool) { return ms, true }
+	f.mustPass()
+	fail = &net.DNSError{Err: "i/o timeout", Name: "kild.other.test", IsTimeout: true}
+	ms[0].Since = f.now.Add(-time.Hour)
+	if err := f.pass(); err == nil || !strings.Contains(err.Error(), "dns.address.ipv4") {
+		t.Fatalf("a failed lookup: %v", err)
+	}
+	if got := data(m, "example.test", "shop", "A"); got != "192.0.2.1 192.0.2.2" {
+		t.Fatalf("A %s", got)
+	}
+	if f.svc.RetryAt("dns_a", "example.test").IsZero() {
+		t.Fatal("no retry before the next full check")
+	}
+	fail = nil
+	f.mustPass()
+	if got := data(m, "example.test", "shop", "A"); got != "192.0.2.1" {
+		t.Fatalf("A %s", got)
+	}
+}
+
+// server.public_url can be a name under the wildcard Kild keeps, which then answers with the nodes' addresses too.
+func TestOwnNameUnderTheWildcard(t *testing.T) {
+	f := newFx(t)
+	m := f.provider("dns_a", "apps.test")
+	f.set("server.public_url", "https://kild.apps.test")
+	f.set("domains.auto.zone", "apps.test")
+	f.set("ui.forms.domains.base", "apps.test")
+	zone := []string{"192.0.2.1"}
+	f.svc.Resolver = lookup(func() ([]string, error) { return zone, nil })
+	ms := []Machine{{Addresses: []string{"192.0.2.2"}}, {Addresses: []string{"192.0.2.3"}}}
+	f.svc.Machines = func() ([]Machine, bool) { return ms, true }
+	f.mustPass()
+	zone = strings.Fields(data(m, "apps.test", "*", "A"))
+	if len(zone) != 3 {
+		t.Fatalf("A %v", zone)
+	}
+	ms[0].Since = f.now.Add(-time.Hour) // dead
+	ms[1].Since = time.Unix(0, 0)       // drained
+	f.mustPass()
+	if got := data(m, "apps.test", "*", "A"); got != "192.0.2.1" {
+		t.Fatalf("A %s", got)
+	}
+}
+
+// Addresses of both families go in two calls: when only the first works, the mix left behind is Kild's own.
+func TestHalfWrittenAddressesAreNotDrift(t *testing.T) {
+	f := newFx(t)
+	m := f.provider("dns_a", "example.test")
+	f.set("dns.address.ipv4", "192.0.2.1")
+	f.set("dns.address.ipv6", "2001:db8::1")
+	f.domains("shop.example.test")
+	ms := []Machine{{Addresses: []string{"192.0.2.2", "2001:db8::2"}}}
+	f.svc.Machines = func() ([]Machine, bool) { return ms, true }
+	f.mustPass()
+	half := fake.Failure{Err: connect.NewError(connect.CodeUnavailable, errors.New("boom")), After: 1}
+
+	ms[0].Since = f.now.Add(-time.Hour)
+	m.FailNext(half)
+	if f.pass() == nil || data(m, "example.test", "shop", "A") != "192.0.2.1" || data(m, "example.test", "shop", "AAAA") != "2001:db8::1 2001:db8::2" {
+		t.Fatal("the write was to fail half way")
+	}
+	ms[0].Since = time.Time{} // it is back before the retry
+	f.mustPass()
+	if a, b := data(m, "example.test", "shop", "A"), data(m, "example.test", "shop", "AAAA"); a != "192.0.2.1 192.0.2.2" || b != "2001:db8::1 2001:db8::2" {
+		t.Fatalf("A %s AAAA %s", a, b)
+	}
+	ms[0].Since = f.now.Add(-time.Hour)
+	m.FailNext(half)
+	_ = f.pass()
+	f.mustPass()
+	if a, b := data(m, "example.test", "shop", "A"), data(m, "example.test", "shop", "AAAA"); a != "192.0.2.1" || b != "2001:db8::1" {
+		t.Fatalf("A %s AAAA %s", a, b)
+	}
+	if f.sent.has("dns.drift") {
+		t.Fatal("Kild's own half-written records were reported as changed by hand")
+	}
+	// A hand that takes one away is still seen.
+	m.Remove("example.test", &dnsv1.Record{Name: "shop", Type: "AAAA"})
+	f.mustPass()
+	if st := f.status("shop.example.test"); st.State != StateDrift {
+		t.Fatalf("%+v", st)
 	}
 }
 

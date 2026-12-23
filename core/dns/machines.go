@@ -52,6 +52,23 @@ func Answering(now time.Time, after time.Duration, own []string, machines []Mach
 	return out
 }
 
+// withoutMachines drops the machines' addresses from what the server's own
+// name resolves to: a wildcard Kild keeps can answer for that name too, and a
+// machine's address taken for the server's would never go. When nothing else
+// is left the name is all there is to go by.
+func withoutMachines(ips []string, ms []Machine) []string {
+	own := slices.DeleteFunc(slices.Clone(ips), func(a string) bool {
+		ip := net.ParseIP(a)
+		return slices.ContainsFunc(ms, func(m Machine) bool {
+			return slices.ContainsFunc(m.Addresses, func(b string) bool { return ip != nil && ip.Equal(net.ParseIP(b)) })
+		})
+	})
+	if len(own) == 0 {
+		return ips
+	}
+	return own
+}
+
 var errMachines = errors.New("the server just started and does not know yet which nodes answer, so no DNS record changes; Kild looks again within a minute (placement.dns.remove_after)")
 
 func (s *Service) machines() ([]Machine, bool) {

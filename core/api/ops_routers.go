@@ -223,6 +223,9 @@ func (r *nodeRouters) Told(node string, statuses []*ingressv1.RouteStatus, certs
 	}
 }
 
+// outOfService is a Since long past, for a node an admin takes out.
+var outOfService = time.Unix(0, 0)
+
 // Machines are the nodes the DNS records should name, and since when each does
 // not answer. false until that is known after a start: no record changes before.
 func (r *nodeRouters) Machines() ([]dns.Machine, bool) {
@@ -242,7 +245,7 @@ func (r *nodeRouters) Machines() ([]dns.Machine, bool) {
 			continue
 		}
 		if p.Draining { // an admin takes it out of service: at once, and the others stay as they are
-			out = append(out, dns.Machine{})
+			out = append(out, dns.Machine{Addresses: p.Addresses, Since: outOfService}) // with its addresses, so they are not taken for the server's
 			continue
 		}
 		st := r.of(p.ID)
@@ -287,7 +290,9 @@ func (r *nodeRouters) addresses() []string {
 	var out []string
 	list, _ := r.Machines()
 	for _, m := range list {
-		out = append(out, m.Addresses...)
+		if !m.Since.Equal(outOfService) {
+			out = append(out, m.Addresses...)
+		}
 	}
 	return out
 }
@@ -344,7 +349,7 @@ func (r *nodeRouters) Check(id string, public bool, addresses []string) (nodes.C
 	case !st.up:
 		c.Fix = cmp.Or(st.err, "Its router is being set up")
 	case where == "":
-		c.OK, c.Fix = false, "Kild does not know which address visitors reach this node at. Give it one: kild nodes set "+id+" --address <public IP>"
+		c.OK, c.Fix = false, "Kild does not know which address visitors reach this node at. Give it one: kild nodes set "+r.s.nodes.Name(id)+" --address <public IP>"
 	case dns.SetAutoZone.Get(r.s.cfg, config.Instance) == "":
 		c.Detail = "Its router serves every public domain. Kild's automatic domains are in no DNS zone it can change, so add " + where + " to their records at your DNS provider, or connect the provider (Settings, Domains and DNS)"
 	default:

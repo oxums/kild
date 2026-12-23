@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -199,12 +200,16 @@ func (s *Server) registerPITR() {
 		}
 		vars = maps.Clone(vars)
 		vars["POSTGRES_PASSWORD"] = "any"
-		u, err := explorerURL("postgres", vars, "127.0.0.1", 5432)
+		port := 5432
+		if n, err := strconv.Atoi(vars["PGPORT"]); err == nil {
+			port = n // the copy listens where the database does
+		}
+		u, err := explorerURL("postgres", vars, "127.0.0.1", port)
 		if err != nil {
 			return nil, err
 		}
 		o := s.dbOptions(ctx, e)
-		o.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) { return pitr.Dial(ctx, w, 5432) }
+		o.Dial = func(ctx context.Context, _, _ string) (net.Conn, error) { return pitr.Dial(ctx, w, uint32(port)) }
 		c, err := dbx.Open(ctx, dbx.Postgres, u, o)
 		if err != nil {
 			return nil, dbProblem(err)

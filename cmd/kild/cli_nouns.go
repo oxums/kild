@@ -139,9 +139,9 @@ var cmdGroupOf = map[string]string{
 	"nodes": "ops", "access": "ops", "connection-string": "ops", "share": "ops", "dns": "ops", "rotation": "ops",
 
 	"members": "team", "invites": "team", "audit": "team", "tokens": "team", "auth": "team", "ssh-key": "team", "save-ssh-key": "team", "sso": "team",
-	"config": "team", "sources": "team", "packages": "team", "components": "team",
+	"config": "team", "sources": "team", "packages": "team", "components": "team", "conformance": "team",
 
-	"server": "host", "agent": "host", "dev": "host", "conformance": "host", "export": "host", "store": "host", "secrets": "host",
+	"server": "host", "agent": "host", "dev": "host", "export": "host", "store": "host", "secrets": "host",
 	"helpers": "host", "images": "host", "update": "host",
 }
 
@@ -267,6 +267,9 @@ func suggest(cmd *cobra.Command, word string) []string {
 // flagProblem explains a flag error with the nearest flag names.
 func flagProblem(cmd *cobra.Command, err error) *cliError {
 	e := &cliError{What: "Wrong flag", Why: err.Error(), Fix: "See the flags this command takes:", Cmd: cmd.CommandPath() + " --help", Code: "usage", err: err}
+	if cmd.Name() == "conformance" {
+		e.Fix = "Put -- before your component's command when the flag belongs to it: kild conformance -- python3 -m hello. The flags of kild:"
+	}
 	name := ""
 	if _, after, ok := strings.Cut(err.Error(), "unknown flag: --"); ok {
 		name = strings.Fields(after + " ")[0]

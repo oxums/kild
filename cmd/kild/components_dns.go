@@ -4,7 +4,7 @@ package main
 
 // DNS providers (D201): dns/cloudflare, dns/route53, dns/hetzner,
 // dns/digitalocean and dns/rfc2136. Each registers itself in init. dns/fake
-// is in conformance.go with the other fakes.
+// is in conformance_builtin.go with the other fakes.
 import (
 	_ "github.com/lu2000luk/kild/plugins/dns/cloudflare"
 	_ "github.com/lu2000luk/kild/plugins/dns/digitalocean"

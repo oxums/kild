@@ -1,5 +1,3 @@
-//go:build !usercli
-
 package main
 
 import (
@@ -20,30 +18,6 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/test/conformance"
-
-	// Built-in fakes: registered with sdk.Register, so `kild conformance c/fake`
-	// and dev mode (same package) can run them in-process.
-	_ "github.com/lu2000luk/kild/plugins/ai/fake"
-	_ "github.com/lu2000luk/kild/plugins/buildcache/fake"
-	_ "github.com/lu2000luk/kild/plugins/builder/fake"
-	_ "github.com/lu2000luk/kild/plugins/chat/fake"
-	_ "github.com/lu2000luk/kild/plugins/container/fake"
-	_ "github.com/lu2000luk/kild/plugins/dns/fake"
-	_ "github.com/lu2000luk/kild/plugins/egress/fake"
-	_ "github.com/lu2000luk/kild/plugins/function/fake"
-	_ "github.com/lu2000luk/kild/plugins/ingress/fake"
-	_ "github.com/lu2000luk/kild/plugins/kv/fake"
-	_ "github.com/lu2000luk/kild/plugins/network/fake"
-	_ "github.com/lu2000luk/kild/plugins/queue/fake"
-	_ "github.com/lu2000luk/kild/plugins/source/fake"
-	_ "github.com/lu2000luk/kild/plugins/storage/fake"
-	_ "github.com/lu2000luk/kild/plugins/telemetry/fake"
-	_ "github.com/lu2000luk/kild/plugins/volume/fake"
-	// Copy-on-write volume drivers: real filesystems, but resolvable by id so
-	// `kild conformance v/btrfs` runs them in-process on a Linux host.
-	_ "github.com/lu2000luk/kild/plugins/volume/btrfs"
-	_ "github.com/lu2000luk/kild/plugins/volume/image"
-	_ "github.com/lu2000luk/kild/plugins/volume/zfs"
 )
 
 func init() {
@@ -142,10 +116,19 @@ func resolveComponent(ctx context.Context, args []string, wasm bool) (component.
 	} else if f, ok := sdk.Builtin(arg); ok && len(args) == 1 {
 		return component.Definition{ID: arg, Mode: component.ModeInProc, Factory: f}, nil
 	} else if bin, err = exec.LookPath(arg); err != nil {
-		return component.Definition{}, fmt.Errorf("%q is neither a file, a program on PATH nor a built-in component (built-ins: %s)", arg, strings.Join(sdk.Builtins(), ", "))
+		e := &cliError{What: fmt.Sprintf("There is no component %q", arg), Why: "it is no file here, no program on PATH and no built-in component",
+			Fix: "Check the path, and build the component first (cargo build, uv sync, go build).", Code: "no_component"}
+		if len(sdk.Builtins()) > 0 {
+			e.Fix, e.Cmd = e.Fix+" To see the built-in ones:", "kild conformance --list"
+		}
+		return component.Definition{}, e
 	}
 	def := component.Definition{Mode: component.ModeProcess, Binary: bin, Args: args[1:]}
 	if wasm {
+		if slimBuild {
+			return def, &cliError{What: "This kild cannot run WebAssembly", Why: "it is the client, and the program that runs it comes with the full kild of a Linux server",
+				Fix: "Check the component as a program, without --wasm, or run this command on a Linux machine with a Kild server.", Code: "client_only"}
+		}
 		if len(args) > 1 {
 			return def, fmt.Errorf("a component in WebAssembly gets no arguments, and there are %q. Give only the .wasm file", args[1:])
 		}
@@ -155,7 +138,12 @@ func resolveComponent(ctx context.Context, args []string, wasm bool) (component.
 	}
 	info, err := conformance.Discover(ctx, def, nil)
 	if err != nil {
-		return def, fmt.Errorf("%s did not start as a Kild component: %w", strings.Join(args, " "), err)
+		e := &cliError{What: strings.Join(args, " ") + " did not start as a Kild component", Why: err.Error(), Code: "not_started", err: err,
+			Fix: "What each message means: " + sdkRepo + "/blob/master/site/src/content/docs/guides/write-a-component.mdx#troubleshooting"}
+		if run := map[string]string{".py": "uv run", ".ts": "node", ".js": "node", ".mjs": "node"}[strings.ToLower(filepath.Ext(arg))]; run != "" && len(args) == 1 {
+			e.Fix, e.Cmd = "It is a script, so give the command that runs it:", "kild conformance "+run+" "+arg
+		}
+		return def, e
 	}
 	def.ID = info.ID
 	return def, nil
@@ -173,7 +161,8 @@ func readConfig(arg string) (json.RawMessage, error) {
 		}
 	}
 	if !json.Valid(data) {
-		return nil, fmt.Errorf("--config is not valid JSON")
+		return nil, &cliError{What: "--config is not valid JSON", Why: "it must be one JSON object, like {\"port\": 3128}. Some shells drop the quotes in it",
+			Fix: "Put it in a file and name that:", Cmd: "kild conformance --config @config.json <component>", Code: "bad_config"}
 	}
 	return data, nil
 }
@@ -196,7 +185,9 @@ func listSuites(out io.Writer, only string) error {
 			b.WriteString("  (run for every kind)\n")
 		}
 	}
-	fmt.Fprintf(&b, "\nbuilt-in components: %s\n", strings.Join(sdk.Builtins(), ", "))
+	if ids := sdk.Builtins(); len(ids) > 0 {
+		fmt.Fprintf(&b, "\nbuilt-in components: %s\n", strings.Join(ids, ", "))
+	}
 	_, err := io.WriteString(out, b.String())
 	return err
 }

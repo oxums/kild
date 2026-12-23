@@ -82,6 +82,10 @@ func TestFlagProblemSuggests(t *testing.T) {
 	if e.What != "Unknown flag --rang" || !strings.Contains(e.Fix, "--range") {
 		t.Fatalf("%+v", e)
 	}
+	c, _, _ = root.Find([]string{"conformance"})
+	if e := flagProblem(c, errors.New("unknown shorthand flag: 'm' in -m")); !strings.Contains(e.Fix, "conformance -- python3") {
+		t.Errorf("%+v", e)
+	}
 }
 
 func TestParseAssignments(t *testing.T) {

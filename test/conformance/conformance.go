@@ -11,6 +11,8 @@ package conformance
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -27,7 +29,6 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
-	"github.com/lu2000luk/kild/plugins/function/fwasm"
 )
 
 var (
@@ -137,7 +138,7 @@ func Run(ctx context.Context, o Options) ([]Result, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }() // best-effort temp cleanup
 
-	h := component.New(component.Options{Config: settings, Logger: log, StateDir: dir, Wasm: fwasm.Runner()})
+	h := component.New(component.Options{Config: settings, Logger: log, StateDir: dir, Wasm: wasmRunner()})
 	h.Register(o.Definition)
 	defer func() {
 		cctx, cancel := context.WithTimeout(context.Background(), setStartTimeout.Get(settings, config.Instance))
@@ -158,7 +159,7 @@ func Run(ctx context.Context, o Options) ([]Result, error) {
 		return nil, fmt.Errorf("%s is a %s component, not %s", info.ID, info.Kind, o.Kind)
 	}
 	if !hasSuite(o.Kind) {
-		return nil, fmt.Errorf("no conformance suite for kind %q (known: %s)", o.Kind, strings.Join(Kinds(), ", "))
+		return nil, fmt.Errorf("no conformance suite for kind %q (known: %s)%s", o.Kind, strings.Join(Kinds(), ", "), onlyFull)
 	}
 	cfg, err := mergeConfig(info.Defaults, o.Config)
 	if err != nil {
@@ -193,6 +194,12 @@ func Run(ctx context.Context, o Options) ([]Result, error) {
 		}
 	}
 	return results, ctx.Err()
+}
+
+func randID() string {
+	b := make([]byte, 4)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func contains(s []Scenario, name string) bool {
@@ -241,7 +248,7 @@ func formatLogs(logs []component.LogLine) string {
 	var sb strings.Builder
 	sb.WriteString("\nlast component log lines:")
 	for _, l := range logs {
-		fmt.Fprintf(&sb, "\n  %s %-5s %s", l.Time.Format("15:04:05.000"), l.Level, l.Msg)
+		fmt.Fprintf(&sb, "\n  %s %-5s %s", l.Time.Local().Format("15:04:05.000"), l.Level, l.Msg)
 		if len(l.Attrs) > 0 {
 			b, _ := json.Marshal(l.Attrs)
 			sb.WriteString(" " + string(b))
@@ -467,7 +474,7 @@ func Discover(ctx context.Context, def component.Definition, settings *config.Re
 		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }() // best-effort temp cleanup
-	h := component.New(component.Options{Config: settings, StateDir: dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wasm: fwasm.Runner()})
+	h := component.New(component.Options{Config: settings, StateDir: dir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Wasm: wasmRunner()})
 	defer func() { _ = h.Close(context.Background()) }()
 	if def.ID == "" {
 		def.ID = "discover"

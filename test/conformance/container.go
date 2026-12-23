@@ -1,8 +1,8 @@
+//go:build !usercli
+
 package conformance
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -22,12 +22,6 @@ import (
 func containerClient(t *T) containerv1connect.ContainerServiceClient {
 	c := t.Conn()
 	return containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL)
-}
-
-func randID() string {
-	b := make([]byte, 4)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }
 
 // spec is a small, valid workload every backend should run.

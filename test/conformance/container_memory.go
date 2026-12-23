@@ -1,3 +1,5 @@
+//go:build !usercli
+
 package conformance
 
 import (

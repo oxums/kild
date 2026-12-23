@@ -357,13 +357,14 @@ func wantsOf(doc *domain.Document, project, env string) []*Want {
 // else what server.public_url's host is or resolves to.
 func (s *Service) addresses(ctx context.Context) (v4, v6 []string) {
 	ms, _ := s.machines()
-	v4, v6, _ = s.ownAddresses(ctx, ms)
+	met, _ := s.metMachines(ctx) // only for show: a pass stops when it cannot read them
+	v4, v6, _ = s.ownAddresses(ctx, met, ms)
 	return v4, v6
 }
 
 // ownAddresses is addresses, and why they are not known when the lookup failed
 // (a host that does not exist is an answer, not a failure).
-func (s *Service) ownAddresses(ctx context.Context, ms []Machine) (v4, v6 []string, err error) {
+func (s *Service) ownAddresses(ctx context.Context, met []string, ms []Machine) (v4, v6 []string, err error) {
 	v4 = splitList(SetIPv4.Get(s.Config, config.Instance))
 	v6 = splitList(SetIPv6.Get(s.Config, config.Instance))
 	if len(v4)+len(v6) > 0 {
@@ -384,7 +385,7 @@ func (s *Service) ownAddresses(ctx context.Context, ms []Machine) (v4, v6 []stri
 			}
 			return nil, nil, err
 		}
-		ips = withoutMachines(ips, ms)
+		ips = ownOf(ips, met, addressesOf(ms))
 	}
 	for _, a := range ips {
 		if ip := net.ParseIP(a); ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified() {

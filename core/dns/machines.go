@@ -1,6 +1,8 @@
 package dns
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"slices"
@@ -9,6 +11,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/placement"
+	"github.com/lu2000luk/kild/core/store"
 )
 
 // With routers on several machines a name has the addresses of all that
@@ -52,21 +55,59 @@ func Answering(now time.Time, after time.Duration, own []string, machines []Mach
 	return out
 }
 
-// withoutMachines drops the machines' addresses from what the server's own
-// name resolves to: a wildcard Kild keeps can answer for that name too, and a
-// machine's address taken for the server's would never go. When nothing else
-// is left the name is all there is to go by.
-func withoutMachines(ips []string, ms []Machine) []string {
-	own := slices.DeleteFunc(slices.Clone(ips), func(a string) bool {
-		ip := net.ParseIP(a)
-		return slices.ContainsFunc(ms, func(m Machine) bool {
-			return slices.ContainsFunc(m.Addresses, func(b string) bool { return ip != nil && ip.Equal(net.ParseIP(b)) })
-		})
-	})
-	if len(own) == 0 {
-		return ips
+// ownOf is what of the server's own name's addresses is the server's. A
+// wildcard Kild keeps can answer for that name too, so the addresses of the
+// machines (serving) and of those that ever served (met) are not, or one that
+// left would never go. The server may share an address with a machine, or run
+// where one ran before: then the narrower reading that leaves something counts.
+// shortcut: an address a machine once had, given to the server beside another
+// of its own, stays out; dns.address.ipv4 and ipv6 name such a set.
+func ownOf(ips, met, serving []string) []string {
+	for _, drop := range [][]string{slices.Concat(met, serving), met, serving} {
+		if own := without(ips, drop); len(own) > 0 {
+			return own
+		}
 	}
-	return own
+	return ips
+}
+
+func without(ips, drop []string) []string {
+	return slices.DeleteFunc(slices.Clone(ips), func(a string) bool {
+		return slices.ContainsFunc(drop, func(b string) bool { return a == b || net.ParseIP(a) != nil && net.ParseIP(a).Equal(net.ParseIP(b)) })
+	})
+}
+
+func addressesOf(ms []Machine) (out []string) {
+	for _, m := range ms {
+		out = append(out, m.Addresses...)
+	}
+	return out
+}
+
+// metMachines are the addresses of all machines that ever served public
+// traffic (record dns.self, "machines"), so also of those that left.
+func (s *Service) metMachines(ctx context.Context) (met []string, err error) {
+	rec, err := s.Store.GetRecord(ctx, KindSelf, "machines")
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return met, json.Unmarshal(rec.Data, &met)
+}
+
+// meet adds the machines' addresses to those met, before any record names them.
+func (s *Service) meet(ctx context.Context, met, own []string, ms []Machine) error {
+	next := without(met, own)
+	next = append(next, without(addressesOf(ms), slices.Concat(next, own))...)
+	if slices.Equal(next, met) {
+		return nil
+	}
+	data, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	return s.Store.PutRecord(ctx, &store.Record{Kind: KindSelf, ID: "machines", Scope: "instance", Data: data})
 }
 
 var errMachines = errors.New("the server just started and does not know yet which nodes answer, so no DNS record changes; Kild looks again within a minute (placement.dns.remove_after)")

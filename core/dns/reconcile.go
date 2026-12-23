@@ -140,7 +140,16 @@ func (s *Service) survey(ctx context.Context) (*Pass, error) {
 	if !known {
 		return nil, errMachines
 	}
-	v4, v6, lookup := s.ownAddresses(ctx, ms)
+	met, err := s.metMachines(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v4, v6, lookup := s.ownAddresses(ctx, met, ms)
+	if lookup == nil {
+		if err := s.meet(ctx, met, slices.Concat(v4, v6), ms); err != nil {
+			return nil, err
+		}
+	}
 	v4, v6 = s.withMachines(v4, v6, ms)
 	for _, w := range wants {
 		s.plan(ctx, zones, w, v4, v6, ms)

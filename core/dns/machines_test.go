@@ -184,6 +184,76 @@ func TestOwnNameUnderTheWildcard(t *testing.T) {
 	}
 }
 
+// Whichever way a node stops serving, its address goes and the server's stays, although the lookup of the server's own name still answers with both.
+func TestNodeStopsServingUnderTheWildcard(t *testing.T) {
+	const server, node, other = "192.0.2.1", "192.0.2.2", "192.0.2.3"
+	serves := func(a string) Machine { return Machine{Addresses: []string{a}} }
+	silent := func(f *fx) Machine { return Machine{Addresses: []string{node}, Since: f.now.Add(-10 * time.Second)} }
+	for _, c := range []struct {
+		name  string
+		steps func(f *fx) [][]Machine
+		want  string
+	}{
+		{"drained", func(*fx) [][]Machine { return [][]Machine{{{Addresses: []string{node}, Since: time.Unix(0, 0)}}} }, server},
+		{"drained, then removed", func(*fx) [][]Machine { return [][]Machine{{{Addresses: []string{node}, Since: time.Unix(0, 0)}}, nil} }, server},
+		{"not public, or removed", func(*fx) [][]Machine { return [][]Machine{nil} }, server},
+		{"removed while unreachable", func(f *fx) [][]Machine { return [][]Machine{{silent(f)}, nil} }, server},
+		{"removed with another left", func(*fx) [][]Machine { return [][]Machine{{serves(other)}} }, server + " " + other},
+		{"address changed", func(*fx) [][]Machine { return [][]Machine{{serves(other)}} }, server + " " + other},
+		{"address changed, then removed", func(*fx) [][]Machine { return [][]Machine{{serves(other)}, nil} }, server},
+		{"public again", func(*fx) [][]Machine { return [][]Machine{nil, {serves(node)}} }, server + " " + node},
+		{"at the server's own address", func(*fx) [][]Machine {
+			return [][]Machine{{serves(server)}, {serves(server), serves(node)}, {serves(node)}, nil}
+		}, server},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFx(t)
+			m := f.provider("dns_a", "apps.test")
+			f.set("server.public_url", "https://kild.apps.test")
+			f.set("domains.auto.zone", "apps.test")
+			f.set("ui.forms.domains.base", "apps.test")
+			zone := []string{server}
+			f.svc.Resolver = lookup(func() ([]string, error) { return zone, nil })
+			ms := []Machine{serves(node)}
+			f.svc.Machines = func() ([]Machine, bool) { return ms, true }
+			pass := func() {
+				t.Helper()
+				f.mustPass()
+				zone = strings.Fields(data(m, "apps.test", "*", "A"))
+				if !slices.Contains(zone, server) {
+					t.Fatalf("the server's own address is gone: %v", zone)
+				}
+			}
+			pass()
+			if len(zone) != 2 {
+				t.Fatalf("A %v", zone)
+			}
+			for _, ms = range c.steps(f) {
+				pass()
+				pass() // now with what the last pass wrote as the answer
+			}
+			if got := strings.Join(zone, " "); got != c.want {
+				t.Fatalf("A %s, want %s", got, c.want)
+			}
+		})
+	}
+}
+
+// The server was set up again on a machine that was a node before: that address is its own now, also beside other nodes.
+func TestServerWhereANodeWas(t *testing.T) {
+	met, serving := []string{"192.0.2.2", "192.0.2.3"}, []string{"192.0.2.3"}
+	for answer, want := range map[string]string{
+		"192.0.2.2":                     "192.0.2.2",
+		"192.0.2.2 192.0.2.3":           "192.0.2.2",
+		"192.0.2.1 192.0.2.2 192.0.2.3": "192.0.2.1",
+		"192.0.2.3":                     "192.0.2.3",
+	} {
+		if got := strings.Join(ownOf(strings.Fields(answer), met, serving), " "); got != want {
+			t.Errorf("%s: %s, want %s", answer, got, want)
+		}
+	}
+}
+
 // Addresses of both families go in two calls: when only the first works, the mix left behind is Kild's own.
 func TestHalfWrittenAddressesAreNotDrift(t *testing.T) {
 	f := newFx(t)

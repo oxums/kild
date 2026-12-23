@@ -45,7 +45,7 @@ const (
 	KindOrphan  = "dns.orphan"  // a deletion still to do; same ids
 	KindChoice  = "dns.choice"  // id: zone name → the instance that holds it, when two do
 	KindManual  = "dns.manual"  // id: host → the owner turned "Create the records for me" off
-	KindSelf    = "dns.self"    // id "owner": this instance's owner id, written into markers
+	KindSelf    = "dns.self"    // id "owner": this instance's owner id, written into markers; id "machines": every address a node ever served at
 )
 
 // States of a managed name.

@@ -102,6 +102,25 @@ var builtin = []Pattern{
 		),
 		Docs: nodesGuide + "#where-services-run",
 	}},
+	// ---- nodes and the network between them ----
+	{Match: `\bnode [^\n]+ (has been unreachable since|has never connected)`, Hint: Hint{
+		Code: "node_unreachable", Title: "The server does not hear from this node",
+		Why: "The machine is off or offline, Kild's agent on it does not run, or a firewall keeps it from the server's node address. What runs there keeps running.",
+		Steps: steps(
+			do("Start the machine. On it, see whether the agent is connected, and why not", "sudo kild agent status"),
+			do("If the machine is gone for good, see what only it has before you remove it", "kild nodes show <node>"),
+		),
+		Docs: nodesGuide + "#a-lost-node",
+	}},
+	{Match: `kild nodes mesh test server `, Hint: Hint{
+		Code: "node_no_path", Title: "The server and this node do not reach each other",
+		Why: "They talk over WireGuard, usually on UDP port 51871. A firewall in between, a missing WireGuard or a machine that is off stops it.",
+		Steps: steps(
+			do("See every path, and the fix beside each broken one", "kild nodes mesh"),
+			do("Open the port on both machines, and in your provider's firewall", "sudo ufw allow 51871/udp"),
+		),
+		Docs: nodesGuide + "#the-network-between-machines",
+	}},
 	// ---- the OCI runtime (runc, crun) creating the container ----
 	{Match: `mounting "?sysfs"? to rootfs at "?/sys"?[^\n]*(operation not permitted|permission denied)`, Hint: Hint{
 		Code: "sysfs_mount_denied", Title: "The container runtime could not mount /sys",

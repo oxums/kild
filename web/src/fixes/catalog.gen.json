@@ -92,6 +92,40 @@
     "match": "No machine[^\\n]* can run it now"
   },
   {
+    "code": "node_unreachable",
+    "title": "The server does not hear from this node",
+    "why": "The machine is off or offline, Kild's agent on it does not run, or a firewall keeps it from the server's node address. What runs there keeps running.",
+    "steps": [
+      {
+        "text": "Start the machine. On it, see whether the agent is connected, and why not",
+        "command": "sudo kild agent status"
+      },
+      {
+        "text": "If the machine is gone for good, see what only it has before you remove it",
+        "command": "kild nodes show \u003cnode\u003e"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#a-lost-node",
+    "match": "\\bnode [^\\n]+ (has been unreachable since|has never connected)"
+  },
+  {
+    "code": "node_no_path",
+    "title": "The server and this node do not reach each other",
+    "why": "They talk over WireGuard, usually on UDP port 51871. A firewall in between, a missing WireGuard or a machine that is off stops it.",
+    "steps": [
+      {
+        "text": "See every path, and the fix beside each broken one",
+        "command": "kild nodes mesh"
+      },
+      {
+        "text": "Open the port on both machines, and in your provider's firewall",
+        "command": "sudo ufw allow 51871/udp"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#the-network-between-machines",
+    "match": "kild nodes mesh test server "
+  },
+  {
     "code": "sysfs_mount_denied",
     "title": "The container runtime could not mount /sys",
     "why": "runc may only mount a fresh sysfs when the container owns its network namespace. A workload with a user namespace in a network namespace the host made (net/bridge) is refused. Kild binds the host's /sys read-only there since D135; an older Kild, or runc inside an unprivileged LXC/Incus container, still hits it.",

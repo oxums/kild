@@ -167,7 +167,7 @@ func (s *Server) granted(ctx context.Context, t Token, ref, kind, verb string) (
 			fmt.Sprintf("Nothing connects %s to %q in its environment, so its token does not open it. Draw a line from %s to it on the canvas and apply the change: it works at the next request, without a deployment. Kild takes the resource's name or its id here.", fn.Name, ref, fn.Name)}
 	case errors.Is(err, ErrNoTokens):
 		return Resource{}, &Refusal{http.StatusForbidden, "no_function_tokens", "This function has no token",
-			"Previews of pull requests from forks run code that nobody in the project wrote, so their functions get no token (D15). Open the pull request from a branch of the repository itself to try it with one."}
+			"Previews of pull requests from forks run code that nobody in the project wrote, so their functions get no token. Open the pull request from a branch of the repository itself to try it with one."}
 	case err != nil:
 		s.o.Log.Warn("data API: a function's connections", "function", t.Resource, "err", err)
 		return Resource{}, unavailable

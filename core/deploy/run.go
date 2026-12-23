@@ -277,7 +277,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					if hint := e.permHintFor(ctx, c, w, snap); hint != "" {
 						return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting.%s", w.ExitCode, hint), nil
 					}
-					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting.%s Check the deploy logs above; a start command or missing variable is the usual cause.", w.ExitCode, said), nil
+					return domain.DeployCrashed, fmt.Sprintf("Exited with code %d while starting.%s Check the deploy logs above; %s is the usual cause.", w.ExitCode, said, exitCause(snap)), nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
 					running++
 					if w.Health == containerv1.Health_HEALTH_HEALTHY || w.Health == containerv1.Health_HEALTH_UNSPECIFIED {
@@ -712,4 +712,12 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 		}
 	}
 	return "", nil
+}
+
+// exitCause is what usually makes a new container stop at once.
+func exitCause(snap *Snapshot) string {
+	if snap.Resource != nil && snap.Resource.Kind == domain.KindFunction {
+		return "an error in the code outside the handler, a package that is not installed or a missing variable"
+	}
+	return "a start command or missing variable"
 }

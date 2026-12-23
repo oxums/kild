@@ -2346,7 +2346,7 @@ export const installComponentRequirement = <ThrowOnError extends boolean = false
 /**
  * Drain, stop and delete a component instance
  *
- * Needs ?confirm=<instance name>. An agent:<name> instance added this way is deleted through the agent; its defaults (agent:container, agent:bridge, agent:dir) can't be. Deleting a model provider (ai*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount).
+ * Needs ?confirm=<instance name>. An agent:<name> instance added this way is deleted through the agent; its defaults (agent:container, agent:bridge, agent:dir) can't be. Deleting a model provider (ai*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount). A container backend (c*) that still runs something, or is turned off so Kild cannot tell, answers 409 component_in_use with what to do.
  */
 export const deleteComponent = <ThrowOnError extends boolean = false>(options: Options<DeleteComponentData, ThrowOnError>): RequestResult<DeleteComponentResponses, DeleteComponentErrors, ThrowOnError> => (options.client ?? client).delete<DeleteComponentResponses, DeleteComponentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

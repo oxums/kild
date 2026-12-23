@@ -264,6 +264,10 @@
     "code": "microvm_network"
   },
   {
+    "text": "web was not deployed, and what runs now goes on: its volume data would start empty. Its data is in the directories of agent:dir, and this deployment would use the disk images of agent:image, because the setting deploy.instance.v is agent:image for this project.",
+    "code": "volumes_would_be_empty"
+  },
+  {
     "text": "volume env_1-data has no disk image under /var/lib/kild-agent/block-volumes. A microVM mounts volumes of the v/image driver only, not directories (v/dir).",
     "code": "microvm_volume_driver"
   },

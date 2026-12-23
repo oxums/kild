@@ -438,7 +438,7 @@ Component instance id deployments use for the build cache when the resource and 
 
 **Default container backend** · _advanced_
 
-Component instance id deployments use for the container backend when the resource and environment bind none. Empty: the instance marked default for its kind, or the only one.
+Component instance id deployments use for the container backend when the resource and environment bind none. Empty: the instance marked default for its kind, or the only one. Services keep the data of their volumes where it is: one whose volumes would start empty with the new choice is not deployed, and says how to go on.
 
 | | |
 |---|---|
@@ -490,7 +490,7 @@ Component instance id deployments use for the network when the resource and envi
 
 **Default volume driver** · _advanced_
 
-Component instance id deployments use for the volume driver when the resource and environment bind none. Empty: the instance marked default for its kind, or the only one.
+Component instance id deployments use for the volume driver when the resource and environment bind none. Empty: the instance marked default for its kind, or the only one. Services keep the data of their volumes where it is: one whose volumes would start empty with the new choice is not deployed, and says how to go on.
 
 | | |
 |---|---|

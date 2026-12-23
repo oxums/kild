@@ -450,7 +450,7 @@ DELETE /v1/components/{id}
 
 Operation id `delete-component` · token or session
 
-Needs ?confirm=&lt;instance name>. An agent:&lt;name> instance added this way is deleted through the agent; its defaults (agent:container, agent:bridge, agent:dir) can't be. Deleting a model provider (ai/*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount).
+Needs ?confirm=&lt;instance name>. An agent:&lt;name> instance added this way is deleted through the agent; its defaults (agent:container, agent:bridge, agent:dir) can't be. Deleting a model provider (ai/*) also deletes every person's own key for it (PUT /v1/ai/providers/{id}/key), in the same transaction; GET /v1/ai/providers shows admins how many (ownKeyCount). A container backend (c/*) that still runs something, or is turned off so Kild cannot tell, answers 409 component_in_use with what to do.
 
 ### Parameters
 

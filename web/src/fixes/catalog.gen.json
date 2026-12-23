@@ -862,6 +862,24 @@
     "match": "every microVM starts with (is|are) not on this machine"
   },
   {
+    "code": "volumes_would_be_empty",
+    "title": "The service would start without the data of its volumes",
+    "why": "Its container backend or volume driver is not the one that has the data, because a setting, the environment's binding or the default changed. Nothing was stopped and no data was touched.",
+    "steps": [
+      {
+        "text": "Go back: set the setting to what it was, as the message says, and deploy again"
+      },
+      {
+        "text": "Or leave only this service where it is: in its Settings › Deploy, choose the backend it had under Container backend, by name and not Default. Then deploy"
+      },
+      {
+        "text": "Or move it: make a backup, choose the new backend there, deploy, and restore the backup into the volume"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/troubleshooting.mdx#a-deployment-is-refused-because-a-volume-would-start-empty",
+    "match": "its volume [^\\n]* would start empty|the volume [^\\n]* could start empty"
+  },
+  {
     "code": "microvm_volume_driver",
     "title": "This volume is not one a microVM can mount",
     "why": "A microVM mounts disk images (v/image). This volume is a directory of the driver for containers: the backend was changed without the volume driver.",
@@ -870,7 +888,7 @@
         "text": "Make a backup of the volume: it starts empty on the other driver"
       },
       {
-        "text": "In the service's Settings › Deploy, set Container backend to Default and then to microvm again, which picks the driver too. In a project file, set bindings.volumeDriver"
+        "text": "In the service's Settings › Deploy, set Container backend to container and then to microvm again, which picks the driver too. In a project file, set bindings.volumeDriver"
       },
       {
         "text": "Deploy, and restore the backup into the volume"

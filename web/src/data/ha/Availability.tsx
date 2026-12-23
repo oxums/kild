@@ -302,6 +302,7 @@ function Member({ envId, dbId, m, s, primary, here }: { envId: string; dbId: str
   const entries = () => memberMenu(envId, dbId, m, s);
   const onContextMenu = useContextMenu(entries);
   return (
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- right-click shortcut only: the row has the same menu as a button
     <li aria-current={primary || undefined} onContextMenu={onContextMenu} className="flex items-center gap-2 pr-1.5 pl-9 transition-colors duration-150 not-first:border-t not-first:border-line/60 hover:bg-tint/[0.02]" style={{ height: MEMBER }}>
       <div className="min-w-0 flex-1">
         <div className="flex h-5 items-center gap-1.5">

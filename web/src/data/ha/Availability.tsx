@@ -313,8 +313,8 @@ function Member({ envId, dbId, m, s, primary, here }: { envId: string; dbId: str
           <span className="tabular ml-auto shrink-0 pl-1 text-2xs text-fg-muted">{lagText(m)}</span>
         </div>
         <div className="flex h-4 items-center gap-1.5">
-          <StateDot tone={memberTone(m)} />
-          <span className="truncate text-2xs text-fg-muted">{stateText(m)}</span>
+          <StateDot tone={memberTone(m, s)} />
+          <span className="truncate text-2xs text-fg-muted">{stateText(m, s)}</span>
           <span className="ml-auto flex shrink-0 gap-1">
             {m.waits && <Chip tip="It starts again with a change as soon as all the others are well.">restarts for a change soon</Chip>}
             {m.sync && <Chip tip="Every write waits for this one.">sync</Chip>}

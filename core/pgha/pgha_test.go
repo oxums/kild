@@ -246,10 +246,11 @@ func TestManualPromoteGuard(t *testing.T) {
 	if g.Level != Manual || len(g.Voters) != 1 || g.Voters[0].Node != placement.Server || !r.member("main-db-2").noFailover {
 		t.Fatalf("%+v", g.Shape)
 	}
-	has(t, r.look().Detail, "you press Promote")
+	has(t, r.look().Detail, "nobody can press Promote", "Switch over") // Kild dies with the primary
 	r.refused(r.m.Promote(r.ctx, r.req()), "primary_answers")
 	must(t, r.m.Switchover(r.ctx, r.req())) // the voter goes along
 	r.works(r.done())
+	has(t, r.look().Detail, "you press Promote")
 	g = r.group()
 	if g.Primary == r.db || g.Voters[0].Node != "rack-1" || g.Gen != 2 {
 		t.Fatalf("%+v", g)
@@ -970,8 +971,11 @@ func TestHonestLabels(t *testing.T) {
 		health string
 		says   string
 	}{
-		"fine":              {func(*sight, *Group) {}, HealthOK, "Fails over by itself"},
-		"two machines":      {func(_ *sight, g *Group) { g.Level = Manual }, HealthOK, "you press Promote"},
+		"fine":         {func(*sight, *Group) {}, HealthOK, "Fails over by itself"},
+		"two machines": {func(_ *sight, g *Group) { g.Level = Manual }, HealthOK, "you press Promote"},
+		"two, on Kild's": {func(_ *sight, g *Group) {
+			g.Level, g.Members = Manual, []Part{{ID: "a", Name: "db-1", Node: placement.Server}, {ID: "b", Name: "db-2", Node: "rack-1"}}
+		}, HealthOK, "nobody can press Promote. Switch over"},
 		"one":               {func(_ *sight, g *Group) { g.Level = Process }, HealthOK, "not a dead machine"},
 		"no replica":        {func(s *sight, _ *Group) { delete(s.members, "b") }, HealthAlone, "db-2"},
 		"far behind":        {func(s *sight, _ *Group) { s.members["b"].lag = lag(5 << 20) }, HealthAlone, "db-2 lacks 5"},

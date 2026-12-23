@@ -350,11 +350,11 @@ func judgeGroup(g *Group, s *sight, t Tuning, now time.Time) health {
 			by := cmpName(g, s.hidden)
 			return health{HealthUnknown, "Kild can't reach the primary", by + " runs, and another member gets what it writes, so the database works for whoever reaches it. Repair the connection between this server and that machine: kild nodes list."}
 		case g.Level == Manual:
-			h.Detail = was + " does not answer. If it is gone for good, or for too long, promote the other member."
+			h.Detail = was + " does not answer. If it stays away, promote the other member."
 		case !quorum:
-			h.Detail = fmt.Sprintf("%d of %d voters answer, and %d have to agree before a member may take writes. Bring their machines back, or promote a member.", voters, len(g.Voters), g.needed())
+			h.Detail = fmt.Sprintf("%d of %d voters answer, %d are needed. Bring their machines back, or promote a member.", voters, len(g.Voters), g.needed())
 		case follow == 0 && len(behind) > 0:
-			h.Detail = "Nothing takes over by itself, because more would be lost than pgha.max_lag_on_failover allows (" + backup.HumanBytes(int64(t.MaxLag)) + "): " + strings.Join(behind, ", ") + ". Bring " + was + " back, or promote a member and lose that."
+			h.Detail = strings.Join(behind, ", ") + ", so nothing takes over by itself. Bring " + was + " back, or promote a member and lose that. The limit is pgha.max_lag_on_failover: " + backup.HumanBytes(int64(t.MaxLag)) + "."
 		case s.since.IsZero() || now.Sub(s.since) < 2*t.TTL:
 			return health{HealthMoving, "Failing over", "The members choose a new primary. That takes up to " + t.TTL.String() + " after the old one went silent."}
 		default:
@@ -381,6 +381,9 @@ func judgeGroup(g *Group, s *sight, t Tuning, now time.Time) health {
 	switch g.Level {
 	case Manual:
 		h.Detail = "When the primary's machine dies, you press Promote."
+		if p := g.member(s.primary); p != nil && p.Node == placement.Server {
+			h.Detail = "The primary is on Kild's own machine: if that dies, nobody can press Promote. Switch over to cover both."
+		}
 	case Process:
 		h.Detail = "Survives a crashed process, not a dead machine."
 	}

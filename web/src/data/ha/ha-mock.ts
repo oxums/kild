@@ -128,12 +128,12 @@ export function createMockHa(server: MockServer, machines: () => Node[], opts: {
     if (g.op) return g.op.undoing ? { health: "moving", headline: "Going back to what was", detail: "A step did not work." } : { health: "moving", headline: g.op.title, detail: "" };
     if (!g.primary) {
       if (g.level !== "manual") return { health: "moving", headline: "Failing over", detail: "The members choose a new primary. That takes up to 30s after the old one went silent." };
-      return { health: "down", headline: "No primary: writes fail", detail: `${g.members.find((m) => m.node === g.gone)?.name} does not answer. If it is gone for good, or for too long, promote the other member.` };
+      return { health: "down", headline: "No primary: writes fail", detail: `${g.members.find((m) => m.node === g.gone)?.name} does not answer. If it stays away, promote the other member.` };
     }
     const waiting = g.members.filter((m) => m.id !== g.primary && !follows(m)).map((m) => m.name);
     if (waiting.length === g.members.length - 1) return { health: "unprotected", headline: "Works, but nothing can take over", detail: `No replica has the data: ${waiting.join(", ")}.` };
     if (waiting.length) return { health: "degraded", headline: "Works, with less protection", detail: `Not ready to take over: ${waiting.join(", ")}.` };
-    return { health: "ok", headline: "Healthy", detail: g.level === "automatic" ? "Fails over by itself." : g.level === "manual" ? "When the primary's machine dies, you press Promote." : "Survives a crashed process, not a dead machine." };
+    return { health: "ok", headline: "Healthy", detail: g.level === "automatic" ? "Fails over by itself." : g.level === "manual" ? (where(g.members.find((m) => m.id === g.primary)?.node ?? "")?.server ? "The primary is on Kild's own machine: if that dies, nobody can press Promote. Switch over to cover both." : "When the primary's machine dies, you press Promote.") : "Survives a crashed process, not a dead machine." };
   }
 
   function view(id: ID): HaState {

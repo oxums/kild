@@ -80,8 +80,11 @@ const STATES: Record<string, string> = {
   "start failed": "Did not start",
   "restart failed": "Did not start again",
 };
-export function stateText(m: HaMember): string {
+/** Nobody is the primary: a copy that runs has nobody to follow, and nothing is wrong with it. */
+const waits = (m: HaMember, s?: HaState) => !!s && !s.primary && !s.op && m.state === "running" && m.role === "replica";
+export function stateText(m: HaMember, s?: HaState): string {
   if (m.nodeGone) return "Its machine does not answer";
+  if (waits(m, s)) return "Runs, and waits for a primary";
   if (m.role === "primary" && m.state === "running") return "Takes the writes";
   return STATES[m.state] ?? m.state.charAt(0).toUpperCase() + m.state.slice(1);
 }
@@ -89,10 +92,10 @@ export function stateText(m: HaMember): string {
 /** Whether a copy has the data and keeps up, as core/pgha follows() sees it: only then can one switch over to it. */
 export const follows = (m: HaMember) => !m.nodeGone && (m.state === "streaming" || (m.state === "in archive recovery" && m.lagBytes !== null));
 
-export function memberTone(m: HaMember): StateTone {
+export function memberTone(m: HaMember, s?: HaState): StateTone {
   if (m.nodeGone || m.state === "silent" || /crashed|failed/.test(m.state)) return "crashed";
   if (follows(m) || (m.role === "primary" && m.state === "running")) return "live";
-  return m.state === "stopped" ? "old" : "building";
+  return m.state === "stopped" ? "old" : waits(m, s) ? "paused" : "building";
 }
 
 export const healthTone: Record<NonNullable<HaState["health"]>, StateTone> = { ok: "live", degraded: "paused", unprotected: "paused", moving: "building", down: "crashed", unknown: "old", "": "old" };

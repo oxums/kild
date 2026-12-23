@@ -68,7 +68,11 @@ describe("what is shown", () => {
     expect(stateText(member(2))).toBe("Follows the primary");
     expect(stateText(member(2, { nodeGone: true }))).toBe("Its machine does not answer");
     expect(stateText(member(2, { state: "some new state" }))).toBe("Some new state");
-    expect([lead(1), member(2), member(2, { state: "creating replica" }), member(2, { state: "start failed" }), member(2, { nodeGone: true })].map(memberTone)).toEqual(["live", "live", "building", "crashed", "crashed"]);
+    expect([lead(1), member(2), member(2, { state: "creating replica" }), member(2, { state: "start failed" }), member(2, { nodeGone: true })].map((m) => memberTone(m))).toEqual(["live", "live", "building", "crashed", "crashed"]);
+    // Without a primary nobody can follow, and the copy is as fit to take over as it was.
+    const alone = member(2, { state: "running" });
+    expect([stateText(alone, group()), memberTone(alone, group())]).toEqual(["Runs, but does not follow yet", "building"]);
+    expect([stateText(alone, down()), memberTone(alone, down())]).toEqual(["Runs, and waits for a primary", "paused"]);
   });
   it("is honest about the level", () => {
     expect([1, 2, 3, 7].map(levelWith)).toEqual(["process", "manual", "automatic", "automatic"]);

@@ -100,7 +100,7 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
   const says = (answer?.kind === "ready" && answer.says) || (promote ? lossText(member) : "Open connections end, and writes stop for a few seconds.");
 
   const pick = (m: HaMember) => {
-    const no = promote ? (m.nodeGone || m.state === "silent" ? stateText(m) : false) : s?.primary === m.id ? "Takes the writes now" : cannotSwitchTo(s, m);
+    const no = promote ? (m.nodeGone || m.state === "silent" ? stateText(m, s) : false) : s?.primary === m.id ? "Takes the writes now" : cannotSwitchTo(s, m);
     return (
       <Choice
         key={m.id}
@@ -113,7 +113,7 @@ export function MoveDialog({ envId, id, view: first, to: asked, open, onClose }:
             <NodeTag name={m.nodeName} />
           </span>
         }
-        text={stateText(m)}
+        text={stateText(m, s)}
         end={lagText(m)}
         onPick={() => setPicked(m.id)}
       />

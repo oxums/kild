@@ -97,6 +97,20 @@ The most variables, and the most triggers, a Spin application may have to be imp
 | Scopes | instance |
 | Environment | `KILD_IMPORTS_SPIN_MAX_ENTRIES` |
 
+### `imports.spin.max_redirects`
+
+**Spin import redirects** · _advanced_
+
+How many redirects an import follows from the address of a repository or a component. Each address is checked like the first one.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 0 – 20 |
+| Scopes | instance |
+| Environment | `KILD_IMPORTS_SPIN_MAX_REDIRECTS` |
+
 ### `imports.spin.parallel`
 
 **Spin imports at once** · _advanced_

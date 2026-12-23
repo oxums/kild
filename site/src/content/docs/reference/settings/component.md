@@ -877,6 +877,20 @@ How long looking up a host and connecting to it may take.
 | Scopes | instance |
 | Environment | `KILD_COMPONENT_WASM_CONNECT_TIMEOUT` |
 
+### `component.wasm.handles`
+
+**WebAssembly: open handles** · _advanced_
+
+How many requests, responses, streams and timers a component in WebAssembly may hold at once. Over it, the component is stopped and starts again.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4096` |
+| Range | 16 – 1e+06 |
+| Scopes | instance |
+| Environment | `KILD_COMPONENT_WASM_HANDLES` |
+
 ### `component.wasm.http_requests`
 
 **WebAssembly: HTTP requests at once** · _advanced_

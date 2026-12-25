@@ -1,0 +1,151 @@
+---
+title: Errors
+description: Kild finds stack traces and errors in your logs, groups the same ones, counts them and says which deployment brought them.
+sidebar:
+  order: 5
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Kild reads what your services print. When it sees a stack trace or an error it joins the lines, recognises errors that are the same, and lists each one once: how often it happened, since when, and in which deployment it first appeared. There is nothing to install and nothing leaves your server.
+
+You find them in three places:
+
+- **Metrics, Errors** (or press `g`, then `e`): every error of the project's services.
+- **A deployment's page, New in this deployment**: what this deployment brought. Look here after you deploy.
+- **A service's panel, Metrics, Errors**: the same list for one service.
+
+## What counts as an error
+
+| Printed | Counted |
+|---|---|
+| A stack trace of JavaScript (Node, Bun, Deno), Python, Go, Java and Kotlin, Ruby, PHP, .NET, Rust, Elixir or Dart | Always |
+| A line of JSON with a stack in it (`stack`, `err.stack`, `error.stack`, `exc_info`, `exception.stacktrace`) | Always |
+| A log message with the level `error` or `fatal`, without a stack trace | Yes. `issues.levels` changes the levels |
+| An exception an OpenTelemetry SDK reports, in a log record or on a span | Always |
+| An OpenTelemetry log record with the level error, but without `exception.type` or `exception.message` | No |
+| The word "error" in an ordinary line | No |
+
+Lines Kild writes itself and the output of builds are not looked at.
+
+Some loggers write an error in a form of their own that says neither a level nor a type Kild knows: the recovery handlers of gin, chi and echo in Go, Sinatra in Ruby, the `simple` format of winston in Node, and the `fail:` lines of .NET's console logger. An error from them is listed only when a readable stack trace is part of it. To be sure, let the logger write JSON, one line per error, with the stack in a field: every logger can, and it also keeps the lines of two errors apart.
+
+Secrets are removed from the text before it is kept, the same way as in the logs. Of an error that OpenTelemetry sends, and of a crash while starting, Kild can keep more of the text than the log shows, up to 16 KB (`issues.events.max_bytes`).
+
+## When two errors are the same
+
+Two errors are one entry when they have the same type and came the same way through **your own code**: Kild compares the five topmost stack frames that are not in a library, by function and file, without line numbers. That is why an error stays one entry when you add a line above it, or when a bundler gives its file a new name.
+
+With `Caused by` and chained exceptions, the innermost error names the entry. An error without a stack trace is compared by its message, without numbers, ids, addresses, dates and quoted text.
+
+When the grouping does not fit:
+
+- **Too much in one entry**: open it and choose **These are different**. From then on one more stack frame decides. Repeat it until it fits.
+- **One error in several entries**: select them and choose **Merge**. This cannot be undone.
+- **A library's code is treated as yours, or the other way round**: set `issues.in_app.exclude` or `issues.in_app.include` in the project's settings, for example `src/generated/` or `node_modules/@acme/`.
+
+## Resolve, ignore, assign
+
+**Resolve** when it is fixed. You say where the fix is:
+
+- *In the running deployment* (the default): any deployment you make later that still has the error opens it again.
+- *In the next one*: the fix is not deployed yet. What you have now may go on printing it, also a version that is starting right now. The deployment after that must not.
+
+Old replicas often print the old error while a new version rolls out. That does not open it again, and neither does a rollback to an older deployment: the entry then says "still in" that deployment.
+
+**Ignore** what you do not want to see: for ever, for some time, or until it happened a number of times more.
+
+**Assign** gives it to somebody who may see the project.
+
+All of these can be undone from the message that appears. On the keyboard: arrows move, `e` resolves, `i` ignores, `a` assigns to you.
+
+## Get told
+
+Three notifications can go to your channels, in the group Errors:
+
+- **New error**: a service printed an error it never printed before.
+- **Error came back**: a resolved error occurred in a newer deployment, or an ignored one as often as you allowed.
+- **Error suddenly frequent**: at least 50 times in ten minutes (`issues.spike.min`) and ten times as often as in its usual hour (`issues.spike.factor`).
+
+Only channels that subscribe to them get them. A service announces at most 20 an hour (`issues.alerts.max_per_hour`). The automation "Look at a new error" can let the assistant start on a new error by itself.
+
+## From the command line and the API
+
+```sh
+kild issues                          # open errors of the project
+kild issues --service web --sort count
+kild issues --deployment dep_01jx    # what occurred in one deployment
+kild issues show iss_01jx            # the stack trace, and what Kild knows about it
+kild issues resolve iss_01jx --next
+kild issues ignore iss_01jx --for 24h
+kild issues ignore iss_01jx --times 100
+kild issues assign iss_01jx
+```
+
+In the API they are `/v1/projects/{id}/issues`, and what a deployment brought is `/v1/deployments/{id}/issues`. Assistants connected over MCP have the tools `list-issues` and `get-issue`. Reading errors needs the right to read the environment's logs, changing them needs the right to edit it.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| `issues.enabled` | on | For the whole instance. Off: no log line is looked at |
+| `issues.project` | on | For one workspace, project or environment |
+| `issues.levels` | `error,fatal` | Levels that count without a stack trace |
+| `issues.frames` | 5 | How many of your own frames tell errors apart |
+| `issues.new.max_per_hour` | 100 | New entries per service and hour. What is over is counted in "Other errors" |
+| `issues.events.keep` | 50 | Occurrences that keep their text. All of them are counted |
+| `issues.retention` | 90 days | Errors not seen for this long are deleted |
+| `issues.max` | 5000 | Entries per project |
+
+## Troubleshooting
+
+### An error is in the logs but not on the Errors page
+
+- It takes a few seconds: Kild waits two seconds for the rest of a stack trace (`issues.join.wait`) and saves every five (`issues.flush.interval`).
+- It has no stack trace and no level. Let your logger write the level, or print the whole exception instead of its message only.
+- It is listed under **Resolved** or **Ignored**.
+- Its message has more than 25 lines before the first stack frame. Raise `issues.join.message_lines`.
+- Its logger writes a form Kild does not read, see [What counts as an error](#what-counts-as-an-error). Write JSON.
+- Grouping is off. The page says so, and which setting did it. An owner of the project can turn on `issues.project`, only an admin of the instance `issues.enabled`.
+
+### "Other errors, too many kinds to list"
+
+A service printed more than 100 new kinds of errors in an hour. Mostly each message has something in it that never repeats, such as a file name or a customer's name. Print it as a field of its own, or throw an exception, so that the stack trace decides. If they really are that many, raise `issues.new.max_per_hour`.
+
+### "Lines were not looked at"
+
+Lines came faster than they could be read, so the oldest were skipped. The logs have all of them. A service that prints this much is worth a look; `issues.queue.max` gives more room.
+
+### "New errors are not counted right now"
+
+The project's file for errors cannot be written. The page has the exact reason. Your logs are not affected, and counting goes on by itself once it works again.
+
+- **The file is full** (`issues_storage_full`): delete errors you do not need, shorten `issues.retention`, or raise `projdb.file.max_bytes`.
+- **The disk is full**: free some space on the server.
+- **The file was damaged** (`issues_storage_damaged`): Kild moves it aside and starts a new one. Try again. The errors listed so far are gone; the logs still have them.
+
+### "These cannot be told apart"
+
+You chose **These are different**, but the entry is already compared by all of its frames and its message (`nothing_to_split`). A more telling message, or an error type of its own in your code, tells them apart.
+
+### "Not of one service"
+
+Only errors of the same service can be merged (`other_service`): each service has its own code and its own deployments.
+
+### Somebody cannot be chosen for an error
+
+An error can be assigned only to somebody who may see the project (`not_a_member`). Add them to the project or its workspace first (**Team**).
+
+### An error is there twice
+
+- Your app prints it **and** reports it over OpenTelemetry. Turn one of the two off.
+- Bun prints the cause of an error as an error of its own, so an error with a `cause` makes two entries there.
+
+### A stack trace is cut or mixed up
+
+- Longer ones lose their middle past 500 lines or 64 KiB (`issues.join.max_lines`, `issues.join.max_bytes`). The logs have the whole one.
+- When two threads print at the same time their lines end up between one another. Kild marks these as mixed and does not use their frames. Two that overlap only after their first few frames can look like two complete ones. A logger that writes one line of JSON per error avoids this.
+
+<Aside>
+The text of an error was printed by your app and may contain what its users typed. Kild shows it as plain text and removes control characters, and the assistant is told that it is data and no instruction. Read it with that in mind before you run a command from it.
+</Aside>

@@ -229,7 +229,7 @@ Build plan: [36-p4b-build.md](36-p4b-build.md): twelve packages in three waves, 
 | Area | Features |
 |---|---|
 | Environments | Time travel including volumes and databases |
-| Insight | Error grouping; fleet view |
+| Insight | Error grouping (built, D375); fleet view |
 | Resources | GPU on the backends that support it; durable workflows |
 | Architectures | riscv64 workloads; Kild on a riscv64 host (experimental) |
 | System database | CouchDB (experimental), with its published list of limits |

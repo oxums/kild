@@ -25,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/issues"
@@ -94,9 +95,21 @@ func (s *Server) registerIssues() {
 		Changed: func(project string, ids []string) {
 			s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicProject(project)+".issues", "issues.changed", project, map[string]any{"ids": ids}))
 		}})
-	s.logs.errors = func(id string, l *livev1.LogLine, m logMeta) {
-		st.svc.Offer(issues.Line{Resource: id, Deployment: l.DeploymentId, Replica: m.labels[telemetry.KeyReplica], Stream: l.Stream, Text: l.Text,
-			Level: l.Level, Stated: m.level != "" && normLevel(m.level) != "", TimeMs: l.TimeMs, Seq: l.Seq, TraceID: l.TraceId, SpanID: l.SpanId})
+	s.logs.errors = func(id string, lines []*livev1.LogLine, m logMeta) {
+		if !m.app { // Kild's own words, which may quote the app's
+			return
+		}
+		var one [1]issues.Line // nearly always: nothing to allocate
+		batch := one[:0]
+		for i, l := range lines {
+			level := m.level
+			if i < len(m.each) {
+				level = m.each[i].level
+			}
+			batch = append(batch, issues.Line{Resource: id, Deployment: l.DeploymentId, Replica: m.labels[telemetry.KeyReplica], Stream: l.Stream, Text: l.Text,
+				Level: l.Level, Stated: normLevel(level) != "", TimeMs: l.TimeMs, Seq: l.Seq, TraceID: l.TraceId, SpanID: l.SpanId})
+		}
+		st.svc.Offer(batch...)
 	}
 	if s.obs2 != nil && s.obs2.receiver != nil {
 		s.obs2.receiver.Exceptions = func(list ...otlp.Exception) {
@@ -119,20 +132,24 @@ func (s *Server) registerIssues() {
 	s.registerIssuesAPI()
 }
 
-// crashOutput hands over what a replica printed before it exited while starting.
-// The log collector mostly comes too late for it, and the copy in the deploy
-// logs is Kild's own (stream system). When the collector did read that
-// replica, these lines are skipped (issues.Line.Last).
-func (s *Server) crashOutput(resourceID, deploymentID, replica string, lines []string) {
+// lastOutput hands over what a workload printed that the deploy is about to
+// delete: a replica that exited while starting, a scheduled run, a pre-deploy
+// command. The log collector mostly comes too late for it, and the copy in the
+// deploy logs is Kild's own. When the collector did read that workload, these
+// lines are skipped (issues.Line.Since).
+func (s *Server) lastOutput(resourceID, deploymentID, replica string, lines []deploy.OutputLine) {
 	svc := s.issues().svc
-	if svc == nil {
+	if svc == nil || len(lines) == 0 {
 		return
 	}
-	now := time.Now().UnixMilli()
-	for _, t := range lines {
-		t = s.redactLine(resourceID, t)
-		svc.Offer(issues.Line{Resource: resourceID, Deployment: deploymentID, Replica: replica, Stream: "stderr", Text: t, Level: detectLevel("stderr", t, ""), TimeMs: now, Last: true})
+	stderr := config.UILogsStderrLevel.Get(s.cfg, config.Instance)
+	batch := make([]issues.Line, len(lines))
+	for i, l := range lines {
+		t := s.redactLine(resourceID, l.Text)
+		batch[i] = issues.Line{Resource: resourceID, Deployment: deploymentID, Replica: replica, Stream: l.Stream, Text: t, Level: detectLevel(l.Stream, t, stderr),
+			TimeMs: l.TimeMs, Since: max(lines[0].TimeMs, 1)}
 	}
+	svc.Offer(batch...)
 }
 
 func (s *Server) startIssues(ctx context.Context) {

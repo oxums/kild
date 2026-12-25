@@ -49,7 +49,7 @@ type logMeta struct {
 	level  string            // "" = detect
 	attrs  map[string]string // structured fields
 	labels map[string]string // extra record labels (project, replica)
-	app    bool              // the workload's own output (logs.markers.scope kild ignores its markers)
+	app    bool              // the workload's own output, not Kild's words about it (logs.markers.scope kild ignores its markers, and only it is read for errors)
 	trace  string            // the line's trace and span ids ("" = read from the text: traceOf)
 	span   string
 	each   []logMeta // per line, one per text, instead of the above (a function's tagged output, D130)
@@ -67,9 +67,9 @@ type logBuffer struct {
 	capture func(resourceID, deploymentID, stream string, texts []string)
 	// ship sends a kept line to the telemetry store (nil: memory only).
 	ship func(resourceID string, l *livev1.LogLine, m logMeta)
-	// errors looks for stack traces in a kept line, after redact (nil: none).
-	// It must not block, nor change the line (ops_issues.go, D375).
-	errors func(resourceID string, l *livev1.LogLine, m logMeta)
+	// errors looks for stack traces in kept lines, after redact (nil: none). It gets
+	// what was printed in one go together. It must not block, nor change a line (ops_issues.go, D375).
+	errors func(resourceID string, lines []*livev1.LogLine, m logMeta)
 	// history reads stored lines with after < seq < before, newest kept, oldest first (nil: none).
 	history func(ctx context.Context, resourceID string, after, before uint64, limit int, f *logFilter) []*livev1.LogLine
 
@@ -146,9 +146,9 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 		if b.ship != nil {
 			b.ship(resourceID, l, lm)
 		}
-		if b.errors != nil {
-			b.errors(resourceID, l, lm)
-		}
+	}
+	if b.errors != nil {
+		b.errors(resourceID, out, m)
 	}
 	b.bus.PublishEphemeral(domain.Event{Topic: domain.TopicResourceLogs(resourceID), Kind: "logs", SubjectID: resourceID, Time: now,
 		Data: &livev1.LogLines{ResourceId: resourceID, Lines: out}})

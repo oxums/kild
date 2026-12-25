@@ -104,8 +104,8 @@ type Service struct {
 	bytes   int
 	places  map[string]place
 	marks   map[string]marker
-	told    map[string]told      // service → notifications this hour
-	heard   map[[2]string]source // deployment and replica
+	told    map[string]told     // service → notifications this hour
+	heard   map[[2]string]heard // deployment and replica
 	drained time.Time
 	swept   time.Time
 	toSweep []string // projects, one per step
@@ -154,7 +154,7 @@ func New(o Options) *Service {
 		o.Chain = chainOf
 	}
 	s := &Service{o: o, now: o.Now, batch: map[string]map[string]*group{}, places: map[string]place{}, marks: map[string]marker{},
-		minutes: map[string]*[10]minute{}, told: map[string]told{}, heard: map[[2]string]source{}, problems: map[string]IssueProblem{}, dropped: map[string]uint64{},
+		minutes: map[string]*[10]minute{}, told: map[string]told{}, heard: map[[2]string]heard{}, problems: map[string]IssueProblem{}, dropped: map[string]uint64{},
 		pending: map[string]map[string]struct{}{}, saidAt: map[string]time.Time{}}
 	s.start, s.before = s.now().UnixMilli(), map[string]map[[2]string]int64{}
 	s.q.wake = make(chan struct{}, 1)
@@ -190,18 +190,19 @@ func chainOf(project, env string) config.Chain {
 
 // ---- the queue ----
 
-// Offer takes a finished log line, after redaction. It never blocks and keeps
-// no more than the line's text. Lines Kild writes itself are not errors of the
+// Offer takes finished log lines of one stream, after redaction. It never blocks and keeps
+// no more than their text. Lines offered together stay together: a function's runs
+// print at the same time. Lines Kild writes itself are not errors of the
 // app: the last words of a crash are copies (core/deploy/lastwords.go).
-func (s *Service) Offer(l Line) {
-	if !s.on.Load() {
+func (s *Service) Offer(lines ...Line) {
+	if !s.on.Load() || len(lines) == 0 {
 		return
 	}
-	switch l.Stream {
+	switch lines[0].Stream {
 	case "system", "build", "http":
 		return
 	}
-	s.q.push(l)
+	s.q.push(lines...)
 }
 
 // Exception takes an error that came whole, not redacted: from OpenTelemetry. It never blocks.
@@ -249,22 +250,24 @@ func (q *queue) limit(lines, bytes int) {
 	q.mu.Unlock()
 }
 
-func (q *queue) push(l Line) {
+func (q *queue) push(lines ...Line) {
 	q.mu.Lock()
-	k := len(q.chunks) - 1
-	if k < 0 || len(q.chunks[k]) == chunk {
-		var c []Line
-		if s := len(q.spare); s > 0 {
-			c, q.spare = q.spare[s-1], q.spare[:s-1]
-		} else {
-			c = make([]Line, 0, chunk)
+	for i := range lines {
+		k := len(q.chunks) - 1
+		if k < 0 || len(q.chunks[k]) == chunk {
+			var c []Line
+			if s := len(q.spare); s > 0 {
+				c, q.spare = q.spare[s-1], q.spare[:s-1]
+			} else {
+				c = make([]Line, 0, chunk)
+			}
+			q.chunks = append(q.chunks, c)
+			k++
 		}
-		q.chunks = append(q.chunks, c)
-		k++
+		q.chunks[k] = append(q.chunks[k], lines[i])
+		q.n++
+		q.bytes += lines[i].size()
 	}
-	q.chunks[k] = append(q.chunks[k], l)
-	q.n++
-	q.bytes += l.size()
 	for q.n > q.maxLines || q.bytes > q.maxBytes && q.n > 1 { // the oldest goes
 		old := &q.chunks[0][q.head]
 		if q.dropped == nil {
@@ -391,8 +394,8 @@ func (s *Service) drain() {
 	}
 	s.j.lim = s.limits(s.j.lim.settleTo)
 	s.drained = s.now()
-	if len(s.heard) > 1000 {
-		maps.DeleteFunc(s.heard, func(_ [2]string, o source) bool { return s.drained.Sub(o.at) >= time.Minute })
+	if len(s.heard) > heardMax {
+		maps.DeleteFunc(s.heard, func(_ [2]string, h heard) bool { return s.drained.Sub(h.at) >= heardFor })
 	}
 	s.used = nil // the queue has them now
 	for _, lines := range chunks {
@@ -435,26 +438,43 @@ func (s *Service) read(l Line) {
 	}
 }
 
-// source is where a replica's lines came from, and when the newest one did.
-type source struct {
-	at    time.Time
-	last  bool
-	crash int64 // with last: when the deploy read them
+// heard is how far a replica's output came in, by the clock of its own machine.
+type heard struct {
+	at          time.Time // when its newest line came
+	read, given int64     // the newest line of the log collector, and of the deploy (Line.Since)
 }
 
-// twice reports whether a line of a replica that exited while starting came
-// from the log collector and from the deploy (Line.Last): the first one wins.
+// heardFor is how long a replica is remembered once there are heardMax of them:
+// longer than one takes that hangs while it starts.
+const (
+	heardFor = 10 * time.Minute
+	heardMax = 10_000
+)
+
+// twice reports whether a line was read already: the deploy hands over what a
+// replica printed, and the log collector may follow the same replica. Whoever
+// comes first wins, for all lines handed over together: those of one
+// millisecond cannot be told apart one by one. A later run of the same replica
+// has later lines.
 func (s *Service) twice(l *Line) bool {
 	if l.Deployment == "" || l.exc != nil {
 		return false
 	}
 	k := [2]string{l.Deployment, l.Replica}
-	now := s.drained
-	// A line that is newer than the crash is of the restart after it.
-	if o, ok := s.heard[k]; ok && o.last != l.Last && now.Sub(o.at) < time.Minute && (l.Last || l.TimeMs <= o.crash) {
-		return true
+	h := s.heard[k]
+	if l.Since > 0 {
+		if h.read >= l.Since {
+			return true
+		}
+		h.given = max(h.given, l.TimeMs)
+	} else {
+		if h.given >= l.TimeMs {
+			return true
+		}
+		h.read = max(h.read, l.TimeMs)
 	}
-	s.heard[k] = source{at: now, last: l.Last, crash: l.TimeMs}
+	h.at = s.drained
+	s.heard[k] = h
 	return false
 }
 

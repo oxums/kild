@@ -145,9 +145,10 @@ type Options struct {
 	// Redact, when set, masks secrets in a workload's output before it is
 	// quoted in a deployment's message (the log lines are masked by Logs).
 	Redact func(resourceID, text string) string
-	// CrashOutput, when set, gets what a replica printed before it exited while
-	// starting, not redacted: the log collector is mostly too late for it. It must not block.
-	CrashOutput func(resourceID, deploymentID, replica string, lines []string)
+	// LastOutput, when set, gets what a workload printed that the engine is about to
+	// delete, not redacted: a replica that exited while starting, a scheduled run, a
+	// pre-deploy command. The log collector is mostly too late for them. It must not block.
+	LastOutput func(resourceID, deploymentID, replica string, lines []OutputLine)
 	// Fleet is where services run once there are other machines (D356); nil: only here.
 	Fleet *Fleet
 	// Isolator builds in microVMs (builder.isolation, D359).
@@ -173,14 +174,14 @@ type Engine struct {
 	// imageGate is asked again once the image is known (core/scan, scan_seam.go).
 	imageGate GateFunc
 
-	mu          sync.Mutex
-	running     map[string]context.CancelCauseFunc // deployment id → cancel of the step running here
-	restarting  map[string]int                     // resource id → restarts in flight
-	backoff     map[string]time.Time               // workload id → earliest next restart
-	pulls       map[string]*pullTracker            // deployment id → its image pull (pull.go)
-	onPull      func(envID string, p PullState)
-	redact      func(resourceID, text string) string
-	crashOutput func(resourceID, deploymentID, replica string, lines []string)
+	mu         sync.Mutex
+	running    map[string]context.CancelCauseFunc // deployment id → cancel of the step running here
+	restarting map[string]int                     // resource id → restarts in flight
+	backoff    map[string]time.Time               // workload id → earliest next restart
+	pulls      map[string]*pullTracker            // deployment id → its image pull (pull.go)
+	onPull     func(envID string, p PullState)
+	redact     func(resourceID, text string) string
+	lastOutput func(resourceID, deploymentID, replica string, lines []OutputLine)
 
 	routes      routeSync
 	lb          lbState      // replicas out of rotation (lb.go)
@@ -208,7 +209,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, crashOutput: o.CrashOutput, fleet: o.Fleet, isolator: o.Isolator, untrusted: o.Untrusted,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, lastOutput: o.LastOutput, fleet: o.Fleet, isolator: o.Isolator, untrusted: o.Untrusted,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the

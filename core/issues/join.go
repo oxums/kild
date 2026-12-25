@@ -19,9 +19,10 @@ type Line struct {
 	TraceID string
 	SpanID  string
 
-	// Last: what a replica printed before it exited while starting, read by the
-	// deploy. Skipped when the log collector read lines of that replica too.
-	Last bool
+	// Since is set for the output of a replica that the deploy read in one go
+	// before it deleted it: when the first of those lines was printed, in ms.
+	// They are skipped when the log collector follows that replica too.
+	Since int64
 
 	exc *IssueException // an error that came whole (Service.Exception); Text is its stack
 }

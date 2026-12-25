@@ -1,6 +1,7 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -186,6 +188,32 @@ func TestIssueRoutes(t *testing.T) {
 		if pg := c.wait("list", "", func(issuePage) bool { return true }); pg.Enabled != r.on || (pg.OffBy == "issues.project") == r.on {
 			t.Fatalf("%s %v: %+v", r.scope, r.on, pg)
 		}
+	}
+}
+
+// TestIssueFromLog: what the app printed is an error of it, without the values
+// of its secrets; what Kild says about it is not.
+func TestIssueFromLog(t *testing.T) {
+	h := newHarness(t)
+	c := h.crashed()
+	i := c.one()
+	for what, path := range map[string]string{
+		"the error": c.base + "/" + i.ID, "its occurrences": c.base + "/" + i.ID + "/events", "the log": "/v1/resources/" + c.res + "/logs", "the deployment": "/v1/deployments/" + c.deployment,
+	} {
+		if _, got := c.owner.raw("GET", path, nil); bytes.Contains(got, []byte("settings)")) || !bytes.Contains(got, []byte("simulateCrash is on [REDACTED])")) {
+			t.Errorf("%s has a sealed value, or not what was printed: %s", what, got)
+		}
+	}
+
+	h.api.PrintFunctionLog(c.res, c.deployment, functions.LogLine{Text: "RangeError: out of range", Level: "error"}, functions.LogLine{Text: "    at total (/app/cart.ts:7:3)", Level: "error"})
+	h.api.PrintLog(c.res, c.deployment, "stderr", false, `The pre-deploy command exited with code 1. Last output: ERROR: relation "users" does not exist`)
+	h.api.PrintLog(c.res, c.deployment, "stderr", true, `ERROR: relation "orders" does not exist`)
+	var got []string
+	for _, i := range c.wait("an error is missing", "", func(pg issuePage) bool { return len(pg.Items) >= 3 }).Items {
+		got = append(got, i.Type+" "+i.Message+" "+i.File)
+	}
+	if all := strings.Join(got, "\n"); len(got) != 3 || strings.Contains(all, "users") || !strings.Contains(all, "orders") || !strings.Contains(all, "RangeError out of range /app/cart.ts") {
+		t.Errorf("errors:\n%s", all)
 	}
 }
 

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -742,22 +743,63 @@ func TestCrashLoopIsOneIssue(t *testing.T) {
 	}
 }
 
-// What a replica printed before it exited while starting comes from the deploy;
-// when the log collector was fast enough it comes twice, and is counted once.
+// What a replica printed before the deploy deletes it is handed over; when the
+// log collector was fast enough it comes twice, and is counted once.
 func TestLastWordsCountOnce(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	d := h.deploy("dep_1")
-	say := func(replica string, last bool) {
-		for _, l := range strings.Split(jsTrace, "\n") {
-			h.line(Line{Deployment: d, Replica: replica, Text: l, Last: last})
+	lines := strings.Split(jsTrace, "\n")
+	at := h.clock.Add(time.Hour).UnixMilli() // the node's clock is ahead: only its own times count
+	run := func(replica string, handed bool, lines []string) {
+		since := int64(0)
+		if handed {
+			since = at
+		}
+		for i, l := range lines {
+			h.line(Line{Deployment: d, Replica: replica, Text: l, TimeMs: at + int64(i/2), Since: since})
 		}
 	}
-	say("0", true) // the deploy alone
-	say("1", false)
-	say("1", true) // the collector first
-	say("2", true)
-	say("2", false) // the deploy first
-	if i := h.one(); i.Count != 3 || i.FirstDep != d {
+	const deploy, collector = true, false
+	run("0", deploy, lines) // the deploy alone
+	run("1", collector, lines)
+	run("1", deploy, lines) // the collector first
+	run("2", deploy, lines)
+	run("2", collector, lines)     // the deploy first
+	run("3", collector, lines[:3]) // the deploy while the collector reads
+	run("3", deploy, lines)
+	run("3", collector, lines[3:])
+	if i := h.one(); i.Count != 4 || i.FirstDep != d {
+		t.Fatal(dump(i))
+	}
+	at += 10_000 // the same schedule fires again: every run is replica 0
+	run("0", deploy, lines)
+	run("1", deploy, lines)
+	run("2", collector, lines)
+	if i := h.one(); i.Count != 7 {
+		t.Fatal(dump(i))
+	}
+}
+
+// Two runs of a function that end at once print into one stream, each in one go.
+func TestLinesOfferedTogetherStayTogether(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 25 {
+				var run []Line
+				for _, l := range strings.Split(jsTrace, "\n") {
+					run = append(run, Line{Resource: svc, Stream: "function", Text: l, Level: "error", TimeMs: h.clock.UnixMilli()})
+				}
+				h.s.Offer(run...)
+			}
+		})
+	}
+	wg.Wait()
+	h.seq++
+	if i := h.one(); i.Count != 200 || i.Function != "findUser" {
 		t.Fatal(dump(i))
 	}
 }

@@ -30,16 +30,39 @@ var (
 		config.UnitOf("ms"), config.Range(100, 60_000), config.IsAdvanced())
 )
 
-// crashOutputLines is how much of it Options.CrashOutput gets: a stack trace is
+// lastOutputLines is how much of it Options.LastOutput gets: a stack trace is
 // often longer than what the deploy logs show.
-const crashOutputLines = 500
+const lastOutputLines = 500
+
+// OutputLine is a line a workload printed, as its backend kept it.
+type OutputLine struct {
+	Stream string // stdout or stderr
+	Text   string
+	TimeMs int64 // by the clock of the machine it ran on
+}
 
 type logsClient interface {
 	Logs(context.Context, *connect.Request[containerv1.LogsRequest]) (*connect.ServerStreamForClient[containerv1.LogsResponse], error)
 }
 
+// output reads what a workload that exited printed (best effort), and gives
+// it to Options.LastOutput: it is deleted next, with its output.
+func (e *Engine) output(ctx context.Context, c logsClient, d *domain.Deployment, w *containerv1.Workload, n int) []OutputLine {
+	if e.lastOutput != nil {
+		n = max(n, lastOutputLines)
+	}
+	if n <= 0 {
+		return nil
+	}
+	lines := e.outputTail(ctx, c, w.Handle, n)
+	if e.lastOutput != nil && len(lines) > 0 {
+		e.lastOutput(d.ResourceID, d.ID, w.GetSpec().GetLabels()[LabelReplica], lines)
+	}
+	return lines
+}
+
 // outputTail reads the last n lines a workload wrote to stdout and stderr (best effort).
-func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n int) []string {
+func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n int) []OutputLine {
 	ctx, cancel := context.WithTimeout(ctx, setCrashTailTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
 	// Ask for more than n: the backend's own lines (pulled, started, exited) count against the tail.
@@ -48,14 +71,18 @@ func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n 
 		return nil
 	}
 	defer func() { _ = st.Close() }()
-	var out []string
+	var out []OutputLine
 	for st.Receive() {
 		for _, l := range st.Msg().Entries {
-			if l.Stream == containerv1.LogStream_LOG_STREAM_SYSTEM {
+			stream := "stdout"
+			switch l.Stream {
+			case containerv1.LogStream_LOG_STREAM_SYSTEM:
 				continue
+			case containerv1.LogStream_LOG_STREAM_STDERR:
+				stream = "stderr"
 			}
 			if t := strings.TrimRight(l.Text, "\r\n"); strings.TrimSpace(t) != "" {
-				out = append(out, t)
+				out = append(out, OutputLine{Stream: stream, Text: t, TimeMs: l.TimeMs})
 			}
 		}
 	}
@@ -68,21 +95,14 @@ func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n 
 func (e *Engine) lastWords(ctx context.Context, c logsClient, d *domain.Deployment, snap *Snapshot, w *containerv1.Workload) string {
 	chain := e.chain(snap.ProjectID, d.EnvironmentID)
 	n := setCrashTail.Get(e.cfg, chain)
-	if n <= 0 && e.crashOutput == nil {
-		return ""
-	}
-	read := n
-	if e.crashOutput != nil {
-		read = max(n, crashOutputLines)
-	}
-	lines := e.outputTail(ctx, c, w.Handle, read)
-	if e.crashOutput != nil && len(lines) > 0 {
-		e.crashOutput(d.ResourceID, d.ID, w.Spec.GetLabels()[LabelReplica], lines)
-	}
+	printed := e.output(ctx, c, d, w, n)
 	if n <= 0 {
 		return ""
 	}
-	lines = lines[max(0, len(lines)-n):]
+	var lines []string
+	for _, l := range printed[max(0, len(printed)-n):] {
+		lines = append(lines, l.Text)
+	}
 	who := lowerFirst(replicaName(w))
 	if len(lines) == 0 {
 		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("%s printed nothing before it exited with code %d.", replicaName(w), w.ExitCode))

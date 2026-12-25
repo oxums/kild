@@ -162,6 +162,12 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 	out := taskResult{ExitCode: w.ExitCode, Failed: w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: w.Message,
 		TimedOut: timedOut, Took: time.Since(started)}
 	out.Tail = e.tail(context.WithoutCancel(ctx), c, handle)
+	if e.redact != nil { // it goes into the deployment's message and the run's record
+		for i, t := range out.Tail {
+			out.Tail[i] = e.redact(d.ResourceID, t)
+		}
+	}
+	e.output(context.WithoutCancel(ctx), c, d, w, 0)
 	_, _ = c.Delete(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteRequest{Handle: handle}))
 	return out, nil
 }

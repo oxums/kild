@@ -75,7 +75,7 @@ func (s *Server) initFunctions() {
 // functionLogLines keeps a function's output with each line's tag (level, trace, attributes; D130).
 func (s *Server) functionLogLines(resID, depID, stream string, lines []functions.LogLine) {
 	texts := make([]string, len(lines))
-	m := logMeta{each: make([]logMeta, len(lines))}
+	m := logMeta{app: true, each: make([]logMeta, len(lines))}
 	for i, l := range lines {
 		texts[i] = l.Text
 		m.each[i] = logMeta{level: l.Level, attrs: l.Attrs, trace: l.TraceID, span: l.SpanID}

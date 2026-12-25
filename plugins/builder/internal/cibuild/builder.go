@@ -339,11 +339,11 @@ func topEntries(dir string, n int) string {
 func baseFor(c *Config, bin *artifact.Binary) (string, string) {
 	switch {
 	case bin.Static:
-		return c.StaticBase, "statically linked"
+		return artifact.BaseOn(c.StaticBase, bin.Arch), "statically linked"
 	case bin.Libc == "musl":
 		return c.MuslBase, "dynamically linked against musl (" + bin.Interpreter + ")"
 	}
-	return c.GlibcBase, "dynamically linked against glibc (" + bin.Interpreter + ")"
+	return artifact.BaseOn(c.GlibcBase, bin.Arch), "dynamically linked against glibc (" + bin.Interpreter + ")"
 }
 
 func (b *Builder) steps(name string) []*builderv1.Step {

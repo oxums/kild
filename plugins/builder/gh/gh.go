@@ -99,8 +99,10 @@ var instanceSchema = []byte(`{
       "description": "Detect downloads the latest artifact up to this size to propose the executable. 0: never.", "x-ui": {"group": "Artifact", "order": 24, "unit": "MB", "advanced": true}},
     "detectWorkflows": {"type": "integer", "default": 20, "minimum": 1, "maximum": 500, "title": "Workflows Detect reads",
       "description": "With no workflow set, Detect reads up to this many workflow files to find the one that uploads an artifact.", "x-ui": {"group": "Artifact", "order": 25, "advanced": true}},
-    "staticBase": {"type": "string", "default": "gcr.io/distroless/static-debian12", "minLength": 1, "title": "Base for static executables", "x-ui": {"group": "Image", "order": 30}},
-    "glibcBase": {"type": "string", "default": "debian:bookworm-slim", "minLength": 1, "title": "Base for glibc executables", "x-ui": {"group": "Image", "order": 31}},
+    "staticBase": {"type": "string", "default": "gcr.io/distroless/static-debian12", "minLength": 1, "title": "Base for static executables",
+      "description": "For riscv64 the default is the Debian 13 one, as Debian 12 has no riscv64 build.", "x-ui": {"group": "Image", "order": 30}},
+    "glibcBase": {"type": "string", "default": "debian:bookworm-slim", "minLength": 1, "title": "Base for glibc executables",
+      "description": "For riscv64 the default is the Debian 13 one, as Debian 12 has no riscv64 build.", "x-ui": {"group": "Image", "order": 31}},
     "muslBase": {"type": "string", "default": "alpine:3", "minLength": 1, "title": "Base for musl executables", "x-ui": {"group": "Image", "order": 32}},
     "appDir": {"type": "string", "default": "/app", "pattern": "^/[^\\s]+$", "title": "App folder",
       "description": "Where the artifact's files go in the image; also the working directory.", "x-ui": {"group": "Image", "order": 33, "advanced": true}},
@@ -115,7 +117,7 @@ var instanceSchema = []byte(`{
       "description": "Push over HTTP. Right for the embedded registry on loopback; turn off for a registry with TLS.", "x-ui": {"group": "Output", "order": 41}},
     "registryUsername": {"type": "string", "default": "", "title": "Registry username", "description": "When the registry needs a login (registry.auth.username).", "x-ui": {"group": "Output", "order": 42, "advanced": true}},
     "registryPassword": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Registry password", "x-ui": {"group": "Output", "order": 43, "widget": "password", "advanced": true}},
-    "platforms": {"type": "array", "items": {"type": "string", "pattern": "^linux/(amd64|arm64|riscv64)$"}, "default": ["linux/amd64", "linux/arm64"], "minItems": 1, "uniqueItems": true,
+    "platforms": {"type": "array", "items": {"type": "string", "pattern": "^linux/(amd64|arm64|riscv64)$"}, "default": ["linux/amd64", "linux/arm64", "linux/riscv64"], "minItems": 1, "uniqueItems": true,
       "title": "Platforms", "description": "Platforms this builder accepts; a build without one targets this host's when listed, else the first.", "x-ui": {"group": "Output", "order": 44, "widget": "tags"}},
     "buildTimeoutSeconds": {"type": "integer", "default": 1800, "minimum": 30, "maximum": 86400, "title": "Build timeout",
       "description": "Download and image assembly, after the run finished. Default when a build request sets none.", "x-ui": {"group": "Limits", "order": 50, "unit": "s"}},
@@ -398,11 +400,11 @@ func findExecutables(dir, repoName string) []string {
 func baseFor(c *Config, bin *artifact.Binary) (string, string) {
 	switch {
 	case bin.Static:
-		return c.StaticBase, "statically linked"
+		return artifact.BaseOn(c.StaticBase, bin.Arch), "statically linked"
 	case bin.Libc == "musl":
 		return c.MuslBase, "dynamically linked against musl (" + bin.Interpreter + ")"
 	}
-	return c.GlibcBase, "dynamically linked against glibc (" + bin.Interpreter + ")"
+	return artifact.BaseOn(c.GlibcBase, bin.Arch), "dynamically linked against glibc (" + bin.Interpreter + ")"
 }
 
 func steps(wf, art string) []*builderv1.Step {

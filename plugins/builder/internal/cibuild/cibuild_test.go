@@ -1,11 +1,32 @@
 package cibuild
 
 import (
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
+
+	"github.com/lu2000luk/kild/plugins/builder/internal/bk"
 )
+
+// A server takes the build for its own processor without a change of settings, whichever Kild has a release for.
+func TestDefaultPlatforms(t *testing.T) {
+	raw, err := bk.WithDefaults(Schema("", "", `"token": {"type": "string"}`), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c Config
+	if err := json.Unmarshal(raw, &c); err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
+		if !slices.Contains(c.Platforms, "linux/"+arch) {
+			t.Errorf("%s is not in %v: a server of that kind builds for another one", arch, c.Platforms)
+		}
+	}
+}
 
 // Polling backs off while nothing changes and starts over when something does.
 func TestPollBackoff(t *testing.T) {

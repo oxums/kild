@@ -22,6 +22,21 @@ var machines = map[elf.Machine]string{
 	elf.EM_ARM: "arm", elf.EM_PPC64: "ppc64le", elf.EM_S390: "s390x", elf.EM_LOONGARCH: "loong64",
 }
 
+// forRiscv64 has the Debian 13 version of each default base: riscv64 is official in Debian from 13 on
+// (https://www.debian.org/News/2025/20250809), so nothing built on 12 exists for it.
+var forRiscv64 = map[string]string{
+	"gcr.io/distroless/static-debian12": "gcr.io/distroless/static-debian13",
+	"debian:bookworm-slim":              "debian:trixie-slim",
+}
+
+// BaseOn is the base image to use on arch: base itself, except for a default that has no build there.
+func BaseOn(base, arch string) string {
+	if arch == "riscv64" && forRiscv64[base] != "" {
+		return forRiscv64[base]
+	}
+	return base
+}
+
 // InspectELF reads an executable's architecture and linkage.
 func InspectELF(name string) (*Binary, error) {
 	f, err := elf.Open(name)

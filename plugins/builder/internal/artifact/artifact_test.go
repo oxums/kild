@@ -118,6 +118,20 @@ func TestParseRef(t *testing.T) {
 	}
 }
 
+// Only a default base is exchanged, and only on riscv64.
+func TestBaseOn(t *testing.T) {
+	for _, c := range [][3]string{
+		{"debian:bookworm-slim", "riscv64", "debian:trixie-slim"},
+		{"gcr.io/distroless/static-debian12", "riscv64", "gcr.io/distroless/static-debian13"},
+		{"debian:bookworm-slim", "amd64", "debian:bookworm-slim"},
+		{"ghcr.io/acme/base:1", "riscv64", "ghcr.io/acme/base:1"},
+	} {
+		if got := BaseOn(c[0], c[1]); got != c[2] {
+			t.Errorf("%s on %s: %s", c[0], c[1], got)
+		}
+	}
+}
+
 func TestInspectELFRejectsOthers(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "run.sh")
 	_ = os.WriteFile(p, []byte("#!/bin/sh\necho hi\n"), 0o600)

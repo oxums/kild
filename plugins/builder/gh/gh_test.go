@@ -641,6 +641,25 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// A server takes the build for its own processor without a change of settings, whichever Kild has a release for.
+func TestDefaultPlatforms(t *testing.T) {
+	p, err := gh.New(&sdk.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s struct {
+		Properties struct{ Platforms struct{ Default []string } }
+	}
+	if err := json.Unmarshal(p.Info.InstanceSchema, &s); err != nil {
+		t.Fatal(err)
+	}
+	for _, arch := range []string{"amd64", "arm64", "riscv64"} {
+		if def := s.Properties.Platforms.Default; !slices.Contains(def, "linux/"+arch) {
+			t.Errorf("%s is not in %v: a server of that kind builds for another one", arch, def)
+		}
+	}
+}
+
 func TestConformance(t *testing.T) {
 	f := newFakeGH(t)
 	up, _ := newUpstream(t)

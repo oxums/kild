@@ -121,8 +121,8 @@ func slackPayload(cfg *config.Resolver, n Notification, link string) map[string]
 // ---- Discord (https://discord.com/developers/docs/resources/message#embed-object) ----
 
 // Discord reads Markdown; text can be a stranger's (the message of an error in a
-// log), and must not become a link with another name on it.
-var discordEscaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, "\n#", "\n\\#", "\n>", "\n\\>")
+// log), and must not become a link with another name on it. Not the underscore: it is in addresses.
+var discordEscaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, "\n#", "\n\\#", "\n>", "\n\\>")
 
 func discordPayload(cfg *config.Resolver, n Notification, link string) map[string]any {
 	color, _ := strconv.ParseInt(strings.TrimPrefix(severityColor(cfg, n.Severity), "#"), 16, 32)

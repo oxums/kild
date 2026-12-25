@@ -355,8 +355,13 @@ func clip(s string, n int) string {
 	return kit.Clip(s, n)
 }
 
+// escaper: the text of a message is plain (chat.proto), Discord reads Markdown.
+// The message of an error in a log is written by strangers and must not become
+// a link with another name on it. Not the underscore: it is in addresses.
+var escaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, "\n#", "\n\\#", "\n>", "\n\\>")
+
 func (p *platform) render(m *chatv1.Message) *message {
-	e := embed{Title: clip(m.Title, embedTitle), URL: m.Link, Color: p.colors[m.Severity]}
+	e := embed{Title: clip(escaper.Replace(m.Title), embedTitle), URL: m.Link, Color: p.colors[m.Severity]}
 	if e.URL != "" && e.Title == "" {
 		e.Title = clip(cmp.Or(m.LinkLabel, "Open in Kild"), embedTitle) // an embed's url only shows on its title
 	}
@@ -368,11 +373,11 @@ func (p *platform) render(m *chatv1.Message) *message {
 			e.Description = "```\n" + clip(strings.ReplaceAll(m.Text, "```", "``\u200b`"), room-fence) + "\n```"
 		}
 	} else {
-		e.Description = clip(m.Text, room)
+		e.Description = clip(escaper.Replace(m.Text), room)
 	}
 	left -= runes(e.Description)
 	for _, f := range m.Fields {
-		name, value := clip(cmp.Or(f.Name, "\u200b"), fieldName), clip(cmp.Or(f.Value, "\u200b"), fieldValue)
+		name, value := clip(cmp.Or(escaper.Replace(f.Name), "\u200b"), fieldName), clip(cmp.Or(escaper.Replace(f.Value), "\u200b"), fieldValue)
 		if runes(name)+runes(value) > left {
 			break
 		}

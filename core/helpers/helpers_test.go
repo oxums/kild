@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -694,6 +695,45 @@ func TestListAndPrune(t *testing.T) {
 	mustEnsure(t, m) // the current version survived
 	if s.gets.Load() != 1 {
 		t.Fatal("prune removed the current version")
+	}
+}
+
+// A component keeps the version its settings name after a newer one is pinned: prune leaves a program that runs.
+func TestPruneSparesRunning(t *testing.T) {
+	sleep, err := exec.LookPath("sleep")
+	if runtime.GOOS != "linux" || err != nil {
+		t.Skip("needs Linux, where a running program cannot be opened for writing, and sleep")
+	}
+	prog, err := os.ReadFile(sleep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	blob := goodArchive(t)
+	m := newMgr(t, dir, manifestFor("http://127.0.0.1:1", blob, TarGz), nil)
+	runs := filepath.Join(dir, "helpers", "tool", "0.9.0", "linux-amd64", "sleep")
+	if err := os.MkdirAll(filepath.Dir(runs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(runs, prog, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(runs, "60")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stop := func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }
+	if f, err := os.OpenFile(runs, os.O_RDWR, 0); err == nil {
+		_ = f.Close()
+		stop()
+		t.Skip("nothing guards a running program here: Linux 6.11 does not, nor does one that QEMU runs")
+	}
+	if pr, err := m.Prune(false); err != nil || len(pr) != 0 {
+		t.Errorf("pruned %+v, %v", pr, err)
+	}
+	stop()
+	if pr, err := m.Prune(false); err != nil || len(pr) != 1 {
+		t.Errorf("after it ended: pruned %+v, %v", pr, err)
 	}
 }
 

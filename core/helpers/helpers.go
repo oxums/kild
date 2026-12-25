@@ -26,6 +26,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
@@ -560,7 +561,8 @@ type Pruned struct {
 
 // Prune removes helper versions the manifest (with overrides) no longer names,
 // and directories of helpers it does not know. dryRun only lists them.
-// Directories another process is downloading into are skipped.
+// Directories another process is downloading into, or runs a program from, are skipped. The second needs a kernel that
+// keeps a running program from being written to: Linux does, except from 6.11 to 6.12.1. Windows refuses the removal itself.
 func (m *Manager) Prune(dryRun bool) ([]Pruned, error) {
 	keep := map[string]bool{}
 	for _, pinned := range m.opts.Manifest.Helpers {
@@ -618,14 +620,18 @@ func (m *Manager) Prune(dryRun bool) ([]Pruned, error) {
 func (m *Manager) busy(dir string) bool {
 	held := false
 	_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
-		if err != nil || held || d.Name() != ".lock" {
+		if err != nil || held || !d.Type().IsRegular() {
 			return nil
 		}
 		f, err := os.OpenFile(p, os.O_RDWR, 0) //nolint:gosec // our own directory
 		if err != nil {
+			held = errors.Is(err, syscall.ETXTBSY) // Linux: a program that runs. A component's settings may name a version nobody pins any more
 			return nil
 		}
 		defer func() { _ = f.Close() }()
+		if d.Name() != ".lock" {
+			return nil
+		}
 		ok, err := tryLock(f)
 		if ok {
 			_ = unlock(f)

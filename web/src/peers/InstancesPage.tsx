@@ -33,7 +33,7 @@ import { Tip, Truncated } from "@/ui/tooltip";
 import { AddSheet } from "./AddSheet";
 import type { AllowedOrigin, DoctorSummary, InstanceAlerts, InstanceInfo, PeerList, PeerView } from "./api";
 import { ChecksDialog } from "./ChecksDialog";
-import { allAlerts, CONSENT, describe, updatable, type Asked, type PlacedAlert } from "./logic";
+import { allAlerts, CONSENT, describe, namesOf, updatable, type Asked, type PlacedAlert } from "./logic";
 import { alertMenu, cannotUpdate, originMenu, peerMenu, selfMenu, type PageActions } from "./menus";
 import * as ops from "./ops";
 import { DayBar, RunPanel, State } from "./parts";
@@ -416,7 +416,7 @@ function OriginRow({ o, now }: { o: AllowedOrigin; now: number }) {
         <Layers size={13} aria-hidden className="shrink-0 text-fg-subtle" />
         <span className="flex min-w-0 flex-1 flex-col leading-4">
           <Truncated className="font-mono text-fg">{o.origin}</Truncated>
-          <Truncated className="text-2xs text-fg-subtle">{`${o.people.map((p) => p.name).join(", ")}: ${may.join(", ")}`}</Truncated>
+          <Truncated className="text-2xs text-fg-subtle">{`${namesOf(o)}: ${may.join(", ")}`}</Truncated>
         </span>
         <span className="tabular hidden shrink-0 text-fg-subtle sm:inline">{last ? `used ${ago(last, now)}` : "never used"}</span>
         <Button size="xs" variant="ghost" onClick={() => ops.cutOff(o)}>

@@ -12,7 +12,6 @@ import type { AllowedOrigin, InstanceAlert, InstanceAlerts, InstanceHit, Instanc
 import * as sdk from "@/gen/api/sdk.gen";
 import { getSetting } from "@/settings/store";
 import { backendOf, o } from "@/traces/http";
-import type { UpdateStatus } from "@/update/types";
 
 export type { AllowedOrigin, InstanceAlert, InstanceAlerts, InstanceHit, InstanceInfo, Peer, PeerAccess, PeerFound, PeerLeft, PeerLinking, PeerProbe, PeerToken, PeerView };
 export interface PeerList {
@@ -146,4 +145,3 @@ const r = backendOf<RemoteApi>(liveRemote, () => import("./mock").then((m) => m.
 export const remoteApi = r.api;
 export const setRemoteApi = r.setOverride;
 
-export type { UpdateStatus };

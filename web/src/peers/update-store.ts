@@ -32,6 +32,7 @@ export async function runUpdates(targets: UpdateTarget[], o: { wait: number; eve
     set({ steps, running: false });
     return steps;
   } finally {
+    if (run?.running) set({ ...run, running: false }); // whatever went wrong, the buttons work again
     window.removeEventListener("beforeunload", warn);
   }
 }

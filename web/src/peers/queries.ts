@@ -10,7 +10,7 @@ import { useDebounced } from "@/templates/queries";
 import { peersApi, remoteApi, type DoctorSummary, type InstanceAlerts, type InstanceHit, type PeerList, type PeerToken, type PeerView } from "./api";
 import { qk } from "@/api/queries";
 import type { Session } from "@/api/types";
-import { hitLink, isStatus, NOT_UNDERSTOOD, readAlerts, readDoctor, readHits, readInfo, whyBlocked, type Asked } from "./logic";
+import { hitLink, isStatus, NOT_UNDERSTOOD, readAlerts, readDoctor, readHits, readInfo, whyBlocked, wordsOf, type Asked } from "./logic";
 
 export const pk = {
   all: ["peers"] as const,
@@ -20,7 +20,7 @@ export const pk = {
   link: (id: string) => ["peers", "link", id] as const,
   /** What the instance itself said. Not under list: an event about one asks only that one again. */
   asked: (id: string) => ["peers-asked", id] as const,
-  doctor: (id: string) => ["peers-doctor", id] as const,
+  doctor: (id: string) => ["peers-doctor", id, whoami() ?? ""] as const, // what one person may see is not for the next in this tab
 };
 
 export { useIsAdmin };
@@ -75,10 +75,6 @@ export async function guarded<T>(v: PeerView, fn: (t: PeerToken) => Promise<T>):
 }
 
 const code = (e: unknown) => (e as { code?: string }).code;
-const words = (e: unknown) => {
-  const x = e as { message?: string; detail?: string };
-  return [x.message, x.detail].filter(Boolean).join(". ") || String(e);
-};
 const here = () => ({ origin: location.origin, secure: location.protocol === "https:" });
 
 /** One round: who is there, then what they show you. Never throws for what an instance does. */
@@ -99,7 +95,7 @@ export async function askPeer(v: PeerView, signal?: AbortSignal): Promise<Asked>
         },
         (e: unknown) => {
           if (isStatus(e, 401)) throw e;
-          return { alertsProblem: isStatus(e, 403) ? "You did not allow seeing projects and alerts when you signed in there." : isStatus(e, 404) ? "It is too old to list its alerts." : words(e) };
+          return { alertsProblem: isStatus(e, 403) ? "You did not allow seeing projects and alerts when you signed in there." : isStatus(e, 404) ? "It is too old to list its alerts." : wordsOf(e) };
         },
       ),
     ]);
@@ -110,7 +106,7 @@ export async function askPeer(v: PeerView, signal?: AbortSignal): Promise<Asked>
     if (signal?.aborted) throw e;
     if (isStatus(e, 401) || code(e) === "signed_out" || code(e) === "not_signed_in") return { state: "signed_out" };
     if (isStatus(e, 404)) return { state: "old", why: "It does not know this page's questions. Update it there: sudo kild update" };
-    if (!isStatus(e, 0)) return { state: "down", why: words(e) };
+    if (!isStatus(e, 0)) return { state: "down", why: wordsOf(e) };
   }
   // This browser gets nothing. Does this server?
   try {
@@ -118,7 +114,7 @@ export async function askPeer(v: PeerView, signal?: AbortSignal): Promise<Asked>
     putPeer(seen);
     return seen.peer.state.up ? { state: "blocked", ...whyBlocked(v, here()) } : { state: "down", why: seen.peer.state.problem ?? "" };
   } catch (e) {
-    return { state: "down", why: words(e) };
+    return { state: "down", why: wordsOf(e) };
   }
 }
 
@@ -127,7 +123,7 @@ export function useAsked(items: PeerView[]) {
   const every = useSetting("peers.poll.interval");
   return useQueries({
     queries: items.map((v) => ({
-      queryKey: [...pk.asked(v.peer.id), v.access.signedIn, v.access.expiresAt ?? ""],
+      queryKey: [...pk.asked(v.peer.id), whoami() ?? "", v.access.signedIn, v.access.expiresAt ?? ""],
       queryFn: ({ signal }: { signal: AbortSignal }) => askPeer(v, signal),
       retry: false,
       refetchInterval: (q: { state: { data?: Asked } }) => (q.state.data && ["signed_out", "sign_in", "changed"].includes(q.state.data.state) ? false : (every as number)),
@@ -189,7 +185,7 @@ export function useSearchThere(q: string) {
   const list = usePeerList(admin).data;
   const text = useDebounced(q.trim(), useSetting("peers.search.debounce") as number);
   const on = admin && !!list?.enabled && text.length > 1 && list.items.some((v) => v.access.signedIn);
-  return useQuery({ queryKey: ["peers-search", text], queryFn: ({ signal }) => searchThere(list!.items, text, signal), enabled: on, retry: false, staleTime: 30_000 }).data ?? [];
+  return useQuery({ queryKey: ["peers-search", whoami() ?? "", text], queryFn: ({ signal }) => searchThere(list!.items, text, signal), enabled: on, retry: false, staleTime: 30_000 }).data ?? [];
 }
 
 /** Read once per open of the page: whoever signs in or out elsewhere shows up here too. */

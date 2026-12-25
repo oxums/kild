@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { InstanceInfo, PeerView } from "./api";
-import { alertLink, allAlerts, DAY, dayText, describe, hitLink, readAlerts, readDoctor, readHits, readInfo, segments, updateEach, updateSummary, whyBlocked, type Asked, type Status, type UpdateStep, type UpdateTarget } from "./logic";
+import { alertLink, allAlerts, DAY, dayText, describe, hitLink, namesOf, readAlerts, readDoctor, readHits, readInfo, readStatus, segments, updateEach, updateSummary, whyBlocked, type Asked, type Status, type UpdateStep, type UpdateTarget } from "./logic";
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const iso = (ago: number) => new Date(NOW - ago).toISOString();
@@ -109,6 +109,16 @@ group("what another instance sends", () => {
     expect(readInfo({ id: "ins_1", version: "2", name: {}, admin: "yes", mayUpdate: 1, update: { available: true, latest: {} } })).toEqual({ id: "ins_1", version: "2", name: "", architecture: "", admin: false, mayUpdate: false, update: { available: true, ready: false, latest: undefined } });
     expect(readHits({ items: [{ id: "a", name: {} }, { id: "b", name: "b" }] })).toHaveLength(1);
     expect(readDoctor({ checks: 5 })).toEqual({ checks: [] });
+  });
+  it("reaches the update panel only as texts, and a made-up error is words too", async () => {
+    const bad = { toString: 1 };
+    expect(() => readStatus({ current: bad })).toThrow("Update the older of the two");
+    expect(readStatus({ current: "1.0.0", latest: { version: bad }, run: { phase: "failed", error: { what: bad, why: "w" } } })).toEqual({ current: "1.0.0", available: false, run: { phase: "failed", error: { what: "", why: "w" } } });
+    const t: UpdateTarget = { id: "a", name: "a", check: () => Promise.reject({ message: "No", detail: bad }), status: () => Promise.reject(bad), apply: async () => {} };
+    expect((await run([t])).steps[0]!.problem).toBe("No");
+  });
+  it("names a person once, however many of their accesses work", () => {
+    expect(namesOf({ people: [{ userId: "u1", name: "Ada" }, { userId: "u1", name: "Ada" }, { userId: "u2", name: "Eve" }] })).toBe("Ada, Eve");
   });
   it("never decides where a link goes", () => {
     const url = "https://b.example";

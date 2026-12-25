@@ -8,8 +8,8 @@ import { getSetting } from "@/settings/store";
 import { updates } from "@/update/api";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
-import { peersApi, remoteApi, type AllowedOrigin, type InstanceInfo, type PeerLeft, type PeerList, type PeerView, type UpdateStatus } from "./api";
-import { leftText, updateSummary, type Status, type UpdateTarget } from "./logic";
+import { peersApi, remoteApi, type AllowedOrigin, type InstanceInfo, type PeerLeft, type PeerList, type PeerView } from "./api";
+import { leftText, namesOf, readStatus, updateSummary, type UpdateTarget } from "./logic";
 import { hrefThere, openThere } from "./open";
 import { askAgain, forgetToken, guarded, putPeer, readList, whoami } from "./queries";
 import { runUpdates, updating } from "./update-store";
@@ -73,7 +73,7 @@ export async function removePeer(v: PeerView) {
 export async function cutOff(o: AllowedOrigin) {
   const ok = await confirm({
     title: `Cut off ${o.origin}?`,
-    body: `Everybody who sees this instance on the page of that Kild (${o.people.map((p) => p.name).join(", ")}) is signed out there at once and has to sign in again. Do this when that Kild was taken over or you no longer use it.`,
+    body: `Everybody who sees this instance on the page of that Kild (${namesOf(o)}) is signed out there at once and has to sign in again. Do this when that Kild was taken over or you no longer use it.`,
     confirmLabel: "Cut off",
     danger: true,
   });
@@ -84,22 +84,21 @@ export async function cutOff(o: AllowedOrigin) {
 
 // ---------------------------------------------------------------- updates
 
-const toStatus = (s: UpdateStatus): Status => s as unknown as Status;
 
 export const targetOf = (v: PeerView): UpdateTarget => ({
   id: v.peer.id,
   name: v.peer.name,
   // Who is there is asked before the token goes, also after the restart.
-  check: () => guarded(v, (t) => remoteApi.post<UpdateStatus>(t, "/v1/admin/update/check", {}, { timeout: getSetting("peers.slow_timeout") })).then(toStatus),
-  status: () => guarded(v, (t) => remoteApi.get<UpdateStatus>(t, "/v1/admin/update")).then(toStatus),
+  check: () => guarded(v, (t) => remoteApi.post<unknown>(t, "/v1/admin/update/check", {}, { timeout: getSetting("peers.slow_timeout") })).then(readStatus),
+  status: () => guarded(v, (t) => remoteApi.get<unknown>(t, "/v1/admin/update")).then(readStatus),
   apply: (version) => guarded(v, (t) => remoteApi.post(t, "/v1/admin/update/apply", { version, confirm: true })),
 });
 
 export const selfTarget = (self: InstanceInfo): UpdateTarget => ({
   id: self.id,
   name: self.name,
-  check: () => updates.check().then(toStatus),
-  status: () => updates.status().then(toStatus),
+  check: () => updates.check().then(readStatus),
+  status: () => updates.status().then(readStatus),
   apply: (version) => updates.apply(version),
 });
 

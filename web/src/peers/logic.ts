@@ -55,6 +55,27 @@ export const readDoctor = (v: unknown): DoctorSummary => ({
   checks: (rows(obj(v)?.checks) ?? []).map((c, i) => ({ id: str(c.id) || String(i), title: str(c.title), status: str(c.status), value: str(c.value), detail: str(c.detail), fix: str(c.fix) })),
 });
 
+/** Its update status. The error's words and the versions are drawn, so they are texts or nothing. */
+export function readStatus(v: unknown): Status {
+  const x = obj(v);
+  if (!x || !str(x.current)) throw new Error(NOT_UNDERSTOOD);
+  const latest = str(obj(x.latest)?.version);
+  const run = obj(x.run);
+  const error = obj(run?.error);
+  return {
+    current: str(x.current), available: x.available === true, ...(latest && { latest: { version: latest } }),
+    ...(run && { run: { id: str(run.id) || undefined, phase: str(run.phase), ...(error && { error: { what: str(error.what), why: str(error.why) || undefined } }) } }),
+  };
+}
+/** An error in words, whoever made it up. */
+export function wordsOf(e: unknown): string {
+  const x = obj(e);
+  return [str(x?.message), str(x?.detail)].filter(Boolean).join(". ") || "It gave no reason";
+}
+
+/** Who gave an address access, each once: a renewed access and the one before it both work for a while. */
+export const namesOf = (o: { people: { userId: string; name: string }[] }) => [...new Map(o.people.map((p) => [p.userId, p.name])).values()].join(", ");
+
 export interface CardText {
   tone: StateTone;
   word: string;
@@ -212,10 +233,6 @@ export async function updateEach(targets: UpdateTarget[], o: { wait: number; eve
     steps = steps.map((x, k) => (k === i ? { ...x, ...s } : x));
     o.onStep(steps);
   };
-  const text = (e: unknown) => {
-    const x = e as { message?: string; detail?: string };
-    return [x.message, x.detail].filter(Boolean).join(". ") || String(e);
-  };
   for (const [i, t] of targets.entries()) {
     set(i, { state: "updating" });
     let problem = o.stop?.() ?? "";
@@ -243,12 +260,12 @@ export async function updateEach(targets: UpdateTarget[], o: { wait: number; eve
           else if (s.run.id && s.run.id === before.run?.id) continue; // the run before this one
           else if (s.run.phase === "failed" || s.run.phase === "rolled_back") problem = `${s.run.error ? `${[s.run.error.what, s.run.error.why].filter(Boolean).join(": ")}. ` : ""}It runs ${s.current}.`;
         } catch (e) {
-          last = text(e); // it restarts
+          last = wordsOf(e); // it restarts
         }
       }
       if (!done && !problem) problem = `It did not come back with ${to} in time (peers.update.health_timeout). ${last}`;
     } catch (e) {
-      problem = text(e);
+      problem = wordsOf(e);
     }
     if (problem) {
       set(i, { state: "failed", problem });

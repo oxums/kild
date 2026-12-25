@@ -293,7 +293,10 @@ func detectLevel(stream, text, stderrLevel string) string {
 			if l := normLevel(m[1]); l != "" {
 				return l
 			}
-		} else if n, err := strconv.Atoi(m[2]); err == nil { // pino / bunyan numbers
+		} else if n, err := strconv.Atoi(m[2]); err == nil { // pino and bunyan count from 10 to 60
+			if n >= 100 { // Monolog: 100 debug, 200 info, 250 notice, 300 warning, 400 error and up
+				n = n/10 + 10
+			}
 			switch {
 			case n >= 50:
 				return "error"

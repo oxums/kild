@@ -36,7 +36,8 @@ export function detectLevel(stream: string, text: string, stderrLevel: string = 
       const l = normLevel(m[1]);
       if (l) return l;
     } else {
-      const n = Number(m[2]); // pino / bunyan numbers
+      let n = Number(m[2]); // pino and bunyan count from 10 to 60
+      if (n >= 100) n = n / 10 + 10; // Monolog: 100 debug, 200 info, 250 notice, 300 warning, 400 error and up
       return n >= 50 ? "error" : n >= 40 ? "warn" : n >= 30 ? "info" : "debug";
     }
   }

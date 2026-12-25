@@ -36,6 +36,8 @@ type worker struct {
 	clockOf  string
 	kept     string // the slot its group was told about
 
+	reading sync.Mutex // one reads bases at a time: a slower one would put an older list over a newer. Taken before mu
+
 	mu       sync.Mutex
 	phase    string // connecting | streaming | asleep | stopped
 	since    time.Time

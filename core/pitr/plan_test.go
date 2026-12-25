@@ -9,6 +9,8 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -332,6 +334,41 @@ func TestPruneThenRestore(t *testing.T) {
 	_ = r.problem(err, "target_in_gap")
 }
 
+// slowList answers the first question last, with what was true when it was asked.
+type slowList struct {
+	store.Store
+	asked atomic.Int32
+	first chan struct{}
+}
+
+func (s *slowList) ListBackups(context.Context, store.BackupFilter, store.Page) (store.List[*store.Backup], error) {
+	n := s.asked.Add(1)
+	if n == 1 {
+		<-s.first
+	}
+	return store.List[*store.Backup]{Items: []*store.Backup{{ID: fmt.Sprint(n), Method: backup.MethodBase}}}, nil
+}
+
+// Two that read the base backups at once must not leave the older list: the
+// database would look unprotected, and get no base backup, until the next change.
+func TestBasesAreNeverOlder(t *testing.T) {
+	st := &slowList{first: make(chan struct{})}
+	w := &worker{m: &Manager{st: st}, stale: true}
+	var both sync.WaitGroup
+	both.Go(func() { w.refresh(t.Context()) })
+	for st.asked.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	w.set(func() { w.stale = true }) // a base backup is done
+	both.Go(func() { w.refresh(t.Context()) })
+	time.Sleep(50 * time.Millisecond) // time for the second to overtake, if it could
+	close(st.first)
+	both.Wait()
+	if got := w.refresh(t.Context()); len(got) != 1 || got[0].ID != "2" {
+		t.Fatalf("the list is from question %v, want 2", got[0].ID)
+	}
+}
+
 func TestBaseDue(t *testing.T) {
 	ok := func(min float64) *store.Backup { return base("b", "a", 1, 2, at(min)) }
 	failed := func(min float64) *store.Backup {
@@ -339,6 +376,8 @@ func TestBaseDue(t *testing.T) {
 		return &store.Backup{Method: backup.MethodBase, State: store.BackupFailed, FinishedAt: &x, Meta: map[string]string{"chain": "a"}}
 	}
 	running := &store.Backup{Method: backup.MethodBase, State: store.BackupRunning, Meta: map[string]string{"chain": "old"}}
+	cut := failed(55) // the archive it was for ended while it ran
+	cut.Meta["chain"] = "old"
 	for name, x := range map[string]struct {
 		bases []*store.Backup
 		hours bool
@@ -347,7 +386,7 @@ func TestBaseDue(t *testing.T) {
 		"none yet": {nil, true, true}, "none yet, outside the hours": {nil, false, true}, "fresh": {[]*store.Backup{ok(50)}, true, false},
 		"old": {[]*store.Backup{ok(0)}, true, true}, "old, outside the hours": {[]*store.Backup{ok(0)}, false, false},
 		"another archive's": {[]*store.Backup{base("b", "z", 1, 2, at(59))}, true, true}, "running": {[]*store.Backup{running}, true, false},
-		"failed just now": {[]*store.Backup{failed(55)}, true, false}, "failed a while ago": {[]*store.Backup{failed(40)}, true, true},
+		"failed just now": {[]*store.Backup{failed(55)}, true, false}, "another archive's failed just now": {[]*store.Backup{cut}, true, true}, "failed a while ago": {[]*store.Backup{failed(40)}, true, true},
 		"taken while the clock was ahead": {[]*store.Backup{ok(90)}, true, true}, "failed while the clock was ahead": {[]*store.Backup{ok(0), failed(90)}, true, true},
 	} {
 		if got := baseDue("a", x.bases, at(60), time.Hour, 15*time.Minute, x.hours); got != x.want {

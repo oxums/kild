@@ -240,6 +240,8 @@ func noBaseYet(c *Config) string {
 
 // refresh reads the worker's base backups again when something changed.
 func (w *worker) refresh(ctx context.Context) []*store.Backup {
+	w.reading.Lock()
+	defer w.reading.Unlock()
 	w.mu.Lock()
 	bases, stale := w.bases, w.stale
 	w.stale = false
@@ -302,13 +304,15 @@ func slower(retry, every time.Duration, fails int) time.Duration {
 
 // baseDue decides from the rows alone. bases are oldest first. One from the
 // future was made while the clock was ahead, and says nothing about the next.
+// Nor does a failure of an older chain: a restore or a move ended it, and the
+// new one can restore nothing before its first base.
 func baseDue(chainID string, bases []*store.Backup, now time.Time, every, retry time.Duration, hours bool) bool {
 	var ok, failed time.Time
 	for _, b := range bases {
 		switch {
 		case b.State == store.BackupQueued || b.State == store.BackupRunning:
 			return false // also one of an older chain: it ends by itself first
-		case b.State == store.BackupFailed && b.FinishedAt != nil && !b.FinishedAt.After(now):
+		case b.State == store.BackupFailed && b.Meta["chain"] == chainID && b.FinishedAt != nil && !b.FinishedAt.After(now):
 			failed = *b.FinishedAt
 		case b.State == store.BackupSucceeded && b.Meta["chain"] == chainID && b.StartedAt != nil && !b.StartedAt.After(now):
 			ok = *b.StartedAt

@@ -28,12 +28,12 @@ export function PlatformWarning({ message, className }: { message: string; class
   return (
     <div className={className}>
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu only copies the text */}
-      <p role="status" onContextMenu={menu} className="flex items-start gap-2 rounded-md bg-warning/[0.08] px-2.5 py-2 text-xs text-pretty text-fg-muted shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_26%,transparent)]">
+      <output onContextMenu={menu} className="flex items-start gap-2 rounded-md bg-warning/[0.08] px-2.5 py-2 text-xs text-pretty text-fg-muted shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_26%,transparent)]">
         <Cpu size={13} className="mt-px shrink-0 text-warning" aria-hidden />
         <span className="min-w-0">
           <Ticks text={message} /> <DocsLink href={GUIDE}>Guide</DocsLink>
         </span>
-      </p>
+      </output>
     </div>
   );
 }

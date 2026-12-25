@@ -107,6 +107,9 @@ func (l *Live) VolumeID() string {
 	return v.Volume
 }
 
+// InCluster: it runs in a cluster of its own (c/kubernetes), not on Kild's machines.
+func (l *Live) InCluster() bool { return l.t.snap.Foreign }
+
 // ProjectImage is the image the project names now, whatever runs.
 func (l *Live) ProjectImage() string {
 	if r := l.t.doc.Resources[l.ResourceID]; r != nil {

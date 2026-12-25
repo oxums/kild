@@ -95,7 +95,7 @@ func (c Containers) Facts(ctx context.Context, envID, resID string) (*Facts, err
 		return nil, err
 	}
 	f.Libc, _, _ = strings.Cut(raw, "\n")
-	f.WalLink = strings.Contains(raw, "wal-link")
+	f.WalLink, f.Cluster = strings.Contains(raw, "wal-link"), l.InCluster()
 	f.Used, f.Size, f.Free, _ = l.Usage(ctx) // a driver that can't tell stops nothing
 	return f, nil
 }

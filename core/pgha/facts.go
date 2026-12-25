@@ -33,6 +33,7 @@ type Facts struct {
 	Extensions map[string][]string `json:"-"` // extension → databases
 	Libc       string              `json:"-"` // "glibc 2.41" or "musl"
 	WalLink    bool                `json:"-"`
+	Cluster    bool                `json:"-"` // it runs in a cluster of its own (c/kubernetes)
 
 	Name, Image, DeploymentID, VolumeID string `json:"-"`
 	MountPath, Node                     string `json:"-"`
@@ -98,6 +99,10 @@ func judge(f *Facts, img *ImageFacts, image string, replicas int) []Finding {
 	no := func(code, what, why, fix string) { out = append(out, Finding{code, what, why, fix, true}) }
 	note := func(code, what, why, fix string) { out = append(out, Finding{code, what, why, fix, false}) }
 
+	if f.Cluster {
+		no("in_cluster", f.Name+" runs in a Kubernetes cluster", "The group's voters and proxies are made for Kild's own machines, and private names do not reach from those into a cluster. The database would stop and not come up as a group.",
+			"Move it to Kild's own machines (back it up, change Container backend in Settings › Deploy, restore the backup), or use an operator of the cluster, such as CloudNativePG.")
+	}
 	if f.major() < 14 {
 		no("version_unsupported", fmt.Sprintf("Postgres %d is too old for a group", f.major()), "The group's image exists for 14 and later.", fmt.Sprintf("Upgrade first: kild db upgrade %s --image postgres:18.", f.Name))
 	}

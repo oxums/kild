@@ -214,6 +214,7 @@ The check runs before anything is stopped. Fix what it says, then **Check again*
 | … **holds Postgres** … | The image has another major version than the database | Put `{major}` into `pgha.image`, or name an image of the same version |
 | **The database runs on another C library than the group's image** | It runs on Alpine, which sorts text differently. Its indexes would give wrong answers | [Back it up](/reference/cli/kild-backup/), switch the image to `postgres:<version>` with an empty volume, restore the backup, then try again |
 | **The group's image has another version of the C library** | Indexes on text may be in another order in it | Deploy the newest `postgres:<version>`, then run `REINDEX DATABASE` and `ALTER DATABASE … REFRESH COLLATION VERSION` in every database. Or [build the image on yours](#your-own-image) |
+| … **runs in a Kubernetes cluster** | The parts of a group are made for Kild's own machines | Back it up, change its **Container backend** in **Settings › Deploy**, and restore the backup. Or use an operator of the cluster, such as CloudNativePG |
 | **Postgres** … **is too old for a group** | It is older than 14 | [Upgrade it](/guides/upgrade-postgres/) first |
 | … **is not a superuser** | The user in `POSTGRES_USER` may not manage the server | As a superuser: `ALTER ROLE "…" SUPERUSER;` |
 | … **is a replica of another server** | A group starts from a server that takes writes | `SELECT pg_promote();` |

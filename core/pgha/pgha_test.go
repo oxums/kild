@@ -667,6 +667,7 @@ func TestJudge(t *testing.T) {
 	img := func() *ImageFacts { return &ImageFacts{Patroni: "5.0.0", Major: 17, Libc: "glibc 2.41"} }
 	for code, breaks := range map[string]func(f *Facts, i *ImageFacts){
 		"":                    func(*Facts, *ImageFacts) {},
+		"in_cluster":          func(f *Facts, _ *ImageFacts) { f.Cluster = true },
 		"version_unsupported": func(f *Facts, i *ImageFacts) { f.Version, i.Major = 130001, 13 },
 		"no_superuser":        func(f *Facts, _ *ImageFacts) { f.Super = false },
 		"is_replica":          func(f *Facts, _ *ImageFacts) { f.Recovery = true },

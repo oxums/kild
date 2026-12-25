@@ -33,7 +33,7 @@ import (
 // which is what the router, the database explorer and functions connect to.
 
 var (
-	setForwardBind = config.NewString("deploy.cluster.forward_bind", "127.0.0.1", config.IsAdvanced(),
+	setForwardBind = config.NewString("deploy.cluster.forward_bind", "127.0.0.1", config.IsAdvanced(), config.IsDangerous(),
 		config.Desc("Cluster forward address", "Where Kild listens for traffic it carries into a cluster (c/kubernetes). It must be reachable from the router; the embedded one runs on this machine. "+
 			"Any other address than the loopback opens your services to whoever can reach it."))
 	setForwardConnect = config.NewDuration("deploy.cluster.connect_timeout", 10*time.Second, config.UnitOf("ms"), config.Range(100, 300_000), config.IsAdvanced(),
@@ -124,7 +124,7 @@ func clusterLimits(cfg settings) (out []string) {
 	}
 	for _, dm := range cfg.Domains {
 		if dm.Kind == "udp" {
-			out = append(out, fmt.Sprintf("Public UDP port %d does not work here: Kubernetes forwards TCP only. Give the service a Service of type LoadBalancer in the cluster for it.", dm.PublicPort))
+			out = append(out, fmt.Sprintf("Public UDP port %d does not work here: Kubernetes forwards TCP only. For it, give the service a Service of type LoadBalancer in the cluster, and a NetworkPolicy that lets its traffic in.", dm.PublicPort))
 		}
 	}
 	return out

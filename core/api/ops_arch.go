@@ -1,8 +1,8 @@
 package api
 
 // A service's architecture setting (D91, core/deploy/arch.go): built for that
-// platform and, when it is not the server's, run under emulation (QEMU via
-// binfmt_misc on c/container with its emulation setting on).
+// platform and, when no machine has it, run under emulation on the server's own
+// (QEMU via binfmt_misc on c/container with its emulation setting on).
 
 import "encoding/json"
 
@@ -12,7 +12,7 @@ var archProp = x{"x-kild-impact": "deploy", "type": "string", "title": "Architec
 		opt("amd64", "x86-64 (amd64)", "Intel and AMD."),
 		opt("arm64", "ARM64 (aarch64)", "Graviton, Ampere, Raspberry Pi 4/5, Apple silicon."),
 		opt("riscv64", "RISC-V 64", "Emulated on most servers.", "", "warn"),
-	}, "help": "Another architecture than the server's is built for that platform and runs under emulation (QEMU), several times slower, and is labelled \"emulated\". It needs c/container's emulation setting and the host's binfmt_misc handler (docker run --privileged --rm tonistiigi/binfmt --install all)."}}
+	}, "help": "Another architecture than the server's is built for that platform and runs on a node that has it. Without one it runs on the server under emulation (QEMU), several times slower, and is labelled \"emulated\": that needs c/container's emulation setting and the host's binfmt_misc handler (docker run --privileged --rm tonistiigi/binfmt --install all)."}}
 
 func withArch(raw json.RawMessage) json.RawMessage {
 	var sc map[string]any

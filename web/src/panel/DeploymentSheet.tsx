@@ -188,7 +188,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
               {d.emulated && (
                 <span
                   className="self-center rounded-full bg-warning/15 px-1.5 font-sans text-[10px] leading-4 font-medium text-warning"
-                  title="Built for another architecture than the server's and run under emulation (QEMU): several times slower. Pick the server's architecture in the service's Resources settings to run it natively."
+                  title="Built for another architecture than the server's and run under emulation (QEMU): several times slower. Pick the server's architecture in the service's Resources settings, or add a node with this one, to run it natively."
                 >
                   emulated
                 </span>

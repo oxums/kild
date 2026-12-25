@@ -842,7 +842,7 @@
           "advanced": true,
           "docs": "20-service-settings.md#architecture",
           "group": "Resources",
-          "help": "Another architecture than the server's is built for that platform and runs under emulation (QEMU), several times slower, and is labelled \"emulated\". It needs c/container's emulation setting and the host's binfmt_misc handler (docker run --privileged --rm tonistiigi/binfmt --install all).",
+          "help": "Another architecture than the server's is built for that platform and runs on a node that has it. Without one it runs on the server under emulation (QEMU), several times slower, and is labelled \"emulated\": that needs c/container's emulation setting and the host's binfmt_misc handler (docker run --privileged --rm tonistiigi/binfmt --install all).",
           "options": [
             {
               "badge": "Default",

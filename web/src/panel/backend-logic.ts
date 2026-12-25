@@ -23,6 +23,7 @@ const BLURBS: Record<string, string> = {
   "c/microvm": "A virtual machine with its own kernel. Strongest isolation; needs KVM, some more memory and about a second to start.",
   "c/docker": "Your Docker or Podman daemon, with its own networks and named volumes.",
   "c/kubernetes": "A Kubernetes cluster you already have, with its own network and storage classes. Survives a machine going down.",
+  "c/kvm": "Virtual machines with a system and a disk of their own. For machines, not for services.",
   "c/fake": "Pretend workloads in memory, for development.",
 };
 

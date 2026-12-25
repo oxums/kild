@@ -81,6 +81,27 @@ const kvm: RequirementStatus = {
   ],
 };
 
+/** Incus, from Zabbly's packages (Incus in plugins/hostreq). */
+const incus: RequirementStatus = {
+  name: "Incus",
+  why: "Runs the virtual machines and keeps their disks. Kild works in a project of its own in it, and leaves everything else there alone.",
+  binaries: ["incus"],
+  docsUrl: "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#what-the-machine-needs",
+  met: false,
+  checked: true,
+  problem: "Incus is not installed: `incus` is not on PATH (/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin)",
+  recipe: "apt",
+  recipes: [
+    choice({
+      id: "apt",
+      label: "Debian / Ubuntu (Zabbly's repository)",
+      manager: "apt-get",
+      command:
+        "sudo apt-get update && sudo apt-get install -y ca-certificates curl && sudo install -m 0755 -d /etc/apt/keyrings && . /etc/os-release && sudo curl -fsSL https://pkgs.zabbly.com/key.asc -o /etc/apt/keyrings/zabbly.asc && printf 'Types: deb\\nURIs: https://pkgs.zabbly.com/incus/lts-7.0\\nSuites: %s\\nComponents: main\\nArchitectures: %s\\nSigned-By: /etc/apt/keyrings/zabbly.asc\\n' \"${UBUNTU_CODENAME:-$VERSION_CODENAME}\" \"$(dpkg --print-architecture)\" | sudo tee /etc/apt/sources.list.d/zabbly-incus-lts-7.0.sources >/dev/null && sudo apt-get update && sudo apt-get install -y incus && { sudo incus storage show default >/dev/null 2>&1 || sudo incus admin init --minimal; }",
+    }),
+  ],
+};
+
 const program = (name: string, binary: string, why: string, met: boolean): RequirementStatus => ({
   name,
   why,
@@ -165,6 +186,8 @@ export function mockReport(component: string): RequirementReport | undefined {
       return report(component, "agent", [runsc, containerd]);
     case "c/microvm":
       return report(component, "agent", [kvm, containerd, e2fsprogs, program("nftables", "nft", "Joins each VM to its service's network.", false)]);
+    case "c/kvm":
+      return report(component, "agent", [{ ...kvm, why: "Machines run on it. If the command fails, virtualization is turned off in the firmware, or this is a virtual server whose provider allows no VMs inside." }, incus]);
     case "v/image":
       return report(component, "agent", [e2fsprogs]);
     case "b/nixpacks":
@@ -232,6 +255,15 @@ export const mockRequirementItems: ComponentCatalogItem[] = [
       },
     },
     defaults: { overheadMemoryMiB: 48, defaultMemoryMiB: 512 },
+  },
+  {
+    component: "c/kvm",
+    displayName: "Virtual machines",
+    description: "Whole machines with a system and a disk of their own, on Incus. Needs a Linux machine with KVM. For machines only: services keep their backend.",
+    icon: "monitor",
+    docsUrl: "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx",
+    schema: { type: "object", properties: {} },
+    defaults: {},
   },
   {
     component: "v/image",

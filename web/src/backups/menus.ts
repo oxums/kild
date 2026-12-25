@@ -17,7 +17,7 @@ const sep: MenuEntry = { kind: "separator" };
 /** Back up now, Backups…, Restore… for a canvas id (volume tab or database node); empty for anything else. */
 export function backupMenu(envId: string, id: string): MenuEntry[] {
   const s = subjectOf(queryClient.getQueryData<EnvironmentView>(qk.env(envId)), id);
-  if (!s || (s.kind !== "database" && s.kind !== "volume" && !s.viaVolume)) return [];
+  if (!s || (s.kind !== "database" && s.kind !== "volume" && s.kind !== "vm" && !s.viaVolume)) return [];
   const t = { targets: [id], envId };
   return [sep, actionItem("backup.now", t, "Back up now"), actionItem("backup.open", t, "Backups…"), actionItem("backup.restore", t, "Restore…")];
 }

@@ -60,6 +60,7 @@ export function cannotMount(envId: ID, rid: ID, v = view(envId)): string | false
   if (!r) return "Select a service first";
   if (isPart(r)) return heldByGroup(r, v?.resources);
   if (r.kind === "volume" || r.kind === "bucket") return `A ${r.kind} has no process to mount files into`;
+  if (r.kind === "vm") return "Files can't be mounted into a machine: write them with cloud-init, or copy them over SSH";
   if (!r.files) return "This server doesn't support file mounts yet: update Kild (P2)";
   const max = fileLimit(envId, v);
   return r.files.length >= max ? `At the limit of ${max} files (limits.service.files)` : false;

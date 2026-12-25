@@ -34,6 +34,7 @@ import { cleanRootDir, type Draft, type Plan } from "./plan";
 import { repoRef } from "@/sources/logic";
 import { AddFunctionForm } from "@/functions/AddFunctionForm";
 import { AddStaticForm } from "@/static/AddStaticForm";
+import { AddVMForm } from "@/vm/AddVMForm";
 
 export interface FormProps {
   envId: string;
@@ -62,6 +63,7 @@ export function StepForm(p: FormProps) {
       {p.type === "folder" ? <FolderForm {...p} /> : null}
       {p.type === "function" ? <AddFunctionForm draft={p.draft} set={p.set} /> : null}
       {p.type === "static" ? <AddStaticForm {...p} /> : null}
+      {p.type === "vm" ? <AddVMForm {...p} /> : null}
       {p.type === "empty" ? (
         <Field label="Name" htmlFor="k-add-name" hint="Set its repository or image later, in Settings">
           <Input id="k-add-name" {...first} value={p.draft.name} placeholder="service" onChange={(e) => p.set({ name: e.target.value })} />
@@ -337,7 +339,7 @@ function VolumeForm({ envId, view: v, draft, set }: FormProps) {
   const base = useSetting("ui.canvas.attach.mount_path");
   const spring = useSpring("snappy");
   const groups = v?.sizeGroups;
-  const services = whole(v?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const services = whole(v?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "vm").sort((a, b) => a.name.localeCompare(b.name));
   const size = draft.size || fallback;
   const attachItems = [
     { value: "", label: "Nothing yet", description: "Drop it onto a service later" },

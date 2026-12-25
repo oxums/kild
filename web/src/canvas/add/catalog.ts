@@ -1,11 +1,11 @@
 // What the Add picker offers: the service types (step 1), database engines and
 // starter templates. Order follows Railway's "New" menu (repo, database,
 // template, image, function, volume, empty), with Kild's extra sources beside them.
-import { Box, Container, Database, FileCode2, FolderUp, GitBranch, GitFork, Globe, HardDrive, LayoutTemplate, SquareFunction, type LucideIcon } from "lucide-react";
+import { Box, Container, Database, FileCode2, FolderUp, GitBranch, GitFork, Globe, HardDrive, LayoutTemplate, Monitor, SquareFunction, type LucideIcon } from "lucide-react";
 import type { Icon } from "@/api/types";
 import type { SettingKey } from "@/settings/defs.gen";
 
-export type AddTypeId = "repo" | "git" | "folder" | "image" | "database" | "compose" | "template" | "function" | "empty" | "volume" | "static";
+export type AddTypeId = "repo" | "git" | "folder" | "image" | "database" | "compose" | "template" | "function" | "empty" | "volume" | "static" | "vm";
 
 export interface AddType {
   id: AddTypeId;
@@ -30,6 +30,7 @@ export const addTypes: AddType[] = [
   { id: "static", label: "Static site", hint: "HTML, Vite, Astro… built from a repo or dropped as a folder", glyph: Globe, keywords: ["static", "site", "html", "vite", "astro", "jamstack", "spa", "pages", "netlify", "website", "docs", "hugo", "dist"] },
   { id: "function", label: "Function", hint: "Code that runs on a request, a schedule or a queue", glyph: SquareFunction, keywords: ["function", "serverless", "lambda", "worker", "cron", "queue", "deno", "workerd", "edge", "wasm", "webassembly"] },
   { id: "volume", label: "Volume", hint: "Persistent disk attached to a service", glyph: HardDrive, keywords: ["volume", "disk", "storage", "persist", "mount"] },
+  { id: "vm", label: "Virtual machine", hint: "Debian, Ubuntu, Fedora… a whole system with its own disk", glyph: Monitor, keywords: ["vm", "machine", "server", "vps", "linux", "debian", "ubuntu", "fedora", "alpine", "incus", "kvm", "ssh", "os"] },
   { id: "empty", label: "Empty service", hint: "Name it now, set its source later", glyph: Box, keywords: ["empty", "blank", "service", "placeholder"] },
 ];
 

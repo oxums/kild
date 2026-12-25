@@ -18,6 +18,7 @@ import type {
 import { slugLabel } from "@/lib/dns";
 import { seedFiles, type MockShared } from "./files";
 import mirrored from "./schemas.gen.json";
+import { vmDeployments, vmSeeds } from "@/vm/mock-seed";
 
 const AUTHOR_COLORS = ["#4ADE80", "#FF9F43", "#A78BFA", "#4CC2FF", "#F472B6", "#2DD4BF", "#FFC94D", "#FF6B6B"];
 
@@ -144,6 +145,7 @@ export function seed(now = Date.now()): MockState {
         config: { maxBytes: 10 * GB, publicRead: false },
         configSchema: { type: "object", properties: { maxBytes: { type: "integer", title: "Max size", default: 0, minimum: 0, "x-ui": { widget: "bytes" } }, publicRead: { type: "boolean", title: "Public read", default: false, "x-kild-impact": "deploy" }, publicList: { type: "boolean", title: "Public listing", default: false, "x-kild-impact": "deploy" }, publicPrefixes: { type: "array", title: "Public folders", items: { type: "string" }, "x-kild-impact": "deploy" }, cors: { type: "array", title: "CORS rules", items: { type: "object" }, "x-kild-impact": "none" } } },
       }),
+      ...vmSeeds(svc, iso),
     ],
     env_staging: [
       svc({
@@ -227,6 +229,7 @@ export function seed(now = Date.now()): MockState {
     dep({ id: "dep_worker_1", environmentId: "env_staging", resourceId: "res_worker", state: "removed", title: "feat: Queue consumer", finishedAt: iso(31 * min) }, 2 * day, 35),
     dep({ id: "dep_bot_1", environmentId: "env_sq", resourceId: "res_bot", state: "active", title: "Initial commit", finishedAt: iso(2 * day) }, 2 * day, 22),
     dep({ id: "dep_digest_1", environmentId: "env_sq", resourceId: "res_digest", state: "active", title: "feat: Daily digest job", finishedAt: iso(day) }, day, 18),
+    ...vmDeployments(dep, iso),
   ];
 
   const platform = (r: Resource, extra: Record<string, string> = {}): Variable[] =>
@@ -391,9 +394,10 @@ const serviceSchema: JsonSchema = {
 const databaseSchema: JsonSchema = noSim(mirrored.database as unknown as JsonSchema);
 /** A resource kind's config schema as the server has it now. */
 export const schemaOf = (kind: Resource["kind"]): JsonSchema =>
-  kind === "database" ? databaseSchema : kind === "volume" ? volumeSchema : kind === "static" ? staticSchema : serviceSchema;
+  kind === "database" ? databaseSchema : kind === "volume" ? volumeSchema : kind === "static" ? staticSchema : kind === "vm" ? vmSchema : serviceSchema;
 const volumeSchema: JsonSchema = mirrored.volume as JsonSchema;
 const staticSchema: JsonSchema = mirrored.static as unknown as JsonSchema;
+const vmSchema: JsonSchema = mirrored.vm as unknown as JsonSchema;
 
 const kubernetesSchema: JsonSchema = {
   type: "object",

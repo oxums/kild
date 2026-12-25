@@ -48,7 +48,7 @@ export function BackupsSheet({ envId, subject, tab, focus, open }: { envId: stri
       description={subject ? <SubjectLine subject={subject} /> : "Pick what to back up or restore."}
     >
       {subject ? (
-        <Body subject={subject} tab={tab} focus={focus} onTab={setTab} />
+        <BackupsBody subject={subject} tab={tab} focus={focus} onTab={setTab} />
       ) : (
         <div className="flex flex-col gap-1 pt-1">
           {backupable(view).map((r) => (
@@ -81,7 +81,8 @@ function SubjectLine({ subject }: { subject: Subject }) {
   );
 }
 
-function Body({ subject, tab, focus, onTab }: { subject: Subject; tab: SheetTab; focus?: string; onTab(t: SheetTab): void }) {
+/** What the sheet shows for one resource; also the Backups tab of a machine (vm/BackupsTab.tsx). */
+export function BackupsBody({ subject, tab, focus, onTab }: { subject: Subject; tab: SheetTab; focus?: string; onTab(t: SheetTab): void }) {
   const [note, setNote] = useState<string | null>(null);
   const snappy = useSpring("snappy");
   const restores = useRestores(subject.envId).data?.filter((r) => r.targetResourceId === subject.resourceId || r.sourceResourceId === subject.resourceId);

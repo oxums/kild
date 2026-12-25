@@ -399,7 +399,7 @@ function TypeStep({
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line pr-4 pl-2">
         <IconButton label={type === "template" && draft.template ? "All templates" : "Back"} shortcut={["escape"]} icon={ChevronLeft} size="icon-sm" onClick={onBack} />
         <TypeTile t={t} size={22} />
-        <span className="font-display text-[15px] text-fg">{t.label}</span>
+        <span className="font-display whitespace-nowrap text-[15px] text-fg">{t.label}</span>
         <span className="ml-2 truncate text-xs text-fg-subtle">{t.hint}</span>
       </div>
       <div style={{ height }} className="overflow-y-auto overscroll-contain px-4 pt-3 pb-4 text-[13px]">

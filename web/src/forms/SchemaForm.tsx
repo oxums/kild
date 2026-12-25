@@ -41,6 +41,7 @@ import { Connection } from "./widgets/Connection";
 import { CronField } from "./widgets/CronField";
 import { Domains } from "./widgets/Domains";
 import { StaticProxyField } from "@/static/ProxyField";
+import { SystemField } from "@/vm/SystemPicker";
 import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
 import { Truncated } from "@/ui/tooltip";
@@ -365,6 +366,13 @@ function SchemaField({
     return (
       <Field label={label} hint={hint} error={error}>
         <StaticProxyField value={value} onChange={onChange} envId={context?.envId} resourceId={context?.resourceId} disabled={readOnly} />
+      </Field>
+    );
+
+  if (spec.widget === "vmImage")
+    return (
+      <Field label={label} hint={hint} error={error}>
+        <SystemField envId={context?.envId} value={String(value ?? "")} readOnly={readOnly} onChange={onChange} />
       </Field>
     );
 

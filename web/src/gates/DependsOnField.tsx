@@ -33,6 +33,7 @@ const WAITABLE = new Set<Resource["kind"]>([
   "function",
   "cron",
   "sandbox",
+  "vm",
 ]);
 
 export function DependsOnField({

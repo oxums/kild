@@ -10,12 +10,15 @@ import { cn } from "@/lib/cn";
 import { lucideSvg, subscribeSvgl, svglReady, svglSrc, useLucidePack } from "@/panel/icons";
 import { Twemoji } from "@/panel/Twemoji";
 import { useTheme } from "@/theme/theme";
+import { osLogos } from "@/vm/logos";
 
-interface Brand {
+export interface Brand {
   name: string;
   color: string;
   /** Monogram on the tile. */
   mark: string;
+  /** The logo itself, one path in a 24-unit box, drawn on the tile instead of the monogram. */
+  path?: string;
   /** Dark text on light brands. */
   dark?: boolean;
 }
@@ -79,6 +82,7 @@ export const brands: Record<string, Brand> = {
   spring: { name: "Spring", color: "#6DB33F", mark: "Sp" },
   wordpress: { name: "WordPress", color: "#21759B", mark: "W" },
   n8n: { name: "n8n", color: "#EA4B71", mark: "n8" },
+  ...osLogos,
 };
 
 /** A pleasant hue from any string, for icons without a brand colour. */
@@ -187,7 +191,13 @@ function Tile({ icon, name, size, className }: { icon: Icon | undefined; name: s
         background: `linear-gradient(160deg, color-mix(in oklab, ${color} 82%, white), ${color} 55%, color-mix(in oklab, ${color} 78%, black))`,
       }}
     >
-      {mark}
+      {brand?.path ? (
+        <svg width={size * 0.62} height={size * 0.62} viewBox="0 0 24 24" fill="currentColor">
+          <path d={brand.path} />
+        </svg>
+      ) : (
+        mark
+      )}
     </span>
   );
 }

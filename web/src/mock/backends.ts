@@ -12,9 +12,10 @@ const PROVIDES: Record<string, string[]> = {
   "c/docker": ["exec.tty", "restart-survival", "volume.named", "network.foreign"],
   "c/kubernetes": ["exec.tty", "restart-survival", "volume.claim", "network.foreign"],
   "c/fake": ["netns", "exec.tty", "restart-survival", "volume.dir"],
+  "c/kvm": ["exec.tty", "restart-survival", "vm"],
 };
 
-const TITLES: Record<string, string> = { "c/container": "Containers", "c/gvisor": "gVisor sandboxes", "c/microvm": "microVMs", "c/docker": "Docker / Podman", "c/kubernetes": "Kubernetes", "c/fake": "Fake containers" };
+const TITLES: Record<string, string> = { "c/container": "Containers", "c/gvisor": "gVisor sandboxes", "c/microvm": "microVMs", "c/docker": "Docker / Podman", "c/kubernetes": "Kubernetes", "c/fake": "Fake containers", "c/kvm": "Virtual machines" };
 
 /** What Test connection of c/kubernetes says (plugins/container/kubernetes/check.go). */
 export const k8sChecks: PublishCheck[] = [

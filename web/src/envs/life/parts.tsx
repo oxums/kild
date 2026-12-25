@@ -1,6 +1,6 @@
 // Small pieces shared by the envlife dialogs: what a deletion removes, the
 // typed confirmation (GitHub's type-the-name pattern), and date words.
-import { Box, Database, HardDrive, Package } from "lucide-react";
+import { Box, Database, HardDrive, Monitor, Package } from "lucide-react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { Field, Input } from "@/ui/input";
@@ -10,6 +10,7 @@ const kindIcon: Record<string, typeof Box> = {
   database: Database,
   volume: HardDrive,
   bucket: Package,
+  vm: Monitor,
 };
 
 /** What goes, data holders first, so the confirmation shows the real cost. */

@@ -218,6 +218,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
     const engine = engineOf(r);
     if (r.kind === "database" && engine)
       return { engine, method: "dump", reason: `${engine} detected from ${r.source?.image ?? r.name}: a logical dump is consistent while the database keeps running.` };
+    if (r.kind === "vm") return { engine: "", method: "machine", reason: "A virtual machine: its whole disk, from a snapshot, while it runs on." };
     if (r.kind === "bucket") return { engine: "", method: "archive", reason: "Objects are copied to the destination with restic, deduplicated." };
     return { engine: "", method: "archive", reason: "v/local has no snapshots: files are archived with restic. Stop writers during the backup for a consistent copy, or move the volume to v/btrfs." };
   }
@@ -474,7 +475,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
       call(() =>
         server
           .draftResources(envId)
-          .filter((r) => r.kind === "database" || r.kind === "volume" || r.kind === "bucket")
+          .filter((r) => r.kind === "database" || r.kind === "volume" || r.kind === "bucket" || r.kind === "vm")
           .map((r): PolicyRow => ({ resourceId: r.id, resourceName: r.name, kind: r.kind, policy: policyOf(envId, r.id), lastBackup: st().backups.find((b) => b.environmentId === envId && b.resourceId === r.id && b.state === "succeeded") ?? null })),
       ),
 

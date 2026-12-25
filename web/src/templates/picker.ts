@@ -28,7 +28,7 @@ export interface ServerPlan {
 export const quickAdds = (list: TemplateView[] | undefined) => (list ?? []).filter((t) => t.quickAdd).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
 
 /** Can this resource take a connection variable? */
-const isClient = (kind?: string) => !!kind && kind !== "database" && kind !== "volume" && kind !== "bucket";
+const isClient = (kind?: string) => !!kind && kind !== "database" && kind !== "volume" && kind !== "bucket" && kind !== "vm";
 
 /** Database "Connect to": the draft's choice, else (ui.templates.connect_selected) the one selected service of `v`. */
 export function useConnectTo(envId: string, d: Draft, v: EnvironmentView | undefined): string {

@@ -35,7 +35,7 @@ export async function backUpNow(s: Subject, note = ""): Promise<Backup | null> {
     environmentId: s.envId,
     resourceId: s.resourceId,
     resourceName: s.name,
-    method: s.kind === "database" ? "dump" : "archive",
+    method: s.kind === "database" ? "dump" : s.kind === "vm" ? ("machine" as Backup["method"]) : "archive",
     engine: s.engine ?? "",
     state: "queued",
     trigger: "manual",

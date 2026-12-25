@@ -5,6 +5,7 @@ import { qk } from "@/api/queries";
 import type { Changeset, EnvironmentView, Resource, StagedChange } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { withGroups } from "@/data/ha/delete";
+import { machinesKept } from "@/vm/kept";
 import { slugLabel } from "@/lib/dns";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
@@ -93,7 +94,7 @@ async function applyOrConfirm(envId: string, input: { message?: string; deploy: 
     const names = raw.map((n) => `“${n}”`);
     const ok = await confirm({
       title: names.length === 1 ? `Delete ${names[0]}?` : `Delete ${names.length || "these"} items?`,
-      body: withGroups(`${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.`, v),
+      body: withGroups(`${names.length > 1 ? `${names.join(", ")} are` : "It is"} removed when the changes apply: deployments stop and attached data is gone for good.${machinesKept(v)}`, v),
       confirmLabel: input.deploy ? "Delete and deploy" : "Delete and apply",
       danger: true,
       typeToConfirm: raw.length === 1 ? raw[0] : `delete ${raw.length}`,

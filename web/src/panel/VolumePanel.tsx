@@ -136,7 +136,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
       if (volume.sizeGroup) void ops.leaveSizeGroup(envId, volumeId, ops.sizeToHold(volume.usedBytes));
     }
   };
-  const services = whole(env?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket").sort((a, b) => a.name.localeCompare(b.name));
+  const services = whole(env?.resources ?? []).filter((r) => r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "vm").sort((a, b) => a.name.localeCompare(b.name));
 
   const saveMount = async () => {
     if (mount === null || mount === volume.mountPath) return setMount(null);

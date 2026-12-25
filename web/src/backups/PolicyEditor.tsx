@@ -115,7 +115,7 @@ export function PolicyEditor({ subject }: { subject: Subject }) {
               : {detected.reason}
             </>
           ) : (
-            "Automatic picks a dump for databases and a snapshot or archive for volumes."
+            subject.kind === "vm" ? "The machine's whole disk, from a snapshot, while it runs on." : "Automatic picks a dump for databases and a snapshot or archive for volumes."
           )}
         </p>
       </div>
@@ -166,6 +166,7 @@ export function PolicyEditor({ subject }: { subject: Subject }) {
 }
 
 function methodDisabled(m: BackupMethod, s: Subject): string | undefined {
+  if (s.kind === "vm") return m === "auto" ? undefined : "A machine is backed up as its whole disk";
   if (m === "archive" && s.kind === "database") return "A file copy of a running database is corrupt; use a dump";
   if (m === "dump" && s.kind !== "database") return "Dumps are for databases";
   if (m === "snapshot" && s.kind === "database") return "Databases are backed up with a dump";

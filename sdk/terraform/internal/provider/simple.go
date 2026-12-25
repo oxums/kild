@@ -175,7 +175,7 @@ func projectDef() *def {
 			return err
 		}
 		o.set["id"], o.set["name"], o.set["workspace"] = p.ID, p.Name, p.WorkspaceID
-		if p.Description != str(o.state["description"]) {
+		if (o.importing || o.state["description"] != nil) && p.Description != str(o.state["description"]) {
 			o.set["description"] = p.Description
 		}
 		envs, err := o.c.environments(ctx, id)
@@ -209,7 +209,7 @@ func projectDef() *def {
 			"environment": schema.StringAttribute{Optional: true, Computed: true, PlanModifiers: []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				MarkdownDescription: "The name of its first environment. Default: `production`. Changing it renames that environment."},
 			"environment_id":  computed("The id of its first environment (`env_…`). More of them are `kild_environment`."),
-			"protected":       schema.BoolAttribute{Optional: true, MarkdownDescription: "Only some people may change its first environment. Default: `false`."},
+			"protected":       schema.BoolAttribute{Optional: true, MarkdownDescription: "Only some people may change its first environment. " + protectedWords},
 			"protection":      schema.DynamicAttribute{Optional: true, MarkdownDescription: protectionWords},
 			"allow_data_loss": schema.BoolAttribute{Optional: true, MarkdownDescription: dataLoss},
 			"timeouts":        timeoutsAttr(),
@@ -236,12 +236,19 @@ func projectDef() *def {
 		},
 		read: read,
 		update: func(ctx context.Context, o *op) error {
-			if o.plan["name"] != o.state["name"] || str(o.plan["description"]) != str(o.state["description"]) {
-				if err := o.c.do(ctx, http.MethodPatch, "/v1/projects/"+str(o.state["id"]), map[string]any{"name": o.plan["name"], "description": str(o.plan["description"])}, nil); err != nil {
+			b := map[string]any{}
+			if o.plan["name"] != o.state["name"] {
+				b["name"] = o.plan["name"]
+			}
+			if o.plan["description"] != o.state["description"] {
+				b["description"] = str(o.plan["description"])
+			}
+			if len(b) > 0 {
+				if err := o.c.do(ctx, http.MethodPatch, "/v1/projects/"+str(o.state["id"]), b, nil); err != nil {
 					return err
 				}
 			}
-			b := protect(o)
+			b = protect(o)
 			if n := str(o.plan["environment"]); n != "" && n != str(o.state["environment"]) {
 				b["name"] = n
 			}
@@ -271,6 +278,8 @@ func projectDef() *def {
 	}
 }
 
+const protectedWords = "Default: `false`. Protection that was turned on in the dashboard and is not written here stays."
+
 const protectionWords = "Who may change it while it is protected: `{ roles = [\"editor\"], users = [], requireApproval = true }`. " +
 	"With `requireApproval`, a token whose owner cannot approve gets its changes only after somebody did."
 
@@ -278,8 +287,9 @@ const protectionWords = "Who may change it while it is protected: `{ roles = [\"
 // nothing does: that part needs the manage scope.
 func protect(o *op) map[string]any {
 	m := map[string]any{}
-	if on := o.plan["protected"] == true; on != (o.state["protected"] == true) {
-		m["protected"] = on
+	on, was := o.plan["protected"], o.state["protected"]
+	if (on == true) != (was == true) || o.state != nil && on != nil && was == nil { // the last: it was not looked at before
+		m["protected"] = on == true
 	}
 	if p := obj(clean(o.plan["protection"])); !reflect.DeepEqual(p, obj(clean(o.state["protection"]))) {
 		if m["protection"] = p; p == nil {
@@ -289,8 +299,10 @@ func protect(o *op) map[string]any {
 	return m
 }
 
+// observeProtection sees only what the configuration sets: protection that
+// somebody turned on in the dashboard must not go with the next apply.
 func observeProtection(o *op, e environmentRow) {
-	if e.Protected != (o.state["protected"] == true) {
+	if (o.importing || o.state["protected"] != nil) && e.Protected != (o.state["protected"] == true) {
 		o.set["protected"] = e.Protected
 	}
 	mine := map[string]any{} // Kild leaves out what is false or empty
@@ -314,7 +326,7 @@ func environmentDef() *def {
 			"id":              computed("The id Kild gave it (`env_…`)."),
 			"project":         text(true, "The id of its project (`prj_…`). Another project makes a new environment there.", anew),
 			"name":            text(true, "Its name."),
-			"protected":       schema.BoolAttribute{Optional: true, MarkdownDescription: "Only some people may change it. Default: `false`."},
+			"protected":       schema.BoolAttribute{Optional: true, MarkdownDescription: "Only some people may change it. " + protectedWords},
 			"protection":      schema.DynamicAttribute{Optional: true, MarkdownDescription: protectionWords},
 			"allow_data_loss": schema.BoolAttribute{Optional: true, MarkdownDescription: dataLoss},
 			"timeouts":        timeoutsAttr(),

@@ -342,6 +342,47 @@ func TestProtectedProject(t *testing.T) {
 	x.apply("kild_project.p", p, "update")
 }
 
+// What somebody set in the dashboard, and the configuration says nothing about,
+// is not taken away: protection above all.
+func TestSetInTheDashboard(t *testing.T) {
+	x := newTF(t, m{})
+	env := x.project("theirs")
+	p := m{"name": x.get("kild_project.p", "name")}
+	st := m{"project": x.get("kild_project.p", "id"), "name": "staging"}
+	x.apply("kild_environment.staging", st, "create")
+	project := "/v1/projects/" + str(x.get("kild_project.p", "id"))
+	envs := []string{"/v1/environments/" + env, "/v1/environments/" + str(x.get("kild_environment.staging", "id"))}
+	call(t, "PATCH", project, m{"description": "Ours"}, nil)
+	for _, e := range envs {
+		call(t, "PATCH", e, m{"protected": true, "protection": m{"roles": []any{"owner"}}}, nil)
+	}
+	x = again(x)
+	x.apply("kild_project.p", p, "none")
+	x.apply("kild_environment.staging", st, "none")
+	p["name"], st["name"] = str(p["name"])+"-b", "stage"
+	x.apply("kild_project.p", p, "update")
+	x.apply("kild_environment.staging", st, "update")
+	var got struct{ Description string }
+	if call(t, "GET", project, nil, &got); got.Description != "Ours" {
+		t.Errorf("a new name took the description away: %+v", got)
+	}
+	for _, e := range envs {
+		var row environmentRow
+		if call(t, "GET", e, nil, &row); !row.Protected || len(row.Protection) == 0 {
+			t.Errorf("a new name took the protection away: %+v", row)
+		}
+	}
+	// Written down, it is managed: also when it says what is not so yet.
+	p["protected"], p["description"] = false, ""
+	x.apply("kild_project.p", p, "update")
+	var row environmentRow
+	got.Description = "" // an empty one is not in the answer
+	call(t, "GET", envs[0], nil, &row)
+	if call(t, "GET", project, nil, &got); row.Protected || got.Description != "" {
+		t.Errorf("%+v %+v", row, got)
+	}
+}
+
 // What the server writes in another way is no change.
 func TestWrittenAnotherWay(t *testing.T) {
 	x := newTF(t, m{})

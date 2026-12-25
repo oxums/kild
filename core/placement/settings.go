@@ -40,6 +40,6 @@ var (
 		config.Desc("Remove a silent node's address after", "How long a node that serves public traffic may be unreachable before its address is taken out of the DNS records Kild manages. The last address is never removed."))
 	SetDNSTTL = config.NewDuration("placement.dns.ttl", time.Minute, config.GroupOf(group), config.UnitOf("ms"), config.Range(1000, 24*3_600_000),
 		config.Desc("TTL of node addresses", "How long resolvers may remember which nodes serve a name. Shorter moves visitors away from a dead node sooner."))
-	SetKeepOld = config.NewDuration("placement.move.keep_old", 7*24*time.Hour, config.GroupOf(group), config.UnitOf("ms"), config.Range(0, 365*24*3_600_000),
+	SetKeepOld = config.NewDuration("placement.move.keep_old", 24*time.Hour, config.GroupOf(group), config.UnitOf("ms"), config.Range(0, 365*24*3_600_000),
 		config.Desc("Keep the old copy of a moved volume", "After a volume was moved, its old copy stays closed on the machine it came from for this long, to move back to. 0: deleted at once."))
 )

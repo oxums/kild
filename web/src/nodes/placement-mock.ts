@@ -19,7 +19,7 @@ const MIN = 60_000;
 const H = 60 * MIN;
 const D = 24 * H;
 const MB = 2 ** 20;
-const KEEP = 7 * D; // placement.move.keep_old
+const KEEP = D; // placement.move.keep_old
 /** Bytes a second between two machines, for the estimate. */
 const SPEED = 60 * MB;
 /** Shares of a pretend copy. */
@@ -49,7 +49,7 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
 
   /** Where each volume is; one that is not here is on the server. */
   const leases = new Map<string, { node: string; kept: VolumeCopy[]; move?: Move }>([
-    ["vol_redis", { node: "node_ampere", kept: [{ node: SERVER, nodeName: "server", at: iso(now - 26 * H), until: iso(now - 26 * H + KEEP) }] }],
+    ["vol_redis", { node: "node_ampere", kept: [{ node: SERVER, nodeName: "server", at: iso(now - 6 * H), until: iso(now - 6 * H + KEEP) }] }],
     ["vol_pg", { node: "node_attic", kept: [] }],
   ]);
   const lease = (vol: string) => {

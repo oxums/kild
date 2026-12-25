@@ -376,7 +376,7 @@ func volumeMoveCommand() *cobra.Command {
 		Long: `Copies the files while the service runs, stops it, copies what changed since, and
 starts it on the other node. Until it runs there nothing is given up: a move that
 fails or is cancelled leaves the service where it was, with its data. The old copy
-stays closed for placement.move.keep_old (7 days).
+stays closed for placement.move.keep_old (1 day).
 
 kild follows the move until it is over. Ctrl+C stops following, not the move: run
 the command again without flags to follow it again, or with --cancel to cancel it.
@@ -575,7 +575,7 @@ func volumeDeleteCopyCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "delete-copy <volume> <node>", Short: "Delete the copy of a volume that a move left on a node (asks first)",
 		Long: `A move leaves the old copy on the node it moved away from, closed, for
-placement.move.keep_old (7 days). A copy on a node that was lost when the volume
+placement.move.keep_old (1 day). A copy on a node that was lost when the volume
 moved may be newer than the volume, so it is kept until you delete it here. The
 volume itself is not touched. kild nodes where lists the copies.`,
 		Example: `  kild volumes delete-copy pgdata berlin-1`,

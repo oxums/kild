@@ -85,7 +85,7 @@ Kild says first how long the copy and the downtime will take. It copies the file
 - **Cancel it:** **Cancel the move**, or `kild volumes move pgdata --cancel`. That works until visitors are sent to the new node.
 - **Move it back:** **Move back to server…**, or `kild volumes move pgdata --to server`. **The data as it is now** goes back with it, over the old copy. To go back to how the data was before the move, choose **From** and its time (`--use-copy`). What was written since then stays on the other node until you delete it.
 
-The old copy stays on the node it came from for 7 days (`placement.move.keep_old`). Delete it sooner on the volume's page, or with `kild volumes delete-copy pgdata berlin-1`. Before Kild deletes one by itself, it looks whether the volume is really on the other node. If it is not, for example because that disk was replaced, the copy stays until you delete it.
+The old copy stays on the node it came from for 1 day (`placement.move.keep_old`). Delete it sooner on the volume's page, or with `kild volumes delete-copy pgdata berlin-1`. Before Kild deletes one by itself, it looks whether the volume is really on the other node. If it is not, for example because that disk was replaced, the copy stays until you delete it.
 
 A copy that stands still for 15 minutes (`placement.move.stall_timeout`) counts as failed.
 
@@ -498,7 +498,7 @@ They are under **Nodes**, **Placement** and **Network between nodes** on the Set
 | `placement.dns.remove_after` | 1 minute | When the address of a silent public node is removed |
 | `placement.server_region` | empty | The region of the server's own machine |
 | `placement.dns.ttl` | 1 minute | How long resolvers may remember which nodes serve a name |
-| `placement.move.keep_old` | 7 days | How long the old copy of a moved volume stays |
+| `placement.move.keep_old` | 1 day | How long the old copy of a moved volume stays |
 | `placement.move.stall_timeout` | 15 minutes | How long a copy may stand still before the move is undone |
 | `placement.move.tries` | 5 | How often a step of a move is tried before the move is undone |
 | `mesh.enabled` | on | The network between machines. Off: every machine is on its own |

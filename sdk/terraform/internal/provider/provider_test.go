@@ -434,6 +434,12 @@ func TestProjectFileWarning(t *testing.T) {
 	if o := x.run("kild_service.api", m{"environment": env, "key": "api", "image": "nginx"}, true); !strings.Contains(o.err, "terraform import kild_service") {
 		t.Errorf("%+v", o)
 	}
+	// Moved to Terraform: not said for ever.
+	x.apply("kild_service.web", m{"environment": env, "key": "web", "image": "nginx:1"}, "create")
+	x = again(x)
+	if x.run("kild_service.two", m{"environment": env, "key": "two", "image": "nginx:1"}, false); x.warnedOf("A project file manages this environment too") {
+		t.Error("said again after Terraform took over")
+	}
 }
 
 // Edge case 16: it is there, in the state, and the log says why.
@@ -600,12 +606,12 @@ func TestOldServer(t *testing.T) {
 	defer hs.Close()
 	x := newTF(t, m{"url": hs.URL, "token": "t"})
 	web := m{"environment": "env_1", "key": "web", "image": "nginx:1"}
-	if o := x.run("kild_service.web", web, false); !strings.Contains(o.err, "0.1.4") || !strings.Contains(o.err, minVersion) {
+	if o := x.run("kild_service.web", web, false); !strings.Contains(o.err, "runs Kild 0.1.4") || !strings.Contains(o.err, "sudo kild update") {
 		t.Errorf("%+v", o)
 	}
 	// An old server is no deleted resource.
 	x.states["kild_service.web"] = &instance{typ: "kild_service", state: x.value(x.schemas["kild_service"], m{"environment": "env_1", "key": "web", "id": "res_1"})}
-	if e := x.refresh("kild_service.web"); !strings.Contains(e, minVersion) || x.states["kild_service.web"] == nil {
+	if e := x.refresh("kild_service.web"); !strings.Contains(e, "too old") || x.states["kild_service.web"] == nil {
 		t.Errorf("%q", e)
 	}
 }
@@ -650,6 +656,33 @@ func TestStoppedWaiting(t *testing.T) {
 	web := m{"environment": env, "key": "web", "image": "nginx:1", "timeouts": m{"create": "2s"}}
 	if o := x.run("kild_service.web", web, true); o.err != "" || !x.warnedOf("Not known whether web runs") || x.states["kild_service.web"].tainted {
 		t.Errorf("%+v %v", o, x.warned)
+	}
+}
+
+// What waits for a person or a date ends the wait of an apply, in the words the server has for it.
+func TestDecided(t *testing.T) {
+	var src []byte
+	for _, f := range []string{"gates/check.go", "gates/windows.go", "deploy/release_drive.go"} {
+		b, err := os.ReadFile("../../../../core/" + f)
+		src = append(src, must(t, b, err)...)
+	}
+	for _, words := range strings.Split(decided.String(), "|") {
+		if !strings.Contains(string(src), words) {
+			t.Errorf("no deployment waits with the words %q any more", words)
+		}
+	}
+	for msg, want := range map[string]bool{
+		"Waiting for scanner to be healthy (queued), and freezer to be healthy (starting).":                             false,
+		"Waiting for the image scan (this project's scan policy is block at high).":                                     false,
+		"Waiting for approval (0 of 1 so far): approve it in Change requests, with `kild approve crq_1`, or on GitHub.": true,
+		"Waiting for db to be healthy (queued). The freeze “Holidays” holds deploys until Mon 4 Jan 09:00.":             true,
+		"Deploys happen only inside the window “Nights”, which opens tomorrow at 22:00.":                                true,
+		"Waiting for the release of rls_1 to end (release.on_new_deploy is wait): promote or abort it to go on.":        true,
+		"Waiting for db to be healthy (paused: resume it to let this deploy go on).":                                    true,
+	} {
+		if decided.MatchString(msg) != want {
+			t.Errorf("%q: %v", msg, !want)
+		}
 	}
 }
 

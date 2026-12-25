@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -932,8 +933,8 @@ func (k *kind) dryRun(ctx context.Context, o *op, env, key string) error {
 	if a := r.Approval; a != nil && o.c.first("approval/"+env) {
 		o.warn("Changes here need an approval", fmt.Sprintf("Applying this asks for it and stops. %s can approve it: %s\nThen apply again.", a.Who, a.URL))
 	}
-	if e, err := o.c.environment(ctx, env); err == nil && e.ProjectFile != "" && o.c.first("file/"+env) {
-		o.warn("A project file manages this environment too", "It was last changed with kild apply on "+e.ProjectFile+". The next kild apply deletes what the file does not list, and that is everything Terraform makes. Keep each environment in one of the two: leave it out of the file, or run kild pull and commit.")
+	if e, err := o.c.environment(ctx, env); err == nil && e.fileManages() && o.c.first("file/"+env) {
+		o.warn("A project file manages this environment too", "It was last changed with kild apply on "+e.ProjectFile.Format(time.RFC1123)+". The next kild apply deletes what the file does not list, and that is everything Terraform makes. Keep each environment in one of the two: leave it out of the file, or run kild pull and commit.")
 	}
 	return nil
 }

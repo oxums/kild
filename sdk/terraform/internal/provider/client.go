@@ -47,13 +47,28 @@ type environment struct {
 	Revision        int64          `json:"revision"`
 	Resources       []state        `json:"resources"`
 	SharedVariables map[string]any `json:"sharedVariables"`
-	ProjectFile     string         `json:"projectFile"`
+	ProjectFile     time.Time      `json:"projectFile"`
+}
+
+// fileManages: kild apply ran after a tool like Terraform began with the newest
+// of what it manages here. An environment that moved to Terraform is not told for ever.
+func (e *environment) fileManages() bool {
+	var began time.Time
+	for _, r := range e.Resources {
+		if r.Managed != nil && r.Managed.Since.After(began) {
+			began = r.Managed.Since
+		}
+	}
+	return e.ProjectFile.Truncate(time.Second).After(began) // since is in whole seconds
 }
 
 type state struct {
 	Key      string         `json:"key"`
 	ID       string         `json:"id"`
 	Resource map[string]any `json:"resource"`
+	Managed  *struct {
+		Since time.Time `json:"since"`
+	} `json:"managed"`
 }
 
 // result is what a change did, or would do (IaCOneResult of the API).
@@ -126,8 +141,6 @@ func isCode(err error, codes ...string) bool {
 // isGone: Kild itself says so. A 404 of an old server, of a feature that is turned
 // off or of a proxy in front is none: taking it for one empties the state.
 func isGone(err error) bool { return isCode(err, "not_found") }
-
-const minVersion = "0.1.5" // the first Kild release with the API for one resource
 
 // stay follows no redirect: after one, Go sends a change as a GET, and its
 // answer looks like that of a change that was made.
@@ -231,7 +244,7 @@ func (c *client) once(ctx context.Context, method, path string, body []byte, out
 		e.Detail += " Set token (or KILD_TOKEN) to a token that is still valid: kild tokens create terraform --scope read,create,edit,deploy,manage"
 	case res.StatusCode == http.StatusNotFound && e.Title == "No such endpoint":
 		e.Code, e.Title = "old_server", "This Kild server is too old"
-		e.Detail = fmt.Sprintf("%s runs Kild %s, and this provider needs %s or newer. Update the server (kild update), or use the provider of its version.", c.base, c.version(ctx), minVersion)
+		e.Detail = fmt.Sprintf("%s runs Kild %s, which does not have what this provider (%s) asks for. Update the server (sudo kild update), or use the provider of its version.", c.base, c.version(ctx), strings.TrimPrefix(c.agent, "terraform-provider-kild/"))
 	}
 	switch res.StatusCode {
 	case http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout, http.StatusTooManyRequests:
@@ -249,7 +262,7 @@ func (c *client) once(ctx context.Context, method, path string, body []byte, out
 func (c *client) version(ctx context.Context) string {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+"/v1/schemas/project-file.ts?format=json", nil)
 	if err != nil {
-		return "an older version"
+		return "in an older version"
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	if res, err := c.hc.Do(req); err == nil {
@@ -259,7 +272,7 @@ func (c *client) version(ctx context.Context) string {
 			return t.Version
 		}
 	}
-	return "an older version"
+	return "in an older version"
 }
 
 func (c *client) environment(ctx context.Context, id string) (*environment, error) {
@@ -361,9 +374,9 @@ func (c *client) follow(ctx context.Context, op *op, env, key string, r *result)
 	return nil
 }
 
-// decided are the words in the message of a deployment that waits for a person
-// or for a date, and not for a service it starts after.
-var decided = regexp.MustCompile(`(?i)approv|window|freeze|scan|promote`)
+// decided are the server's words for a deployment that waits for a person or
+// for a date. A service it starts after and the image scan come by themselves.
+var decided = regexp.MustCompile(`Waiting for approval|The freeze “|only inside the window “|promote or abort it|resume it to let this deploy go on`)
 
 func (c *client) followOne(ctx context.Context, op *op, env, key, id, resource string) error {
 	link := func(project string) string {

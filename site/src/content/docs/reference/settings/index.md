@@ -38,7 +38,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`dashboards`](/reference/settings/dashboards/) | 2 |
 | [`dataapi`](/reference/settings/dataapi/) | 14 |
 | [`db`](/reference/settings/db/) | 12 |
-| [`deploy`](/reference/settings/deploy/) | 60 |
+| [`deploy`](/reference/settings/deploy/) | 63 |
 | [`devbox`](/reference/settings/devbox/) | 30 |
 | [`dns`](/reference/settings/dns/) | 13 |
 | [`docs`](/reference/settings/docs/) | 3 |
@@ -72,6 +72,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`network`](/reference/settings/network/) | 2 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
+| [`peers`](/reference/settings/peers/) | 25 |
 | [`pgha`](/reference/settings/pgha/) | 30 |
 | [`pgupgrade`](/reference/settings/pgupgrade/) | 15 |
 | [`pitr`](/reference/settings/pitr/) | 26 |

@@ -125,6 +125,51 @@ A build running longer than this fails.
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_BUILD_TIMEOUT` |
 
+## deploy.cluster
+
+### `deploy.cluster.connect_timeout`
+
+**Cluster connect timeout** · _advanced_
+
+How long Kild waits for a connection to a service in a cluster before it gives the request up.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 100 – 300000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_CLUSTER_CONNECT_TIMEOUT` |
+
+### `deploy.cluster.forward_bind`
+
+**Cluster forward address** · _dangerous, advanced_
+
+Where Kild listens for traffic it carries into a cluster (c/kubernetes). It must be reachable from the router; the embedded one runs on this machine. Any other address than the loopback opens your services to whoever can reach it.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"127.0.0.1"` |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_CLUSTER_FORWARD_BIND` |
+
+### `deploy.cluster.forward_idle`
+
+**Cluster forward idle time** · _advanced_
+
+A listener for a service in a cluster closes after this long without a route or a connection that needs it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_CLUSTER_FORWARD_IDLE` |
+
 ## deploy.component
 
 ### `deploy.component.retry_budget`

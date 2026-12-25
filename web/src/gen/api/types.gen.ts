@@ -588,6 +588,24 @@ export type AllowMethod = {
     allow?: Array<string> | null;
 };
 
+export type AllowedOrigin = {
+    /**
+     * The address of its dashboard. Browsers may ask this instance from there.
+     */
+    origin: string;
+    people: Array<AllowedOriginPerson>;
+};
+
+export type AllowedOriginPerson = {
+    createdAt: string;
+    expiresAt: string;
+    lastUsedAt?: string;
+    name: string;
+    scopes: Array<string>;
+    tokenId: string;
+    userId: string;
+};
+
 export type Amount = {
     /**
      * US dollars × 1,000,000, of the priced tokens.
@@ -1520,6 +1538,10 @@ export type BackendChoices = {
      * What it runs on when it binds none.
      */
     default: BackendDefault;
+    /**
+     * It runs in a Kubernetes cluster: the command that opens a shell in it with your own kubeconfig.
+     */
+    kubectl?: string;
     /**
      * Every container backend instance: the server's, then the kild agent's.
      */
@@ -5722,7 +5744,7 @@ export type DeviceAuthOut = {
      */
     interval: number;
     /**
-     * Show it to the person, e.g. WDJB-MJHT; the approval page shows it too.
+     * Show it to the person, e.g. WDJB-MJHT, or 482915-073642 with peer_origin; the approval page shows it too.
      */
     user_code: string;
     /**
@@ -8476,7 +8498,11 @@ export type HeaderRule = {
     ] | null> | null;
 };
 
-export type HealthResponse = {
+export type HealthOutBody = {
+    /**
+     * This instance's id. Not a secret.
+     */
+    instance?: string;
     status: string;
     version: string;
 };
@@ -10195,6 +10221,99 @@ export type InstallationStatus = {
     repoCount: number;
     repositorySelection: string;
     suspended: boolean;
+};
+
+export type InstanceAlert = {
+    acknowledged?: boolean;
+    environmentId?: string;
+    environmentName?: string;
+    /**
+     * The monitor.
+     */
+    id: string;
+    message?: string;
+    name: string;
+    projectId: string;
+    projectName: string;
+    serviceId?: string;
+    silenced?: boolean;
+    since: string;
+    state: 'firing' | 'resolving';
+};
+
+export type InstanceAlerts = {
+    /**
+     * Newest first.
+     */
+    items: Array<InstanceAlert>;
+    /**
+     * Projects you may see.
+     */
+    projects: number;
+    /**
+     * Services, databases and the rest in them.
+     */
+    services: number;
+    /**
+     * Items is cut at peers.alerts.max.
+     */
+    total: number;
+};
+
+export type InstanceHit = {
+    environmentId?: string;
+    environmentName?: string;
+    id: string;
+    /**
+     * project, or the kind of the resource.
+     */
+    kind: string;
+    name: string;
+    projectId: string;
+    projectName: string;
+};
+
+export type InstanceInfo = {
+    /**
+     * server.public_url.
+     */
+    address?: string;
+    /**
+     * You may see the doctor and the update status here.
+     */
+    admin: boolean;
+    architecture: string;
+    id: string;
+    /**
+     * You, with this token, may install updates here.
+     */
+    mayUpdate: boolean;
+    name: string;
+    /**
+     * Admins only.
+     */
+    update?: InstanceUpdate;
+    version: string;
+};
+
+export type InstanceNameInBody = {
+    /**
+     * Shown in the top bar and on other instances' pages, like Frankfurt.
+     */
+    name: string;
+};
+
+export type InstanceSearchOutBody = {
+    items: Array<InstanceHit>;
+};
+
+export type InstanceUpdate = {
+    available: boolean;
+    latest?: string;
+    /**
+     * It can be installed from the dashboard; otherwise GET /v1/admin/update says why not.
+     */
+    ready: boolean;
 };
 
 export type InviteInBody = {
@@ -12562,6 +12681,10 @@ export type Origin = {
     repo?: string;
 };
 
+export type OriginsOutBody = {
+    items: Array<AllowedOrigin>;
+};
+
 export type OtlpOutBody = {
     /**
      * False when the receiver is off (telemetry.otlp.enabled).
@@ -12851,6 +12974,89 @@ export type PauseInBody = {
     reason?: string;
 };
 
+export type Peer = {
+    addedAt: string;
+    addedBy?: string;
+    /**
+     * When it went and came back in the last day, oldest first. Only while it is watched.
+     */
+    history: Array<PeerChange>;
+    id: string;
+    /**
+     * What it called itself when it was added. Another id at this address is another machine, and gets no token.
+     */
+    instanceId: string;
+    name: string;
+    /**
+     * Its projects whose uptime checks also run from here.
+     */
+    probes: Array<PeerProbe>;
+    /**
+     * The name was chosen here; otherwise it follows what the instance calls itself.
+     */
+    renamed?: boolean;
+    state: PeerState;
+    /**
+     * The newest version somebody was notified about.
+     */
+    told?: string;
+    url: string;
+    /**
+     * When this server last asked.
+     */
+    version: string;
+    /**
+     * This server asks it every peers.watch.interval and tells you when it is silent.
+     */
+    watch: boolean;
+};
+
+export type PeerAccess = {
+    /**
+     * Your account over there.
+     */
+    as?: string;
+    expiresAt?: string;
+    /**
+     * The address of this Kild that you signed in from. The other instance lets the browser ask it from pages of that address only.
+     */
+    origin?: string;
+    /**
+     * instance:read, project:read, instance:update.
+     */
+    scopes: Array<string>;
+    signedIn: boolean;
+};
+
+export type PeerAddInBody = {
+    address: string;
+    /**
+     * Empty: its address, and what it calls itself once somebody signed in there.
+     */
+    name?: string;
+};
+
+export type PeerAskedOutBody = {
+    /**
+     * Whether somebody here started a sign-in to the Kild at the address that asks, and it waits with this code.
+     */
+    asked: boolean;
+};
+
+export type PeerChange = {
+    at: string;
+    up: boolean;
+};
+
+export type PeerFound = {
+    instanceId: string;
+    /**
+     * The address as it would be kept.
+     */
+    url: string;
+    version: string;
+};
+
 export type PeerInBody = {
     /**
      * The device's name; the CLI sends its host name.
@@ -12864,6 +13070,142 @@ export type PeerInBody = {
      * e.g. darwin/arm64.
      */
     system?: string;
+};
+
+export type PeerLeft = {
+    /**
+     * Where that person revokes it by hand: Settings › API tokens over there.
+     */
+    url: string;
+    userId: string;
+    why: string;
+};
+
+export type PeerLinking = {
+    /**
+     * The other instance shows the same one. Allow it there only then.
+     */
+    code?: string;
+    expiresAt?: string;
+    /**
+     * Why it failed, and what to do.
+     */
+    problem?: string;
+    state: 'none' | 'waiting' | 'done' | 'denied' | 'expired' | 'failed';
+    /**
+     * Where you allow it, on the other instance.
+     */
+    url?: string;
+};
+
+export type PeerListOutBody = {
+    /**
+     * peers.enabled.
+     */
+    enabled: boolean;
+    items: Array<PeerView>;
+    /**
+     * This instance, always the first card.
+     */
+    self: InstanceInfo;
+};
+
+export type PeerLookInBody = {
+    /**
+     * Where you open its dashboard.
+     */
+    address: string;
+};
+
+export type PeerProbe = {
+    /**
+     * How many run from here.
+     */
+    checks: number;
+    id: string;
+    name: string;
+    /**
+     * Why it stopped, and what to do.
+     */
+    problem?: string;
+    /**
+     * How many do not: DNS checks without a resolver, checks that send data, and what is over peers.probe.max_checks.
+     */
+    skipped?: number;
+    /**
+     * Never answered.
+     */
+    token?: string;
+};
+
+export type PeerProbeInBody = {
+    /**
+     * kpr_…, shown once when the probe is created over there.
+     */
+    token: string;
+};
+
+export type PeerRemoveOutBody = {
+    /**
+     * Access over there that could not be revoked, and where each person does it by hand.
+     */
+    left: Array<PeerLeft>;
+};
+
+export type PeerRenameInBody = {
+    /**
+     * Empty: what it calls itself, or its address while you are not signed in there.
+     */
+    name: string;
+};
+
+export type PeerState = {
+    /**
+     * Why it did not answer, as a word.
+     */
+    code?: string;
+    /**
+     * Watched, silent for peers.down_after, and people were told.
+     */
+    down?: boolean;
+    /**
+     * False until it was asked once.
+     */
+    known: boolean;
+    /**
+     * Why it did not answer, and what to do.
+     */
+    problem?: string;
+    since?: string;
+    up: boolean;
+};
+
+export type PeerToken = {
+    expiresAt: string;
+    /**
+     * Compare it with the instance in GET <url>/v1/health before you send the token.
+     */
+    instanceId: string;
+    scopes: Array<string>;
+    token: string;
+    url: string;
+};
+
+export type PeerView = {
+    access: PeerAccess;
+    /**
+     * How long that answer took.
+     */
+    ms?: number;
+    peer: Peer;
+    /**
+     * When this server last asked it, since it started.
+     */
+    seenAt?: string;
+};
+
+export type PeerWatchInBody = {
+    watch: boolean;
 };
 
 export type Permissions = {
@@ -20187,7 +20529,7 @@ export type Token = {
     projectId?: string;
     revokedAt?: string;
     scopes?: Array<string> | null;
-    source?: 'cli';
+    source?: 'cli' | 'peer';
     subject?: string;
     trustId?: string;
     type: string;
@@ -20217,9 +20559,17 @@ export type TokenDevice = {
      */
     ip: string;
     /**
+     * Of a peer: the address of the Kild whose Instances page uses the token.
+     */
+    origin?: string;
+    /**
      * GOOS: linux, windows, darwin.
      */
     os: string;
+    /**
+     * Of a peer: when the person signed in there.
+     */
+    since?: string;
     /**
      * The client's version.
      */
@@ -20338,6 +20688,14 @@ export type TokensDeviceStart = {
      */
     os?: string;
     /**
+     * With peer_origin: the address that page's server asks this Kild at. The code is made for the two addresses, and it can be allowed only at this one.
+     */
+    peer_address?: string;
+    /**
+     * Another Kild that adds this one to its Instances page: the address of that page, like https://kild.example.com. The token then reaches only what that page needs, and pages of that address may read it from the browser.
+     */
+    peer_origin?: string;
+    /**
      * Space-separated scopes (read, deploy, environment:edit, ...). Empty: auth.cli.default_scopes.
      */
     scope?: string;
@@ -20378,6 +20736,14 @@ export type TokensDeviceView = {
     network: 'same_address' | 'same_network' | 'different_network';
     os: string;
     /**
+     * With peerOrigin: the address of the Kild it asked. When the approval page is open at another address, somebody passed the sign-in on to here, and the page allows nothing.
+     */
+    peerAddress?: string;
+    /**
+     * Set when another Kild asks, for its Instances page: the address it says it has, which anybody can say. The approval page asks that address itself (GET <peerOrigin>/v1/peers/asked) and allows nothing when it says no.
+     */
+    peerOrigin?: string;
+    /**
      * Requested scopes; empty: everything the person may do.
      */
     scopes: Array<string> | null;
@@ -20391,7 +20757,7 @@ export type TokensDeviceView = {
      */
     tokenName: string;
     /**
-     * Display form, e.g. WDJB-MJHT.
+     * Display form: letters for a CLI (WDJB-MJHT), digits for another Kild's page (482915-073642).
      */
     userCode: string;
     version: string;
@@ -25042,7 +25408,7 @@ export type GetDeviceAuthorizationData = {
     body?: never;
     path: {
         /**
-         * The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht).
+         * The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht, 482915-073642).
          */
         code: string;
     };
@@ -25099,7 +25465,7 @@ export type DenyDeviceAuthorizationData = {
     body?: never;
     path: {
         /**
-         * The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht).
+         * The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht, 482915-073642).
          */
         code: string;
     };
@@ -34788,10 +35154,10 @@ export type HealthResponses = {
     /**
      * OK
      */
-    200: HealthResponse;
+    200: HealthOutBody;
 };
 
-export type HealthResponse2 = HealthResponses[keyof HealthResponses];
+export type HealthResponse = HealthResponses[keyof HealthResponses];
 
 export type ListImageUpdatesData = {
     body?: never;
@@ -34959,6 +35325,56 @@ export type GetLocalCaCertificateResponses = {
 
 export type GetLocalCaCertificateResponse = GetLocalCaCertificateResponses[keyof GetLocalCaCertificateResponses];
 
+export type GetInstanceData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/instance';
+};
+
+export type GetInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetInstanceError = GetInstanceErrors[keyof GetInstanceErrors];
+
+export type GetInstanceResponses = {
+    /**
+     * OK
+     */
+    200: InstanceInfo;
+};
+
+export type GetInstanceResponse = GetInstanceResponses[keyof GetInstanceResponses];
+
+export type NameInstanceData = {
+    body: InstanceNameInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/instance';
+};
+
+export type NameInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type NameInstanceError = NameInstanceErrors[keyof NameInstanceErrors];
+
+export type NameInstanceResponses = {
+    /**
+     * OK
+     */
+    200: InstanceInfo;
+};
+
+export type NameInstanceResponse = NameInstanceResponses[keyof NameInstanceResponses];
+
 export type DeleteInstanceAccessDefaultData = {
     body?: never;
     path?: never;
@@ -35043,6 +35459,87 @@ export type SetInstanceAccessDefaultResponses = {
 };
 
 export type SetInstanceAccessDefaultResponse = SetInstanceAccessDefaultResponses[keyof SetInstanceAccessDefaultResponses];
+
+export type ListInstanceAlertsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/instance/alerts';
+};
+
+export type ListInstanceAlertsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListInstanceAlertsError = ListInstanceAlertsErrors[keyof ListInstanceAlertsErrors];
+
+export type ListInstanceAlertsResponses = {
+    /**
+     * OK
+     */
+    200: InstanceAlerts;
+};
+
+export type ListInstanceAlertsResponse = ListInstanceAlertsResponses[keyof ListInstanceAlertsResponses];
+
+export type RemoveAllowedOriginData = {
+    body?: never;
+    path?: never;
+    query: {
+        origin: string;
+        /**
+         * true, to confirm.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/instance/allowed-origins';
+};
+
+export type RemoveAllowedOriginErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveAllowedOriginError = RemoveAllowedOriginErrors[keyof RemoveAllowedOriginErrors];
+
+export type RemoveAllowedOriginResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveAllowedOriginResponse = RemoveAllowedOriginResponses[keyof RemoveAllowedOriginResponses];
+
+export type ListAllowedOriginsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/instance/allowed-origins';
+};
+
+export type ListAllowedOriginsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListAllowedOriginsError = ListAllowedOriginsErrors[keyof ListAllowedOriginsErrors];
+
+export type ListAllowedOriginsResponses = {
+    /**
+     * OK
+     */
+    200: OriginsOutBody;
+};
+
+export type ListAllowedOriginsResponse = ListAllowedOriginsResponses[keyof ListAllowedOriginsResponses];
 
 export type DeleteInstanceChallengeProviderData = {
     body?: never;
@@ -35308,6 +35805,34 @@ export type GetHostMemoryResponses = {
 };
 
 export type GetHostMemoryResponse = GetHostMemoryResponses[keyof GetHostMemoryResponses];
+
+export type SearchInstanceData = {
+    body?: never;
+    path?: never;
+    query?: {
+        q?: string;
+        limit?: number;
+    };
+    url: '/v1/instance/search';
+};
+
+export type SearchInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SearchInstanceError = SearchInstanceErrors[keyof SearchInstanceErrors];
+
+export type SearchInstanceResponses = {
+    /**
+     * OK
+     */
+    200: InstanceSearchOutBody;
+};
+
+export type SearchInstanceResponse = SearchInstanceResponses[keyof SearchInstanceResponses];
 
 export type GetInstanceStoreData = {
     body?: never;
@@ -37197,6 +37722,408 @@ export type ListNotificationEventsResponses = {
 };
 
 export type ListNotificationEventsResponse = ListNotificationEventsResponses[keyof ListNotificationEventsResponses];
+
+export type ListPeersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers';
+};
+
+export type ListPeersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListPeersError = ListPeersErrors[keyof ListPeersErrors];
+
+export type ListPeersResponses = {
+    /**
+     * OK
+     */
+    200: PeerListOutBody;
+};
+
+export type ListPeersResponse = ListPeersResponses[keyof ListPeersResponses];
+
+export type AddPeerData = {
+    body: PeerAddInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/peers';
+};
+
+export type AddPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddPeerError = AddPeerErrors[keyof AddPeerErrors];
+
+export type AddPeerResponses = {
+    /**
+     * Created
+     */
+    201: PeerView;
+};
+
+export type AddPeerResponse = AddPeerResponses[keyof AddPeerResponses];
+
+export type PeerSignInAskedData = {
+    body?: never;
+    headers?: {
+        /**
+         * Set by the browser: the address of the page that asks.
+         */
+        Origin?: string;
+    };
+    path?: never;
+    query?: {
+        /**
+         * The code, as the approval page shows it.
+         */
+        code?: string;
+    };
+    url: '/v1/peers/asked';
+};
+
+export type PeerSignInAskedErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PeerSignInAskedError = PeerSignInAskedErrors[keyof PeerSignInAskedErrors];
+
+export type PeerSignInAskedResponses = {
+    /**
+     * OK
+     */
+    200: PeerAskedOutBody;
+};
+
+export type PeerSignInAskedResponse = PeerSignInAskedResponses[keyof PeerSignInAskedResponses];
+
+export type LookAtPeerData = {
+    body: PeerLookInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/look';
+};
+
+export type LookAtPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type LookAtPeerError = LookAtPeerErrors[keyof LookAtPeerErrors];
+
+export type LookAtPeerResponses = {
+    /**
+     * OK
+     */
+    200: PeerFound;
+};
+
+export type LookAtPeerResponse = LookAtPeerResponses[keyof LookAtPeerResponses];
+
+export type RemovePeerData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Its name on the page.
+         */
+        confirm?: string;
+    };
+    url: '/v1/peers/{id}';
+};
+
+export type RemovePeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemovePeerError = RemovePeerErrors[keyof RemovePeerErrors];
+
+export type RemovePeerResponses = {
+    /**
+     * OK
+     */
+    200: PeerRemoveOutBody;
+};
+
+export type RemovePeerResponse = RemovePeerResponses[keyof RemovePeerResponses];
+
+export type GetPeerData = {
+    body?: never;
+    path: {
+        /**
+         * The instance on the page (peer_…).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}';
+};
+
+export type GetPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPeerError = GetPeerErrors[keyof GetPeerErrors];
+
+export type GetPeerResponses = {
+    /**
+     * OK
+     */
+    200: PeerView;
+};
+
+export type GetPeerResponse = GetPeerResponses[keyof GetPeerResponses];
+
+export type RenamePeerData = {
+    body: PeerRenameInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}';
+};
+
+export type RenamePeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RenamePeerError = RenamePeerErrors[keyof RenamePeerErrors];
+
+export type RenamePeerResponses = {
+    /**
+     * OK
+     */
+    200: PeerView;
+};
+
+export type RenamePeerResponse = RenamePeerResponses[keyof RenamePeerResponses];
+
+export type CheckPeerData = {
+    body?: never;
+    path: {
+        /**
+         * The instance on the page (peer_…).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/check';
+};
+
+export type CheckPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckPeerError = CheckPeerErrors[keyof CheckPeerErrors];
+
+export type CheckPeerResponses = {
+    /**
+     * OK
+     */
+    200: PeerView;
+};
+
+export type CheckPeerResponse = CheckPeerResponses[keyof CheckPeerResponses];
+
+export type GetPeerLinkData = {
+    body?: never;
+    path: {
+        /**
+         * The instance on the page (peer_…).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/link';
+};
+
+export type GetPeerLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPeerLinkError = GetPeerLinkErrors[keyof GetPeerLinkErrors];
+
+export type GetPeerLinkResponses = {
+    /**
+     * OK
+     */
+    200: PeerLinking;
+};
+
+export type GetPeerLinkResponse = GetPeerLinkResponses[keyof GetPeerLinkResponses];
+
+export type LinkPeerData = {
+    body?: never;
+    path: {
+        /**
+         * The instance on the page (peer_…).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/link';
+};
+
+export type LinkPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type LinkPeerError = LinkPeerErrors[keyof LinkPeerErrors];
+
+export type LinkPeerResponses = {
+    /**
+     * OK
+     */
+    200: PeerLinking;
+};
+
+export type LinkPeerResponse = LinkPeerResponses[keyof LinkPeerResponses];
+
+export type AddPeerProbeData = {
+    body: PeerProbeInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/probes';
+};
+
+export type AddPeerProbeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddPeerProbeError = AddPeerProbeErrors[keyof AddPeerProbeErrors];
+
+export type AddPeerProbeResponses = {
+    /**
+     * OK
+     */
+    200: PeerView;
+};
+
+export type AddPeerProbeResponse = AddPeerProbeResponses[keyof AddPeerProbeResponses];
+
+export type RemovePeerProbeData = {
+    body?: never;
+    path: {
+        id: string;
+        probeId: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/probes/{probeId}';
+};
+
+export type RemovePeerProbeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemovePeerProbeError = RemovePeerProbeErrors[keyof RemovePeerProbeErrors];
+
+export type RemovePeerProbeResponses = {
+    /**
+     * OK
+     */
+    200: PeerView;
+};
+
+export type RemovePeerProbeResponse = RemovePeerProbeResponses[keyof RemovePeerProbeResponses];
+
+export type GetPeerTokenData = {
+    body?: never;
+    path: {
+        /**
+         * The instance on the page (peer_…).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/token';
+};
+
+export type GetPeerTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetPeerTokenError = GetPeerTokenErrors[keyof GetPeerTokenErrors];
+
+export type GetPeerTokenResponses = {
+    /**
+     * OK
+     */
+    200: PeerToken;
+};
+
+export type GetPeerTokenResponse = GetPeerTokenResponses[keyof GetPeerTokenResponses];
+
+export type WatchPeerData = {
+    body: PeerWatchInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/watch';
+};
+
+export type WatchPeerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type WatchPeerError = WatchPeerErrors[keyof WatchPeerErrors];
+
+export type WatchPeerResponses = {
+    /**
+     * OK
+     */
+    200: PeerView;
+};
+
+export type WatchPeerResponse = WatchPeerResponses[keyof WatchPeerResponses];
 
 export type PingCronMonitorGetData = {
     body?: never;

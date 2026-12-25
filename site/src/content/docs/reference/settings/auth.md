@@ -100,7 +100,7 @@ Comma-separated scopes for tokens from kild link when the CLI asks for none, e.g
 
 **Browser sign-in for the CLI**
 
-kild link signs the CLI in through a browser: it shows a code, someone signed in approves it at /cli/authorize, and the CLI gets a token. Off: the CLI signs in with email and password only.
+kild link signs the CLI in through a browser: it shows a code, someone signed in approves it at /cli/authorize, and the CLI gets a token. Other Kilds' Instances pages sign in the same way. Off: the CLI signs in with email and password only, and nobody can add an access for another Kild's page.
 
 | | |
 |---|---|
@@ -113,7 +113,7 @@ kild link signs the CLI in through a browser: it shows a code, someone signed in
 
 **Waiting CLI sign-ins per address**
 
-How many unapproved kild link codes one address may hold at once. More are refused until one is used or expires.
+How many unapproved kild link codes one address (one /64 network for IPv6) may hold at once. More are refused until one is used or expires.
 
 | | |
 |---|---|

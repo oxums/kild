@@ -33,6 +33,8 @@ Public. The OAuth 2.0 Device Authorization Grant, as `kild link` uses it: send t
 | `hostname` | `string` |  | The machine's name; the token is called "kild CLI on &lt;hostname>". |
 | `lifetime` | `integer (int64)` |  | Seconds the token should live. 0: auth.cli.token_lifetime; capped by auth.token.max_lifetime. |
 | `os` | `string` |  | GOOS: linux, windows, darwin. |
+| `peer_address` | `string` |  | With peer_origin: the address that page's server asks this Kild at. The code is made for the two addresses, and it can be allowed only at this one. |
+| `peer_origin` | `string` |  | Another Kild that adds this one to its Instances page: the address of that page, like https://kild.example.com. The token then reaches only what that page needs, and pages of that address may read it from the browser. |
 | `scope` | `string` |  | Space-separated scopes (read, deploy, environment:edit, ...). Empty: auth.cli.default_scopes. |
 | `version` | `string` |  | The client's version. |
 
@@ -47,7 +49,7 @@ Public. The OAuth 2.0 Device Authorization Grant, as `kild link` uses it: send t
 | `device_code` | `string` | yes | Secret: poll POST /v1/tokens/exchange with it. Never show it. |
 | `expires_in` | `integer (int64)` | yes | Seconds the codes work (auth.cli.code_ttl). |
 | `interval` | `integer (int64)` | yes | Seconds to wait between polls (auth.cli.poll_interval). |
-| `user_code` | `string` | yes | Show it to the person, e.g. WDJB-MJHT; the approval page shows it too. |
+| `user_code` | `string` | yes | Show it to the person, e.g. WDJB-MJHT, or 482915-073642 with peer_origin; the approval page shows it too. |
 | `verification_uri` | `string` | yes | Where to type the code: &lt;dashboard>/cli/authorize. |
 | `verification_uri_complete` | `string` | yes | The same page with the code filled in: open this in the browser. |
 
@@ -107,7 +109,7 @@ For the approval page: who asks (client, host, OS, version, address and whether 
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
-| `code` | path | `string` | yes | The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht). |
+| `code` | path | `string` | yes | The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht, 482915-073642). |
 
 ### Responses
 
@@ -128,11 +130,13 @@ For the approval page: who asks (client, host, OS, version, address and whether 
 | `maxLifetimeSeconds` | `integer (int64)` | yes | auth.token.max_lifetime. |
 | `network` | `"same_address" \| "same_network" \| "different_network"` | yes | That address compared with the caller's (same /24 for IPv4, /64 for IPv6). |
 | `os` | `string` | yes |  |
+| `peerAddress` | `string` |  | With peerOrigin: the address of the Kild it asked. When the approval page is open at another address, somebody passed the sign-in on to here, and the page allows nothing. |
+| `peerOrigin` | `string` |  | Set when another Kild asks, for its Instances page: the address it says it has, which anybody can say. The approval page asks that address itself (GET &lt;peerOrigin>/v1/peers/asked) and allows nothing when it says no. |
 | `scopes` | `string[]` | yes | Requested scopes; empty: everything the person may do. |
 | `state` | `"pending" \| "approved" \| "denied" \| "linked" \| "expired"` | yes |  |
 | `tokenId` | `string` |  | Set once the CLI collected its token. |
 | `tokenName` | `string` | yes | The token's name: kild CLI on &lt;hostname> unless the approver renamed it. |
-| `userCode` | `string` | yes | Display form, e.g. WDJB-MJHT. |
+| `userCode` | `string` | yes | Display form: letters for a CLI (WDJB-MJHT), digits for another Kild's page (482915-073642). |
 | `version` | `string` | yes |  |
 
 ## Approve a CLI sign-in
@@ -182,11 +186,13 @@ The CLI collects a personal token for you on its next poll (the request then sho
 | `maxLifetimeSeconds` | `integer (int64)` | yes | auth.token.max_lifetime. |
 | `network` | `"same_address" \| "same_network" \| "different_network"` | yes | That address compared with the caller's (same /24 for IPv4, /64 for IPv6). |
 | `os` | `string` | yes |  |
+| `peerAddress` | `string` |  | With peerOrigin: the address of the Kild it asked. When the approval page is open at another address, somebody passed the sign-in on to here, and the page allows nothing. |
+| `peerOrigin` | `string` |  | Set when another Kild asks, for its Instances page: the address it says it has, which anybody can say. The approval page asks that address itself (GET &lt;peerOrigin>/v1/peers/asked) and allows nothing when it says no. |
 | `scopes` | `string[]` | yes | Requested scopes; empty: everything the person may do. |
 | `state` | `"pending" \| "approved" \| "denied" \| "linked" \| "expired"` | yes |  |
 | `tokenId` | `string` |  | Set once the CLI collected its token. |
 | `tokenName` | `string` | yes | The token's name: kild CLI on &lt;hostname> unless the approver renamed it. |
-| `userCode` | `string` | yes | Display form, e.g. WDJB-MJHT. |
+| `userCode` | `string` | yes | Display form: letters for a CLI (WDJB-MJHT), digits for another Kild's page (482915-073642). |
 | `version` | `string` | yes |  |
 
 ## Deny a CLI sign-in
@@ -203,7 +209,7 @@ The CLI gets access_denied on its next poll and no token is made. Signed-in brow
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
-| `code` | path | `string` | yes | The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht). |
+| `code` | path | `string` | yes | The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht, 482915-073642). |
 
 ### Responses
 
@@ -224,10 +230,12 @@ The CLI gets access_denied on its next poll and no token is made. Signed-in brow
 | `maxLifetimeSeconds` | `integer (int64)` | yes | auth.token.max_lifetime. |
 | `network` | `"same_address" \| "same_network" \| "different_network"` | yes | That address compared with the caller's (same /24 for IPv4, /64 for IPv6). |
 | `os` | `string` | yes |  |
+| `peerAddress` | `string` |  | With peerOrigin: the address of the Kild it asked. When the approval page is open at another address, somebody passed the sign-in on to here, and the page allows nothing. |
+| `peerOrigin` | `string` |  | Set when another Kild asks, for its Instances page: the address it says it has, which anybody can say. The approval page asks that address itself (GET &lt;peerOrigin>/v1/peers/asked) and allows nothing when it says no. |
 | `scopes` | `string[]` | yes | Requested scopes; empty: everything the person may do. |
 | `state` | `"pending" \| "approved" \| "denied" \| "linked" \| "expired"` | yes |  |
 | `tokenId` | `string` |  | Set once the CLI collected its token. |
 | `tokenName` | `string` | yes | The token's name: kild CLI on &lt;hostname> unless the approver renamed it. |
-| `userCode` | `string` | yes | Display form, e.g. WDJB-MJHT. |
+| `userCode` | `string` | yes | Display form: letters for a CLI (WDJB-MJHT), digits for another Kild's page (482915-073642). |
 | `version` | `string` | yes |  |
 

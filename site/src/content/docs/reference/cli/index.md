@@ -335,6 +335,18 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild openapi`](/reference/cli/kild-openapi/) | Print the API's OpenAPI 3.1 document |
 | [`kild otel`](/reference/cli/kild-otel/) | OTEL_* variables to send telemetry as a service from your machine |
 | [`kild pause`](/reference/cli/kild-pause/) | Pause a running service or function until you resume it (nothing wakes it on a request) |
+| [`kild peers`](/reference/cli/kild-peers/) | Your other Kild instances: state, sign-in, watching, updates |
+| [`kild peers add`](/reference/cli/kild-peers-add/) | Put an instance on the page and sign in there |
+| [`kild peers allowed`](/reference/cli/kild-peers-allowed/) | Which other Kilds may see this one, and with whose access |
+| [`kild peers check`](/reference/cli/kild-peers-check/) | Ask it now, from this instance |
+| [`kild peers cut-off`](/reference/cli/kild-peers-cut-off/) | End every access the page of another Kild has here, at once |
+| [`kild peers import`](/reference/cli/kild-peers-import/) | Add the instances this CLI is linked to |
+| [`kild peers list`](/reference/cli/kild-peers-list/) | List them, as this instance last saw them |
+| [`kild peers login`](/reference/cli/kild-peers-login/) | Sign in there, in the browser |
+| [`kild peers remove`](/reference/cli/kild-peers-remove/) | Take it off the page and give everybody's access back |
+| [`kild peers rename`](/reference/cli/kild-peers-rename/) | Call it something else on the page |
+| [`kild peers update`](/reference/cli/kild-peers-update/) | Install the newest Kild on one instance, or on all of them |
+| [`kild peers watch`](/reference/cli/kild-peers-watch/) | Be told when it is silent, and when it is back |
 | [`kild plan`](/reference/cli/kild-plan/) | Show what kild apply would change |
 | [`kild preview`](/reference/cli/kild-preview/) | PR environments: list, approve fork PRs, remove |
 | [`kild preview approve`](/reference/cli/kild-preview-approve/) | Build a fork PR's current commit (without secrets or build cache) |

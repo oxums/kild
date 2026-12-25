@@ -41,6 +41,7 @@ import { pausedNote } from "./runtime/logic";
 import { PauseButton } from "./runtime/PauseButton";
 import { useDeploymentPlaces } from "@/nodes/placement-queries";
 import { DeploymentReplicas } from "@/nodes/Replicas";
+import { NewBadge, NewInDeployment, useNewErrors } from "@/issues/NewInDeployment";
 
 export function DeploymentSheet() {
   const open = useDeploymentSheet();
@@ -97,6 +98,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);
   const resource = useResource(d.environmentId, d.resourceId);
+  const found = useNewErrors(d, resource?.kind !== "static"); // a static site runs nothing that could print one
   // With several machines the replicas say where they are.
   const placed = useDeploymentPlaces(d.environmentId, d.id).length > 0;
   const hintVolume = hint && resource?.volumes.find((v) => v.mountPath === hint.path)?.id;
@@ -246,8 +248,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
       <DeploymentReplicas envId={d.environmentId} deploymentId={d.id} />
       <RolloutBar envId={d.environmentId} deploymentId={d.id} />
       <CiCard d={d} />
+      <NewInDeployment d={d} found={found} />
 
-      <div className="flex flex-col gap-2">
+      <div className="relative flex flex-col gap-2">
         <Tabs
           aria-label="Deployment logs"
           value={tab}
@@ -259,6 +262,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             { value: "security", label: securityLabel(scan) },
           ]}
         />
+        <NewBadge open={found.open} />
         {tab === "security" ? (
           <SecurityTab d={d} />
         ) : tab === "diff" ? (

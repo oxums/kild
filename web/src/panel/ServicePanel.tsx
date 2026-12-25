@@ -49,14 +49,15 @@ const ShellTab = lazy(() => import("@/shell-tab/ShellTab").then((m) => ({ defaul
 import { FolderOpen } from "lucide-react";
 import { FileCode2 } from "lucide-react";
 import { ChartNoAxesColumnIncreasing } from "lucide-react";
-import { Webhook } from "lucide-react";
+import { Bug, Webhook } from "lucide-react";
 import { AnalyticsTab } from "@/analytics/AnalyticsTab";
 import { WebhooksTab } from "@/inspector/WebhooksTab";
+import { ErrorsTab } from "@/issues/ErrorsTab";
 import { StaticDeploymentsTab } from "@/static/DeploymentsTab";
 import { StaticFilesTab } from "@/static/FilesTab";
 const FunctionTab = lazy(() => import("@/functions/FunctionTab").then((m) => ({ default: m.FunctionTab })));
 
-type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "waf" | "webhooks" | "shell" | "settings" | "code";
+type Tab = "deployments" | "data" | "cron" | "variables" | "files" | "router" | "access" | "metrics" | "analytics" | "errors" | "waf" | "webhooks" | "shell" | "settings" | "code";
 
 const tabs = [
   { value: "deployments" as const, label: "Deployments", icon: GalleryVerticalEnd },
@@ -74,6 +75,8 @@ const tabs = [
   { value: "metrics" as const, label: "Metrics", icon: ChartSpline },
   // Services only: visitors and requests the router counted, and the counting filters (web/src/analytics, D202).
   { value: "analytics" as const, label: "Analytics", icon: ChartNoAxesColumnIncreasing },
+  // Stack traces and errors found in its logs, grouped (web/src/issues, D375).
+  { value: "errors" as const, label: "Errors", icon: Bug },
   // Services only: the managed firewall, its matches and exclusions (web/src/router/WafTab, D217).
   { value: "waf" as const, label: "WAF", icon: Shield },
   // Services only: recorded webhooks, replay and compare (web/src/inspector, D210).
@@ -88,10 +91,10 @@ const tabs = [
 const loaded = () => true;
 
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
-/** Static sites (web/src/static): no shell, code, cron or variables; Router, Access and Analytics work as for services. */
-const staticHides = new Set(["shell", "code", "cron", "variables"]);
+/** Static sites (web/src/static): no shell, code, cron, variables or errors (nothing runs); Router, Access and Analytics work as for services. */
+const staticHides = new Set(["shell", "code", "cron", "variables", "errors"]);
 /** Parts of a high-availability group (D360) run what their group says: their variables and who may reach them are the database's. */
-const partShows = new Set(["deployments", "data", "files", "metrics", "shell", "settings"]);
+const partShows = new Set(["deployments", "data", "files", "metrics", "errors", "shell", "settings"]);
 const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";
 const tabsOf = (r: Resource | undefined) => tabs.filter((t) => !(isPart(r) && !partShows.has(t.value)) && !(r?.kind === "static" && staticHides.has(t.value)) && (t.value !== "cron" || isCron(r)) && (t.value !== "router" || web(r)) && (t.value !== "access" || web(r) || r?.kind === "database") && (t.value !== "analytics" || web(r)) && ((t.value !== "waf" && t.value !== "webhooks") || r?.kind === "service") && (t.value !== "code" || r?.kind === "function") && (t.value !== "shell" || r?.kind !== "function")).flatMap(dataTab(r));
 /** Data: databases only, disabled with the reason until the first deploy. */
@@ -100,7 +103,7 @@ const dataTab = (r: Resource | undefined) => (t: (typeof tabs)[number]): (Omit<(
 
 /** Sections shown inside another tab, so the icon row stays short: the parent's icon stays lit and a switch
  *  at the top of the tab picks the section. Their ids stay tab ids, so links and actions still open them. */
-const parents: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", waf: "settings", webhooks: "settings" };
+const parents: Partial<Record<Tab, Tab>> = { access: "router", analytics: "metrics", errors: "metrics", waf: "settings", webhooks: "settings" };
 /** Databases have no Router tab, so their Access sits in Settings. */
 const parentOf = (r: Resource | undefined, t: Tab) => (t === "access" && r?.kind === "database" ? "settings" : parents[t]);
 const sectionLabel: Partial<Record<Tab, string>> = { router: "Rules", metrics: "Usage", settings: "General" };
@@ -219,6 +222,7 @@ export function ServicePanel({
             {current === "router" && <RouterTab envId={envId} resource={r} />}
             {current === "access" && <AccessTab envId={envId} resource={r} />}
             {current === "analytics" && <AnalyticsTab envId={envId} resource={r} />}
+            {current === "errors" && <ErrorsTab envId={envId} resource={r} />}
             {current === "waf" && <WafTab envId={envId} resource={r} />}
             {current === "webhooks" && <WebhooksTab envId={envId} resource={r} />}
             {current === "metrics" && <MetricsTab resourceId={r.id} requests={r.kind === "service" || r.kind === "function" || r.kind === "static"} process={r.kind !== "static"} />}

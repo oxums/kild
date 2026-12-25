@@ -35,13 +35,14 @@ const secretOf = () => `whsec_mock${Math.random().toString(36).slice(2, 14)}`;
 
 const EVENTS: WebhookEventType[] = [
   ...MOCK_EVENT_TYPES.filter((e) => !NO_TRIGGER.includes(e.name) && !e.name.startsWith("automation.")).map((e) => ({ ...e, example: e.example ?? {} })),
+  { name: "issue.new", group: "Errors", title: "New error", description: "A service printed an error it never printed before.", severity: "info", example: {} },
   { name: "scan.findings.new", group: "Security", title: "New vulnerabilities in running images", description: "A scan found vulnerabilities that were not there before.", severity: "warning", example: {} },
 ];
 
 /** core/automations Starts, with shorter prompts. */
 const STARTS: AutomationStart[] = [
   { id: "fix-deployment", name: "Fix a failed deployment", description: "Reads the build and deploy log, finds the cause and opens a fix.", triggers: [{ type: "event", events: ["deployment.failed"] }], prompt: "A deployment failed. Read its log and the code it was built from, find the cause, and fix it in this repository with the smallest change that works." },
-  { id: "look-at-errors", name: "Look at a new error", description: "When an alert on your logs or metrics fires, looks for the cause in the code.", triggers: [{ type: "event", events: ["alert.firing", "deployment.crashed"] }], prompt: "An alert fired or a service crashed. Find the code that explains it and fix the cause, with a test that fails without the fix." },
+  { id: "look-at-errors", name: "Look at a new error", description: "When your logs show an error they never showed before, looks for the cause in the code.", triggers: [{ type: "event", events: ["issue.new"] }], prompt: "A service printed an error it never printed before. Find the code that explains it and fix the cause, with a test that fails without the fix." },
   { id: "update-dependencies", name: "Update dependencies", description: "Every Monday morning: updates what can be updated safely, and runs the tests.", triggers: [{ type: "schedule", schedule: "0 9 * * 1" }], prompt: "Update this project's dependencies to their newest compatible versions, lockfile included. Run the build and the tests, and leave out an update that breaks them." },
   { id: "triage-vulnerability", name: "Triage a vulnerability", description: "When a scan of your running images finds a new vulnerability, updates what carries it.", triggers: [{ type: "event", events: ["scan.findings.new"] }], prompt: "A scan found new vulnerabilities in images built from this repository. Update what carries each one to the first version that fixes it." },
 ];

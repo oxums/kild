@@ -22,7 +22,8 @@ type Row = Pick<PublishCheck, "what" | "why" | "fix" | "command"> & { id: string
 
 const fromProblem = (p: PublishProblem, i: number): Row => ({ id: `${p.code}:${p.host ?? ""}:${i}`, state: p.severity === "error" ? "error" : "warn", what: p.host ? `${p.host}: ${p.what}` : p.what, why: p.why, fix: p.fix, command: p.command });
 
-export function CheckList({ checks, problems, label }: { checks?: readonly PublishCheck[]; problems?: readonly PublishProblem[]; label: string }) {
+/** detail: rows that passed say what was found too (a component's Test connection). */
+export function CheckList({ checks, problems, label, detail }: { checks?: readonly PublishCheck[]; problems?: readonly PublishProblem[]; label: string; detail?: boolean }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const stagger = useSetting("ui.publishing.check_stagger") / 1000; // seconds between rows
@@ -47,7 +48,7 @@ export function CheckList({ checks, problems, label }: { checks?: readonly Publi
               <s.Icon size={13} className={cn("mt-px shrink-0", s.tone)} aria-label={s.label} />
               <div className="min-w-0 flex-1">
                 <p className={cn("text-pretty", c.state === "skipped" ? "text-fg-subtle" : "text-fg")}>{c.what}</p>
-                {open && c.why && <p className="mt-0.5 text-pretty text-fg-subtle">{c.why}</p>}
+                {(open || detail) && c.why && <p className="mt-0.5 text-pretty text-fg-subtle">{c.why}</p>}
                 {open && c.fix && <p className="mt-0.5 text-pretty text-fg-muted">{c.fix}</p>}
                 {c.command && (
                   <div className="mt-1 flex items-center gap-1 rounded-xs bg-bg/60 py-0.5 pr-0.5 pl-2">

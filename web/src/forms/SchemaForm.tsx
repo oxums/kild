@@ -43,6 +43,8 @@ import { StaticProxyField } from "@/static/ProxyField";
 import { StringList } from "./widgets/StringList";
 import { BytesSlider, RateSlider, Unit, UnitText, type Common } from "./widgets/units";
 import { Truncated } from "@/ui/tooltip";
+import type { PublishCheck } from "@/publishing/api";
+import { CheckList } from "@/publishing/Checks";
 import { ReleaseField } from "@/release/ReleaseField";
 import { AnalyticsField } from "@/analytics/AnalyticsField";
 import { PlacementField, ReplicasFromRegions } from "@/nodes/Placement";
@@ -52,6 +54,8 @@ type Value = Record<string, unknown>;
 export interface TestResult {
   ok: boolean;
   message: string;
+  /** Every check it ran, with the fix of those that failed. */
+  steps?: PublishCheck[] | null;
 }
 
 export interface SchemaFormProps {
@@ -496,7 +500,7 @@ function Widget({
     case "password":
       return <PasswordInput {...common} value={(value as string) ?? ""} onChange={onChange} />;
     case "secret":
-      return <SecretInput {...common} value={value} onChange={onChange} stored={storedSecrets.includes(`/${spec.key}`)} />;
+      return <SecretInput {...common} value={value} onChange={onChange} stored={storedSecrets.includes(`/${spec.key}`)} lines={s["x-ui"]?.widget === "textarea"} />;
     case "number":
       return (
         <div className="relative">
@@ -644,19 +648,34 @@ function Widget({
   );
 }
 
-function PasswordInput({ value, onChange, ...common }: Common & { value: string; onChange: (v: unknown) => void }) {
+/** lines: for secrets of several lines (keys, a kubeconfig), whose line breaks a one-line input would drop. */
+function PasswordInput({ value, onChange, lines, ...common }: Common & { value: string; onChange: (v: unknown) => void; lines?: boolean }) {
   const [shown, setShown] = useState(false);
   return (
     <div className="relative">
-      <Input
-        {...common}
-        type={shown ? "text" : "password"}
-        autoComplete="off"
-        spellCheck={false}
-        className="pr-9"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      {lines ? (
+        <Textarea
+          {...common}
+          mono
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          className={cn("field-sizing-fixed h-24 pr-9 break-all", !shown && "[-webkit-text-security:disc]")}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      ) : (
+        <Input
+          {...common}
+          type={shown ? "text" : "password"}
+          autoComplete="off"
+          spellCheck={false}
+          className="pr-9"
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
       <IconButton
         label={shown ? "Hide" : "Show"}
         icon={shown ? EyeOff : Eye}
@@ -672,7 +691,7 @@ function PasswordInput({ value, onChange, ...common }: Common & { value: string;
  * x-secret: never shows the stored value. "Set" or "Not set", and Replace to type a new one.
  * stored: the server holds one it does not send back; leaving the field empty keeps it (absent, not "").
  */
-function SecretInput({ value, onChange: change, stored, ...common }: Common & { value: unknown; onChange: (v: unknown) => void; stored?: boolean }) {
+function SecretInput({ value, onChange: change, stored, lines, ...common }: Common & { value: unknown; onChange: (v: unknown) => void; stored?: boolean; lines?: boolean }) {
   const [original] = useState(value);
   const [replacing, setReplacing] = useState(false);
   const set = secretIsSet(original) || !!stored;
@@ -700,6 +719,7 @@ function SecretInput({ value, onChange: change, stored, ...common }: Common & { 
       <div className="flex-1">
         <PasswordInput
           {...common}
+          lines={lines}
           placeholder={set ? "New value" : "Not set"}
           value={typeof value === "string" ? value : ""}
           onChange={onChange}
@@ -726,40 +746,47 @@ function TestConnection({ value, onTest, invalid }: { value: Value; onTest: (v: 
   const key = JSON.stringify(value);
   const stale = result && result.for !== key;
   return (
-    <div className="flex min-h-8 items-center gap-3">
-      <Button
-        variant="outline"
-        size="sm"
-        icon={PlugZap}
-        disabled={invalid}
-        title={invalid ? "Fix the errors above first" : undefined}
-        onClick={async () => {
-          try {
-            const r = await onTest(value);
-            setResult({ ...r, for: key });
-          } catch (e) {
-            setResult({ ok: false, message: e instanceof Error ? e.message : String(e), for: key });
-          }
-        }}
-      >
-        Test connection
-      </Button>
-      <AnimatePresence mode="popLayout" initial={false}>
-        {result && (
-          <motion.output
-            key={`${result.ok}${result.message}`}
-            initial={{ opacity: 0, scale: 0.96, x: -4 }}
-            animate={{ opacity: stale ? 0.5 : 1, scale: 1, x: 0 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            transition={spring}
-            className={cn("flex min-w-0 items-center gap-1.5 text-xs", result.ok ? "text-live" : "text-danger")}
-          >
-            <span className={cn("size-1.5 shrink-0 rounded-full", result.ok ? "bg-live" : "bg-danger")} />
-            <Truncated>{result.message || (result.ok ? "Connected" : "Failed")}</Truncated>
-            {stale && <span className="shrink-0 text-fg-subtle">· changed since</span>}
-          </motion.output>
-        )}
-      </AnimatePresence>
+    <div className="flex flex-col gap-2">
+      <div className="flex min-h-8 items-center gap-3">
+        <Button
+          variant="outline"
+          size="sm"
+          icon={PlugZap}
+          disabled={invalid}
+          title={invalid ? "Fix the errors above first" : undefined}
+          onClick={async () => {
+            try {
+              const r = await onTest(value);
+              setResult({ ...r, for: key });
+            } catch (e) {
+              setResult({ ok: false, message: e instanceof Error ? e.message : String(e), for: key });
+            }
+          }}
+        >
+          Test connection
+        </Button>
+        <AnimatePresence mode="popLayout" initial={false}>
+          {result && (
+            <motion.output
+              key={`${result.ok}${result.message}`}
+              initial={{ opacity: 0, scale: 0.96, x: -4 }}
+              animate={{ opacity: stale ? 0.5 : 1, scale: 1, x: 0 }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              transition={spring}
+              className={cn("flex min-w-0 items-center gap-1.5 text-xs", result.ok ? "text-live" : "text-danger")}
+            >
+              <span className={cn("size-1.5 shrink-0 rounded-full", result.ok ? "bg-live" : "bg-danger")} />
+              <Truncated>{result.message || (result.ok ? "Connected" : "Failed")}</Truncated>
+              {stale && <span className="shrink-0 text-fg-subtle">· changed since</span>}
+            </motion.output>
+          )}
+        </AnimatePresence>
+      </div>
+      {!!result?.steps?.length && (
+        <div className={cn("transition-opacity duration-200", stale && "opacity-50")}>
+          <CheckList checks={result.steps} label="What the test found" detail />
+        </div>
+      )}
     </div>
   );
 }

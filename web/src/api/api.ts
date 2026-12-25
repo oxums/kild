@@ -3,6 +3,7 @@
 // client (src/gen/api); `mock/api.ts` implements it in the browser.
 import type { FixHint } from "@/fixes/logic";
 import type { LogEntry } from "@/live/logs";
+import type { TestResult } from "@/forms/SchemaForm";
 import type { ResolvedSetting, SettingDef, SettingScope } from "@/settings/types";
 import type {
   PortTest,
@@ -269,7 +270,7 @@ export interface KildApi {
   component(id: ID): Promise<{ instance: ComponentInstance; transitions: ComponentTransition[] }>;
   /** `confirm`: go ahead with a change the server asked to confirm (428 confirmation_required, e.g. n/cf DNS-free dropping names). */
   configureComponent(id: ID, config: Record<string, unknown>, confirm?: boolean): Promise<ComponentInstance>;
-  testComponent(id: ID, config: Record<string, unknown>): Promise<{ ok: boolean; message: string }>;
+  testComponent(id: ID, config: Record<string, unknown>): Promise<TestResult>;
   /**
    * Enable (start and keep running) or disable (stop and keep stopped). Disabling the default of a kind
    * needs `newDefault` when the kind has other instances (409 default_needs_replacement), and is refused

@@ -99,7 +99,7 @@ Let two instances watch each other. One alone cannot tell you that it is down.
 
 </Steps>
 
-This server runs checks for others with care: at most `peers.probe.max_checks` per project, not more often than `peers.probe.min_interval`, none that send data, and none into your own network. The other instance learns the results, and nothing about names or addresses in your network.
+This server runs checks for others with care: at most `peers.probe.max_checks` per project, not more often than `peers.probe.min_interval`, none that send data, no DNS checks, and none into your own network or to this server itself. The other instance learns the results, and nothing about names or addresses in your network.
 
 ## Update them one after the other
 
@@ -281,6 +281,9 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 
 **You did not allow updates when you signed in there** · **… cannot be updated from here** · **… was left out**
 : Choose **Sign in again**, or run `kild peers login <name>`, and tick **Install updates here**.
+
+**It does not install updates from a dashboard.**
+: Nothing on that server waits for the dashboard to ask for an update, so `kild peers update --all` leaves it out. On that server: `sudo kild update`
 
 **This is not the version that is offered**
 : From another Kild's page only the newest release can be installed. For another version, on its server: `sudo kild update --version 0.5.0`

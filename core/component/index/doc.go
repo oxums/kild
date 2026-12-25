@@ -173,7 +173,7 @@ func parse(data []byte) (*Doc, error) {
 		if k, err := component.ParseMinisignKey(p.Key); err == nil {
 			p.Key = k.String()
 		} // an unreadable key stays and blocks its publisher's packages
-		p.Name, p.URL = line(p.Name, 80), httpsURL(p.URL)
+		p.Name, p.URL = called(p.Name, 80), httpsURL(p.URL)
 		p.KeyChanges = p.KeyChanges[:min(len(p.KeyChanges), maxKeyChanges)]
 		for i := range p.KeyChanges {
 			p.KeyChanges[i].Reviewed = line(p.KeyChanges[i].Reviewed, 500)
@@ -212,7 +212,7 @@ var revocationTypes = []string{"malware", "vulnerability", "withdrawn"}
 
 // clean makes an entry safe to show: plain text of a sane length, https links, no picture from anywhere.
 func clean(e *Entry) {
-	e.Kind, e.Name, e.Summary = line(e.Kind, 32), line(e.Name, 60), line(e.Summary, 200)
+	e.Kind, e.Name, e.Summary = line(e.Kind, 32), called(e.Name, 60), line(e.Summary, 200)
 	e.License, e.Replaces, e.Readme = line(e.License, 60), line(e.Replaces, 200), text(e.Readme, 60_000)
 	e.Homepage, e.Source = httpsURL(e.Homepage), httpsURL(e.Source)
 	if !iconRe.MatchString(e.Icon) {
@@ -272,13 +272,14 @@ func compare(a, b string) int {
 }
 
 // text keeps letters, spaces and line breaks. Out go control characters and
-// the invisible ones that reorder text ("Trojan Source", CVE-2021-42574).
+// the invisible ones that reorder text ("Trojan Source", CVE-2021-42574) or
+// look like nothing at all. Variation selectors stay: emoji need them.
 func text(s string, n int) string {
 	s = strings.Map(func(r rune) rune {
 		if r == '\n' || r == '\t' {
 			return r
 		}
-		if r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Co, r) || r == '\u2028' || r == '\u2029' {
+		if r == utf8.RuneError || unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.Is(unicode.Co, r) || blank(r) || r == '\u2028' || r == '\u2029' {
 			return -1
 		}
 		return r
@@ -289,6 +290,14 @@ func text(s string, n int) string {
 // line is text on one line.
 func line(s string, n int) string {
 	return truncate(strings.Join(strings.Fields(text(s, n*4)), " "), n)
+}
+
+// called is a name for people, or "" when it has no letter or digit to call it by: the id is shown then.
+func called(s string, n int) string {
+	if s = line(s, n); readable(s) {
+		return s
+	}
+	return ""
 }
 
 func truncate(s string, n int) string {

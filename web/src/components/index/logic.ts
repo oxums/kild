@@ -70,7 +70,8 @@ export function urlText(u: string): string {
 export const own = <T,>(table: Readonly<Record<string, T>>, name: string): T | undefined => (Object.hasOwn(table, name) ? table[name] : undefined);
 
 export const prefixOf = (id: string) => id.split("/")[0]!;
-export const kindName = (i: Pick<IndexItem, "kind" | "id">) => own(kindLabel, i.kind) ?? own(kindLabel, prefixOf(i.id)) ?? i.kind;
+/** A kind we have no name for reads as the index writes it: the label of the id's prefix would call it something it is not. */
+export const kindName = (i: Pick<IndexItem, "kind" | "id">) => own(kindLabel, i.kind) ?? (i.kind || own(kindLabel, prefixOf(i.id)) || prefixOf(i.id));
 export const installCommand = (id: string) => `kild components install ${id}`;
 
 /** Which of two versions is newer: 1.0.0-rc.1 comes before 1.0.0. */
@@ -247,6 +248,8 @@ export function statusOf(i: IndexItem): { text: string; tone: Tone } {
   if (at) return { text: at.pinned ? `Pinned to ${at.version}` : `${at.version} installed`, tone: "muted" };
   if (i.builtin) return { text: "", tone: "muted" };
   if (i.latest?.blockedTag) return { text: i.latest.blockedTag, tone: "muted" };
+  if (i.notKild) return { text: `Not from Kild: ${i.index}`, tone: "warning" };
+  if (i.lookalike) return { text: `Looks like ${i.lookalike}`, tone: "warning" };
   // Always said when it is not Kild's: a name and a publisher are only what that index says they are.
   if (!i.official || i.alsoIn.length) return { text: `From ${i.official ? "Kild's index" : i.index}`, tone: "muted" };
   return { text: "", tone: "muted" };

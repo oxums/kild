@@ -149,6 +149,9 @@ type Service struct {
 	ops     map[string]*running
 	held    map[string]bool // components whose file is being removed or replaced
 	stopped bool
+
+	namesOnce sync.Once
+	names     map[string]string // built-in id → the name on its card (builtinNames)
 }
 
 // New builds the service and reads what is on disk. It opens no connection.
@@ -400,6 +403,9 @@ func (s *Service) fetch(ctx context.Context, src source) (f fetched) {
 			f.data, f.err = s.read(ctx, at, int64(setMaxIndex.Get(s.o.Config, config.Instance)), " (component.index.max_bytes)")
 		}
 		if f.err != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				f.err = fmt.Errorf("%w (component.index.timeout is %s)", f.err, setFetchTimeout.Get(s.o.Config, config.Instance))
+			}
 			f.err = fmt.Errorf("it could not be read: %w", f.err)
 			return f
 		}
@@ -415,6 +421,7 @@ func (s *Service) fetch(ctx context.Context, src source) (f fetched) {
 func (s *Service) accept(l *loaded, have sourceRecord, doc *Doc, data []byte) error {
 	no := func(format string, a ...any) error { return refusedError{fmt.Errorf(format, a...)} }
 	now := s.o.Now()
+	new := have.Version == 0 // names are judged before the first list is accepted: one that is in use goes on, its cards say what to look out for
 	switch {
 	case doc.Version < have.Version:
 		return no("it is number %d and Kild has already seen %d. An older list hides newer versions and warnings, so it is never accepted. The index or a mirror in between is out of date", doc.Version, have.Version)
@@ -426,11 +433,23 @@ func (s *Service) accept(l *loaded, have sourceRecord, doc *Doc, data []byte) er
 		return no("it was made at %s, which is in the future for this server (%s). Check this server's clock (timedatectl)", doc.Created.UTC().Format(time.RFC3339), now.UTC().Format(time.RFC3339))
 	case (doc.Name == OfficialName) != l.src.Official:
 		return no("the name %s is reserved for Kild's own index", OfficialName)
+	case new && !l.src.Official && PassesForKild(doc.Name):
+		return no("it calls itself %s, which passes for Kild's own index, and it is not. Its owner has to give it another name", doc.Name)
+	}
+	if !l.src.Official && PassesForKild(doc.Name) {
+		s.log.Warn("this component index passes for Kild's own and is not; its components are marked", "index", doc.Name, "address", l.src.Location)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, o := range s.sources {
-		if o != l && o.doc != nil && o.rec.Name == doc.Name {
+		if o != l && o.doc != nil && alike(o.rec.Name, doc.Name) {
+			if o.rec.Name != doc.Name {
+				if !new {
+					s.log.Warn("two component indexes have names that read alike", "index", doc.Name, "other", o.rec.Name)
+					continue
+				}
+				return no("it is called %s, which reads like %s, another index you have. Remove one of the two from component.index.urls", doc.Name, o.rec.Name)
+			}
 			return refusedError{errTaken(doc.Name)}
 		}
 	}

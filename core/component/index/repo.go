@@ -41,9 +41,9 @@ type Finding struct {
 
 // CheckOptions are what the check compares with.
 type CheckOptions struct {
-	Builtins []string // ids Kild has built in: nobody may take or imitate them
-	Previous *Doc     // the published index; nil: the first one
-	Packages bool     // download every package that is not in Previous and look into it
+	Builtins []Named // what Kild has built in: nobody may take or imitate it
+	Previous *Doc    // the published index; nil: the first one
+	Packages bool    // download every package that is not in Previous and look into it
 	Now      time.Time
 	// Limits bound a package; Client reads them. Zero: the settings' defaults and the guarded client.
 	Client func(*config.Resolver) *http.Client
@@ -175,41 +175,52 @@ func Check(ctx context.Context, dir string, o CheckOptions) ([]Finding, error) {
 	if !nameRe.MatchString(set.Name) || deviceRe.MatchString(set.Name) {
 		bad("settings.json", "name %q must be small letters, digits and dashes", set.Name)
 	}
+	if set.Name != OfficialName && PassesForKild(set.Name) {
+		bad("settings.json", "name %q passes for Kild's own index, and servers refuse it. Take one that says whose it is", set.Name)
+	}
 	if set.ValidDays < 1 || set.ValidDays > 366 {
 		bad("settings.json", "validDays is %d; use 1 to 366. It must be longer than the time between two signings", set.ValidDays)
 	}
 
-	names := map[string]string{}
+	var names []string // of the publishers before
 	for _, id := range slices.Sorted(maps.Keys(d.Publishers)) {
 		file, p := "publishers/"+id+".json", d.Publishers[id]
 		checkPublisher(file, id, p, o.Previous, bad)
-		switch name := strings.Join(strings.Fields(folds.Replace(strings.ToLower(p.Name))), ""); {
-		case name == "":
-		case names[name] != "":
-			bad(file, "the name %q reads like that of publishers/%s.json. Two publishers need names people can tell apart", p.Name, names[name])
-		case set.Name != OfficialName && (name == folds.Replace(OfficialName) || name == folds.Replace("official")):
-			bad(file, "the name %q would pass for Kild itself. Take another one", p.Name)
-		default:
-			names[name] = id
+		if i := slices.IndexFunc(names, func(o string) bool { return alike(d.Publishers[o].Name, p.Name) || alike(o, id) }); i >= 0 {
+			bad(file, "%s (%q) reads like publishers/%s.json (%q). Two publishers need names people can tell apart", id, p.Name, names[i], d.Publishers[names[i]].Name)
 		}
+		if set.Name != OfficialName && (PassesForKild(p.Name) || PassesForKild(id)) {
+			bad(file, "%s (%q) would pass for Kild itself. Take another name", id, p.Name)
+		}
+		names = append(names, id)
 	}
 	for _, e := range d.Components {
 		file := "components/" + e.ID + ".json"
 		checkEntry(file, e, d, bad)
 		checkKeys(file, e, d, o.Previous, bad)
-		if slices.Contains(o.Builtins, e.ID) {
+		if slices.Contains(ids(o.Builtins), e.ID) {
 			bad(file, "%s is built into Kild; take another id", e.ID)
 		}
-		others := slices.Clone(o.Builtins)
+		others := ids(o.Builtins)
+		var named []Named
 		for _, x := range d.Components { // one publisher may name its own things alike
 			if x.Publisher != e.Publisher {
 				others = append(others, x.ID)
+				named = append(named, Named{x.ID, x.Name})
 			}
 		}
 		if other, exact := Lookalike(e.ID, others); exact {
 			bad(file, "%s looks like %s, so people would install the wrong one. Take a name that differs in more than look-alike letters and dashes", e.ID, other)
 		} else if other != "" {
 			warn(file, "%s is one letter away from %s. Make sure it is not meant to be mistaken for it", e.ID, other)
+		}
+		if other := lookalikeName(e.ID, e.Name, o.Builtins); other != "" {
+			bad(file, "its name %q reads like Kild's own %s. Say in the name what is different about this one", e.Name, other)
+		} else if other := lookalikeName(e.ID, e.Name, named); other != "" {
+			warn(file, "its name %q reads like that of %s, by somebody else. Make sure it is not meant to be mistaken for it", e.Name, other)
+		}
+		if _, short := split(e.ID); set.Name != OfficialName && (PassesForKild(e.Name) || PassesForKild(short)) {
+			bad(file, "its name (%q, %s) would pass for Kild itself. Take another one", e.Name, e.ID)
 		}
 	}
 	for i, r := range d.Revoked {
@@ -232,6 +243,8 @@ func checkPublisher(file, id string, p Publisher, prev *Doc, bad func(string, st
 	switch {
 	case p.Name == "":
 		bad(file, "a name is missing")
+	case !readable(p.Name):
+		bad(file, "the name shows nothing people could read: it needs letters or digits")
 	case p.Name != line(p.Name, 80):
 		bad(file, "the name holds control or invisible characters or is longer than 80")
 	case foreign(p.Name):
@@ -300,6 +313,8 @@ func checkEntry(file string, e Entry, d *Doc, bad func(string, string, ...any)) 
 	c.Versions = nil
 	clean(&c)
 	switch {
+	case e.Name != "" && !readable(e.Name):
+		bad(file, "the name shows nothing people could read: it needs letters or digits")
 	case !idRe.MatchString(e.ID):
 		bad(file, "id %q must be <kind>/<name> in small letters, digits and dashes", e.ID)
 	case c.Name != e.Name || c.Summary != e.Summary || c.License != e.License || c.Replaces != e.Replaces || c.Readme != strings.TrimSpace(e.Readme) || !slices.Equal(c.Tags, e.Tags):
@@ -312,6 +327,9 @@ func checkEntry(file string, e Entry, d *Doc, bad func(string, string, ...any)) 
 		bad(file, "homepage and source must be https addresses")
 	case c.Icon != e.Icon:
 		bad(file, "icon %q must be the name of a lucide icon or svgl:<slug>, never an address", e.Icon)
+	}
+	if !component.KnownKind(e.Kind) {
+		bad(file, "kind %q is not one this Kild knows (%s). Copy it from the manifest; if it is newer than this Kild, update Kild and check again", truncate(e.Kind, 40), strings.Join(component.Kinds(), ", "))
 	}
 	if _, ok := d.Publishers[e.Publisher]; !ok {
 		bad(file, "there is no publishers/%s.json", e.Publisher)

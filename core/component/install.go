@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -316,7 +317,7 @@ func (h *Host) RestoreConfigs(ctx context.Context, before []Record) (changed int
 
 // CheckContracts refuses a component of kind that needs contracts this Kild does not speak.
 func CheckContracts(kind string, contracts map[string]string) error {
-	if _, ok := Supported[kind]; !ok || kind == "component" {
+	if !KnownKind(kind) {
 		return fmt.Errorf("this Kild does not run components of kind %q", kind)
 	}
 	for name, c := range contracts {
@@ -327,6 +328,17 @@ func CheckContracts(kind string, contracts map[string]string) error {
 		}
 	}
 	return nil
+}
+
+// KnownKind reports whether this Kild runs components of kind.
+func KnownKind(kind string) bool {
+	_, ok := Supported[kind]
+	return ok && kind != "component"
+}
+
+// Kinds lists them, sorted.
+func Kinds() []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(Supported)), func(k string) bool { return !KnownKind(k) })
 }
 
 // reservedName: Windows opens a device instead of a file for these, with any extension.

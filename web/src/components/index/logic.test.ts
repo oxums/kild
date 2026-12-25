@@ -93,6 +93,9 @@ describe("statusOf", () => {
     const text = (i: IndexItem) => statusOf(i).text;
     expect(text(item())).toBe("");
     expect(text(item({ index: "kild-official", official: false }))).toBe("From kild-official");
+    // A name that borrows trust is said on the card, before anybody opens it.
+    expect(statusOf(item({ index: "my-lab", official: false, notKild: true, lookalike: "n/caddy" }))).toEqual({ text: "Not from Kild: my-lab", tone: "warning" });
+    expect(statusOf(item({ index: "my-lab", official: false, lookalike: "n/caddy" }))).toEqual({ text: "Looks like n/caddy", tone: "warning" });
     expect(text(item({ alsoIn: ["my-lab"] }))).toBe("From Kild's index");
     expect(text(item({ latest: ver({ blocked: "x", blockedTag: "Needs Kild 0.14" }) }))).toBe("Needs Kild 0.14");
     expect(text(update())).toBe("3.1.0 to 3.2.0");
@@ -262,5 +265,10 @@ describe("words", () => {
 
   it("draws a kind named like a member of every object", () => {
     expect(kindName({ kind: "constructor", id: "toString/x" })).toBe("constructor");
+  });
+
+  it("doesn't call an unknown kind by the name of a known one", () => {
+    expect(kindName({ kind: "teleport", id: "dns/x" })).toBe("teleport");
+    expect(kindName({ kind: "", id: "x/y" })).toBe("x");
   });
 });

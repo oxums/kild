@@ -298,10 +298,11 @@ type schema struct {
 	} `json:"x-ui"`
 }
 
-func genComponentDocs(dir string) error {
-	tmp, err := os.MkdirTemp("", "kild-gendocs-")
+// builtinInfos describes every component built into this kild.
+func builtinInfos() ([]sdk.Info, error) {
+	tmp, err := os.MkdirTemp("", "kild-builtins-")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	var infos []sdk.Info
@@ -311,16 +312,24 @@ func genComponentDocs(dir string) error {
 		stateDir := filepath.Join(tmp, strings.ReplaceAll(id, "/", "-"))
 		// the component host creates state dirs before building a plugin (e/gateway writes its keys at once)
 		if err := os.MkdirAll(stateDir, 0o700); err != nil {
-			return err
+			return nil, err
 		}
 		p, err := f(&sdk.Env{InstanceID: "docs", StateDir: stateDir, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 		if err != nil {
-			return fmt.Errorf("component %s: %w", id, err)
+			return nil, fmt.Errorf("component %s: %w", id, err)
 		}
 		infos = append(infos, p.Info)
 		if p.Close != nil {
 			p.Close()
 		}
+	}
+	return infos, nil
+}
+
+func genComponentDocs(dir string) error {
+	infos, err := builtinInfos()
+	if err != nil {
+		return err
 	}
 	slices.SortFunc(infos, func(a, b sdk.Info) int { return cmp.Or(cmp.Compare(a.Kind, b.Kind), cmp.Compare(a.ID, b.ID)) })
 	var idx strings.Builder

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,7 +27,6 @@ import (
 	"github.com/lu2000luk/kild/core/component/index"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 	indexrepo "github.com/lu2000luk/kild/index"
-	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 func init() {
@@ -215,10 +215,21 @@ func runIndexBrowse(cmd *cobra.Command, words string, want func(index.Item) bool
 	}
 	rows := make([][]string, len(items))
 	for n, i := range items {
-		rows[n] = []string{i.ID, i.Name, i.Kind, i.Publisher, string(i.Tier), itemState(i)}
+		rows[n] = []string{i.ID, i.Name, i.Kind, i.Publisher, string(i.Tier), itemState(i) + itemDoubt(i)}
 	}
 	table(stdout, []string{"id", "name", "kind", "publisher", "trust", ""}, rows)
 	return nil
+}
+
+// itemDoubt is what a card in the dashboard warns of.
+func itemDoubt(i index.Item) string {
+	switch {
+	case i.NotKild:
+		return " (not from Kild)"
+	case i.Lookalike != "":
+		return " (looks like " + i.Lookalike + ")"
+	}
+	return ""
 }
 
 func itemState(i index.Item) string {
@@ -301,6 +312,9 @@ func printIndexHead(i index.Item) {
 	trust := map[string]string{"official": "Kild's own", "verified": "the index vouches for this publisher", "community": "not signed: nobody vouches for this publisher"}[string(i.Tier)]
 	stdout.step(i.ID, gInfo, i.Name+stdout.dot()+i.Summary)
 	stdout.note("publisher", i.Publisher+stdout.dot()+trust+stdout.dot()+"index "+i.Index)
+	if i.NotKild {
+		stdout.step("careful", gWarn, fmt.Sprintf("this is not from Kild, whatever its name says. It is by %s, from the index %s", strconv.Quote(i.Publisher), i.Index))
+	}
 	if i.Lookalike != "" {
 		stdout.step("careful", gWarn, fmt.Sprintf("its name looks like %s. Make sure this is the one you want", i.Lookalike))
 	}
@@ -712,7 +726,15 @@ func runIndexCheck(ctx context.Context, dir, previous string, packages bool) err
 	if err != nil {
 		return err
 	}
-	found, err := index.Check(ctx, dir, index.CheckOptions{Builtins: sdk.Builtins(), Previous: prev, Packages: packages})
+	infos, err := builtinInfos()
+	if err != nil {
+		return err
+	}
+	builtins := make([]index.Named, len(infos))
+	for i, in := range infos {
+		builtins[i] = index.Named{ID: in.ID, Name: in.DisplayName}
+	}
+	found, err := index.Check(ctx, dir, index.CheckOptions{Builtins: builtins, Previous: prev, Packages: packages})
 	if err != nil {
 		return &cliError{What: "The index cannot be checked", Why: err.Error(), Code: "check_failed", err: err}
 	}

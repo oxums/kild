@@ -159,6 +159,11 @@ function Detail({ item: i, detail, error, retry, list, page }: { item: IndexItem
             {`The old key did not sign the change, so only the index vouches that it is still the same publisher. It says: “${i.keyChanged}”`}
           </Note>
         )}
+        {i.notKild && (
+          <Note tone="warning" title="This is not from Kild">
+            {`Its name or its publisher's sounds as if it were. It is by “${i.publisher}”, from the index ${i.index}. Kild's own components are built in or come from Kild's own index.`}
+          </Note>
+        )}
         {i.lookalike && (
           <Note tone="warning" title={`Its name looks like ${i.lookalike}`}>
             {`This one is ${i.id}, by ${i.publisher}. Make sure it is the one you want.`}

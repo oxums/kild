@@ -3,12 +3,17 @@ package index
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -582,6 +588,90 @@ func TestIndexNameClash(t *testing.T) {
 	k.publish(s.now)
 	s.set("component.index.urls", k.url())
 	contains(t, s.refresh().Sources[0].Error, "reserved")
+	k = newRepo(t, "k1ld-official", pubB)
+	k.publish(s.now)
+	s.set("component.index.urls", k.url())
+	contains(t, s.refresh().Sources[0].Error, "passes for Kild's own index")
+	// Nor in letters that read like the first's.
+	k = newRepo(t, "a1pha", pubB)
+	k.publish(s.now)
+	s.set("component.index.urls", a.url()+"\n"+k.url())
+	contains(t, s.refresh().Sources[1].Error, "reads like alpha")
+
+	// One that was in use before Kild looked at names goes on, and its cards say that it is not Kild's.
+	u := newRepo(t, "kild-team", pubB)
+	u.add(release{version: "1.0.0", signer: pubB})
+	u.publish(s.now)
+	s = newServer(t, u.url())
+	srcs, err := parseSources(u.url())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.put(context.Background(), kindSource, srcs[0].id(), sourceRecord{Name: "kild-team", Version: 1}); err != nil {
+		t.Fatal(err)
+	}
+	u.publish(s.now)
+	s.halt()
+	s.boot()
+	if l := s.refresh(); l.Sources[0].Error != "" || len(l.Items) != 1 || !l.Items[0].NotKild {
+		t.Errorf("%+v", l)
+	}
+}
+
+// What the card says of an index that nobody checked: names that borrow trust, kinds and letters that say nothing.
+func TestIndexBorrowedNames(t *testing.T) {
+	pub := signer(t)
+	r := newRepo(t, "test", pub)
+	r.add(release{version: "1.0.0", signer: pub})
+	r.doc.Publishers["acme"] = Publisher{Name: "K\u0456ld", Key: pub.Key.String()}
+	r.doc.Publishers["blank"] = Publisher{Name: "\u3164", Key: pub.Key.String()}
+	e := r.doc.Components[0]
+	e.ID, e.Name, e.Kind, e.Publisher = "dns/x", "\u2800", "teleport", "blank"
+	r.doc.Components = append(r.doc.Components, e)
+	s := newServer(t, r.url())
+	r.publish(s.now)
+	s.refresh()
+	if i := s.item("e/hello"); !i.NotKild {
+		t.Errorf("%+v", i)
+	}
+	i := s.item("dns/x")
+	if i.NotKild || i.Name != "dns/x" || i.Publisher != "blank" || i.Latest.BlockedTag != "Unknown kind" {
+		t.Errorf("%+v %+v", i, i.Latest)
+	}
+	contains(t, i.Latest.Blocked, `"teleport"`, "kild update")
+}
+
+func TestPlainNetworkErrors(t *testing.T) {
+	const at = "https://example.com/index.json"
+	dial := func(err error) error {
+		return &net.OpError{Op: "dial", Net: "tcp", Err: os.NewSyscallError("connect", err)}
+	}
+	for _, c := range []struct {
+		err  error
+		says string
+	}{
+		{&net.DNSError{Err: "no such host", Name: "example.com", IsNotFound: true}, "no server called example.com"},
+		{&net.DNSError{Err: "server misbehaving", Name: "example.com"}, "DNS does not answer"},
+		{dial(syscall.ECONNREFUSED), "refused the connection"},
+		{dial(syscall.ENETUNREACH), "no way from this server"},
+		{context.DeadlineExceeded, "did not answer in time"},
+		{&tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "ca-certificates"},
+		{&tls.CertificateVerificationError{Err: x509.CertificateInvalidError{Reason: x509.Expired}}, "timedatectl"},
+		{&tls.CertificateVerificationError{Err: x509.HostnameError{Certificate: &x509.Certificate{}, Host: "example.com"}}, "certificate of another name"},
+		{tls.RecordHeaderError{Msg: "first record does not look like a TLS handshake"}, "does not speak HTTPS"},
+		{io.ErrUnexpectedEOF, "ended the connection"},
+		{errors.New("something else"), "something else"},
+	} {
+		err := plain(at, &url.Error{Op: "Get", URL: at, Err: c.err})
+		if !strings.Contains(err.Error(), c.says) || strings.Contains(err.Error(), "Get \"") || !errors.Is(err, c.err) {
+			t.Errorf("%v: %q, want %q", c.err, err, c.says)
+		}
+	}
+	moved := plain(at, &url.Error{Op: "Get", URL: "https://cdn.example.net/x", Err: dial(syscall.ECONNREFUSED)})
+	contains(t, moved.Error(), "cdn.example.net")
+	if err := plain("/srv/index/index.json", os.ErrNotExist); !errors.Is(err, os.ErrNotExist) || err.Error() != os.ErrNotExist.Error() {
+		t.Errorf("a file: %v", err)
+	}
 }
 
 // Edge case 9, and the other reasons a card gives before anybody tries.

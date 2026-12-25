@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lu2000luk/kild/core/component"
@@ -51,6 +52,7 @@ type Item struct {
 	Builtin       bool           `json:"builtin,omitempty" doc:"This Kild already has it built in; it cannot be installed."`
 	AlsoIn        []string       `json:"alsoIn" nullable:"false" doc:"Other indexes that offer the same id. They are never merged."`
 	Lookalike     string         `json:"lookalike,omitempty" doc:"A built-in or official component whose name this one could be mistaken for."`
+	NotKild       bool           `json:"notKild,omitempty" doc:"It is not Kild's, and its name, its publisher's or its index's sounds as if it were."`
 	Gone          bool           `json:"gone,omitempty" doc:"Installed, and no longer in its index (or the index was removed)."`
 	Operation     *Operation     `json:"operation,omitempty" doc:"The installation that runs now, or how the last one ended."`
 	KeyChanged    string         `json:"keyChanged,omitempty" doc:"keyChanged of latest."`
@@ -118,6 +120,7 @@ type look struct {
 	installed map[string]*Installed
 	packages  map[string]component.PackageStatus // by component id
 	builtins  []string
+	known     []Named // the built-in ones with the names on their cards
 	unsigned  bool
 	official  []component.MinisignKey
 }
@@ -140,6 +143,10 @@ func (s *Service) look(ctx context.Context) (look, error) {
 		if d.Package == nil {
 			l.builtins = append(l.builtins, d.ID)
 		}
+	}
+	names := s.builtinNames(ctx, l.builtins)
+	for _, id := range l.builtins {
+		l.known = append(l.known, Named{id, names[id]})
 	}
 	l.unsigned, _ = s.o.Host.PackagePolicy()
 	l.official, _ = component.ParseMinisignKeys(component.OfficialKeys)
@@ -247,19 +254,21 @@ func (s *Service) item(lk look, l *loaded, e *Entry) Item {
 	it := Item{ID: e.ID, Index: l.rec.Name, Official: l.src.Official, Kind: e.Kind, Name: e.Name, Summary: e.Summary, Icon: e.Icon,
 		Publisher: cmp.Or(p.Name, e.Publisher), PublisherURL: p.URL, Tier: tier(p.Key, lk.official), Homepage: e.Homepage, Source: e.Source, License: e.License,
 		Replaces: e.Replaces, Tags: nonNil(e.Tags), AlsoIn: []string{}, Builtin: slices.Contains(lk.builtins, e.ID)}
-	near := slices.Clone(lk.builtins)
+	near := slices.Clone(lk.known)
 	for _, o := range s.sources {
 		if o != l && o.doc != nil && o.doc.entry(e.ID) != nil {
 			it.AlsoIn = append(it.AlsoIn, o.rec.Name)
 		}
 		if o != l && o.doc != nil && o.src.Official {
 			for i := range o.doc.Components {
-				near = append(near, o.doc.Components[i].ID)
+				near = append(near, Named{o.doc.Components[i].ID, o.doc.Components[i].Name})
 			}
 		}
 	}
 	if !it.Builtin {
-		it.Lookalike, _ = Lookalike(e.ID, near)
+		if it.Lookalike, _ = Lookalike(e.ID, ids(near)); it.Lookalike == "" && !l.src.Official {
+			it.Lookalike = lookalikeName(e.ID, e.Name, near)
+		}
 	}
 	in := lk.installed[e.ID]
 	it.Installed = s.installedView(lk, in)
@@ -270,6 +279,7 @@ func (s *Service) item(lk look, l *loaded, e *Entry) Item {
 		}
 		it.Update = in != nil && in.Index == l.rec.Name && in.Version != "" && v.Blocked == "" && compare(v.Version, in.Version) > 0
 	}
+	it.NotKild = !l.src.Official && it.Tier != component.TierOfficial && (PassesForKild(it.Publisher) || PassesForKild(e.Name) || PassesForKild(l.rec.Name))
 	if r := s.ops[e.ID]; r != nil && r.op.Index == l.rec.Name {
 		op := r.op
 		it.Operation = &op
@@ -327,6 +337,26 @@ func (s *Service) revocation(in *Installed, version string) *Revocation {
 		return nil
 	}
 	return s.sources[i].doc.revocation(in.ID, in.PublisherID, version)
+}
+
+// builtinNames are the names on the cards of what Kild has built in, asked once: asking builds each component.
+func (s *Service) builtinNames(ctx context.Context, ids []string) map[string]string {
+	s.namesOnce.Do(func() {
+		s.names = make(map[string]string, len(ids))
+		var mu sync.Mutex
+		var wg sync.WaitGroup
+		for _, id := range ids {
+			wg.Go(func() {
+				if info, err := s.o.Host.Describe(context.WithoutCancel(ctx), id); err == nil { // else its id is compared
+					mu.Lock()
+					s.names[id] = info.DisplayName
+					mu.Unlock()
+				}
+			})
+		}
+		wg.Wait()
+	})
+	return s.names
 }
 
 func tier(key string, official []component.MinisignKey) component.Tier {
@@ -428,6 +458,9 @@ func (s *Service) blocked(lk look, l *loaded, e *Entry, v *Version, in *Installe
 		return "Not signed", "Its publisher does not sign its packages, so nobody can tell whether one was changed on the way. An admin can allow that with component.packages.allow_unsigned (dangerous)."
 	case key != "" && canon(key) == "":
 		return "Unusable key", fmt.Sprintf("The index lists a key for %s that this Kild cannot read. It must be a minisign Ed25519 key (made with minisign -G -E). Tell the owner of the index.", cmp.Or(p.Name, e.Publisher))
+	}
+	if !component.KnownKind(e.Kind) {
+		return "Unknown kind", fmt.Sprintf("It is a component of the kind %q, which this Kild (%s) does not know. A newer Kild may: kild update. If Kild is up to date, the entry is wrong: tell its publisher%s.", e.Kind, s.o.Version, at(e.Source))
 	}
 	if err := component.CheckContracts(e.Kind, v.Contracts); err != nil {
 		return "Needs another Kild", fmt.Sprintf("It does not fit this Kild: it %s. Look for another version of it, or update Kild.", strings.TrimPrefix(err.Error(), "component "))

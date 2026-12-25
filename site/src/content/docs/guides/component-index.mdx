@@ -186,7 +186,7 @@ kild components browse e/hello
 | "… has no public key" | An entry in `component.index.urls` is only an address. Write the address, a space and the index's public key (`RW…`) |
 | "… is a post-quantum (SLH-DSA) minisign key" | The key starts with `U0`. Kild reads Ed25519 keys, which start with `RW`: the index's owner makes one with `minisign -G -E` |
 | "… is listed twice (the same key)" | Two entries have the same key. Remove one from `component.index.urls` |
-| "it could not be read: …" | The server did not get the file. Try `curl -I <address>` on the server. `404`: the address must end with the file, like `/index.json`, and `index.json.minisig` must be beside it. Kild uses the list from before and tries again after `component.index.retry` |
+| "it could not be read: …" | The server did not get the file, and the rest of the message says why: no such server, a certificate it does not trust, no answer in time. Try `curl -I <address>` on the server. `404`: the address must end with the file, like `/index.json`, and `index.json.minisig` must be beside it. Kild uses the list from before and tries again after `component.index.retry` |
 | "… resolves to …, a private or reserved address" | The index is on your own network: add its host to `outbound.allowed_hosts` |
 | "it is larger than … bytes (component.index.max_bytes)" | Check that the address is an index. If it is, raise that setting |
 | "its signature is not from key …" | The list is not the one its owner signed. Compare the key in `component.index.urls` with the one its owner publishes. If you did not change it, somebody may be tampering with the list |
@@ -195,6 +195,8 @@ kild components browse e/hello
 | "it was made at …, which is in the future for this server" | This server's clock is wrong, or the one the list was made on. Check with `timedatectl` |
 | "it calls itself … and was … before" | An index cannot change its name. Its owner puts the old name back into `settings.json` |
 | "the name kild is reserved for Kild's own index" | In an index of your own, set another `name` in `settings.json` |
+| "it calls itself …, which passes for Kild's own index" | Only Kild's own index may be called Kild, in any spelling. Its owner sets another `name` in `settings.json`. One that you had before Kild looked at names goes on working, and its components are marked **Not from Kild** |
+| "it is called …, which reads like …" | Two of your indexes have names that look the same. Remove one from `component.index.urls` |
 | "another index is already called …" | Two of your indexes have one name. Remove one from `component.index.urls` |
 | "may be frozen", "expired on … and was not renewed" | The list expired and nothing newer came, so warnings may be missing. Check the server's clock (`timedatectl`), then ask the index's owner. To install anyway: `--accept-stale` |
 | "the copy on disk was changed and is not used" | The copy Kild kept does not fit its signature any more. `kild components refresh` gets a fresh one |
@@ -205,6 +207,8 @@ kild components browse e/hello
 | Message | What it means and what to do |
 |---|---|
 | "Needs Kild …" | Update Kild first: `kild update` |
+| "Unknown kind" | It is a kind of component this Kild does not have. Update Kild; if that does not help, the entry is wrong: tell its publisher |
+| "This is not from Kild" | The component or its publisher has a name that sounds like Kild's, and it is somebody else's. Install it only if you know them |
 | "Not built for …" | The publisher has no build for this server's processor. Ask them for one |
 | "Needs another Kild" | It speaks a version of Kild's contracts this server does not. Try another version of it, or update Kild |
 | "Not signed" | Nobody can tell whether the package was changed. Ask the publisher to sign it. Only for something you built yourself: `component.packages.allow_unsigned` |
@@ -253,6 +257,10 @@ Nothing is changed until the package was checked, and after that Kild goes back 
 | "… is not an index repository" | Run the command in the folder `kild components index init` wrote, or name that folder |
 | "the key changed without proof" | Add a `keyChanges` entry: `kild components index key-change <publisher> <old key> <new key>` writes what the old key signs |
 | "A published version never changes" | A file or permission of a published version was edited. Take the change back and add a new version |
+| "reads like Kild's own …", "reads like publishers/…" | The name on the card, or the publisher's, reads like one people know, also in other spellings (`Cadd1`, letters of another alphabet). Say in the name what is different |
+| "would pass for Kild itself" | Names like "Kild Team" or "Official" are Kild's. Use your own |
+| "shows nothing people could read" | The name has only blank or invisible letters. Give it letters or digits |
+| "kind … is not one this Kild knows" | Copy `kind` from the component's manifest. If it is newer than your Kild, update Kild and check again |
 | "looks like …" | The id reads like an existing one. Choose a name that differs in more than look-alike letters |
 | "The published index cannot be read" | The address or file after `--previous` is wrong. Leave it out only for the very first list |
 

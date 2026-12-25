@@ -3,14 +3,19 @@ package index
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/lu2000luk/kild/core/component"
@@ -49,13 +54,84 @@ func (s *Service) open(ctx context.Context, location string) (io.ReadCloser, err
 	req.Header.Set("User-Agent", "kild")
 	res, err := s.o.Client(s.o.Config).Do(req)
 	if err != nil {
-		return nil, err
+		return nil, plain(location, err)
 	}
 	if res.StatusCode != http.StatusOK {
 		_ = res.Body.Close()
-		return nil, fmt.Errorf("%s answered %s", req.URL.Host, res.Status)
+		return nil, fmt.Errorf("%s answered %s%s", req.URL.Host, res.Status, statusHint(res.StatusCode))
 	}
 	return res.Body, nil
+}
+
+func statusHint(code int) string {
+	switch {
+	case code == http.StatusNotFound || code == http.StatusGone:
+		return ": there is no such file. Check the address, it was moved or misspelled"
+	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+		return ": it does not let this server in. It must be readable without signing in"
+	case code == http.StatusTooManyRequests:
+		return ": it wants fewer requests. Wait a while, then check again"
+	case code >= 500:
+		return ": the problem is on its side. Try again later"
+	}
+	return ""
+}
+
+// plainError says a failed request in plain words; errors.Is still finds the cause.
+type plainError struct {
+	text  string
+	cause error
+}
+
+func (e *plainError) Error() string { return e.text }
+func (e *plainError) Unwrap() error { return e.cause }
+
+// plain says what went wrong on the way to location, why, and where to look.
+func plain(location string, err error) error {
+	u, e := url.Parse(location)
+	var known *plainError
+	if err == nil || e != nil || u.Scheme != "https" || errors.As(err, &known) {
+		return err
+	}
+	host := u.Hostname()
+	var asked *url.Error
+	if errors.As(err, &asked) { // "Get "https://…":" says nothing new
+		err = asked.Err
+		if to, e := url.Parse(asked.URL); e == nil && to.Hostname() != "" { // after a redirect
+			host = to.Hostname()
+		}
+	}
+	say := func(format string, a ...any) error { return &plainError{fmt.Sprintf(format, a...), err} }
+	var dns *net.DNSError
+	var unknown x509.UnknownAuthorityError
+	var name x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var cert *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	var timeout net.Error
+	switch {
+	case errors.As(err, &dns) && dns.IsNotFound:
+		return say("there is no server called %s. Check the address for a typo, and this server's DNS: getent hosts %s", host, host)
+	case errors.As(err, &dns):
+		return say("this server could not look up %s: its DNS does not answer. Check /etc/resolv.conf and the internet connection: getent hosts %s", host, host)
+	case errors.As(err, &invalid) && invalid.Reason == x509.Expired:
+		return say("the certificate of %s has expired or is not valid yet. Check this server's clock (timedatectl); if it is right, tell the owner of %s", host, host)
+	case errors.As(err, &name):
+		return say("%s answered with the certificate of another name, so it may not be the right server. Check the address", host)
+	case errors.As(err, &unknown), errors.As(err, &invalid), errors.As(err, &cert):
+		return say("this server does not trust the certificate of %s. Install the usual authorities (apt install ca-certificates); if a proxy opens your HTTPS traffic, add its authority to the system's", host)
+	case errors.As(err, &record):
+		return say("%s does not speak HTTPS on this port. Check the address and its port", host)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return say("%s refused the connection: nothing listens there, or a firewall turns it away. Check the address and its port", host)
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):
+		return say("there is no way from this server to %s. Check its internet connection: curl -I https://%s", host, u.Host)
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return say("%s did not answer in time. It is slow or down, or a firewall drops the traffic. Try from this server: curl -I https://%s", host, u.Host)
+	case errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, io.EOF), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
+		return say("%s ended the connection before everything had arrived. Try again; if it stays, a proxy or firewall in between cuts it", host)
+	}
+	return err
 }
 
 // read is open for a small file: never more than limit bytes, whatever the server says or sends.
@@ -69,7 +145,7 @@ func (s *Service) read(ctx context.Context, location string, limit int64, settin
 	if err == nil && int64(len(b)) > limit {
 		err = fmt.Errorf("it is larger than %d bytes%s", limit, setting)
 	}
-	return b, err
+	return b, plain(location, err)
 }
 
 // download writes the package p to dst, trying each place until one delivers
@@ -105,7 +181,7 @@ func (s *Service) downloadFrom(ctx context.Context, place string, p *Package, ds
 		if cause := context.Cause(ctx); cause != nil && !errors.Is(cause, context.Canceled) {
 			err = cause
 		}
-		return fmt.Errorf("%s: %w", place, err)
+		return fmt.Errorf("%s: %w", place, plain(place, err))
 	}
 	r, err := s.open(ctx, place)
 	if errors.Is(err, os.ErrNotExist) {

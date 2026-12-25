@@ -2,6 +2,7 @@ package container
 
 import (
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -81,5 +82,24 @@ func TestCheckArch(t *testing.T) {
 	}
 	if caps.Checkpoint != containerv1.Checkpoint_CHECKPOINT_UNSPECIFIED {
 		t.Errorf("c/container must not claim checkpoints: %v", caps.Checkpoint)
+	}
+}
+
+// The host check finds QEMU for every architecture this backend emulates, and
+// Alpine, which has one package for each, installs them all.
+func TestQemuRequirementCoversArchitectures(t *testing.T) {
+	apk := ""
+	for _, r := range hostreq.Qemu.Recipes {
+		if r.ID == "apk" {
+			apk = r.Command
+		}
+	}
+	for _, n := range qemuNames {
+		if q := hostreq.Qemu; !slices.Contains(q.Binaries, n) || !slices.Contains(q.Binaries, n+"-static") || !slices.Contains(q.Paths, "/proc/sys/fs/binfmt_misc/"+n) {
+			t.Errorf("hostreq.Qemu does not look for %s", n)
+		}
+		if !strings.Contains(apk, " "+n+" ") {
+			t.Errorf("Alpine's recipe does not install %s: %s", n, apk)
+		}
 	}
 }

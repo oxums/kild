@@ -175,7 +175,7 @@ var instanceSchema = func() []byte {
       "description": "A Docker config.json: run docker login <host> and paste ~/.docker/config.json, or write {\"auths\":{\"ghcr.io\":{\"username\":\"me\",\"password\":\"<token>\"}}}. Encrypted at rest.",
       "x-ui": {"group": "Images", "order": 65, "widget": "textarea"}},
     "emulation": {"type": "boolean", "default": false, "title": "Allow emulation",
-      "description": "Run services set to another CPU architecture under QEMU user-mode emulation (several times slower). Needs QEMU registered with the kernel: docker run --privileged --rm tonistiigi/binfmt --install arm64, or apt-get install -y qemu-user-static binfmt-support.",
+      "description": "Run services set to another CPU architecture under QEMU user-mode emulation (several times slower). Needs QEMU registered with the kernel: docker run --privileged --rm tonistiigi/binfmt --install arm64 (until the next restart), or for good apt-get install -y qemu-user-static (qemu-user-binfmt on newer systems).",
       "x-ui": {"group": "Architectures", "order": 80}},
     "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "uniqueItems": true, "default": ["amd64", "arm64", "riscv64"],
       "title": "Architectures to emulate", "description": "Which foreign architectures may run emulated. This node's own is always native.", "x-ui": {"group": "Architectures", "order": 81}},

@@ -123,8 +123,8 @@ var Runsc = require.Requirement{
 var Qemu = require.Requirement{
 	Name: "QEMU user emulation", Optional: true, DocsURL: "https://github.com/tonistiigi/binfmt",
 	Why:      "Only to run images built for another CPU architecture: registers qemu-<arch> with the kernel's binfmt_misc.",
-	Binaries: []string{"qemu-aarch64-static", "qemu-x86_64-static", "qemu-aarch64", "qemu-x86_64"},
-	Paths:    []string{"/proc/sys/fs/binfmt_misc/qemu-aarch64", "/proc/sys/fs/binfmt_misc/qemu-x86_64"},
+	Binaries: []string{"qemu-aarch64-static", "qemu-x86_64-static", "qemu-riscv64-static", "qemu-aarch64", "qemu-x86_64", "qemu-riscv64"},
+	Paths:    []string{"/proc/sys/fs/binfmt_misc/qemu-aarch64", "/proc/sys/fs/binfmt_misc/qemu-x86_64", "/proc/sys/fs/binfmt_misc/qemu-riscv64"},
 	Recipes: []require.Recipe{
 		// Debian 13 / Ubuntu 26.04 renamed it qemu-user-binfmt; on 26.04 qemu-user-static is ambiguous, so the fallback.
 		{ID: "apt", Label: "Debian / Ubuntu", OS: []string{"debian", "ubuntu"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
@@ -134,7 +134,7 @@ var Qemu = require.Requirement{
 		{ID: "dnf", Label: "Fedora", OS: []string{"fedora"}, GOOS: linux, Manager: "dnf", NeedsRoot: true,
 			Command: "sudo dnf install -y qemu-user-static && sudo systemctl restart systemd-binfmt"},
 		{ID: "apk", Label: "Alpine (as root)", OS: []string{"alpine"}, GOOS: linux, Manager: "apk", NeedsRoot: true,
-			Command: "apk add qemu-openrc qemu-aarch64 qemu-x86_64 && rc-update add qemu-binfmt && rc-service qemu-binfmt start"},
+			Command: "apk add qemu-openrc qemu-aarch64 qemu-x86_64 qemu-riscv64 && rc-update add qemu-binfmt && rc-service qemu-binfmt start"},
 	},
 }
 

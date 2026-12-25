@@ -1,7 +1,9 @@
 package tokens_test
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -10,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/tokens"
 )
 
@@ -287,6 +290,15 @@ func TestCutOffCannotBeOutrun(t *testing.T) {
 	must(t, f.st.UpdateUser(f.ctx, eve))
 	waiting := approvedPeer(t, f, svc, f.ada, bad)
 
+	flooding, flood := context.WithCancel(f.ctx)
+	flooded := make(chan struct{})
+	go func() { // anybody may ask for codes in its name, and that must not keep the admin waiting
+		defer close(flooded)
+		for i := 0; flooding.Err() == nil; i++ {
+			_, _ = svc.StartDevice(f.ctx, tokens.DeviceStart{Scope: "instance:read", PeerOrigin: bad, PeerAddress: "https://here.example", IP: fmt.Sprintf("198.51.%d.%d", i/250%250, i%250)})
+		}
+	}()
+	defer func() { flood(); <-flooded }()
 	renewed, ended := make(chan struct{}), make(chan struct{})
 	go func() { // it holds the newest it got, and stops when it is refused
 		defer close(ended)
@@ -318,6 +330,41 @@ func TestCutOffCannotBeOutrun(t *testing.T) {
 	}
 	if _, err := svc.Rotate(f.ctx, &auth.Principal{User: f.ada.User, Token: kept.Token}, kept.Token.ID, nil); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestRevokeEndsTheSignIn: the message about a new access names its first id. A thief renews at once,
+// so revoking that id ends the renewals too, and nothing else.
+func TestRevokeEndsTheSignIn(t *testing.T) {
+	const page = "https://home.example"
+	f, svc, c := deviceFixture(t)
+	first := peerAccess(t, f, svc, f.ada, page)
+	c.add(time.Minute)
+	other := peerAccess(t, f, svc, f.ada, page)
+	id, now := first.Token.ID, time.Duration(0)
+	for range 2 {
+		r, err := svc.Rotate(f.ctx, &auth.Principal{User: f.ada.User, Token: first.Token}, first.Token.ID, &now)
+		must(t, err)
+		first = &tokens.ExchangeResult{Token: r.Token, Secret: r.Secret}
+	}
+	if err := svc.Revoke(f.ctx, f.eve.User.ID, id); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("somebody else's: %v", err)
+	}
+	must(t, svc.Revoke(f.ctx, f.ada.User.ID, id))
+	if n := worksFor(t, f, c.now(), f.ada, page); n != 1 || f.as(other.Secret).User.ID != f.ada.User.ID {
+		t.Errorf("%d work after revoking the first", n)
+	}
+	if err := svc.Revoke(f.ctx, f.ada.User.ID, id); !errors.Is(err, store.ErrNotFound) {
+		t.Errorf("a second time: %v", err)
+	}
+	// A token of one's own is replaced to throw the old one away: the new one stays.
+	pat, _, err := f.auth.CreateToken(f.ctx, f.ada.User.ID, auth.TokenInput{Type: domain.TokenPersonal, Name: "ops", ExpiresAt: c.now().Add(time.Hour)})
+	must(t, err)
+	r, err := svc.Rotate(f.ctx, session(f.ada), pat.ID, nil)
+	must(t, err)
+	must(t, svc.Revoke(f.ctx, f.ada.User.ID, pat.ID))
+	if f.as(r.Secret).User.ID != f.ada.User.ID {
+		t.Error("the new token was revoked with the old one")
 	}
 }
 

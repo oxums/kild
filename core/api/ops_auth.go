@@ -298,16 +298,7 @@ func (s *Server) registerAuth() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			list, err := s.st.ListTokens(ctx, p.User.ID)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			for _, t := range list {
-				if t.ID == in.ID {
-					return nil, s.fail(s.st.RevokeToken(ctx, t.ID))
-				}
-			}
-			return nil, s.fail(store.ErrNotFound)
+			return nil, s.fail(s.p2.tokens.Revoke(ctx, p.User.ID, in.ID))
 		})
 
 	// ---- users (instance admins) ----

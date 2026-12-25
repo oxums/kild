@@ -745,6 +745,7 @@ func (s *Server) registerInstance() {
 				return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
 					"Everybody who sees this instance on the page of "+in.Origin+" is signed out there and has to sign in again to see it. Repeat the request with ?confirm=true.")
 			}
+			in.Origin = cmp.Or(tokens.PeerOrigin(in.Origin), in.Origin)         // as somebody types it in a hurry
 			n, err := s.p2.tokens.CutOff(context.WithoutCancel(ctx), in.Origin) // a closed tab does not leave half of them
 			s.peerPages.forget()
 			if err != nil {

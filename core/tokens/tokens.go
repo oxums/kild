@@ -359,7 +359,7 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 		if err := putPeerLink(ctx, tx, t); err != nil {
 			return err
 		}
-		if err := endSiblings(ctx, tx, list, old, now); err != nil {
+		if _, err := endSiblings(ctx, tx, list, old, now); err != nil {
 			return err
 		}
 		switch {

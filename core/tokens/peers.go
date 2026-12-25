@@ -110,63 +110,86 @@ func putPeerLink(ctx context.Context, st interface {
 	return st.PutRecord(ctx, &store.Record{Kind: KindPeerLink, ID: t.ID, Scope: "user", ScopeID: t.UserID, Data: b})
 }
 
-// endSiblings revokes what else grew from the sign-in old is from. The old token works a while longer
-// after a renewal; without this, whoever stole it could renew it again and again and hold many.
-// If the owner's is among them, they are signed out there, which is how they notice.
-func endSiblings(ctx context.Context, tx store.Tx, all []*domain.Token, old *domain.Token, now time.Time) error {
+// endSiblings revokes what else grew from the sign-in old is from, and says how many that were. The
+// old token works a while longer after a renewal; without this, whoever stole it could renew it again
+// and again and hold many. If the owner's is among them, they are signed out there, which is how they notice.
+func endSiblings(ctx context.Context, tx store.Tx, all []*domain.Token, old *domain.Token, now time.Time) (int, error) {
+	n := 0
 	if old.Source != domain.SourcePeer || old.Device == nil {
-		return nil
+		return 0, nil
 	}
 	for _, t := range all {
 		if t.ID == old.ID || t.Source != domain.SourcePeer || !Active(t, now) || t.Device == nil || t.Device.Origin != old.Device.Origin || !t.Device.Since.Equal(old.Device.Since) {
 			continue
 		}
-		if err := tx.RevokeToken(ctx, t.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := tx.RevokeToken(ctx, t.ID); err != nil {
+			return n, err
+		}
+		n++
+	}
+	return n, nil
+}
+
+// Revoke ends one of a person's tokens. Of an access for another Kild it ends every renewal as well:
+// whoever was tricked into giving one knows its first id, from the message, and a thief renews at once.
+func (s *Service) Revoke(ctx context.Context, userID, id string) error {
+	return s.st.Tx(ctx, func(tx store.Tx) error {
+		all, err := tx.ListTokens(ctx, userID)
+		if err != nil {
 			return err
 		}
-	}
-	return nil
+		i := slices.IndexFunc(all, func(t *domain.Token) bool { return t.ID == id })
+		if i < 0 {
+			return store.ErrNotFound
+		}
+		n, err := endSiblings(ctx, tx, all, all[i], s.now())
+		if err != nil {
+			return err
+		}
+		if err := tx.RevokeToken(ctx, id); err != nil && (n == 0 || !errors.Is(err, store.ErrNotFound)) { // it may be over while its renewal works
+			return err
+		}
+		return nil
+	})
 }
 
 // CutOff ends everything the page at origin holds or is about to get: sign-ins under way or
-// approved, and every access, also of people who are disabled now. It looks again until nothing is
-// left, because an access may be renewed meanwhile. It returns how many accesses and sign-ins it ended.
+// approved, and every access, also of people who are disabled now. In one transaction, because an
+// access may be renewed meanwhile, and that is one too: it comes first and is found here, or it comes
+// after and is refused. It returns how many accesses and sign-ins it ended.
 func (s *Service) CutOff(ctx context.Context, origin string) (int, error) {
 	n := 0
-	for {
-		dropped, err := s.dropDevices(ctx, origin)
-		if err != nil {
-			return n, err
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		var err error
+		if n, err = dropDevices(ctx, tx, origin); err != nil {
+			return err
 		}
-		n += dropped
-		found := dropped > 0
-		list, err := s.peerAccesses(ctx, true)
+		list, err := s.peerAccesses(ctx, tx, true)
 		if err != nil {
-			return n, err
+			return err
 		}
 		for _, a := range list {
 			if a.Origin != origin {
 				continue
 			}
-			found = true
-			switch err := s.st.RevokeToken(ctx, a.Token.ID); {
-			case err == nil:
-				n++
-			case !errors.Is(err, store.ErrNotFound): // it ended by itself
-				return n, err
+			if err := tx.RevokeToken(ctx, a.Token.ID); err != nil {
+				return err
 			}
+			n++
 		}
-		if !found {
-			return n, nil
-		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
 	}
+	return n, nil
 }
 
 // dropDevices deletes the sign-ins of the page at origin that could still give a token.
-func (s *Service) dropDevices(ctx context.Context, origin string) (int, error) {
+func dropDevices(ctx context.Context, st store.Ops, origin string) (int, error) {
 	codes := []string{}
 	for page := (store.Page{Limit: 500}); ; {
-		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: KindDevice}, page)
+		l, err := st.ListRecords(ctx, store.RecordFilter{Kind: KindDevice}, page)
 		if err != nil {
 			return 0, err
 		}
@@ -182,7 +205,7 @@ func (s *Service) dropDevices(ctx context.Context, origin string) (int, error) {
 		page.After = l.Next
 	}
 	for _, c := range codes {
-		if err := s.st.DeleteRecord(ctx, KindDevice, c); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if err := st.DeleteRecord(ctx, KindDevice, c); err != nil {
 			return 0, err
 		}
 	}
@@ -199,14 +222,14 @@ type PeerAccess struct {
 // One query for the links, one for the people and one for each person's tokens.
 // shortcut: a query per person, fine for the few who allowed one; ListTokens for many when it is not.
 func (s *Service) PeerAccesses(ctx context.Context) ([]PeerAccess, error) {
-	return s.peerAccesses(ctx, false)
+	return s.peerAccesses(ctx, s.st, false)
 }
 
 // peerAccesses with disabled also lists those of people who are disabled now: they work again when the person is let in again.
-func (s *Service) peerAccesses(ctx context.Context, disabled bool) ([]PeerAccess, error) {
+func (s *Service) peerAccesses(ctx context.Context, st store.Ops, disabled bool) ([]PeerAccess, error) {
 	byUser := map[string][]*store.Record{}
 	for page := (store.Page{Limit: 500}); ; {
-		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: KindPeerLink}, page)
+		l, err := st.ListRecords(ctx, store.RecordFilter{Kind: KindPeerLink}, page)
 		if err != nil {
 			return nil, err
 		}
@@ -220,7 +243,7 @@ func (s *Service) peerAccesses(ctx context.Context, disabled bool) ([]PeerAccess
 	}
 	var out []PeerAccess
 	now := s.now()
-	users, err := s.st.GetUsers(ctx, slices.Collect(maps.Keys(byUser)))
+	users, err := st.GetUsers(ctx, slices.Collect(maps.Keys(byUser)))
 	if err != nil {
 		return nil, err
 	}
@@ -230,7 +253,7 @@ func (s *Service) peerAccesses(ctx context.Context, disabled bool) ([]PeerAccess
 			if u.DisabledAt != nil && !disabled {
 				continue // they may be let in again: kept, but nothing of theirs works
 			}
-			if list, err = s.st.ListTokens(ctx, userID); err != nil {
+			if list, err = st.ListTokens(ctx, userID); err != nil {
 				return nil, err
 			}
 		}
@@ -240,7 +263,7 @@ func (s *Service) peerAccesses(ctx context.Context, disabled bool) ([]PeerAccess
 			if json.Unmarshal(r.Data, &l) == nil && i >= 0 {
 				out = append(out, PeerAccess{Origin: l.Origin, Token: list[i]})
 			} else if now.Sub(r.CreatedAt) > time.Hour {
-				_ = s.st.DeleteRecord(ctx, KindPeerLink, r.ID)
+				_ = st.DeleteRecord(ctx, KindPeerLink, r.ID)
 			}
 		}
 	}

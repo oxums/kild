@@ -300,6 +300,28 @@ func TestDaemonErrorsExplainExitCode(t *testing.T) {
 	}
 }
 
+// TestExplainMissingBase: the message names the image, the architecture and the line, and keeps BuildKit's
+// own words, by which the catalog of fixes knows it.
+func TestExplainMissingBase(t *testing.T) {
+	// As buildctl 0.35.2 prints it (cmd/buildctl/main.go handleErr, solver/errdefs/source.go Print).
+	out := "Dockerfile:2\n--------------------\n   1 |     # syntax\n   2 | >>> FROM node:24 AS build\n   3 |     RUN npm ci\n--------------------\nerror: failed to solve: node:24: failed to resolve source metadata for docker.io/library/node:24: no match for platform in manifest: not found\n"
+	for _, msg := range []string{
+		"[internal] load metadata for docker.io/library/node:24: no match for platform in manifest: not found",
+		"error: failed to solve: node:24: failed to resolve source metadata for docker.io/library/node:24: no match for platform in manifest: not found",
+	} {
+		got := missingBase(msg, out, []string{"linux/riscv64"})
+		if !strings.HasPrefix(got, "Dockerfile line 2, FROM node:24 AS build: node:24 has no riscv64 build.") {
+			t.Errorf("%q", got)
+		}
+	}
+	if got := missingBase("[internal] load metadata for ghcr.io/acme/x:1: no match for platform in manifest: not found", "", []string{"linux/arm64/v8"}); !strings.HasPrefix(got, "A base image of the build: ghcr.io/acme/x:1 has no arm64") {
+		t.Errorf("%q", got)
+	}
+	if got := missingBase("process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 1", out, nil); got != "" {
+		t.Errorf("another failure: %q", got)
+	}
+}
+
 func TestCauseOf(t *testing.T) {
 	if c := causeOf("  feature `edition2024` is required"); !strings.Contains(c, "RAILPACK_RUST_VERSION") {
 		t.Errorf("edition2024: %q", c)

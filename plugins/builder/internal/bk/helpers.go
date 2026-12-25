@@ -9,11 +9,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -38,12 +40,14 @@ var (
 		Name: "buildkit", Version: "v0.35.2",
 		Files: []string{"buildkitd", "buildctl", "buildkit-runc"},
 		Asset: map[string]string{
-			"amd64": "moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-amd64.tar.gz",
-			"arm64": "moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-arm64.tar.gz",
+			"amd64":   "moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-amd64.tar.gz",
+			"arm64":   "moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-arm64.tar.gz",
+			"riscv64": "moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-riscv64.tar.gz",
 		},
 		SHA256: map[string]string{
-			"amd64": "4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67",
-			"arm64": "57def7822b3159b49843bcce41adde80f5622d0f28352acd5779a082b6ab9eb1",
+			"amd64":   "4c4f173e211d644cc02b04f6af5701d570888edcc28509e2b2835fa1cff49b67",
+			"arm64":   "57def7822b3159b49843bcce41adde80f5622d0f28352acd5779a082b6ab9eb1",
+			"riscv64": "20802f230543de0e6c810a516d30a093d03dec07ba725b2eee86a367ce010a19",
 		},
 	}
 	helperRailpack = helper{
@@ -62,12 +66,14 @@ var (
 		Name: "rootlesskit", Version: "v3.4.0",
 		Files: []string{"rootlesskit"},
 		Asset: map[string]string{
-			"amd64": "rootless-containers/rootlesskit/releases/download/v3.4.0/rootlesskit-x86_64.tar.gz",
-			"arm64": "rootless-containers/rootlesskit/releases/download/v3.4.0/rootlesskit-aarch64.tar.gz",
+			"amd64":   "rootless-containers/rootlesskit/releases/download/v3.4.0/rootlesskit-x86_64.tar.gz",
+			"arm64":   "rootless-containers/rootlesskit/releases/download/v3.4.0/rootlesskit-aarch64.tar.gz",
+			"riscv64": "rootless-containers/rootlesskit/releases/download/v3.4.0/rootlesskit-riscv64.tar.gz",
 		},
 		SHA256: map[string]string{
-			"amd64": "1a0a0f65c557f0a4af408e2843b9d6ffbef7a14b31b97e8a0d1c42a8339a736a",
-			"arm64": "024c5ec14d5f90d1db5afc0498c0bad6aa7fa66d5a5b02d30608f6b01e448e4a",
+			"amd64":   "1a0a0f65c557f0a4af408e2843b9d6ffbef7a14b31b97e8a0d1c42a8339a736a",
+			"arm64":   "024c5ec14d5f90d1db5afc0498c0bad6aa7fa66d5a5b02d30608f6b01e448e4a",
+			"riscv64": "95787d328baedc95ddb63ad5c11eadc01c7bcfc785b2694fbff601f6ce599a94",
 		},
 	}
 )
@@ -91,7 +97,7 @@ func ensureHelper(ctx context.Context, c *Config, dir string, h helper) (string,
 	}
 	asset, sum := h.Asset[runtime.GOARCH], h.SHA256[runtime.GOARCH]
 	if asset == "" {
-		return "", fmt.Errorf("%s %s is published for linux/amd64 and linux/arm64, not linux/%s. Point buildkitAddress at a BuildKit daemon on a supported host, or install %s yourself into %s", h.Name, h.Version, runtime.GOARCH, h.Name, final)
+		return "", noBuild(h, runtime.GOARCH, final)
 	}
 	url := strings.TrimRight(c.HelperMirror, "/") + "/" + asset
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -115,6 +121,16 @@ func ensureHelper(ctx context.Context, c *Config, dir string, h helper) (string,
 		}
 	}
 	return final, nil
+}
+
+// noBuild says that h is not published for arch, and what to do instead.
+func noBuild(h helper, arch, dir string) error {
+	have := slices.Sorted(maps.Keys(h.Asset))
+	instead := "Point buildkitAddress at a BuildKit daemon on a machine that has one"
+	if h.Name == helperRailpack.Name {
+		instead = "Add a Dockerfile to the repository and set the builder to Dockerfile, or build with GitHub Actions"
+	}
+	return fmt.Errorf("%s %s is published for linux/%s, not linux/%s. %s, or put your own build of it into %s", h.Name, h.Version, strings.Join(have, " and linux/"), arch, instead, dir)
 }
 
 func helperComplete(dir string, h helper) bool {

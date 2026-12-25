@@ -11,6 +11,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -150,6 +152,9 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 		if !t.Isolated || !strings.Contains(msg, "no space left") { // that disk is the microVM's: the core says how to raise it
 			msg = hint(msg)
 		}
+		if why := missingBase(msg, plain.String(), s.Platforms); why != "" {
+			msg = why + " (" + msg + ")"
+		}
 		if p.cause != "" {
 			msg += ". " + p.cause
 		}
@@ -269,6 +274,30 @@ func hint(msg string) string {
 		return msg
 	}
 	return msg
+}
+
+var (
+	missingBaseRe = regexp.MustCompile(`metadata for (\S+): (?:.*: )?no match for platform`)
+	sourceLineRe  = regexp.MustCompile(`(?m)^ *(\d+) \| >>> (.+)$`) // how buildctl prints the failing instruction
+)
+
+// missingBase explains a FROM whose image has no build for the platform, with
+// the Dockerfile's line when buildctl printed it; "" for any other failure.
+func missingBase(msg, out string, platforms []string) string {
+	m := missingBaseRe.FindStringSubmatch(msg)
+	if m == nil {
+		return ""
+	}
+	arch := runtime.GOARCH
+	if len(platforms) > 0 {
+		_, arch, _ = strings.Cut(platforms[0], "/")
+	}
+	where := "A base image of the build"
+	if l := sourceLineRe.FindStringSubmatch(out); l != nil {
+		where = "Dockerfile line " + l[1] + ", " + strings.TrimSpace(l[2])
+	}
+	image := strings.TrimPrefix(strings.TrimPrefix(m[1], "docker.io/"), "library/")
+	return fmt.Sprintf("%s: %s has no %s build. Start FROM an image that has one, or set the service's architecture to one that this image has", where, image, arch)
 }
 
 // causeOf recognises output lines whose cause the final BuildKit error hides

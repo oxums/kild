@@ -78,13 +78,13 @@ var Containerd = require.Requirement{
 	Recipes: []require.Recipe{
 		{ID: "apt", Label: "Debian / Ubuntu", OS: []string{"debian", "ubuntu"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
 			Command: "sudo apt-get update && sudo apt-get install -y containerd && sudo systemctl enable --now containerd"},
-		{ID: "apt-docker", Label: "Debian / Ubuntu, Docker's repository (newer)", OS: []string{"debian", "ubuntu"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
+		{ID: "apt-docker", Label: "Debian / Ubuntu, Docker's repository (newer)", OS: []string{"debian", "ubuntu"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "apt-get", NeedsRoot: true,
 			DocsURL: "https://docs.docker.com/engine/install/debian/",
 			Command: `sudo apt-get update && sudo apt-get install -y ca-certificates curl && sudo install -m 0755 -d /etc/apt/keyrings && . /etc/os-release && ` +
 				`sudo curl -fsSL https://download.docker.com/linux/$ID/gpg -o /etc/apt/keyrings/docker.asc && sudo chmod a+r /etc/apt/keyrings/docker.asc && ` +
 				`printf 'Types: deb\nURIs: https://download.docker.com/linux/%s\nSuites: %s\nComponents: stable\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/docker.asc\n' "$ID" "${UBUNTU_CODENAME:-$VERSION_CODENAME}" "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/docker.sources >/dev/null && ` +
 				`sudo apt-get update && sudo apt-get install -y containerd.io && sudo systemctl enable --now containerd`},
-		{ID: "dnf-rhel", Label: "RHEL / Rocky / Alma (Docker's repository)", OS: el, GOOS: linux, Manager: "dnf", NeedsRoot: true,
+		{ID: "dnf-rhel", Label: "RHEL / Rocky / Alma (Docker's repository)", OS: el, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "dnf", NeedsRoot: true,
 			DocsURL: "https://docs.docker.com/engine/install/rhel/",
 			Command: "sudo dnf install -y dnf-plugins-core && sudo dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo && " +
 				"sudo dnf install -y containerd.io && sudo systemctl enable --now containerd"},
@@ -147,9 +147,9 @@ var Nixpacks = require.Requirement{
 	Paths:    []string{"~/.local/bin/nixpacks"},
 	Recipes: []require.Recipe{
 		brew("nixpacks"),
-		{ID: "script-user", Label: "Install script, for Kild's user (~/.local/bin)", GOOS: unixes, Manager: "curl",
+		{ID: "script-user", Label: "Install script, for Kild's user (~/.local/bin)", GOOS: unixes, Arch: []string{"amd64", "arm64"}, Manager: "curl",
 			Command: "mkdir -p ~/.local/bin && curl -sSL https://nixpacks.com/install.sh | bash -s -- -y -b ~/.local/bin"},
-		{ID: "script", Label: "Install script, system-wide (/usr/local/bin)", GOOS: unixes, Manager: "curl", NeedsRoot: true,
+		{ID: "script", Label: "Install script, system-wide (/usr/local/bin)", GOOS: unixes, Arch: []string{"amd64", "arm64"}, Manager: "curl", NeedsRoot: true,
 			Command: "curl -sSL https://nixpacks.com/install.sh | sudo bash -s -- -y"},
 	},
 }
@@ -259,13 +259,13 @@ var Cloudflared = require.Requirement{
 	Why:      "Runs the tunnel when Connector is process (the default). With Connector external you run it yourself and Kild does not need it.",
 	Binaries: []string{"cloudflared"},
 	Recipes: []require.Recipe{
-		{ID: "apt", Label: "Debian / Ubuntu (Cloudflare's repository)", OS: []string{"debian", "ubuntu"}, GOOS: linux, Manager: "apt-get", NeedsRoot: true,
+		{ID: "apt", Label: "Debian / Ubuntu (Cloudflare's repository)", OS: []string{"debian", "ubuntu"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "apt-get", NeedsRoot: true,
 			DocsURL: "https://pkg.cloudflare.com/index.html",
 			Command: `sudo apt-get update && sudo apt-get install -y curl ca-certificates && sudo mkdir -p --mode=0755 /usr/share/keyrings && ` +
 				`curl -fsSL https://pkg.cloudflare.com/cloudflare-main.gpg | sudo tee /usr/share/keyrings/cloudflare-main.gpg >/dev/null && ` +
 				`echo 'deb [signed-by=/usr/share/keyrings/cloudflare-main.gpg] https://pkg.cloudflare.com/cloudflared any main' | sudo tee /etc/apt/sources.list.d/cloudflared.list >/dev/null && ` +
 				`sudo apt-get update && sudo apt-get install -y cloudflared`},
-		{ID: "dnf", Label: "Fedora / RHEL (Cloudflare's repository)", OS: append([]string{"fedora"}, el...), GOOS: linux, Manager: "dnf", NeedsRoot: true,
+		{ID: "dnf", Label: "Fedora / RHEL (Cloudflare's repository)", OS: append([]string{"fedora"}, el...), GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "dnf", NeedsRoot: true,
 			DocsURL: "https://pkg.cloudflare.com/index.html",
 			Command: "curl -fsSL https://pkg.cloudflare.com/cloudflared.repo | sudo tee /etc/yum.repos.d/cloudflared.repo >/dev/null && sudo dnf install -y cloudflared"},
 		brew("cloudflared"),
@@ -287,7 +287,7 @@ var Traefik = require.Requirement{
 	Binaries: []string{"traefik"},
 	Recipes: []require.Recipe{
 		apk("traefik"), brew("traefik"),
-		{ID: "binary", Label: "Release binary (any Linux)", GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "curl", NeedsRoot: true,
+		{ID: "binary", Label: "Release binary (any Linux)", GOOS: linux, Arch: []string{"amd64", "arm64", "riscv64"}, Manager: "curl", NeedsRoot: true,
 			Command: `V=$(basename "$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/traefik/traefik/releases/latest)") && A=` + uname + ` && ` +
 				`curl -fsSL "https://github.com/traefik/traefik/releases/download/$V/traefik_${V}_linux_$A.tar.gz" | sudo tar -xz -C /usr/local/bin traefik`},
 	},
@@ -314,9 +314,9 @@ var Deno = require.Requirement{
 	Paths:    []string{"~/.deno/bin/deno"},
 	Recipes: []require.Recipe{
 		brew("deno"), apk("deno"),
-		{ID: "script-user", Label: "Install script, for Kild's user (~/.deno; needs unzip)", GOOS: unixes, Manager: "curl",
+		{ID: "script-user", Label: "Install script, for Kild's user (~/.deno; needs unzip)", GOOS: unixes, Arch: []string{"amd64", "arm64"}, Manager: "curl",
 			Command: "curl -fsSL https://deno.land/install.sh | sh -s -- -y"},
-		{ID: "script", Label: "Install script, system-wide (/usr/local/bin; needs unzip)", GOOS: unixes, Manager: "curl", NeedsRoot: true,
+		{ID: "script", Label: "Install script, system-wide (/usr/local/bin; needs unzip)", GOOS: unixes, Arch: []string{"amd64", "arm64"}, Manager: "curl", NeedsRoot: true,
 			Command: "curl -fsSL https://deno.land/install.sh | sudo DENO_INSTALL=/usr/local sh -s -- -y"},
 	},
 }

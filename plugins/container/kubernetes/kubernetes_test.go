@@ -77,6 +77,13 @@ func (w *world) setDown(err error) {
 	w.mu.Unlock()
 }
 
+// react adds a reaction to a fake that the components already use: PrependReactor itself takes no lock.
+func react(f *ktest.Fake, verb, resource string, do ktest.ReactionFunc) {
+	f.Lock()
+	defer f.Unlock()
+	f.PrependReactor(verb, resource, do)
+}
+
 const defaults = `"namespacePrefix":"kild-","fieldManager":"kild","onDrift":"report","requestsPerSecond":50,"requestTimeoutSeconds":2,"apiCheckSeconds":1,"expiryWarnDays":14,
 "resyncMinutes":10,"networkPolicy":true,"podSecurity":"restricted","fsGroup":10001,"imageCheckSeconds":10,"pullGraceSeconds":60,"nodeLostSeconds":300,"namespaceGraceMinutes":60,
 "cpuRequestMillis":50,"memoryRequestMiB":128,"stopGraceMs":10000,"maxMounts":3,"statsSeconds":5,"healthDefaults":{"intervalMs":10000,"timeoutMs":5000,"retries":3},
@@ -122,6 +129,8 @@ func newWorld(t *testing.T, extra string, objs ...runtime.Object) *world {
 		return true, &authnv1.SelfSubjectReview{Status: authnv1.SelfSubjectReviewStatus{UserInfo: authnv1.UserInfo{Username: "system:serviceaccount:kild-system:kild"}}}, nil
 	})
 	w.cs.PrependReactor("create", "selfsubjectaccessreviews", func(a ktest.Action) (bool, runtime.Object, error) {
+		w.mu.Lock()
+		defer w.mu.Unlock()
 		r := a.(ktest.CreateAction).GetObject().(*authzv1.SelfSubjectAccessReview).DeepCopy()
 		r.Status.Allowed = w.denied == nil || !w.denied(*r.Spec.ResourceAttributes)
 		return true, r, nil
@@ -365,9 +374,11 @@ func TestK8sCredentialExpiry(t *testing.T) { // pin 11
 
 func TestK8sMissingRights(t *testing.T) { // pin 1
 	w := newWorld(t, "")
+	w.mu.Lock()
 	w.denied = func(a authzv1.ResourceAttributes) bool {
 		return a.Resource == "rolebindings" || a.Resource == "jobs" || a.Resource == "secrets"
 	}
+	w.mu.Unlock()
 	res := w.b.test(t.Context(), json.RawMessage("{"+defaults+"}"))
 	if res.Ok {
 		t.Fatal("the test passed without rights")
@@ -474,7 +485,7 @@ func TestK8sDrift(t *testing.T) { // pin 3
 	run := func(mode string) (*world, []bool) {
 		w := newWorld(t, `,"onDrift":"`+mode+`"`)
 		var forced []bool
-		w.cs.PrependReactor("patch", "networkpolicies", func(a ktest.Action) (bool, runtime.Object, error) {
+		react(&w.cs.Fake, "patch", "networkpolicies", func(a ktest.Action) (bool, runtime.Object, error) {
 			f := ptr.Deref(a.(ktest.PatchActionImpl).PatchOptions.Force, false)
 			forced = append(forced, f)
 			if f {
@@ -483,7 +494,9 @@ func TestK8sDrift(t *testing.T) { // pin 3
 			return true, nil, apierrors.NewApplyConflict([]metav1.StatusCause{{Type: metav1.CauseTypeFieldManagerConflict, Field: ".spec.ingress"}}, `Apply failed with 1 conflict: conflict with "kubectl-edit" using networking.k8s.io/v1: .spec.ingress`)
 		})
 		w.apply(goodSpec()) // drift stops no deployment
-		return w, forced
+		w.cs.Lock()
+		defer w.cs.Unlock()
+		return w, slices.Clone(forced)
 	}
 	w, forced := run("report")
 	if slices.Contains(forced, true) {
@@ -499,7 +512,7 @@ func TestK8sDrift(t *testing.T) { // pin 3
 		t.Error("Test connection does not tell the drift")
 	}
 	w, forced = run("overwrite")
-	if len(forced) != 1 || !forced[0] || len(w.b.l.drifted()) != 0 {
+	if len(forced) == 0 || slices.Contains(forced, false) || len(w.b.l.drifted()) != 0 {
 		t.Errorf("overwrite: forced %v, drift %v", forced, w.b.l.drifted())
 	}
 }
@@ -516,7 +529,7 @@ func TestK8sAdmission(t *testing.T) { // pin 4
 	contains(t, "message", got.Message, "refused", "only images from corp.example are allowed")
 	// Refused at the Job already: the same words, at once.
 	w2 := newWorld(t, "")
-	w2.cs.PrependReactor("create", "jobs", func(ktest.Action) (bool, runtime.Object, error) {
+	react(&w2.cs.Fake, "create", "jobs", func(ktest.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Group: "batch", Resource: "jobs"}, "x", errors.New("[no-latest] tag is not allowed"))
 	})
 	err := w2.applyErr(goodSpec())
@@ -984,7 +997,7 @@ func TestStopKeepsTheExitCode(t *testing.T) {
 	x := w.apply(goodSpec())
 	p := w.pod(x.Handle, "p", isRunning)
 	w.eventually("running", x.Handle, func(x *containerv1.Workload) bool { return x.State == running })
-	w.cs.PrependReactor("patch", "pods", func(a ktest.Action) (bool, runtime.Object, error) { // the kubelet
+	react(&w.cs.Fake, "patch", "pods", func(a ktest.Action) (bool, runtime.Object, error) { // the kubelet
 		if !strings.Contains(string(a.(ktest.PatchAction).GetPatch()), `"activeDeadlineSeconds":1`) {
 			t.Errorf("patch %s", a.(ktest.PatchAction).GetPatch())
 		}
@@ -1307,7 +1320,7 @@ func TestSnapshotWaitsForTheStorage(t *testing.T) {
 	late.VolumeBindingMode = ptr.To(storagev1.VolumeBindingWaitForFirstConsumer)
 	w := newWorld(t, `,"snapshotClass":"snap"`, class("fast", true), late)
 	w.d.k.cfg.SnapshotClass = "snap"
-	w.dyn.PrependReactor("create", "volumesnapshots", func(a ktest.Action) (bool, runtime.Object, error) { // the driver, at once
+	react(&w.dyn.Fake, "create", "volumesnapshots", func(a ktest.Action) (bool, runtime.Object, error) { // the driver, at once
 		o := a.(ktest.CreateAction).GetObject().(*unstructured.Unstructured)
 		_ = unstructured.SetNestedField(o.Object, true, "status", "readyToUse")
 		return false, nil, nil

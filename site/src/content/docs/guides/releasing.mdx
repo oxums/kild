@@ -17,7 +17,7 @@ CI (`.github/workflows/ci.yml`) stays on GitHub-hosted runners, and so do the ma
 install.sh                   the installer; its default download site is this bucket
 stable.txt                   "0.3.1": the newest stable version (beta.txt, nightly.txt likewise)
 releases.json                every release and when it came out (instances on stable wait 48 h)
-v0.3.1/kild_0.3.1_linux_amd64.tar.gz, …_arm64.tar.gz, .deb, .rpm
+v0.3.1/kild_0.3.1_linux_amd64.tar.gz, …_arm64.tar.gz, …_riscv64.tar.gz, .deb, .rpm
 v0.3.1/kild-cli_0.3.1_<os>_<arch>.tar.gz      the CLI alone (.zip for Windows)
 v0.3.1/kild-tcp_0.3.1_<os>_<arch>.tar.gz      linux amd64 and arm64, darwin arm64 (.zip for Windows)
 v0.3.1/terraform-provider-kild_0.3.1_<os>_<arch>.zip      the Terraform provider
@@ -124,6 +124,10 @@ The checksums are signed, but the programs carry no developer certificate yet. P
 
 The macOS programs are signed ad hoc, only because Apple silicon refuses to run unsigned ones. With certificates, replace the `codesign --sign -` lines in `scripts/package-kild-tcp.sh`, and add notarization there and a signing step for Windows before the archives are packed.
 
+## Programs for riscv64
+
+VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype publish no riscv64 builds. `.github/workflows/victoria-riscv.yml` builds them from their unchanged sources at the versions Kild pins. Push the next tag, `riscv64-helpers-v1` the first time, then copy the entries of the release's `manifest.json` into `core/helpers/manifest.json`. From the next Kild release on, [riscv64 servers](/guides/riscv64/) have metrics, logs, traces and image scanning. When a pinned version changes, push the next number.
+
 ## When something goes wrong
 
 | What you see | Why | Fix |
@@ -131,6 +135,7 @@ The macOS programs are signed ad hoc, only because Apple silicon refuses to run 
 | The job waits forever at "Waiting for a runner" | The Blacksmith app can't reach the repository, or the repository isn't in an organization | Steps 1 and 2 above; in Blacksmith, check the app's repository access |
 | `Not set: variable:KILD_DOWNLOAD_URL …` | A variable or secret is missing or misspelled | Step 6; then **Re-run jobs** |
 | `bin/kild-tcp has no kild-tcp_…` | A kild-tcp archive was not built or handed over | **Re-run failed jobs**. The archives are kept for 7 days; after that, **Re-run all jobs** |
+| `SHA256SUMS does not cover …` in the step "SHA256SUMS covers every build of kild" | A build of `kild` or its CLI is missing, for example the one for riscv64. Nothing was uploaded | Look at the GoReleaser step, then **Re-run all jobs**. The expected files are listed in `scripts/check-release.sh` |
 | `dist/SHA256SUMS does not cover kild-tcp_…` | GoReleaser ran without the archives, or they changed after it | **Re-run all jobs** |
 | `An error occurred (AccessDenied)` while uploading | The token has no write access to this bucket | Create the token again with Object Read & Write on this bucket (step 5) |
 | `… is not reachable: is public access on for the bucket` | The bucket has no public address, or `KILD_DOWNLOAD_URL` doesn't match it | Step 4; the variable must be the custom domain exactly |

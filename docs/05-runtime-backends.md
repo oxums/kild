@@ -195,7 +195,7 @@ What follows from the choice:
 - **Functions**: isolate runners run on the node's own architecture only. Process-tier functions follow the rules above.
 - **GPUs** are only offered on native placements.
 
-Phases: the field, native placement and arm64 hosts in P1; emulation on `c/container` and in builds in P3; with several nodes, placement leaves out those whose processor the image or the field does not fit (P4, D356); riscv64 in P4b and `c/kvm` emulation in P4c.
+Phases: the field, native placement and arm64 hosts in P1; emulation on `c/container` and in builds in P3; with several nodes, placement leaves out those whose processor the image or the field does not fit (P4, D356); Kild itself on riscv64, and a warning before the deploy of an image that has no build for its architecture, in P4b (D378); `c/kvm` emulation in P4c.
 
 ## Volumes (`v/*`)
 

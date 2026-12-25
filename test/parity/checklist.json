@@ -2018,6 +2018,16 @@
       "status": "active",
       "issue": "P4b peers",
       "go": "TestPeersInstancesPage"
+    },
+    {
+      "id": "runtime.riscv64",
+      "title": "Processors: every service can be asked how x86-64, ARM64 and RISC-V run on the machines there are, an image without a build for its processor is a warning before the deploy, and an image nobody can look up is none",
+      "row": "Replicas",
+      "phase": "P4",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P4b riscv",
+      "go": "TestArchitectures"
     }
   ]
 }

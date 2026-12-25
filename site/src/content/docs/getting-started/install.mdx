@@ -20,7 +20,7 @@ Reruns are safe. The same command finishes a half-done run, upgrades to a newer 
 | | Needed | What happens otherwise |
 |---|---|---|
 | OS | 64-bit Linux | macOS, Windows and the BSDs are refused with a pointer to a Linux VM or WSL2 |
-| CPU | amd64 or arm64; riscv64 is experimental | 32-bit CPUs are refused |
+| CPU | amd64 or arm64; [riscv64 is experimental](/guides/riscv64/) | 32-bit CPUs are refused, and so is a 32-bit system on a 64-bit kernel |
 | Init | systemd, OpenRC, runit or SysVinit (detected; see [Other init systems](#other-init-systems)) | Refused, unless you pass `--init none` and supervise `kild server` and `kild agent` yourself |
 | Privileges | root, or `sudo` / `doas` | sudo asks for your password when a terminal is attached |
 | Memory | 512 MB minimum, 2 GB recommended | Below the minimum it stops; below the recommendation it warns and suggests swap |

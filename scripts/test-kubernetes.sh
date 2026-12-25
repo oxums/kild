@@ -5,8 +5,8 @@
 # connection asks for, and runs the live tests and both conformance suites with them.
 #   scripts/test-kubernetes.sh [kindest/node image]...   (default: the newest kind knows)
 # Needs Linux with Docker, and kind, kubectl, git and Go. It downloads about
-# 1 GB and takes some eight minutes a version. The cluster is deleted at the end;
-# KILD_TEST_KEEP=1 keeps it: kind delete cluster --name kild-test
+# 1 GB and takes some six minutes a version, and the first build two to ten more.
+# The cluster is deleted at the end; KILD_TEST_KEEP=1 keeps it: kind delete cluster --name kild-test
 set -euo pipefail
 cd "$(dirname "$0")/.."
 missing=
@@ -52,10 +52,35 @@ get() {
     git -C "$work/$1" sparse-checkout set "${@:3}"
 }
 
+driver=$work/csi-driver-host-path/deploy/kubernetes-latest sidecars="provisioner attacher resizer"
+# download [image]...: what comes from the internet, except Go's modules.
+download() {
+  again get csi-driver-host-path "$HOSTPATH" deploy examples
+  again get external-snapshotter "$SNAPSHOTTER" client/config deploy
+  # The driver's deploy.sh would load the roles of its sidecars itself, from raw.githubusercontent.com, and
+  # apply whatever comes: "429: Too Many Requests" too. Git is not limited like that.
+  for sidecar in $sidecars; do
+    again get "external-$sidecar" "$(sed -n "s|.*image: .*/csi-$sidecar:||p" "$driver/hostpath/csi-hostpath-plugin.yaml")" deploy
+  done
+  for image in "$@"; do # kind takes the one that is there
+    docker image inspect "$image" >/dev/null 2>&1 || again docker pull -q "$image"
+  done
+}
+
+# The suites come from their package: `kild conformance` would be the same, after compiling twice as much.
+build() (
+  go test -c -o "$work/conformance" ./test/conformance &&
+    cd plugins/container/kubernetes &&
+    go build -o "$work/c-kubernetes" ./cmd/c-kubernetes &&
+    go test -c -o "$work/live" .
+)
+
 run() {
-  echo "==== Build"
-  go build -o "$work/kild" ./cmd/kild
-  (cd plugins/container/kubernetes && go build -o "$work/c-kubernetes" ./cmd/c-kubernetes)
+  echo "==== Build, and download meanwhile"
+  download "$@" >"$work/downloads" 2>&1 &
+  downloads=$!
+  build || { wait; return 1; }
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo built=true >>"$GITHUB_OUTPUT" # the job may keep the build cache now
   printf '#!/bin/sh\nexec %s csi "$@"\n' "$work/c-kubernetes" >"$work/v-csi"
   chmod +x "$work/v-csi"
   cat >"$work/kind.yaml" <<'YAML'
@@ -64,29 +89,25 @@ apiVersion: kind.x-k8s.io/v1alpha4
 nodes: [{role: control-plane}, {role: worker}, {role: worker}]
 YAML
 
-  echo "==== Get the CSI driver $HOSTPATH and the snapshot controller $SNAPSHOTTER"
-  again get csi-driver-host-path "$HOSTPATH" deploy examples
-  again get external-snapshotter "$SNAPSHOTTER" client/config deploy
-  driver=$work/csi-driver-host-path/deploy/kubernetes-latest
-  # The driver's deploy.sh would load the roles of its sidecars itself, from raw.githubusercontent.com, and
-  # apply whatever comes: "429: Too Many Requests" too. Git is not limited like that.
-  for sidecar in provisioner attacher resizer; do
-    again get "external-$sidecar" "$(sed -n "s|.*image: .*/csi-$sidecar:||p" "$driver/hostpath/csi-hostpath-plugin.yaml")" deploy
-    export "CSI_${sidecar^^}_RBAC=$work/external-$sidecar/deploy/kubernetes/rbac.yaml"
-  done
+  echo "==== Get the CSI driver $HOSTPATH, the snapshot controller $SNAPSHOTTER and the images of the nodes"
+  code=0
+  wait $downloads || code=$?
+  cat "$work/downloads"
+  [ $code = 0 ] || return 1
+  for sidecar in $sidecars; do export "CSI_${sidecar^^}_RBAC=$work/external-$sidecar/deploy/kubernetes/rbac.yaml"; done
   export CSI_SNAPSHOTTER_RBAC=$work/external-snapshotter/deploy/kubernetes/csi-snapshotter/rbac-csi-snapshotter.yaml
 
   [ $# -gt 0 ] || set -- ""
   for image in "$@"; do
     echo "==== Make the cluster, with ${image:-the default image of kind}"
     kind delete cluster --name $name >/dev/null 2>&1 || true
-    kind create cluster --name $name --config "$work/kind.yaml" --wait 180s ${image:+--image "$image"}
+    kind create cluster --name $name --config "$work/kind.yaml" --wait 300s ${image:+--image "$image"}
 
     echo "==== Install the snapshot controller"
     kubectl apply -k "$work/external-snapshotter/client/config/crd"
     kubectl wait --for condition=established --timeout 60s crd --all
     kubectl apply -k "$work/external-snapshotter/deploy/kubernetes/snapshot-controller"
-    kubectl rollout status deployment/snapshot-controller -n kube-system --timeout 180s
+    kubectl rollout status deployment/snapshot-controller -n kube-system --timeout 300s
 
     echo "==== Install the CSI driver"
     bash "$driver/deploy.sh"
@@ -97,12 +118,13 @@ YAML
     failed=
     rm -f "$work/container.json" "$work/volume.json"
     echo "==== Live tests"
-    (cd plugins/container/kubernetes && KILD_TEST_KUBERNETES="$work" go test . -run '^TestLive$' -count=1 -v -timeout 20m) || failed="$failed, live tests"
+    (cd plugins/container/kubernetes && KILD_TEST_KUBERNETES="$work" "$work/live" -test.run '^TestLive$' -test.v -test.timeout 20m) || failed="$failed, live tests"
     for suite in container:c-kubernetes volume:v-csi; do
       kind=${suite%:*}
       [ -f "$work/$kind.json" ] || continue # the live tests ended before that
       echo "==== Conformance suite $kind"
-      "$work/kild" conformance --kind "$kind" --config "@$work/$kind.json" "$work/${suite#*:}" || failed="$failed, conformance suite $kind"
+      KILD_TEST_COMPONENT="$work/${suite#*:}" KILD_TEST_COMPONENT_KIND=$kind KILD_TEST_COMPONENT_CONFIG="$work/$kind.json" \
+        "$work/conformance" -test.run '^TestComponent$' -test.v -test.timeout 20m || failed="$failed, conformance suite $kind"
     done
     [ -z "$failed" ] || { echo "==== ${failed#, }"; return 1; }
   done

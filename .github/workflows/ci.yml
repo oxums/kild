@@ -387,18 +387,12 @@ jobs:
       - name: Build the image, convert, kill, count
         run: just test-pgha ${{ matrix.part }}
 
-  # c/kubernetes and v/csi (D365), a Go module of their own, against real clusters of the newest and the oldest
-  # Kubernetes that is still looked after: Kild gets only the rights it asks for, then both conformance suites run.
-  kubernetes:
-    name: kubernetes (${{ matrix.version }})
-    strategy:
-      fail-fast: false
-      matrix: # the images of kind v0.33.0
-        include:
-          - { version: "1.37", image: "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5" }
-          - { version: "1.34", image: "kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d" }
+  # c/kubernetes and v/csi (D365), a Go module of their own. The race detector compiles all of client-go once more
+  # (20 minutes on a slow runner without a cache), so it is a job of its own and the clusters do not wait for it.
+  kubernetes-unit:
+    name: kubernetes (unit)
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
@@ -410,25 +404,60 @@ jobs:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-kubernetes-${{ hashFiles('go.sum', 'plugins/container/kubernetes/go.sum') }}
-          restore-keys: go-kubernetes-
+          key: go-kubernetes-unit-${{ hashFiles('go.sum', 'plugins/container/kubernetes/go.sum') }}
+          restore-keys: go-kubernetes-unit-
       - name: client-go stays out of kild
         run: |
           go list -deps ./cmd/kild > /tmp/deps # by itself: a pipe would hide that it failed
           if grep -E '^(k8s\.io|sigs\.k8s\.io)/' /tmp/deps; then echo "::error::kild must not contain client-go: c/kubernetes is a module of its own"; exit 1; fi
       - name: Unit tests
+        if: ${{ !cancelled() }}
         env:
           CGO_ENABLED: "1" # the race detector needs it
         run: just test-kubernetes-unit -race
+
+  # The same two against real clusters of the newest and the oldest Kubernetes that is still looked after: Kild
+  # gets only the rights it asks for, then both conformance suites run.
+  kubernetes:
+    name: kubernetes (${{ matrix.version }})
+    strategy:
+      fail-fast: false
+      matrix: # the images of kind v0.33.0
+        include:
+          - { version: "1.37", image: "kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5" }
+          - { version: "1.34", image: "kindest/node:v1.34.11@sha256:44e222ee2132dab25ff87301682f89eb82c7880ea3a1bf543bfe9708fd08d67d" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 60 # some 10 with a cache, 25 without one on a slow runner
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Get Go modules and build cache
+        id: cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-kubernetes-live-${{ hashFiles('go.sum', 'plugins/container/kubernetes/go.sum') }}
+          restore-keys: go-kubernetes-live-
       - name: Install kind
-        if: ${{ !cancelled() }}
         run: |
           curl -fsSL --retry 3 -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
           curl -fsSL --retry 3 https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64.sha256sum | awk '{print $1"  kind"}' | sha256sum -c -
           sudo install kind /usr/local/bin/kind && rm kind
       - name: Live tests and both conformance suites
-        if: ${{ !cancelled() }}
+        id: test
         run: just test-kubernetes ${{ matrix.image }}
+      - name: Keep the build # also when a test failed: the next run need not compile it again
+        if: ${{ always() && steps.test.outputs.built == 'true' && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.cache.outputs.cache-primary-key }}
 
   # Functions in nine languages (f/source, D361): each is built with its generated Dockerfile and called over HTTP,
   # by a schedule and by a queue, with streamed and cut answers, odd file names, 5 MB of files and SIGTERM.
@@ -519,7 +548,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, terraform, pgupgrade, pgha, kubernetes]
+    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

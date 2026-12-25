@@ -226,7 +226,7 @@ test-kubernetes *images:
 # Test and vet c/kubernetes and v/csi without a cluster
 [group('test')]
 test-kubernetes-unit *args:
-    cd plugins/container/kubernetes && go vet ./... && go test ./... {{ args }}
+    cd plugins/container/kubernetes && go test -vet=all ./... {{ args }}
 
 # Build the packages c-kubernetes-<version>.kpkg and v-csi-<version>.kpkg into a folder (MINISIGN_KEY signs them); publishes nothing
 [group('build')]

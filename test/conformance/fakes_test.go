@@ -3,6 +3,7 @@ package conformance_test
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
@@ -60,4 +61,28 @@ func TestFakesAsProcesses(t *testing.T) {
 			conformance.Report(t, results)
 		})
 	}
+}
+
+// TestComponent runs the suite of a component that is built already: `kild conformance`, without the time
+// it takes to compile kild (scripts/test-kubernetes.sh).
+func TestComponent(t *testing.T) {
+	bin := os.Getenv("KILD_TEST_COMPONENT")
+	if bin == "" {
+		t.Skip("needs a component: KILD_TEST_COMPONENT is its program, _KIND its kind, _CONFIG a file with its settings")
+	}
+	config, err := os.ReadFile(os.Getenv("KILD_TEST_COMPONENT_CONFIG"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	def := component.Definition{Mode: component.ModeProcess, Binary: bin}
+	info, err := conformance.Discover(t.Context(), def, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	def.ID = info.ID
+	results, err := conformance.Run(t.Context(), conformance.Options{Kind: os.Getenv("KILD_TEST_COMPONENT_KIND"), Definition: def, Config: config})
+	if err != nil {
+		t.Fatal(err)
+	}
+	conformance.Report(t, results)
 }

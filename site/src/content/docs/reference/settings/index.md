@@ -54,7 +54,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
 | [`helpers`](/reference/settings/helpers/) | 42 |
-| [`iac`](/reference/settings/iac/) | 2 |
+| [`iac`](/reference/settings/iac/) | 4 |
 | [`image`](/reference/settings/image/) | 3 |
 | [`imports`](/reference/settings/imports/) | 9 |
 | [`insight`](/reference/settings/insight/) | 31 |

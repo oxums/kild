@@ -25,6 +25,7 @@ kild pull [flags]
   kild pull --env production --env staging
   kild pull -o infra/project.yaml
   kild pull -o -   # print it
+  kild pull --terraform   # kild.tf, for Terraform and OpenTofu
 ```
 
 ## Flags
@@ -38,6 +39,7 @@ kild pull [flags]
 | `-o, --output` | `string` | none | where to write; - prints it; default: the existing project file, else .kild/project.yaml in the linked directory |
 | `--project` | `string` | none | project name or id; default: the file's project:, else the linked project |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--terraform` | `bool` | `false` | write a Terraform and OpenTofu program (kild.tf) that imports what is there, instead of the project file |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |
 | `--ts` | `bool` | `false` | write TypeScript (.kild/project.ts) and its types; a project.ts that is already there stays TypeScript without it |

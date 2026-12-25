@@ -8798,6 +8798,14 @@ export type IaCApplyResult = {
     };
 };
 
+export type IaCApproval = {
+    url: string;
+    /**
+     * Who can approve it.
+     */
+    who: string;
+};
+
 export type IaCAttachment = {
     mountPath: string;
     readOnly?: boolean;
@@ -8895,6 +8903,23 @@ export type IaCEnvPlan = {
     name: string;
     resources: Array<IaCResourceChange> | null;
     warnings?: Array<string> | null;
+};
+
+export type IaCEnvironment = {
+    /**
+     * When a project file (kild apply) last changed this environment. Applying it again deletes what it does not list.
+     */
+    projectFile?: string;
+    resources: Array<IaCResourceState>;
+    revision: number;
+    sharedVariables: {
+        [key: string]: string | {
+            fromEnv?: string;
+            scope?: 'build' | 'run';
+            secret?: boolean;
+            value?: string;
+        };
+    };
 };
 
 export type IaCFile = {
@@ -9003,6 +9028,66 @@ export type IaCFileMount = {
     variable?: string;
 };
 
+export type IaCManaged = {
+    /**
+     * What manages it, e.g. terraform.
+     */
+    by: string;
+    since: string;
+};
+
+export type IaCManagedResource = {
+    /**
+     * What manages it, e.g. terraform.
+     */
+    by: string;
+    id: string;
+    since: string;
+};
+
+export type IaCMissing = {
+    kind: 'volume' | 'sharedVariable' | 'reference';
+    message: string;
+    /**
+     * The key of the volume, the name of the shared variable, or the reference, like db.DATABASE_URL.
+     */
+    name: string;
+    /**
+     * Where it is named: a JSON Pointer inside the resource.
+     */
+    path: string;
+};
+
+export type IaCOneResult = {
+    /**
+     * Only with dryRun: the change would wait for approval. Without dryRun this is an error (409 approval_required), and the change is asked for.
+     */
+    approval?: IaCApproval;
+    change: 'added' | 'changed' | 'removed' | 'none';
+    deployments: Array<DeploymentView>;
+    /**
+     * Each changed value by JSON Pointer inside the resource; secrets are never shown.
+     */
+    fields: Array<FieldChange>;
+    /**
+     * Deleting it loses this data.
+     */
+    loses?: string;
+    /**
+     * Only with dryRun: what it names and the environment does not have yet. Without dryRun this is an error (422 reference_missing).
+     */
+    missing?: Array<IaCMissing>;
+    /**
+     * The environment's revision: a new one when something changed.
+     */
+    revision: number;
+    /**
+     * The resource as it is now. Absent when it was deleted.
+     */
+    state?: IaCResourceState;
+    warnings?: Array<string>;
+};
+
 export type IaCPlan = {
     add: number;
     /**
@@ -9035,7 +9120,7 @@ export type IaCPullResult = {
      */
     base: string;
     /**
-     * The file, ready to save as .kild/project.yaml.
+     * The file, ready to save as .kild/project.yaml (or kild.tf).
      */
     content: string;
     environments: Array<string> | null;
@@ -9103,12 +9188,102 @@ export type IaCResourceChange = {
     name: string;
 };
 
+export type IaCResourceInput = {
+    /**
+     * Deploy what changed. Needs the deploy permission.
+     */
+    deploy?: boolean;
+    /**
+     * Check everything and answer what would happen, without changing anything. Needs read access only.
+     */
+    dryRun?: boolean;
+    /**
+     * Says in the dashboard that this tool manages the resource, e.g. terraform.
+     */
+    managedBy?: string;
+    /**
+     * Revision message.
+     */
+    message?: string;
+    /**
+     * The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default.
+     */
+    resource: IaCResource;
+};
+
+export type IaCResourcePatch = {
+    /**
+     * Deploy what changed. Needs the deploy permission.
+     */
+    deploy?: boolean;
+    /**
+     * Web domains by host, set without touching the others: {"shop.example.com": {"kind": "custom", "targetPort": 8080}}; null takes one away.
+     */
+    domains?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Check everything and answer what would happen, without changing anything. Needs read access only.
+     */
+    dryRun?: boolean;
+    /**
+     * Another key for it: its private hostname changes, and nothing is made anew.
+     */
+    key?: string;
+    /**
+     * Says in the dashboard that this tool manages the resource, e.g. terraform.
+     */
+    managedBy?: string;
+    /**
+     * Revision message.
+     */
+    message?: string;
+    /**
+     * A merge patch over the resource as GET answers it. A variable set to {"value": "…", "secret": null} keeps its scope.
+     */
+    resource?: {
+        [key: string]: unknown;
+    };
+};
+
+export type IaCResourceState = {
+    id: string;
+    /**
+     * Its private hostname without .internal.
+     */
+    key: string;
+    managed?: IaCManaged;
+    /**
+     * As in the project file. A secret is {"secret": true}: its value is never sent.
+     */
+    resource: IaCResource;
+};
+
 export type IaCSharedFile = {
     content?: string;
     encoding?: 'base64';
     fromEnv?: string;
     sealed?: boolean;
     template?: boolean;
+};
+
+export type IaCSharedVariableInput = {
+    /**
+     * Deploy what reads it. Needs the deploy permission.
+     */
+    deploy?: boolean;
+    /**
+     * Check everything without changing anything. Needs read access only.
+     */
+    dryRun?: boolean;
+    managedBy?: string;
+    message?: string;
+    scope?: 'build' | 'run' | '';
+    secret?: boolean;
+    /**
+     * The value; may hold ${{ service.VAR }} references. With secret it is encrypted and never sent back; empty with secret keeps the stored one.
+     */
+    value?: string;
 };
 
 export type IaCVolumeGroup = {
@@ -11196,6 +11371,10 @@ export type MaintenanceView = {
      */
     teamDefaultFrom: string;
     updatedAt?: string;
+};
+
+export type ManagedOutBody = {
+    items: Array<IaCManagedResource>;
 };
 
 export type ManifestOutBody = {
@@ -22585,6 +22764,76 @@ export type GatesViewWritable = {
     workspaceWindows: Array<GateWindowWritable> | null;
 };
 
+export type IaCResourceInputWritable = {
+    /**
+     * Deploy what changed. Needs the deploy permission.
+     */
+    deploy?: boolean;
+    /**
+     * Check everything and answer what would happen, without changing anything. Needs read access only.
+     */
+    dryRun?: boolean;
+    /**
+     * Says in the dashboard that this tool manages the resource, e.g. terraform.
+     */
+    managedBy?: string;
+    /**
+     * Revision message.
+     */
+    message?: string;
+    /**
+     * The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default.
+     */
+    resource: IaCResource;
+    /**
+     * Secret values by variable name: encrypted, and never sent back. A secret variable that is not here keeps the value it has.
+     */
+    secrets?: {
+        [key: string]: string;
+    };
+};
+
+export type IaCResourcePatchWritable = {
+    /**
+     * Deploy what changed. Needs the deploy permission.
+     */
+    deploy?: boolean;
+    /**
+     * Web domains by host, set without touching the others: {"shop.example.com": {"kind": "custom", "targetPort": 8080}}; null takes one away.
+     */
+    domains?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Check everything and answer what would happen, without changing anything. Needs read access only.
+     */
+    dryRun?: boolean;
+    /**
+     * Another key for it: its private hostname changes, and nothing is made anew.
+     */
+    key?: string;
+    /**
+     * Says in the dashboard that this tool manages the resource, e.g. terraform.
+     */
+    managedBy?: string;
+    /**
+     * Revision message.
+     */
+    message?: string;
+    /**
+     * A merge patch over the resource as GET answers it. A variable set to {"value": "…", "secret": null} keeps its scope.
+     */
+    resource?: {
+        [key: string]: unknown;
+    };
+    /**
+     * Secret values by variable name: encrypted, and never sent back. Other secrets keep the value they have.
+     */
+    secrets?: {
+        [key: string]: string;
+    };
+};
+
 export type ImportInputWritable = {
     caprover?: CapRoverInput;
     from: 'railway' | 'heroku' | 'caprover';
@@ -31485,6 +31734,431 @@ export type RestoreHistoryResponses = {
 
 export type RestoreHistoryResponse = RestoreHistoryResponses[keyof RestoreHistoryResponses];
 
+export type IacListManagedData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/managed';
+};
+
+export type IacListManagedErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type IacListManagedError = IacListManagedErrors[keyof IacListManagedErrors];
+
+export type IacListManagedResponses = {
+    /**
+     * OK
+     */
+    200: ManagedOutBody;
+};
+
+export type IacListManagedResponse = IacListManagedResponses[keyof IacListManagedResponses];
+
+export type IacForgetManagedData = {
+    body?: never;
+    path: {
+        id: string;
+        resourceId: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/managed/{resourceId}';
+};
+
+export type IacForgetManagedErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type IacForgetManagedError = IacForgetManagedErrors[keyof IacForgetManagedErrors];
+
+export type IacForgetManagedResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type IacForgetManagedResponse = IacForgetManagedResponses[keyof IacForgetManagedResponses];
+
+export type IacListResourcesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/resources';
+};
+
+export type IacListResourcesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type IacListResourcesError = IacListResourcesErrors[keyof IacListResourcesErrors];
+
+export type IacListResourcesResponses = {
+    /**
+     * OK
+     */
+    200: IaCEnvironment;
+};
+
+export type IacListResourcesResponse = IacListResourcesResponses[keyof IacListResourcesResponses];
+
+export type IacDeleteResourceData = {
+    body?: never;
+    path: {
+        id: string;
+        key: string;
+    };
+    query?: {
+        /**
+         * Required: deleting a resource cannot be undone.
+         */
+        confirmDestructive?: boolean;
+        /**
+         * Stop what runs of it now. Needs the deploy permission.
+         */
+        deploy?: boolean;
+        dryRun?: boolean;
+        message?: string;
+    };
+    url: '/v1/environments/{id}/iac/resources/{key}';
+};
+
+export type IacDeleteResourceErrors = {
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Precondition Failed
+     */
+    412: Problem;
+    /**
+     * Unprocessable Entity
+     */
+    422: Problem;
+    /**
+     * Precondition Required
+     */
+    428: Problem;
+    /**
+     * Internal Server Error
+     */
+    500: Problem;
+};
+
+export type IacDeleteResourceError = IacDeleteResourceErrors[keyof IacDeleteResourceErrors];
+
+export type IacDeleteResourceResponses = {
+    /**
+     * OK
+     */
+    200: IaCOneResult;
+};
+
+export type IacDeleteResourceResponse = IacDeleteResourceResponses[keyof IacDeleteResourceResponses];
+
+export type IacGetResourceData = {
+    body?: never;
+    path: {
+        id: string;
+        /**
+         * The resource's key: its private hostname without .internal.
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/resources/{key}';
+};
+
+export type IacGetResourceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type IacGetResourceError = IacGetResourceErrors[keyof IacGetResourceErrors];
+
+export type IacGetResourceResponses = {
+    /**
+     * OK
+     */
+    200: IaCResourceState;
+};
+
+export type IacGetResourceResponse = IacGetResourceResponses[keyof IacGetResourceResponses];
+
+export type IacPatchResourceData = {
+    body: IaCResourcePatchWritable;
+    path: {
+        id: string;
+        key: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/resources/{key}';
+};
+
+export type IacPatchResourceErrors = {
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Precondition Failed
+     */
+    412: Problem;
+    /**
+     * Unprocessable Entity
+     */
+    422: Problem;
+    /**
+     * Precondition Required
+     */
+    428: Problem;
+    /**
+     * Internal Server Error
+     */
+    500: Problem;
+};
+
+export type IacPatchResourceError = IacPatchResourceErrors[keyof IacPatchResourceErrors];
+
+export type IacPatchResourceResponses = {
+    /**
+     * OK
+     */
+    200: IaCOneResult;
+};
+
+export type IacPatchResourceResponse = IacPatchResourceResponses[keyof IacPatchResourceResponses];
+
+export type IacPutResourceData = {
+    body: IaCResourceInputWritable;
+    headers?: {
+        /**
+         * "*": create only. Answers 409 already_exists when the key is taken.
+         */
+        'If-None-Match'?: '*' | '';
+    };
+    path: {
+        id: string;
+        /**
+         * The resource's key: its private hostname without .internal.
+         */
+        key: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/resources/{key}';
+};
+
+export type IacPutResourceErrors = {
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Precondition Failed
+     */
+    412: Problem;
+    /**
+     * Unprocessable Entity
+     */
+    422: Problem;
+    /**
+     * Precondition Required
+     */
+    428: Problem;
+    /**
+     * Internal Server Error
+     */
+    500: Problem;
+};
+
+export type IacPutResourceError = IacPutResourceErrors[keyof IacPutResourceErrors];
+
+export type IacPutResourceResponses = {
+    /**
+     * OK
+     */
+    200: IaCOneResult;
+};
+
+export type IacPutResourceResponse = IacPutResourceResponses[keyof IacPutResourceResponses];
+
+export type IacDeleteSharedVariableData = {
+    body?: never;
+    path: {
+        id: string;
+        name: string;
+    };
+    query?: {
+        /**
+         * Deploy what read it.
+         */
+        deploy?: boolean;
+        dryRun?: boolean;
+        message?: string;
+    };
+    url: '/v1/environments/{id}/iac/shared-variables/{name}';
+};
+
+export type IacDeleteSharedVariableErrors = {
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Precondition Failed
+     */
+    412: Problem;
+    /**
+     * Unprocessable Entity
+     */
+    422: Problem;
+    /**
+     * Precondition Required
+     */
+    428: Problem;
+    /**
+     * Internal Server Error
+     */
+    500: Problem;
+};
+
+export type IacDeleteSharedVariableError = IacDeleteSharedVariableErrors[keyof IacDeleteSharedVariableErrors];
+
+export type IacDeleteSharedVariableResponses = {
+    /**
+     * OK
+     */
+    200: IaCOneResult;
+};
+
+export type IacDeleteSharedVariableResponse = IacDeleteSharedVariableResponses[keyof IacDeleteSharedVariableResponses];
+
+export type IacGetSharedVariableData = {
+    body?: never;
+    path: {
+        id: string;
+        name: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/shared-variables/{name}';
+};
+
+export type IacGetSharedVariableErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type IacGetSharedVariableError = IacGetSharedVariableErrors[keyof IacGetSharedVariableErrors];
+
+export type IacGetSharedVariableResponses = {
+    /**
+     * OK
+     */
+    200: string | {
+        fromEnv?: string;
+        scope?: 'build' | 'run';
+        secret?: boolean;
+        value?: string;
+    };
+};
+
+export type IacGetSharedVariableResponse = IacGetSharedVariableResponses[keyof IacGetSharedVariableResponses];
+
+export type IacPutSharedVariableData = {
+    body: IaCSharedVariableInput;
+    headers?: {
+        /**
+         * "*": create only.
+         */
+        'If-None-Match'?: '*' | '';
+    };
+    path: {
+        id: string;
+        name: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/iac/shared-variables/{name}';
+};
+
+export type IacPutSharedVariableErrors = {
+    /**
+     * Not Found
+     */
+    404: Problem;
+    /**
+     * Conflict
+     */
+    409: Problem;
+    /**
+     * Precondition Failed
+     */
+    412: Problem;
+    /**
+     * Unprocessable Entity
+     */
+    422: Problem;
+    /**
+     * Precondition Required
+     */
+    428: Problem;
+    /**
+     * Internal Server Error
+     */
+    500: Problem;
+};
+
+export type IacPutSharedVariableError = IacPutSharedVariableErrors[keyof IacPutSharedVariableErrors];
+
+export type IacPutSharedVariableResponses = {
+    /**
+     * OK
+     */
+    200: IaCOneResult;
+};
+
+export type IacPutSharedVariableResponse = IacPutSharedVariableResponses[keyof IacPutSharedVariableResponses];
+
 export type PreviewImportData = {
     body: ImportInputWritable;
     path: {
@@ -38206,7 +38880,10 @@ export type IacPullData = {
          * Environments to export, by name (repeat or comma-separate). Default: all you can read.
          */
         environment?: Array<string> | null;
-        format?: 'yaml' | 'json';
+        /**
+         * terraform: a configuration for the Terraform and OpenTofu provider, with import blocks.
+         */
+        format?: 'yaml' | 'json' | 'terraform';
     };
     url: '/v1/projects/{id}/iac/pull';
 };

@@ -37,3 +37,32 @@ When kild pull exports several environments, this one becomes the file's base an
 | Scopes | instance, workspace, project |
 | Environment | `KILD_IAC_PULL_BASE_ENVIRONMENT` |
 
+### `iac.resource.retries`
+
+**Retries when resources change at once** · _advanced_
+
+Terraform changes many resources of an environment at the same time. A change that finds the environment changed meanwhile is made again on the newest revision, this many times, before it answers that the environment is busy.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_IAC_RESOURCE_RETRIES` |
+
+### `iac.resource.retry_wait`
+
+**Wait before such a retry** · _advanced_
+
+The first wait; it grows with each retry, and a random part keeps the changes from meeting again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `50` |
+| Unit | ms |
+| Range | 1 – 5000 |
+| Scopes | instance |
+| Environment | `KILD_IAC_RESOURCE_RETRY_WAIT` |
+

@@ -1,0 +1,1608 @@
+{
+ "bucket": {
+  "properties": {
+   "cors": {
+    "description": "Which web origins may call the bucket from a browser, as S3's CORSConfiguration; first match wins. Empty: setting s3.gateway.cors.origins applies.",
+    "items": {
+     "type": "object"
+    },
+    "title": "CORS rules",
+    "type": "array"
+   },
+   "maxBytes": {
+    "default": 0,
+    "description": "Uploads past this are refused. 0: no limit of its own (s3.buckets.default_max_bytes and quotas still apply).",
+    "maximum": 1125899906842624,
+    "minimum": 0,
+    "title": "Max size",
+    "type": "integer"
+   },
+   "publicList": {
+    "default": false,
+    "description": "With Public read, anyone can also list the keys (ListObjects). Off: only someone who knows a key can fetch it.",
+    "title": "Public listing",
+    "type": "boolean"
+   },
+   "publicPrefixes": {
+    "description": "With Public read, only keys under these prefixes are public (e.g. assets/). Empty: the whole bucket.",
+    "items": {
+     "maxLength": 1024,
+     "minLength": 1,
+     "type": "string"
+    },
+    "title": "Public folders",
+    "type": "array"
+   },
+   "publicRead": {
+    "default": false,
+    "description": "Anyone with an object's URL can download it, without a key. Listing and writing still need a key.",
+    "title": "Public read",
+    "type": "boolean"
+   }
+  },
+  "type": "object"
+ },
+ "cron": "service",
+ "database": {
+  "properties": {
+   "backups": {
+    "default": "daily",
+    "enum": [
+     "off",
+     "daily",
+     "hourly"
+    ],
+    "title": "Backups",
+    "type": "string"
+   },
+   "cpuLimit": {
+    "default": 1,
+    "maximum": 32,
+    "minimum": 0.25,
+    "multipleOf": 0.25,
+    "title": "CPU limit",
+    "type": "number"
+   },
+   "healthcheckCommand": {
+    "default": "",
+    "title": "Ready check",
+    "type": "string"
+   },
+   "imageUpdateBefore": {
+    "default": "default",
+    "enum": [
+     "default",
+     "none",
+     "snapshot",
+     "backup",
+     "both"
+    ],
+    "title": "Before updating",
+    "type": "string"
+   },
+   "imageUpdatePattern": {
+    "maxLength": 500,
+    "title": "Tag pattern",
+    "type": "string"
+   },
+   "imageUpdateRestore": {
+    "default": false,
+    "description": "On failure, also restore what was saved before updating: backups restore through the backup pipeline (you swap them in); snapshots wait for you on the Updates screen.",
+    "title": "Also restore the data",
+    "type": "boolean"
+   },
+   "imageUpdateRollback": {
+    "default": true,
+    "description": "If the new version crashes during the soak time, redeploy the previous one and skip that version.",
+    "title": "Roll back on failure",
+    "type": "boolean"
+   },
+   "imageUpdateSchedule": {
+    "description": "When to check (UTC). Empty: every autoupdate.interval (6 h).",
+    "title": "Check schedule",
+    "type": "string"
+   },
+   "imageUpdateSkip": {
+    "maxLength": 2000,
+    "title": "Skip versions",
+    "type": "string"
+   },
+   "imageUpdateSoak": {
+    "default": 300,
+    "description": "How long a new version must stay healthy before the update counts. 0: autoupdate.soak.",
+    "maximum": 86400,
+    "minimum": 0,
+    "title": "Soak time",
+    "type": "integer"
+   },
+   "imageUpdateSource": {
+    "default": "image",
+    "enum": [
+     "image",
+     "template"
+    ],
+    "title": "Source",
+    "type": "string"
+   },
+   "imageUpdateTrack": {
+    "default": "default",
+    "enum": [
+     "default",
+     "digest",
+     "patch",
+     "minor",
+     "major",
+     "pattern"
+    ],
+    "title": "Track",
+    "type": "string"
+   },
+   "imageUpdateWindow": {
+    "description": "When the window opens (UTC). Automatic updates deploy only inside it. Empty: the project default (autoupdate.default.window), else any time.",
+    "title": "Maintenance window",
+    "type": "string"
+   },
+   "imageUpdateWindowLength": {
+    "maximum": 10080,
+    "minimum": 0,
+    "title": "Window length",
+    "type": "integer"
+   },
+   "imageUpdates": {
+    "default": "default",
+    "enum": [
+     "default",
+     "off",
+     "notify",
+     "stage",
+     "auto"
+    ],
+    "title": "Updates",
+    "type": "string"
+   },
+   "maxConnections": {
+    "default": 100,
+    "maximum": 1000,
+    "minimum": 10,
+    "title": "Max connections",
+    "type": "integer"
+   },
+   "memoryKillAt": {
+    "pattern": "^\\s*(\\+\\d+(\\.\\d+)?%|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)\\s*$",
+    "title": "Kill at",
+    "type": "string"
+   },
+   "memoryKillThreshold": {
+    "default": false,
+    "description": "Hold the service to its memory limit by slowing it down instead of killing it; kill it only past a higher kill line. Needs cgroup v2 (not Docker).",
+    "title": "OOM kill threshold",
+    "type": "boolean"
+   },
+   "memoryLimit": {
+    "default": 536870912,
+    "maximum": 17179869184,
+    "minimum": 67108864,
+    "title": "Memory limit",
+    "type": "integer"
+   },
+   "memoryPriority": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "critical",
+     "normal",
+     "low"
+    ],
+    "title": "Memory priority",
+    "type": "string"
+   },
+   "memorySizeRuntimes": {
+    "default": true,
+    "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
+    "title": "Size runtimes to the limit",
+    "type": "boolean"
+   },
+   "simulateBuildFailure": {
+    "default": false,
+    "description": "Fake backend only: deployments fail during the image pull; the running one keeps serving.",
+    "title": "Simulate a failed deploy",
+    "type": "boolean"
+   },
+   "simulateCrash": {
+    "default": false,
+    "description": "Fake backend only: the next deployment crashes after starting.",
+    "title": "Simulate a crash",
+    "type": "boolean"
+   },
+   "superuserSetup": {
+    "description": "Where the first admin's setup link or login comes from: the service's variables, the first matching log line, or a command run when you click Run. Shown on the service's Deployments tab.",
+    "properties": {
+     "from": {
+      "items": {
+       "properties": {
+        "command": {
+         "properties": {
+          "group": {
+           "type": [
+            "integer",
+            "string"
+           ]
+          },
+          "regex": {
+           "maxLength": 1000,
+           "type": "string"
+          },
+          "rewrite": {
+           "enum": [
+            "",
+            "public"
+           ],
+           "type": "string"
+          },
+          "run": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "title": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "env": {
+         "properties": {
+          "password": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          },
+          "user": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "logs": {
+         "properties": {
+          "group": {
+           "type": [
+            "integer",
+            "string"
+           ]
+          },
+          "regex": {
+           "maxLength": 1000,
+           "type": "string"
+          },
+          "rewrite": {
+           "enum": [
+            "",
+            "public"
+           ],
+           "type": "string"
+          },
+          "stream": {
+           "enum": [
+            "",
+            "runtime",
+            "build"
+           ],
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "value": {
+         "properties": {
+          "password": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          },
+          "user": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      },
+      "maxItems": 8,
+      "type": "array"
+     },
+     "hint": {
+      "maxLength": 500,
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "url",
+       "credentials"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "maxLength": 500,
+      "type": "string"
+     }
+    },
+    "title": "Superuser setup",
+    "type": "object"
+   }
+  },
+  "type": "object"
+ },
+ "function": "service",
+ "kv": {
+  "properties": {
+   "compat": {
+    "additionalProperties": false,
+    "description": "Lets Redis clients use this store.",
+    "properties": {
+     "addresses": {
+      "description": "The only addresses let in from outside: 203.0.113.7 or 203.0.113.0/24. Empty: any address with a key.",
+      "items": {
+       "maxLength": 64,
+       "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Allowed addresses",
+      "type": "array"
+     },
+     "enabled": {
+      "default": false,
+      "description": "Clients of the environment may connect with the connection string. Off: open connections close.",
+      "title": "On",
+      "type": "boolean"
+     },
+     "public": {
+      "default": false,
+      "description": "Also over TLS from the internet, with a key.",
+      "title": "Reachable from outside",
+      "type": "boolean"
+     }
+    },
+    "title": "Connection string",
+    "type": "object"
+   },
+   "defaultTtl": {
+    "default": 0,
+    "description": "A key written without a ttl expires after this. 0: keys never expire unless a write says so.",
+    "maximum": 315360000000,
+    "minimum": 0,
+    "title": "Default expiry",
+    "type": "integer"
+   },
+   "tokenGeneration": {
+    "default": 0,
+    "description": "Bumped by Rotate tokens: tokens of an older generation are refused.",
+    "minimum": 0,
+    "title": "Token generation",
+    "type": "integer"
+   },
+   "valueMaxBytes": {
+    "default": 0,
+    "description": "Bigger values are refused (413). 0: kv.value.max_bytes (1 MiB).",
+    "maximum": 67108864,
+    "minimum": 0,
+    "title": "Largest value",
+    "type": "integer"
+   }
+  },
+  "type": "object"
+ },
+ "queue": {
+  "properties": {
+   "compat": {
+    "additionalProperties": false,
+    "description": "Lets SQS clients (AWS SDKs, Celery) use this queue.",
+    "properties": {
+     "addresses": {
+      "description": "The only addresses let in from outside: 203.0.113.7 or 203.0.113.0/24. Empty: any address with a key.",
+      "items": {
+       "maxLength": 64,
+       "type": "string"
+      },
+      "maxItems": 100,
+      "title": "Allowed addresses",
+      "type": "array"
+     },
+     "enabled": {
+      "default": false,
+      "description": "Clients of the environment may connect with the connection string. Off: open connections close.",
+      "title": "On",
+      "type": "boolean"
+     },
+     "fifo": {
+      "default": false,
+      "description": "Answer as an SQS FIFO queue: the name ends in .fifo and every message needs a MessageGroupId.",
+      "title": "FIFO",
+      "type": "boolean"
+     },
+     "public": {
+      "default": false,
+      "description": "Also over TLS from the internet, with a key.",
+      "title": "Reachable from outside",
+      "type": "boolean"
+     }
+    },
+    "title": "Connection string",
+    "type": "object"
+   },
+   "dedupWindow": {
+    "default": 0,
+    "description": "A message whose deduplication id was seen within this is not stored again. 0: queue.dedup.window.",
+    "maximum": 604800000,
+    "minimum": 0,
+    "title": "Deduplication window",
+    "type": "integer"
+   },
+   "delay": {
+    "default": 0,
+    "description": "Every message waits this long before its first delivery, unless it sets its own.",
+    "maximum": 86400000,
+    "minimum": 0,
+    "title": "Delivery delay",
+    "type": "integer"
+   },
+   "maxAttempts": {
+    "default": 0,
+    "description": "Deliveries before a message moves to the dead letters. 0: queue.default.max_attempts.",
+    "maximum": 1000,
+    "minimum": 0,
+    "title": "Delivery attempts",
+    "type": "integer"
+   },
+   "maxBytes": {
+    "default": 0,
+    "description": "Bigger messages are refused (400). 0: queue.message.max_bytes.",
+    "maximum": 16777216,
+    "minimum": 0,
+    "title": "Largest message",
+    "type": "integer"
+   },
+   "push": {
+    "description": "Services or functions Kild delivers messages to. A sleeping service is woken first; a deleted one pauses delivery and says so here.",
+    "items": {
+     "properties": {
+      "concurrency": {
+       "default": 1,
+       "maximum": 1000,
+       "minimum": 1,
+       "title": "Concurrency",
+       "type": "integer"
+      },
+      "path": {
+       "default": "/",
+       "maxLength": 1024,
+       "title": "Path",
+       "type": "string"
+      },
+      "port": {
+       "default": 0,
+       "description": "0: the service's HTTP port.",
+       "maximum": 65535,
+       "minimum": 0,
+       "title": "Port",
+       "type": "integer"
+      },
+      "rate": {
+       "default": 0,
+       "description": "Most messages a second; 0: no limit.",
+       "maximum": 100000,
+       "minimum": 0,
+       "title": "Rate",
+       "type": "number"
+      },
+      "target": {
+       "description": "A service or function of this environment (its id).",
+       "title": "Target",
+       "type": "string"
+      }
+     },
+     "required": [
+      "target"
+     ],
+     "type": "object"
+    },
+    "maxItems": 16,
+    "title": "Push targets",
+    "type": "array"
+   },
+   "retry": {
+    "description": "After a failed delivery: wait base, doubling each attempt, at most max. 0: queue.retry.base and queue.retry.max.",
+    "properties": {
+     "base": {
+      "default": 0,
+      "maximum": 3600000,
+      "minimum": 0,
+      "title": "Base",
+      "type": "integer"
+     },
+     "max": {
+      "default": 0,
+      "maximum": 86400000,
+      "minimum": 0,
+      "title": "Max",
+      "type": "integer"
+     }
+    },
+    "title": "Retry backoff",
+    "type": "object"
+   },
+   "tokenGeneration": {
+    "default": 0,
+    "description": "Bumped by Rotate tokens: tokens of an older generation are refused.",
+    "minimum": 0,
+    "title": "Token generation",
+    "type": "integer"
+   },
+   "visibility": {
+    "default": 0,
+    "description": "How long a pulled message stays hidden. Not acknowledged by then, it is delivered again. 0: queue.default.visibility_timeout.",
+    "maximum": 43200000,
+    "minimum": 0,
+    "title": "Visibility timeout",
+    "type": "integer"
+   }
+  },
+  "type": "object"
+ },
+ "sandbox": "service",
+ "service": {
+  "properties": {
+   "analytics": {
+    "description": "Which requests count in analytics: presets that keep known bots out, an exclude list and an always-count list (D38).",
+    "properties": {
+     "alwaysCount": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "count": {
+      "enum": [
+       "all-except-excluded",
+       "only-allowlisted"
+      ],
+      "type": "string"
+     },
+     "exclude": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "off": {
+      "type": "boolean"
+     },
+     "presets": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "title": "Analytics",
+    "type": "object"
+   },
+   "architecture": {
+    "default": "default",
+    "enum": [
+     "default",
+     "amd64",
+     "arm64",
+     "riscv64"
+    ],
+    "title": "Architecture",
+    "type": "string"
+   },
+   "autoDeploy": {
+    "default": true,
+    "description": "Deploy automatically when the branch gets a push.",
+    "title": "Deploy on push",
+    "type": "boolean"
+   },
+   "branch": {
+    "description": "Pushes to this branch deploy to this environment. Empty: the repository's default branch (its HEAD).",
+    "title": "Branch",
+    "type": "string"
+   },
+   "builder": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "dockerfile",
+     "buildpacks",
+     "static",
+     "actions",
+     "gitlab",
+     "forgejo",
+     "nixpacks"
+    ],
+    "title": "Builder",
+    "type": "string"
+   },
+   "capture": {
+    "description": "Paths whose requests are recorded on the Webhooks tab (D210). The request still reaches the service untouched.",
+    "items": {
+     "properties": {
+      "keepAge": {
+       "maximum": 31536000000,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "keepCount": {
+       "maximum": 1000000,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "path": {
+       "maxLength": 512,
+       "minLength": 1,
+       "pattern": "^/[^?#\\s]*$",
+       "type": "string"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "type": "object"
+    },
+    "maxItems": 100,
+    "title": "Webhook capture",
+    "type": "array"
+   },
+   "ciCheckNames": {
+    "description": "Check run or status names, exactly as GitHub shows them. Failed checks skip the push; skipped or neutral ones never block.",
+    "items": {
+     "type": "string"
+    },
+    "title": "Check names",
+    "type": "array"
+   },
+   "ciChecks": {
+    "default": "all",
+    "enum": [
+     "all",
+     "actions",
+     "named"
+    ],
+    "title": "Checks to wait for",
+    "type": "string"
+   },
+   "cpuLimit": {
+    "default": 2,
+    "maximum": 32,
+    "minimum": 0.25,
+    "multipleOf": 0.25,
+    "title": "CPU limit",
+    "type": "number"
+   },
+   "cronOverlap": {
+    "default": "skip",
+    "enum": [
+     "skip",
+     "allow",
+     "replace"
+    ],
+    "title": "When a run is still going",
+    "type": "string"
+   },
+   "cronSchedule": {
+    "description": "Empty keeps it always on. Times are UTC.",
+    "title": "Cron schedule",
+    "type": "string"
+   },
+   "cronTimeout": {
+    "maximum": 604800,
+    "minimum": 1,
+    "title": "Run timeout",
+    "type": "integer"
+   },
+   "dockerfileInline": {
+    "default": "",
+    "title": "Inline Dockerfile",
+    "type": "string"
+   },
+   "dockerfilePath": {
+    "default": "Dockerfile",
+    "description": "Relative to the root directory.",
+    "title": "Dockerfile path",
+    "type": "string"
+   },
+   "domains": {
+    "items": {
+     "properties": {
+      "exposure": {
+       "description": "Tunnel domains (D88): the exposure instance (n/cf or n/ts) that publishes host, with no public port.",
+       "type": "string"
+      },
+      "host": {
+       "type": "string"
+      },
+      "kind": {
+       "enum": [
+        "generated",
+        "custom",
+        "tcp",
+        "udp",
+        "tunnel"
+       ],
+       "type": "string"
+      },
+      "port": {
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "proxyProtocol": {
+       "description": "TCP ports: each connection reaches the app with a PROXY protocol v2 header carrying the client's address (D98). The app must expect it (Minecraft via Velocity/BungeeCord or a proxy-protocol plugin, nginx `proxy_protocol`, HAProxy `accept-proxy`).",
+       "type": "boolean"
+      },
+      "publicPort": {
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "targetPort": {
+       "description": "Generated and custom domains: the port inside the service this domain reaches. 0 or absent: the service's PORT (D73).",
+       "maximum": 65535,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "via": {
+       "description": "Generated domains (D126): the publisher the name was made for: router, or an n/cf or n/ts instance id. Staged with no host, the name is made under that publisher's base (default net.publish.via). Where it is served follows from the host: names one label under an n/cf's wildcard or an n/ts's tailnet go through it.",
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "title": "Public domains",
+    "type": "array"
+   },
+   "drainingSeconds": {
+    "default": 10,
+    "maximum": 3600,
+    "minimum": 0,
+    "title": "Draining",
+    "type": "integer"
+   },
+   "egressAllow": {
+    "description": "Names (api.stripe.com, *.github.com) and address ranges (203.0.113.0/24). Under a project allow-list they can only narrow it: entries outside it are ignored.",
+    "items": {
+     "maxLength": 253,
+     "type": "string"
+    },
+    "maxItems": 256,
+    "title": "Allowed destinations",
+    "type": "array"
+   },
+   "egressLimit": {
+    "default": 0,
+    "maximum": 1250000000,
+    "minimum": 0,
+    "title": "Outbound speed",
+    "type": "integer"
+   },
+   "egressMode": {
+    "default": "inherit",
+    "enum": [
+     "inherit",
+     "open",
+     "allowlist"
+    ],
+    "title": "Outbound connections",
+    "type": "string"
+   },
+   "ghArgs": {
+    "description": "Passed to the executable.",
+    "title": "Arguments",
+    "type": "string"
+   },
+   "ghArtifact": {
+    "description": "Name of the uploaded artifact; {arch} becomes amd64 or arm64. Empty: the run's only artifact.",
+    "title": "Artifact",
+    "type": "string"
+   },
+   "ghBaseImage": {
+    "description": "Empty: picked from the executable (static: distroless, glibc: Debian slim, musl: Alpine).",
+    "title": "Base image",
+    "type": "string"
+   },
+   "ghExecutable": {
+    "description": "Path of the program inside the artifact.",
+    "title": "Executable",
+    "type": "string"
+   },
+   "ghWorkflow": {
+    "description": "Workflow file or name whose run uploads the artifact. A failed run skips the deploy.",
+    "title": "Workflow",
+    "type": "string"
+   },
+   "glJob": {
+    "description": "The CI job whose artifacts hold the app; {arch} becomes amd64 or arm64. A failed pipeline skips the deploy.",
+    "title": "Job",
+    "type": "string"
+   },
+   "healthcheckCommand": {
+    "default": "",
+    "title": "Health check command",
+    "type": "string"
+   },
+   "healthcheckPath": {
+    "default": "",
+    "examples": [
+     "/health",
+     "/healthz",
+     "/api/health",
+     "/ready",
+     "/readyz",
+     "/livez",
+     "/status",
+     "/ping",
+     "/"
+    ],
+    "pattern": "^(/.*)?$",
+    "title": "Health check path",
+    "type": "string"
+   },
+   "healthcheckTimeout": {
+    "default": 300,
+    "maximum": 3600,
+    "minimum": 1,
+    "title": "Health check timeout",
+    "type": "integer"
+   },
+   "image": {
+    "description": "Any registry: Docker Hub, ghcr.io, your own. Pinned tags deploy the same image every time.",
+    "title": "Image",
+    "type": "string"
+   },
+   "imageUpdateBefore": {
+    "default": "default",
+    "enum": [
+     "default",
+     "none",
+     "snapshot",
+     "backup",
+     "both"
+    ],
+    "title": "Before updating",
+    "type": "string"
+   },
+   "imageUpdatePattern": {
+    "maxLength": 500,
+    "title": "Tag pattern",
+    "type": "string"
+   },
+   "imageUpdateRestore": {
+    "default": false,
+    "description": "On failure, also restore what was saved before updating: backups restore through the backup pipeline (you swap them in); snapshots wait for you on the Updates screen.",
+    "title": "Also restore the data",
+    "type": "boolean"
+   },
+   "imageUpdateRollback": {
+    "default": true,
+    "description": "If the new version crashes during the soak time, redeploy the previous one and skip that version.",
+    "title": "Roll back on failure",
+    "type": "boolean"
+   },
+   "imageUpdateSchedule": {
+    "description": "When to check (UTC). Empty: every autoupdate.interval (6 h).",
+    "title": "Check schedule",
+    "type": "string"
+   },
+   "imageUpdateSkip": {
+    "maxLength": 2000,
+    "title": "Skip versions",
+    "type": "string"
+   },
+   "imageUpdateSoak": {
+    "default": 300,
+    "description": "How long a new version must stay healthy before the update counts. 0: autoupdate.soak.",
+    "maximum": 86400,
+    "minimum": 0,
+    "title": "Soak time",
+    "type": "integer"
+   },
+   "imageUpdateSource": {
+    "default": "image",
+    "enum": [
+     "image",
+     "template"
+    ],
+    "title": "Source",
+    "type": "string"
+   },
+   "imageUpdateTrack": {
+    "default": "default",
+    "enum": [
+     "default",
+     "digest",
+     "patch",
+     "minor",
+     "major",
+     "pattern"
+    ],
+    "title": "Track",
+    "type": "string"
+   },
+   "imageUpdateWindow": {
+    "description": "When the window opens (UTC). Automatic updates deploy only inside it. Empty: the project default (autoupdate.default.window), else any time.",
+    "title": "Maintenance window",
+    "type": "string"
+   },
+   "imageUpdateWindowLength": {
+    "maximum": 10080,
+    "minimum": 0,
+    "title": "Window length",
+    "type": "integer"
+   },
+   "imageUpdates": {
+    "default": "default",
+    "enum": [
+     "default",
+     "off",
+     "notify",
+     "stage",
+     "auto"
+    ],
+    "title": "Updates",
+    "type": "string"
+   },
+   "ingressLimit": {
+    "default": 0,
+    "maximum": 1250000000,
+    "minimum": 0,
+    "title": "Inbound speed",
+    "type": "integer"
+   },
+   "livenessChecks": {
+    "default": false,
+    "description": "Keep calling the health check while it runs, and restart it when it stops answering.",
+    "title": "Liveness checks",
+    "type": "boolean"
+   },
+   "livenessInterval": {
+    "default": 30,
+    "maximum": 3600,
+    "minimum": 5,
+    "title": "Check every",
+    "type": "integer"
+   },
+   "livenessThreshold": {
+    "default": 3,
+    "maximum": 10,
+    "minimum": 1,
+    "title": "Failures before a restart",
+    "type": "integer"
+   },
+   "memoryKillAt": {
+    "pattern": "^\\s*(\\+\\d+(\\.\\d+)?%|\\d+(\\.\\d+)?\\s*([KkMmGgTt](i?[Bb])?|[Bb])?)\\s*$",
+    "title": "Kill at",
+    "type": "string"
+   },
+   "memoryKillThreshold": {
+    "default": false,
+    "description": "Hold the service to its memory limit by slowing it down instead of killing it; kill it only past a higher kill line. Needs cgroup v2 (not Docker).",
+    "title": "OOM kill threshold",
+    "type": "boolean"
+   },
+   "memoryLimit": {
+    "default": 1073741824,
+    "maximum": 17179869184,
+    "minimum": 67108864,
+    "title": "Memory limit",
+    "type": "integer"
+   },
+   "memoryPriority": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "critical",
+     "normal",
+     "low"
+    ],
+    "title": "Memory priority",
+    "type": "string"
+   },
+   "memorySizeRuntimes": {
+    "default": true,
+    "description": "Set GOMEMLIMIT, NODE_OPTIONS, JAVA_TOOL_OPTIONS and DOTNET_GCHeapHardLimit from the limit, so Go, Node, Java and .NET plan for it and not the kill line. Variables you set win.",
+    "title": "Size runtimes to the limit",
+    "type": "boolean"
+   },
+   "placement": {
+    "additionalProperties": false,
+    "description": "With more than one node: how many replicas in which region, or only on some nodes. Left out: anywhere, on different nodes first.",
+    "properties": {
+     "nodes": {
+      "description": "Only on these nodes, by name or id. server is the server's own machine.",
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     "regions": {
+      "additionalProperties": {
+       "maximum": 10,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "description": "Region to replicas, such as {\"eu-west\": 2, \"us-east\": 1}. Counts instead of replicas.",
+      "type": "object"
+     },
+     "spread": {
+      "description": "Empty: placement.strategy.",
+      "enum": [
+       "spread",
+       "pack",
+       ""
+      ],
+      "type": "string"
+     }
+    },
+    "title": "Where it runs",
+    "type": "object"
+   },
+   "preDeployCommand": {
+    "default": "",
+    "title": "Pre-deploy command",
+    "type": "string"
+   },
+   "preDeployTimeout": {
+    "maximum": 86400,
+    "minimum": 1,
+    "title": "Pre-deploy timeout",
+    "type": "integer"
+   },
+   "quotaAction": {
+    "default": "notify",
+    "enum": [
+     "throttle",
+     "block",
+     "notify"
+    ],
+    "title": "When it runs out",
+    "type": "string"
+   },
+   "quotaInbound": {
+    "default": 100000000000,
+    "maximum": 10000000000000,
+    "minimum": 0,
+    "title": "Inbound allowance",
+    "type": "integer"
+   },
+   "quotaOutbound": {
+    "default": 100000000000,
+    "maximum": 10000000000000,
+    "minimum": 0,
+    "title": "Outbound allowance",
+    "type": "integer"
+   },
+   "quotaPeriod": {
+    "default": "off",
+    "enum": [
+     "off",
+     "hourly",
+     "daily",
+     "weekly",
+     "monthly"
+    ],
+    "title": "Traffic quota",
+    "type": "string"
+   },
+   "release": {
+    "description": "How a new version takes traffic: rolling (all at once, once healthy), blue-green (next to the old one, then switched) or canary (a share in steps, checked against the old one).",
+    "properties": {
+     "analysis": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "blueGreen": {
+      "type": "object"
+     },
+     "header": {
+      "type": "object"
+     },
+     "onFailure": {
+      "enum": [
+       "abort",
+       "pause"
+      ],
+      "type": "string"
+     },
+     "steps": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "sticky": {
+      "type": "boolean"
+     },
+     "strategy": {
+      "default": "rolling",
+      "enum": [
+       "rolling",
+       "blue-green",
+       "canary"
+      ],
+      "type": "string"
+     }
+    },
+    "title": "Release",
+    "type": "object"
+   },
+   "replicas": {
+    "default": 1,
+    "maximum": 10,
+    "minimum": 1,
+    "title": "Replicas",
+    "type": "integer"
+   },
+   "repo": {
+    "title": "Repository",
+    "type": "string"
+   },
+   "restartMaxRetries": {
+    "default": 10,
+    "maximum": 50,
+    "minimum": 1,
+    "title": "Max restarts",
+    "type": "integer"
+   },
+   "restartPolicy": {
+    "default": "on-failure",
+    "enum": [
+     "never",
+     "on-failure",
+     "always"
+    ],
+    "title": "Restart policy",
+    "type": "string"
+   },
+   "rootDirectory": {
+    "description": "Used for build and deploy steps.",
+    "title": "Root directory",
+    "type": "string"
+   },
+   "runAsUser": {
+    "default": "",
+    "examples": [
+     "1000",
+     "1000:1000",
+     "node",
+     "app:app"
+    ],
+    "pattern": "^([A-Za-z0-9_][A-Za-z0-9_.-]{0,31}(:[A-Za-z0-9_][A-Za-z0-9_.-]{0,31})?)?$",
+    "title": "Run as user",
+    "type": "string"
+   },
+   "simulateBuildFailure": {
+    "default": false,
+    "description": "Fake backend only: deployments fail during the build (or the image pull); the running one keeps serving.",
+    "title": "Simulate a failed deploy",
+    "type": "boolean"
+   },
+   "simulateCrash": {
+    "default": false,
+    "description": "Fake backend only: the next deployment crashes after starting.",
+    "title": "Simulate a crash",
+    "type": "boolean"
+   },
+   "skipBuilds": {
+    "default": false,
+    "description": "Reuse the image when the same source was already built.",
+    "title": "Skip unchanged builds",
+    "type": "boolean"
+   },
+   "sleepAfter": {
+    "maximum": 604800,
+    "minimum": 10,
+    "title": "Sleep after",
+    "type": "integer"
+   },
+   "sleepWhenIdle": {
+    "default": false,
+    "description": "Stop after a while without traffic; wake on the next request.",
+    "title": "Sleep when idle",
+    "type": "boolean"
+   },
+   "startCommand": {
+    "default": "",
+    "title": "Start command",
+    "type": "string"
+   },
+   "staticDir": {
+    "default": "dist",
+    "description": "The folder to serve, after the build.",
+    "title": "Output directory",
+    "type": "string"
+   },
+   "stickySessions": {
+    "default": false,
+    "description": "With several replicas, keep each client on the same replica (a cookie).",
+    "title": "Sticky sessions",
+    "type": "boolean"
+   },
+   "superuserSetup": {
+    "description": "Where the first admin's setup link or login comes from: the service's variables, the first matching log line, or a command run when you click Run. Shown on the service's Deployments tab.",
+    "properties": {
+     "from": {
+      "items": {
+       "properties": {
+        "command": {
+         "properties": {
+          "group": {
+           "type": [
+            "integer",
+            "string"
+           ]
+          },
+          "regex": {
+           "maxLength": 1000,
+           "type": "string"
+          },
+          "rewrite": {
+           "enum": [
+            "",
+            "public"
+           ],
+           "type": "string"
+          },
+          "run": {
+           "items": {
+            "type": "string"
+           },
+           "type": "array"
+          },
+          "title": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "env": {
+         "properties": {
+          "password": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          },
+          "user": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "logs": {
+         "properties": {
+          "group": {
+           "type": [
+            "integer",
+            "string"
+           ]
+          },
+          "regex": {
+           "maxLength": 1000,
+           "type": "string"
+          },
+          "rewrite": {
+           "enum": [
+            "",
+            "public"
+           ],
+           "type": "string"
+          },
+          "stream": {
+           "enum": [
+            "",
+            "runtime",
+            "build"
+           ],
+           "type": "string"
+          }
+         },
+         "type": "object"
+        },
+        "value": {
+         "properties": {
+          "password": {
+           "type": "string"
+          },
+          "url": {
+           "type": "string"
+          },
+          "user": {
+           "type": "string"
+          }
+         },
+         "type": "object"
+        }
+       },
+       "type": "object"
+      },
+      "maxItems": 8,
+      "type": "array"
+     },
+     "hint": {
+      "maxLength": 500,
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "url",
+       "credentials"
+      ],
+      "type": "string"
+     },
+     "title": {
+      "maxLength": 500,
+      "type": "string"
+     }
+    },
+    "title": "Superuser setup",
+    "type": "object"
+   },
+   "teardownEnabled": {
+    "default": false,
+    "description": "Keep the old deployment serving for a while after the new one is healthy, then stop it.",
+    "title": "Drain the old deployment",
+    "type": "boolean"
+   },
+   "volumeOwner": {
+    "default": "",
+    "examples": [
+     "1000",
+     "1000:1000"
+    ],
+    "pattern": "^([0-9]{1,10}(:[0-9]{1,10})?)?$",
+    "title": "Volume owner",
+    "type": "string"
+   },
+   "waf": {
+    "description": "The OWASP Core Rule Set at the router (n/caddy, D217). Unset fields follow the waf.* settings.",
+    "properties": {
+     "enabled": {
+      "type": "boolean"
+     },
+     "exclusions": {
+      "items": {
+       "properties": {
+        "path": {
+         "maxLength": 512,
+         "type": "string"
+        },
+        "rules": {
+         "items": {
+          "type": "integer"
+         },
+         "maxItems": 500,
+         "minItems": 1,
+         "type": "array"
+        }
+       },
+       "required": [
+        "rules"
+       ],
+       "type": "object"
+      },
+      "maxItems": 10000,
+      "type": "array"
+     },
+     "mode": {
+      "enum": [
+       "detect",
+       "block"
+      ],
+      "type": "string"
+     },
+     "paranoia": {
+      "maximum": 4,
+      "minimum": 1,
+      "type": "integer"
+     },
+     "threshold": {
+      "maximum": 10000,
+      "minimum": 1,
+      "type": "integer"
+     }
+    },
+    "title": "Web application firewall",
+    "type": "object"
+   },
+   "waitForCi": {
+    "default": false,
+    "description": "Deploy a push only after its checks (GitHub Actions and others) pass.",
+    "title": "Wait for CI",
+    "type": "boolean"
+   },
+   "watchPaths": {
+    "description": "Gitignore-style patterns: a push deploys only when it changes a matching file. Empty deploys every push.",
+    "items": {
+     "type": "string"
+    },
+    "title": "Watch paths",
+    "type": "array"
+   }
+  },
+  "type": "object"
+ },
+ "static": {
+  "properties": {
+   "analytics": {
+    "description": "Which requests count in analytics: presets that keep known bots out, an exclude list and an always-count list (D38).",
+    "properties": {
+     "alwaysCount": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "count": {
+      "enum": [
+       "all-except-excluded",
+       "only-allowlisted"
+      ],
+      "type": "string"
+     },
+     "exclude": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "off": {
+      "type": "boolean"
+     },
+     "presets": {
+      "items": {
+       "type": "object"
+      },
+      "type": "array"
+     }
+    },
+    "title": "Analytics",
+    "type": "object"
+   },
+   "autoDeploy": {
+    "default": true,
+    "title": "Deploy on push",
+    "type": "boolean"
+   },
+   "branch": {
+    "description": "Pushes to this branch deploy the site. Empty: the default branch.",
+    "title": "Branch",
+    "type": "string"
+   },
+   "buildCommand": {
+    "description": "Run after installing dependencies. Empty: no build, the output folder is served as it is in the repository.",
+    "title": "Build command",
+    "type": "string"
+   },
+   "buildImage": {
+    "description": "The image the build runs in. Empty: static.build.image (Node).",
+    "title": "Build image",
+    "type": "string"
+   },
+   "cleanUrls": {
+    "default": true,
+    "description": "/about serves about.html; /about.html and /about/ redirect to /about.",
+    "title": "Clean URLs",
+    "type": "boolean"
+   },
+   "domains": {
+    "items": {
+     "properties": {
+      "exposure": {
+       "type": "string"
+      },
+      "host": {
+       "type": "string"
+      },
+      "kind": {
+       "enum": [
+        "generated",
+        "custom",
+        "tunnel"
+       ],
+       "type": "string"
+      },
+      "via": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "title": "Public domains",
+    "type": "array"
+   },
+   "installCommand": {
+    "description": "Empty: Kild picks npm, pnpm, yarn or bun from the lock file.",
+    "title": "Install command",
+    "type": "string"
+   },
+   "notFound": {
+    "default": "404.html",
+    "description": "A file of the site shown with status 404. Empty: Kild's page.",
+    "title": "Not-found page",
+    "type": "string"
+   },
+   "outputDirectory": {
+    "default": "dist",
+    "description": "The folder the build writes, relative to the root directory (. for the root).",
+    "title": "Output directory",
+    "type": "string"
+   },
+   "proxy": {
+    "items": {
+     "properties": {
+      "path": {
+       "description": "A path, or a prefix ending in /*.",
+       "type": "string"
+      },
+      "service": {
+       "description": "A service or function of the environment.",
+       "type": "string"
+      }
+     },
+     "required": [
+      "path",
+      "service"
+     ],
+     "type": "object"
+    },
+    "maxItems": 50,
+    "title": "Proxy rules",
+    "type": "array"
+   },
+   "repo": {
+    "description": "Empty: the site is deployed by uploading a folder (kild up --static ./dist, or drop it on the Deployments tab).",
+    "title": "Repository",
+    "type": "string"
+   },
+   "rootDirectory": {
+    "description": "The folder the build runs in (monorepos).",
+    "title": "Root directory",
+    "type": "string"
+   },
+   "spa": {
+    "default": false,
+    "description": "Page addresses that are not files get index.html (the app's router takes over). Missing files with an extension stay 404.",
+    "title": "Single-page app",
+    "type": "boolean"
+   },
+   "watchPaths": {
+    "description": "Gitignore-style patterns: a push deploys only when it changes a matching file.",
+    "items": {
+     "type": "string"
+    },
+    "title": "Watch paths",
+    "type": "array"
+   }
+  },
+  "type": "object"
+ },
+ "volume": {
+  "properties": {
+   "sizeBytes": {
+    "default": 5368709120,
+    "maximum": 2199023255552,
+    "minimum": 268435456,
+    "title": "Size",
+    "type": "integer"
+   }
+  },
+  "type": "object"
+ }
+}

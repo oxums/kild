@@ -33,7 +33,7 @@ POST /v1/me/tokens
 
 Operation id `create-token` · token or session
 
-Needs a signed-in session (tokens cannot mint tokens). Lifetimes are capped per type (tokens.project.max_lifetime, tokens.deploy.max_lifetime, auth.token.max_lifetime); limits and the scope catalog: GET /v1/token-options.
+Needs a signed-in session, or a personal token with every scope (the new one cannot outlive it). Lifetimes are capped per type (tokens.project.max_lifetime, tokens.deploy.max_lifetime, auth.token.max_lifetime); limits and the scope catalog: GET /v1/token-options.
 
 ### Request body
 

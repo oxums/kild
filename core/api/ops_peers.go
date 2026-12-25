@@ -93,7 +93,7 @@ type InstanceUpdate struct {
 type InstanceInfo struct {
 	ID           string          `json:"id"`
 	Name         string          `json:"name"`
-	Address      string          `json:"address,omitempty" doc:"server.http.public_url."`
+	Address      string          `json:"address,omitempty" doc:"server.public_url."`
 	Version      string          `json:"version"`
 	Architecture string          `json:"architecture"`
 	Admin        bool            `json:"admin" doc:"You may see the doctor and the update status here."`

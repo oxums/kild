@@ -266,7 +266,7 @@ func (s *Service) Look(ctx context.Context, address string) (*Found, error) {
 		return nil, err
 	}
 	if h.Instance == s.Self(ctx) {
-		return nil, fail(409, "is_self", "That is this instance", "%s leads back to the Kild you are using, which is always the first card. If it is another machine, it was restored from this one's backup and the two cannot be told apart: install Kild anew there and bring the projects over with kild export instead.", base)
+		return nil, fail(409, "is_self", "That is this instance", "%s leads back to the Kild you are using, which is always the first card. If it is another machine, it was restored from this one's backup and the two cannot be told apart. Install Kild anew there, without that backup, and bring each project over as a file: kild pull here, kild apply --create-project --create-environments there.", base)
 	}
 	all, err := s.List(ctx)
 	if err != nil {

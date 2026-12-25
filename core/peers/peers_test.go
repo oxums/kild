@@ -517,7 +517,7 @@ func TestHostilePeerSignIn(t *testing.T) {
 		t.Errorf("name %q", got.Name)
 	}
 	_, err = w.StartLink(t.Context(), p.ID, "usr_1", "")
-	wantCode(t, err, "no_public_url", "server.http.public_url")
+	wantCode(t, err, "no_public_url", "kild config set server.public_url ")
 }
 
 // TestHostileProbePlan: another instance's checks reach public addresses only, send nothing it

@@ -127,7 +127,7 @@ func (s *Service) StartLink(ctx context.Context, id, userID, origin string) (*Li
 		return nil, err
 	}
 	if origin = tokens.PeerOrigin(origin); origin == "" {
-		return nil, fail(422, "no_public_url", "This Kild does not know its own address", "The other instance has to know which page may ask it. Set it once: kild config set server.http.public_url https://kild.example.com")
+		return nil, fail(422, "no_public_url", "This Kild does not know its own address", "The other instance has to know which page may ask it. Set it once: kild config set server.public_url https://kild.example.com")
 	}
 	p, err := s.Get(ctx, id)
 	if err != nil {

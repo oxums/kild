@@ -65,7 +65,7 @@ The function runs **once for each environment** in the list and returns the reso
 | Shared variables, bindings, files | Return `{ resources: [...], sharedVariables: {...} }` |
 | [Automations](/guides/automations/) | `automations: { "Fix a failed deployment": { … } }` in the options |
 
-There is one function per kind: `service`, `database`, `bucket`, `volume`, `sandbox`, `cron`, `queue`, `kv`, `fn` for a function and `staticSite` for a static site. The first argument is the key, which is also the private hostname. You can import your own files (`./services.ts`) and npm packages.
+There is one function per kind: `service`, `database`, `bucket`, `volume`, `sandbox`, `cron`, `queue`, `kv`, `vm` for a virtual machine, `fn` for a function and `staticSite` for a static site. The first argument is the key, which is also the private hostname. You can import your own files (`./services.ts`) and npm packages.
 
 Two rules keep a plan honest:
 

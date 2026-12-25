@@ -93,6 +93,18 @@ A service's superuser setup (D77, [templates.md](templates.md#superuser-setup)) 
 - stored logs stay redacted: a log source matches the raw lines in memory as they arrive, before redaction, and keeps only the matched values of the newest deployments, in memory;
 - a command runs only when a person clicks Run (or `kild superuser --run`), with `superuser.command.timeout` and `superuser.command.max_bytes`; lookups and runs are rate limited per user (`superuser.rate.*`).
 
+## Virtual machines
+
+Whoever may talk to Incus' socket is root on the host: Incus gives an instance any directory or device of the host that is asked for. So (D368):
+
+- Only `c/kvm` in the agent opens the socket. The server never does, and no API passes anything through to it.
+- It works in a project of its own that is restricted: no host directories, no raw configuration, images from one server only. It lists and touches only instances with Kild's labels.
+- Configuration keys and devices come from a fixed list in one function. What a person gives (cloud-init, keys, names, sizes) is a value there and never a key; tests send hostile input in every field and compare the whole request.
+- An archive is imported with Kild's own configuration, and the machine is checked before it can start.
+- The guest may send from its own address only, as every workload.
+- A person who may deploy in an environment may open the console and is on the machine's own login prompt. Kild knows no password of it.
+- `cloudInit` is part of the environment's document and is not sealed: put no secrets in it.
+
 ## AI surfaces
 
 - Logs, variables and file contents returned to a model are untrusted data and are marked as such.

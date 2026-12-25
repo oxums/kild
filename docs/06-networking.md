@@ -22,7 +22,8 @@ There is one active network component per node. The default is `net/bridge`.
 | Backend | Attachment |
 |---|---|
 | `c/container`, `c/gvisor` | The prepared namespace path is passed in the runtime spec |
-| `c/microvm`, `c/kvm` | The VM monitor starts inside the prepared namespace; nftables forwards frames between the veth and the tap (table `netdev kild_vm`) and drops what does not come from the VM's own MAC and addresses; the guest gets its addresses at boot |
+| `c/kvm` | Incus makes a tap, and the agent moves it into the prepared namespace after every start of the machine. The same `netdev` rules join it to the veth. Until it is moved, a rule in the host's namespace drops everything from it. The guest asks for its address with DHCP, which the agent answers on that tap only, or gets it through cloud-init (`staticAddress`) |
+| `c/microvm` | The VM monitor starts inside the prepared namespace; nftables forwards frames between the veth and the tap (table `netdev kild_vm`) and drops what does not come from the VM's own MAC and addresses; the guest gets its addresses at boot |
 | `c/kubernetes` | `foreign`: the cluster keeps its own networking and DNS, and private names work inside an environment's namespace. Kild's router reaches a replica through the backend's `PortForward` and a listener on the loopback (`core/deploy/foreign.go`, D365). Private names do not cross between the cluster and Kild's own machines |
 
 ## Addresses

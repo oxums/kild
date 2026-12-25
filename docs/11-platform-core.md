@@ -247,3 +247,4 @@ Built in P3 (D100) for the instance and projects (workspace and user scopes are 
 | Database high availability | [08](08-data-and-storage.md) | P4 |
 | Several instances on one page | [36](36-p4b-build.md) | P4 |
 | Multi-region | [03](03-architecture.md), [06](06-networking.md) | P4 |
+| Virtual machines | [05](05-runtime-backends.md) | P4 |

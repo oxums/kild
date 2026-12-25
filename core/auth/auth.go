@@ -524,6 +524,11 @@ func (s *Service) TokenMaxLifetime() time.Duration { return setTokenMax.Get(s.cf
 // CreateToken makes a token for userID and returns it with the secret, which
 // is shown once and never stored. The caller checks permissions first.
 func (s *Service) CreateToken(ctx context.Context, userID string, in TokenInput) (*domain.Token, string, error) {
+	return s.CreateTokenIn(ctx, s.st, userID, in)
+}
+
+// CreateTokenIn is CreateToken with ops, which may be a Tx.
+func (s *Service) CreateTokenIn(ctx context.Context, ops store.Ops, userID string, in TokenInput) (*domain.Token, string, error) {
 	switch in.Type {
 	case domain.TokenPersonal, domain.TokenProject, domain.TokenDeploy, domain.TokenFederated:
 	default:
@@ -546,7 +551,7 @@ func (s *Service) CreateToken(ctx context.Context, userID string, in TokenInput)
 	t := &domain.Token{Type: in.Type, Name: strings.TrimSpace(in.Name), UserID: userID, EnvironmentID: in.EnvironmentID,
 		Scopes: in.Scopes, Hash: hash, Hint: domain.SecretHint(secret), ExpiresAt: in.ExpiresAt,
 		ProjectID: in.ProjectID, TrustID: in.TrustID, Subject: in.Subject, Source: in.Source, Device: in.Device}
-	if err := s.st.CreateToken(ctx, t); err != nil {
+	if err := ops.CreateToken(ctx, t); err != nil {
 		return nil, "", err
 	}
 	return t, secret, nil

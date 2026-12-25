@@ -667,6 +667,9 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 	var d deviceRec
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		r, err := tx.GetRecord(ctx, KindDevice, code)
+		if errors.Is(err, store.ErrNotFound) { // CutOff was quicker
+			return xerr(400, "access_denied", "The sign-in was called off", "An admin cut this address off after the code was approved.", "ask an admin there, then sign in again.")
+		}
 		if err != nil {
 			return err
 		}

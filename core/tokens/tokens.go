@@ -341,26 +341,44 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 		}
 		life = min(life, end.Sub(now))
 	}
-	t, secret, err := s.auth.CreateToken(ctx, p.User.ID, auth.TokenInput{Type: old.Type, Name: old.Name, ProjectID: old.ProjectID,
-		EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: old.Device})
+	var t *domain.Token
+	var secret string
+	// In one transaction with a second look at the old token: whoever revokes it either stops this, or finds the new one.
+	err = s.st.Tx(ctx, func(tx store.Tx) error {
+		list, err := tx.ListTokens(ctx, p.User.ID)
+		if err != nil {
+			return err
+		}
+		if !slices.ContainsFunc(list, func(o *domain.Token) bool { return o.ID == old.ID && o.RevokedAt == nil }) {
+			return fmt.Errorf("%w: %q was revoked just now, so it can't be rotated; create a new token instead (kild tokens create)", ErrRevoked, old.Name)
+		}
+		if t, secret, err = s.auth.CreateTokenIn(ctx, tx, p.User.ID, auth.TokenInput{Type: old.Type, Name: old.Name, ProjectID: old.ProjectID,
+			EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: old.Device}); err != nil {
+			return err
+		}
+		if err := putPeerLink(ctx, tx, t); err != nil {
+			return err
+		}
+		if err := endSiblings(ctx, tx, list, old, now); err != nil {
+			return err
+		}
+		switch {
+		case !Active(old, now): // already expired: nothing to wind down
+		case g == 0:
+			if err := tx.RevokeToken(ctx, old.ID); err != nil {
+				return err
+			}
+			old.RevokedAt = &now
+		case now.Add(g).Before(old.ExpiresAt):
+			if err := tx.ExpireToken(ctx, old.ID, now.Add(g)); err != nil {
+				return err
+			}
+			old.ExpiresAt = now.Add(g)
+		}
+		return nil
+	})
 	if err != nil {
 		return nil, err
-	}
-	if err := putPeerLink(ctx, s.st, t); err != nil {
-		return nil, err
-	}
-	switch {
-	case !Active(old, now): // already expired: nothing to wind down
-	case g == 0:
-		if err := s.st.RevokeToken(ctx, old.ID); err != nil {
-			return nil, err
-		}
-		old.RevokedAt = &now
-	case now.Add(g).Before(old.ExpiresAt):
-		if err := s.st.ExpireToken(ctx, old.ID, now.Add(g)); err != nil {
-			return nil, err
-		}
-		old.ExpiresAt = now.Add(g)
 	}
 	return &Rotated{Token: t, Secret: secret, Previous: old}, nil
 }

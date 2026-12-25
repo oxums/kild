@@ -208,3 +208,108 @@ func TestDeviceHelpers(t *testing.T) {
 		t.Fatal("code formatting")
 	}
 }
+
+// peerAccess signs in from the Instances page at origin and returns the access.
+func peerAccess(t *testing.T, f *fixture, svc *tokens.Service, who *auth.Principal, origin string) *tokens.ExchangeResult {
+	t.Helper()
+	g := approvedPeer(t, f, svc, who, origin)
+	res, err := poll(f, svc, g.DeviceCode)
+	must(t, err)
+	return res
+}
+
+func approvedPeer(t *testing.T, f *fixture, svc *tokens.Service, who *auth.Principal, origin string) *tokens.DeviceGrant {
+	t.Helper()
+	g, err := svc.StartDevice(f.ctx, tokens.DeviceStart{ClientName: "Kild", Hostname: "x", Scope: "instance:read", PeerOrigin: origin, IP: "203.0.113.7"})
+	must(t, err)
+	_, err = svc.ApproveDevice(f.ctx, session(who), g.UserCode, "", tokens.ApproveInput{})
+	must(t, err)
+	return g
+}
+
+func worksFor(t *testing.T, f *fixture, now time.Time, who *auth.Principal, origin string) (n int) {
+	t.Helper()
+	list, err := f.st.ListTokens(f.ctx, who.User.ID)
+	must(t, err)
+	for _, x := range list {
+		if x.Device != nil && x.Device.Origin == origin && tokens.Active(x, now) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestCutOffCannotBeOutrun: a thief who renews without a pause, a code that was approved before, and
+// somebody who is disabled for now: after the cut-off nothing of that address works, and no other is touched.
+func TestCutOffCannotBeOutrun(t *testing.T) {
+	const bad, good = "https://bad.example", "https://good.example"
+	f, svc, c := deviceFixture(t)
+	must(t, f.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "auth.cli.max_pending_per_address", 100, ""))
+	stolen, kept := peerAccess(t, f, svc, f.ada, bad), peerAccess(t, f, svc, f.ada, good)
+	peerAccess(t, f, svc, f.eve, bad)
+	at := c.now()
+	eve, err := f.st.GetUser(f.ctx, f.eve.User.ID)
+	must(t, err)
+	eve.DisabledAt = &at
+	must(t, f.st.UpdateUser(f.ctx, eve))
+	waiting := approvedPeer(t, f, svc, f.ada, bad)
+
+	renewed, ended := make(chan struct{}), make(chan struct{})
+	go func() { // it holds the newest it got, and stops when it is refused
+		defer close(ended)
+		cur, first := stolen, true
+		for {
+			r, err := svc.Rotate(f.ctx, &auth.Principal{User: f.ada.User, Token: cur.Token}, cur.Token.ID, nil)
+			if first {
+				close(renewed)
+				first = false
+			}
+			if err != nil {
+				return
+			}
+			cur = &tokens.ExchangeResult{Token: r.Token, Secret: r.Secret}
+		}
+	}()
+	<-renewed
+	n, err := svc.CutOff(f.ctx, bad)
+	must(t, err)
+	<-ended
+	if n < 3 || worksFor(t, f, c.now(), f.ada, bad) != 0 || worksFor(t, f, c.now(), f.eve, bad) != 0 {
+		t.Errorf("%d ended, %d and %d still work", n, worksFor(t, f, c.now(), f.ada, bad), worksFor(t, f, c.now(), f.eve, bad))
+	}
+	if _, err := poll(f, svc, waiting.DeviceCode); err == nil {
+		t.Error("the code that was approved before still gives an access")
+	}
+	if worksFor(t, f, c.now(), f.ada, good) != 1 {
+		t.Error("the other page lost its access")
+	}
+	if _, err := svc.Rotate(f.ctx, &auth.Principal{User: f.ada.User, Token: kept.Token}, kept.Token.ID, nil); err != nil {
+		t.Error(err)
+	}
+}
+
+// TestRenewalDoesNotMultiply: the one before works a while longer, and renewing it again and again
+// does not give many: at most it and the newest work, and a second sign-in is its own.
+func TestRenewalDoesNotMultiply(t *testing.T) {
+	const page = "https://home.example"
+	f, svc, c := deviceFixture(t)
+	first := peerAccess(t, f, svc, f.ada, page)
+	self := &auth.Principal{User: f.ada.User, Token: first.Token}
+	var last *tokens.Rotated
+	for range 4 {
+		r, err := svc.Rotate(f.ctx, self, first.Token.ID, nil)
+		must(t, err)
+		last = r
+	}
+	if n := worksFor(t, f, c.now(), f.ada, page); n != 2 {
+		t.Errorf("%d work", n)
+	}
+	if f.as(last.Secret).User.ID != f.ada.User.ID {
+		t.Error("the newest does not work")
+	}
+	c.add(time.Minute)
+	peerAccess(t, f, svc, f.ada, page)
+	if n := worksFor(t, f, c.now(), f.ada, page); n != 3 {
+		t.Errorf("a second sign-in ended the first: %d work", n)
+	}
+}

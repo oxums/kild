@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -510,8 +511,10 @@ func TestScopedTokenIsNoAdmin(t *testing.T) {
 	}
 	owner.ok("GET", "/v1/openapi.json", nil, &spec)
 	found := 0
-	for path, ops := range spec.Paths {
-		if strings.Contains(path, "stream") || strings.Contains(path, "editor") { // the editor unpacks itself for minutes
+	for _, path := range slices.Sorted(maps.Keys(spec.Paths)) {
+		ops := spec.Paths[path]
+		// The editor unpacks itself for minutes, and signing out would leave a member who is refused nothing for being one.
+		if strings.Contains(path, "stream") || strings.Contains(path, "editor") || path == "/v1/session" {
 			continue
 		}
 		for m, op := range ops {
@@ -543,9 +546,11 @@ func TestScopedTokenIsNoAdmin(t *testing.T) {
 			}
 		}
 	}
-	if found < 25 { // or the test finds nothing and proves nothing
+	member.ok("GET", "/v1/session", nil, nil) // still signed in, or the rest of the list proved nothing
+	if found < 30 {
 		t.Errorf("only %d admin operations found", found)
 	}
+	t.Logf("%d admin operations", found)
 }
 
 // probe is do for a route that may answer anything or stream.

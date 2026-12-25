@@ -7,6 +7,7 @@ package tokens
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"net/url"
 	"slices"
@@ -76,6 +77,85 @@ func putPeerLink(ctx context.Context, st interface {
 	return st.PutRecord(ctx, &store.Record{Kind: KindPeerLink, ID: t.ID, Scope: "user", ScopeID: t.UserID, Data: b})
 }
 
+// endSiblings revokes what else grew from the sign-in old is from. The old token works a while longer
+// after a renewal; without this, whoever stole it could renew it again and again and hold many.
+// If the owner's is among them, they are signed out there, which is how they notice.
+func endSiblings(ctx context.Context, tx store.Tx, all []*domain.Token, old *domain.Token, now time.Time) error {
+	if old.Source != domain.SourcePeer || old.Device == nil {
+		return nil
+	}
+	for _, t := range all {
+		if t.ID == old.ID || t.Source != domain.SourcePeer || !Active(t, now) || t.Device == nil || t.Device.Origin != old.Device.Origin || !t.Device.Since.Equal(old.Device.Since) {
+			continue
+		}
+		if err := tx.RevokeToken(ctx, t.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+// CutOff ends everything the page at origin holds or is about to get: sign-ins under way or
+// approved, and every access, also of people who are disabled now. It looks again until nothing is
+// left, because an access may be renewed meanwhile. It returns how many accesses and sign-ins it ended.
+func (s *Service) CutOff(ctx context.Context, origin string) (int, error) {
+	n := 0
+	for {
+		dropped, err := s.dropDevices(ctx, origin)
+		if err != nil {
+			return n, err
+		}
+		n += dropped
+		found := dropped > 0
+		list, err := s.peerAccesses(ctx, true)
+		if err != nil {
+			return n, err
+		}
+		for _, a := range list {
+			if a.Origin != origin {
+				continue
+			}
+			found = true
+			switch err := s.st.RevokeToken(ctx, a.Token.ID); {
+			case err == nil:
+				n++
+			case !errors.Is(err, store.ErrNotFound): // it ended by itself
+				return n, err
+			}
+		}
+		if !found {
+			return n, nil
+		}
+	}
+}
+
+// dropDevices deletes the sign-ins of the page at origin that could still give a token.
+func (s *Service) dropDevices(ctx context.Context, origin string) (int, error) {
+	codes := []string{}
+	for page := (store.Page{Limit: 500}); ; {
+		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: KindDevice}, page)
+		if err != nil {
+			return 0, err
+		}
+		for _, r := range l.Items {
+			var d deviceRec
+			if json.Unmarshal(r.Data, &d) == nil && d.Origin == origin && (d.State == DevicePending || d.State == DeviceApproved) {
+				codes = append(codes, r.ID)
+			}
+		}
+		if l.Next == "" {
+			break
+		}
+		page.After = l.Next
+	}
+	for _, c := range codes {
+		if err := s.st.DeleteRecord(ctx, KindDevice, c); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return 0, err
+		}
+	}
+	return len(codes), nil
+}
+
 // PeerAccess is one token that another Kild's Instances page holds.
 type PeerAccess struct {
 	Origin string
@@ -86,6 +166,11 @@ type PeerAccess struct {
 // One query for the links, one for the people and one for each person's tokens.
 // shortcut: a query per person, fine for the few who allowed one; ListTokens for many when it is not.
 func (s *Service) PeerAccesses(ctx context.Context) ([]PeerAccess, error) {
+	return s.peerAccesses(ctx, false)
+}
+
+// peerAccesses with disabled also lists those of people who are disabled now: they work again when the person is let in again.
+func (s *Service) peerAccesses(ctx context.Context, disabled bool) ([]PeerAccess, error) {
 	byUser := map[string][]*store.Record{}
 	for page := (store.Page{Limit: 500}); ; {
 		l, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: KindPeerLink}, page)
@@ -109,7 +194,7 @@ func (s *Service) PeerAccesses(ctx context.Context) ([]PeerAccess, error) {
 	for userID, links := range byUser {
 		var list []*domain.Token
 		if u := users[userID]; u != nil {
-			if u.DisabledAt != nil {
+			if u.DisabledAt != nil && !disabled {
 				continue // they may be let in again: kept, but nothing of theirs works
 			}
 			if list, err = s.st.ListTokens(ctx, userID); err != nil {

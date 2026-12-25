@@ -449,6 +449,9 @@ func (s *Server) registerPeers() {
 				return nil, s.fail(err)
 			}
 			x, err := s.peers.Rename(ctx, in.ID, p.User.ID, in.Body.Name)
+			if err == nil {
+				s.auditQuiet(ctx, audit.Entry{Action: "peer.renamed", TargetKind: "peer", TargetID: x.ID, TargetName: x.Name, After: map[string]any{"name": x.Name}})
+			}
 			return show(ctx, p.User.ID, x, err)
 		})
 
@@ -718,25 +721,19 @@ func (s *Server) registerInstance() {
 			if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
 				return nil, s.fail(err)
 			}
-			list, err := s.p2.tokens.PeerAccesses(ctx)
-			if err != nil {
-				return nil, s.fail(err)
-			}
-			list = slices.DeleteFunc(list, func(a tokens.PeerAccess) bool { return a.Origin != in.Origin })
-			if len(list) == 0 {
-				return nil, problem(http.StatusNotFound, "not_found", "It has no access here", "Nobody's access from this address works any more, so there is nothing to cut off.")
-			}
 			if !in.Confirm {
 				return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
 					"Everybody who sees this instance on the page of "+in.Origin+" is signed out there and has to sign in again to see it. Repeat the request with ?confirm=true.")
 			}
-			for _, a := range list {
-				if err := s.st.RevokeToken(ctx, a.Token.ID); err != nil {
-					return nil, s.fail(err)
-				}
-			}
+			n, err := s.p2.tokens.CutOff(context.WithoutCancel(ctx), in.Origin) // a closed tab does not leave half of them
 			s.peerPages.forget()
-			s.auditQuiet(ctx, audit.Entry{Action: "peer.cut_off", TargetKind: "origin", TargetID: in.Origin, TargetName: in.Origin, Meta: map[string]any{"tokens": len(list)}})
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if n == 0 {
+				return nil, problem(http.StatusNotFound, "not_found", "It has no access here", "Nobody's access from this address works any more, so there was nothing to cut off.")
+			}
+			s.auditQuiet(ctx, audit.Entry{Action: "peer.cut_off", TargetKind: "origin", TargetID: in.Origin, TargetName: in.Origin, Meta: map[string]any{"ended": n}})
 			return nil, nil
 		})
 }

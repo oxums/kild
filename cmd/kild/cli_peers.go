@@ -35,8 +35,9 @@ type apiPeer struct {
 		} `json:"state"`
 	} `json:"peer"`
 	Access struct {
-		SignedIn bool   `json:"signedIn"`
-		As       string `json:"as"`
+		SignedIn bool     `json:"signedIn"`
+		As       string   `json:"as"`
+		Scopes   []string `json:"scopes"`
 	} `json:"access"`
 }
 
@@ -128,15 +129,19 @@ signed in there (tick "Install updates here" on the page where you allow it).
 
 --all goes one after the other, this instance last. The next one starts only when
 the last one runs the new version and answers. When one does not come back it
-stops there and says which are updated.`,
+stops there and says which are updated. Instances you may not update are left out,
+and it says why.`,
 		Args: cobra.MaximumNArgs(1), ValidArgsFunction: completePeers, RunE: func(cmd *cobra.Command, args []string) error {
 			if all == (len(args) == 1) {
 				return &cliError{What: "Which instance?", Why: "Name one, or say --all.", Fix: "See them:", Cmd: "kild peers list", Code: "peer_required"}
 			}
-			return peersUpdate(cmd, firstArg(args), wait)
+			if !all && strings.TrimSpace(args[0]) == "" { // "$NAME" that is not set must not mean all of them
+				return &cliError{What: "Which instance?", Why: "The name is empty.", Fix: "See them:", Cmd: "kild peers list", Code: "peer_required"}
+			}
+			return peersUpdate(cmd, firstArg(args), all, wait)
 		}})
 	up.Flags().BoolVar(&all, "all", false, "every instance, this one last")
-	up.Flags().DurationVar(&wait, "wait", 10*time.Minute, "how long one instance may take before it counts as failed")
+	up.Flags().DurationVar(&wait, "wait", 0, "how long one instance may take before it counts as failed (default: peers.update.health_timeout)")
 
 	add(&cobra.Command{Use: "import", Short: "Add the instances this CLI is linked to", Args: cobra.NoArgs, RunE: peersImport})
 	root.AddCommand(cli(clientFlags(peers)))
@@ -333,7 +338,8 @@ func peerSay(cmd *cobra.Command, c *apiClient, method string, p *apiPeer, action
 
 type updateTarget struct {
 	name string
-	self bool
+	url  string // empty: this instance
+	skip string // why it is left out
 	// open signs in and says which instance it is; asked again after the restart.
 	open func(ctx context.Context) (*apiClient, error)
 }
@@ -358,7 +364,58 @@ type updateStatus struct {
 	} `json:"run"`
 }
 
-type limitedBody struct{ http.RoundTripper }
+// clean drops what could drive the terminal: another instance's words are not trusted.
+func (s *updateStatus) clean() {
+	s.Current = sanitize(s.Current)
+	if s.Latest != nil {
+		s.Latest.Version = sanitize(s.Latest.Version)
+	}
+	if s.Run != nil && s.Run.Error != nil {
+		s.Run.Error.What, s.Run.Error.Why = sanitize(s.Run.Error.What), sanitize(s.Run.Error.Why)
+	}
+}
+
+// updateLimits are this instance's settings for it.
+type updateLimits struct {
+	wait, every, slow time.Duration
+	most              int64
+}
+
+// limitsOf reads them; a server that does not say leaves the defaults.
+func limitsOf(ctx context.Context, home *apiClient) updateLimits {
+	l := updateLimits{wait: 10 * time.Minute, every: 3 * time.Second, slow: 30 * time.Second, most: 1 << 20}
+	var out struct {
+		Values []struct {
+			Key   string          `json:"key"`
+			Value json.RawMessage `json:"value"`
+		} `json:"values"`
+	}
+	if home.do(ctx, http.MethodGet, "/v1/config", url.Values{"client": {"true"}}, nil, &out) != nil {
+		return l
+	}
+	for _, v := range out.Values {
+		var n int64
+		if json.Unmarshal(v.Value, &n) != nil || n <= 0 {
+			continue
+		}
+		switch d := time.Duration(n) * time.Millisecond; v.Key {
+		case "peers.update.health_timeout":
+			l.wait = d
+		case "peers.update.poll_interval":
+			l.every = d
+		case "peers.slow_timeout":
+			l.slow = d
+		case "peers.max_answer_bytes":
+			l.most = n
+		}
+	}
+	return l
+}
+
+type limitedBody struct {
+	http.RoundTripper
+	most int64
+}
 
 func (l limitedBody) RoundTrip(r *http.Request) (*http.Response, error) {
 	res, err := l.RoundTripper.RoundTrip(r)
@@ -366,14 +423,14 @@ func (l limitedBody) RoundTrip(r *http.Request) (*http.Response, error) {
 		res.Body = struct {
 			io.Reader
 			io.Closer
-		}{io.LimitReader(res.Body, 4<<20), res.Body}
+		}{io.LimitReader(res.Body, l.most), res.Body}
 	}
 	return res, err
 }
 
 // openPeer is a client for a peer with your own token there. The instance is compared before the
 // token is sent, and no redirect is followed.
-func openPeer(ctx context.Context, home *apiClient, p *apiPeer) (*apiClient, error) {
+func openPeer(ctx context.Context, home *apiClient, p *apiPeer, lim updateLimits) (*apiClient, error) {
 	var t struct{ URL, InstanceID, Token string }
 	if err := home.do(ctx, http.MethodGet, peerPath(p, "/token"), nil, nil, &t); err != nil {
 		return nil, err
@@ -382,7 +439,7 @@ func openPeer(ctx context.Context, home *apiClient, p *apiPeer) (*apiClient, err
 	if err != nil {
 		return nil, err
 	}
-	c := &apiClient{base: u, timeout: home.timeout, cfg: home.cfg, hc: &http.Client{Transport: limitedBody{http.DefaultTransport}, CheckRedirect: func(*http.Request, []*http.Request) error {
+	c := &apiClient{base: u, timeout: max(home.timeout, lim.slow), cfg: home.cfg, hc: &http.Client{Transport: limitedBody{http.DefaultTransport, lim.most}, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return errors.New("it redirects, and your access would go along")
 	}}}
 	var h struct{ Instance string }
@@ -396,7 +453,7 @@ func openPeer(ctx context.Context, home *apiClient, p *apiPeer) (*apiClient, err
 	return c, nil
 }
 
-func peersUpdate(cmd *cobra.Command, ref string, wait time.Duration) error {
+func peersUpdate(cmd *cobra.Command, ref string, all bool, wait time.Duration) error {
 	ctx := cmd.Context()
 	home, err := newClient(cmd, true)
 	if err != nil {
@@ -406,43 +463,85 @@ func peersUpdate(cmd *cobra.Command, ref string, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
-	var targets []updateTarget
-	for i := range l.Items {
-		p := &l.Items[i]
-		if ref == "" || peerRef(l.Items, ref) == p {
-			targets = append(targets, updateTarget{name: p.Peer.Name, open: func(ctx context.Context) (*apiClient, error) { return openPeer(ctx, home, p) }})
-		}
+	lim := limitsOf(ctx, home)
+	if wait > 0 {
+		lim.wait = wait
 	}
-	if ref == "" { // last: it restarts, and it is the one that hands out the others' tokens
-		targets = append(targets, updateTarget{name: l.Self.Name, self: true, open: func(context.Context) (*apiClient, error) { return home, nil }})
-	}
+	targets := updateTargets(home, l, ref, all, lim)
 	if len(targets) == 0 {
 		_, err := findPeer(ctx, home, ref)
 		return err
 	}
-	if ref == "" && !flagYes {
-		ok, err := confirm("update", fmt.Sprintf("Update %s, one after the other? Each restarts for a few seconds; what runs on it keeps running.", plural(len(targets), "instance")), false)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			stderr.step("", gCancel, "Nothing updated. Without a terminal to ask in, add --yes.")
-			return nil
+	if !all && targets[0].skip != "" {
+		t := targets[0]
+		return &cliError{What: t.name + " cannot be updated from here", Why: t.skip, Fix: `Sign in there and tick "Install updates here":`, Cmd: "kild peers login " + t.url, Code: "no_access"}
+	}
+	n := 0
+	for _, t := range targets {
+		if t.skip == "" {
+			n++
 		}
 	}
-	return updateEach(ctx, targets, wait, 3*time.Second)
+	title := "Update " + targets[0].name + "? It restarts for a few seconds; what runs on it keeps running."
+	if all {
+		title = fmt.Sprintf("Update %s, one after the other? Each restarts for a few seconds; what runs on it keeps running.", plural(n, "instance"))
+	}
+	if ok, err := confirm("update", title, false); err != nil {
+		return err
+	} else if !ok {
+		stderr.step("", gCancel, "Nothing updated. Without a terminal to ask in, add --yes.")
+		return nil
+	}
+	return updateEach(ctx, targets, all, lim)
 }
 
-// updateEach updates one after the other and stops at the first that does not come back.
-func updateEach(ctx context.Context, targets []updateTarget, wait, every time.Duration) error {
-	done := []string{}
-	for i, t := range targets {
-		was, now, err := updateOne(ctx, t, wait, every)
+// updateTargets is what is updated, in this order: the peers, and with all this instance last. It
+// restarts, and it is the one that hands out the others' tokens.
+func updateTargets(home *apiClient, l *apiPeers, ref string, all bool, lim updateLimits) []updateTarget {
+	var out []updateTarget
+	for i := range l.Items {
+		p := &l.Items[i]
+		if !all && peerRef(l.Items, ref) != p {
+			continue
+		}
+		t := updateTarget{name: p.Peer.Name, url: p.Peer.URL, open: func(ctx context.Context) (*apiClient, error) { return openPeer(ctx, home, p, lim) }}
 		switch {
+		case !p.Access.SignedIn:
+			t.skip = "You are not signed in there."
+		case !slices.Contains(p.Access.Scopes, "instance:update"):
+			t.skip = "You did not allow updates when you signed in there."
+		}
+		out = append(out, t)
+	}
+	if all {
+		out = append(out, updateTarget{name: l.Self.Name, open: func(context.Context) (*apiClient, error) { return home, nil }})
+	}
+	return out
+}
+
+// updateEach updates one after the other and stops at the first that does not come back. With all,
+// one that refuses you is left out like one you are not signed in to.
+func updateEach(ctx context.Context, targets []updateTarget, all bool, lim updateLimits) error {
+	done := []string{}
+	skipped := func(t updateTarget, why string) {
+		stderr.step("", gWarn, t.name+" was left out: "+why+" Sign in there: kild peers login "+t.url)
+	}
+	for i, t := range targets {
+		if t.skip != "" {
+			skipped(t, t.skip)
+			continue
+		}
+		was, now, err := updateOne(ctx, t, lim)
+		var refused *refusedError
+		switch {
+		case errors.As(err, &refused) && all:
+			skipped(t, refused.Error())
 		case err != nil:
 			left := []string{}
 			for _, o := range targets[i+1:] {
-				left = append(left, o.name)
+				if o.skip == "" {
+					left = append(left, o.name)
+				}
 			}
 			why := err.Error()
 			if len(done) > 0 {
@@ -451,7 +550,11 @@ func updateEach(ctx context.Context, targets []updateTarget, wait, every time.Du
 			if len(left) > 0 {
 				why += "\nNot started: " + strings.Join(left, ", ") + "."
 			}
-			return &cliError{What: t.name + " was not updated, so this stops here", Why: why, Fix: "On that server see what happened, then start again:", Cmd: "sudo kild update status", Code: "update_stopped", err: err}
+			e := &cliError{What: t.name + " was not updated, so this stops here", Why: why, Fix: "On that server see what happened, then start again:", Cmd: "sudo kild update status", Code: "update_stopped", err: err}
+			if refused != nil {
+				e.What, e.Fix, e.Cmd = t.name+" was not updated", "Sign in there again:", "kild peers login "+t.url
+			}
+			return e
 		case was == now:
 			stdout.step("", gOK, t.name+stdout.dot()+"is up to date"+stdout.dot()+now)
 		default:
@@ -462,36 +565,64 @@ func updateEach(ctx context.Context, targets []updateTarget, wait, every time.Du
 	return nil
 }
 
-func updateOne(ctx context.Context, t updateTarget, wait, every time.Duration) (was, now string, err error) {
+// refusedError: the instance answers, and does not let you. Nothing was started.
+type refusedError struct{ why string }
+
+func (e *refusedError) Error() string { return e.why }
+
+// said is an error of another instance in words that are safe to print; its commands are not shown.
+func (t updateTarget) said(err error) error {
+	var e *cliError
+	if err == nil || t.url == "" {
+		return err
+	}
+	if !errors.As(err, &e) {
+		return errors.New(sanitize(err.Error()))
+	}
+	switch e.Code {
+	case "unauthenticated", "signed_out", "not_signed_in":
+		return &refusedError{"It no longer takes your access: it ran out, or somebody revoked it there."}
+	case "token_limited", "admin_only", "forbidden":
+		return &refusedError{sanitize(e.What) + "."}
+	}
+	return &cliError{What: sanitize(e.What), Why: sanitize(e.Why), Code: "refused"}
+}
+
+func updateOne(ctx context.Context, t updateTarget, lim updateLimits) (was, now string, err error) {
 	c, err := t.open(ctx)
 	if err != nil {
-		return "", "", err
+		return "", "", t.said(err)
 	}
 	var st updateStatus
 	if err := c.do(ctx, http.MethodPost, "/v1/admin/update/check", nil, nil, &st); err != nil {
-		return "", "", err
+		return "", "", t.said(err)
 	}
+	st.clean()
 	if !st.Available || st.Latest == nil {
 		return st.Current, st.Current, nil
 	}
-	want := st.Latest.Version
+	want, before := st.Latest.Version, ""
+	if st.Run != nil {
+		before = st.Run.ID
+	}
 	if err := c.do(ctx, http.MethodPost, "/v1/admin/update/apply", nil, map[string]any{"version": want, "confirm": true}, nil); err != nil {
-		return "", "", err
+		return "", "", t.said(err)
 	}
 	stderr.step("", gActive, t.name+stderr.dot()+"installs "+want)
 	was = st.Current
 	last := "it did not answer"
-	for end := time.Now().Add(wait); time.Now().Before(end); {
+	for end := time.Now().Add(lim.wait); time.Now().Before(end); {
 		select {
 		case <-ctx.Done():
 			return "", "", ctx.Err()
-		case <-time.After(every):
+		case <-time.After(lim.every):
 		}
 		var s updateStatus
 		if err := c.do(ctx, http.MethodGet, "/v1/admin/update", nil, nil, &s); err != nil { // it restarts
-			last = err.Error()
+			last = t.said(err).Error()
 			continue
 		}
+		s.clean()
 		last = "it still runs " + s.Current
 		if s.Run == nil || s.Run.Phase == "running" {
 			continue
@@ -499,11 +630,11 @@ func updateOne(ctx context.Context, t updateTarget, wait, every time.Duration) (
 		if s.Current == want {
 			return was, want, nil
 		}
-		if s.Run.Error != nil && (s.Run.Phase == "failed" || s.Run.Phase == "rolled_back") {
+		if s.Run.ID != before && s.Run.Error != nil && (s.Run.Phase == "failed" || s.Run.Phase == "rolled_back") { // the run before may have failed too
 			return "", "", fmt.Errorf("%s: %s. It runs %s", s.Run.Error.What, s.Run.Error.Why, s.Current)
 		}
 	}
-	return "", "", fmt.Errorf("it did not come back with %s within %s: %s", want, wait, last)
+	return "", "", fmt.Errorf("it did not come back with %s within %s: %s", want, lim.wait, last)
 }
 
 func peersImport(cmd *cobra.Command, _ []string) error {

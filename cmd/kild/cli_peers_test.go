@@ -39,12 +39,12 @@ func TestCLIUpdateAllStops(t *testing.T) {
 				applied, order = true, append(order, name)
 			}
 			if applied {
-				run = `,"run":{"phase":"done"}`
+				run = `,"run":{"id":"upr_2","phase":"done"}`
 				switch outcome {
 				case "ok":
 					cur = "0.5.0"
 				case "rolled_back":
-					run = `,"run":{"phase":"rolled_back","error":{"what":"The new version did not start","why":"port in use"}}`
+					run = `,"run":{"id":"upr_2","phase":"rolled_back","error":{"what":"The new version did not start","why":"port in use"}}`
 				case "silent":
 					if r.Method == http.MethodGet {
 						w.WriteHeader(http.StatusBadGateway)
@@ -54,17 +54,17 @@ func TestCLIUpdateAllStops(t *testing.T) {
 			}
 			_, _ = w.Write([]byte(`{"current":"` + cur + `","available":` + map[bool]string{true: "true", false: "false"}[outcome != "current"] + `,"latest":{"version":"0.5.0"}` + run + `}`))
 		})
-		return updateTarget{name: name, open: func(context.Context) (*apiClient, error) { return c, nil }}
+		return updateTarget{name: name, url: "https://" + name + ".example", open: func(context.Context) (*apiClient, error) { return c, nil }}
 	}
 	was := stdout
 	stdout = &tw{w: &bytes.Buffer{}, width: 100}
 	defer func() { stdout = was }()
-	if err := updateEach(t.Context(), []updateTarget{target("a", "ok"), target("b", "current"), target("home", "ok")}, time.Second, time.Millisecond); err != nil || strings.Join(order, " ") != "a home" {
+	if err := updateEach(t.Context(), []updateTarget{target("a", "ok"), target("b", "current"), target("home", "ok")}, true, updateLimits{wait: time.Second, every: time.Millisecond}); err != nil || strings.Join(order, " ") != "a home" {
 		t.Errorf("%v %v", order, err)
 	}
 	for _, bad := range []string{"rolled_back", "silent"} {
 		order = nil
-		err := updateEach(t.Context(), []updateTarget{target("a", "ok"), target("b", bad), target("c", "ok"), target("home", "ok")}, 200*time.Millisecond, time.Millisecond)
+		err := updateEach(t.Context(), []updateTarget{target("a", "ok"), target("b", bad), target("c", "ok"), target("home", "ok")}, true, updateLimits{wait: 200 * time.Millisecond, every: time.Millisecond})
 		var ce *cliError
 		if !errors.As(err, &ce) || strings.Join(order, " ") != "a b" || !strings.Contains(ce.Why, "Updated: a.") || !strings.Contains(ce.Why, "Not started: c, home.") || !strings.Contains(ce.What, "b ") {
 			t.Errorf("%s: %v %v", bad, order, err)
@@ -87,7 +87,7 @@ func TestOpenPeerComparesFirst(t *testing.T) {
 	home := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]string{"url": peer.URL, "instanceId": "ins_1", "token": "kild_pat_there"})
 	})
-	c, err := openPeer(t.Context(), home, &apiPeer{})
+	c, err := openPeer(t.Context(), home, &apiPeer{}, updateLimits{most: 1 << 20})
 	if err != nil || c.token != "kild_pat_there" || sent != "" {
 		t.Fatalf("%v %q", err, sent)
 	}
@@ -98,7 +98,83 @@ func TestOpenPeerComparesFirst(t *testing.T) {
 		t.Errorf("redirect: %v", err)
 	}
 	id, sent = "ins_2", ""
-	if _, err := openPeer(t.Context(), home, &apiPeer{}); err == nil || sent != "" {
+	if _, err := openPeer(t.Context(), home, &apiPeer{}, updateLimits{most: 1 << 20}); err == nil || sent != "" {
 		t.Errorf("a stranger: %v %q", err, sent)
+	}
+}
+
+// TestCLIUpdateTargets: this instance is last, whoever cannot be updated is left out with the
+// reason, and one name is one instance.
+func TestCLIUpdateTargets(t *testing.T) {
+	l := &apiPeers{Items: make([]apiPeer, 3)}
+	l.Self.Name = "Home"
+	for i, name := range []string{"Berlin", "Frankfurt", "Oslo"} {
+		l.Items[i].Peer.ID, l.Items[i].Peer.Name, l.Items[i].Peer.URL = "peer_"+name, name, "https://"+name+".example"
+	}
+	l.Items[1].Access.SignedIn, l.Items[1].Access.Scopes = true, []string{"instance:read", "instance:update"}
+	l.Items[2].Access.SignedIn, l.Items[2].Access.Scopes = true, []string{"instance:read"}
+	say := func(ts []updateTarget) string {
+		s := []string{}
+		for _, x := range ts {
+			s = append(s, x.name+":"+x.skip)
+		}
+		return strings.Join(s, "|")
+	}
+	if got := say(updateTargets(nil, l, "", true, updateLimits{})); got != "Berlin:You are not signed in there.|Frankfurt:|Oslo:You did not allow updates when you signed in there.|Home:" {
+		t.Error(got)
+	}
+	if got := say(updateTargets(nil, l, "frankfurt", false, updateLimits{})); got != "Frankfurt:" {
+		t.Error(got)
+	}
+	if got := updateTargets(nil, l, "", false, updateLimits{}); len(got) != 0 {
+		t.Errorf("no name is no instance, not all: %+v", got)
+	}
+}
+
+// TestCLIUpdateHostilePeer: what another instance says cannot drive the terminal, one that refuses
+// you does not stop the rest, and the failure of the run before is not taken for this one's.
+func TestCLIUpdateHostilePeer(t *testing.T) {
+	var out, eout bytes.Buffer
+	was, ewas := stdout, stderr
+	stdout, stderr = &tw{w: &out, width: 300}, &tw{w: &eout, width: 300}
+	defer func() { stdout, stderr = was, ewas }()
+	target := func(h http.HandlerFunc) updateTarget {
+		c := testClient(t, h)
+		return updateTarget{name: "evil", url: "https://evil.example", open: func(context.Context) (*apiClient, error) { return c, nil }}
+	}
+	answer := func(status int, body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status); _, _ = w.Write([]byte(body)) }
+	}
+	lim := updateLimits{wait: 200 * time.Millisecond, every: time.Millisecond}
+	esc := `\u001b]52;c;cm0gLXJm\u0007\u001b[2J`
+	if err := updateEach(t.Context(), []updateTarget{target(answer(200, `{"current":"0.5.0`+esc+`","available":false}`))}, true, lim); err != nil {
+		t.Error(err)
+	}
+	err := updateEach(t.Context(), []updateTarget{target(answer(500, `{"code":"x","title":"Oops`+esc+`","detail":"d`+esc+`"}`))}, true, lim)
+	if err == nil || strings.ContainsAny(out.String()+eout.String()+err.Error(), "\x1b\x07") {
+		t.Errorf("%q %q %v", out.String(), eout.String(), err)
+	}
+	for _, body := range []string{`{"code":"unauthenticated","title":"Sign in first"}`, `{"code":"token_limited","title":"This token may not do this"}`} {
+		eout.Reset()
+		if err := updateEach(t.Context(), []updateTarget{target(answer(http.StatusForbidden, body))}, true, lim); err != nil || !strings.Contains(eout.String(), "kild peers login https://evil.example") {
+			t.Errorf("%v %q", err, eout.String())
+		}
+		var ce *cliError
+		if err := updateEach(t.Context(), []updateTarget{target(answer(http.StatusForbidden, body))}, false, lim); !errors.As(err, &ce) || ce.Cmd != "kild peers login https://evil.example" {
+			t.Errorf("one by name: %v", err)
+		}
+	}
+	asked := 0
+	slow := target(func(w http.ResponseWriter, r *http.Request) {
+		run, cur := `{"id":"upr_1","phase":"failed","error":{"what":"Last week","why":"disk full"}}`, "0.4.0"
+		if r.Method == http.MethodGet {
+			if asked++; asked > 3 {
+				run, cur = `{"id":"upr_2","phase":"done"}`, "0.5.0"
+			}
+		}
+		_, _ = w.Write([]byte(`{"current":"` + cur + `","available":true,"latest":{"version":"0.5.0"},"run":` + run + `}`))
+	})
+	if err := updateEach(t.Context(), []updateTarget{slow}, false, updateLimits{wait: 5 * time.Second, every: time.Millisecond}); err != nil {
+		t.Errorf("the run before counted: %v", err)
 	}
 }

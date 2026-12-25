@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -69,6 +70,60 @@ func TestCLIUpdateAllStops(t *testing.T) {
 		if !errors.As(err, &ce) || strings.Join(order, " ") != "a b" || !strings.Contains(ce.Why, "Updated: a.") || !strings.Contains(ce.Why, "Not started: c, home.") || !strings.Contains(ce.What, "b ") {
 			t.Errorf("%s: %v %v", bad, order, err)
 		}
+	}
+}
+
+// TestCLIUpdateJoins: an update that runs there already, started by somebody else or before the
+// terminal was closed, is waited for like an own one, and its failure counts.
+func TestCLIUpdateJoins(t *testing.T) {
+	for end, want := range map[string]string{
+		`"0.5.0","run":{"id":"upr_1","phase":"done"}`:                                                       "0.5.0",
+		`"0.4.0","run":{"id":"upr_1","phase":"failed","error":{"what":"No room","why":"the disk is full"}}`: "",
+	} {
+		c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/apply"):
+				w.WriteHeader(http.StatusConflict)
+				_, _ = w.Write([]byte(`{"code":"update_running","title":"an update is already in progress"}`))
+			case r.Method == http.MethodPost:
+				_, _ = w.Write([]byte(`{"current":"0.4.0","available":true,"latest":{"version":"0.5.0"},"run":{"id":"upr_1","phase":"running"}}`))
+			default:
+				_, _ = w.Write([]byte(`{"current":` + end + `}`))
+			}
+		})
+		_, now, err := updateOne(t.Context(), updateTarget{name: "a", url: "https://a.example", open: func(context.Context) (*apiClient, error) { return c, nil }}, updateLimits{wait: 200 * time.Millisecond, every: time.Millisecond})
+		if now != want || (want == "") != (err != nil && strings.Contains(err.Error(), "No room")) {
+			t.Errorf("%s: %q %v", end, now, err)
+		}
+	}
+}
+
+// TestCLICutOff: an address typed without https:// is the one that is cut off, and not without a yes.
+func TestCLICutOff(t *testing.T) {
+	var got []string
+	f := newFakeKild(t, map[string]http.HandlerFunc{
+		"DELETE /v1/instance/allowed-origins": func(w http.ResponseWriter, r *http.Request) {
+			got = append(got, r.URL.Query().Get("origin")+" "+r.URL.Query().Get("confirm"))
+			w.WriteHeader(http.StatusNoContent)
+		},
+	})
+	t.Chdir(t.TempDir())
+	t.Setenv("KILD_CLI_CONFIG", filepath.Join(t.TempDir(), "cli.json"))
+	loadedConfig = nil
+	defer func() { loadedConfig, flagYes = nil, false; root.SetArgs(nil) }()
+	cmd, _, err := root.Find([]string{"peers", "cut-off"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"peers", "cut-off", "home.example/", "--server", f.srv.URL, "--token", "kild_pat_test"}
+	root.SetArgs(args)
+	if err := root.Execute(); err == nil || len(got) != 0 {
+		t.Errorf("without a yes: %v %v", got, err)
+	}
+	cmd.SetContext(t.Context()) // cobra keeps the first run's context, which has ended
+	root.SetArgs(append(args, "--yes"))
+	if err := root.Execute(); err != nil || strings.Join(got, ",") != "https://home.example true" {
+		t.Errorf("%v %v", got, err)
 	}
 }
 

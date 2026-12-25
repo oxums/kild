@@ -121,6 +121,26 @@ over with kild peers import.`,
 		return nil
 	})
 
+	add(&cobra.Command{Use: "rename <name|address> <new name>", Short: "Call it something else on the page", Example: "  kild peers rename kild.example.com Frankfurt",
+		Args: cobra.ExactArgs(2), ValidArgsFunction: completePeers, RunE: func(cmd *cobra.Command, args []string) error {
+			c, err := newClient(cmd, true)
+			if err != nil {
+				return err
+			}
+			p, err := findPeer(cmd.Context(), c, args[0])
+			if err != nil {
+				return err
+			}
+			return peerSay(cmd, c, http.MethodPatch, p, "", map[string]string{"name": args[1]})
+		}})
+
+	add(&cobra.Command{Use: "allowed", Short: "Which other Kilds may see this one, and with whose access", Args: cobra.NoArgs, RunE: peersAllowed})
+	add(&cobra.Command{Use: "cut-off <address>", Short: "End every access the page of another Kild has here, at once",
+		Long: `Signs out everybody who sees this instance on the Instances page of another Kild.
+Do this when that Kild was taken over or is gone. kild peers allowed lists the
+addresses. Whoever still needs it signs in again from there.`, Example: "  kild peers cut-off https://home.example.com",
+		Args: cobra.ExactArgs(1), RunE: peersCutOff})
+
 	var all bool
 	var wait time.Duration
 	up := add(&cobra.Command{Use: "update [name|address]", Short: "Install the newest Kild on one instance, or on all of them",
@@ -259,6 +279,76 @@ func peersList(cmd *cobra.Command, _ []string) error {
 	case len(l.Items) == 0:
 		stdout.step("", gInfo, "Add another one: kild peers add https://kild.example.com")
 	}
+	return nil
+}
+
+func peersAllowed(cmd *cobra.Command, _ []string) error {
+	c, err := newClient(cmd, true)
+	if err != nil {
+		return err
+	}
+	var raw json.RawMessage
+	if err := c.do(cmd.Context(), http.MethodGet, "/v1/instance/allowed-origins", nil, nil, &raw); err != nil {
+		return err
+	}
+	if flagJSON {
+		_, err := os.Stdout.Write(append(raw, '\n'))
+		return err
+	}
+	var l struct {
+		Items []struct {
+			Origin string `json:"origin"`
+			People []struct {
+				Name       string     `json:"name"`
+				Scopes     []string   `json:"scopes"`
+				LastUsedAt *time.Time `json:"lastUsedAt"`
+			} `json:"people"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &l); err != nil {
+		return err
+	}
+	if len(l.Items) == 0 {
+		stdout.step("", gInfo, "No other Kild may see this one: nobody signed in here from the page of another")
+		return nil
+	}
+	rows := [][]string{}
+	for _, o := range l.Items {
+		for _, p := range o.People {
+			updates, last := "-", "never"
+			if slices.Contains(p.Scopes, "instance:update") {
+				updates = "may install"
+			}
+			if p.LastUsedAt != nil {
+				last = p.LastUsedAt.Local().Format("Jan 2 15:04")
+			}
+			rows = append(rows, []string{o.Origin, p.Name, updates, stdout.paint(rDim, last)})
+		}
+	}
+	table(stdout, []string{"PAGE OF", "WHOSE ACCESS", "UPDATES", "LAST USED"}, rows)
+	stdout.step("", gInfo, "One of them was taken over or is gone? kild peers cut-off <address>")
+	return nil
+}
+
+func peersCutOff(cmd *cobra.Command, args []string) error {
+	c, err := newClient(cmd, true)
+	if err != nil {
+		return err
+	}
+	at := strings.TrimRight(strings.TrimSpace(args[0]), "/")
+	if !strings.Contains(at, "://") {
+		at = "https://" + at
+	}
+	if err := confirmDanger("cutting off "+at+" (everybody who sees this instance on its page is signed out there)", at, "kild peers cut-off "+at); err != nil {
+		return err
+	}
+	if err := c.do(cmd.Context(), http.MethodDelete, "/v1/instance/allowed-origins", url.Values{"origin": {at}, "confirm": {"true"}}, nil, nil); err != nil {
+		return err
+	}
+	if flagJSON {
+		return printJSON(map[string]string{"origin": at})
+	}
+	stdout.step("", gOK, at+" sees nothing here any more")
 	return nil
 }
 
@@ -469,6 +559,11 @@ func peersUpdate(cmd *cobra.Command, ref string, all bool, wait time.Duration) e
 	}
 	targets := updateTargets(home, l, ref, all, lim)
 	if len(targets) == 0 {
+		var me apiPeer
+		me.Peer.ID, me.Peer.Name, me.Peer.URL = l.Self.ID, l.Self.Name, home.base.String()
+		if peerRef([]apiPeer{me}, ref) != nil {
+			return &cliError{What: ref + " is this instance", Why: "It is updated on its own server, or as the last one with kild peers update --all.", Fix: "On its server run:", Cmd: "sudo kild update", Code: "self"}
+		}
 		_, err := findPeer(ctx, home, ref)
 		return err
 	}
@@ -607,13 +702,18 @@ func updateOne(ctx context.Context, t updateTarget, lim updateLimits) (was, now 
 		return "", "", &refusedError{"It does not install updates from a dashboard.", "On that server run:", "sudo kild update"}
 	}
 	want, before := st.Latest.Version, ""
-	if st.Run != nil {
+	if st.Run != nil && st.Run.Phase != "running" {
 		before = st.Run.ID
 	}
-	if err := c.do(ctx, http.MethodPost, "/v1/admin/update/apply", nil, map[string]any{"version": want, "confirm": true}, nil); err != nil {
+	var busy *cliError
+	switch err := c.do(ctx, http.MethodPost, "/v1/admin/update/apply", nil, map[string]any{"version": want, "confirm": true}, nil); {
+	case errors.As(err, &busy) && busy.Code == "update_running": // started by somebody else, or by this command before it was stopped
+		stderr.step("", gActive, t.name+stderr.dot()+"is updating already, waiting for it")
+	case err != nil:
 		return "", "", t.said(err)
+	default:
+		stderr.step("", gActive, t.name+stderr.dot()+"installs "+want)
 	}
-	stderr.step("", gActive, t.name+stderr.dot()+"installs "+want)
 	was = st.Current
 	last := "it did not answer"
 	for end := time.Now().Add(lim.wait); time.Now().Before(end); {

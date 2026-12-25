@@ -1,6 +1,7 @@
 package parity
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,6 +34,7 @@ func TestIssuesNewInDeployment(t *testing.T) {
 	var brought struct{ Items []parityIssue }
 	eventually(t, func() string { return "the deployment brought no error: " + toJSON(brought) }, func() bool {
 		c.ok(t, "GET", "/v1/deployments/"+bad+"/issues", nil, &brought)
+		brought.Items = crashes(brought.Items)
 		return len(brought.Items) == 1
 	})
 	i := brought.Items[0]
@@ -52,9 +54,14 @@ func TestIssuesNewInDeployment(t *testing.T) {
 		t.Fatalf("back: %+v", i)
 	}
 	var all struct{ Items []parityIssue }
-	if c.ok(t, "GET", "/v1/projects/"+p.ID+"/issues?status=all", nil, &all); len(all.Items) != 1 {
-		t.Fatalf("one error is %d entries: %+v", len(all.Items), all.Items)
+	if c.ok(t, "GET", "/v1/projects/"+p.ID+"/issues?status=all", nil, &all); len(crashes(all.Items)) != 1 {
+		t.Fatalf("one error is not one entry: %+v", all.Items)
 	}
+}
+
+// crashes leaves out the errors c/fake makes up for its logs ("connection reset by peer").
+func crashes(items []parityIssue) []parityIssue {
+	return slices.DeleteFunc(slices.Clone(items), func(i parityIssue) bool { return !strings.Contains(i.Message, "simulated crash") })
 }
 
 func TestIssuesOpenTelemetry(t *testing.T) {

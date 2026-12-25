@@ -188,7 +188,7 @@ func (j *joiner) idle(k joinKey, l Line) {
 		j.start(k, l, st, lang)
 		return
 	}
-	if l.Level != "error" && !(l.Level == "warn" && j.lim.levels["warn"]) {
+	if l.Level != "error" && (l.Level != "warn" || !j.lim.levels["warn"]) {
 		return
 	}
 	if j.stated(l) {

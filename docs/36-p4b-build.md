@@ -63,6 +63,8 @@ They win over the recommended defaults above. Q10 to Q12 were answered on 2026-1
 13. Left from the review of Terraform: `kild approve` reads the request first, shows what it changes and sends its `version`, so changes that were added meanwhile are not approved unseen; a request that waits while the approval requirement is switched off says so, with Apply and Withdraw; `kild plan` names a domain or public port that another service has, as the apply does; a token that `kild_token` made and whose answer was lost is found again.
 14. Left from the review of Instances: revoking a `kild link` token also ends what it was renewed to; the sign-in page follows `?next=` (through the check of `SafeRedirect`), so people land where they were going; the approval page works with every value of `auth.cli.user_code_length`; a link in a Discord message shows its address; an unexpected "Signed out" says that somebody else may have used the access, and where to look.
 
+**State (2026-12-25): built (D390), waiting for CI.** What is left of the 14: values from `instance.yaml` and `KILD_*` are not asked about when they lower what is kept, and neither is `pitr.max_retained` (7); the CLI does not list which services still wait for a changed Internet access policy (9); the Sandboxed label in the CLI does not know about `best-effort` (12).
+
 Decided and nothing to build: coding agents may change `package.json` and similar files without approval; an attached dev box needs deploy rights to start; `kild conformance` stays in the client; packing a Python component requires `uv`; no Homebrew or winget for now; Kild's own component index later.
 
 ## Audit: what exists today

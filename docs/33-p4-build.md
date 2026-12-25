@@ -538,7 +538,7 @@ export default defineProject({ project: "shop", environments: ["production", "st
 
 **API and data.** Service config `placement: {regions, nodes, spread}` in the project file; `GET /v1/deployments/{id}/placement`, `POST /v1/volumes/{id}/move`, node labels with `region`. Migration 00016.
 
-**Settings.** `placement.strategy` spread (spread, pack); `placement.lost_after` 5 min; `placement.rebalance` off; `placement.image_locality_weight` 0.1; `placement.reserve_memory` 256 MiB per node; `placement.dns.remove_after` 60 s; `placement.dns.ttl` 60 s; `placement.move.keep_old` 7 d.
+**Settings.** `placement.strategy` spread (spread, pack); `placement.lost_after` 5 min; `placement.rebalance` off; `placement.image_locality_weight` 0.1; `placement.reserve_memory` 256 MiB per node; `placement.dns.remove_after` 60 s; `placement.dns.ttl` 60 s; `placement.move.keep_old` 7 d (1 d since D390).
 
 **Edge cases.**
 1. No node fits: the deployment waits with the reasons per node, and starts when one does. Pins `TestNoNodeFits`.

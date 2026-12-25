@@ -2,6 +2,7 @@ package docker
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,5 +37,19 @@ func TestPullFold(t *testing.T) {
 	g.finish(errors.New("pull nope:1: manifest unknown. Check the image name and tag"))
 	if g.p.Phase != "failed" || g.p.Error == "" {
 		t.Fatalf("failed: %+v", g.p)
+	}
+}
+
+func TestExplainPullPlatform(t *testing.T) {
+	for _, msg := range []string{
+		"no matching manifest for linux/riscv64 in the manifest list entries",
+		"no matching manifest for linux/arm64/v8 in the manifest list entries: no match for platform in manifest: not found", // containerd image store
+	} {
+		if got := explainPull("mariadb:11", errors.New(msg)).Error(); !strings.Contains(got, "no build for this architecture") {
+			t.Errorf("%q: %q", msg, got)
+		}
+	}
+	if got := explainPull("nope:1", errors.New("manifest for nope:1 not found: manifest unknown")).Error(); !strings.Contains(got, "Check the image name and tag") {
+		t.Errorf("%q", got)
 	}
 }

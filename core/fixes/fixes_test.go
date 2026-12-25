@@ -36,6 +36,9 @@ var samples = []struct{ text, code string }{
 	// the workload's start
 	{`exec /usr/local/bin/docker-entrypoint.sh: exec format error`, "exec_format"},
 	{`standard_init_linux.go:228: exec user process caused: exec format error`, "exec_format"},
+	{`Exited with code 132 while starting. Check the deploy logs above; a start command or missing variable is the usual cause.`, "illegal_instruction"},
+	{`Illegal instruction (core dumped)`, "illegal_instruction"},
+	{`Exited with code 1 while starting. Its last output: “listening on 132”.`, ""},
 	{`failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: "nodee": executable file not found in $PATH: unknown`, "exec_not_found"},
 	{`crun: executable file ` + "`nodee`" + ` not found in $PATH: No such file or directory: OCI runtime attempted to invoke a command that was not found`, "exec_not_found_crun"},
 	{`exec /app/start.sh: no such file or directory`, "interpreter_missing"},
@@ -62,6 +65,7 @@ var samples = []struct{ text, code string }{
 	{`toomanyrequests: You have reached your pull rate limit. You may increase the limit by authenticating and upgrading: https://www.docker.com/increase-rate-limit`, "registry_rate_limited"},
 	{`no matching manifest for linux/arm64/v8 in the manifest list entries`, "image_platform_missing"},
 	{`pull docker.io/library/foo:latest: no match for platform in manifest: not found`, "image_platform_missing"},
+	{`Dockerfile line 2, FROM node:24 AS build: node:24 has no riscv64 build. Start FROM an image that has one, or set the service's architecture to one that this image has`, "image_platform_missing"},
 	{`Error response from daemon: pull access denied for kild/private, repository does not exist or may require 'docker login': denied: requested access to the resource is denied`, "registry_unauthorized"},
 	{`failed to resolve reference "ghcr.io/acme/api:1.2": failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://ghcr.io/token: 401 Unauthorized`, "registry_unauthorized"},
 	{`failed to resolve reference "docker.io/library/nginx:1.99": docker.io/library/nginx:1.99: not found`, "image_not_found"},

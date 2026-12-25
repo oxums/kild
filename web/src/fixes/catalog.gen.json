@@ -351,11 +351,11 @@
       },
       {
         "text": "Debian / Ubuntu",
-        "command": "sudo apt-get install -y qemu-user-static binfmt-support"
+        "command": "sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt"
       },
       {
         "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y qemu-user-static"
+        "command": "sudo dnf install -y qemu-user-static \u0026\u0026 sudo systemctl restart systemd-binfmt"
       },
       {
         "text": "A script? Its first line must be an interpreter, such as #!/bin/sh"
@@ -363,6 +363,24 @@
     ],
     "docs": "https://forums.docker.com/t/standard-init-linux-go-190-exec-user-process-caused-exec-format-error/49368",
     "match": "exec format error"
+  },
+  {
+    "code": "illegal_instruction",
+    "title": "The program needs a newer processor",
+    "why": "Exit code 132 is an illegal instruction. Usually the program was built for newer CPUs than this machine's: with AVX on an old or virtual x86-64 CPU, or for the RVA23 profile on an RVA20 board.",
+    "steps": [
+      {
+        "text": "See what this machine's CPU can do",
+        "command": "lscpu"
+      },
+      {
+        "text": "Use an image or a tag built for older CPUs of the same kind (x86-64-v2, RVA20 or rv64gc)"
+      },
+      {
+        "text": "Is this a virtual machine? Set its CPU type to host, so that it gets everything the real CPU can do"
+      }
+    ],
+    "match": "illegal instruction|\\bSIGILL\\b|exit(ed with)? (code|status):? 132\\b"
   },
   {
     "code": "exec_not_found",
@@ -609,10 +627,18 @@
         "command": "uname -m"
       },
       {
+        "text": "See which CPUs the image has builds for",
+        "command": "kild platforms \u003cimage\u003e"
+      },
+      {
         "text": "Pick a tag built for it, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings"
+      },
+      {
+        "text": "Nothing of yours names the image? A static site has it in Settings › Build › Build image, a function in Settings › Components › Source functions"
       }
     ],
-    "match": "no matching manifest for|no match for platform|does not match the specified platform|image with reference [^\\n]* was found but does not match"
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor",
+    "match": "no matching manifest for|no match for platform|does not match the specified platform|image with reference [^\\n]* was found but does not match|has no \\w+ build\\. Start FROM"
   },
   {
     "code": "registry_unauthorized",

@@ -138,7 +138,7 @@ func validate(spec *containerv1.WorkloadSpec, c Config, e engineInfo) *component
 	}
 	if a := spec.Architecture; a != containerv1.Architecture_ARCHITECTURE_UNSPECIFIED && e.Arch != "" && archName(a) != e.Arch && !slices.Contains(e.Emulated, a) {
 		bad("/architecture", "unsupported", fmt.Sprintf("this daemon runs %s and has no %s emulation. Install it on the daemon's host with "+
-			"`docker run --privileged --rm tonistiigi/binfmt --install %s` (or apt-get install -y qemu-user-static binfmt-support), then list %s in emulatedArchitectures; "+
+			"`docker run --privileged --rm tonistiigi/binfmt --install %s` (until its next restart; for good: apt-get install -y qemu-user-static, or qemu-user-binfmt), then list %s in emulatedArchitectures; "+
 			"or set the service's architecture to %s", e.Arch, archName(a), archName(a), archName(a), e.Arch))
 	}
 	if spec.RestoreFrom != "" { // P3 (D90): checkpoints are c/gvisor's

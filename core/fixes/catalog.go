@@ -22,6 +22,9 @@ const microvms = "https://github.com/oxums/kild/blob/master/site/src/content/doc
 
 const warm = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/warm-sandboxes.mdx"
 
+// platformGuide says how to find an image for this CPU, and what else to do.
+const platformGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor"
+
 const troubleshooting = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/troubleshooting.mdx"
 
 // distro is one command per distribution family.
@@ -231,10 +234,19 @@ var builtin = []Pattern{
 		Steps: steps(
 			do("Compare the server's CPU with the image's", "uname -m"),
 			do("Pick an image (or tag) built for this CPU, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings and install QEMU"),
-			distro("sudo apt-get install -y qemu-user-static binfmt-support", "sudo dnf install -y qemu-user-static"),
+			distro("sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt", "sudo dnf install -y qemu-user-static && sudo systemctl restart systemd-binfmt"),
 			do("A script? Its first line must be an interpreter, such as #!/bin/sh"),
 		),
 		Docs: "https://forums.docker.com/t/standard-init-linux-go-190-exec-user-process-caused-exec-format-error/49368",
+	}},
+	{Match: `illegal instruction|\bSIGILL\b|exit(ed with)? (code|status):? 132\b`, Hint: Hint{
+		Code: "illegal_instruction", Title: "The program needs a newer processor",
+		Why: "Exit code 132 is an illegal instruction. Usually the program was built for newer CPUs than this machine's: with AVX on an old or virtual x86-64 CPU, or for the RVA23 profile on an RVA20 board.",
+		Steps: steps(
+			do("See what this machine's CPU can do", "lscpu"),
+			do("Use an image or a tag built for older CPUs of the same kind (x86-64-v2, RVA20 or rv64gc)"),
+			do("Is this a virtual machine? Set its CPU type to host, so that it gets everything the real CPU can do"),
+		),
 	}},
 	{Match: `executable file [^\n]*not found in \$PATH|exec: "[^"]+": stat [^\n]*no such file or directory|starting container process caused: exec: `, Hint: Hint{
 		Code: "exec_not_found", Title: "The start command is not in the image",
@@ -365,13 +377,16 @@ var builtin = []Pattern{
 		),
 		Docs: "https://docs.docker.com/docker-hub/usage/pulls/",
 	}},
-	{Match: `no matching manifest for|no match for platform|does not match the specified platform|image with reference [^\n]* was found but does not match`, Hint: Hint{
+	{Match: `no matching manifest for|no match for platform|does not match the specified platform|image with reference [^\n]* was found but does not match|has no \w+ build\. Start FROM`, Hint: Hint{
 		Code: "image_platform_missing", Title: "The image has no build for this CPU",
 		Why: "The registry has the image, but not for this server's architecture (for example amd64 only, on an arm64 server).",
 		Steps: steps(
 			do("See this server's CPU", "uname -m"),
+			do("See which CPUs the image has builds for", "kild platforms <image>"),
 			do("Pick a tag built for it, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings"),
+			do("Nothing of yours names the image? A static site has it in Settings › Build › Build image, a function in Settings › Components › Source functions"),
 		),
+		Docs: platformGuide,
 	}},
 	{Match: `pull access denied|requested access to the resource is denied|insufficient_scope|(pull|fetch|resolv|registry|manifest|token)[^\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)`, Hint: Hint{
 		Code: "registry_unauthorized", Title: "The registry refused the pull",

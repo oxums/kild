@@ -537,10 +537,10 @@ func explainPull(ref string, err error) error {
 			"or for Podman add [[registry]] location=\"<host>\" insecure=true to /etc/containers/registries.conf", ref, err)
 	case strings.Contains(msg, "unauthorized") || strings.Contains(msg, "denied") || strings.Contains(msg, "authentication required"):
 		return fmt.Errorf("pull %s: %w. Add a login for this registry in Registry logins (registryAuth)", ref, err)
+	case strings.Contains(msg, "no matching manifest"): // before "not found", which Docker's containerd image store says here too
+		return fmt.Errorf("pull %s: %w. The image has no build for this architecture: pick an image that does, or set the service's architecture", ref, err)
 	case strings.Contains(msg, "not found") || strings.Contains(msg, "manifest unknown"):
 		return fmt.Errorf("pull %s: %w. Check the image name and tag", ref, err)
-	case strings.Contains(msg, "no matching manifest"):
-		return fmt.Errorf("pull %s: %w. The image has no build for this architecture: pick an image that does, or set the service's architecture", ref, err)
 	case strings.Contains(msg, "no space left"):
 		return fmt.Errorf("pull %s: %w. The daemon's disk is full: `docker system df` shows what uses it and `docker image prune -a` removes images no container uses; then redeploy", ref, err)
 	case strings.Contains(msg, "toomanyrequests"):

@@ -278,7 +278,7 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	if cfg.SimulateCrash {
 		// 0s: it exits as it starts. With 1ms it ran for a millisecond, and a readiness poll landing there made the deploy active.
 		spec.RuntimeHints["fake/exitAfter"], spec.RuntimeHints["fake/exitCode"] = "0s", "1"
-		spec.RuntimeHints["fake/lastWords"] = "Error: simulated crash (simulateCrash is on in this service's settings)"
+		spec.RuntimeHints["fake/lastWords"] = "Error: simulated crash (simulateCrash is on in this service's settings)\n    at start (/app/server.js:12:9)"
 	}
 	if cfg.SimulateBuildFailure && d.RollbackOf == "" {
 		spec.RuntimeHints["fake/failPull"] = "true"

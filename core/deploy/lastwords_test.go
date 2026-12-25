@@ -42,21 +42,30 @@ func TestCrashWhileStartingKeepsItsOutput(t *testing.T) {
 	w.setSpec(`{"source":{"repo":"github.com/acme/web","branch":"main"},
 		"config":{"simulateCrash":true,"replicas":1,"domains":[{"host":"` + host + `","port":8080}]}}`)
 	sink := &logSink{}
+	gotCrash := make(chan string, 10)
 	w.mu.Lock()
 	w.runner = jobs.New(w.st, w.cfg)
 	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: w.spy, Version: "test",
-		Logger: slog.New(slog.DiscardHandler), Logs: sink.add, Redact: func(_, s string) string { return strings.ReplaceAll(s, "settings", "[redacted]") }})
+		Logger: slog.New(slog.DiscardHandler), Logs: sink.add, Redact: func(_, s string) string { return strings.ReplaceAll(s, "settings", "[redacted]") },
+		CrashOutput: func(res, dep, replica string, lines []string) {
+			gotCrash <- strings.Join(append([]string{res, dep, replica}, lines...), "|")
+		}})
 	w.runner.Start(w.ctx)
 	w.eng.Start(w.ctx)
 	w.mu.Unlock()
 
 	d := w.waitState(w.deploy("v1").ID, domain.DeployCrashed, 15*time.Second)
-	if !strings.Contains(d.Message, "Exited with code 1 while starting. Its last output: “Error: simulated crash (simulateCrash is on in this service's [redacted])”.") {
+	if !strings.Contains(d.Message, "Exited with code 1 while starting. Its last output: “Error: simulated crash (simulateCrash is on in this service's [redacted]) ⏎ at start (/app/server.js:12:9)”.") {
 		t.Errorf("message %q: want the quoted last output, redacted", d.Message)
 	}
 	if logs := sink.all(); !strings.Contains(logs, "system What the process printed before it exited with code 1:") ||
 		!strings.Contains(logs, "system   Error: simulated crash") {
 		t.Errorf("deploy logs lack the replica's output:\n%s", logs)
+	}
+
+	// The error reader gets the same lines as the replica wrote them (D375).
+	if got := <-gotCrash; !strings.HasSuffix(got, "|"+d.ID+"|0|Error: simulated crash (simulateCrash is on in this service's settings)|    at start (/app/server.js:12:9)") {
+		t.Errorf("crash output %q", got)
 	}
 
 	tables, err := w.engine().RouteTables(w.ctx)

@@ -6,6 +6,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -13,6 +14,9 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/iac"
 )
 
 type apiRequest struct {
@@ -26,7 +30,17 @@ type apiRequest struct {
 	DeploymentIDs []string `json:"deploymentIds,omitempty"`
 	Approvals     []any    `json:"approvals,omitempty"`
 	CanDecide     bool     `json:"canDecide"`
-	Author        *struct {
+	ApprovalOff   bool     `json:"approvalOff,omitempty"`
+	Deploy        bool     `json:"deploy,omitempty"`
+	Version       string   `json:"version,omitempty"`
+	Services      []string `json:"services,omitempty"`
+	CommitSha     string   `json:"commitSha,omitempty"`
+	Repository    string   `json:"repository,omitempty"`
+	Diff          *struct {
+		Resources []domain.ResourceDiff `json:"resources"`
+		Fields    []domain.FieldChange  `json:"fields,omitempty"`
+	} `json:"diff,omitempty"`
+	Author *struct {
 		Name string `json:"name"`
 	} `json:"author,omitempty"`
 }
@@ -72,6 +86,46 @@ func requestWhat(r apiRequest) string {
 	return plural(r.Changes, "change")
 }
 
+// showRequest prints what approving r does, and returns how many resources that deletes.
+func showRequest(w *tw, r apiRequest) (gone int) {
+	who := "someone"
+	if r.Author != nil {
+		who = oneLine(r.Author.Name, 60)
+	}
+	w.printf("%s\n", w.paint(rBold, upperFirst(requestWhat(r))+" by "+who))
+	if r.Message != "" {
+		w.printf("  %s\n", oneLine(r.Message, 300))
+	}
+	if len(r.Services) > 0 {
+		w.printf("  Starts %s\n", oneLine(strings.Join(r.Services, ", "), 300))
+	}
+	if r.CommitSha != "" || r.Repository != "" {
+		w.printf("  %s\n", w.paint(rDim, oneLine("From "+strings.TrimSpace(r.Repository+" "+r.CommitSha), 200)))
+	}
+	if r.Diff != nil {
+		list := make([]iac.ResourceChange, len(r.Diff.Resources))
+		for i, d := range r.Diff.Resources {
+			list[i] = iac.ResourceChange{Key: oneLine(d.Name, 60), Kind: d.Kind, Change: d.Change, Fields: d.Fields}
+			if d.Change == domain.ResourceRemoved {
+				gone++
+			}
+		}
+		renderChanges(w, list, r.Diff.Fields, 200) // long: an end that is cut off is not looked at
+	}
+	if r.Kind != "deploy" {
+		after := "Nothing is deployed."
+		if r.Deploy {
+			after = "What changed is deployed right after."
+		}
+		w.printf("  %s\n", w.paint(rDim, after))
+	}
+	if r.ApprovalOff {
+		w.step("", gInfo, "This environment needs no approval any more: approving applies it.")
+	}
+	w.blank()
+	return gone
+}
+
 func init() {
 	var envName string
 	envFlag := func(c *cobra.Command) *cobra.Command {
@@ -102,13 +156,17 @@ func init() {
 			for _, r := range list {
 				who := "someone"
 				if r.Author != nil {
-					who = r.Author.Name
+					who = oneLine(r.Author.Name, 60)
 				}
 				g, hint := gActive, ""
 				if r.CanDecide {
 					g, hint = gWarn, stdout.dot()+"kild approve "+r.ID
 				}
-				stdout.step(r.ID, g, fmt.Sprintf("%s by %s%s%d of %d approved%s", requestWhat(r), who, stdout.dot(), len(r.Approvals), max(r.Required, 1), hint))
+				state := fmt.Sprintf("%d of %d approved", len(r.Approvals), max(r.Required, 1))
+				if r.ApprovalOff {
+					state = "needs no approval any more, but nobody applied it"
+				}
+				stdout.step(r.ID, g, fmt.Sprintf("%s by %s%s%s%s", requestWhat(r), who, stdout.dot(), state, hint))
 			}
 			return nil
 		},
@@ -119,8 +177,9 @@ func init() {
 	approve := &cobra.Command{
 		Use:   "approve <request id>",
 		Short: "Approve a change request or a waiting deploy",
-		Long:  "Counts your approval. When it is the last one needed, drafts are applied and waiting deploys start.",
-		Args:  cobra.ExactArgs(1),
+		Long: "Shows what the request changes and asks first; --yes, or no terminal, skips the question. Your approval is for what was shown: when its author, or Terraform, adds something meanwhile, nothing is approved. " +
+			"When yours is the last one needed, drafts are applied and waiting deploys start. If the environment needs no approval any more, this applies the changes.",
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			c, err := newClient(cmd, true)
 			if err != nil {
@@ -130,7 +189,39 @@ func init() {
 				Request  apiRequest `json:"request"`
 				Revision int64      `json:"revision"`
 			}
-			if err := c.do(cmd.Context(), http.MethodPost, "/v1/change-requests/"+url.PathEscape(args[0])+"/approve", nil, map[string]bool{"confirmDestructive": destructive}, &out); err != nil {
+			at := "/v1/change-requests/" + url.PathEscape(args[0])
+			var r apiRequest
+			if err := c.do(cmd.Context(), http.MethodGet, at, nil, nil, &r); err != nil {
+				return err
+			}
+			if r.State == "open" {
+				w := stdout
+				if flagJSON {
+					w = stderr
+				}
+				gone := showRequest(w, r)
+				if interactive() {
+					q := "Approve this?"
+					if r.ApprovalOff {
+						q = "Apply this?"
+					}
+					if gone > 0 && !destructive {
+						q = fmt.Sprintf("Approve this, and delete %s for good?", plural(gone, "resource"))
+					}
+					if ok, err := confirm("approve", q, false); err != nil {
+						return err
+					} else if !ok {
+						return &cliError{What: "Not approved", Why: "You answered no; nothing changed.", Code: "cancelled"}
+					}
+					destructive = destructive || gone > 0 // that was the question
+				}
+			}
+			err = c.do(cmd.Context(), http.MethodPost, at+"/approve", nil, map[string]any{"confirmDestructive": destructive, "version": r.Version}, &out)
+			var ce *cliError
+			if errors.As(err, &ce) && ce.Code == "request_changed" {
+				ce.Fix, ce.Cmd = "Look at what it changes now:", "kild approve "+args[0]
+			}
+			if err != nil {
 				return err
 			}
 			if flagJSON {

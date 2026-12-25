@@ -54,7 +54,7 @@ export function RequestsSheet({ envId, ask, open, onClose }: { envId: string; as
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={`Change requests · ${env?.name ?? "environment"}`}
-      description={openCount ? `${openCount} waiting for approval` : "Changes to this environment need an approval before they apply."}
+      description={openCount ? `${openCount} waiting${list.some((r) => r.approvalOff) ? "" : " for approval"}` : "Changes to this environment need an approval before they apply."}
     >
       <div className="flex flex-col gap-4">
         {(canAsk || ask) && !mineOpen && <AskForm key={envId} envId={envId} changes={draft?.changes.length ?? 0} deploy={ask?.deploy ?? true} />}
@@ -149,6 +149,7 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
   const detail = useQuery({ queryKey: ["change-request", r.id, r.updatedAt], queryFn: () => envsApi.request(r.id), enabled: expanded && r.state === "open" });
   const isOpen = r.state === "open";
   const mine = r.authorId === me;
+  const off = isOpen && !!r.approvalOff;
   const isDeploy = r.kind === "deploy";
   const need = Math.max(1, r.required ?? 1);
   const have = r.approvals?.length ?? 0;
@@ -157,7 +158,7 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
   const approve = async () => {
     // Its author can go on editing, so an approval is for what was looked at here, or else for what is there now.
     let seen = detail.data;
-    if (!isDeploy && !seen) {
+    if (!seen) {
       try {
         seen = await envsApi.request(r.id);
       } catch (e) {
@@ -170,13 +171,13 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
       isDeploy
         ? {
             title: `Approve ${r.author?.name ?? "this"}'s deploy?`,
-            body: have + 1 < need ? `Your approval counts; it needs ${need - have - 1} more before anything starts.` : "The waiting deployments start now.",
+            body: `${seen.services?.length ? `It starts ${seen.services.join(", ")}. ` : ""}${have + 1 < need ? `Your approval counts; it needs ${need - have - 1} more before anything starts.` : "The waiting deployments start now."}`,
             confirmLabel: "Approve deploy",
           }
         : {
-            title: `Approve ${r.author?.name ?? "this"}'s ${changes} ${changes === 1 ? "change" : "changes"}?`,
+            title: `${off ? "Apply" : "Approve"} ${r.author?.name ?? "this"}'s ${changes} ${changes === 1 ? "change" : "changes"}?`,
             body: r.deploy ? "They apply as a new revision and what changed deploys now." : "They apply as a new revision. Nothing deploys until someone deploys it.",
-            confirmLabel: r.deploy ? "Approve and deploy" : "Approve and apply",
+            confirmLabel: off ? (r.deploy ? "Apply and deploy" : "Apply") : r.deploy ? "Approve and deploy" : "Approve and apply",
           },
     );
     if (!ok) return;
@@ -184,11 +185,11 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
       try {
         put(await envsApi.approve(r.id, seen?.version, sure));
         void qc.invalidateQueries({ queryKey: qk.env(r.environmentId) });
-        toast({ title: "Approved", tone: "success" });
+        toast({ title: off ? "Applied" : "Approved", tone: "success" });
       } catch (e) {
         const p = e instanceof ApiError ? e : undefined;
         if (p?.code === "confirmation_required" && !sure) {
-          if (await confirm({ title: "It deletes services", body: `${p.detail ?? ""} Their deployments stop and attached data is gone for good.`, confirmLabel: "Approve anyway", danger: true })) await send(true);
+          if (await confirm({ title: "It deletes services", body: `${p.detail ?? ""} Their deployments stop and attached data is gone for good.`, confirmLabel: off ? "Apply anyway" : "Approve anyway", danger: true })) await send(true);
           return;
         }
         if (p?.code === "request_changed") { // show what is there now
@@ -219,8 +220,8 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
   };
 
   const menu = useContextMenu(() => [
-    { kind: "item", label: "Approve…", icon: Check, disabled: !isOpen ? "Already decided" : !r.canDecide ? (mine ? "You can't approve your own request" : "Only owners and admins approve") : false, onSelect: () => void approve() },
-    { kind: "item", label: "Reject…", icon: X, disabled: !isOpen ? "Already decided" : !r.canDecide ? "Only owners and admins reject" : false, onSelect: () => setRejecting(true) },
+    { kind: "item", label: off ? "Apply…" : "Approve…", icon: Check, disabled: !isOpen ? "Already decided" : !r.canDecide ? (off ? "You can't change this environment" : mine ? "You can't approve your own request" : "Only owners and admins approve") : false, onSelect: () => void approve() },
+    { kind: "item", label: "Reject…", icon: X, disabled: !isOpen ? "Already decided" : off ? "It needs no approval any more" : !r.canDecide ? "Only owners and admins reject" : false, onSelect: () => setRejecting(true) },
     { kind: "separator" },
     { kind: "item", label: expanded ? "Hide changes" : "Show changes", icon: ChevronRight, disabled: isDeploy ? "A deploy approval has no staged changes" : isOpen ? false : "Only open requests show their changes", onSelect: () => setExpanded(!expanded) },
     { kind: "item", label: "Withdraw", icon: Undo2, danger: true, disabled: !isOpen ? "Already decided" : !mine ? "Only its author can withdraw it" : false, onSelect: () => void withdraw() },
@@ -234,7 +235,7 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 text-[13px]">
             <span className="truncate text-fg">{r.author?.name ?? "Someone"}</span>
-            <span className={cn("shrink-0 rounded-full px-1.5 text-2xs leading-4 font-medium", stateChip[r.state].cls)}>{stateChip[r.state].label}</span>
+            <span className={cn("shrink-0 rounded-full px-1.5 text-2xs leading-4 font-medium", stateChip[r.state].cls)}>{off ? "Not applied" : stateChip[r.state].label}</span>
             <span className="ml-auto shrink-0 text-2xs text-fg-subtle tabular-nums">{ago(r.createdAt)}</span>
           </div>
           {r.message && <p className="mt-0.5 text-[13px] text-pretty whitespace-pre-wrap text-fg-muted">{r.message}</p>}
@@ -254,12 +255,13 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
             )}
             {r.deploy && !isDeploy && (
               <>
-                · <Rocket size={10} aria-hidden /> deploys once approved
+                · <Rocket size={10} aria-hidden /> {off ? "deploys once applied" : "deploys once approved"}
               </>
             )}
             {r.state === "approved" && r.revision ? ` · revision ${r.revision}` : ""}
             {r.decider && r.state !== "open" ? ` · by ${r.decider.name}` : ""}
           </div>
+          {off && <p className="mt-1 text-xs text-pretty text-fg-muted">This environment needs no approval any more, so nobody is asked about this. Apply it, or withdraw it.</p>}
           {r.state === "rejected" && r.reason && <p className="mt-1 text-xs text-danger">“{r.reason}”</p>}
           {!!r.approvers?.length && (
             <div className="mt-1 flex items-center gap-1 text-2xs text-fg-subtle">
@@ -287,11 +289,13 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
               )}
               {r.canDecide && (
                 <>
-                  <Button size="sm" variant="secondary" icon={X} onClick={() => setRejecting(!rejecting)}>
-                    Reject
-                  </Button>
+                  {!off && (
+                    <Button size="sm" variant="secondary" icon={X} onClick={() => setRejecting(!rejecting)}>
+                      Reject
+                    </Button>
+                  )}
                   <Button size="sm" variant="primary" icon={Check} onClick={approve}>
-                    Approve
+                    {off ? "Apply" : "Approve"}
                   </Button>
                 </>
               )}

@@ -258,7 +258,8 @@ func (s *Server) registerAuth() {
 		})
 
 	type tokenIn struct {
-		Body struct {
+		Repeat string `header:"Idempotency-Key" maxLength:"255" doc:"For a repeat of a request whose answer got lost. The answer is never kept, so the repeat makes another token, and revokes the one of the first request if nobody has used it."`
+		Body   struct {
 			Type          domain.TokenType `json:"type" enum:"pat,prj,dep" doc:"pat: personal access token. prj: project token bound to one environment or a whole project (CI). dep: deploy token bound to one environment that may only read and deploy. Federated tokens come from POST /v1/tokens/exchange."`
 			Name          string           `json:"name" minLength:"1" maxLength:"200"`
 			EnvironmentID string           `json:"environmentId,omitempty" doc:"Project tokens: this or projectId. Deploy tokens: required. You need deploy rights there."`
@@ -281,7 +282,7 @@ func (s *Server) registerAuth() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			t, secret, err := s.p2.tokens.Create(ctx, p, tokens.CreateInput{Type: in.Body.Type, Name: in.Body.Name, ProjectID: in.Body.ProjectID,
+			t, secret, err := s.createTokenOnce(ctx, p, in.Repeat, tokens.CreateInput{Type: in.Body.Type, Name: in.Body.Name, ProjectID: in.Body.ProjectID,
 				EnvironmentID: in.Body.EnvironmentID, Scopes: in.Body.Scopes, ExpiresAt: in.Body.ExpiresAt})
 			if err != nil {
 				return nil, s.fail(err)

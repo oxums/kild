@@ -94,8 +94,10 @@ export interface ChangeRequest {
   author?: Person;
   decider?: Person;
   canDecide: boolean;
+  /** Approval was switched off while it waited: whoever may change the environment applies it (canDecide), or its author withdraws it. */
+  approvalOff?: boolean;
   diff?: DocumentDiff;
-  /** With `diff`: what was looked at, sent along with the approval. */
+  /** What was looked at (single reads of an open request), sent along with the approval. */
   version?: string;
   // Deploy gates (src/gates, core/gates): a deploy approval instead of a draft to apply.
   kind?: "" | "deploy";
@@ -104,6 +106,8 @@ export interface ChangeRequest {
   trigger?: string;
   commitSha?: string;
   repository?: string;
+  /** Single reads: the names of the services a deploy approval lets start. */
+  services?: string[];
   /** Approvals needed; 0 or 1: one. */
   required?: number;
   approvals?: { userId: string; at: string; via?: string; login?: string }[];

@@ -771,6 +771,29 @@ func Diff(a, b *Document) DocumentDiff {
 	return out
 }
 
+// MadeWith lists what a new resource is made with, one entry for each value,
+// without what a diff says anyway (its name and kind) and its icon.
+func MadeWith(r *Resource) []FieldChange {
+	var out []FieldChange
+	var walk func(path []string, v any)
+	walk = func(path []string, v any) {
+		m, ok := v.(map[string]any)
+		if !ok {
+			if v != nil {
+				out = append(out, FieldChange{Path: pointer(path), After: v})
+			}
+			return
+		}
+		for _, k := range slices.Sorted(stdmaps.Keys(m)) {
+			if len(path) > 0 || k != "name" && k != "kind" && k != "icon" {
+				walk(append(slices.Clone(path), k), m[k])
+			}
+		}
+	}
+	walk(nil, toJSONValue(r))
+	return out
+}
+
 func diffValues(path []string, a, b any, out *[]FieldChange) {
 	ma, okA := a.(map[string]any)
 	mb, okB := b.(map[string]any)

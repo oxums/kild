@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -408,23 +409,7 @@ func renderPlan(w *tw, project string, p *iac.Plan) {
 			head += w.paint(rDim, w.dot()+"no changes")
 		}
 		w.printf("%s\n", head)
-		kw, nw := 0, 0
-		for _, r := range e.Resources {
-			kw, nw = max(kw, ansi.StringWidth(r.Key)), max(nw, len(r.Kind))
-		}
-		for _, r := range e.Resources {
-			line := fmt.Sprintf("  %s %s  %s  %s", w.paint(col[r.Change], sym[r.Change]), w.paint(col[r.Change], pad(r.Key, kw)), w.paint(rDim, pad(string(r.Kind), nw)), r.Name)
-			if r.Change == domain.ResourceRemoved {
-				line += w.paint(rRed, "  (destroyed)")
-			}
-			w.printf("%s\n", line)
-			for _, f := range r.Fields {
-				w.printf("      %s %s %s %s\n", w.paint(rDim, iac.Dotted(f.Path)+":"), fieldValue(w, f.Before, 30), w.paint(rDim, arrow(w)), fieldValue(w, f.After, 40))
-			}
-		}
-		for _, f := range e.Fields {
-			w.printf("  %s %s %s %s %s\n", w.paint(rYellow, "~"), w.paint(rDim, iac.Dotted(f.Path)+":"), fieldValue(w, f.Before, 30), w.paint(rDim, arrow(w)), fieldValue(w, f.After, 40))
-		}
+		renderChanges(w, e.Resources, e.Fields, 40)
 		for _, warn := range e.Warnings {
 			w.step("", gWarn, warn)
 		}
@@ -461,6 +446,36 @@ func renderPlan(w *tw, project string, p *iac.Plan) {
 	w.printf("%s\n", w.paint(rBold, sum))
 }
 
+// renderChanges prints what happens to each resource, field by field, then the environment's own fields.
+// renderChanges prints a diff, with values of up to n characters. Names, paths
+// and values are other people's: they never steer the terminal.
+func renderChanges(w *tw, list []iac.ResourceChange, fields []domain.FieldChange, n int) {
+	short, dotted := n*3/4, func(p string) string { return w.paint(rDim, oneLine(iac.Dotted(p), 200)+":") }
+	sym := map[domain.ResourceChange]string{domain.ResourceAdded: "+", domain.ResourceChanged: "~", domain.ResourceRemoved: "-"}
+	col := map[domain.ResourceChange]role{domain.ResourceAdded: rGreen, domain.ResourceChanged: rYellow, domain.ResourceRemoved: rRed}
+	kw, nw := 0, 0
+	for _, r := range list {
+		kw, nw = max(kw, ansi.StringWidth(r.Key)), max(nw, len(r.Kind))
+	}
+	for _, r := range list {
+		line := fmt.Sprintf("  %s %s  %s  %s", w.paint(col[r.Change], sym[r.Change]), w.paint(col[r.Change], pad(r.Key, kw)), w.paint(rDim, pad(string(r.Kind), nw)), oneLine(r.Name, 200))
+		if r.Change == domain.ResourceRemoved {
+			line += w.paint(rRed, "  (destroyed)")
+		}
+		w.printf("%s\n", line)
+		for _, f := range r.Fields {
+			if r.Change == domain.ResourceAdded { // it had nothing before
+				w.printf("      %s %s\n", dotted(f.Path), fieldValue(w, f.After, n))
+				continue
+			}
+			w.printf("      %s %s %s %s\n", dotted(f.Path), fieldValue(w, f.Before, short), w.paint(rDim, arrow(w)), fieldValue(w, f.After, n))
+		}
+	}
+	for _, f := range fields {
+		w.printf("  %s %s %s %s %s\n", w.paint(rYellow, "~"), dotted(f.Path), fieldValue(w, f.Before, short), w.paint(rDim, arrow(w)), fieldValue(w, f.After, n))
+	}
+}
+
 func pad(s string, n int) string { return s + strings.Repeat(" ", max(n-ansi.StringWidth(s), 0)) }
 
 func arrow(w *tw) string {
@@ -470,19 +485,23 @@ func arrow(w *tw) string {
 	return "->"
 }
 
-// fieldValue shows a value compactly: strings as they are, the rest as JSON.
+// maskedValue is what the server writes instead of a value, exactly: anything
+// else that begins like it is somebody's own text.
+var maskedValue = regexp.MustCompile(`^«(secret|sealed|planned|generated|new value|new value from \$\w+)»$`)
+
+// fieldValue shows a value compactly: strings quoted, the rest as JSON.
 func fieldValue(w *tw, v any, n int) string {
 	switch t := v.(type) {
 	case nil:
 		return w.paint(rDim, "(none)")
 	case string:
-		if strings.HasPrefix(t, "«") {
+		if maskedValue.MatchString(t) {
 			return w.paint(rDim, t)
 		}
 		return truncate(fmt.Sprintf("%q", t), n)
 	}
 	raw, _ := json.Marshal(v)
-	return truncate(string(raw), n)
+	return oneLine(string(raw), n)
 }
 
 // ---- kild apply ----

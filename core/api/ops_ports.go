@@ -78,7 +78,7 @@ func portsOf(doc *domain.Document, add func(portKey, portOwner)) {
 
 // usedPorts lists the public ports every other environment's head revision
 // (and draft, when given) gives out, by owner resource.
-func (s *Server) usedPorts(ctx context.Context, tx store.Tx, envID string, draft *domain.Document) (map[portKey]portOwner, error) {
+func (s *Server) usedPorts(ctx context.Context, tx store.Ops, envID string, draft *domain.Document) (map[portKey]portOwner, error) {
 	used := map[portKey]portOwner{}
 	add := func(k portKey, o portOwner) { used[k] = o }
 	heads, _, err := otherHeads(ctx, tx, envID)
@@ -383,7 +383,7 @@ func (s *Server) checkRouterL4(ctx context.Context, e *domain.Environment, draft
 // checkPortsAtDeploy refuses applying a document whose new public ports (not
 // in prev, the head it replaces) another environment's head has (two drafts
 // staged the same port; the first applied keeps it).
-func (s *Server) checkPortsAtDeploy(ctx context.Context, tx store.Tx, e *domain.Environment, prev, doc *domain.Document) error {
+func (s *Server) checkPortsAtDeploy(ctx context.Context, tx store.Ops, e *domain.Environment, prev, doc *domain.Document) error {
 	had := map[portKey]bool{}
 	portsOf(prev, func(k portKey, _ portOwner) { had[k] = true })
 	mine := map[portKey]portOwner{}

@@ -192,6 +192,8 @@ Nothing is changed then. The message says who can approve it, and has the addres
 
 - What one person's applies ask for in an environment waits in **one** request. A change that comes later is added to it, and needs the approvals again. Whoever is just looking at the request then reads **The changes are others by now** and looks at the new ones.
 - To take a waiting request back, choose **Withdraw** on it. Taking the change out of the configuration does not do that.
+- From a terminal, `kild approvals` lists what waits, and `kild approve <id>` shows what a request changes and asks. When something is added to it meanwhile, nothing is approved.
+- When the environment stops needing approval while a request waits, nobody is asked about it any more, and nothing applies it by itself. The request then says **Not applied**: whoever may change the environment presses **Apply**, or its author presses **Withdraw**. In a terminal, `kild approve <id>` applies it.
 - Terraform makes what others depend on first. So a database, and a service with `depends_on` that database, need two rounds: approve, apply, approve, apply.
 - Changes that wait in the dashboard as a draft are never applied along with it.
 
@@ -290,6 +292,8 @@ Pulumi keeps what you pass in its own state, `secrets` too. Pass them as Pulumi 
 **`The token … belongs to somebody else`** or **`The token … was not revoked`** (warnings). Only its owner sees a token made with `kild_token`, and this run has the `KILD_TOKEN` of another person. The token goes on working. Use the `KILD_TOKEN` of one user everywhere, best of one made for Terraform. The owner ends a token with `kild tokens revoke <id>`; the id is in the message.
 
 ### Import
+
+**`There was a token … like this one already`** (a warning). A token with the same name, place and end was there before this apply made one, and nobody ever used it. An apply that is cut off before it writes its state leaves such a token behind: nobody has its secret, but it works until it ends. If no other `kild_token` is just like this one, end it with the command in the message. An answer that got lost on the network leaves nothing behind: the provider asks again, and Kild replaces the token.
 
 **`Not an import id`**, **`Nothing to import`**, **`No such project`** or **`No such environment`**. Write `project/environment/key`, like `shop/production/web`. The token has to reach the project: `kild projects list` shows those it does.
 

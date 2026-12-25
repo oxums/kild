@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -31,12 +32,15 @@ import (
 // ChangeRequestView is a change request with its author, for lists.
 type ChangeRequestView struct {
 	envs.ChangeRequest
-	Author    *AuthorView          `json:"author,omitempty"`
-	Decider   *AuthorView          `json:"decider,omitempty"`
-	Approvers []*AuthorView        `json:"approvers,omitempty" doc:"Who approved so far, in order (deploy gates: several approvals)."`
-	CanDecide bool                 `json:"canDecide" doc:"You may approve or reject it (manage rights, and not its author)."`
-	Diff      *domain.DocumentDiff `json:"diff,omitempty" doc:"Open requests, single reads: what approving would change."`
-	Version   string               `json:"version,omitempty" doc:"With diff: send it when approving, so that only what you looked at is applied."`
+	Author    *AuthorView   `json:"author,omitempty"`
+	Decider   *AuthorView   `json:"decider,omitempty"`
+	Approvers []*AuthorView `json:"approvers,omitempty" doc:"Who approved so far, in order (deploy gates: several approvals)."`
+	CanDecide bool          `json:"canDecide" doc:"You may approve or reject it (manage rights, and not its author); with approvalOff: you may apply it."`
+	// Approval was switched off while it waited: nobody has to approve it, and nobody applies it by himself.
+	ApprovalOff bool                 `json:"approvalOff,omitempty" doc:"Open drafts: the environment needs no approval any more. Whoever may change it applies this with approve, its author too, or takes it back with DELETE."`
+	Diff        *domain.DocumentDiff `json:"diff,omitempty" doc:"Open drafts, single reads: what approving would change. An added resource has everything it is made with, values of variables masked."`
+	Services    []string             `json:"services,omitempty" doc:"Deploy approvals, open, single reads: the names of the services it lets start."`
+	Version     string               `json:"version,omitempty" doc:"Open requests, single reads: send it when approving, so that only what you looked at is approved."`
 }
 
 func (s *Server) registerEnvsProtection() {
@@ -172,13 +176,13 @@ func (s *Server) registerEnvsProtection() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "approve-change-request", Method: http.MethodPost, Path: "/v1/change-requests/{id}/approve", Tags: tags,
 		Summary:     "Approve and apply a change request",
-		Description: "Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. Send the version of the request you looked at, so that nothing that was added since is applied with it."},
+		Description: "Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. When the environment needs no approval any more (approvalOff), the right to change it is enough, for its author too. Send the version of the request you looked at, so that nothing that was added since is applied with it."},
 		func(ctx context.Context, in *decideIn) (*decideOut, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			r, e, err := s.decidable(ctx, p, in.ID)
+			r, e, err := s.decidable(ctx, p, in.ID, true)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -187,8 +191,11 @@ func (s *Server) registerEnvsProtection() {
 					return nil, s.fail(err)
 				}
 			}
-			if in.Body.Version != "" && r.Kind != envs.KindDeploy { // an approval that only counts is for what was looked at, too
-				cs, err := s.st.GetChangeset(ctx, r.ChangesetID)
+			if in.Body.Version != "" { // an approval that only counts is for what was looked at, too
+				var cs *domain.Changeset
+				if r.Kind != envs.KindDeploy {
+					cs, err = s.st.GetChangeset(ctx, r.ChangesetID)
+				}
 				if err == nil {
 					err = sameRequest(in.Body.Version, r, cs)
 				}
@@ -250,7 +257,7 @@ func (s *Server) registerEnvsProtection() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			r, e, err := s.decidable(ctx, p, in.ID)
+			r, e, err := s.decidable(ctx, p, in.ID, false)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -302,15 +309,20 @@ func (s *Server) registerEnvsProtection() {
 		})
 }
 
-// requestVersion is a fingerprint of what approving r would do.
+// requestVersion is a fingerprint of what approving r would do. cs is nil for a
+// deploy approval, which more deployments can join while it is open.
 func requestVersion(r *envs.ChangeRequest, cs *domain.Changeset) string {
-	sum := sha256.Sum256(mustJSON([]any{cs.Patches, r.Deploy}))
+	what := []any{r.DeploymentIDs}
+	if cs != nil {
+		what = []any{cs.Patches, r.Deploy}
+	}
+	sum := sha256.Sum256(mustJSON(what))
 	return hex.EncodeToString(sum[:8])
 }
 
 // sameRequest refuses an approval of something else than what was looked at.
 func sameRequest(seen string, r *envs.ChangeRequest, cs *domain.Changeset) error {
-	if seen == "" || cs.State != domain.ChangesetDraft || seen == requestVersion(r, cs) {
+	if seen == "" || cs != nil && cs.State != domain.ChangesetDraft || seen == requestVersion(r, cs) {
 		return nil
 	}
 	return problem(http.StatusConflict, "request_changed", "The changes are others by now",
@@ -352,8 +364,13 @@ func (s *Server) loadRequest(ctx context.Context, p *auth.Principal, id string, 
 	return r, e, nil
 }
 
+// approvalOff reports whether r waits for an approval nobody asks for any more.
+func approvalOff(r *envs.ChangeRequest, e *domain.Environment) bool {
+	return r.State == envs.RequestOpen && r.Kind != envs.KindDeploy && !envs.NeedsApproval(e)
+}
+
 // decidable loads an open request p may approve or reject.
-func (s *Server) decidable(ctx context.Context, p *auth.Principal, id string) (*envs.ChangeRequest, *domain.Environment, error) {
+func (s *Server) decidable(ctx context.Context, p *auth.Principal, id string, approve bool) (*envs.ChangeRequest, *domain.Environment, error) {
 	r, e, err := s.loadRequest(ctx, p, id, authz.Read)
 	if err != nil {
 		return nil, nil, err
@@ -363,6 +380,16 @@ func (s *Server) decidable(ctx context.Context, p *auth.Principal, id string) (*
 	}
 	// Approvers, self-approval and double approval follow the environment's
 	// deploy gates; without a policy: manage rights, and not the author (core/gates).
+	if approve && approvalOff(r, e) { // applying it is a change like any other now
+		if !authz.CanApply(p) {
+			return nil, nil, fmt.Errorf("%w: this credential may only stage changes (token scope \"stage\"), never apply them. Use a token with the edit scope: kild tokens create --scope read,edit,deploy", authz.ErrForbidden)
+		}
+		if _, _, err := s.Authz.Env(ctx, p, authz.Edit, e.ID); err != nil {
+			return nil, nil, err
+		}
+		r.Required = 1
+		return r, e, nil
+	}
 	if err := s.gates.MayDecide(ctx, p, r, e); err != nil {
 		return nil, nil, err
 	}
@@ -402,10 +429,17 @@ func (s *Server) requestViews(ctx context.Context, p *auth.Principal, e *domain.
 	if err != nil {
 		return nil, err
 	}
+	edit, err := s.Authz.Can(ctx, p, authz.Edit, authz.EnvResource(e, proj))
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range list {
 		mine := slices.ContainsFunc(r.Approvals, func(a envs.Approval) bool { return a.UserID == p.User.ID })
 		v := ChangeRequestView{ChangeRequest: *r, Author: authorView(r.AuthorID, users[r.AuthorID]),
 			CanDecide: manage && r.State == envs.RequestOpen && (allowSelf || r.AuthorID != p.User.ID) && !mine}
+		if approvalOff(r, e) {
+			v.ApprovalOff, v.CanDecide = true, edit && authz.CanApply(p)
+		}
 		if r.DecidedBy != "" {
 			v.Decider = authorView(r.DecidedBy, users[r.DecidedBy])
 		}
@@ -417,15 +451,51 @@ func (s *Server) requestViews(ctx context.Context, p *auth.Principal, e *domain.
 			v.Approvers = append(v.Approvers, av)
 		}
 		if withDiff && r.State == envs.RequestOpen {
-			if cs, err := s.st.GetChangeset(ctx, r.ChangesetID); err == nil { // before the diff: a change in between is refused, not missed
-				if _, diff, err := s.st.DraftDocument(ctx, r.ChangesetID); err == nil {
-					v.Diff, v.Version, v.Changes = &diff, requestVersion(r, cs), len(cs.Patches)
-				}
+			if err := s.showRequest(ctx, r, &v); err != nil {
+				return nil, err
 			}
 		}
 		out = append(out, v)
 	}
 	return out, nil
+}
+
+// showRequest adds what approving the open request r would do.
+func (s *Server) showRequest(ctx context.Context, r *envs.ChangeRequest, v *ChangeRequestView) error {
+	if r.Kind == envs.KindDeploy {
+		heads, err := s.st.HeadDocuments(ctx, []string{r.EnvironmentID})
+		if err != nil {
+			return err
+		}
+		for _, id := range r.ResourceIDs {
+			name := id // deleted since
+			if h := heads[r.EnvironmentID]; h != nil && h.Document != nil && h.Document.Resources[id] != nil {
+				name = h.Document.Resources[id].Name
+			}
+			v.Services = append(v.Services, name)
+		}
+		v.Version = requestVersion(r, nil)
+		return nil
+	}
+	cs, err := s.st.GetChangeset(ctx, r.ChangesetID) // before the diff: a change in between is refused, not missed
+	if errors.Is(err, store.ErrNotFound) || err == nil && cs.State != domain.ChangesetDraft {
+		return nil // the draft is gone: approving says so
+	}
+	if err != nil {
+		return err
+	}
+	doc, diff, err := s.st.DraftDocument(ctx, r.ChangesetID)
+	if err != nil {
+		return err
+	}
+	for i, d := range diff.Resources {
+		if d.Change == domain.ResourceAdded {
+			diff.Resources[i].Fields = domain.MadeWith(doc.Resources[d.ID])
+		}
+	}
+	diff = envs.RedactDiff(diff)
+	v.Diff, v.Version, v.Changes = &diff, requestVersion(r, cs), len(cs.Patches)
+	return nil
 }
 
 // applyChangeset applies a changeset chosen by pick inside one transaction:

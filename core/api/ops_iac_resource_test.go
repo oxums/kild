@@ -263,6 +263,47 @@ func TestOneResourceNeedsApproval(t *testing.T) {
 	}
 }
 
+// A deploy approval names what it lets start, and one that others joined since is another one.
+func TestDeployApprovalIsForWhatWasSeen(t *testing.T) {
+	o, _ := oneHarness(t)
+	o.h.fakes()
+	env := "/v1/environments/" + o.env
+	o.ok("PUT", env+"/gates", iacMap{"approval": iacMap{"enabled": true, "required": 1, "allowSelf": true, "triggers": []string{"manual"}}, "confirmWeaken": true}, nil)
+	web, _ := o.stageService(o.env, "web")
+	api, _ := o.stageService(o.env, "api")
+	o.ok("POST", env+"/changeset/apply", iacMap{"deploy": false}, nil)
+	add := func(id string) { t.Helper(); o.ok("POST", "/v1/resources/"+id+"/redeploy", nil, nil) }
+	type request struct {
+		ID, Kind, Version string
+		Services          []string
+	}
+	open := func(n int) request {
+		t.Helper()
+		var l []request
+		eventually(t, "its approval is asked for", func() bool {
+			o.ok("GET", env+"/change-requests?state=open", nil, &l)
+			if len(l) != 1 {
+				return false
+			}
+			o.ok("GET", "/v1/change-requests/"+l[0].ID, nil, &l[0])
+			return len(l[0].Services) == n
+		})
+		return l[0]
+	}
+	add(web)
+	seen := open(1)
+	if seen.Kind != "deploy" || seen.Services[0] != "web" || seen.Version == "" {
+		t.Fatalf("%+v", seen)
+	}
+	add(api)
+	now := open(2)
+	at := "/v1/change-requests/" + seen.ID + "/approve"
+	if now.ID != seen.ID {
+		t.Fatalf("a request for each: %+v, %+v", seen, now)
+	}
+	o.fails(409, "request_changed", "POST", at, iacMap{"version": seen.Version})
+}
+
 // Terraform adds its changes to one request, one after another: approving
 // applies what was looked at, and of two decisions at once only one counts.
 func TestApprovalIsForWhatWasSeen(t *testing.T) {
@@ -294,6 +335,82 @@ func TestApprovalIsForWhatWasSeen(t *testing.T) {
 	if err := o.h.st.Tx(ctx, func(tx store.Tx) error { return envs.SaveRequest(ctx, tx, r) }); !errors.Is(err, store.ErrConflict) {
 		t.Errorf("rejected after it was applied: %v", err)
 	}
+}
+
+// Approval is switched off while a request waits: it says so, and its author applies it.
+func TestRequestAfterApprovalIsOff(t *testing.T) {
+	o, p := oneHarness(t)
+	dev := o.editor(p)
+	o.protect()
+	dev.fails(409, "approval_required", "PUT", dev.at("web"), webRes(nil))
+	type req struct {
+		ID                     string
+		ApprovalOff, CanDecide bool
+	}
+	list := func(who oneEnv) []req {
+		t.Helper()
+		var l []req
+		who.ok("GET", "/v1/environments/"+o.env+"/change-requests?state=open", nil, &l)
+		return l
+	}
+	l := list(dev)
+	if len(l) != 1 || l[0].ApprovalOff || l[0].CanDecide {
+		t.Fatalf("%+v", l)
+	}
+	at := "/v1/change-requests/" + l[0].ID
+	dev.fails(403, "", "POST", at+"/approve", iacMap{})
+	o.ok("PATCH", "/v1/environments/"+o.env, iacMap{"protected": true, "protection": iacMap{"roles": []string{"editor"}, "requireApproval": false}}, nil)
+	if l = list(dev); !l[0].ApprovalOff || !l[0].CanDecide {
+		t.Fatalf("%+v", l)
+	}
+	if read := o.token("read"); list(read)[0].CanDecide {
+		t.Error("a token that may only read may apply it")
+	} else {
+		read.fails(403, "forbidden", "POST", at+"/approve", iacMap{})
+	}
+	dev.ok("POST", at+"/approve", iacMap{}, nil)
+	if n := len(o.state().Resources); n != 1 || len(list(dev)) != 0 {
+		t.Errorf("%d resources, open %+v", n, list(dev))
+	}
+}
+
+// The answer with a new token got lost: the repeat replaces it, unless somebody has it.
+func TestTokenAnswerLost(t *testing.T) {
+	o, _ := oneHarness(t)
+	type made struct {
+		Token  struct{ ID string }
+		Secret string
+	}
+	in := iacMap{"type": "pat", "name": "ci", "scopes": []string{"read"}, "expiresAt": inAnHour()}
+	live := func() (n int) {
+		t.Helper()
+		var l []struct{ RevokedAt *time.Time }
+		o.ok("GET", "/v1/me/tokens", nil, &l)
+		for _, x := range l {
+			if x.RevokedAt == nil {
+				n++
+			}
+		}
+		return n
+	}
+	var a, b, c, d made
+	o.ok("POST", "/v1/me/tokens", in, &a, "Idempotency-Key: one")
+	o.ok("POST", "/v1/me/tokens", in, &b, "Idempotency-Key: one")
+	if a.Token.ID == b.Token.ID || live() != 1 {
+		t.Fatalf("%+v %+v, %d live", a.Token, b.Token, live())
+	}
+	oneEnv{o.h.bearer(a.Secret), o.env}.fails(401, "", "GET", "/v1/projects", nil)
+	oneEnv{o.h.bearer(b.Secret), o.env}.ok("GET", "/v1/projects", nil, nil)
+	o.ok("POST", "/v1/me/tokens", in, &c, "Idempotency-Key: one") // somebody works with it, so its answer did arrive
+	if c.Token.ID == b.Token.ID || live() != 2 {
+		t.Errorf("%d live", live())
+	}
+	o.ok("POST", "/v1/me/tokens", in, &d) // no key, no repeat
+	if live() != 3 {
+		t.Errorf("%d live", live())
+	}
+	in["name"] = "other"
+	o.fails(422, "idempotency_key_reused", "POST", "/v1/me/tokens", in, "Idempotency-Key: one")
 }
 
 // Shared variables of one rejected request are answered for one by one.
@@ -800,14 +917,25 @@ func TestProjectFileTakesNoDomain(t *testing.T) {
 	q := oneEnv{o.client, o.project("other").Environment.ID}
 	q.put("web", webRes(iacMap{"spec": iacMap{"source": iacMap{"image": "nginx:1"}, "config": iacMap{"domains": []iacMap{{"kind": "custom", "host": "taken.example.com"}, {"kind": "tcp", "port": 5432, "publicPort": 23456}}}}}))
 	base := "/v1/projects/" + p.Project.ID + "/iac/"
+	warned := "" // the plan says it before
+	says := func(what string) {
+		t.Helper()
+		if what == "" && warned != "" || !strings.Contains(warned, what) {
+			t.Errorf("the plan should say %q, and says %q", what, warned)
+		}
+	}
 	apply := func(production, staging string) iacMap {
 		t.Helper()
 		web := func(domain string) string {
 			return "resources: { web: { kind: service, spec: { source: { image: nginx }, config: { domains: [" + domain + "] } } } }"
 		}
 		in := iacMap{"content": "version: 1\nenvironments:\n  production: { " + web(production) + " }\n  staging: { " + web(staging) + " }\n"}
-		var plan struct{ Hash string }
+		var plan struct {
+			Hash     string
+			Warnings []string
+		}
 		o.ok("POST", base+"plan", in, &plan)
+		warned = strings.Join(plan.Warnings, "\n")
 		in["hash"], in["createEnvironments"] = plan.Hash, true
 		return in
 	}
@@ -815,13 +943,18 @@ func TestProjectFileTakesNoDomain(t *testing.T) {
 	if pb := o.fails(409, "domain_taken", "POST", base+"apply", apply("", theirs)); !strings.Contains(pb.Detail, "“web” in staging has taken.example.com, which already belongs to a service in another project") {
 		t.Error(pb.Detail)
 	}
+	says("“web” in staging has taken.example.com")
 	o.fails(409, "port_taken", "POST", base+"apply", apply(port, ""))
+	says("tcp port 23456")
 	o.fails(409, "domain_taken", "POST", base+"apply", apply(ours, ours))
+	says("“web” in staging has ours.example.com, which already belongs to “web” in the production environment")
 	if n := o.state().Revision; n != 1 {
 		t.Errorf("applied: revision %d", n)
 	}
 	o.ok("POST", base+"apply", apply("", ours), nil)
+	says("")
 	o.ok("POST", base+"apply", apply(ours, ""), nil)
+	says("")
 
 	for _, code := range []string{"port_taken", "domain_taken"} {
 		var doc struct{ Document iacMap }

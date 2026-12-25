@@ -862,6 +862,22 @@ type tokenRow struct {
 	Name      string    `json:"name"`
 	RevokedAt string    `json:"revokedAt"`
 	ExpiresAt time.Time `json:"expiresAt"`
+
+	Type, EnvironmentID, ProjectID, LastUsedAt string
+}
+
+// unused finds tokens like the one in the plan that work and that nobody ever used: the secret of one is
+// in no state when the run that made it was cut off.
+func unused(l []tokenRow, plan map[string]any) (ids []string) {
+	body := tokenBody(plan)
+	until, _ := time.Parse(time.RFC3339, str(plan["expires_at"]))
+	for _, t := range l {
+		if t.Name == body["name"] && t.Type == body["type"] && t.EnvironmentID == str(plan["environment"]) && (t.ProjectID == str(plan["project"]) || str(plan["project"]) == "") &&
+			t.RevokedAt == "" && t.LastUsedAt == "" && t.ExpiresAt.Equal(until) && time.Now().Before(t.ExpiresAt) {
+			ids = append(ids, t.ID)
+		}
+	}
+	return ids
 }
 
 // works: it has not run out, as far as the state says.
@@ -898,8 +914,15 @@ func tokenDef() *def {
 				Token  tokenRow `json:"token"`
 				Secret string   `json:"secret"`
 			}
+			var have []tokenRow
+			if err := o.c.do(ctx, http.MethodGet, "/v1/me/tokens", nil, &have); err != nil {
+				return err
+			}
 			if err := o.c.do(ctx, http.MethodPost, "/v1/me/tokens", tokenBody(o.plan), &out); err != nil {
 				return err
+			}
+			if ids := unused(have, o.plan); len(ids) > 0 { // left as it is: another kild_token may be just like this one
+				o.warn(fmt.Sprintf("There was a token %v like this one already", o.plan["name"]), fmt.Sprintf("It has the same name, place and end, and nobody ever used it. It may be from an apply that was cut off before its secret reached the state. If no other kild_token is just like this one, end it: kild tokens revoke %s", strings.Join(ids, " ")))
 			}
 			o.set["id"], o.set["secret"] = out.Token.ID, out.Secret
 			return nil

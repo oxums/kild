@@ -78,7 +78,7 @@ func (s *Server) registerIaC() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "iac-plan", Method: http.MethodPost, Path: "/v1/projects/{id}/iac/plan", Tags: []string{"Infrastructure as code"},
 		Summary: "Plan a project file", Description: "Read-only: what applying the file would add, change and remove in each of its environments, field by field, with the head revision each was planned against and a hash for apply. " +
-			"Secrets are shown as «secret». Invalid files answer 422 with every problem and its line. Needs read access to the environments.", Errors: []int{413, 422}},
+			"Secrets are shown as «secret». Invalid files answer 422 with every problem and its line. warnings name what apply would refuse, such as a domain or a public port that another service has. Needs read access to the environments.", Errors: []int{413, 422}},
 		func(ctx context.Context, in *planIn) (*struct{ Body *iac.Plan }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -90,7 +90,11 @@ func (s *Server) registerIaC() {
 				if err != nil {
 					return err
 				}
-				plan, err = s.iacPlan(ctx, ops, run, &in.Body, true)
+				if plan, err = s.iacPlan(ctx, ops, run, &in.Body, true); err != nil {
+					return err
+				}
+				taken, err := s.iacTaken(ctx, ops, run, plan)
+				plan.Warnings = append(plan.Warnings, taken...)
 				return err
 			})
 			if err == nil {
@@ -352,6 +356,71 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 		return nil, &iac.Error{Problems: problems}
 	}
 	return iac.NewPlan(run.project.ID, plans, warnings), nil
+}
+
+// plannedOps reads as if the environments of a file had what the file says already.
+type plannedOps struct {
+	store.Ops
+	docs map[string]*domain.Document // by environment id
+}
+
+func (o plannedOps) HeadDocuments(ctx context.Context, ids []string) (map[string]*domain.Revision, error) {
+	heads, err := o.Ops.HeadDocuments(ctx, ids)
+	for id, rev := range heads {
+		if doc := o.docs[id]; doc != nil {
+			now := *rev
+			now.Document = doc
+			heads[id] = &now
+		}
+	}
+	return heads, err
+}
+
+// iacTaken names the domains and public ports of the file that another service has: apply asks the same
+// and refuses. Only for who could apply, because it tells what is in use elsewhere.
+// shortcut: two environments that are both new are not compared; apply does it.
+func (s *Server) iacTaken(ctx context.Context, ops store.Ops, run *iacRun, plan *iac.Plan) (out []string, err error) {
+	var ids []string
+	for _, ep := range plan.Environments {
+		if ep.EnvironmentID != "" && ep.Changed() {
+			ids = append(ids, ep.EnvironmentID)
+		}
+	}
+	heads, err := ops.HeadDocuments(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	planned := plannedOps{ops, map[string]*domain.Document{}}
+	docs := make([]*domain.Document, len(plan.Environments))
+	for i, ep := range plan.Environments {
+		docs[i] = ep.Document
+		if h := heads[ep.EnvironmentID]; h != nil {
+			if docs[i], err = domain.OnHA(h.Document, ep.Document); err != nil {
+				return nil, err
+			}
+			planned.docs[ep.EnvironmentID] = docs[i]
+		}
+	}
+	for i, ep := range plan.Environments {
+		e, before, may := run.envs[ep.Name], &domain.Document{}, false
+		if e == nil {
+			e, may = &domain.Environment{ProjectID: run.project.ID, Name: ep.Name}, run.can(authz.Create, nil)
+		} else if h := heads[e.ID]; h != nil {
+			before, may = h.Document, run.can(authz.Edit, e)
+		}
+		if !may || !ep.Changed() {
+			continue
+		}
+		for _, check := range []func(context.Context, store.Ops, *domain.Environment, *domain.Document, *domain.Document) error{s.checkPortsAtDeploy, s.checkHostsAtDeploy} {
+			var pb *Problem
+			if err := check(ctx, planned, e, before, docs[i]); errors.As(err, &pb) {
+				out = append(out, "Applying this will be refused. "+pb.Detail)
+			} else if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // iacWarnManaged says which resources the file would delete or change under the

@@ -154,7 +154,7 @@ func (s *Server) prepareHosts(ctx context.Context, tx store.Tx, e *domain.Enviro
 // checkHostsAtDeploy refuses applying a document whose new web hosts (not in
 // prev, the head it replaces) another environment's head has (it may have
 // taken them after they were staged here), or that two of its resources now share.
-func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Tx, e *domain.Environment, prev, doc *domain.Document) error {
+func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Ops, e *domain.Environment, prev, doc *domain.Document) error {
 	had := map[string]bool{}
 	hostsOf(prev, e.ID, func(h string, _ hostOwner) { had[h] = true })
 	mine := map[string]hostOwner{}

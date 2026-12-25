@@ -660,7 +660,7 @@ func TestLostAnswer(t *testing.T) {
 	proxy := httputil.NewSingleHostReverseProxy(u)
 	var drop atomic.Bool
 	hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPut && !strings.Contains(peek(r), "dryRun") && drop.CompareAndSwap(true, false) {
+		if (r.Method == http.MethodPut && !strings.Contains(peek(r), "dryRun") || r.URL.Path == "/v1/me/tokens" && r.Method == http.MethodPost) && drop.CompareAndSwap(true, false) {
 			proxy.ServeHTTP(httptest.NewRecorder(), r) // it arrives, and nobody hears of it
 			panic(http.ErrAbortHandler)
 		}
@@ -673,6 +673,27 @@ func TestLostAnswer(t *testing.T) {
 	x.apply("kild_service.web", m{"environment": env, "key": "web", "image": "nginx:1"}, "create")
 	if drop.Load() {
 		t.Error("nothing was dropped")
+	}
+	// Of a token there is one after it, too.
+	drop.Store(true)
+	name := "lost " + env
+	ci := m{"name": name, "scopes": []any{"read"}, "expires_at": time.Now().Add(20 * time.Minute).UTC().Format(time.RFC3339)}
+	x.apply("kild_token.lost", ci, "create")
+	var l []tokenRow
+	call(t, "GET", "/v1/me/tokens", nil, &l)
+	n := 0
+	for _, r := range l {
+		if r.Name == name && r.RevokedAt == "" {
+			n++
+		}
+	}
+	if n != 1 || drop.Load() {
+		t.Errorf("%d tokens", n)
+	}
+	// Cut off before its secret reached the state: the next apply names the one before.
+	x.apply("kild_token.again", ci, "create")
+	if !x.warnedOf("There was a token") {
+		t.Errorf("%v", x.warned)
 	}
 }
 

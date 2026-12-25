@@ -55,7 +55,7 @@ per-helper overrides helpers.<name>.version/.url/.sha256.`,
 	}
 	cmd.PersistentFlags().StringVar(&dataDir, "data", envOr("KILD_DATA_DIR", defaultDataDir()), "data directory; env KILD_DATA_DIR")
 	cmd.PersistentFlags().StringVar(&goos, "os", "", "fetch for this OS instead of this host's, e.g. to prepare an air-gapped linux host")
-	cmd.PersistentFlags().StringVar(&goarch, "arch", "", "fetch for this architecture (amd64, arm64) instead of this host's")
+	cmd.PersistentFlags().StringVar(&goarch, "arch", "", "fetch for this architecture (amd64, arm64, riscv64) instead of this host's")
 
 	list := &cobra.Command{
 		Use:   "list",

@@ -47,6 +47,7 @@ func (s *Server) register() {
 	s.registerTokens()
 	s.registerWebhooks()
 	s.registerNotify()
+	s.registerImagePlatforms() // what an image has builds for (ops_image_platforms.go, D378)
 	s.registerIaC()
 	s.registerIaCTypes()
 	s.registerIaCResources() // one resource by its key, for Terraform (ops_iac_resource.go, D376)

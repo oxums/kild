@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -585,6 +586,7 @@ func (r *Registry) upstream(ctx context.Context, up Upstream, method, urepo, pat
 		}
 		auth = "Bearer " + t.value
 		m.tokMu.Lock()
+		maps.DeleteFunc(m.tokens, func(_ string, t token) bool { return time.Now().After(t.until) }) // one per repository: they would only grow
 		m.tokens[key] = token{value: auth, until: t.until}
 		m.tokMu.Unlock()
 	default:

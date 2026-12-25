@@ -102,6 +102,16 @@ func (s *Server) registerIaC() {
 			if err != nil {
 				return nil, s.iacFail(err)
 			}
+			for i := range plan.Environments { // after the hash: what a registry says is not part of the plan
+				ep := &plan.Environments[i]
+				for _, w := range s.imageWarnings(ctx, s.imagePlatforms, in.ID, ep.EnvironmentID, ep.Document, func(_ string, r *domain.Resource) bool {
+					return slices.ContainsFunc(ep.Resources, func(c iac.ResourceChange) bool {
+						return c.Name == r.Name && c.Kind == r.Kind && c.Change != domain.ResourceRemoved
+					})
+				}) {
+					ep.Warnings = append(ep.Warnings, w.Name+": "+w.Message)
+				}
+			}
 			return &struct{ Body *iac.Plan }{plan}, nil
 		})
 

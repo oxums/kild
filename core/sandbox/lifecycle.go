@@ -144,6 +144,11 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 			rec.Name = rec.ID[len(rec.ID)-6:]
 		}
 	}
+	if m.o.Runs != nil && req.Snapshot == "" && rec.ID == id { // another id: a waiting machine, which runs already
+		if err := m.o.Runs(ctx, chain, rec.Backend, rec.Image); err != nil {
+			return nil, err
+		}
+	}
 	if err := m.save(ctx, rec); err != nil {
 		m.pool.settled(rec)
 		return nil, err

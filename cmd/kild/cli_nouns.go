@@ -129,7 +129,7 @@ var cmdGroupOf = map[string]string{
 
 	"project": "build", "environment": "build", "service": "build", "variables": "build", "logs": "build", "shell": "build", "ssh": "build",
 	"redeploy": "build", "release": "build", "run": "build", "preview": "build", "apply": "build", "plan": "build", "pull": "build", "init": "build", "types": "build", "import": "build",
-	"templates": "build", "sandbox": "build", "box": "build", "function": "build", "publish": "build",
+	"templates": "build", "sandbox": "build", "box": "build", "function": "build", "publish": "build", "platforms": "build",
 	"devbox": "build",
 
 	"backup": "ops", "restore": "ops", "restores": "ops", "snapshots": "ops", "volumes": "ops", "buckets": "ops", "db": "ops", "cron": "ops",
@@ -801,6 +801,14 @@ type applyResult struct {
 	Instant     bool            `json:"instant,omitempty"`
 	Revision    int64           `json:"revision,omitempty"`
 	Deployments []apiDeployment `json:"deployments,omitempty"`
+	Warnings    []struct {
+		Code         string `json:"code"`
+		Name         string `json:"name"`
+		Image        string `json:"image"`
+		Architecture string `json:"architecture"`
+		Instead      string `json:"instead,omitempty"`
+		Message      string `json:"message"`
+	} `json:"warnings,omitempty"`
 }
 
 func envPath(envID, rest string) string { return "/v1/environments/" + url.PathEscape(envID) + rest }
@@ -855,6 +863,9 @@ func printEdit(done string, res *applyResult, applyCmd, logsCmd string) error {
 		stdout.step("done", gOK, fmt.Sprintf("%s%srevision %d", done, stdout.dot(), res.Revision))
 		for _, d := range res.Deployments {
 			stdout.step("deploy", stateGlyph(d.State), d.Title+stdout.dot()+d.State)
+		}
+		for _, w := range res.Warnings {
+			stdout.step("warning", gWarn, w.Name+": "+w.Message)
 		}
 		if len(res.Deployments) > 0 && logsCmd != "" {
 			stdout.note("", "Follow it: "+logsCmd)

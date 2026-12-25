@@ -57,10 +57,11 @@ func catalogOrFail() (*templates.Catalog, error) {
 // TemplateView is a template as the gallery shows it: inputs carry their resolved options.
 type TemplateView struct {
 	templates.Template
+	Unavailable string `json:"unavailable,omitempty" doc:"Why it cannot run on the machines there are: an image without a build for them."`
 }
 
 func (s *Server) templateView(t *templates.Template, chain config.Chain, withSource bool) TemplateView {
-	v := TemplateView{*t}
+	v := TemplateView{Template: *t}
 	v.Inputs = make([]templates.Input, len(t.Inputs))
 	for i, in := range t.Inputs {
 		if opts := s.inputOptions(in, chain); len(opts) > 0 {
@@ -259,6 +260,7 @@ func (s *Server) registerTemplates() {
 				return nil, err
 			}
 			words := strings.Fields(strings.ToLower(in.Q))
+			unavailable := s.templateUnavailable(ctx)
 			for _, t := range c.List() {
 				if in.Category != "" && t.Category != in.Category || in.QuickAdd && !t.QuickAdd {
 					continue
@@ -267,8 +269,12 @@ func (s *Server) registerTemplates() {
 				if slices.ContainsFunc(words, func(w string) bool { return !strings.Contains(hay, w) }) {
 					continue
 				}
-				out = append(out, s.templateView(t, chain, false))
+				v := s.templateView(t, chain, false)
+				v.Unavailable = unavailable(t)
+				out = append(out, v)
 			}
+			// What cannot run here comes last; the rest keeps the gallery's order.
+			slices.SortStableFunc(out, func(a, b TemplateView) int { return lastIf(a.Unavailable != "", b.Unavailable != "") })
 			return &struct{ Body []TemplateView }{out}, nil
 		})
 
@@ -289,7 +295,9 @@ func (s *Server) registerTemplates() {
 			if t == nil {
 				return nil, s.fail(fmt.Errorf("template %q: %w", in.ID, store.ErrNotFound))
 			}
-			return &struct{ Body TemplateView }{s.templateView(t, config.Chain{{Scope: config.ScopeInstance}}, true)}, nil
+			v := s.templateView(t, config.Chain{{Scope: config.ScopeInstance}}, true)
+			v.Unavailable = s.templateUnavailable(ctx)(t)
+			return &struct{ Body TemplateView }{v}, nil
 		})
 	s.registerTemplateOptions() // POST /v1/templates/options (ops_templates_inputs.go)
 

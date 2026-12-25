@@ -1,0 +1,598 @@
+{
+  "appwrite/appwrite:2.8.0": [
+    "amd64",
+    "arm64"
+  ],
+  "appwrite/new:1.2.401-self-hosted": [
+    "amd64",
+    "arm64"
+  ],
+  "archivebox/archivebox:0.9.77": [
+    "amd64",
+    "arm64"
+  ],
+  "baptistearno/typebot-builder:3.19.1": [
+    "amd64",
+    "arm64"
+  ],
+  "baptistearno/typebot-viewer:3.19.1": [
+    "amd64",
+    "arm64"
+  ],
+  "caddy:2-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "calcom/cal.com:v6.2.0": [
+    "amd64"
+  ],
+  "clickhouse/clickhouse-server:24.12-alpine": [
+    "amd64",
+    "arm64"
+  ],
+  "clickhouse/clickhouse-server:26.4-alpine": [
+    "amd64",
+    "arm64"
+  ],
+  "clickhouse/clickhouse-server:26.8": [
+    "amd64",
+    "arm64"
+  ],
+  "clockworklabs/spacetime:v2.18.0": [
+    "amd64",
+    "arm64"
+  ],
+  "codeberg.org/forgejo/forgejo:17": [
+    "amd64",
+    "arm64"
+  ],
+  "codercom/code-server:4.150.0": [
+    "amd64",
+    "arm64"
+  ],
+  "copyparty/ac:1.20.29": [
+    "amd64",
+    "arm64"
+  ],
+  "couchdb:3.5": [
+    "amd64",
+    "arm64"
+  ],
+  "diygod/rsshub:2026-12-17": [
+    "amd64",
+    "arm64"
+  ],
+  "docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.0": [
+    "amd64",
+    "arm64"
+  ],
+  "docker.elastic.co/elasticsearch/elasticsearch:9.5.7": [
+    "amd64",
+    "arm64"
+  ],
+  "docker.gitea.com/gitea:28": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "docker.io/redpandadata/redpanda:v25.1.9": [
+    "amd64",
+    "arm64"
+  ],
+  "drakkan/sftpgo:v2.8.0-alpine": [
+    "amd64",
+    "arm64"
+  ],
+  "edoburu/pgbouncer:v1.26.1-p0@sha256:488422e38cff912895d0d65d8963fcd306e6ac589a724398b6eb8e294e94d624": [
+    "amd64",
+    "arm64"
+  ],
+  "excalidraw/excalidraw-room:latest@sha256:2fe999f9be4379e3ee282fc45d75d84a691a6383dde33544514cc395287c7a70": [
+    "amd64"
+  ],
+  "excalidraw/excalidraw:latest@sha256:f7ee194addd607bf831d2af0f0a34463dd4225e426cf35199ef0b12a803398e9": [
+    "amd64",
+    "arm64"
+  ],
+  "getmeili/meilisearch:v1.35.1": [
+    "amd64",
+    "arm64"
+  ],
+  "getmeili/meilisearch:v1.60": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/actions/actions-runner:2.339.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/activepieces/activepieces:0.95.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/alexta69/metube:2026.12.14": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/browserless/chromium:v2.66.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/c4illin/convertx:v0.20.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/coleifer/sqlite-web:0.8.2": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/convex/convex-backend:fa68909b90cbb3d19f59ba9155bc9b86dbc54008": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/convex/convex-dashboard:fa68909b90cbb3d19f59ba9155bc9b86dbc54008": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/corebunch/instatic:0.0.24": [
+    "amd64"
+  ],
+  "ghcr.io/croffasia/itsaplan-api:1.15.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/croffasia/itsaplan-web:1.15.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/croffasia/itsaplan-worker:1.15.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/fluxerapp/fluxer:2026.1217.10828": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/imgproxy/imgproxy:v4.0.25": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/immich-app/immich-machine-learning:v3.4.3": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/immich-app/immich-server:v3.4.3": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/koala73/worldmonitor-ais-relay:2.11.11": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/koala73/worldmonitor-redis-rest:2.11.11": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/koala73/worldmonitor-selfhosted:2.11.11": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/librechat-ai/librechat-rag-api-dev-lite:v0.9.2": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/librechat-ai/librechat:v0.8.9": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/m1k1o/neko/firefox:3.2": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/open-webui/open-webui:v0.14.1": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/plausible/community-edition:v3.2.2": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog-node:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/capture:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/hypercache-server:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/ingestion-consumer:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/personhog-changelog-relay:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/personhog-identity:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/personhog-leader:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/personhog-publisher:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/personhog-replica:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/personhog-router:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/personhog-writer:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/property-defs-rs:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/posthog/posthog/sqlx-migrate:master": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/toeverything/affine:0.27.4": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/tursodatabase/libsql-server:v0.24.33": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/umami-software/umami:postgresql-latest": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/windmill-labs/windmill-extra:1.911.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghcr.io/windmill-labs/windmill:1.911.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ghost:6": [
+    "amd64",
+    "arm64"
+  ],
+  "gitlab/gitlab-ce:19.6.4-ce.0": [
+    "amd64",
+    "arm64"
+  ],
+  "glanceapp/glance:v0.8.8": [
+    "amd64",
+    "arm64"
+  ],
+  "gogs/gogs:0.14.4": [
+    "amd64",
+    "arm64"
+  ],
+  "gotenberg/gotenberg:9.15.0": [
+    "amd64",
+    "arm64"
+  ],
+  "gotify/server:3.2.0": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "grafana/grafana:13.3": [
+    "amd64",
+    "arm64"
+  ],
+  "itzg/minecraft-server:latest": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "jellyfin/jellyfin:12.4": [
+    "amd64",
+    "arm64"
+  ],
+  "kasmweb/ubuntu-noble-desktop:1.19.0": [
+    "amd64",
+    "arm64"
+  ],
+  "livekit/livekit-server:v1.14": [
+    "amd64",
+    "arm64"
+  ],
+  "lobehub/lobehub:2.3.9": [
+    "amd64",
+    "arm64"
+  ],
+  "louislam/uptime-kuma:1": [
+    "amd64",
+    "arm64"
+  ],
+  "mariadb:10.11": [
+    "amd64",
+    "arm64"
+  ],
+  "mariadb:11.8": [
+    "amd64",
+    "arm64"
+  ],
+  "mariadb:12.3": [
+    "amd64",
+    "arm64"
+  ],
+  "mediawiki:1.43": [
+    "amd64",
+    "arm64"
+  ],
+  "mongo:8.0": [
+    "amd64",
+    "arm64"
+  ],
+  "mongo:9.0": [
+    "amd64",
+    "arm64"
+  ],
+  "mysql:8.4": [
+    "amd64",
+    "arm64"
+  ],
+  "n8nio/n8n:latest": [
+    "amd64",
+    "arm64"
+  ],
+  "nocodb/nocodb:2026.11.0": [
+    "amd64",
+    "arm64"
+  ],
+  "nousresearch/hermes-agent:v1.0.4": [
+    "amd64",
+    "arm64"
+  ],
+  "odoo:19.0": [
+    "amd64",
+    "arm64"
+  ],
+  "ollama/ollama:0.40.23": [
+    "amd64",
+    "arm64"
+  ],
+  "paradedb/paradedb:0.28.0-pg17": [
+    "amd64",
+    "arm64"
+  ],
+  "penpotapp/admin-console:2.20": [
+    "amd64",
+    "arm64"
+  ],
+  "penpotapp/backend:2.20": [
+    "amd64",
+    "arm64"
+  ],
+  "penpotapp/exporter:2.20": [
+    "amd64",
+    "arm64"
+  ],
+  "penpotapp/frontend:2.20": [
+    "amd64",
+    "arm64"
+  ],
+  "penpotapp/mcp:2.20": [
+    "amd64",
+    "arm64"
+  ],
+  "pgsty/minio:RELEASE.2026-08-04T00-00-00Z": [
+    "amd64",
+    "arm64"
+  ],
+  "pgvector/pgvector:1.0.0-pg17": [
+    "amd64",
+    "arm64"
+  ],
+  "pgvector/pgvector:pg16": [
+    "amd64",
+    "arm64"
+  ],
+  "pgvector/pgvector:pg17": [
+    "amd64",
+    "arm64"
+  ],
+  "postgres:15-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "postgres:16": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "postgres:17": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "postgres:18": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "postgrest/postgrest:v14.18": [
+    "amd64",
+    "arm64"
+  ],
+  "posthog/posthog:91bf421c3992a75773e7b2a5194978f76b57fa22": [
+    "amd64",
+    "arm64"
+  ],
+  "privatebin/nginx-fpm-alpine:2.1.1": [
+    "amd64",
+    "arm64"
+  ],
+  "qdrant/qdrant:v1.20.3": [
+    "amd64",
+    "arm64"
+  ],
+  "quay.io/coreos/etcd:v3.6.8": [
+    "amd64",
+    "arm64"
+  ],
+  "quxfoo/wastebin:3.9.0": [
+    "amd64",
+    "arm64"
+  ],
+  "rabbitmq:4-management": [
+    "amd64",
+    "arm64"
+  ],
+  "rajnandan1/kener:4.2.3": [
+    "amd64",
+    "arm64"
+  ],
+  "redis:7": [
+    "amd64",
+    "arm64"
+  ],
+  "redis:7-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "redis:7.2-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "redis:7.4-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "redis:8": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "redis:8-alpine": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "registry.gitlab.com/timvisee/send:v3.5.2": [
+    "amd64",
+    "arm64"
+  ],
+  "rocicorp/zero:1.13.0": [
+    "amd64",
+    "arm64"
+  ],
+  "rustfs/rustfs:1.0.7": [
+    "amd64",
+    "arm64"
+  ],
+  "scylladb/scylla:2026.1": [
+    "amd64",
+    "arm64"
+  ],
+  "searxng/searxng:2026.12.12-24d2ed53d": [
+    "amd64",
+    "arm64"
+  ],
+  "shumc/imagor:1.10.8": [
+    "amd64",
+    "arm64"
+  ],
+  "sosedoff/pgweb:latest": [
+    "amd64",
+    "arm64"
+  ],
+  "supabase/gotrue:v2.199.0": [
+    "amd64",
+    "arm64"
+  ],
+  "supabase/postgres-meta:v0.100.1": [
+    "amd64",
+    "arm64"
+  ],
+  "supabase/postgres:17.6.1.136": [
+    "amd64",
+    "arm64"
+  ],
+  "supabase/realtime:v2.177.1": [
+    "amd64",
+    "arm64"
+  ],
+  "supabase/storage-api:v1.98.7": [
+    "amd64",
+    "arm64"
+  ],
+  "supabase/studio:2026.12.14-sha-342e6e2": [
+    "amd64",
+    "arm64"
+  ],
+  "svhd/logto:1.47.0": [
+    "amd64",
+    "arm64"
+  ],
+  "temporalio/auto-setup:1.26.2": [
+    "amd64",
+    "arm64"
+  ],
+  "tiago2/cap:4.1.1": [
+    "amd64",
+    "arm64"
+  ],
+  "twentycrm/twenty:v2.72.0": [
+    "amd64",
+    "arm64"
+  ],
+  "valkey/valkey:8": [
+    "amd64",
+    "arm64"
+  ],
+  "valkey/valkey:8.1-alpine": [
+    "amd64",
+    "arm64"
+  ],
+  "valkey/valkey:9": [
+    "amd64",
+    "arm64"
+  ],
+  "valkey/valkey:9-alpine": [
+    "amd64",
+    "arm64"
+  ],
+  "wordpress:7-apache": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "yourls:1.10.6-apache": [
+    "amd64",
+    "arm64",
+    "riscv64"
+  ],
+  "zookeeper:3.7.0": [
+    "amd64",
+    "arm64"
+  ]
+}

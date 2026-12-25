@@ -1,0 +1,244 @@
+package registry
+
+// Which platforms an image has builds for, read from its index without pulling
+// it (OCI image index: https://github.com/opencontainers/image-spec/blob/main/image-index.md).
+// The deploy forms, the plan and automatic updates ask it, so that an image
+// without a build for this CPU is a sentence before the deploy and not a
+// failed pull after it. "Unknown" (no login, no network, a rate limit) is an
+// error here and is never taken for "missing".
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/distribution/reference"
+	"golang.org/x/sync/singleflight"
+
+	"github.com/lu2000luk/kild/core/config"
+)
+
+var (
+	setPlatformsTTL = config.NewDuration("images.platforms.cache_ttl", 24*time.Hour,
+		config.Desc("Keep an image's platforms for", "How long the list of CPU architectures an image has builds for is used before the registry is asked again. An image that lacks the wanted one is looked up again every time, so a build that arrives is seen at once."),
+		config.GroupOf("images"), config.UnitOf("ms"), config.Range(60_000, 30*24*3_600_000), config.IsAdvanced())
+	setPlatformsTimeout = config.NewDuration("images.platforms.timeout", 5*time.Second,
+		config.Desc("Image platform lookup timeout", "How long to wait for a registry to say which CPU architectures an image has builds for. Without an answer Kild shows no warning."),
+		config.GroupOf("images"), config.UnitOf("ms"), config.Range(500, 60_000), config.IsAdvanced())
+	setPlatformsRetry = config.NewDuration("images.platforms.retry_after", time.Minute,
+		config.Desc("Ask again after a failed platform lookup", "How long an image whose registry did not answer is left alone, so that a server without internet does not wait on every deploy."),
+		config.GroupOf("images"), config.UnitOf("ms"), config.Range(0, 3_600_000), config.IsAdvanced())
+	setPlatformsKept = config.NewInt("images.platforms.cache_entries", 2000,
+		config.Desc("Images whose platforms are kept", "The most images whose platforms are kept in memory. The one looked up longest ago goes first."),
+		config.GroupOf("images"), config.Range(10, 100_000), config.IsAdvanced())
+)
+
+// Platforms is what an image has builds for.
+type Platforms struct {
+	Digest    string
+	Platforms []string // "linux/amd64", sorted; never an attestation
+}
+
+// Has reports whether there is a linux build for arch (a GOARCH).
+func (p Platforms) Has(arch string) bool { return slices.Contains(p.Platforms, "linux/"+arch) }
+
+type platformsEntry struct {
+	Platforms
+	err    error // nothing is known
+	at     time.Time
+	failed time.Time // the last lookup without an answer
+}
+
+type platformCache struct {
+	mu   sync.Mutex
+	m    map[string]platformsEntry
+	asks singleflight.Group // one lookup of a reference at a time, however many services use it
+}
+
+func (c *platformCache) get(ref string) (platformsEntry, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e, ok := c.m[ref]
+	return e, ok
+}
+
+func (c *platformCache) put(ref string, e platformsEntry, most int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil {
+		c.m = map[string]platformsEntry{}
+	}
+	if _, ok := c.m[ref]; !ok && len(c.m) >= most {
+		oldest := ""
+		for k, v := range c.m {
+			if oldest == "" || v.at.Before(c.m[oldest].at) {
+				oldest = k
+			}
+		}
+		delete(c.m, oldest)
+	}
+	c.m[ref] = e
+}
+
+var errNotAsked = errors.New("nobody has asked the registry yet")
+
+// KnownPlatforms is Platforms for callers that must not wait: only what is remembered.
+func (r *Registry) KnownPlatforms(ref string) (Platforms, error) {
+	e, ok := r.platforms.get(ref)
+	if !ok {
+		return Platforms{}, errNotAsked
+	}
+	return e.Platforms, e.err
+}
+
+// Platforms lists what ref has builds for. arch is the one the caller needs
+// ("" = none in particular): a remembered answer that lacks it is checked
+// against the registry's digest first, and stays when that check gets no
+// answer. An error means nobody knows.
+func (r *Registry) Platforms(ctx context.Context, ref, arch string) (Platforms, error) {
+	if _, err := reference.ParseNormalizedNamed(ref); err != nil { // also a reference with a ${{variable}} in it
+		return Platforms{}, fmt.Errorf("%q is not an image reference: %w", ref, err)
+	}
+	now := time.Now()
+	old, ok := r.platforms.get(ref)
+	known := ok && old.err == nil && now.Sub(old.at) < setPlatformsTTL.Get(r.cfg, config.Instance)
+	silent := ok && now.Sub(old.failed) < setPlatformsRetry.Get(r.cfg, config.Instance)
+	if known && (silent || arch == "" || old.Has(arch)) || silent && old.err != nil {
+		return old.Platforms, old.err
+	}
+	asked := r.platforms.asks.DoChan(ref, func() (any, error) {
+		// Not ended when the first caller leaves: others may wait for the same answer.
+		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), setPlatformsTimeout.Get(r.cfg, config.Instance))
+		defer cancel()
+		p, err := r.readPlatforms(lctx, ref, old.Platforms)
+		e := platformsEntry{Platforms: p, at: now}
+		switch {
+		case err != nil && known:
+			e, e.failed = old, now
+		case err != nil:
+			e.err, e.failed = err, now
+		}
+		r.platforms.put(ref, e, setPlatformsKept.Get(r.cfg, config.Instance))
+		return e.Platforms, e.err
+	})
+	select {
+	case <-ctx.Done():
+		return Platforms{}, ctx.Err()
+	case a := <-asked:
+		p, _ := a.Val.(Platforms)
+		return p, a.Err
+	}
+}
+
+// readPlatforms asks the registry. ref comes from a project member, so like
+// PullWasm it reads neither Kild's own registry nor an address only this
+// server reaches, except the registries the admin listed.
+func (r *Registry) readPlatforms(ctx context.Context, ref string, old Platforms) (Platforms, error) {
+	up, repo, tag := r.remoteUpstream(ref)
+	if _, dg, ok := strings.Cut(ref, "@"); ok {
+		tag = dg
+	}
+	if !refHostRe.MatchString(up.Name) || !validName(repo) {
+		return Platforms{}, fmt.Errorf("%q is not an image reference", ref)
+	}
+	if h := hostPort(up.URL); h == RefHost(r.cfg) || h == r.Addr() {
+		return Platforms{}, refusal(up.Name + " is Kild's own registry, which holds other projects' images")
+	}
+	client, done := r.guardedClient()
+	defer done()
+	up.client = client
+	dg, body, _, err := r.fetchManifest(ctx, up, repo, tag, old.Digest)
+	if err != nil {
+		return Platforms{}, err
+	}
+	if body == nil { // unchanged
+		return old, nil
+	}
+	list, cfgDigest, err := platformsOf(body)
+	if err != nil {
+		return Platforms{}, fmt.Errorf("reading the manifest of %s: %w", ref, err)
+	}
+	if cfgDigest != "" { // one manifest without an index: its config names the platform
+		res, err := r.upstream(ctx, up, http.MethodGet, repo, "/blobs/"+cfgDigest, nil)
+		if err != nil {
+			return Platforms{}, err
+		}
+		defer func() { _ = res.Body.Close() }() // read below
+		if res.StatusCode != http.StatusOK {
+			return Platforms{}, upstreamErr(up, repo, cfgDigest, res)
+		}
+		var c platform
+		if err := json.NewDecoder(io.LimitReader(res.Body, int64(setManifestMax.Get(r.cfg, config.Instance)))).Decode(&c); err != nil {
+			return Platforms{}, fmt.Errorf("reading the config of %s: %w", ref, err)
+		}
+		if c.OS == "" || c.Architecture == "" { // a Helm chart or another artifact
+			return Platforms{}, fmt.Errorf("the config of %s names no platform", ref)
+		}
+		list = []string{c.OS + "/" + c.Architecture}
+	}
+	return Platforms{Digest: dg, Platforms: list}, nil
+}
+
+type platform struct {
+	OS           string `json:"os"`
+	Architecture string `json:"architecture"`
+}
+
+// platformsOf reads an index's platforms, or the digest of a single manifest's config.
+func platformsOf(body []byte) (list []string, config string, err error) {
+	var m struct {
+		Config    *struct{ Digest string } `json:"config"`
+		Manifests []struct {
+			Platform *platform `json:"platform"`
+		} `json:"manifests"`
+	}
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil, "", err
+	}
+	if len(m.Manifests) == 0 {
+		if m.Config == nil || m.Config.Digest == "" {
+			return nil, "", errors.New("it is neither an image index nor an image manifest")
+		}
+		return nil, m.Config.Digest, nil
+	}
+	for _, c := range m.Manifests {
+		if c.Platform == nil || c.Platform.OS == "" || c.Platform.Architecture == "" { // allowed by the spec: that build may be the wanted one
+			return nil, "", errors.New("its index does not say what one of its builds is for")
+		}
+		// BuildKit lists attestations as unknown/unknown (https://docs.docker.com/build/metadata/attestations/attestation-storage/).
+		if c.Platform.OS == "unknown" || c.Platform.Architecture == "unknown" {
+			continue
+		}
+		list = append(list, c.Platform.OS+"/"+c.Platform.Architecture)
+	}
+	if len(list) == 0 {
+		return nil, "", errors.New("its index names no platform")
+	}
+	slices.Sort(list)
+	return slices.Compact(list), "", nil
+}
+
+// UnknownWhy says in a few words why Platforms had no answer, without the
+// registry's address or what the network said.
+func UnknownWhy(err error) string {
+	var e *regErr
+	var no refusal
+	switch {
+	case errors.As(err, &no):
+		return "Kild asks no registry on a private address, and not its own: an admin can allow one by adding it to registry.mirror.upstreams"
+	case errors.Is(err, ErrNotFound):
+		return "The registry has no such image or tag"
+	case errors.Is(err, ErrLogin):
+		return "The registry asks for a login: add one to registry.mirror.logins"
+	case errors.As(err, &e) && e.status == http.StatusTooManyRequests:
+		return "The registry's request limit is used up for now"
+	}
+	return "The registry did not answer"
+}

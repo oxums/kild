@@ -147,6 +147,8 @@ type Registry struct {
 	mirOnce sync.Once // pull-through cache state (mirror.go), made on first use
 	mir     *mirror
 
+	platforms platformCache // what images have builds for (platforms.go)
+
 	srvMu  sync.Mutex
 	srv    *http.Server
 	addr   string

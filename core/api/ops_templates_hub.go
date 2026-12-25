@@ -65,6 +65,7 @@ type TemplateHubEntry struct {
 	UpdatedAt     *time.Time      `json:"updatedAt,omitempty"`
 	Size          int             `json:"size,omitempty" doc:"Private: the file's size in bytes."`
 	Broken        *TemplateBroken `json:"broken,omitempty" doc:"Set when the template doesn't load: it is listed, not deployable."`
+	Unavailable   string          `json:"unavailable,omitempty" doc:"Why it cannot run on the machines there are: an image without a build for them."`
 }
 
 // PrivateTemplate is a workspace's own template.
@@ -186,12 +187,19 @@ func (s *Server) registerTemplateHub() {
 			if setTemplatesEnabled.Get(s.cfg, config.Instance) {
 				idx, err := bundledIndex()
 				var broken *TemplateBroken
-				if _, cerr := catalogOrFail(); cerr != nil || err != nil {
+				cat, cerr := catalogOrFail()
+				if cerr != nil || err != nil {
 					broken = &TemplateBroken{What: "The bundled templates didn't load", Why: errors.Join(err, cerr).Error(), Fix: "This is a bug in this build: report it with `kild doctor --bundle`, and paste a Compose file meanwhile."}
 				}
+				unavailable := s.templateUnavailable(ctx)
 				for _, e := range idx {
-					out = append(out, TemplateHubEntry{IndexEntry: e, Broken: broken})
+					v := TemplateHubEntry{IndexEntry: e, Broken: broken}
+					if broken == nil {
+						v.Unavailable = unavailable(cat.Get(e.ID))
+					}
+					out = append(out, v)
 				}
+				slices.SortStableFunc(out, func(a, b TemplateHubEntry) int { return lastIf(a.Unavailable != "", b.Unavailable != "") })
 			}
 			if !templatesFlag.On(s.cfg, config.Instance) {
 				return &struct{ Body []TemplateHubEntry }{out}, nil

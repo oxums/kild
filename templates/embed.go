@@ -15,3 +15,10 @@ var FS embed.FS
 //
 //go:embed index.json
 var Index []byte
+
+// Platforms is platforms.json: the CPU architectures each image of the bundled templates has builds
+// for, as its registry said when it was recorded. Asking for about 150 images on a server would use up its Docker
+// Hub allowance. core/templates' TestRecordPlatforms fills in the images it lacks.
+//
+//go:embed platforms.json
+var Platforms []byte

@@ -237,6 +237,8 @@ type Host interface {
 	Tags(ctx context.Context, ref string, max int) ([]string, error)
 	// Labels are the OCI labels of ref's image config (for the changelog link).
 	Labels(ctx context.Context, ref string) (map[string]string, error)
+	// Runs is nil when image has a build for the architecture s runs on, or nobody knows; else the error says what is missing.
+	Runs(ctx context.Context, s Service, image string) error
 	// Prefetch pulls ref (digest-pinned) into the registry cache; nil when not possible.
 	Prefetch(ctx context.Context, ref string) error
 	// Gate asks the deploy gates whether a deploy of s may start now; an error says why not.
@@ -497,6 +499,13 @@ func (e *Engine) check(ctx context.Context, s Service, st *UpdateState, now time
 		st.Current, st.Latest, st.LatestImage, st.Status = ver, ver, image, StatusUpToDate
 		e.record(st, UpdateEvent{At: now, Action: "following", To: ver, Message: "Following " + st.Follow + " at " + short(ver)})
 		return
+	}
+	if ver != st.Current && s.Policy.source() != SourceBase { // a new image that cannot run here is no update yet
+		if err := e.host.Runs(cctx, s, image); err != nil {
+			e.dropStaged(ctx, s, st)
+			st.Status, st.Latest, st.LatestImage, st.Error = StatusError, st.Current, s.Image, err.Error()
+			return
+		}
 	}
 	isNew := ver != st.Latest
 	st.Latest, st.LatestImage = ver, image

@@ -267,6 +267,9 @@ type Options struct {
 	Memory func(node string) (free, total uint64, ok bool)
 	// Digest asks an image's registry for its digest now. nil: templates are not renewed for a new image.
 	Digest func(ctx context.Context, ref string) (string, error)
+	// Runs refuses an image that has no build for the machine of a backend
+	// instance, before anything is made; nil also when nobody knows. nil: nobody is asked.
+	Runs func(ctx context.Context, chain config.Chain, backend, image string) error
 	// PoolChanged tells people that the warm pool looks different now.
 	PoolChanged func()
 	// Pull publishes a starting sandbox's image pull (pull.go). nil: not published.

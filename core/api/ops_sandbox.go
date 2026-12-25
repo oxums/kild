@@ -83,7 +83,7 @@ func (s *Server) registerSandboxes() {
 			h, err := deploy.ReadHostMemory()
 			return h.AvailableBytes, err == nil
 		},
-		Memory: s.poolMemory, Digest: s.remoteDigest, PoolChanged: s.sandboxPoolChanged})
+		Memory: s.poolMemory, Digest: s.remoteDigest, Runs: s.sandboxRuns, PoolChanged: s.sandboxPoolChanged})
 	s.sandboxes = m
 	s.registerSandboxPorts(m) // exposed ports (ops_sandbox_ports.go)
 	s.registerSandboxPool(m)  // warm starts (ops_sandbox_pool.go)

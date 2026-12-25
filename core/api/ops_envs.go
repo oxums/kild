@@ -348,6 +348,7 @@ func (s *Server) registerEnvs() {
 		Body struct {
 			Revision    int64            `json:"revision"`
 			Deployments []DeploymentView `json:"deployments"`
+			Warnings    []ImageWarning   `json:"warnings,omitempty" doc:"Deployed services whose image has no build for the architecture they run on (images.platforms.warn): the pull will fail. Only what was looked up before, by a plan or GET /v1/environments/{id}/images/platforms: a deployment does not wait for registries."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "apply-changeset", Method: http.MethodPost, Path: "/v1/environments/{id}/changeset/apply", Tags: []string{"Changes"},
@@ -378,6 +379,11 @@ func (s *Server) registerEnvs() {
 			}
 			out := &applyOut{}
 			out.Body.Revision, out.Body.Deployments = rev.Number, deps
+			if len(deps) > 0 {
+				out.Body.Warnings = s.imageWarnings(ctx, s.knownPlatforms, e.ProjectID, e.ID, rev.Document, func(id string, _ *domain.Resource) bool {
+					return slices.ContainsFunc(deps, func(d DeploymentView) bool { return d.ResourceID == id })
+				})
+			}
 			return out, nil
 		})
 }

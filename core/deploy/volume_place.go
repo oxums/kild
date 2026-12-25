@@ -25,7 +25,7 @@ import (
 // VolumePlace is where the data of a service's volumes is.
 type VolumePlace struct {
 	ID  string // the instance that has it: the volume driver, or the backend itself
-	How string // "directories", "disk images", "named volumes"
+	How string // "directories", "disk images", "volume claims", "named volumes"
 }
 
 // PlaceOf says where a backend with this volume driver keeps volumes. kinds are
@@ -36,6 +36,8 @@ func PlaceOf(backend, driver string, kinds []string) VolumePlace {
 		return VolumePlace{anywhere(driver), "directories"}
 	case slices.Contains(kinds, "named"):
 		return VolumePlace{anywhere(backend), namedVolumes}
+	case slices.Contains(kinds, "claim"):
+		return VolumePlace{anywhere(driver), "volume claims"}
 	}
 	return VolumePlace{anywhere(driver), "disk images"}
 }

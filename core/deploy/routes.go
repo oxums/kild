@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"slices"
 	"sort"
 	"strconv"
@@ -230,6 +229,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	if e.sleep.act != nil {
 		e.sleep.act.Retain(activators)
 	}
+	e.idleForwards(setForwardIdle.Get(e.cfg, config.Instance))
 	for _, t := range tables {
 		sort.Slice(t.HttpRoutes, func(i, j int) bool { return t.HttpRoutes[i].Id < t.HttpRoutes[j].Id })
 		sort.Slice(t.L4Routes, func(i, j int) bool { return t.L4Routes[i].Id < t.L4Routes[j].Id })
@@ -298,11 +298,11 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		}
 		var out []*ingressv1.Endpoint
 		for _, i := range e.inRotation(d.ID, e.replicasOf(d.ID, cfg)) { // health-aware (lb.go)
-			ip := addrs[workloadID(d.ID, i)]
-			if ip == "" {
-				continue // not attached (yet, or any more)
+			addr := e.address(snap, addrs, workloadID(d.ID, i), port)
+			if addr == "" || snap.Foreign && proto == "udp" {
+				continue
 			}
-			out = append(out, &ingressv1.Endpoint{Address: net.JoinHostPort(ip, strconv.Itoa(port)), State: state, DrainDeadlineMs: deadline,
+			out = append(out, &ingressv1.Endpoint{Address: addr, State: state, DrainDeadlineMs: deadline,
 				Weight: 1, DeploymentId: d.ID, Replica: strconv.Itoa(i)})
 		}
 		return out

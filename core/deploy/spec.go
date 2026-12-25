@@ -48,6 +48,8 @@ type Snapshot struct {
 	// not the host's, so it runs under QEMU.
 	Architecture string `json:"architecture,omitempty"`
 	Emulated     bool   `json:"emulated,omitempty"`
+	// Foreign: its backend is a cluster with a network of its own (foreign.go).
+	Foreign bool `json:"foreign,omitempty"`
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
 	// freeze windows can apply to some triggers only (core/gates).
 	Trigger string `json:"trigger,omitempty"`

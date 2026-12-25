@@ -446,7 +446,9 @@ func (h rotationHost) adminURL(ctx context.Context, r *rotation.Run) (engine, ra
 	if m := templateMeta(res); m != nil {
 		port = m.Port
 	}
-	raw, err = explorerURL(engine, ep.Env, ep.IP, port)
+	if raw, err = explorerURL(engine, ep.Env, ep.IP, port); err == nil {
+		raw, err = ep.Reach(raw)
+	}
 	return engine, raw, err
 }
 

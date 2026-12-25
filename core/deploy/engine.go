@@ -181,6 +181,7 @@ type Engine struct {
 	routes      routeSync
 	lb          lbState      // replicas out of rotation (lb.go)
 	sleep       sleepState   // scale to zero (sleep.go)
+	forwards    forwards     // listeners into clusters (foreign.go)
 	pub         publishState // publishers' bases and function rule hosts (publish.go)
 	rel         relState     // blue-green and canary releases (release_machine.go)
 	fleet       *Fleet       // other machines (place_fleet.go); nil: none
@@ -256,6 +257,7 @@ func (e *Engine) Stop() {
 	e.wg.Wait()
 	if e.sleep.act != nil {
 		e.sleep.act.Close()
+		e.idleForwards(0)
 	}
 }
 

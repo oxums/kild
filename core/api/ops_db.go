@@ -219,6 +219,9 @@ func (s *Server) connectDB(ctx context.Context, e *domain.Environment, r *domain
 	if err != nil {
 		return nil, "", problem(http.StatusUnprocessableEntity, "database_credentials", "Can't tell how to log in to "+r.Name, err.Error())
 	}
+	if u, err = ep.Reach(u); err != nil {
+		return nil, "", problem(http.StatusServiceUnavailable, "database_unreachable", "Can't reach "+r.Name, err.Error())
+	}
 	c, err := dbx.Open(ctx, dbx.Engine(engine), u, s.dbOptions(ctx, e))
 	if err != nil {
 		return nil, "", dbProblem(err)

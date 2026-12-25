@@ -77,7 +77,7 @@ func (e *Engine) Fleet() *Fleet { return e.fleet }
 // of them has none, so the deployment waits (it starts by itself once one can).
 // Replicas that have a machine keep it, so a resumed deployment changes nothing.
 func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) (held string, err error) {
-	if !e.fleet.On() {
+	if !e.fleet.On() || snap.Foreign { // a cluster places its own (foreign.go)
 		return "", nil
 	}
 	if !e.fleet.Book.Loaded() {
@@ -498,7 +498,7 @@ func (e *Engine) forgetPlaces(ctx context.Context, depID string, keep func(wid s
 
 // placeTask gives a one-off run a machine: any that fits, or its volumes'.
 func (e *Engine) placeTask(ctx context.Context, d *domain.Deployment, snap *Snapshot, t *task) error {
-	if !e.fleet.On() {
+	if !e.fleet.On() || snap.Foreign {
 		return nil
 	}
 	if !e.fleet.Book.Loaded() {

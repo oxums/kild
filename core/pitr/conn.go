@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"net/url"
 	"strconv"
@@ -17,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/config"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/sdk/go/portfwd"
 )
 
 // Kild talks to the database from inside its own container: the container
@@ -26,26 +26,9 @@ import (
 
 // Dial opens a connection to a port on the loopback of a running container.
 func Dial(ctx context.Context, w *backup.Workload, port uint32) (net.Conn, error) {
-	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx)) // outlives the dial's own deadline
-	st := w.Client.PortForward(sctx)
-	// Cancelling is not enough: net/http looks at the context of a running
-	// HTTP/2 request only once its body ended, and Postgres keeps the slot of a
-	// connection that is still open. CloseResponse resets the stream.
-	reset := func() { cancel(); _ = st.CloseResponse() }
-	stop := context.AfterFunc(ctx, reset)
-	err := st.Send(&containerv1.PortForwardRequest{Msg: &containerv1.PortForwardRequest_Start{Start: &containerv1.PortForwardStart{Handle: w.Handle, Port: port}}})
-	if err == nil || errors.Is(err, io.EOF) { // on EOF Receive says why
-		var first *containerv1.PortForwardResponse
-		if first, err = st.Receive(); err == nil && !first.GetConnected() {
-			err = errors.New("the container backend did not connect")
-		}
-	}
-	if !stop() || err != nil {
-		reset()
-		if err == nil {
-			err = context.Cause(ctx)
-		}
-		return nil, fmt.Errorf("connect to port %d inside the container: %w", port, err)
+	st, reset, err := portfwd.Open(ctx, w.Client, w.Handle, port)
+	if err != nil {
+		return nil, err
 	}
 	ours, theirs := net.Pipe() // in memory, with the deadlines pgconn needs
 	go func() {                // to the container
@@ -62,7 +45,7 @@ func Dial(ctx context.Context, w *backup.Workload, port uint32) (net.Conn, error
 		}
 	}()
 	go func() { // from the container
-		defer cancel()
+		defer reset()
 		defer func() { _ = theirs.Close() }()
 		for {
 			m, err := st.Receive()

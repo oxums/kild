@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -153,7 +151,7 @@ func (e *Engine) CheckIdle(ctx context.Context) error {
 			return err
 		}
 		for _, d := range list.Items {
-			if snap := ReadSnapshot(d); sleeps(&snap) {
+			if snap := ReadSnapshot(d); sleeps(&snap) && !snap.Foreign { // nobody counts a cluster's traffic (foreign.go)
 				cands = append(cands, d)
 			}
 		}
@@ -309,18 +307,20 @@ func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error
 	}
 	snap := ReadSnapshot(d)
 	nid := snap.Bindings[KindNetwork]
-	if nid == "" {
+	if nid == "" && !snap.Foreign {
 		return "", errors.New("the service has no private network address to forward to (no network component bound)")
 	}
-	addrs, err := e.attachments(ctx, nid)
-	if err != nil {
-		return "", err
+	var addrs map[string]string
+	if !snap.Foreign {
+		if addrs, err = e.attachments(ctx, nid); err != nil {
+			return "", err
+		}
 	}
 	idx := e.inRotation(d.ID, specOf(snap.Resource).Config.replicas())
 	for range idx {
 		i := idx[int(e.sleep.rr.Add(1)%uint64(len(idx)))]
-		if ip := addrs[workloadID(d.ID, i)]; ip != "" {
-			return net.JoinHostPort(ip, strconv.Itoa(k.Port)), nil
+		if addr := e.address(&snap, addrs, workloadID(d.ID, i), k.Port); addr != "" {
+			return addr, nil
 		}
 	}
 	return "", errors.New("the service woke but none of its replicas has an address yet")

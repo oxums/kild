@@ -138,6 +138,9 @@ func plannedStart(dockerfile string) time.Duration {
 // (a backend whose addresses the server does not reach). It asks for up to
 // one poll interval, so a fast start is seen at once.
 func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) bool {
+	if snap.Foreign { // a listener of ours answers for it, so a connection says nothing (foreign.go)
+		return true
+	}
 	if snap.Port == 0 || plannedStart(specOf(snap.Resource).Config.DockerfileInline) == 0 {
 		return true
 	}

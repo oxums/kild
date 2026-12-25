@@ -269,13 +269,17 @@ func (s *Service) invokeProcess(ctx context.Context, d *domain.Deployment, snap 
 		port = 8080
 	}
 	u := url.URL{Scheme: "http", Host: ep.IP + ":" + strconv.Itoa(port), Path: req.Path, RawQuery: req.Query}
+	target, err := ep.Reach(u.String())
+	if err != nil {
+		return nil, fmt.Errorf("the function's container is not reachable: %v", err)
+	}
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	method := req.Method
 	if method == "" {
 		method = http.MethodPost
 	}
-	hr, err := http.NewRequestWithContext(cctx, method, u.String(), bytes.NewReader(req.Body))
+	hr, err := http.NewRequestWithContext(cctx, method, target, bytes.NewReader(req.Body))
 	if err != nil {
 		return nil, err
 	}

@@ -29,6 +29,12 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if isolate(snap) { // runs on its function runner (function_seam.go)
 		return e.deployIsolate(ctx, d, snap)
 	}
+	if refused, err := e.settleForeign(ctx, d, snap); err != nil { // a backend that is a cluster of its own (foreign.go)
+		return err
+	} else if refused != "" {
+		_, err := e.fail(ctx, d, domain.DeployFailed, refused)
+		return err
+	}
 	cfg := specOf(snap.Resource).Config
 	if strings.TrimSpace(cfg.CronSchedule) != "" {
 		return e.schedule(ctx, d, snap)
@@ -146,6 +152,9 @@ func (e *Engine) attach(ctx context.Context, d *domain.Deployment, snap *Snapsho
 
 // attachAs is attach with explicit aliases (Attach is idempotent per workload and updates them).
 func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snapshot, wid string, aliases []string) (*containerv1.NetworkJoin, string, error) {
+	if snap.Foreign && len(aliases) > 0 {
+		return &containerv1.NetworkJoin{Hostname: snap.Hostname}, "", nil // the cluster's DNS answers for the name (foreign.go)
+	}
 	id := snap.Bindings[KindNetwork]
 	if id == "" {
 		return nil, "", nil // no network component: the backend's default networking
@@ -226,6 +235,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 	every, started, lastNote := e.progressEvery(snap), time.Now(), time.Now()
 	most := e.progressMax(snap)
 	ready, running := 0, 0
+	said := "" // what the backend says of a replica that does not run yet
 	pw := e.watchPull(d, snap)
 	defer e.endPull(d, snap, pw.t)
 	pulling, stage := false, ""
@@ -250,7 +260,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					stage = stageCreating
 				}
 			}
-			ready, running = 0, 0
+			ready, running, said = 0, 0, ""
 			for _, w := range res.Msg.Workloads {
 				if w.Spec.GetLabels()[LabelCron] != "" {
 					continue
@@ -261,6 +271,8 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					}
 				}
 				switch w.State {
+				case containerv1.WorkloadState_WORKLOAD_STATE_PENDING, containerv1.WorkloadState_WORKLOAD_STATE_CREATING:
+					said = firstOf(said, w.Message)
 				case containerv1.WorkloadState_WORKLOAD_STATE_FAILED:
 					if st, ok := pw.t.state(); ok && st.Phase == PullFailed {
 						return domain.DeployFailed, "Could not pull " + st.Image + ": " + firstOf(st.Error, w.Message), nil // the backend's message says how to fix it
@@ -298,6 +310,9 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					return domain.DeployFailed, fmt.Sprintf("The image was still being pulled after %s (%s of %s %s). The registry or this server's connection is slow: "+
 						"raise deploy.start.prepare_timeout in Settings → Deploy, or pull it on the server ahead of time (`kild agent images pull %s` with c/container, `docker pull %s` with c/docker) and deploy again.",
 						prep, humanize.Bytes(st.DoneBytes), humanize.Bytes(st.TotalBytes), st.Phase, st.Image, st.Image), nil
+				}
+				if said != "" { // no machine of a cluster has room, a volume that cannot be made...
+					return domain.DeployFailed, fmt.Sprintf("It did not start within %s: %s. If it only needs longer, raise deploy.start.prepare_timeout in Settings → Deploy.", prep, strings.TrimSuffix(said, ".")), nil
 				}
 				return domain.DeployFailed, fmt.Sprintf("The image was not ready to start within %s (still pulling it or preparing its files). "+
 					"Check the deploy logs above for the slow step, or raise deploy.start.prepare_timeout in Settings → Deploy.", prep), nil

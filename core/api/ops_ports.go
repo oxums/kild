@@ -378,8 +378,8 @@ func (s *Server) checkRouterL4(ctx context.Context, e *domain.Environment, draft
 }
 
 // checkPortsAtDeploy refuses applying a document whose new public ports (not
-// in prev, the head it replaces) another environment's head took after they
-// were staged here (two drafts staged the same port; the first applied keeps it).
+// in prev, the head it replaces) another environment's head has (two drafts
+// staged the same port; the first applied keeps it).
 func (s *Server) checkPortsAtDeploy(ctx context.Context, tx store.Tx, e *domain.Environment, prev, doc *domain.Document) error {
 	had := map[portKey]bool{}
 	portsOf(prev, func(k portKey, _ portOwner) { had[k] = true })
@@ -406,9 +406,9 @@ func (s *Server) checkPortsAtDeploy(ctx context.Context, tx store.Tx, e *domain.
 	for _, k := range keys {
 		if o, ok := used[k]; ok {
 			return problem(http.StatusConflict, "port_taken", "Public port taken",
-				fmt.Sprintf("“%s” here publishes %s port %d, which “%s” in another environment published after this change was staged. "+
-					"Give “%s” another port: in its Settings › Networking, delete the port and add it again (Kild picks a free one), then apply.",
-					mine[k].name, k.proto, k.port, firstNonEmpty(o.name, o.id), mine[k].name))
+				fmt.Sprintf("“%s” in %s publishes %s port %d, which “%s” in another environment has already. "+
+					"Give “%s” another port, then apply: in its Settings › Networking, delete the port and add it again (Kild picks a free one), or change publicPort in the project file.",
+					mine[k].name, e.Name, k.proto, k.port, firstNonEmpty(o.name, o.id), mine[k].name))
 		}
 	}
 	return nil

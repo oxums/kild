@@ -152,8 +152,8 @@ func (s *Server) prepareHosts(ctx context.Context, tx store.Tx, e *domain.Enviro
 }
 
 // checkHostsAtDeploy refuses applying a document whose new web hosts (not in
-// prev, the head it replaces) another environment's head took after they
-// were staged here, or that two of its resources now share.
+// prev, the head it replaces) another environment's head has (it may have
+// taken them after they were staged here), or that two of its resources now share.
 func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Tx, e *domain.Environment, prev, doc *domain.Document) error {
 	had := map[string]bool{}
 	hostsOf(prev, e.ID, func(h string, _ hostOwner) { had[h] = true })
@@ -170,7 +170,7 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Tx, e *domain.
 	})
 	if dup != "" {
 		return problem(http.StatusConflict, "domain_taken", "Domain in use twice",
-			fmt.Sprintf("Two services here would both have %s. Remove it from one of them in its Settings › Networking, then apply.", dup))
+			fmt.Sprintf("Two services in %s would both have %s. Remove it from one of them (Settings › Networking, or the project file), then apply.", e.Name, dup))
 	}
 	if len(mine) == 0 {
 		return nil
@@ -193,9 +193,9 @@ func (s *Server) checkHostsAtDeploy(ctx context.Context, tx store.Tx, e *domain.
 	slices.Sort(hosts)
 	for _, h := range hosts {
 		if o, ok := used[h]; ok {
-			return problem(http.StatusConflict, "domain_taken", "Domain taken meanwhile",
-				fmt.Sprintf("“%s” here has %s, which %s published after this change was staged. Give “%s” another name in its Settings › Networking, then apply.",
-					mine[h].name, h, ownerWords(o, e, envs), mine[h].name))
+			return problem(http.StatusConflict, "domain_taken", "Domain in use",
+				fmt.Sprintf("“%s” in %s has %s, which already belongs to %s, and a domain goes to one service only. Give “%s” another name (Settings › Networking, or the project file), then apply.",
+					mine[h].name, e.Name, h, ownerWords(o, e, envs), mine[h].name))
 		}
 	}
 	return nil

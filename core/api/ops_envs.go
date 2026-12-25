@@ -166,7 +166,7 @@ func (s *Server) registerEnvs() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "put-document", Method: http.MethodPut, Path: "/v1/environments/{id}/document", Tags: []string{"Environments"},
-		Summary: "Replace the environment document", Description: "Compare-and-swap on the head revision (If-Match), for imports and `kild apply`. Does not deploy."},
+		Summary: "Replace the environment document", Description: "Compare-and-swap on the head revision (If-Match), for imports. Refuses a new domain or public port that another service on this server has. Does not deploy."},
 		func(ctx context.Context, in *putDocIn) (*docOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -213,6 +213,12 @@ func (s *Server) registerEnvs() {
 					return err
 				}
 				if rev, err = s.haEdited(ctx, tx, e.ID, head.Document, rev); err != nil { // high-availability groups change as a whole (D360)
+					return err
+				}
+				if err := s.checkPortsAtDeploy(ctx, tx, e, head.Document, rev.Document); err != nil { // one owner on the server, as for a draft (D98)
+					return err
+				}
+				if err := s.checkHostsAtDeploy(ctx, tx, e, head.Document, rev.Document); err != nil { // and for domains (D153)
 					return err
 				}
 				return s.emitRevision(ctx, tx, p, e, head.Document, rev)

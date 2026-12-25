@@ -445,6 +445,11 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 		if msg == "" {
 			msg = "kild apply"
 		}
+		type written struct {
+			e             *domain.Environment
+			before, after *domain.Document
+		}
+		var all []written
 		for _, ep := range final.Environments {
 			if len(ep.Resources) == 0 && len(ep.Fields) == 0 {
 				continue
@@ -483,6 +488,7 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 				return err
 			}
 			res.Revisions[ep.Name], docs[e.ID] = rev.Number, rev.Document
+			all = append(all, written{e, head.Document, rev.Document})
 			if err := tx.PutRecord(ctx, &store.Record{Kind: recIaCFile, ID: e.ID, Scope: "environment", ScopeID: e.ID, Data: mustJSON(map[string]any{})}); err != nil {
 				return err
 			}
@@ -492,6 +498,16 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 					return err
 				}
 				res.Deployments = append(res.Deployments, deps...)
+			}
+		}
+		// As for a draft: a port and a domain have one owner on the server (D98, D153). Asked when all
+		// are written, because one may move from one environment of the file to another.
+		for _, w := range all {
+			if err := s.checkPortsAtDeploy(ctx, tx, w.e, w.before, w.after); err != nil {
+				return err
+			}
+			if err := s.checkHostsAtDeploy(ctx, tx, w.e, w.before, w.after); err != nil {
+				return err
 			}
 		}
 		return nil

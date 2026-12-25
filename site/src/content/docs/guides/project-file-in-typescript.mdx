@@ -167,6 +167,7 @@ An empty or broken file never deletes anything: a file that does not run, or ret
 | **The plan creates environments** | The file lists one that does not exist, and nobody can be asked | `--create-environments`, if that is no typing mistake |
 | **The plan destroys resources** | Something is live that the file does not have | Read the lines with `-`. Add what is missing, or confirm with `--confirm-destructive` |
 | **Approval required** | Changes to this environment need an approval, and only an owner may apply a file there. Nothing was applied | Let an owner run it, or use an owner's token in the pipeline |
+| **Domain in use**, **Public port taken** | Another service on this server has it already, or two environments in the file have the same one. Nothing was applied | Give the service another one, or take it away from the other service first |
 | **The plan is stale** | The project changed after the plan. Nothing was applied | Plan again |
 | **… not applied** (automations) | Automations are applied one by one, after the environments. The rest of the plan is applied | Fix the cause it names, then `kild plan` shows what is left |
 

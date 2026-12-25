@@ -682,6 +682,44 @@ func TestProjectFileNeedsApproval(t *testing.T) {
 	o.ok("POST", base+"apply", iacMap{"content": file, "hash": plan.Hash}, nil)
 }
 
+// Nor is it, or a whole document, a way to the domain or the port of another
+// project. From one environment of the file to another both may move.
+func TestProjectFileTakesNoDomain(t *testing.T) {
+	o, p := oneHarness(t)
+	q := oneEnv{o.client, o.project("other").Environment.ID}
+	q.put("web", webRes(iacMap{"spec": iacMap{"source": iacMap{"image": "nginx:1"}, "config": iacMap{"domains": []iacMap{{"kind": "custom", "host": "taken.example.com"}, {"kind": "tcp", "port": 5432, "publicPort": 23456}}}}}))
+	base := "/v1/projects/" + p.Project.ID + "/iac/"
+	apply := func(production, staging string) iacMap {
+		t.Helper()
+		web := func(domain string) string {
+			return "resources: { web: { kind: service, spec: { source: { image: nginx }, config: { domains: [" + domain + "] } } } }"
+		}
+		in := iacMap{"content": "version: 1\nenvironments:\n  production: { " + web(production) + " }\n  staging: { " + web(staging) + " }\n"}
+		var plan struct{ Hash string }
+		o.ok("POST", base+"plan", in, &plan)
+		in["hash"], in["createEnvironments"] = plan.Hash, true
+		return in
+	}
+	const theirs, port, ours = "{ kind: custom, host: Taken.Example.com. }", "{ kind: tcp, port: 80, publicPort: 23456 }", "{ kind: custom, host: ours.example.com }"
+	if pb := o.fails(409, "domain_taken", "POST", base+"apply", apply("", theirs)); !strings.Contains(pb.Detail, "“web” in staging has taken.example.com, which already belongs to a service in another project") {
+		t.Error(pb.Detail)
+	}
+	o.fails(409, "port_taken", "POST", base+"apply", apply(port, ""))
+	o.fails(409, "domain_taken", "POST", base+"apply", apply(ours, ours))
+	if n := o.state().Revision; n != 1 {
+		t.Errorf("applied: revision %d", n)
+	}
+	o.ok("POST", base+"apply", apply("", ours), nil)
+	o.ok("POST", base+"apply", apply(ours, ""), nil)
+
+	for _, code := range []string{"port_taken", "domain_taken"} {
+		var doc struct{ Document iacMap }
+		o.ok("GET", "/v1/environments/"+q.env+"/document", nil, &doc)
+		o.fails(409, code, "PUT", "/v1/environments/"+o.env+"/document", iacMap{"document": doc.Document, "confirmDestructive": true}, fmt.Sprintf(`If-Match: "r%d"`, o.state().Revision))
+		q.patch("web", iacMap{"resource": iacMap{"spec": iacMap{"config": iacMap{"domains": []iacMap{{"kind": "custom", "host": "taken.example.com"}}}}}})
+	}
+}
+
 // Deploying what changed, and stopping what was deleted.
 func TestOneResourceDeploys(t *testing.T) {
 	h := newHarness(t)

@@ -75,11 +75,14 @@ type apiIssueHealth struct {
 	Problem *struct{ Reason string } `json:"problem"`
 }
 
-func (h apiIssueHealth) say() {
-	if h.OffBy == "issues.enabled" {
-		stderr.step("off", gWarn, "Errors are not grouped on this server. Turn it on: kild config set issues.enabled true")
-	} else if h.OffBy != "" {
-		stderr.step("off", gWarn, "Errors are not grouped for this project or environment ("+h.OffBy+"). Turn it on in Settings, or on the Errors page")
+func (h apiIssueHealth) say(project, env string) {
+	switch {
+	case h.OffBy == "issues.enabled":
+		stderr.step("off", gWarn, "Errors are not grouped on this server. An admin turns it on: kild config set issues.enabled true")
+	case h.OffBy != "" && env != "":
+		stderr.step("off", gWarn, "Errors are not grouped in this environment. Turn it on: kild config set "+h.OffBy+" true --scope environment --id "+env)
+	case h.OffBy != "":
+		stderr.step("off", gWarn, "Errors are not grouped in this project. Turn it on: kild config set "+h.OffBy+" true --scope project --id "+project)
 	}
 	if h.Problem != nil {
 		stderr.step("problem", gWarn, oneLine(h.Problem.Reason, 600))
@@ -169,6 +172,7 @@ func init() {
 				var e apiEnv
 				if p, e, r, err = s.service(service); err == nil {
 					q.Set("service", r.ID)
+					q.Set("environment", e.ID) // grouping can be off in it alone
 					where = e.Name + "/" + r.Name
 				}
 			case flagStr(cmd, "env") != "":
@@ -207,7 +211,7 @@ func init() {
 			if done, err := rawOut(raw, &pg); done || err != nil {
 				return err
 			}
-			pg.say()
+			pg.say(p.ID, q.Get("environment"))
 			if len(pg.Items) == 0 {
 				if pg.Enabled {
 					what := "No " + status + " errors"
@@ -353,7 +357,7 @@ func init() {
 
 	var times int64
 	var during time.Duration
-	ignore := &cobra.Command{Use: "ignore <id>...", Short: "Stop listing errors as open: for ever, for a time, or until they occur more often",
+	ignore := &cobra.Command{Use: "ignore <id>...", Short: "Stop listing errors as open: forever, for a time, or until they occur more often",
 		Example: "  kild issues ignore iss_01jx\n  kild issues ignore iss_01jx --for 24h\n  kild issues ignore iss_01jx --times 100", Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			change := map[string]any{"status": "ignored"}

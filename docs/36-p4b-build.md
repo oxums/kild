@@ -414,8 +414,11 @@ States a card can have, each with its own words: reachable; reachable but this b
 - **The settings group and the page's address are "Instances"** (`/settings/instances`), and the instance's name stands beside the logo instead of above the project menu, where it would have pushed the menu down.
 - **The other instance is not asked for its name before somebody signed in**, and nobody is asked to name the second one when it is linked: the name is learned at the sign-in.
 - **An access ends.** It is renewed while used, but not longer than `peers.token.max_age` (a year) after the sign-in, because a stolen one could be renewed for ever otherwise.
+- **The code of a sign-in is digits, and half of them follow from the two addresses.** A code that only looks the same on both pages does not show which two pages they are: an instance that was taken over could pass a sign-in on to a third. The approval page also asks the Kild it is said to come from (`GET /v1/peers/asked`).
 - **Cutting an address off also ends sign-ins under way**, and one sign-in never grows into more than two working accesses, however often it is renewed.
 - **DNS checks of the other instance do not run here**: this machine's hosts file and search domain would answer them.
+- **An update that runs already is waited for**, by the page and by `kild peers update`, so a closed tab or a second person does not stop the rest.
+- **The CLI has `rename`, `allowed` and `cut-off` too**: cutting off is what you want to have at hand when a server is not yours any more.
 - **Not proven: the page in Chromium with two origins.** The API tests send what a browser sends; the web tests run in jsdom.
 - More settings than listed: `peers.watch.interval`, `peers.watch.parallel`, `peers.max_answer_bytes`, `peers.slow_timeout`, `peers.look.debounce`, `peers.search.debounce`, `peers.search.limit`, `peers.page.alerts`, `peers.pages.refresh`, `peers.preflight.max_age`, `peers.alerts.max`, `peers.probe.max_checks`, `peers.probe.max_projects`, `peers.probe.min_interval`, `peers.token.max_age`, `peers.update.poll_interval`.
 

@@ -19,13 +19,13 @@ You need to be an admin of the instance whose page you open. Something does not 
 
 <Steps>
 
-1. Open **Settings → Instances** and choose **Add an instance**.
+1. Under **Settings → Instances** choose **Open**, then **Add an instance**.
 
 2. Type the address where you open its dashboard, like `https://kild.example.com`. Kild says at once which version answers there, or what is wrong.
 
-3. Choose **Open**, and sign in there with **your own account on that instance**.
+3. Choose **Open** with its name, and sign in there with **your own account on that instance**.
 
-4. Check that both pages show the **same code**, choose what the page may do there, and approve.
+4. Check that both pages show the **same code**, choose what the page may do there, and choose **Approve**. The approval page also asks your Kild whether it started this sign-in. When it did not, there is only **Deny**.
 
 </Steps>
 
@@ -36,6 +36,7 @@ From a terminal:
 ```sh
 kild peers add https://kild.example.com --name Frankfurt
 kild peers import    # the instances this CLI is linked to
+kild peers rename kild.example.com Berlin    # what it is called on your page
 ```
 
 <Aside type="note" title="An instance in your own network">
@@ -66,6 +67,7 @@ To change your choice, choose **Sign in again** in the card's menu.
 | **Signed out** | Your access ended there: it ran out, or somebody revoked it. The page does not ask again until you sign in. |
 | **This browser may not ask it** | Your server reaches it, your browser does not. The card says why. |
 | **No answer since 14:02** | Your server gets no answer either. |
+| **Updating** | An update you started is at this one. It restarts for a few seconds. |
 | **Another Kild answers there** | The address leads to a different instance than before. Nothing of yours was sent to it. |
 | **Too old for this page** | Update it on its server: `sudo kild update` |
 
@@ -103,9 +105,9 @@ This server runs checks for others with care: at most `peers.probe.max_checks` p
 
 ## Update them one after the other
 
-**Update all** shows the order and the versions first, then updates one instance at a time, **this one last**. The next one starts only when the last one runs the new version and answers. When one does not come back, the rest is left alone, and you see which ones are done and what to run on the one that stopped.
+**Update all** shows the order, the versions and who is left out first, then updates one instance at a time, **this one last**. The next one starts only when the last one runs the new version and answers. When one does not come back, the rest is left alone, and you see which ones are done and what to run on the one that stopped.
 
-Keep the tab open while it runs. If you close it, the update that is running finishes, and no further one starts.
+Keep the tab open while it runs. If you close it, the update that is running finishes, and no further one starts. Start **Update all** again to go on: one that is updating already, for you or for somebody else, is waited for, and the ones that are done are skipped.
 
 ```sh
 kild peers update frankfurt
@@ -120,7 +122,12 @@ An instance is part of it when you ticked **Install updates here** and it can be
 
 **Who may see this one**, at the bottom of the page, lists the other Kilds whose page may ask this one, with the people who allowed it. **Cut off** ends all of it at once.
 
-Do that when one of your instances was taken over, or is gone.
+Do that when one of your instances was taken over, or is gone. The same from a terminal:
+
+```sh
+kild peers allowed
+kild peers cut-off https://home.example.com
+```
 
 ## Is it safe?
 
@@ -138,6 +145,7 @@ Releases are checked before they are installed. By default the signature is only
 What Kild does for that:
 
 - Access given to an Instances page opens a short, fixed list of questions, whatever the account behind it may do.
+- The code you compare is made for two addresses: your page's and the one it asked. An instance that was taken over cannot pass your sign-in on to get into a third one: your page does not show a code that is for somewhere else, and the approval page allows nothing at another address.
 - Your server keeps your access encrypted. Your browser gets it when the page opens, keeps it in memory and never stores it.
 - Before every round the page asks who is there. A different instance at the same address gets nothing. This protects you from mix-ups, not from somebody who took over the domain: they can repeat the old answer. If you lose a domain, remove its card first, then choose **Cut off** or revoke the token on the instance itself.
 - No redirect is followed, answers have a limit in size and time, and your server never asks its own or a cloud's internal addresses.
@@ -171,7 +179,7 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 : Type the address where you open the other dashboard, like `https://kild.example.com`.
 
 **It needs https**
-: Over plain http, anybody on the way could read your access. Give that instance a certificate: `kild doctor --domain` on its server says what is missing. For a server in your own network, turn on `peers.private_addresses` here.
+: Over plain http, anybody on the way could read your access. Give that instance a certificate: on its server, `kild doctor --domain kild.example.com` says what is missing. For a server in your own network, turn on `peers.private_addresses` here.
 
 **It is in a private network**
 : Your server does not ask private addresses unless an admin allows it: `kild config set peers.private_addresses true`
@@ -198,7 +206,7 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 : Update it on its server: `sudo kild update`
 
 **That is this instance**
-: The address leads back to the Kild you are using. If it is another machine, it was restored from a backup of this one, and the two cannot be told apart. Install Kild anew there and bring the projects over with `kild export`.
+: The address leads back to the Kild you are using. If it is another machine, it was restored from a backup or an export of this one, and the two cannot be told apart. Install Kild anew there, without that backup. Then bring each project over as a file: `kild pull` from this instance, and `kild apply --create-project --create-environments` on the other. Secrets and data are not in that file.
 
 **It is on the page already**
 : Somebody added it before, maybe under another address. To see it with your own account, choose **Sign in** on its card.
@@ -212,7 +220,7 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 ### While signing in
 
 **This Kild does not know its own address**
-: The other instance has to know which page may ask it. Set it once: `kild config set server.http.public_url https://kild.example.com`
+: The other instance has to know which page may ask it. Set it once: `kild config set server.public_url https://kild.example.com`
 
 **It was denied over there, so nothing changed.** · **It was denied over there, so nothing was shared. Start again if that was a mistake.**
 : Somebody chose **Deny** on the other instance. Choose **Get a new code**, or run `kild peers login <name>` again.
@@ -227,10 +235,31 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 : The other instance no longer takes your access: it ran out, somebody revoked it, or it reached `peers.token.max_age` there. Choose **Sign in again** on its card, or run `kild peers login <name>`.
 
 **The Kild at … can see this one**
-: Not an error: the message every person gets on the instance they signed in to. If that was not you, revoke the token it names at once.
+: Not an error: the message every person gets on the instance they signed in to. If that was not you, revoke the token it names at once: that ends the access and everything it was renewed to.
+
+**Its code is for something else**
+: The instance answered with a code that was not made for a sign-in from your page to that address. Most often the two run different versions: update the older one with `sudo kild update`. If both are up to date, somebody may control that server and try to pass on the sign-in of another Kild of yours. Approve nothing, and look at that server first.
+
+**That Kild did not start this**
+: The approval page asked the Kild that the sign-in names, and that one is not waiting for this code. If you started another sign-in there since, choose **Deny** and start again. If you started none, choose **Deny** too: somebody uses the name of that Kild to get in with your account.
+
+**This sign-in is for another address**
+: The sign-in was started for a different address than the one you have open. If both lead to the same Kild, choose **Deny**, add the address you have open and sign in from there. If not, the other instance passed the sign-in on to get in here: choose **Deny**, and look at that server before you trust it again.
+
+**Your browser cannot ask that Kild. Check that its page, or your terminal, shows this code.**
+: Not an error. That Kild may be in a VPN, or have no https. Compare the code with the page or the terminal where you started, and approve only when the two are the same.
+
+**No sign-in is waiting for …** · **No sign-in waits for this code**
+: The code is mistyped, was used already or ran out. Get a new one where you started.
+
+**Too many wrong codes**
+: Your account tried too many codes that do not exist (`auth.cli.code_attempts`). Wait as long as the message says. If that was not you, somebody may be guessing: change your password.
 
 **The other instance refused**
-: The message has its reason. If it says that browser sign-in for the CLI is off, an admin there turns it on: `kild config set auth.cli.enabled true`
+: The message has its reason.
+
+  - **It takes no sign-ins from other pages:** an admin there turns them on with `kild config set auth.cli.enabled true`.
+  - **Too many sign-in codes waiting:** your server started many sign-ins there that nobody approved. They run out within minutes. The limit is `auth.cli.max_pending_per_address` there.
 
 **You are not signed in there**
 : Choose **Sign in** on its card, or run `kild peers login <name>`.
@@ -300,6 +329,9 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 **Which instance?** · **… is not on the Instances page**
 : `kild peers list` shows the names.
 
+**… is this instance**
+: `kild peers update` is for the others. On its own server: `sudo kild update`, or let it go last with `kild peers update --all`.
+
 **It cannot be updated from a dashboard.**
 : On its server: `sudo kild update`
 
@@ -317,7 +349,10 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 **Too many projects** · **Not running here**
 : This server runs the checks of at most `peers.probe.max_projects` projects of one instance. Stop one first. If a check is not listed any more, somebody stopped it already.
 
-### After removing one
+### After removing one or cutting one off
+
+**It has no access here**
+: Nobody's access from that address works any more, so there was nothing to cut off. `kild peers allowed` lists the addresses that have one. Yours has to be the same, with its port.
 
 **One access could not be revoked over there**
 : The instance did not answer while you removed it. Open the address in the message, sign in, and revoke the token under **Settings → API tokens**. Everybody who had signed in does that for themselves.

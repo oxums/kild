@@ -246,16 +246,23 @@ jobs:
           sh scripts/package-kild-tcp.sh check "$v" || { echo "::error::A kild-tcp archive is missing, so nothing is published. Re-run the kild-tcp jobs of this run."; exit 1; }
 
       # The Terraform provider (D376), attached to this release. Its registries: the job terraform-registry.
+      # On a tag, one that cannot be built is left out: Kild's own release does not depend on it.
       - name: Terraform provider
         run: |
           v=0.0.0-snapshot
           [ "$GITHUB_REF_TYPE" != tag ] || v=${GITHUB_REF_NAME#v}
-          sh scripts/package-terraform.sh "$v"
+          for i in 1 2 3; do # its modules come over the network
+            if sh scripts/package-terraform.sh "$v"; then exit 0; fi
+            sleep $((i * 10))
+          done
+          [ "$GITHUB_REF_TYPE" = tag ] || exit 1
+          rm -rf bin/terraform # or SHA256SUMS would cover the archives that did get done
+          echo "::error::The Terraform provider could not be packed (the error is above), so this release is without it. The next version will have it."
       - uses: actions/upload-artifact@v7
         with:
           name: terraform-provider
           path: bin/terraform
-          if-no-files-found: error
+          if-no-files-found: warn # only a tag gets here without it
 
       - name: Snapshot
         if: github.ref_type != 'tag'
@@ -306,9 +313,29 @@ jobs:
     timeout-minutes: 10
     environment: publish-terraform # the owner approves every run
     steps:
+      - uses: actions/checkout@v7
+        with:
+          path: kild
+          sparse-checkout: sdk/terraform/docs
       - uses: actions/download-artifact@v8
         with:
           name: terraform-provider
+      # The registries show a version's docs/ as it is at the version's tag, for ever:
+      # https://developer.hashicorp.com/terraform/registry/providers/docs
+      - name: Put the documentation into the provider's repository
+        env:
+          GH_TOKEN: ${{ secrets.TERRAFORM_REPO_TOKEN }}
+          REPO: ${{ vars.KILD_TERRAFORM_PUBLISH }}
+        run: |
+          gh auth setup-git
+          gh repo clone "$REPO" provider -- --depth 1
+          rm -rf provider/docs
+          cp -r kild/sdk/terraform/docs provider/docs
+          cd provider
+          git add -A docs
+          git diff --cached --quiet && exit 0 # as in the last version, or a job that is run again
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Documentation of $GITHUB_REF_NAME"
+          git push -q origin HEAD
       - name: Sign the checksums and make the release
         env:
           GH_TOKEN: ${{ secrets.TERRAFORM_REPO_TOKEN }}

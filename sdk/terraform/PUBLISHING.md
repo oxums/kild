@@ -7,7 +7,7 @@ The registries take a provider only from a public repository called `terraform-p
 ## Once
 
 1. **A key.** On your own machine, not in CI: `gpg --full-generate-key`, choose *RSA and RSA* and 4096 bits. The registry does not take the default, ECC. Note its fingerprint (`gpg --list-secret-keys --keyid-format long`).
-2. **The repository.** On GitHub, make a public repository `terraform-provider-kild`. It needs only a README that links here; the source stays in Kild's repository.
+2. **The repository.** On GitHub, make a public repository `terraform-provider-kild` with a README that links here and a licence file. The source stays in Kild's repository; the job puts the documentation (`docs/`) there before each release, because the registries show the pages of a version as they are at its tag and never read them again. OpenTofu's registry shows none for a repository without an [OSI-approved licence](https://github.com/opentofu/registry-ui/blob/main/documentation/license-detection.md).
 3. **Secrets.** In Kild's repository: Settings › Environments › New: `publish-terraform`, with yourself as a required reviewer, so nothing is published without your click. In that environment add
    - `TERRAFORM_GPG_KEY`: the output of `gpg --armor --export-secret-keys <fingerprint>`,
    - `TERRAFORM_GPG_PASSPHRASE`: its passphrase,

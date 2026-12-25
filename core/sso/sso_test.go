@@ -267,7 +267,7 @@ func TestOIDCSignIn(t *testing.T) {
 	if p, err := f.Auth.AuthenticateSecret(context.Background(), res.Cookie, "192.0.2.1"); err != nil || p.User.ID != res.Principal.User.ID {
 		t.Fatalf("session does not work: %v", err)
 	}
-	if sso.SafeRedirect("//evil.test/x") != "/" || sso.SafeRedirect("https://evil.test") != "/" || sso.SafeRedirect("/\\evil") != "/" || sso.SafeRedirect("/ok?a=1") != "/ok?a=1" {
+	if sso.SafeRedirect("//evil.test/x") != "/" || sso.SafeRedirect("https://evil.test") != "/" || sso.SafeRedirect("/\\evil") != "/" || sso.SafeRedirect("/\t/evil.test") != "/" || sso.SafeRedirect("/ok?a=1") != "/ok?a=1" {
 		t.Fatal("open redirect")
 	}
 }

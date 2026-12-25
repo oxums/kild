@@ -39,6 +39,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
@@ -613,7 +614,8 @@ func (s *Service) BaseURL(r *http.Request) string {
 
 // SafeRedirect keeps a post-login target to a same-origin path.
 func SafeRedirect(to string) string {
-	if !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") || strings.HasPrefix(to, "/\\") || strings.ContainsAny(to, "\r\n") {
+	if !strings.HasPrefix(to, "/") || strings.HasPrefix(to, "//") || strings.HasPrefix(to, "/\\") ||
+		strings.ContainsFunc(to, unicode.IsControl) { // browsers drop tabs and newlines: "/\t/evil.test" is another site
 		return "/"
 	}
 	return to

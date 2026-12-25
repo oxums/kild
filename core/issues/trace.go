@@ -356,7 +356,7 @@ func parseHeaded(lines []string) *IssueTrace {
 				begin(typ, msg)
 				continue
 			}
-			if h := firstJavaHead(l); h != nil && (e == nil || i < 3) && !(l[0] == ' ' && e != nil) {
+			if h := firstJavaHead(l); h != nil && (e == nil || i < 3 && l[0] != ' ') {
 				if h[1] == "error" {
 					h[1] = "Error"
 				}
@@ -499,7 +499,7 @@ var reNetArgs = regexp.MustCompile(`\((?:|[\w.\[\]<>&?,+` + "`" + `]+ [\w@]+(?:,
 func (j *joiner) structured(l Line) {
 	has := func(s string) bool { return strings.Contains(l.Text, s) }
 	stack := has("tack") || has("exc_info") || has(`"exception`) || has(`"Exception"`) || has(`"@x"`) // the last two: .NET, Serilog
-	if !stack && !has(`"LogLevel":"Error"`) && !has(`"@l":"Error"`) && l.Level != "error" && !(l.Level == "warn" && j.lim.levels["warn"]) {
+	if !stack && !has(`"LogLevel":"Error"`) && !has(`"@l":"Error"`) && l.Level != "error" && (l.Level != "warn" || !j.lim.levels["warn"]) {
 		return
 	}
 	var m map[string]any

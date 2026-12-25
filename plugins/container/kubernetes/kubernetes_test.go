@@ -190,6 +190,20 @@ func newWorld(t *testing.T, extra string, objs ...runtime.Object) *world {
 	return w
 }
 
+// csi gives the volumes component other settings. The one it has is in use: it asks the cluster every few seconds.
+func (w *world) csi(change func(*Config)) {
+	w.t.Helper()
+	c := w.d.k.cfg
+	change(&c)
+	k, err := w.d.open(c)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	w.d.mu.Lock()
+	w.d.k = k
+	w.d.mu.Unlock()
+}
+
 func goodSpec() *containerv1.WorkloadSpec {
 	return &containerv1.WorkloadSpec{WorkloadId: "dep_1-0", Image: &containerv1.Image{Ref: "docker.io/library/nginx:1.27-alpine"},
 		Process: &containerv1.Process{Command: []string{"nginx", "-g", "daemon $OFF;"}}, Env: map[string]string{"PASSWORD": "hunter2", "A": ""},
@@ -1170,7 +1184,7 @@ func bound(c *corev1.PersistentVolumeClaim) {
 
 func TestCsiLateBindingAndGrow(t *testing.T) { // pin 9
 	w := newWorld(t, "", class("fast", true), class("fixed", false))
-	w.d.k.cfg.StorageClass = "fast"
+	w.csi(func(c *Config) { c.StorageClass = "fast" })
 	w.volume("vol_1", 1<<30)
 	// Asked for again without a size: the default is for new volumes.
 	if v := w.volume("vol_1", 0); v.SizeBytes != 1<<30 {
@@ -1211,7 +1225,7 @@ func TestCsiLateBindingAndGrow(t *testing.T) { // pin 9
 		t.Errorf("shrink: %v", err)
 	}
 	// A class that cannot grow says so, with the way out.
-	w.d.k.cfg.StorageClass = "fixed"
+	w.csi(func(c *Config) { c.StorageClass = "fixed" })
 	w.volume("vol_2", 1<<30)
 	w.claim("vol_2", bound)
 	err = grow("vol_2", 2<<30)
@@ -1590,7 +1604,7 @@ func TestLostSecret(t *testing.T) {
 // The volumes component makes the namespace first, with the strict standard. That is no drift.
 func TestNamespaceKeepsItsStandard(t *testing.T) {
 	w := newWorld(t, `,"podSecurity":"baseline"`, class("fast", true))
-	w.d.k.cfg.PodSecurity = "" // it has no such setting
+	w.csi(func(c *Config) { c.PodSecurity = "" }) // it has no such setting
 	w.volume("vol_1", 1<<30)
 	level := func() string {
 		ns, err := w.cs.CoreV1().Namespaces().Get(t.Context(), nsName, metav1.GetOptions{})
@@ -1691,7 +1705,7 @@ func TestSnapshotWaitsForTheStorage(t *testing.T) {
 	late := class("late", true)
 	late.VolumeBindingMode = ptr.To(storagev1.VolumeBindingWaitForFirstConsumer)
 	w := newWorld(t, `,"snapshotClass":"snap"`, class("fast", true), late)
-	w.d.k.cfg.SnapshotClass = "snap"
+	w.csi(func(c *Config) { c.SnapshotClass = "snap" })
 	react(&w.dyn.Fake, "create", "volumesnapshots", func(a ktest.Action) (bool, runtime.Object, error) { // the driver, at once
 		o := a.(ktest.CreateAction).GetObject().(*unstructured.Unstructured)
 		_ = unstructured.SetNestedField(o.Object, true, "status", "readyToUse")
@@ -1701,7 +1715,7 @@ func TestSnapshotWaitsForTheStorage(t *testing.T) {
 		_, err := w.d.Snapshot(t.Context(), connect.NewRequest(&volumev1.SnapshotRequest{VolumeId: volume, SnapshotId: id}))
 		return err
 	}
-	w.d.k.cfg.StorageClass = "fast"
+	w.csi(func(c *Config) { c.StorageClass = "fast" })
 	w.volume("vol_1", 1<<30)
 	go func() {
 		time.Sleep(300 * time.Millisecond)
@@ -1714,7 +1728,7 @@ func TestSnapshotWaitsForTheStorage(t *testing.T) {
 	if err := snap("vol_1", "s1"); err != nil {
 		t.Errorf("a volume that is just being made: %v", err)
 	}
-	w.d.k.cfg.StorageClass = "late"
+	w.csi(func(c *Config) { c.StorageClass = "late" })
 	w.volume("vol_2", 1<<30)
 	began := time.Now()
 	if err := snap("vol_2", "s2"); connect.CodeOf(err) != connect.CodeFailedPrecondition || time.Since(began) > 2*time.Second {

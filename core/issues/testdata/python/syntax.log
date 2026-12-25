@@ -1,0 +1,4 @@
+  File "/app/syntax.py", line 1
+    def total(items:
+             ^
+SyntaxError: '(' was never closed

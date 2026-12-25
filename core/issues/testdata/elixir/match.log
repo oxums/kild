@@ -1,0 +1,6 @@
+** (MatchError) no match of right hand side value:
+
+    {:error, :not_found}
+
+    match.exs:3: Shop.Order.load/1
+    match.exs:10: (file)

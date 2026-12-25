@@ -1,0 +1,7 @@
+panic: assignment to entry in nil map
+
+goroutine 1 [running]:
+main.(*store).put(...)
+	/app/nilmap/main.go:5
+main.main()
+	/app/nilmap/main.go:9 +0x29

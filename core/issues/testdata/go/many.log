@@ -1,0 +1,1607 @@
+panic: runtime error: index out of range [3] with length 0
+
+goroutine 1 [running]:
+main.index(...)
+	/app/many/main.go:10
+main.main()
+	/app/many/main.go:18 +0x58
+
+goroutine 7 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 8 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 9 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 10 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 11 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 12 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 13 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 14 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 15 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 16 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 18 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 19 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 20 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 21 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 22 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 23 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 24 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 25 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 26 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 27 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 28 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 29 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 30 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 31 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 32 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 33 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 34 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 35 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 36 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 37 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 38 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 39 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 40 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 41 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 42 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 43 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 44 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 45 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 46 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 47 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 48 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 49 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 50 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 51 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 52 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 53 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 54 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 55 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 56 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 57 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 58 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 59 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 60 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 61 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 62 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 63 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 64 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 65 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 66 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 67 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 68 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 69 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 70 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 71 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 72 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 73 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 74 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 75 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 76 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 77 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 78 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 79 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 80 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 81 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 82 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 83 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 84 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 85 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 86 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 87 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 88 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 89 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 90 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 91 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 92 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 93 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 94 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 95 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 96 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 97 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 98 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 99 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 100 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 101 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 102 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 103 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 104 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 105 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 106 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 107 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 108 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 109 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 110 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 111 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 112 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 113 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 114 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 115 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 116 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 117 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 118 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 119 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 120 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 121 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 122 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 123 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 124 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 125 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 126 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 127 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 128 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 129 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 130 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 131 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 132 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 133 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 134 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 135 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 136 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 137 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 138 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 139 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 140 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 141 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 142 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 143 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 144 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 145 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 146 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 147 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 148 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 149 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 150 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 151 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 152 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 153 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 154 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 155 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 156 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 157 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 158 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 159 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 160 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 161 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 162 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 163 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 164 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 165 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 166 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 167 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 168 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 169 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 170 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 171 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 172 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 173 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 174 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 175 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 176 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 177 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 178 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 179 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 180 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 181 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 182 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 183 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 184 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 185 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 186 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 187 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 188 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 189 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 190 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 191 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 192 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 193 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 194 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 195 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 196 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 197 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 198 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 199 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 200 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 201 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 202 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 203 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 204 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 205 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 206 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34
+
+goroutine 207 [sleep]:
+time.Sleep(0x34630b8a000)
+	/usr/local/go/src/runtime/time.go:363 +0x167
+main.worker()
+	/app/many/main.go:8 +0x1d
+created by main.main in goroutine 1
+	/app/many/main.go:15 +0x34

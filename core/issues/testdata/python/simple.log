@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/app/simple.py", line 12, in <module>
+    handle()
+    ~~~~~~^^
+  File "/app/simple.py", line 9, in handle
+    return parse("{}")
+  File "/app/simple.py", line 5, in parse
+    return json.loads(body)["user"]
+           ~~~~~~~~~~~~~~~~^^^^^^^^
+KeyError: 'user'

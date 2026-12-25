@@ -1,0 +1,7 @@
+Unhandled exception. System.ApplicationException: loading orders failed
+ ---> System.InvalidOperationException: pool is closed
+   at Shop.Connect() in /app/Inner/Program.cs:line 5
+   at Shop.Load() in /app/Inner/Program.cs:line 9
+   --- End of inner exception stack trace ---
+   at Shop.Load() in /app/Inner/Program.cs:line 10
+   at Shop.Main() in /app/Inner/Program.cs:line 13

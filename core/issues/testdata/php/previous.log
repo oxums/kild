@@ -1,0 +1,11 @@
+Fatal error: Uncaught RuntimeException: host is not set in /app/previous.php:3
+Stack trace:
+#0 /app/previous.php(7): connect()
+#1 /app/previous.php(12): load()
+#2 {main}
+
+Next LogicException: loading orders failed in /app/previous.php:9
+Stack trace:
+#0 /app/previous.php(12): load()
+#1 {main}
+  thrown in /app/previous.php on line 9

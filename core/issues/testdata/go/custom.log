@@ -1,0 +1,7 @@
+panic: open /data/app.db: permission denied
+
+goroutine 1 [running]:
+main.open({0x7ff69709fd15, 0xc})
+	/app/custom/main.go:6 +0xce
+main.main()
+	/app/custom/main.go:9 +0x1f

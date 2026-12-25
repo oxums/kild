@@ -1,0 +1,5 @@
+/app/nomethod.rb:2:in 'Object#greet': undefined method 'name' for nil (NoMethodError)
+
+  user.name.upcase
+      ^^^^^
+	from /app/nomethod.rb:5:in '<main>'

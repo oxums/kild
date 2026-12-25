@@ -1,0 +1,19 @@
+
+thread 'main' (5424) panicked at unwrap.rs:2:22:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+stack backtrace:
+   0: std::panicking::panic_handler
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/std/src/panicking.rs:679
+   1: core::panicking::panic_fmt
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/panicking.rs:80
+   2: core::result::unwrap_failed
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/result.rs:1871
+   3: enum2$<core::result::Result<u16,core::num::error::ParseIntError> >::unwrap
+             at /usr/local/rustup/toolchains/stable-x86_64-pc-windows-msvc/lib/rustlib/src/rust/library/core/src/result.rs:1232
+   4: unwrap::port
+             at ./unwrap.rs:2
+   5: unwrap::main
+             at ./unwrap.rs:6
+   6: core::ops::function::FnOnce::call_once<void (*)(),tuple$<> >
+             at /usr/local/rustup/toolchains/stable-x86_64-pc-windows-msvc/lib/rustlib/src/rust/library/core/src/ops/function.rs:250
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.

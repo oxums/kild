@@ -1,0 +1,6 @@
+Fatal error: Uncaught TypeError: Cart::add(): Argument #1 ($id) must be of type int, string given, called in /app/typeerror.php on line 6 and defined in /app/typeerror.php:3
+Stack trace:
+#0 /app/typeerror.php(6): Cart->add('abc')
+#1 /app/typeerror.php(8): handle(Object(Cart))
+#2 {main}
+  thrown in /app/typeerror.php on line 3

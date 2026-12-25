@@ -1,0 +1,6 @@
+Fatal error: Uncaught InvalidArgumentException: amount must be positive in /app/uncaught.php:4
+Stack trace:
+#0 /app/uncaught.php(8): charge(-5)
+#1 /app/uncaught.php(10): checkout()
+#2 {main}
+  thrown in /app/uncaught.php on line 4

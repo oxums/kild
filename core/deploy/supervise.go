@@ -77,6 +77,13 @@ func (e *Engine) Supervise(ctx context.Context) error {
 	if err := e.tend(ctx, active); err != nil { // other machines (place_lost.go)
 		return err
 	}
+	if e.vmPass.TryLock() { // by itself: an Incus that hangs holds up no service
+		vms := vmsOf(active)
+		e.wg.Go(func() {
+			defer e.vmPass.Unlock()
+			e.superviseVMs(ctx, vms)
+		})
+	}
 	instances, err := e.comps.Instances(ctx, KindContainer)
 	if err != nil {
 		return err
@@ -112,7 +119,8 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	snap := ReadSnapshot(d)
 	cfg := specOf(snap.Resource).Config
 	// An isolate function has no container: its runner keeps it (core/functions puts it back).
-	if cfg.CronSchedule != "" || e.Restarting(d.ResourceID) || isolate(&snap) || e.heldVolume(d.EnvironmentID, snap.Volumes) {
+	// A virtual machine has a supervisor of its own (vm_seam.go).
+	if cfg.CronSchedule != "" || e.Restarting(d.ResourceID) || isolate(&snap) || isVM(&snap) || e.heldVolume(d.EnvironmentID, snap.Volumes) {
 		return nil
 	}
 	e.mu.Lock()

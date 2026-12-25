@@ -38,6 +38,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -191,6 +192,12 @@ type Engine struct {
 	placeNotify func(ctx context.Context, d *domain.Deployment, projectID, title, body string, bad bool)
 	routers     NodeRouters // routers on other machines (place_routes.go); nil: none
 	nodeRoutes  nodeRoutes
+	vmPass      sync.Mutex // held by the pass over the virtual machines (vm_seam.go)
+	vmSwept     time.Time  // its last sweepVMs
+	vmWork      sync.Map   // what the pass still works on, by deployment or handle
+	vmStarting  atomic.Int32
+	vmOff       sync.Map // when a machine was first seen off, by deployment
+	vmUnknown   sync.Map // handles that were told to be another Kild's
 	stop        context.CancelFunc
 	wg          sync.WaitGroup
 }
@@ -292,6 +299,9 @@ func (e *Engine) stopGrace(snap *Snapshot) time.Duration {
 
 // overlap is how long a replaced deployment keeps serving next to its successor.
 func (e *Engine) overlap(snap *Snapshot, envID string) time.Duration {
+	if isVM(snap) {
+		return 0 // both are the same machine
+	}
 	if cfg := specOf(snap.Resource).Config; cfg.TeardownEnabled {
 		return seconds(cfg.DrainingSeconds)
 	}
@@ -813,6 +823,9 @@ func (e *Engine) step(ctx context.Context, d *domain.Deployment, snap *Snapshot)
 		_, err = e.storeImageAndMove(ctx, d, img)
 		return false, err
 	case domain.DeployDeploying:
+		if isVM(snap) { // no image to scan, and no containers (vm_seam.go)
+			return true, e.deploy(ctx, d, snap)
+		}
 		if held, err := e.holdForImage(ctx, d, snap); held || err != nil { // the image's scan (scan_seam.go)
 			return true, err
 		}
@@ -864,7 +877,11 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 		return e.stepIsolate(ctx, d, snap)
 	}
 	if snap.Bindings[KindContainer] == "" {
-		_, err := e.fail(ctx, d, domain.DeployFailed, missingBinding(KindContainer))
+		why := missingBinding(KindContainer)
+		if isVM(snap) {
+			why = NoVMs
+		}
+		_, err := e.fail(ctx, d, domain.DeployFailed, why)
 		return true, err
 	}
 	if wait, err := e.checkGate(ctx, d, snap); wait || err != nil {
@@ -889,6 +906,10 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 		}
 		_, err := e.transition(ctx, d, domain.DeployBuilding, "build", "Building")
 		return false, err
+	}
+	if isVM(snap) && snap.Image == "" {
+		_, err := e.fail(ctx, d, domain.DeployFailed, "This machine has no system to be made from. Pick one in Settings → System, such as debian/13/cloud, and deploy again.")
+		return true, err
 	}
 	if firstOf(d.ImageDigest, snap.Image) == "" {
 		text := "Nothing to run: the service has neither an image nor a repository. Connect a repository or set an image in its Source settings."

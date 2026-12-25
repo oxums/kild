@@ -623,6 +623,9 @@ func HTTPPort(r *domain.Resource, def int) int {
 		}
 		return def
 	}
+	if r.Kind == domain.KindVM {
+		return 80 // nobody gives a system a PORT: its web server listens where web servers do. A domain can name another port
+	}
 	return 0
 }
 

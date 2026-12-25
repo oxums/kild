@@ -73,6 +73,11 @@ func (e *Engine) holdIfPaused(ctx context.Context, d *domain.Deployment, snap *S
 // routes go to the Paused page first, then its replicas stop. onTx runs in
 // the transaction of the state change (the API's audit entry).
 func (e *Engine) PauseResource(ctx context.Context, envID, resID, by string, onTx func(store.Tx, *domain.Deployment) error) (*domain.Deployment, error) {
+	return e.pause(ctx, envID, resID, by, false, onTx)
+}
+
+// force: a virtual machine that ignores being asked to shut down is cut off.
+func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool, onTx func(store.Tx, *domain.Deployment) error) (*domain.Deployment, error) {
 	if err := e.releaseStop(ctx, envID, resID, "the service was paused by "+firstOf(by, "someone")); err != nil { // the old version pauses, the new one stops
 		return nil, err
 	}
@@ -88,9 +93,11 @@ func (e *Engine) PauseResource(ctx context.Context, envID, resID, by string, onT
 		return nil, fmt.Errorf("%w: it has no running deployment to pause; deploy it first", store.ErrConflict)
 	}
 	d := list.Items[0]
-	l := e.sleep.lock(d.ID) // one pause, sleep or wake of a deployment at a time
-	l.Lock()
-	defer l.Unlock()
+	unlock, err := e.lockCut(ctx, d, force) // one pause, sleep or wake of a deployment at a time
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if d, err = e.st.GetDeployment(ctx, d.ID); err != nil {
 		return nil, err
 	}
@@ -99,6 +106,12 @@ func (e *Engine) PauseResource(ctx context.Context, envID, resID, by string, onT
 	}
 	snap := ReadSnapshot(d)
 	msg := "Paused by " + firstOf(by, "someone")
+	if isVM(&snap) { // first, since it may refuse: then nothing has changed (vm_seam.go)
+		msg = "Stopped by " + firstOf(by, "someone")
+		if err := e.stopVM(ctx, d, &snap, force); err != nil {
+			return nil, err
+		}
+	}
 	err = e.st.Tx(ctx, func(tx store.Tx) error {
 		var err error
 		// stepPreDeployed: it ran, so resuming doesn't run its pre-deploy command again.
@@ -113,7 +126,10 @@ func (e *Engine) PauseResource(ctx context.Context, envID, resID, by string, onT
 	if err != nil {
 		return nil, err
 	}
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step(msg+": it stops serving until it is resumed"))
+	if !isVM(&snap) {
+		msg += ": it stops serving until it is resumed"
+	}
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(msg))
 	if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
 		e.log.Warn("routes before pausing (the route loop retries)", "deployment", d.ID, "err", err)
 	}
@@ -123,7 +139,9 @@ func (e *Engine) PauseResource(ctx context.Context, envID, resID, by string, onT
 	if err := e.stopWorkloads(context.WithoutCancel(ctx), d, &snap, nil); err != nil {
 		return nil, fmt.Errorf("paused, but stopping its replicas failed (the next try stops them): %w", err)
 	}
-	e.logs(d.ResourceID, d.ID, "system", "Stopped. Resume it to start this deployment again; new deploys stay paused until then")
+	if !isVM(&snap) {
+		e.logs(d.ResourceID, d.ID, "system", "Stopped. Resume it to start this deployment again; new deploys stay paused until then")
+	}
 	return d, nil
 }
 

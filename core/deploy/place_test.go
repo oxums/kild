@@ -275,7 +275,10 @@ func (s serverConns) Conn(name string) component.Conn { return s.c.wire(placemen
 
 func (c *cluster) wire(node, name string) component.Conn {
 	m := c.of(node)
-	conn, _ := m.host.Conn(name)
+	conn, err := m.host.Conn(name)
+	if err != nil { // as an agent answers for a component that it does not run
+		conn = component.Conn{HTTPClient: absent{}, BaseURL: "http://" + m.name}
+	}
 	conn.HTTPClient = wire{c, node, conn.HTTPClient}
 	return conn
 }
@@ -284,6 +287,12 @@ type wire struct {
 	c    *cluster
 	node string
 	connect.HTTPClient
+}
+
+type absent struct{}
+
+func (absent) Do(r *http.Request) (*http.Response, error) {
+	return &http.Response{StatusCode: http.StatusNotFound, Status: "404 Not Found", Header: http.Header{}, Body: http.NoBody, Request: r}, nil
 }
 
 func (w wire) Do(r *http.Request) (*http.Response, error) {

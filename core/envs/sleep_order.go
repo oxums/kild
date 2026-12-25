@@ -7,7 +7,8 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 )
 
-// StartOrder lists the resources of doc that run (not volumes or buckets)
+// StartOrder lists the resources of doc that run (not volumes or buckets, and
+// not virtual machines, which only a person stops)
 // dependencies first: by service dependencies (Resource.DependsOn), and
 // databases before anything at the same level, since apps need them up.
 // Waking goes in this order, sleeping in reverse: databases stop last and
@@ -37,7 +38,7 @@ func StartOrder(doc *domain.Document) []string {
 	}
 	var ids []string
 	for id, r := range doc.Resources {
-		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue || r.Kind == domain.KindKV {
+		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue || r.Kind == domain.KindKV || r.Kind == domain.KindVM {
 			continue
 		}
 		depth(id, map[string]bool{})

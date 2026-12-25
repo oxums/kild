@@ -376,6 +376,7 @@ type spy struct {
 	builds  []*builderv1.BuildRequest     // every Build call (build_test.go)
 	scopes  []*buildcachev1.Scope         // every cache Resolve call
 	onBuild func(*builderv1.BuildRequest) // called before each Build reaches the builder
+	onApply func() error                  // a refusal of the backend, before each Apply reaches it
 }
 
 func (s *spy) Container(id string) (containerv1connect.ContainerServiceClient, error) {
@@ -449,6 +450,14 @@ type spyContainer struct {
 }
 
 func (c *spyContainer) Apply(ctx context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
+	c.s.mu.Lock()
+	refuse := c.s.onApply
+	c.s.mu.Unlock()
+	if refuse != nil {
+		if err := refuse(); err != nil {
+			return nil, err
+		}
+	}
 	res, err := c.ContainerServiceClient.Apply(ctx, req)
 	if err == nil {
 		c.s.mu.Lock()

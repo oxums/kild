@@ -615,7 +615,8 @@ func (m *Manager) deployAll(ctx context.Context, tx store.Tx, proj *domain.Proje
 	title := fmt.Sprintf("PR #%d: %s", p.Number, p.Title)
 	for _, id := range ids {
 		r := doc.Resources[id]
-		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue || r.Kind == domain.KindKV {
+		// A machine takes its size in memory and disk, and starts without the data of the one it is a copy of (D368).
+		if r.Kind == domain.KindVolume || r.Kind == domain.KindBucket || r.Kind == domain.KindQueue || r.Kind == domain.KindKV || r.Kind == domain.KindVM {
 			continue
 		}
 		req := deploy.Request{Project: proj, Env: e, Doc: doc, Resource: id, Title: title, PRNumber: strconv.Itoa(p.Number), Author: p.Author}
@@ -1064,7 +1065,7 @@ func CommentBody(p *Preview, doc *domain.Document, latest map[string]*domain.Dep
 	}
 	ids := make([]string, 0, len(doc.Resources))
 	for id, r := range doc.Resources {
-		if r.Kind != domain.KindVolume && r.Kind != domain.KindBucket && r.Kind != domain.KindQueue && r.Kind != domain.KindKV {
+		if r.Kind != domain.KindVolume && r.Kind != domain.KindBucket && r.Kind != domain.KindQueue && r.Kind != domain.KindKV && r.Kind != domain.KindVM {
 			ids = append(ids, id)
 		}
 	}

@@ -342,6 +342,9 @@ func (e *Engine) resolve(ctx context.Context, chain config.Chain, doc *domain.Do
 }
 
 func (e *Engine) pick(ctx context.Context, chain config.Chain, doc *domain.Document, r *domain.Resource, kind string) (string, string, error) {
+	if kind == KindContainer && r.Kind == domain.KindVM {
+		return e.pickVM(ctx, chain, r) // vm_seam.go
+	}
 	if a := aspects[kind]; a != "" {
 		if id := r.Bindings[a]; id != "" {
 			return id, FromResource, nil
@@ -362,6 +365,9 @@ func (e *Engine) pick(ctx context.Context, chain config.Chain, doc *domain.Docum
 	for _, ci := range list {
 		if kind == KindIngress && IsExposure(ci) {
 			continue // an exposure fronts a router, it never is one (D88)
+		}
+		if ci.Component == ComponentVM {
+			continue // it runs virtual machines only (vm_seam.go)
 		}
 		if ci.IsDefault {
 			def = ci.ID // the last wins: the store's own default over the agent's (Instances lists the agent's first)

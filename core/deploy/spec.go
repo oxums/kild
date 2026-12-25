@@ -144,6 +144,11 @@ type settings struct {
 	RunAsUser   string `json:"runAsUser"`   // the process's user instead of the image's USER: name or uid, optionally :group
 	VolumeOwner string `json:"volumeOwner"` // uid[:gid] that owns a new volume's files instead of the image's owner or the user
 
+	// Virtual machines (vm_seam.go, D368); SizeBytes is the disk.
+	SSHKeys       []string `json:"sshKeys"`
+	CloudInit     string   `json:"cloudInit"`
+	StaticAddress bool     `json:"staticAddress"`
+
 	Placement PlacementSpec `json:"placement"` // machines and regions (place.go, D356)
 
 	Architecture string `json:"architecture"` // amd64 | arm64 | riscv64; empty or "default": runtime.architecture (D91)
@@ -274,16 +279,20 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 	if h := e.healthCheck(r, snap, cfg); h != nil {
 		spec.Health = h
 	}
-	// Dev/test switches for the fake backend (namespaced: real backends ignore fake/*).
-	if cfg.SimulateCrash {
-		// 0s: it exits as it starts. With 1ms it ran for a millisecond, and a readiness poll landing there made the deploy active.
-		spec.RuntimeHints["fake/exitAfter"], spec.RuntimeHints["fake/exitCode"] = "0s", "1"
-		spec.RuntimeHints["fake/lastWords"] = "Error: simulated crash (simulateCrash is on in this service's settings)"
-	}
+	maps.Copy(spec.RuntimeHints, crashHints(cfg))
 	if cfg.SimulateBuildFailure && d.RollbackOf == "" {
 		spec.RuntimeHints["fake/failPull"] = "true"
 	}
 	return spec
+}
+
+// crashHints are dev/test switches for the fake backend (namespaced: real backends ignore fake/*).
+func crashHints(cfg settings) map[string]string {
+	if !cfg.SimulateCrash {
+		return nil
+	}
+	// 0s: it exits as it starts. With 1ms it ran for a millisecond, and a readiness poll landing there made the deploy active.
+	return map[string]string{"fake/exitAfter": "0s", "fake/exitCode": "1", "fake/lastWords": "Error: simulated crash (simulateCrash is on in this service's settings)"}
 }
 
 // healthCheck is the deploy-time probe (healthcheckPath on the HTTP port,

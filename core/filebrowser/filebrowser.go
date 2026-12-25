@@ -98,6 +98,10 @@ func (b *Browser) Find(ctx context.Context, env *domain.Environment, doc *domain
 	if res.Kind == domain.KindVolume {
 		return b.volume(ctx, env, doc, resID, res)
 	}
+	if res.Kind == domain.KindVM {
+		return nil, problem(409, "unsupported", "No file browser for virtual machines",
+			"Kild does not reach into a machine's disk. Copy files over SSH (scp, sftp) with one of the machine's own keys, or use its console.")
+	}
 	wl, err := b.Workloads.Find(ctx, env.ID, res, resID, replica)
 	if err != nil {
 		return nil, err

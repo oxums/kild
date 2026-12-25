@@ -298,7 +298,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		}
 		var out []*ingressv1.Endpoint
 		for _, i := range e.inRotation(d.ID, e.replicasOf(d.ID, cfg)) { // health-aware (lb.go)
-			addr := e.address(snap, addrs, workloadID(d.ID, i), port)
+			addr := e.address(snap, addrs, replicaID(d, snap, i), port)
 			if addr == "" || snap.Foreign && proto == "udp" {
 				continue
 			}

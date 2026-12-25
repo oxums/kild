@@ -47,6 +47,11 @@ type Workload struct {
 	Find map[string]string
 }
 
+// VM reports a virtual machine: it has a console instead of shells (D368).
+func (w *Workload) VM() bool {
+	return w.Snapshot.Resource != nil && w.Snapshot.Resource.Kind == domain.KindVM
+}
+
 // Problem is an error a person can act on: what happened, why, how to fix.
 type Problem struct {
 	Code   string // stable: not_deployed, not_running, unsupported, no_replica, backend

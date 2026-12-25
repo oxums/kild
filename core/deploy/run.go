@@ -29,6 +29,9 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if isolate(snap) { // runs on its function runner (function_seam.go)
 		return e.deployIsolate(ctx, d, snap)
 	}
+	if isVM(snap) {
+		return e.deployVM(ctx, d, snap)
+	}
 	if refused, err := e.settleForeign(ctx, d, snap); err != nil { // a backend that is a cluster of its own (foreign.go)
 		return err
 	} else if refused != "" {
@@ -282,6 +285,9 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					}
 					return domain.DeployFailed, "Could not start: the backend reported a failure without saying why. Check the deploy logs above, the image name and that the registry is reachable.", nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
+					if isVM(snap) {
+						return domain.DeployCrashed, "The machine went off while it started. Start it again with its console open to see why (its menu → Console).", nil
+					}
 					said := e.lastWords(ctx, c, d, snap, w) // before cleanup deletes it with its output
 					if w.OomKilled {
 						return domain.DeployCrashed, oomText(w, cfg.MemoryLimit) + " while starting." + said + " Raise memoryLimit (or Kill at) in Settings → Resources.", nil
@@ -306,6 +312,10 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 		}
 		if deadline.IsZero() {
 			if time.Now().After(prepDeadline) {
+				if isVM(snap) {
+					return domain.DeployFailed, fmt.Sprintf("The machine was not made within %s (Incus was still downloading its system, or writing it to the disk). The download goes on: deploy again in a while. "+
+						"On a slow connection, raise deploy.start.prepare_timeout in Settings → Deploy.", prep), nil
+				}
 				if st, ok := pw.t.state(); ok && pulling {
 					return domain.DeployFailed, fmt.Sprintf("The image was still being pulled after %s (%s of %s %s). The registry or this server's connection is slow: "+
 						"raise deploy.start.prepare_timeout in Settings → Deploy, or pull it on the server ahead of time (`kild agent images pull %s` with c/container, `docker pull %s` with c/docker) and deploy again.",
@@ -488,6 +498,9 @@ func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 // stopWorkloads stops and deletes a deployment's workloads (those matching
 // keep are left), then detaches them from the network.
 func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *Snapshot, keep func(*containerv1.Workload) bool) error {
+	if isVM(snap) {
+		return e.leaveVM(ctx, d, snap) // its disk is the user's data (vm_seam.go)
+	}
 	cid := snap.Bindings[KindContainer]
 	if cid == "" {
 		return nil
@@ -619,6 +632,12 @@ func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 		return nil
 	}
 	snap := ReadSnapshot(d)
+	if isVM(&snap) {
+		if err := e.RestartVM(ctx, d, false, nil); err != nil {
+			e.logs(d.ResourceID, d.ID, "stderr", "Not restarted: "+err.Error()+". Use Restart in the machine's menu, which can also force it off")
+		}
+		return nil
+	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Restart requested: stopping (SIGTERM)"))
 	if err := e.restartReplicas(ctx, d, &snap, nil); err != nil {
 		return err

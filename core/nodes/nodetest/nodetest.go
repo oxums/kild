@@ -47,12 +47,16 @@ type Machine struct {
 	stop  context.CancelFunc
 }
 
-// Join makes a machine join with token and connects it.
-func Join(t testing.TB, token string, servers []string, hostname string) *Machine {
+// Join makes a machine join with token and connects it. change sees it before that.
+func Join(t testing.TB, token string, servers []string, hostname string, change ...func(*Machine)) *Machine {
 	t.Helper()
 	m := &Machine{t: t, addrs: servers, insts: map[string]string{}, facts: &nodev1.NodeFacts{Hostname: hostname, Version: "dev", Os: "Test Linux 1", Arch: "arm64", Addresses: []string{"203.0.113.7"}}}
 	m.Lacks.Store("")
 	m.Arch.Store(m.facts.Arch)
+	for _, f := range change {
+		f(m)
+	}
+	m.facts.Arch = m.Arch.Load().(string)
 	tok, err := link.ParseToken(token)
 	m.ok(err)
 	key, csr, err := link.NewRequest()
@@ -254,7 +258,18 @@ func (m *Machine) ListComponents(context.Context, *connect.Request[agentv1.ListC
 }
 
 func (m *Machine) PutComponent(_ context.Context, r *connect.Request[agentv1.PutComponentRequest]) (*connect.Response[agentv1.PutComponentResponse], error) {
-	return connect.NewResponse(&agentv1.PutComponentResponse{Component: m.add(r.Msg.Name, r.Msg.Component)}), nil
+	var ci *agentv1.ComponentInstance
+	m.mu.Lock()
+	if i := slices.IndexFunc(m.comps, func(c *agentv1.ComponentInstance) bool { return c.Name == r.Msg.Name }); i >= 0 { // it runs already: only its configuration changes
+		c := m.comps[i]
+		ci = &agentv1.ComponentInstance{Name: c.Name, Component: c.Component, Kind: c.Kind, State: c.State, Healthy: c.Healthy, Config: r.Msg.Config}
+		m.comps[i] = ci
+	}
+	m.mu.Unlock()
+	if ci == nil {
+		ci = m.add(r.Msg.Name, r.Msg.Component)
+	}
+	return connect.NewResponse(&agentv1.PutComponentResponse{Component: ci}), nil
 }
 
 func (m *Machine) ListImages(context.Context, *connect.Request[agentv1.ListImagesRequest]) (*connect.Response[agentv1.ListImagesResponse], error) {

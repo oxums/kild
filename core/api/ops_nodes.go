@@ -408,8 +408,9 @@ func (s *Server) inspectNode(ctx context.Context, node string, fresh bool) ([]no
 	var out []nodes.Check
 	missing := map[string]bool{} // by step
 	seen := map[string]bool{}
+	noGVisor := doctor.MissingOn(facts.Arch, "c/gvisor") != "" // riscv64 (D378): such a node takes everything but sandboxes
 	for _, n := range nodeSteps {
-		if n.step == "sandboxes" && doctor.MissingOn(facts.Arch, n.component) != "" { // riscv64 (D378): such a node takes everything else
+		if n.step == "sandboxes" && noGVisor {
 			missing[n.step] = true
 			out = append(out, nodes.Check{Step: n.step, Name: "Sandboxes run on other machines", OK: true,
 				Detail: "gVisor, which keeps them apart, does not exist for " + facts.Arch + ". Services, databases and crons run here"})
@@ -472,6 +473,16 @@ func (s *Server) inspectNode(ctx context.Context, node string, fresh bool) ([]no
 		if err := s.setUpSandboxes(ctx, c); err != nil {
 			return nil, err
 		}
+	} else if noGVisor { // no gVisor instance can tell that the first setup is over
+		if err := s.nodes.FirstSetup(ctx, node, func() (bool, error) {
+			list, err := s.nodeInstances(ctx, c)
+			if err != nil {
+				return false, err
+			}
+			return s.takeInternetRules(ctx, c, list)
+		}); err != nil {
+			return nil, err
+		}
 	}
 	list, err := s.settledInstances(ctx, c, s.nodes.Name(node))
 	if err != nil {
@@ -525,7 +536,7 @@ func (s *Server) setUpSandboxes(ctx context.Context, c *agent.Client) error {
 	if slices.ContainsFunc(list, func(ci *agentv1.ComponentInstance) bool { return ci.Name == nodeSandboxes }) {
 		return nil
 	}
-	if err := s.takeInternetRules(ctx, c, list); err != nil { // before gVisor: once that is there, the first setup is over
+	if _, err := s.takeInternetRules(ctx, c, list); err != nil { // before gVisor: once that is there, the first setup is over
 		return err
 	}
 	_, err = c.PutComponent(ctx, nodeSandboxes, "c/gvisor", []byte("{}"))
@@ -533,15 +544,16 @@ func (s *Server) setUpSandboxes(ctx context.Context, c *agent.Client) error {
 }
 
 // takeInternetRules lets a new node start with what workloads on the server's
-// own machine may not reach. Later changes are made on each machine.
-func (s *Server) takeInternetRules(ctx context.Context, c *agent.Client, node []*agentv1.ComponentInstance) error {
+// own machine may not reach. Later changes are made on each machine. It says
+// false while the node has no network component that could take them.
+func (s *Server) takeInternetRules(ctx context.Context, c *agent.Client, node []*agentv1.ComponentInstance) (bool, error) {
 	ac, ok := s.agent.(agentComponents)
 	if !ok {
-		return nil
+		return true, nil
 	}
 	here, err := ac.Components(ctx)
 	if err != nil {
-		return fmt.Errorf("the server's own agent did not say what workloads may reach, and a new node starts with the same rules: %w. Check it on the server: sudo kild agent status", err)
+		return false, fmt.Errorf("the server's own agent did not say what workloads may reach, and a new node starts with the same rules: %w. Check it on the server: sudo kild agent status", err)
 	}
 	_, name, _ := deploy.ParseAgentID(deploy.NodeInstance("", deploy.KindNetwork))
 	bridge := func(l []*agentv1.ComponentInstance) []byte {
@@ -552,12 +564,13 @@ func (s *Server) takeInternetRules(ctx context.Context, c *agent.Client, node []
 		}
 		return nil
 	}
-	cfg, err := stricter(bridge(node), bridge(here))
+	mine := bridge(node)
+	cfg, err := stricter(mine, bridge(here))
 	if cfg == nil || err != nil {
-		return err
+		return len(mine) > 0, err
 	}
 	_, err = c.PutComponent(ctx, name, deploy.AgentComponent(deploy.KindNetwork), cfg)
-	return err
+	return err == nil, err
 }
 
 // stricter is a node's network configuration with the server's "Internet

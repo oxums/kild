@@ -1152,6 +1152,40 @@ func TestCheckRepeatsUntilReady(t *testing.T) {
 	}
 }
 
+// TestFirstSetupOncePerMachine: a node's first setup does not run again, also not
+// after a restart, so what people change there stays. One that did not finish
+// does, and a machine that takes the node's place gets its own.
+func TestFirstSetupOncePerMachine(t *testing.T) {
+	r := newRig(t)
+	m, cut := r.joined("berlin-1")
+	runs := 0
+	setup := func(done bool, err error) error {
+		return r.s.FirstSetup(r.ctx, m.id.NodeID, func() (bool, error) { runs++; return done, err })
+	}
+	if err := setup(false, errors.New("no answer")); err == nil {
+		t.Fatal("why it failed got lost")
+	}
+	must(t, setup(false, nil)) // not possible yet
+	must(t, setup(true, nil))
+	must(t, setup(true, nil))
+	cut()
+	r.close()
+	r.open()
+	must(t, setup(true, nil))
+	if runs != 3 {
+		t.Fatalf("ran %d times, want 3: failed, not yet, done", runs)
+	}
+	_, err := r.machine("b").join(r.token("", "berlin-1").Token)
+	must(t, err)
+	must(t, setup(true, nil))
+	if runs != 4 {
+		t.Fatalf("ran %d times: not for the machine that took its place", runs)
+	}
+	if err := r.s.FirstSetup(r.ctx, "nd_gone", func() (bool, error) { return true, nil }); !errors.Is(err, errNoNode) {
+		t.Fatalf("a node that was removed: %v", err)
+	}
+}
+
 // 24: the authority outlives a rotated master key and a restored database, so
 // nodes reconnect without joining again.
 func TestAuthoritySurvivesRotationAndRestore(t *testing.T) {

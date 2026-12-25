@@ -8,9 +8,12 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	nfake "github.com/lu2000luk/kild/plugins/network/fake"
@@ -50,11 +53,11 @@ func nodeHarness(t *testing.T, opts ...func(*api.Options)) *harness {
 }
 
 // node adds a machine through the API's own command.
-func (c *client) node(name string) *nodetest.Machine {
+func (c *client) node(name string, change ...func(*nodetest.Machine)) *nodetest.Machine {
 	c.h.t.Helper()
 	var j nodeJoin
 	c.ok("POST", "/v1/nodes/join-tokens", map[string]any{"name": name}, &j)
-	m := nodetest.Join(c.h.t, j.Token, []string{j.Listener.Address}, name+".example")
+	m := nodetest.Join(c.h.t, j.Token, []string{j.Listener.Address}, name+".example", change...)
 	c.waitNode(name, func(n nodeView) bool { return n.State != "joining" && n.Usage != nil })
 	return m
 }
@@ -265,9 +268,13 @@ func TestSlowNodeDoesNotBlockPages(t *testing.T) {
 }
 
 // TestNodeWithoutGVisorIsReady: gVisor does not exist for riscv64, and such a
-// node takes everything but sandboxes. Elsewhere a node without it is not ready.
+// node takes everything but sandboxes. It starts with what the server forbids its
+// workloads to reach, and what is changed there later stays. Elsewhere a node
+// without gVisor is not ready.
 func TestNodeWithoutGVisorIsReady(t *testing.T) {
-	h := nodeHarness(t)
+	rules := `{"egress":false,"egressDeny":["203.0.113.0/24"]}`
+	ag := &fakeAgent{added: []*agentv1.ComponentInstance{{Name: "bridge", Component: "net/bridge", Kind: "net", State: "serving", Healthy: true, Config: []byte(rules)}}}
+	h := nodeHarness(t, func(o *api.Options) { o.Agent = ag })
 	h.as("c/container", cfake.New, "netns", "volume.dir")
 	h.as("net/bridge", nfake.New)
 	h.as("c/gvisor", func(env *sdk.Env) (*sdk.Plugin, error) {
@@ -279,18 +286,29 @@ func TestNodeWithoutGVisorIsReady(t *testing.T) {
 	}, "netns", "volume.dir", "sandbox")
 	h.fakes()
 	owner := h.setupOwner()
-	m := owner.node("board")
-	owner.waitNode("board", func(n nodeView) bool { return n.Usable })
-	m.Lacks.Store("runsc (gVisor)")
-	owner.ok("POST", "/v1/nodes/board/check", nil, nil)
-	if n := owner.waitNode("board", func(n nodeView) bool { return !n.Usable }); !strings.Contains(n.Detail, "gVisor") {
+	lacks := func(m *nodetest.Machine) { m.Lacks.Store("runsc (gVisor)") }
+	owner.node("arm", lacks)
+	if n := owner.waitNode("arm", func(n nodeView) bool { return strings.Contains(n.Detail, "gVisor") }); n.Usable {
 		t.Fatalf("an arm64 node without gVisor: %+v", n)
 	}
-	m.Arch.Store("riscv64")
-	owner.ok("POST", "/v1/nodes/board/check", nil, nil)
+	m := owner.node("board", lacks, func(m *nodetest.Machine) { m.Arch.Store("riscv64") })
 	n := owner.waitNode("board", func(n nodeView) bool { return n.Usable })
 	if !slices.ContainsFunc(n.Checks, func(c struct{ Name string }) bool { return c.Name == "Sandboxes run on other machines" }) {
 		t.Fatalf("it does not say where its sandboxes are: %+v", n.Checks)
+	}
+	bridge := func() string {
+		l, _ := m.ListComponents(t.Context(), nil)
+		i := slices.IndexFunc(l.Msg.Components, func(ci *agentv1.ComponentInstance) bool { return ci.Name == "bridge" })
+		return string(l.Msg.Components[i].Config)
+	}
+	if got := bridge(); got != rules {
+		t.Fatalf("it took work with the rules %s, the server has %s", got, rules)
+	}
+	opened := `{"egress":true}`
+	_, _ = m.PutComponent(t.Context(), connect.NewRequest(&agentv1.PutComponentRequest{Name: "bridge", Config: []byte(opened)}))
+	owner.ok("POST", "/v1/nodes/board/check", nil, nil)
+	if got := bridge(); got != opened {
+		t.Fatalf("a check took back what was changed there: %s", got)
 	}
 }
 

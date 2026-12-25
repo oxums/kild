@@ -775,6 +775,27 @@ func (s *Service) check(ctx context.Context, m *member, fresh bool) error {
 	return err
 }
 
+// FirstSetup runs f once for each time a machine joins as this node: what
+// people change there afterwards stays, and a machine that takes its place
+// starts anew. While f says false or fails, the next check runs it again.
+func (s *Service) FirstSetup(ctx context.Context, node string, f func() (done bool, err error)) error {
+	s.mu.Lock()
+	m := s.members[node]
+	if m == nil {
+		s.mu.Unlock()
+		return errNoNode
+	}
+	joined, over := m.rec.JoinedAt, !m.rec.SetUp.IsZero() && m.rec.SetUp.Equal(m.rec.JoinedAt)
+	s.mu.Unlock()
+	if over {
+		return nil
+	}
+	if done, err := f(); err != nil || !done {
+		return err
+	}
+	return s.update(ctx, node, func(r *record) error { r.SetUp = joined; return nil })
+}
+
 // keepChecking checks a node that connected, and again until nothing is
 // missing: a component may still start after a reboot, and what a person fixes
 // over there then shows without another click. It ends when the node is gone or

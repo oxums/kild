@@ -82,6 +82,7 @@ type record struct {
 	Refused     []string  `json:"refused,omitempty"` // boot ids of copies that were turned away
 	Expires     time.Time `json:"expires"`           // that certificate's end
 	JoinedAt    time.Time `json:"joinedAt"`
+	SetUp       time.Time `json:"setUp,omitzero"`       // the JoinedAt its first setup was for (FirstSetup)
 	Key         string    `json:"key,omitempty"`        // hash of the public key it joined with
 	Took        bool      `json:"took,omitempty"`       // it joined in the place of a node that had been in use
 	ConnectedAt time.Time `json:"connectedAt,omitzero"` // its first tunnel; zero: half joined

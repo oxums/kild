@@ -114,7 +114,7 @@ func (h Host) Missing(component string) string {
 // program of one's own in them is how to run it anyway.
 func (h Host) Refuse(component string, settings map[string]any) string {
 	why, own := h.missing(component)
-	if v, _ := settings[own].(string); own != "" && v != "" && !(own == "binary" && !strings.ContainsAny(v, `/\`)) {
+	if v, _ := settings[own].(string); own != "" && v != "" && (own != "binary" || strings.ContainsAny(v, `/\`)) {
 		return ""
 	}
 	return why

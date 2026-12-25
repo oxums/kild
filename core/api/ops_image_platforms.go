@@ -393,7 +393,7 @@ func (s *Server) sandboxRuns(ctx context.Context, chain config.Chain, backend, i
 // sandboxRunsOn asks nobody about x86-64 and ARM64, which nearly every image is built for, so no sandbox waits for a
 // registry there: the pull says it. Only Kild's own images are looked up on ARM64.
 func (s *Server) sandboxRunsOn(ctx context.Context, chain config.Chain, backend, image, arch string) error {
-	if arch != "riscv64" && !(arch == "arm64" && strings.HasPrefix(image, kildImages)) {
+	if arch != "riscv64" && (arch != "arm64" || !strings.HasPrefix(image, kildImages)) {
 		return nil
 	}
 	w := s.cannotRun(ctx, chain, nil, backend, image, arch)

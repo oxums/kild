@@ -2,9 +2,12 @@
 // (a dot, or loading.dev's trace or classic spinner in the same 14px box)
 // and the idle countdown.
 import { useEffect, useState } from "react";
+import { ApiError } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
+import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { useSetting } from "@/settings/store";
+import { errText } from "@/traces/http";
 import { SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import type { Devbox } from "./api";
@@ -29,6 +32,24 @@ export function StateMark({ b }: { b: Pick<Devbox, "state" | "step"> }) {
 }
 
 const logCls = { step: "text-fg", done: "text-live", error: "text-danger" };
+
+/** What went wrong, with a link to the guide's place for it. */
+export function ErrorText({ error }: { error: unknown }) {
+  return (
+    <>
+      {errText(error)} <Guide href={error instanceof ApiError ? error.docs : undefined} />
+    </>
+  );
+}
+
+/** The link after an error; nothing when the guide has no place for it. */
+export function Guide({ href }: { href?: string }) {
+  return (
+    <DocsLink href={href} className="text-inherit hover:text-inherit">
+      More in the guide
+    </DocsLink>
+  );
+}
 
 /** The lines of a setup or prebuild log, steps and errors standing out. */
 export const LogLines = ({ lines }: { lines: string[] }) => {

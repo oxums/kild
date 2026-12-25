@@ -302,7 +302,7 @@ Dev boxes run on the CPU architecture of their machine (the server's, or their [
 
 Start with the dev box's own words. **Setup log** on its page, or `kild devbox <name> logs`, shows each step on a line that starts with `▸`, what the commands printed, and at the end `✓ Ready.` or `✗` with the reason. `kild doctor` checks the server itself: the sandbox backend, the router and disk space.
 
-Search this page for the words you see.
+Search this page for the words you see. Most messages of dev boxes also link to their section here: **More in the guide** in the dashboard, the `guide` line in the terminal, `docs` in the API (the address is the setting `docs.base_url`).
 
 ### Creating, starting and stopping
 
@@ -313,6 +313,9 @@ Search this page for the words you see.
 | **No environment** | The project has none, and a dev box runs in one. Add an environment |
 | **No source provider** | Add `g/github`, `g/gitlab`, `g/gitea` or `g/git` in **Settings › Components** |
 | **Dev boxes do not run on this sandbox backend**, **has no disk image under …** | `sandbox.backend` names microVMs, and [dev boxes do not fit those](/guides/microvms/#for-sandboxes). `kild config reset sandbox.backend`, with the scope it was set at (the message says which), then create or rebuild the dev box. To keep microVMs for other sandboxes: `kild config set sandbox.backend agent:gvisor --scope environment --id <environment-id>` for the environment with the dev boxes |
+| **No sandbox backend** | Dev boxes run in sandboxes, and this server has nothing to run them on. Install gVisor's `runsc` and add `c/gvisor` in **Settings › Components**, as the message says |
+| **The dev box is not running** | It is stopped, starting, or its setup ended without a sandbox. `kild devbox <name> start`, or `kild devbox <name> rebuild` when its setup failed |
+| **Node not reachable** | The [machine it runs on](#on-another-node) is off or its agent does not answer. Start it, and check it with `kild nodes`. The dev box and its files stay there |
 | **Too many running dev boxes** | You run `devbox.user.max_running` of them. `kild devbox <name> stop` one (also one whose setup failed), or raise the setting |
 | **This project runs as many dev boxes as it may** | Everyone's together reached `devbox.project.max_running`. Stop one that is not in use, or raise it |
 | **Too many dev boxes**, **This project keeps as many dev boxes as it may** | `devbox.user.max_total` or `devbox.project.max_total` is reached. Delete one you no longer need, or raise it |
@@ -323,7 +326,7 @@ Search this page for the words you see.
 | **The service's variables could not be read** | The service of `--service` has no running deployment. Deploy it, or leave `--service` out |
 | **Not your dev box**, **Someone's dev box** | Only the owner opens, starts and rebuilds it; project admins may stop and delete it. Create your own from the same repository |
 | **Stopping it would delete its files** | The environment has [no volume driver](#without-a-volume-driver) and the backend cannot save the sandbox. Push your work, then `kild devbox <name> delete` |
-| **The volume driver is not running**, **Its volume could not be made** or **attached** | The message has the driver's own words. Check the driver in **Settings › Components** and the disk space with `kild doctor`, then `kild devbox <name> rebuild` |
+| **The volume driver is not running**, **Its volume could not be made**, **Its volume could not be attached** | The message has the driver's own words. Check the driver in **Settings › Components** and the disk space with `kild doctor`, then `kild devbox <name> rebuild` |
 | **Its files could not be deleted** | Do what the message says and delete it again. If that cannot be fixed: `kild devbox <name> delete --force` (**Remove anyway** in the dashboard). Kild then forgets it, and what is left stays on the machine until you remove it there |
 | **It started fresh because …** | A [cold start](#what-survives-what): its memory could not be kept. The files under `/workspaces` are there |
 | **Its files are only in that sandbox** (on start) | The environment has [no volume driver](#without-a-volume-driver) and the sandbox did not start again. Try **Start** again first. A rebuild sets it up from the repository, without your unpushed changes |

@@ -54,6 +54,21 @@ afterEach(() => {
   setDevboxesApi(null);
 });
 
+it("an error the guide explains links to its place there, any other does not", async () => {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
+  const says = (docs: unknown) => Object.assign(new ApiError(503, "Node not reachable", "berlin is off."), { problem: { docs } });
+  stop.mockRejectedValueOnce(says("https://docs.example/devboxes#nodes"));
+  await act(async () => expect(stopDevbox(B, me)).rejects.toThrow());
+  const link = [...document.querySelectorAll("button")].find((b) => b.textContent === "Open the guide")!;
+  act(() => link.click());
+  expect(open).toHaveBeenCalledWith("https://docs.example/devboxes#nodes", "_blank", "noopener");
+  act(() => toast.dismiss());
+  stop.mockRejectedValueOnce(says("javascript:alert(1)"));
+  await act(async () => expect(stopDevbox(B, me)).rejects.toThrow());
+  expect(text()).toContain("berlin is off.");
+  expect(text()).not.toContain("Open the guide");
+});
+
 describe("a dev box that cannot be deleted", () => {
   it("is offered to be forgotten, saying where the rest stays, and only then with force", async () => {
     remove.mockRejectedValueOnce(STAYS);

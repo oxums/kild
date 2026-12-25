@@ -299,6 +299,7 @@ type cliError struct {
 	Fix  string `json:"fix,omitempty"`     // prose
 	Cmd  string `json:"command,omitempty"` // a copyable command, on its own line
 	Code string `json:"code,omitempty"`    // stable id for scripts
+	Docs string `json:"docs,omitempty"`    // the guide's place for it
 	err  error
 }
 
@@ -330,6 +331,9 @@ func (t *tw) problem(label string, e *cliError) {
 				lbl = ""
 			}
 		}
+	}
+	if e.Docs != "" {
+		t.printf("%s   %s\n", t.label("guide"), t.paint(rDim, e.Docs)) // never wrapped, like a command
 	}
 }
 

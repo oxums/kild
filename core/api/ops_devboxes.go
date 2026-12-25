@@ -10,6 +10,7 @@ package api
 // devbox.prebuild.updated and devbox.prebuilds.updated on project.<id>.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -29,6 +31,7 @@ import (
 	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/config"
+	docsearch "github.com/lu2000luk/kild/core/docs"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/sandbox"
@@ -36,6 +39,7 @@ import (
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
+	"github.com/lu2000luk/kild/site"
 )
 
 // DevboxList is a project's dev boxes and the limits that apply to the caller.
@@ -70,6 +74,53 @@ type DevboxView struct {
 	Log    []string              `json:"log" nullable:"false" doc:"The newest devbox.log.max_lines lines of its setup."`
 	Owner  bool                  `json:"owner" doc:"You own it: ports carry openUrl, and its editor, shells and SSH are yours."`
 	Git    *coding.DevboxGitPush `json:"git,omitempty" doc:"Only for its owner: whether you can push from it (your git credential for its host), and the fix when not."`
+	Docs   string                `json:"docs,omitempty" doc:"The place in the guide that explains why its setup failed or a port cannot be reached (docs.base_url)."`
+}
+
+const devboxGuide = "guides/devboxes.mdx"
+
+// devboxRows is the guide's troubleshooting: the words it explains are the words Kild says.
+var devboxRows = sync.OnceValue(func() docsearch.Rows { return docsearch.Troubleshooting(site.Docs, devboxGuide) })
+
+// devboxDocs is the address of the guide's section that explains text; section when none does.
+// in, when given, are the only sections looked at.
+func (s *Server) devboxDocs(text, section string, in ...string) string {
+	rows := devboxRows()
+	if len(in) > 0 {
+		rows = rows.In(in...)
+	}
+	section = cmp.Or(rows.Section(text), section)
+	link := docsearch.Link(setDocsBaseURL.Get(s.cfg, config.Instance), devboxGuide)
+	if section == "" || link == "" {
+		return ""
+	}
+	return link + "#" + section
+}
+
+// devboxFail is fail with a link to the guide's place for the error.
+func (s *Server) devboxFail(err error) error {
+	err = s.fail(err)
+	var p *Problem
+	if errors.As(err, &p) && p.Code != "internal" {
+		p.Docs = s.devboxDocs(p.Title+"\n"+p.Detail, "")
+	}
+	return err
+}
+
+// devboxViewDocs links what a dev box says is wrong with it now.
+func (s *Server) devboxViewDocs(b *coding.Devbox) string {
+	switch b.State {
+	case coding.DevSetupFailed, coding.DevFailed:
+		// The message can hold a command's own words, like ssh's "Permission denied (publickey)", which another section explains for another place.
+		return s.devboxDocs(b.Message, "setup-failed", "setup-failed", "creating-starting-and-stopping")
+	case coding.DevRunning:
+		for _, p := range b.Ports {
+			if p.State == "error" {
+				return s.devboxDocs(p.Message, "editor-ports-and-ssh")
+			}
+		}
+	}
+	return ""
 }
 
 // DevboxPrebuilds is a project's prebuild settings and prebuilds.
@@ -430,11 +481,11 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *listIn) (*struct{ Body DevboxList }, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			pr, err := s.Authz.Project(ctx, p, authz.Read, in.ID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			owner := ""
 			if in.Owner == "me" {
@@ -442,7 +493,7 @@ func (s *Server) registerDevboxes() {
 			}
 			items, err := d.List(ctx, pr.ID, owner)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			c := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: pr.WorkspaceID}, {Scope: config.ScopeProject, ID: pr.ID}}
 			l := DevboxLimits{Enabled: coding.SetDevEnabled.Get(s.cfg, c), MaxRunning: coding.SetDevMaxRunning.Get(s.cfg, c), MaxTotal: coding.SetDevMaxTotal.Get(s.cfg, c),
@@ -495,26 +546,26 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *createIn) (*boxOut, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			if !inPerson(p) {
-				return nil, s.fail(problem(http.StatusForbidden, "personal_only", "Dev boxes are personal",
+				return nil, s.devboxFail(problem(http.StatusForbidden, "personal_only", "Dev boxes are personal",
 					"This token acts for a project or a CI job, and a dev box belongs to a person. Log in (kild login) or use a personal access token (Settings → Tokens)."))
 			}
 			if in.Body.Attach { // checked first: on a protected environment its message is the one that helps
 				if _, _, err := s.devboxEnv(ctx, p, authz.Deploy, in.ID, in.Body.EnvironmentID); errors.Is(err, authz.ErrForbidden) {
-					return nil, s.fail(problem(http.StatusForbidden, "attach_needs_deploy", "Attaching needs deploy rights",
+					return nil, s.devboxFail(problem(http.StatusForbidden, "attach_needs_deploy", "Attaching needs deploy rights",
 						"A dev box on the environment's network, with a service's variables, can reach its databases and read its secrets, so it needs the right to deploy there "+
 							"(for a protected environment, its grant). Ask a project admin for the grant, or create the dev box without attach."))
 				}
 			}
 			e, pr, err := s.devboxEnv(ctx, p, authz.Edit, in.ID, in.Body.EnvironmentID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			b, err := d.Create(ctx, devEnv(e, pr), p.User.ID, in.Body)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			s.auditAccess(ctx, "devbox.create", b.ID, b.Name, pr.ID, map[string]any{"environmentId": e.ID, "repository": b.Repository, "branch": b.Branch, "attach": in.Body.Attach, "service": b.Service, "kind": "devbox"})
 			return &boxOut{b}, nil
@@ -525,16 +576,16 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *idPath) (*struct{ Body DevboxView }, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			b, log, err := d.Get(ctx, in.ID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			if _, _, err := s.Authz.Env(ctx, p, authz.Read, b.EnvironmentID); err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
-			v := DevboxView{Devbox: b, Log: log, Owner: b.OwnerID == p.User.ID && inPerson(p)}
+			v := DevboxView{Devbox: b, Log: log, Owner: b.OwnerID == p.User.ID && inPerson(p), Docs: s.devboxViewDocs(b)}
 			if b.Service != "" && !v.Owner { // its commands may print the service's secrets
 				if _, err := s.Authz.Project(ctx, p, authz.Manage, b.ProjectID); err != nil {
 					v.Log = []string{"This log is for its owner and project admins: the dev box has a service's variables, and its commands may print them."}
@@ -548,7 +599,7 @@ func (s *Server) registerDevboxes() {
 					s.devboxOpenURLs(ctx, b)
 				}
 				if v.Git, err = d.GitPush(ctx, b, p.User.ID); err != nil {
-					return nil, s.fail(err)
+					return nil, s.devboxFail(err)
 				}
 			}
 			return &struct{ Body DevboxView }{v}, nil
@@ -565,26 +616,26 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *deleteIn) (*struct{}, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			b, _, env, err := s.devboxAccess(ctx, p, in.ID, false)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			if in.Confirm != "true" {
-				return nil, s.fail(confirmRequired(fmt.Sprintf("Deleting dev box “%s” and its files", b.Name), "?confirm=true"))
+				return nil, s.devboxFail(confirmRequired(fmt.Sprintf("Deleting dev box “%s” and its files", b.Name), "?confirm=true"))
 			}
 			meta := map[string]any{"ownerId": b.OwnerID, "repository": b.Repository, "kind": "devbox"}
 			if in.Force {
 				left, err := d.Forget(ctx, b.ID)
 				if err != nil {
-					return nil, s.fail(err)
+					return nil, s.devboxFail(err)
 				}
 				if left != "" {
 					meta["forced"], meta["leftOnHost"] = true, left
 				}
 			} else if err := d.Delete(ctx, b.ID); err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			s.auditAccess(ctx, "devbox.delete", b.ID, b.Name, env.ProjectID, meta)
 			return nil, nil
@@ -604,24 +655,24 @@ func (s *Server) registerDevboxes() {
 			func(ctx context.Context, in *idPath) (*boxOut, error) {
 				p, err := me(ctx)
 				if err != nil {
-					return nil, s.fail(err)
+					return nil, s.devboxFail(err)
 				}
 				b, _, env, err := s.devboxAccess(ctx, p, in.ID, op.ownerOnly)
 				if err != nil {
-					return nil, s.fail(err)
+					return nil, s.devboxFail(err)
 				}
 				if op.name != "stop" && b.Network == sandbox.NetPrivate { // what attaching needed, it still needs
 					if _, _, err := s.Authz.Env(ctx, p, authz.Deploy, b.EnvironmentID); errors.Is(err, authz.ErrForbidden) {
-						return nil, s.fail(problem(http.StatusForbidden, "attach_needs_deploy", "This dev box needs deploy rights",
+						return nil, s.devboxFail(problem(http.StatusForbidden, "attach_needs_deploy", "This dev box needs deploy rights",
 							"It is on the environment's network, and you may no longer deploy there. Its files are kept. Ask a project admin for the right to deploy (for a protected environment, its grant), "+
 								"or create a dev box that is not attached."))
 					} else if err != nil {
-						return nil, s.fail(err)
+						return nil, s.devboxFail(err)
 					}
 				}
 				out, err := op.do(ctx, env, b.ID)
 				if err != nil {
-					return nil, s.fail(err)
+					return nil, s.devboxFail(err)
 				}
 				s.auditAccess(ctx, "devbox."+op.name, b.ID, b.Name, env.ProjectID, map[string]any{"ownerId": b.OwnerID, "kind": "devbox"})
 				return &boxOut{out}, nil
@@ -633,19 +684,19 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *idPath) (*struct{ Body DevboxPrebuilds }, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			pr, err := s.Authz.Project(ctx, p, authz.Read, in.ID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			c, err := d.PrebuildSettings(ctx, pr.ID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			items, err := d.Prebuilds(ctx, pr.ID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			if items == nil {
 				items = []*coding.Prebuild{}
@@ -663,15 +714,15 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *prebuildSetIn) (*struct{ Body *coding.PrebuildConfig }, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			e, pr, err := s.devboxEnv(ctx, p, authz.Edit, in.ID, in.Body.EnvironmentID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			c, err := d.SetPrebuildSettings(ctx, devEnv(e, pr), in.Body)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			s.auditAccess(ctx, "devbox.prebuilds.update", pr.ID, pr.Name, pr.ID, map[string]any{"environmentId": e.ID, "targets": len(c.Targets), "kind": "devbox"})
 			return &struct{ Body *coding.PrebuildConfig }{c}, nil
@@ -686,19 +737,19 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *prebuildRunIn) (*struct{ Body *coding.Prebuild }, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			c, err := d.PrebuildSettings(ctx, in.ID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			e, pr, err := s.devboxEnv(ctx, p, authz.Edit, in.ID, c.EnvironmentID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			pb, err := d.RequestPrebuild(ctx, devEnv(e, pr), in.Body, "")
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			s.auditAccess(ctx, "devbox.prebuild.run", pb.ID, in.Body.Repository+" "+in.Body.Branch, pr.ID, map[string]any{"environmentId": e.ID, "kind": "devbox"})
 			return &struct{ Body *coding.Prebuild }{pb}, nil
@@ -709,14 +760,14 @@ func (s *Server) registerDevboxes() {
 		func(ctx context.Context, in *idPath) (*struct{ Body *coding.Prebuild }, error) {
 			p, err := me(ctx)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			pb, err := d.GetPrebuild(ctx, in.ID)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			if _, err := s.Authz.Project(ctx, p, authz.Read, pb.ProjectID); err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			return &struct{ Body *coding.Prebuild }{pb}, nil
 		})

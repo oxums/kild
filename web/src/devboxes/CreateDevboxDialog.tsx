@@ -6,7 +6,7 @@
 // box boots in the list.
 import { useQuery } from "@tanstack/react-query";
 import { Laptop, TriangleAlert } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { envQuery, projectsQuery } from "@/api/queries";
 import { useAppContext } from "@/app/context";
 import { repoOf } from "@/coding/logic";
@@ -14,7 +14,6 @@ import { pickNode } from "@/nodes/logic";
 import { NodePicker } from "@/nodes/NodePicker";
 import { useSandboxDefaults } from "@/sandboxes/queries";
 import { useRepoPicker } from "@/sources/RepoPicker";
-import { errText } from "@/traces/http";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/input";
@@ -22,6 +21,7 @@ import { Select } from "@/ui/select";
 import { Switch } from "@/ui/switch";
 import { devboxesApi, type Devbox, type DevboxCreate, type DevboxLimits } from "./api";
 import { branchOk, defaultName, fromGiB, nameOk, parsePositive, quotaBlock, quotaOf, toGiB } from "./logic";
+import { ErrorText } from "./parts";
 import { putDevbox } from "./queries";
 
 const LAST_REPO = "kild.devboxes.repository";
@@ -59,7 +59,7 @@ export function CreateDevboxDialog({
   const [mem, setMem] = useState("");
   const [disk, setDisk] = useState("");
   const [pickedNode, setNode] = useState<string>();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const [pending, setPending] = useState(false);
   const view = useQuery({ ...envQuery(envId), enabled: attach && !!envId });
   const services = (attach ? (view.data?.resources ?? []) : []).filter((r) => r.kind === "service");
@@ -110,7 +110,7 @@ export function CreateDevboxDialog({
       setName("");
       setBranch("");
     } catch (e) {
-      setError(errText(e));
+      setError(<ErrorText error={e} />);
     } finally {
       setPending(false);
     }

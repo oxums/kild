@@ -9,7 +9,7 @@
 import { ChevronRight, Hammer, Play, Plus, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { projectsQuery } from "@/api/queries";
 import { repoOf } from "@/coding/logic";
 import { ago } from "@/lib/format";
@@ -28,7 +28,7 @@ import { toast } from "@/ui/toast";
 import { Truncated } from "@/ui/tooltip";
 import { devboxesApi, type Prebuild, type PrebuildConfig, type PrebuildTarget } from "./api";
 import { branchOk, stepLabel } from "./logic";
-import { LogLines } from "./parts";
+import { ErrorText, LogLines } from "./parts";
 import { putPrebuild, putPrebuildSettings, useDevboxPrebuilds, usePrebuild } from "./queries";
 
 const FIRST = "-";
@@ -65,7 +65,7 @@ function Targets({ projectId, settings }: { projectId: string; settings: Prebuil
   const envs = useQuery({ ...projectsQuery, select: (d) => d.environments.filter((e) => e.projectId === projectId) }).data ?? [];
   const [repo, setRepo] = useState("");
   const [branch, setBranch] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReactNode>(null);
   const targets = settings.targets ?? [];
 
   const save = (next: PrebuildConfig, done: string) =>
@@ -85,7 +85,7 @@ function Targets({ projectId, settings }: { projectId: string; settings: Prebuil
       await save({ ...settings, targets: [...targets, t] }, `${key(t)} is prebuilt on every push`);
       setBranch("");
     } catch (e) {
-      setError(errText(e));
+      setError(<ErrorText error={e} />);
     }
   };
 
@@ -227,7 +227,7 @@ function PrebuildLog({ id }: { id: string }) {
       </span>
       {q.error ? (
         <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-[13px] text-danger">
-          {errText(q.error)}
+          <ErrorText error={q.error} />
         </p>
       ) : (
         <pre className="max-h-56 min-h-16 overflow-auto rounded-md bg-surface-2 px-3 py-2 pr-7 font-mono text-2xs leading-[18px] whitespace-pre-wrap text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]">

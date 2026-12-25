@@ -17,6 +17,8 @@ import { gitHostOf } from "./gitcreds";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const GiB = 1024 ** 3;
+const GUIDE = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/devboxes.mdx";
+const full = (title: string, detail: string) => Object.assign(new ApiError(409, title, detail, "quota"), { problem: { docs: `${GUIDE}#creating-starting-and-stopping` } });
 const LIMITS = { maxRunning: 2, maxTotal: 10, maxDiskBytes: 100 * GiB, diskDefault: 20 * GiB, diskMax: 50 * GiB, cpu: 2, memoryBytes: 4 * GiB, idleMs: 30 * 60_000 };
 
 let instance: DevboxesApi | null = null;
@@ -173,17 +175,17 @@ export function mockDevboxes(): DevboxesApi {
       const owner = r.box.ownerId === me();
       const box = clone(r.box);
       if (owner) box.ports = box.ports?.map((p) => ({ ...p, openUrl: p.url ? `${p.url}/?kild_token=mock` : undefined }));
-      return { devbox: box, log: [...r.log], owner, git: owner ? pushOf() : undefined } satisfies DevboxView;
+      return { devbox: box, log: [...r.log], owner, git: owner ? pushOf() : undefined, docs: box.state === "setup_failed" ? `${GUIDE}#setup-failed` : undefined } satisfies DevboxView;
     },
     create: async (projectId, body) => {
       const env = server.state.environments.find((e) => e.id === body.environmentId) ?? server.state.environments.find((e) => e.projectId === projectId);
       if (!env) throw new ApiError(409, "No environment", "Dev boxes run in one of the project's environments, and it has none. Add an environment first.", "no_environment");
       if (!/^[\w.-]+\/[\w.-]+$/.test(body.repository)) throw new ApiError(422, "Which repository?", `"${body.repository}" is not owner/name, for example acme/web.`, "invalid");
       const mine = [...boxes.values()].filter((r) => r.box.projectId === projectId && r.box.ownerId === me());
-      if (mine.length >= LIMITS.maxTotal) throw new ApiError(409, "Too many dev boxes", `You have ${mine.length} of ${LIMITS.maxTotal} (devbox.user.max_total). Delete one you no longer need.`, "quota");
+      if (mine.length >= LIMITS.maxTotal) throw full("Too many dev boxes", `You have ${mine.length} of ${LIMITS.maxTotal} (devbox.user.max_total). Delete one you no longer need.`);
       if (running(projectId) >= LIMITS.maxRunning) {
         const stop = mine.find((r) => r.box.state === "running")?.box.name;
-        throw new ApiError(409, "Too many running dev boxes", `${LIMITS.maxRunning} of yours are running (devbox.user.max_running). Stop one first${stop ? `, like ${stop}` : ""}: stopped ones keep their files.`, "quota");
+        throw full("Too many running dev boxes", `${LIMITS.maxRunning} of yours are running (devbox.user.max_running). Stop one first${stop ? `, like ${stop}` : ""}: stopped ones keep their files.`);
       }
       if ((body.diskBytes ?? 0) > LIMITS.diskMax) throw new ApiError(422, "Disk too large", `At most ${LIMITS.diskMax / GiB} GiB here (devbox.disk.max). Ask an admin to raise it, or pick less.`, "invalid");
       if (body.attach && env.protected) throw new ApiError(403, "Attaching needs deploy rights", `A dev box on ${env.name}'s network can reach its databases and read its secrets, so it needs ${env.name}'s grant. Ask a project admin, or create it without attach.`, "attach_needs_deploy");
@@ -206,7 +208,7 @@ export function mockDevboxes(): DevboxesApi {
       const r = find(id);
       owned(r.box);
       if (r.box.state !== "stopped") throw new ApiError(409, "It is not stopped", `${r.box.name} is ${r.box.state}.`, "conflict");
-      if (running(r.box.projectId) >= LIMITS.maxRunning) throw new ApiError(409, "Too many running dev boxes", `${LIMITS.maxRunning} of yours are running (devbox.user.max_running). Stop one first.`, "quota");
+      if (running(r.box.projectId) >= LIMITS.maxRunning) throw full("Too many running dev boxes", `${LIMITS.maxRunning} of yours are running (devbox.user.max_running). Stop one first.`);
       save(r, { state: "starting", step: "boot", message: "Resuming." });
       void sleep(1200).then(() => boxes.get(id) === r && r.box.state === "starting" && save(r, { state: "running", step: "", message: "", ports: ports(r.box), idleAt: new Date(Date.now() + LIMITS.idleMs).toISOString() }));
       return clone(r.box);

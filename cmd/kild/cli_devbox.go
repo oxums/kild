@@ -65,6 +65,7 @@ type apiDevboxView struct {
 	Log    []string      `json:"log"`
 	Owner  bool          `json:"owner"`
 	Git    *apiDevboxGit `json:"git"`
+	Docs   string        `json:"docs"`
 }
 
 type apiDevboxLimits struct {
@@ -266,7 +267,7 @@ func finishWait(v *apiDevboxView) error {
 			why = "Its setup stopped in state " + b.State + "; the log above says which step."
 		}
 		return &cliError{What: b.Name + " did not start", Why: why, Fix: "Fix the step in the repository's devcontainer.json (or the setting named above), then set it up again:",
-			Cmd: "kild devbox rebuild " + b.ID, Code: "devbox_" + b.State}
+			Cmd: "kild devbox rebuild " + b.ID, Code: "devbox_" + b.State, Docs: v.Docs}
 	}
 	return nil
 }
@@ -372,6 +373,9 @@ Only you open yours; project admins may stop or delete it.`,
 		stdout.step("state", devboxGlyph(b.State), state)
 		if b.Message != "" {
 			stdout.note("", b.Message)
+		}
+		if v.Docs != "" {
+			stdout.note("", "Guide: "+v.Docs)
 		}
 		if b.Notice != "" {
 			stdout.step("", gWarn, b.Notice)

@@ -611,6 +611,7 @@ type Problem struct {
 	RetryAfter int               `json:"retryAfterSeconds,omitempty" doc:"When to retry (also sent as Retry-After)."`
 	Dependents []Dependent       `json:"dependents,omitempty" doc:"For has_dependents: the resources that wait for the one being deleted (dependsOn)."`
 	Hint       *fixes.Hint       `json:"hint,omitempty" doc:"A known failure (D146): what it is, why it happens and the steps (with exact commands) that fix it. The detail keeps the raw error."`
+	Docs       string            `json:"docs,omitempty" doc:"The place in Kild's guide that explains this error (docs.base_url)."`
 	// QueryUsers: for has_dependents on a saved query (D280), what follows it.
 	QueryUsers []QueryUser `json:"queryUsers,omitempty" doc:"For has_dependents on a saved query: the dashboards, monitors and release analyses that follow it."`
 	// Diagnostics: for invalid_query on telemetry queries, each problem with where, why, the fix and corrected queries (D155).

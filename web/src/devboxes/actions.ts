@@ -16,7 +16,7 @@ import { openSandboxSsh } from "@/sandboxes/SandboxSsh";
 import { shellApi } from "@/shell-tab/api";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
-import { toast } from "@/ui/toast";
+import { guideAction, toast } from "@/ui/toast";
 import { devboxesApi, type Devbox } from "./api";
 import { busy, can, portHint } from "./logic";
 import { dropDevbox, putDevbox, qks } from "./queries";
@@ -41,7 +41,7 @@ export async function openEditor(b: Devbox) {
     else window.open(ed.openUrl, "_blank", "noopener");
   } catch (e) {
     w?.close();
-    toast({ title: `Couldn't open ${b.name}'s editor`, description: errText(e), tone: "danger" });
+    toast({ title: `Couldn't open ${b.name}'s editor`, description: errText(e), tone: "danger", action: guideAction(e) });
   }
 }
 
@@ -59,7 +59,7 @@ export async function copySsh(b: Devbox) {
     }
     copy(info.command, "SSH command");
   } catch (e) {
-    toast({ title: "Couldn't get the SSH command", description: errText(e), tone: "danger" });
+    toast({ title: "Couldn't get the SSH command", description: errText(e), tone: "danger", action: guideAction(e) });
   }
 }
 

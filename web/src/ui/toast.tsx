@@ -94,6 +94,12 @@ function errorDetail(e: unknown, title: string): string | undefined {
   return text || undefined;
 }
 
+/** A toast button that opens the guide where the server says it explains this error. */
+export function guideAction(e: unknown): ToastOptions["action"] {
+  const docs = e instanceof ApiError ? e.docs : undefined;
+  return docs ? { label: "Open the guide", onClick: () => void window.open(docs, "_blank", "noopener") } : undefined;
+}
+
 export const toast = Object.assign(
   (opts: ToastOptions): string => upsert({ ...opts, id: opts.id ?? `t${++nextId}` }),
   {
@@ -106,7 +112,7 @@ export const toast = Object.assign(
         (e) => {
           // A bare title ("Couldn't restart") gets the server's what/why/fix as its description.
           const o = resolveMsg(m.error, e);
-          upsert({ tone: "danger", ...o, description: o.description ?? errorDetail(e, o.title), id });
+          upsert({ tone: "danger", action: guideAction(e), ...o, description: o.description ?? errorDetail(e, o.title), id });
         },
       );
       return p;

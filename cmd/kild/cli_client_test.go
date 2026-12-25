@@ -59,6 +59,17 @@ func TestProblemToError(t *testing.T) {
 	}
 }
 
+func TestProblemGuideLink(t *testing.T) {
+	cl := testClient(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(409)
+		_, _ = io.WriteString(w, `{"title":"Too many dev boxes","code":"quota_total","docs":"https://docs.example/devboxes#quotas"}`)
+	})
+	var ce *cliError
+	if err := cl.do(context.Background(), http.MethodPost, "/v1/x", nil, nil, nil); !errors.As(err, &ce) || ce.Docs != "https://docs.example/devboxes#quotas" {
+		t.Errorf("got %+v", ce)
+	}
+}
+
 func TestTransportErrors(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()

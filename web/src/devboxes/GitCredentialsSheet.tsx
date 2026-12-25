@@ -17,7 +17,7 @@
 // context menus mirror visible controls).
 import { Check, Copy, ExternalLink, KeyRound, Pencil, Plus, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy } from "@/sandboxes/actions";
@@ -33,6 +33,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { devboxesApi, type GitCredential } from "./api";
 import { credUse, gitHostOf, newTokenUrl } from "./gitcreds";
+import { ErrorText } from "./parts";
 import { dropGitCredential, putGitCredential, useGitCredentials } from "./queries";
 
 /** host: prefill the form with it (the dev box's "Add a token" button). */
@@ -140,7 +141,7 @@ function CredForm({ items, initialHost, ref }: { items: GitCredential[]; initial
   const [host, setHost] = useState(initialHost ?? "");
   const [username, setUsername] = useState(() => items.find((c) => c.host === initialHost)?.username ?? "");
   const [token, setToken] = useState("");
-  const [error, setError] = useState<{ field: "host" | "token" | "form"; text: string } | null>(null);
+  const [error, setError] = useState<{ field: "host" | "token" | "form"; text: ReactNode } | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
   const tokenInput = useRef<HTMLInputElement>(null);
   const spring = useSpring("bouncy");
@@ -175,7 +176,7 @@ function CredForm({ items, initialHost, ref }: { items: GitCredential[]; initial
       setTimeout(() => setSaved((s) => (s === c.host ? null : s)), 1600);
       toast({ title: existing ? `Token for ${c.host} replaced` : `Token for ${c.host} saved`, description: "Git in your dev boxes pushes with it now, running ones too." });
     } catch (e) {
-      setError({ field: "form", text: errText(e) });
+      setError({ field: "form", text: <ErrorText error={e} /> });
     }
   };
 

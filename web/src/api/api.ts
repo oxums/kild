@@ -323,6 +323,11 @@ export class ApiError extends Error {
     this.retryAfter = retryAfter;
     this.hint = hint;
   }
+  /** The place in the guide that explains it, when the server names one. */
+  get docs(): string | undefined {
+    const d = this.problem?.docs;
+    return typeof d === "string" && /^https?:\/\//i.test(d) ? d : undefined;
+  }
 }
 
 let impl: KildApi | null = null;

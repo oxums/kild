@@ -353,6 +353,7 @@ type problemDoc struct {
 	Code       string      `json:"code"`
 	RetryAfter int         `json:"retryAfterSeconds"`
 	Hint       *fixes.Hint `json:"hint"`
+	Docs       string      `json:"docs"`
 	Errors     []struct {
 		Message  string          `json:"message"`
 		Location string          `json:"location"`
@@ -379,7 +380,7 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		}
 		return e
 	}
-	e := &cliError{What: p.Title, Why: p.Detail, Code: p.Code}
+	e := &cliError{What: p.Title, Why: p.Detail, Code: p.Code, Docs: p.Docs}
 	for _, d := range p.Errors {
 		e.Why += "\n" + strings.TrimSpace(d.Location+" "+d.Message)
 	}

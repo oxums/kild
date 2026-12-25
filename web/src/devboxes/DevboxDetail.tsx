@@ -16,7 +16,6 @@ import { BackendMessage } from "@/sandboxes/BackendMessage";
 import { SandboxTerminal } from "@/sandboxes/SandboxTerminal";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
-import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
@@ -29,7 +28,7 @@ import type { Devbox, DevboxGitPush, DevboxPort, Devcontainer } from "./api";
 import { fixedByToken, pushBanner } from "./gitcreds";
 import { devboxMenu, openEditor, rebuildDevbox, startDevbox, stopDevbox, type Me } from "./actions";
 import type { Pane } from "./DevboxesPage";
-import { IdleLine, LogLines, StateMark } from "./parts";
+import { ErrorText, Guide, IdleLine, LogLines, StateMark } from "./parts";
 import { busy, can, cutOff, portHint, portStateText, stateLabel, stateTone, stepLabel, type PortState } from "./logic";
 import { useDevbox } from "./queries";
 
@@ -88,7 +87,7 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b
         </div>
       </header>
 
-      <Banners b={b} me={me} failed={failed} retry={c.rebuild} git={b.state === "running" ? q.data?.git : undefined} onGit={onGit} />
+      <Banners b={b} me={me} failed={failed} retry={c.rebuild} git={b.state === "running" ? q.data?.git : undefined} docs={q.data?.docs} onGit={onGit} />
 
       <Tabs
         className="px-4"
@@ -149,7 +148,7 @@ function Banner({ tone, icon: Icon, children, action }: { tone: "warning" | "dan
   );
 }
 
-function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; failed: boolean; retry: string | false; git?: DevboxGitPush; onGit(host?: string): void }) {
+function Banners({ b, me, failed, retry, git, docs, onGit }: { b: Devbox; me: Me; failed: boolean; retry: string | false; git?: DevboxGitPush; docs?: string; onGit(host?: string): void }) {
   const push = pushBanner(git?.state);
   const cut = cutOff(b);
   return (
@@ -184,7 +183,7 @@ function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; fail
       )}
       {cut && (
         <Banner key="cut" tone="warning" icon={Plug}>
-          <BackendMessage lead={`Its ports cannot all be reached. It keeps running on ${b.nodeName}, and shells and SSH work.`} text={cut} />
+          <BackendMessage lead={`Its ports cannot all be reached. It keeps running on ${b.nodeName}, and shells and SSH work.`} text={cut} /> <Guide href={docs} />
         </Banner>
       )}
       {failed && (
@@ -200,7 +199,7 @@ function Banners({ b, me, failed, retry, git, onGit }: { b: Devbox; me: Me; fail
             )
           }
         >
-          <span className="font-medium">{b.state === "setup_failed" ? `Setup failed${b.step ? ` at ${b.step}` : ""}.` : "It could not be made."}</span> <SettingText text={b.message || "Its log below says what went wrong."} />
+          <span className="font-medium">{b.state === "setup_failed" ? `Setup failed${b.step ? ` at ${b.step}` : ""}.` : "It could not be made."}</span> <SettingText text={b.message || "Its log below says what went wrong."} /> <Guide href={docs} />
         </Banner>
       )}
     </AnimatePresence>
@@ -242,7 +241,7 @@ function Log({ lines, fetching, error, onRetry }: { lines?: string[]; fetching: 
     >
       {error && !lines ? (
         <p role="alert" className="rounded-md bg-danger/10 px-3 py-2 text-[13px] text-danger">
-          {errText(error)}{" "}
+          <ErrorText error={error} />{" "}
           <button type="button" className="underline" onClick={onRetry}>
             Try again
           </button>

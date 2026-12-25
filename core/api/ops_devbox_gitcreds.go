@@ -58,11 +58,11 @@ func (s *Server) registerDevboxGitCredentials() {
 		func(ctx context.Context, _ *empty) (*gitCredList, error) {
 			p, err := gitCredCaller(ctx, false)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			out := &gitCredList{}
 			if out.Body.Items, err = d.GitCredentials(ctx, p.User.ID); err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			return out, nil
 		})
@@ -75,11 +75,11 @@ func (s *Server) registerDevboxGitCredentials() {
 		func(ctx context.Context, in *gitCredSetIn) (*struct{ Body *coding.GitCredential }, error) {
 			p, err := gitCredCaller(ctx, true)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			c, err := d.SetGitCredential(ctx, p.User.ID, in.Body)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			s.auditGitCred(ctx, "devbox.git_credential.set", c.Host)
 			return &struct{ Body *coding.GitCredential }{c}, nil
@@ -93,10 +93,10 @@ func (s *Server) registerDevboxGitCredentials() {
 		func(ctx context.Context, in *gitCredHostIn) (*struct{}, error) {
 			p, err := gitCredCaller(ctx, true)
 			if err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			if err := d.DeleteGitCredential(ctx, p.User.ID, in.Host); err != nil {
-				return nil, s.fail(err)
+				return nil, s.devboxFail(err)
 			}
 			s.auditGitCred(ctx, "devbox.git_credential.delete", in.Host)
 			return nil, nil

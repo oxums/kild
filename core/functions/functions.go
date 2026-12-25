@@ -341,7 +341,7 @@ func (s *Service) Runner(ctx context.Context, chain config.Chain, doc *domain.Do
 	if len(enabled) > 1 {
 		return "", fmt.Errorf("%w: several function runners and none is the default: pick one for this function, or mark one default in Settings → Components", store.ErrInvalid)
 	}
-	return "", fmt.Errorf("%w: %v", store.ErrInvalid, ErrNoRunner)
+	return "", fmt.Errorf("%w: %w", store.ErrInvalid, ErrNoRunner)
 }
 
 // Capabilities asks a runner what it runs.

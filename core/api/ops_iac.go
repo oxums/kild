@@ -85,9 +85,9 @@ func (s *Server) registerIaC() {
 				return nil, s.fail(err)
 			}
 			var plan *iac.Plan
-			err = s.st.Read(ctx, func(ops store.Ops) error {
-				run, err := s.iacPrepare(ctx, ops, p, in.ID, &in.Body, authz.Read)
-				if err != nil {
+			var run *iacRun
+			err = s.st.Read(ctx, func(ops store.Ops) (err error) {
+				if run, err = s.iacPrepare(ctx, ops, p, in.ID, &in.Body, authz.Read); err != nil {
 					return err
 				}
 				if plan, err = s.iacPlan(ctx, ops, run, &in.Body, true); err != nil {
@@ -97,6 +97,9 @@ func (s *Server) registerIaC() {
 				plan.Warnings = append(plan.Warnings, taken...)
 				return err
 			})
+			if err == nil {
+				_, err = s.iacFunctions(ctx, run, plan)
+			}
 			if err == nil {
 				var autos *iacAutomations
 				if autos, err = s.iacAutomations(ctx, p, in.ID, &in.Body, false); err == nil {
@@ -463,6 +466,10 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 	if err != nil {
 		return nil, nil, err
 	}
+	planned, err := s.iacPlanFunctions(ctx, p, projectID, in, autos)
+	if err != nil {
+		return nil, nil, err
+	}
 	err = s.st.Tx(ctx, func(tx store.Tx) error {
 		run, err := s.iacPrepare(ctx, tx, p, projectID, &in.IaCFileInput, authz.Edit)
 		if err != nil {
@@ -524,6 +531,11 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 		final, err := s.iacPlan(ctx, tx, run, &in.IaCFileInput, false)
 		if err != nil {
 			return err
+		}
+		for _, ep := range final.Environments {
+			if !planned.apply(&ep) {
+				return stalePlan(plan, nil)
+			}
 		}
 		msg := in.Message
 		if msg == "" {
@@ -658,7 +670,7 @@ func (s *Server) iacPull(ctx context.Context, ops store.Ops, p *auth.Principal, 
 	for _, n := range names {
 		var doc *domain.Document
 		if rev := heads[run.envs[n].ID]; rev != nil {
-			doc = domain.WithoutHA(rev.Document)
+			doc = iac.WithoutPlan(domain.WithoutHA(rev.Document))
 		}
 		bodies[n] = iac.Export(doc)
 	}

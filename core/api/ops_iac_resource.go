@@ -505,9 +505,19 @@ func (s *Server) iacChange(ctx context.Context, p *auth.Principal, c iacOne) (*I
 			return nil, err
 		}
 	}
+	fns := iacPrepared{}
+	var notes []string
+	if !c.shared && !c.remove {
+		var ps []iac.Problem
+		if notes, ps, err = fns.prepare(ctx, s, e, &pl.EnvPlan); err != nil {
+			return nil, err
+		} else if len(ps) > 0 {
+			return nil, iacOneProblem(c.key, iacWithin(ps, pl.Resources[0].Key))
+		}
+	}
 	retries, wait := iac.SetResourceRetries.Get(s.cfg, config.Instance), iac.SetResourceRetryWait.Get(s.cfg, config.Instance)
 	for try := 0; ; try++ {
-		w := iacWrite{s: s, p: p, e: e, c: c, bind: bind, gated: gate != nil}
+		w := iacWrite{s: s, p: p, e: e, c: c, bind: bind, fns: fns, notes: notes, gated: gate != nil}
 		err := s.st.Tx(ctx, func(tx store.Tx) error { return w.run(ctx, tx) })
 		var se huma.StatusError
 		switch {
@@ -1005,7 +1015,9 @@ type iacWrite struct {
 	e     *domain.Environment
 	c     iacOne
 	bind  iacBind
-	gated bool // p's changes here need somebody's approval
+	fns   iacPrepared // what the function's runner wrote
+	notes []string    // and what it warned about
+	gated bool        // p's changes here need somebody's approval
 
 	res   *IaCOneResult
 	held  error  // it waits for approval: committed, but not done
@@ -1207,6 +1219,11 @@ func (w *iacWrite) plan(ctx context.Context, tx store.Tx, live *domain.Document)
 		return pl, err
 	}
 	if !w.c.remove {
+		if !w.fns.apply(&pl.EnvPlan) {
+			return nil, problem(http.StatusConflict, "environment_busy", "The function changed meanwhile",
+				fmt.Sprintf("Somebody else changed %s in “%s” while its runner checked this change, so it was not made. Run it again.", w.c.key, w.e.Name))
+		}
+		pl.Warnings = append(pl.Warnings, w.notes...)
 		return pl, w.s.iacCheck(ctx, tx, w.p, w.e, pl, w.bind)
 	}
 	r := live.Resources[pl.id]

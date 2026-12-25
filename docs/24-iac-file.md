@@ -97,6 +97,8 @@ The file manages whole environments: a resource missing from an environment's me
 
 Semantics: keys are matched to the live resources by effective hostname; a new key is a new resource; a key whose `kind` changed is a replacement (destroy + add). Renaming a key is a destroy + add too: to rename a hostname without recreating, change it in the dashboard and pull.
 
+**Functions.** What a function's runner writes when it is saved (tier, image or Dockerfile, port) is not the file's to say. `core/iac/function.go` carries it over from the live document, so it is never a change, and pull leaves it out. A new function, or one whose `spec.function` or runner changed, is given to its runner before the transaction (`core/api/ops_iac_functions.go`): plan reports what the runner refuses with the line, and apply writes the runner's plan with the revision. The Terraform endpoints do the same. A function with an image, a repository or a Dockerfile of its own runs like a service and is left alone. Without any runner the function is saved and the plan warns.
+
 ## TypeScript
 
 `.kild/project.ts` (D352) is a third way to write the file. It is a program: `kild` runs it with the Node.js (22.18 or newer; 23.6 in the 23 line), Bun (1.1) or Deno (2.0) of the machine it runs on and gets the same document a YAML file gives, so plan, apply, saved plans and every check above are the same. The server never runs it. Code: `core/iac/ts` (types, helpers, rendering), `cmd/kild/iac_ts.go` and `iac_eval.mjs` (running it). Examples: [`examples/typescript`](../examples/typescript).

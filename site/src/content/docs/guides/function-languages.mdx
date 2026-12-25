@@ -42,8 +42,25 @@ curl --fail-with-body -H "Authorization: Bearer $KILD_TOKEN" -H "Content-Type: a
 
 `PUT /v1/functions/{id}` saves its files and deploys them. Both are in the [API reference](/reference/api/functions/).
 
+### In a project file
+
+`kild apply` checks and builds a function from a [project file](/guides/project-file-in-typescript/) the same way as the **Code** tab. In TypeScript the code can stay in files of its own:
+
+```ts
+import { readFileSync } from "node:fs";
+import { defineProject, fn } from "./kild.gen.ts";
+
+const file = (path: string) => ({ path, content: readFileSync(new URL(`../functions/hello/${path}`, import.meta.url), "utf8") });
+
+export default defineProject({ project: "shop", environments: ["production"] }, () => [
+  fn("hello", { spec: { function: { preset: "node", entry: "index.js", files: [file("index.js"), file("package.json")] } } }),
+]);
+```
+
+`kild plan` asks the runner about new and changed code, so a mistake shows before anything is written. `bindings: { runner: "cmp_…" }` picks the runner when there are several. The Dockerfile, the port and the tier are Kild's: `kild pull` leaves the Dockerfile and the port out, and they are not listed as changes.
+
 <Aside type="caution">
-Change the code in the dashboard or through this API, not in a [project file](/guides/project-file-in-typescript/). Kild works out how to build a function when it is saved there, and `kild apply` does not do that.
+Edit a function in one place. The next `kild apply` replaces what was saved in the Code tab with the code of the file. The plan shows it first.
 </Aside>
 
 ### Undo
@@ -234,6 +251,8 @@ function.go:12:5: undefined: x
 ### It runs, but does not do what you expect
 
 - **The answer breaks off, or the browser says the connection was reset.** The handler failed after its answer began. The log has the error. "the answer was cut: its body is longer than its content-length" (Node, Bun; or "shorter") means that the handler set `content-length` itself and it is wrong: leave it out.
+- **`kild plan` says "this server has no function runner".** The function is saved and cannot run. Add a runner in **Settings › Components**, then deploy it in the **Code** tab, or change it in the file and apply again.
+- **A deployment says "Nothing to run: no runner worked out how to build this function".** It came from a project file before there was a runner, or before Kild built functions from project files. Do the same.
 - **The old code answers.** The line under the editor says "Edited, not deployed yet": press **Deploy**.
 - **A changed variable has no effect.** It counts from the next deployment on.
 - **A changed image or limit in Settings › Components has no effect.** Deploy an edit in the Code tab. **Redeploy** keeps the old one.

@@ -299,6 +299,7 @@ func Build(body *Body, live *domain.Document, o Options) (*domain.Document, []Se
 		}
 	}
 	doc.Bindings = nonEmpty(body.Bindings)
+	keepPlan(live, doc)
 	for _, name := range sortedKeys(body.SharedFiles) {
 		f := body.SharedFiles[name]
 		prev, had := live.SharedFiles[name]

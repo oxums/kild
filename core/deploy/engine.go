@@ -930,8 +930,8 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 	}
 	if firstOf(d.ImageDigest, snap.Image) == "" {
 		text := "Nothing to run: the service has neither an image nor a repository. Connect a repository or set an image in its Source settings."
-		if snap.Resource != nil && snap.Resource.Kind == domain.KindFunction { // only the functions API plans a function's build
-			text = "Nothing to run: this function has no build plan yet, as it came from a project file and was never saved in Kild. Open its Code tab and deploy it there, or save it with PUT /v1/functions/" + d.ResourceID + "."
+		if snap.Resource != nil && snap.Resource.Kind == domain.KindFunction {
+			text = "Nothing to run: no runner worked out how to build this function when it was saved, because there was none, or because it was saved by an older Kild. Make sure a function runner is set up (Settings › Components), then open its Code tab and deploy it there, or save it with PUT /v1/functions/" + d.ResourceID + "."
 		}
 		_, err := e.fail(ctx, d, domain.DeployFailed, text)
 		return true, err

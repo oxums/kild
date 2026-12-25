@@ -123,7 +123,7 @@ func (s *Service) Book(ctx context.Context, now time.Time) error {
 			if r.HA != nil && !r.InHA(domain.HADatabase) {
 				continue
 			}
-			if eng, _ := Detect(r, image); eng == nil && r.Kind != domain.KindVolume {
+			if eng, _ := Detect(r, image); eng == nil && r.Kind != domain.KindVolume && !isMachine(r) {
 				continue
 			}
 			p := s.Effective(set, r, image, byRes[env.ID+"/"+id], false)

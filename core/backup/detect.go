@@ -329,7 +329,7 @@ type Detected struct {
 // Detect works out the engine of a resource from its template, then its image.
 // image is the running image when known (the serving deployment's), else "".
 func Detect(r *domain.Resource, image string) (eng *Engine, how string) {
-	if r == nil {
+	if r == nil || isMachine(r) {
 		return nil, ""
 	}
 	name, dump, restore := TemplateBackup(r)
@@ -387,6 +387,9 @@ func PlanFor(method string, r *domain.Resource, image string, snapshots bool) (P
 	eng, how := Detect(r, image)
 	if method == "" {
 		method = "auto"
+	}
+	if isMachine(r) {
+		return planMachine(method)
 	}
 	isVolume := r != nil && r.Kind == domain.KindVolume
 	switch method {

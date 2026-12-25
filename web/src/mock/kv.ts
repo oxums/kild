@@ -99,7 +99,7 @@ export function createMockKV(server: MockServer, now: () => number = Date.now): 
     put(s, "", "counter/visits", enc.encode("48213"), "text/plain", 0);
     put(s, "", "blob/avatar-7.png", Uint8Array.from({ length: 2400 }, (_, k) => (k < 8 ? [137, 80, 78, 71, 13, 10, 26, 10][k]! : (k * 31 + 7) % 256)), "image/png", 0);
     put(s, "", "empty/marker", new Uint8Array(), "application/octet-stream", 0);
-    put(s, "", `long/${"segment-".repeat(48)}end`, enc.encode("a key near the 512-byte limit"), "text/plain", 0);
+    put(s, "", `long/${"segment-".repeat(48)}end`, enc.encode("a long key"), "text/plain", 0);
     // Keys only Redis clients write: a URL, and bytes that are not UTF-8 (stored as U+10FF80 to U+10FFFF).
     put(s, "cache", "cache:https://example.com//a/../b", enc.encode("<html></html>"), "text/plain", t + 40 * 60_000);
     put(s, "cache", "bin:\u{10FFFF}\u{10FF80}\n", enc.encode("a binary key"), "text/plain", 0);
@@ -165,7 +165,7 @@ export function createMockKV(server: MockServer, now: () => number = Date.now): 
   };
   const checkKey = (key: string) => {
     const k = keyError(key);
-    if (k) throw fail(400, "Invalid key", k, "Keys are 1 to 512 bytes of UTF-8 (kv.key.max_bytes).", "invalid");
+    if (k) throw fail(400, "Invalid key", k, "Keys are 1 to 2048 bytes of UTF-8 (kv.key.max_bytes).", "invalid");
   };
   const checkNs = (ns: string) => {
     const p = namespaceError(ns);
@@ -218,7 +218,7 @@ export function createMockKV(server: MockServer, now: () => number = Date.now): 
           store: rd ? "redis-main" : "builtin",
           url: `http://localhost:7690/v1/data/kv/${id}`,
           capabilities: { orderedList: !rd, watch: !rd, cas: true, snapshotExport: !rd },
-          settings: { valueMaxBytes: c.valueMaxBytes || MiB, defaultTtlMs: c.defaultTtl ?? 0, keyMaxBytes: 512, listMax: 1000, bulkMax: 100 },
+          settings: { valueMaxBytes: c.valueMaxBytes || MiB, defaultTtlMs: c.defaultTtl ?? 0, keyMaxBytes: 2048, listMax: 1000, bulkMax: 100 },
           stats: statsOf(s),
           namespaces: spaces,
           ...(/broken/i.test(r.name) ? { problem: "The kv/redis instance redis-main is not reachable (dial tcp 10.0.0.5:6379: connection refused). Check it in Settings › Components, or move the store to the built-in one (kv.instance)." } : {}),

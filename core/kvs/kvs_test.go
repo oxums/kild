@@ -299,7 +299,7 @@ func TestDataRoutes(t *testing.T) {
 	if x := r.do(tok, "PUT", base+"/keys/a//b", "x"); x.code != 400 || x.json(t)["code"] != "invalid_path" {
 		t.Errorf("a key with //: %d %s", x.code, x.body)
 	}
-	if x := r.do(tok, "PUT", base+"/keys/"+strings.Repeat("k", 600), "x"); x.code != 400 || !strings.Contains(x.json(t)["detail"].(string), "512") {
+	if x := r.do(tok, "PUT", base+"/keys/"+strings.Repeat("k", 2049), "x"); x.code != 400 || !strings.Contains(x.json(t)["detail"].(string), "2048") {
 		t.Errorf("a long key: %d %s", x.code, x.body)
 	}
 	// Namespaces are separate.

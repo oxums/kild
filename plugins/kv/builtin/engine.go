@@ -63,8 +63,8 @@ var (
 		config.Desc("Built-in key-value size limit", "Largest one built-in store's file may grow. Past it, puts are refused (507) while reads and deletes still work: delete keys, give them an expiry, or raise this."))
 	SetFileReserve = config.NewInt("kv.file.reserve_percent", 5, config.UnitOf("%"), config.Range(1, 50), group, config.In(config.ScopeInstance), config.IsAdvanced(),
 		config.Desc("Room kept for deletes", "Share of kv.file.max_bytes that puts may not use, so deletes, expiries and the sweeper on a full store still have room to write."))
-	SetKeyMax = config.NewInt("kv.key.max_bytes", 512, config.UnitOf("bytes"), config.Range(16, 4096), group, config.In(config.ScopeInstance),
-		config.Desc("Longest key", "Longest key in bytes (UTF-8). Longer keys are refused (400)."))
+	SetKeyMax = config.NewInt("kv.key.max_bytes", 2048, config.UnitOf("bytes"), config.Range(16, 8192), group, config.In(config.ScopeInstance),
+		config.Desc("Longest key", "Longest key in bytes (UTF-8). Longer keys are refused (400); keys that are stored already stay. The data API carries keys in the address, so a proxy in front of Kild has to take addresses that long."))
 	SetValueMax = config.NewInt("kv.value.max_bytes", 1<<20, config.UnitOf("bytes"), config.Range(1, 64<<20), group, config.In(config.ScopeInstance, config.ScopeProject, config.ScopeEnvironment),
 		config.Desc("Largest value", "Largest value a store accepts, unless the resource sets its own valueMaxBytes. Larger values are refused (413): put big files in a bucket and keep their key here. A value also has to fit in dataapi.body.max_bytes."))
 	SetWatchBuffer = config.NewInt("kv.watch.buffer", 1024, config.Range(16, 10_000_000), group, config.In(config.ScopeInstance),
@@ -78,7 +78,7 @@ var (
 )
 
 // Defaults are the settings a store gets for what Ensure leaves at zero.
-var Defaults = &kvv1.Settings{ValueMaxBytes: 1 << 20, KeyMaxBytes: 512}
+var Defaults = &kvv1.Settings{ValueMaxBytes: 1 << 20, KeyMaxBytes: 2048}
 
 func init() {
 	projdb.Register(projdb.Schema{Name: File, Family: true,

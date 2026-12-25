@@ -56,7 +56,7 @@ Small clients for Go, TypeScript (`@kild/kv`) and Python are in `sdk/kv`. `KV.fr
 | `GET /watch?prefix=` | Changes as server-sent events |
 | `GET` | Key count, size and version |
 
-Keys are up to `kv.key.max_bytes` (512) bytes of UTF-8. They travel in the URL, so encode each one (`encodeURIComponent`; `/` may stay as is) and avoid `.` and `..` segments, `//` and a leading `/`. `?ns=<name>` on any request picks a namespace inside the store, for instance one per tenant.
+Keys are up to `kv.key.max_bytes` (2048; at most 8192) bytes of UTF-8. They travel in the URL, so encode each one (`encodeURIComponent`; `/` may stay as is) and avoid `.` and `..` segments, `//` and a leading `/`. `?ns=<name>` on any request picks a namespace inside the store, for instance one per tenant.
 
 ## Use it with a Redis client
 

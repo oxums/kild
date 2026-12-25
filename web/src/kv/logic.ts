@@ -49,7 +49,7 @@ const controlChars = /[\u0000-\u001F\u007F-\u009F]/;
 const loneSurrogate = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 /** Why a store would refuse a key, or null: any UTF-8 goes, as Redis clients write it. */
-export function keyError(key: string, maxBytes = 512): string | null {
+export function keyError(key: string, maxBytes = 2048): string | null {
   if (!key) return "Name the key.";
   if (loneSurrogate.test(key)) return "The key is not valid UTF-8 (a broken emoji or a pasted half character). Retype it.";
   const n = byteLength(key);

@@ -55,8 +55,8 @@ describe("keyError (the contract's key rules)", () => {
   });
   it("refuses an empty key", () => expect(keyError("")).toMatch(/Name the key/));
   it("counts bytes, not characters", () => {
-    expect(keyError("é".repeat(256))).toBeNull(); // 512 bytes
-    expect(keyError("é".repeat(257))).toMatch(/514 bytes/);
+    expect(keyError("é".repeat(1024))).toBeNull(); // 2048 bytes
+    expect(keyError("é".repeat(1025))).toMatch(/2050 bytes/);
     expect(keyError("abcd", 3)).toMatch(/at most 3/);
   });
   it("refuses a lone surrogate (not valid UTF-8)", () => expect(keyError("a\uD800b")).toMatch(/UTF-8/));

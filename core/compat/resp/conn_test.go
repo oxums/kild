@@ -211,7 +211,7 @@ func TestValueLimit(t *testing.T) {
 	}
 	c.want(":1000", "STRLEN", "a")
 	c.want("nil", "GET", "b")
-	compattest.Has(t, "long key", c.do("SET", strings.Repeat("k", 600), "1"), "-ERR the key is 600 bytes", "kv.key.max_bytes")
+	compattest.Has(t, "long key", c.do("SET", strings.Repeat("k", 3000), "1"), "-ERR the key is 3000 bytes", "kv.key.max_bytes")
 
 	r.Set(SetMaxCommand.Key, 64<<10)
 	c.want("+PONG", "PING") // the limits of the command being waited for were read before

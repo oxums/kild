@@ -540,10 +540,10 @@ func TestNamespaceDelete(t *testing.T) {
 // refuses them with ValidKey.
 func TestKeyValidation(t *testing.T) {
 	r := newRig(t, nil, nil)
-	bad := []string{"", "\xff\xfe", strings.Repeat("k", 513)}
+	bad := []string{"", "\xff\xfe", strings.Repeat("k", 2049)}
 	noPath := []string{"/lead", "a//b", ".", "..", "a/./b", "a/..", "../x", "tab\tkey", "nul\x00"}
 	for _, k := range noPath {
-		if ValidKey(k, 512) == "" {
+		if ValidKey(k, 2048) == "" {
 			t.Errorf("ValidKey allowed %q in a URL path", k)
 		}
 	}
@@ -553,7 +553,7 @@ func TestKeyValidation(t *testing.T) {
 			t.Errorf("key %q: %v", k, err)
 		}
 	}
-	for _, k := range append(noPath, "a", "a/b/c", "trailing/", "with space", "ünï/cødé", "a.b", "...", "%_*?[", strings.Repeat("k", 512)) {
+	for _, k := range append(noPath, "a", "a/b/c", "trailing/", "with space", "ünï/cødé", "a.b", "...", "%_*?[", strings.Repeat("k", 2048)) {
 		if p := r.putReq(&kvv1.PutRequest{Key: k, Value: []byte("x")}); !p.Applied {
 			t.Errorf("key %q refused", k)
 		}

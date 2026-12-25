@@ -69,7 +69,7 @@ Values: a string is stored as `text/plain`, bytes as `application/octet-stream`,
 
 TTLs are whole seconds and are rounded up (Go takes a `time.Duration`). Leaving the TTL out uses the store's default TTL, if it has one; `keepTtl` keeps the current expiry; `expire(key, 0)` removes it.
 
-Keys are 1 to 512 bytes of UTF-8. The clients percent-encode each key segment and keep `/` literal, so keys with spaces, `%`, `#`, `?` or any Unicode round-trip; empty segments (`a//b`), `.` and `..` are refused by the server.
+Keys are 1 to 2048 bytes of UTF-8 (the setting `kv.key.max_bytes`). The clients percent-encode each key segment and keep `/` literal, so keys with spaces, `%`, `#`, `?` or any Unicode round-trip; empty segments (`a//b`), `.` and `..` are refused by the server.
 
 ## Options and defaults
 

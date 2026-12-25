@@ -11,8 +11,8 @@
 // Versions follow etcd's mod_revision [etcd-txn]: a counter per store bumped
 // by every write, a key's version is the counter at its last write, and
 // compare-and-set compares it (If-Match, If-None-Match: *). Limits follow the
-// shape of Cloudflare KV's [cf-kv]: keys up to 512 bytes, "." and ".." refused,
-// lists of up to 1000 keys in byte order with an opaque cursor.
+// shape of Cloudflare KV's [cf-kv]: keys with a limit in bytes (there 512, here 2048 as in Deno KV [deno-kv]),
+// "." and ".." refused, lists of up to 1000 keys in byte order with an opaque cursor.
 package kvs
 
 import (

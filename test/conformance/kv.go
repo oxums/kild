@@ -335,7 +335,7 @@ func init() {
 		}},
 		Scenario{Name: "bad-keys", Description: "an empty key and a key over the limit are InvalidArgument", Run: func(t *T) {
 			s := kvNew(t)
-			for _, k := range []string{"", string(make([]byte, 600))} { // invalid UTF-8 cannot cross the wire (protobuf strings); the data API refuses it, the Redis front escapes it (core/compat/resp)
+			for _, k := range []string{"", string(make([]byte, 5000))} { // invalid UTF-8 cannot cross the wire (protobuf strings); the data API refuses it, the Redis front escapes it (core/compat/resp)
 				_, err := kvClient(t).Put(t.Context(), connect.NewRequest(&kvv1.PutRequest{Store: s, Key: k, Value: []byte("x")}))
 				if connect.CodeOf(err) != connect.CodeInvalidArgument {
 					t.Errorf("Put key %q: %v, want InvalidArgument", k, err)

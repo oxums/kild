@@ -8,7 +8,7 @@ import "encoding/json"
 
 var archProp = x{"x-kild-impact": "deploy", "type": "string", "title": "Architecture", "enum": []string{"default", "amd64", "arm64", "riscv64"}, "default": "default",
 	"x-ui": x{"widget": "richselect", "group": "Resources", "order": 20, "advanced": true, "docs": docs + "#architecture", "options": []x{
-		opt("default", "Project default", "The project's runtime.architecture: the server's own unless changed.", "Default", "accent"),
+		opt("default", "Project default", "The project's runtime.architecture, else the server's own.", "Default", "accent"),
 		opt("amd64", "x86-64 (amd64)", "Intel and AMD."),
 		opt("arm64", "ARM64 (aarch64)", "Graviton, Ampere, Raspberry Pi 4/5, Apple silicon."),
 		opt("riscv64", "RISC-V 64", "Emulated on most servers.", "", "warn"),

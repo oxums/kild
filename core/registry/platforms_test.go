@@ -2,6 +2,7 @@ package registry
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -76,8 +77,23 @@ func TestPlatformsFromIndex(t *testing.T) {
 	pushImage(t, up.plain, "library/single", "1", []byte("layer"))
 	r, _ := mirrorReg(t, up, nil)
 	p, err := r.Platforms(context.Background(), "single:1", "riscv64")
-	if err != nil || !slices.Equal(p.Platforms, []string{"linux/amd64"}) {
-		t.Fatalf("a single manifest: %v, %v", p.Platforms, err)
+	if err != nil || !slices.Equal(p.Platforms, []string{"linux/amd64"}) || !p.Lone {
+		t.Fatalf("a single manifest: %+v, %v", p, err)
+	}
+}
+
+// Has agrees with the pull (platforms.Only in core/image), which also takes 32-bit builds of the same family.
+func TestPlatformsMatchThePull(t *testing.T) {
+	for _, c := range []struct {
+		has, arch string
+		want      bool
+	}{
+		{"linux/386", "amd64", true}, {"linux/arm", "arm64", true}, {"linux/arm64", "arm64", true}, {"linux/riscv64", "riscv64", true},
+		{"linux/386", "arm64", false}, {"linux/arm", "amd64", false}, {"linux/amd64", "riscv64", false}, {"windows/amd64", "amd64", false},
+	} {
+		if got := (Platforms{Platforms: []string{c.has}}).Has(c.arch); got != c.want {
+			t.Errorf("%s for %s: %v", c.has, c.arch, got)
+		}
 	}
 }
 
@@ -100,6 +116,16 @@ func TestPlatformsSkipAttestations(t *testing.T) {
 
 func TestPlatformsUnknownIsSilent(t *testing.T) {
 	f, r := newTagServer(t, recorded(t, "mariadb_11"))
+	for ref, why := range map[string]string{"nginx:${{TAG}}": "not the name of an image", "Nginx": "not the name of an image"} {
+		if _, err := r.Platforms(context.Background(), ref, ""); err == nil || !strings.Contains(UnknownWhy(err), why) {
+			t.Errorf("%s: %v", ref, err)
+		}
+	}
+	chart := []byte(`{"manifests":[{"platform":{"os":"unknown","architecture":"unknown"}}]}`)
+	f.body.Store(&chart)
+	if _, err := r.Platforms(context.Background(), "chart:1", ""); err == nil || !strings.Contains(UnknownWhy(err), "which CPU") {
+		t.Errorf("an artifact: %v", err)
+	}
 	for status, why := range map[int32]string{
 		404: "no such image", 429: "limit", 403: "login", 500: "did not answer",
 	} {
@@ -145,6 +171,11 @@ func TestPlatformsCacheByDigest(t *testing.T) {
 	f.status.Store(200)
 	e, _ := r.platforms.get("mariadb:11")
 	e.failed = time.Time{}
+	stale := e
+	stale.at = e.at.Add(-25 * time.Hour)
+	if r.platforms.put("mariadb:11", stale, 10); !errors.Is(second(r.KnownPlatforms("mariadb:11")), errNotAsked) {
+		t.Fatal("an answer older than images.platforms.cache_ttl is no answer")
+	}
 	r.platforms.put("mariadb:11", e, 10)
 	// The tag gets a riscv64 build.
 	b := recorded(t, "postgres_17")
@@ -152,6 +183,8 @@ func TestPlatformsCacheByDigest(t *testing.T) {
 	ask("riscv64", true, 4, 2)
 	ask("riscv64", true, 4, 2)
 }
+
+func second[T any](_ T, err error) error { return err }
 
 // The reference comes from a project member: neither Kild's own registry nor a private address is asked.
 func TestPlatformsRefusesPrivate(t *testing.T) {

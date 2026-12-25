@@ -43,14 +43,21 @@ func (e *Engine) Architecture(r *domain.Resource, projectID, envID string) strin
 	return runtime.GOARCH
 }
 
-// Emulates lists the architectures the default container backend runs under emulation; none when it does not say.
-func (e *Engine) Emulates(ctx context.Context) []string {
-	c, err := e.comps.Container("")
+// Emulates lists the architectures that a container backend runs under emulation; none when it does not say.
+// backend "" is the one that a service of doc gets when it names none itself.
+func (e *Engine) Emulates(ctx context.Context, chain config.Chain, doc *domain.Document, backend string) []string {
+	ctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance))
+	defer cancel()
+	if backend == "" {
+		var err error
+		if backend, _, err = e.resolve(ctx, chain, doc, &domain.Resource{}, KindContainer); err != nil {
+			return nil
+		}
+	}
+	c, err := e.comps.Container(backend)
 	if err != nil {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance))
-	defer cancel()
 	res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
 	if err != nil {
 		return nil

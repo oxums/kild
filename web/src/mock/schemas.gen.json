@@ -847,7 +847,7 @@
             {
               "badge": "Default",
               "badgeTone": "accent",
-              "description": "The project's runtime.architecture: the server's own unless changed.",
+              "description": "The project's runtime.architecture, else the server's own.",
               "label": "Project default",
               "value": "default"
             },

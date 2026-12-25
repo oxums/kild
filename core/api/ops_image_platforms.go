@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"runtime"
 	"slices"
@@ -30,7 +31,7 @@ import (
 )
 
 var setImageWarn = config.NewBool("images.platforms.warn", true,
-	config.Desc("Warn about images without a build for the CPU", "Say on the service, in the review of staged changes and in a plan when an image has no build for the architecture the service runs on. Kild asks the image's registry for that; it never pulls the image. Automatic updates and sandboxes refuse such an image. Off: the pull or the start fails instead."),
+	config.Desc("Warn about images without a build for the CPU", "Say on the service, in the review of staged changes and in a plan when an image has no build for the architecture the service runs on. Kild asks the image's registry for that; it never pulls the image. Automatic updates refuse such an image. So do sandboxes on a riscv64 machine, and on an ARM64 one when the image is Kild's own. Off: the pull or the start fails instead."),
 	config.GroupOf("images"), config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment))
 
 // ImagePlatforms is what an image has builds for.
@@ -84,7 +85,9 @@ func (s *Server) registerImagePlatforms() {
 			out := ImagePlatforms{Ref: in.Ref, Platforms: []string{}}
 			p, err := s.imagePlatforms(ctx, in.Ref, in.Architecture)
 			if err != nil {
-				out.Reason = registry.UnknownWhy(err)
+				if out.Reason = registry.UnknownWhy(err); errors.Is(err, errNoRegistry) {
+					out.Reason = "Kild asks through its own registry, and that is off: set registry.enabled to true and restart Kild"
+				}
 				return &struct{ Body ImagePlatforms }{out}, nil
 			}
 			out.Known, out.Digest, out.Platforms = true, p.Digest, p.Platforms
@@ -126,9 +129,10 @@ func (s *Server) registerImagePlatforms() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}, {Scope: config.ScopeEnvironment, ID: e.ID}}
 			return &struct{ Body EnvironmentImages }{EnvironmentImages{
-				Warn:         setImageWarn.Get(s.cfg, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: e.ProjectID}, {Scope: config.ScopeEnvironment, ID: e.ID}}),
-				Architecture: s.deploy.Architecture(&domain.Resource{}, e.ProjectID, e.ID), Architectures: s.architectures(ctx),
+				Warn:         setImageWarn.Get(s.cfg, chain),
+				Architecture: s.deploy.Architecture(&domain.Resource{}, e.ProjectID, e.ID), Architectures: s.architectures(ctx, chain, doc),
 				Warnings: s.imageWarnings(ctx, s.imagePlatforms, e.ProjectID, e.ID, doc, nil),
 			}}, nil
 		})
@@ -225,13 +229,13 @@ func (s *Server) imageWarning(ctx context.Context, look platformLookup, image, a
 		w.Message += "Use an image that has one"
 	}
 	var on []string
-	for _, a := range []string{"amd64", "arm64", "riscv64"} {
+	for _, a := range allArchs {
 		if p.Has(a) {
 			on = append(on, archTitle(a))
 		}
 	}
 	if len(on) > 0 {
-		w.Message += ", or run this service on " + strings.Join(on, " or ")
+		w.Message += ", or run it on " + strings.Join(on, " or ")
 	}
 	w.Message += "."
 	return w
@@ -246,26 +250,34 @@ func imageOfSpec(r *domain.Resource) string {
 	return strings.TrimSpace(sp.Source.Image)
 }
 
-// architectures says how a service of each architecture would run on the machines there are.
-func (s *Server) architectures(ctx context.Context) []ArchitectureChoice {
-	native := map[string][]string{runtime.GOARCH: {"the server"}}
-	if s.fleet != nil && s.fleet.On() {
+var allArchs = []string{"amd64", "arm64", "riscv64"}
+
+// native names the machines that run each architecture without emulation, also while they are away or take no new
+// work. Nodes count only while services may be placed on them (flags.placement).
+func (s *Server) native() map[string][]string {
+	out := map[string][]string{runtime.GOARCH: {"the server"}}
+	if s.fleet != nil && s.fleet.Exists() {
 		for _, n := range s.fleet.List() {
-			if n.ID != placement.Server && n.Out == "" && n.Arch != "" {
-				native[n.Arch] = append(native[n.Arch], n.Name)
+			if n.ID != placement.Server && n.Arch != "" {
+				out[n.Arch] = append(out[n.Arch], n.Name)
 			}
 		}
 	}
-	emulated := s.deploy.Emulates(ctx)
+	return out
+}
+
+// architectures says how a service of doc would run with each architecture on the machines there are.
+func (s *Server) architectures(ctx context.Context, chain config.Chain, doc *domain.Document) []ArchitectureChoice {
+	native, emulated := s.native(), s.deploy.Emulates(ctx, chain, doc, "")
 	out := []ArchitectureChoice{}
-	for _, a := range []string{"amd64", "arm64", "riscv64"} {
+	for _, a := range allArchs {
 		c := ArchitectureChoice{Architecture: a, Runs: "native", Detail: "Runs natively on " + strings.Join(native[a], ", ") + "."}
 		switch {
 		case len(native[a]) > 0:
 		case slices.Contains(emulated, a):
 			c.Runs, c.Detail = "emulated", "Runs under emulation (QEMU) on the server, several times slower."
 		default:
-			c.Runs, c.Detail = "none", "No machine here runs it. Add a node with "+archTitle(a)+", or turn on Allow emulation in the container backend's settings."
+			c.Runs, c.Detail = "none", "Needs a node with "+archTitle(a)+", or emulation (Settings › Components)." // the picker shows about 65 characters
 		}
 		out = append(out, c)
 	}
@@ -285,21 +297,27 @@ func (s *Server) templateUnavailable(ctx context.Context) func(*templates.Templa
 	if !setImageWarn.Get(s.cfg, config.Instance) {
 		return func(*templates.Template) string { return "" }
 	}
-	var here, titles []string
-	for _, a := range s.architectures(ctx) {
-		if a.Runs != "none" {
-			here, titles = append(here, a.Architecture), append(titles, archTitle(a.Architecture))
-		}
-	}
+	native := s.native()
+	here := sync.OnceValue(func() []string {
+		emulated := s.deploy.Emulates(ctx, config.Instance, nil, "")
+		return slices.DeleteFunc(slices.Clone(allArchs), func(a string) bool { return len(native[a]) == 0 && !slices.Contains(emulated, a) })
+	})
 	return func(t *templates.Template) string {
 		if t == nil {
 			return ""
 		}
-		image, builds := t.Unbuilt(bundledPlatforms(), here)
+		// The container backend, which may be slow to answer, is asked only for a template that no machine runs natively.
+		if image, _ := t.Unbuilt(bundledPlatforms(), slices.Collect(maps.Keys(native))); image == "" {
+			return ""
+		}
+		image, builds := t.Unbuilt(bundledPlatforms(), here())
 		if image == "" {
 			return ""
 		}
-		var others []string
+		var titles, others []string
+		for _, a := range here() {
+			titles = append(titles, archTitle(a))
+		}
 		for _, a := range builds {
 			others = append(others, archTitle(a))
 		}
@@ -317,21 +335,24 @@ func lastIf(a, b bool) int {
 	return -1
 }
 
-// cannotRun is imageWarning for what refuses instead of warning: nil too where the warnings are off, and
-// where the server runs another of the image's builds under emulation.
-func (s *Server) cannotRun(ctx context.Context, chain config.Chain, image, arch string) *ImageWarning {
+// cannotRun is imageWarning for what refuses instead of warning: nil too where the warnings are off, and for
+// a lone image that backend ("": doc's own) runs under emulation: a pull takes that one, but from an index only arch.
+func (s *Server) cannotRun(ctx context.Context, chain config.Chain, doc *domain.Document, backend, image, arch string) *ImageWarning {
 	if !setImageWarn.Get(s.cfg, chain) {
 		return nil
 	}
 	w := s.imageWarning(ctx, s.imagePlatforms, image, arch)
-	if w == nil || slices.ContainsFunc(s.deploy.Emulates(ctx), func(a string) bool { return slices.Contains(w.Platforms, "linux/"+a) }) {
+	if w == nil {
+		return nil
+	}
+	if p, err := s.knownPlatforms(ctx, image, arch); err == nil && p.Lone && slices.ContainsFunc(s.deploy.Emulates(ctx, chain, doc, backend), p.Has) {
 		return nil
 	}
 	return w
 }
 
 // Runs refuses an update to an image without a build for the service's architecture.
-func (h updateHost) Runs(ctx context.Context, sv autoupdate.Service, image string) error {
+func (h updateHost) Runs(ctx context.Context, sv autoupdate.Service, image, running string) error {
 	rev, err := h.s.st.GetRevision(ctx, sv.EnvironmentID, 0)
 	if err != nil || rev.Document == nil {
 		return nil // nobody knows: the deploy says it
@@ -341,28 +362,44 @@ func (h updateHost) Runs(ctx context.Context, sv autoupdate.Service, image strin
 		return nil
 	}
 	chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: sv.ProjectID}, {Scope: config.ScopeEnvironment, ID: sv.EnvironmentID}}
-	w := h.s.cannotRun(ctx, chain, image, h.s.deploy.Architecture(r, sv.ProjectID, sv.EnvironmentID))
+	arch := h.s.deploy.Architecture(r, sv.ProjectID, sv.EnvironmentID)
+	w := h.s.cannotRun(ctx, chain, rev.Document, "", image, arch)
 	if w == nil {
 		return nil
+	}
+	// What runs now names the wrong CPU too: it was built on another machine without saying for which. A pull takes a
+	// lone image whatever it names, so the next one runs as well. From an index the pull would find nothing.
+	if p, err := h.s.knownPlatforms(ctx, image, arch); err == nil && p.Lone {
+		if old, err := h.s.imagePlatforms(ctx, running, arch); err == nil && old.Lone && !old.Has(arch) {
+			return nil
+		}
 	}
 	tag, _, _ := strings.Cut(image, "@")
 	return errors.New(strings.ReplaceAll(w.Message, image, tag) + " The running version stays until it has one")
 }
 
+// kildImages are Kild's own: what sandboxes and coding tasks start from by default. They exist for x86-64 only so far.
+const kildImages = "cr.hf.co/lu2000luk/"
+
 // sandboxRuns refuses a sandbox whose image has no build for its machine.
-// x86-64 machines, for which everything is built, wait for no lookup.
 func (s *Server) sandboxRuns(ctx context.Context, chain config.Chain, backend, image string) error {
 	arch := runtime.GOARCH
 	if node, _, ok := deploy.ParseAgentID(backend); ok && node != "" {
 		arch = s.nodes.Arch(node)
 	}
-	if arch == "" || arch == "amd64" {
+	return s.sandboxRunsOn(ctx, chain, backend, image, arch)
+}
+
+// sandboxRunsOn asks nobody about x86-64 and ARM64, which nearly every image is built for, so no sandbox waits for a
+// registry there: the pull says it. Only Kild's own images are looked up on ARM64.
+func (s *Server) sandboxRunsOn(ctx context.Context, chain config.Chain, backend, image, arch string) error {
+	if arch != "riscv64" && !(arch == "arm64" && strings.HasPrefix(image, kildImages)) {
 		return nil
 	}
-	w := s.cannotRun(ctx, chain, image, arch)
+	w := s.cannotRun(ctx, chain, nil, backend, image, arch)
 	if w == nil {
 		return nil
 	}
 	return problem(http.StatusUnprocessableEntity, w.Code, "This image cannot run here",
-		"`"+image+"` has no "+archTitle(arch)+" build, and the sandbox's machine is "+archTitle(arch)+". Name another image, such as debian:trixie, or a node it has a build for. The default is sandbox.image. If it does run there, turn images.platforms.warn off.")
+		"`"+image+"` has no "+archTitle(arch)+" build, and the sandbox's machine is "+archTitle(arch)+". Name another image, such as debian:trixie, or a node that the image has a build for. Where no image is named, a setting has it: sandbox.image for sandboxes, devbox.default_image for dev boxes, coding.image for coding tasks. If the image does run there, turn the setting images.platforms.warn off.")
 }

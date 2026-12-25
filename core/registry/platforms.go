@@ -19,7 +19,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/containerd/platforms"
 	"github.com/distribution/reference"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/lu2000luk/kild/core/config"
@@ -44,10 +46,18 @@ var (
 type Platforms struct {
 	Digest    string
 	Platforms []string // "linux/amd64", sorted; never an attestation
+	Lone      bool     // one manifest without an index: a pull takes it whatever platform its config names
 }
 
-// Has reports whether there is a linux build for arch (a GOARCH).
-func (p Platforms) Has(arch string) bool { return slices.Contains(p.Platforms, "linux/"+arch) }
+// Has reports whether a pull for arch (a GOARCH) finds a linux build. It matches as containerd's does
+// (core/image), so a 32-bit build of the same family counts: linux/386 on amd64, linux/arm on arm64.
+func (p Platforms) Has(arch string) bool {
+	m := platforms.Only(ocispec.Platform{OS: "linux", Architecture: arch})
+	return slices.ContainsFunc(p.Platforms, func(s string) bool {
+		is, err := platforms.Parse(s)
+		return err == nil && m.Match(is)
+	})
+}
 
 type platformsEntry struct {
 	Platforms
@@ -87,12 +97,16 @@ func (c *platformCache) put(ref string, e platformsEntry, most int) {
 	c.m[ref] = e
 }
 
-var errNotAsked = errors.New("nobody has asked the registry yet")
+var (
+	errNotAsked    = errors.New("nobody has asked the registry yet")
+	errNoReference = errors.New("not an image reference")
+	errNoPlatform  = errors.New("it names no platform")
+)
 
-// KnownPlatforms is Platforms for callers that must not wait: only what is remembered.
+// KnownPlatforms is Platforms for callers that must not wait: only what is remembered, and not too old.
 func (r *Registry) KnownPlatforms(ref string) (Platforms, error) {
 	e, ok := r.platforms.get(ref)
-	if !ok {
+	if !ok || time.Since(e.at) >= setPlatformsTTL.Get(r.cfg, config.Instance) {
 		return Platforms{}, errNotAsked
 	}
 	return e.Platforms, e.err
@@ -104,7 +118,7 @@ func (r *Registry) KnownPlatforms(ref string) (Platforms, error) {
 // answer. An error means nobody knows.
 func (r *Registry) Platforms(ctx context.Context, ref, arch string) (Platforms, error) {
 	if _, err := reference.ParseNormalizedNamed(ref); err != nil { // also a reference with a ${{variable}} in it
-		return Platforms{}, fmt.Errorf("%q is not an image reference: %w", ref, err)
+		return Platforms{}, fmt.Errorf("%q: %w (%w)", ref, errNoReference, err)
 	}
 	now := time.Now()
 	old, ok := r.platforms.get(ref)
@@ -146,7 +160,7 @@ func (r *Registry) readPlatforms(ctx context.Context, ref string, old Platforms)
 		tag = dg
 	}
 	if !refHostRe.MatchString(up.Name) || !validName(repo) {
-		return Platforms{}, fmt.Errorf("%q is not an image reference", ref)
+		return Platforms{}, fmt.Errorf("%q: %w", ref, errNoReference)
 	}
 	if h := hostPort(up.URL); h == RefHost(r.cfg) || h == r.Addr() {
 		return Platforms{}, refusal(up.Name + " is Kild's own registry, which holds other projects' images")
@@ -179,11 +193,11 @@ func (r *Registry) readPlatforms(ctx context.Context, ref string, old Platforms)
 			return Platforms{}, fmt.Errorf("reading the config of %s: %w", ref, err)
 		}
 		if c.OS == "" || c.Architecture == "" { // a Helm chart or another artifact
-			return Platforms{}, fmt.Errorf("the config of %s names no platform", ref)
+			return Platforms{}, fmt.Errorf("the config of %s: %w", ref, errNoPlatform)
 		}
 		list = []string{c.OS + "/" + c.Architecture}
 	}
-	return Platforms{Digest: dg, Platforms: list}, nil
+	return Platforms{Digest: dg, Platforms: list, Lone: cfgDigest != ""}, nil
 }
 
 type platform struct {
@@ -204,13 +218,13 @@ func platformsOf(body []byte) (list []string, config string, err error) {
 	}
 	if len(m.Manifests) == 0 {
 		if m.Config == nil || m.Config.Digest == "" {
-			return nil, "", errors.New("it is neither an image index nor an image manifest")
+			return nil, "", fmt.Errorf("%w: it is neither an image index nor an image manifest", errNoPlatform)
 		}
 		return nil, m.Config.Digest, nil
 	}
 	for _, c := range m.Manifests {
 		if c.Platform == nil || c.Platform.OS == "" || c.Platform.Architecture == "" { // allowed by the spec: that build may be the wanted one
-			return nil, "", errors.New("its index does not say what one of its builds is for")
+			return nil, "", fmt.Errorf("%w for one of the builds in its index", errNoPlatform)
 		}
 		// BuildKit lists attestations as unknown/unknown (https://docs.docker.com/build/metadata/attestations/attestation-storage/).
 		if c.Platform.OS == "unknown" || c.Platform.Architecture == "unknown" {
@@ -219,7 +233,7 @@ func platformsOf(body []byte) (list []string, config string, err error) {
 		list = append(list, c.Platform.OS+"/"+c.Platform.Architecture)
 	}
 	if len(list) == 0 {
-		return nil, "", errors.New("its index names no platform")
+		return nil, "", errNoPlatform
 	}
 	slices.Sort(list)
 	return slices.Compact(list), "", nil
@@ -231,12 +245,16 @@ func UnknownWhy(err error) string {
 	var e *regErr
 	var no refusal
 	switch {
+	case errors.Is(err, errNoReference):
+		return "It is not the name of an image, such as postgres:17 or ghcr.io/owner/app:1.2"
+	case errors.Is(err, errNoPlatform):
+		return "The registry has it, but it does not say which CPU it is for. It may be a Helm chart or another artifact"
 	case errors.As(err, &no):
 		return "Kild asks no registry on a private address, and not its own: an admin can allow one by adding it to registry.mirror.upstreams"
 	case errors.Is(err, ErrNotFound):
 		return "The registry has no such image or tag"
 	case errors.Is(err, ErrLogin):
-		return "The registry asks for a login: add one to registry.mirror.logins"
+		return "The registry asks for a login, or has no such image: check the name, or add a login to registry.mirror.logins"
 	case errors.As(err, &e) && e.status == http.StatusTooManyRequests:
 		return "The registry's request limit is used up for now"
 	}

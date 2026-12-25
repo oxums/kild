@@ -23,7 +23,8 @@ type fakeHost struct {
 	notes     []string
 	tags      []string
 	gate      error
-	runs      error
+	runs      map[string]error // image: what it lacks
+	running   string           // what Runs was told that runs now
 	saves     int
 	backup    string
 	staged    []string
@@ -62,8 +63,11 @@ func (f *fakeHost) Tags(context.Context, string, int) ([]string, error) { return
 func (f *fakeHost) Labels(context.Context, string) (map[string]string, error) {
 	return map[string]string{"org.opencontainers.image.source": "https://github.com/acme/app"}, nil
 }
-func (f *fakeHost) Runs(context.Context, Service, string) error { return f.runs }
-func (f *fakeHost) Gate(context.Context, Service) error         { return f.gate }
+func (f *fakeHost) Runs(_ context.Context, _ Service, image, running string) error {
+	f.running = running
+	return f.runs[image]
+}
+func (f *fakeHost) Gate(context.Context, Service) error { return f.gate }
 func (f *fakeHost) Save(_ context.Context, _ Service, before string) ([]Saved, error) {
 	f.saves++
 	out := []Saved{{Kind: "snapshot", ID: "snap1", ResourceID: "vol", State: "done"}}
@@ -198,11 +202,15 @@ func TestNoBuildForThisCPU(t *testing.T) {
 	e, f := setup(t, ModeAuto)
 	ctx, now := context.Background(), time.Now()
 	e.Tick(ctx, now)
-	f.digest, f.runs = d2, errors.New("nginx:latest has no riscv64 build")
+	lacks := errors.New("nginx:latest has no riscv64 build")
+	f.digest, f.runs = d2, map[string]error{"nginx:latest@" + d2: lacks}
 	now = now.Add(7 * time.Hour)
 	e.Tick(ctx, now)
 	if st := e.Status("e", "r"); st.Status != StatusError || st.Latest != d1 || !strings.Contains(st.Error, "riscv64") || len(f.deploys) != 0 {
 		t.Fatalf("%+v, deploys %v", st, f.deploys)
+	}
+	if f.running != "nginx:latest@"+d1 {
+		t.Errorf("the host was told that %s runs", f.running)
 	}
 	f.runs = nil
 	e.Tick(ctx, now.Add(7*time.Hour))

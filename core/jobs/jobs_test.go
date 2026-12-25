@@ -97,6 +97,35 @@ func TestRunsRetriesAndFails(t *testing.T) {
 	}
 }
 
+// A server whose heartbeats come too late does not start its own running job a second time.
+func TestLateHeartbeatRunsOnce(t *testing.T) {
+	st, _ := setup(t)
+	cfg := config.NewResolver(nil, map[string]any{"jobs.poll.interval": 10, "jobs.lease.duration": 100, "jobs.lease.heartbeat": 3_600_000, "jobs.retry.base": 0, "jobs.retry.jitter": 0})
+	r := jobs.New(st, cfg)
+	var now, most, runs atomic.Int32
+	r.Handle("slow", func(context.Context, *domain.Job) error {
+		if n := now.Add(1); n > most.Load() {
+			most.Store(n)
+		}
+		defer now.Add(-1)
+		time.Sleep(500 * time.Millisecond)
+		if runs.Add(1) == 1 {
+			return errors.New("again") // the next attempt is claimed as usual
+		}
+		return nil
+	})
+	r.Start(ctx)
+	defer func() { _ = r.Stop(ctx) }()
+	j, err := jobs.Enqueue(ctx, st, cfg, "slow", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, st, j.ID, domain.JobSucceeded)
+	if most.Load() != 1 || runs.Load() != 2 {
+		t.Fatalf("%d ran at once and %d in all, want 1 and 2", most.Load(), runs.Load())
+	}
+}
+
 func TestScheduledJobWaits(t *testing.T) {
 	st, cfg := setup(t)
 	r := jobs.New(st, cfg)

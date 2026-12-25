@@ -151,6 +151,7 @@ type Runner struct {
 	handlers map[string]Handler
 	kinds    []string
 	started  bool
+	active   map[string]bool // jobs whose handler runs here
 
 	wake    chan struct{}
 	stop    chan struct{} // closed by Stop: claim no more
@@ -170,6 +171,7 @@ func New(st store.Store, cfg *config.Resolver) *Runner {
 		st: st, cfg: cfg, log: slog.Default().With("component", "jobs"),
 		owner:    host + "/" + domain.NewID("run"),
 		handlers: map[string]Handler{},
+		active:   map[string]bool{},
 		wake:     make(chan struct{}, 1),
 		stop:     make(chan struct{}),
 	}
@@ -269,6 +271,16 @@ func (r *Runner) claimLoop(base context.Context) {
 				r.log.Error("claim failed", "err", err)
 			}
 			for _, j := range jobs {
+				// Its heartbeats came too late (a disk that hung), but it still runs here, under
+				// the same owner: a second one beside it would go unnoticed. The claim renewed its lease.
+				r.mu.Lock()
+				runs := r.active[j.ID]
+				r.active[j.ID] = true
+				r.mu.Unlock()
+				if runs {
+					r.log.Warn("a running job's lease had run out and is renewed", "job", j.ID, "kind", j.Kind)
+					continue
+				}
 				r.slots <- struct{}{}
 				r.running.Add(1)
 				go r.run(base, j)
@@ -328,6 +340,9 @@ func (r *Runner) run(base context.Context, j *domain.Job) {
 	err := call(ctx, h, j)
 	cancel(nil)
 	<-hbDone
+	r.mu.Lock()
+	delete(r.active, j.ID) // before the result is recorded: from then on it may be claimed for its next attempt
+	r.mu.Unlock()
 
 	cause := context.Cause(ctx)
 	state, retryAt, msg := domain.JobSucceeded, time.Time{}, ""

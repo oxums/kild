@@ -104,7 +104,7 @@ A static site gets domains like a service: a generated one, your own (with autom
 
 ## Deployments and rollback
 
-The Deployments tab lists the deployments whose files Kild keeps: the newest `static.deployments.keep` (20). Right-click one for **Roll back to this**: it asks first, then the switch is instant. From a terminal:
+The Deployments tab lists the deployments whose files Kild keeps: the newest `static.deployments.keep` (20); a lower number [says first what it deletes](/guides/configuration/#keeping-less). Right-click one for **Roll back to this**: it asks first, then the switch is instant. From a terminal:
 
 ```sh
 kild rollback docs <deployment>   # the site, then a kept deployment

@@ -382,6 +382,50 @@ func NewResolver(store Store, file map[string]any) *Resolver {
 	return &Resolver{store: store, file: file, getenv: os.Getenv, cache: map[Ref]map[string]any{}}
 }
 
+// With is a resolver that answers as this one will once key has value at ref,
+// or, for nil, once its override there is gone. It is for looking at a change
+// before it is made: do not Set anything on it.
+func (r *Resolver) With(ref Ref, key string, value any) (*Resolver, error) {
+	w := whatIf{Store: r.store, ref: ref, key: key}
+	if value != nil {
+		d, ok := Lookup(key)
+		if !ok {
+			return nil, fmt.Errorf("unknown setting %q", key)
+		}
+		n, err := d.Normalize(value)
+		if err != nil {
+			return nil, err
+		}
+		w.value, _ = json.Marshal(n)
+	}
+	out := NewResolver(w, r.file)
+	out.getenv = r.getenv
+	out.workspaceOf.Store(r.workspaceOf.Load())
+	return out, nil
+}
+
+type whatIf struct {
+	Store
+	ref   Ref
+	key   string
+	value json.RawMessage // nil: no override
+}
+
+func (w whatIf) ListOverrides(refs []Ref) ([]Override, error) {
+	var out []Override
+	if w.Store != nil {
+		rows, err := w.Store.ListOverrides(refs)
+		if err != nil {
+			return nil, err
+		}
+		out = slices.DeleteFunc(rows, func(o Override) bool { return o.Ref == w.ref && o.Key == w.key })
+	}
+	if w.value != nil && slices.Contains(refs, w.ref) {
+		out = append(out, Override{Ref: w.ref, Key: w.key, Value: w.value})
+	}
+	return out, nil
+}
+
 // WorkspacesFrom tells the resolver how to find a project's workspace. Without
 // it, a chain that names only a project ignores what its workspace has set.
 func (r *Resolver) WorkspacesFrom(f func(projectID string) (string, error)) { r.workspaceOf.Store(&f) }

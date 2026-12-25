@@ -263,7 +263,7 @@ func (s *Service) insertWith(ctx context.Context, project string, rs []*Record, 
 			return fmt.Errorf("seal a recording with the project's key: %w", err)
 		}
 	}
-	keep := map[string]int{}
+	keep, wrote := map[string]int{}, map[string]int{}
 	return s.o.DB.Write(ctx, project, File, func(tx *sql.Tx) error {
 		for i, r := range rs {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO requests (id, at, keep_until, env, service, source, replay_of, method, path, content_type, status, duration_ms,
@@ -274,11 +274,14 @@ func (s *Service) insertWith(ctx context.Context, project string, rs []*Record, 
 			}
 			if r.KeepCount > 0 {
 				keep[r.Source] = r.KeepCount
+				wrote[r.Source]++
 			}
 		}
-		for src, n := range keep { // retention by count, on insert
-			if _, err := tx.ExecContext(ctx, `DELETE FROM requests WHERE source = ? AND id < (SELECT id FROM requests WHERE source = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`,
-				src, src, n-1); err != nil {
+		// Retention by count, on insert: one goes for each that came. After a lower
+		// number the rest stays until its age, or until somebody agrees (Less).
+		for src, n := range keep {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM requests WHERE id IN (SELECT id FROM requests WHERE source = ? AND id < (SELECT id FROM requests WHERE source = ? ORDER BY id DESC LIMIT 1 OFFSET ?) ORDER BY id LIMIT ?)`,
+				src, src, n-1, wrote[src]); err != nil {
 				return err
 			}
 		}

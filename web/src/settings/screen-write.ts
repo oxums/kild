@@ -3,6 +3,7 @@
 // at the instance or a project/environment scope when the Settings screen
 // edits there (settings/links.ts targetOf).
 import { api, ApiError } from "@/api/api";
+import { confirmDeletes } from "@/ui/confirm-deletes";
 import { toast } from "@/ui/toast";
 import { targetOf, type ScopeRef } from "./links";
 import { putResolved, resolvedSetting, settingDef } from "./store";
@@ -38,7 +39,11 @@ export async function writeSetting(key: string, value: unknown, prev = resolvedS
   const hidden = shadowed(key, ref, prev);
   previewSetting(key, value, ref);
   try {
-    const r = await api.setSetting(key, value, ref, confirmed);
+    const r = await confirmDeletes((yes) => api.setSetting(key, value, ref, confirmed || yes));
+    if (!r) {
+      restore(key, prev);
+      return false;
+    }
     if (!hidden) putResolved(r);
     return true;
   } catch (e) {
@@ -53,7 +58,11 @@ export async function resetSetting(key: string, ref: ScopeRef = mine(key)): Prom
   const hidden = shadowed(key, ref, prev);
   if (!hidden) putResolved({ key, source: "default" });
   try {
-    const r = await api.resetSetting(key, ref);
+    const r = await confirmDeletes((yes) => api.resetSetting(key, ref, yes));
+    if (!r) {
+      restore(key, prev);
+      return false;
+    }
     if (!hidden) putResolved(r);
     return true;
   } catch (e) {

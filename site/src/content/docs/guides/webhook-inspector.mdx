@@ -32,7 +32,7 @@ On n/traefik and n/envoy the fall-through is not there yet: while Kild is down, 
 
 WebSocket upgrades and streamed request bodies (gRPC, ndjson) pass through unrecorded. A server-sent events answer is recorded without its body.
 
-Recordings are kept per rule (`keepCount`, `keepAge`) or by `inspector.keep.count` (500) and `inspector.keep.age` (7 days). A preview environment copies the rules and none of the recordings.
+Recordings are kept per rule (`keepCount`, `keepAge`) or by `inspector.keep.count` (500) and `inspector.keep.age` (7 days). A lower number [says first what it deletes](/guides/configuration/#keeping-less); one that comes with a deployment leaves the requests over it until they reach their age. A preview environment copies the rules and none of the recordings.
 
 ## Read a recording
 

@@ -96,6 +96,7 @@ type cluster struct {
 }
 
 type world struct {
+	needs  string // what keepsSQL answers
 	t      *testing.T
 	mu     sync.Mutex
 	st     store.Store
@@ -514,6 +515,8 @@ func (w *world) SQL(_ context.Context, _, member, sql string) (string, error) {
 		d.Role = ""
 	case strings.Contains(sql, "pg_last_wal_receive_lsn"):
 		return fmt.Sprintf("%X/%X", d.lsn()>>32, d.lsn()&0xffffffff), nil
+	case sql == keepsSQL:
+		return w.needs, nil
 	case sql == "SELECT 1;", strings.Contains(sql, "CHECKPOINT"), strings.Contains(sql, "progress_basebackup"):
 	default:
 		w.t.Errorf("unknown SQL: %s", sql)

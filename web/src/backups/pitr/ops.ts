@@ -4,6 +4,7 @@ import { actionItem } from "@/actions/registry";
 import { ApiError } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
 import { confirm } from "@/ui/confirm";
+import { confirmDeletes } from "@/ui/confirm-deletes";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import type { Moment, Subject } from "../logic";
@@ -21,12 +22,13 @@ type Track = (request: Promise<unknown>) => unknown;
 
 /** Turns the archive on or off, or changes it. False when the person said no; throws what the server refused. track gets each request, not the time a question is open. */
 export async function savePitr(s: Subject, input: PitrInput, track?: Track): Promise<boolean> {
-  const put = (b: PitrInput) => {
-    const p = pitrApi.put(s.envId, s.resourceId, b);
-    track?.(p);
-    return p;
-  };
-  let v: PitrStatus;
+  const put = (b: PitrInput) =>
+    confirmDeletes((yes) => {
+      const p = pitrApi.put(s.envId, s.resourceId, yes ? { ...b, confirmDelete: true } : b);
+      track?.(p);
+      return p;
+    });
+  let v: PitrStatus | null;
   try {
     v = await put(input);
   } catch (err) {
@@ -34,8 +36,10 @@ export async function savePitr(s: Subject, input: PitrInput, track?: Track): Pro
     if (!(await confirm({ title: err.message, body: err.detail, confirmLabel: "Turn on anyway" }))) return false;
     v = await put({ ...input, confirm: "yes" });
   }
+  if (!v) return false;
+  const now = v;
   // The answer to a change is not measured: keep the estimate that was.
-  queryClient.setQueryData<PitrStatus>(pk.status(s.envId, s.resourceId), (old) => ({ ...v, estimate: v.estimate ?? old?.estimate ?? null }));
+  queryClient.setQueryData<PitrStatus>(pk.status(s.envId, s.resourceId), (old) => ({ ...now, estimate: now.estimate ?? old?.estimate ?? null }));
   void queryClient.invalidateQueries({ queryKey: pk.timeline(s.envId, s.resourceId) });
   return true;
 }

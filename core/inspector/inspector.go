@@ -121,7 +121,7 @@ var (
 // CaptureRule is one capture rule of a service (spec.config.capture).
 type CaptureRule struct {
 	Path      string `json:"path" doc:"The path to record: /stripe (exactly), /hooks/* (everything under it) or a glob such as /hooks/*/events."`
-	KeepCount int    `json:"keepCount,omitempty" doc:"Recordings kept; 0: inspector.keep.count."`
+	KeepCount int    `json:"keepCount,omitempty" doc:"Recordings kept; 0: inspector.keep.count. After a lower number, those over it stay until they reach their age."`
 	KeepAge   int64  `json:"keepAge,omitempty" doc:"Milliseconds a recording is kept; 0: inspector.keep.age."`
 }
 

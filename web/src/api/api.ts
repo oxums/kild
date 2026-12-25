@@ -300,7 +300,7 @@ export interface KildApi {
   settings(opts?: { all?: boolean; workspaceId?: string; projectId?: string; environmentId?: string }): Promise<{ defs: SettingDef[]; values: ResolvedSetting[] }>;
   /** At ref (default: you). confirm: the user confirmed a dangerous setting. */
   setSetting(key: string, value: unknown, ref?: { scope: SettingScope; id?: string }, confirm?: boolean): Promise<ResolvedSetting>;
-  resetSetting(key: string, ref?: { scope: SettingScope; id?: string }): Promise<ResolvedSetting>;
+  resetSetting(key: string, ref?: { scope: SettingScope; id?: string }, confirm?: boolean): Promise<ResolvedSetting>;
 }
 
 /** Thrown by KildApi implementations; carries an RFC 9457 problem. */

@@ -306,30 +306,39 @@ func (s *Service) Prune(ctx context.Context, envID, resID string) error {
 }
 
 func (s *Service) pruneDumps(ctx context.Context, envID, resID string) error {
-	var all []*store.Backup
 	var errs []error // one destination that fails does not hold up the others
-	for after := ""; ; {
-		page, err := s.st.ListBackups(ctx, store.BackupFilter{EnvironmentID: envID, ResourceID: resID, States: prunedStates}, store.Page{After: after, Limit: 500})
-		if err != nil {
-			return err
-		}
-		for _, b := range notBase(page.Items) {
-			switch {
-			case b.State == store.BackupSucceeded:
-				all = append(all, b)
-			case removing(b): // also of a resource that is deleted
-				errs = append(errs, s.Delete(ctx, b))
-			}
-		}
-		if page.Next == "" {
-			break
-		}
-		after = page.Next
+	all, err := s.dumps(ctx, envID, resID, func(b *store.Backup) { errs = append(errs, s.Delete(ctx, b)) })
+	if err != nil {
+		return err
 	}
 	if len(all) > 0 {
 		errs = append(errs, s.applyRetention(ctx, envID, resID, all))
 	}
 	return errors.Join(errs...)
+}
+
+// dumps are a resource's succeeded backups that retention decides on. half gets
+// those whose deletion was cut short, also of a resource that is deleted.
+func (s *Service) dumps(ctx context.Context, envID, resID string, half func(b *store.Backup)) ([]*store.Backup, error) {
+	var all []*store.Backup
+	for after := ""; ; {
+		page, err := s.st.ListBackups(ctx, store.BackupFilter{EnvironmentID: envID, ResourceID: resID, States: prunedStates}, store.Page{After: after, Limit: 500})
+		if err != nil {
+			return nil, err
+		}
+		for _, b := range notBase(page.Items) {
+			switch {
+			case b.State == store.BackupSucceeded:
+				all = append(all, b)
+			case half != nil && removing(b):
+				half(b)
+			}
+		}
+		if page.Next == "" {
+			return all, nil
+		}
+		after = page.Next
+	}
 }
 
 // applyRetention writes down why each of a resource's succeeded dumps stays, and deletes the rest.
@@ -360,34 +369,11 @@ func (s *Service) applyRetention(ctx context.Context, envID, resID string, all [
 	if err != nil {
 		return err
 	}
-	p := s.Effective(set, r, specOf(r).Source.Image, stored, false)
-	ret := Retention(p.Retention)
-	loc, err := Location(p.Timezone)
-	if err != nil {
-		loc = time.Local
-	}
-	ids := make([]string, len(all))
-	for i, b := range all {
-		ids[i] = b.ID
-	}
-	used, err := OpenRestores(ctx, s.st, ids, openRestoreStates)
+	ret, tz := retentionOf(s.cfg, set, stored)
+	tiers, remove, err := s.sortOut(ctx, all, Retention(ret), tz)
 	if err != nil {
 		return err
 	}
-	now := time.Now()
-	var items []RetentionItem
-	for _, b := range all {
-		at := b.CreatedAt
-		if b.FinishedAt != nil {
-			at = *b.FinishedAt
-		}
-		// One from the future was made while the clock was ahead. It stays, and
-		// counts for nothing: every new backup would look older, and go at once.
-		if !at.After(now) {
-			items = append(items, RetentionItem{ID: b.ID, Time: at, Protected: b.Pinned || used[b.ID]})
-		}
-	}
-	tiers, remove := ApplyRetention(ret, items, loc)
 	var errs []error
 	for _, b := range all {
 		if slices.Contains(remove, b.ID) {
@@ -406,4 +392,35 @@ func (s *Service) applyRetention(ctx context.Context, envID, resID string, all [
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sortOut decides which of a resource's succeeded dumps a retention keeps, and why.
+func (s *Service) sortOut(ctx context.Context, all []*store.Backup, ret Retention, tz string) (tiers map[string][]string, remove []string, err error) {
+	loc, err := Location(tz)
+	if err != nil {
+		loc = time.Local
+	}
+	ids := make([]string, len(all))
+	for i, b := range all {
+		ids[i] = b.ID
+	}
+	used, err := OpenRestores(ctx, s.st, ids, openRestoreStates)
+	if err != nil {
+		return nil, nil, err
+	}
+	now := time.Now()
+	var items []RetentionItem
+	for _, b := range all {
+		at := b.CreatedAt
+		if b.FinishedAt != nil {
+			at = *b.FinishedAt
+		}
+		// One from the future was made while the clock was ahead. It stays, and
+		// counts for nothing: every new backup would look older, and go at once.
+		if !at.After(now) {
+			items = append(items, RetentionItem{ID: b.ID, Time: at, Protected: b.Pinned || used[b.ID]})
+		}
+	}
+	tiers, remove = ApplyRetention(ret, items, loc)
+	return tiers, remove, nil
 }

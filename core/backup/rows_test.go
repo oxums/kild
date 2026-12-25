@@ -826,3 +826,47 @@ func TestTicksGoOn(t *testing.T) {
 		}
 	}
 }
+
+// A lower number says first what it deletes, and it is what retention then deletes.
+func TestLessRetention(t *testing.T) {
+	r := newRig(t)
+	for _, k := range []string{setKeepHourly.Key, setKeepDaily.Key, setKeepWeekly.Key, setKeepMonthly.Key} {
+		must(t, r.svc.cfg.Set(config.Instance[0], k, 0, ""))
+	}
+	must(t, r.svc.cfg.Set(config.Instance[0], setKeepLast.Key, 0, "")) // everything
+	ids := r.old(8)
+	less := func(key string, v any) int {
+		t.Helper()
+		now, err := r.svc.cfg.With(config.Instance[0], key, v)
+		must(t, err)
+		ls, err := r.svc.Less(r.ctx, now)
+		must(t, err)
+		n := 0
+		for _, l := range ls {
+			n += l.Count
+			if l.Env != r.prod.ID || l.Resource != r.dbID || time.Since(l.Oldest) < 7*24*time.Hour {
+				t.Fatalf("%+v", l)
+			}
+		}
+		return n
+	}
+	// From everything to anything is less; so is a first rule.
+	if a, b, c := less(setKeepLast.Key, 5), less(setKeepLast.Key, nil), less(setKeepLast.Key, 8); a != 3 || b != 5 || c != 0 {
+		t.Fatalf("%d, %d, %d go, want 3, 5, 0", a, b, c)
+	}
+	p := &store.BackupPolicy{EnvironmentID: r.prod.ID, ResourceID: r.dbID, Enabled: true, Schedule: "@daily", Method: "auto", Retention: store.BackupRetention{KeepLast: 6}}
+	if l, err := r.svc.LessPolicy(r.ctx, r.prod.ID, r.dbID, p); err != nil || l.Count != 2 {
+		t.Fatalf("%+v %v", l, err)
+	}
+	if n := r.left(ids); n != 8 {
+		t.Fatalf("asking deleted %d", 8-n)
+	}
+	must(t, r.st.PutBackupPolicy(r.ctx, p))
+	if n := less(setKeepLast.Key, 1); n != 0 {
+		t.Fatalf("%d go, and the database has a policy of its own", n)
+	}
+	must(t, r.svc.Prune(r.ctx, r.prod.ID, r.dbID))
+	if n := r.left(ids); n != 6 {
+		t.Fatalf("%d are left, want the 6 it said", n)
+	}
+}

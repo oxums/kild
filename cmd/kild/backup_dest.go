@@ -590,8 +590,14 @@ resource on inherited defaults gets its own policy from then on; reset goes back
 				return &cliError{What: "Nothing to change", Why: "No setting was given.", Fix: "Pass the settings to change, e.g.:", Cmd: `kild backup policy set --schedule "0 3 * * *" --keep-last 7`, Code: "usage"}
 			}
 			var p apiPolicy
-			raw, err := bdo(ctx, s.c, http.MethodPut, path, nil, m, &p)
-			if err != nil {
+			var raw json.RawMessage
+			if err := confirmDeletes(rerunLine(), func(yes bool) (err error) {
+				if yes {
+					m["confirmDelete"] = true
+				}
+				raw, err = bdo(ctx, s.c, http.MethodPut, path, nil, m, &p)
+				return err
+			}); err != nil {
 				return err
 			}
 			if flagJSON {
@@ -633,8 +639,11 @@ resource on inherited defaults gets its own policy from then on; reset goes back
 			}
 			ctx := cmd.Context()
 			var p apiPolicy
-			raw, err := bdo(ctx, s.c, http.MethodDelete, policyPath(s.env.ID, s.resID), nil, nil, &p)
-			if err != nil {
+			var raw json.RawMessage
+			if err := confirmDeletes(rerunLine(), func(yes bool) (err error) {
+				raw, err = bdo(ctx, s.c, http.MethodDelete, policyPath(s.env.ID, s.resID), url.Values{"confirm": {strconv.FormatBool(yes)}}, nil, &p)
+				return err
+			}); err != nil {
 				return err
 			}
 			if flagJSON {

@@ -55,7 +55,7 @@ kild backup pitr status db --watch                     # until it says "protecte
 kild backup pitr status                                # every Postgres database of the environment
 ```
 
-`kild backup pitr on` again changes the window or the destination.
+`kild backup pitr on` again changes the window or the destination. A shorter window says first [what it deletes](/guides/configuration/#keeping-less).
 
 **From the API:** `PUT /v1/environments/{envId}/resources/{resourceId}/pitr` with `{"enabled": true}`, and `windowMs` or `destinationId` if you like. `GET` on the same path shows the state. [All routes](/reference/api/backups/). The project file (`kild.ts` or YAML) can't turn it on.
 

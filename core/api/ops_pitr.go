@@ -119,6 +119,7 @@ func (s *Server) registerPITR() {
 			WindowMs      *int64 `json:"windowMs,omitempty" minimum:"0" maximum:"31622400000" doc:"How far back it can be restored. Left out: as it is now. 0: pitr.window. Moments older than a shorter window are deleted."`
 			DestinationID string `json:"destinationId,omitempty" doc:"Empty: the one in use, else the default destination. Another one starts a new archive there."`
 			Confirm       string `json:"confirm,omitempty" doc:"Only asked for (428) when the database has replication slots of its own: Kild's limit on the kept log applies to them too. Any text."`
+			ConfirmDelete bool   `json:"confirmDelete,omitempty" doc:"Required when a shorter window deletes moments that can be restored now: the answer says how much (428)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "put-pitr", Method: http.MethodPut, Path: "/v1/environments/{envId}/resources/{resourceId}/pitr", Tags: tags,
@@ -129,6 +130,12 @@ func (s *Server) registerPITR() {
 			e, err := env(ctx, authz.Edit, in.EnvID)
 			if err != nil {
 				return nil, s.fail(err)
+			}
+			if in.Body.Enabled && in.Body.WindowMs != nil && !in.Body.ConfirmDelete { // turning it off leaves the window as it is
+				l, err := s.pitr.LessWindow(ctx, in.EnvID, in.ResourceID, *in.Body.WindowMs)
+				if err := s.askDeletes(ctx, deletesFor(l), err, `"confirmDelete": true`); err != nil {
+					return nil, err
+				}
 			}
 			err = s.pitr.Set(ctx, in.EnvID, in.ResourceID, pitr.Change{Enabled: in.Body.Enabled, WindowMs: in.Body.WindowMs, DestinationID: in.Body.DestinationID, Accept: strings.TrimSpace(in.Body.Confirm) != ""})
 			var ask *pitr.AcceptError

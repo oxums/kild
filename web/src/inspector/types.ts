@@ -154,6 +154,7 @@ export interface CaptureURLInput {
   status?: number;
   keepCount?: number;
   keepAge?: number;
+  confirmDelete?: boolean;
 }
 
 export interface CaptureQuery {

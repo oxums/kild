@@ -368,7 +368,7 @@ func TestUploadInterrupted(t *testing.T) {
 	}
 
 	// An open upload keeps its blobs through a sweep, even ones past the grace period.
-	if _, err := st.Sweep(now.Add(30*time.Minute), time.Minute, 0, nil); err != nil || !st.Has(hashOf(a)) || !st.Has(hashOf(b)) {
+	if _, err := st.Sweep(now.Add(30*time.Minute), time.Minute, keepN(0), nil); err != nil || !st.Has(hashOf(a)) || !st.Has(hashOf(b)) {
 		t.Fatalf("an open upload's blob was swept (%v)", err)
 	}
 	// Expired: gone, and its blobs are swept after the grace period.
@@ -379,7 +379,7 @@ func TestUploadInterrupted(t *testing.T) {
 	if exists(uploadJSON) {
 		t.Fatal("expired upload file left")
 	}
-	if _, err := st.Sweep(now.Add(48*time.Hour), 24*time.Hour, 0, nil); err != nil {
+	if _, err := st.Sweep(now.Add(48*time.Hour), 24*time.Hour, keepN(0), nil); err != nil {
 		t.Fatal(err)
 	}
 	if st.Has(hashOf(a)) || st.Has(hashOf(b)) {
@@ -392,7 +392,7 @@ func TestUploadInterrupted(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Received(u2.ID, hashOf(c))
-	if _, err := st.Sweep(now.Add(2*time.Hour), 24*time.Hour, 0, nil); err != nil {
+	if _, err := st.Sweep(now.Add(2*time.Hour), 24*time.Hour, keepN(0), nil); err != nil {
 		t.Fatal(err)
 	}
 	if exists(filepath.Join(st.Root, "uploads", u2.ID+".json")) || exists(filepath.Join(st.Root, "uploads", u2.ID+".d")) {
@@ -536,7 +536,7 @@ func TestSweepGrace(t *testing.T) {
 	e := putFile(t, st, "/e", "E young")
 
 	alive := func(env, res string) bool { return env != "env2" }
-	res, err := st.Sweep(now, 24*time.Hour, 2, alive)
+	res, err := st.Sweep(now, 24*time.Hour, keepN(2), alive)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +557,7 @@ func TestSweepGrace(t *testing.T) {
 	if exists(filepath.Join(st.Root, "history", "env2", "gone")) || exists(filepath.Join(st.Root, "live", "env2", "gone")) {
 		t.Error("a deleted site's history or pointer is left")
 	}
-	if again, err := st.Sweep(now, 24*time.Hour, 2, alive); err != nil || again.Removed != 0 || again.SitesRemoved != 0 {
+	if again, err := st.Sweep(now, 24*time.Hour, keepN(2), alive); err != nil || again.Removed != 0 || again.SitesRemoved != 0 {
 		t.Errorf("second sweep %+v %v", again, err)
 	}
 }
@@ -644,5 +644,38 @@ func TestNewFileSetVariants(t *testing.T) {
 	}
 	if !bytes.Contains([]byte(set.Warnings[0].Text), []byte("static.dotfiles")) {
 		t.Fatalf("warning does not name the setting: %+v", set.Warnings[0])
+	}
+}
+
+func keepN(n int) func(env, res string) int { return func(string, string) int { return n } }
+
+// What a lower static.deployments.keep deletes is counted before it is saved:
+// not the live deployment, one in both lists once, and only files nothing else uses.
+func TestLess(t *testing.T) {
+	st := newStore(t)
+	o := FileSetOptions{}
+	for i, files := range []map[string]string{{"/a.txt": "only the first", "/s.txt": "shared"}, {"/b.txt": "only the second"}, {"/s.txt": "shared"}} {
+		fs, m := build(t, st, files, Site{}, o)
+		dep := fmt.Sprintf("d%d", i+1)
+		goLive(t, st, "env1", "web", dep, fs, m)
+		if err := st.Stage("env1", "web", Kept{Deployment: dep, FileSet: fs, Manifest: m, At: time.Unix(int64(i+1), 0)}, 9); err != nil {
+			t.Fatal(err)
+		}
+	}
+	now := time.Now()
+	n, size, _ := st.less("env1", "web", 3, 1, st.inUse(now, keepN(1)))
+	if n != 2 {
+		t.Fatalf("%d deployments go, want 2", n)
+	}
+	before, err := st.Sweep(now.Add(48*time.Hour), time.Hour, keepN(3), nil)
+	if err != nil || before.Removed != 0 {
+		t.Fatalf("something went without a change: %+v %v", before, err)
+	}
+	after, err := st.Sweep(now.Add(48*time.Hour), time.Hour, keepN(1), nil)
+	if err != nil || after.FreedBytes != size || size == 0 {
+		t.Fatalf("said %d bytes, and %+v went (%v)", size, after, err)
+	}
+	if n, size, _ := st.less("env1", "web", 1, 3, st.inUse(now, keepN(3))); n != 0 || size != 0 {
+		t.Fatalf("a higher number deletes %d, %d bytes", n, size)
 	}
 }

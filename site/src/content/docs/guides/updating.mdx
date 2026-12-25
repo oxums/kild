@@ -124,7 +124,8 @@ The updater refuses, and says how to proceed, when the release is older than wha
 Up to and including version 0.1.4, many settings did nothing when they were set on a **workspace**: Kild used the server's instead. That was so for `backup.*` and for most settings of deployments, functions, static sites, the request inspector, key-value stores and queues. They count now, as they do on a project or an environment. Look at them before you update if you ever changed one there (**Settings**, with the workspace selected):
 
 - **A shorter retention starts deleting at once.** When a workspace keeps fewer backups (`backup.retention.*`) than the server, the first retention pass after the update deletes the ones above that number. It runs within an hour. Raise the numbers first, or pin the backups you want to keep.
-- **Old deployments of static sites** (`static.deployments.keep`) and **recorded requests** (`inspector.keep.age`, `inspector.keep.count`) are deleted the same way when the workspace keeps fewer.
+- **Old deployments of static sites** (`static.deployments.keep`) are deleted the same way when the workspace keeps fewer.
+- **Recorded requests** over a lower `inspector.keep.count` stay until they reach their age. Set the number again to delete them now: Kild says how many go and asks.
 - **A longer retention keeps more** from now on, and takes more storage. Backups deleted earlier don't come back.
 - **`backup.enabled`, the schedule and the time zone** of the workspace count too, so scheduled backups may stop, start or run at another hour.
 

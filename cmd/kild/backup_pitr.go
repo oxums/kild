@@ -414,8 +414,15 @@ func pitrOn(cmd *cobra.Command, db string, o pitrOnOpts) error {
 			return err
 		}
 	}
-	put := func() (json.RawMessage, error) {
-		return bdo(ctx, s.c, http.MethodPut, pitrPath(s.env.ID, s.resID), nil, body, &st)
+	put := func() (raw json.RawMessage, err error) {
+		err = confirmDeletes(retry, func(yes bool) (err error) {
+			if yes {
+				body["confirmDelete"] = true
+			}
+			raw, err = bdo(ctx, s.c, http.MethodPut, pitrPath(s.env.ID, s.resID), nil, body, &st)
+			return err
+		})
+		return raw, err
 	}
 	raw, err := put()
 	var ce *cliError

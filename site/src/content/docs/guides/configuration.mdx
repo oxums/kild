@@ -147,12 +147,37 @@ curl -X DELETE -H "Authorization: Bearer $KILD_TOKEN" \
 |---|---|
 | `409 setting_locked` | The value is set in `instance.yaml` or a `KILD_*` variable. Change it there, or remove it there to manage it in the dashboard |
 | `422` | The value does not fit the setting's type or range. `GET /v1/config/schema` lists each setting's type, range and allowed scopes |
+| **This deletes what is kept today** | The new number keeps less than there is. The answer says what goes: see [Keeping less](#keeping-less). Send `"confirm": true` with the value, or `?confirm=true` when you remove an override |
 | Confirmation required | The setting is marked dangerous. Send `"confirm": true` in the body with the value |
 | `… cannot be set per <scope>` | The setting does not allow that scope. `GET /v1/config/schema` lists the scopes it allows |
 | `?id= names the <scope>` | Workspace, project and environment overrides need the scope's id: add `?id=prj_…` |
 | `403` | You may not override at that scope, for example the instance scope without being an admin |
 
 Every change is published live, so open dashboards update at once. See the [API reference](/reference/api/) for the full operations.
+
+## Keeping less
+
+Some settings say how much Kild keeps. A lower number deletes what is over it, so Kild works out what that is and asks before it saves, in the dashboard, in the terminal and in the API:
+
+```
+$ kild config set backup.retention.keep_last 3
+! This deletes 12 backups of db in shop / production (4.2 GiB, the oldest from 2026-03-03). That can't be undone.
+```
+
+Without a terminal the command stops there, and does it with `--yes`. This goes for:
+
+| Setting | What a lower number deletes | When |
+|---|---|---|
+| `backup.retention.*`, and a resource's own backup policy | Backups no rule keeps any more. Pinned ones stay | Within the hour |
+| `pitr.window`, and a database's own window | Base backups and their log: moments older than the window can't be restored | Within the hour |
+| `static.deployments.keep` | The files of older deployments, so they can't be rolled back to | Within the hour |
+| `inspector.keep.count`, and a capture URL's own number | The oldest stored requests | At once |
+| `pgha.max_retained` | Log that a replica still needs: it copies the whole database again | At the primary's next checkpoint |
+| `backup.instance.keep`, `update.backups.keep` | Older instance exports, older copies made before an update | With the next one |
+
+A shorter `inspector.keep.age` counts for new requests only. A capture rule can get a lower `keepCount` from a project file or a deployment, where nobody is asked: then the requests over it stay until they reach their age.
+
+Values from `instance.yaml` and `KILD_*` variables count without a question, from the next start on. Look at them before you lower one there.
 
 ## Secret settings
 

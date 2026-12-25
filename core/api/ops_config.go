@@ -12,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/inspector"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -89,7 +90,7 @@ func (s *Server) registerConfig() {
 		ID    string       `query:"id" doc:"The scope's id (workspace, project or environment). Not used for instance; defaults to you for user."`
 		Body  struct {
 			Value   json.RawMessage `json:"value"`
-			Confirm bool            `json:"confirm,omitempty" doc:"Required for settings marked dangerous."`
+			Confirm bool            `json:"confirm,omitempty" doc:"Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now: the answer says what (428)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "set-setting", Method: http.MethodPut, Path: "/v1/config/{scope}/{key}", Tags: tags,
@@ -108,29 +109,73 @@ func (s *Server) registerConfig() {
 			if lock := s.cfg.Resolve(in.Key, config.Instance).Locked; ref.Scope == config.ScopeInstance && lock != "" {
 				return nil, problem(http.StatusConflict, "setting_locked", "Set outside Kild", fmt.Sprintf("%s is set by %s; change it there.", in.Key, lock))
 			}
-			if err := s.cfg.Set(ref, in.Key, in.Body.Value, p.User.ID); err != nil {
+			if !in.Body.Confirm {
+				ls, err := s.settingDeletes(ctx, ref, in.Key, in.Body.Value)
+				if err := s.askDeletes(ctx, ls, err, `"confirm": true`); err != nil {
+					return nil, err
+				}
+			}
+			if err := s.changeSetting(ctx, ref, in.Key, in.Body.Value, p.User.ID); err != nil {
 				return nil, s.fail(err)
 			}
 			return &struct{ Body config.Resolved }{s.publishSetting(ctx, ref, in.Key)}, nil
 		})
 
 	type resetIn struct {
-		Scope config.Scope `path:"scope" enum:"instance,workspace,project,environment,user"`
-		Key   string       `path:"key"`
-		ID    string       `query:"id"`
+		Scope   config.Scope `path:"scope" enum:"instance,workspace,project,environment,user"`
+		Key     string       `path:"key"`
+		ID      string       `query:"id"`
+		Confirm bool         `query:"confirm" doc:"Required when the value that applies then keeps less, and so deletes some of what is kept now: the answer says what (428)."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "reset-setting", Method: http.MethodDelete, Path: "/v1/config/{scope}/{key}", Tags: tags,
 		Summary: "Remove an override", Description: "Returns the value now in effect (inherited from the next layer)."},
 		func(ctx context.Context, in *resetIn) (*struct{ Body config.Resolved }, error) {
-			_, ref, _, err := s.settingTarget(ctx, in.Scope, in.Key, in.ID)
+			p, ref, _, err := s.settingTarget(ctx, in.Scope, in.Key, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if err := s.cfg.Reset(ref, in.Key); err != nil {
+			if !in.Confirm {
+				ls, err := s.settingDeletes(ctx, ref, in.Key, nil)
+				if err := s.askDeletes(ctx, ls, err, "?confirm=true"); err != nil {
+					return nil, err
+				}
+			}
+			if err := s.changeSetting(ctx, ref, in.Key, nil, p.User.ID); err != nil {
 				return nil, s.fail(err)
 			}
 			return &struct{ Body config.Resolved }{s.publishSetting(ctx, ref, in.Key)}, nil
 		})
+}
+
+// changeSetting saves a value, or for nil takes the override away. Stored
+// requests over a lower number go at once: that was agreed to, and nothing else
+// deletes them (inspector.Less).
+func (s *Server) changeSetting(ctx context.Context, ref config.Ref, key string, value any, by string) error {
+	var was *config.Resolver
+	if key == inspector.SetKeepCount.Key && s.insp != nil {
+		v := s.cfg.Resolve(key, config.Chain{ref})
+		var old any // nil: there was no override
+		if v.Source == config.FromOverride && v.Ref != nil && *v.Ref == ref {
+			old = v.Value
+		}
+		var err error
+		if was, err = s.cfg.With(ref, key, old); err != nil {
+			return err
+		}
+	}
+	var err error
+	if value == nil {
+		err = s.cfg.Reset(ref, key)
+	} else {
+		err = s.cfg.Set(ref, key, value, by)
+	}
+	if err != nil || was == nil {
+		return err
+	}
+	if _, err := s.insp.Less(ctx, s.cfg, was, true); err != nil {
+		s.log.Warn("stored requests over the new number stay until they reach their age", "err", err)
+	}
+	return nil
 }
 
 // settingTarget checks that the caller may override key at scope.

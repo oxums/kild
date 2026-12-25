@@ -392,7 +392,7 @@ export function createHttpApi(base = ""): KildApi {
     },
     setSetting: async (key, value, ref = { scope: "user" }, confirm) =>
       (await sdk.setSetting({ ...o, path: { scope: ref.scope, key }, query: ref.id ? { id: ref.id } : undefined, body: { value, confirm: confirm || undefined } })).data as ResolvedSetting,
-    resetSetting: async (key, ref = { scope: "user" }) => (await sdk.resetSetting({ ...o, path: { scope: ref.scope, key }, query: ref.id ? { id: ref.id } : undefined })).data as ResolvedSetting,
+    resetSetting: async (key, ref = { scope: "user" }, confirm) => (await sdk.resetSetting({ ...o, path: { scope: ref.scope, key }, query: { id: ref.id || undefined, confirm: confirm || undefined } })).data as ResolvedSetting,
   };
 }
 

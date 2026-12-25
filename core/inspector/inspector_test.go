@@ -835,3 +835,43 @@ func TestValidateRules(t *testing.T) {
 		t.Fatalf("%d: %v", len(errs), errs)
 	}
 }
+
+// A lower number of recordings deletes only what somebody was told: one that
+// comes from a project file leaves the others until they reach their age.
+func TestLowerCount(t *testing.T) {
+	r := newRig(t, nil)
+	r.run()
+	url, _ := r.service(echo)
+	for i := range 5 {
+		post(t, fmt.Sprintf("%s/hooks/%d", url, i), strings.NewReader("{}"))
+		r.wait(ListQuery{Service: r.svc, Search: fmt.Sprintf("/hooks/%d", i)}, 1)
+	}
+	count := func() int {
+		p, err := r.s.List(r.ctx, r.pid, r.env, ListQuery{Service: r.svc})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(p.Items)
+	}
+	ref := config.Ref{Scope: config.ScopeProject, ID: r.pid}
+	now, err := r.cfg.With(ref, SetKeepCount.Key, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls, err := r.s.Less(r.ctx, now, r.cfg, false)
+	if err != nil || len(ls) != 1 || ls[0].Count != 3 || ls[0].Resource != r.svc || ls[0].Bytes == 0 || count() != 5 {
+		t.Fatalf("%+v %v, %d are left", ls, err, count())
+	}
+	was, _ := r.cfg.With(ref, SetKeepCount.Key, nil)
+	if err := r.cfg.Set(ref, SetKeepCount.Key, 2, ""); err != nil {
+		t.Fatal(err)
+	}
+	post(t, url+"/hooks/more", strings.NewReader("{}")) // nobody was asked yet: one comes, one goes
+	r.wait(ListQuery{Service: r.svc, Search: "/hooks/more"}, 1)
+	if n := count(); n != 5 {
+		t.Fatalf("%d are left, want 5", n)
+	}
+	if _, err := r.s.Less(r.ctx, r.cfg, was, true); err != nil || count() != 2 {
+		t.Fatalf("%d are left (%v), want 2", count(), err)
+	}
+}

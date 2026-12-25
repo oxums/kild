@@ -19,6 +19,7 @@ import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
+import { confirmDeletes } from "@/ui/confirm-deletes";
 import { toast } from "@/ui/toast";
 import { backups } from "./api";
 import { explainSchedule, METHOD_LABEL, nextRunsIn, problemOf, retentionReach, retentionSummary, until, zoneOr, type Subject } from "./logic";
@@ -65,7 +66,8 @@ export function PolicyEditor({ subject }: { subject: Subject }) {
   };
   const save = async () => {
     try {
-      const p = await backups.setPolicy(subject.envId, subject.resourceId, cur);
+      const p = await confirmDeletes((yes) => backups.setPolicy(subject.envId, subject.resourceId, cur, yes));
+      if (!p) return; // the draft stays
       qc.setQueryData(bk.policy(subject.envId, subject.resourceId), p);
       void qc.invalidateQueries({ queryKey: bk.policies(subject.envId) });
       setDraft(null);

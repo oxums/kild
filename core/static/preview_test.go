@@ -109,13 +109,13 @@ func TestPreviewServing(t *testing.T) {
 		}
 		return nil
 	})
-	if _, err := st.Sweep(time.Now(), time.Hour, 5, nil); err != nil {
+	if _, err := st.Sweep(time.Now(), time.Hour, keepN(5), nil); err != nil {
 		t.Fatal(err)
 	}
 	if !st.Has(m2) || !st.Has(fs2) || !st.Has(hashOf("new")) {
 		t.Fatal("a staged deployment's files were swept")
 	}
-	if _, err := st.Sweep(time.Now(), time.Hour, 5, func(string, string) bool { return false }); err != nil {
+	if _, err := st.Sweep(time.Now(), time.Hour, keepN(5), func(string, string) bool { return false }); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.Preview("env1", "web", "d2"); !errors.Is(err, fs.ErrNotExist) {

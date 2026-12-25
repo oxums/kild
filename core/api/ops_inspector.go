@@ -181,11 +181,12 @@ type CaptureURLView struct {
 
 // CaptureURLInput creates or changes a capture URL.
 type CaptureURLInput struct {
-	Name      string                           `json:"name,omitempty" maxLength:"100"`
-	Targets   []inspector.CaptureForwardTarget `json:"targets,omitempty" maxItems:"10" doc:"Where each request is forwarded, with retries (inspector.forward.attempts). Empty: only recorded."`
-	Status    int                              `json:"status,omitempty" minimum:"0" maximum:"599" doc:"The answer's status; 0: 200."`
-	KeepCount int                              `json:"keepCount,omitempty" minimum:"0" maximum:"1000000"`
-	KeepAge   int64                            `json:"keepAge,omitempty" minimum:"0" doc:"Milliseconds; 0: inspector.keep.age."`
+	Name          string                           `json:"name,omitempty" maxLength:"100"`
+	Targets       []inspector.CaptureForwardTarget `json:"targets,omitempty" maxItems:"10" doc:"Where each request is forwarded, with retries (inspector.forward.attempts). Empty: only recorded."`
+	Status        int                              `json:"status,omitempty" minimum:"0" maximum:"599" doc:"The answer's status; 0: 200."`
+	KeepCount     int                              `json:"keepCount,omitempty" minimum:"0" maximum:"1000000"`
+	KeepAge       int64                            `json:"keepAge,omitempty" minimum:"0" doc:"Milliseconds; 0: inspector.keep.age."`
+	ConfirmDelete bool                             `json:"confirmDelete,omitempty" doc:"Required when a lower keepCount deletes stored requests: the answer says how many (428)."`
 }
 
 // CaptureReplayInput is where a replay goes and what it does with signatures.
@@ -601,9 +602,19 @@ func (s *Server) registerCaptureURLAPI(tags []string) {
 			if err := s.checkForwardServices(ctx, e.ID, in.Body.Targets); err != nil {
 				return nil, err
 			}
+			was := *u
+			if !in.Body.ConfirmDelete {
+				ls, err := s.insp.LessURL(ctx, &was, in.Body.KeepCount, false)
+				if err := s.askDeletes(ctx, ls, err, `"confirmDelete": true`); err != nil {
+					return nil, err
+				}
+			}
 			u.Name, u.Targets, u.Status, u.KeepCount, u.KeepAge = in.Body.Name, in.Body.Targets, in.Body.Status, in.Body.KeepCount, in.Body.KeepAge
 			if _, err := s.insp.SaveURL(ctx, u, false); err != nil {
 				return nil, s.failURL(err)
+			}
+			if _, err := s.insp.LessURL(ctx, &was, u.KeepCount, true); err != nil {
+				s.log.Warn("stored requests over the new number stay until they reach their age", "url", u.ID, "err", err)
 			}
 			_ = audit.Record(ctx, s.st, audit.Entry{Action: "inspector.capture_url_changed", TargetKind: "environment", TargetID: e.ID, TargetName: e.Name,
 				WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, Meta: map[string]any{"url": u.ID, "targets": len(u.Targets)}})

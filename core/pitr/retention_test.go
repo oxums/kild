@@ -843,3 +843,43 @@ func TestBaseMomentHasUnflushedCommit(t *testing.T) {
 		t.Fatalf("restored %q, want %q", got.rows, want)
 	}
 }
+
+// A shorter window says first which base backups go, of the setting and of one
+// archive, and it says what Prune then does.
+func TestLessWindow(t *testing.T) {
+	t.Parallel()
+	s := newShelf(t, true) // 20 days old
+	p, err := s.st.GetProject(s.ctx, s.env.ProjectID)
+	must(t, err)
+	days := func(n int) int64 { return (time.Duration(n) * 24 * time.Hour).Milliseconds() }
+	ws := config.Ref{Scope: config.ScopeWorkspace, ID: p.WorkspaceID}
+	must(t, s.cfg.Set(ws, WindowKey, days(30), ""))
+	less := func(ref config.Ref, v any) int {
+		t.Helper()
+		now, err := s.cfg.With(ref, WindowKey, v)
+		must(t, err)
+		ls, err := s.m.Less(s.ctx, now)
+		must(t, err)
+		n := 0
+		for _, l := range ls {
+			n += l.Count
+		}
+		return n
+	}
+	env := config.Ref{Scope: config.ScopeEnvironment, ID: s.env.ID}
+	if a, b, c := less(env, days(40)), less(env, days(25)), less(config.Instance[0], days(1)); a != 0 || b != 0 || c != 0 {
+		t.Fatalf("%d, %d and %d go, and all of it is in the window", a, b, c)
+	}
+	if a, b := less(env, days(10)), less(ws, nil); a != 3 || b != 3 { // the default is 7 days
+		t.Fatalf("%d and %d go, want all 3", a, b)
+	}
+	l, err := s.m.LessWindow(s.ctx, s.env.ID, s.db, days(10))
+	must(t, err)
+	if l.Count != 3 || l.Oldest.IsZero() {
+		t.Fatalf("%+v", l)
+	}
+	s.has("asking deletes nothing", []int{0, 1, 2}, [2]LSN{0x1000, 0x4000})
+	must(t, s.cfg.Set(env, WindowKey, days(10), ""))
+	must(t, s.m.Prune(s.ctx, s.env.ID, s.db))
+	s.has("10 days", nil)
+}

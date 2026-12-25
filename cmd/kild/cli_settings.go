@@ -7,6 +7,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -146,7 +147,7 @@ func scopeQuery(scope, id string) (url.Values, error) {
 		}
 		return url.Values{"id": {id}}, nil
 	}
-	return nil, nil
+	return url.Values{}, nil
 }
 
 func init() {
@@ -285,7 +286,12 @@ func init() {
 				body["confirm"] = true
 			}
 			var out apiResolved
-			if err := c.do(cmd.Context(), http.MethodPut, "/v1/config/"+at+"/"+url.PathEscape(d.Key), q, body, &out); err != nil {
+			if err := confirmDeletes(rerunLine(), func(yes bool) error {
+				if yes {
+					body["confirm"] = true
+				}
+				return c.do(cmd.Context(), http.MethodPut, "/v1/config/"+at+"/"+url.PathEscape(d.Key), q, body, &out)
+			}); err != nil {
 				return err
 			}
 			if flagJSON {
@@ -325,7 +331,12 @@ func init() {
 				return err
 			}
 			var out apiResolved
-			if err := c.do(cmd.Context(), http.MethodDelete, "/v1/config/"+at+"/"+url.PathEscape(d.Key), q, nil, &out); err != nil {
+			if err := confirmDeletes(rerunLine(), func(yes bool) error {
+				if yes {
+					q.Set("confirm", "true")
+				}
+				return c.do(cmd.Context(), http.MethodDelete, "/v1/config/"+at+"/"+url.PathEscape(d.Key), q, nil, &out)
+			}); err != nil {
 				return err
 			}
 			if flagJSON {
@@ -338,4 +349,32 @@ func init() {
 
 	cfgCmd.AddCommand(list, get, set, reset)
 	root.AddCommand(cfgCmd)
+}
+
+// deletesTitle is the title of the refusal that says what a lower "how much to
+// keep" deletes (core/api/keep_less.go).
+const deletesTitle = "This deletes what is kept today"
+
+// confirmDeletes sends a change and, when the server says that it deletes
+// something, shows what and asks before sending it again confirmed. --yes says
+// yes, and what goes is printed all the same.
+func confirmDeletes(again string, send func(yes bool) error) error {
+	err := send(false)
+	var ce *cliError
+	if !errors.As(err, &ce) || ce.What != deletesTitle {
+		return err
+	}
+	why, _, _ := strings.Cut(ce.Why, " Repeat the request with")
+	if !flagYes && !interactive() {
+		return &cliError{What: ce.What, Why: why + " There is no terminal to ask in.", Fix: "Run it again with --yes if that is what you want:", Cmd: again + " --yes", Code: "confirmation_required"}
+	}
+	stderr.step("keep", gWarn, why)
+	ok, err := confirm("keep", "Save it and delete that?", false)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &cliError{What: "Nothing changed", Why: "It would have deleted what is kept today.", Code: "cancelled"}
+	}
+	return send(true)
 }

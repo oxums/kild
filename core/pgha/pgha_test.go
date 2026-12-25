@@ -1094,3 +1094,43 @@ func TestStale(t *testing.T) {
 	r.converted()
 	r.refused(r.m.Stale(r.ctx, d), "part_of_group")
 }
+
+// A lower pgha.max_retained says which replica has to copy everything again,
+// and one that can't be looked at is asked about too.
+func TestLessRetained(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, "rack-1", "rack-2")
+	g := r.converted() // it keeps 10 GiB
+	away := g.Members[0]
+	if away.ID == g.Primary {
+		away = g.Members[1]
+	}
+	r.mu.Lock()
+	r.needs = strings.ReplaceAll(away.Name, "-", "_") + fmt.Sprintf(" %d\nmine %d\n", int64(3)<<30, int64(1)<<20)
+	r.mu.Unlock()
+	less := func(to int64) string {
+		t.Helper()
+		now, err := r.cfg.With(config.Instance[0], RetainedKey, to)
+		must(t, err)
+		ls, err := r.m.Less(r.ctx, now)
+		must(t, err)
+		out := ""
+		for _, l := range ls {
+			out += l.Note
+		}
+		return out
+	}
+	if got := less(4<<30) + less(20<<30) + less(0); got != "" {
+		t.Fatalf("nothing is lost, and it says %q", got)
+	}
+	got := less(1 << 30)
+	has(t, got, away.Name, "3.0 GiB", "copies the whole database again")
+	if strings.Contains(got, "mine") {
+		t.Fatal(got)
+	}
+	r.mu.Lock()
+	r.needs = "gone"
+	r.end(g.Primary, false)
+	r.mu.Unlock()
+	has(t, less(1<<30), "can't ask", "1.0 GiB")
+}

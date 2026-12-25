@@ -8,6 +8,7 @@ import type { Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { copy, errorText, stage } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
+import { confirmDeletes } from "@/ui/confirm-deletes";
 import { toast } from "@/ui/toast";
 import { inspectorApi, inspectorKey } from "./api";
 import { bodyText, rulePathError } from "./logic";
@@ -110,7 +111,7 @@ export async function createURL(envId: string, input: CaptureURLInput): Promise<
 
 export async function updateURL(envId: string, id: string, input: CaptureURLInput): Promise<boolean> {
   try {
-    await inspectorApi.updateURL(envId, id, input);
+    if (!(await confirmDeletes((confirmDelete) => inspectorApi.updateURL(envId, id, { ...input, confirmDelete })))) return false;
     void refreshURLs(envId);
     return true;
   } catch (e) {

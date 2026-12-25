@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/keep"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -112,7 +113,45 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 		}
 		return doc != nil && doc.Resources[res] != nil && doc.Resources[res].Kind == domain.KindStatic
 	}
-	return s.Blobs.Sweep(s.Now(), SetSweepGrace.Get(s.Config, config.Instance), SetKeep.Get(s.Config, config.Instance), alive)
+	return s.Blobs.Sweep(s.Now(), SetSweepGrace.Get(s.Config, config.Instance), s.keepOf(ctx, s.Config), alive)
+}
+
+// keepOf says how many deployments a site keeps by cfg; 0, all of them, when
+// its project can't be read right now.
+func (s *Service) keepOf(ctx context.Context, cfg *config.Resolver) func(env, res string) int {
+	by := map[string]int{}
+	return func(env, _ string) int {
+		n, ok := by[env]
+		if !ok {
+			if e, err := s.St.GetEnvironment(ctx, env); err == nil {
+				n = SetKeep.Get(cfg, chain(e.ProjectID))
+			}
+			by[env] = n
+		}
+		return n
+	}
+}
+
+// Less says which kept deployments lose their files once the settings are as in now.
+func (s *Service) Less(ctx context.Context, now *config.Resolver) ([]keep.Loss, error) {
+	s.sweepMu.Lock()
+	defer s.sweepMu.Unlock()
+	was, then := s.keepOf(ctx, s.Config), s.keepOf(ctx, now)
+	var left map[string]bool
+	var out []keep.Loss
+	s.Blobs.sites(func(env, res string) {
+		a, b := was(env, res), then(env, res)
+		if b == 0 || a != 0 && b >= a {
+			return
+		}
+		if left == nil {
+			left = s.Blobs.inUse(s.Now(), then)
+		}
+		if n, size, oldest := s.Blobs.less(env, res, a, b, left); n > 0 {
+			out = append(out, keep.Loss{Env: env, Resource: res, One: "deployment you can roll back to", Many: "deployments you can roll back to", Count: n, Bytes: size, Oldest: oldest})
+		}
+	})
+	return out, ctx.Err()
 }
 
 // chain is a project's settings chain.

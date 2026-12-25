@@ -39,7 +39,7 @@ export interface BackupsApi {
   testDestination(id: string): Promise<DestinationTest>;
 
   policy(envId: string, resourceId: string): Promise<BackupPolicy>;
-  setPolicy(envId: string, resourceId: string, input: PolicyInput): Promise<BackupPolicy>;
+  setPolicy(envId: string, resourceId: string, input: PolicyInput, confirmDelete?: boolean): Promise<BackupPolicy>;
   policies(envId: string): Promise<PolicyRow[]>;
 
   backups(q: BackupQuery): Promise<BackupPage>;
@@ -123,7 +123,7 @@ const live: BackupsApi = {
   testDestination: (id) => send("POST", `/v1/backup-destinations/${enc(id)}/test`),
 
   policy: (envId, rid) => get(`/v1/environments/${enc(envId)}/resources/${enc(rid)}/backup-policy`),
-  setPolicy: (envId, rid, input) => send("PUT", `/v1/environments/${enc(envId)}/resources/${enc(rid)}/backup-policy`, input),
+  setPolicy: (envId, rid, input, confirmDelete) => send("PUT", `/v1/environments/${enc(envId)}/resources/${enc(rid)}/backup-policy`, { ...input, confirmDelete }),
   policies: async (envId) => list(await get(`/v1/environments/${enc(envId)}/backup-policies`)) as PolicyRow[],
 
   backups: async (q) => {

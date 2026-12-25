@@ -315,6 +315,7 @@ func (s *Server) registerBackups() {
 			DestinationID string                  `json:"destinationId,omitempty"`
 			Method        string                  `json:"method,omitempty" enum:"auto,dump,archive,snapshot"`
 			RestoreTest   store.BackupRestoreTest `json:"restoreTest,omitempty"`
+			ConfirmDelete bool                    `json:"confirmDelete,omitempty" doc:"Required when the retention keeps less than now, and so deletes backups: the answer says which (428)."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "put-backup-policy", Method: http.MethodPut, Path: "/v1/environments/{envId}/resources/{resourceId}/backup-policy", Tags: tags,
@@ -355,6 +356,12 @@ func (s *Server) registerBackups() {
 					return nil, s.fail(fmt.Errorf("%w: destination %s does not exist (list them: kild backup destinations list)", store.ErrInvalid, p.DestinationID))
 				}
 			}
+			if !b.ConfirmDelete {
+				l, err := svc.LessPolicy(ctx, in.EnvID, in.ResourceID, p)
+				if err := s.askDeletes(ctx, deletesFor(l), err, `"confirmDelete": true`); err != nil {
+					return nil, err
+				}
+			}
 			if err := s.st.PutBackupPolicy(ctx, p); err != nil {
 				return nil, s.fail(err)
 			}
@@ -362,11 +369,22 @@ func (s *Server) registerBackups() {
 			return &policyOut{out}, s.fail(err)
 		})
 
+	type policyResetIn struct {
+		EnvID      string `path:"envId"`
+		ResourceID string `path:"resourceId"`
+		Confirm    bool   `query:"confirm" doc:"Required when the defaults keep less than its own policy, and so delete backups: the answer says which (428)."`
+	}
 	huma.Register(s.api, huma.Operation{OperationID: "reset-backup-policy", Method: http.MethodDelete, Path: "/v1/environments/{envId}/resources/{resourceId}/backup-policy", Tags: tags,
 		Summary: "Reset a resource's backup policy", Description: "Removes its own policy so it follows the backup.* defaults again; returns the inherited policy."},
-		func(ctx context.Context, in *policyPath) (*policyOut, error) {
+		func(ctx context.Context, in *policyResetIn) (*policyOut, error) {
 			if err := env(ctx, authz.Edit, in.EnvID); err != nil {
 				return nil, s.fail(err)
+			}
+			if !in.Confirm {
+				l, err := svc.LessPolicy(ctx, in.EnvID, in.ResourceID, nil)
+				if err := s.askDeletes(ctx, deletesFor(l), err, "?confirm=true"); err != nil {
+					return nil, err
+				}
 			}
 			if err := s.st.DeleteBackupPolicy(ctx, in.EnvID, in.ResourceID); err != nil && !errors.Is(err, store.ErrNotFound) {
 				return nil, s.fail(err)

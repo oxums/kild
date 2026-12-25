@@ -14,8 +14,10 @@ import type { Resource } from "@/api/types";
 import type { BackupsApi, BackupQuery } from "@/backups/api";
 import { engineOf, explainSchedule, nextRunsIn, targetMismatch } from "@/backups/logic";
 import type { Backup, BackupDestination, BackupPolicy, DestinationTest, InstanceExport, PolicyInput, PolicyRow, Problem, Restore, RestoreStep } from "@/backups/types";
+import { formatBytes } from "@/forms/validate";
 import { jsonBytes } from "@/live/frames";
 import { getSetting } from "@/settings/store";
+import { DELETES } from "@/ui/confirm-deletes";
 import { mockServer } from "./index";
 import type { MockServer } from "./server";
 
@@ -456,7 +458,7 @@ export function createMockBackups(server: MockServer): BackupsApi {
     },
 
     policy: (envId, rid) => call(() => policyOf(envId, rid)),
-    setPolicy: (envId, rid, input) =>
+    setPolicy: (envId, rid, input, confirmDelete) =>
       call(() => {
         const c = explainSchedule(input.schedule, input.timezone);
         if (!c.ok) throw fail(422, "That schedule doesn't parse", c.text + ".", "Use five cron fields, e.g. 0 3 * * * for every day at 03:00.", "invalid_schedule");
@@ -464,6 +466,13 @@ export function createMockBackups(server: MockServer): BackupsApi {
         if (input.destinationId && !destOf(input.destinationId)) throw fail(422, "Unknown destination", `No destination ${input.destinationId}.`, "Pick one from the list, or add one in Settings › Backups.");
         const { r } = resource(rid);
         if (input.method === "archive" && r.kind === "database") throw fail(422, "A file copy of a running database is corrupt", `${r.name} keeps writing while its files are copied.`, "Use Logical dump (or Automatic), which is consistent while it runs.", "unsafe_method");
+        // The real server applies every rule; here the newest that all rules together can hold stay.
+        const holds = (x: PolicyInput["retention"]) => (x.keepLast + x.hourly + x.daily + x.weekly + x.monthly || Infinity);
+        const old = policyOf(envId, rid).retention;
+        const gone = holds(input.retention) < holds(old) ? st().backups.filter((b) => b.environmentId === envId && b.resourceId === rid && b.state === "succeeded" && !b.pinned).slice(holds(input.retention)) : [];
+        if (gone.length && !confirmDelete)
+          throw new ApiError(428, DELETES, `This deletes ${gone.length} ${gone.length === 1 ? "backup" : "backups"} of ${r.name} (${formatBytes(gone.reduce((n, b) => n + b.storedBytes, 0))}, the oldest from ${gone.at(-1)!.createdAt.slice(0, 10)}). That can't be undone. Repeat the request with "confirmDelete": true to confirm.`, "confirmation_required");
+        st().backups = st().backups.filter((b) => !gone.includes(b));
         st().policies[`${envId}|${rid}`] = clone(input);
         const p = policyOf(envId, rid);
         // The event carries the stored policy (store.BackupPolicy), not the view.

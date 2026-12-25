@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/keep"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
@@ -341,6 +342,31 @@ func (s *Service) prune(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// Less says which exports go with the next one once n are kept; 0 keeps all.
+func (s *Service) Less(ctx context.Context, n int) (keep.Loss, error) {
+	out := keep.Loss{Name: "this Kild", One: "instance export", Many: "instance exports"}
+	was := SetExportKeep.Get(s.o.Config, config.Instance)
+	if n <= 0 || was > 0 && n >= was {
+		return out, nil
+	}
+	list, err := s.all(ctx)
+	if err != nil {
+		return out, err
+	}
+	i := 0
+	for _, v := range list { // newest first
+		if v.State != StateSucceeded {
+			continue
+		}
+		if i++; i > n && (was <= 0 || i <= was) {
+			out.Count++
+			out.Bytes += v.SizeBytes
+			out.Oldest = v.CreatedAt
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) all(ctx context.Context) ([]*ExportView, error) {

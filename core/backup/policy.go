@@ -66,19 +66,28 @@ func NextRun(expr, tz string, t time.Time) (time.Time, error) {
 	return sc.Next(t.In(loc)).UTC(), nil
 }
 
+// retentionOf is what a resource keeps, by its own policy (may be nil) or the
+// settings, and the timezone its days are counted in.
+func retentionOf(cfg *config.Resolver, c config.Chain, stored *store.BackupPolicy) (store.BackupRetention, string) {
+	if stored != nil {
+		return stored.Retention, firstOf(stored.Timezone, setTimezone.Get(cfg, c))
+	}
+	return store.BackupRetention{KeepLast: setKeepLast.Get(cfg, c), Hourly: setKeepHourly.Get(cfg, c), Daily: setKeepDaily.Get(cfg, c),
+		Weekly: setKeepWeekly.Get(cfg, c), Monthly: setKeepMonthly.Get(cfg, c)}, setTimezone.Get(cfg, c)
+}
+
 // Effective computes a resource's policy from its stored one (may be nil)
 // or the defaults for its kind. c is its environment's settings chain (Chain).
 // snapshots: whether its volume driver takes them.
 func (s *Service) Effective(c config.Chain, r *domain.Resource, image string, stored *store.BackupPolicy, snapshots bool) Policy {
 	eng, _ := Detect(r, image)
 	var p Policy
+	ret, tz := retentionOf(s.cfg, c, stored)
 	if stored != nil {
-		p = Policy{Enabled: stored.Enabled, Schedule: stored.Schedule, Timezone: stored.Timezone, Retention: stored.Retention,
+		p = Policy{Enabled: stored.Enabled, Schedule: stored.Schedule, Timezone: tz, Retention: ret,
 			DestinationID: stored.DestinationID, Method: stored.Method, RestoreTest: stored.RestoreTest}
 	} else {
-		p = Policy{Inherited: true, Method: "auto", Schedule: setSchedule.Get(s.cfg, c), Timezone: setTimezone.Get(s.cfg, c),
-			Retention: store.BackupRetention{KeepLast: setKeepLast.Get(s.cfg, c), Hourly: setKeepHourly.Get(s.cfg, c), Daily: setKeepDaily.Get(s.cfg, c),
-				Weekly: setKeepWeekly.Get(s.cfg, c), Monthly: setKeepMonthly.Get(s.cfg, c)}}
+		p = Policy{Inherited: true, Method: "auto", Schedule: setSchedule.Get(s.cfg, c), Timezone: tz, Retention: ret}
 		sp := specOf(r)
 		switch {
 		case eng != nil:
@@ -97,9 +106,6 @@ func (s *Service) Effective(c config.Chain, r *domain.Resource, image string, st
 	}
 	if p.Method == "" {
 		p.Method = "auto"
-	}
-	if p.Timezone == "" {
-		p.Timezone = setTimezone.Get(s.cfg, c)
 	}
 	if p.RestoreTest.Schedule == "" {
 		p.RestoreTest.Schedule = setTestSchedule.Get(s.cfg, c)

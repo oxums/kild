@@ -123,8 +123,6 @@ function SignIn({ v, live, onClose, onAnother }: { v: PeerView; live: boolean; o
     refetchInterval: (x) => (over(x.state.data) ? false : Math.max(500, poll as number)),
   });
   const start = async () => {
-    setError(undefined);
-    setStarted(false);
     queryClient.removeQueries({ queryKey: pk.link(id) });
     try {
       queryClient.setQueryData(pk.link(id), await peersApi.link(id));
@@ -133,7 +131,13 @@ function SignIn({ v, live, onClose, onAnother }: { v: PeerView; live: boolean; o
       setError(e);
     }
   };
+  const again = () => {
+    setError(undefined);
+    setStarted(false);
+    void start();
+  };
   const begin = useEffectEvent(start);
+  // oxlint-disable-next-line react/set-state-in-effect -- it sets state only once the server has answered
   useEffect(() => void begin(), []);
   const l = started ? q.data : undefined;
   const state = l?.state;
@@ -144,7 +148,7 @@ function SignIn({ v, live, onClose, onAnother }: { v: PeerView; live: boolean; o
   }, [state, id]);
   const now = useNow(1000);
 
-  if (error) return <Problem error={error} onRetry={start} />;
+  if (error) return <Problem error={error} onRetry={again} />;
   if (state === "done") return <Done name={v.peer.name} onClose={onClose} onAnother={onAnother} />;
   if (over(l)) {
     const text = state === "denied" ? "It was denied over there, so nothing changed." : state === "expired" ? "The code ran out before anybody allowed it over there." : l?.problem || "This server forgot the sign-in, most likely because it restarted. Nothing changed: get a new code.";
@@ -153,7 +157,7 @@ function SignIn({ v, live, onClose, onAnother }: { v: PeerView; live: boolean; o
         <p role="alert" className="text-pretty text-fg">
           <SettingText text={text} />
         </p>
-        <Button variant="primary" onClick={start}>
+        <Button variant="primary" onClick={again}>
           Get a new code
         </Button>
       </div>

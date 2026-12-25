@@ -199,7 +199,7 @@ function StateView({ d, state, started }: { d: DeviceRequest; state: DeviceReque
         <Notice
           icon={Clock}
           title="This code has expired"
-          body={`The code ${d.userCode} stopped working ${fullDate(d.expiresAt)}, so nothing can be approved with it. Codes only last a few minutes to keep stolen links useless. ${d.peerOrigin ? "Get a new one on the page that showed it." : "Run \`kild link\` again for a new one."}`}
+          body={`The code ${d.userCode} stopped working ${fullDate(d.expiresAt)}, so nothing can be approved with it. Codes only last a few minutes to keep stolen links useless. ${d.peerOrigin ? "Get a new one on the page that showed it." : "Run `kild link` again for a new one."}`}
           action={
             <Button size="sm" onClick={again}>
               Enter a new code

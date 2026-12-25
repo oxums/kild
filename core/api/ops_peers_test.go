@@ -269,7 +269,7 @@ func TestStolenPeerToken(t *testing.T) {
 			}
 			var pr struct{ Code string }
 			if res := thief.do(m, real, nil, &pr); res.StatusCode != http.StatusForbidden || pr.Code != "peer_token" {
-				if !(path == "/mcp" && res.StatusCode == http.StatusUnauthorized) && !open(t, b, m, real) { // open: needs no sign-in at all, so the token is not looked at
+				if (path != "/mcp" || res.StatusCode != http.StatusUnauthorized) && !open(t, b, m, real) { // open: needs no sign-in at all, so the token is not looked at
 					t.Errorf("%s %s answers a stolen token %d %s", m, real, res.StatusCode, pr.Code)
 				}
 			}

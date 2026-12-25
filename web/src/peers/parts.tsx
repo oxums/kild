@@ -31,6 +31,7 @@ export function DayBar({ peer, now }: { peer: Peer; now: number }) {
   const text = peer.watch ? dayText(segs) : "Not watched from here";
   return (
     <Tip content={peer.watch ? text : "Turn on Watch from here to be told when it is silent"}>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a bar drawn from spans, with a title on each */}
       <div role="img" aria-label={`The last 24 hours. ${text}`} className="flex h-1.5 w-full gap-px overflow-hidden rounded-full bg-tint/[0.07]">
         {peer.watch &&
           segs.map((s) => (

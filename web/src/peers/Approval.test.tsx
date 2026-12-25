@@ -61,7 +61,7 @@ afterEach(() => {
 });
 
 it("asks the Kild a sign-in names, and offers Approve once that one says it started it", async () => {
-  let answer = (_: boolean) => {};
+  let answer: (yes: boolean) => void = () => {};
   started.mockReturnValue(new Promise((r) => (answer = r)));
   await draw(request());
   expect(started).toHaveBeenCalledWith(HOME, CODE);

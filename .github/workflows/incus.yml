@@ -61,7 +61,8 @@ jobs:
       # A machine that restarts from inside stays off with this one build (lxc/incus#4698), and cloud-init's first start
       # does just that. Only this build is refused, so the command that Kild shows takes the newest other one.
       - name: Refuse the build of Incus that breaks restarts
-        run: printf 'Package: incus incus-base incus-client\nPin: version *-202612191432\nPin-Priority: -1\n' | sudo tee /etc/apt/preferences.d/incus-4698
+        run: |
+          printf 'Package: incus incus-base incus-client\nPin: version *-202612191432\nPin-Priority: -1\n' | sudo tee /etc/apt/preferences.d/incus-4698
       - name: Test with virtual machines
         run: just test-incus
       - name: Keep Go's caches # also when the test failed, or every try would compile everything

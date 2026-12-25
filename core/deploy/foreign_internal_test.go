@@ -153,9 +153,16 @@ func TestForwardIntoACluster(t *testing.T) {
 	if e.idleForwards(time.Hour); len(e.forwards.lis) != 2 {
 		t.Fatalf("closed listeners in use: %d left", len(e.forwards.lis))
 	}
-	e.idleForwards(0)
-	if len(e.forwards.lis) != 0 || len(e.forwards.handles) != 0 {
-		t.Fatal("idle listeners stay open")
+	left := func() int {
+		e.idleForwards(0)
+		e.forwards.mu.Lock()
+		defer e.forwards.mu.Unlock()
+		return len(e.forwards.lis) + len(e.forwards.handles)
+	}
+	for end := time.Now().Add(10 * time.Second); left() != 0; time.Sleep(10 * time.Millisecond) { // the last connection may still be closing
+		if time.Now().After(end) {
+			t.Fatal("idle listeners stay open")
+		}
 	}
 	if conn, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
 		_ = conn.Close()

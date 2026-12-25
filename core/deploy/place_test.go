@@ -637,14 +637,14 @@ func TestLostVolumeWaitsForPerson(t *testing.T) {
 	time.Sleep(700 * time.Millisecond)
 	c.kill()
 	c.boot(nil)
+	c.until("the deployment says what it waits for", 15*time.Second, func() bool {
+		cur, err := c.st.GetDeployment(c.ctx, d2.ID)
+		must(t, err)
+		return strings.Contains(cur.Message, "fra")
+	})
 	time.Sleep(700 * time.Millisecond)
 	if n := len(c.runs("server")) + len(c.runs("nyc")); n != 0 {
 		t.Fatalf("%d copies started without the data", n)
-	}
-	cur, err := c.st.GetDeployment(c.ctx, d2.ID)
-	must(t, err)
-	if !strings.Contains(cur.Message, "fra") {
-		t.Fatalf("it does not say what it waits for: %s %q", cur.State, cur.Message)
 	}
 	c.comeBack("fra")
 	c.waitState(d2.ID, domain.DeployActive, 20*time.Second)

@@ -20,6 +20,40 @@ Status: planned on 2026-12-23 at commit `16acdbaa`. The audit was made by readin
 | Q8 | **Errors on from the start?** Second-wave features are off until turned on. Grouping errors needs no setup, sends nothing anywhere and only reads log lines Kild already stores | On, with one switch for the instance and one per project. Alerts go only to channels someone subscribed | An exception to your own rule | `issues` (it can ship either way) |
 | Q9 | **What CouchDB is for.** Written the way docs/08 describes, it would be a second Kild with weaker guarantees: 279 places in the code count on "all or nothing". The plan keeps every guarantee by letting CouchDB hold the data while the server works on a local copy it can rebuild at any time. Still one server at a time. Is that what you want from it? | Yes, built last. If you wanted CouchDB so that several servers share one database, this does not do that and Postgres is the answer | Whether the feature is worth its upkeep | `couchdb` |
 
+### The owner's answers (2026-12-23)
+
+They win over the recommended defaults above.
+
+| About | Answer |
+|---|---|
+| Q1 publishing accounts | Later. Nothing waits for them |
+| Q2 riscv64 machines | Yes, RISE's runners, and no secret ever reaches them. The app is not installed yet |
+| Q3 GPU | Off until an admin allows it, per backend and per project |
+| Q4 access to another instance | **Not the default.** One main instance, chosen by the admins, may sign people in on all the others. While it is offline, every other instance lets people sign in on itself. Each instance can switch off that the main one may do this. Built as `peers-auth` (D388) after `peers`; signing in on each instance stays as the fallback |
+| Q6 restore points | Off by default, and the user chooses **what** is saved and **when**: per environment, a pick of resources and a schedule with how long to keep each |
+| Q7 old workflow versions | 3 days by default, at least 1 hour, at most 1 year. A version with a run in progress is never deleted |
+| Q8 errors | On from the start |
+| Q9 CouchDB | One server only, marked as experimental |
+| `e/cf` (D369) | Dropped |
+| Phone layout | Not needed. 800 px stays the smallest width |
+
+**Work that follows from the answers to older questions**, one package `answers` for the next free builder, after the six that are running:
+
+1. `kild apply` and `kild.ts` plan and build container functions (`f/source`) from source.
+2. Deleting an environment during a Postgres major upgrade stops the upgrade and removes its helper container and its copy.
+3. The rehearsal of a Postgres upgrade stays the default and can be skipped, with a question that says what is lost.
+4. The setting for `pgha.watchdog = required` goes away; the guide says what fences a lost primary today.
+5. Two servers on one data folder: the second one refuses to start and names the process that holds it.
+6. After a service moved to another node its old copy is kept for 1 day by default (a setting, was 7 days).
+7. A lower "how much to keep" (deployments of static sites, stored requests, backups, `pgha.max_retained`) says what it deletes and asks first.
+8. After **Make an HTTP address**, Kild offers to close the old public port. Nothing closes without a click.
+9. A changed Internet access policy also reaches running services on joined nodes.
+10. Errors of dev boxes link to their place in the guide.
+11. The trust points left from the review of the component index: names like Kild's for publishers and indexes, look-alikes by name and not only by id, blank-looking letters, unknown kinds, network errors in plain words.
+12. Small defaults the owner left to the lead: the Sandboxed label warns when the policy is `best-effort`; a warning when the default backend is saved while services use another one; the volume driver can be picked where the backend can; higher key limit for KV; new functions open on the Code tab; block 168.63.129.16; `dataapi.sql.enabled` stays on (the owner's answer). They are listed in the notes of the nightly that has them.
+
+Decided and nothing to build: coding agents may change `package.json` and similar files without approval; an attached dev box needs deploy rights to start; `kild conformance` stays in the client; packing a Python component requires `uv`; no Homebrew or winget for now; Kild's own component index later.
+
 ## Audit: what exists today
 
 | Roadmap row | Feature | State | What is there | What is missing |

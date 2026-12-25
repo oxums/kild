@@ -27,6 +27,7 @@ on:
       - .goreleaser.yaml
       - .github/workflows/release.yml
       - scripts/publish-r2.sh
+      - scripts/check-release.sh
       - scripts/package-kild-tcp.sh
       - scripts/package-terraform.sh
       - scripts/install.ps1 # published next to install.sh
@@ -43,6 +44,7 @@ on:
       - .goreleaser.yaml
       - .github/workflows/release.yml
       - scripts/publish-r2.sh
+      - scripts/check-release.sh
       - scripts/package-kild-tcp.sh
       - scripts/package-terraform.sh
       - scripts/install.ps1 # published next to install.sh

@@ -53,8 +53,9 @@ jobs:
       - uses: jdx/mise-action@v5
         with:
           install_args: go
+      # By digest: it may do anything to this machine, and what is built here afterwards goes to servers.
       - name: QEMU
-        run: docker run --privileged --rm tonistiigi/binfmt --install riscv64
+        run: docker run --privileged --rm tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0 --install riscv64
       - name: Build, and start each one
         env:
           TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'riscv64-helpers-v0' }}

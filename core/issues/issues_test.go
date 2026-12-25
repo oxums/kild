@@ -255,7 +255,7 @@ func TestRecordedLogs(t *testing.T) {
 				if x.Type == w.typ || w.typ == "" {
 					i = x
 				}
-				if x.Count != 2 && !(name == "python/logger" && x.Type == "" && x.Count == 4) {
+				if x.Count != 2 && (name != "python/logger" || x.Type != "" || x.Count != 4) {
 					t.Errorf("count %d, want 2: %s", x.Count, dump(x))
 				}
 			}

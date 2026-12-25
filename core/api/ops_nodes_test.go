@@ -11,6 +11,11 @@ import (
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	cfake "github.com/lu2000luk/kild/plugins/container/fake"
+	"github.com/lu2000luk/kild/plugins/hostreq"
+	nfake "github.com/lu2000luk/kild/plugins/network/fake"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+	"github.com/lu2000luk/kild/sdk/go/require"
 )
 
 type nodeJoin struct {
@@ -257,6 +262,36 @@ func TestSlowNodeDoesNotBlockPages(t *testing.T) {
 		t.Errorf("the images of a silent node: %+v", im)
 	}
 	quick("/v1/admin/doctor", nil)
+}
+
+// TestNodeWithoutGVisorIsReady: gVisor does not exist for riscv64, and such a
+// node takes everything but sandboxes. Elsewhere a node without it is not ready.
+func TestNodeWithoutGVisorIsReady(t *testing.T) {
+	h := nodeHarness(t)
+	h.as("c/container", cfake.New, "netns", "volume.dir")
+	h.as("net/bridge", nfake.New)
+	h.as("c/gvisor", func(env *sdk.Env) (*sdk.Plugin, error) {
+		p, err := cfake.New(env)
+		if err == nil {
+			p.Info.Requirements = []require.Requirement{hostreq.Runsc}
+		}
+		return p, err
+	}, "netns", "volume.dir", "sandbox")
+	h.fakes()
+	owner := h.setupOwner()
+	m := owner.node("board")
+	owner.waitNode("board", func(n nodeView) bool { return n.Usable })
+	m.Lacks.Store("runsc (gVisor)")
+	owner.ok("POST", "/v1/nodes/board/check", nil, nil)
+	if n := owner.waitNode("board", func(n nodeView) bool { return !n.Usable }); !strings.Contains(n.Detail, "gVisor") {
+		t.Fatalf("an arm64 node without gVisor: %+v", n)
+	}
+	m.Arch.Store("riscv64")
+	owner.ok("POST", "/v1/nodes/board/check", nil, nil)
+	n := owner.waitNode("board", func(n nodeView) bool { return n.Usable })
+	if !slices.ContainsFunc(n.Checks, func(c struct{ Name string }) bool { return c.Name == "Sandboxes run on other machines" }) {
+		t.Fatalf("it does not say where its sandboxes are: %+v", n.Checks)
+	}
 }
 
 // TestNodeConfirmations: what pauses or deletes work asks first, and the

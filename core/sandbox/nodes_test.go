@@ -115,7 +115,7 @@ func (f *farm) Names() []nodes.Option {
 	if f.gone {
 		return nil
 	}
-	return []nodes.Option{{ID: nd, Name: f.node.Name, Usable: len(f.Ready()) > 0}}
+	return []nodes.Option{{ID: nd, Name: f.node.Name, Arch: f.node.Arch, Usable: len(f.Ready()) > 0}}
 }
 
 func (f *farm) Conn(_, name string) component.Conn {
@@ -317,6 +317,28 @@ func TestSandboxPlacement(t *testing.T) {
 	d := w.m.Defaults(w.env)
 	if len(d.Nodes) != 2 || d.Nodes[0].ID != "server" || d.Nodes[1].Usable || d.Node != "auto" {
 		t.Fatalf("%+v %q", d.Nodes, d.Node)
+	}
+}
+
+// gVisor does not exist for riscv64: such a node gets no sandbox and no dev box, unless somebody chose a backend on it.
+func TestNodeWithoutGVisor(t *testing.T) {
+	w, f := newFarm(t)
+	f.node.Arch = "riscv64"
+	if sb := w.make(t, sandbox.SandboxCreate{}); sb.Backend != w.cont {
+		t.Fatalf("auto took %s", sb.Backend)
+	}
+	if _, err := w.m.Create(w.ctx, w.env, "usr_test", sandbox.SandboxCreate{Node: "berlin-1"}, true); code(err) != "no_gvisor" || !strings.Contains(err.Error(), "berlin-1 (riscv64)") {
+		t.Fatal(err)
+	}
+	if _, _, err := w.m.NodeFor(w.env, "berlin-1"); code(err) != "no_gvisor" {
+		t.Fatal(err)
+	}
+	if d := w.m.Defaults(w.env); d.Nodes[1].Usable || !strings.Contains(d.Nodes[1].Reason, "riscv64") {
+		t.Fatalf("offered: %+v", d.Nodes)
+	}
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.backend", deploy.AgentID(nd, "container"), ""))
+	if id, _, err := w.m.NodeFor(w.env, ""); id != nd || err != nil {
+		t.Fatalf("a backend somebody chose: %q %v", id, err)
 	}
 }
 

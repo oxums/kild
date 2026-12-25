@@ -57,7 +57,8 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
       return { word, tone, detail: "What runs there stays." };
     case "ready":
       if (n.stale) return { word: "Reconnecting", tone: "building", detail: "Its connection dropped a moment ago. What runs there keeps running." };
-      return { word, tone, detail: n.server ? "Services, databases and crons run here." : "Takes services, sandboxes and dev boxes." };
+      // gVisor, which sandboxes and dev boxes run in, does not exist for riscv64.
+      return { word, tone, detail: n.server ? "Services, databases and crons run here." : n.arch === "riscv64" ? "Takes services, databases and crons." : "Takes services, sandboxes and dev boxes." };
     case "joining":
       return { word, tone, detail: "It has its certificate and connects next." };
     default:

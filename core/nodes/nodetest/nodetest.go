@@ -31,6 +31,7 @@ type Machine struct {
 	ID, Name string
 	Hang     atomic.Bool // it takes calls and never answers, except for its heartbeat
 	Lacks    atomic.Value
+	Arch     atomic.Value                              // the processor its checks name
 	Login    atomic.Pointer[nodev1.SetRegistryRequest] // what it was given for the server's image registry
 
 	agentv1connect.UnimplementedAgentServiceHandler
@@ -51,6 +52,7 @@ func Join(t testing.TB, token string, servers []string, hostname string) *Machin
 	t.Helper()
 	m := &Machine{t: t, addrs: servers, insts: map[string]string{}, facts: &nodev1.NodeFacts{Hostname: hostname, Version: "dev", Os: "Test Linux 1", Arch: "arm64", Addresses: []string{"203.0.113.7"}}}
 	m.Lacks.Store("")
+	m.Arch.Store(m.facts.Arch)
 	tok, err := link.ParseToken(token)
 	m.ok(err)
 	key, csr, err := link.NewRequest()
@@ -230,7 +232,7 @@ func (m *Machine) GetInfo(context.Context, *connect.Request[agentv1.GetInfoReque
 
 // CheckRequirements finds everything but what the test took away in Lacks.
 func (m *Machine) CheckRequirements(_ context.Context, r *connect.Request[agentv1.CheckRequirementsRequest]) (*connect.Response[agentv1.CheckRequirementsResponse], error) {
-	res := &agentv1.CheckRequirementsResponse{Facts: &agentv1.HostFacts{Goos: "linux", Arch: "arm64", OsId: "debian", OsName: "Test Linux 1", OsVersion: "13", Root: true, Managers: []string{"apt-get"}}}
+	res := &agentv1.CheckRequirementsResponse{Facts: &agentv1.HostFacts{Goos: "linux", Arch: m.Arch.Load().(string), OsId: "debian", OsName: "Test Linux 1", OsVersion: "13", Root: true, Managers: []string{"apt-get"}}}
 	for _, c := range r.Msg.Components {
 		cr := &agentv1.ComponentRequirements{Component: c}
 		for _, name := range []string{"containerd", "crun (or runc)", "runsc (gVisor)", "ip (iproute2)", "nft (nftables)", "wg (wireguard-tools)", "QEMU user emulation"} {

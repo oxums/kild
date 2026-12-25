@@ -29,6 +29,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/nodes/link"
@@ -369,6 +370,11 @@ func (m *Manager) Defaults(env Env) Defaults {
 	if m.o.Nodes != nil && m.o.Nodes.Exists() {
 		d.Node = setNode.Get(m.cfg, c)
 		d.Nodes = append([]nodes.Option{{ID: NodeServer, Name: "Server", Arch: runtime.GOARCH, Usable: true}}, m.o.Nodes.Names()...)
+		for i, n := range d.Nodes {
+			if n.Usable && hasGVisor(n.Name, n.Arch) != nil && (n.ID != NodeServer || setBackend.Get(m.cfg, c) == "") {
+				d.Nodes[i].Usable, d.Nodes[i].Reason = false, "gVisor, which sandboxes run in, does not exist for "+n.Arch
+			}
+		}
 	}
 	return d
 }
@@ -736,7 +742,17 @@ func (m *Manager) backend(ctx context.Context, env Env) (string, error) {
 	if vm != "" || fake != "" {
 		return cmp.Or(vm, fake), nil
 	}
-	return "", problem(409, "no_backend", "No sandbox backend",
+	return "", noBackend(runtime.GOARCH)
+}
+
+// noBackend says how a server of this processor gets a sandbox backend.
+func noBackend(arch string) *Problem {
+	if doctor.MissingOn(arch, "c/gvisor") != "" {
+		return problem(409, "no_backend", "No sandbox backend",
+			"Sandboxes run in gVisor, which does not exist for this server's processor ("+arch+"). Add an x86-64 machine in Settings → Nodes: new sandboxes run there by themselves. "+
+				"Or, for code you trust, run them here as ordinary containers, which share the server's kernel: kild config set sandbox.backend agent:container")
+	}
+	return problem(409, "no_backend", "No sandbox backend",
 		"Sandboxes run on c/gvisor (gVisor's runsc, works without KVM). Install runsc (https://gvisor.dev/docs/user_guide/install/), add a c/gvisor instance in Settings → Components, "+
 			"or set sandbox.backend to a container backend instance id.")
 }

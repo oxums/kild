@@ -33,6 +33,8 @@ describe("what a state is called", () => {
     expect(word({ state: "not_ready", detail: "No disk." })).toMatchObject({ word: "Not ready", detail: "No disk." });
     expect(word({ updating: true }).word).toBe("Updating");
     expect(describeNode(server, NOW)).toMatchObject({ word: "Ready", detail: "Services, databases and crons run here." });
+    expect(word({}).detail).toContain("sandboxes");
+    expect(word({ arch: "riscv64" }).detail).not.toContain("sandboxes"); // no gVisor there
   });
   it("says since when a node is silent, and that nobody knows what runs there", () => {
     expect(word({ state: "unreachable", stale: true, work: [w("a")] })).toMatchObject({ word: "Unreachable since 14:02", detail: "What runs there may still run. Kild cannot see it until it answers." });

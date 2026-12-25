@@ -13,6 +13,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/doctor"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/store"
@@ -73,11 +74,23 @@ func (m *Manager) place(ctx context.Context, rec *record, node string) (string, 
 		return m.auto(ctx, rec)
 	}
 	n, err := m.o.Nodes.Usable(node)
+	if err == nil {
+		err = hasGVisor(n.Name, n.Arch)
+	}
 	if err != nil {
 		return "", err
 	}
 	id := deploy.AgentID(n.ID, nodeBackend)
 	return id, m.fitsNode(ctx, rec, id)
+}
+
+// hasGVisor refuses a node whose processor gVisor does not exist for (riscv64, D378).
+func hasGVisor(name, arch string) error {
+	if doctor.MissingOn(arch, "c/gvisor") == "" {
+		return nil
+	}
+	return problem(409, "no_gvisor", "This node runs no sandboxes",
+		fmt.Sprintf("Sandboxes and dev boxes on a node run in gVisor, which does not exist for the processor of %s (%s). Pick an x86-64 or arm64 machine.", name, arch))
 }
 
 // usable refuses a backend on a node that takes no new work.
@@ -97,9 +110,10 @@ func (m *Manager) NodeFor(env Env, want string) (id, name string, err error) {
 	if m.o.Nodes == nil {
 		return "", "", nil
 	}
+	backend := ""
 	if want == "" {
-		if b := setBackend.Get(m.cfg, env.chain()); b != "" {
-			want = nodeOf(b)
+		if backend = setBackend.Get(m.cfg, env.chain()); backend != "" {
+			want = nodeOf(backend)
 		} else {
 			want = strings.TrimSpace(setNode.Get(m.cfg, env.chain()))
 		}
@@ -108,6 +122,9 @@ func (m *Manager) NodeFor(env Env, want string) (id, name string, err error) {
 		return "", "", nil
 	}
 	n, err := m.o.Nodes.Usable(want)
+	if err == nil && backend == "" { // a backend somebody chose need not be gVisor
+		err = hasGVisor(n.Name, n.Arch)
+	}
 	return n.ID, n.Name, err
 }
 
@@ -140,7 +157,7 @@ func (m *Manager) auto(ctx context.Context, rec *record) (string, error) {
 	if !m.o.Nodes.Exists() {
 		return local, err
 	}
-	ready := m.o.Nodes.Ready()
+	ready := slices.DeleteFunc(m.o.Nodes.Ready(), func(n nodes.Ready) bool { return hasGVisor(n.Name, n.Arch) != nil })
 	if rec.Network == NetPrivate { // it has to reach the environment's services
 		ready = slices.DeleteFunc(ready, func(n nodes.Ready) bool { return m.path(n.ID) != nil })
 	}

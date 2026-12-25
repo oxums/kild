@@ -6,6 +6,15 @@ import (
 	"testing"
 )
 
+// TestNoBackendOnRiscv: nobody is told to install what does not exist for their processor.
+func TestNoBackendOnRiscv(t *testing.T) {
+	for arch, want := range map[string]string{"amd64": "Install runsc", "arm64": "Install runsc", "riscv64": "sandbox.backend agent:container"} {
+		if got := noBackend(arch).Detail; !strings.Contains(got, want) || strings.Contains(got, "runsc") == (arch == "riscv64") {
+			t.Errorf("%s: %s", arch, got)
+		}
+	}
+}
+
 // TestRestoreMismatch: runsc's raw restore validation error becomes what, why and the fix.
 func TestRestoreMismatch(t *testing.T) {
 	raw := `it stopped while starting (exit code 0): restore spec validation failed: "Args" does not match: checkpoint ["/bin/sh" "-c" "sleep"], restore ["zsh"]`

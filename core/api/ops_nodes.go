@@ -409,6 +409,12 @@ func (s *Server) inspectNode(ctx context.Context, node string, fresh bool) ([]no
 	missing := map[string]bool{} // by step
 	seen := map[string]bool{}
 	for _, n := range nodeSteps {
+		if n.step == "sandboxes" && doctor.MissingOn(facts.Arch, n.component) != "" { // riscv64 (D378): such a node takes everything else
+			missing[n.step] = true
+			out = append(out, nodes.Check{Step: n.step, Name: "Sandboxes run on other machines", OK: true,
+				Detail: "gVisor, which keeps them apart, does not exist for " + facts.Arch + ". Services, databases and crons run here"})
+			continue
+		}
 		desc, err := s.host.Describe(ctx, n.component)
 		if err != nil {
 			return nil, err

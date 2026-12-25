@@ -28,7 +28,7 @@ You find them in three places:
 
 Lines Kild writes itself and the output of builds are not looked at.
 
-Some loggers write an error in a form of their own that says neither a level nor a type Kild knows: the recovery handlers of gin, chi and echo in Go, Sinatra in Ruby, the `simple` format of winston in Node, and the `fail:` lines of .NET's console logger. An error from them is listed only when a readable stack trace is part of it. To be sure, let the logger write JSON, one line per error, with the stack in a field: every logger can, and it also keeps the lines of two errors apart.
+Some loggers write an error in a form of their own that says neither a level nor a type Kild knows: the recovery handlers of gin, chi and echo in Go, Sinatra in Ruby, the `simple` format of winston in Node, and the `fail:` lines of .NET's console logger. An error from them is listed only when a readable stack trace is part of it. The same goes for an error whose type has a name Kild cannot know as one, such as `NoSuchKey: ...` or `com.shop.PaymentDeclined: ...`: it needs the level error, or a name that ends in `Error` or `Exception`. Sidekiq writes the errors of its jobs with the level WARN; add `warn` to `issues.levels` to list them. To be sure, let the logger write JSON, one line per error, with the stack in a field: every logger can, and it also keeps the lines of two errors apart.
 
 Secrets are removed from the text before it is kept, the same way as in the logs. Of an error that OpenTelemetry sends, and of a crash while starting, Kild can keep more of the text than the log shows, up to 16 KB (`issues.events.max_bytes`).
 
@@ -36,7 +36,7 @@ Secrets are removed from the text before it is kept, the same way as in the logs
 
 Two errors are one entry when they have the same type and came the same way through **your own code**: Kild compares the five topmost stack frames that are not in a library, by function and file, without line numbers. That is why an error stays one entry when you add a line above it, or when a bundler gives its file a new name.
 
-With `Caused by` and chained exceptions, the innermost error names the entry. An error without a stack trace is compared by its message, without numbers, ids, addresses, dates and quoted text.
+With `Caused by` and chained exceptions, the innermost error names the entry. When it happened inside a library, such as a database driver, the place in your code that called it decides. An error without a stack trace is compared by its message, without numbers, ids, addresses, dates and quoted text.
 
 When the grouping does not fit:
 
@@ -67,7 +67,7 @@ Three notifications can go to your channels, in the group Errors:
 - **Error came back**: a resolved error occurred in a newer deployment, or an ignored one as often as you allowed.
 - **Error suddenly frequent**: at least 50 times in ten minutes (`issues.spike.min`) and ten times as often as in its usual hour (`issues.spike.factor`).
 
-Only channels that subscribe to them get them. A service announces at most 20 an hour (`issues.alerts.max_per_hour`). The automation "Look at a new error" can let the assistant start on a new error by itself.
+Only channels that subscribe to them get them, and these notifications have the severity **Info**: a new channel starts at **Warning**, so set its lowest severity to Info, or nothing arrives. A service announces at most 20 an hour (`issues.alerts.max_per_hour`). The automation "Look at a new error" can let the assistant start on a new error by itself.
 
 ## From the command line and the API
 
@@ -139,6 +139,7 @@ An error can be assigned only to somebody who may see the project (`not_a_member
 ### An error is there twice
 
 - Your app prints it **and** reports it over OpenTelemetry. Turn one of the two off.
+- Your app prints the same error twice, for example in a handler for `unhandledRejection` and once more when it exits. Print it in one place.
 - Bun prints the cause of an error as an error of its own, so an error with a `cause` makes two entries there.
 
 ### A stack trace is cut or mixed up

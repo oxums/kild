@@ -1279,6 +1279,16 @@
       "go": "TestPlacement"
     },
     {
+      "id": "vm.lifecycle",
+      "title": "Virtual machines: made from a system image, resized, stopped, started and restarted, its snapshots and a backup that comes back as a second machine; a redeploy, a larger size or a restore never replaces its disk",
+      "row": "Virtual machines",
+      "phase": "P4",
+      "area": "services",
+      "status": "active",
+      "issue": "P4 incus",
+      "go": "TestVirtualMachines"
+    },
+    {
       "id": "router.rules",
       "title": "Router rules: block, redirect, respond, rewrite, headers, cache and route, ordered, validated when staged, tried before applying, hit counts",
       "row": "Private networks, automatic domains",

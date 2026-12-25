@@ -1,0 +1,330 @@
+---
+title: Virtual machines
+description: Add a virtual machine with a disk of its own to an environment. What the server needs, how to get in, sizes, network, cloud-init, snapshots and backups, limits, and what each error means.
+sidebar:
+  order: 27
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A **virtual machine** is a whole computer in your environment: Debian, Ubuntu, Fedora or another system, with its own kernel, its own disk and a console in the browser. It sits on the canvas beside your services, and they reach each other by name.
+
+Use one for what does not fit a container: a program that wants to install itself into a system, a build machine, an old server you are moving, a kernel module to try. For everything else a service is lighter: it starts faster, it is updated by deploying, and Kild shows its logs. To give a service's *container* a kernel of its own, use [microVMs](/guides/microvms/) instead.
+
+What makes a machine different from a service:
+
+- **Its disk is your data.** A deployment, a rollback or a rename never replaces it. You update the system from inside, as on any server.
+- **It stays off** when you stop it or shut it down, until you start it.
+- Kild runs it with [Incus](https://linuxcontainers.org/incus/), which you install on the server once.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+## What the machine needs
+
+- **KVM**, the kernel's way to run virtual machines. A dedicated server has it once virtualization is on in its firmware. A cloud server has it only if the provider allows VMs inside VMs (nested virtualization). To see it: `ls -l /dev/kvm`.
+- **Incus.** Take 7.0.2 or newer of the long-term version 7.0, which the lines below install, or 7.6 or newer. With 6.0.6, 6.0.7, 6.22, 6.23 and the other versions of 7, machines run and are backed up, but a backup cannot be restored there. Versions before 6.0.6, and 6.1 to 6.21, are refused. The packages in Debian 13 and Ubuntu 24.04 and 26.04 are older, so take the ones from [Zabbly](https://github.com/zabbly/incus), who builds them for the Incus project:
+
+```sh
+sudo apt-get update && sudo apt-get install -y ca-certificates curl
+sudo mkdir -p /etc/apt/keyrings
+sudo curl -fsSL https://pkgs.zabbly.com/key.asc -o /etc/apt/keyrings/zabbly.asc
+. /etc/os-release
+printf 'Types: deb\nURIs: https://pkgs.zabbly.com/incus/lts-7.0\nSuites: %s\nComponents: main\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/zabbly.asc\n' \
+  "$VERSION_CODENAME" "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/zabbly-incus-lts-7.0.sources
+sudo apt-get update && sudo apt-get install -y incus
+sudo incus admin init --minimal
+```
+
+The last line makes the place where disks are kept, a storage pool named `default` in a plain directory. For large machines, a pool on ZFS or btrfs is better: snapshots take no time there. Run `sudo incus admin init` without `--minimal` to choose.
+
+- Memory and disk for the machines. A running machine takes the memory you give it.
+
+You may use this Incus for other things too. Kild works in a project of its own, named `kild`, and does not list or touch anything else.
+
+<Aside type="caution">
+Whoever may talk to Incus is root on the server. Do not add people to the group `incus-admin` who should not be. Kild's server does not talk to it; only its agent does.
+</Aside>
+
+## Turn it on
+
+<Steps>
+
+1. Open **Settings › Components**, choose **Add**, and pick **Virtual machines** (`c/kvm`). If something is missing on the server, the form says what, with the command.
+
+2. Open its settings (**Configure**) and choose **Test connection**. It checks Incus, its version, KVM, the storage pool and the image server one by one.
+
+</Steps>
+
+Through the API: `POST /v1/components` with `{"component": "c/kvm", "name": "kvm"}`. Without this component nothing changes: the choice **Virtual machine** then says what to do first.
+
+## Add a machine
+
+<Steps>
+
+1. On the canvas choose **Add**, then **Virtual machine**.
+
+2. Pick a system by its logo, and a version. Those shown first take your SSH key and [cloud-init](#cloud-init). The ones under **More systems** take neither, so how you sign in on their console is up to them.
+
+3. Set its [size](#size) and check your SSH key. The keys of your profile are offered. Without a key and without cloud-init nobody can sign in, not even on the console: these systems come without a password.
+
+4. Add it, then deploy. Kild downloads the system once (Debian is about 300 MB), makes the disk and starts it. The page shows the console while it boots.
+
+</Steps>
+
+**Get in** with SSH from anything in the environment, for example the **Terminal** tab of a service that has an SSH client. From outside, open its port 22 in **Settings › Networking**. [`kild connect`](/guides/connect/) leaves machines out, and says so. The user is named after the system: `debian`, `ubuntu`, `fedora`, `alpine`…
+
+```sh
+ssh debian@build-box
+```
+
+**In a project file:**
+
+```yaml
+resources:
+  build-box:
+    kind: vm
+    spec:
+      source: { image: debian/13/cloud }
+      config:
+        cpuLimit: 4
+        memoryLimit: 8589934592
+        sizeBytes: 53687091200
+        sshKeys:
+          - ssh-ed25519 AAAA… you@laptop
+```
+
+`kild vm images` lists the systems. The names that end in `/cloud` are those that take keys and cloud-init.
+
+## Size
+
+| | Default | Afterwards |
+|---|---|---|
+| Processors | 2 | Any time. Deploying shuts the machine down and starts it again |
+| Memory | 2 GiB | The same |
+| Disk | 20 GiB | Larger only, while it runs. Cloud systems take the new space at their next start |
+
+The review before a deploy says when a change restarts the machine. If the system does not shut down when it is asked, nothing is changed and the deployment says so.
+
+A disk takes space on the server as it is filled, up to its size. So all disks together can be promised more than there is: keep an eye on `df -h`.
+
+## Network
+
+A machine is on the environment's private network like a service. Others reach it by its name (`build-box`), and it reaches them by theirs. Every port that a program inside opens is reachable there. Its address is on the card and stays the same.
+
+- **From the internet**: give it a domain in **Settings › Networking**, with the port of the program inside.
+- **To the internet**: **Settings › Egress** has the rules, as for services.
+- A firewall inside the system counts too.
+
+### It has no address
+
+The system gets its address by asking for it (DHCP), which the systems of the list do. If the page says that the machine did not ask, look on the console: `ip a` shows its network card.
+
+A system that never asks can have the address written into it. Add it with **Static address** turned on (in its settings, before the first deploy). This goes through cloud-init, so it needs one of the systems that take it.
+
+## Cloud-init
+
+Cloud-init sets a system up at its first start: packages, users, files, commands. Unfold **Cloud-init** when you add the machine, and write a document or a script:
+
+```yaml
+#cloud-config
+packages:
+  - nginx
+runcmd:
+  - systemctl enable --now nginx
+```
+
+- The first line says what it is: `#cloud-config`, or `#!/bin/sh` for a script.
+- It runs once. After the machine is made, make changes on the console or over SSH.
+- Your SSH keys are added beside it. If the text has `ssh_authorized_keys` of its own, only those count.
+- If a step fails, the machine still starts, and its page shows the errors and the log.
+
+<Aside type="caution">
+Everyone who can see the environment can read this text. Put no passwords or tokens in it.
+</Aside>
+
+## Console
+
+The machine's page opens on its console: the one a server has on its serial port. It works when the network inside does not. Press Enter for the login prompt.
+
+It is one console. Everyone who opens it sees the same and types into the same, and whoever comes later sees the last lines. Sign out (`exit`) before you leave, or the next person continues as you.
+
+In a terminal: `kild vm console build-box`. `~.` at the start of a line disconnects.
+
+To run one command without signing in: `kild vm exec build-box -- uptime`. It runs as root, and goes through the guest agent, a small program that all systems of the list have.
+
+## Start, stop, restart
+
+| | What happens |
+|---|---|
+| **Stop** | Asks the system to shut down, and waits for up to 60 seconds. The machine stays off until you start it |
+| **Restart** | The same, then starts it |
+| **Force off** | Cuts the power. What the system had not written to its disk is lost |
+| `poweroff` inside | The same as **Stop** |
+
+A system that does not react to **Stop** keeps running, and Kild asks before it cuts the power. **Force off** is in the machine's menu; hold the button to do it. If the machine goes off by itself, because its process died, Kild starts it again. That is also what happens when you shut it down from inside while Kild's agent is not running, because nobody saw it.
+
+```sh
+kild vm                       # all machines, with state, address and disk
+kild vm stop build-box
+kild vm restart build-box --force
+```
+
+## Snapshots
+
+A snapshot keeps the disk as it is now, so you can go back: before an upgrade, for example.
+
+```sh
+kild vm snapshot build-box "before the upgrade"
+kild vm snapshots build-box
+kild vm restore build-box before-the-upgrade-20261223-101500
+```
+
+- The machine runs on while it is taken.
+- **Clean** means that the guest agent held all writes for that moment. Otherwise the disk is as after a power cut. Systems and databases recover from that, but a program in the middle of writing a file may not.
+- Going back loses everything written since, so it asks for the machine's name. It restarts the machine.
+- If going back breaks off in the middle, the machine stays off: see [A restore broke off](#a-restore-broke-off).
+- In a storage pool that is a plain directory, a snapshot copies the whole disk, which takes time and space. If the copy takes longer than 30 seconds (`freezeTimeout`), the snapshot is not clean. On ZFS and btrfs it takes no time.
+- On ZFS you can go back to the newest snapshot only. Delete the newer ones first.
+- Snapshots are on the same disk as the machine. If that disk breaks, they are gone too: make backups.
+
+## Backups
+
+Backups of machines are off until you turn them on: open the machine's **Backups** tab, or `kild backup now build-box`. A backup holds the whole disk, compressed and encrypted like all of Kild's backups, and takes as long as copying the disk does.
+
+Making one needs room for a while, unless the pool is on ZFS or btrfs: in a pool that is a plain directory, for **two** more copies of what is on the disk (a snapshot, and a copy of that). Disks and settings that somebody added to the machine with Incus' own tools are not in it.
+
+**Restoring never overwrites a machine.** It makes a second one, named "build-box (restored …)", without the domains of the first, and stages it beside it. It stays off until you deploy that change, which starts it. Then its scheduled jobs run too, beside those of the first machine. Look at it, and delete the one you do not need. This needs [an Incus that can](#what-the-machine-needs).
+
+The new machine has another address than the first. If the first was added with **Static address**, the old one is written in the disk: change it on the console.
+
+A database inside a machine is safer with a dump of its own beside the backup of the disk.
+
+## Rename, roll back, delete
+
+- **Rename**: the name on the network changes with the next deploy. The system inside keeps the host name that it has.
+- **Roll back** an environment: sizes and settings go back, except that the disk stays as large as it is. What is on it does not change.
+- **Delete** asks for the machine's name. After the deploy the machine is shut down, and its disk is kept for 7 days (`vm.delete_grace`). Until then **History › Revert** brings it back with its data.
+
+## What does not work
+
+- Running on another [node](/guides/nodes/): machines run on the server itself.
+- [Previews](/guides/releasing/) and templates leave machines out. A copy of an environment gets a new, empty machine with the same settings.
+- High availability: its disk is on one server. Backups to a bucket can be restored on another one.
+- Sleeping: a machine runs on when its environment is put to sleep. Stop it to free its memory.
+- Volumes, variables and mounted files, and the **Files** tab. Copy files with `scp`.
+- Windows and other systems that need a screen: there is only the serial console.
+- Another processor architecture than the server's.
+- Secure Boot, on systems that do not support it. The machine's page says when it is off.
+- IPv6 inside the environment's network.
+
+## Go back, or remove it
+
+Delete the machines first, each with its name. Their disks go 7 days later; to have the space at once, set `vm.delete_grace` to 0 for a minute (`kild config set vm.delete_grace 0`, later `kild config reset vm.delete_grace`). That deletes the disks of **all** machines that were deleted in the last 7 days, in every project. Then right-click **kvm** in **Settings › Components** and choose **Delete…**. Kild refuses while there are machines.
+
+Incus stays, with everything that is not Kild's. To see what Kild has in it: `sudo incus list --project kild`.
+
+Kild deletes only machines that it remembers. If you set the server up anew, or put back an older backup of Kild itself, machines of before are left alone, and Kild's log names them once. To delete one that nobody needs, with its disk: `sudo incus delete --force --project kild <name>`.
+
+## Troubleshooting
+
+Search this page for a few words of the message. Where to look:
+
+| Where | What it shows |
+|---|---|
+| The machine's page | Its state, why it has no address, what cloud-init said |
+| The console | What the system itself says while it boots |
+| The deployment, or `kild logs <machine> --stream system` | What Kild did with it, line by line |
+| **Settings › Components › kvm**, **Test connection** | Each thing that machines need, and whether it is there |
+| `sudo journalctl -u incus -n 50`, on the server | What Incus says |
+| `sudo incus info --project kild --show-log <name>` | What QEMU says. `kild vm --json` has the name |
+
+### The server cannot run machines
+
+| You see | Why | Fix |
+|---|---|---|
+| **Nothing on this server runs virtual machines yet** | The component is not added | [Turn it on](#turn-it-on) |
+| **Incus is not installed on this server, or too old**, **Incus is version … here, and Kild needs 6.0.6, or 6.22 or newer** | The packages of the system are older, or there are none. 6.1 to 6.21 cannot limit Kild's project to one image server | [Install it](#what-the-machine-needs) from Zabbly. Machines that an older Incus runs go on running over the update |
+| **Incus does not answer on …** | It is stopped, or listens somewhere else | `sudo systemctl start incus`, then `sudo systemctl status incus`. Machines that run go on meanwhile. If it uses another socket, set it in the component |
+| **It takes connections and gives no answer, so it hangs** | The Incus service is stuck, often on its storage | `sudo journalctl -u incus -n 50` may say why, and `sudo systemctl restart incus` ends it. Machines that run go on. **Test connection** shows at which step it hangs |
+| **does not let Kild's agent do anything** | The socket is the one for users (`incus-user`) | Set the socket to `/run/incus/unix.socket` in the component |
+| **Incus has no storage pool, the place where disks are kept** | Incus was installed and never set up | `sudo incus admin init --minimal` |
+| **Incus has no storage pool named …** | The name in the component does not exist | `sudo incus storage list` shows the names. Set one, or empty the field |
+| **Incus has a project named … that Kild did not make** | Somebody else uses that name | Set another **Incus project** in the component |
+| **default is Incus' own project** | Kild restricts its project, which would break your other instances | Take another name, such as `kild` |
+| **the image server … did not send its list of systems** | No internet, or a firewall | `curl -I https://images.linuxcontainers.org` on the server |
+| **KVM is missing** | Virtualization is off, or this is a cloud server without nested virtualization | Turn it on in the firmware, or ask the provider. Then `sudo systemctl restart incus`: it looks only when it starts |
+| **the kernel's module vhost_vsock is not loaded** | A module for talking to the guest agent is missing | `sudo modprobe vhost_vsock && echo vhost_vsock \| sudo tee /etc/modules-load.d/vhost_vsock.conf && sudo systemctl restart incus` |
+| **Incus misses a part that virtual machines need** | QEMU or its firmware is not installed | `sudo apt-get install -y qemu-system ovmf`, then `sudo systemctl restart incus`. Zabbly's packages have both |
+| **iproute2** or **nftables is missing on this server** | A package is not installed | `sudo apt-get install -y iproute2 nftables` |
+| **keep machines off this server's own network until they are in theirs** | The firewall rule for that was refused, so no machine starts | The end of the message says why. Update the kernel, or load its module: `sudo modprobe nft_fwd_netdev` |
+
+### A machine cannot be added or changed
+
+| You see | Why | Fix |
+|---|---|---|
+| **Pick a system for the machine**, **is not the name of a system** | A typing error, or a link | Names look like `debian/13/cloud`. `kild vm images` lists them |
+| **has no system … for this server's processor** | Its maker stopped caring for it, or it is not made for arm64 | Take one from the list |
+| **by cloud-init, and … does not have it** | The system takes no keys and no cloud-init | Take the one the message names, or remove them |
+| **That is not a public SSH key** | The private key, or half a line | Copy the line of `cat ~/.ssh/id_ed25519.pub` |
+| **Cloud-init would not read this** | The first line is missing, or the YAML is wrong | The message has the line. Use spaces, never tabs |
+| **… is read once, when the machine is made** | System, keys, cloud-init and static address cannot change afterwards | Change it inside the machine, or add a second one |
+| **A disk only grows**, **cannot become smaller** | The end of the disk would be cut off | Set the size back. For a smaller disk, add a second machine and copy your files |
+| **A machine takes no variables**, **no files from Kild**, **mounts no volumes** | Kild does not reach into a machine | [Cloud-init](#cloud-init), or `scp` |
+| **Machines run on the server itself** | Another node was asked for | Remove `config.placement` |
+| **A machine cannot be made highly available** | Its disk is on this server only | Make scheduled [backups](#backups) to a bucket, or run the service in containers with replicas |
+
+### A machine does not start
+
+| You see | Why | Fix |
+|---|---|---|
+| **Incus could not get the system's image from the image server** | The download failed | Check the internet, then deploy again |
+| **Making the machine took longer than …** | A slow connection | Deploy again: what was complete is kept. Raise **Longest time to make a machine** (`makeTimeout`) |
+| **Incus was restarted while it made this machine**, **Kild's agent was restarted while …** | It was half made | Deploy again. Nothing of yours was on it |
+| **Incus' storage is full** | The pool has no room | `sudo incus storage info default`. Delete snapshots or machines, or make the pool larger |
+| **too little free memory for the machine** | The server's memory is in use | Give the machine less, or stop something. `free -h` |
+| **This machine ran before, and Incus on this server has no machine of it any more** | It was deleted with Incus' own tools, the project or the pool in the component was changed, or it was deleted here for more than 7 days | `sudo incus list --all-projects` shows what is there. Set the project back, or restore a backup. Kild does not start an empty machine in its place |
+| **This machine was made from … and cannot become …** | An older version of the environment has another system | Set the system back, or add a new machine |
+| **Changed in Incus, outside Kild** | Somebody changed the machine with Incus' own tools. The message names each setting with its old value, also the ones that were taken out | Nothing, if it was meant. Otherwise deploy it again: that puts back what its settings say, and leaves what was added |
+| **It runs again with the processors and memory it had** | The new size did not start, most often for too little memory on the server | The start of the message says why. Choose a smaller size, or stop something else |
+| **its process does not answer Incus**, **Incus cannot say how this machine is** | QEMU hangs. It may still write to the disk, so Kild starts no second one | **Force off** in its menu, then start it. `sudo incus info --project kild --show-log <name>` says more |
+| **Incus cannot read all of this machine now** | Its storage pool is not available | `sudo incus storage info default`. The machine and its snapshots are still there |
+| **The machine is paused in Incus** | Somebody ran `incus pause` | `sudo incus resume --project kild <name>` |
+| **Crashed** after ten starts | Its process ends again and again, or Incus cannot start it. The message has the last reason | Look at QEMU's log (table above). Then deploy it again: **Start** is only for a machine that was stopped |
+| **Incus did not start the machine within …** | The server is busy, or its storage slow. The start may still come to its end | Look at the machine in a minute. Raise **Wait for a start** (`startTimeout`) if it happens again |
+
+### Stop, snapshots and backups
+
+| You see | Why | Fix |
+|---|---|---|
+| **The machine did not shut down**, **did not shut down within … of being asked, and runs on** | The system hangs, waits for something, or has no ACPI | `sudo poweroff` on the console. Or **Force off**. If it only needs longer, raise **Wait for a shutdown** (`stopTimeout`, 60 seconds) |
+| **something else is being done with this machine** | Two actions at once | Wait for the first |
+| **which can only go back to its newest snapshot** | ZFS and clustered LVM work that way | Delete the newer snapshots the message names |
+| **As after a power cut** on a snapshot | The guest agent did not answer, `fsfreeze` is not installed, or it took too long | The log of the machine says which. On Alpine: `sudo apk add util-linux-misc` |
+| **that did not come to its end, so the disk may be part old and part new** | Going back to a snapshot broke off | [A restore broke off](#a-restore-broke-off) |
+| **a backup of this machine could not be put back** | Somebody changed it with Incus' own tools in a way that Kild never does. The message names what | Take it out with the command in the message, then back up again |
+| **cannot put a machine back from a backup** | This version of Incus refuses it in a restricted project | [Update Incus](#what-the-machine-needs), then restore again. The backup is fine |
+| **the archive broke off** | The connection to the backup's destination ended | Restore again. Nothing was kept |
+| **this archive is not one that Kild made** | Its contents were changed, or it comes from elsewhere | Take a backup that Kild made. The machine was deleted again, for your server's safety |
+
+#### A restore broke off
+
+Incus writes the disk of the snapshot back first. If that ends in the middle, because the storage was full or the server went off, the disk can be part old and part new. Kild then keeps the machine off, and takes no snapshot or backup of it.
+
+1. Fix what the message says, mostly room on the storage: `sudo incus storage info default`.
+2. Restore the same snapshot again, or another one. Then start the machine.
+3. If none can be put back, restore a [backup](#backups), which makes a second machine.
+4. To look at the disk as it is all the same: `sudo incus start --project kild <name>`. Once it runs, the next deployment takes the mark away.
+
+### Console and network
+
+| You see | Why | Fix |
+|---|---|---|
+| The console is empty | The system waits, and wrote its last line long ago | Press Enter |
+| The login does not accept anything | Cloud systems have no password | Sign in with SSH and your key. To have a password for the console: `sudo passwd $USER` there. Without a key, see the next row |
+| Nobody can sign in | No key and no cloud-init was given | If nothing is on it yet, delete it and add it again with a key. Otherwise, add your key with the guest agent: `kild vm exec <machine> -- sh -c 'mkdir -p /home/debian/.ssh && echo "ssh-ed25519 AAAA…" >> /home/debian/.ssh/authorized_keys'` (with the user of your system) |
+| **somebody holds this machine's console with Incus' own command** | `incus console` runs somewhere | Close it. Incus allows one connection |
+| **the machine's guest agent does not answer** | It is not installed, or the system still boots | On the console, install the package `incus-agent`, then restart the machine |
+| **The system has not asked for an address (DHCP) since it started** | Its network settings do not ask | [It has no address](#it-has-no-address) |
+| **It has no network: …** | The environment's network was made anew, or a kernel module is missing | The rest of the message has the step: mostly **Restart** or a deploy |
+| Others do not reach a program inside | It listens on `127.0.0.1`, or a firewall inside blocks it | Let it listen on `0.0.0.0`. `sudo ss -tlnp` shows it |
+| The disk is larger, but the system does not show it | It takes the space when it starts | Restart it. Without cloud-init: `sudo growpart /dev/sda 2 && sudo resize2fs /dev/sda2` (ext4) |

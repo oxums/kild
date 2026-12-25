@@ -125,9 +125,16 @@ Upstream Firecracker behind containerd. Built (D357), and off until an admin add
 
 ### `c/kvm` (P4c)
 
-Regular virtual machines, implemented by wrapping Incus. A VM is its own resource kind sharing the common workload base (image source, env, ports, network, limits, health) and adding VM-only fields: a persistent root disk, a cloud image with cloud-init, a serial or graphical console in the browser, snapshots.
+Regular virtual machines on the Incus that the admin installed. Built (D368), and off until an admin adds it. "Run an OCI image inside a VM for isolation" is `c/microvm`, not this.
 
-"Run an OCI image inside a VM for isolation" is `c/microvm`, not this.
+- **A kind of its own**: `vm`, with a system (an image of the image server), processors, memory, a disk, SSH keys, cloud-init, domains and rules for outgoing connections. No variables, volumes, mounted files or replicas.
+- **One machine for one resource** (`core/deploy/vm_seam.go`). Its workload is `<resource id>-vm` with the label `kild.vm`, whatever the deployment. A deployment changes it in place. No sweep of leftovers sees it. `VmSpec.must_exist` keeps a deployment from making an empty machine where there was one with data.
+- **What a change does**: name, domains and rules at once; a larger disk while it runs; processors and memory shut it down and start it again; system, keys, cloud-init and static address are refused once it exists.
+- **Stop, start, crash**: stopping pauses the deployment. `StopRequest.force` cuts the power, and is never sent without asking after the system ignored a shutdown (`Aborted`). Shut down from inside: stopped. Its process died: started again up to `vm.max_restarts` times.
+- **Deleting**: shut down at once (`StopRequest.retire`), deleted by `sweepVMs` after `vm.delete_grace`. Reverting the deletion before that brings it back.
+- **Snapshots** are Incus', on the same disk. With the guest agent the file systems are held still for that moment (`clean`), without it the disk is as after a power cut. **Backups** stream one snapshot as an archive (`ExportVm`), and a restore makes a second, stopped machine (`ImportVm`).
+- **Incus**: 6.0.6, or 6.22 or newer (7.0.2 or 7.6 to restore backups) over its unix socket, by the agent only, in the restricted project `kild`. Requirements with commands: `plugins/container/kvm/`. Security: [13-security.md](13-security.md#virtual-machines).
+- **Not in it**: other nodes, previews, templates, copies with their disk, a graphical console, other architectures.
 
 ### `c/kubernetes` (P4c)
 

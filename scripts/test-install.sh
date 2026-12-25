@@ -792,6 +792,8 @@ c_failures() {
 		KILD_INSTALL_UNAME_S=FreeBSD fails os-freebsd os-unsupported 1 $D
 		KILD_INSTALL_UNAME_M=i686 fails arch-32bit arch-unsupported 1 $D
 		KILD_INSTALL_UNAME_M=mips64 fails arch-other arch-unsupported 1 $D
+		KILD_INSTALL_UNAME_S=Darwin KILD_INSTALL_UNAME_M=x86_64 fails arch-intel-mac arch-unsupported 1 --cli
+		has 'Intel Macs'
 
 		begin warn-riscv64
 		KILD_INSTALL_UNAME_M=riscv64 inst $D --dry-run

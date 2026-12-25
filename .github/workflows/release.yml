@@ -5,7 +5,7 @@
 #                  (cosign), uploaded to R2; installs and the self-updater pick it up from there.
 #
 # kild-tcp (Rust, tools/kild-tcp) is built first, one job per archive. The goreleaser job takes the
-# six archives in, so SHA256SUMS and its signature cover them. If one of them fails, the goreleaser
+# five archives in, so SHA256SUMS and its signature cover them. If one of them fails, the goreleaser
 # job does not start and nothing is published: re-run the failed jobs.
 # Linux is built on Blacksmith, macOS and Windows on GitHub's runners (free for a public repository).
 #
@@ -79,8 +79,7 @@ jobs:
         include:
           - { os: linux, arch: amd64, runner: blacksmith-4vcpu-ubuntu-2404, target: x86_64-unknown-linux-musl, manylinux: manylinux_2_28_x86_64 }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, manylinux: manylinux_2_28_aarch64 }
-          - { os: darwin, arch: amd64, runner: macos-15-intel, target: x86_64-apple-darwin } # Xcode builds for both
-          - { os: darwin, arch: arm64, runner: macos-15-intel, target: aarch64-apple-darwin } # GitHub often has no free Apple silicon Mac and gives up after 15 minutes
+          - { os: darwin, arch: arm64, runner: macos-15, target: aarch64-apple-darwin } # never Intel Macs (D389). GitHub gives up after 15 minutes without a free Mac: re-run the job
           - { os: windows, arch: amd64, runner: windows-latest }
           - { os: windows, arch: arm64, runner: windows-11-arm }
     runs-on: ${{ matrix.runner }}
@@ -240,7 +239,7 @@ jobs:
           pattern: kild-tcp-*
           path: bin/kild-tcp # .goreleaser.yaml adds what is here to SHA256SUMS
           merge-multiple: true
-      - name: All six kild-tcp archives are here
+      - name: All five kild-tcp archives are here
         run: |
           v=0.0.0-snapshot
           [ "$GITHUB_REF_TYPE" != tag ] || v=${GITHUB_REF_NAME#v}
@@ -268,7 +267,7 @@ jobs:
         run: |
           grep ' kild-tcp_' dist/SHA256SUMS > /tmp/kild-tcp.sums || true
           n=$(wc -l < /tmp/kild-tcp.sums)
-          [ "$n" -eq 6 ] || { echo "::error::dist/SHA256SUMS covers $n kild-tcp archives, not 6: does checksum.extra_files in .goreleaser.yaml still match bin/kild-tcp/?"; exit 1; }
+          [ "$n" -eq 5 ] || { echo "::error::dist/SHA256SUMS covers $n kild-tcp archives, not 5: does checksum.extra_files in .goreleaser.yaml still match bin/kild-tcp/?"; exit 1; }
           cd bin/kild-tcp && sha256sum -c /tmp/kild-tcp.sums
 
       - name: Publish to R2

@@ -53,7 +53,7 @@ ls dist/kild-cli_"$VERSION"_windows_*.zip >/dev/null 2>&1 || die "dist/ has no k
 TCP=$(sh scripts/package-kild-tcp.sh check "$VERSION") || exit 1
 for f in $TCP; do
 	grep -qxF "$(sha256sum <"$f" | cut -d' ' -f1)  ${f##*/}" dist/SHA256SUMS ||
-		die "dist/SHA256SUMS does not cover ${f##*/} as it is in ${f%/*}: goreleaser ran without it or with another build of it. Run goreleaser again with the six kild-tcp archives in place."
+		die "dist/SHA256SUMS does not cover ${f##*/} as it is in ${f%/*}: goreleaser ran without it or with another build of it. Run goreleaser again with the five kild-tcp archives in place."
 done
 
 # The channel rule matches core/update (Version.Channel): -nightly… is nightly, any other prerelease is beta.

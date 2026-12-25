@@ -2,10 +2,11 @@
 # Packs kild-tcp (tools/kild-tcp) into its release archives. Run from the repository's root:
 #
 #   package-kild-tcp.sh <version> <os> <arch> <command> <window>
-#       one archive from two built programs: os linux|darwin|windows, arch amd64|arm64.
+#       one archive from two built programs: os linux|darwin|windows, arch amd64|arm64
+#       (darwin: arm64 only, D389).
 #       darwin needs a Mac (codesign, sips, iconutil), windows needs 7z.
 #   package-kild-tcp.sh check <version>
-#       fails unless all six archives of the version are there; prints their paths
+#       fails unless all five archives of the version are there; prints their paths
 #
 # The names are a contract with the API's download list (tcpClient in core/api/ops_tcphttp.go):
 # kild-tcp_<version>_<os>_<arch>.tar.gz, .zip for windows. .goreleaser.yaml adds the archives to
@@ -25,11 +26,12 @@ if [ "${1:-}" = check ]; then
 	missing=""
 	for os in linux darwin windows; do
 		for arch in amd64 arm64; do
+			[ "$os/$arch" != darwin/amd64 ] || continue
 			f=$OUT/$(archive "$2" "$os" "$arch")
 			if [ -s "$f" ]; then printf '%s\n' "$f"; else missing="$missing ${f##*/}"; fi
 		done
 	done
-	[ -z "$missing" ] || die "$OUT has no$missing. A release needs all six kild-tcp archives: see the kild-tcp jobs of .github/workflows/release.yml, and re-run the ones that failed."
+	[ -z "$missing" ] || die "$OUT has no$missing. A release needs all five kild-tcp archives: see the kild-tcp jobs of .github/workflows/release.yml, and re-run the ones that failed."
 	exit 0
 fi
 
@@ -38,23 +40,12 @@ VERSION=$1 OS=$2 ARCH=$3 COMMAND=$4 WINDOW=$5
 case $VERSION in '' | v* | */*) die "the version is \"$VERSION\": give it without a v, e.g. 0.3.1" ;; esac
 case $OS in linux | darwin | windows) ;; *) die "unknown system \"$OS\": linux, darwin or windows" ;; esac
 case $ARCH in amd64 | arm64) ;; *) die "unknown architecture \"$ARCH\": amd64 or arm64" ;; esac
+[ "$OS/$ARCH" != darwin/amd64 ] || die "Kild has no builds for Intel Macs: darwin goes with arm64"
 for f in "$COMMAND" "$WINDOW"; do
 	[ -s "$f" ] || die "\"$f\" is missing or empty: did its cargo build run, with this target directory?"
 done
-# Both Mac builds come from one Mac, which starts only its own kind: of the other one the architecture is checked.
-CPU=$ARCH
-if [ "$OS" = darwin ]; then
-	CPU=$(uname -m | sed 's/x86_64/amd64/')
-	want=$(printf '%s' "$ARCH" | sed 's/amd64/x86_64/')
-	for f in "$COMMAND" "$WINDOW"; do
-		got=$(lipo -archs "$f") || die "$f is not a Mac program"
-		[ "$got" = "$want" ] || die "$f is for $got, not for $want: build it with --target"
-	done
-fi
-if [ "$CPU" = "$ARCH" ]; then
-	got=$("$COMMAND" version) || die "$COMMAND does not start on this machine"
-	[ "$(printf '%s' "$got" | tr -d '\r')" = "kild-tcp $VERSION" ] || die "$COMMAND calls itself \"$got\", not \"kild-tcp $VERSION\": build it with KILD_TCP_VERSION=$VERSION"
-fi
+got=$("$COMMAND" version) || die "$COMMAND does not start on this machine"
+[ "$(printf '%s' "$got" | tr -d '\r')" = "kild-tcp $VERSION" ] || die "$COMMAND calls itself \"$got\", not \"kild-tcp $VERSION\": build it with KILD_TCP_VERSION=$VERSION"
 if [ "$OS" = linux ] && ldd "$COMMAND" 2>&1 | grep -q '=>'; then
 	die "$COMMAND needs shared libraries: build it for a musl target, so it runs on every distribution"
 fi

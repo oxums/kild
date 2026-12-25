@@ -496,7 +496,7 @@ function ClientDownload() {
         </p>
       ) : (
         <>
-          <span className="min-w-0 flex-1 text-pretty text-fg-muted">{mine ? "They need kild-tcp:" : "kild-tcp runs on Windows, macOS and Linux:"}</span>
+          <span className="min-w-0 flex-1 text-pretty text-fg-muted">{mine ? "They need kild-tcp:" : platform?.os === "darwin" ? "kild-tcp has no build for Intel Macs. For other systems:" : "kild-tcp runs on Windows, macOS and Linux:"}</span>
           {mine && (
             <a href={mine.url} className={buttonVariants({ size: "sm" })}>
               <Download aria-hidden /> {platformLabel(mine)}

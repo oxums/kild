@@ -19,7 +19,7 @@ stable.txt                   "0.3.1": the newest stable version (beta.txt, night
 releases.json                every release and when it came out (instances on stable wait 48 h)
 v0.3.1/kild_0.3.1_linux_amd64.tar.gz, …_arm64.tar.gz, .deb, .rpm
 v0.3.1/kild-cli_0.3.1_<os>_<arch>.tar.gz      the CLI alone (.zip for Windows)
-v0.3.1/kild-tcp_0.3.1_<os>_<arch>.tar.gz      linux and darwin, amd64 and arm64 (.zip for Windows)
+v0.3.1/kild-tcp_0.3.1_<os>_<arch>.tar.gz      linux amd64 and arm64, darwin arm64 (.zip for Windows)
 v0.3.1/terraform-provider-kild_0.3.1_<os>_<arch>.zip      the Terraform provider
 v0.3.1/SHA256SUMS            checksums, signed:
 v0.3.1/SHA256SUMS.sigstore.json
@@ -88,7 +88,7 @@ The binaries know the bucket's URL, because it is built into them. An instance i
 
    A tag with a prerelease part goes to another channel: `v0.4.0-beta.1` or `v0.4.0-rc.1` to **beta**, and `v0.4.0-nightly.20261218` to **nightly**. Only stable releases replace `install.sh`.
 
-3. Watch **Actions** → **release**. The six `kild-tcp` jobs run first, then `goreleaser`. The last step checks that the files can be downloaded, and the run's summary prints the install command.
+3. Watch **Actions** → **release**. The five `kild-tcp` jobs run first, then `goreleaser`. The last step checks that the files can be downloaded, and the run's summary prints the install command.
 
 4. Check it from any Linux machine:
 
@@ -103,14 +103,14 @@ Instances on the stable channel pick the release up at their first check (every 
 
 ## Terraform provider
 
-`scripts/package-terraform.sh` builds the [provider](/guides/terraform/) (`sdk/terraform`) for nine systems, and the archives are part of every release. They are not in the registries of Terraform and OpenTofu: that needs accounts and a key of yours. The steps are in `sdk/terraform/PUBLISHING.md`, and until you have done them the job `terraform-registry` is skipped.
+`scripts/package-terraform.sh` builds the [provider](/guides/terraform/) (`sdk/terraform`) for eight systems, and the archives are part of every release. They are not in the registries of Terraform and OpenTofu: that needs accounts and a key of yours. The steps are in `sdk/terraform/PUBLISHING.md`, and until you have done them the job `terraform-registry` is skipped.
 
 ## kild-tcp
 
-kild-tcp is written in Rust (`tools/kild-tcp`), so GoReleaser doesn't build it. Six jobs do, one per system and architecture, and `scripts/package-kild-tcp.sh` packs each result. The `goreleaser` job collects the six archives into `bin/kild-tcp/`, and GoReleaser adds them to the signed `SHA256SUMS`. If one is missing, nothing is published: re-run the failed jobs.
+kild-tcp is written in Rust (`tools/kild-tcp`), so GoReleaser doesn't build it. Five jobs do, one per system and architecture, and `scripts/package-kild-tcp.sh` packs each result. The `goreleaser` job collects the five archives into `bin/kild-tcp/`, and GoReleaser adds them to the signed `SHA256SUMS`. If one is missing, nothing is published: re-run the failed jobs.
 
 - **Linux.** The command is static and runs on any distribution. The window is built in the `manylinux_2_28` image, for glibc 2.28 or newer. The image's version is pinned in `release.yml`; raise it now and then.
-- **macOS.** Both architectures are built on an Intel Mac, for macOS 11 or newer, because GitHub often has no free Apple silicon machine. The build for Apple silicon is therefore never started in CI: try it once on a real Mac.
+- **macOS.** Apple silicon only, for macOS 11 or newer: there are no builds for Intel Macs. GitHub sometimes has no free Mac and gives the job up after 15 minutes. Re-run it then.
 - **Windows.** Nothing needs the Visual C++ runtime.
 
 ### Certificates for macOS and Windows

@@ -41,6 +41,7 @@ builds:
     env: [CGO_ENABLED=0]
     goos: [linux, darwin, windows]
     goarch: [amd64, arm64]
+    ignore: [{ goos: darwin, goarch: amd64 }] # no Intel Macs (D389)
     flags: [-trimpath]
     tags: [usercli]
     ldflags:
@@ -89,9 +90,9 @@ nfpms:
 checksum:
   name_template: SHA256SUMS # the name install.sh and core/update fetch
   algorithm: sha256
-  # kild-tcp (Rust) is built by its own jobs in release.yml, which put its six archives here:
+  # kild-tcp (Rust) is built by its own jobs in release.yml, which put its five archives here:
   # outside dist/, which --clean empties. None there (a local snapshot) is fine; for a release,
-  # scripts/package-kild-tcp.sh check and publish-r2.sh insist on all six.
+  # scripts/package-kild-tcp.sh check and publish-r2.sh insist on all five.
   extra_files:
     - glob: ./bin/kild-tcp/kild-tcp_*
     # The Terraform provider (scripts/package-terraform.sh, run before this in release.yml).

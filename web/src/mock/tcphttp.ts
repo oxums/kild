@@ -65,7 +65,7 @@ export function mockTcpHttp(now: () => number = Date.now): TcpHttpApi {
       version: VERSION,
       page: "https://example.com/kild/releases",
       items: (["windows", "darwin", "linux"] as const).flatMap((os) =>
-        (["amd64", "arm64"] as const).map((arch) => ({ os, arch, url: `https://example.com/kild/v${VERSION}/kild-tcp_${VERSION}_${os}_${arch}${os === "windows" ? ".zip" : ".tar.gz"}` })),
+        (os === "darwin" ? (["arm64"] as const) : (["amd64", "arm64"] as const)).map((arch) => ({ os, arch, url: `https://example.com/kild/v${VERSION}/kild-tcp_${VERSION}_${os}_${arch}${os === "windows" ? ".zip" : ".tar.gz"}` })),
       ),
     }),
   };

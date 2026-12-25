@@ -29,7 +29,7 @@
 #                       to (no API call, so no 60/hour rate limit)
 #             beta    = newest tag with -beta or -rc     (GitHub API, rate limited)
 #             nightly = newest tag with -nightly         (GitHub API, rate limited)
-#   --cli fetches the client-only build instead (linux and darwin, amd64 and arm64):
+#   --cli fetches the client-only build instead (linux amd64 and arm64, darwin arm64):
 #   <base>/v<version>/kild-cli_<version>_<os>_<arch>.tar.gz  (Windows: install.ps1)
 #   GoReleaser config: archives.name_template "{{.ProjectName}}_{{.Version}}_{{.Os}}_{{.Arch}}",
 #   checksum.name_template "SHA256SUMS", signs: artifacts: checksum,
@@ -1505,8 +1505,12 @@ detect_os_arch() {
 	*) fail host os-unsupported "$_oa_who needs Linux; uname says '$OS'" "It relies on Linux cgroups v2, namespaces and nftables." \
 		"Run the installer on a 64-bit Linux host (Ubuntu, Debian, Fedora, ...):" "curl -fsSL $SCRIPT_URL | $_oa_sh" ;;
 	esac
+	# A shell under Rosetta says x86_64 on Apple silicon.
+	[ "$GOOS" = darwin ] && [ -z "${KILD_INSTALL_UNAME_M:-}" ] && [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ] && _m=arm64
 	case $_m in
-	x86_64 | amd64) ARCH=amd64 ;;
+	x86_64 | amd64) ARCH=amd64
+		[ "$GOOS" = darwin ] && fail host arch-unsupported "Kild has no CLI for Intel Macs" "Its macOS builds are for Apple silicon only." \
+			"Use the dashboard in your browser, which does the same, or install the CLI in a Linux VM (Lima: limactl start template://ubuntu):" "limactl shell default -- sh -c \"curl -fsSL $SCRIPT_URL | sh -s -- --cli\"" ;;
 	aarch64 | arm64 | armv8*) ARCH=arm64 ;;
 	riscv64) ARCH=riscv64 ;;
 	i?86 | x86 | armv7* | armv6* | arm | armhf) fail host arch-unsupported "32-bit CPUs are not supported ($_m)" "Kild ships 64-bit builds only: amd64 and arm64 (riscv64 is experimental)." \

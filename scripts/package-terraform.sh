@@ -23,7 +23,7 @@ rm -f "${OUT:?}"/terraform-provider-kild_*
 TMP=$(mktemp -d)
 trap 'rm -rf "${TMP:?}"' EXIT
 NAME=terraform-provider-kild
-for t in linux/amd64 linux/arm64 linux/arm darwin/amd64 darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64; do
+for t in linux/amd64 linux/arm64 linux/arm darwin/arm64 windows/amd64 windows/arm64 freebsd/amd64 freebsd/arm64; do
 	os=${t%/*} arch=${t#*/} exe=""
 	[ "$os" != windows ] || exe=.exe
 	bin=$TMP/${NAME}_v$V$exe

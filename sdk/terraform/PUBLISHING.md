@@ -13,7 +13,7 @@ The registries take a provider only from a public repository called `terraform-p
    - `TERRAFORM_GPG_PASSPHRASE`: its passphrase,
    - `TERRAFORM_REPO_TOKEN`: a fine-grained GitHub token for only `terraform-provider-kild`, with *Contents: read and write*.
 4. **Switch it on.** In Kild's repository: Settings › Secrets and variables › Actions › Variables: `KILD_TERRAFORM_PUBLISH` = `owner/terraform-provider-kild`. Until then the job `terraform-registry` in `release.yml` is skipped.
-5. **The first release.** Release Kild as usual and approve the job. It makes a release `vX.Y.Z` in `terraform-provider-kild` with nine archives, the manifest, `SHA256SUMS` and its signature.
+5. **The first release.** Release Kild as usual and approve the job. It makes a release `vX.Y.Z` in `terraform-provider-kild` with eight archives, the manifest, `SHA256SUMS` and its signature.
 6. **Terraform's registry.** Sign in on [registry.terraform.io](https://registry.terraform.io) with the GitHub account that owns the repository. User settings › Signing keys: add the output of `gpg --armor --export <fingerprint>`. Then Publish › Provider, and choose the repository. It adds a webhook, and later releases appear by themselves.
 7. **OpenTofu's registry.** Open an issue "Submit new provider" at [github.com/opentofu/registry](https://github.com/opentofu/registry/issues/new/choose) with `owner/terraform-provider-kild`, and another "Submit new provider signing key" with the public key. Later releases appear within a day.
 

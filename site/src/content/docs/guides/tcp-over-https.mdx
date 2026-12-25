@@ -75,7 +75,7 @@ tar -xzf kild-tcp_*_darwin_*.tar.gz
 sudo mkdir -p /usr/local/bin && sudo install kild-tcp /usr/local/bin/
 ```
 
-Take `arm64` for Apple silicon and `amd64` for Intel, macOS 11 or newer. Drag **Kild TCP** to Applications for the window.
+It needs a Mac with Apple silicon and macOS 11 or newer; there is no build for Intel Macs. Drag **Kild TCP** to Applications for the window.
 
 The programs are not notarized by Apple yet, so macOS blocks them the first time. For the window: open it once, then **System Settings › Privacy & Security › Open Anyway**. For the command, if a browser downloaded it: `xattr -d com.apple.quarantine /usr/local/bin/kild-tcp`.
 

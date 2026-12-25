@@ -407,6 +407,9 @@ func tcpClient(src *update.Source, version string) TCPClient {
 			ext = ".zip"
 		}
 		for _, arch := range []string{"amd64", "arm64"} {
+			if os == "darwin" && arch == "amd64" {
+				continue // no builds for Intel Macs (D389)
+			}
 			out.Items = append(out.Items, TCPClientDownload{OS: os, Arch: arch, URL: src.Dir(version) + "/kild-tcp_" + version + "_" + os + "_" + arch + ext})
 		}
 	}

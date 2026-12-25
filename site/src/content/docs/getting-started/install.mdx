@@ -413,7 +413,7 @@ Every error prints what happened, why, and how to fix it, with the exact command
 | Error id | What happened | Fix |
 |---|---|---|
 | `os-unsupported` | Not Linux (macOS, Windows, a BSD) | macOS: a Lima VM (`limactl start template://ubuntu`), then run the installer inside it. Windows: `wsl --install -d Ubuntu`, enable systemd, run it there |
-| `arch-unsupported` | A 32-bit or unknown CPU | Use an amd64 or arm64 host; check 64-bit support with `grep -o -w lm /proc/cpuinfo` |
+| `arch-unsupported` | A 32-bit or unknown CPU, or the CLI on an Intel Mac | Use an amd64 or arm64 host; check 64-bit support with `grep -o -w lm /proc/cpuinfo`. The CLI for macOS is for Apple silicon only: on an Intel Mac use the dashboard, or the CLI in a Linux VM |
 | `systemd-missing` | No init system the installer knows is running (systemd, OpenRC, runit, SysVinit) | WSL: `printf '[boot]\nsystemd=true\n' \| sudo tee -a /etc/wsl.conf`, then `wsl --shutdown` from Windows. If one of the four does run the host: `sh install.sh --init openrc` (or `runit`, `sysvinit`). Containers and other inits: `sh install.sh --init none` |
 | `init-dir-missing` | The service directory of the init system named with `--init` does not exist | Let the installer detect it (`--init auto`), or name the directory: `KILD_UNIT_DIR` for OpenRC and SysVinit, `KILD_RUNIT_SVDIR` for runit |
 | `not-root` | Not root, and no sudo | `su -c 'sh install.sh'` |

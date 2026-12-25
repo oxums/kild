@@ -775,9 +775,16 @@ const localNode = "local"
 // come from four queries over insight.capacity.recent.
 func (s *Server) capacity(ctx context.Context) (*CapacityView, error) {
 	out := &CapacityView{Nodes: []insight.Node{}, At: time.Now().UnixMilli()}
-	var bs []string // the backends on this machine
+	var bs []string           // the backends on this machine
+	away := map[string]bool{} // clusters of their own: they place services themselves, on machines Kild does not count
 	if s.host != nil {
 		for _, sn := range s.host.List() {
+			if strings.HasPrefix(sn.Component, deploy.KindContainer+"/") {
+				if info, err := s.host.Describe(ctx, sn.Component); err == nil && (backendInstance{info: info}).ownCluster() {
+					away[sn.ID] = true
+					continue
+				}
+			}
 			if strings.HasPrefix(sn.Component, deploy.KindContainer+"/") && (sn.State == component.StateHealthy || sn.State == component.StateServing) {
 				bs = append(bs, sn.ID)
 			}
@@ -812,6 +819,9 @@ func (s *Server) capacity(ctx context.Context) (*CapacityView, error) {
 	}
 	byNode := map[string][]insight.Workload{}
 	for _, w := range ws {
+		if away[w.Backend] {
+			continue
+		}
 		n, _, _ := deploy.ParseAgentID(w.Backend)
 		byNode[n] = append(byNode[n], w) // "": also of a backend that stopped answering, which still runs here
 	}

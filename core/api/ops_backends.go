@@ -8,6 +8,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"net/http"
@@ -36,11 +37,18 @@ const aspectDriver = "volumeDriver"
 // diskVolumes is what a backend that mounts disk images, and a driver that makes them, provide.
 const diskVolumes = "volume.block"
 
+// claimVolumes is what a cluster of its own (c/kubernetes) and a driver of its claims (v/csi) provide.
+const claimVolumes = "volume.claim"
+
+// claimDriver is the volume driver of clusters.
+const claimDriver = "v/csi"
+
 // BackendChoices is what a resource can run on.
 type BackendChoices struct {
 	Bound   string          `json:"bound,omitempty" doc:"The resource's own binding (your draft); empty: it inherits the default."`
 	Default BackendDefault  `json:"default" doc:"What it runs on when it binds none."`
 	Serving string          `json:"serving,omitempty" doc:"The instance its serving deployment runs on; empty when nothing runs."`
+	Kubectl string          `json:"kubectl,omitempty" doc:"It runs in a Kubernetes cluster: the command that opens a shell in it with your own kubeconfig."`
 	Options []BackendOption `json:"options" doc:"Every container backend instance: the server's, then the kild agent's."`
 }
 
@@ -93,6 +101,22 @@ func (b backendInstance) wantsDisks() bool {
 	return b.provides(diskVolumes) && !b.provides("volume.dir")
 }
 
+// ownCluster: it is a cluster with a network and volumes of its own (D365).
+func (b backendInstance) ownCluster() bool {
+	return b.provides(claimVolumes) && b.provides("network.foreign")
+}
+
+// volumeKind is the kind of volume a backend mounts, or a driver makes.
+func (b backendInstance) volumeKind() string {
+	switch {
+	case b.provides(claimVolumes):
+		return claimVolumes
+	case b.wantsDisks():
+		return diskVolumes
+	}
+	return "volume.dir"
+}
+
 // driverFor is the volume driver a resource gets on this backend: its own
 // (bound) where that fits. Else, for a backend it names itself (named), the one
 // its data is with (serving), so that naming the backend it runs on keeps its
@@ -134,7 +158,7 @@ func (s *Server) containerBackends(ctx context.Context) ([]backendInstance, erro
 	for i := range list {
 		for _, v := range vols {
 			list[i].silent = list[i].silent || strings.HasPrefix(v.why, agentSilent)
-			fits := v.provides(diskVolumes) == list[i].wantsDisks()
+			fits := v.volumeKind() == list[i].volumeKind()
 			if fits || v.info == nil {
 				list[i].keeps = append(list[i].keeps, v.ci.ID)
 			}
@@ -209,16 +233,34 @@ func backendFit(b backendInstance, r *domain.Resource, network string, allowed b
 		return fmt.Sprintf("%s did not describe itself, so it isn't known whether it can run this. Check it in Settings → Components → %s (it may be crashed or missing from this build).", name, b.ci.Name), nil
 	case b.wantsDisks() && b.why != "" && (component.State(b.state) == component.StateBackoff || component.State(b.state) == component.StateDegraded):
 		return fmt.Sprintf("%s cannot start VMs on this machine: %s", name, b.why), nil // no KVM, mostly: a deployment would only fail
-	case network != "" && !b.provides("netns"):
+	case network != "" && !b.provides("netns") && !b.ownCluster():
 		return fmt.Sprintf("%s runs workloads on its own networks and can't join this environment's private network (%s), so its deploys would fail. Pick a backend that joins network namespaces, such as c/container or c/gvisor.", name, network), nil
-	case len(r.Volumes) > 0 && b.wantsDisks():
+	case len(r.Volumes) > 0 && b.volumeKind() != "volume.dir":
 		if len(b.drivers) == 0 {
-			return noDiskDriver(name, r.Name), nil
+			return b.noDriver(r.Name), nil
 		}
 	case len(r.Volumes) > 0 && !b.provides("volume.dir") && !b.provides("volume.named"):
 		return fmt.Sprintf("%s can't mount volumes, and %s has %d attached. Detach them, or pick a backend with volume support (c/container, c/gvisor, c/docker).", name, r.Name, len(r.Volumes)), nil
 	}
 	warnings := []string{}
+	if b.ownCluster() {
+		var set struct { // what its form says
+			RegistryAddress, PodSecurity string
+		}
+		var svc struct {
+			Source struct{ Repo string }
+			Config struct{ RunAsUser string }
+		}
+		_, _ = json.Unmarshal(b.ci.Config, &set), json.Unmarshal(r.Spec, &svc) // what cannot be read counts as not set, as in core/deploy
+		if svc.Source.Repo != "" && set.RegistryAddress == "" {
+			return fmt.Sprintf("%s is built from a repository, and the machines of %s cannot reach Kild's registry to fetch the result. Give the registry an address and set it as Address of Kild's registry in Settings → Components → %s, or pick another backend.", r.Name, b.ci.Name, b.ci.Name), nil
+		}
+		if set.PodSecurity != "baseline" && strings.TrimSpace(svc.Config.RunAsUser) == "" {
+			warnings = append(warnings, fmt.Sprintf("No process runs as root on %s. If the image of %s does, set Run as user (Settings → Deploy) to a number that is not 0 first.", b.ci.Name, r.Name))
+		}
+		warnings = append(warnings, fmt.Sprintf("Services on %s and services on Kild's own machines cannot reach each other by their private names. Put the ones that talk to each other in the same place, or use a public domain.", b.ci.Name))
+		warnings = append(warnings, deploy.ClusterLimits(r)...)
+	}
 	if len(r.Volumes) > 0 && was != nil && !was.Same(will) {
 		warnings = append(warnings, fmt.Sprintf("%s starts on empty volumes there: %s keeps them in %s, and today's data stays in %s. Back the volumes up first (Backups), then restore them after the switch.",
 			r.Name, b.ci.Component, will, *was))
@@ -230,8 +272,13 @@ func backendFit(b backendInstance, r *domain.Resource, network string, allowed b
 	return "", warnings
 }
 
-// noDiskDriver says why a microVM can't have r's volumes, and how to fix it.
-func noDiskDriver(backend, r string) string {
+// noDriver says why r can't have volumes on b, and how to fix it.
+func (b backendInstance) noDriver(r string) string {
+	backend := fmt.Sprintf("%s (%s)", b.ci.Name, b.ci.Component)
+	if b.volumeKind() == claimVolumes {
+		return fmt.Sprintf("%s mounts volumes the cluster makes, and no volume driver here asks it for them: %s has volumes. "+
+			"Add v/csi in Settings → Components (Add → Kubernetes volumes) with the same kubeconfig, or detach the volumes, then try again.", backend, r)
+	}
 	return fmt.Sprintf("%s mounts volumes as disk images, and no volume driver here makes those: %s has volumes, and v/dir keeps them as directories. "+
 		"Add v/image in Settings → Components (Add → Disk image volumes), or detach the volumes, then try again.", backend, r)
 }
@@ -246,7 +293,7 @@ func (s *Server) inheritedDriver(ctx context.Context, e *domain.Environment, doc
 }
 
 // pairDriver keeps a resource's volume driver with its backend (driverFor):
-// disk images for a microVM, directories for everything else. What it finds is
+// disk images for a microVM, claims for a cluster, directories for everything else. What it finds is
 // staged with the patch (rp.driver). named: the patch names the backend. list
 // are the container backends.
 func (s *Server) pairDriver(ctx context.Context, e *domain.Environment, doc *domain.Document, id string, cur *domain.Resource, backend string, named bool, rp *ResourcePatch, list []backendInstance) error {
@@ -255,9 +302,13 @@ func (s *Server) pairDriver(ctx context.Context, e *domain.Environment, doc *dom
 		return nil // checkBindings says so
 	}
 	b, bound := list[i], cur.Bindings[aspectDriver]
-	if b.wantsDisks() && len(b.drivers) == 0 {
+	if b.volumeKind() != "volume.dir" && len(b.drivers) == 0 {
 		if len(rp.Volumes) > 0 || rp.Volumes == nil && len(cur.Volumes) > 0 {
-			return problem(http.StatusUnprocessableEntity, "volume_kind", "A microVM needs disk image volumes", noDiskDriver(fmt.Sprintf("%s (%s)", b.ci.Name, b.ci.Component), cur.Name))
+			title := "A microVM needs disk image volumes"
+			if b.volumeKind() == claimVolumes {
+				title = "A cluster needs volumes of its own"
+			}
+			return problem(http.StatusUnprocessableEntity, "volume_kind", title, b.noDriver(cur.Name))
 		}
 		return nil
 	}
@@ -269,7 +320,7 @@ func (s *Server) pairDriver(ctx context.Context, e *domain.Environment, doc *dom
 	if err != nil {
 		return err
 	}
-	mounts := b.wantsDisks() || b.provides("volume.dir") // else it has volumes of its own, and the driver does not matter
+	mounts := b.volumeKind() != "volume.dir" || b.provides("volume.dir") // else it has volumes of its own, and the driver does not matter
 	if mounts && b.silent && (len(cur.Volumes) > 0 || len(rp.Volumes) > 0) {
 		for _, id := range []string{bound, last, inherited} {
 			if deploy.OnAgent(id) && !slices.Contains(b.keeps, id) {
@@ -431,7 +482,13 @@ func (s *Server) checkBindings(ctx context.Context, ops store.Ops, p *auth.Princ
 		if err != nil {
 			return err
 		}
-		if reason, _ := backendFit(*b, cur, bc.network, allowed[b.ci.ID], nil, deploy.VolumePlace{}); reason != "" {
+		reason, _ := backendFit(*b, cur, bc.network, allowed[b.ci.ID], nil, deploy.VolumePlace{})
+		if reason == "" && b.ownCluster() {
+			if reason, err = deploy.ClusterRefuses(ctx, e.ProjectID, e.ID, cur); err != nil {
+				return err
+			}
+		}
+		if reason != "" {
 			return problem(http.StatusUnprocessableEntity, "backend_unusable", "Can't run on "+b.ci.Name, reason)
 		}
 	}
@@ -458,7 +515,8 @@ func (s *Server) backendChoices(ctx context.Context, p *auth.Principal, e *domai
 		return nil, err
 	}
 	if d := serving[id]; d != nil {
-		out.Serving = deploy.ReadSnapshot(d).Bindings[deploy.KindContainer]
+		snap := deploy.ReadSnapshot(d)
+		out.Serving, out.Kubectl = snap.Bindings[deploy.KindContainer], s.deploy.Kubectl(ctx, d, &snap)
 	}
 	had, last, err := s.deploy.LastUse(ctx, e.ID, id, r.Volumes) // also of one that is paused or crashed
 	if err != nil {
@@ -493,6 +551,11 @@ func (s *Server) backendChoices(ctx context.Context, p *auth.Principal, e *domai
 			o.Title, o.Description, o.Icon, o.Provides = b.info.DisplayName, b.info.Description, b.info.Icon, append(o.Provides, b.info.Provides...)
 		}
 		o.Reason, o.Warnings = backendFit(b, r, network, allowed[b.ci.ID], was, b.place(b.driverFor(r.Bindings[aspectDriver], driver, last, true)))
+		if o.Reason == "" && b.ownCluster() {
+			if o.Reason, err = deploy.ClusterRefuses(ctx, e.ProjectID, e.ID, r); err != nil {
+				return nil, err
+			}
+		}
 		o.Usable = o.Reason == ""
 		if !runsOnBackend(r.Kind) {
 			o.Usable, o.Reason = false, fmt.Sprintf("“%s” is a %s, which doesn't run on a container backend.", r.Name, r.Kind)

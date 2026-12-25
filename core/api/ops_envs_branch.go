@@ -408,6 +408,10 @@ func (s *Server) pickMethod(ctx context.Context, from *domain.Environment, srcDo
 			reason = snapshotFix(s.driverComponent(ctx, si))
 			break
 		}
+		if caps.Msg.GetCapabilities().GetKind() == "claim" { // a claim is filled from a snapshot in its own namespace only
+			reason = "Its volume is in a Kubernetes cluster, which clones volumes only inside one environment."
+			break
+		}
 		if len(pair.Volumes) > 1 {
 			reason = "The database has several volumes; only single-volume databases are cloned (a multi-volume clone would not be consistent)."
 			break

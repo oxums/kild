@@ -145,6 +145,9 @@ func snapshotFix(component string) string {
 	if component == "v/image" {
 		return "v/image keeps each volume as a disk that only its microVM opens, and has no snapshots yet. Make a backup instead, with the method archive: Kild reads the files through the running service."
 	}
+	if component == claimDriver {
+		return "The cluster has a snapshot class for that, or not: set Snapshot class in Settings → Components → Kubernetes volumes. Without one, make a backup instead. To see what the cluster has: kubectl get volumesnapshotclass"
+	}
 	// The command goes last: the dashboard shows it in its own copy box (buckets/snapshots/logic.ts commandIn).
 	return fmt.Sprintf("%s keeps volumes as plain directories. Add v/btrfs (or v/zfs on a ZFS host) in Settings → Components and make it the environment's volume driver. "+
 		"Existing volumes stay on %s: restore a backup into a new volume to move one. v/btrfs needs: sudo apt-get install -y btrfs-progs", component, component)

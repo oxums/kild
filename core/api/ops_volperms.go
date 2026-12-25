@@ -142,6 +142,9 @@ func (s *Server) ownerSupport(ctx context.Context, t *volumeTarget) (bool, strin
 		if comp == "v/image" {
 			return false, "This volume is a disk that only its microVM opens, so file owners can't be changed from here. Start the service and run chown in its Terminal, e.g. chown -R 1000:1000 /data"
 		}
+		if comp == claimDriver {
+			return false, "This volume belongs to the cluster, which lets every service write it through its group (Volume group in Settings → Components → Kubernetes), so there is no owner to change. If a file still refuses to be written, change it in the service's Terminal: chmod -R g+rwX /data"
+		}
 		return false, comp + " can't change file owners here: it needs a Linux node, with the driver running under the kild agent (as root). " +
 			"Update the agent if it is older than this server: kild agent update"
 	}

@@ -22,6 +22,9 @@ func TestBackendFit(t *testing.T) {
 			if b.wantsDisks() {
 				return "agent:image"
 			}
+			if b.ownCluster() {
+				return "csi"
+			}
 			return "agent:dir"
 		}
 		var was *deploy.VolumePlace
@@ -85,6 +88,40 @@ func TestBackendFit(t *testing.T) {
 	vm.state, vm.why = string(component.StateDegraded), "the processor does not offer virtualization"
 	if r, _ := fit(vm, plain, "", true, nil); !strings.Contains(r, vm.why) {
 		t.Fatalf("no KVM: %q", r)
+	}
+
+	// A cluster of its own (D365) needs no private network of Kild's, and says before a deployment what does not work there.
+	k8s := be("k8s", "c/kubernetes", "exec.tty", "volume.claim", "network.foreign")
+	if r, w := fit(k8s, plain, "agent:bridge", true, nil); r != "" || len(w) != 2 || !strings.Contains(strings.Join(w, " "), "private names") || !strings.Contains(strings.Join(w, " "), "Run as user") {
+		t.Fatalf("a cluster beside a network: %q %v", r, w)
+	}
+	if r, _ := fit(k8s, withVol, "agent:bridge", true, nil); !strings.Contains(r, "Add v/csi") {
+		t.Fatalf("no driver of claims: %q", r)
+	}
+	k8s.drivers = []string{"csi"}
+	if r, w := fit(k8s, withVol, "agent:bridge", true, &container); r != "" || !strings.Contains(strings.Join(w, " "), "empty volumes") {
+		t.Fatalf("directories do not become claims: %q %v", r, w)
+	}
+	sleepy := &domain.Resource{Kind: domain.KindService, Name: "web", Spec: []byte(`{"config":{"sleepWhenIdle":true}}`)}
+	if r, w := fit(k8s, sleepy, "", true, nil); r != "" || !strings.Contains(strings.Join(w, " "), "Sleep when idle") {
+		t.Fatalf("a setting that does nothing there: %q %v", r, w)
+	}
+	built := &domain.Resource{Kind: domain.KindService, Name: "web", Spec: []byte(`{"source":{"repo":"github.com/o/n"},"config":{"runAsUser":"1000"}}`)}
+	if r, _ := fit(k8s, built, "", true, nil); !strings.Contains(r, "Address of Kild's registry") {
+		t.Fatalf("an image its nodes cannot fetch: %q", r)
+	}
+	k8s.ci.Config = []byte(`{"registryAddress":"registry.example.com"}`)
+	if r, w := fit(k8s, built, "", true, nil); r != "" || strings.Contains(strings.Join(w, " "), "Run as user") {
+		t.Fatalf("a registry its nodes reach: %q %v", r, w)
+	}
+	for _, c := range []struct {
+		b    backendInstance
+		want string
+	}{{container, "volume.dir"}, {docker, "volume.dir"}, {vm, "volume.block"}, {k8s, "volume.claim"},
+		{be("v", "v/image", "volume.block"), "volume.block"}, {be("v", "v/csi", "volume.claim"), "volume.claim"}, {be("v", "v/dir"), "volume.dir"}} {
+		if got := c.b.volumeKind(); got != c.want {
+			t.Errorf("%s: %s, want %s", c.b.ci.Component, got, c.want)
+		}
 	}
 }
 

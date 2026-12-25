@@ -131,18 +131,19 @@ Regular virtual machines, implemented by wrapping Incus. A VM is its own resourc
 
 ### `c/kubernetes` (P4c)
 
-A whole cluster is one target. Mapping:
+Built as D365. A whole cluster is one target. Mapping:
 
 | Kild | Kubernetes |
 |---|---|
 | Project environment | Namespace with ownership labels |
-| Service | Deployment, or StatefulSet when it has a single-writer volume |
-| Ports | ClusterIP Service |
-| Health | Liveness, readiness and startup probes |
+| Replica of a deployment | A Job with one pod. Kild's engine starts, checks and restarts replicas, so a Deployment would be a second one with an opinion |
+| Private name | The pod's host name behind one headless Service, `internal`, which lists the pods that are ready |
+| Variables and mounted files | A Secret for each replica, which goes with its Job |
+| Health | Readiness and startup probes. No liveness probe: Kild decides restarts |
 | Volumes | PersistentVolumeClaim from an admin-chosen StorageClass |
 | Private network | Default-deny NetworkPolicy allowing same-namespace traffic |
 
-Objects are written with server-side apply under one field manager, so edits made with kubectl show up as drift. Status comes back through informers. Restart policies other than "always" are reported as unsupported through capabilities. Networking uses the `foreign` attachment (see [06-networking.md](06-networking.md)).
+Objects are written with server-side apply under one field manager, so edits made with kubectl show up as drift in Test connection and the log, and are put back only with `onDrift: overwrite`. Status comes back through informers with a resync. Networking uses the `foreign` attachment (see [06-networking.md](06-networking.md)). It is a component of its own Go module, installed as a package, so client-go is not in `kild`. What it cannot do, and how to connect a cluster, is in the guide [Kubernetes](../site/src/content/docs/guides/kubernetes.mdx).
 
 ### `c/docker` (optional, P2; Docker and Podman, D49)
 
@@ -206,7 +207,7 @@ Volumes are their own kind. Each backend declares which volume kinds it accepts 
 | `v/btrfs`, `v/zfs` | Subvolume or dataset | Yes, cheap clones and quotas | P2 |
 | `v/image` | One sparse file with an ext4 disk per volume, for microVMs. The size is enforced and grows while the service runs | No | P4, built (D357) |
 | `v/nfs` | Shared mount | No | P3 (D92): v/dir's layout on an NFS export the node mounts (`server`, `export`, `version`, `options`); `mode: existing` uses an NFS mount you already manage at `mountPoint` |
-| `v/csi` | For `c/kubernetes` | Driver-dependent | P4c |
+| `v/csi` | A claim from a storage class, for `c/kubernetes` | With a snapshot class, inside one environment | P4c, built (D365) |
 | `v/bucket` | A volume stored in a bucket | Experimental | Not scheduled |
 
 Contract: create, resize (grow only), attach, detach, snapshot, clone, restore, usage.

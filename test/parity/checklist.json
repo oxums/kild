@@ -1960,6 +1960,16 @@
       "go": "TestAutomationsFailedDeployment"
     },
     {
+      "id": "backends.kubernetes",
+      "title": "A Kubernetes cluster as one place to deploy to: services, databases with volumes and cron jobs in namespaces Kild makes",
+      "row": "Extensible components: drop-in packages, native libraries, support tiers",
+      "phase": "P4",
+      "area": "components",
+      "status": "out-of-scope",
+      "issue": "P4c kubernetes",
+      "note": "Built. The instance these tests run against has no cluster and no package of it: the CI job 'kubernetes' runs both conformance suites and a deployment against kind instead."
+    },
+    {
       "id": "backends.microvm",
       "title": "microVMs: a machine that cannot start them says why where the backend is picked, a service with directory volumes is refused with the way out, and it goes on running where it was",
       "row": "Extensible components: drop-in packages, native libraries, support tiers",

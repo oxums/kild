@@ -1,0 +1,316 @@
+---
+title: Kubernetes
+description: Run services, databases and cron jobs of Kild in a Kubernetes cluster you already have. How to connect it with few rights, volumes, images, what works differently there, security, and what each error means.
+sidebar:
+  order: 28
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+If you already have a Kubernetes cluster, Kild can run services in it, next to those on its own machines. You keep Kild's dashboard, deployments, logs, metrics, shell and domains. The cluster keeps its nodes, its network and its storage. Kild sees it as one place and lets it choose the node.
+
+You need no cluster to use Kild. To add a second machine of your own, [nodes](/guides/nodes/) are simpler. Kild does not install or upgrade clusters.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+<Aside type="caution">
+This part is new. Its tests are made for small test clusters (kind) with Kubernetes 1.34 and 1.37. Nobody has tried it on the clusters of cloud providers yet.
+</Aside>
+
+## What you need
+
+- **Kubernetes 1.31 or newer** with nodes on amd64 or arm64.
+- **An address** of its API that Kild's server reaches. Kild connects to the cluster; the cluster never connects to Kild, except its nodes, to fetch [images Kild built](#images).
+- **Administrator rights in the cluster**, once, to give Kild its role.
+- **A storage class**, if services there have volumes: `kubectl get storageclass`.
+
+## Turn it on
+
+### 1. Install the two packages
+
+Kubernetes support is not in the `kild` program, because it would make it a lot larger for everybody. It comes as two packages: `c-kubernetes` runs the services, `v-csi` makes their volumes. Kild has no public list of components yet, so you install them from files. Download both from the [releases of Kild](https://github.com/oxums/kild/releases) (look for `kubernetes-v…`) or [build them](#build-the-packages-yourself), then:
+
+```sh
+kild components packages add c-kubernetes-0.1.0.kpkg
+kild components packages add v-csi-0.1.0.kpkg
+```
+
+If Kild refuses a package because of its signature, it does not know the key that signed it. For a package from Kild's releases, copy the public key from the release's notes into **Settings › component.packages.trusted_keys**. One you built yourself has no signature: turn **Settings › component.packages.allow_unsigned** on for it.
+
+### 2. Make an account for Kild in the cluster
+
+Kild needs an account with a token of its own. The kubeconfig you use yourself often does not work, and should not be used: it can do everything, and those of EKS, GKE and AKS get their token by running a program, which Kild does not do.
+
+Run this where your `kubectl` works. It prints a kubeconfig for Kild:
+
+```sh
+kubectl create namespace kild-system
+kubectl create serviceaccount kild -n kild-system
+TOKEN=$(kubectl create token kild -n kild-system --duration=8760h)
+SERVER=$(kubectl config view --minify --raw --flatten -o jsonpath='{.clusters[0].cluster.server}')
+CA=$(kubectl get configmap kube-root-ca.crt -n kild-system -o jsonpath='{.data.ca\.crt}' | base64 | tr -d '\n')
+cat <<KUBECONFIG
+apiVersion: v1
+kind: Config
+current-context: kild
+contexts: [{name: kild, context: {cluster: kild, user: kild}}]
+clusters: [{name: kild, cluster: {server: "$SERVER", certificate-authority-data: "$CA"}}]
+users: [{name: kild, user: {token: "$TOKEN"}}]
+KUBECONFIG
+```
+
+This token ends after a year at most. A cluster may give one that ends sooner than you asked for, and some managed ones do. **Test connection** shows when it ends, and warns from 14 days before (**Warn before the credentials end**). Nothing else reminds you, so note the date.
+
+If yours ends too soon, make one that lasts until you delete it, and use it as `TOKEN` in the commands above. Whoever has it can use it for as long as it exists:
+
+```sh
+kubectl apply -f - <<'SECRET'
+apiVersion: v1
+kind: Secret
+metadata:
+  name: kild-token
+  namespace: kild-system
+  annotations: {kubernetes.io/service-account.name: kild}
+type: kubernetes.io/service-account-token
+SECRET
+TOKEN=$(kubectl get secret kild-token -n kild-system -o jsonpath='{.data.token}' | base64 -d)
+```
+
+If the API has a certificate of a public authority (some providers do that), leave the `certificate-authority-data` part out.
+
+### 3. Add it in Kild
+
+<Steps>
+
+1. Open **Settings › Components**, choose **Add**, and pick **Kubernetes** (`c/kubernetes`). Paste the kubeconfig and save it.
+
+2. Open **Configure** on its card and press **Test connection**. The first time it says that rights are missing, and shows a command. Copy it and run it as an administrator of the cluster. It makes Kild's role. [What is in it](#what-kild-may-do).
+
+3. Press **Test connection** again. It shows the version, the nodes, the storage classes, whether network policies are enforced, and how the nodes get images.
+
+4. For volumes, add **Kubernetes volumes** (`v/csi`) too, with the same kubeconfig and the same **Namespace prefix**. Choose a storage class, or leave it empty for the cluster's default one.
+
+</Steps>
+
+If Kild itself runs in a pod of that cluster, leave **Kubeconfig** empty: it uses the service account of its pod.
+
+Through the API: `POST /v1/components` with `{"component": "c/kubernetes", "name": "kubernetes", "config": {"kubeconfig": "…"}}`.
+
+## Use it
+
+Open **Settings › Deploy** in a service's panel, set **Container backend** to **Kubernetes** and deploy. Or right-click its card and choose **Container backend**. Kild says before the change what will not work there.
+
+To run a whole environment in the cluster, set `deploy.instance.c` and `deploy.instance.v` for it to the ids of the two components.
+
+<Aside type="caution">
+Services in the cluster and services on Kild's own machines cannot reach each other by their private names. Put an app and its database in the same place.
+</Aside>
+
+A service that has volumes starts on empty ones when it moves. Make a backup first (**Backups**) and restore it afterwards.
+
+### Look at it with kubectl
+
+Right-click the card and choose **Container backend › Open in kubectl**, or press the copy button under **Container backend** in **Settings › Deploy**. This copies the command that opens a shell in the running service, with its namespace and name. It uses your own rights in the cluster, not Kild's.
+
+To see everything Kild made: `kubectl get jobs,pods,services,pvc -A -l app.kubernetes.io/managed-by=kild`.
+
+| In Kild | In the cluster |
+|---|---|
+| Environment | A namespace, `kild-` and the environment's id |
+| One replica of a deployment | A Job with one pod |
+| Private name | The pod's name behind one Service, `internal`, of the namespace |
+| Variables, mounted files | A Secret for each replica |
+| Volume | A PersistentVolumeClaim |
+
+Each replica is a Job and not a Deployment, because Kild decides itself when a service starts again, when an old version ends and which one gets traffic. A Deployment would decide that too, and differently. If a node is drained or a pod is evicted, the cluster starts the replica on another node without Kild.
+
+## Volumes
+
+- **Size.** New volumes have 10 GiB (**Default size**), or what you set. Whether a volume can grow depends on its storage class. **Test connection** on **Kubernetes volumes** says it.
+- **Made late.** Many storage classes make a volume only when a service first starts with it. Until then it shows no usage, and there is nothing to take a snapshot of.
+- **Snapshots** work if the cluster has a snapshot class. Set it as **Snapshot class** (`kubectl get volumesnapshotclass`). A snapshot can be restored only in the environment it was made in; a backup goes everywhere. For the same reason a copy of an environment copies a database there with a dump, not with a snapshot.
+- **Backups** are restored by a container in the same namespace. It runs as the service does (**Run as user**), or as the volume group if that is not set.
+- **Who may write.** A service does not run as root there, so the cluster gives every volume to one group (**Volume group**) and puts the service in it. Storage that keeps no groups, like some NFS servers, has to let everybody write.
+- **Where the files are.** They are in the folder `data` of the volume, so that a service does not find the `lost+found` of the disk.
+- **One node dies.** A service with a volume does not start elsewhere until the cluster is sure that the old one has ended. If the machine is really off: `kubectl delete node <name>`.
+
+**Postgres** wants a data folder that belongs to it alone. Set `PGDATA` to a folder inside the mount path, for example `/var/lib/postgresql/data/pgdata`, and **Run as user** to `999` (`70` for the alpine image).
+
+## Images
+
+Images from public registries need nothing. For a private one, add its login to **Registry logins** of the component, as a Docker `config.json`. If you use Docker on your computer, run `docker login <host>` and take `~/.docker/config.json`; if that has no password in it (`credsStore`), write it yourself:
+
+```json
+{"auths": {"ghcr.io": {"username": "me", "password": "<token>"}}}
+```
+
+**Images that Kild builds** are in Kild's own registry, which listens only on Kild's server (`registry.listen`, `127.0.0.1:5100`). The nodes of a cluster cannot fetch them from there. To run services that are built from a repository:
+
+<Steps>
+
+1. Give the registry a login. Set `registry.auth.username` and `registry.auth.password`.
+
+2. Put an address with HTTPS in front of `127.0.0.1:5100`, with a proxy on Kild's server. For example with Caddy on another port than Kild's router: `registry.example.com:5443 { reverse_proxy 127.0.0.1:5100 }`. Open that port for the addresses of your nodes only, if you can.
+
+3. In the component, set **Address of Kild's registry** to `registry.example.com:5443`, and add the login to **Registry logins** under the same name.
+
+</Steps>
+
+Check it from your computer: `docker login registry.example.com:5443`.
+
+## What works differently
+
+| | In a cluster |
+|---|---|
+| Users | No process runs as root (**Pod security**: `restricted`). Set **Run as user** to a number for images that would. With `baseline`, root in the container is allowed |
+| Restart | The restart policies work as everywhere: Kild starts the service again, not the cluster. While Kild is off, a service that ends stays ended |
+| Stop signal | The one the image names (`STOPSIGNAL`), or SIGTERM. The setting of the service is ignored |
+| Logs | The normal output and the error output come together. After a node is lost, the lines of the old pod are gone from the cluster; Kild keeps those it has read |
+| CPU and memory | From the cluster's metrics server, or, without one, measured in the container, which needs a shell in the image |
+| Mounted files | A change needs a deployment. Together with the variables they can have 1 MB for each service |
+
+What a cluster cannot do, and what Kild says before you deploy:
+
+- **Sandboxes, dev boxes** and builds stay on Kild's own machines.
+- **Browsing files** (**Files** tab, SFTP). Use the shell.
+- **Outgoing traffic rules** of a project. Kild refuses to deploy there, because the rule would not hold.
+- **Sleep when idle** and **network speed limits**: they do nothing.
+- **Public UDP ports.** Domains and public TCP ports work: Kild's router carries them through the cluster's API. For a lot of traffic, give the service an Ingress or a LoadBalancer in the cluster itself.
+- **GPUs**, more than one container in a service, privileged containers, and paths of the node.
+
+## When somebody changes something in the cluster
+
+Kild notes in the cluster which fields it has set (server-side apply). If somebody changes one of them with `kubectl` or another tool, Kild does not fight over it. **Test connection** lists it under **Changes outside Kild**, and Kild's log says it.
+
+- To keep the change, do nothing.
+- To put Kild's value back in what belongs to one service, deploy the service again.
+- The namespace, its network policy, its Service and its registry login belong to the whole environment. A deployment does not put those back. Set **Changes by others** to **overwrite**, which does it always, or delete the object: Kild makes it again within 10 minutes (**Compare with the cluster every**).
+
+Kild changes and deletes only objects that have its labels. A namespace that somebody else made is never used, whatever its name is.
+
+## When the cluster does not answer
+
+Services keep running. Kild keeps the last state it knew, and restarts nothing and removes nothing until the cluster answers again. The component stays **healthy** in the meantime, because it is not what is broken: **Test connection** and its log say that the cluster is away. What you delete in the meantime is listed in **Test connection** under **Waiting to be removed**, and goes away later.
+
+## Security
+
+- **The kubeconfig is a secret.** It is stored encrypted and never shown again, not in the API, the logs or an error.
+- **It cannot run or read anything on Kild's server.** A kubeconfig may name a program to run or files to read. Kild refuses both, and also one that turns certificate checks off.
+- **Environments are kept apart** by a network policy in each namespace, if the cluster's network plugin enforces them. Calico, Cilium, Antrea, k3s and RKE2 do. Flannel alone accepts them and does nothing: then every pod of the cluster reaches your databases. **Test connection** warns if it cannot tell.
+- **Pods have few rights**: no root, no added privileges, no account of the cluster, a system call filter.
+- **Who reads Secrets in the namespace reads your variables.** This is so for everything in Kubernetes. Give people of the cluster no rights in namespaces that start with `kild-`.
+
+### What Kild may do
+
+The command from **Test connection** makes two roles and a rule:
+
+- `kild`, for the whole cluster: make namespaces, change and delete them, list nodes and storage classes, and give itself the second role in a namespace.
+- `kild-environment`, only inside the namespaces Kild made: jobs, pods, logs, shell, Services, Secrets, volumes and network policies.
+- An admission policy, `kild-` and ten characters made from the account's name: the cluster refuses Kild every namespace that it did not make or whose name does not start with the prefix, and every one without a pod security standard. Without this rule, somebody who steals the token could take the second role anywhere, or start a pod that owns its node.
+
+If you change **Namespace prefix**, press **Test connection** and apply the role again.
+
+## Settings
+
+The ones you may want are in the form of the component. The full lists are in the package. On Kild's side there are three:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `deploy.cluster.forward_bind` | `127.0.0.1` | Where Kild listens for traffic it carries into a cluster. Leave it, unless your router runs on another machine |
+| `deploy.cluster.connect_timeout` | 10 seconds | How long Kild waits for a connection to a service there |
+| `deploy.cluster.forward_idle` | 10 minutes | When an unused listener closes |
+
+## Turn it off
+
+<Steps>
+
+1. Set **Container backend** of every service there to another one, and deploy. For those with volumes, make a backup first.
+
+2. Delete both components in **Settings › Components**. Kild removes a namespace it made an hour after it became empty (**Remove an empty namespace after**), so wait for that first. It keeps one in which it finds something that is not its own. Or remove what is left yourself: `kubectl get namespaces -l app.kubernetes.io/managed-by=kild`.
+
+3. Remove the account and the roles:
+
+   If another Kild uses this cluster, leave the roles.
+
+   ```sh
+   kubectl delete clusterrolebinding,clusterrole,validatingadmissionpolicybinding,validatingadmissionpolicy -l app.kubernetes.io/managed-by=kild
+   kubectl delete namespace kild-system
+   ```
+
+</Steps>
+
+## Build the packages yourself
+
+In Kild's source, with Go installed:
+
+```sh
+just pack-kubernetes
+```
+
+The two files are in `plugins/container/kubernetes/dist`. They are not signed, so the server needs `component.packages.allow_unsigned`.
+
+## Troubleshooting
+
+**Test connection** on the component is the first thing to try. It names the first thing that is wrong, with the command that fixes it.
+
+### The kubeconfig is refused
+
+| You see | Why | Fix |
+|---|---|---|
+| **gets its token by running a program** | Kubeconfigs of EKS, GKE and AKS do that | [Make an account for Kild](#2-make-an-account-for-kild-in-the-cluster) |
+| **points to a file** | It names a file instead of having the content | `kubectl config view --raw --minify --flatten` |
+| **turns certificate checks off** | `insecure-skip-tls-verify` is in it | Replace that line with `certificate-authority-data`: the commands above get it |
+| **has no context** | **Context** names one that is not in it | Choose one of those the message lists, or leave it empty |
+| **has no token and no certificate** | The account has no login in it | Paste the output with `--raw`, without which `kubectl` hides them |
+| **is not a kubeconfig** | Something is missing at the start or the end | Copy the whole output again |
+
+### The cluster refuses Kild
+
+| You see | Why | Fix |
+|---|---|---|
+| **may not: …** in **Rights** | Kild's role is missing, or is of an older version | Run the command that **Test connection** shows, as an administrator |
+| **Kild may not do this in the cluster** | A right is missing | The same |
+| **no longer accepts Kild's credentials** | The token ended, or the account was removed | Make a new token (step 2) and paste the new kubeconfig. Services keep running |
+| **Kild may not take the pod security standard off a namespace** | Somebody removed the label `pod-security.kubernetes.io/enforce` | Put it back: `kubectl label namespace <name> pod-security.kubernetes.io/enforce=restricted` |
+| **Kild may only touch namespaces …** | The prefix was changed after the role was made | **Test connection**, then apply the role again |
+| **does not answer** | Network, firewall, or the cluster is down | The message has a `curl` command: run it on Kild's server |
+
+### A service cannot be moved there
+
+| You see | Why | Fix |
+|---|---|---|
+| **mounts volumes the cluster makes, and no volume driver here asks it for them** | The service has volumes, and **Kubernetes volumes** is missing | Add `v/csi` with the same kubeconfig |
+| **its project limits or redirects outgoing traffic** | Nobody would enforce the rule there | Turn the rule off for this environment, or keep the service on Kild's machines |
+| **is built from a repository, and the machines of … cannot reach Kild's registry** | The nodes cannot fetch what Kild builds | [Give the registry an address](#images) |
+| **already, and Kild did not make it** | The cluster has a namespace with that name | Set another **Namespace prefix** |
+
+### A deployment fails
+
+| You see | Why | Fix |
+|---|---|---|
+| **this image runs as root** | The cluster allows no root | Set **Run as user** to a number that is not 0, for example `1000`. If the image cannot run without root, set **Pod security** to `baseline` |
+| **only believes a number** | The image names its user | The message has a command that prints the number |
+| **the image is built for …, and the cluster's nodes are …** | Wrong processor | Build the image for the nodes' processor |
+| **this image is in Kild's own registry** | The nodes cannot fetch what Kild builds | [Give the registry an address](#images) |
+| **Could not pull the image** | The registry refused, or the nodes do not reach it | The end of the message says which. For a private image, add **Registry logins** |
+| **No node can take it yet** | No node has that much free memory or CPU, or none fits | Lower the limits of the service, lower **Memory set aside**, or add a node |
+| **the cluster refused it: …** | A policy or webhook of the cluster said no. The text after it is its own | Change what it names, or ask who runs the cluster |
+| **has no claim in the namespace** | The two components use another cluster or prefix | Give both the same kubeconfig and **Namespace prefix** |
+| **the old pod of this workload does not end** | Its node is silent, and a second pod would write the same volume | `kubectl get nodes`. If the machine is really off: `kubectl delete node <name>` |
+| **another pod still has the volume** | The version before has not ended, so a second one would write the same files | Wait a minute and deploy again. If it stays, run the command in the message |
+| **are … KiB together** | Variables and mounted files are over 1 MB | Put large files into the image or a volume |
+
+### It runs, but something does not work
+
+| You see | Why | Fix |
+|---|---|---|
+| The app cannot find its database | One is in the cluster and the other is not | Put both in the same place |
+| `permission denied` in a volume, after a restore | The files belong to the user that restored them | Set **Run as user** on the service, and restore again |
+| `permission denied` in a volume | The storage keeps no groups | Set **Volume group** to the group that may write there, or let everybody write on the storage's side |
+| Postgres: **data directory has invalid permissions** | The mount path itself is its data folder | Set `PGDATA` to a folder inside it, as in [Volumes](#volumes) |
+| **does not let volumes grow** | The storage class forbids it | The message has the command to allow it, if the driver can |
+| **has no storage yet** | The volume is made when a service first starts with it | Deploy a service with it first |
+| No CPU and memory | No metrics server, and no shell in the image | Install [metrics-server](https://github.com/kubernetes-sigs/metrics-server) |
+| **Its Secret was removed** | Somebody deleted it in the cluster | Deploy the service again |
+
+Nothing here fits? `kubectl -n <namespace> describe pod <pod>` shows what the cluster says, and `kubectl -n <namespace> get events` what happened before.

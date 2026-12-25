@@ -1379,6 +1379,64 @@ func TestNamespaceMadeMeanwhile(t *testing.T) {
 	}
 }
 
+// A removal that comes late, or goes by an older look at the cluster, leaves alone what was started under the same name since.
+func TestRemovesOnlyWhatItSaw(t *testing.T) {
+	w := newWorld(t, "")
+	l, spec := w.b.l, goodSpec()
+	spec.Labels["kild.deployment"] = "dep_1"
+	h := w.apply(spec).Handle
+	late := func() { // its removal waited for the cluster
+		l.mu.Lock()
+		l.pending[h] = time.Now()
+		l.mu.Unlock()
+	}
+	first := w.job(h)
+	late()
+	w.apply(spec)
+	saw := w.job(h)
+	if saw.UID == first.UID {
+		t.Error("a Job that Kild is about to remove was taken over")
+	}
+	w.pod(h, "drained", func(p *corev1.Pod) {
+		ended(0, "Completed")(p)
+		p.Status.Conditions = append(p.Status.Conditions, disruption("EvictionByEvictionAPI"))
+	})
+
+	again := saw.DeepCopy()
+	again.UID = "started-since"
+	react(&w.cs.Fake, "get", "jobs", func(ktest.Action) (bool, runtime.Object, error) { // an Apply was faster
+		l.mu.Lock()
+		delete(l.pending, h)
+		l.mu.Unlock()
+		return true, again, nil
+	})
+	w.cs.ClearActions()
+	removed := func() (out []types.UID) {
+		for _, a := range w.cs.Actions() {
+			if d, is := a.(ktest.DeleteAction); is && a.GetResource().Resource == "jobs" {
+				out = append(out, *d.GetDeleteOptions().Preconditions.UID)
+			}
+		}
+		return slices.Compact(out)
+	}
+	late()
+	l.catchUp(t.Context())
+	if got := removed(); len(got) > 0 {
+		t.Errorf("catchUp removed %v", got)
+	}
+
+	saw.Status.Conditions = append(saw.Status.Conditions, batchv1.JobCondition{Type: batchv1.JobComplete, Status: corev1.ConditionTrue})
+	if _, err := w.cs.BatchV1().Jobs(nsName).UpdateStatus(t.Context(), saw, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); len(removed()) == 0 && time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		l.look(t.Context())
+	}
+	if got := removed(); !slices.Equal(got, []types.UID{saw.UID}) {
+		t.Errorf("look removed %v, and what it saw was %s", got, saw.UID)
+	}
+}
+
 // Another pod that may still write the volume holds a start back.
 func TestNoSecondWriter(t *testing.T) {
 	w := newWorld(t, `,"requestTimeoutSeconds":1`, class("fast", true))

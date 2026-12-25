@@ -277,6 +277,7 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 		return nil, err
 	}
 	l.mu.Lock()
+	_, unwanted := l.pending[h] // the Job that is there: catchUp may be about to remove it
 	delete(l.pending, h)
 	l.mu.Unlock()
 
@@ -308,7 +309,7 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 	}
 	if j != nil {
 		_, ended, _ := jobDone(j)
-		if j.DeletionTimestamp != nil || ended || j.Annotations[annHash] != p.hash || j.Annotations[annStop] != "" {
+		if unwanted || j.DeletionTimestamp != nil || ended || j.Annotations[annHash] != p.hash || j.Annotations[annStop] != "" {
 			if err := l.replace(ctx, j); err != nil {
 				return nil, err
 			}
@@ -598,27 +599,41 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 }
 
 func (l *live) remove(ctx context.Context, h string) error {
-	if err := l.lost(); err != nil {
+	j, err := l.toRemove(ctx, h)
+	if j == nil {
 		return err
+	}
+	return l.drop(ctx, j)
+}
+
+// toRemove asks the cluster for the Job of a workload: none when it is gone.
+func (l *live) toRemove(ctx context.Context, h string) (*batchv1.Job, error) {
+	if err := l.lost(); err != nil {
+		return nil, err
 	}
 	ns, name, ok := splitHandle(h)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	j, err := l.cs.BatchV1().Jobs(ns).Get(ctx, name, metav1.GetOptions{})
 	switch {
 	case apierrors.IsNotFound(err):
-		return nil
+		return nil, nil
 	case err != nil:
-		return l.fail("remove the workload", err)
+		return nil, l.fail("remove the workload", err)
 	case !l.mine(j):
-		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the Job %s in %s was not made by this Kild, so it is not removed", name, ns))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the Job %s in %s was not made by this Kild, so it is not removed", name, ns))
 	}
-	if err := l.cs.BatchV1().Jobs(ns).Delete(ctx, name, only(j)); err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
+	return j, nil
+}
+
+// drop removes this very Job, and not one that was started under its name since.
+func (l *live) drop(ctx context.Context, j *batchv1.Job) error {
+	if err := l.cs.BatchV1().Jobs(j.Namespace).Delete(ctx, j.Name, only(j)); err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 		return l.fail("remove the workload", err)
 	}
 	l.mu.Lock()
-	l.gone[h] = j.UID
+	l.gone[handleOf(j.Namespace, j.Name)] = j.UID
 	l.mu.Unlock()
 	return nil
 }
@@ -630,7 +645,16 @@ func (l *live) catchUp(ctx context.Context) {
 	todo := keys(l.pending)
 	l.mu.Unlock()
 	for _, h := range todo {
-		err := l.remove(ctx, h)
+		j, err := l.toRemove(ctx, h)
+		l.mu.Lock()
+		_, still := l.pending[h]
+		l.mu.Unlock()
+		if !still { // an Apply took the name since, and j may be what it started
+			continue
+		}
+		if j != nil {
+			err = l.drop(ctx, j)
+		}
 		if connect.CodeOf(err) == connect.CodeUnavailable || done(ctx) {
 			return
 		}

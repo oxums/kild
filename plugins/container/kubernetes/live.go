@@ -358,7 +358,7 @@ func (l *live) look(ctx context.Context) {
 		for _, j := range l.mineIn(ns, w) {
 			if _, ended, _ := jobDone(j); ended {
 				if l.taken(j, l.workload(j, w)) {
-					_ = l.remove(ctx, handleOf(ns, j.Name)) // else on the next look
+					_ = l.drop(ctx, j) // else on the next look
 				}
 				continue
 			}

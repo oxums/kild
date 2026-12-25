@@ -152,7 +152,7 @@ Plain tables and one function, `can(subject, action, resource)`, which is the on
 - The answers kept for a repeated request (`Idempotency-Key`) are encrypted with the instance's data key: many of them show a secret, once.
 - Losing the master key loses every secret. The setup wizard requires downloading a recovery copy.
 - The secret store is an internal interface with one local implementation. External stores (OpenBao or Vault, a cloud KMS) are the reason to promote it to a component kind later.
-- **Redaction**: known secret values, and their base64 and URL-encoded forms, are masked in log streams, build output and notifications. Values shorter than six characters are skipped. Transformed secrets cannot be caught, and the docs say so.
+- **Redaction**: known secret values, and their JSON, Base64 and URL-encoded forms, are masked in log streams, build output, errors and notifications. In logs, known are the values in the environment's variables now and those each running deployment was made with (`core/api/telemetry.go`). A value over several lines is also masked line by line. Values shorter than `logs.share.redact.min_length` (4) are skipped. Secrets transformed in another way cannot be caught, and the docs say so.
 
 ## API
 

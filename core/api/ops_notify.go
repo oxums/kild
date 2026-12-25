@@ -23,10 +23,7 @@ import (
 // variable values of every environment (one HeadDocuments query) and the
 // token patterns logs sharing uses.
 func (s *Server) notifyRedactor(ctx context.Context, projectID string) (func(string) string, error) {
-	r, err := s.newRedactor(nil)
-	if err != nil {
-		return nil, err
-	}
+	r := s.newRedactor(nil)
 	if projectID != "" {
 		envs, err := s.st.ListEnvironments(ctx, projectID)
 		if err != nil {
@@ -41,11 +38,7 @@ func (s *Server) notifyRedactor(ctx context.Context, projectID string) (func(str
 			return nil, err
 		}
 		for envID, rev := range heads {
-			x, err := s.newRedactor(vars.OpenDocument(ctx, vars.NewOpener(s.st.Sealer(), s.st, envID), rev.Document))
-			if err != nil {
-				return nil, err
-			}
-			r.values = append(r.values, x.values...)
+			r.values = append(r.values, s.newRedactor(vars.OpenDocument(ctx, vars.NewOpener(s.st.Sealer(), s.st, envID), rev.Document)).values...)
 		}
 		slices.Sort(r.values)
 		r.values = slices.Compact(r.values)

@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -43,20 +42,20 @@ type crashed struct {
 	deployment string
 }
 
+// sealedNote is part of what a service with simulateCrash prints, and the value of a sealed variable of it.
+const sealedNote = "in this service's settings"
+
 func (h *harness) crashed() *crashed {
 	h.t.Helper()
-	for k, v := range map[string]any{"issues.flush.interval": 200, "issues.join.wait": 200} {
-		if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
-			h.t.Fatal(err)
-		}
-	}
+	h.set("issues.flush.interval", 200)
+	h.set("issues.join.wait", 200)
 	h.fakes()
 	c := &crashed{h: h, owner: h.setupOwner()}
 	c.p = c.owner.project("shop")
 	c.base = "/v1/projects/" + c.p.Project.ID + "/issues"
 	c.res, _ = c.owner.stageService(c.p.Environment.ID, "web")
 	c.owner.ok("POST", "/v1/environments/"+c.p.Environment.ID+"/changeset/changes", map[string]any{"op": "update", "resourceId": c.res,
-		"patch": map[string]any{"config": map[string]any{"simulateCrash": true}}}, nil)
+		"patch": map[string]any{"config": map[string]any{"simulateCrash": true}, "sealedVariables": map[string]any{"NOTE": sealedNote}}}, nil)
 	c.owner.ok("POST", "/v1/environments/"+c.p.Environment.ID+"/changeset/apply", map[string]any{"deploy": true}, nil)
 	c.deployment = c.owner.waitStatus(c.p.Environment.ID, c.res, func(s statusOut) bool { return s.State == "crashed" }).DeploymentID
 	return c
@@ -188,6 +187,72 @@ func TestIssueRoutes(t *testing.T) {
 			t.Fatalf("%s %v: %+v", r.scope, r.on, pg)
 		}
 	}
+}
+
+// TestLogMasking: masking goes on for a service that is gone, and follows its settings at once.
+func TestLogMasking(t *testing.T) {
+	h := newHarness(t)
+	c := h.crashed()
+	if got := h.api.RedactLine("res_gone", "password=hunter2hunter2"); got != "password=[REDACTED]" {
+		t.Errorf("a service that is gone: %q", got)
+	}
+	if got := h.api.RedactLine(c.res, "order-42 "+sealedNote); got != "order-42 [REDACTED]" {
+		t.Errorf("before: %q", got)
+	}
+	h.set("logs.share.redact.patterns", `order-\d+`)
+	if got := h.api.RedactLine(c.res, "order-42 "+sealedNote); got != "[REDACTED] [REDACTED]" {
+		t.Errorf("after: %q", got)
+	}
+}
+
+// TestMaskingOfWhatRuns: a service's secrets are those of the deployment that
+// runs, not only those its variables have now, and also what Kild fills in.
+func TestMaskingOfWhatRuns(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	env := owner.project("shop").Environment.ID
+	change := func(body map[string]any) { owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", body, nil) }
+	apply := func(deploy bool) {
+		owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": deploy}, nil)
+	}
+	res := deployedService(t, owner, env)
+	var dep string
+	running := func() string {
+		dep = owner.waitStatus(env, res, func(s statusOut) bool { return s.State == "active" && s.DeploymentID != dep }).DeploymentID
+		return dep
+	}
+	running()
+	change(map[string]any{"op": "create", "input": map[string]any{"name": "Sessions", "kind": "kv", "config": map[string]any{"compat": map[string]any{"enabled": true}}}})
+	give := func(key, token string) {
+		change(map[string]any{"op": "update", "resourceId": res, "patch": map[string]any{
+			"sealedVariables": map[string]any{"STRIPE": key}, "variables": map[string]any{"APP_TOKEN": token, "CACHE": "${{ Sessions.REDIS_PASSWORD }}"}}})
+	}
+	give("first-key", "first-token")
+	apply(true)
+	first := running()
+	var kv struct{ Values map[string]string }
+	owner.ok("POST", "/v1/compat/"+resourcesOrDraft(owner, env)["Sessions"]+"/reveal", map[string]any{}, &kv)
+	password := kv.Values["REDIS_PASSWORD"]
+	if len(password) != 40 {
+		t.Fatalf("no password: %v", kv.Values)
+	}
+	masked := func(when string, secrets ...string) {
+		t.Helper()
+		for _, v := range secrets {
+			if got := h.api.RedactLine(res, "it said "+v+"!"); got != "it said [REDACTED]!" {
+				t.Errorf("%s: %q", when, got)
+			}
+		}
+	}
+	masked("deployed", "first-key", "first-token", password)
+	give("second-key", "second-token")
+	apply(false)
+	masked("changed, and the old version still runs", "first-key", "first-token", "second-key", password)
+	owner.ok("POST", "/v1/resources/"+res+"/redeploy", nil, nil)
+	running()
+	owner.ok("POST", "/v1/deployments/"+first+"/rollback", nil, nil)
+	running()
+	masked("rolled back", "first-key", "first-token", "second-key")
 }
 
 // split tells an error's occurrences apart until nothing is left to tell them by.

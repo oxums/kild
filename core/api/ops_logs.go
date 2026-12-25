@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,10 +52,10 @@ var (
 		config.Desc("Log upload window", "The window for logs.share.rate.count."),
 		config.Range(1000, 24*3_600_000), config.UnitOf("ms"))
 	setRedactPatterns = config.NewString("logs.share.redact.patterns", "",
-		config.Desc("Extra redaction patterns", "Regular expressions (RE2, one per line) masked when logs are shared with redaction on, on top of the built-in token patterns."),
-		config.IsAdvanced())
+		config.Desc("Extra redaction patterns", "Regular expressions (RE2, one per line) masked in logs, errors and notifications, and when logs are shared with redaction on, on top of the built-in token patterns."),
+		config.CheckedBy(func(v string) error { _, err := redactPatterns(v); return err }), config.IsAdvanced())
 	setRedactMinLen = config.NewInt("logs.share.redact.min_length", 4,
-		config.Desc("Shortest secret value masked", "Secret variable values shorter than this are not masked (masking 1 or true would mangle the log)."),
+		config.Desc("Shortest secret value masked", "Secret variable values shorter than this are not masked (masking 1 or true would mangle the log). Of a value over several lines, such as a private key, each line of at least four times this length is masked on its own too."),
 		config.Range(1, 256), config.IsAdvanced())
 	setRedactMask = config.NewString("logs.share.redact.mask", "[REDACTED]",
 		config.Desc("Redaction mask", "Text that replaces a masked secret."), config.IsAdvanced())
@@ -231,6 +232,7 @@ func enabledProviders(cfg *config.Resolver) []*shareProvider {
 // tokenPatterns are common credential shapes. Group 1, when present, is the
 // part kept (the "password=" before a value); otherwise the whole match is masked.
 var tokenPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`), // first: private_key="-----BEGIN…" is a match for the names below, up to its first space
 	regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}`),
 	regexp.MustCompile(`(?i)(\b[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|authorization|auth|credential)s?["']?\s*[:=]\s*["']?)[^\s"'&,;]{4,}`),
 	regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}`), // JWT
@@ -242,7 +244,6 @@ var tokenPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{30,}`),                                   // Google API key
 	regexp.MustCompile(`\bkild_[a-z]+_[A-Za-z0-9_-]{16,}`),                           // Kild tokens
 	regexp.MustCompile(`([a-z][a-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+(@)`),                // user:password@ in URLs (groups 1 and 2 kept)
-	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
 }
 
 // reSecretName marks variables that hold secrets even when not sealed.
@@ -290,39 +291,73 @@ func (r *redactor) redact(text string) (string, int) {
 }
 
 // newRedactor collects the environment's secret values: sealed variables and
-// variables whose names look secret, on every resource and shared.
-func (s *Server) newRedactor(doc *domain.Document) (*redactor, error) {
+// variables whose names look secret, on every resource and shared. doc is
+// opened (vars.OpenDocument): sealed values are stored encrypted. more: other
+// secrets it uses.
+func (s *Server) newRedactor(doc *domain.Document, more ...string) *redactor {
 	r := &redactor{mask: setRedactMask.Get(s.cfg, config.Instance), patterns: slices.Clone(tokenPatterns)}
 	minLen := setRedactMinLen.Get(s.cfg, config.Instance)
 	seen := map[string]bool{}
-	add := func(name string, v domain.Variable) {
-		if (vars.IsSealed(v) || reSecretName.MatchString(name)) && len(v.Value) >= minLen && !seen[v.Value] {
-			seen[v.Value] = true
-			r.values = append(r.values, v.Value)
+	add := func(v string) {
+		// Without the line end it was pasted with, and as it looks in JSON, in a URL and in Base64.
+		plain := strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n"))
+		if len(plain) < minLen {
+			return
 		}
+		quoted := strconv.Quote(plain)
+		forms := []string{v, plain, quoted[1 : len(quoted)-1], url.QueryEscape(plain), base64.RawStdEncoding.EncodeToString([]byte(plain))}
+		// A log has a private key line by line, also one kept in a single line with \n in it.
+		// Short lines, such as a bracket, are no secret.
+		if lines := strings.Split(strings.ReplaceAll(plain, `\n`, "\n"), "\n"); len(lines) > 1 {
+			for _, l := range lines {
+				if l = strings.TrimSpace(l); len(l) >= 4*minLen {
+					forms = append(forms, l)
+				}
+			}
+		}
+		for _, f := range forms {
+			if !seen[f] {
+				seen[f] = true
+				r.values = append(r.values, f)
+			}
+		}
+	}
+	of := func(m map[string]domain.Variable) {
+		for name, v := range m {
+			if vars.IsSealed(v) || reSecretName.MatchString(name) {
+				add(v.Value)
+			}
+		}
+	}
+	for _, v := range more {
+		add(v)
 	}
 	if doc != nil {
 		for _, res := range doc.Resources {
-			for name, v := range res.Variables {
-				add(name, v)
-			}
+			of(res.Variables)
 		}
-		for name, v := range doc.SharedVariables {
-			add(name, v)
-		}
+		of(doc.SharedVariables)
 	}
 	sort.Slice(r.values, func(i, j int) bool { return len(r.values[i]) > len(r.values[j]) })
-	for _, line := range strings.Split(setRedactPatterns.Get(s.cfg, config.Instance), "\n") {
+	extra, _ := redactPatterns(setRedactPatterns.Get(s.cfg, config.Instance)) // a wrong one is refused when it is set
+	r.patterns = append(r.patterns, extra...)
+	return r
+}
+
+// redactPatterns reads logs.share.redact.patterns.
+func redactPatterns(v string) ([]*regexp.Regexp, error) {
+	var out []*regexp.Regexp
+	for _, line := range strings.Split(v, "\n") {
 		if line = strings.TrimSpace(line); line == "" {
 			continue
 		}
 		re, err := regexp.Compile(line)
 		if err != nil {
-			return nil, fmt.Errorf("logs.share.redact.patterns: %q: %w", line, err)
+			return nil, fmt.Errorf("%q is not a regular expression: %w (write one per line, in RE2 syntax: no backreferences or lookaround)", line, err)
 		}
-		r.patterns = append(r.patterns, re)
+		out = append(out, re)
 	}
-	return r, nil
+	return out, nil
 }
 
 // ---- rate limit ----
@@ -464,11 +499,7 @@ func (s *Server) registerLogs() {
 			text := in.Body.Text
 			out := LogShareResult{Provider: prov.ID, Expiry: prov.expiry(s.cfg)}
 			if in.Body.Redact == nil || *in.Body.Redact {
-				r, err := s.newRedactor(vars.OpenDocument(ctx, vars.NewOpener(s.st.Sealer(), s.st, head.EnvironmentID), head.Document)) // sealed values are stored encrypted
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				text, out.Redactions = r.redact(text)
+				text, out.Redactions = s.newRedactor(vars.OpenDocument(ctx, vars.NewOpener(s.st.Sealer(), s.st, head.EnvironmentID), head.Document)).redact(text)
 			}
 			out.Bytes = len(text)
 			if text != "" {

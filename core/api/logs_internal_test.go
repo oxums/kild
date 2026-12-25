@@ -113,16 +113,20 @@ func TestRedaction(t *testing.T) {
 	s := &Server{cfg: config.NewResolver(nil, nil)}
 	doc := &domain.Document{Resources: map[string]*domain.Resource{
 		"r1": {Variables: map[string]domain.Variable{
-			"DB_PASSWORD": {Value: "hunter2hunter2"},          // secret by name
-			"SIGNING":     {Value: "abcd-efgh", Sealed: true}, // sealed
-			"PORT":        {Value: "3000"},                    // neither: kept
-			"SHORT_TOKEN": {Value: "ab"},                      // too short to mask
+			"DB_PASSWORD": {Value: "hunter2hunter2"},               // secret by name
+			"SIGNING":     {Value: "abcd-efgh", Sealed: true},      // sealed
+			"PORT":        {Value: "3000"},                         // neither: kept
+			"SHORT_TOKEN": {Value: "ab"},                           // too short to mask
+			"PASTED":      {Value: "pasted-value\n", Sealed: true}, // with the line end of the file it came from
+			"CERT_SECRET": {Value: "first line\r\nsecond line"},    // saved on Windows
+			"GIVEN":       {Value: `p@ss "w0rd"`, Sealed: true},    // looks different in JSON, a URL and Base64
+			"ONE_LINE":    {Value: `-----BEGIN KEY-----\nQUJDREVGR0hJSktMTU5PUA\n-----END KEY-----`, Sealed: true},
+			"SERVICE":     {Value: "{\n  \"id\": \"account-1234567\",\n  \"pin\": \"9876543210abcdef\"\n}", Sealed: true},
 		}},
 	}, SharedVariables: map[string]domain.Variable{"STRIPE_KEY": {Value: "shared-secret-value"}}}
-	r, err := s.newRedactor(doc)
-	if err != nil {
-		t.Fatal(err)
-	}
+	const key = "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\nbase64 of it\n-----END RSA PRIVATE KEY-----"
+	quoted, _ := json.Marshal(map[string]string{"private_key": key})
+	r := s.newRedactor(doc)
 	in := strings.Join([]string{
 		"connecting with hunter2hunter2 on port 3000",
 		"key abcd-efgh and shared-secret-value",
@@ -133,32 +137,38 @@ func TestRedaction(t *testing.T) {
 		"postgres://app:s3cretpw@db:5432/app",
 		"aws AKIAABCDEFGHIJKLMNOP done",
 		"nothing here, ab",
+		"got pasted-value!",
+		"first line", "second line",
+		`{"message":"p@ss \"w0rd\" refused"}`, "GET /?pin=p%40ss+%22w0rd%22", "basic: cEBzcyAidzByZCI=",
+		"QUJDREVGR0hJSktMTU5PUA",
+		`  SERVICE: '{\n' +`, `    '  "id": "account-1234567",\n' +`, `    '  "pin": "9876543210abcdef"\n' +`, `    '}',`, // as Node prints process.env
+		"PRIVATE_KEY=" + key,
+		string(quoted),
 	}, "\n")
 	out, n := r.redact(in)
-	for _, leak := range []string{"hunter2hunter2", "abcd-efgh", "shared-secret-value", "abcdefghijklmnop", "zzzzzzzzzz", "eyJhbGciOi", "ghp_", "s3cretpw", "AKIA"} {
+	for _, leak := range []string{"hunter2hunter2", "abcd-efgh", "shared-secret-value", "abcdefghijklmnop", "zzzzzzzzzz", "eyJhbGciOi", "ghp_", "s3cretpw", "AKIA", "pasted-value", "first line", "MIIE", "base64 of it", "w0rd", "cEBzcy", "account-1234567", "9876543210", "QUJDREVG"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("%q not masked:\n%s", leak, out)
 		}
 	}
-	for _, keep := range []string{"port 3000", "Authorization: Bearer [REDACTED]", "api_key=[REDACTED]&x=1", "postgres://app:[REDACTED]@db:5432/app", "nothing here, ab"} {
+	for _, keep := range []string{"port 3000", "Authorization: Bearer [REDACTED]", "api_key=[REDACTED]&x=1", "postgres://app:[REDACTED]@db:5432/app", "nothing here, ab", `SERVICE: '{\n' +`} {
 		if !strings.Contains(out, keep) {
 			t.Errorf("want %q in:\n%s", keep, out)
 		}
 	}
-	if n != 9 {
-		t.Errorf("redactions = %d, want 9:\n%s", n, out)
+	if n != 19 {
+		t.Errorf("redactions = %d, want 19:\n%s", n, out)
 	}
 
 	cfg := config.NewResolver(config.NewMemStore(), nil)
 	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "logs.share.redact.patterns", "order-\\d+", ""); err != nil {
 		t.Fatal(err)
 	}
-	r, err = (&Server{cfg: cfg}).newRedactor(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if out, n := r.redact("paid order-42"); out != "paid [REDACTED]" || n != 1 {
+	if out, n := (&Server{cfg: cfg}).newRedactor(nil).redact("paid order-42"); out != "paid [REDACTED]" || n != 1 {
 		t.Errorf("extra pattern: %q %d", out, n)
+	}
+	if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, "logs.share.redact.patterns", "order-\\d+\n(card", ""); err == nil || !strings.Contains(err.Error(), `"(card" is not a regular expression`) {
+		t.Errorf("a wrong pattern is taken: %v", err)
 	}
 }
 

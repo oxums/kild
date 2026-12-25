@@ -17,7 +17,9 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/vars"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -65,6 +67,7 @@ type obs struct {
 	stored   map[string]time.Time // resource/replica → last metrics write
 	projects map[string]string    // environment → project
 	redact   map[string]*envRedactor
+	masking  int                               // up by one when a setting about masking changes
 	deps     map[string]map[string]string      // deployment → workload labels (deployments never change)
 	wires    map[string]map[[2]string]wireRate // environment → resource pair (a < b) → latest rates
 	wireLast map[string][2]uint64              // network/a/b workload pair → last cumulative bytes
@@ -78,8 +81,10 @@ type wireRate struct {
 }
 
 type envRedactor struct {
-	doc *domain.Document // the head it was built from
-	r   *redactor
+	doc     *domain.Document    // the head it was built from
+	masking int                 // and the settings
+	runs    map[string][]string // deployment → the secrets it runs with
+	r       *redactor
 }
 
 func (s *Server) initTelemetry() {
@@ -88,6 +93,13 @@ func (s *Server) initTelemetry() {
 		deps: map[string]map[string]string{}, wires: map[string]map[[2]string]wireRate{}, wireLast: map[string][2]uint64{}, sandbox: map[string]string{}}
 	s.obs.pipe = telemetry.NewPipeline(s.cfg, s.log, s.telemetryClient)
 	s.logs.redact = s.redactLine
+	s.cfg.OnChange(func(_ config.Ref, key string) { // another pattern, mask or shortest value: from the next line on
+		if strings.HasPrefix(key, "logs.share.redact.") {
+			s.obs.mu.Lock()
+			s.obs.masking++
+			s.obs.mu.Unlock()
+		}
+	})
 	s.logs.capture = s.su.capture(s)
 	s.logs.ship = s.shipLine
 	s.logs.history = s.logHistory
@@ -205,32 +217,81 @@ func (s *Server) telemetryClient() (telemetryv1connect.TelemetryServiceClient, b
 }
 
 // redactLine masks the environment's secret values and token patterns. The
-// redactor is rebuilt when the environment's head document changes.
+// redactor is rebuilt when the environment's head document, one of its
+// deployments or a setting about masking changes. While they can not be read,
+// the last one goes on, or the patterns alone.
 func (s *Server) redactLine(resourceID, text string) string {
 	ctx := context.Background()
-	envID, err := s.index.env(ctx, resourceID)
-	if err != nil {
-		return text
-	}
-	doc, _, err := s.envState(ctx, envID)
-	if err != nil {
-		return text
-	}
-	s.obs.mu.Lock()
-	er := s.obs.redact[envID]
-	s.obs.mu.Unlock()
-	if er == nil || er.doc != doc {
-		r, err := s.newRedactor(doc)
-		if err != nil {
-			s.log.Warn("log redaction off for an environment: fix logs.share.redact.patterns", "err", err)
-			return text
-		}
-		er = &envRedactor{doc: doc, r: r}
+	var er *envRedactor
+	if envID, err := s.index.env(ctx, resourceID); err == nil {
 		s.obs.mu.Lock()
-		s.obs.redact[envID] = er
+		var masking int
+		er, masking = s.obs.redact[envID], s.obs.masking
 		s.obs.mu.Unlock()
+		if doc, latest, err := s.envState(ctx, envID); err == nil && (er == nil || er.doc != doc || er.masking != masking) {
+			if next, err := s.newEnvRedactor(ctx, envID, doc, latest, er); err == nil {
+				er, next.masking = next, masking
+				s.obs.mu.Lock()
+				s.obs.redact[envID] = er
+				s.obs.mu.Unlock()
+			}
+		}
+	}
+	if er == nil {
+		er = &envRedactor{r: s.newRedactor(nil)}
 	}
 	out, _ := er.r.redact(text)
+	return out
+}
+
+// newEnvRedactor knows the secrets of the environment's variables, and those its
+// deployments run with. After a rollback, during a rollout or while the next one
+// waits these are older ones, and what a reference fills in, such as the password
+// of a key-value store, is in no variable. was: the one before.
+func (s *Server) newEnvRedactor(ctx context.Context, envID string, doc *domain.Document, latest map[string]*domain.Deployment, was *envRedactor) (*envRedactor, error) {
+	run, err := s.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, Unfinished: true, // with states: from an index
+		States: []domain.DeploymentState{domain.DeployDeploying, domain.DeployActive, domain.DeploySleeping, domain.DeployPaused, domain.DeployDraining}}, store.Page{Limit: 1000})
+	if err != nil {
+		return nil, err
+	}
+	open := vars.NewOpener(s.st.Sealer(), s.st, envID)
+	er := &envRedactor{doc: doc, runs: map[string][]string{}}
+	var all []string
+	for _, d := range slices.AppendSeq(run.Items, maps.Values(latest)) { // latest: also one that crashed
+		values, known := er.runs[d.ID]
+		if known {
+			continue
+		}
+		if was != nil {
+			values, known = was.runs[d.ID]
+		}
+		if !known { // a deployment's variables never change
+			values = deploymentSecrets(ctx, open, d)
+		}
+		er.runs[d.ID] = values
+		all = append(all, values...)
+	}
+	er.r = s.newRedactor(vars.OpenDocument(ctx, open, doc), all...) // sealed values are stored encrypted
+	return er, nil
+}
+
+// deploymentSecrets are the values a deployment runs with that newRedactor would
+// mask: sealed ones, what was made of them, and those whose name says so.
+func deploymentSecrets(ctx context.Context, open vars.Opener, d *domain.Deployment) []string {
+	snap := deploy.ReadSnapshot(d)
+	var out []string
+	for name, v := range snap.SecretEnv {
+		if pt, err := open(ctx, "deploy."+d.ResourceID, name, v); err == nil {
+			out = append(out, pt)
+		}
+	}
+	if snap.Resource != nil {
+		for name, v := range snap.Resource.Variables {
+			if !vars.IsSealed(v) && reSecretName.MatchString(name) {
+				out = append(out, v.Value)
+			}
+		}
+	}
 	return out
 }
 

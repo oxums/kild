@@ -151,7 +151,7 @@ func init() {
 			"This lists them for the attached project: what is open, how often it occurs and which deployment brought it.",
 		Example: `  kild issues
   kild issues --service api --status all
-  kild issues --deployment dep_01jx  # what this deployment brought up
+  kild issues --deployment dep_01jx  # what occurred in this deployment
   kild issues show iss_01jx
   kild issues resolve iss_01jx`,
 		Args: cobra.NoArgs,

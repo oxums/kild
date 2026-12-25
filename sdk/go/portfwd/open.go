@@ -17,15 +17,15 @@ type Stream = connect.BidiStreamForClient[containerv1.PortForwardRequest, contai
 
 // Open connects to a port on the loopback of a running workload. The stream
 // outlives ctx, which only bounds the dial; reset ends it at once.
-func Open(ctx context.Context, c containerv1connect.ContainerServiceClient, handle string, port uint32) (st *Stream, reset func(), err error) {
+func Open(ctx context.Context, c containerv1connect.ContainerServiceClient, handle string, port uint32) (*Stream, func(), error) {
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	st = c.PortForward(sctx)
+	st := c.PortForward(sctx) // not a named result: reset may still run after the return has set those to nil
 	// Cancelling is not enough: net/http looks at the context of a running
 	// HTTP/2 request only once its body ended, and the workload would keep a
 	// connection that is still open. CloseResponse resets the stream.
-	reset = func() { cancel(); _ = st.CloseResponse() }
+	reset := func() { cancel(); _ = st.CloseResponse() }
 	stop := context.AfterFunc(ctx, reset)
-	err = st.Send(&containerv1.PortForwardRequest{Msg: &containerv1.PortForwardRequest_Start{Start: &containerv1.PortForwardStart{Handle: handle, Port: port}}})
+	err := st.Send(&containerv1.PortForwardRequest{Msg: &containerv1.PortForwardRequest_Start{Start: &containerv1.PortForwardStart{Handle: handle, Port: port}}})
 	if err == nil || errors.Is(err, io.EOF) { // on EOF Receive says why
 		var first *containerv1.PortForwardResponse
 		if first, err = st.Receive(); err == nil && !first.GetConnected() {

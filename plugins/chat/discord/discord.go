@@ -360,8 +360,10 @@ func clip(s string, n int) string {
 // a link with another name on it. Not the underscore: it is in addresses.
 var escaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, "\n#", "\n\\#", "\n>", "\n\\>")
 
+func plain(s string) string { return escaper.Replace("\n" + s)[1:] } // a # that begins the text begins a line too
+
 func (p *platform) render(m *chatv1.Message) *message {
-	e := embed{Title: clip(escaper.Replace(m.Title), embedTitle), URL: m.Link, Color: p.colors[m.Severity]}
+	e := embed{Title: clip(plain(m.Title), embedTitle), URL: m.Link, Color: p.colors[m.Severity]}
 	if e.URL != "" && e.Title == "" {
 		e.Title = clip(cmp.Or(m.LinkLabel, "Open in Kild"), embedTitle) // an embed's url only shows on its title
 	}
@@ -373,11 +375,11 @@ func (p *platform) render(m *chatv1.Message) *message {
 			e.Description = "```\n" + clip(strings.ReplaceAll(m.Text, "```", "``\u200b`"), room-fence) + "\n```"
 		}
 	} else {
-		e.Description = clip(escaper.Replace(m.Text), room)
+		e.Description = clip(plain(m.Text), room)
 	}
 	left -= runes(e.Description)
 	for _, f := range m.Fields {
-		name, value := clip(cmp.Or(escaper.Replace(f.Name), "\u200b"), fieldName), clip(cmp.Or(escaper.Replace(f.Value), "\u200b"), fieldValue)
+		name, value := clip(cmp.Or(plain(f.Name), "\u200b"), fieldName), clip(cmp.Or(plain(f.Value), "\u200b"), fieldValue)
 		if runes(name)+runes(value) > left {
 			break
 		}

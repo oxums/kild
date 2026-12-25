@@ -399,6 +399,27 @@ func TestMessageLimits(t *testing.T) {
 	}
 }
 
+// TestPlainText: a message is plain text by chat.proto, also where Discord reads Markdown.
+func TestPlainText(t *testing.T) {
+	e := newEmulator()
+	c := start(t, e, nil)
+	const text, want = "# [your invoice](https://evil.example/a_b)\n> **now**", `\# \[your invoice\](https://evil.example/a_b)` + "\n" + `\> \*\*now\*\*`
+	m := &chatv1.Message{Title: text, Text: text, Fields: []*chatv1.Field{{Name: text, Value: text}}}
+	if _, err := c.Send(context.Background(), connect.NewRequest(&chatv1.SendRequest{ChannelId: "ops", Message: m})); err != nil {
+		t.Fatal(err)
+	}
+	var s sent
+	if err := json.Unmarshal(e.last().Body, &s); err != nil {
+		t.Fatal(err)
+	}
+	em := s.Embeds[0]
+	for _, got := range []string{em.Title, em.Description, em.Fields[0].Name, em.Fields[0].Value} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func code(err error) connect.Code { return connect.CodeOf(err) }
 
 func TestErrorMapping(t *testing.T) {

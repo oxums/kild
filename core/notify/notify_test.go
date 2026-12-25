@@ -481,10 +481,10 @@ func TestFormats(t *testing.T) {
 		t.Errorf("discord: %s", body)
 	}
 	stranger := n // the message of an error in a log
-	stranger.Body = "TypeError: [your invoice](https://evil.example)\n# big `code`"
+	stranger.Body = "# TypeError: [your invoice](https://evil.example)\n# big `code`"
 	_, body, err = Format(cfg, TypeDiscord, stranger)
 	must(t, err)
-	if !strings.Contains(string(body), `TypeError: \\[your invoice\\](https://evil.example)\n\\# big \\`+"`code") {
+	if !strings.Contains(string(body), `"\\# TypeError: \\[your invoice\\](https://evil.example)\n\\# big \\`+"`code") {
 		t.Errorf("discord escaping: %s", body)
 	}
 	_, body, err = Format(cfg, TypeSlack, n)

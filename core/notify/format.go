@@ -124,16 +124,18 @@ func slackPayload(cfg *config.Resolver, n Notification, link string) map[string]
 // log), and must not become a link with another name on it. Not the underscore: it is in addresses.
 var discordEscaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, "\n#", "\n\\#", "\n>", "\n\\>")
 
+func discordText(s string) string { return discordEscaper.Replace("\n" + s)[1:] } // a # that begins the text begins a line too
+
 func discordPayload(cfg *config.Resolver, n Notification, link string) map[string]any {
 	color, _ := strconv.ParseInt(strings.TrimPrefix(severityColor(cfg, n.Severity), "#"), 16, 32)
 	embed := map[string]any{
-		"title":     truncate(discordEscaper.Replace(n.Title), 256),
+		"title":     truncate(discordText(n.Title), 256),
 		"color":     color,
 		"timestamp": n.Time.UTC().Format(time.RFC3339),
 		"footer":    map[string]any{"text": truncate(severityLabel(n.Severity)+" · "+eventTitle(n.Event), 2048)},
 	}
 	if n.Body != "" {
-		embed["description"] = truncate(discordEscaper.Replace(n.Body), 4096)
+		embed["description"] = truncate(discordText(n.Body), 4096)
 	}
 	if link != "" {
 		embed["url"] = link
@@ -141,7 +143,7 @@ func discordPayload(cfg *config.Resolver, n Notification, link string) map[strin
 	if keys := sortedFields(n); len(keys) > 0 {
 		var fields []any
 		for _, k := range keys[:min(len(keys), 25)] { // Discord allows 25 fields
-			fields = append(fields, map[string]any{"name": truncate(k, 256), "value": truncate(discordEscaper.Replace(n.Fields[k]), 1024), "inline": len(n.Fields[k]) <= 40})
+			fields = append(fields, map[string]any{"name": truncate(k, 256), "value": truncate(discordText(n.Fields[k]), 1024), "inline": len(n.Fields[k]) <= 40})
 		}
 		embed["fields"] = fields
 	}

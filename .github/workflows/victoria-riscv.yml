@@ -67,7 +67,7 @@ jobs:
           pid=$!
           for i in $(seq 60); do curl -fsS http://127.0.0.1:18428/health && break; sleep 1; done
           curl -fsS --data-binary 'kild_probe{arch="riscv64"} 42' http://127.0.0.1:18428/api/v1/import/prometheus
-          curl -fsS http://127.0.0.1:18428/internal/force_flush
+          curl -fsS -X POST http://127.0.0.1:18428/internal/force_flush
           curl -fsS 'http://127.0.0.1:18428/api/v1/query?query=kild_probe&latency_offset=0s' | tee /tmp/vm/answer
           kill $pid
           grep -q '"42"' /tmp/vm/answer || { cat /tmp/vm/log; exit 1; }

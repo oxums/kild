@@ -62,8 +62,12 @@ go_tests() {
       while IFS= read -r line; do say "$line"; done
   fi
   if [ "$status" -ne 0 ]; then
-    jq -r 'select(.Action == "output" or .Action == "build-output") | .Output' "$out" | grep -vE '^(=== |\s*--- (PASS|SKIP)|PASS|ok )' | tail -n 200 || true
-    die "tests failed (the end of their output is above)"
+    # The output of what failed, each test on its own; a package that broke outside a test has no .Test.
+    jq -rs '([.[] | select(.Action == "fail") | [.Package, .Test]] | unique) as $bad
+      | ($bad | map(select(.[1] != null)) | map("failed: " + .[0] + " " + .[1])[]),
+        (group_by([.Package, .Test])[] | select(.[0].Action == "build-output" or (.[0] | [.Package, .Test] | IN($bad[])))
+          | [.[] | select(.Action == "output" or .Action == "build-output") | .Output] | .[-60:] | add // empty)' "$out" || true
+    die "tests failed (their names and output are above)"
   fi
   [ "$passed" -ge "$LEAST" ] || die "only $passed tests ran, fewer than $LEAST (KILD_TEST_RISCV64_LEAST): something skips or leaves out most of them"
 }

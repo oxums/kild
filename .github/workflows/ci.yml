@@ -417,13 +417,17 @@ jobs:
           go list -deps ./cmd/kild > /tmp/deps # by itself: a pipe would hide that it failed
           if grep -E '^(k8s\.io|sigs\.k8s\.io)/' /tmp/deps; then echo "::error::kild must not contain client-go: c/kubernetes is a module of its own"; exit 1; fi
       - name: Unit tests
+        env:
+          CGO_ENABLED: "1" # the race detector needs it
         run: just test-kubernetes-unit -race
       - name: Install kind
+        if: ${{ !cancelled() }}
         run: |
           curl -fsSL --retry 3 -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64
           curl -fsSL --retry 3 https://github.com/kubernetes-sigs/kind/releases/download/v0.33.0/kind-linux-amd64.sha256sum | awk '{print $1"  kind"}' | sha256sum -c -
           sudo install kind /usr/local/bin/kind && rm kind
       - name: Live tests and both conformance suites
+        if: ${{ !cancelled() }}
         run: just test-kubernetes ${{ matrix.image }}
 
   # Functions in nine languages (f/source, D361): each is built with its generated Dockerfile and called over HTTP,

@@ -224,7 +224,7 @@ Built 2026-12-22 (D324 to D330), in parallel with P3c and P4; not yet tried on a
 
 ### Second wave (P4b)
 
-Build plan: [36-p4b-build.md](36-p4b-build.md): eleven packages in three waves, with the questions only the owner can answer. Like P4, it is proven by tests and CI; what needs a GPU or a riscv64 machine is listed there as never run.
+Build plan: [36-p4b-build.md](36-p4b-build.md): twelve packages in three waves, with the questions only the owner can answer. Like P4, it is proven by tests and CI; what needs a GPU or a riscv64 machine is listed there as never run.
 
 | Area | Features |
 |---|---|

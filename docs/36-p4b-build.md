@@ -2,7 +2,7 @@
 
 How the second wave of Phase 4 ([15-roadmap.md](15-roadmap.md) "Second wave (P4b)", spec in [17-adopted-features.md](17-adopted-features.md)) is split between parallel agents: going back in time with the data, errors grouped into issues, several Kild instances in one view, GPUs, durable workflows, riscv64, CouchDB as the system database, and Terraform with Pulumi. Read `CLAUDE.md` first; its rules apply to everything here. Nothing is cut. Each feature has a place in the order below, and the least certain ones come last.
 
-Status: planned on 2026-12-23 at commit `16acdbaa`. The audit was made by reading the code; nothing was compiled or run for it. Decisions D375 to D385 are **Proposed** until the owner answers the questions below; builders start on the defaults. Wave 1 is `issues`, `terraform`, `peers` and `riscv`: four packages that share almost no files with each other or with the P4c packages being built now.
+Status: planned on 2026-12-23 at commit `16acdbaa`. The audit was made by reading the code; nothing was compiled or run for it. Decisions D375 to D385 and D388 are **Proposed** until the owner answers the questions below; builders start on the defaults. Wave 1 is `issues`, `terraform`, `peers` and `riscv`: four packages that share almost no files with each other or with the P4c packages being built now.
 
 **Fixed before the first wave (2026-12-23).** Any access token made by an instance admin passed the admin check, whatever the token was limited to. `(*Server).instanceAdmin` now takes the action, and `authz.Admin` (`core/authz/authz.go`) asks whether the credential itself may do it to the instance. `TestLimitedTokensAreNoAdmins` (`core/api/token_limits_test.go`) pins it. `peers` builds on that and still adds its own scopes.
 
@@ -14,6 +14,7 @@ Status: planned on 2026-12-23 at commit `16acdbaa`. The audit was made by readin
 | Q2 | **Real riscv64 machines for free.** The RISE project gives open source projects riscv64 runners on GitHub Actions. They need its GitHub App installed on the organisation. May it be? | Yes, with a job that has no secrets and read-only rights. Until you say so, riscv64 is checked under emulation only, which is slower and cannot prove nftables or containerd | A third party gets access to the organisation | Any claim that Kild was run on a riscv64 machine |
 | Q3 | **How far to trust a container with a GPU.** The GPU's driver runs in the host's kernel and containers talk to it directly. In 2025 a hole in NVIDIA's toolkit let a container take over the host. Is it enough to warn? | Off until an admin turns it on for a backend, and then for each project, with the sentence "only for projects whose code you trust". Old toolkits with that hole are refused. With gVisor the driver is still reachable, but through a filter | A security trade-off | `gpu` |
 | Q4 | **Whose access is used on another instance.** One shared token per instance, or each person signs in there once? | Each person signs in there once, so they see there only what they may see there. The home instance keeps the tokens encrypted. "May install updates there" is a separate right, asked for on its own and off by default | Security trade-off, and what an account means | `peers` |
+| Q4a | **One sign-in for all of them?** Asked while `peers` was being built | **Answered by the owner on 2026-12-23:** "Only 1 instance (admins can choose it) has the rights to make auth for all the others, if that is offline the others allow singing in on each of them. Tho allow disabling the ability for the main instance to issue auth for the others." Signing in on each instance stays, as in Q4, and is what is left when the main one is off | What an account means | `peers-auth` |
 | Q5 | **Going back when something cannot.** docs/17 promises the button only when every resource with data can go back. Object storage buckets and queues cannot, so an environment with a bucket would never see it. Keep the promise as written? | Keep it, with one way out: a person marks a resource "stays as it is when going back", once, in its settings. The button then appears, and the plan names that resource every time | A product promise | `timetravel` |
 | Q6 | **Disk for going back.** Volumes can only return to moments a snapshot was taken, and nothing takes snapshots on a schedule today. How often, and by default? | Off until someone turns time travel on for an environment. Then every hour for a day, every day for a week, every week for a month. Snapshots stop, with a warning, when the disk has less than 15% free | Disk space on your machines | `timetravel` |
 | Q7 | **Old versions of workflows.** A run that sleeps for a week has to finish on the code it started with, so that version has to be kept. How long? | Asleep, using disk but no memory, for up to 7 days and 3 versions. After that the run stops with "this version is gone: move it to the new one, or cancel it". Services with a volume cannot keep two versions, so there runs always move to the new code | Disk, and what "durable" promises | `workflows` |
@@ -111,6 +112,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 1 | `terraform` (D376) | One resource at a time over the API, a Terraform and OpenTofu provider, Pulumi through it | nothing |
 | 1 | `peers` (D377) | All your instances in one page; they watch each other; update them from there | the token fix above |
 | 1 | `riscv` (D378) | Kild builds, installs and tests for riscv64; warnings for images without a build | nothing; Q2 for real hardware |
+| 2 | `peers-auth` (D388) | One instance, chosen by admins, signs people in on the others that opted in; local sign-in always works | `peers` merged |
 | 2 | `timetravel` (D379) | Scheduled points; everything goes back to one, as a copy or in place, with undo | nothing in P4b; `kubernetes` merged |
 | 2 | `workflows` (D380) | The engine, versions that stay, the TypeScript SDK, runs on screen | `kubernetes` merged |
 | 2 | `gpu` (D381) | Inventory, placement, quota, metrics; `c/container`, `c/docker`, `c/gvisor`; model server templates | `kubernetes` and `incus` merged |
@@ -119,7 +121,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
-**Why this order.** Wave 1 is what most installations use or what blocks nothing, and it stays out of `core/deploy`, where the `kubernetes` builder is working at the time of writing. Wave 2 holds the three packages that change how deployments and volumes behave. Wave 3 widens what works by then, and ends with the feature whose value is the least certain. docs/17 marks error SDKs "later"; they are planned here as `issues2` so that they can be left out without touching anything else.
+**Why this order.** Wave 1 is what most installations use or what blocks nothing, and it stays out of `core/deploy`, where the `kubernetes` builder is working at the time of writing. Wave 2 holds the three packages that change how deployments and volumes behave, and `peers-auth`, which the owner asked for while `peers` was being built and which shares no file with them. Wave 3 widens what works by then, and ends with the feature whose value is the least certain. docs/17 marks error SDKs "later"; they are planned here as `issues2` so that they can be left out without touching anything else.
 
 **If only two builders are free:** `issues` first, then `terraform`. `issues` helps every user from the first crash, adds a package next to the log path without changing it, needs no table in the system database, and every case can be proven with recorded logs. `terraform` adds one endpoint and a separate Go module, so it can hardly break anything, and CI can prove it with the real tools.
 
@@ -148,7 +150,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -160,10 +162,12 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `volume.v1` | rpc `SnapshotGroup`; `Capabilities` 11 `snapshot_group` (8 stays reserved) | `timetravel` |
 | `function.v1`, `node.v1`, `telemetry.v1` | nothing | |
 | `projdb` schemas | `issues`, `workflows` | the two packages |
-| Record kinds | `peer`, `peer.token` (a sign-in in progress is kept in memory, so there is no `peer.link`) | `peers` |
+| Record kinds | `peer.client`, `peer.signkey` | `peers-auth` |
+| | `peer`, `peer.token`, and `peer.link` on the other side: which page a token is for (a sign-in in progress is kept in memory) | `peers` |
 | | `timetravel.point`, `timetravel.run` | `timetravel` |
-| Settings prefixes | `issues.`, `peers.`, `timetravel.`, `workflows.`, `gpu.`, `store.couchdb.` | none exists today |
+| Settings prefixes | `issues.`, `peers.` (`peers.signin.` is for `peers-auth`), `timetravel.`, `workflows.`, `gpu.`, `store.couchdb.` | none exists today |
 | Token scopes | `instance:read`, `instance:update` | `peers` |
+| Sign-in provider id | `main` in `sso_providers`; every other id is random | `peers-auth` |
 | Quota dimension | `gpus` in `core/quota/quota.go` | `gpu` |
 | Service settings | `config.gpu` | `gpu` |
 | | `config.workflows` | `workflows` |
@@ -340,7 +344,7 @@ A resource managed by Terraform says so on its settings tab in the web app ("Man
 
 #### `peers`: all your instances in one place (D377)
 
-**Scope.** One Kild instance keeps a list of others. Its dashboard shows for each: reachable or not, version, updates, alerts, doctor, and finds projects and services across all of them. The browser asks each instance directly; there is no service in the middle. Instances watch each other from outside. Updates can be started from the list, one instance after another. First commit, if nobody has done it by then: the token fix from the top of this file. Out: editing another instance's projects from here (a click opens them there), one login for all, moving projects between instances.
+**Scope.** One Kild instance keeps a list of others. Its dashboard shows for each: reachable or not, version, updates, alerts, doctor, and finds projects and services across all of them. The browser asks each instance directly; there is no service in the middle. Instances watch each other from outside. Updates can be started from the list, one instance after another. First commit, if nobody has done it by then: the token fix from the top of this file. Out: editing another instance's projects from here (a click opens them there), signing in on all of them through one (`peers-auth`, D388), moving projects between instances.
 
 **Owns.** New `core/peers/`, new `core/api/ops_peers.go`, new `core/api/cors.go`, new `web/src/peers/`, new `cmd/kild/cli_peers.go`, guide `guides/several-instances.mdx`. Seams: `core/api/api.go` (the CORS handler goes around `Handler`; `authenticate` stays as it is), `core/api/ops_setup_doctor.go` (`instanceAdmin`), `core/auth/auth.go` (`IsAdmin` and its direct uses), `core/authz/authz.go` and `core/tokens/tokens.go` (one new action), `core/api/ops_auth.go`, `core/monitors/probe/probe.go`, `core/api/ops_probe.go`, `web/src/shell/CommandPalette.tsx`, `web/src/shell/TopBar.tsx`, `web/src/app/router.tsx`.
 
@@ -408,7 +412,108 @@ States a card can have, each with its own words: reachable; reachable but this b
 - **CORS opens the page's eight questions, not all of `/v1/`**, and only for origins that hold access right now. So there is no `PUT /v1/instance/allowed-origins`; `DELETE` with `origin` cuts one off with every access behind it.
 - **`/v1/health` names the instance's id, not its name.** The id has to be compared before a token is sent. The name is for people who are signed in.
 - **The settings group and the page's address are "Instances"** (`/settings/instances`), and the instance's name stands beside the logo instead of above the project menu, where it would have pushed the menu down.
-- More settings than listed: `peers.watch.interval`, `peers.max_answer_bytes`, `peers.look.debounce`, `peers.pages.refresh`, `peers.preflight.max_age`, `peers.alerts.max`, `peers.probe.max_checks`, `peers.probe.min_interval`.
+- **The other instance is not asked for its name before somebody signed in**, and nobody is asked to name the second one when it is linked: the name is learned at the sign-in.
+- **An access ends.** It is renewed while used, but not longer than `peers.token.max_age` (a year) after the sign-in, because a stolen one could be renewed for ever otherwise.
+- **Not proven: the page in Chromium with two origins.** The API tests send what a browser sends; the web tests run in jsdom.
+- More settings than listed: `peers.watch.interval`, `peers.watch.parallel`, `peers.max_answer_bytes`, `peers.slow_timeout`, `peers.look.debounce`, `peers.search.debounce`, `peers.search.limit`, `peers.page.alerts`, `peers.pages.refresh`, `peers.preflight.max_age`, `peers.alerts.max`, `peers.probe.max_checks`, `peers.probe.max_projects`, `peers.probe.min_interval`, `peers.token.max_age`, `peers.update.poll_interval`.
+
+#### `peers-auth`: one instance signs people in on the others (D388)
+
+**Scope.** An admin may name one instance the main one. Every other instance can then let people in with the account they have there. The owner decided this on 2026-12-23 (Q4a). Three things never change, whatever is built: an instance only follows a main one when an admin **of that instance** said so; that admin can end it at any moment without asking the main one; and signing in on the instance itself always works. "Open" on a card then gets a person into the other instance without typing anything. Out: copying people, roles or projects between instances; the main instance changing anything on another one; one session for all; a main instance that itself follows another; signing in to apps or to anything that is not a Kild; the sign-in for MCP clients (D165).
+
+**Owns.** New `core/peerauth/` (the side that issues), new `core/sso/main.go` (the side that follows), new `core/api/ops_peerauth.go`, new `web/src/peers/signin/`, a new file `cmd/kild/cli_peers_main.go`, the guide `guides/one-sign-in.mdx`. Seams: `core/sso/sso.go` (`signIn`, `link`, `keepsOne`, `SetSSOOnly` and `validate` treat the provider `main` differently, see below), `core/sso/oidc.go` (the HTTP client and `max_age`), `core/auth/auth.go` (what an admin's session needs), `core/peers/peers.go` (`Peer` gets `main`; it is JSON in a record, so nothing moves), `web/src/peers/open.ts` (`hrefThere`: the one place that decides how "Open" gets a person into another instance; every link, menu and palette row asks it already), the sign-in page, `web/src/peers/InstancesPage.tsx` (one chip and one section).
+
+**Design.** *On the main instance*, page "Instances", section "Sign-in for the others": one switch, "Sign people in on my other instances". Then each card's menu has "Let people sign in there with their account here", which shows a setup code to copy, with the time it still works. The card gets a chip "Uses this sign-in" and, in its menu, who may use it (everyone, or people picked from a list) and "Stop signing people in there".
+
+*On the other instance*, the same section says "People sign in here with accounts of this instance" and has one button, "Use a main instance". The sheet has one field for the setup code. Before anything is saved it says in words what will happen: the main instance's name and address, "Whoever runs it can sign in here as anyone who connects an account, except where you ask for this instance's password", what admins will be asked for, and that nobody gets rights here that you did not give them. Allow, and the chip "Main" springs onto that instance's card. The switch to turn it off stands in the same place, always, and never waits for the main one to answer.
+
+*The sign-in page* of an instance that follows shows "Continue with Frankfurt" above the usual form, never instead of it. If the main one does not answer within `peers.signin.check_timeout`, the button keeps its place and size and says "Frankfurt does not answer. Sign in with your password for this instance", and the cursor is in that form. *The first time* somebody arrives, they see "Connect your account": sign in here once with what you already use here, then never again. Someone without an account here reads who can give them one.
+
+*The account page* lists the connection with Disconnect. *An admin's list of people* shows who is connected and when they last came that way.
+
+*Cut off* is a red button in the same section, for the day the main instance is no longer trusted. Its question names what will happen with counts: sessions that end, access tokens that were made in such sessions, access that the Instances page of the main one holds here. The same thing is a command on the server, `kild peers main cut-off`, for when no session can be trusted; like `kild sso unlock`, it needs only the machine.
+
+States, each with its own words: not used; code waiting; in use; the main one is silent since 14:02 (local sign-in works); the main one has ended it; keys do not fit; cut off on that day by that person. CLI: `kild peers main status|offer|use|off|cut-off`. Not in MCP: it changes who can get in.
+
+**Engineering.**
+
+- **OpenID Connect, not something of our own.** Kild can already be the receiving side with any provider: code flow with PKCE, a one-time state bound to the browser, nonce, one callback per provider, the `iss` check (`core/sso`, D56). The main instance becomes a provider for exactly that code, and for nothing else. It has four endpoints under one issuer, `https://<main>/v1/peers/issuer`: discovery, keys, authorize, token. Code flow only, PKCE demanded, S256 only, exact redirect addresses, a code works once and for `peers.signin.code.ttl` [rfc9700]. No dynamic registration, no refresh token, no user info endpoint, no implicit flow. The access token that the standard demands in the answer opens nothing, and no route takes it. The signing uses `go-jose`, which is in `go.mod`; no authorization server library. The proof that it is standard is that the unchanged `go-oidc` client accepts it.
+- **Two consents, one code.** The main one's admin makes a setup code for one instance on the list: its issuer, a client id and a secret that works once, for `peers.signin.offer.ttl`. The other one's admin pastes it **there**. Their server exchanges it for the lasting client secret, and tells its instance id and callback address, which the main one compares with the instance the code was made for. Nothing typed on the main one can switch anything on over there.
+- **One main instance is a fact of the database.** The provider's id is the constant `main`, which is a primary key. The tables of D56 allow the kinds `oidc` and `github` only (a CHECK in all three databases); this is `oidc` with that id, so there is no migration. Every special rule asks for the id, not for a flag somebody could forget to read. The ordinary provider endpoints refuse to create, change or delete `main` and name the right page.
+- **No chains.** An instance that follows cannot be a main one, and the other way round: two hops would mean that somebody two machines away decides who gets in here, and nobody could see it.
+- **Who is who.** Only the pair of issuer and subject finds an account; the standard forbids using the address for it (5.7) [oidc-core]. The subject is the user's id on the main one, which is never given out twice. **An e-mail address never finds an account here, verified or not:** an admin of the main one can write any address into an account there, so a match by address would make them the owner here. `sso.link_by_email` does not count for `main`. Kild does not check addresses today, so the main one sends `email_verified: false`, always. This is the mistake known as nOAuth [noauth], and Keycloak's guide calls linking by itself a potential security hole and has a step that asks for the existing account's password first [keycloak-broker].
+- **Connecting an account** therefore needs a session on this instance that did **not** come through the main one: password, or another provider. The existing `link` does the rest. With `peers.signin.create_accounts` (off) a person without an account gets one with no rights in any workspace, never an admin's, and chooses a password for this instance before anything else, so that they too can get in when the main one is off.
+- **Rights are decided here.** Group mappings and roles are refused for `main`, by the server and not only by the form, and claims about groups or roles are not read. What a person may do on an instance is what its own admins gave that account.
+- **Admins.** `peers.signin.admins` decides for accounts that are owner or admin here: `confirm` (default) asks for this instance's own password once per browser every `peers.signin.confirm_every`; `allow` does not; `never` sends them to the form. Until they have confirmed, the session does not exist: no half-signed-in state that some route forgets to check. This is what stops a taken-over main instance from owning all the others on the same day.
+- **Two-factor.** Kild has no second factor in its code yet ([11-platform-core.md](11-platform-core.md) promises one). So nothing here may claim one. The main one says truthfully how somebody signed in, in `amr` with the registered words [rfc8176] and `auth_time`; today that is `pwd`, or nothing when they came from a provider of its own. The other side asks with `max_age` that the person proved themselves within `peers.signin.max_age` and checks `auth_time` itself. When Kild gets a second factor, an instance that demands one keeps demanding its own: a word in a token from another machine never replaces it. Whoever builds that finds the place in `confirm`.
+- **Sessions are this instance's own.** A sign-in ends in an ordinary session here, marked in `sso_sessions`, with a shorter life, `peers.signin.session.max`. The main one being silent ends none of them. Signing out over there ends only that session; "Sign out everywhere", disabling and deleting a person tell every instance they went to with a logout token (Back-Channel Logout [oidc-bcl]), sent as a job that tries again, with a new token each time, because one should live two minutes at most. An instance that could not be told is named to the admin over there, with the hour the last session can live until.
+- **No second way in through the first.** A session that came through the main one cannot, by itself, make a way in that outlives it: changing the password, connecting another provider, making an access token or a deploy token, an SSH key and an invite ask for this instance's password first, for everybody and not only for admins, once per `peers.signin.confirm_every`. A token made in such a session carries that in its `Device` field, which is JSON already, and keeps it when it is renewed, so the cut-off finds it.
+- **Switched off, or another main one.** Both end every session that came that way, in the same transaction that changes the provider, and cancel sign-ins that are under way. If the admin's own session is one of them, they first enter this instance's password, so nobody locks themselves out with the switch. Off keeps the connections for the day it is switched on again. Another main one deletes them: a subject means something only at its issuer, so everybody connects once more, and the question says how many people that is. Accounts, rights and passwords stay as they are.
+- **The main one moves to a new address.** The issuer changes with it, so sign-in stops with "Frankfurt now calls itself ...". Connections are kept only when the new setup code's answer is also signed with a key this instance has already seen from the old address. Otherwise it counts as another main one.
+- **Local sign-in cannot be lost.** `main` does not count as the provider that "SSO only" needs, in `SetSSOOnly` and `keepsOne`: an instance cannot make a machine that may be off its only door. If "SSO only" is on with another provider, that one stays the way in.
+- **Keys.** ES256, one pair, sealed like every secret. A new one every `peers.signin.key.rotate`; its public half is published `peers.signin.key.overlap` before it signs anything, and the old one's stays until the last token it signed has run out. Tokens name their key, and a receiver that meets an unknown one reads the list again, as the standard describes [oidc-core], at most once per `peers.signin.key.refetch`, so made-up names cannot be used to hammer the main one. "Change the key now" drops the old one at once. The client secret of each instance is changed by that instance, on the same rhythm, and both work until the new one was used once.
+- **Opening an instance.** `hrefThere(url)` returns `<peer>/v1/peers/signin/start?to=<path>` for an instance that follows this one, and the address as it is for any other. The other instance starts the flow, not this one (OpenID Connect's "initiating login from a third party" [oidc-core]), so the state is its own and nobody can be handed a finished sign-in. `to` is a path on that instance (`SafeRedirect`). Someone already signed in there goes straight on, without a round trip. If the main one is silent, the start page shows the local form, with `to` kept.
+- **Requests between the servers** use the client of `core/peers/ask.go`: the address rules, no redirects, small answers, a time limit. The issuer is https, or http when `peers.private_addresses` allows that.
+- **Who may do it.** Every route here asks `instanceAdmin(ctx, authz.Manage)`; an access token with limits is no admin (`TestLimitedTokensAreNoAdmins`). `authorize` accepts a browser session and nothing else: no personal token, no peer access from D377 can fetch a code. The accesses of D377 stay what they are and are not made through this.
+
+**Threats.** The first line is the one the package is judged by.
+
+| Who | What they reach | What stops them |
+|---|---|---|
+| **Somebody who has taken over the main instance** | On each instance that follows: a session as any person who connected an account, with that person's rights there. With the accesses of D377 it also reads what those may read | Not accounts that never connected. Not owners and admins, while `confirm` or `never` is set. No new rights, no new admins, no change to the other instance's settings, no way to switch the sign-in back on. **An admin cuts it off** on each instance with "Cut off" or `kild peers main cut-off`, without the main one's help. That switches it off, ends the sessions, deletes the access tokens made in them and the accesses of its Instances page. **The audit log there** has every sign-in with person, time, address, the main one's name, key id and token id; every token made in such a session says so; the cut-off itself with its counts. The page offers "What was done in these sessions since ...", which is a filter on that log. The main one's own log cannot be trusted afterwards; the others' can, because it does not reach them |
+| An admin of the main one who is no admin here | The same as above, by changing somebody's password there | The same. The sheet says so before Allow |
+| Somebody who owns the main one's old domain | The same, because the address is what is trusted | `confirm` for admins; the guide says: switch it off before giving up a domain |
+| A hostile instance that follows | Names and addresses of the people who sign in there | A token names one instance and is refused by all others; it holds no secret that works on the main one; "who may use it" limits whom it can learn about |
+| A stolen client secret or a stolen code | Nothing alone: a code needs the browser's verifier, and goes only to the registered address | One use, short life, exact address; a second use ends the sign-in and is audited |
+| A page that sends people to the start address | Signs them in where they already are allowed | It never leads out of that instance, and nothing is changed by arriving |
+
+**API and data.** Main side: `GET|PATCH /v1/peers/issuer`, `POST /v1/peers/{id}/signin/offer`, `PATCH|DELETE /v1/peers/{id}/signin`, `POST /v1/peers/issuer/rotate`, and for other servers `/v1/peers/issuer/.well-known/openid-configuration`, `/keys`, `/authorize`, `/token`, `/register`. Other side: `GET|PUT|DELETE /v1/peers/main`, `POST /v1/peers/main/cut-off`, `GET /v1/peers/signin/start`, `POST /v1/peers/main/logout`, `POST /v1/peers/main/confirm`; the callback is the existing `/v1/sso/main/callback`. Records `peer.client` (one per instance that may use the sign-in, with the hash of its secret), `peer.signkey`; the other side has only the provider row `main` and its identities. Codes and offers are kept in memory, as sign-ins under way are today. No migration. Events `peer.main_changed`, `peer.main_silent`, `peer.signin_cut_off`. Audit `peer.signin.offered|used|off|cut_off|key_rotated` and, for each sign-in, `auth.sso_signed_in` here and `peer.signin.issued` there.
+
+**Settings.** `peers.signin.issue` false (the main one's switch); `peers.signin.offer.ttl` 15 min; `peers.signin.code.ttl` 60 s; `peers.signin.token.ttl` 5 min; `peers.signin.max_age` 12 h; `peers.signin.session.max` 7 days; `peers.signin.admins` `confirm`; `peers.signin.confirm_every` 7 days; `peers.signin.create_accounts` false; `peers.signin.check_timeout` 2 s; `peers.signin.clock_skew` 1 min; `peers.signin.key.rotate` 90 days; `peers.signin.key.overlap` 2 days; `peers.signin.key.refetch` 1 min; `peers.signin.logout.retry_for` 7 days.
+
+**Edge cases.**
+
+1. A main one that lies: a token for the owner's subject, for an unknown one, with an admin's e-mail address marked verified, with groups and roles. No account is found by address, no right changes, the owner is asked for this instance's password. Pins `TestHostileMain`.
+2. Cut off with sessions, tokens made in them, peer accesses and sign-ins under way: all are gone in one act, a session with the local password stays, and a token signed a second earlier no longer works. Pins `TestCutOff`.
+3. The same from the server's command line, while the main one is off and nobody can sign in. Pins `TestCutOffFromHost`.
+4. The main one is off: the form works, the page says so within the time limit, sessions go on. Pins `TestMainOfflineLocalSignIn`.
+5. The main one's admin tries to switch it on over there, with a session of theirs or an access from D377. Pins `TestOnlyOwnAdminOptsIn`.
+6. It is switched off while the main one is silent. Pins `TestSwitchOffAlone`.
+7. The admin who switches it off came through it. Pins `TestSwitchOffOwnSession`.
+8. Another main one: a token of the first, and a sign-in started before the change, are refused; connections are gone, rights are not. Pins `TestMainChanged`.
+9. The same e-mail address on both sides, called verified by the main one. Pins `TestNeverMatchedByEmail`.
+10. Connecting an account from a session that came through the main one. Pins `TestConnectNeedsLocalSession`.
+11. Two people try to connect the same account. Pins `TestConnectTwice`.
+12. A person was demoted here, then signs in through the main one, where they are owner. Pins `TestNoRightsFromMain`.
+13. Mappings are written to the provider `main` over the API, or the ordinary endpoint is used to change it. Pins `TestMainProviderIsSpecial`.
+14. "SSO only" is switched on when `main` is the only provider. Pins `TestMainIsNotSSOOnly`.
+15. A person is disabled or deleted on the main one while an instance is off: it is told when it is back, and the admin sees until when a session can live. Pins `TestLogoutRetried`.
+16. A logout token is sent twice, is old, has a nonce, is for another instance, or is an ID token. Pins `TestLogoutTokenRefused`.
+17. A code is used twice, after a minute, with a wrong verifier, by another instance, with another callback address. Pins `TestCodeOnce`.
+18. A key change while tokens are on their way; an unknown key name a thousand times; a key that was dropped at once. Pins `TestKeyRotation`, `TestUnknownKeyFlood`.
+19. `alg` is `none` or `HS256` with the public key as the secret. Pins `TestTokenAlgorithm`.
+20. `amr` is missing, says `mfa` though nothing was, or `auth_time` is too old. Pins `TestClaimsAboutSignIn`.
+21. Clocks differ by 30 seconds, then by an hour: the second says which clock to look at. Pins `TestClockSkew`.
+22. A follows B and B is asked to follow A; an instance that follows tries to issue. Pins `TestNoChains`.
+23. An instance is asked to use itself. Pins `TestMainIsSelf`.
+24. A setup code is used twice, late, or for another instance than the one it was made for. Pins `TestOfferOnce`.
+25. The main one got a new address, with its old key and without. Pins `TestMainMoved`.
+26. The main one was restored from a backup in which an instance was not yet, or was still, allowed. Pins `TestMainRestored`.
+27. `to` is `//evil.test`, `/\evil.test` or an address. Pins `TestStartRedirect`.
+28. An access token, limited or not, asks for a code. Pins `TestAuthorizeNeedsSession`.
+29. A person not on the list "who may use it" is told by the main one, with whom to ask. Pins `TestNotAllowedThere`.
+30. The first sign-in with `create_accounts`: no password chosen, no session; the address is already taken here. Pins `TestCreatedAccountHasPassword`.
+31. The main one runs an older or newer version without these endpoints. Pins `TestMainOtherVersion`.
+32. "Open" for an instance that follows, one that does not, and one that has stopped following since the page was drawn. Pins `TestHrefThere` (web).
+33. A session that came through the main one, without the local password, tries each way of making a lasting way in, from a list the test builds from the routes. Pins `TestNoLastingAccess`.
+
+**Proof.** Unit and API tests with three servers in one process: one issues, two follow. The issuing side is tested with the unchanged `go-oidc` client, the receiving side with a stand-in that signs whatever the test wants. A parity row signs in on a second server through a first one, then stops the first. Not proven: long use across versions, two dashboards in real browsers with third-party cookies blocked (the flow uses none).
+
+**Cite in commits.** [oidc-core], [oidc-bcl], [rfc9700], [rfc9207], [rfc8176], [noauth], [keycloak-broker].
+
+**Exit checks.** With the main one switched off at the wall, everybody gets into every instance with the password they have there. A test that holds the main one's key and database gets into no admin account on another instance, and one command there shuts it out. Switching off needs one click on that instance and no answer from anywhere. A person has the same rights on an instance before and after it follows.
+
+**Depends on** `peers` (D377), merged.
 
 #### `riscv`: Kild on riscv64, and honest about it (D378)
 
@@ -891,6 +996,13 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [mdn-cors] | Opened | developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS |
 | [owasp-html5] | Opened | cheatsheetseries.owasp.org, HTML5 Security Cheat Sheet |
 | [rfc8628] | Opened | OAuth device authorization grant: rfc-editor.org/rfc/rfc8628 |
+| [oidc-core] | Opened | openid.net/specs/openid-connect-core-1_0.html: 5.7 (issuer and subject only), 10.1.1 (changing keys). Section 4 (sign-in started from elsewhere) and 3.1.2.1 (`max_age`) were read as a summary; the builder reads them in full |
+| [oidc-bcl] | Opened | openid.net/specs/openid-connect-backchannel-1_0.html: 2.4 to 2.7, 4 |
+| [rfc9700] | Opened | rfc-editor.org/rfc/rfc9700: 2.1 and 2.1.1; 4.2.4 and 4.4 as a summary |
+| [rfc8176] | Opened | rfc-editor.org/rfc/rfc8176, section 2 |
+| [rfc9207] | Not opened | rfc-editor.org/rfc/rfc9207. Already followed in `core/sso` (D56) |
+| [noauth] | Opened | descope.com/blog/post/noauth |
+| [keycloak-broker] | Search | Red Hat build of Keycloak 26.2, Server Administration Guide, "First login flow": docs.redhat.com. The page itself was too long to read; the builder opens the section |
 | [rise-labels] | Opened | riseproject-dev.github.io/riscv-runner/docs/getting-started/labels.html |
 | [rise-image] | Opened | riseproject-dev.github.io/riscv-runner/docs/architecture/images.html |
 | [rise-faq] | Opened | riseproject-dev.github.io/riscv-runner/docs/faq.html |
@@ -966,7 +1078,7 @@ After each wave:
 
 After all three:
 
-- The parity rows of all eleven packages pass, and the settings, commands and API references list what is new.
+- The parity rows of all twelve packages pass, and the settings, commands and API references list what is new.
 - An upgrade from the last release of P4 with all features off: no page changes except "Errors", no new job runs, and the start takes as long as before.
 - Each feature turned on and off again leaves nothing behind but its data, and the guide says how to delete that.
 - The table "Never run on real hardware" is in the public documentation, word for word, and each line that somebody has proven since is struck with a link.

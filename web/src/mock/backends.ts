@@ -1,7 +1,7 @@
 // GET /v1/resources/{id}/backends and the bindings check of a staged update,
 // for the in-browser backend (mirrors core/api/ops_backends.go, D136).
 import { ApiError } from "@/api/api";
-import type { BackendChoices, BackendOption, ComponentInstance, Resource } from "@/api/types";
+import type { BackendChoices, BackendOption, ComponentInstance, DriverOption, Resource } from "@/api/types";
 import type { PublishCheck } from "@/publishing/api";
 
 /** What each shipped container backend declares (plugins/container/*: GetInfo provides). */
@@ -83,12 +83,38 @@ function warningsOf(c: ComponentInstance, r: Resource, from?: ComponentInstance)
   return out;
 }
 
+/** The kind of volume each shipped driver makes, as the backends declare what they mount. */
+const MAKES: Record<string, string> = { "v/image": "volume.block", "v/csi": "volume.claim" };
+
+/** The drivers `c` can mount from, as driverOptions does. The data of a deployed service is with `last`. */
+function driversOf(c: ComponentInstance, r: Resource, all: ComponentInstance[], last?: string): DriverOption[] {
+  const wants = PROVIDES[c.component]?.find((p) => p.startsWith("volume.") && p !== "volume.named");
+  if (!wants) return [];
+  return all
+    .filter((v) => v.kind === "v" && (MAKES[v.component] ?? "volume.dir") === wants)
+    .map((v) => ({
+      id: v.id,
+      name: v.name,
+      component: v.component,
+      usable: v.enabled,
+      ...(v.enabled ? {} : { reason: `${v.name} (${v.component}) is turned off, so a deployment could not start. Turn it on in Settings → Components → ${v.name}, or pick another.` }),
+      warnings:
+        v.enabled && last && last !== v.id
+          ? [`${r.name} starts on empty volumes there: ${v.component} keeps them in the files of ${v.id}, and today's data stays in the files of ${last}. Back the volumes up first (Backups), then restore them after the switch.`]
+          : [],
+    }));
+}
+
 export function mockBackends(components: ComponentInstance[], r: Resource): BackendChoices {
   const list = components.filter((c) => c.kind === "c");
   const def = list.find((c) => c.isDefault) ?? (list.filter((c) => c.enabled).length === 1 ? list.find((c) => c.enabled) : undefined);
   const from = r.status ? list.find((c) => c.id === (r.bindings?.backend ?? def?.id)) : undefined;
+  const usual = components.find((v) => v.kind === "v" && v.enabled && v.isDefault) ?? components.find((v) => v.kind === "v" && v.enabled);
+  const last = r.status && r.volumes.length ? (r.bindings?.volumeDriver ?? usual?.id) : undefined;
   const options = list.map((c): BackendOption => {
     const reason = fit(c, r, components);
+    const drivers = driversOf(c, r, components, last);
+    const driver = (drivers.find((d) => d.id === usual?.id) ?? drivers.find((d) => d.usable))?.id;
     return {
       id: c.id,
       name: c.name,
@@ -101,6 +127,8 @@ export function mockBackends(components: ComponentInstance[], r: Resource): Back
       usable: !reason,
       ...(reason ? { reason } : {}),
       warnings: reason ? [] : warningsOf(c, r, from),
+      ...(driver ? { driver } : {}),
+      drivers,
     };
   });
   const serving = r.status ? (r.bindings?.backend ?? def?.id) : undefined;
@@ -109,6 +137,8 @@ export function mockBackends(components: ComponentInstance[], r: Resource): Back
     ...(r.bindings?.backend ? { bound: r.bindings.backend } : {}),
     default: def ? { id: def.id, name: def.name, from: def.isDefault ? "default" : "only" } : {},
     ...(serving ? { serving } : {}),
+    ...(r.bindings?.volumeDriver ? { boundDriver: r.bindings.volumeDriver } : {}),
+    ...(last ? { servingDriver: last } : {}),
     ...(inCluster ? { kubectl: `kubectl -n kild-${r.environmentId.replaceAll("_", "-")} exec -it job/${r.name.toLowerCase()}-3f9c1a -- sh` } : {}),
     options,
   };
@@ -117,9 +147,15 @@ export function mockBackends(components: ComponentInstance[], r: Resource): Back
 /** The bindings check of a staged update (core/api checkBindings). */
 export function checkMockBindings(components: ComponentInstance[], r: Resource, bindings: Record<string, string | null>) {
   for (const [aspect, raw] of Object.entries(bindings)) {
-    if (aspect !== "backend")
-      throw new ApiError(422, "Can't bind that here yet", `bindings.${aspect} can't be set on a resource yet; only bindings.backend (the container backend) can.`, "binding_unsupported");
+    if (aspect !== "backend" && aspect !== "volumeDriver")
+      throw new ApiError(422, "Can't bind that here yet", `bindings.${aspect} can't be set on a resource yet; only bindings.backend (the container backend) and bindings.volumeDriver can.`, "binding_unsupported");
     const v = raw?.trim();
+    if (aspect === "volumeDriver") {
+      const c = mockBackends(components, r);
+      const d = c.options.find((o) => o.id === (bindings.backend ?? c.bound ?? c.default.id))?.drivers?.find((x) => x.id === v);
+      if (v && !d?.usable) throw new ApiError(422, "That volume driver can't be used", d?.reason ?? `"${v}" is no volume driver this backend can mount from.`, "driver_unusable");
+      continue;
+    }
     if (!v || v === r.bindings?.backend) continue;
     const c = components.find((x) => x.id === v && x.kind === "c");
     if (!c)

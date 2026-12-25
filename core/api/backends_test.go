@@ -197,7 +197,48 @@ func TestVolumeKindMismatch(t *testing.T) {
 	if b := bindings(svc); b["backend"] != "" || b["volumeDriver"] != "" {
 		t.Fatalf("back on containers with a driver of disk images: %v", b)
 	}
-	owner.fails(422, "binding_unsupported", "POST", base+"/changeset/changes", patch(svc, map[string]any{"bindings": map[string]any{"volumeDriver": disks}})) // it is not set by hand
+
+	// By hand: only a driver its backend can mount from, and null goes back to the one that fits.
+	drive := func(p map[string]any) map[string]any { return map[string]any{"bindings": p} }
+	owner.fails(422, "driver_unusable", "POST", base+"/changeset/changes", patch(svc, drive(map[string]any{"volumeDriver": disks})))
+	owner.fails(422, "driver_unusable", "POST", base+"/changeset/changes", patch(svc, drive(map[string]any{"volumeDriver": "nope"})))
+	more := add("v/disks")
+	owner.ok("POST", base+"/changeset/changes", patch(svc, drive(map[string]any{"backend": vms, "volumeDriver": more})), nil)
+	if b := bindings(svc); b["backend"] != vms || b["volumeDriver"] != more {
+		t.Fatalf("both at once: %v", b)
+	}
+	var ch struct {
+		BoundDriver string
+		Options     []struct {
+			ID, Driver string
+			Drivers    []struct {
+				ID, Reason string
+				Usable     bool
+			}
+		}
+	}
+	owner.ok("POST", base+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	owner.ok("POST", "/v1/components/"+more+"/disable", nil, nil)
+	owner.ok("GET", "/v1/resources/"+svc+"/backends", nil, &ch)
+	for _, o := range ch.Options {
+		if o.ID != vms {
+			continue
+		}
+		if ch.BoundDriver != more || o.Driver != disks || len(o.Drivers) != 2 {
+			t.Fatalf("choices of drivers: %+v", ch)
+		}
+		for _, d := range o.Drivers {
+			if d.Usable != (d.ID == disks) || (d.ID == more) != strings.Contains(d.Reason, "turned off") {
+				t.Fatalf("driver %+v", d)
+			}
+		}
+	}
+	owner.ok("POST", base+"/changeset/changes", patch(svc, drive(map[string]any{"volumeDriver": nil})), nil)
+	if b := bindings(svc); b["backend"] != vms || b["volumeDriver"] != disks {
+		t.Fatalf("back to the driver that fits: %v", b)
+	}
+	owner.fails(422, "driver_unusable", "POST", base+"/changeset/changes", patch(svc, drive(map[string]any{"volumeDriver": more})))
+	owner.ok("POST", base+"/changeset/changes", patch(svc, bind(nil)), nil)
 
 	// Everybody's driver makes disk images now: naming the backend of directories brings a driver of those.
 	defaults := map[string]string{}

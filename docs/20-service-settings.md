@@ -81,6 +81,8 @@ The picker at the top of Deploy chooses the container backend instance the servi
 
 A deployment is refused when a volume of the service would start empty because a setting, the environment's binding or the default gives it another backend or volume driver (`emptyVolumes` in `core/deploy/volume_place.go`). It is checked before anything is stopped, against the last deployment that went live. A choice on the service itself is let through, because the picker says it first. Naming the backend a service runs on also keeps the volume driver its data is with.
 
+**Volume driver** shows below it for a service with volumes: where they are kept. **Default** is the driver Kild picks because it fits the backend; the others are every driver that backend can mount from (directories for containers, disk images for microVMs, claims for a cluster). A backend with volumes of its own (`c/docker`) has none to pick. Another driver than the one the data is with starts on empty volumes, so the picker asks first. API: `patch.bindings.volumeDriver`, checked like the backend (422 `driver_unusable`); the choices are `drivers` on each backend of `GET /v1/resources/{id}/backends`.
+
 A backend that can't run the service is listed but disabled, with why and how to fix it:
 
 | Reason | Fix |

@@ -308,6 +308,8 @@ export function seed(now = Date.now()): MockState {
       config: { root: "/var/lib/kild-agent/volumes" },
       configSchema: { type: "object", properties: { root: { type: "string", title: "Volume directory", description: "Where volumes live on this host." } } },
     }),
+    // A second driver, to see what another one means for a service with data.
+    comp({ id: "agent:tank", kind: "v", component: "v/zfs", version: "0.1.0", name: "tank", isDefault: false, agent: true, state: "serving", config: { dataset: "tank/kild" }, configSchema: { type: "object", properties: { dataset: { type: "string", title: "Dataset" } } } }),
     // A component in WebAssembly, with more hosts than fit on a line.
     comp({
       id: "cmp_meridian", kind: "dns", component: "dns/meridian", version: "1.2.0", name: "Meridian DNS for customer domains in Europe", isDefault: false, state: "serving", tier: "verified",

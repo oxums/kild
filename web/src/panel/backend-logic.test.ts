@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BackendChoices, BackendOption } from "@/api/types";
-import { backendRows, backendStatus, DEFAULT, effective, mergeBindings } from "./backend-logic";
+import { backendRows, backendStatus, DEFAULT, driverAfter, driverRows, effective, mergeBindings } from "./backend-logic";
 
 const opt = (id: string, component: string, more: Partial<BackendOption> = {}): BackendOption => ({
   id,
@@ -24,6 +24,39 @@ const choices: BackendChoices = {
     opt("dock2", "c/docker", { name: "docker", warnings: ["Its volumes' data stays where c/container keeps it."] }),
   ],
 };
+
+describe("driverRows", () => {
+  const dir = { id: "agent:dir", name: "dir", component: "v/dir", usable: true, warnings: [] };
+  const zfs = { id: "tank", name: "tank", component: "v/zfs", usable: true, warnings: ["db starts on empty volumes there."] };
+  const off = { id: "old", name: "old", component: "v/dir", usable: false, reason: "old (v/dir) is turned off.", warnings: [] };
+  const c: BackendChoices = {
+    ...choices,
+    servingDriver: "agent:dir",
+    options: [opt("agent:container", "c/container", { driver: "agent:dir", drivers: [dir, zfs, off] }), opt("agent:microvm", "c/microvm", { driver: "img", drivers: [{ ...dir, id: "img", name: "image", component: "v/image" }] }), opt("dock", "c/docker", { drivers: [] })],
+  };
+
+  it("offers what the picked backend can mount from, and says where the data is", () => {
+    const rows = driverRows(c, DEFAULT, "");
+    expect(rows.map((r) => r.value)).toEqual([DEFAULT, "agent:dir", "tank", "old"]);
+    expect(rows[0]).toMatchObject({ label: "Default · dir", warnings: [] });
+    expect(rows[1]!.badge).toBe("has the data");
+    expect(rows[2]!.warnings).toHaveLength(1);
+    expect(rows[3]).toMatchObject({ disabled: true, description: "Turned off." });
+    expect(driverRows(c, "agent:microvm", "").map((r) => r.value)).toEqual([DEFAULT, "img"]);
+    const moved = { ...c, options: [opt("agent:container", "c/container", { driver: "tank", drivers: [dir, zfs] })] };
+    expect(driverRows(moved, DEFAULT, "")[0]!.description).toMatch(/refused until you pick/);
+  });
+  it("has nothing to pick where the backend keeps volumes itself, but shows a name that no longer fits", () => {
+    expect(driverRows(c, "dock", "")).toHaveLength(1);
+    expect(driverRows(c, "agent:container", "gone").at(-1)).toMatchObject({ value: "gone", disabled: true });
+    expect(driverRows(undefined, DEFAULT, "tank")[0]).toMatchObject({ value: "tank", disabled: true });
+  });
+  it("keeps the picked driver on another backend only where it fits", () => {
+    expect(driverAfter(c, "agent:container", "tank")).toBe("tank");
+    expect(driverAfter(c, "agent:microvm", "tank")).toBe(DEFAULT);
+    expect(driverAfter(c, "agent:container", "old")).toBe(DEFAULT);
+  });
+});
 
 describe("backendRows", () => {
   it("offers Default naming what it resolves to, then every instance", () => {

@@ -33,13 +33,13 @@ type VolumePlace struct {
 func PlaceOf(backend, driver string, kinds []string) VolumePlace {
 	switch {
 	case slices.Contains(kinds, "dir"):
-		return VolumePlace{anywhere(driver), "directories"}
+		return VolumePlace{Anywhere(driver), "directories"}
 	case slices.Contains(kinds, "named"):
-		return VolumePlace{anywhere(backend), namedVolumes}
+		return VolumePlace{Anywhere(backend), namedVolumes}
 	case slices.Contains(kinds, "claim"):
-		return VolumePlace{anywhere(driver), "volume claims"}
+		return VolumePlace{Anywhere(driver), "volume claims"}
 	}
-	return VolumePlace{anywhere(driver), "disk images"}
+	return VolumePlace{Anywhere(driver), "disk images"}
 }
 
 const namedVolumes = "named volumes" // of the backend itself
@@ -49,8 +49,8 @@ func (p VolumePlace) String() string { return "the " + p.How + " of " + p.ID }
 // Same: a volume has the same data in both. Which machine it is on does not count.
 func (p VolumePlace) Same(o VolumePlace) bool { return p.ID == o.ID }
 
-// anywhere is an instance's id without its machine: a volume that moved to a node did not change its driver.
-func anywhere(id string) string {
+// Anywhere is an instance's id without its machine: a volume that moved to a node did not change its driver.
+func Anywhere(id string) string {
 	if _, name, ok := ParseAgentID(id); ok {
 		return AgentID("", name)
 	}
@@ -145,7 +145,7 @@ type lastUse struct {
 
 func useOf(d *domain.Deployment) (use lastUse, s Snapshot, ok bool) {
 	s = ReadSnapshot(d)
-	use = lastUse{backend: anywhere(s.Bindings[KindContainer]), driver: anywhere(s.Bindings[KindVolume]), chosen: s.Chosen}
+	use = lastUse{backend: Anywhere(s.Bindings[KindContainer]), driver: Anywhere(s.Bindings[KindVolume]), chosen: s.Chosen}
 	if s.Resource != nil {
 		use.own = s.Resource.Bindings
 	}
@@ -269,7 +269,7 @@ func (e *Engine) emptyVolumes(ctx context.Context, d *domain.Deployment, snap *S
 	if err != nil {
 		return "", err
 	}
-	backend, driver := anywhere(snap.Bindings[KindContainer]), anywhere(snap.Bindings[KindVolume])
+	backend, driver := Anywhere(snap.Bindings[KindContainer]), Anywhere(snap.Bindings[KindVolume])
 	own := map[string]string{}
 	if snap.Resource != nil {
 		own = snap.Resource.Bindings
@@ -448,9 +448,9 @@ func emptyMessage(snap *Snapshot, envID string, m Mount, was lastUse, changed, b
 	}
 	pin, move := fmt.Sprintf("choose %s under Container backend in its Settings, Deploy", was.backend), fmt.Sprintf("choose %s there", backend)
 	if changed == KindVolume {
-		move = fmt.Sprintf("set its bindings.volumeDriver to %q in the project file", driver)
+		move = fmt.Sprintf("choose %s under Volume driver in its Settings, Deploy", driver)
 		if was.backend == backend && snap.Resource != nil && snap.Resource.Bindings[aspects[KindContainer]] != "" { // naming it again changes nothing, so its driver does not follow
-			pin = fmt.Sprintf("set its bindings.volumeDriver to %q in the project file", was.driver)
+			pin = fmt.Sprintf("choose %s under Volume driver in its Settings, Deploy", was.driver)
 		}
 	}
 	stay := "Leave only this service where it is: " + pin + ", then deploy."

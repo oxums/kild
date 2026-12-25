@@ -78,7 +78,7 @@ func (e *Engine) Supervise(ctx context.Context) error {
 		return err
 	}
 	e.applyEgress(ctx, active) // before anything is started again: a machine that is back has the current rules first
-	if e.vmPass.TryLock() { // by itself: an Incus that hangs holds up no service
+	if e.vmPass.TryLock() {    // by itself: an Incus that hangs holds up no service
 		vms := vmsOf(active)
 		e.wg.Go(func() {
 			defer e.vmPass.Unlock()

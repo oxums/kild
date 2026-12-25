@@ -188,9 +188,9 @@ containerd somewhere other than `/run/containerd/containerd.sock`? Set `agent.co
 | This service on the new backend, with its data | `kild backup now <service>`, choose the new backend by its name under **Container backend**, deploy, then restore the backup: `kild backup list <service>` shows its id, `kild backup restore <backup id> --swap` restores it |
 | This service on the new backend, without its data | Choose the new backend by its name under **Container backend** and deploy |
 
-When only the volume driver changed and the service already names its backend, set the driver in the project file instead: `volumeDriver` under the service's `bindings`.
+When only the volume driver changed and the service already names its backend, choose the driver under **Volume driver** instead, right below the backend. In a project file that is `volumeDriver` under the service's `bindings`.
 
-"Kild could not ask whether its data is still there" means that the old driver or backend does not answer: it was deleted, turned off, or it is broken. Look at it in **Settings › Components** and turn it on again if it is off. If it is gone for good, choose the new backend by its name on the service itself to go on. If only the driver changed and the service already names its backend, set `volumeDriver` in the project file.
+"Kild could not ask whether its data is still there" means that the old driver or backend does not answer: it was deleted, turned off, or it is broken. Look at it in **Settings › Components** and turn it on again if it is off. If it is gone for good, choose the new backend by its name on the service itself to go on. If only the driver changed and the service already names its backend, choose the new one under **Volume driver**.
 
 A volume that never held a file does not count. The exceptions are disk images (`v/image`) and ZFS: they only say how much space a volume takes, so an empty one counts as data too.
 

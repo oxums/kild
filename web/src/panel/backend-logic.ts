@@ -47,7 +47,7 @@ export interface BackendRow {
 }
 
 /** A reason under its backend's own name: "microvm (c/microvm) cannot start…" says that name twice. */
-const reasonOf = (o: BackendOption) => {
+const reasonOf = (o: Pick<BackendOption, "name" | "component" | "reason">) => {
   const why = o.reason ?? "Can't run this.";
   const name = `${o.name} (${o.component}) `;
   if (!why.startsWith(name)) return why;
@@ -85,6 +85,52 @@ export function backendRows(c: BackendChoices | undefined, bound: string): Backe
     rows.push({ value: bound, label: bound, description: "No such instance any more: deploys fail until you pick another backend, or Default.", disabled: true, warnings: [] });
   return rows;
 }
+
+/** What keeping volumes with a driver means, in one line. */
+const DRIVER_BLURBS: Record<string, string> = {
+  "v/dir": "Plain directories. Simple and fast; no snapshots.",
+  "v/btrfs": "Btrfs subvolumes, with instant snapshots and copies.",
+  "v/zfs": "ZFS datasets, with instant snapshots, copies and enforced sizes.",
+  "v/nfs": "Directories on a NAS or file server, off this machine. No snapshots.",
+  "v/image": "One disk image for each volume, which a microVM can mount.",
+  "v/csi": "Claims of the cluster, on its own storage classes.",
+};
+
+/** The volume driver rows for the backend picked in the draft: Default (what Kild picks), then every driver it can mount from. */
+export function driverRows(c: BackendChoices | undefined, backend: string, bound: string): BackendRow[] {
+  if (!c) return [{ value: bound || DEFAULT, label: bound || "Default", description: "Loading the volume drivers…", disabled: true, warnings: [] }];
+  const b = c.options.find((o) => o.id === effective(c, backend));
+  const drivers = b?.drivers ?? [];
+  const def = drivers.find((d) => d.id === b?.driver);
+  const rows: BackendRow[] = [
+    {
+      value: DEFAULT,
+      label: def ? `Default · ${def.name}` : "Default",
+      description: def?.warnings.length ? "The data of its volumes is with another driver: the next deployment is refused until you pick that one, or move the data." : `Kild picks one that fits${b ? ` ${b.name}` : " the backend"}`,
+      component: def?.component,
+      disabled: false,
+      warnings: def?.warnings ?? [],
+    },
+    ...drivers.map(
+      (d): BackendRow => ({
+        value: d.id,
+        label: d.name,
+        description: d.usable ? (DRIVER_BLURBS[d.component] ?? d.title ?? d.component) : reasonOf(d),
+        component: d.component,
+        disabled: !d.usable,
+        badge: d.id === c.servingDriver ? "has the data" : undefined,
+        warnings: d.warnings,
+      }),
+    ),
+  ];
+  if (bound && !drivers.some((d) => d.id === bound))
+    rows.push({ value: bound, label: bound, description: "Does not fit this backend, or is gone: pick another one, or Default.", disabled: true, warnings: [] });
+  return rows;
+}
+
+/** The driver to go on with after another backend is picked: the same one where it fits, else Kild's pick. */
+export const driverAfter = (c: BackendChoices | undefined, backend: string, driver: string) =>
+  c?.options.find((o) => o.id === effective(c, backend))?.drivers?.some((d) => d.id === driver && d.usable) ? driver : DEFAULT;
 
 /** The instance a value runs on: the bound one, or what Default resolves to. */
 export const effective = (c: BackendChoices | undefined, value: string) => (value === DEFAULT ? c?.default.id : value);

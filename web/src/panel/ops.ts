@@ -149,7 +149,7 @@ export function restage(envId: string, c: StagedChange) {
   if (root === "name") return stage(envId, c.resourceId, { name: String(c.after) }, "name");
   if (root === "hostname") return stage(envId, c.resourceId, { hostname: String(c.after ?? "") }, "hostname");
   if (root === "icon") return stage(envId, c.resourceId, { icon: c.after as never }, "icon");
-  if (root === "bindings" && sub) return stage(envId, c.resourceId, { bindings: { [sub]: c.after == null ? null : String(c.after) } }, "container backend");
+  if (root === "bindings" && sub) return stage(envId, c.resourceId, { bindings: { [sub]: c.after == null ? null : String(c.after) } }, sub === "volumeDriver" ? "volume driver" : "container backend");
   if (root === "config") {
     const cur = queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources.find((r) => r.id === c.resourceId)?.config ?? {};
     return stage(envId, c.resourceId, { config: sub ? { ...cur, [sub]: c.after } : (c.after as Record<string, unknown>) }, "setting");

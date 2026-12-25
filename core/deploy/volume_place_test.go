@@ -157,8 +157,9 @@ func TestNoEmptyVolumes(t *testing.T) {
 	// The backend is the service's own choice, the driver is not: it would have kept its data there.
 	r := c.doc.Resources[c.resID]
 	r.Bindings = map[string]string{"backend": "agent:gvisor"}
+	live = c.goes()
 	c.set(config.ScopeInstance, "", "v", "agent:image")
-	c.refused(live, "deploy.instance.v is agent:image", `(3) Move it: make a backup (kild backup now web), set its bindings.volumeDriver to "agent:image" in the project file`)
+	c.refused(live, "deploy.instance.v is agent:image", `(3) Move it: make a backup (kild backup now web), choose agent:image under Volume driver in its Settings, Deploy`, "choose agent:dir under Volume driver")
 	r.Bindings = nil
 
 	// A project's own setting is gone: going back is setting it there again, not for the whole server.

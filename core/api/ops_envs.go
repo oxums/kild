@@ -51,7 +51,7 @@ type ResourcePatch struct {
 	DependsOn *[]domain.Dependency `json:"dependsOn,omitempty" doc:"Replaces the services it waits for when it starts ([] none). Cycles are refused here (ops_gates.go)."`
 
 	// Bindings: component instances it runs on (D136); for now only backend.
-	Bindings map[string]*string `json:"bindings,omitempty" doc:"Binding edits, aspect → component instance id; null or \"\" returns that aspect to the default. Only backend (the container backend of a service, database or cron job) can be set: an instance GET /v1/resources/{id}/backends lists as usable. Takes effect with the next deploy."`
+	Bindings map[string]*string `json:"bindings,omitempty" doc:"Binding edits, aspect → component instance id; null or \"\" returns that aspect to the default. Two can be set, on a service, database or cron job: backend (its container backend) and volumeDriver (where its volumes are kept; Kild picks the one that fits the backend when you name none). GET /v1/resources/{id}/backends lists the instances that are usable. Takes effect with the next deploy."`
 
 	files  []domain.FileMount // Files, validated and sealed by prepareFiles
 	driver *string            // the volume driver that goes with the backend ("" the default), set by pairDriver

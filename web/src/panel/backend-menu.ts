@@ -3,7 +3,7 @@
 // with the reason. Picking stages the binding, as Settings › Deploy does.
 // Built at open time from the cache; the first open fetches the choices and
 // rebuilds the open menu when they arrive.
-import { Layers, Settings, SquareTerminal } from "lucide-react";
+import { HardDrive, Layers, Settings, SquareTerminal } from "lucide-react";
 import { backendsQuery, qk } from "@/api/queries";
 import type { BackendChoices } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
@@ -12,8 +12,8 @@ import { resourceOf } from "@/canvas/ops";
 import { refreshContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
-import { backendIcon, confirmBackend } from "./BackendPicker";
-import { backendRows, DEFAULT } from "./backend-logic";
+import { backendIcon, confirmBackend, confirmDriver } from "./BackendPicker";
+import { backendRows, DEFAULT, driverRows, type BackendRow } from "./backend-logic";
 import { copyText } from "./CopyButton";
 import { stage } from "./ops";
 
@@ -44,5 +44,26 @@ export function backendMenu(envId: string, id: string): MenuEntry[] {
         }),
       )
     : [{ kind: "item", label: "Loading backends…", disabled: "Fetching the backends this can run on.", onSelect: () => {} }];
-  return [{ kind: "submenu", label: "Container backend", icon: backendIcon(c?.options.find((o) => o.id === (cur === DEFAULT ? c.default.id : cur))?.component), items: [...rows, { kind: "separator" }, ...kubectl, settings] }];
+  const driver = r.bindings?.volumeDriver || DEFAULT;
+  const drivers = c && r.volumes.length ? driverRows(c, cur, driver === DEFAULT ? "" : driver) : [];
+  const pickDriver = async (row: BackendRow) => {
+    if (row.value === driver || !(await confirmDriver(row))) return;
+    await stage(envId, id, { bindings: { volumeDriver: row.value === DEFAULT ? null : row.value } }, "volume driver");
+  };
+  const volumes: MenuEntry[] =
+    drivers.length > 1
+      ? [
+          {
+            kind: "submenu",
+            label: "Volume driver",
+            icon: HardDrive,
+            items: [
+              ...drivers.map((row): MenuEntry => ({ kind: "item", label: row.label, icon: HardDrive, checked: row.value === driver, disabled: row.disabled ? row.description : false, onSelect: () => void pickDriver(row) })),
+              { kind: "separator" },
+              settings,
+            ],
+          },
+        ]
+      : [];
+  return [{ kind: "submenu", label: "Container backend", icon: backendIcon(c?.options.find((o) => o.id === (cur === DEFAULT ? c.default.id : cur))?.component), items: [...rows, { kind: "separator" }, ...kubectl, settings] }, ...volumes];
 }

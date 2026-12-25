@@ -332,6 +332,10 @@ export interface BackendChoices {
   default: { id?: ID; name?: string; from?: "environment" | "setting" | "default" | "only" };
   /** The instance its serving deployment runs on. */
   serving?: ID;
+  /** The volume driver it names (bindings.volumeDriver, your draft); absent: Kild picks. */
+  boundDriver?: ID;
+  /** The volume driver the data of its volumes is with. */
+  servingDriver?: ID;
   /** It runs in a Kubernetes cluster: the command that opens a shell in it with your own kubeconfig. */
   kubectl?: string;
   options: BackendOption[];
@@ -355,6 +359,21 @@ export interface BackendOption {
   usable: boolean;
   reason?: string;
   /** It can run it, but switching has consequences worth knowing first. */
+  warnings: string[];
+  /** The volume driver it gets on this backend when it names none. */
+  driver?: ID;
+  /** The volume drivers this backend can mount from; none when it keeps volumes itself. */
+  drivers?: DriverOption[];
+}
+
+export interface DriverOption {
+  id: ID;
+  name: string;
+  /** v/dir, v/zfs, v/image… */
+  component: string;
+  title?: string;
+  usable: boolean;
+  reason?: string;
   warnings: string[];
 }
 

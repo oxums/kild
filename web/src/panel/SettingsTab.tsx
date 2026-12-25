@@ -25,7 +25,8 @@
 import { Check, Info, KeyRound } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { useChangeset, useEnvironmentView } from "@/api/queries";
+import { qk, useChangeset, useEnvironmentView } from "@/api/queries";
+import { queryClient } from "@/app/queryClient";
 import type { Resource, SchemaGroupMeta } from "@/api/types";
 import { SchemaForm } from "@/forms/SchemaForm";
 import { changedKeys, rebaseDraft, validateAll } from "@/forms/validate";
@@ -52,10 +53,10 @@ import { useEnvironmentImages, withArchitectures } from "@/images/platforms";
 import { useMadeOnce } from "@/vm/MadeOnce";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
-import { BackendPicker } from "./BackendPicker";
+import { BackendPicker, DriverPicker } from "./BackendPicker";
 import { ManagedNote } from "@/iac/ManagedNote";
 import { CiSetupCard } from "@/forgebuild/CiSetupCard";
-import { DEFAULT as DEFAULT_BACKEND } from "./backend-logic";
+import { DEFAULT as DEFAULT_BACKEND, driverAfter } from "./backend-logic";
 
 /** The Networking section when the schema doesn't describe one (databases): the hostname lives there too. */
 const NETWORKING: SchemaGroupMeta = { icon: "globe", description: "Private hostname other services reach it at.", docs: "20-service-settings.md#networking", order: 7 };
@@ -91,6 +92,9 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const savedBackend = resource.bindings?.backend || DEFAULT_BACKEND;
   const [backend, setBackend] = useState(savedBackend);
   const [backendBase, setBackendBase] = useState(savedBackend);
+  const savedDriver = resource.bindings?.volumeDriver || DEFAULT_BACKEND;
+  const [driver, setDriver] = useState(savedDriver);
+  const [driverBase, setDriverBase] = useState(savedDriver);
   const [tried, setTried] = useState(false);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -112,6 +116,10 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   if (savedBackend !== backendBase) {
     setBackendBase(savedBackend);
     if (backend === backendBase) setBackend(savedBackend);
+  }
+  if (savedDriver !== driverBase) {
+    setDriverBase(savedDriver);
+    if (driver === driverBase) setDriver(savedDriver);
   }
 
   useEffect(() => {
@@ -142,12 +150,14 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const runsOnBackend = resource.kind === "service" || resource.kind === "database" || resource.kind === "cron";
   const noProcess = resource.kind === "queue" || resource.kind === "kv"; // nothing runs: no hostname, no start order (queues/SettingsTab adds its Connection section)
   const backendDirty = runsOnBackend && backend !== savedBackend;
-  const count = dirty.length + (hostDirty ? 1 : 0) + (backendDirty ? 1 : 0);
+  const driverDirty = runsOnBackend && driver !== savedDriver;
+  const bound = backendDirty || driverDirty;
+  const count = dirty.length + (hostDirty ? 1 : 0) + (backendDirty ? 1 : 0) + (driverDirty ? 1 : 0);
   // Source fields always deploy; a hostname moves the network alias (restart); another backend redeploys.
   const impact = maxImpact([
     ...dirty.map((k) => (SOURCE_KEYS.includes(k) ? "deploy" : configImpact(resource.configSchema, k))),
     hostDirty ? "restart" : undefined,
-    backendDirty ? "deploy" : undefined,
+    bound ? "deploy" : undefined,
   ]);
   const instant = !!envView?.instantApply && count > 0 && impact === "none";
 
@@ -160,9 +170,11 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
       ...(dirty.some((k) => !SOURCE_KEYS.includes(k)) ? { config } : {}),
       ...(dirty.some((k) => SOURCE_KEYS.includes(k)) ? { source } : {}),
       ...(hostDirty ? { hostname: host } : {}),
-      ...(backendDirty ? { bindings: { backend: backend === DEFAULT_BACKEND ? null : backend } } : {}),
+      ...(bound
+        ? { bindings: { ...(backendDirty ? { backend: backend === DEFAULT_BACKEND ? null : backend } : {}), ...(driverDirty ? { volumeDriver: driver === DEFAULT_BACKEND ? null : driver } : {}) } }
+        : {}),
     };
-    const only = hostDirty && !dirty.length && !backendDirty ? "hostname" : backendDirty && !dirty.length && !hostDirty ? "container backend" : "settings";
+    const only = hostDirty && !dirty.length && !bound ? "hostname" : bound && !dirty.length && !hostDirty ? (backendDirty ? "container backend" : "volume driver") : "settings";
     const cs = await stage(envId, resource.id, patch, only);
     setTried(false);
     if (cs !== null && instant) toast({ title: "Applied", description: "Nothing needed a restart, so it took effect at once.", tone: "success", duration: 2500 });
@@ -171,6 +183,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
     setDraft(saved);
     setHost(savedHost);
     setBackend(savedBackend);
+    setDriver(savedDriver);
     setTried(false);
   };
 
@@ -265,7 +278,16 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
 
   const vm = useMadeOnce(envId, resource); // what a machine read once, when it was made
   const part = isPart(resource); // of a high-availability group (D360): everything is the group's
-  const backendPicker = part ? null : <BackendPicker resourceId={resource.id} value={backend} saved={savedBackend} onChange={setBackend} />;
+  const pickBackend = (v: string) => {
+    setBackend(v);
+    setDriver(v === savedBackend ? savedDriver : driverAfter(queryClient.getQueryData(qk.backends(resource.id)), v, driver));
+  };
+  const backendPicker = part ? null : (
+    <>
+      <BackendPicker resourceId={resource.id} value={backend} saved={savedBackend} onChange={pickBackend} />
+      {resource.volumes.length > 0 && <DriverPicker resourceId={resource.id} backend={backend} value={driver} saved={savedDriver} onChange={setDriver} />}
+    </>
+  );
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- ⌘S shortcut; the Stage button does the same

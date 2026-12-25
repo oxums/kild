@@ -13,6 +13,7 @@
 # Needs two Linux builds made on Windows first (WSL has no Go):
 #   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-X main.version=0.0.1-t" -o bin/linux/kild-install-v1 ./cmd/kild
 #   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-X main.version=0.0.2-t" -o bin/linux/kild-install-v2 ./cmd/kild
+# (GOARCH: the machine's own. scripts/test-riscv64.sh runs the cases that need no systemd for riscv64.)
 #
 # Shared-host rules: every unit, user and directory is named kild-install-*,
 # directories live under /var/lib/kild-install-* (not /tmp: PrivateTmp hides
@@ -29,6 +30,7 @@ LOGS=${KILD_TEST_LOGS:-/var/tmp/kild-install-logs}
 REL=/var/lib/kild-install-release
 PIDS=/var/lib/kild-install-release.pids
 SVC=kild-install-svc
+case ${KILD_INSTALL_UNAME_M:-$(uname -m)} in aarch64 | arm64) A=arm64 ;; riscv64) A=riscv64 ;; *) A=amd64 ;; esac # what the builds are for
 V1=0.0.1-t V2=0.0.2-t V3=0.0.3-t VBAD=0.0.9-t
 PASS=0 FAILN=0 FAILED=''
 # Suggested fixes install packages and change sysctls: never on this shared
@@ -161,7 +163,7 @@ make_release() {
 		mkdir -p "$t" "$REL/v$v"
 		cp "$ROOT/bin/linux/kild-install-${pair##*:}" "$t/kild"
 		chmod 755 "$t/kild"
-		tar -czf "$REL/v$v/kild_${v}_linux_amd64.tar.gz" -C "$t" kild
+		tar -czf "$REL/v$v/kild_${v}_linux_$A.tar.gz" -C "$t" kild
 		(cd "$REL/v$v" && sha256sum kild_*.tar.gz >SHA256SUMS)
 		rm -rf "$t"
 	done
@@ -170,14 +172,14 @@ make_release() {
 	# shellcheck disable=SC2016 # $1 belongs to the generated script, not to us
 	printf '#!/bin/sh\ncase "$1" in version) echo "kild %s";; *) echo "simulated crash: kild %s cannot start" >&2; exit 1;; esac\n' "$V3" "$V3" >"$t/kild"
 	chmod 755 "$t/kild"
-	tar -czf "$REL/v$V3/kild_${V3}_linux_amd64.tar.gz" -C "$t" kild
+	tar -czf "$REL/v$V3/kild_${V3}_linux_$A.tar.gz" -C "$t" kild
 	(cd "$REL/v$V3" && sha256sum kild_*.tar.gz >SHA256SUMS)
 	rm -rf "$t"
 	# VBAD: the tarball changed after SHA256SUMS was written (corruption/tampering).
 	mkdir -p "$REL/v$VBAD"
-	cp "$REL/v$V1/kild_${V1}_linux_amd64.tar.gz" "$REL/v$VBAD/kild_${VBAD}_linux_amd64.tar.gz"
+	cp "$REL/v$V1/kild_${V1}_linux_$A.tar.gz" "$REL/v$VBAD/kild_${VBAD}_linux_$A.tar.gz"
 	(cd "$REL/v$VBAD" && sha256sum kild_*.tar.gz >SHA256SUMS)
-	printf 'garbage' >>"$REL/v$VBAD/kild_${VBAD}_linux_amd64.tar.gz"
+	printf 'garbage' >>"$REL/v$VBAD/kild_${VBAD}_linux_$A.tar.gz"
 	# Local-binary fixtures.
 	mkdir -p "$REL/local" "$REL/local-signed" "$REL/wrongarch"
 	cp "$ROOT/bin/linux/kild-install-v1" "$REL/local/kild"
@@ -757,7 +759,7 @@ c_local_binary() {
 	inst --prefix /var/lib/kild-install-lb3 --name kild-install-lb3 --yes --no-systemd --binary "$REL/local/kild" --sha256 0000000000000000000000000000000000000000000000000000000000000000
 	rc_is 1
 	has 'checksum-mismatch'
-	inst --prefix /var/lib/kild-install-lb3 --name kild-install-lb3 --yes --no-systemd --binary "$REL/v$V2/kild_${V2}_linux_amd64.tar.gz"
+	inst --prefix /var/lib/kild-install-lb3 --name kild-install-lb3 --yes --no-systemd --binary "$REL/v$V2/kild_${V2}_linux_$A.tar.gz"
 	rc_is 0
 	has 'matches SHA256SUMS next to it'
 	inst --prefix /var/lib/kild-install-lb4 --name kild-install-lb4 --yes --no-systemd --binary "$REL/wrongarch/kild"
@@ -782,6 +784,23 @@ fails() { # NAME ID EXIT ARGS… (with env already set by the caller)
 	end
 }
 
+# A 32-bit system on a 64-bit kernel is told before anything is downloaded, a 64-bit one is not. It
+# needs no systemd, so it runs in a container too (scripts/test-riscv64.sh).
+c_userland() {
+	D="--prefix /var/lib/kild-install-f --name kild-install-f --port 18706 --base-url file://$REL --version $V1 --yes --no-systemd"
+	# shellcheck disable=SC2086 # $D is a flag list
+	{
+		KILD_INSTALL_UNAME_M=aarch64 KILD_INSTALL_ELF_CLASS=01 fails userland-32bit userland-32bit 1 $D
+		has '64-bit image'
+		has 'getconf LONG_BIT'
+		begin userland-64bit
+		KILD_INSTALL_UNAME_M=aarch64 KILD_INSTALL_ELF_CLASS=02 inst $D --dry-run
+		rc_is 0
+		hasnt 'This system is 32-bit'
+		end
+	}
+}
+
 c_failures() {
 	D="--prefix /var/lib/kild-install-f --name kild-install-f --port 18706 --base-url file://$REL --version $V1 --yes"
 	# shellcheck disable=SC2086 # $D is a flag list
@@ -799,6 +818,7 @@ c_failures() {
 		KILD_INSTALL_UNAME_M=riscv64 inst $D --dry-run
 		rc_is 0
 		has 'riscv64 is experimental'
+		has 'kild doctor --group host'
 		end
 
 		begin warn-unknown-distro
@@ -930,7 +950,7 @@ EOS
 		inst $F --base-url http://127.0.0.1:18732 --dry-run
 		rc_is 0
 		has '127.0.0.1:18732 reachable'
-		has "kild_${V1}_linux_amd64.tar.gz"
+		has "kild_${V1}_linux_$A.tar.gz"
 		end
 		begin http-install
 		inst --prefix /var/lib/kild-install-h --name kild-install-h --yes --no-systemd --base-url http://127.0.0.1:18732 --version "$V2"
@@ -1347,7 +1367,7 @@ mkdir -p /var/lib/kild-install-release
 make_release
 : >"$PIDS"
 
-all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary node failures"
+all="golden units help dryrun happy rerun rootless force upgrade rollback resume uninstall purge agentskip dockerfwd subid piped tty nosystemd local_binary userland node failures"
 # shellcheck disable=SC2086 # the case list is space-separated words
 [ $# = 0 ] && set -- $all
 for c in "$@"; do

@@ -1520,6 +1520,21 @@ detect_os_arch() {
 	esac
 }
 
+# check_userland: a 64-bit kernel under a 32-bit system (Raspberry Pi OS has had both) passes uname, and
+# its packages (containerd, runc) are 32-bit, so 64-bit containers fail much later. Byte 5 of an ELF file
+# is its class: 1 for 32-bit, 2 for 64-bit. An install that is there is only told.
+check_userland() {
+	_cu=${KILD_INSTALL_ELF_CLASS:-$(od -An -tx1 -j4 -N1 /bin/sh 2>/dev/null | tr -d ' \n')}
+	[ "$_cu" = 01 ] || return 0
+	if [ -e "$BIN" ]; then
+		warn host "This system is 32-bit on a 64-bit kernel ($_m): its containerd and runc cannot run 64-bit containers. Plan a move to a 64-bit system"
+		return 0
+	fi
+	fail host userland-32bit "This system is 32-bit, on a 64-bit kernel ($_m)" \
+		"The CPU and the kernel can run Kild, but the distribution's packages are 32-bit, and with them containerd and runc, which cannot run 64-bit containers." \
+		"Install the 64-bit version of the distribution on this machine (Raspberry Pi OS: the 64-bit image), then run the installer again. To see what is installed:" "getconf LONG_BIT"
+}
+
 detect_distro() {
 	_osr=${KILD_INSTALL_OS_RELEASE:-/etc/os-release}
 	[ -f "$_osr" ] || _osr=/usr/lib/os-release
@@ -1838,8 +1853,10 @@ check_host() {
 	[ "$CG" = v2 ] && _h="$_h $DOT cgroup v2"
 	is_wsl && _h="$_h $DOT WSL"
 	ok host "$_h"
+	check_userland
 	if [ "$ARCH" = riscv64 ]; then
-		warn host "riscv64 is experimental: expect missing components and rough edges"
+		warn host "riscv64 is experimental: built and tested under emulation, not on a real machine"
+		detail "Containers, Dockerfile builds and HTTPS work. gVisor, microVMs, Railpack builds and Deno functions have no riscv64 build and stay off. The whole list: kild doctor --group host"
 	fi
 	if [ "$KNOWN_DISTRO" = 0 ]; then
 		warn host "Unknown distribution (${D_ID:-no /etc/os-release}): continuing, but package hints may be wrong"

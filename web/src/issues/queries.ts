@@ -31,8 +31,8 @@ export const useIssues = (projectId: string, q: IssueQuery) =>
     placeholderData: (before, old) => (old?.queryKey[1] === projectId ? before : undefined),
     ...live,
   });
-export const useIssue = (projectId: string, id: string | undefined) =>
-  useQuery({ queryKey: ik.one(projectId, id ?? ""), queryFn: () => issuesApi.get(projectId, id!), enabled: !!id, retry: false, ...live });
+export const useIssue = (projectId: string, id: string | undefined, enabled: boolean) =>
+  useQuery({ queryKey: ik.one(projectId, id ?? ""), queryFn: () => issuesApi.get(projectId, id!), enabled, retry: false, ...live });
 export const useIssueEvents = (projectId: string, id: string) =>
   useInfiniteQuery({
     queryKey: ik.events(projectId, id),

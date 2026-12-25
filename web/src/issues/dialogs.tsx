@@ -2,7 +2,7 @@
 // questions a menu entry can not ask by itself (ignore for how long, merge
 // with which others).
 import { useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { sessionQuery } from "@/api/queries";
 import { Problem } from "@/data/parts";
 import { Checkbox } from "@/envs/parts";
@@ -59,6 +59,7 @@ function IgnoreDialog({ projectId, list, onClose }: { projectId: string; list: I
   const [how, setHow] = useState<"time" | "count">("time");
   const [until, setUntil] = useState(() => local(opened + 24 * 3600_000));
   const [count, setCount] = useState("10");
+  const input = useRef<HTMLInputElement>(null);
   const at = Date.parse(until);
   const n = Number(count);
   const bad = how === "time" ? (Number.isFinite(at) && at > opened ? "" : "Pick a time in the future.") : Number.isInteger(n) && n > 0 && n <= MAX_COUNT ? "" : "Give a whole number above 0.";
@@ -74,6 +75,7 @@ function IgnoreDialog({ projectId, list, onClose }: { projectId: string; list: I
       title={l ? `Ignore ${l.length === 1 ? `“${nameOf(l[0]!)}”` : errors(l.length)}` : ""}
       description="It leaves the list of open errors, and is counted all the same."
       size="sm"
+      initialFocus={input}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -97,7 +99,7 @@ function IgnoreDialog({ projectId, list, onClose }: { projectId: string; list: I
           ]}
         />
         {how === "time" ? (
-          <Input type="datetime-local" aria-label="Ignore until" value={until} onChange={(e) => setUntil(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} />
+          <Input ref={input} type="datetime-local" aria-label="Ignore until" value={until} onChange={(e) => setUntil(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} />
         ) : (
           <label className="flex items-center gap-2 text-fg-muted">
             <Input inputMode="numeric" aria-label="How many times more" value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && void go()} className="w-28 tabular" />
@@ -115,6 +117,7 @@ function MergeDialog({ projectId, into, onClose }: { projectId: string; into: Is
   const [q, setQ] = useState("");
   const term = useDebounced(q.trim(), useSetting("ui.logs.search_debounce"));
   const [picked, setPicked] = useState<Map<string, IssueView>>(new Map());
+  const search = useRef<HTMLInputElement>(null);
   const i = into ?? shown;
   const query = { status: "all" as const, service: i?.serviceId, q: term || undefined };
   const res = useQuery({ queryKey: [...ik.all(projectId), "merge", query], queryFn: () => issuesApi.list(projectId, query), enabled: !!into, placeholderData: (before) => before });
@@ -126,6 +129,7 @@ function MergeDialog({ projectId, into, onClose }: { projectId: string; into: Is
       onOpenChange={(o) => !o && onClose()}
       title={`Merge into “${nameOf(i)}”`}
       description={`Pick the errors of ${i.serviceName} that are the same one.`}
+      initialFocus={search}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -137,7 +141,7 @@ function MergeDialog({ projectId, into, onClose }: { projectId: string; into: Is
         </>
       }
     >
-      <SearchInput value={q} onChange={setQ} maxLength={MAX_QUERY} placeholder="Search type, message or place" aria-label="Search errors" />
+      <SearchInput ref={search} value={q} onChange={setQ} maxLength={MAX_QUERY} placeholder="Search type, message or place" aria-label="Search errors" />
       <div className="mt-2 h-64 overflow-y-auto rounded-md p-1 shadow-[0_0_0_1px_var(--color-line)]">
         {res.isError && !items ? (
           <Problem error={res.error} onRetry={() => res.refetch()} />

@@ -34,7 +34,7 @@ export const resolveEntries = (list: IssueView[], ui: IssueUi): MenuEntry[] => [
 ];
 
 export const ignoreEntries = (list: IssueView[], ui: IssueUi): MenuEntry[] => [
-  { kind: "item", label: "For ever", icon: EyeOff, shortcut: key(ui, "i"), onSelect: () => void ops.ignore(ui.projectId, list) },
+  { kind: "item", label: "Forever", icon: EyeOff, shortcut: key(ui, "i"), onSelect: () => void ops.ignore(ui.projectId, list) },
   sep,
   ...silencePresets().map((p): MenuEntry => ({ kind: "item", label: `For ${p.label}`, onSelect: () => void ops.ignore(ui.projectId, list, { until: Date.now() + p.seconds * 1000 }) })),
   sep,

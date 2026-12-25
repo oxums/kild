@@ -61,7 +61,7 @@ describe("what a status says", () => {
   });
   it("says how long it is ignored", () => {
     const now = Date.parse("2026-12-22T10:00:00Z");
-    expect(ignoredFor(issue({ status: "ignored" }), now)).toBe("for ever");
+    expect(ignoredFor(issue({ status: "ignored" }), now)).toBe("forever");
     expect(ignoredFor(issue({ status: "ignored", ignoreLeft: 87 }), now)).toBe("until 87 more");
     expect(ignoredFor(issue({ status: "ignored", ignoreUntil: "2026-12-22T13:00:00Z" }), now)).toBe("for 3 hours more");
   });

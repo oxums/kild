@@ -91,7 +91,7 @@ export function ignoredFor(i: IssueView, now: number): string {
   if (i.status !== "ignored") return "";
   if (i.ignoreLeft) return i.ignoreLeft === 1 ? "until it happens once more" : `until ${full(i.ignoreLeft)} more`;
   if (i.ignoreUntil) return `for ${since(new Date(now).toISOString(), Date.parse(i.ignoreUntil))} more`;
-  return "for ever";
+  return "forever";
 }
 
 /** Why a change is not possible, or false. */

@@ -100,7 +100,8 @@ export function Note({ tone = "info", children, action }: { tone?: "info" | "war
     <div role="note" className={cn("flex items-start gap-2.5 rounded-md p-2.5 text-xs leading-[18px] text-fg-muted", tone === "warn" ? "bg-warning/[0.08]" : "bg-surface")} style={{ boxShadow: `inset 0 0 0 1px color-mix(in oklab, ${color} ${tone === "warn" ? "28%" : "100%"}, transparent)` }}>
       <Icon aria-hidden size={14} className={cn("mt-0.5 shrink-0", tone === "warn" ? "text-warning" : "text-fg-subtle")} />
       <div className="min-w-0 flex-1 text-pretty wrap-anywhere">{children}</div>
-      {action}
+      {/* In line with the first line of the text, however many there are. */}
+      {action && <span className="-my-[5px] shrink-0">{action}</span>}
     </div>
   );
 }
@@ -151,7 +152,7 @@ export function OffState({ projectId, h, env }: { projectId: string; h: IssueHea
   const s = useSwitch(projectId, h, env);
   return <EmptyState icon={Power} title={s.title} body={s.body} action={s.button} />;
 }
-/** The same above errors found before it was turned off. */
+/** The same below errors found before it was turned off. */
 export function OffNote({ projectId, h, env }: { projectId: string; h: IssueHealth; env?: { id: string; name: string } }) {
   const s = useSwitch(projectId, h, env);
   return (

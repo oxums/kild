@@ -135,15 +135,20 @@ const REDIS_HINT: IssueHint = {
 const notFound = () => new ApiError(404, "Error not found", "It was deleted, merged into another one, or not seen for longer than issues.retention. Or you may not read the logs of its environment. Reload the list.", "issue_not_found");
 const unprocessable = (title: string, detail: string, code: string) => new ApiError(422, title, detail, code);
 
+const FULL =
+  "This project's file of errors is full, so new ones are not counted. The logs themselves are not affected. Delete errors you do not need, keep them for less time (issues.retention), or raise projdb.file.max_bytes. If the disk itself is full, free space on the server.";
+
 let instance: IssuesApi | null = null;
+/** ?errors= shows what the made-up data does not come to by itself: full, skipped, off, many and fail, with commas between. */
 export function mockIssues(): IssuesApi {
   const server = mockServer();
   if (!server) throw new Error("The mock backend isn't running");
-  return (instance ??= createMockIssues(server));
+  return (instance ??= createMockIssues(server, { show: new URLSearchParams(location.search).get("errors") ?? "" }));
 }
 
-export function createMockIssues(server: MockServer, { latency = 160 }: { latency?: number } = {}): IssuesApi {
+export function createMockIssues(server: MockServer, { latency = 160, show = "" }: { latency?: number; show?: string } = {}): IssuesApi {
   const start = Date.now();
+  const shows = new Set(show.split(","));
   const def = { kind: "bool" as const, default: true, group: "Errors", client: false };
   // The dashboard's own settings do not include them, and the mock saves only settings it knows.
   mergeDefs([
@@ -202,8 +207,15 @@ export function createMockIssues(server: MockServer, { latency = 160 }: { latenc
     make({ ...web, trace: simple("rust", "panicked", "called `Option::unwrap()` on a `None` value", [app("thumbs::resize", "src/resize.rs", 40, "   3: thumbs::resize\n             at ./src/resize.rs:40:18")]), message: "called `Option::unwrap()` on a `None` value", function: "thumbs::resize", file: "src/resize.rs", line: 40, count: 58, first: "dep_web_1", last: "dep_web_5", status: "ignored", ignoreLeft: 87 }, 12 * D, 5 * H),
   ];
 
+  if (shows.has("many"))
+    for (let n = 1; n <= 130; n++) {
+      const file = `src/jobs/import/step${n}.ts`;
+      const message = `Row ${n * 37} of the nightly import has no price`;
+      list.push(make({ ...web, trace: simple("javascript", "ImportError", message, [js(true, "readRow", file, n)]), message, function: "readRow", file, line: n, count: n * 3, first: "dep_web_3", last: "dep_web_5" }, 3 * D, n * 9 * MIN));
+    }
+
   // ---- settings: the mock drops the scope of a write, which only its event still has
-  const switched = new Map<string, boolean>();
+  const switched = new Map<string, boolean>(shows.has("off") ? server.state.projects.map((p) => [p.id, false]) : []);
   const publish = server.publish.bind(server);
   server.publish = (topic, kind, key, payload, logged) => {
     if (kind === "config.changed" && key.startsWith("issues.") && payload?.case === "json" && payload.value) {
@@ -216,7 +228,8 @@ export function createMockIssues(server: MockServer, { latency = 160 }: { latenc
   const health = (projectId: string, envId?: string): IssueHealth => {
     if (switched.get("issues.enabled") === false) return { enabled: false, offBy: "issues.enabled", dropped: 0 };
     const on = (envId && switched.get(envId)) ?? switched.get(projectId) ?? true;
-    return on ? { enabled: true, dropped: 0 } : { enabled: false, offBy: "issues.project", dropped: 0 };
+    const more = { dropped: shows.has("skipped") ? 48_213 : 0, problem: shows.has("full") ? { at: iso(start - 4 * MIN), reason: FULL } : undefined };
+    return on ? { enabled: true, ...more } : { enabled: false, offBy: "issues.project", ...more };
   };
 
   // ---- views
@@ -297,6 +310,7 @@ export function createMockIssues(server: MockServer, { latency = 160 }: { latenc
 
   const wait = async <T>(f: () => T): Promise<T> => {
     if (latency) await sleep(latency);
+    if (shows.has("fail")) throw new ApiError(507, "The file of errors was damaged", "the file is not a database. Kild moves it aside and starts a new one: try again.", "issues_storage_damaged");
     return clone(f());
   };
 
@@ -355,7 +369,7 @@ export function createMockIssues(server: MockServer, { latency = 160 }: { latenc
       wait(() => {
         const [r] = find(projectId, [x]) as [Row];
         const third = Math.floor(r.count / 3);
-        if (r.other || !r.trace || !third) throw new ApiError(409, "These cannot be told apart", "Their stack traces and messages are the same, so nothing is left to compare.", "nothing_to_split");
+        if (r.other || !r.trace || !third) throw new ApiError(409, "These cannot be told apart", "Nothing in these occurrences tells them apart any more: their stack traces are the same, and their messages but for numbers, ids and quoted text. A more telling message or an error type of its own in the code would do it.", "nothing_to_split");
         const more = { ...clone(r), id: id(), count: third, hours: r.hours.map((n) => Math.floor(n / 3)), function: "applyDiscount", line: 12 };
         r.count -= third;
         r.hours = r.hours.map((n, k) => n - more.hours[k]!);

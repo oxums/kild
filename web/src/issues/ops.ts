@@ -81,7 +81,7 @@ export type IgnoreFor = { until?: number; count?: number };
 export const ignore = (projectId: string, list: readonly IssueView[], how: IgnoreFor = {}) =>
   change(projectId, list, { status: "ignored", ignoreUntil: how.until ? new Date(how.until).toISOString() : undefined, ignoreCount: how.count }, {
     title: `${what(list)} ${list.length === 1 ? "is" : "are"} ignored`,
-    description: how.until ? `Until ${new Date(how.until).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Kild keeps counting.` : how.count ? `Until ${how.count === 1 ? "it happens once more" : `it happened ${times(how.count)} more`}.` : "For ever. Kild keeps counting.",
+    description: how.until ? `Until ${new Date(how.until).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. Kild keeps counting.` : how.count ? `Until ${how.count === 1 ? "it happens once more" : `it happened ${times(how.count)} more`}.` : "Forever. Kild keeps counting.",
     failed: `Couldn't ignore ${what(list)}`,
   });
 

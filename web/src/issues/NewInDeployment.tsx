@@ -183,7 +183,7 @@ function Found({ projectId, h, now, all }: { projectId: string; h: DeploymentIss
           )}
         </AnimatePresence>
       </div>
-      <IssueSheet projectId={projectId} id={open} now={now} onClose={() => setOpen(undefined)} />
+      <IssueSheet projectId={projectId} id={open} known={(id) => h.items.find((i) => i.id === id)} now={now} onClose={() => setOpen(undefined)} />
       {dialogs}
     </>
   );

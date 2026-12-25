@@ -315,8 +315,6 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
           <IconButton label="Show every deployment" icon={X} size="icon-sm" className="size-6" onClick={() => onSearch({ deployment: undefined }, true)} />
         </div>
       )}
-      {first && <HealthNotes h={first} projectId={projectId} />}
-      {first && !first.enabled && !(none && !filtered) && <OffNote projectId={projectId} h={first} env={env} />}
 
       <div className="relative flex min-h-0 flex-1 flex-col">
         <AnimatePresence>
@@ -409,6 +407,9 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
           )}
         </div>
       </div>
+      {/* Below the list, which gives them the room at its end: they come with the rows or later, and move none of them. */}
+      {first && <HealthNotes h={first} projectId={projectId} />}
+      {first && !first.enabled && !(none && !filtered) && <OffNote projectId={projectId} h={first} env={env} />}
       {page && (
         <div className="hidden h-6 shrink-0 items-center gap-3 overflow-hidden text-2xs text-fg-subtle @2xl:flex">
           {([[["up", "down"], "move"], [["enter"], "open"], [["e"], "resolve"], [["i"], "ignore"], [["a"], "assign to me"], [["x"], "select"]] as const).map(([keys, what]) => (
@@ -422,7 +423,7 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
           <span className="ml-auto truncate">Right-click an error for more</span>
         </div>
       )}
-      <IssueSheet projectId={projectId} id={search.issue} now={now} onClose={() => onSearch({ issue: undefined }, true)} />
+      <IssueSheet projectId={projectId} id={search.issue} known={(id) => byId.get(id)} now={now} onClose={() => onSearch({ issue: undefined }, true)} />
       {dialogs}
     </div>
   );

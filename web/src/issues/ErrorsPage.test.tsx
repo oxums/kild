@@ -215,6 +215,19 @@ describe("the errors page", () => {
     expect(sheet.querySelector('[aria-label="Last occurrences"]')!.textContent).toContain("20 of 128,431");
   });
 
+  it("names an opened one before its answer comes, and puts notices where they move no row", async () => {
+    const page = await mock.list("prj_example", {});
+    setIssuesApi({ ...mock, get: () => new Promise(() => {}), list: async () => ({ ...page, problem: { at: page.items[0]!.lastSeen, reason: "The file is full." } }) });
+    await draw({ issue: page.items[0]!.id });
+    const sheet = document.querySelector('[role="dialog"]')!;
+    expect(sheet.querySelector("[aria-busy]")).toBeTruthy();
+    expect(sheet.textContent).toContain("Web app in production, formatAddress");
+    expect([...sheet.querySelectorAll("button")].some((b) => b.textContent === "Resolve")).toBe(true);
+    const note = document.querySelector('[role="note"]')!;
+    expect(note.textContent).toContain("New errors are not counted right now.");
+    expect(document.querySelector('[role="listbox"]')!.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it("holds new ones back while someone reads further down", async () => {
     await draw({ status: "ignored" });
     const list = document.querySelector<HTMLElement>('[role="listbox"]')!;

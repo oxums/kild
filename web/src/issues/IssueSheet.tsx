@@ -30,27 +30,31 @@ import type { IssueDetail, IssueEvent, IssueView } from "./types";
 interface Props {
   projectId: string;
   id: string | undefined;
+  /** What the list below has of it: its name, its place and what can be done are there before the answer. */
+  known(id: string): IssueView | undefined;
   now: number;
   onClose(): void;
 }
 
-export function IssueSheet({ projectId, id, now, onClose }: Props) {
-  const q = useIssue(projectId, id);
-  const { ui, dialogs } = useIssueUi(projectId);
+export function IssueSheet({ projectId, id, known, now, onClose }: Props) {
   // What was shown stays while the sheet slides out.
-  const [last, setLast] = useState<IssueDetail>();
-  if (q.data && q.data !== last) setLast(q.data);
-  const i = q.data ?? (id && id !== last?.id ? undefined : last);
-  const gone = !!id && q.error instanceof ApiError && q.error.status === 404;
+  const [last, setLast] = useState(id);
+  if (id && id !== last) setLast(id);
+  const q = useIssue(projectId, last, !!id);
+  const { ui, dialogs } = useIssueUi(projectId);
+  const i = q.data;
+  const gone = q.error instanceof ApiError && q.error.status === 404;
+  const head = gone ? undefined : (i ?? (last ? known(last) : undefined));
   return (
     <>
       <Sheet
         open={!!id}
         onOpenChange={(o) => !o && onClose()}
         className="w-[min(720px,calc(100vw-16px))]"
-        title={i && !gone ? <span className="line-clamp-2 wrap-anywhere">{i.other ? "Other errors" : nameOf(i)}</span> : "Error"}
-        description={i && !gone ? <span className="wrap-anywhere">{`${i.serviceName} in ${i.environmentName}${i.function || i.file ? `, ${placeOf(i)}` : ""}`}</span> : undefined}
-        footer={i && !gone && <Actions i={i} ui={ui} onClose={onClose} />}
+        title={head ? <span className="line-clamp-2 wrap-anywhere">{head.other ? "Other errors" : nameOf(head)}</span> : "Error"}
+        // Its line is there without it too, so what comes moves nothing.
+        description={head ? <span className="wrap-anywhere">{`${head.serviceName} in ${head.environmentName}${head.function || head.file ? `, ${placeOf(head)}` : ""}`}</span> : "\u00a0"}
+        footer={head && <Actions i={head} ui={ui} onClose={onClose} />}
       >
         {gone ? (
           <EmptyState

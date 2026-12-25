@@ -96,6 +96,10 @@ func (c *conn) ListDeployments(ctx context.Context, f store.DeploymentFilter, p 
 		q += ` AND state IN (` + placeholders(len(f.States)) + `)`
 		args = append(args, anys(f.States)...)
 	}
+	if len(f.IDs) > 0 {
+		q += ` AND id IN (` + placeholders(len(f.IDs)) + `)`
+		args = append(args, anys(f.IDs)...)
+	}
 	if f.Unfinished {
 		q += ` AND finished_at IS NULL`
 	}

@@ -414,6 +414,7 @@ type ProjectFilter struct {
 }
 
 type DeploymentFilter struct {
+	IDs           []string // these, in one query
 	EnvironmentID string
 	ResourceID    string
 	States        []domain.DeploymentState

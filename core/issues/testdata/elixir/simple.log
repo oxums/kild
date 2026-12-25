@@ -1,0 +1,5 @@
+** (ArithmeticError) bad argument in arithmetic expression: div(10, 0)
+    :erlang.div(10, 0)
+    simple.exs:2: anonymous fn/2 in Shop.total/1
+    (elixir 1.19.5) lib/enum.ex:2520: Enum."-reduce/3-lists^foldl/2-0-"/3
+    simple.exs:5: (file)

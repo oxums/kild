@@ -1,0 +1,24 @@
+  + Exception Group Traceback (most recent call last):
+  |   File "/app/group.py", line 15, in <module>
+  |     run()
+  |     ~~~^^
+  |   File "/app/group.py", line 12, in run
+  |     raise ExceptionGroup("charging failed", errors)
+  | ExceptionGroup: charging failed (2 sub-exceptions)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/app/group.py", line 9, in run
+    |     charge(order)
+    |     ~~~~~~^^^^^^^
+    |   File "/app/group.py", line 2, in charge
+    |     raise ValueError("order %d has no price" % order)
+    | ValueError: order 1 has no price
+    +---------------- 2 ----------------
+    | Traceback (most recent call last):
+    |   File "/app/group.py", line 9, in run
+    |     charge(order)
+    |     ~~~~~~^^^^^^^
+    |   File "/app/group.py", line 2, in charge
+    |     raise ValueError("order %d has no price" % order)
+    | ValueError: order 2 has no price
+    +------------------------------------

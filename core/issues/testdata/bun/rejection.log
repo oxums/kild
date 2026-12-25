@@ -1,0 +1,15 @@
+ 5 |     this.code = "card_declined";
+ 6 |   }
+ 7 | }
+ 8 | async function charge() {
+ 9 |   await new Promise((r) => setTimeout(r, 5));
+10 |   throw new PaymentError("charge failed\norder 1234 stays open");
+             ^
+PaymentError: charge failed
+order 1234 stays open
+ code: "card_declined"
+
+      at charge (/app/rejection.js:10:9)
+      at async main (/app/rejection.js:13:9)
+
+Bun v1.4.4 (Windows x64)

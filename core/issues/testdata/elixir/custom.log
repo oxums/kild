@@ -1,0 +1,3 @@
+** (Shop.PaymentError) card declined
+    custom.exs:6: Shop.Pay.charge/0
+    custom.exs:9: (file)

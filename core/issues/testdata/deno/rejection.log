@@ -1,0 +1,8 @@
+error: Uncaught (in promise) PaymentError: charge failed
+order 1234 stays open
+  throw new PaymentError("charge failed\norder 1234 stays open");
+        ^
+    at charge (file:///app/rejection.js:10:9)
+    at Object.runMicrotasks (ext:core/01_core.js:730:26)
+    at Array.processTicksAndRejections (ext:deno_node/_next_tick.ts:59:10)
+    at async main (file:///app/rejection.js:13:3)

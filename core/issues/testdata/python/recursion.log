@@ -1,0 +1,15 @@
+Traceback (most recent call last):
+  File "/app/recursion.py", line 9, in <module>
+    main()
+    ~~~~^^
+  File "/app/recursion.py", line 6, in main
+    walk({})
+    ~~~~^^^^
+  File "/app/recursion.py", line 2, in walk
+    return walk(node)
+  File "/app/recursion.py", line 2, in walk
+    return walk(node)
+  File "/app/recursion.py", line 2, in walk
+    return walk(node)
+  [Previous line repeated 995 more times]
+RecursionError: maximum recursion depth exceeded

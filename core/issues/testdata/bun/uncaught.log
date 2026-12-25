@@ -1,0 +1,10 @@
+listening on :3000
+1 | function findUser(id) {
+2 |   const users = { 1: { name: "Ada" } };
+3 |   return users[id].name;
+                   ^
+TypeError: undefined is not an object (evaluating '{ 1: { name: "Ada" } }[id].name')
+      at findUser (/app/uncaught.js:3:16)
+      at /app/uncaught.js:9:1
+
+Bun v1.4.4 (Windows x64)

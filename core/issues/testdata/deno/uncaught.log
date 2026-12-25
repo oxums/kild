@@ -1,0 +1,7 @@
+listening on :3000
+error: Uncaught (in promise) TypeError: Cannot read properties of undefined (reading 'name')
+  return users[id].name;
+                   ^
+    at findUser (file:///app/uncaught.js:3:20)
+    at handle (file:///app/uncaught.js:6:10)
+    at file:///app/uncaught.js:9:1

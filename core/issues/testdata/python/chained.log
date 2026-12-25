@@ -1,0 +1,18 @@
+Traceback (most recent call last):
+  File "/app/chained.py", line 11, in start
+    read({})
+    ~~~~^^^^
+  File "/app/chained.py", line 6, in read
+    return env["DATABASE_URL"]
+           ~~~^^^^^^^^^^^^^^^^
+KeyError: 'DATABASE_URL'
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/app/chained.py", line 16, in <module>
+    start()
+    ~~~~~^^
+  File "/app/chained.py", line 13, in start
+    raise ConfigError("the database is not configured")
+ConfigError: the database is not configured

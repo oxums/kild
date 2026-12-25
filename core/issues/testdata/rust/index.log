@@ -1,0 +1,17 @@
+
+thread 'main' (39364) panicked at index.rs:2:5:
+index out of bounds: the len is 3 but the index is 7
+stack backtrace:
+   0: std::panicking::panic_handler
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/std/src/panicking.rs:679
+   1: core::panicking::panic_fmt
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/panicking.rs:80
+   2: core::panicking::panic_bounds_check
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/core/src/panicking.rs:271
+   3: index::pick
+             at ./index.rs:2
+   4: index::main
+             at ./index.rs:7
+   5: core::ops::function::FnOnce::call_once<void (*)(),tuple$<> >
+             at /usr/local/rustup/toolchains/stable-x86_64-pc-windows-msvc/lib/rustlib/src/rust/library/core/src/ops/function.rs:250
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.

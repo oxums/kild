@@ -1,0 +1,7 @@
+java.io.IOException: Connection reset
+	at Suppressed.query(Suppressed.java:10)
+	at Suppressed.main(Suppressed.java:16)
+	Suppressed: java.lang.IllegalStateException: close failed
+		at Suppressed$Conn.close(Suppressed.java:4)
+		at Suppressed.query(Suppressed.java:9)
+		... 1 more

@@ -1,0 +1,6 @@
+/app/simple.rb:2:in 'Integer#/': divided by 0 (ZeroDivisionError)
+	from /app/simple.rb:2:in 'block in Object#total'
+	from /app/simple.rb:2:in 'Array#sum'
+	from /app/simple.rb:2:in 'Object#total'
+	from /app/simple.rb:6:in 'Object#checkout'
+	from /app/simple.rb:9:in '<main>'

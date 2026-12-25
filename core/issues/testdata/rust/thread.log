@@ -1,0 +1,9 @@
+
+thread 'worker' (25096) panicked at thread.rs:3:9:
+queue is gone
+stack backtrace:
+   0: std::panicking::begin_panic<ref$<str$> >
+             at /rustc/58cf8f9c35b355199727627d07ae34a4e2846d67/library/std/src/panicking.rs:751
+   1: thread::main::closure$0
+             at ./thread.rs:3
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.

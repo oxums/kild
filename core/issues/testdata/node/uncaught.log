@@ -1,0 +1,18 @@
+listening on :3000
+/app/uncaught.js:3
+  return users[id].name;
+                   ^
+
+TypeError: Cannot read properties of undefined (reading 'name')
+    at findUser (/app/uncaught.js:3:20)
+    at handle (/app/uncaught.js:6:10)
+    at Object.<anonymous> (/app/uncaught.js:9:1)
+    at Module._compile (node:internal/modules/cjs/loader:1968:14)
+    at Object..js (node:internal/modules/cjs/loader:2108:10)
+    at Module.load (node:internal/modules/cjs/loader:1690:32)
+    at Module._load (node:internal/modules/cjs/loader:1480:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)
+    at node:internal/main/run_main_module:33:47
+
+Node.js v26.15.1

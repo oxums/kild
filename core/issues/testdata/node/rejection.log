@@ -1,0 +1,12 @@
+/app/rejection.js:10
+  throw new PaymentError("charge failed\norder 1234 stays open");
+        ^
+
+PaymentError: charge failed
+order 1234 stays open
+    at charge (/app/rejection.js:10:9)
+    at async main (/app/rejection.js:13:3) {
+  code: 'card_declined'
+}
+
+Node.js v26.15.1

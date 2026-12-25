@@ -1,0 +1,6 @@
+/app/cause.rb:10:in 'Object#load': loading the order failed (OrderError)
+	from /app/cause.rb:13:in '<main>'
+/app/cause.rb:4:in 'Hash#fetch': key not found: :id (KeyError)
+	from /app/cause.rb:4:in 'Object#fetch'
+	from /app/cause.rb:8:in 'Object#load'
+	from /app/cause.rb:13:in '<main>'

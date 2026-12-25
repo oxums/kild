@@ -295,6 +295,9 @@ func TestMCPDocsLinks(t *testing.T) {
 		if x.Name == "query-telemetry" && !strings.Contains(x.Description, "Docs: "+src+"reference/query-language.mdx") {
 			t.Errorf("query-telemetry links the query language: %s", x.Description)
 		}
+		if x.Name == "get-issue" && !strings.Contains(x.Description, "Docs: "+src+"guides/errors.mdx") {
+			t.Errorf("get-issue links the guide on errors: %s", x.Description)
+		}
 	}
 	if err := s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "mcp.docs_url", "", "test"); err != nil {
 		t.Fatal(err)

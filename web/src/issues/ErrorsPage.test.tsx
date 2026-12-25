@@ -1,5 +1,7 @@
 // The page as it is drawn, on the mock backend: the list, the key e with its
 // way back, a new error while someone reads, the empty page, and off.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionGlobalConfig } from "motion/react";
 import React, { act } from "react";
@@ -17,6 +19,7 @@ import { setIssuesApi, type IssuesApi } from "./api";
 import { ErrorsPage } from "./ErrorsPage";
 import type { ErrorsSearch } from "./logic";
 import { createMockIssues } from "./mock";
+import { HELP } from "./parts";
 
 const at = vi.hoisted(() => ({ search: {} as object, projectId: "", redraw: (() => {}) as () => void }));
 vi.mock("@/app/router", () => ({
@@ -226,6 +229,12 @@ describe("the errors page", () => {
     const note = document.querySelector('[role="note"]')!;
     expect(note.textContent).toContain("New errors are not counted right now.");
     expect(document.querySelector('[role="listbox"]')!.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("links a notice to its own heading in the guide", () => {
+    const guide = readFileSync(join(process.cwd(), "../site/src/content/docs/guides/errors.mdx"), "utf8");
+    const headings = guide.match(/^#+ .+$/gm)!.map((h) => h.replace(/^#+ /, "").toLowerCase().replace(/[^\w -]/g, "").replaceAll(" ", "-"));
+    for (const href of Object.values(HELP)) expect(headings).toContain(href.split("#")[1]);
   });
 
   it("holds new ones back while someone reads further down", async () => {

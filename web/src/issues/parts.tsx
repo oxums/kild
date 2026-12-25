@@ -19,8 +19,8 @@ import { turnOn } from "./ops";
 import type { IssueDeployment, IssueHealth, IssuePerson, IssueView } from "./types";
 
 const GUIDE = "../site/src/content/docs/guides/errors.mdx";
-/** What each message means and how to fix it. */
-export const HELP = `${GUIDE}#troubleshooting`;
+/** What a message means and how to fix it: its heading in the guide. */
+export const HELP = { problem: `${GUIDE}#new-errors-are-not-counted-right-now`, dropped: `${GUIDE}#lines-were-not-looked-at` };
 export const GuideLink = () => <DocsLink href={GUIDE}>Guide</DocsLink>;
 
 const BAR_H = 20;
@@ -112,12 +112,12 @@ export function HealthNotes({ h, projectId }: { h: IssueHealth; projectId: strin
     <>
       {h.problem && (
         <Note tone="warn">
-          <span className="font-medium text-fg">New errors are not counted right now.</span> <SettingText text={h.problem.reason} scope={`project:${projectId}`} /> <DocsLink href={HELP}>What to do</DocsLink>
+          <span className="font-medium text-fg">New errors are not counted right now.</span> <SettingText text={h.problem.reason} scope={`project:${projectId}`} /> <DocsLink href={HELP.problem}>What to do</DocsLink>
         </Note>
       )}
       {h.dropped > 0 && (
         <Note>
-          {full(h.dropped)} {h.dropped === 1 ? "line was" : "lines were"} not looked at since Kild started: they came faster than they could be read. The logs have all of them. <SettingText text="More room: issues.queue.max." /> <DocsLink href={HELP}>What to do</DocsLink>
+          {full(h.dropped)} {h.dropped === 1 ? "line was" : "lines were"} not looked at since Kild started: they came faster than they could be read. The logs have all of them. <SettingText text="More room: issues.queue.max." /> <DocsLink href={HELP.dropped}>What to do</DocsLink>
         </Note>
       )}
     </>

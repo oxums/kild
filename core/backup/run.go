@@ -538,7 +538,7 @@ func (s *Service) archiveSource(ctx context.Context, c containerv1connect.Contai
 	wid := "kbk-" + safeKey(owner)
 	set := s.settings(ctx, t.env.ProjectID, t.env.ID)
 	logf("No running workload mounts the volume: starting a helper (%s)", setHelperImage.Get(s.cfg, set))
-	w, err := s.startWorkload(ctx, c, v, wid, setHelperImage.Get(s.cfg, set), nil, sleeper, key, "/data", owner, t.resID, setStartTimeout.Get(s.cfg, set))
+	w, err := s.startWorkload(ctx, c, v, wid, setHelperImage.Get(s.cfg, set), nil, sleeper, key, "/data", owner, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, set))
 	if err != nil {
 		w.stop(ctx)
 		return "", "", noop, err

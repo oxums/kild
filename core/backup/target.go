@@ -182,6 +182,21 @@ func dataVolume(t *target) (domain.VolumeAttachment, bool) {
 	return t.res.Volumes[0], true
 }
 
+// runsAs is the user a service was told to run as, or for a volume the one of a
+// service that has it; "" is the image's own.
+func runsAs(t *target) string {
+	of := func(r *domain.Resource) string { return strings.TrimSpace(specOf(r).Config.RunAsUser) }
+	if t.res.Kind != domain.KindVolume {
+		return of(t.res)
+	}
+	for _, id := range attachedBy(t.doc, t.resID) {
+		if u := of(t.doc.Resources[id]); u != "" {
+			return u
+		}
+	}
+	return ""
+}
+
 // attachedBy lists the resources of doc that mount volume volID.
 func attachedBy(doc *domain.Document, volID string) []string {
 	var out []string
@@ -216,17 +231,19 @@ const LabelBackup = "kild.backup"
 // resource's range and already-remapped image instead of taking a new range
 // (never freed) and copying the whole image again on every restore.
 func (s *Service) startWorkload(ctx context.Context, c containerv1connect.ContainerServiceClient, v volumev1connect.VolumeServiceClient,
-	id, image string, env map[string]string, cmd []string, volKey, mountPath, owner, resID string, timeout time.Duration) (*workload, error) {
-	w, err := s.startMounted(ctx, c, v, id, image, env, cmd, []HelperMount{{Volume: volKey, Path: mountPath}}, owner, resID, timeout)
+	id, image string, env map[string]string, cmd []string, volKey, mountPath, owner, resID, user string, timeout time.Duration) (*workload, error) {
+	w, err := s.startMounted(ctx, c, v, id, image, env, cmd, []HelperMount{{Volume: volKey, Path: mountPath}}, owner, resID, user, timeout)
 	if w != nil {
 		w.volKey = volKey
 	}
 	return w, err
 }
 
-// startMounted is startWorkload with any number of volumes.
+// startMounted is startWorkload with any number of volumes. user is whom the
+// service runs as (runsAs). Only a cluster gets it: root may not run there, and
+// could not give the files away; elsewhere the helper is root, as it always was.
 func (s *Service) startMounted(ctx context.Context, c containerv1connect.ContainerServiceClient, v volumev1connect.VolumeServiceClient,
-	id, image string, env map[string]string, cmd []string, vols []HelperMount, owner, resID string, timeout time.Duration) (*workload, error) {
+	id, image string, env map[string]string, cmd []string, vols []HelperMount, owner, resID, user string, timeout time.Duration) (*workload, error) {
 	var mounts []*containerv1.Mount
 	labels := map[string]string{LabelBackup: owner, deploy.LabelResource: resID}
 	for i, m := range vols {
@@ -261,6 +278,14 @@ func (s *Service) startMounted(ctx context.Context, c containerv1connect.Contain
 	}
 	if len(cmd) > 0 {
 		spec.Process = &containerv1.Process{Command: cmd}
+	}
+	if user != "" {
+		if res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{})); err == nil && deploy.OwnCluster(res.Msg.GetCapabilities()) {
+			if spec.Process == nil {
+				spec.Process = &containerv1.Process{}
+			}
+			spec.Process.User = user
+		}
 	}
 	res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
 	if err != nil {

@@ -367,7 +367,7 @@ func (s *Service) StartPreview(ctx context.Context, id string) (_ *store.Restore
 			s.dropArtifacts(ctx, r, t, &w, cur != nil && cur.State == store.RestoreAborted)
 		}
 	}()
-	wl, err := s.startWorkload(ctx, c, v, w.WorkloadID, w.Image, env, sleeper, w.VolKey, w.MountPath, r.ID, t.resID, setStartTimeout.Get(s.cfg, s.settings(ctx, t.env.ProjectID, t.env.ID)))
+	wl, err := s.startWorkload(ctx, c, v, w.WorkloadID, w.Image, env, sleeper, w.VolKey, w.MountPath, r.ID, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, s.settings(ctx, t.env.ProjectID, t.env.ID)))
 	if err != nil {
 		return nil, err
 	}

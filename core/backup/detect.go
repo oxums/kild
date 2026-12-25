@@ -273,6 +273,8 @@ type resourceSpec struct {
 	Config struct {
 		Backups string `json:"backups"` // docs/20: off | daily | hourly
 		Backup  *bool  `json:"backup"`  // volumes: x-kild volumes.<name>.backup
+
+		RunAsUser string `json:"runAsUser"`
 	} `json:"config"`
 	// Engine and Backup are the database template's x-kild engine and backup
 	// block (core/templates ServiceExt), when the template renderer stores them.

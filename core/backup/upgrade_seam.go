@@ -216,7 +216,7 @@ func (l *Live) Helper(ctx context.Context, owner, id, image string, mounts []Hel
 	if err != nil {
 		return nil, err
 	}
-	w, err := l.svc.startMounted(ctx, c, v, id, image, nil, sleeper, mounts, owner, l.ResourceID, setStartTimeout.Get(l.svc.cfg, l.svc.settings(ctx, l.ProjectID, l.EnvironmentID)))
+	w, err := l.svc.startMounted(ctx, c, v, id, image, nil, sleeper, mounts, owner, l.ResourceID, runsAs(l.t), setStartTimeout.Get(l.svc.cfg, l.svc.settings(ctx, l.ProjectID, l.EnvironmentID)))
 	if err != nil {
 		return nil, err
 	}

@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -96,10 +97,12 @@ type Runner struct {
 	Client *http.Client
 	// Trim, when set, changes every plan before it is used: another instance's Kild runs plans it
 	// does not trust (core/peers).
-	Trim    func(*Plan)
-	Options checks.Options
-	Logf    func(format string, a ...any)
-	Now     func() time.Time
+	Trim func(*Plan)
+	// MaxAnswer is how much of an answer is read; 0: 8 MiB.
+	MaxAnswer int64
+	Options   checks.Options
+	Logf      func(format string, a ...any)
+	Now       func() time.Time
 
 	st      state
 	loaded  bool
@@ -202,6 +205,11 @@ func (r *Runner) runDue(ctx context.Context, now time.Time) []Result {
 	if r.nextRun == nil {
 		r.nextRun = map[string]time.Time{}
 	}
+	planned := map[string]bool{}
+	for _, c := range r.st.Plan.Checks {
+		planned[c.MonitorID] = true
+	}
+	maps.DeleteFunc(r.nextRun, func(id string, _ time.Time) bool { return !planned[id] })
 	var due []Check
 	for _, c := range r.st.Plan.Checks {
 		if !now.Before(r.nextRun[c.MonitorID]) {
@@ -252,7 +260,11 @@ func (r *Runner) do(ctx context.Context, method, path string, body any, out any)
 		return fmt.Errorf("the instance did not answer: %w", err)
 	}
 	defer func() { _ = res.Body.Close() }()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	most := r.MaxAnswer
+	if most <= 0 {
+		most = 8 << 20
+	}
+	b, _ := io.ReadAll(io.LimitReader(res.Body, most))
 	if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
 		var p problem
 		_ = json.Unmarshal(b, &p)

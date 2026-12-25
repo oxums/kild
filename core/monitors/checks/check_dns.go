@@ -46,6 +46,9 @@ func runDNS(ctx context.Context, s Spec, o Options, timeout time.Duration) Resul
 		case errors.As(err, &de) && de.IsTimeout, errors.Is(err, context.DeadlineExceeded):
 			return Result{Value: -1, Reason: "timeout", Message: fmt.Sprintf("No answer from %s for %s %s within %s.", by, s.Host, s.Record, round(timeout))}
 		}
+		if o.Refuse != nil { // Go's own words name this server's resolver
+			return Result{Value: -1, Reason: "error", Message: fmt.Sprintf("Looking up %s %s with %s failed.", s.Host, s.Record, by)}
+		}
 		return Result{Value: -1, Reason: "error", Message: fmt.Sprintf("Looking up %s %s with %s failed: %v", s.Host, s.Record, by, err)}
 	}
 	list := strings.Join(vals, ", ")

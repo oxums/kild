@@ -249,16 +249,36 @@ func Dialer(timeout time.Duration, allowLocal bool, hint string) *net.Dialer {
 	}}
 }
 
-// dialer is Dialer with these options.
-func (o Options) dialer(timeout time.Duration) *net.Dialer {
-	d := Dialer(timeout, o.AllowLocal, o.hint())
-	if o.Refuse == nil {
-		return d
+// errNotPublic is all that another instance learns about a target Refuse turned down or that has no
+// address: which of the two, and which address, would tell it about this network and its names.
+var errNotPublic = errors.New("it does not lead to a public address, and nothing else is reached for another Kild")
+
+type dialer struct {
+	*net.Dialer
+	quiet bool
+}
+
+func (d dialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	c, err := d.Dialer.DialContext(ctx, network, address)
+	var dns *net.DNSError
+	if err != nil && d.quiet && (errors.Is(err, errNotPublic) || errors.As(err, &dns)) {
+		return nil, errNotPublic
 	}
-	return &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
+	return c, err
+}
+
+// dialer is Dialer with these options.
+func (o Options) dialer(timeout time.Duration) dialer {
+	if o.Refuse == nil {
+		return dialer{Dialer: Dialer(timeout, o.AllowLocal, o.hint())}
+	}
+	return dialer{quiet: true, Dialer: &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, _ := net.SplitHostPort(address)
-		return o.Refuse(net.ParseIP(host))
-	}}
+		if o.Refuse(net.ParseIP(host)) != nil {
+			return errNotPublic
+		}
+		return nil
+	}}}
 }
 
 func (o Options) hint() string {

@@ -83,6 +83,8 @@ type Receiver struct {
 	Logger *slog.Logger
 	Key    func() []byte                             // the ingest token key
 	Check  func(ctx context.Context, c Claims) error // optional: refuse tokens of deleted services
+	// Exceptions gets the errors found in logs and spans, whole and not redacted (optional; must not block).
+	Exceptions func(...Exception)
 
 	mu                                                   sync.Mutex
 	buckets                                              map[string]*bucket
@@ -253,6 +255,9 @@ func (r *Receiver) traces(ctx context.Context, auth string, req *coltracepb.Expo
 	if err != nil {
 		return nil, code, err
 	}
+	if r.Exceptions != nil {
+		r.Exceptions(r.limits().spanExceptions(c, req.ResourceSpans)...)
+	}
 	spans, bad := r.limits().Spans(c, req.ResourceSpans)
 	r.Sink.Spans(spans...)
 	r.spans.Add(uint64(len(spans)))
@@ -268,6 +273,9 @@ func (r *Receiver) logsIn(ctx context.Context, auth string, req *collogspb.Expor
 	c, code, err := r.admit(ctx, auth, 0) // logs are limited per replica by the pipeline
 	if err != nil {
 		return nil, code, err
+	}
+	if r.Exceptions != nil {
+		r.Exceptions(logExceptions(c, req.ResourceLogs)...)
 	}
 	recs := r.limits().Logs(c, req.ResourceLogs)
 	dropped := 0

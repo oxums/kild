@@ -1,0 +1,19 @@
+# What Kild reads before it starts the component. The program is c/kubernetes' own, started with "csi".
+format: 1
+id: v/csi
+kind: volume
+version: 0.0.0
+publisher: Kild
+description: Volumes from a storage class of your Kubernetes cluster, for services that run there.
+stability: beta
+contracts:
+  component: "1"
+  volume: ">=1.0 <2"
+permissions:
+  - { name: internet, why: "It talks to the cluster in the kubeconfig you give it." }
+run:
+  mode: process
+  args: [csi]
+  binaries:
+    linux/amd64: bin/c-kubernetes-linux-amd64
+    linux/arm64: bin/c-kubernetes-linux-arm64

@@ -1,0 +1,18 @@
+# What Kild reads before it starts the component. scripts/pack-kubernetes.sh writes the version of kubernetes.go here.
+format: 1
+id: c/kubernetes
+kind: container
+version: 0.0.0
+publisher: Kild
+description: Runs services in namespaces of a Kubernetes cluster you already have.
+stability: beta
+contracts:
+  component: "1"
+  container: ">=1.0 <2"
+permissions:
+  - { name: internet, why: "It talks to the cluster in the kubeconfig you give it, and asks image registries which user an image runs as." }
+run:
+  mode: process
+  binaries:
+    linux/amd64: bin/c-kubernetes-linux-amd64
+    linux/arm64: bin/c-kubernetes-linux-arm64

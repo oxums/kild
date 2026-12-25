@@ -255,13 +255,7 @@ func (s *Service) keep(ctx context.Context, p *Peer, userID, origin string, g *g
 		return err
 	}
 	a.Secret = sealed
-	if err := s.st.Tx(ctx, func(tx store.Tx) error {
-		if _, err := get(ctx, tx, p.ID); err != nil { // removed meanwhile
-			return err
-		}
-		return putAccess(ctx, tx, a)
-	}); err != nil {
-		s.giveBack(context.WithoutCancel(ctx), p, []*access{a})
+	if err := s.store(ctx, p, a); err != nil {
 		return err
 	}
 	if old != nil && old.TokenID != a.TokenID {
@@ -366,6 +360,8 @@ func (s *Service) Token(ctx context.Context, id, userID string) (*Token, error) 
 			}
 			s.publish("peer.updated", id)
 			return nil, errSignedOut(p.URL)
+		case codeOf(err) == "not_found":
+			return nil, err
 		case err != nil:
 			s.log.Info("renewing the access to another instance later", "peer", id, "err", err)
 		default:
@@ -397,11 +393,32 @@ func (s *Service) renew(ctx context.Context, p *Peer, a *access, secret string) 
 		return "", err
 	}
 	a.Secret, a.TokenID, a.ExpiresAt, a.GotAt = sealed, got.Token.ID, got.Token.ExpiresAt, s.Now().UTC()
-	return got.Secret, putAccess(context.WithoutCancel(ctx), s.st, a) // it exists over there now: never lose it to a closed tab
+	ctx = context.WithoutCancel(ctx) // it exists over there now: never lose it to a closed tab
+	return got.Secret, s.store(ctx, p, a)
 }
 
-// sweep drops the access of people who are no longer here, and gives it back.
+// store keeps a, or gives it back when the peer was removed meanwhile.
+func (s *Service) store(ctx context.Context, p *Peer, a *access) error {
+	err := s.st.Tx(ctx, func(tx store.Tx) error {
+		if _, err := get(ctx, tx, p.ID); err != nil {
+			return err
+		}
+		return putAccess(ctx, tx, a)
+	})
+	if err != nil {
+		s.giveBack(context.WithoutCancel(ctx), p, []*access{a})
+	}
+	return err
+}
+
+// sweep drops the access of people who are no longer here, and gives it back. It also drops what a
+// Remove that was cut short left behind.
 func (s *Service) sweep(ctx context.Context) {
+	all, err := s.List(ctx)
+	if err != nil {
+		s.log.Warn("reading the list of instances", "err", err)
+		return
+	}
 	gone := map[string][]*access{}
 	known := map[string]bool{}
 	if err := each(ctx, s.st, store.RecordFilter{Kind: KindToken}, func(r *store.Record) {
@@ -415,7 +432,7 @@ func (s *Service) sweep(ctx context.Context) {
 			here = !errors.Is(err, store.ErrNotFound)
 			known[a.UserID] = here
 		}
-		if !here {
+		if !here || !slices.ContainsFunc(all, func(p *Peer) bool { return p.ID == a.PeerID }) {
 			gone[a.PeerID] = append(gone[a.PeerID], &a)
 		}
 	}); err != nil {
@@ -423,8 +440,8 @@ func (s *Service) sweep(ctx context.Context) {
 		return
 	}
 	for id, list := range gone {
-		if p, err := s.Get(ctx, id); err == nil {
-			s.giveBack(ctx, p, list)
+		if i := slices.IndexFunc(all, func(p *Peer) bool { return p.ID == id }); i >= 0 {
+			s.giveBack(ctx, all[i], list)
 		}
 		for _, a := range list {
 			_ = s.st.DeleteRecord(ctx, KindToken, a.id())

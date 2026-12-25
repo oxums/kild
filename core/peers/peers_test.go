@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -182,6 +183,7 @@ func TestPeerAddressGuard(t *testing.T) {
 		{"fd12::1", true, false, true}, {"fd12::1", false, false, false},
 		{"127.0.0.1", true, false, false}, {"::1", true, false, false}, {"::ffff:127.0.0.1", true, false, false}, {"0.0.0.0", true, false, false},
 		{"169.254.169.254", true, false, false}, {"::ffff:169.254.169.254", true, false, false}, {"fe80::1%eth0", true, false, false}, {"fd00:ec2::254", true, false, false}, {"100.100.100.200", true, false, false},
+		{"fd20:ce::254", true, false, false}, {"fd00:c1::a9fe:a9fe", true, false, false}, {"168.63.129.16", true, false, false},
 		{"::ffff:10.0.0.1", false, false, false},
 	} {
 		if err := judge(netip.MustParseAddr(c.ip), c.private, c.plain, false); (err == nil) != c.ok {
@@ -498,7 +500,8 @@ func TestHostileProbePlan(t *testing.T) {
 		{MonitorID: "dns", Spec: checks.Spec{Type: checks.DNS, Host: "shop.example"}},
 		{MonitorID: "bad", Spec: checks.Spec{Type: "exec"}},
 		{MonitorID: "a", IntervalSeconds: 0, Spec: ok}, {MonitorID: "b", IntervalSeconds: 1, Spec: ok}, {MonitorID: "c", Spec: ok}}}
-	if n := w.trim(plan); n != 5 || len(plan.Checks) != 2 || plan.Fallback != nil || plan.PollSeconds < 15 {
+	plan.Checks = append(plan.Checks, probe.Check{MonitorID: strings.Repeat("x", 1<<16), Spec: ok})
+	if n := w.trim(plan); n != 6 || len(plan.Checks) != 2 || plan.Fallback != nil || plan.PollSeconds < 30 { // no sooner than a check may run, or new ids would
 		t.Fatalf("%d left out, %+v", n, plan)
 	}
 	for _, c := range plan.Checks {
@@ -523,8 +526,131 @@ func TestHostileProbePlan(t *testing.T) {
 	if err := checks.Normalize(&sp); err != nil {
 		t.Fatal(err)
 	}
-	if res := checks.Run(t.Context(), sp, o); res.Up || hit {
+	res := checks.Run(t.Context(), sp, o)
+	if res.Up || hit {
 		t.Errorf("it reached this machine: %+v", res)
+	}
+	// A name of this network, a name there is not and an address in it: the answer is the same, and names none.
+	why := func(r checks.Result) string { _, w, _ := strings.Cut(r.Message, "it does not lead"); return w }
+	for _, sp := range []checks.Spec{{Type: checks.HTTP, URL: "https://no-such-name.invalid"}, {Type: checks.TCP, Host: "10.1.2.3", Port: 443}, {Type: checks.Cert, Host: "localhost", Port: 443}} {
+		if err := checks.Normalize(&sp); err != nil {
+			t.Fatal(err)
+		}
+		if r := checks.Run(t.Context(), sp, o); why(r) == "" || why(r) != why(res) || strings.Contains(r.Message, "127.0.0.1") || strings.Contains(r.Message, "no such host") {
+			t.Errorf("%+v tells about this network", r)
+		}
+	}
+}
+
+// TestPeerProbeRuns: the checks of a peer run from here with the plan cut down, stop when the
+// probe is refused over there, and new ids in every plan neither pile up nor run sooner.
+func TestPeerProbeRuns(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	p := w.add(t, o)
+	shop := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	defer shop.Close()
+	results, refused := make(chan probe.Results, 10), atomic.Bool{}
+	o.on("GET "+probe.PathChecks, func(rw http.ResponseWriter, _ *http.Request) {
+		if refused.Load() {
+			rw.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(rw, `{"code":"unauthenticated","title":"The probe was deleted"}`)
+			return
+		}
+		_ = json.NewEncoder(rw).Encode(probe.Plan{ProbeName: "Shop", Checks: []probe.Check{{MonitorID: "mon_up", Spec: checks.Spec{Type: checks.HTTP, URL: shop.URL}},
+			{MonitorID: "mon_post", Spec: checks.Spec{Type: checks.HTTP, URL: shop.URL, Method: "POST"}}}})
+	})
+	o.on("POST "+probe.PathResults, func(_ http.ResponseWriter, r *http.Request) {
+		var rs probe.Results
+		_ = json.NewDecoder(r.Body).Decode(&rs)
+		results <- rs
+	})
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	const token = "kpr_prb1.secret"
+	p, err := w.AddProbe(ctx, p.ID, token)
+	if err != nil || len(p.Probes) != 1 || p.Probes[0].Checks != 1 || p.Probes[0].Skipped != 1 || !p.Watch || strings.Contains(p.Probes[0].Token, "secret") {
+		t.Fatalf("%+v %v", p, err)
+	}
+	w.WatchOnce(ctx) // starts the runner
+	select {
+	case rs := <-results:
+		if len(rs.Results) != 1 || rs.Results[0].MonitorID != "mon_up" || !rs.Results[0].Up {
+			t.Errorf("%+v", rs)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("no result")
+	}
+	// A new token for the same probe replaces the runner; refused, it says so and is not started again.
+	refused.Store(true)
+	if _, err := w.AddProbe(ctx, p.ID, token); codeOf(err) != "bad_probe_token" {
+		t.Errorf("a refused token: %v", err)
+	}
+	sealed, _ := w.seal(ctx, "peer.probe:"+p.ID+":prb1", token)
+	if _, err := w.change(ctx, p.ID, func(p *Peer) error { p.Probes[0].Token = sealed; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	w.WatchOnce(ctx)
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		if p, err = w.Get(ctx, p.ID); err == nil && strings.HasPrefix(p.Probes[0].Problem, "It stopped: ") {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatalf("%+v %v", p, err)
+		}
+	}
+	w.WatchOnce(ctx)
+	w.mu.Lock()
+	n := len(w.runners)
+	w.mu.Unlock()
+	if n != 0 {
+		t.Errorf("%d still run", n)
+	}
+	if p, err = w.RemoveProbe(ctx, p.ID, "prb1"); err != nil || len(p.Probes) != 0 {
+		t.Errorf("%+v %v", p, err)
+	}
+	_, err = w.RemoveProbe(ctx, p.ID, "prb1")
+	wantCode(t, err, "not_found")
+}
+
+// TestRemoveWhileRenewing: an access that is renewed while its instance is removed is given back too.
+func TestRemoveWhileRenewing(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	p := w.add(t, o)
+	w.signIn(t, p, "usr_1")
+	const fresh = "tok_00000000000000000000000009"
+	var back atomic.Bool
+	o.on("DELETE /v1/me/tokens/"+fresh, func(http.ResponseWriter, *http.Request) { back.Store(true) })
+	o.on("POST /v1/me/tokens/"+tokA+"/rotate", func(rw http.ResponseWriter, r *http.Request) {
+		_ = w.st.DeleteRecord(r.Context(), Kind, p.ID) // the moment Remove is at
+		_, _ = fmt.Fprintf(rw, `{"token":{"id":%q,"expiresAt":%q},"secret":"kild_pat_new"}`, fresh, w.now.Add(90*24*time.Hour).Format(time.RFC3339))
+	})
+	w.now = w.now.Add(80 * 24 * time.Hour)
+	_, err := w.Token(t.Context(), p.ID, "usr_1")
+	wantCode(t, err, "not_found")
+	if !back.Load() {
+		t.Error("the new access lives on over there")
+	}
+	w.sweep(t.Context())
+	if l, _ := w.st.ListRecords(t.Context(), store.RecordFilter{Kind: KindToken}, store.Page{Limit: 10}); len(l.Items) != 0 {
+		t.Error("the token is still here")
+	}
+}
+
+// TestPeerNameEmpty: an empty name goes back to what it calls itself.
+func TestPeerNameEmpty(t *testing.T) {
+	w, o := newWorld(t), newOther(t)
+	o.on("GET /v1/instance", func(rw http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(rw, `{"name":"Frankfurt"}`) })
+	p := w.add(t, o)
+	host := strings.TrimPrefix(o.URL, "http://")
+	if got, err := w.Rename(t.Context(), p.ID, "usr_1", ""); err != nil || got.Name != host {
+		t.Errorf("nobody signed in: %+v %v", got, err)
+	}
+	w.signIn(t, p, "usr_1")
+	if got, err := w.Rename(t.Context(), p.ID, "usr_1", "Mine"); err != nil || got.Name != "Mine" {
+		t.Errorf("%+v %v", got, err)
+	}
+	if got, err := w.Rename(t.Context(), p.ID, "usr_1", " "); err != nil || got.Name != "Frankfurt" || got.Renamed {
+		t.Errorf("%+v %v", got, err)
 	}
 }
 

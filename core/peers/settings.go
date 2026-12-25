@@ -40,8 +40,27 @@ var (
 	setProbeEvery = config.NewDuration("peers.probe.min_interval", 30*time.Second, config.GroupOf(group),
 		config.Desc("Shortest check interval for others", "The other instance says how often its checks run; this server never runs one more often than this."),
 		config.UnitOf("ms"), config.Range(5_000, 3_600_000), config.IsAdvanced())
+	setProbes = config.NewInt("peers.probe.max_projects", 50, config.GroupOf(group),
+		config.Desc("Projects checked for others", "Of how many projects of one other instance this server runs the uptime checks at most."),
+		config.Range(1, 500), config.IsAdvanced())
+	setWatchParallel = config.NewInt("peers.watch.parallel", 8, config.GroupOf(group),
+		config.Desc("Watched at once", "How many instances this server asks at the same time in one round of watching."),
+		config.Range(1, 100), config.IsAdvanced())
 
-	// The page (web/src/peers).
+	// The page (web/src/peers) and kild peers.
+	_ = config.NewDuration("peers.slow_timeout", 30*time.Second, config.GroupOf(group), config.ClientVisible(),
+		config.Desc("Slow questions answer within", "How long another instance has for its own server checks and for looking whether an update is out. It asks others for those, so they take longer than peers.timeout."),
+		config.UnitOf("ms"), config.Range(1_000, 300_000), config.IsAdvanced())
+	_ = config.NewInt("peers.page.alerts", 8, config.GroupOf(group), config.ClientVisible(),
+		config.Desc("Alerts shown first", "How many open alerts the Instances page lists before Show all."), config.Range(1, 200), config.IsAdvanced())
+	_ = config.NewInt("peers.search.limit", 8, config.GroupOf(group), config.ClientVisible(),
+		config.Desc("Search results per instance", "How many projects and services of one other instance the command palette asks for."), config.Range(1, 100), config.IsAdvanced())
+	_ = config.NewDuration("peers.search.debounce", 250*time.Millisecond, config.GroupOf(group), config.ClientVisible(),
+		config.Desc("Search after", "How long after the last key the command palette asks the other instances."),
+		config.UnitOf("ms"), config.Range(0, 5_000), config.IsAdvanced())
+	_ = config.NewDuration("peers.update.poll_interval", 3*time.Second, config.GroupOf(group), config.ClientVisible(),
+		config.Desc("Follow an update every", "How often the page and kild peers update ask an instance that is updating how far it is."),
+		config.UnitOf("ms"), config.Range(500, 60_000), config.IsAdvanced())
 	_ = config.NewDuration("peers.poll.interval", 30*time.Second, config.GroupOf(group), config.ClientVisible(),
 		config.Desc("Refresh", "How often the Instances page asks every instance again while it is open."),
 		config.UnitOf("ms"), config.Range(5_000, 3_600_000))

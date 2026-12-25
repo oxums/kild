@@ -311,15 +311,25 @@ func (s *Service) Add(ctx context.Context, userID, address, name string) (*Peer,
 	return p, nil
 }
 
-// Rename sets the name here; empty follows the instance's own again.
-func (s *Service) Rename(ctx context.Context, id, name string) (*Peer, error) {
-	return s.change(ctx, id, func(p *Peer) error {
+// Rename sets the name here. Empty follows the instance's own again: it is asked for it with the
+// access of userID, and until somebody has one the address stands in.
+func (s *Service) Rename(ctx context.Context, id, userID, name string) (*Peer, error) {
+	p, err := s.change(ctx, id, func(p *Peer) error {
 		p.Name, p.Renamed = clean(name, 60), clean(name, 60) != ""
 		if !p.Renamed {
 			_, p.Name, _ = strings.Cut(p.URL, "://")
 		}
 		return nil
 	})
+	if err != nil || p.Renamed {
+		return p, err
+	}
+	if t, err := s.Token(ctx, id, userID); err == nil {
+		if _, err := s.is(ctx, p.URL, p.InstanceID); err == nil {
+			s.learnName(ctx, p, t.Token)
+		}
+	}
+	return s.Get(ctx, id)
 }
 
 // Left is an access that could not be given back.
@@ -344,28 +354,8 @@ func (s *Service) Remove(ctx context.Context, id string) (*Peer, []Left, error) 
 		}
 	}
 	s.mu.Unlock()
-	var toks []*access
-	if err := each(ctx, s.st, store.RecordFilter{Kind: KindToken, Scope: "peer", ScopeIDs: []string{id}}, func(r *store.Record) {
-		var t access
-		if json.Unmarshal(r.Data, &t) == nil {
-			toks = append(toks, &t)
-		}
-	}); err != nil {
-		return nil, nil, err
-	}
-	left := s.giveBack(ctx, p, toks)
-	err = s.st.Tx(ctx, func(tx store.Tx) error {
-		for _, t := range toks {
-			if err := tx.DeleteRecord(ctx, KindToken, t.id()); err != nil && !errors.Is(err, store.ErrNotFound) {
-				return err
-			}
-		}
-		if err := tx.DeleteRecord(ctx, Kind, id); err != nil && !errors.Is(err, store.ErrNotFound) {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
+	// The peer goes first: whoever renews an access from now on finds it gone and gives the new one back.
+	if err := s.st.DeleteRecord(ctx, Kind, id); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, nil, err
 	}
 	s.mu.Lock()
@@ -373,6 +363,27 @@ func (s *Service) Remove(ctx context.Context, id string) (*Peer, []Left, error) 
 	s.mu.Unlock()
 	s.poke()
 	s.publish("peer.deleted", id)
+	users := []string{}
+	if err := each(ctx, s.st, store.RecordFilter{Kind: KindToken, Scope: "peer", ScopeIDs: []string{id}}, func(r *store.Record) {
+		users = append(users, strings.TrimPrefix(r.ID, id+"."))
+	}); err != nil {
+		return nil, nil, err
+	}
+	var toks []*access
+	for _, user := range users {
+		defer s.lock(tokenID(id, user))() // a renewal that began ends first
+		if t, err := s.access(ctx, id, user); err != nil {
+			return nil, nil, err
+		} else if t != nil {
+			toks = append(toks, t)
+		}
+	}
+	left := s.giveBack(ctx, p, toks)
+	for _, t := range toks {
+		if err := s.st.DeleteRecord(ctx, KindToken, t.id()); err != nil && !errors.Is(err, store.ErrNotFound) {
+			return nil, nil, err
+		}
+	}
 	return p, left, nil
 }
 

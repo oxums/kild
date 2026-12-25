@@ -62,7 +62,9 @@ func errSignedOut(url string) *Error {
 var (
 	cgnat = netip.MustParsePrefix("100.64.0.0/10")
 	// Cloud metadata services that answer inside ranges people use at home.
-	metadata = []netip.Addr{netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("100.100.100.200")}
+	// AWS, Google and Oracle over IPv6, Alibaba, and Azure's at an address that looks public.
+	metadata = []netip.Addr{netip.MustParseAddr("fd00:ec2::254"), netip.MustParseAddr("fd20:ce::254"), netip.MustParseAddr("fd00:c1::a9fe:a9fe"),
+		netip.MustParseAddr("100.100.100.200"), netip.MustParseAddr("168.63.129.16")}
 )
 
 // addressError refuses an address when connecting.

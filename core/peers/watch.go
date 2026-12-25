@@ -187,7 +187,7 @@ func (s *Service) Start(ctx context.Context) {
 	}
 }
 
-// WatchOnce asks every watched peer, eight at a time, and tells people what changed.
+// WatchOnce asks every watched peer, a few at a time, and tells people what changed.
 func (s *Service) WatchOnce(ctx context.Context) {
 	all, err := s.List(ctx)
 	if err != nil {
@@ -199,7 +199,7 @@ func (s *Service) WatchOnce(ctx context.Context) {
 	watched := slices.DeleteFunc(all, func(p *Peer) bool { return !p.Watch })
 	s.reconcile(ctx, watched)
 	events := make([]string, len(watched))
-	sem := make(chan struct{}, 8)
+	sem := make(chan struct{}, setWatchParallel.Get(s.cfg, config.Instance))
 	var wg sync.WaitGroup
 	for i, p := range watched {
 		wg.Go(func() {
@@ -216,15 +216,12 @@ func (s *Service) WatchOnce(ctx context.Context) {
 		})
 	}
 	wg.Wait()
-	if ctx.Err() != nil {
-		return
-	}
 	allSilent := len(watched) > 1 && !slices.ContainsFunc(watched, func(p *Peer) bool { return p.State.Up })
 	for i, p := range watched {
-		if events[i] != "" {
-			s.tell(ctx, p, events[i], allSilent)
+		if events[i] != "" { // it is written down as told, so also while the server stops
+			s.tell(context.WithoutCancel(ctx), p, events[i], allSilent)
 		}
-		if s.Newest == nil || !p.State.Up {
+		if ctx.Err() != nil || s.Newest == nil || !p.State.Up {
 			continue
 		}
 		if v, ok := s.Newest(p.Version); ok && v != p.Told {
@@ -253,8 +250,6 @@ type runner struct {
 	stop  context.CancelFunc
 	token string
 }
-
-const probesMax = 50
 
 // AddProbe runs the checks a probe token stands for, and watches the peer.
 func (s *Service) AddProbe(ctx context.Context, id, token string) (*Peer, error) {
@@ -286,11 +281,12 @@ func (s *Service) AddProbe(ctx context.Context, id, token string) (*Peer, error)
 	if err != nil {
 		return nil, err
 	}
+	most := setProbes.Get(s.cfg, config.Instance)
 	pr := Probe{ID: clean(pid, 60), Name: clean(plan.ProbeName, 60), Checks: len(plan.Checks), Skipped: skipped, Token: sealed}
 	out, err := s.change(ctx, id, func(p *Peer) error {
 		p.Probes = slices.DeleteFunc(p.Probes, func(o Probe) bool { return o.ID == pr.ID })
-		if len(p.Probes) >= probesMax {
-			return fail(422, "too_many", "Too many projects", "This server runs the checks of at most %d projects of one instance. Remove one first.", probesMax)
+		if len(p.Probes) >= most {
+			return fail(422, "too_many", "Too many projects", "This server runs the checks of at most %d projects of one instance. Stop one first, or raise peers.probe.max_projects in Settings.", most)
 		}
 		p.Probes = append(p.Probes, pr)
 		return nil
@@ -320,7 +316,8 @@ func (s *Service) RemoveProbe(ctx context.Context, id, probeID string) (*Peer, e
 
 // trim cuts a plan down to what this server is willing to do for another instance, and says how
 // much it left out. The plan is that instance's word: it may be hostile. So: no fallback posts, no
-// check that sends data of its choosing, no question to this server's own resolver, bounded work.
+// check that sends data of its choosing, no DNS check through this server's own resolver, bounded
+// work. New ids do not run sooner: the plan is not asked for more often than a check may run.
 func (s *Service) trim(plan *probe.Plan) int {
 	n := len(plan.Checks)
 	most := setProbeChecks.Get(s.cfg, config.Instance)
@@ -328,7 +325,7 @@ func (s *Service) trim(plan *probe.Plan) int {
 	kept := []probe.Check{}
 	for _, c := range plan.Checks {
 		sp := &c.Spec
-		if len(kept) >= most || sp.Type == checks.DNS && sp.Resolver == "" || sp.Send != "" ||
+		if len(kept) >= most || c.MonitorID == "" || len(c.MonitorID) > 64 || sp.Type == checks.DNS && sp.Resolver == "" || sp.Send != "" ||
 			sp.Method != "" && sp.Method != http.MethodGet && sp.Method != http.MethodHead || checks.Normalize(sp) != nil {
 			continue
 		}
@@ -338,7 +335,7 @@ func (s *Service) trim(plan *probe.Plan) int {
 		kept = append(kept, c)
 	}
 	plan.Checks, plan.Fallback = kept, nil
-	plan.PollSeconds = min(max(plan.PollSeconds, 15), 3600)
+	plan.PollSeconds = max(min(plan.PollSeconds, 3600), 15, every)
 	return n - len(kept)
 }
 
@@ -383,7 +380,7 @@ func (s *Service) reconcile(ctx context.Context, watched []*Peer) {
 			if r == nil {
 				rctx, stop := context.WithCancel(ctx)
 				s.runners[key] = &runner{stop: stop, token: pr.Token}
-				go s.runProbe(rctx, p.ID, pr)
+				go s.runProbe(rctx, p.ID, key, pr)
 			}
 			s.mu.Unlock()
 		}
@@ -398,10 +395,18 @@ func (s *Service) reconcile(ctx context.Context, watched []*Peer) {
 	s.mu.Unlock()
 }
 
-func (s *Service) runProbe(ctx context.Context, id string, pr Probe) {
+func (s *Service) runProbe(ctx context.Context, id, key string, pr Probe) {
 	token, err := s.open(ctx, "peer.probe:"+id+":"+pr.ID, pr.Token)
 	if err != nil {
-		s.log.Warn("the token of a probe", "peer", id, "err", err)
+		if ctx.Err() == nil {
+			s.log.Warn("the token of a probe", "peer", id, "err", err)
+			s.mu.Lock() // the next round tries again
+			if r := s.runners[key]; r != nil && r.token == pr.Token {
+				r.stop()
+				delete(s.runners, key)
+			}
+			s.mu.Unlock()
+		}
 		return
 	}
 	r := &probe.Runner{Token: token, Trim: func(p *probe.Plan) { s.trim(p) },
@@ -413,6 +418,7 @@ func (s *Service) runProbe(ctx context.Context, id string, pr Probe) {
 		if p, err := s.Get(ctx, id); err == nil {
 			if _, err := s.is(ctx, p.URL, p.InstanceID); err == nil {
 				r.Server, r.Client, r.Options = p.URL, s.client(strings.HasPrefix(p.URL, "http://")), s.options()
+				r.MaxAnswer = int64(setMaxAnswer.Get(s.cfg, config.Instance))
 				wait, err = r.Step(ctx)
 				var no *probe.RevokedError
 				if errors.As(err, &no) && ctx.Err() == nil {
@@ -436,20 +442,4 @@ func (s *Service) runProbe(ctx context.Context, id string, pr Probe) {
 		case <-t.C:
 		}
 	}
-}
-
-// Public is p without anything sealed.
-func (p *Peer) Public() Peer {
-	c := *clone(p)
-	c.Probes = slices.Clone(p.Probes)
-	for i := range c.Probes {
-		c.Probes[i].Token = ""
-	}
-	if c.Probes == nil {
-		c.Probes = []Probe{}
-	}
-	if c.History == nil {
-		c.History = []Change{}
-	}
-	return c
 }

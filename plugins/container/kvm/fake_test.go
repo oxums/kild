@@ -816,6 +816,7 @@ type fakeNet struct {
 	joins []string
 	dhcps []*dhcp
 	fail  error
+	guard bool // the rule for new taps is there
 }
 
 type fakeWire struct {
@@ -856,8 +857,13 @@ func (n *fakeNet) where(tap string) string {
 
 func (n *fakeNet) joined() int { n.mu.Lock(); defer n.mu.Unlock(); return len(n.joins) }
 
-func (n *fakeNet) Check() error                { return nil }
-func (n *fakeNet) Guard(context.Context) error { return nil }
+func (n *fakeNet) Check() error { return nil }
+func (n *fakeNet) Guard(context.Context) error {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.guard = true
+	return nil
+}
 func (n *fakeNet) Look(context.Context, string) (*link, error) {
 	n.mu.Lock()
 	defer n.mu.Unlock()

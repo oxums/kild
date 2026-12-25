@@ -146,6 +146,22 @@ func TestIncusForeignInstances(t *testing.T) {
 	}
 }
 
+// The rule that keeps a new machine off the server's own network comes back
+// after somebody restarted the firewall, which removes everybody's.
+func TestVmGuardComesBack(t *testing.T) {
+	f := newFake(t)
+	f.start(map[string]any{"reconcileInterval": 0.01})
+	for range 2 {
+		eventually(t, "the rule is there", func() bool {
+			f.net.mu.Lock()
+			defer f.net.mu.Unlock()
+			there := f.net.guard
+			f.net.guard = false // the firewall is restarted
+			return there
+		})
+	}
+}
+
 // Somebody loosens Kild's project by hand: the next machine finds it closed again, with the limits of the admin.
 func TestIncusProjectStaysRestricted(t *testing.T) {
 	f := newFake(t)

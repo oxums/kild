@@ -564,5 +564,5 @@ jobs:
     steps:
       - name: All jobs passed
         run: |
-          echo '${{ toJSON(needs) }}'
-          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "false" ]
+          # Not only "failure" and "cancelled": a job that never got a machine is "abandoned".
+          echo '${{ toJSON(needs) }}' | jq -e '., all(.[]; .result == "success" or .result == "skipped")'

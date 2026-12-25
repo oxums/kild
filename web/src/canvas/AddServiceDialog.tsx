@@ -368,8 +368,9 @@ function TypeStep({
     if (type === "static" && draft.static?.mode === "folder" && draft.folder && ids[0]) queueStaticUpload(envId, ids[0], draft.folder);
     onDone();
     if (ids.length) canvasHandle.get()?.select(ids);
-    // An uploaded component is still on its way: open where it shows its progress, or why it failed.
-    if (ids[0] && getSetting("ui.add.open_after")) canvasHandle.get()?.openResource(ids[0], type === "function" && draft.fn?.component === "upload" ? "code" : undefined);
+    // A function opens on its code: to write it, or to see an uploaded component arrive (or why it failed).
+    const code = type === "function" && getSetting("ui.add.open_function");
+    if (ids[0] && (code || getSetting("ui.add.open_after"))) canvasHandle.get()?.openResource(ids[0], code || (type === "function" && draft.fn?.component === "upload") ? "code" : undefined);
   };
 
   const onKey = (e: KeyboardEvent<HTMLFormElement>) => {

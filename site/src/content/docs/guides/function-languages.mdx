@@ -19,7 +19,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 1. On the canvas, **Add → Function**. Give it a **Name**, pick the **Runner** with f/source below its name, and a **Language**. Turn on **Anyone can call it** when it should answer without a login.
 2. It deploys at once, with a starter that has all three handlers: HTTP, schedules and queues. The first build downloads the language's image and takes a few minutes. Later ones are faster.
-3. Open its **Code** tab, change the code, and press **Deploy** (Ctrl+S, ⌘S). Delete the handlers you do not need.
+3. Its **Code** tab opens by itself (setting `ui.add.open_function`). Change the code, and press **Deploy** (Ctrl+S, ⌘S). Delete the handlers you do not need.
 4. Try it under **Test**. Its address, schedules, queues, timeout, memory and concurrency are under **Triggers & limits**.
 5. What it needs to know, such as a password, goes in the **Variables** tab. It is there while the function runs, and not while it is built.
 

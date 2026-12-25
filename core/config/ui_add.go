@@ -11,6 +11,7 @@ var (
 	UIAddPasteJump  = NewBool("ui.add.paste_jump", true, ui(Desc("Jump on paste", "Pasting a repository URL, an image, a docker run command or Compose YAML into the Add picker opens the matching form, filled in."))...)
 	UIAddRemember   = NewBool("ui.add.remember_last", true, ui(Desc("Remember the last type", "The Add picker starts on the type you used last."))...)
 	UIAddOpenAfter  = NewBool("ui.add.open_after", false, ui(Desc("Open after adding", "Open the service panel of a service you just added."))...)
+	UIAddOpenCode   = NewBool("ui.add.open_function", true, ui(Desc("Open a new function's code", "Open the Code tab of a function you just added, also when Open after adding is off: writing it is what comes next."))...)
 	UIAddBranch     = NewString("ui.add.default_branch", "", ui(Desc("Default branch", "Branch filled in for a repository when its URL doesn't name one. Empty: the repository's own default branch (its HEAD), looked up at each build."))...)
 	UIAddPlanDelay  = NewDuration("ui.add.plan_delay", 600*time.Millisecond, ui(Desc("Build plan delay", "After you stop typing a repository, wait this long before detecting its build plan (it clones the repository)."), Range(0, 5000), StepOf(50), UnitOf("ms"), IsAdvanced())...)
 	UIAddTag        = NewString("ui.add.default_tag", "latest", ui(Desc("Default image tag", "Tag used for an image when none is given."))...)

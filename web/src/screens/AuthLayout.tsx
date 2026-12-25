@@ -16,14 +16,19 @@ export function AuthLayout({ children, wide, footer, mark = true }: { children: 
     return () => window.removeEventListener("pointermove", move);
   }, []);
   return (
-    <div className="relative isolate grid h-full place-items-center overflow-hidden bg-bg">
+    <div className="relative isolate h-full overflow-hidden bg-bg">
       <div aria-hidden className="k-auth-dots pointer-events-none absolute inset-0 -z-10" />
       <div ref={spot} aria-hidden className="k-auth-dots k-auth-dots-lit pointer-events-none absolute inset-0 -z-10" />
-      <main className={cn("k-auth-in flex w-full flex-col items-center gap-7 px-4", wide ? "max-w-[440px]" : "max-w-[372px]")}>
-        {mark && <h1 className="font-display text-[44px] leading-none font-bold tracking-[-0.02em] text-fg select-none">Kild</h1>}
-        {children}
-        {footer && <div className="text-xs text-fg-subtle">{footer}</div>}
-      </main>
+      {/* A card taller than the window (a phone, a low one on a laptop) scrolls, or its buttons are out of reach. */}
+      <div className="h-full overflow-y-auto" style={{ scrollbarGutter: "stable both-edges" }}>
+        <div className="grid min-h-full place-items-center py-6">
+          <main className={cn("k-auth-in flex w-full flex-col items-center gap-7 px-4", wide ? "max-w-[440px]" : "max-w-[372px]")}>
+            {mark && <h1 className="font-display text-[44px] leading-none font-bold tracking-[-0.02em] text-fg select-none">Kild</h1>}
+            {children}
+            {footer && <div className="text-xs text-fg-subtle">{footer}</div>}
+          </main>
+        </div>
+      </div>
     </div>
   );
 }

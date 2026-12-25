@@ -8,7 +8,7 @@ import { useIsAdmin } from "@/nodes/queries";
 import { getSetting, useSetting } from "@/settings/store";
 import { useDebounced } from "@/templates/queries";
 import { peersApi, remoteApi, type DoctorSummary, type InstanceAlerts, type InstanceHit, type PeerList, type PeerToken, type PeerView } from "./api";
-import { qk } from "@/api/queries";
+import { qk, sessionQuery } from "@/api/queries";
 import type { Session } from "@/api/types";
 import { hitLink, isStatus, NOT_UNDERSTOOD, readAlerts, readDoctor, readHits, readInfo, whyBlocked, wordsOf, type Asked } from "./logic";
 
@@ -20,7 +20,7 @@ export const pk = {
   link: (id: string) => ["peers", "link", id] as const,
   /** What the instance itself said. Not under list: an event about one asks only that one again. */
   asked: (id: string) => ["peers-asked", id] as const,
-  doctor: (id: string) => ["peers-doctor", id, whoami() ?? ""] as const, // what one person may see is not for the next in this tab
+  doctor: (id: string, me: string) => ["peers-doctor", id, me] as const, // what one person may see is not for the next in this tab
 };
 
 export { useIsAdmin };
@@ -37,6 +37,8 @@ const tokens = new Map<string, Promise<PeerToken>>();
 let owner: string | undefined;
 /** Who is signed in to this Kild in this tab. */
 export const whoami = () => queryClient.getQueryData<Session | null>(qk.session)?.user.id;
+/** The same for a render: a cache key made with it changes when somebody else signs in. */
+const useMe = () => useQuery(sessionQuery).data?.user.id ?? "";
 /** They are one person's: whoever signs in after them in this tab starts with none. */
 function mine() {
   const me = whoami();
@@ -121,9 +123,10 @@ export async function askPeer(v: PeerView, signal?: AbortSignal): Promise<Asked>
 /** The card of every instance, asked again every peers.poll.interval while the page is open. Signed out: not asked again. */
 export function useAsked(items: PeerView[]) {
   const every = useSetting("peers.poll.interval");
+  const me = useMe();
   return useQueries({
     queries: items.map((v) => ({
-      queryKey: [...pk.asked(v.peer.id), whoami() ?? "", v.access.signedIn, v.access.expiresAt ?? ""],
+      queryKey: [...pk.asked(v.peer.id), me, v.access.signedIn, v.access.expiresAt ?? ""],
       queryFn: ({ signal }: { signal: AbortSignal }) => askPeer(v, signal),
       retry: false,
       refetchInterval: (q: { state: { data?: Asked } }) => (q.state.data && ["signed_out", "sign_in", "changed"].includes(q.state.data.state) ? false : (every as number)),
@@ -134,7 +137,7 @@ export function useAsked(items: PeerView[]) {
 /** Its own checks, for its admins. They take a while there, so not with every round. */
 export const useDoctor = (v: PeerView, on: boolean) =>
   useQuery({
-    queryKey: pk.doctor(v.peer.id),
+    queryKey: pk.doctor(v.peer.id, useMe()),
     queryFn: (): Promise<DoctorSummary> => guarded(v, (t) => remoteApi.get<unknown>(t, "/v1/admin/doctor?group=host&group=components", { timeout: getSetting("peers.slow_timeout") })).then(readDoctor),
     enabled: on,
     retry: false,
@@ -182,10 +185,11 @@ export async function searchThere(items: PeerView[], q: string, signal?: AbortSi
 
 export function useSearchThere(q: string) {
   const admin = useIsAdmin() === true;
+  const me = useMe();
   const list = usePeerList(admin).data;
   const text = useDebounced(q.trim(), useSetting("peers.search.debounce") as number);
   const on = admin && !!list?.enabled && text.length > 1 && list.items.some((v) => v.access.signedIn);
-  return useQuery({ queryKey: ["peers-search", whoami() ?? "", text], queryFn: ({ signal }) => searchThere(list!.items, text, signal), enabled: on, retry: false, staleTime: 30_000 }).data ?? [];
+  return useQuery({ queryKey: ["peers-search", me, text], queryFn: ({ signal }) => searchThere(list!.items, text, signal), enabled: on, retry: false, staleTime: 30_000 }).data ?? [];
 }
 
 /** Read once per open of the page: whoever signs in or out elsewhere shows up here too. */

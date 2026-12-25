@@ -106,6 +106,15 @@ it("keeps no token for whoever signs in next in this tab", async () => {
   expect(token).toHaveBeenCalledTimes(2);
 });
 
+it("asks every instance again when somebody else is signed in, with the page open", async () => {
+  items = [view(1)];
+  await draw();
+  const before = get.mock.calls.length;
+  await act(async () => void queryClient.setQueryData(qk.session, { user: { id: "usr_2", role: "admin" } } as never));
+  await settle();
+  expect(get.mock.calls.length).toBeGreaterThan(before);
+});
+
 it("TestUpdateSelfLast: this instance is the last target, whatever the order on the page", () => {
   const list = { enabled: true, self: info("Home"), items: [view(1), view(2)] };
   expect(targetsOf(list, [{ view: view(2) }, { view: view(1) }], true).map((t) => t.name)).toEqual(["site 2", "site 1", selfTarget(list.self).name]);

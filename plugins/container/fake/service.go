@@ -26,7 +26,7 @@ func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,
-		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
+		WarmPool: b.cfg.Get().warmPool(), MemorySoftLimit: true, LiveFileReload: true, VolumeInit: true, Vm: &containerv1.VmSupport{Version: "fake"}, // P2b: recorded on the spec, as a real cgroup v2 backend would apply them
 	}}), nil
 }
 
@@ -51,6 +51,9 @@ func validate(spec *containerv1.WorkloadSpec, maxMounts int) *componentv1.Diagno
 	if spec == nil {
 		bad("", "required", "spec is required")
 		return d
+	}
+	if spec.Vm != nil {
+		return validateVM(spec)
 	}
 	if spec.WorkloadId == "" {
 		bad("/workloadId", "required", "workload id is required")
@@ -137,6 +140,13 @@ func (b *backend) Validate(_ context.Context, req *connect.Request[containerv1.V
 
 func (b *backend) Apply(_ context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
 	spec := req.Msg.Spec
+	if spec.GetVm() != nil {
+		w, err := b.applyVM(spec)
+		if err != nil {
+			return nil, err
+		}
+		return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil
+	}
 	if d := validate(spec, b.cfg.Get().MaxMounts); len(d.Errors) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, errors.New(d.Errors[0].Path+": "+d.Errors[0].Message))
 	}
@@ -261,7 +271,14 @@ func (b *backend) stopWorkload(handle string, code int32) (*containerv1.Workload
 }
 
 func (b *backend) Stop(_ context.Context, req *connect.Request[containerv1.StopRequest]) (*connect.Response[containerv1.StopResponse], error) {
-	w, err := b.stopWorkload(req.Msg.Handle, 0)
+	b.mu.Lock()
+	vm := b.workloads[req.Msg.Handle] != nil && b.workloads[req.Msg.Handle].VM != nil
+	b.mu.Unlock()
+	stop := func() (*containerv1.Workload, error) { return b.stopWorkload(req.Msg.Handle, 0) }
+	if vm {
+		stop = func() (*containerv1.Workload, error) { return b.stopVM(req.Msg) }
+	}
+	w, err := stop()
 	if err != nil {
 		return nil, err
 	}

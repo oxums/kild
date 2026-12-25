@@ -31,6 +31,8 @@ type workload struct {
 	Note       string `json:"note,omitempty"`   // why it started cold
 	Broken     string `json:"broken,omitempty"` // it never runs, and this is why
 
+	VM *machine `json:"vm,omitempty"` // a virtual machine (vm.go)
+
 	spec       *containerv1.WorkloadSpec
 	lastState  containerv1.WorkloadState
 	lastHealth containerv1.Health
@@ -50,6 +52,9 @@ func (w *workload) hintDuration(name string) time.Duration {
 // exitAt is when the workload ends by itself (exitAfter / oomAfter hints), or 0.
 // exitAfter=0s exits the moment it would run, so it is never seen running.
 func (w *workload) exitAt() (int64, bool) {
+	if w.shutsDown() {
+		return w.runningAt() + vmFirstStop, false
+	}
 	if d := w.hintDuration("oomAfter"); d > 0 {
 		return w.runningAt() + d.Milliseconds(), true
 	}
@@ -120,6 +125,9 @@ func (w *workload) proto(t time.Time) *containerv1.Workload {
 	out := &containerv1.Workload{Handle: w.Handle, WorkloadId: w.WorkloadID, State: st, Health: h, CreatedAtMs: w.CreatedMs, Spec: cloneSpec(w.spec), User: w.user()}
 	if w.Source != 0 {
 		out.Start = &containerv1.StartInfo{Source: containerv1.StartSource(w.Source), Note: w.Note}
+	}
+	if w.VM != nil {
+		out.Vm, out.Spec.Vm.CloudInit = w.vmProto(st), "" // as c/kvm: it may hold secrets
 	}
 	now := t.UnixMilli()
 	if now >= w.runningAt() && st != containerv1.WorkloadState_WORKLOAD_STATE_FAILED {

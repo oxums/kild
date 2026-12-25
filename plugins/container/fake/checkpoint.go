@@ -121,6 +121,9 @@ func (b *backend) Checkpoint(_ context.Context, req *connect.Request[containerv1
 	if !checkpointPattern.MatchString(m.CheckpointId) {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("checkpoint id %q: use letters, digits, '.', '_' and '-'", m.CheckpointId))
 	}
+	if res, ok, err := b.checkpointVM(m); ok {
+		return connect.NewResponse(res), err
+	}
 	if _, err := b.treeDir(m.Handle); err != nil { // seeds a workload that never had its files opened
 		return nil, connect.NewError(connect.CodeInternal, err)
 	}
@@ -172,6 +175,9 @@ func (c *checkpoint) proto() *containerv1.CheckpointInfo {
 
 func (b *backend) Restore(_ context.Context, req *connect.Request[containerv1.RestoreRequest]) (*connect.Response[containerv1.RestoreResponse], error) {
 	m := req.Msg
+	if res, ok, err := b.restoreVM(m); ok {
+		return connect.NewResponse(res), err
+	}
 	now := time.Now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -210,6 +216,9 @@ func (b *backend) restart(w *workload, now time.Time) {
 }
 
 func (b *backend) DeleteCheckpoint(_ context.Context, req *connect.Request[containerv1.DeleteCheckpointRequest]) (*connect.Response[containerv1.DeleteCheckpointResponse], error) {
+	if ok, err := b.deleteVMSnapshot(req.Msg.CheckpointId); ok {
+		return connect.NewResponse(&containerv1.DeleteCheckpointResponse{}), err
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	delete(b.checkpoints, req.Msg.CheckpointId)

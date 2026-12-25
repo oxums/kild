@@ -1,0 +1,15 @@
+name: proof
+on: { push: { branches: ["check/parity2"] } }
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: just web-install --frozen-lockfile
+      - run: just parity-go -v -run "'TestIssues'"
+      - run: go test -race ./core/issues/
+        if: always()
+      - run: just lint-go
+        if: always()

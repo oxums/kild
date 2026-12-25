@@ -413,7 +413,7 @@ func (w *hcl) flush() {
 	}
 	for _, g := range w.group {
 		w.indent()
-		fmt.Fprintf(w, "%-*s = %s\n", width, g[0], g[1])
+		_, _ = fmt.Fprintf(w, "%-*s = %s\n", width, g[0], g[1])
 	}
 	w.group = nil
 }
@@ -448,7 +448,7 @@ func (w *hcl) raw(name, expr string) {
 	if strings.Contains(expr, "\n") {
 		w.flush()
 		w.indent()
-		fmt.Fprintf(w, "%s = %s\n", name, expr)
+		_, _ = fmt.Fprintf(w, "%s = %s\n", name, expr)
 		return
 	}
 	w.group = append(w.group, [2]string{name, expr})

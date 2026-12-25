@@ -484,7 +484,7 @@ func (s *Server) iacChange(ctx context.Context, p *auth.Principal, c iacOne) (*I
 	}
 	gate := s.approvalGate(ctx, p, e) // ops_envs_protection.go
 	var gp *Problem
-	if gate != nil && !(errors.As(gate, &gp) && gp.Code == "approval_required") {
+	if gate != nil && (!errors.As(gate, &gp) || gp.Code != "approval_required") {
 		return nil, gate
 	}
 	// Outside the transaction: these ask GitHub, the agent and the components.

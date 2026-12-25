@@ -441,7 +441,10 @@ func (s *Server) registerScanAPI() {
 func (s *Server) scanReport(ctx context.Context, digest, platform string) (*scan.Report, error) {
 	ids := []string{scan.ReportID(digest, platform)}
 	if platform == "" {
-		ids = []string{scan.ReportID(digest, "linux/"+runtime.GOARCH), scan.ReportID(digest, "linux/amd64"), scan.ReportID(digest, "linux/arm64")}
+		ids = []string{scan.ReportID(digest, "linux/"+runtime.GOARCH)}
+		for _, a := range allArchs {
+			ids = append(ids, scan.ReportID(digest, "linux/"+a))
+		}
 	}
 	reps, err := s.scan.svc.Reports(ctx, ids)
 	if err != nil {

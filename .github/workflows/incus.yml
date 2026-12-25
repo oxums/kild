@@ -1,0 +1,70 @@
+# c/kvm (D368) with real virtual machines on a real Incus: one small Alpine from its making to its deletion (console,
+# commands, snapshot and back, restart, shutdown, power cut, backup and a machine from it), and a machine and a container
+# that reach each other by name. What it needs is installed with the command Kild shows its users (plugins/hostreq).
+#
+# It runs for every push to a branch check/incus... and by hand. A failure prints Incus' and QEMU's logs.
+# On a laptop with KVM: `just test-incus`.
+name: incus
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["check/incus**"]
+
+permissions:
+  contents: read
+
+env:
+  FORCE_COLOR: "1"
+  GOTOOLCHAIN: local # as in ci.yml
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  machines:
+    name: machines
+    runs-on: ubuntu-24.04 # GitHub's amd64 runners have /dev/kvm, its arm64 ones have not
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Get Go modules and the build cache
+        id: go
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-incus-${{ hashFiles('go.sum') }}
+          restore-keys: go-incus-
+      # GitHub's udev rule, as in kvm.yml
+      - name: Open /dev/kvm
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          sudo udevadm settle || true
+          ls -l /dev/kvm
+          uname -srm; df -h /
+      - name: Load vhost_vsock # before Incus starts, which looks once; Azure's kernels have it in a package of its own
+        run: sudo modprobe vhost_vsock || { sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo modprobe vhost_vsock; }
+      # Docker, which is on the runner, drops what others forward: the rules that Kild's Doctor shows (docs/06-networking.md)
+      - name: Let the environment's network out past Docker
+        run: |
+          sudo iptables -I DOCKER-USER -i 'kild-net-b+' -j ACCEPT
+          sudo iptables -I DOCKER-USER -o 'kild-net-b+' -j ACCEPT
+          sudo systemctl is-active containerd
+      - name: Test with virtual machines
+        run: just test-incus
+      - name: Keep Go's caches # also when the test failed, or every try would compile everything
+        if: always() && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ steps.go.outputs.cache-primary-key }}

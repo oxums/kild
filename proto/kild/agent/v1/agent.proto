@@ -15,6 +15,7 @@ syntax = "proto3";
 
 package kild.agent.v1;
 
+import "kild/component/v1/component.proto";
 import "kild/container/v1/container.proto";
 
 option go_package = "github.com/lu2000luk/kild/gen/kild/agent/v1;agentv1";
@@ -37,6 +38,9 @@ service AgentService {
   rpc ListComponents(ListComponentsRequest) returns (ListComponentsResponse);
   // Create or reconfigure a host-side component instance by name.
   rpc PutComponent(PutComponentRequest) returns (PutComponentResponse);
+  // Runs a host-side component's own TestConfig on a config that is not saved, as
+  // the server does for the components that it runs itself.
+  rpc TestComponent(TestComponentRequest) returns (TestComponentResponse);
   // Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
   rpc DeleteComponent(DeleteComponentRequest) returns (DeleteComponentResponse);
   // Whether this host has the programs its host-side components declare (D114): host facts, and per
@@ -161,6 +165,15 @@ message PutComponentRequest {
 
 message PutComponentResponse {
   ComponentInstance component = 1;
+}
+
+message TestComponentRequest {
+  string name = 1; // the instance; secrets that config leaves out keep its value
+  bytes config = 2; // JSON instance config
+}
+
+message TestComponentResponse {
+  kild.component.v1.TestConfigResponse result = 1;
 }
 
 message DeleteComponentRequest {

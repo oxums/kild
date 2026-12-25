@@ -285,6 +285,16 @@ func renderReport(t *tw, title string, r doctor.Report) {
 		}
 		pad := max(w-ansi.StringWidth(c.Title), 0) + 2
 		t.step(groupLabel[c.Group], statusGlyph[c.Status], c.Title+strings.Repeat(" ", pad)+t.paint(rDim, val))
+		for _, p := range c.Parts {
+			g := gOK
+			if !p.Works {
+				g = statusGlyph[doctor.Skip]
+			}
+			t.step("", g, p.Title)
+			if p.Detail != "" {
+				t.note("", p.Detail)
+			}
+		}
 		if c.Status == doctor.Warn || c.Status == doctor.Fail {
 			if c.Detail != "" {
 				t.step("why", gNone, c.Detail)

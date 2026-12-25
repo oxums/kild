@@ -191,8 +191,10 @@ func (s *Server) withRequirements(ctx context.Context, entries []component.Catal
 		}
 	}
 	reps := s.requirementReports(ctx, decl, false)
+	here := doctorProbe().Host("")
 	for i := range entries {
 		entries[i].Requirements = reps[entries[i].Definition.ID]
+		entries[i].Unavailable = here.Missing(entries[i].Definition.ID)
 	}
 	return entries
 }

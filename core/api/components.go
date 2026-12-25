@@ -438,6 +438,18 @@ func (s *Server) configureAgent(ctx context.Context, id string, cfg json.RawMess
 	return s.agentView(ctx, id)
 }
 
+// refusedHere refuses a component this server's processor has no build of
+// (D378), before anything is stored: it would only fail when it starts.
+func refusedHere(id string, cfg json.RawMessage) error {
+	var settings map[string]any
+	_ = json.Unmarshal(cfg, &settings) // invalid settings are for the component's own check to refuse
+	why := doctorProbe().Host("").Refuse(id, settings)
+	if why == "" {
+		return nil
+	}
+	return problem(http.StatusUnprocessableEntity, "not_on_this_machine", id+" does not work on this server", why)
+}
+
 // createOnAgent creates a host-side component (c/gvisor, v/nfs…) under the root agent: in the unprivileged server it
 // couldn't reach containerd or mount anything.
 func (s *Server) createOnAgent(ctx context.Context, ac agentComponents, componentID string, cfg json.RawMessage) (ComponentView, error) {
@@ -725,6 +737,9 @@ func (s *Server) registerComponents() {
 			}
 			if err := checkComponentIcon(in.Body.Icon); err != nil {
 				return nil, s.fail(err)
+			}
+			if why := refusedHere(in.Body.Component, in.Body.Config); why != nil {
+				return nil, why
 			}
 			if ac, ok := s.agent.(agentComponents); ok && slices.Contains(agent.HostSide, in.Body.Component) {
 				v, err := s.createOnAgent(ctx, ac, in.Body.Component, in.Body.Config)

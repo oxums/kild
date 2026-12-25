@@ -149,6 +149,8 @@ func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.H
 		switch {
 		case !slices.Contains(defs, p.component):
 			cp.Available, cp.Reason = false, "This build of Kild doesn't include "+p.component+"."
+		case h.Missing(p.component) != "": // no build for this processor (D378)
+			cp.Available, cp.Reason = false, h.Missing(p.component)
 		case p.linux && h.OS != "linux":
 			cp.Available, cp.Reason = false, "Needs Linux (this host runs "+h.OS+"). For development, kild dev starts fake components instead."
 		case p.linux && !h.CgroupV2:
@@ -177,8 +179,16 @@ func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.H
 
 	out := make([]ComponentProposal, 0, len(proposals)+len(extras)+len(others))
 	for _, p := range proposals {
+		// A default this processor has no build of (D378) gives way to the first extra that works as it is.
+		others := byKind[p.kind]
+		if h.Missing(p.component) != "" {
+			if i := slices.IndexFunc(others, func(x proposalSpec) bool { return x.needs == "" && !x.tailscale && h.Missing(x.component) == "" }); i >= 0 {
+				rest := slices.Delete(slices.Clone(others), i, i+1)
+				p, others = others[i], append(rest, p)
+			}
+		}
 		out = append(out, propose(p, true))
-		for _, x := range byKind[p.kind] {
+		for _, x := range others {
 			out = append(out, propose(x, false))
 		}
 	}

@@ -172,7 +172,7 @@ type TokenDevice struct {
 	Client   string `json:"client" doc:"The client's name, e.g. kild CLI."`
 	Hostname string `json:"hostname"`
 	OS       string `json:"os" doc:"GOOS: linux, windows, darwin."`
-	Arch     string `json:"arch" doc:"GOARCH: amd64, arm64."`
+	Arch     string `json:"arch" doc:"GOARCH: amd64, arm64, riscv64."`
 	Version  string `json:"version" doc:"The client's version."`
 	IP       string `json:"ip" doc:"The address that started the sign-in."`
 	Origin   string `json:"origin,omitempty" doc:"Of a peer: the address of the Kild whose Instances page uses the token."`

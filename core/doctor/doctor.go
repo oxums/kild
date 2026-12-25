@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/helpers"
 	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/tailscale"
 
@@ -88,6 +89,7 @@ type Check struct {
 	Fix    string `json:"fix,omitempty" doc:"How to fix it, as prose; may name a setting. The runnable part is in command."`
 	// Command is never prose: the UI's and CLI's copy actions copy only this.
 	Command string `json:"command,omitempty" doc:"The exact shell command that fixes it, nothing else; copy buttons copy only this."`
+	Parts   []Part `json:"parts,omitempty" doc:"host.parts, on processors Kild's parts are not all built for: each one, and what to use instead of the missing ones."`
 	// Offer is set where the check is made, never guessed from Command, and
 	// never sent: only this machine's own report may run its commands (D149).
 	Offer Offer `json:"-"`
@@ -127,7 +129,8 @@ type Host struct {
 	Firewall     []string `json:"firewall,omitempty" doc:"Firewall tools found: ufw, firewalld, nft, iptables."`
 	PublicIP     string   `json:"publicIp,omitempty"`
 
-	init initsys.Kind // not sent: the host.systemd check says which one it is
+	init  initsys.Kind // not sent: the host.systemd check says which one it is
+	parts []Part       // not sent: the host.parts check has them
 }
 
 // Report is the result of a run.
@@ -208,12 +211,14 @@ type Probe struct {
 	User    string // the user Kild runs as (subordinate ID check); empty: skip
 	// Lstat reports a path's mode and owner without following a symlink; nil: skip host.agent_state.
 	Lstat func(path string) (mode fs.FileMode, uid int, err error)
+	// Helper reports whether core/helpers has a build of a program for this machine.
+	Helper func(name string) bool
 }
 
 // Default probes this machine.
 func Default() *Probe {
 	return &Probe{FS: os.DirFS("/"), GOOS: runtime.GOOS, GOARCH: runtime.GOARCH, NumCPU: runtime.NumCPU(),
-		DiskUsage: diskUsage, Listen: netx.Listen, LookPath: exec.LookPath, HTTPGet: httpGet, LookupHost: net.DefaultResolver.LookupHost, Command: runCommand, User: currentUser(), Lstat: lstatOwner}
+		DiskUsage: diskUsage, Listen: netx.Listen, LookPath: exec.LookPath, HTTPGet: httpGet, LookupHost: net.DefaultResolver.LookupHost, Command: runCommand, User: currentUser(), Lstat: lstatOwner, Helper: helpers.Default().Supports}
 }
 
 func httpGet(ctx context.Context, url string) (string, error) {
@@ -275,11 +280,11 @@ func (p *Probe) exists(name string) bool {
 
 // Host gathers the facts (no network).
 func (p *Probe) Host(dataDir string) Host {
-	h := Host{OS: p.GOOS, Arch: p.GOARCH, CPUs: p.NumCPU, DataDir: dataDir}
+	h := Host{OS: p.GOOS, Arch: p.GOARCH, CPUs: p.NumCPU, DataDir: dataDir, parts: p.Parts()}
 	h.Distro = osRelease(p.read("etc/os-release"))
 	h.Kernel = p.read("proc/sys/kernel/osrelease")
 	for line := range strings.SplitSeq(p.read("proc/cpuinfo"), "\n") {
-		if k, v, ok := strings.Cut(line, ":"); ok && strings.TrimSpace(k) == "model name" {
+		if k, v, ok := strings.Cut(line, ":"); ok && (strings.TrimSpace(k) == "model name" || strings.TrimSpace(k) == "uarch") { // riscv64 names only the core
 			h.CPUModel = strings.TrimSpace(v)
 			break
 		}
@@ -402,7 +407,9 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 		add(Check{ID: "host.arch", Title: "Architecture", Status: OK, Value: h.Arch})
 	case "riscv64":
 		add(Check{ID: "host.arch", Title: "Architecture", Status: Warn, Value: h.Arch,
-			Detail: "riscv64 hosts are experimental: some helper binaries (BuildKit, Caddy) may not be published for it.", Fix: "Use an x86-64 or arm64 host for production."})
+			Detail: "Kild on riscv64 is experimental: it is built and tested under emulation, not on a real machine, and some parts have no build for it (see What works on this machine).",
+			Fix:    "Use an x86-64 or arm64 host for production. If you run it on a board, tell us how it went: https://github.com/oxums/kild/issues."})
+		add(partsCheck(h.parts))
 	default:
 		add(Check{ID: "host.arch", Title: "Architecture", Status: Fail, Value: h.Arch,
 			Detail: "Kild supports 64-bit x86-64 and arm64 hosts.", Fix: "Use an x86-64 or arm64 host."})
@@ -460,9 +467,11 @@ func (p *Probe) hostChecks(h Host, l Limits) []Check {
 			Detail: "The container runtime needs the unified cgroup hierarchy for limits and metrics.",
 			Fix:    cgroupFix, Command: cgroupCmd})
 	}
-	if h.KVM {
+	switch {
+	case len(h.parts) > 0: // no microVM runtime for this processor, with or without KVM: host.parts says so
+	case h.KVM:
 		add(Check{ID: "host.kvm", Title: "KVM", Status: OK, Value: "available", Detail: "MicroVM runtimes (Firecracker) can run here."})
-	} else {
+	default:
 		add(Check{ID: "host.kvm", Title: "KVM", Status: Warn, Value: "not available",
 			Detail:  "No /dev/kvm: microVM runtimes are disabled; containers work as usual.",
 			Fix:     "Only needed for microVMs: enable nested virtualisation on the VM, or use a bare-metal host. Where the CPU supports it, the command loads the KVM module.",

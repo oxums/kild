@@ -193,6 +193,10 @@ Sandboxes on microVMs start from a saved machine, and builds can run in a microV
 
 Look at **Settings › Nodes** first, then run `kild nodes where` in the project's directory: it names the reason for each replica and volume. The [Nodes guide](/guides/nodes/#troubleshooting) lists every message, with its cause and its fix.
 
+### Kubernetes: the cluster refuses Kild, or a service there does not start
+
+Open the component in **Settings › Components** and press **Test connection**: it names what is wrong, with the command that fixes it. The [Kubernetes guide](/guides/kubernetes/#troubleshooting) lists every message.
+
 ### "The data of volume … is not mounted" (ZFS)
 
 **What:** a service with a volume on `v/zfs` does not start or move, usually after the machine restarted. **Why:** the volume's dataset is not mounted, so its folder is empty. Kild tries to mount it, and stops there if that fails, because the service would start without its data and write new files beside it. Your data is still in the dataset. **Fix:**

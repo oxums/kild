@@ -143,7 +143,7 @@ Built as D365. A whole cluster is one target. Mapping:
 | Volumes | PersistentVolumeClaim from an admin-chosen StorageClass |
 | Private network | Default-deny NetworkPolicy allowing same-namespace traffic |
 
-Objects are written with server-side apply under one field manager, so edits made with kubectl show up as drift in Test connection and the log, and are put back only with `onDrift: overwrite`. Status comes back through informers with a resync. Networking uses the `foreign` attachment (see [06-networking.md](06-networking.md)). It is a component of its own Go module, installed as a package, so client-go is not in `kild`. What it cannot do, and how to connect a cluster, is in the guide [Kubernetes](../site/src/content/docs/guides/kubernetes.mdx).
+Objects are written with server-side apply under one field manager, so edits made with kubectl show up as drift in Test connection and the log, and are put back only with `onDrift: overwrite`. A field that somebody takes out has no owner any more, and the API would let the next apply set it again without a conflict; so an environment's network policy and its Service carry a hash of what Kild applied (`kild.dev/spec-hash`), and a field that is missing is drift too. Status comes back through informers with a resync. Networking uses the `foreign` attachment (see [06-networking.md](06-networking.md)). It is a component of its own Go module, installed as a package, so client-go is not in `kild`. What it cannot do, and how to connect a cluster, is in the guide [Kubernetes](../site/src/content/docs/guides/kubernetes.mdx).
 
 ### `c/docker` (optional, P2; Docker and Podman, D49)
 

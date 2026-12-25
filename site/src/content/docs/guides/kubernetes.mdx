@@ -28,7 +28,7 @@ This part is new. Its tests are made for small test clusters (kind) with Kuberne
 
 ### 1. Install the two packages
 
-Kubernetes support is not in the `kild` program, because it would make it a lot larger for everybody. It comes as two packages: `c-kubernetes` runs the services, `v-csi` makes their volumes. Kild has no public list of components yet, so you install them from files. Download both from the [releases of Kild](https://github.com/oxums/kild/releases) (look for `kubernetes-v…`) or [build them](#build-the-packages-yourself), then:
+Kubernetes support is not in the `kild` program, because it would make it a lot larger for everybody. It comes as two packages: `c-kubernetes` runs the services, `v-csi` makes their volumes. Kild has no [public list of components](/guides/component-index/) yet, so you install them from files. Download both from the [releases of Kild](https://github.com/oxums/kild/releases) (look for `kubernetes-v…`) or [build them](#build-the-packages-yourself), then:
 
 ```sh
 kild components packages add c-kubernetes-0.1.0.kpkg
@@ -133,8 +133,19 @@ Each replica is a Job and not a Deployment, because Kild decides itself when a s
 - **Who may write.** A service does not run as root there, so the cluster gives every volume to one group (**Volume group**) and puts the service in it. Storage that keeps no groups, like some NFS servers, has to let everybody write.
 - **Where the files are.** They are in the folder `data` of the volume, so that a service does not find the `lost+found` of the disk.
 - **One node dies.** A service with a volume does not start elsewhere until the cluster is sure that the old one has ended. If the machine is really off: `kubectl delete node <name>`.
+- **Deleting.** When you delete a volume, its service or its environment in Kild, the claim stays in the cluster with its data, and its storage goes on costing what it costs. To delete one for good, see [Volumes nobody needs any more](#volumes-nobody-needs-any-more).
 
-**Postgres** wants a data folder that belongs to it alone. Set `PGDATA` to a folder inside the mount path, for example `/var/lib/postgresql/data/pgdata`, and **Run as user** to `999` (`70` for the alpine image).
+**Databases** need **Run as user** (**Settings › Deploy**), because their images start as root: `999` for the official ones of Postgres, MySQL, MariaDB, MongoDB, Redis and Valkey, and `70` for Postgres on Alpine. Postgres also wants a data folder that belongs to it alone. One that you added in Kild as a database has it. For your own, set `PGDATA` to a folder inside the mount path, for example `/var/lib/postgresql/data/pgdata`.
+
+### Volumes nobody needs any more
+
+```sh
+kubectl get pvc -A -l app.kubernetes.io/managed-by=kild
+kubectl -n <namespace> describe pvc <name>
+kubectl -n <namespace> delete pvc <name>
+```
+
+The first command lists the volumes of Kild. The second says under **Used By** whether something runs with one; a service that sleeps or is stopped does not show there, so look in Kild too. The third deletes it with its data, and nobody can bring that back. If its storage class has `reclaimPolicy: Retain`, the disk stays even then: `kubectl get pv` lists it.
 
 ## Images
 
@@ -175,12 +186,38 @@ What a cluster cannot do, and what Kild says before you deploy:
 - **Browsing files** (**Files** tab, SFTP). Use the shell.
 - **Outgoing traffic rules** of a project. Kild refuses to deploy there, because the rule would not hold.
 - **Sleep when idle** and **network speed limits**: they do nothing.
-- **Public UDP ports.** Domains and public TCP ports work: Kild's router carries them through the cluster's API. For a lot of traffic, give the service an Ingress or a LoadBalancer in the cluster itself.
+- **A highly available Postgres.** Kild refuses to make [a group](/guides/postgres-high-availability/) of a database that runs there. Operators like CloudNativePG do that inside a cluster.
+- **Public UDP ports.** Domains and public TCP ports work: Kild's router carries them through the cluster's API. For UDP, and for a lot of traffic, [go around Kild](#traffic-that-goes-around-kild).
 - **GPUs**, more than one container in a service, privileged containers, and paths of the node.
+
+### Traffic that goes around Kild
+
+What visitors send through Kild passes the cluster's API. That is fine for most sites and APIs, and slow for video or large downloads. To open a service in the cluster itself, make a Service or an Ingress for it there. Kild's network policy lets in only the same environment, so it needs a policy of its own too. `kubectl get pods -A --show-labels -l app.kubernetes.io/managed-by=kild` shows the namespace, and the service as `kild.dev/resource`:
+
+```sh
+kubectl apply -f - <<'PUBLIC'
+apiVersion: v1
+kind: Service
+metadata: {name: web-public, namespace: kild-env-abc}
+spec:
+  type: LoadBalancer
+  selector: {kild.dev/resource: res-web}
+  ports: [{port: 80, targetPort: 3000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: web-public, namespace: kild-env-abc}
+spec:
+  podSelector: {matchLabels: {kild.dev/resource: res-web}}
+  ingress: [{ports: [{port: 3000}]}]
+PUBLIC
+```
+
+For UDP, add `protocol: UDP` to both ports. Kild leaves such objects alone, and keeps a namespace that has them. This traffic has no domain, no certificate and no numbers in Kild.
 
 ## When somebody changes something in the cluster
 
-Kild notes in the cluster which fields it has set (server-side apply). If somebody changes one of them with `kubectl` or another tool, Kild does not fight over it. **Test connection** lists it under **Changes outside Kild**, and Kild's log says it.
+Kild notes in the cluster which fields it has set (server-side apply). If somebody changes one of them with `kubectl` or another tool, or takes it out, Kild does not fight over it. **Test connection** lists it under **Changes outside Kild**, for example `by kubectl-edit: .spec.ingress` or `removed: .spec.ingress`, and Kild's log says it.
 
 - To keep the change, do nothing.
 - To put Kild's value back in what belongs to one service, deploy the service again.
@@ -212,11 +249,11 @@ If you change **Namespace prefix**, press **Test connection** and apply the role
 
 ## Settings
 
-The ones you may want are in the form of the component. The full lists are in the package. On Kild's side there are three:
+Those of the two components are in their forms, the ones you rarely need under **Advanced**. On Kild's side there are three:
 
 | Setting | Default | What it does |
 |---|---|---|
-| `deploy.cluster.forward_bind` | `127.0.0.1` | Where Kild listens for traffic it carries into a cluster. Leave it, unless your router runs on another machine |
+| `deploy.cluster.forward_bind` | `127.0.0.1` | The address on which Kild listens for traffic it carries into a cluster. Leave it: Kild's router is on the same machine, also when [nodes serve public traffic](/guides/nodes/#public-traffic-on-a-node). On any other address, whoever reaches it reaches your services there without a login, databases too |
 | `deploy.cluster.connect_timeout` | 10 seconds | How long Kild waits for a connection to a service there |
 | `deploy.cluster.forward_idle` | 10 minutes | When an unused listener closes |
 
@@ -226,9 +263,13 @@ The ones you may want are in the form of the component. The full lists are in th
 
 1. Set **Container backend** of every service there to another one, and deploy. For those with volumes, make a backup first.
 
-2. Delete both components in **Settings › Components**. Kild removes a namespace it made an hour after it became empty (**Remove an empty namespace after**), so wait for that first. It keeps one in which it finds something that is not its own. Or remove what is left yourself: `kubectl get namespaces -l app.kubernetes.io/managed-by=kild`.
+2. Delete the [volumes nobody needs any more](#volumes-nobody-needs-any-more). A namespace with a volume in it stays.
 
-3. Remove the account and the roles:
+3. Wait an hour (**Remove an empty namespace after**). By then Kild has removed the namespaces it made and that are empty. It keeps one in which it finds something that is not its own. This lists what is left: `kubectl get namespaces -l app.kubernetes.io/managed-by=kild`.
+
+4. Delete both components in **Settings › Components**.
+
+5. Remove the account and the roles:
 
    If another Kild uses this cluster, leave the roles.
 
@@ -257,23 +298,32 @@ The two files are in `plugins/container/kubernetes/dist`. They are not signed, s
 
 | You see | Why | Fix |
 |---|---|---|
-| **gets its token by running a program** | Kubeconfigs of EKS, GKE and AKS do that | [Make an account for Kild](#2-make-an-account-for-kild-in-the-cluster) |
+| **no kubeconfig is set** | The field is empty, and Kild does not run in the cluster itself | [Make an account for Kild](#2-make-an-account-for-kild-in-the-cluster) and paste its kubeconfig |
+| **gets its token by running a program**, **gets its token from an auth provider** | Kubeconfigs of EKS, GKE and AKS do that | The same |
 | **points to a file** | It names a file instead of having the content | `kubectl config view --raw --minify --flatten` |
 | **turns certificate checks off** | `insecure-skip-tls-verify` is in it | Replace that line with `certificate-authority-data`: the commands above get it |
 | **has no context** | **Context** names one that is not in it | Choose one of those the message lists, or leave it empty |
 | **has no token and no certificate** | The account has no login in it | Paste the output with `--raw`, without which `kubectl` hides them |
-| **is not a kubeconfig** | Something is missing at the start or the end | Copy the whole output again |
+| **is not a kubeconfig**, **names a cluster or a user the kubeconfig does not have**, **do not belong together**, **holds no certificate** | A part of it is missing or was cut | Copy the whole output again |
+| **KiB is the most Kild reads** | It has many clusters in it | The command above prints one, because of `--minify` |
+| **is not an address like**, **must be an https:// address** | The cluster's address in it is wrong, has a user name in it, or is not encrypted | Put the `https://` address of the cluster's API after `server:` |
+| **proxy-url must be** | The proxy in it has another kind of address | Use one that starts with `http://`, `https://` or `socks5://` |
 
 ### The cluster refuses Kild
 
 | You see | Why | Fix |
 |---|---|---|
 | **may not: …** in **Rights** | Kild's role is missing, or is of an older version | Run the command that **Test connection** shows, as an administrator |
-| **Kild may not do this in the cluster** | A right is missing | The same |
+| **Kild may not do this in the cluster**, **Kild has no rights in the namespace** | A right is missing | The same |
+| **is an administrator of the whole cluster** | The kubeconfig is a person's | It works. With [an account of its own](#2-make-an-account-for-kild-in-the-cluster), a stolen one does much less harm |
 | **no longer accepts Kild's credentials** | The token ended, or the account was removed | Make a new token (step 2) and paste the new kubeconfig. Services keep running |
 | **Kild may not take the pod security standard off a namespace** | Somebody removed the label `pod-security.kubernetes.io/enforce` | Put it back: `kubectl label namespace <name> pod-security.kubernetes.io/enforce=restricted` |
 | **Kild may only touch namespaces …** | The prefix was changed after the role was made | **Test connection**, then apply the role again |
-| **does not answer** | Network, firewall, or the cluster is down | The message has a `curl` command: run it on Kild's server |
+| **does not answer** | Network, firewall, or the cluster is down. **nothing came back in time** is mostly a firewall | The message has a `curl` command: run it on Kild's server |
+| **could not list what runs in …** | The cluster answers, but not this: a right is missing in that namespace, or its API is very slow | **Test connection**. If no right is missing, raise **Request timeout** |
+| **did not list its nodes in time** | The API is overloaded, or the way to it is slow | Try again, or raise **Request timeout** |
+| **No node of the cluster can take a service**, **the cluster shows no node a service could run on** | None is ready, or none runs Linux on amd64 or arm64 | `kubectl get nodes -o wide` |
+| **Namespaces out of order** | Kild cannot look after a namespace. The text after its name says why | Search for that text here |
 
 ### A service cannot be moved there
 
@@ -289,16 +339,42 @@ The two files are in `plugins/container/kubernetes/dist`. They are not signed, s
 | You see | Why | Fix |
 |---|---|---|
 | **this image runs as root** | The cluster allows no root | Set **Run as user** to a number that is not 0, for example `1000`. If the image cannot run without root, set **Pod security** to `baseline` |
-| **only believes a number** | The image names its user | The message has a command that prints the number |
-| **the image is built for …, and the cluster's nodes are …** | Wrong processor | Build the image for the nodes' processor |
+| **only believes a number**, **takes a user only as a number** | The image, or **Run as user**, has a name instead | The message has a command that prints the number |
+| **could not ask the registry which user this image runs as** | Only a warning. The registry did not answer, or wants a login | If the service then does not start, set **Run as user**. For a private image, add **Registry logins** |
+| **the image is built for …, and the cluster's nodes are …**, **no node of the cluster is …** | Wrong processor | Build the image for the nodes' processor |
 | **this image is in Kild's own registry** | The nodes cannot fetch what Kild builds | [Give the registry an address](#images) |
-| **Could not pull the image** | The registry refused, or the nodes do not reach it | The end of the message says which. For a private image, add **Registry logins** |
+| **Could not pull the image**, **The image cannot be used** | The registry refused, the nodes do not reach it, or the name is wrong | The end of the message says which. For a private image, add **Registry logins** |
+| **Could not start** | The node could not start the process. The text after it is the node's own | Check the start command, and that the image has that program |
 | **No node can take it yet** | No node has that much free memory or CPU, or none fits | Lower the limits of the service, lower **Memory set aside**, or add a node |
-| **the cluster refused it: …** | A policy or webhook of the cluster said no. The text after it is its own | Change what it names, or ask who runs the cluster |
-| **has no claim in the namespace** | The two components use another cluster or prefix | Give both the same kubeconfig and **Namespace prefix** |
-| **the old pod of this workload does not end** | Its node is silent, and a second pod would write the same volume | `kubectl get nodes`. If the machine is really off: `kubectl delete node <name>` |
-| **another pod still has the volume** | The version before has not ended, so a second one would write the same files | Wait a minute and deploy again. If it stays, run the command in the message |
+| **the cluster refused it: …**, **The cluster refused the pod** | A policy or webhook of the cluster said no. The text after it is its own | Change what it names, or ask who runs the cluster |
+| **is just being removed** | The environment's namespace is on its way out | Deploy again in a minute. If it stays, `kubectl describe namespace <name>` says what holds it |
+| **comes and goes** | Something in the cluster deletes the namespace as soon as Kild makes it | `kubectl get events -n <name>`. Look for a tool that removes what nobody declared |
+| **that this Kild did not make** | Another Kild or a person made a Job with this name | The message has the command that removes it |
+| **does not let go of the old Job** | Something holds it back while it is deleted (a finalizer) | The message has the command that shows what |
 | **are … KiB together** | Variables and mounted files are over 1 MB | Put large files into the image or a volume |
+| **hands out no GPUs of a cluster**, **containers inside a service are not possible** | A cluster cannot do this with Kild yet | Keep the service on Kild's own machines |
+
+### Volumes and snapshots
+
+| You see | Why | Fix |
+|---|---|---|
+| **has no claim in the namespace** | The service still has the volume driver of Kild's own machines, or the two components use another cluster or prefix | Where you set `deploy.instance.c`, set `deploy.instance.v` too. Or choose the backend in the service's **Settings › Deploy**, which brings its driver along. Give both components the same kubeconfig and **Namespace prefix** |
+| **still has the volume and may write it** | The version before has not ended, so a second one would write the same files | Wait a minute and deploy again. If it stays: `kubectl get nodes`. If the machine is really off: `kubectl delete node <name>` |
+| **is not leased to this workload any more** | Another deployment took the volume over meanwhile | Deploy again |
+| **is attached to workload** | A service or a restore still uses the volume | Stop that first |
+| **has no storage class**, **has no default storage class** | Nothing in the cluster makes volumes, or Kild does not know which one to ask | `kubectl get storageclass`, and set **Storage class** to one of them. If there is none: [local-path-provisioner](https://github.com/rancher/local-path-provisioner) is a small one |
+| **has no storage yet** | The volume is made when a service first starts with it | Deploy a service with it first |
+| **does not let volumes grow** | The storage class forbids it | The message has the command to allow it, if the driver can |
+| **volumes only grow** | A volume cannot be made smaller | Make a smaller one and copy the data |
+| **size groups need volumes on Kild's own machines** | In a cluster, volumes cannot share one size | Give each volume a size of its own |
+| **volumes requested; a workload can mount** | The service has more than **Volumes per service** allows | Raise that, and `limits.service.volumes` |
+| **already that is not this volume's** | Somebody made a claim with this name, or one is still being removed | Try again in a minute. If it stays, the message has the command that shows it |
+| **lost the annotation** | Somebody took off the claim what Kild notes there. The data is untouched | Put the annotation `kild.dev/volume` back, if a backup of the cluster's objects has it. Else restore a backup of the volume in Kild |
+| **has no claim in the cluster any more** | The cluster refused a larger claim, and then the old one too. No service had written to it yet | If the volume came from a backup or a snapshot, restore that again. Else deploy |
+| **no snapshot class is set** | Snapshots are off | Set **Snapshot class** (`kubectl get volumesnapshotclass`) |
+| **has no snapshot class**, **is for volumes of** | **Snapshot class** names one that is not there, or one of another storage driver | Choose one with the driver of your storage class: `kubectl get volumesnapshotclass,storageclass` |
+| **could not take the snapshot** | The storage said no, or took longer than **Wait for the storage** | The end of the message says which |
+| **only inside one environment** | A snapshot cannot leave its namespace | Use a backup |
 
 ### It runs, but something does not work
 
@@ -308,9 +384,12 @@ The two files are in `plugins/container/kubernetes/dist`. They are not signed, s
 | `permission denied` in a volume, after a restore | The files belong to the user that restored them | Set **Run as user** on the service, and restore again |
 | `permission denied` in a volume | The storage keeps no groups | Set **Volume group** to the group that may write there, or let everybody write on the storage's side |
 | Postgres: **data directory has invalid permissions** | The mount path itself is its data folder | Set `PGDATA` to a folder inside it, as in [Volumes](#volumes) |
-| **does not let volumes grow** | The storage class forbids it | The message has the command to allow it, if the driver can |
-| **has no storage yet** | The volume is made when a service first starts with it | Deploy a service with it first |
 | No CPU and memory | No metrics server, and no shell in the image | Install [metrics-server](https://github.com/kubernetes-sigs/metrics-server) |
-| **Its Secret was removed** | Somebody deleted it in the cluster | Deploy the service again |
+| **The cluster is moving it**, **The cluster is about to move it** | Its node is being emptied, was short of memory or disk, or stopped answering, or something more important needed its place. The message says which | Nothing: the cluster starts it on another node |
+| **stopped answering, and it may still write its volume** | Its node is silent, and a second copy would write the same files | `kubectl get nodes`. If the machine is really off: `kubectl delete node <name>` |
+| **Its pod was removed from the cluster, not by Kild** | A person or a tool deleted it. Kild starts it again, as its restart policy says | The message has the command that shows who |
+| **Its Secret was removed**, **the variables and files of this workload are gone** | Somebody deleted it in the cluster | Deploy the service again |
+| **was changed outside Kild** | Somebody changed or took out what Kild had set | [What you can do](#when-somebody-changes-something-in-the-cluster) |
+| **listen on … (deploy.cluster.forward_bind)** | Kild's server does not have that address | `kild config reset deploy.cluster.forward_bind` |
 
 Nothing here fits? `kubectl -n <namespace> describe pod <pod>` shows what the cluster says, and `kubectl -n <namespace> get events` what happened before.

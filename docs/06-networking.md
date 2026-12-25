@@ -163,7 +163,7 @@ Policy lives in the core; components provide paths out.
 
 - **Core policy**: default-deny to metadata addresses, private ranges, link-local and the host's own addresses. Optional allow-lists per project by domain (through Kild's resolver) and by address range. Per-project counters and bandwidth limits.
 - **Contract**: an egress component receives a project network and returns attachments. An `l3` attachment is a next hop (a device or tunnel and a routing table). An `l7` attachment is a proxy endpoint plus the proxy environment variables to inject. Components declare which they support, plus `stable_ip`, `private_dest`, `exit_node`, `ipv6`.
-- **Mechanism**: traffic leaving an environment is marked; a routing rule sends marked traffic to the component's table. This works for every backend whose interfaces end in the host namespace, which is all of them except Kubernetes. On Kubernetes the backend maps an `l3` attachment to the cluster's own mechanism, or uses `l7`.
+- **Mechanism**: traffic leaving an environment is marked; a routing rule sends marked traffic to the component's table. This works for every backend whose interfaces end in the host namespace, which is all of them except Kubernetes. In a cluster nobody would enforce it, so Kild refuses to deploy a service there while its project limits or redirects outgoing traffic (D365).
 
 | Component | What it does | Phase |
 |---|---|---|

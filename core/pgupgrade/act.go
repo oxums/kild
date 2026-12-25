@@ -37,21 +37,23 @@ type Request struct {
 	Method                    string // "": Kild chooses
 	Confirm                   string // run, revert, keep: the database's name
 	SaveFirst                 bool   // revert: back up what the new version holds first
+	Skip                      bool   // run: without a rehearsal
 	By                        string
 	OnTx                      func(tx store.Tx) error // the API's audit entry
 }
 
 // Plan is what an upgrade would do, before anything is copied.
 type Plan struct {
-	Image     string    `json:"image"`
-	FromMajor int       `json:"fromMajor"`
-	ToMajor   int       `json:"toMajor" doc:"0: the image's tag does not say; the rehearsal finds out."`
-	Method    string    `json:"method" enum:"dump,pg_upgrade"`
-	Why       string    `json:"why" doc:"Why this method."`
-	SizeBytes int64     `json:"sizeBytes"`
-	NeedBytes int64     `json:"needBytes" doc:"What it takes on the disk while it works, next to the database."`
-	FreeBytes int64     `json:"freeBytes" doc:"0: unknown."`
-	Findings  []Finding `json:"findings" nullable:"false" doc:"What the running database says. The new image is only looked at in the rehearsal."`
+	Image       string    `json:"image"`
+	FromMajor   int       `json:"fromMajor"`
+	ToMajor     int       `json:"toMajor" doc:"0: the image's tag does not say; the rehearsal finds out."`
+	Method      string    `json:"method" enum:"dump,pg_upgrade"`
+	Why         string    `json:"why" doc:"Why this method."`
+	SizeBytes   int64     `json:"sizeBytes"`
+	SkipLimitMs int64     `json:"skipLimitMs" doc:"With run and skipRehearsal: after this long with writes stopped, the old version starts again."`
+	NeedBytes   int64     `json:"needBytes" doc:"What it takes on the disk while it works, next to the database."`
+	FreeBytes   int64     `json:"freeBytes" doc:"0: unknown."`
+	Findings    []Finding `json:"findings" nullable:"false" doc:"What the running database says. The new image is only looked at in the rehearsal."`
 }
 
 // A tag is the version (17.2-alpine), or names it after "pg" (0.8.0-pg17, 2.19.0-pg17).
@@ -161,6 +163,7 @@ func (m *Manager) Plan(ctx context.Context, q Request) (*Plan, error) {
 	r := j.room(ctx, l)
 	p.Method, p.Why, _ = pickMethod(q.Method, l, nil, r.Used, int64(setDumpMax.Get(m.Config, j.set)))
 	p.SizeBytes, p.FreeBytes, p.NeedBytes = r.Used, r.Free, need(p.Method, r.Used, l.TextIndexes)
+	p.SkipLimitMs = stopLimit(m.Config, j.set, &work{Unrehearsed: true}).Milliseconds()
 	p.Findings = judge(l, nil, r, p.FromMajor, p.ToMajor, p.NeedBytes, nil)
 	return p, nil
 }
@@ -315,11 +318,15 @@ func (m *Manager) startRun(ctx context.Context, q Request) (*store.Restore, erro
 		return nil, err
 	}
 	img := strings.TrimSpace(q.Image)
-	if r == nil || img != "" && img != w.ToImage || q.Method != "" && q.Method != w.Method || w.DeploymentID != l.DeploymentID && w.FromImage != l.Image {
+	c, _ := m.Backups.Chain(ctx, l.ProjectID, l.EnvironmentID)
+	other := r == nil || img != "" && img != w.ToImage || q.Method != "" && q.Method != w.Method || w.DeploymentID != l.DeploymentID && w.FromImage != l.Image
+	if q.Skip && (other || time.Since(r.UpdatedAt) > setStale.Get(m.Config, c)) { // a rehearsal that fits is worth more: then it is a run like any other
+		return m.unrehearsed(ctx, q, l, c)
+	}
+	if other {
 		return nil, backup.NewProblem("not_rehearsed", "Rehearse this upgrade first", "An upgrade stops the database, and only a rehearsal on a copy knows for how long and whether it works. There is none of "+cmp.Or(img, "a new version")+" for what runs now.",
 			"Rehearse it: kild db upgrade "+l.Name+" --image "+cmp.Or(img, "postgres:<version>")+".", store.ErrConflict)
 	}
-	c, _ := m.Backups.Chain(ctx, l.ProjectID, l.EnvironmentID)
 	if d := setStale.Get(m.Config, c); time.Since(r.UpdatedAt) > d {
 		return nil, backup.NewProblem("rehearsal_stale", "The rehearsal is too old", "It is from "+r.UpdatedAt.Format("2 January 15:04 MST")+", and the database may have changed a lot since.", "Rehearse again. How old one may be is pgupgrade.rehearsal.max_age.", store.ErrConflict)
 	}
@@ -329,6 +336,37 @@ func (m *Manager) startRun(ctx context.Context, q Request) (*store.Restore, erro
 	n := m.fresh(l, ModeRun, w.ToImage, w.Method)
 	n.From, n.To, n.Method, n.EstimateMs, n.EstimateMaxMs, n.Of = w.From, w.To, w.Method, w.EstimateMs, w.EstimateMaxMs, ""
 	return m.create(ctx, q, l, n)
+}
+
+// unrehearsed starts an upgrade that nobody tried on a copy: the check runs, and the rest is found out
+// while the database is stopped.
+func (m *Manager) unrehearsed(ctx context.Context, q Request, l *backup.Live, c config.Chain) (*store.Restore, error) {
+	p, err := m.Plan(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	if f := blocked(p.Findings); f != nil {
+		return nil, backup.NewProblem(f.Code, f.What, f.Why+cond(len(f.Items) > 0, " ("+strings.Join(f.Items, ", ")+")", ""), f.Fix, nil)
+	}
+	n := m.fresh(l, ModeRun, p.Image, q.Method)
+	n.From, n.To, n.Unrehearsed = p.FromMajor, p.ToMajor, true
+	if err := confirmed(q, l.Name, fmt.Sprintf("There was no rehearsal, so nobody knows how long writes to %s stop, nor whether its data loads into the new version. You find out while it is stopped. "+
+		"If it does not work, or takes longer than %s, the old version starts again with all its data.", l.Name, span(stopLimit(m.Config, c, n)))); err != nil {
+		return nil, err
+	}
+	return m.create(ctx, q, l, n)
+}
+
+// span writes a duration without the parts that are zero: 6h, not 6h0m0s.
+func span(d time.Duration) string {
+	s := d.Round(time.Second).String()
+	if strings.HasSuffix(s, "m0s") {
+		s = strings.TrimSuffix(s, "0s")
+	}
+	if strings.HasSuffix(s, "h0m") {
+		s = strings.TrimSuffix(s, "0m")
+	}
+	return s
 }
 
 // wayBack is the upgrade that can be taken back, with its old volume.

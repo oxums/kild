@@ -191,9 +191,13 @@ func (j *job) forward(ctx context.Context) (err error) {
 
 // stopLimit ends a run that keeps the database stopped for too long.
 func (j *job) stopLimit(ctx context.Context) (context.Context, context.CancelFunc) {
-	d := stopLimit(j.Config, j.set, j.w.EstimateMs)
-	return context.WithDeadlineCause(ctx, j.w.StoppedAt.Add(d), backup.NewProblem("stopped_too_long", "It took much longer than the rehearsal", "The database had been stopped for "+d.String()+".",
-		"Rehearse again for a new estimate, at a time when the machine has less to do, or raise pgupgrade.writes_stop_limit.", nil))
+	d := stopLimit(j.Config, j.set, j.w)
+	what, fix := "It took much longer than the rehearsal", "Rehearse again for a new estimate, at a time when the machine has less to do, or raise pgupgrade.writes_stop_limit."
+	if j.w.Unrehearsed {
+		what, fix = "The database stood still for too long", "Rehearse it, which measures how long it takes while the database runs. Or raise pgupgrade.writes_stop_limit."
+	}
+	return context.WithDeadlineCause(ctx, j.w.StoppedAt.Add(d), backup.NewProblem("stopped_too_long", what, "The database had been stopped for "+d.String()+".",
+		fix, nil))
 }
 
 // halt stops the database for good: lines 1 to 3.

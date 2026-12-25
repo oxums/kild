@@ -93,6 +93,16 @@ Kild does not wait for ever. When the stop takes more than three times as long a
 
 What you write between the rehearsal and the upgrade is not lost: the upgrade copies everything again. A rehearsal is valid for 7 days.
 
+### Without a rehearsal
+
+The rehearsal is the default because it answers two questions while your database runs: how long will writes stop, and does the data load into the new version? You can do without, for a test database or a small one that may stand still:
+
+- in the dashboard, **Upgrade without a rehearsal…** under the list of what was found;
+- in a terminal, `kild db upgrade db --image postgres:18 --skip-rehearsal`;
+- with the API, `{"action": "run", "image": "postgres:18", "skipRehearsal": true, "confirm": "db"}`.
+
+Kild still looks at the database first, says what you will not know, and asks for the database's name. Your data is as safe as with a rehearsal: the old volume is never written to, everything is compared before the switch, and if something fails the old version starts again. But it has stood still for nothing. With no measured time to go by, Kild waits up to `pgupgrade.timeout` (6 hours) before it gives up; set `pgupgrade.writes_stop_limit` to give up sooner.
+
 ## The two methods
 
 | | Dump and restore (`dump`) | `pg_upgrade` |
@@ -255,7 +265,7 @@ These don't stop the upgrade:
 | **Postgres** … **can't go back to** … | An older version does not read newer data | [Go back](#go-back), or [load the data by hand](#to-an-older-version) |
 | **This database has several servers** | It is a high-availability group | [Make it a single one first](#high-availability) |
 | **Guided upgrades are turned off** | The setting `pgupgrade.enabled` is off | An admin runs `kild config set pgupgrade.enabled true` |
-| **Rehearse this upgrade first** | There is no rehearsal of this image for what runs now | `kild db upgrade db --image <image>` |
+| **Rehearse this upgrade first** | There is no rehearsal of this image for what runs now | `kild db upgrade db --image <image>`, or [do without](#without-a-rehearsal) |
 | **The rehearsal is too old** | It is older than `pgupgrade.rehearsal.max_age` | Rehearse again |
 | **Type the database's name to confirm** | The upgrade stops the database | Type it, or add `--yes` in a script |
 | **This database is being upgraded already**, … **is being upgraded** | A rehearsal, an upgrade or a way back runs, and nothing else may start the database meanwhile | Wait for it, or `kild db upgrade db --stop` |
@@ -280,6 +290,7 @@ After each of these the old version runs again with all its data; after a failed
 | **The database wrote faster than it could be copied** | Postgres removed log the copy still needed | `ALTER SYSTEM SET wal_keep_size = '4GB';` (on Postgres 12: `ALTER SYSTEM SET wal_keep_segments = 256;`) then `SELECT pg_reload_conf();`. Or rehearse at a quieter time |
 | **The upgraded copy is not the same** | The comparison found a difference | The log lists each one. Drop an object you don't need and try again, or report it with the file from `kild doctor --bundle kild-diagnostics.txt` |
 | **It took much longer than the rehearsal** | The machine was busier, or the data has grown | Rehearse again at a quieter time, or raise `pgupgrade.writes_stop_limit` |
+| **The database stood still for too long** | There was no rehearsal, and writes were stopped for longer than the limit | Rehearse it: that measures the time while the database runs. Or raise `pgupgrade.writes_stop_limit` |
 | **It took too long** | It was not done within `pgupgrade.timeout` | Raise it, or use `--method pg_upgrade` |
 | **The new version did not start** | Something in its environment does not suit it: a start command, a variable, a health check that is too short | `kild logs db`, or the logs of that deployment |
 | **The database was changed meanwhile** | Something deployed, moved or edited it during the upgrade | Let that finish |
@@ -323,7 +334,7 @@ Change them in **Settings**, or with `kild config set pgupgrade.revert.window 14
 | `pgupgrade.rehearsal.max_age` | 7 days | How old a rehearsal may be when you start the upgrade |
 | `pgupgrade.analyze` | on | Collect statistics before the switch. Off: a shorter stop, but queries may be slow at first |
 | `pgupgrade.timeout` | 6 hours | How long a rehearsal, or an upgrade, may take in all |
-| `pgupgrade.writes_stop_limit` | automatic | After this long with writes stopped, the old version starts again. Automatic: three times the rehearsal, at least 10 minutes |
+| `pgupgrade.writes_stop_limit` | automatic | After this long with writes stopped, the old version starts again. Automatic: three times the rehearsal, at least 10 minutes; without a rehearsal `pgupgrade.timeout` |
 | `pgupgrade.compare.max_bytes` | 10 GiB | Tables up to this size are compared by what every row holds; of larger ones the rows are counted. 0: only count |
 | `pgupgrade.jobs` | automatic | How many tables are worked on at once. Automatic: half of the processors, at most 4 |
 | `pgupgrade.memory` | 256 MiB | Memory for the servers that work on the copy, and for each index build |

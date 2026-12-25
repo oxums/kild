@@ -187,6 +187,39 @@ func TestUpgradeRehearsalOnly(t *testing.T) {
 	r.whole(17)
 }
 
+// Without a rehearsal: only when asked for, with the word for what that costs, and the check comes before the stop.
+func TestUpgradeUnrehearsed(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, 16, "postgres:16")
+	skip := func(q *Request) { q.Skip = true }
+	_, err := r.act(ActRun, skip, image("postgres:17"))
+	var p *backup.Problem
+	if !errors.As(err, &p) || p.Code != "confirm_mismatch" || !strings.Contains(p.Why, "nobody knows how long") || !strings.Contains(p.Why, "6h,") {
+		t.Fatalf("%v", err)
+	}
+	if _, err := r.act(ActRun, skip, sure); !errors.Is(err, store.ErrInvalid) {
+		t.Fatalf("without an image: %v", err)
+	}
+	x, err := r.act(ActRun, skip, sure, image("postgres:17"))
+	must(t, err)
+	if s := r.state(); s.Phase != "running" || s.StopLimitMs != 6*3_600_000 {
+		t.Fatalf("%+v", s)
+	}
+	if x = r.finish(x.ID); x.State != store.RestoreSwapped || workOf(x).Method != MethodDump {
+		t.Fatalf("%s %+v\n%s", x.State, x.Error, r.log(x.ID))
+	}
+	r.whole(17)
+
+	// One that fits is used: the estimate and the method come from it.
+	r = newRig(t, 16, "postgres:16")
+	r.rehearsed("postgres:17")
+	x, err = r.act(ActRun, skip, sure, image("postgres:17"))
+	must(t, err)
+	if w := workOf(x); w.Unrehearsed || w.EstimateMs == 0 {
+		t.Fatalf("%+v", w)
+	}
+}
+
 func TestUpgradeDisk(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, 16, "postgres:16")

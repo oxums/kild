@@ -48,7 +48,7 @@ beforeEach(() => {
   ask.mockReset().mockResolvedValue(false);
   read.mockReset().mockImplementation(async () => current);
   send.mockReset().mockImplementation(async (_, input) => ({
-    plan: input.action === "plan" ? { image: input.image!, fromMajor: 16, toMajor: 18, method: "dump", why: "Everything is written again.", sizeBytes: 2 ** 30, needBytes: 2 ** 31, freeBytes: 0, findings: input.image!.includes("full") ? [{ code: "disk_full", level: "block", what: "There is not enough free disk space", why: "It is full.", fix: "Free some.", items: [] }] : [] } : null,
+    plan: input.action === "plan" ? { image: input.image!, fromMajor: 16, toMajor: 18, method: "dump", why: "Everything is written again.", sizeBytes: 2 ** 30, needBytes: 2 ** 31, freeBytes: 0, skipLimitMs: 21_600_000, findings: input.image!.includes("full") ? [{ code: "disk_full", level: "block", what: "There is not enough free disk space", why: "It is full.", fix: "Free some.", items: [] }] : [] } : null,
     state: current,
   }));
   setUpgradeApi({ state: read, act: send, logs: async () => {} });
@@ -109,6 +109,15 @@ describe("the upgrade sheet", () => {
     await act(async () => button("Upgrade to 18…")!.click());
     await vi.waitFor(() => expect(send).toHaveBeenCalledWith("pg", { action: "run", confirm: "shop-db" }));
     expect(ask.mock.calls[0]![0]).toMatchObject({ danger: true, typeToConfirm: "shop-db" });
+  });
+  it("skips the rehearsal only after saying what is not known then", async () => {
+    ask.mockResolvedValueOnce(false).mockResolvedValue(true);
+    await draw(state(), "Nothing in the way so far", "postgres:18");
+    await act(async () => button("Upgrade without a rehearsal…")!.click());
+    expect(ask.mock.calls[0]![0]).toMatchObject({ danger: true, typeToConfirm: "shop-db", confirmLabel: "Upgrade without a rehearsal" });
+    expect(send).not.toHaveBeenCalledWith("pg", expect.objectContaining({ action: "run" }));
+    await act(async () => button("Upgrade without a rehearsal…")!.click());
+    await vi.waitFor(() => expect(send).toHaveBeenCalledWith("pg", { action: "run", image: "postgres:18", method: undefined, skipRehearsal: true, confirm: "shop-db" }));
   });
   it("shows what the server refused with", async () => {
     await draw(state({ phase: "rehearsed", rehearsal: run({}) }), "Rehearse again");

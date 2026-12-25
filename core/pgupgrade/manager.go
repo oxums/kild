@@ -215,6 +215,7 @@ type work struct {
 
 	EstimateMs    int64 `json:"estimateMs,omitempty"`
 	EstimateMaxMs int64 `json:"estimateMaxMs,omitempty"`
+	Unrehearsed   bool  `json:"unrehearsed,omitempty"` // run: somebody chose to do without
 
 	// The volume that is not used any more, and until when it is kept.
 	Spare      string              `json:"spare,omitempty"`

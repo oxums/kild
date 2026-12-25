@@ -141,9 +141,9 @@ func (m *Manager) State(ctx context.Context, envID, resID string, writes bool) (
 		s.Run.CanRevert = true
 	}
 	if runW != nil && s.StopLimitMs == 0 {
-		s.StopLimitMs = stopLimit(m.Config, c, runW.EstimateMs).Milliseconds()
+		s.StopLimitMs = stopLimit(m.Config, c, runW).Milliseconds()
 	} else if rehW != nil && s.StopLimitMs == 0 {
-		s.StopLimitMs = stopLimit(m.Config, c, rehW.EstimateMs).Milliseconds()
+		s.StopLimitMs = stopLimit(m.Config, c, rehW).Milliseconds()
 	}
 	stopped := newest.Error != nil && newest.Error.Code == errStopped.Code
 	switch {
@@ -180,9 +180,12 @@ func reason(err error) string {
 }
 
 // stopLimit is how long an upgrade may keep the database stopped.
-func stopLimit(cfg *config.Resolver, c config.Chain, estimateMs int64) time.Duration {
+func stopLimit(cfg *config.Resolver, c config.Chain, w *work) time.Duration {
 	if d := setStopLimit.Get(cfg, c); d > 0 {
 		return d
 	}
-	return max(3*time.Duration(estimateMs)*time.Millisecond, 10*time.Minute)
+	if w.Unrehearsed { // nothing says what is long for it
+		return setTimeout.Get(cfg, c)
+	}
+	return max(3*time.Duration(w.EstimateMs)*time.Millisecond, 10*time.Minute)
 }

@@ -172,6 +172,29 @@ func TestDBUpgradeBlocked(t *testing.T) {
 	}
 }
 
+func TestDBUpgradeSkipRehearsal(t *testing.T) {
+	stopped := with(upgradeIdle, obj{"phase": "running", "run": working(upgraded, obj{"name": "check", "state": "running"})})
+	h := func(w http.ResponseWriter, a string) {
+		if a == "plan" {
+			answer(w, with(upgradePlan, obj{"skipLimitMs": 6 * 3_600_000}), upgradeIdle)
+		} else {
+			answer(w, nil, stopped)
+		}
+	}
+	f := upgradeServer(t, h, upgradeIdle)
+	_, _, err := runDBUpgrade(t, f, false, false, "db", "--image", "postgres:18", "--skip-rehearsal")
+	wantOutput(t, wantCLIError(t, err, "confirmation_required", "kild db upgrade db --image postgres:18 --skip-rehearsal --yes"), "nobody knows how long", "whether its data loads into Postgres 18", "longer than 6h", "starts again with all its data")
+	if b := f.body(t, upgradePOST); b["action"] != "run" || b["skipRehearsal"] != true || b["image"] != "postgres:18" || b["confirm"] != nil {
+		t.Errorf("%v", b)
+	}
+	f = upgradeServer(t, h, stopped, stUpgraded)
+	_, errOut, err := runDBUpgrade(t, f, false, true, "db", "--image", "postgres:18", "--skip-rehearsal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantOutput(t, errOut, "db runs Postgres 18")
+}
+
 func TestDBUpgradeRun(t *testing.T) {
 	stopped := with(stRehearsed, obj{"phase": "running", "run": working(upgraded, obj{"name": "check", "state": "done"}, obj{"name": "copy", "state": "running", "message": "Copying"})})
 	f := upgradeServer(t, func(w http.ResponseWriter, _ string) { answer(w, nil, stopped) }, stRehearsed)
@@ -357,6 +380,7 @@ func TestDBUpgradeFlags(t *testing.T) {
 		{[]string{"db", "--back", "--keep"}, "kild db upgrade db --keep"},
 		{[]string{"db", "--run", "--method", "dump"}, "--image postgres:18 --method dump"},
 		{[]string{"db", "--run", "--save-first"}, "kild db upgrade db --back --save-first"},
+		{[]string{"db", "--run", "--skip-rehearsal"}, "kild db upgrade db --image postgres:18 --skip-rehearsal"},
 		{[]string{"db", "--detach"}, "--detach"},
 		{[]string{"db", "--image", "postgres:18", "--method", "copy"}, "--method pg_upgrade"},
 	} {

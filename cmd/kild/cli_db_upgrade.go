@@ -32,15 +32,16 @@ type apiUpgradeFinding struct {
 }
 
 type apiUpgradePlan struct {
-	Image     string              `json:"image"`
-	FromMajor int                 `json:"fromMajor"`
-	ToMajor   int                 `json:"toMajor"`
-	Method    string              `json:"method"`
-	Why       string              `json:"why"`
-	SizeBytes int64               `json:"sizeBytes"`
-	NeedBytes int64               `json:"needBytes"`
-	FreeBytes int64               `json:"freeBytes"`
-	Findings  []apiUpgradeFinding `json:"findings"`
+	Image       string              `json:"image"`
+	FromMajor   int                 `json:"fromMajor"`
+	ToMajor     int                 `json:"toMajor"`
+	Method      string              `json:"method"`
+	Why         string              `json:"why"`
+	SizeBytes   int64               `json:"sizeBytes"`
+	NeedBytes   int64               `json:"needBytes"`
+	FreeBytes   int64               `json:"freeBytes"`
+	Findings    []apiUpgradeFinding `json:"findings"`
+	SkipLimitMs int64               `json:"skipLimitMs"`
 }
 
 type apiUpgradeRun struct {
@@ -397,12 +398,16 @@ func (u *dbUpgrade) status() error {
 }
 
 // rehearse plans, shows the plan, and does all of it on a copy.
-func (u *dbUpgrade) rehearse(ctx context.Context, image, method string) error {
+// skip: the upgrade itself, without trying it on a copy first.
+func (u *dbUpgrade) rehearse(ctx context.Context, image, method string, skip bool) error {
 	body := map[string]any{"action": "plan", "image": image}
 	retry := "--image " + image
 	if method != "" {
 		body["method"] = method
 		retry += " --method " + method
+	}
+	if skip {
+		retry += " --skip-rehearsal"
 	}
 	p, err := u.post(ctx, body)
 	if err != nil {
@@ -440,6 +445,19 @@ func (u *dbUpgrade) rehearse(ctx context.Context, image, method string) error {
 		}
 		return &cliError{What: "The upgrade can't start yet", Why: "In the way: " + plural(len(blocks), "thing") + ", marked " + stderr.glyph(gFail) + " above. Nothing was started or changed.",
 			Fix: "Fix what is listed, then:", Cmd: u.again(retry), Code: blocks[0].Code}
+	}
+	if skip {
+		body["action"], body["skipRehearsal"] = "run", true
+		why := "Without a rehearsal nobody knows how long writes to " + u.st.Name + " stop, nor whether its data loads into " + pgVersion(p.ToMajor, "the new version") + ". You find out while it is stopped. " +
+			"If it does not work"
+		if p.SkipLimitMs > 0 {
+			why += ", or takes longer than " + windowText(p.SkipLimitMs)
+		}
+		why += ", " + pgVersion(p.FromMajor, "the old version") + " starts again with all its data. A rehearsal finds both out while the database runs: leave --skip-rehearsal out."
+		if err := u.act(ctx, body, why, u.again(retry+" --yes")); err != nil {
+			return err
+		}
+		return u.follow(ctx, "run")
 	}
 	if !flagJSON {
 		stderr.step("", gInfo, "The rehearsal does all of it on a copy. "+u.st.Name+" keeps running, and nothing in it changes.")
@@ -776,6 +794,7 @@ func upgradeUsage(given []string, base, method string) error {
 		with      []string
 	}{
 		{"method", "The method is chosen for the rehearsal, and the upgrade repeats what was rehearsed.", []string{"image"}},
+		{"skip-rehearsal", "It upgrades to that image at once.", []string{"image"}},
 		{"save-first", "It backs up the newer data before going back.", []string{"back"}},
 		{"detach", "Nothing is followed without a step that takes time.", []string{"image", "run", "back", "stop"}},
 	} {
@@ -792,7 +811,7 @@ func upgradeUsage(given []string, base, method string) error {
 
 func dbUpgradeCmd() *cobra.Command {
 	var image, method string
-	var run, back, saveFirst, stop, keep, detach bool
+	var run, skip, back, saveFirst, stop, keep, detach bool
 	var poll time.Duration
 	c := &cobra.Command{
 		Use:   "upgrade [database]",
@@ -802,6 +821,9 @@ everything is done on a copy while the database keeps running, compared, and mea
 --run then stops writes, does it again on a fresh copy, and switches only when the
 comparison finds no difference. The old volume is never written to, and it is kept
 for a while so that --back can return to it.
+
+--image with --skip-rehearsal upgrades at once. Then nobody knows beforehand how long
+writes stop, or whether the data loads into the new version.
 
 Without a flag it shows where the database stands and what to type next.
 Ctrl+C stops following; what runs on the server continues.`,
@@ -814,7 +836,7 @@ Ctrl+C stops following; what runs on the server continues.`,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Only what is typed starts something: a KILD_IMAGE or KILD_RUN in the environment does not.
 			var given []string
-			for _, n := range []string{"image", "method", "run", "back", "save-first", "stop", "keep", "detach"} {
+			for _, n := range []string{"image", "method", "skip-rehearsal", "run", "back", "save-first", "stop", "keep", "detach"} {
 				if f := cmd.Flags().Lookup(n); f.Changed && f.Value.String() != "false" {
 					given = append(given, n)
 				}
@@ -838,7 +860,7 @@ Ctrl+C stops following; what runs on the server continues.`,
 			ctx := cmd.Context()
 			switch {
 			case has("image"):
-				return u.rehearse(ctx, image, method)
+				return u.rehearse(ctx, image, method, has("skip-rehearsal"))
 			case has("run"):
 				return u.run(ctx)
 			case has("back"):
@@ -858,6 +880,7 @@ Ctrl+C stops following; what runs on the server continues.`,
 	f.StringVar(&image, "image", "", "rehearse the upgrade to this image on a copy, such as postgres:18")
 	f.StringVar(&method, "method", "", "with --image: dump or pg_upgrade (default: Kild chooses by size, the setting pgupgrade.dump_max_bytes)")
 	f.BoolVar(&run, "run", false, "do the upgrade that was rehearsed (asks first; writes stop meanwhile)")
+	f.BoolVar(&skip, "skip-rehearsal", false, "with --image: upgrade at once, without trying it on a copy (says what that costs, asks first)")
 	f.BoolVar(&back, "back", false, "go back to the old version and its data (says what would be missing, asks first)")
 	f.BoolVar(&saveFirst, "save-first", false, "with --back: back up the newer data first")
 	f.BoolVar(&stop, "stop", false, "end the rehearsal or upgrade that runs; what ran before goes on")

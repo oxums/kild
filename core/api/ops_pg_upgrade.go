@@ -84,11 +84,12 @@ func (s *Server) registerPGUpgrade() {
 	type upgradeActIn struct {
 		ID   string `path:"id" doc:"The database."`
 		Body struct {
-			Action    string `json:"action" enum:"plan,rehearse,run,revert,stop,keep" doc:"plan: look, change nothing. rehearse: do all of it on a copy of the running database, measure it, and delete the copy. run: stop writes, do it again on a fresh copy, compare, switch. revert: go back to the old version and its data. stop: end what runs; the old version goes on. keep: delete the old version's volume now."`
-			Image     string `json:"image,omitempty" maxLength:"512" doc:"plan, rehearse: the new version's image, repository:tag. run: left out, the rehearsed one."`
-			Method    string `json:"method,omitempty" enum:"dump,pg_upgrade," doc:"dump: dump and restore, works between any two images. pg_upgrade: faster for large databases, the images have to be built alike. Left out: Kild chooses (pgupgrade.dump_max_bytes)."`
-			Confirm   string `json:"confirm,omitempty" doc:"run, revert, keep: the database's name."`
-			SaveFirst bool   `json:"saveFirst,omitempty" doc:"revert: back up the new version's data first."`
+			Action        string `json:"action" enum:"plan,rehearse,run,revert,stop,keep" doc:"plan: look, change nothing. rehearse: do all of it on a copy of the running database, measure it, and delete the copy. run: stop writes, do it again on a fresh copy, compare, switch. revert: go back to the old version and its data. stop: end what runs; the old version goes on. keep: delete the old version's volume now."`
+			Image         string `json:"image,omitempty" maxLength:"512" doc:"plan, rehearse: the new version's image, repository:tag. run: left out, the rehearsed one; with skipRehearsal, the new one."`
+			Method        string `json:"method,omitempty" enum:"dump,pg_upgrade," doc:"dump: dump and restore, works between any two images. pg_upgrade: faster for large databases, the images have to be built alike. Left out: Kild chooses (pgupgrade.dump_max_bytes)."`
+			Confirm       string `json:"confirm,omitempty" doc:"run, revert, keep: the database's name."`
+			SaveFirst     bool   `json:"saveFirst,omitempty" doc:"revert: back up the new version's data first."`
+			SkipRehearsal bool   `json:"skipRehearsal,omitempty" doc:"run: upgrade to image without a rehearsal. Then nobody knows how long writes stop, nor whether the data loads into the new version, until it is tried with the database stopped. The 428 says so. Does nothing when a rehearsal of that image is still valid."`
 		}
 	}
 	type upgradeActOut struct {
@@ -100,7 +101,7 @@ func (s *Server) registerPGUpgrade() {
 	huma.Register(s.api, huma.Operation{OperationID: "upgrade-database", Method: http.MethodPost, Path: "/v1/databases/{id}/upgrade", Tags: tags,
 		Summary: "Upgrade a Postgres database to a newer major version, with its data",
 		Description: "Start with rehearse, then run. The live volume is never written to: everything happens on a second one, and only when a comparison finds no difference does the database point at it. " +
-			"The old volume is kept for pgupgrade.revert.window. run and revert answer 428 with what will happen until confirm is the database's name, and 409 when there is no rehearsal, or something else works with the database. A newer version can't go back to an older one that it never came from (pg_downgrade)."},
+			"The old volume is kept for pgupgrade.revert.window. run and revert answer 428 with what will happen until confirm is the database's name, and 409 when there is no rehearsal (skipRehearsal does without one), or something else works with the database. A newer version can't go back to an older one that it never came from (pg_downgrade)."},
 		func(ctx context.Context, in *upgradeActIn) (*upgradeActOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -121,10 +122,14 @@ func (s *Server) registerPGUpgrade() {
 					return nil, s.fail(err)
 				}
 			}
-			q := pgupgrade.Request{EnvironmentID: e.ID, ResourceID: in.ID, Action: act, Image: in.Body.Image, Method: in.Body.Method, Confirm: in.Body.Confirm, SaveFirst: in.Body.SaveFirst, By: p.User.ID,
+			meta := map[string]string{"environment": e.ID, "image": in.Body.Image}
+			if in.Body.SkipRehearsal {
+				meta["skipRehearsal"] = "true"
+			}
+			q := pgupgrade.Request{EnvironmentID: e.ID, ResourceID: in.ID, Action: act, Image: in.Body.Image, Method: in.Body.Method, Confirm: in.Body.Confirm, SaveFirst: in.Body.SaveFirst, Skip: in.Body.SkipRehearsal, By: p.User.ID,
 				OnTx: func(tx store.Tx) error {
 					return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "database.upgrade." + act, TargetKind: "resource", TargetID: in.ID, TargetName: r.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID,
-						Meta: map[string]string{"environment": e.ID, "image": in.Body.Image}})
+						Meta: meta})
 				}}
 			out := &upgradeActOut{}
 			if act == pgupgrade.ActPlan {

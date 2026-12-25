@@ -61,7 +61,7 @@ import {
   type UpgradeRun,
   type UpgradeState,
 } from "./upgrade-logic";
-import { UpgradeHelp, act, goBack, keepLabel, keepVersion, stopUpgrade, upgradeNow, useUpgrade, useUpgradesOn } from "./upgrade-ops";
+import { UpgradeHelp, act, goBack, keepLabel, keepVersion, stopUpgrade, upgradeNow, upgradeUnrehearsed, useUpgrade, useUpgradesOn } from "./upgrade-ops";
 
 const UpgradeLog = lazy(() => import("./UpgradeLog").then((m) => ({ default: m.UpgradeLog })));
 
@@ -108,6 +108,9 @@ export function UpgradeSheet({ envId, id, image: asked, open, onClose }: { envId
 
   const rehearse = async (img = image) => {
     if (await act(t, { action: "rehearse", image: img, method })) setEdit(false);
+  };
+  const skip = async () => {
+    if (s && plan.data && (await upgradeUnrehearsed(t, s, plan.data, method))) setEdit(false);
   };
   const choose = () => {
     setUpgradeUi({ problem: null });
@@ -244,6 +247,7 @@ export function UpgradeSheet({ envId, id, image: asked, open, onClose }: { envId
                         plan={plan.data ?? undefined}
                         pending={plan.isFetching}
                         error={plan.error}
+                        onSkip={plan.data && !plan.isPlaceholderData && !blocked ? skip : undefined}
                       />
                     ) : stage === "unsupported" ? (
                       <UpgradeHelp className="" />
@@ -354,6 +358,7 @@ function PlanBody({
   plan,
   pending,
   error,
+  onSkip,
 }: {
   from: string;
   majors: number[];
@@ -366,6 +371,7 @@ function PlanBody({
   plan: UpgradePlan | undefined;
   pending: boolean;
   error: unknown;
+  onSkip: (() => unknown) | undefined;
 }) {
   const typed = draft.trim();
   const bad = !!typed && !validImage(typed);
@@ -437,6 +443,11 @@ function PlanBody({
         />
         <p className="min-h-8 text-2xs text-pretty text-fg-subtle">{methodText[method ?? "auto"]}</p>
       </Disclosure>
+      <div>
+        <Button size="sm" variant="ghost" className="-ml-2.5" disabled={!onSkip} onClick={() => void onSkip?.()}>
+          Upgrade without a rehearsal…
+        </Button>
+      </div>
     </>
   );
 }

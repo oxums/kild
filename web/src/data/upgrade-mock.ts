@@ -125,7 +125,7 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
     if (!img) throw no(422, "invalid", "That isn't an image reference", "Write it as repository:tag, like postgres:18.");
     if (to && to < from) throw no(422, "pg_downgrade", `Postgres ${from} can't go back to ${to}`, "An older version does not read the data of a newer one. Use Go back if you upgraded here a short while ago, or copy the data with pg_dump into an empty database of that version.");
     if (to === from) throw no(422, "same_version", `${img} is Postgres ${to} too`, "Within a major version the data stays as it is, so there is nothing to upgrade. Change the image and deploy: Settings, Image.");
-    return { image: img, fromMajor: from, toMajor: to, method: method ?? "dump", why: method ? "You chose it." : "Everything is written again, so the new files are clean.", sizeBytes: 1.4 * GB, needBytes: 3.3 * GB, freeBytes: img.endsWith("-full") ? 1.1 * GB : 291 * GB, findings: img.endsWith("-full") ? [FULL, ...WARNINGS] : img.endsWith("-warns") ? [...WARNINGS, TEXT] : [] };
+    return { image: img, fromMajor: from, toMajor: to, method: method ?? "dump", skipLimitMs: 6 * 3_600_000, why: method ? "You chose it." : "Everything is written again, so the new files are clean.", sizeBytes: 1.4 * GB, needBytes: 3.3 * GB, freeBytes: img.endsWith("-full") ? 1.1 * GB : 291 * GB, findings: img.endsWith("-full") ? [FULL, ...WARNINGS] : img.endsWith("-warns") ? [...WARNINGS, TEXT] : [] };
   }
 
   const changed = (id: string, r: UpgradeRun, kind = "restore.updated") => {
@@ -278,6 +278,12 @@ export function createMockUpgrade(server: MockServer, opts: { latency?: number; 
           break;
         }
         case "run":
+          if (input.skipRehearsal && (!rehearsal || rehearsal.toImage !== input.image || hint(rehearsal) === "stale")) {
+            const p = plan(id, input.image, input.method);
+            confirmed(id, input.confirm, "There was no rehearsal, so nobody knows how long writes stop, nor whether its data loads into the new version.");
+            void job(id, add(id, "run", p.image, { method: p.method, why: p.why }));
+            break;
+          }
           if (!rehearsal) throw no(409, "not_rehearsed", "Rehearse this upgrade first", "Only a rehearsal on a copy knows how long writes stop. Rehearse it.");
           if (hint(rehearsal) === "stale") throw no(409, "rehearsal_stale", "The rehearsal is too old", "The database may have changed a lot since. Rehearse again.");
           confirmed(id, input.confirm, "Writes stop while its data is copied, upgraded and compared.");

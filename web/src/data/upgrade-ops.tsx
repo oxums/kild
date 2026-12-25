@@ -16,7 +16,7 @@ import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { dk } from "./queries";
 import { getUpgradeUi, openUpgrade, setUpgradeUi } from "./store";
-import { fromName, isBusy, keeperOf, leftWords, losesData, lossText, newestRun, rangeWords, sidesOf, toName, upgradeApi, type UpgradeInput, type UpgradeRun, type UpgradeState, type Written } from "./upgrade-logic";
+import { fromName, isBusy, keeperOf, leftWords, losesData, lossText, newestRun, rangeWords, sidesOf, span, toName, upgradeApi, type UpgradeInput, type UpgradeMethod, type UpgradePlan, type UpgradeRun, type UpgradeState, type Written } from "./upgrade-logic";
 
 /** The guide's troubleshooting section, left of a problem's buttons. */
 export const UpgradeHelp = ({ className = "mr-auto self-center pl-[22px]" }: { className?: string }) => (
@@ -122,6 +122,35 @@ export async function upgradeNow(t: Target, s: UpgradeState, rehearsal: UpgradeR
     typeToConfirm: s.name,
   });
   if (ok) await act(t, { action: "run", confirm: s.name });
+}
+
+/** The same without a rehearsal: what nobody knows then comes first. */
+export async function upgradeUnrehearsed(t: Target, s: UpgradeState, plan: UpgradePlan, method?: UpgradeMethod) {
+  const from = `Postgres ${plan.fromMajor}`;
+  const to = plan.toMajor ? `Postgres ${plan.toMajor}` : plan.image;
+  const ok = await confirm({
+    title: `Upgrade ${s.name} without a rehearsal?`,
+    body: (
+      <div className="flex flex-col gap-2">
+        <p>Nobody knows then:</p>
+        <ul className="flex list-disc flex-col gap-1 pl-4">
+          <li>
+            <b className="font-medium text-fg">how long writes stop.</b> {bytes(plan.sizeBytes)} are copied, upgraded and compared while the database is stopped and apps can't reach it.
+          </li>
+          <li>
+            <b className="font-medium text-fg">whether it works.</b> Extensions or data that {to} refuses show only while it is stopped.
+          </li>
+        </ul>
+        <p>
+          If it fails, or takes longer than {span(plan.skipLimitMs)}, {from} starts again with all its data. A rehearsal finds both out while the database runs.
+        </p>
+      </div>
+    ),
+    confirmLabel: "Upgrade without a rehearsal",
+    danger: true,
+    typeToConfirm: s.name,
+  });
+  return ok && (await act(t, { action: "run", image: plan.image, method, skipRehearsal: true, confirm: s.name }));
 }
 
 function SaveFirst({ version, onChange }: { version: string; onChange(on: boolean): void }) {

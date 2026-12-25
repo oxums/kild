@@ -23,9 +23,9 @@ var (
 	setTimeout = config.NewDuration("pgupgrade.timeout", 6*time.Hour,
 		config.Desc("Upgrade timeout", "How long a rehearsal, or an upgrade, may take in all. After it everything is undone and the old version goes on."), config.UnitOf("ms"), config.Range(60_000, 31*24*3_600_000), scoped)
 	setStopLimit = config.NewDuration("pgupgrade.writes_stop_limit", 0,
-		config.Desc("Longest stop of an upgrade", "When the database has been stopped for longer than this and the new version is not ready, Kild gives up and starts the old one again. 0: three times what the rehearsal took, at least 10 minutes."), config.UnitOf("ms"), config.Range(0, 7*24*3_600_000), scoped)
+		config.Desc("Longest stop of an upgrade", "When the database has been stopped for longer than this and the new version is not ready, Kild gives up and starts the old one again. 0: three times what the rehearsal took, at least 10 minutes. Without a rehearsal: as long as pgupgrade.timeout."), config.UnitOf("ms"), config.Range(0, 7*24*3_600_000), scoped)
 	setStale = config.NewDuration("pgupgrade.rehearsal.max_age", 7*24*time.Hour,
-		config.Desc("Rehearsal valid for", "An upgrade needs a rehearsal that is not older than this, so that its time estimate still means something. The upgrade itself always copies the data again."), config.UnitOf("ms"), config.Range(60_000, 366*24*3_600_000), scoped)
+		config.Desc("Rehearsal valid for", "An upgrade needs a rehearsal that is not older than this, so that its time estimate still means something. The upgrade itself always copies the data again. Whoever starts one can choose to do without a rehearsal."), config.UnitOf("ms"), config.Range(60_000, 366*24*3_600_000), scoped)
 	setHashMax = config.NewInt("pgupgrade.compare.max_bytes", 10<<30,
 		config.Desc("Compare contents up to", "Tables up to this size are compared by what every row holds. Of larger ones the rows are counted. 0: only count."), config.UnitOf("bytes"), config.Range(0, 1<<50), scoped)
 	setJobs = config.NewInt("pgupgrade.jobs", 0,

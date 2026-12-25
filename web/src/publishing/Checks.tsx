@@ -1,7 +1,8 @@
 // A publisher's preflight checks and problems as a compact checklist, like
 // Vercel's domain configuration panel: one row per check, its state as an
 // icon, and for anything not ok what happened, why and the fix, with a copy
-// button for commands. Rows spring in staggered so a long list reads top down.
+// button for commands. One of several lines (a role to apply) is shown whole, to be
+// read before it is run. Rows spring in staggered so a long list reads top down.
 import { CircleCheck, CircleMinus, CircleX, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { cn } from "@/lib/cn";
@@ -22,7 +23,7 @@ type Row = Pick<PublishCheck, "what" | "why" | "fix" | "command"> & { id: string
 
 const fromProblem = (p: PublishProblem, i: number): Row => ({ id: `${p.code}:${p.host ?? ""}:${i}`, state: p.severity === "error" ? "error" : "warn", what: p.host ? `${p.host}: ${p.what}` : p.what, why: p.why, fix: p.fix, command: p.command });
 
-/** detail: rows that passed say what was found too (a component's Test connection). */
+/** detail: the answer to a press (a component's Test connection): rows that passed say what was found too, and all spring in. */
 export function CheckList({ checks, problems, label, detail }: { checks?: readonly PublishCheck[]; problems?: readonly PublishProblem[]; label: string; detail?: boolean }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -30,7 +31,7 @@ export function CheckList({ checks, problems, label, detail }: { checks?: readon
   const rows: Row[] = [...(checks ?? []), ...(problems ?? []).map(fromProblem)];
   return (
     <ul aria-label={label} aria-live="polite" className="flex flex-col gap-0.5">
-      <AnimatePresence initial={false}>
+      <AnimatePresence initial={!!detail}>
         {rows.map((c, i) => {
           const s = ICON[c.state];
           const open = c.state !== "ok" && c.state !== "skipped";
@@ -51,10 +52,17 @@ export function CheckList({ checks, problems, label, detail }: { checks?: readon
                 {(open || detail) && c.why && <p className="mt-0.5 text-pretty text-fg-subtle">{c.why}</p>}
                 {open && c.fix && <p className="mt-0.5 text-pretty text-fg-muted">{c.fix}</p>}
                 {c.command && (
-                  <div className="mt-1 flex items-center gap-1 rounded-xs bg-bg/60 py-0.5 pr-0.5 pl-2">
-                    <code className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-muted select-all" title={c.command}>
-                      {c.command}
-                    </code>
+                  <div className={cn("mt-1 flex gap-1 rounded-xs bg-bg/60 py-0.5 pr-0.5 pl-2", c.command.includes("\n") ? "items-start" : "items-center")}>
+                    {c.command.includes("\n") ? (
+                      // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- it scrolls, so the keyboard must reach it
+                      <pre tabIndex={0} aria-label="Command" className="k-ring max-h-40 min-w-0 flex-1 overflow-auto rounded-xs py-1 font-mono text-2xs leading-4 text-fg-muted">
+                        {c.command}
+                      </pre>
+                    ) : (
+                      <code className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-muted select-all" title={c.command}>
+                        {c.command}
+                      </code>
+                    )}
                     <CopyButton text={c.command} what="command" />
                   </div>
                 )}

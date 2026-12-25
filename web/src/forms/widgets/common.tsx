@@ -157,7 +157,7 @@ export function Section({
             transition={spring}
             className="overflow-hidden"
           >
-            <div className="flex flex-col gap-1 pl-[38px]">
+            <div className="flex flex-col gap-1 pr-px pl-[38px]">
               {(meta.description || meta.docs) && (
                 <p className="mt-0.5 mb-2.5 text-2xs leading-4 text-fg-subtle">
                   {meta.description} <DocsLink href={meta.docs} />

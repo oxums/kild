@@ -10,7 +10,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { createContext, use, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { JsonSchema, RouteError, RoutePort, SchemaGroupMeta } from "@/api/types";
 import { cn } from "@/lib/cn";
-import { useSpring } from "@/lib/motion";
+import { useReduce, useSpring } from "@/lib/motion";
+import { errorText } from "@/panel/ops";
 import { revealAndFlash } from "@/settings/flash";
 import { settingNode } from "@/settings/SettingLink";
 import { AutocompleteInput } from "@/ui/autocomplete";
@@ -744,11 +745,20 @@ function SecretInput({ value, onChange: change, stored, lines, ...common }: Comm
 function TestConnection({ value, onTest, invalid }: { value: Value; onTest: (v: Value) => Promise<TestResult>; invalid: boolean }) {
   const [result, setResult] = useState<(TestResult & { for: string }) | null>(null);
   const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  const found = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (result?.steps?.length) found.current?.scrollIntoView?.({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [result, reduce]);
   const key = JSON.stringify(value);
   const stale = result && result.for !== key;
+  // With steps the reason stands in its row below: here only where to look.
+  const failed = result?.steps?.filter((s) => s.state === "error").map((s) => s.what);
+  const text = !result?.ok && failed?.length ? `Failed: ${failed.join(", ")}` : result?.message || (result?.ok ? "Connected" : "Failed");
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex min-h-8 items-center gap-3">
+    <>
+      {/* In reach however long the form is: what is tested is often at its top. -bottom-4 is the sheet's padding. */}
+      <div data-bottom-bar="" className="sticky -bottom-4 z-10 -my-2 flex min-h-12 items-center gap-3 bg-surface before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-4 before:bg-linear-to-t before:from-surface before:to-transparent">
         <Button
           variant="outline"
           size="sm"
@@ -760,7 +770,7 @@ function TestConnection({ value, onTest, invalid }: { value: Value; onTest: (v: 
               const r = await onTest(value);
               setResult({ ...r, for: key });
             } catch (e) {
-              setResult({ ok: false, message: e instanceof Error ? e.message : String(e), for: key });
+              setResult({ ok: false, message: errorText(e), for: key });
             }
           }}
         >
@@ -777,17 +787,17 @@ function TestConnection({ value, onTest, invalid }: { value: Value; onTest: (v: 
               className={cn("flex min-w-0 items-center gap-1.5 text-xs", result.ok ? "text-live" : "text-danger")}
             >
               <span className={cn("size-1.5 shrink-0 rounded-full", result.ok ? "bg-live" : "bg-danger")} />
-              <Truncated>{result.message || (result.ok ? "Connected" : "Failed")}</Truncated>
+              <Truncated>{text}</Truncated>
               {stale && <span className="shrink-0 text-fg-subtle">· changed since</span>}
             </motion.output>
           )}
         </AnimatePresence>
       </div>
       {!!result?.steps?.length && (
-        <div className={cn("transition-opacity duration-200", stale && "opacity-50")}>
+        <div ref={found} className={cn("-mt-3 scroll-mt-12 scroll-mb-4 transition-opacity duration-200", stale && "opacity-50")}>
           <CheckList checks={result.steps} label="What the test found" detail />
         </div>
       )}
-    </div>
+    </>
   );
 }

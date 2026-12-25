@@ -79,7 +79,8 @@ export function Sheet({ open, onOpenChange, side = "right", title, description, 
           )}
         >
           <Header title={title} description={description} />
-          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-4 text-[13px]">{children}</div>
+          {/* A bar that sticks to the bottom must not hide the field that has the focus (WCAG 2.2, 2.4.11). */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-4 text-[13px] has-[[data-bottom-bar]]:scroll-pb-16">{children}</div>
           {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
         </Base.Popup>
       </Base.Portal>

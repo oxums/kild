@@ -635,6 +635,11 @@ export interface SettingValues {
   "ui.vars.suggest_previews": boolean;
   "ui.vars.suggest_rows": number;
   "ui.vars.suggest_width": number;
+  "ui.vm.cpu_sizes": string;
+  "ui.vm.disk_sizes": string;
+  "ui.vm.memory_sizes": string;
+  "ui.vm.node_height": number;
+  "ui.vm.refresh": number;
   "ui.webhooks.health_dots": number;
   "ui.webhooks.mock_interval": number;
   "ui.webhooks.page_size": number;
@@ -10033,6 +10038,78 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 220,
     "max": 600,
     "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm.cpu_sizes",
+    "kind": "string",
+    "default": "1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64",
+    "title": "Processor choices",
+    "description": "The steps of the processor slider when a virtual machine is added, comma separated.",
+    "group": "ui.vm",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm.disk_sizes",
+    "kind": "string",
+    "default": "5, 10, 20, 30, 40, 60, 80, 100, 160, 250, 500, 1000, 2000, 4000, 8000",
+    "title": "Disk choices",
+    "description": "The steps of the disk slider when a virtual machine is added, in GiB, comma separated.",
+    "group": "ui.vm",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm.memory_sizes",
+    "kind": "string",
+    "default": "0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256",
+    "title": "Memory choices",
+    "description": "The steps of the memory slider when a virtual machine is added, in GiB, comma separated.",
+    "group": "ui.vm",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm.node_height",
+    "kind": "int",
+    "default": 22,
+    "title": "Virtual machine card height",
+    "description": "How much taller a virtual machine's card on the canvas is than a service's: the room for its address.",
+    "group": "ui.vm",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 120,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm.refresh",
+    "kind": "duration",
+    "default": 3000,
+    "title": "Virtual machine refresh",
+    "description": "How often a virtual machine is read again while it starts, stops or sets itself up with cloud-init. Everything else arrives live; 0 means only live updates.",
+    "group": "ui.vm",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 600000,
+    "step": 500,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },

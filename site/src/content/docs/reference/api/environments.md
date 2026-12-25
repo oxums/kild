@@ -656,7 +656,7 @@ Compared with your draft (or the head).
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `diff` | `DocumentDiff` | yes | From your draft (or the head) to the revision, values masked. |
-| `empty` | `string[]` | yes | Databases and volumes restoring brings back: they come back as configuration only, without their old data (data time travel is P4b). |
+| `empty` | `string[]` | yes | Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data (data time travel is P4b). |
 | `removes` | `string[]` | yes | Resources restoring removes (their data is deleted on deploy). |
 | `revision` | `integer (int64)` | yes |  |
 

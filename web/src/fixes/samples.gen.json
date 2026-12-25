@@ -240,6 +240,30 @@
     "code": "kvm_unavailable"
   },
   {
+    "text": "Incus is not installed on this server, or too old (dial unix /run/incus/unix.socket: connect: no such file or directory), and virtual machines run on it.",
+    "code": "incus_missing"
+  },
+  {
+    "text": "Incus is version 6.0.4 here, and Kild needs 6.0.6 or newer: older ones cannot limit a project to one image server",
+    "code": "incus_missing"
+  },
+  {
+    "text": "Incus does not answer on /run/incus/unix.socket (dial unix /run/incus/unix.socket: connect: connection refused). Machines that run go on running meanwhile.",
+    "code": "incus_down"
+  },
+  {
+    "text": "This server cannot run virtual machines yet: KVM is missing (KVM support is missing (no /dev/kvm)). Virtualization has to be on in the machine's firmware",
+    "code": "vm_kvm_missing"
+  },
+  {
+    "text": "Incus' storage is full (Failed creating instance from image: write /var/lib/incus/storage-pools/default/root.img: no space left on device). Free space on it, or make it larger",
+    "code": "vm_storage_full"
+  },
+  {
+    "text": "This machine ran before, and Incus on this server has no machine of it any more, so Kild does not start an empty one in its place.",
+    "code": "vm_gone"
+  },
+  {
     "text": "the processor can run VMs, but the kernel's module for it is not loaded (/dev/kvm is missing). Load it now and at every start: sudo modprobe kvm_intel",
     "code": "kvm_unavailable"
   },

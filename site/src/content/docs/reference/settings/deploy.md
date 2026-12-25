@@ -544,6 +544,19 @@ Component instance id deployments use for the volume driver when the resource an
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_INSTANCE_V` |
 
+### `deploy.instance.vm`
+
+**Default for virtual machines** · _advanced_
+
+Component instance id new virtual machines are made on when the resource binds none. Empty: the c/kvm this server or its agent runs. A machine that exists stays where it was made.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_INSTANCE_VM` |
+
 ## deploy.lb
 
 ### `deploy.lb.readiness`

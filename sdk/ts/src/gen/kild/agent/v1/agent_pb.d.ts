@@ -19,6 +19,7 @@
 import type { GenFile, GenMessage, GenService } from "@bufbuild/protobuf/codegenv2";
 import type { Message } from "@bufbuild/protobuf";
 import type { Architecture } from "../../container/v1/container_pb.js";
+import type { TestConfigResponse } from "../../component/v1/component_pb.js";
 
 /**
  * Describes the file kild/agent/v1/agent.proto.
@@ -600,6 +601,47 @@ export declare type PutComponentResponse = Message<"kild.agent.v1.PutComponentRe
 export declare const PutComponentResponseSchema: GenMessage<PutComponentResponse>;
 
 /**
+ * @generated from message kild.agent.v1.TestComponentRequest
+ */
+export declare type TestComponentRequest = Message<"kild.agent.v1.TestComponentRequest"> & {
+  /**
+   * the instance; secrets that config leaves out keep its value
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * JSON instance config
+   *
+   * @generated from field: bytes config = 2;
+   */
+  config: Uint8Array;
+};
+
+/**
+ * Describes the message kild.agent.v1.TestComponentRequest.
+ * Use `create(TestComponentRequestSchema)` to create a new message.
+ */
+export declare const TestComponentRequestSchema: GenMessage<TestComponentRequest>;
+
+/**
+ * @generated from message kild.agent.v1.TestComponentResponse
+ */
+export declare type TestComponentResponse = Message<"kild.agent.v1.TestComponentResponse"> & {
+  /**
+   * @generated from field: kild.component.v1.TestConfigResponse result = 1;
+   */
+  result?: TestConfigResponse | undefined;
+};
+
+/**
+ * Describes the message kild.agent.v1.TestComponentResponse.
+ * Use `create(TestComponentResponseSchema)` to create a new message.
+ */
+export declare const TestComponentResponseSchema: GenMessage<TestComponentResponse>;
+
+/**
  * @generated from message kild.agent.v1.DeleteComponentRequest
  */
 export declare type DeleteComponentRequest = Message<"kild.agent.v1.DeleteComponentRequest"> & {
@@ -886,6 +928,17 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof PutComponentRequestSchema;
     output: typeof PutComponentResponseSchema;
+  },
+  /**
+   * Runs a host-side component's own TestConfig on a config that is not saved, as
+   * the server does for the components that it runs itself.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.TestComponent
+   */
+  testComponent: {
+    methodKind: "unary";
+    input: typeof TestComponentRequestSchema;
+    output: typeof TestComponentResponseSchema;
   },
   /**
    * Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.

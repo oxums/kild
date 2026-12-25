@@ -8889,6 +8889,77 @@ Width of each autocomplete panel.
 | Scopes | instance, user |
 | Environment | `KILD_UI_VARS_SUGGEST_WIDTH` |
 
+## ui.vm
+
+### `ui.vm.cpu_sizes`
+
+**Processor choices** · _advanced, visible to the dashboard_
+
+The steps of the processor slider when a virtual machine is added, comma separated.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_CPU_SIZES` |
+
+### `ui.vm.disk_sizes`
+
+**Disk choices** · _advanced, visible to the dashboard_
+
+The steps of the disk slider when a virtual machine is added, in GiB, comma separated.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"5, 10, 20, 30, 40, 60, 80, 100, 160, 250, 500, 1000, 2000, 4000, 8000"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISK_SIZES` |
+
+### `ui.vm.memory_sizes`
+
+**Memory choices** · _advanced, visible to the dashboard_
+
+The steps of the memory slider when a virtual machine is added, in GiB, comma separated.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"0.5, 1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_MEMORY_SIZES` |
+
+### `ui.vm.node_height`
+
+**Virtual machine card height** · _advanced, visible to the dashboard_
+
+How much taller a virtual machine's card on the canvas is than a service's: the room for its address.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `22` |
+| Unit | px |
+| Range | 0 – 120 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_NODE_HEIGHT` |
+
+### `ui.vm.refresh`
+
+**Virtual machine refresh** · _advanced, visible to the dashboard_
+
+How often a virtual machine is read again while it starts, stops or sets itself up with cloud-init. Everything else arrives live; 0 means only live updates.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_REFRESH` |
+
 ## ui.webhooks
 
 ### `ui.webhooks.health_dots`

@@ -3128,6 +3128,265 @@
       }
     }
   },
+  "vm": {
+    "properties": {
+      "cloudInit": {
+        "description": "User data for the first start: a #cloud-config document or a script that starts with #!.",
+        "maxLength": 65536,
+        "title": "Cloud-init",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "advanced": true,
+          "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#cloud-init",
+          "group": "System",
+          "order": 3,
+          "placeholder": "#cloud-config\npackages:\n  - nginx",
+          "widget": "code"
+        }
+      },
+      "cpuLimit": {
+        "default": 2,
+        "maximum": 64,
+        "minimum": 1,
+        "title": "Processors",
+        "type": "integer",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Resources",
+          "help": "A change shuts the machine down and starts it again.",
+          "order": 1,
+          "unit": "vCPU",
+          "widget": "slider"
+        }
+      },
+      "domains": {
+        "items": {
+          "properties": {
+            "exposure": {
+              "type": "string"
+            },
+            "host": {
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "generated",
+                "custom",
+                "tcp",
+                "udp",
+                "tunnel"
+              ],
+              "type": "string"
+            },
+            "port": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "publicPort": {
+              "maximum": 65535,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "targetPort": {
+              "description": "The port inside the machine this domain reaches. 0 or absent: 80.",
+              "maximum": 65535,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "via": {
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "title": "Public domains",
+        "type": "array",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Networking",
+          "order": 1,
+          "widget": "domains"
+        }
+      },
+      "egressAllow": {
+        "description": "Names (api.stripe.com, *.github.com) and address ranges (203.0.113.0/24). A new machine needs its package servers here to install anything.",
+        "items": {
+          "maxLength": 253,
+          "type": "string"
+        },
+        "maxItems": 256,
+        "title": "Allowed destinations",
+        "type": "array",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Egress",
+          "order": 2,
+          "placeholder": "Add a name or range, e.g. deb.debian.org",
+          "showIf": {
+            "egressMode": [
+              "inherit",
+              "allowlist"
+            ]
+          },
+          "widget": "stringlist"
+        }
+      },
+      "egressMode": {
+        "default": "inherit",
+        "enum": [
+          "inherit",
+          "open",
+          "allowlist"
+        ],
+        "title": "Outbound connections",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Egress",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Follow egress.mode of the project (Project → Egress).",
+              "label": "Project's policy",
+              "value": "inherit"
+            },
+            {
+              "description": "Any public address; private ranges and cloud metadata stay blocked. Not above a project allow-list: that is a hard limit.",
+              "label": "Anywhere public",
+              "value": "open"
+            },
+            {
+              "badge": "Strict",
+              "badgeTone": "warn",
+              "description": "Only the names and ranges below. Under a project allow-list, only those inside it.",
+              "label": "Allow-list only",
+              "value": "allowlist"
+            }
+          ],
+          "order": 1,
+          "widget": "richselect"
+        }
+      },
+      "image": {
+        "description": "A system of the image server, such as debian/13/cloud. Names that end in /cloud take SSH keys and cloud-init.",
+        "title": "System",
+        "type": "string",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "System",
+          "order": 1,
+          "placeholder": "debian/13/cloud",
+          "widget": "vmImage"
+        }
+      },
+      "memoryLimit": {
+        "default": 2147483648,
+        "maximum": 274877906944,
+        "minimum": 268435456,
+        "title": "Memory",
+        "type": "integer",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "group": "Resources",
+          "help": "A change shuts the machine down and starts it again.",
+          "order": 2,
+          "widget": "bytes"
+        }
+      },
+      "simulateCrash": {
+        "default": false,
+        "description": "Fake backend only: the machine stops after starting.",
+        "title": "Simulate a crash",
+        "type": "boolean",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "advanced": true,
+          "group": "Simulation"
+        }
+      },
+      "sizeBytes": {
+        "default": 21474836480,
+        "maximum": 8796093022208,
+        "minimum": 1073741824,
+        "title": "Disk",
+        "type": "integer",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "Resources",
+          "help": "A disk only grows. Cloud systems take the new space at their next start.",
+          "order": 3,
+          "widget": "bytes"
+        }
+      },
+      "sshKeys": {
+        "description": "Public keys that may sign in as the system's own user (debian, ubuntu, alpine…), one per entry.",
+        "items": {
+          "maxLength": 16384,
+          "type": "string"
+        },
+        "maxItems": 50,
+        "title": "SSH keys",
+        "type": "array",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "group": "System",
+          "order": 2,
+          "placeholder": "ssh-ed25519 AAAA… you@laptop",
+          "widget": "stringlist"
+        }
+      },
+      "staticAddress": {
+        "default": false,
+        "description": "Write the address into the system through cloud-init. For systems that ask for none (DHCP) themselves.",
+        "title": "Static address",
+        "type": "boolean",
+        "x-kild-impact": "deploy",
+        "x-ui": {
+          "advanced": true,
+          "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#it-has-no-address",
+          "group": "System",
+          "order": 4
+        }
+      }
+    },
+    "type": "object",
+    "x-ui": {
+      "groups": {
+        "Egress": {
+          "description": "Where it may connect to on the internet (D89).",
+          "docs": "20-service-settings.md#egress",
+          "icon": "shield-check",
+          "order": 4
+        },
+        "Networking": {
+          "description": "Addresses the machine answers on.",
+          "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#network",
+          "icon": "network",
+          "order": 3
+        },
+        "Resources": {
+          "description": "Processors, memory and disk.",
+          "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#size",
+          "icon": "cpu",
+          "order": 2
+        },
+        "Simulation": {
+          "description": "Fake backend only: force failures to see how Kild reacts.",
+          "icon": "flask-conical",
+          "order": 99
+        },
+        "System": {
+          "description": "What the machine is made from, and how you get in. Read once, when it is made.",
+          "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#add-a-machine",
+          "icon": "monitor",
+          "order": 1
+        }
+      }
+    }
+  },
   "volume": {
     "properties": {
       "sizeBytes": {

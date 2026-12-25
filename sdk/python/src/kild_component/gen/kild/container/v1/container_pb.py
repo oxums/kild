@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from ...component.v1.component_pb import Diagnostics
 
 
-_CapabilitiesFields: TypeAlias = Literal["isolation", "exec_tty", "checkpoint", "live_update", "volume_kinds", "network", "host_ports", "gpu", "native_architectures", "emulated_architectures", "restart_survival", "max_mounts", "files", "port_forward", "memory_soft_limit", "memory_soft_limit_reason", "live_file_reload", "volume_init", "warm_pool"]
+_CapabilitiesFields: TypeAlias = Literal["isolation", "exec_tty", "checkpoint", "live_update", "volume_kinds", "network", "host_ports", "gpu", "native_architectures", "emulated_architectures", "restart_survival", "max_mounts", "files", "port_forward", "memory_soft_limit", "memory_soft_limit_reason", "live_file_reload", "volume_init", "warm_pool", "vm"]
 
 class Capabilities(Message[_CapabilitiesFields]):
     """
@@ -132,14 +132,20 @@ class Capabilities(Message[_CapabilitiesFields]):
             bool volume_init = 18;
             ```
         warm_pool:
-            unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 and 21 are taken, docs/33)
+            unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 is taken, docs/33)
 
             ```proto
             optional kild.container.v1.WarmPool warm_pool = 20;
             ```
+        vm:
+            set: it runs WorkloadSpec.vm, and only that
+
+            ```proto
+            optional kild.container.v1.VmSupport vm = 21;
+            ```
     """
 
-    __slots__ = ("isolation", "exec_tty", "checkpoint", "live_update", "volume_kinds", "network", "host_ports", "gpu", "native_architectures", "emulated_architectures", "restart_survival", "max_mounts", "files", "port_forward", "memory_soft_limit", "memory_soft_limit_reason", "live_file_reload", "volume_init", "warm_pool")
+    __slots__ = ("isolation", "exec_tty", "checkpoint", "live_update", "volume_kinds", "network", "host_ports", "gpu", "native_architectures", "emulated_architectures", "restart_survival", "max_mounts", "files", "port_forward", "memory_soft_limit", "memory_soft_limit_reason", "live_file_reload", "volume_init", "warm_pool", "vm")
 
     if TYPE_CHECKING:
 
@@ -165,6 +171,7 @@ class Capabilities(Message[_CapabilitiesFields]):
             live_file_reload: bool = False,
             volume_init: bool = False,
             warm_pool: WarmPool | None = None,
+            vm: VmSupport | None = None,
         ) -> None:
             pass
 
@@ -187,6 +194,39 @@ class Capabilities(Message[_CapabilitiesFields]):
         live_file_reload: bool
         volume_init: bool
         warm_pool: WarmPool | None
+        vm: VmSupport | None
+
+_VmSupportFields: TypeAlias = Literal["version"]
+
+class VmSupport(Message[_VmSupportFields]):
+    """
+    VmSupport: the backend runs whole virtual machines from system images (D368).
+
+    ```proto
+    message kild.container.v1.VmSupport
+    ```
+
+    Attributes:
+        version:
+            what runs them ("Incus 6.0.6"); empty while it cannot be reached
+
+            ```proto
+            string version = 1;
+            ```
+    """
+
+    __slots__ = ("version",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            version: str = "",
+        ) -> None:
+            pass
+
+        version: str
 
 _WarmPoolFields: TypeAlias = Literal["host_key", "build_key"]
 
@@ -933,7 +973,7 @@ class StopPolicy(Message[_StopPolicyFields]):
         signal: str
         grace_period_ms: int
 
-_WorkloadSpecFields: TypeAlias = Literal["workload_id", "image", "architecture", "process", "env", "secrets", "files", "resources", "mounts", "ports", "health", "stop", "runtime_hints", "labels", "network", "restore_from", "snapshot", "nested"]
+_WorkloadSpecFields: TypeAlias = Literal["workload_id", "image", "architecture", "process", "env", "secrets", "files", "resources", "mounts", "ports", "health", "stop", "runtime_hints", "labels", "network", "restore_from", "snapshot", "nested", "vm"]
 
 class WorkloadSpec(Message[_WorkloadSpecFields]):
     """
@@ -1027,7 +1067,7 @@ class WorkloadSpec(Message[_WorkloadSpecFields]):
             string restore_from = 16;
             ```
         snapshot:
-            17 and 18 are taken (docs/33)
+            17 is taken (docs/33)
 
             ```proto
             optional kild.container.v1.SnapshotUse snapshot = 19;
@@ -1036,9 +1076,16 @@ class WorkloadSpec(Message[_WorkloadSpecFields]):
             ```proto
             optional kild.container.v1.Nested nested = 20;
             ```
+        vm:
+            A virtual machine with a disk of its own (capabilities.vm). Image, process,
+            env, files, mounts and health are empty then.
+
+            ```proto
+            optional kild.container.v1.VmSpec vm = 18;
+            ```
     """
 
-    __slots__ = ("workload_id", "image", "architecture", "process", "env", "secrets", "files", "resources", "mounts", "ports", "health", "stop", "runtime_hints", "labels", "network", "restore_from", "snapshot", "nested")
+    __slots__ = ("workload_id", "image", "architecture", "process", "env", "secrets", "files", "resources", "mounts", "ports", "health", "stop", "runtime_hints", "labels", "network", "restore_from", "snapshot", "nested", "vm")
 
     if TYPE_CHECKING:
 
@@ -1063,6 +1110,7 @@ class WorkloadSpec(Message[_WorkloadSpecFields]):
             restore_from: str = "",
             snapshot: SnapshotUse | None = None,
             nested: Nested | None = None,
+            vm: VmSpec | None = None,
         ) -> None:
             pass
 
@@ -1084,6 +1132,277 @@ class WorkloadSpec(Message[_WorkloadSpecFields]):
         restore_from: str
         snapshot: SnapshotUse | None
         nested: Nested | None
+        vm: VmSpec | None
+
+_VmSpecFields: TypeAlias = Literal["image", "disk_bytes", "cloud_init", "ssh_keys", "static_address", "must_exist"]
+
+class VmSpec(Message[_VmSpecFields]):
+    """
+    VmSpec is a virtual machine. Its disk is the user's data: Apply on a machine
+    that exists changes its limits, its labels and its network, may grow the
+    disk, and never makes the machine anew. image, cloud_init, ssh_keys and
+    static_address are only read when the machine is made.
+
+    ```proto
+    message kild.container.v1.VmSpec
+    ```
+
+    Attributes:
+        image:
+            a system of ListVmImages: "debian/13/cloud"
+
+            ```proto
+            string image = 1;
+            ```
+        disk_bytes:
+            0: leave it as it is. A smaller size than the disk has is InvalidArgument
+
+            ```proto
+            uint64 disk_bytes = 2;
+            ```
+        cloud_init:
+            the user's own cloud-init user data; may hold secrets
+
+            ```proto
+            string cloud_init = 3;
+            ```
+        ssh_keys:
+            authorized_keys lines for the system's default user
+
+            ```proto
+            repeated string ssh_keys = 4;
+            ```
+        static_address:
+            write the address into the system through cloud-init instead of answering DHCP
+
+            ```proto
+            bool static_address = 5;
+            ```
+        must_exist:
+            The machine ran before: NotFound when the backend has none, never a new empty one.
+
+            ```proto
+            bool must_exist = 6;
+            ```
+    """
+
+    __slots__ = ("image", "disk_bytes", "cloud_init", "ssh_keys", "static_address", "must_exist")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            image: str = "",
+            disk_bytes: int = 0,
+            cloud_init: str = "",
+            ssh_keys: list[str] | None = None,
+            static_address: bool = False,
+            must_exist: bool = False,
+        ) -> None:
+            pass
+
+        image: str
+        disk_bytes: int
+        cloud_init: str
+        ssh_keys: list[str]
+        static_address: bool
+        must_exist: bool
+
+_VmStatusFields: TypeAlias = Literal["image", "disk_bytes", "disk_used_bytes", "agent", "cloud_init", "snapshots", "stop_reason", "retired_at_ms", "firmware_note"]
+
+class VmStatus(Message[_VmStatusFields]):
+    """
+    VmStatus is what the backend knows about a machine.
+
+    ```proto
+    message kild.container.v1.VmStatus
+    ```
+
+    Attributes:
+        image:
+            it was made from
+
+            ```proto
+            string image = 1;
+            ```
+        disk_bytes:
+            ```proto
+            uint64 disk_bytes = 2;
+            ```
+        disk_used_bytes:
+            0: not known
+
+            ```proto
+            uint64 disk_used_bytes = 3;
+            ```
+        agent:
+            its guest agent answers: clean snapshots, and Exec with a command
+
+            ```proto
+            bool agent = 4;
+            ```
+        cloud_init:
+            unset: not known (no agent, or no cloud-init in the image)
+
+            ```proto
+            optional kild.container.v1.VmCloudInit cloud_init = 5;
+            ```
+        snapshots:
+            newest first
+
+            ```proto
+            repeated kild.container.v1.VmSnapshot snapshots = 6;
+            ```
+        stop_reason:
+            of a stopped machine
+
+            ```proto
+            kild.container.v1.VmStopReason stop_reason = 7;
+            ```
+        retired_at_ms:
+            StopRequest.retire: when it was given up. 0: in use
+
+            ```proto
+            int64 retired_at_ms = 8;
+            ```
+        firmware_note:
+            what the image needs that differs from the default (no Secure Boot), for the page
+
+            ```proto
+            string firmware_note = 9;
+            ```
+    """
+
+    __slots__ = ("image", "disk_bytes", "disk_used_bytes", "agent", "cloud_init", "snapshots", "stop_reason", "retired_at_ms", "firmware_note")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            image: str = "",
+            disk_bytes: int = 0,
+            disk_used_bytes: int = 0,
+            agent: bool = False,
+            cloud_init: VmCloudInit | None = None,
+            snapshots: list[VmSnapshot] | None = None,
+            stop_reason: VmStopReason | None = None,
+            retired_at_ms: int = 0,
+            firmware_note: str = "",
+        ) -> None:
+            pass
+
+        image: str
+        disk_bytes: int
+        disk_used_bytes: int
+        agent: bool
+        cloud_init: VmCloudInit | None
+        snapshots: list[VmSnapshot]
+        stop_reason: VmStopReason
+        retired_at_ms: int
+        firmware_note: str
+
+_VmCloudInitFields: TypeAlias = Literal["status", "errors", "log_tail"]
+
+class VmCloudInit(Message[_VmCloudInitFields]):
+    """
+    ```proto
+    message kild.container.v1.VmCloudInit
+    ```
+
+    Attributes:
+        status:
+            "running", "done", "error", "disabled"
+
+            ```proto
+            string status = 1;
+            ```
+        errors:
+            its own words
+
+            ```proto
+            repeated string errors = 2;
+            ```
+        log_tail:
+            the end of its output log, when it failed
+
+            ```proto
+            string log_tail = 3;
+            ```
+    """
+
+    __slots__ = ("status", "errors", "log_tail")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            status: str = "",
+            errors: list[str] | None = None,
+            log_tail: str = "",
+        ) -> None:
+            pass
+
+        status: str
+        errors: list[str]
+        log_tail: str
+
+_VmSnapshotFields: TypeAlias = Literal["name", "created_at_ms", "clean", "size_bytes"]
+
+class VmSnapshot(Message[_VmSnapshotFields]):
+    """
+    VmSnapshot is a checkpoint of a machine (Checkpoint, CHECKPOINT_FS). Its
+    checkpoint id is "<handle>.<name>".
+
+    ```proto
+    message kild.container.v1.VmSnapshot
+    ```
+
+    Attributes:
+        name:
+            letters, digits and '-', at least two
+
+            ```proto
+            string name = 1;
+            ```
+        created_at_ms:
+            ```proto
+            int64 created_at_ms = 2;
+            ```
+        clean:
+            the guest's file systems were frozen while it was taken; false: as after a power cut
+
+            ```proto
+            bool clean = 3;
+            ```
+        size_bytes:
+            0: not known
+
+            ```proto
+            uint64 size_bytes = 4;
+            ```
+    """
+
+    __slots__ = ("name", "created_at_ms", "clean", "size_bytes")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            name: str = "",
+            created_at_ms: int = 0,
+            clean: bool = False,
+            size_bytes: int = 0,
+        ) -> None:
+            pass
+
+        name: str
+        created_at_ms: int
+        clean: bool
+        size_bytes: int
 
 _NestedFields: TypeAlias = Literal["scratch"]
 
@@ -1251,7 +1570,7 @@ class StartInfo(Message[_StartInfoFields]):
         source: StartSource
         note: str
 
-_WorkloadFields: TypeAlias = Literal["handle", "workload_id", "state", "health", "exit_code", "oom_killed", "message", "created_at_ms", "started_at_ms", "finished_at_ms", "spec", "user", "pull", "image_command", "start"]
+_WorkloadFields: TypeAlias = Literal["handle", "workload_id", "state", "health", "exit_code", "oom_killed", "message", "created_at_ms", "started_at_ms", "finished_at_ms", "spec", "user", "pull", "image_command", "start", "vm"]
 
 class Workload(Message[_WorkloadFields]):
     """
@@ -1338,9 +1657,15 @@ class Workload(Message[_WorkloadFields]):
             ```proto
             optional kild.container.v1.StartInfo start = 15;
             ```
+        vm:
+            of a workload with WorkloadSpec.vm
+
+            ```proto
+            optional kild.container.v1.VmStatus vm = 16;
+            ```
     """
 
-    __slots__ = ("handle", "workload_id", "state", "health", "exit_code", "oom_killed", "message", "created_at_ms", "started_at_ms", "finished_at_ms", "spec", "user", "pull", "image_command", "start")
+    __slots__ = ("handle", "workload_id", "state", "health", "exit_code", "oom_killed", "message", "created_at_ms", "started_at_ms", "finished_at_ms", "spec", "user", "pull", "image_command", "start", "vm")
 
     if TYPE_CHECKING:
 
@@ -1362,6 +1687,7 @@ class Workload(Message[_WorkloadFields]):
             pull: ImagePull | None = None,
             image_command: list[str] | None = None,
             start: StartInfo | None = None,
+            vm: VmStatus | None = None,
         ) -> None:
             pass
 
@@ -1380,6 +1706,7 @@ class Workload(Message[_WorkloadFields]):
         pull: ImagePull | None
         image_command: list[str]
         start: StartInfo | None
+        vm: VmStatus | None
 
 _ImagePullFields: TypeAlias = Literal["ref", "phase", "layers", "started_at_ms", "finished_at_ms", "cached", "error"]
 
@@ -1699,7 +2026,7 @@ class WatchResponse(Message[_WatchResponseFields]):
         workload: Workload | None
         time_ms: int
 
-_StopRequestFields: TypeAlias = Literal["handle", "grace_period_ms"]
+_StopRequestFields: TypeAlias = Literal["handle", "grace_period_ms", "force", "retire"]
 
 class StopRequest(Message[_StopRequestFields]):
     """
@@ -1718,9 +2045,25 @@ class StopRequest(Message[_StopRequestFields]):
             ```proto
             uint32 grace_period_ms = 2;
             ```
+        force:
+            WorkloadSpec.vm only. A machine that ignores being asked to shut down is
+            never cut off on its own: Stop then answers Aborted and it runs on. So does
+            an Apply that has to start it again for new limits.
+
+            cut the power, at once
+
+            ```proto
+            bool force = 3;
+            ```
+        retire:
+            its resource is gone: shut down, cut off after the grace period, and noted with the time in VmStatus.retired_at_ms
+
+            ```proto
+            bool retire = 4;
+            ```
     """
 
-    __slots__ = ("handle", "grace_period_ms")
+    __slots__ = ("handle", "grace_period_ms", "force", "retire")
 
     if TYPE_CHECKING:
 
@@ -1729,11 +2072,15 @@ class StopRequest(Message[_StopRequestFields]):
             *,
             handle: str = "",
             grace_period_ms: int = 0,
+            force: bool = False,
+            retire: bool = False,
         ) -> None:
             pass
 
         handle: str
         grace_period_ms: int
+        force: bool
+        retire: bool
 
 _StopResponseFields: TypeAlias = Literal["workload"]
 
@@ -2604,7 +2951,7 @@ class StatsResponse(Message[_StatsResponseFields]):
         time_ms: int
         stats: list[WorkloadStats]
 
-_CheckpointInfoFields: TypeAlias = Literal["id", "handle", "kind", "size_bytes", "created_at_ms", "duration_ms", "image_digest", "host_key", "build_key", "template"]
+_CheckpointInfoFields: TypeAlias = Literal["id", "handle", "kind", "size_bytes", "created_at_ms", "duration_ms", "image_digest", "host_key", "build_key", "template", "clean"]
 
 class CheckpointInfo(Message[_CheckpointInfoFields]):
     """
@@ -2669,9 +3016,15 @@ class CheckpointInfo(Message[_CheckpointInfoFields]):
             ```proto
             bool template = 10;
             ```
+        clean:
+            WorkloadSpec.vm: the guest's file systems were frozen meanwhile
+
+            ```proto
+            bool clean = 11;
+            ```
     """
 
-    __slots__ = ("id", "handle", "kind", "size_bytes", "created_at_ms", "duration_ms", "image_digest", "host_key", "build_key", "template")
+    __slots__ = ("id", "handle", "kind", "size_bytes", "created_at_ms", "duration_ms", "image_digest", "host_key", "build_key", "template", "clean")
 
     if TYPE_CHECKING:
 
@@ -2688,6 +3041,7 @@ class CheckpointInfo(Message[_CheckpointInfoFields]):
             host_key: str = "",
             build_key: str = "",
             template: bool = False,
+            clean: bool = False,
         ) -> None:
             pass
 
@@ -2701,6 +3055,7 @@ class CheckpointInfo(Message[_CheckpointInfoFields]):
         host_key: str
         build_key: str
         template: bool
+        clean: bool
 
 _CheckpointRequestFields: TypeAlias = Literal["handle", "checkpoint_id", "leave_running"]
 
@@ -3049,6 +3404,316 @@ class TemplateState(Message[_TemplateStateFields]):
         in_use: int
         error: str
 
+_ListVmImagesRequestFields: TypeAlias = NoReturn
+
+class ListVmImagesRequest(Message[_ListVmImagesRequestFields]):
+    """
+    ```proto
+    message kild.container.v1.ListVmImagesRequest
+    ```
+    """
+
+    __slots__ = ()
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+        ) -> None:
+            pass
+
+_ListVmImagesResponseFields: TypeAlias = Literal["images"]
+
+class ListVmImagesResponse(Message[_ListVmImagesResponseFields]):
+    """
+    ```proto
+    message kild.container.v1.ListVmImagesResponse
+    ```
+
+    Attributes:
+        images:
+            those for this machine's processor
+
+            ```proto
+            repeated kild.container.v1.VmImage images = 1;
+            ```
+    """
+
+    __slots__ = ("images",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            images: list[VmImage] | None = None,
+        ) -> None:
+            pass
+
+        images: list[VmImage]
+
+_VmImageFields: TypeAlias = Literal["alias", "os", "release", "variant", "cloud_init", "size_bytes"]
+
+class VmImage(Message[_VmImageFields]):
+    """
+    VmImage is a system a machine can be made from.
+
+    ```proto
+    message kild.container.v1.VmImage
+    ```
+
+    Attributes:
+        alias:
+            VmSpec.image: "debian/13/cloud"
+
+            ```proto
+            string alias = 1;
+            ```
+        os:
+            "Debian"
+
+            ```proto
+            string os = 2;
+            ```
+        release:
+            "trixie"
+
+            ```proto
+            string release = 3;
+            ```
+        variant:
+            "cloud", "default"
+
+            ```proto
+            string variant = 4;
+            ```
+        cloud_init:
+            it reads VmSpec.cloud_init and ssh_keys
+
+            ```proto
+            bool cloud_init = 5;
+            ```
+        size_bytes:
+            to download
+
+            ```proto
+            uint64 size_bytes = 6;
+            ```
+    """
+
+    __slots__ = ("alias", "os", "release", "variant", "cloud_init", "size_bytes")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            alias: str = "",
+            os: str = "",
+            release: str = "",
+            variant: str = "",
+            cloud_init: bool = False,
+            size_bytes: int = 0,
+        ) -> None:
+            pass
+
+        alias: str
+        os: str
+        release: str
+        variant: str
+        cloud_init: bool
+        size_bytes: int
+
+_ExportVmRequestFields: TypeAlias = Literal["handle"]
+
+class ExportVmRequest(Message[_ExportVmRequestFields]):
+    """
+    ```proto
+    message kild.container.v1.ExportVmRequest
+    ```
+
+    Attributes:
+        handle:
+            ```proto
+            string handle = 1;
+            ```
+    """
+
+    __slots__ = ("handle",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            handle: str = "",
+        ) -> None:
+            pass
+
+        handle: str
+
+_ExportVmResponseFields: TypeAlias = Literal["archive", "data"]
+
+class ExportVmResponse(Message[_ExportVmResponseFields]):
+    """
+    ```proto
+    message kild.container.v1.ExportVmResponse
+    ```
+
+    Attributes:
+        msg:
+            ```proto
+            oneof msg
+            ```
+    """
+
+    __slots__ = ("msg",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            msg: Oneof[Literal["archive"], VmArchive] | Oneof[Literal["data"], bytes] | None = None,
+        ) -> None:
+            pass
+
+        msg: Oneof[Literal["archive"], VmArchive] | Oneof[Literal["data"], bytes] | None
+
+_VmArchiveFields: TypeAlias = Literal["image", "disk_bytes", "clean"]
+
+class VmArchive(Message[_VmArchiveFields]):
+    """
+    ```proto
+    message kild.container.v1.VmArchive
+    ```
+
+    Attributes:
+        image:
+            ```proto
+            string image = 1;
+            ```
+        disk_bytes:
+            ```proto
+            uint64 disk_bytes = 2;
+            ```
+        clean:
+            as VmSnapshot.clean
+
+            ```proto
+            bool clean = 3;
+            ```
+    """
+
+    __slots__ = ("image", "disk_bytes", "clean")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            image: str = "",
+            disk_bytes: int = 0,
+            clean: bool = False,
+        ) -> None:
+            pass
+
+        image: str
+        disk_bytes: int
+        clean: bool
+
+_ImportVmRequestFields: TypeAlias = Literal["start", "data"]
+
+class ImportVmRequest(Message[_ImportVmRequestFields]):
+    """
+    ```proto
+    message kild.container.v1.ImportVmRequest
+    ```
+
+    Attributes:
+        msg:
+            ```proto
+            oneof msg
+            ```
+    """
+
+    __slots__ = ("msg",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            msg: Oneof[Literal["start"], ImportVmStart] | Oneof[Literal["data"], bytes] | None = None,
+        ) -> None:
+            pass
+
+        msg: Oneof[Literal["start"], ImportVmStart] | Oneof[Literal["data"], bytes] | None
+
+_ImportVmStartFields: TypeAlias = Literal["workload_id", "labels"]
+
+class ImportVmStart(Message[_ImportVmStartFields]):
+    """
+    ```proto
+    message kild.container.v1.ImportVmStart
+    ```
+
+    Attributes:
+        workload_id:
+            AlreadyExists when there is one
+
+            ```proto
+            string workload_id = 1;
+            ```
+        labels:
+            ```proto
+            map<string, string> labels = 2;
+            ```
+    """
+
+    __slots__ = ("workload_id", "labels")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            workload_id: str = "",
+            labels: dict[str, str] | None = None,
+        ) -> None:
+            pass
+
+        workload_id: str
+        labels: dict[str, str]
+
+_ImportVmResponseFields: TypeAlias = Literal["workload"]
+
+class ImportVmResponse(Message[_ImportVmResponseFields]):
+    """
+    ```proto
+    message kild.container.v1.ImportVmResponse
+    ```
+
+    Attributes:
+        workload:
+            ```proto
+            optional kild.container.v1.Workload workload = 1;
+            ```
+    """
+
+    __slots__ = ("workload",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            workload: Workload | None = None,
+        ) -> None:
+            pass
+
+        workload: Workload | None
+
 class Isolation(Enum):
     """
     ```proto
@@ -3193,6 +3858,37 @@ class Protocol(Enum):
     UNSPECIFIED = 0
     TCP = 1
     UDP = 2
+
+class VmStopReason(Enum):
+    """
+    ```proto
+    enum kild.container.v1.VmStopReason
+    ```
+
+    Attributes:
+        UNSPECIFIED:
+            not known: the machine it runs on restarted, or lost power
+
+            ```proto
+            VM_STOP_REASON_UNSPECIFIED = 0
+            ```
+        ASKED:
+            Stop
+
+            ```proto
+            VM_STOP_REASON_ASKED = 1
+            ```
+        GUEST:
+            shut down from inside
+
+            ```proto
+            VM_STOP_REASON_GUEST = 2
+            ```
+    """
+
+    UNSPECIFIED = 0
+    ASKED = 1
+    GUEST = 2
 
 class StartSource(Enum):
     """
@@ -3390,13 +4086,14 @@ class LogStream(Enum):
 
 
 _DESC = file_desc(
-    b'\n!kild/container/v1/container.proto\x12\x11kild.container.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto"\xf2\x06\n\x0cCapabilities\x12:\n\tisolation\x18\x01 \x01(\x0e2\x1c.kild.container.v1.IsolationR\tisolation\x12\x19\n\x08exec_tty\x18\x02 \x01(\x08R\x07execTty\x12=\n\ncheckpoint\x18\x03 \x01(\x0e2\x1d.kild.container.v1.CheckpointR\ncheckpoint\x12\x1f\n\x0blive_update\x18\x04 \x01(\x08R\nliveUpdate\x12!\n\x0cvolume_kinds\x18\x05 \x03(\tR\x0bvolumeKinds\x12>\n\x07network\x18\x06 \x01(\x0e2$.kild.container.v1.NetworkAttachmentR\x07network\x12\x1d\n\nhost_ports\x18\x07 \x01(\x08R\thostPorts\x12\x10\n\x03gpu\x18\x08 \x01(\x08R\x03gpu\x12R\n\x14native_architectures\x18\t \x03(\x0e2\x1f.kild.container.v1.ArchitectureR\x13nativeArchitectures\x12V\n\x16emulated_architectures\x18\n \x03(\x0e2\x1f.kild.container.v1.ArchitectureR\x15emulatedArchitectures\x12)\n\x10restart_survival\x18\x0b \x01(\x08R\x0frestartSurvival\x12\x1d\n\nmax_mounts\x18\x0c \x01(\rR\tmaxMounts\x12\x14\n\x05files\x18\r \x01(\x08R\x05files\x12!\n\x0cport_forward\x18\x0e \x01(\x08R\x0bportForward\x12*\n\x11memory_soft_limit\x18\x0f \x01(\x08R\x0fmemorySoftLimit\x127\n\x18memory_soft_limit_reason\x18\x10 \x01(\tR\x15memorySoftLimitReason\x12(\n\x10live_file_reload\x18\x11 \x01(\x08R\x0eliveFileReload\x12\x1f\n\x0bvolume_init\x18\x12 \x01(\x08R\nvolumeInit\x128\n\twarm_pool\x18\x14 \x01(\x0b2\x1b.kild.container.v1.WarmPoolR\x08warmPool"B\n\x08WarmPool\x12\x19\n\x08host_key\x18\x01 \x01(\tR\x07hostKey\x12\x1b\n\tbuild_key\x18\x02 \x01(\tR\x08buildKey"\x18\n\x16GetCapabilitiesRequest"^\n\x17GetCapabilitiesResponse\x12C\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1f.kild.container.v1.CapabilitiesR\x0ccapabilities"\x14\n\x12FingerprintRequest"\xf5\x02\n\x13FingerprintResponse\x12\x0e\n\x02os\x18\x01 \x01(\tR\x02os\x12\x16\n\x06kernel\x18\x02 \x01(\tR\x06kernel\x12C\n\x0carchitecture\x18\x03 \x01(\x0e2\x1f.kild.container.v1.ArchitectureR\x0carchitecture\x12\x1b\n\tcpu_cores\x18\x04 \x01(\rR\x08cpuCores\x12!\n\x0cmemory_bytes\x18\x05 \x01(\x04R\x0bmemoryBytes\x12\x1a\n\x08runtimes\x18\x06 \x03(\tR\x08runtimes\x12V\n\nattributes\x18\x07 \x03(\x0b26.kild.container.v1.FingerprintResponse.AttributesEntryR\nattributes\x1a=\n\x0fAttributesEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"1\n\x05Image\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\x83\x01\n\x07Process\x12\x18\n\x07command\x18\x01 \x03(\tR\x07command\x12\x1e\n\nentrypoint\x18\x02 \x03(\tR\nentrypoint\x12\x12\n\x04user\x18\x03 \x01(\tR\x04user\x12\x18\n\x07workdir\x18\x04 \x01(\tR\x07workdir\x12\x10\n\x03tty\x18\x05 \x01(\x08R\x03tty"1\n\tSecretRef\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref"q\n\tFileMount\x12\x12\n\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n\x07content\x18\x02 \x01(\x0cR\x07content\x12\x12\n\x04mode\x18\x03 \x01(\rR\x04mode\x12\x10\n\x03uid\x18\x04 \x01(\rR\x03uid\x12\x10\n\x03gid\x18\x05 \x01(\rR\x03gid"\xb6\x02\n\tResources\x12\x1d\n\ncpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12\x12\n\x04pids\x18\x03 \x01(\rR\x04pids\x12\x1b\n\tio_weight\x18\x04 \x01(\rR\x08ioWeight\x12\x12\n\x04gpus\x18\x05 \x01(\rR\x04gpus\x12*\n\x11memory_high_bytes\x18\x06 \x01(\x04R\x0fmemoryHighBytes\x12(\n\x10memory_oom_group\x18\x07 \x01(\x08R\x0ememoryOomGroup\x12(\n\x10memory_low_bytes\x18\x08 \x01(\x04R\x0ememoryLowBytes\x12"\n\room_score_adj\x18\t \x01(\x05R\x0boomScoreAdj"\xc3\x01\n\x05Mount\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x12\n\x04path\x18\x02 \x01(\tR\x04path\x12\x1b\n\tread_only\x18\x03 \x01(\x08R\x08readOnly\x12\x12\n\x04name\x18\x04 \x01(\tR\x04name\x12)\n\x10lease_generation\x18\x05 \x01(\x04R\x0fleaseGeneration\x12\x14\n\x05owner\x18\x06 \x01(\tR\x05owner\x12\x17\n\x07no_copy\x18\x07 \x01(\x08R\x06noCopy"\x88\x01\n\x0bNetworkJoin\x12\x1d\n\nnetns_path\x18\x01 \x01(\tR\tnetnsPath\x12\x1f\n\x0bdns_servers\x18\x02 \x03(\tR\ndnsServers\x12\x1d\n\ndns_search\x18\x03 \x03(\tR\tdnsSearch\x12\x1a\n\x08hostname\x18\x04 \x01(\tR\x08hostname"g\n\x04Port\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n\x04port\x18\x02 \x01(\rR\x04port\x127\n\x08protocol\x18\x03 \x01(\x0e2\x1b.kild.container.v1.ProtocolR\x08protocol"3\n\tHttpProbe\x12\x12\n\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n\x04port\x18\x02 \x01(\rR\x04port"\x82\x02\n\x0bHealthCheck\x12\x14\n\x04exec\x18\x01 \x01(\tH\x00R\x04exec\x122\n\x04http\x18\x02 \x01(\x0b2\x1c.kild.container.v1.HttpProbeH\x00R\x04http\x12\x1f\n\x0binterval_ms\x18\x03 \x01(\rR\nintervalMs\x12\x1d\n\ntimeout_ms\x18\x04 \x01(\rR\ttimeoutMs\x12\x18\n\x07retries\x18\x05 \x01(\rR\x07retries\x12&\n\x0fstart_period_ms\x18\x06 \x01(\rR\rstartPeriodMs\x12\x1e\n\ncontinuous\x18\x07 \x01(\x08R\ncontinuousB\x07\n\x05probe"L\n\nStopPolicy\x12\x16\n\x06signal\x18\x01 \x01(\tR\x06signal\x12&\n\x0fgrace_period_ms\x18\x02 \x01(\rR\rgracePeriodMs"\xa7\t\n\x0cWorkloadSpec\x12\x1f\n\x0bworkload_id\x18\x01 \x01(\tR\nworkloadId\x12.\n\x05image\x18\x02 \x01(\x0b2\x18.kild.container.v1.ImageR\x05image\x12C\n\x0carchitecture\x18\x03 \x01(\x0e2\x1f.kild.container.v1.ArchitectureR\x0carchitecture\x124\n\x07process\x18\x04 \x01(\x0b2\x1a.kild.container.v1.ProcessR\x07process\x12:\n\x03env\x18\x05 \x03(\x0b2(.kild.container.v1.WorkloadSpec.EnvEntryR\x03env\x126\n\x07secrets\x18\x06 \x03(\x0b2\x1c.kild.container.v1.SecretRefR\x07secrets\x122\n\x05files\x18\x07 \x03(\x0b2\x1c.kild.container.v1.FileMountR\x05files\x12:\n\tresources\x18\x08 \x01(\x0b2\x1c.kild.container.v1.ResourcesR\tresources\x120\n\x06mounts\x18\t \x03(\x0b2\x18.kild.container.v1.MountR\x06mounts\x12-\n\x05ports\x18\n \x03(\x0b2\x17.kild.container.v1.PortR\x05ports\x126\n\x06health\x18\x0b \x01(\x0b2\x1e.kild.container.v1.HealthCheckR\x06health\x121\n\x04stop\x18\x0c \x01(\x0b2\x1d.kild.container.v1.StopPolicyR\x04stop\x12V\n\rruntime_hints\x18\r \x03(\x0b21.kild.container.v1.WorkloadSpec.RuntimeHintsEntryR\x0cruntimeHints\x12C\n\x06labels\x18\x0e \x03(\x0b2+.kild.container.v1.WorkloadSpec.LabelsEntryR\x06labels\x128\n\x07network\x18\x0f \x01(\x0b2\x1e.kild.container.v1.NetworkJoinR\x07network\x12!\n\x0crestore_from\x18\x10 \x01(\tR\x0brestoreFrom\x12:\n\x08snapshot\x18\x13 \x01(\x0b2\x1e.kild.container.v1.SnapshotUseR\x08snapshot\x121\n\x06nested\x18\x14 \x01(\x0b2\x19.kild.container.v1.NestedR\x06nested\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a?\n\x11RuntimeHintsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01""\n\x06Nested\x12\x18\n\x07scratch\x18\x01 \x03(\tR\x07scratch"\x94\x02\n\x0bSnapshotUse\x12\x12\n\x04hold\x18\x01 \x01(\x08R\x04hold\x12\x16\n\x06warmup\x18\x02 \x03(\tR\x06warmup\x12*\n\x11warmup_timeout_ms\x18\x03 \x01(\rR\x0fwarmupTimeoutMs\x12\x1f\n\x0bresume_hook\x18\x04 \x03(\tR\nresumeHook\x123\n\x16resume_hook_timeout_ms\x18\x05 \x01(\rR\x13resumeHookTimeoutMs\x12\x1d\n\nfiles_only\x18\x06 \x01(\x08R\tfilesOnly\x12\x1f\n\x0bno_prefetch\x18\x07 \x01(\x08R\nnoPrefetch\x12\x17\n\x07or_cold\x18\x08 \x01(\x08R\x06orCold"W\n\tStartInfo\x126\n\x06source\x18\x01 \x01(\x0e2\x1e.kild.container.v1.StartSourceR\x06source\x12\x12\n\x04note\x18\x02 \x01(\tR\x04note"\xc6\x04\n\x08Workload\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x1f\n\x0bworkload_id\x18\x02 \x01(\tR\nworkloadId\x126\n\x05state\x18\x03 \x01(\x0e2 .kild.container.v1.WorkloadStateR\x05state\x121\n\x06health\x18\x04 \x01(\x0e2\x19.kild.container.v1.HealthR\x06health\x12\x1b\n\texit_code\x18\x05 \x01(\x05R\x08exitCode\x12\x1d\n\noom_killed\x18\x06 \x01(\x08R\toomKilled\x12\x18\n\x07message\x18\x07 \x01(\tR\x07message\x12"\n\rcreated_at_ms\x18\x08 \x01(\x03R\x0bcreatedAtMs\x12"\n\rstarted_at_ms\x18\t \x01(\x03R\x0bstartedAtMs\x12$\n\x0efinished_at_ms\x18\n \x01(\x03R\x0cfinishedAtMs\x123\n\x04spec\x18\x0b \x01(\x0b2\x1f.kild.container.v1.WorkloadSpecR\x04spec\x12\x12\n\x04user\x18\x0c \x01(\tR\x04user\x120\n\x04pull\x18\r \x01(\x0b2\x1c.kild.container.v1.ImagePullR\x04pull\x12#\n\rimage_command\x18\x0e \x03(\tR\x0cimageCommand\x122\n\x05start\x18\x0f \x01(\x0b2\x1c.kild.container.v1.StartInfoR\x05start"\xe1\x01\n\tImagePull\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x14\n\x05phase\x18\x02 \x01(\tR\x05phase\x124\n\x06layers\x18\x03 \x03(\x0b2\x1c.kild.container.v1.PullLayerR\x06layers\x12"\n\rstarted_at_ms\x18\x04 \x01(\x03R\x0bstartedAtMs\x12$\n\x0efinished_at_ms\x18\x05 \x01(\x03R\x0cfinishedAtMs\x12\x16\n\x06cached\x18\x06 \x01(\x08R\x06cached\x12\x14\n\x05error\x18\x07 \x01(\tR\x05error"c\n\tPullLayer\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n\x07current\x18\x03 \x01(\x04R\x07current\x12\x14\n\x05total\x18\x04 \x01(\x04R\x05total"F\n\x0fValidateRequest\x123\n\x04spec\x18\x01 \x01(\x0b2\x1f.kild.container.v1.WorkloadSpecR\x04spec"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"C\n\x0cApplyRequest\x123\n\x04spec\x18\x01 \x01(\x0b2\x1f.kild.container.v1.WorkloadSpecR\x04spec"H\n\rApplyResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"Q\n\x0cWatchRequest\x12\x18\n\x07handles\x18\x01 \x03(\tR\x07handles\x12\'\n\x0finclude_current\x18\x02 \x01(\x08R\x0eincludeCurrent"\x93\x01\n\rWatchResponse\x120\n\x04type\x18\x01 \x01(\x0e2\x1c.kild.container.v1.EventTypeR\x04type\x127\n\x08workload\x18\x02 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload\x12\x17\n\x07time_ms\x18\x03 \x01(\x03R\x06timeMs"M\n\x0bStopRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12&\n\x0fgrace_period_ms\x18\x02 \x01(\rR\rgracePeriodMs"G\n\x0cStopResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"?\n\rSignalRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x16\n\x06signal\x18\x02 \x01(\tR\x06signal"\x10\n\x0eSignalResponse"\'\n\rDeleteRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle"\x10\n\x0eDeleteResponse"\x97\x01\n\rUpdateRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12:\n\tresources\x18\x02 \x01(\x0b2\x1c.kild.container.v1.ResourcesR\tresources\x122\n\x05files\x18\x03 \x03(\x0b2\x1c.kild.container.v1.FileMountR\x05files"I\n\x0eUpdateResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"\x8c\x01\n\x0bListRequest\x12B\n\x06labels\x18\x01 \x03(\x0b2*.kild.container.v1.ListRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"I\n\x0cListResponse\x129\n\tworkloads\x18\x01 \x03(\x0b2\x1b.kild.container.v1.WorkloadR\tworkloads"\x10\n\x0eRecoverRequest"L\n\x0fRecoverResponse\x129\n\tworkloads\x18\x01 \x03(\x0b2\x1b.kild.container.v1.WorkloadR\tworkloads"\xe8\x01\n\tExecStart\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x18\n\x07command\x18\x02 \x03(\tR\x07command\x12\x10\n\x03tty\x18\x03 \x01(\x08R\x03tty\x12\x12\n\x04cols\x18\x04 \x01(\rR\x04cols\x12\x12\n\x04rows\x18\x05 \x01(\rR\x04rows\x127\n\x03env\x18\x06 \x03(\x0b2%.kild.container.v1.ExecStart.EnvEntryR\x03env\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"0\n\x06Resize\x12\x12\n\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n\x04rows\x18\x02 \x01(\rR\x04rows"\xba\x01\n\x0bExecRequest\x124\n\x05start\x18\x01 \x01(\x0b2\x1c.kild.container.v1.ExecStartH\x00R\x05start\x12\x16\n\x05stdin\x18\x02 \x01(\x0cH\x00R\x05stdin\x123\n\x06resize\x18\x03 \x01(\x0b2\x19.kild.container.v1.ResizeH\x00R\x06resize\x12!\n\x0bclose_stdin\x18\x04 \x01(\x08H\x00R\ncloseStdinB\x05\n\x03msg"h\n\x0cExecResponse\x12\x18\n\x06stdout\x18\x01 \x01(\x0cH\x00R\x06stdout\x12\x18\n\x06stderr\x18\x02 \x01(\x0cH\x00R\x06stderr\x12\x1d\n\texit_code\x18\x03 \x01(\x05H\x00R\x08exitCodeB\x05\n\x03msg"\x87\x01\n\x10PortForwardStart\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x12\n\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n\x04port\x18\x03 \x01(\rR\x04port\x12\x1b\n\tunix_path\x18\x04 \x01(\tR\x08unixPath\x12\x16\n\x06listen\x18\x05 \x01(\x08R\x06listen"\x91\x01\n\x12PortForwardRequest\x12;\n\x05start\x18\x01 \x01(\x0b2#.kild.container.v1.PortForwardStartH\x00R\x05start\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04data\x12!\n\x0bclose_write\x18\x03 \x01(\x08H\x00R\ncloseWriteB\x05\n\x03msg"R\n\x13PortForwardResponse\x12\x1e\n\tconnected\x18\x01 \x01(\x08H\x00R\tconnected\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04dataB\x05\n\x03msg"m\n\x08LogEntry\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x124\n\x06stream\x18\x02 \x01(\x0e2\x1c.kild.container.v1.LogStreamR\x06stream\x12\x12\n\x04text\x18\x03 \x01(\tR\x04text"w\n\x0bLogsRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x16\n\x06follow\x18\x02 \x01(\x08R\x06follow\x12\x1d\n\ntail_lines\x18\x03 \x01(\rR\ttailLines\x12\x19\n\x08since_ms\x18\x04 \x01(\x03R\x07sinceMs"E\n\x0cLogsResponse\x125\n\x07entries\x18\x01 \x03(\x0b2\x1b.kild.container.v1.LogEntryR\x07entries"I\n\x0cStatsRequest\x12\x18\n\x07handles\x18\x01 \x03(\tR\x07handles\x12\x1f\n\x0binterval_ms\x18\x02 \x01(\rR\nintervalMs"\xe6\x03\n\rWorkloadStats\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x10\n\x03cpu\x18\x02 \x01(\x01R\x03cpu\x12!\n\x0cmemory_bytes\x18\x03 \x01(\x04R\x0bmemoryBytes\x12,\n\x12memory_limit_bytes\x18\x04 \x01(\x04R\x10memoryLimitBytes\x12\x1c\n\nnet_rx_bps\x18\x05 \x01(\x04R\x08netRxBps\x12\x1c\n\nnet_tx_bps\x18\x06 \x01(\x04R\x08netTxBps\x12\x12\n\x04pids\x18\x07 \x01(\rR\x04pids\x12\x1e\n\x0bio_read_bps\x18\x08 \x01(\x04R\tioReadBps\x12 \n\x0cio_write_bps\x18\t \x01(\x04R\nioWriteBps\x12\x1b\n\toom_kills\x18\n \x01(\x04R\x08oomKills\x12(\n\x10cpu_throttled_us\x18\x0b \x01(\x04R\x0ecpuThrottledUs\x12*\n\x11memory_high_bytes\x18\x0c \x01(\x04R\x0fmemoryHighBytes\x12,\n\x12memory_high_events\x18\r \x01(\x04R\x10memoryHighEvents\x12\'\n\x0fmemory_pressure\x18\x0e \x01(\x01R\x0ememoryPressure"`\n\rStatsResponse\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x126\n\x05stats\x18\x02 \x03(\x0b2 .kild.container.v1.WorkloadStatsR\x05stats"\xc6\x02\n\x0eCheckpointInfo\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n\x06handle\x18\x02 \x01(\tR\x06handle\x121\n\x04kind\x18\x03 \x01(\x0e2\x1d.kild.container.v1.CheckpointR\x04kind\x12\x1d\n\nsize_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12"\n\rcreated_at_ms\x18\x05 \x01(\x03R\x0bcreatedAtMs\x12\x1f\n\x0bduration_ms\x18\x06 \x01(\x03R\ndurationMs\x12!\n\x0cimage_digest\x18\x07 \x01(\tR\x0bimageDigest\x12\x19\n\x08host_key\x18\x08 \x01(\tR\x07hostKey\x12\x1b\n\tbuild_key\x18\t \x01(\tR\x08buildKey\x12\x1a\n\x08template\x18\n \x01(\x08R\x08template"u\n\x11CheckpointRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12#\n\rcheckpoint_id\x18\x02 \x01(\tR\x0ccheckpointId\x12#\n\rleave_running\x18\x03 \x01(\x08R\x0cleaveRunning"\x90\x01\n\x12CheckpointResponse\x12A\n\ncheckpoint\x18\x01 \x01(\x0b2!.kild.container.v1.CheckpointInfoR\ncheckpoint\x127\n\x08workload\x18\x02 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"M\n\x0eRestoreRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12#\n\rcheckpoint_id\x18\x02 \x01(\tR\x0ccheckpointId"J\n\x0fRestoreResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload">\n\x17DeleteCheckpointRequest\x12#\n\rcheckpoint_id\x18\x01 \x01(\tR\x0ccheckpointId"\x1a\n\x18DeleteCheckpointResponse"U\n\x14TendTemplatesRequest\x12=\n\ttemplates\x18\x01 \x03(\x0b2\x1f.kild.container.v1.TemplateWishR\ttemplates"K\n\x0cTemplateWish\x12#\n\rcheckpoint_id\x18\x01 \x01(\tR\x0ccheckpointId\x12\x16\n\x06copies\x18\x02 \x01(\rR\x06copies"W\n\x15TendTemplatesResponse\x12>\n\ttemplates\x18\x01 \x03(\x0b2 .kild.container.v1.TemplateStateR\ttemplates"\x98\x01\n\rTemplateState\x12#\n\rcheckpoint_id\x18\x01 \x01(\tR\x0ccheckpointId\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12\x16\n\x06copies\x18\x03 \x01(\rR\x06copies\x12\x15\n\x06in_use\x18\x04 \x01(\rR\x05inUse\x12\x14\n\x05error\x18\x05 \x01(\tR\x05error*f\n\tIsolation\x12\x19\n\x15ISOLATION_UNSPECIFIED\x10\x00\x12\x15\n\x11ISOLATION_PROCESS\x10\x01\x12\x15\n\x11ISOLATION_SANDBOX\x10\x02\x12\x10\n\x0cISOLATION_VM\x10\x03*g\n\nCheckpoint\x12\x1a\n\x16CHECKPOINT_UNSPECIFIED\x10\x00\x12\x13\n\x0fCHECKPOINT_NONE\x10\x01\x12\x11\n\rCHECKPOINT_FS\x10\x02\x12\x15\n\x11CHECKPOINT_MEMORY\x10\x03*\x91\x01\n\x11NetworkAttachment\x12"\n\x1eNETWORK_ATTACHMENT_UNSPECIFIED\x10\x00\x12\x1c\n\x18NETWORK_ATTACHMENT_NETNS\x10\x01\x12\x1a\n\x16NETWORK_ATTACHMENT_TAP\x10\x02\x12\x1e\n\x1aNETWORK_ATTACHMENT_FOREIGN\x10\x03*v\n\x0cArchitecture\x12\x1c\n\x18ARCHITECTURE_UNSPECIFIED\x10\x00\x12\x16\n\x12ARCHITECTURE_AMD64\x10\x01\x12\x16\n\x12ARCHITECTURE_ARM64\x10\x02\x12\x18\n\x14ARCHITECTURE_RISCV64\x10\x03*H\n\x08Protocol\x12\x18\n\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x10\n\x0cPROTOCOL_TCP\x10\x01\x12\x10\n\x0cPROTOCOL_UDP\x10\x02*t\n\x0bStartSource\x12\x1c\n\x18START_SOURCE_UNSPECIFIED\x10\x00\x12\x15\n\x11START_SOURCE_COLD\x10\x01\x12\x19\n\x15START_SOURCE_SNAPSHOT\x10\x02\x12\x15\n\x11START_SOURCE_HELD\x10\x03*\xf4\x01\n\rWorkloadState\x12\x1e\n\x1aWORKLOAD_STATE_UNSPECIFIED\x10\x00\x12\x1a\n\x16WORKLOAD_STATE_PENDING\x10\x01\x12\x1b\n\x17WORKLOAD_STATE_CREATING\x10\x02\x12\x1b\n\x17WORKLOAD_STATE_STARTING\x10\x03\x12\x1a\n\x16WORKLOAD_STATE_RUNNING\x10\x04\x12\x1b\n\x17WORKLOAD_STATE_STOPPING\x10\x05\x12\x19\n\x15WORKLOAD_STATE_EXITED\x10\x06\x12\x19\n\x15WORKLOAD_STATE_FAILED\x10\x07*_\n\x06Health\x12\x16\n\x12HEALTH_UNSPECIFIED\x10\x00\x12\x13\n\x0fHEALTH_STARTING\x10\x01\x12\x12\n\x0eHEALTH_HEALTHY\x10\x02\x12\x14\n\x10HEALTH_UNHEALTHY\x10\x03*\x97\x01\n\tEventType\x12\x1a\n\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x14\n\x10EVENT_TYPE_STATE\x10\x01\x12\x15\n\x11EVENT_TYPE_EXITED\x10\x02\x12\x12\n\x0eEVENT_TYPE_OOM\x10\x03\x12\x15\n\x11EVENT_TYPE_HEALTH\x10\x04\x12\x16\n\x12EVENT_TYPE_DELETED\x10\x05*l\n\tLogStream\x12\x1a\n\x16LOG_STREAM_UNSPECIFIED\x10\x00\x12\x15\n\x11LOG_STREAM_STDOUT\x10\x01\x12\x15\n\x11LOG_STREAM_STDERR\x10\x02\x12\x15\n\x11LOG_STREAM_SYSTEM\x10\x032\xc5\x0e\n\x10ContainerService\x12h\n\x0fGetCapabilities\x12).kild.container.v1.GetCapabilitiesRequest\x1a*.kild.container.v1.GetCapabilitiesResponse\x12\\\n\x0bFingerprint\x12%.kild.container.v1.FingerprintRequest\x1a&.kild.container.v1.FingerprintResponse\x12S\n\x08Validate\x12".kild.container.v1.ValidateRequest\x1a#.kild.container.v1.ValidateResponse\x12J\n\x05Apply\x12\x1f.kild.container.v1.ApplyRequest\x1a .kild.container.v1.ApplyResponse\x12L\n\x05Watch\x12\x1f.kild.container.v1.WatchRequest\x1a .kild.container.v1.WatchResponse0\x01\x12G\n\x04Stop\x12\x1e.kild.container.v1.StopRequest\x1a\x1f.kild.container.v1.StopResponse\x12M\n\x06Signal\x12 .kild.container.v1.SignalRequest\x1a!.kild.container.v1.SignalResponse\x12M\n\x06Delete\x12 .kild.container.v1.DeleteRequest\x1a!.kild.container.v1.DeleteResponse\x12M\n\x06Update\x12 .kild.container.v1.UpdateRequest\x1a!.kild.container.v1.UpdateResponse\x12G\n\x04List\x12\x1e.kild.container.v1.ListRequest\x1a\x1f.kild.container.v1.ListResponse\x12P\n\x07Recover\x12!.kild.container.v1.RecoverRequest\x1a".kild.container.v1.RecoverResponse\x12K\n\x04Exec\x12\x1e.kild.container.v1.ExecRequest\x1a\x1f.kild.container.v1.ExecResponse(\x010\x01\x12I\n\x04Logs\x12\x1e.kild.container.v1.LogsRequest\x1a\x1f.kild.container.v1.LogsResponse0\x01\x12L\n\x05Stats\x12\x1f.kild.container.v1.StatsRequest\x1a .kild.container.v1.StatsResponse0\x01\x12B\n\x05Files\x12\x1b.kild.files.v1.FilesRequest\x1a\x1c.kild.files.v1.FilesResponse\x12M\n\x08ReadFile\x12\x1e.kild.files.v1.ReadFileRequest\x1a\x1f.kild.files.v1.ReadFileResponse0\x01\x12P\n\tWriteFile\x12\x1f.kild.files.v1.WriteFileRequest\x1a .kild.files.v1.WriteFileResponse(\x01\x12`\n\x0bPortForward\x12%.kild.container.v1.PortForwardRequest\x1a&.kild.container.v1.PortForwardResponse(\x010\x01\x12Y\n\nCheckpoint\x12$.kild.container.v1.CheckpointRequest\x1a%.kild.container.v1.CheckpointResponse\x12P\n\x07Restore\x12!.kild.container.v1.RestoreRequest\x1a".kild.container.v1.RestoreResponse\x12k\n\x10DeleteCheckpoint\x12*.kild.container.v1.DeleteCheckpointRequest\x1a+.kild.container.v1.DeleteCheckpointResponse\x12b\n\rTendTemplates\x12\'.kild.container.v1.TendTemplatesRequest\x1a(.kild.container.v1.TendTemplatesResponseB=Z;github.com/lu2000luk/kild/gen/kild/container/v1;containerv1b\x06proto3',
+    b'\n!kild/container/v1/container.proto\x12\x11kild.container.v1\x1a!kild/component/v1/component.proto\x1a\x19kild/files/v1/files.proto"\xa0\x07\n\x0cCapabilities\x12:\n\tisolation\x18\x01 \x01(\x0e2\x1c.kild.container.v1.IsolationR\tisolation\x12\x19\n\x08exec_tty\x18\x02 \x01(\x08R\x07execTty\x12=\n\ncheckpoint\x18\x03 \x01(\x0e2\x1d.kild.container.v1.CheckpointR\ncheckpoint\x12\x1f\n\x0blive_update\x18\x04 \x01(\x08R\nliveUpdate\x12!\n\x0cvolume_kinds\x18\x05 \x03(\tR\x0bvolumeKinds\x12>\n\x07network\x18\x06 \x01(\x0e2$.kild.container.v1.NetworkAttachmentR\x07network\x12\x1d\n\nhost_ports\x18\x07 \x01(\x08R\thostPorts\x12\x10\n\x03gpu\x18\x08 \x01(\x08R\x03gpu\x12R\n\x14native_architectures\x18\t \x03(\x0e2\x1f.kild.container.v1.ArchitectureR\x13nativeArchitectures\x12V\n\x16emulated_architectures\x18\n \x03(\x0e2\x1f.kild.container.v1.ArchitectureR\x15emulatedArchitectures\x12)\n\x10restart_survival\x18\x0b \x01(\x08R\x0frestartSurvival\x12\x1d\n\nmax_mounts\x18\x0c \x01(\rR\tmaxMounts\x12\x14\n\x05files\x18\r \x01(\x08R\x05files\x12!\n\x0cport_forward\x18\x0e \x01(\x08R\x0bportForward\x12*\n\x11memory_soft_limit\x18\x0f \x01(\x08R\x0fmemorySoftLimit\x127\n\x18memory_soft_limit_reason\x18\x10 \x01(\tR\x15memorySoftLimitReason\x12(\n\x10live_file_reload\x18\x11 \x01(\x08R\x0eliveFileReload\x12\x1f\n\x0bvolume_init\x18\x12 \x01(\x08R\nvolumeInit\x128\n\twarm_pool\x18\x14 \x01(\x0b2\x1b.kild.container.v1.WarmPoolR\x08warmPool\x12,\n\x02vm\x18\x15 \x01(\x0b2\x1c.kild.container.v1.VmSupportR\x02vm"%\n\tVmSupport\x12\x18\n\x07version\x18\x01 \x01(\tR\x07version"B\n\x08WarmPool\x12\x19\n\x08host_key\x18\x01 \x01(\tR\x07hostKey\x12\x1b\n\tbuild_key\x18\x02 \x01(\tR\x08buildKey"\x18\n\x16GetCapabilitiesRequest"^\n\x17GetCapabilitiesResponse\x12C\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1f.kild.container.v1.CapabilitiesR\x0ccapabilities"\x14\n\x12FingerprintRequest"\xf5\x02\n\x13FingerprintResponse\x12\x0e\n\x02os\x18\x01 \x01(\tR\x02os\x12\x16\n\x06kernel\x18\x02 \x01(\tR\x06kernel\x12C\n\x0carchitecture\x18\x03 \x01(\x0e2\x1f.kild.container.v1.ArchitectureR\x0carchitecture\x12\x1b\n\tcpu_cores\x18\x04 \x01(\rR\x08cpuCores\x12!\n\x0cmemory_bytes\x18\x05 \x01(\x04R\x0bmemoryBytes\x12\x1a\n\x08runtimes\x18\x06 \x03(\tR\x08runtimes\x12V\n\nattributes\x18\x07 \x03(\x0b26.kild.container.v1.FingerprintResponse.AttributesEntryR\nattributes\x1a=\n\x0fAttributesEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"1\n\x05Image\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\x83\x01\n\x07Process\x12\x18\n\x07command\x18\x01 \x03(\tR\x07command\x12\x1e\n\nentrypoint\x18\x02 \x03(\tR\nentrypoint\x12\x12\n\x04user\x18\x03 \x01(\tR\x04user\x12\x18\n\x07workdir\x18\x04 \x01(\tR\x07workdir\x12\x10\n\x03tty\x18\x05 \x01(\x08R\x03tty"1\n\tSecretRef\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref"q\n\tFileMount\x12\x12\n\x04path\x18\x01 \x01(\tR\x04path\x12\x18\n\x07content\x18\x02 \x01(\x0cR\x07content\x12\x12\n\x04mode\x18\x03 \x01(\rR\x04mode\x12\x10\n\x03uid\x18\x04 \x01(\rR\x03uid\x12\x10\n\x03gid\x18\x05 \x01(\rR\x03gid"\xb6\x02\n\tResources\x12\x1d\n\ncpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12\x12\n\x04pids\x18\x03 \x01(\rR\x04pids\x12\x1b\n\tio_weight\x18\x04 \x01(\rR\x08ioWeight\x12\x12\n\x04gpus\x18\x05 \x01(\rR\x04gpus\x12*\n\x11memory_high_bytes\x18\x06 \x01(\x04R\x0fmemoryHighBytes\x12(\n\x10memory_oom_group\x18\x07 \x01(\x08R\x0ememoryOomGroup\x12(\n\x10memory_low_bytes\x18\x08 \x01(\x04R\x0ememoryLowBytes\x12"\n\room_score_adj\x18\t \x01(\x05R\x0boomScoreAdj"\xc3\x01\n\x05Mount\x12\x1b\n\tvolume_id\x18\x01 \x01(\tR\x08volumeId\x12\x12\n\x04path\x18\x02 \x01(\tR\x04path\x12\x1b\n\tread_only\x18\x03 \x01(\x08R\x08readOnly\x12\x12\n\x04name\x18\x04 \x01(\tR\x04name\x12)\n\x10lease_generation\x18\x05 \x01(\x04R\x0fleaseGeneration\x12\x14\n\x05owner\x18\x06 \x01(\tR\x05owner\x12\x17\n\x07no_copy\x18\x07 \x01(\x08R\x06noCopy"\x88\x01\n\x0bNetworkJoin\x12\x1d\n\nnetns_path\x18\x01 \x01(\tR\tnetnsPath\x12\x1f\n\x0bdns_servers\x18\x02 \x03(\tR\ndnsServers\x12\x1d\n\ndns_search\x18\x03 \x03(\tR\tdnsSearch\x12\x1a\n\x08hostname\x18\x04 \x01(\tR\x08hostname"g\n\x04Port\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x12\n\x04port\x18\x02 \x01(\rR\x04port\x127\n\x08protocol\x18\x03 \x01(\x0e2\x1b.kild.container.v1.ProtocolR\x08protocol"3\n\tHttpProbe\x12\x12\n\x04path\x18\x01 \x01(\tR\x04path\x12\x12\n\x04port\x18\x02 \x01(\rR\x04port"\x82\x02\n\x0bHealthCheck\x12\x14\n\x04exec\x18\x01 \x01(\tH\x00R\x04exec\x122\n\x04http\x18\x02 \x01(\x0b2\x1c.kild.container.v1.HttpProbeH\x00R\x04http\x12\x1f\n\x0binterval_ms\x18\x03 \x01(\rR\nintervalMs\x12\x1d\n\ntimeout_ms\x18\x04 \x01(\rR\ttimeoutMs\x12\x18\n\x07retries\x18\x05 \x01(\rR\x07retries\x12&\n\x0fstart_period_ms\x18\x06 \x01(\rR\rstartPeriodMs\x12\x1e\n\ncontinuous\x18\x07 \x01(\x08R\ncontinuousB\x07\n\x05probe"L\n\nStopPolicy\x12\x16\n\x06signal\x18\x01 \x01(\tR\x06signal\x12&\n\x0fgrace_period_ms\x18\x02 \x01(\rR\rgracePeriodMs"\xd2\t\n\x0cWorkloadSpec\x12\x1f\n\x0bworkload_id\x18\x01 \x01(\tR\nworkloadId\x12.\n\x05image\x18\x02 \x01(\x0b2\x18.kild.container.v1.ImageR\x05image\x12C\n\x0carchitecture\x18\x03 \x01(\x0e2\x1f.kild.container.v1.ArchitectureR\x0carchitecture\x124\n\x07process\x18\x04 \x01(\x0b2\x1a.kild.container.v1.ProcessR\x07process\x12:\n\x03env\x18\x05 \x03(\x0b2(.kild.container.v1.WorkloadSpec.EnvEntryR\x03env\x126\n\x07secrets\x18\x06 \x03(\x0b2\x1c.kild.container.v1.SecretRefR\x07secrets\x122\n\x05files\x18\x07 \x03(\x0b2\x1c.kild.container.v1.FileMountR\x05files\x12:\n\tresources\x18\x08 \x01(\x0b2\x1c.kild.container.v1.ResourcesR\tresources\x120\n\x06mounts\x18\t \x03(\x0b2\x18.kild.container.v1.MountR\x06mounts\x12-\n\x05ports\x18\n \x03(\x0b2\x17.kild.container.v1.PortR\x05ports\x126\n\x06health\x18\x0b \x01(\x0b2\x1e.kild.container.v1.HealthCheckR\x06health\x121\n\x04stop\x18\x0c \x01(\x0b2\x1d.kild.container.v1.StopPolicyR\x04stop\x12V\n\rruntime_hints\x18\r \x03(\x0b21.kild.container.v1.WorkloadSpec.RuntimeHintsEntryR\x0cruntimeHints\x12C\n\x06labels\x18\x0e \x03(\x0b2+.kild.container.v1.WorkloadSpec.LabelsEntryR\x06labels\x128\n\x07network\x18\x0f \x01(\x0b2\x1e.kild.container.v1.NetworkJoinR\x07network\x12!\n\x0crestore_from\x18\x10 \x01(\tR\x0brestoreFrom\x12:\n\x08snapshot\x18\x13 \x01(\x0b2\x1e.kild.container.v1.SnapshotUseR\x08snapshot\x121\n\x06nested\x18\x14 \x01(\x0b2\x19.kild.container.v1.NestedR\x06nested\x12)\n\x02vm\x18\x12 \x01(\x0b2\x19.kild.container.v1.VmSpecR\x02vm\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a?\n\x11RuntimeHintsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xbd\x01\n\x06VmSpec\x12\x14\n\x05image\x18\x01 \x01(\tR\x05image\x12\x1d\n\ndisk_bytes\x18\x02 \x01(\x04R\tdiskBytes\x12\x1d\n\ncloud_init\x18\x03 \x01(\tR\tcloudInit\x12\x19\n\x08ssh_keys\x18\x04 \x03(\tR\x07sshKeys\x12%\n\x0estatic_address\x18\x05 \x01(\x08R\rstaticAddress\x12\x1d\n\nmust_exist\x18\x06 \x01(\x08R\tmustExist"\x84\x03\n\x08VmStatus\x12\x14\n\x05image\x18\x01 \x01(\tR\x05image\x12\x1d\n\ndisk_bytes\x18\x02 \x01(\x04R\tdiskBytes\x12&\n\x0fdisk_used_bytes\x18\x03 \x01(\x04R\rdiskUsedBytes\x12\x14\n\x05agent\x18\x04 \x01(\x08R\x05agent\x12=\n\ncloud_init\x18\x05 \x01(\x0b2\x1e.kild.container.v1.VmCloudInitR\tcloudInit\x12;\n\tsnapshots\x18\x06 \x03(\x0b2\x1d.kild.container.v1.VmSnapshotR\tsnapshots\x12@\n\x0bstop_reason\x18\x07 \x01(\x0e2\x1f.kild.container.v1.VmStopReasonR\nstopReason\x12"\n\rretired_at_ms\x18\x08 \x01(\x03R\x0bretiredAtMs\x12#\n\rfirmware_note\x18\t \x01(\tR\x0cfirmwareNote"X\n\x0bVmCloudInit\x12\x16\n\x06status\x18\x01 \x01(\tR\x06status\x12\x16\n\x06errors\x18\x02 \x03(\tR\x06errors\x12\x19\n\x08log_tail\x18\x03 \x01(\tR\x07logTail"y\n\nVmSnapshot\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12"\n\rcreated_at_ms\x18\x02 \x01(\x03R\x0bcreatedAtMs\x12\x14\n\x05clean\x18\x03 \x01(\x08R\x05clean\x12\x1d\n\nsize_bytes\x18\x04 \x01(\x04R\tsizeBytes""\n\x06Nested\x12\x18\n\x07scratch\x18\x01 \x03(\tR\x07scratch"\x94\x02\n\x0bSnapshotUse\x12\x12\n\x04hold\x18\x01 \x01(\x08R\x04hold\x12\x16\n\x06warmup\x18\x02 \x03(\tR\x06warmup\x12*\n\x11warmup_timeout_ms\x18\x03 \x01(\rR\x0fwarmupTimeoutMs\x12\x1f\n\x0bresume_hook\x18\x04 \x03(\tR\nresumeHook\x123\n\x16resume_hook_timeout_ms\x18\x05 \x01(\rR\x13resumeHookTimeoutMs\x12\x1d\n\nfiles_only\x18\x06 \x01(\x08R\tfilesOnly\x12\x1f\n\x0bno_prefetch\x18\x07 \x01(\x08R\nnoPrefetch\x12\x17\n\x07or_cold\x18\x08 \x01(\x08R\x06orCold"W\n\tStartInfo\x126\n\x06source\x18\x01 \x01(\x0e2\x1e.kild.container.v1.StartSourceR\x06source\x12\x12\n\x04note\x18\x02 \x01(\tR\x04note"\xf3\x04\n\x08Workload\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x1f\n\x0bworkload_id\x18\x02 \x01(\tR\nworkloadId\x126\n\x05state\x18\x03 \x01(\x0e2 .kild.container.v1.WorkloadStateR\x05state\x121\n\x06health\x18\x04 \x01(\x0e2\x19.kild.container.v1.HealthR\x06health\x12\x1b\n\texit_code\x18\x05 \x01(\x05R\x08exitCode\x12\x1d\n\noom_killed\x18\x06 \x01(\x08R\toomKilled\x12\x18\n\x07message\x18\x07 \x01(\tR\x07message\x12"\n\rcreated_at_ms\x18\x08 \x01(\x03R\x0bcreatedAtMs\x12"\n\rstarted_at_ms\x18\t \x01(\x03R\x0bstartedAtMs\x12$\n\x0efinished_at_ms\x18\n \x01(\x03R\x0cfinishedAtMs\x123\n\x04spec\x18\x0b \x01(\x0b2\x1f.kild.container.v1.WorkloadSpecR\x04spec\x12\x12\n\x04user\x18\x0c \x01(\tR\x04user\x120\n\x04pull\x18\r \x01(\x0b2\x1c.kild.container.v1.ImagePullR\x04pull\x12#\n\rimage_command\x18\x0e \x03(\tR\x0cimageCommand\x122\n\x05start\x18\x0f \x01(\x0b2\x1c.kild.container.v1.StartInfoR\x05start\x12+\n\x02vm\x18\x10 \x01(\x0b2\x1b.kild.container.v1.VmStatusR\x02vm"\xe1\x01\n\tImagePull\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x14\n\x05phase\x18\x02 \x01(\tR\x05phase\x124\n\x06layers\x18\x03 \x03(\x0b2\x1c.kild.container.v1.PullLayerR\x06layers\x12"\n\rstarted_at_ms\x18\x04 \x01(\x03R\x0bstartedAtMs\x12$\n\x0efinished_at_ms\x18\x05 \x01(\x03R\x0cfinishedAtMs\x12\x16\n\x06cached\x18\x06 \x01(\x08R\x06cached\x12\x14\n\x05error\x18\x07 \x01(\tR\x05error"c\n\tPullLayer\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n\x07current\x18\x03 \x01(\x04R\x07current\x12\x14\n\x05total\x18\x04 \x01(\x04R\x05total"F\n\x0fValidateRequest\x123\n\x04spec\x18\x01 \x01(\x0b2\x1f.kild.container.v1.WorkloadSpecR\x04spec"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"C\n\x0cApplyRequest\x123\n\x04spec\x18\x01 \x01(\x0b2\x1f.kild.container.v1.WorkloadSpecR\x04spec"H\n\rApplyResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"Q\n\x0cWatchRequest\x12\x18\n\x07handles\x18\x01 \x03(\tR\x07handles\x12\'\n\x0finclude_current\x18\x02 \x01(\x08R\x0eincludeCurrent"\x93\x01\n\rWatchResponse\x120\n\x04type\x18\x01 \x01(\x0e2\x1c.kild.container.v1.EventTypeR\x04type\x127\n\x08workload\x18\x02 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload\x12\x17\n\x07time_ms\x18\x03 \x01(\x03R\x06timeMs"{\n\x0bStopRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12&\n\x0fgrace_period_ms\x18\x02 \x01(\rR\rgracePeriodMs\x12\x14\n\x05force\x18\x03 \x01(\x08R\x05force\x12\x16\n\x06retire\x18\x04 \x01(\x08R\x06retire"G\n\x0cStopResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"?\n\rSignalRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x16\n\x06signal\x18\x02 \x01(\tR\x06signal"\x10\n\x0eSignalResponse"\'\n\rDeleteRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle"\x10\n\x0eDeleteResponse"\x97\x01\n\rUpdateRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12:\n\tresources\x18\x02 \x01(\x0b2\x1c.kild.container.v1.ResourcesR\tresources\x122\n\x05files\x18\x03 \x03(\x0b2\x1c.kild.container.v1.FileMountR\x05files"I\n\x0eUpdateResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"\x8c\x01\n\x0bListRequest\x12B\n\x06labels\x18\x01 \x03(\x0b2*.kild.container.v1.ListRequest.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"I\n\x0cListResponse\x129\n\tworkloads\x18\x01 \x03(\x0b2\x1b.kild.container.v1.WorkloadR\tworkloads"\x10\n\x0eRecoverRequest"L\n\x0fRecoverResponse\x129\n\tworkloads\x18\x01 \x03(\x0b2\x1b.kild.container.v1.WorkloadR\tworkloads"\xe8\x01\n\tExecStart\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x18\n\x07command\x18\x02 \x03(\tR\x07command\x12\x10\n\x03tty\x18\x03 \x01(\x08R\x03tty\x12\x12\n\x04cols\x18\x04 \x01(\rR\x04cols\x12\x12\n\x04rows\x18\x05 \x01(\rR\x04rows\x127\n\x03env\x18\x06 \x03(\x0b2%.kild.container.v1.ExecStart.EnvEntryR\x03env\x1a6\n\x08EnvEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"0\n\x06Resize\x12\x12\n\x04cols\x18\x01 \x01(\rR\x04cols\x12\x12\n\x04rows\x18\x02 \x01(\rR\x04rows"\xba\x01\n\x0bExecRequest\x124\n\x05start\x18\x01 \x01(\x0b2\x1c.kild.container.v1.ExecStartH\x00R\x05start\x12\x16\n\x05stdin\x18\x02 \x01(\x0cH\x00R\x05stdin\x123\n\x06resize\x18\x03 \x01(\x0b2\x19.kild.container.v1.ResizeH\x00R\x06resize\x12!\n\x0bclose_stdin\x18\x04 \x01(\x08H\x00R\ncloseStdinB\x05\n\x03msg"h\n\x0cExecResponse\x12\x18\n\x06stdout\x18\x01 \x01(\x0cH\x00R\x06stdout\x12\x18\n\x06stderr\x18\x02 \x01(\x0cH\x00R\x06stderr\x12\x1d\n\texit_code\x18\x03 \x01(\x05H\x00R\x08exitCodeB\x05\n\x03msg"\x87\x01\n\x10PortForwardStart\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x12\n\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n\x04port\x18\x03 \x01(\rR\x04port\x12\x1b\n\tunix_path\x18\x04 \x01(\tR\x08unixPath\x12\x16\n\x06listen\x18\x05 \x01(\x08R\x06listen"\x91\x01\n\x12PortForwardRequest\x12;\n\x05start\x18\x01 \x01(\x0b2#.kild.container.v1.PortForwardStartH\x00R\x05start\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04data\x12!\n\x0bclose_write\x18\x03 \x01(\x08H\x00R\ncloseWriteB\x05\n\x03msg"R\n\x13PortForwardResponse\x12\x1e\n\tconnected\x18\x01 \x01(\x08H\x00R\tconnected\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04dataB\x05\n\x03msg"m\n\x08LogEntry\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x124\n\x06stream\x18\x02 \x01(\x0e2\x1c.kild.container.v1.LogStreamR\x06stream\x12\x12\n\x04text\x18\x03 \x01(\tR\x04text"w\n\x0bLogsRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x16\n\x06follow\x18\x02 \x01(\x08R\x06follow\x12\x1d\n\ntail_lines\x18\x03 \x01(\rR\ttailLines\x12\x19\n\x08since_ms\x18\x04 \x01(\x03R\x07sinceMs"E\n\x0cLogsResponse\x125\n\x07entries\x18\x01 \x03(\x0b2\x1b.kild.container.v1.LogEntryR\x07entries"I\n\x0cStatsRequest\x12\x18\n\x07handles\x18\x01 \x03(\tR\x07handles\x12\x1f\n\x0binterval_ms\x18\x02 \x01(\rR\nintervalMs"\xe6\x03\n\rWorkloadStats\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12\x10\n\x03cpu\x18\x02 \x01(\x01R\x03cpu\x12!\n\x0cmemory_bytes\x18\x03 \x01(\x04R\x0bmemoryBytes\x12,\n\x12memory_limit_bytes\x18\x04 \x01(\x04R\x10memoryLimitBytes\x12\x1c\n\nnet_rx_bps\x18\x05 \x01(\x04R\x08netRxBps\x12\x1c\n\nnet_tx_bps\x18\x06 \x01(\x04R\x08netTxBps\x12\x12\n\x04pids\x18\x07 \x01(\rR\x04pids\x12\x1e\n\x0bio_read_bps\x18\x08 \x01(\x04R\tioReadBps\x12 \n\x0cio_write_bps\x18\t \x01(\x04R\nioWriteBps\x12\x1b\n\toom_kills\x18\n \x01(\x04R\x08oomKills\x12(\n\x10cpu_throttled_us\x18\x0b \x01(\x04R\x0ecpuThrottledUs\x12*\n\x11memory_high_bytes\x18\x0c \x01(\x04R\x0fmemoryHighBytes\x12,\n\x12memory_high_events\x18\r \x01(\x04R\x10memoryHighEvents\x12\'\n\x0fmemory_pressure\x18\x0e \x01(\x01R\x0ememoryPressure"`\n\rStatsResponse\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x126\n\x05stats\x18\x02 \x03(\x0b2 .kild.container.v1.WorkloadStatsR\x05stats"\xdc\x02\n\x0eCheckpointInfo\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n\x06handle\x18\x02 \x01(\tR\x06handle\x121\n\x04kind\x18\x03 \x01(\x0e2\x1d.kild.container.v1.CheckpointR\x04kind\x12\x1d\n\nsize_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12"\n\rcreated_at_ms\x18\x05 \x01(\x03R\x0bcreatedAtMs\x12\x1f\n\x0bduration_ms\x18\x06 \x01(\x03R\ndurationMs\x12!\n\x0cimage_digest\x18\x07 \x01(\tR\x0bimageDigest\x12\x19\n\x08host_key\x18\x08 \x01(\tR\x07hostKey\x12\x1b\n\tbuild_key\x18\t \x01(\tR\x08buildKey\x12\x1a\n\x08template\x18\n \x01(\x08R\x08template\x12\x14\n\x05clean\x18\x0b \x01(\x08R\x05clean"u\n\x11CheckpointRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12#\n\rcheckpoint_id\x18\x02 \x01(\tR\x0ccheckpointId\x12#\n\rleave_running\x18\x03 \x01(\x08R\x0cleaveRunning"\x90\x01\n\x12CheckpointResponse\x12A\n\ncheckpoint\x18\x01 \x01(\x0b2!.kild.container.v1.CheckpointInfoR\ncheckpoint\x127\n\x08workload\x18\x02 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload"M\n\x0eRestoreRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle\x12#\n\rcheckpoint_id\x18\x02 \x01(\tR\x0ccheckpointId"J\n\x0fRestoreResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload">\n\x17DeleteCheckpointRequest\x12#\n\rcheckpoint_id\x18\x01 \x01(\tR\x0ccheckpointId"\x1a\n\x18DeleteCheckpointResponse"U\n\x14TendTemplatesRequest\x12=\n\ttemplates\x18\x01 \x03(\x0b2\x1f.kild.container.v1.TemplateWishR\ttemplates"K\n\x0cTemplateWish\x12#\n\rcheckpoint_id\x18\x01 \x01(\tR\x0ccheckpointId\x12\x16\n\x06copies\x18\x02 \x01(\rR\x06copies"W\n\x15TendTemplatesResponse\x12>\n\ttemplates\x18\x01 \x03(\x0b2 .kild.container.v1.TemplateStateR\ttemplates"\x98\x01\n\rTemplateState\x12#\n\rcheckpoint_id\x18\x01 \x01(\tR\x0ccheckpointId\x12\x1d\n\nsize_bytes\x18\x02 \x01(\x04R\tsizeBytes\x12\x16\n\x06copies\x18\x03 \x01(\rR\x06copies\x12\x15\n\x06in_use\x18\x04 \x01(\rR\x05inUse\x12\x14\n\x05error\x18\x05 \x01(\tR\x05error"\x15\n\x13ListVmImagesRequest"J\n\x14ListVmImagesResponse\x122\n\x06images\x18\x01 \x03(\x0b2\x1a.kild.container.v1.VmImageR\x06images"\xa1\x01\n\x07VmImage\x12\x14\n\x05alias\x18\x01 \x01(\tR\x05alias\x12\x0e\n\x02os\x18\x02 \x01(\tR\x02os\x12\x18\n\x07release\x18\x03 \x01(\tR\x07release\x12\x18\n\x07variant\x18\x04 \x01(\tR\x07variant\x12\x1d\n\ncloud_init\x18\x05 \x01(\x08R\tcloudInit\x12\x1d\n\nsize_bytes\x18\x06 \x01(\x04R\tsizeBytes")\n\x0fExportVmRequest\x12\x16\n\x06handle\x18\x01 \x01(\tR\x06handle"i\n\x10ExportVmResponse\x128\n\x07archive\x18\x01 \x01(\x0b2\x1c.kild.container.v1.VmArchiveH\x00R\x07archive\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04dataB\x05\n\x03msg"V\n\tVmArchive\x12\x14\n\x05image\x18\x01 \x01(\tR\x05image\x12\x1d\n\ndisk_bytes\x18\x02 \x01(\x04R\tdiskBytes\x12\x14\n\x05clean\x18\x03 \x01(\x08R\x05clean"h\n\x0fImportVmRequest\x128\n\x05start\x18\x01 \x01(\x0b2 .kild.container.v1.ImportVmStartH\x00R\x05start\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04dataB\x05\n\x03msg"\xb1\x01\n\rImportVmStart\x12\x1f\n\x0bworkload_id\x18\x01 \x01(\tR\nworkloadId\x12D\n\x06labels\x18\x02 \x03(\x0b2,.kild.container.v1.ImportVmStart.LabelsEntryR\x06labels\x1a9\n\x0bLabelsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"K\n\x10ImportVmResponse\x127\n\x08workload\x18\x01 \x01(\x0b2\x1b.kild.container.v1.WorkloadR\x08workload*f\n\tIsolation\x12\x19\n\x15ISOLATION_UNSPECIFIED\x10\x00\x12\x15\n\x11ISOLATION_PROCESS\x10\x01\x12\x15\n\x11ISOLATION_SANDBOX\x10\x02\x12\x10\n\x0cISOLATION_VM\x10\x03*g\n\nCheckpoint\x12\x1a\n\x16CHECKPOINT_UNSPECIFIED\x10\x00\x12\x13\n\x0fCHECKPOINT_NONE\x10\x01\x12\x11\n\rCHECKPOINT_FS\x10\x02\x12\x15\n\x11CHECKPOINT_MEMORY\x10\x03*\x91\x01\n\x11NetworkAttachment\x12"\n\x1eNETWORK_ATTACHMENT_UNSPECIFIED\x10\x00\x12\x1c\n\x18NETWORK_ATTACHMENT_NETNS\x10\x01\x12\x1a\n\x16NETWORK_ATTACHMENT_TAP\x10\x02\x12\x1e\n\x1aNETWORK_ATTACHMENT_FOREIGN\x10\x03*v\n\x0cArchitecture\x12\x1c\n\x18ARCHITECTURE_UNSPECIFIED\x10\x00\x12\x16\n\x12ARCHITECTURE_AMD64\x10\x01\x12\x16\n\x12ARCHITECTURE_ARM64\x10\x02\x12\x18\n\x14ARCHITECTURE_RISCV64\x10\x03*H\n\x08Protocol\x12\x18\n\x14PROTOCOL_UNSPECIFIED\x10\x00\x12\x10\n\x0cPROTOCOL_TCP\x10\x01\x12\x10\n\x0cPROTOCOL_UDP\x10\x02*b\n\x0cVmStopReason\x12\x1e\n\x1aVM_STOP_REASON_UNSPECIFIED\x10\x00\x12\x18\n\x14VM_STOP_REASON_ASKED\x10\x01\x12\x18\n\x14VM_STOP_REASON_GUEST\x10\x02*t\n\x0bStartSource\x12\x1c\n\x18START_SOURCE_UNSPECIFIED\x10\x00\x12\x15\n\x11START_SOURCE_COLD\x10\x01\x12\x19\n\x15START_SOURCE_SNAPSHOT\x10\x02\x12\x15\n\x11START_SOURCE_HELD\x10\x03*\xf4\x01\n\rWorkloadState\x12\x1e\n\x1aWORKLOAD_STATE_UNSPECIFIED\x10\x00\x12\x1a\n\x16WORKLOAD_STATE_PENDING\x10\x01\x12\x1b\n\x17WORKLOAD_STATE_CREATING\x10\x02\x12\x1b\n\x17WORKLOAD_STATE_STARTING\x10\x03\x12\x1a\n\x16WORKLOAD_STATE_RUNNING\x10\x04\x12\x1b\n\x17WORKLOAD_STATE_STOPPING\x10\x05\x12\x19\n\x15WORKLOAD_STATE_EXITED\x10\x06\x12\x19\n\x15WORKLOAD_STATE_FAILED\x10\x07*_\n\x06Health\x12\x16\n\x12HEALTH_UNSPECIFIED\x10\x00\x12\x13\n\x0fHEALTH_STARTING\x10\x01\x12\x12\n\x0eHEALTH_HEALTHY\x10\x02\x12\x14\n\x10HEALTH_UNHEALTHY\x10\x03*\x97\x01\n\tEventType\x12\x1a\n\x16EVENT_TYPE_UNSPECIFIED\x10\x00\x12\x14\n\x10EVENT_TYPE_STATE\x10\x01\x12\x15\n\x11EVENT_TYPE_EXITED\x10\x02\x12\x12\n\x0eEVENT_TYPE_OOM\x10\x03\x12\x15\n\x11EVENT_TYPE_HEALTH\x10\x04\x12\x16\n\x12EVENT_TYPE_DELETED\x10\x05*l\n\tLogStream\x12\x1a\n\x16LOG_STREAM_UNSPECIFIED\x10\x00\x12\x15\n\x11LOG_STREAM_STDOUT\x10\x01\x12\x15\n\x11LOG_STREAM_STDERR\x10\x02\x12\x15\n\x11LOG_STREAM_SYSTEM\x10\x032\xd4\x10\n\x10ContainerService\x12h\n\x0fGetCapabilities\x12).kild.container.v1.GetCapabilitiesRequest\x1a*.kild.container.v1.GetCapabilitiesResponse\x12\\\n\x0bFingerprint\x12%.kild.container.v1.FingerprintRequest\x1a&.kild.container.v1.FingerprintResponse\x12S\n\x08Validate\x12".kild.container.v1.ValidateRequest\x1a#.kild.container.v1.ValidateResponse\x12J\n\x05Apply\x12\x1f.kild.container.v1.ApplyRequest\x1a .kild.container.v1.ApplyResponse\x12L\n\x05Watch\x12\x1f.kild.container.v1.WatchRequest\x1a .kild.container.v1.WatchResponse0\x01\x12G\n\x04Stop\x12\x1e.kild.container.v1.StopRequest\x1a\x1f.kild.container.v1.StopResponse\x12M\n\x06Signal\x12 .kild.container.v1.SignalRequest\x1a!.kild.container.v1.SignalResponse\x12M\n\x06Delete\x12 .kild.container.v1.DeleteRequest\x1a!.kild.container.v1.DeleteResponse\x12M\n\x06Update\x12 .kild.container.v1.UpdateRequest\x1a!.kild.container.v1.UpdateResponse\x12G\n\x04List\x12\x1e.kild.container.v1.ListRequest\x1a\x1f.kild.container.v1.ListResponse\x12P\n\x07Recover\x12!.kild.container.v1.RecoverRequest\x1a".kild.container.v1.RecoverResponse\x12K\n\x04Exec\x12\x1e.kild.container.v1.ExecRequest\x1a\x1f.kild.container.v1.ExecResponse(\x010\x01\x12I\n\x04Logs\x12\x1e.kild.container.v1.LogsRequest\x1a\x1f.kild.container.v1.LogsResponse0\x01\x12L\n\x05Stats\x12\x1f.kild.container.v1.StatsRequest\x1a .kild.container.v1.StatsResponse0\x01\x12B\n\x05Files\x12\x1b.kild.files.v1.FilesRequest\x1a\x1c.kild.files.v1.FilesResponse\x12M\n\x08ReadFile\x12\x1e.kild.files.v1.ReadFileRequest\x1a\x1f.kild.files.v1.ReadFileResponse0\x01\x12P\n\tWriteFile\x12\x1f.kild.files.v1.WriteFileRequest\x1a .kild.files.v1.WriteFileResponse(\x01\x12`\n\x0bPortForward\x12%.kild.container.v1.PortForwardRequest\x1a&.kild.container.v1.PortForwardResponse(\x010\x01\x12Y\n\nCheckpoint\x12$.kild.container.v1.CheckpointRequest\x1a%.kild.container.v1.CheckpointResponse\x12P\n\x07Restore\x12!.kild.container.v1.RestoreRequest\x1a".kild.container.v1.RestoreResponse\x12k\n\x10DeleteCheckpoint\x12*.kild.container.v1.DeleteCheckpointRequest\x1a+.kild.container.v1.DeleteCheckpointResponse\x12b\n\rTendTemplates\x12\'.kild.container.v1.TendTemplatesRequest\x1a(.kild.container.v1.TendTemplatesResponse\x12_\n\x0cListVmImages\x12&.kild.container.v1.ListVmImagesRequest\x1a\'.kild.container.v1.ListVmImagesResponse\x12U\n\x08ExportVm\x12".kild.container.v1.ExportVmRequest\x1a#.kild.container.v1.ExportVmResponse0\x01\x12U\n\x08ImportVm\x12".kild.container.v1.ImportVmRequest\x1a#.kild.container.v1.ImportVmResponse(\x01B=Z;github.com/lu2000luk/kild/gen/kild/container/v1;containerv1b\x06proto3',
     [
         component_pb.desc(),
         files_pb.desc(),
     ],
     {
         "Capabilities": Capabilities,
+        "VmSupport": VmSupport,
         "WarmPool": WarmPool,
         "GetCapabilitiesRequest": GetCapabilitiesRequest,
         "GetCapabilitiesResponse": GetCapabilitiesResponse,
@@ -3414,6 +4111,10 @@ _DESC = file_desc(
         "HealthCheck": HealthCheck,
         "StopPolicy": StopPolicy,
         "WorkloadSpec": WorkloadSpec,
+        "VmSpec": VmSpec,
+        "VmStatus": VmStatus,
+        "VmCloudInit": VmCloudInit,
+        "VmSnapshot": VmSnapshot,
         "Nested": Nested,
         "SnapshotUse": SnapshotUse,
         "StartInfo": StartInfo,
@@ -3462,11 +4163,21 @@ _DESC = file_desc(
         "TemplateWish": TemplateWish,
         "TendTemplatesResponse": TendTemplatesResponse,
         "TemplateState": TemplateState,
+        "ListVmImagesRequest": ListVmImagesRequest,
+        "ListVmImagesResponse": ListVmImagesResponse,
+        "VmImage": VmImage,
+        "ExportVmRequest": ExportVmRequest,
+        "ExportVmResponse": ExportVmResponse,
+        "VmArchive": VmArchive,
+        "ImportVmRequest": ImportVmRequest,
+        "ImportVmStart": ImportVmStart,
+        "ImportVmResponse": ImportVmResponse,
         "Isolation": Isolation,
         "Checkpoint": Checkpoint,
         "NetworkAttachment": NetworkAttachment,
         "Architecture": Architecture,
         "Protocol": Protocol,
+        "VmStopReason": VmStopReason,
         "StartSource": StartSource,
         "WorkloadState": WorkloadState,
         "Health": Health,

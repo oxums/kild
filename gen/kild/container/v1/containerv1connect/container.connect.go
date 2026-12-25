@@ -125,6 +125,15 @@ const (
 	// ContainerServiceTendTemplatesProcedure is the fully-qualified name of the ContainerService's
 	// TendTemplates RPC.
 	ContainerServiceTendTemplatesProcedure = "/kild.container.v1.ContainerService/TendTemplates"
+	// ContainerServiceListVmImagesProcedure is the fully-qualified name of the ContainerService's
+	// ListVmImages RPC.
+	ContainerServiceListVmImagesProcedure = "/kild.container.v1.ContainerService/ListVmImages"
+	// ContainerServiceExportVmProcedure is the fully-qualified name of the ContainerService's ExportVm
+	// RPC.
+	ContainerServiceExportVmProcedure = "/kild.container.v1.ContainerService/ExportVm"
+	// ContainerServiceImportVmProcedure is the fully-qualified name of the ContainerService's ImportVm
+	// RPC.
+	ContainerServiceImportVmProcedure = "/kild.container.v1.ContainerService/ImportVm"
 )
 
 // ContainerServiceClient is a client for the kild.container.v1.ContainerService service.
@@ -174,6 +183,14 @@ type ContainerServiceClient interface {
 	// copies of each, and answers how they are. A template that is not named and
 	// that nothing uses is deleted. Only with capabilities.warm_pool (D359).
 	TendTemplates(context.Context, *connect.Request[v1.TendTemplatesRequest]) (*connect.Response[v1.TendTemplatesResponse], error)
+	// Capabilities.vm: the machines of a "vm" resource (D368). Exec without a
+	// command is the machine's serial console, one for everybody who opens it.
+	ListVmImages(context.Context, *connect.Request[v1.ListVmImagesRequest]) (*connect.Response[v1.ListVmImagesResponse], error)
+	// A whole machine as one archive, taken from a snapshot. Only Kild's own
+	// archives go back in: core/backup seals them.
+	ExportVm(context.Context, *connect.Request[v1.ExportVmRequest]) (*connect.ServerStreamForClient[v1.ExportVmResponse], error)
+	// Makes a new, stopped machine from such an archive. Never writes into one that exists.
+	ImportVm(context.Context) *connect.ClientStreamForClient[v1.ImportVmRequest, v1.ImportVmResponse]
 }
 
 // NewContainerServiceClient constructs a client for the kild.container.v1.ContainerService service.
@@ -319,6 +336,24 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(containerServiceMethods.ByName("TendTemplates")),
 			connect.WithClientOptions(opts...),
 		),
+		listVmImages: connect.NewClient[v1.ListVmImagesRequest, v1.ListVmImagesResponse](
+			httpClient,
+			baseURL+ContainerServiceListVmImagesProcedure,
+			connect.WithSchema(containerServiceMethods.ByName("ListVmImages")),
+			connect.WithClientOptions(opts...),
+		),
+		exportVm: connect.NewClient[v1.ExportVmRequest, v1.ExportVmResponse](
+			httpClient,
+			baseURL+ContainerServiceExportVmProcedure,
+			connect.WithSchema(containerServiceMethods.ByName("ExportVm")),
+			connect.WithClientOptions(opts...),
+		),
+		importVm: connect.NewClient[v1.ImportVmRequest, v1.ImportVmResponse](
+			httpClient,
+			baseURL+ContainerServiceImportVmProcedure,
+			connect.WithSchema(containerServiceMethods.ByName("ImportVm")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -346,6 +381,9 @@ type containerServiceClient struct {
 	restore          *connect.Client[v1.RestoreRequest, v1.RestoreResponse]
 	deleteCheckpoint *connect.Client[v1.DeleteCheckpointRequest, v1.DeleteCheckpointResponse]
 	tendTemplates    *connect.Client[v1.TendTemplatesRequest, v1.TendTemplatesResponse]
+	listVmImages     *connect.Client[v1.ListVmImagesRequest, v1.ListVmImagesResponse]
+	exportVm         *connect.Client[v1.ExportVmRequest, v1.ExportVmResponse]
+	importVm         *connect.Client[v1.ImportVmRequest, v1.ImportVmResponse]
 }
 
 // GetCapabilities calls kild.container.v1.ContainerService.GetCapabilities.
@@ -458,6 +496,21 @@ func (c *containerServiceClient) TendTemplates(ctx context.Context, req *connect
 	return c.tendTemplates.CallUnary(ctx, req)
 }
 
+// ListVmImages calls kild.container.v1.ContainerService.ListVmImages.
+func (c *containerServiceClient) ListVmImages(ctx context.Context, req *connect.Request[v1.ListVmImagesRequest]) (*connect.Response[v1.ListVmImagesResponse], error) {
+	return c.listVmImages.CallUnary(ctx, req)
+}
+
+// ExportVm calls kild.container.v1.ContainerService.ExportVm.
+func (c *containerServiceClient) ExportVm(ctx context.Context, req *connect.Request[v1.ExportVmRequest]) (*connect.ServerStreamForClient[v1.ExportVmResponse], error) {
+	return c.exportVm.CallServerStream(ctx, req)
+}
+
+// ImportVm calls kild.container.v1.ContainerService.ImportVm.
+func (c *containerServiceClient) ImportVm(ctx context.Context) *connect.ClientStreamForClient[v1.ImportVmRequest, v1.ImportVmResponse] {
+	return c.importVm.CallClientStream(ctx)
+}
+
 // ContainerServiceHandler is an implementation of the kild.container.v1.ContainerService service.
 type ContainerServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -505,6 +558,14 @@ type ContainerServiceHandler interface {
 	// copies of each, and answers how they are. A template that is not named and
 	// that nothing uses is deleted. Only with capabilities.warm_pool (D359).
 	TendTemplates(context.Context, *connect.Request[v1.TendTemplatesRequest]) (*connect.Response[v1.TendTemplatesResponse], error)
+	// Capabilities.vm: the machines of a "vm" resource (D368). Exec without a
+	// command is the machine's serial console, one for everybody who opens it.
+	ListVmImages(context.Context, *connect.Request[v1.ListVmImagesRequest]) (*connect.Response[v1.ListVmImagesResponse], error)
+	// A whole machine as one archive, taken from a snapshot. Only Kild's own
+	// archives go back in: core/backup seals them.
+	ExportVm(context.Context, *connect.Request[v1.ExportVmRequest], *connect.ServerStream[v1.ExportVmResponse]) error
+	// Makes a new, stopped machine from such an archive. Never writes into one that exists.
+	ImportVm(context.Context, *connect.ClientStream[v1.ImportVmRequest]) (*connect.Response[v1.ImportVmResponse], error)
 }
 
 // NewContainerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -646,6 +707,24 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 		connect.WithSchema(containerServiceMethods.ByName("TendTemplates")),
 		connect.WithHandlerOptions(opts...),
 	)
+	containerServiceListVmImagesHandler := connect.NewUnaryHandler(
+		ContainerServiceListVmImagesProcedure,
+		svc.ListVmImages,
+		connect.WithSchema(containerServiceMethods.ByName("ListVmImages")),
+		connect.WithHandlerOptions(opts...),
+	)
+	containerServiceExportVmHandler := connect.NewServerStreamHandler(
+		ContainerServiceExportVmProcedure,
+		svc.ExportVm,
+		connect.WithSchema(containerServiceMethods.ByName("ExportVm")),
+		connect.WithHandlerOptions(opts...),
+	)
+	containerServiceImportVmHandler := connect.NewClientStreamHandler(
+		ContainerServiceImportVmProcedure,
+		svc.ImportVm,
+		connect.WithSchema(containerServiceMethods.ByName("ImportVm")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.container.v1.ContainerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContainerServiceGetCapabilitiesProcedure:
@@ -692,6 +771,12 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceDeleteCheckpointHandler.ServeHTTP(w, r)
 		case ContainerServiceTendTemplatesProcedure:
 			containerServiceTendTemplatesHandler.ServeHTTP(w, r)
+		case ContainerServiceListVmImagesProcedure:
+			containerServiceListVmImagesHandler.ServeHTTP(w, r)
+		case ContainerServiceExportVmProcedure:
+			containerServiceExportVmHandler.ServeHTTP(w, r)
+		case ContainerServiceImportVmProcedure:
+			containerServiceImportVmHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -787,4 +872,16 @@ func (UnimplementedContainerServiceHandler) DeleteCheckpoint(context.Context, *c
 
 func (UnimplementedContainerServiceHandler) TendTemplates(context.Context, *connect.Request[v1.TendTemplatesRequest]) (*connect.Response[v1.TendTemplatesResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.TendTemplates is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) ListVmImages(context.Context, *connect.Request[v1.ListVmImagesRequest]) (*connect.Response[v1.ListVmImagesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.ListVmImages is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) ExportVm(context.Context, *connect.Request[v1.ExportVmRequest], *connect.ServerStream[v1.ExportVmResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.ExportVm is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) ImportVm(context.Context, *connect.ClientStream[v1.ImportVmRequest]) (*connect.Response[v1.ImportVmResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.ImportVm is not implemented"))
 }

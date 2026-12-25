@@ -9181,7 +9181,7 @@ export type IaCResource = {
      */
     group?: string;
     icon?: Icon;
-    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue' | 'kv';
+    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue' | 'kv' | 'vm';
     /**
      * Display name. Default: the key.
      */
@@ -12126,7 +12126,7 @@ export type NewServiceInput = {
      */
     hostname?: string;
     icon?: Icon;
-    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue' | 'kv';
+    kind: 'service' | 'function' | 'database' | 'bucket' | 'volume' | 'sandbox' | 'cron' | 'static' | 'queue' | 'kv' | 'vm';
     name: string;
     position?: Position;
     source?: SourceView;
@@ -16100,7 +16100,7 @@ export type RestorePlan = {
      */
     diff: DocumentDiff;
     /**
-     * Databases and volumes restoring brings back: they come back as configuration only, without their old data (data time travel is P4b).
+     * Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data (data time travel is P4b).
      */
     empty: Array<string> | null;
     /**
@@ -21797,6 +21797,99 @@ export type V1Step = {
     name?: string;
 };
 
+export type VmCloudInit = {
+    /**
+     * In its own words.
+     */
+    errors: Array<string>;
+    /**
+     * The end of /var/log/cloud-init-output.log, when it failed.
+     */
+    log?: string;
+    status: 'running' | 'done' | 'error' | 'disabled';
+};
+
+export type VmImageView = {
+    /**
+     * spec.source.image of a vm resource.
+     */
+    alias: string;
+    /**
+     * It takes SSH keys and cloud-init.
+     */
+    cloudInit: boolean;
+    os: string;
+    release: string;
+    /**
+     * To download.
+     */
+    sizeBytes: number;
+    variant: string;
+};
+
+export type VmSnapshotView = {
+    /**
+     * The guest agent held the file systems still while it was taken. False: the disk is as after a power cut, which systems and databases recover from.
+     */
+    clean: boolean;
+    createdAt: string;
+    name: string;
+    /**
+     * 0: not known.
+     */
+    sizeBytes: number;
+};
+
+export type VmView = {
+    /**
+     * Its address on the environment's private network.
+     */
+    address?: string;
+    /**
+     * The guest agent inside answers. Without it, commands do not work and snapshots are as after a power cut.
+     */
+    agent: boolean;
+    /**
+     * What cloud-init did on the first start. Absent: not known yet, or the system has none.
+     */
+    cloudInit?: VmCloudInit;
+    diskBytes: number;
+    /**
+     * What the disk takes on the server. 0: not known.
+     */
+    diskUsedBytes: number;
+    /**
+     * Its name there: other resources reach it as <hostname>.
+     */
+    hostname?: string;
+    id: string;
+    /**
+     * The system it was made from.
+     */
+    image?: string;
+    /**
+     * Why it is in that state, and what to do about it.
+     */
+    message?: string;
+    /**
+     * The instance's name in Incus.
+     */
+    name?: string;
+    /**
+     * What this system needs that differs from the default, such as no Secure Boot.
+     */
+    note?: string;
+    /**
+     * Newest first.
+     */
+    snapshots: Array<VmSnapshotView>;
+    startedAt?: string;
+    /**
+     * none: it was never deployed. unknown: what runs it does not answer.
+     */
+    state: 'none' | 'creating' | 'starting' | 'running' | 'stopping' | 'stopped' | 'failed' | 'unknown';
+};
+
 export type ValidateInBody = {
     environment?: string;
     /**
@@ -21919,6 +22012,38 @@ export type ViewLimits = {
      * Volumes one service can have attached (limits.service.volumes).
      */
     serviceVolumes: number;
+};
+
+export type VmImagesOutBody = {
+    items: Array<VmImageView>;
+};
+
+export type VmListOutBody = {
+    /**
+     * By id. A machine that was never deployed is in it with state none.
+     */
+    items: Array<VmView>;
+};
+
+export type VmPowerInBody = {
+    /**
+     * Cut the power instead of asking the system to shut down. What it had not written to its disk is lost.
+     */
+    force?: boolean;
+};
+
+export type VmRestoreInBody = {
+    /**
+     * The machine's name: everything written since the snapshot is lost.
+     */
+    confirm?: string;
+};
+
+export type VmSnapInBody = {
+    /**
+     * What it is for: "before the upgrade". The date is added. Empty: the date alone.
+     */
+    name?: string;
 };
 
 export type VolumeAttachment = {
@@ -48187,6 +48312,284 @@ export type CreateUserResponses = {
 };
 
 export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
+
+export type ListVmsData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The environment whose machines to list.
+         */
+        environment: string;
+    };
+    url: '/v1/vms';
+};
+
+export type ListVmsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListVmsError = ListVmsErrors[keyof ListVmsErrors];
+
+export type ListVmsResponses = {
+    /**
+     * OK
+     */
+    200: VmListOutBody;
+};
+
+export type ListVmsResponse = ListVmsResponses[keyof ListVmsResponses];
+
+export type ListVmImagesData = {
+    body?: never;
+    path?: never;
+    query: {
+        /**
+         * The environment the machine is for.
+         */
+        environment: string;
+    };
+    url: '/v1/vms/images';
+};
+
+export type ListVmImagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListVmImagesError = ListVmImagesErrors[keyof ListVmImagesErrors];
+
+export type ListVmImagesResponses = {
+    /**
+     * OK
+     */
+    200: VmImagesOutBody;
+};
+
+export type ListVmImagesResponse = ListVmImagesResponses[keyof ListVmImagesResponses];
+
+export type GetVmData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}';
+};
+
+export type GetVmErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetVmError = GetVmErrors[keyof GetVmErrors];
+
+export type GetVmResponses = {
+    /**
+     * OK
+     */
+    200: VmView;
+};
+
+export type GetVmResponse = GetVmResponses[keyof GetVmResponses];
+
+export type RestartVmData = {
+    body: VmPowerInBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/restart';
+};
+
+export type RestartVmErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RestartVmError = RestartVmErrors[keyof RestartVmErrors];
+
+export type RestartVmResponses = {
+    /**
+     * OK
+     */
+    200: VmView;
+};
+
+export type RestartVmResponse = RestartVmResponses[keyof RestartVmResponses];
+
+export type SnapshotVmData = {
+    body: VmSnapInBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/snapshot';
+};
+
+export type SnapshotVmErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SnapshotVmError = SnapshotVmErrors[keyof SnapshotVmErrors];
+
+export type SnapshotVmResponses = {
+    /**
+     * Created
+     */
+    201: VmSnapshotView;
+};
+
+export type SnapshotVmResponse = SnapshotVmResponses[keyof SnapshotVmResponses];
+
+export type DeleteVmSnapshotData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+        /**
+         * The snapshot's name.
+         */
+        snapshot: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/snapshots/{snapshot}';
+};
+
+export type DeleteVmSnapshotErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteVmSnapshotError = DeleteVmSnapshotErrors[keyof DeleteVmSnapshotErrors];
+
+export type DeleteVmSnapshotResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteVmSnapshotResponse = DeleteVmSnapshotResponses[keyof DeleteVmSnapshotResponses];
+
+export type RestoreVmSnapshotData = {
+    body: VmRestoreInBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+        /**
+         * The snapshot's name.
+         */
+        snapshot: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/snapshots/{snapshot}/restore';
+};
+
+export type RestoreVmSnapshotErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RestoreVmSnapshotError = RestoreVmSnapshotErrors[keyof RestoreVmSnapshotErrors];
+
+export type RestoreVmSnapshotResponses = {
+    /**
+     * OK
+     */
+    200: VmView;
+};
+
+export type RestoreVmSnapshotResponse = RestoreVmSnapshotResponses[keyof RestoreVmSnapshotResponses];
+
+export type StartVmData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/start';
+};
+
+export type StartVmErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartVmError = StartVmErrors[keyof StartVmErrors];
+
+export type StartVmResponses = {
+    /**
+     * OK
+     */
+    200: VmView;
+};
+
+export type StartVmResponse = StartVmResponses[keyof StartVmResponses];
+
+export type StopVmData = {
+    body: VmPowerInBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/stop';
+};
+
+export type StopVmErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopVmError = StopVmErrors[keyof StopVmErrors];
+
+export type StopVmResponses = {
+    /**
+     * OK
+     */
+    200: VmView;
+};
+
+export type StopVmResponse = StopVmResponses[keyof StopVmResponses];
 
 export type ListWafRulesData = {
     body?: never;

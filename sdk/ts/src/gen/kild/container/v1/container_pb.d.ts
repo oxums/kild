@@ -170,11 +170,18 @@ export declare type Capabilities = Message<"kild.container.v1.Capabilities"> & {
   volumeInit: boolean;
 
   /**
-   * unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 and 21 are taken, docs/33)
+   * unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 is taken, docs/33)
    *
    * @generated from field: kild.container.v1.WarmPool warm_pool = 20;
    */
   warmPool?: WarmPool | undefined;
+
+  /**
+   * set: it runs WorkloadSpec.vm, and only that
+   *
+   * @generated from field: kild.container.v1.VmSupport vm = 21;
+   */
+  vm?: VmSupport | undefined;
 };
 
 /**
@@ -182,6 +189,26 @@ export declare type Capabilities = Message<"kild.container.v1.Capabilities"> & {
  * Use `create(CapabilitiesSchema)` to create a new message.
  */
 export declare const CapabilitiesSchema: GenMessage<Capabilities>;
+
+/**
+ * VmSupport: the backend runs whole virtual machines from system images (D368).
+ *
+ * @generated from message kild.container.v1.VmSupport
+ */
+export declare type VmSupport = Message<"kild.container.v1.VmSupport"> & {
+  /**
+   * what runs them ("Incus 6.0.6"); empty while it cannot be reached
+   *
+   * @generated from field: string version = 1;
+   */
+  version: string;
+};
+
+/**
+ * Describes the message kild.container.v1.VmSupport.
+ * Use `create(VmSupportSchema)` to create a new message.
+ */
+export declare const VmSupportSchema: GenMessage<VmSupport>;
 
 /**
  * WarmPool: the backend can save a workload that is ready to start and has not
@@ -824,7 +851,7 @@ export declare type WorkloadSpec = Message<"kild.container.v1.WorkloadSpec"> & {
   restoreFrom: string;
 
   /**
-   * 17 and 18 are taken (docs/33)
+   * 17 is taken (docs/33)
    *
    * @generated from field: kild.container.v1.SnapshotUse snapshot = 19;
    */
@@ -834,6 +861,14 @@ export declare type WorkloadSpec = Message<"kild.container.v1.WorkloadSpec"> & {
    * @generated from field: kild.container.v1.Nested nested = 20;
    */
   nested?: Nested | undefined;
+
+  /**
+   * A virtual machine with a disk of its own (capabilities.vm). Image, process,
+   * env, files, mounts and health are empty then.
+   *
+   * @generated from field: kild.container.v1.VmSpec vm = 18;
+   */
+  vm?: VmSpec | undefined;
 };
 
 /**
@@ -841,6 +876,210 @@ export declare type WorkloadSpec = Message<"kild.container.v1.WorkloadSpec"> & {
  * Use `create(WorkloadSpecSchema)` to create a new message.
  */
 export declare const WorkloadSpecSchema: GenMessage<WorkloadSpec>;
+
+/**
+ * VmSpec is a virtual machine. Its disk is the user's data: Apply on a machine
+ * that exists changes its limits, its labels and its network, may grow the
+ * disk, and never makes the machine anew. image, cloud_init, ssh_keys and
+ * static_address are only read when the machine is made.
+ *
+ * @generated from message kild.container.v1.VmSpec
+ */
+export declare type VmSpec = Message<"kild.container.v1.VmSpec"> & {
+  /**
+   * a system of ListVmImages: "debian/13/cloud"
+   *
+   * @generated from field: string image = 1;
+   */
+  image: string;
+
+  /**
+   * 0: leave it as it is. A smaller size than the disk has is InvalidArgument
+   *
+   * @generated from field: uint64 disk_bytes = 2;
+   */
+  diskBytes: bigint;
+
+  /**
+   * the user's own cloud-init user data; may hold secrets
+   *
+   * @generated from field: string cloud_init = 3;
+   */
+  cloudInit: string;
+
+  /**
+   * authorized_keys lines for the system's default user
+   *
+   * @generated from field: repeated string ssh_keys = 4;
+   */
+  sshKeys: string[];
+
+  /**
+   * write the address into the system through cloud-init instead of answering DHCP
+   *
+   * @generated from field: bool static_address = 5;
+   */
+  staticAddress: boolean;
+
+  /**
+   * The machine ran before: NotFound when the backend has none, never a new empty one.
+   *
+   * @generated from field: bool must_exist = 6;
+   */
+  mustExist: boolean;
+};
+
+/**
+ * Describes the message kild.container.v1.VmSpec.
+ * Use `create(VmSpecSchema)` to create a new message.
+ */
+export declare const VmSpecSchema: GenMessage<VmSpec>;
+
+/**
+ * VmStatus is what the backend knows about a machine.
+ *
+ * @generated from message kild.container.v1.VmStatus
+ */
+export declare type VmStatus = Message<"kild.container.v1.VmStatus"> & {
+  /**
+   * it was made from
+   *
+   * @generated from field: string image = 1;
+   */
+  image: string;
+
+  /**
+   * @generated from field: uint64 disk_bytes = 2;
+   */
+  diskBytes: bigint;
+
+  /**
+   * 0: not known
+   *
+   * @generated from field: uint64 disk_used_bytes = 3;
+   */
+  diskUsedBytes: bigint;
+
+  /**
+   * its guest agent answers: clean snapshots, and Exec with a command
+   *
+   * @generated from field: bool agent = 4;
+   */
+  agent: boolean;
+
+  /**
+   * unset: not known (no agent, or no cloud-init in the image)
+   *
+   * @generated from field: kild.container.v1.VmCloudInit cloud_init = 5;
+   */
+  cloudInit?: VmCloudInit | undefined;
+
+  /**
+   * newest first
+   *
+   * @generated from field: repeated kild.container.v1.VmSnapshot snapshots = 6;
+   */
+  snapshots: VmSnapshot[];
+
+  /**
+   * of a stopped machine
+   *
+   * @generated from field: kild.container.v1.VmStopReason stop_reason = 7;
+   */
+  stopReason: VmStopReason;
+
+  /**
+   * StopRequest.retire: when it was given up. 0: in use
+   *
+   * @generated from field: int64 retired_at_ms = 8;
+   */
+  retiredAtMs: bigint;
+
+  /**
+   * what the image needs that differs from the default (no Secure Boot), for the page
+   *
+   * @generated from field: string firmware_note = 9;
+   */
+  firmwareNote: string;
+};
+
+/**
+ * Describes the message kild.container.v1.VmStatus.
+ * Use `create(VmStatusSchema)` to create a new message.
+ */
+export declare const VmStatusSchema: GenMessage<VmStatus>;
+
+/**
+ * @generated from message kild.container.v1.VmCloudInit
+ */
+export declare type VmCloudInit = Message<"kild.container.v1.VmCloudInit"> & {
+  /**
+   * "running", "done", "error", "disabled"
+   *
+   * @generated from field: string status = 1;
+   */
+  status: string;
+
+  /**
+   * its own words
+   *
+   * @generated from field: repeated string errors = 2;
+   */
+  errors: string[];
+
+  /**
+   * the end of its output log, when it failed
+   *
+   * @generated from field: string log_tail = 3;
+   */
+  logTail: string;
+};
+
+/**
+ * Describes the message kild.container.v1.VmCloudInit.
+ * Use `create(VmCloudInitSchema)` to create a new message.
+ */
+export declare const VmCloudInitSchema: GenMessage<VmCloudInit>;
+
+/**
+ * VmSnapshot is a checkpoint of a machine (Checkpoint, CHECKPOINT_FS). Its
+ * checkpoint id is "<handle>.<name>".
+ *
+ * @generated from message kild.container.v1.VmSnapshot
+ */
+export declare type VmSnapshot = Message<"kild.container.v1.VmSnapshot"> & {
+  /**
+   * letters, digits and '-', at least two
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * @generated from field: int64 created_at_ms = 2;
+   */
+  createdAtMs: bigint;
+
+  /**
+   * the guest's file systems were frozen while it was taken; false: as after a power cut
+   *
+   * @generated from field: bool clean = 3;
+   */
+  clean: boolean;
+
+  /**
+   * 0: not known
+   *
+   * @generated from field: uint64 size_bytes = 4;
+   */
+  sizeBytes: bigint;
+};
+
+/**
+ * Describes the message kild.container.v1.VmSnapshot.
+ * Use `create(VmSnapshotSchema)` to create a new message.
+ */
+export declare const VmSnapshotSchema: GenMessage<VmSnapshot>;
 
 /**
  * Nested is a workload that makes containers itself, such as BuildKit (D359).
@@ -1060,6 +1299,13 @@ export declare type Workload = Message<"kild.container.v1.Workload"> & {
    * @generated from field: kild.container.v1.StartInfo start = 15;
    */
   start?: StartInfo | undefined;
+
+  /**
+   * of a workload with WorkloadSpec.vm
+   *
+   * @generated from field: kild.container.v1.VmStatus vm = 16;
+   */
+  vm?: VmStatus | undefined;
 };
 
 /**
@@ -1293,6 +1539,24 @@ export declare type StopRequest = Message<"kild.container.v1.StopRequest"> & {
    * @generated from field: uint32 grace_period_ms = 2;
    */
   gracePeriodMs: number;
+
+  /**
+   * WorkloadSpec.vm only. A machine that ignores being asked to shut down is
+   * never cut off on its own: Stop then answers Aborted and it runs on. So does
+   * an Apply that has to start it again for new limits.
+   *
+   * cut the power, at once
+   *
+   * @generated from field: bool force = 3;
+   */
+  force: boolean;
+
+  /**
+   * its resource is gone: shut down, cut off after the grace period, and noted with the time in VmStatus.retired_at_ms
+   *
+   * @generated from field: bool retire = 4;
+   */
+  retire: boolean;
 };
 
 /**
@@ -2016,6 +2280,13 @@ export declare type CheckpointInfo = Message<"kild.container.v1.CheckpointInfo">
    * @generated from field: bool template = 10;
    */
   template: boolean;
+
+  /**
+   * WorkloadSpec.vm: the guest's file systems were frozen meanwhile
+   *
+   * @generated from field: bool clean = 11;
+   */
+  clean: boolean;
 };
 
 /**
@@ -2249,6 +2520,234 @@ export declare type TemplateState = Message<"kild.container.v1.TemplateState"> &
 export declare const TemplateStateSchema: GenMessage<TemplateState>;
 
 /**
+ * @generated from message kild.container.v1.ListVmImagesRequest
+ */
+export declare type ListVmImagesRequest = Message<"kild.container.v1.ListVmImagesRequest"> & {
+};
+
+/**
+ * Describes the message kild.container.v1.ListVmImagesRequest.
+ * Use `create(ListVmImagesRequestSchema)` to create a new message.
+ */
+export declare const ListVmImagesRequestSchema: GenMessage<ListVmImagesRequest>;
+
+/**
+ * @generated from message kild.container.v1.ListVmImagesResponse
+ */
+export declare type ListVmImagesResponse = Message<"kild.container.v1.ListVmImagesResponse"> & {
+  /**
+   * those for this machine's processor
+   *
+   * @generated from field: repeated kild.container.v1.VmImage images = 1;
+   */
+  images: VmImage[];
+};
+
+/**
+ * Describes the message kild.container.v1.ListVmImagesResponse.
+ * Use `create(ListVmImagesResponseSchema)` to create a new message.
+ */
+export declare const ListVmImagesResponseSchema: GenMessage<ListVmImagesResponse>;
+
+/**
+ * VmImage is a system a machine can be made from.
+ *
+ * @generated from message kild.container.v1.VmImage
+ */
+export declare type VmImage = Message<"kild.container.v1.VmImage"> & {
+  /**
+   * VmSpec.image: "debian/13/cloud"
+   *
+   * @generated from field: string alias = 1;
+   */
+  alias: string;
+
+  /**
+   * "Debian"
+   *
+   * @generated from field: string os = 2;
+   */
+  os: string;
+
+  /**
+   * "trixie"
+   *
+   * @generated from field: string release = 3;
+   */
+  release: string;
+
+  /**
+   * "cloud", "default"
+   *
+   * @generated from field: string variant = 4;
+   */
+  variant: string;
+
+  /**
+   * it reads VmSpec.cloud_init and ssh_keys
+   *
+   * @generated from field: bool cloud_init = 5;
+   */
+  cloudInit: boolean;
+
+  /**
+   * to download
+   *
+   * @generated from field: uint64 size_bytes = 6;
+   */
+  sizeBytes: bigint;
+};
+
+/**
+ * Describes the message kild.container.v1.VmImage.
+ * Use `create(VmImageSchema)` to create a new message.
+ */
+export declare const VmImageSchema: GenMessage<VmImage>;
+
+/**
+ * @generated from message kild.container.v1.ExportVmRequest
+ */
+export declare type ExportVmRequest = Message<"kild.container.v1.ExportVmRequest"> & {
+  /**
+   * @generated from field: string handle = 1;
+   */
+  handle: string;
+};
+
+/**
+ * Describes the message kild.container.v1.ExportVmRequest.
+ * Use `create(ExportVmRequestSchema)` to create a new message.
+ */
+export declare const ExportVmRequestSchema: GenMessage<ExportVmRequest>;
+
+/**
+ * @generated from message kild.container.v1.ExportVmResponse
+ */
+export declare type ExportVmResponse = Message<"kild.container.v1.ExportVmResponse"> & {
+  /**
+   * @generated from oneof kild.container.v1.ExportVmResponse.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.container.v1.VmArchive archive = 1;
+     */
+    value: VmArchive;
+    case: "archive";
+  } | {
+    /**
+     * @generated from field: bytes data = 2;
+     */
+    value: Uint8Array;
+    case: "data";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.container.v1.ExportVmResponse.
+ * Use `create(ExportVmResponseSchema)` to create a new message.
+ */
+export declare const ExportVmResponseSchema: GenMessage<ExportVmResponse>;
+
+/**
+ * @generated from message kild.container.v1.VmArchive
+ */
+export declare type VmArchive = Message<"kild.container.v1.VmArchive"> & {
+  /**
+   * @generated from field: string image = 1;
+   */
+  image: string;
+
+  /**
+   * @generated from field: uint64 disk_bytes = 2;
+   */
+  diskBytes: bigint;
+
+  /**
+   * as VmSnapshot.clean
+   *
+   * @generated from field: bool clean = 3;
+   */
+  clean: boolean;
+};
+
+/**
+ * Describes the message kild.container.v1.VmArchive.
+ * Use `create(VmArchiveSchema)` to create a new message.
+ */
+export declare const VmArchiveSchema: GenMessage<VmArchive>;
+
+/**
+ * @generated from message kild.container.v1.ImportVmRequest
+ */
+export declare type ImportVmRequest = Message<"kild.container.v1.ImportVmRequest"> & {
+  /**
+   * @generated from oneof kild.container.v1.ImportVmRequest.msg
+   */
+  msg: {
+    /**
+     * first message
+     *
+     * @generated from field: kild.container.v1.ImportVmStart start = 1;
+     */
+    value: ImportVmStart;
+    case: "start";
+  } | {
+    /**
+     * @generated from field: bytes data = 2;
+     */
+    value: Uint8Array;
+    case: "data";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.container.v1.ImportVmRequest.
+ * Use `create(ImportVmRequestSchema)` to create a new message.
+ */
+export declare const ImportVmRequestSchema: GenMessage<ImportVmRequest>;
+
+/**
+ * @generated from message kild.container.v1.ImportVmStart
+ */
+export declare type ImportVmStart = Message<"kild.container.v1.ImportVmStart"> & {
+  /**
+   * AlreadyExists when there is one
+   *
+   * @generated from field: string workload_id = 1;
+   */
+  workloadId: string;
+
+  /**
+   * @generated from field: map<string, string> labels = 2;
+   */
+  labels: { [key: string]: string };
+};
+
+/**
+ * Describes the message kild.container.v1.ImportVmStart.
+ * Use `create(ImportVmStartSchema)` to create a new message.
+ */
+export declare const ImportVmStartSchema: GenMessage<ImportVmStart>;
+
+/**
+ * @generated from message kild.container.v1.ImportVmResponse
+ */
+export declare type ImportVmResponse = Message<"kild.container.v1.ImportVmResponse"> & {
+  /**
+   * @generated from field: kild.container.v1.Workload workload = 1;
+   */
+  workload?: Workload | undefined;
+};
+
+/**
+ * Describes the message kild.container.v1.ImportVmResponse.
+ * Use `create(ImportVmResponseSchema)` to create a new message.
+ */
+export declare const ImportVmResponseSchema: GenMessage<ImportVmResponse>;
+
+/**
  * @generated from enum kild.container.v1.Isolation
  */
 export enum Isolation {
@@ -2392,6 +2891,37 @@ export enum Protocol {
  * Describes the enum kild.container.v1.Protocol.
  */
 export declare const ProtocolSchema: GenEnum<Protocol>;
+
+/**
+ * @generated from enum kild.container.v1.VmStopReason
+ */
+export enum VmStopReason {
+  /**
+   * not known: the machine it runs on restarted, or lost power
+   *
+   * @generated from enum value: VM_STOP_REASON_UNSPECIFIED = 0;
+   */
+  UNSPECIFIED = 0,
+
+  /**
+   * Stop
+   *
+   * @generated from enum value: VM_STOP_REASON_ASKED = 1;
+   */
+  ASKED = 1,
+
+  /**
+   * shut down from inside
+   *
+   * @generated from enum value: VM_STOP_REASON_GUEST = 2;
+   */
+  GUEST = 2,
+}
+
+/**
+ * Describes the enum kild.container.v1.VmStopReason.
+ */
+export declare const VmStopReasonSchema: GenEnum<VmStopReason>;
 
 /**
  * @generated from enum kild.container.v1.StartSource
@@ -2803,6 +3333,38 @@ export declare const ContainerService: GenService<{
     methodKind: "unary";
     input: typeof TendTemplatesRequestSchema;
     output: typeof TendTemplatesResponseSchema;
+  },
+  /**
+   * Capabilities.vm: the machines of a "vm" resource (D368). Exec without a
+   * command is the machine's serial console, one for everybody who opens it.
+   *
+   * @generated from rpc kild.container.v1.ContainerService.ListVmImages
+   */
+  listVmImages: {
+    methodKind: "unary";
+    input: typeof ListVmImagesRequestSchema;
+    output: typeof ListVmImagesResponseSchema;
+  },
+  /**
+   * A whole machine as one archive, taken from a snapshot. Only Kild's own
+   * archives go back in: core/backup seals them.
+   *
+   * @generated from rpc kild.container.v1.ContainerService.ExportVm
+   */
+  exportVm: {
+    methodKind: "server_streaming";
+    input: typeof ExportVmRequestSchema;
+    output: typeof ExportVmResponseSchema;
+  },
+  /**
+   * Makes a new, stopped machine from such an archive. Never writes into one that exists.
+   *
+   * @generated from rpc kild.container.v1.ContainerService.ImportVm
+   */
+  importVm: {
+    methodKind: "client_streaming";
+    input: typeof ImportVmRequestSchema;
+    output: typeof ImportVmResponseSchema;
   },
 }>;
 

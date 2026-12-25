@@ -22,6 +22,7 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 	applyrbac "k8s.io/client-go/applyconfigurations/rbac/v1"
@@ -396,30 +397,96 @@ func (k *cluster) spaces(ctx context.Context, extra map[string]string) ([]corev1
 
 // ---- drift ----
 
-// shared notes the outcome of applying one shared object. A conflict means
-// somebody else set one of Kild's fields: it stays theirs and is told.
-func (k *cluster) shared(what string, err error) error {
-	k.mu.Lock()
-	was := k.drift[what]
-	if err == nil {
-		delete(k.drift, what)
-		k.mu.Unlock()
-		if was != "" {
-			k.log.Info(what + " is as Kild set it again")
+// put applies a shared object, unless somebody took out a field that Kild had
+// set. That is no conflict: the field has no owner any more, and the apply would
+// bring it back without a word. So the object has a hash of what Kild applied,
+// and while that is the same, whatever is missing was removed by somebody.
+func put[C, O any](ctx context.Context, k *cluster, what, name string, client interface {
+	Get(ctx context.Context, name string, opts metav1.GetOptions) (O, error)
+	Apply(ctx context.Context, want C, opts metav1.ApplyOptions) (O, error)
+}, want C) error {
+	force := k.cfg.OnDrift == overwrite
+	if !force {
+		have, err := client.Get(ctx, name, metav1.GetOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			return k.fail("look at "+what, err)
+		}
+		w, h := fieldsOf(want), fieldsOf(have)
+		if err == nil && madeAs(w) == madeAs(h) {
+			if gone := lostFields(w[specKey], h[specKey], "."+specKey); len(gone) > 0 {
+				k.differs(what, "removed: "+strings.Join(gone, ", "))
+				return nil
+			}
+		}
+	}
+	_, err := client.Apply(ctx, want, metav1.ApplyOptions{FieldManager: k.cfg.FieldManager, Force: force})
+	return k.shared(what, err)
+}
+
+// made is the annotation with the hash of what Kild applies.
+func made(want any) map[string]string {
+	b, _ := json.Marshal(want)
+	sum := sha256.Sum256(b)
+	return map[string]string{annHash: hex.EncodeToString(sum[:])[:16]}
+}
+
+func madeAs(o map[string]any) string {
+	s, _, _ := unstructured.NestedString(o, "metadata", "annotations", annHash)
+	return s
+}
+
+func fieldsOf(o any) (m map[string]any) {
+	b, _ := json.Marshal(o)
+	_ = json.Unmarshal(b, &m)
+	return m
+}
+
+// lostFields lists the fields of want that have does not have. A list counts as one value.
+func lostFields(want, have any, at string) (out []string) {
+	w, ok := want.(map[string]any)
+	if !ok {
+		if have == nil {
+			return []string{at}
 		}
 		return nil
 	}
-	if !apierrors.IsConflict(err) {
-		k.mu.Unlock()
+	h, _ := have.(map[string]any)
+	for _, f := range keys(w) {
+		out = append(out, lostFields(w[f], h[f], at+"."+f)...)
+	}
+	return out
+}
+
+// shared notes the outcome of applying one shared object. A conflict means
+// somebody else set one of Kild's fields: it stays theirs and is told.
+func (k *cluster) shared(what string, err error) error {
+	msg := ""
+	if apierrors.IsConflict(err) {
+		msg = conflict(k.conn.clean(err.Error()))
+	} else if err != nil {
 		return k.fail("set up "+what, err)
 	}
-	msg := conflict(k.conn.clean(err.Error()))
-	k.drift[what] = msg
+	k.differs(what, msg)
+	return nil
+}
+
+// differs notes how a shared object is not as Kild set it, "" when it is.
+func (k *cluster) differs(what, msg string) {
+	k.mu.Lock()
+	was := k.drift[what]
+	if msg == "" {
+		delete(k.drift, what)
+	} else {
+		k.drift[what] = msg
+	}
 	k.mu.Unlock()
-	if was != msg {
+	switch msg {
+	case was:
+	case "":
+		k.log.Info(what + " is as Kild set it again")
+	default:
 		k.log.Warn(what + " was changed outside Kild (" + msg + "). Kild leaves it. To put Kild's values back, set \"Changes by others\" to overwrite")
 	}
-	return nil
 }
 
 var conflictPart = regexp.MustCompile(`conflict(?:s)? with "([^"]+)"[^:]*: ?([^\n]*)`)

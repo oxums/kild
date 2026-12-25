@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	authzv1 "k8s.io/api/authorization/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -29,6 +31,8 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
+	applymeta "k8s.io/client-go/applyconfigurations/meta/v1"
+	applynet "k8s.io/client-go/applyconfigurations/networking/v1"
 	discofake "k8s.io/client-go/discovery/fake"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
@@ -514,6 +518,82 @@ func TestK8sDrift(t *testing.T) { // pin 3
 	w, forced = run("overwrite")
 	if len(forced) == 0 || slices.Contains(forced, false) || len(w.b.l.drifted()) != 0 {
 		t.Errorf("overwrite: forced %v, drift %v", forced, w.b.l.drifted())
+	}
+}
+
+// Who changes a field owns it from then on, and the cluster calls Kild's next apply a conflict. Who takes one out
+// owns nothing, and the cluster lets Kild put it back without a word: an environment that somebody closed by hand
+// would be open again.
+func TestDriftOfWhatIsRemoved(t *testing.T) {
+	type rules = []networkingv1.NetworkPolicyIngressRule
+	for _, mode := range []string{"report", overwrite} {
+		w := newWorld(t, `,"onDrift":"`+mode+`"`)
+		w.apply(goodSpec())
+		ctx := t.Context()
+		policies, services := w.cs.NetworkingV1().NetworkPolicies(nsName), w.cs.CoreV1().Services(nsName)
+		policy := func() *networkingv1.NetworkPolicy {
+			t.Helper()
+			p, err := policies.Get(ctx, policyName, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return p
+		}
+		kilds := policy().Spec.Ingress
+		for _, c := range []struct {
+			name  string
+			to    rules
+			drift string
+		}{{"changed", rules{{}}, "by kubectl-edit: .spec.ingress"}, {"removed", nil, "removed: .spec.ingress"}, {"as before", kilds, ""}, {"removed again", nil, "removed: .spec.ingress"}} {
+			p := policy()
+			p.Spec.Ingress = c.to
+			if _, err := policies.Update(ctx, p, metav1.UpdateOptions{FieldManager: "kubectl-edit"}); err != nil {
+				t.Fatal(err)
+			}
+			w.b.l.resync(ctx)
+			want, drift := c.to, c.drift
+			if mode == overwrite {
+				want, drift = kilds, ""
+			}
+			if got := policy().Spec.Ingress; !reflect.DeepEqual(got, want) {
+				t.Errorf("%s, %s: the rules are %v, want %v", mode, c.name, got, want)
+			}
+			if d := strings.Join(w.b.l.drifted(), "; "); (drift == "") != (d == "") || !strings.Contains(d, drift) {
+				t.Errorf("%s, %s: told %q, want %q", mode, c.name, d, drift)
+			}
+		}
+		s, err := services.Get(ctx, names, metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.Spec.Selector = nil
+		if _, err = services.Update(ctx, s, metav1.UpdateOptions{FieldManager: "kubectl-edit"}); err != nil {
+			t.Fatal(err)
+		}
+		w.b.l.resync(ctx)
+		if s, _ = services.Get(ctx, names, metav1.GetOptions{}); (len(s.Spec.Selector) == 0) != (mode == "report") {
+			t.Errorf("%s: the names have the selector %v", mode, s.Spec.Selector)
+		}
+		if mode == overwrite {
+			continue
+		}
+		// What an older Kild made without a field of today is no change of anybody.
+		if _, err := policies.Apply(ctx, applynet.NetworkPolicy(policyName, nsName).WithLabels(map[string]string{labelManaged: managed}).WithAnnotations(map[string]string{annHash: "older"}).
+			WithSpec(applynet.NetworkPolicySpec().WithPodSelector(applymeta.LabelSelector())), metav1.ApplyOptions{FieldManager: "kild", Force: true}); err != nil {
+			t.Fatal(err)
+		}
+		w.b.l.resync(ctx)
+		if got := policy().Spec.Ingress; !reflect.DeepEqual(got, kilds) {
+			t.Errorf("not brought up to date: %v", got)
+		}
+		// What is gone has nothing to tell.
+		if err := w.cs.CoreV1().Namespaces().Delete(ctx, nsName, metav1.DeleteOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		w.b.l.resync(ctx)
+		if d := w.b.l.drifted(); len(d) != 0 {
+			t.Errorf("told of a namespace that is gone: %v", d)
+		}
 	}
 }
 

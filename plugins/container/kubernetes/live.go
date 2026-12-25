@@ -512,16 +512,15 @@ func (l *live) prepare(ctx context.Context, ns string) error {
 	if err := l.shared("the namespace "+ns, err); err != nil {
 		return err
 	}
-	_, err = l.cs.CoreV1().Services(ns).Apply(ctx, applycore.Service(names, ns).WithLabels(own).WithSpec(
-		applycore.ServiceSpec().WithClusterIP(corev1.ClusterIPNone).WithSelector(own)), opt)
-	if err := l.shared(in("the names (service "+names+")"), err); err != nil {
+	svc := applycore.Service(names, ns).WithLabels(own).WithSpec(applycore.ServiceSpec().WithClusterIP(corev1.ClusterIPNone).WithSelector(own))
+	if err := put(ctx, l.cluster, in("the names (service "+names+")"), names, l.cs.CoreV1().Services(ns), svc.WithAnnotations(made(svc))); err != nil {
 		return err
 	}
 	if l.cfg.NetworkPolicy {
-		_, err = l.cs.NetworkingV1().NetworkPolicies(ns).Apply(ctx, applynet.NetworkPolicy(policyName, ns).WithLabels(own).WithSpec(
+		p := applynet.NetworkPolicy(policyName, ns).WithLabels(own).WithSpec(
 			applynet.NetworkPolicySpec().WithPodSelector(applymeta.LabelSelector()).WithPolicyTypes(networkingv1.PolicyTypeIngress).
-				WithIngress(applynet.NetworkPolicyIngressRule().WithFrom(applynet.NetworkPolicyPeer().WithPodSelector(applymeta.LabelSelector())))), opt)
-		if err := l.shared(in("the network policy"), err); err != nil {
+				WithIngress(applynet.NetworkPolicyIngressRule().WithFrom(applynet.NetworkPolicyPeer().WithPodSelector(applymeta.LabelSelector()))))
+		if err := put(ctx, l.cluster, in("the network policy"), policyName, l.cs.NetworkingV1().NetworkPolicies(ns), p.WithAnnotations(made(p))); err != nil {
 			return err
 		}
 	} else if p, err := l.cs.NetworkingV1().NetworkPolicies(ns).Get(ctx, policyName, metav1.GetOptions{}); err == nil && ours(p) {
@@ -598,6 +597,11 @@ func (l *live) resync(ctx context.Context) {
 			l.log.Warn("the namespace " + ns.Name + ": " + msg)
 		}
 	}
+	l.cluster.mu.Lock()
+	for _, m := range []map[string]string{l.failed, l.drift} { // both end with the namespace's name
+		maps.DeleteFunc(m, func(what, _ string) bool { return !there[what[strings.LastIndexByte(what, ' ')+1:]] })
+	}
+	l.cluster.mu.Unlock()
 	l.mu.Lock()
 	followed := keys(l.watch)
 	l.mu.Unlock()

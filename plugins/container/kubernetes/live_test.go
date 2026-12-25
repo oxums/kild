@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"connectrpc.com/connect"
 	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -369,34 +371,46 @@ func TestLive(t *testing.T) {
 	})
 
 	t.Run("changed outside Kild", func(t *testing.T) {
-		pol, err := admin.NetworkingV1().NetworkPolicies(ns).Get(ctx, policyName, metav1.GetOptions{})
-		if err != nil {
-			t.Fatal(err)
+		policies := admin.NetworkingV1().NetworkPolicies(ns)
+		ingress := func() []networkingv1.NetworkPolicyIngressRule {
+			t.Helper()
+			pol, err := policies.Get(ctx, policyName, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return pol.Spec.Ingress
 		}
-		pol.Spec.Ingress = nil
-		if _, err := admin.NetworkingV1().NetworkPolicies(ns).Update(ctx, pol, metav1.UpdateOptions{FieldManager: "kubectl-edit"}); err != nil {
-			t.Fatal(err)
-		}
+		kilds := ingress()
 		cfg := must(decode(raw))
-		for _, mode := range []string{"report", overwrite} {
+		prepared := func(mode string) []string {
+			t.Helper()
 			cfg.OnDrift = mode
 			k, err := cfg.cluster(clusterEnv{"live", slog.New(slog.DiscardHandler)})
 			if err != nil {
 				t.Fatal(err)
 			}
 			l := newLive(k, func(containerv1.EventType, *containerv1.Workload) {})
+			defer l.close()
 			if err := l.prepare(ctx, ns); err != nil {
 				t.Fatal(err)
 			}
-			d := l.drifted()
-			now, _ := admin.NetworkingV1().NetworkPolicies(ns).Get(ctx, policyName, metav1.GetOptions{})
-			if mode == "report" && (len(d) != 1 || !strings.Contains(d[0], "kubectl-edit") || len(now.Spec.Ingress) != 0) {
-				t.Errorf("report: %v, %v", d, now.Spec)
+			return l.drifted()
+		}
+		for want, to := range map[string][]networkingv1.NetworkPolicyIngressRule{"by kubectl-edit: .spec.ingress": {{}}, "removed: .spec.ingress": nil} {
+			pol, err := policies.Get(ctx, policyName, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
 			}
-			if mode == overwrite && (len(d) != 0 || len(now.Spec.Ingress) != 1) {
-				t.Errorf("overwrite: %v, %v", d, now.Spec)
+			pol.Spec.Ingress = to
+			if _, err := policies.Update(ctx, pol, metav1.UpdateOptions{FieldManager: "kubectl-edit"}); err != nil {
+				t.Fatal(err)
 			}
-			l.close()
+			if d := prepared("report"); len(d) != 1 || !strings.Contains(d[0], want) || !reflect.DeepEqual(ingress(), to) {
+				t.Errorf("report: told %v, want %q; the rules are %v", d, want, ingress())
+			}
+			if d := prepared(overwrite); len(d) != 0 || !reflect.DeepEqual(ingress(), kilds) {
+				t.Errorf("overwrite: told %v; the rules are %v", d, ingress())
+			}
 		}
 	})
 

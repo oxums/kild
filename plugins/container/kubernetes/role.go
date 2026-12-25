@@ -48,7 +48,7 @@ var insideRules = []rbacv1.PolicyRule{
 	rule("", "pods/log", "get"),
 	rule("", "pods/exec pods/portforward", "get create"),
 	rule("", "secrets", "get list create patch delete"),
-	rule("", "services", "list create patch"),
+	rule("", "services", "get list create patch"),
 	rule("", "persistentvolumeclaims", "get list create update delete"),
 	rule("", "events configmaps", "list"),
 	rule("batch", "cronjobs", "list"),

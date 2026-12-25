@@ -17,7 +17,7 @@ import { iacApi, type CodeFormat } from "./api";
 import { TERRAFORM_GUIDE } from "./ManagedNote";
 
 const FORMATS: Record<CodeFormat, { label: string; file: string; next: string; guide: string; about: string }> = {
-  yaml: { label: "Project file", file: "project.yaml", next: "kild plan", guide: "../docs/24-iac-file.md", about: "One file in your repository for everything in the project. Nothing to install but kild. Save it as .kild/project.yaml, then:" },
+  yaml: { label: "Project file", file: "project.yaml", next: "kild plan", guide: "../site/src/content/docs/guides/project-file-in-typescript.mdx", about: "One file in your repository for everything in the project. Nothing to install but kild. Save it as .kild/project.yaml, then:" },
   terraform: { label: "Terraform", file: "kild.tf", next: "terraform init && terraform plan", guide: TERRAFORM_GUIDE, about: "For Terraform and OpenTofu, next to what they manage elsewhere. It imports what is here and changes nothing. Install the provider (see the guide), save this in a folder of its own, then:" },
 };
 
@@ -84,7 +84,7 @@ function Body({ project }: { project: { id: string; name: string } }) {
           </motion.div>
         </AnimatePresence>
       </div>
-      <div className="flex min-h-[72px] flex-col gap-1.5 text-xs text-fg-muted">
+      <div className="flex min-h-[72px] flex-col gap-1.5 text-xs text-fg-muted max-sm:min-h-[98px]">
         <p className="text-pretty">
           {f.about} <DocsLink href={f.guide}>Guide</DocsLink>
         </p>

@@ -1,108 +1,92 @@
-// Mock of a project as code (?mock=1): both formats of the demo project, and
-// Terraform managing the Web app, its Redis and the bucket. Forgetting one lasts until the page reloads.
+// Mock of a project as code (?mock=1): the demo project's applied resources in
+// both formats, and Terraform managing the Web app, its Redis and the bucket.
+// Forgetting one lasts until the page reloads.
 import { ApiError } from "@/api/api";
+import type { Environment, Project, Resource } from "@/api/types";
 import type { IacApi, Managed } from "@/iac/api";
+import { slugLabel } from "@/lib/dns";
+import { mockServer } from "@/mock/index";
 import { getSetting } from "@/settings/store";
 
-const lag = () => {
+const lag = async () => {
   const lo = getSetting("ui.mock.latency_min");
-  return new Promise((r) => setTimeout(r, lo + Math.random() * Math.max(0, getSetting("ui.mock.latency_max") - lo)));
+  await new Promise((r) => setTimeout(r, lo + Math.random() * Math.max(0, getSetting("ui.mock.latency_max") - lo)));
+  if (Math.random() < getSetting("ui.mock.api_failure_rate")) throw new ApiError(503, "The server is busy", "Simulated failure (ui.mock.api_failure_rate). Try again.");
 };
 
-const yaml = (name: string) => `# yaml-language-server: $schema=https://kild.example.com/v1/schemas/project-file.json
-version: 1
-project: ${name}
-resources:
-  redis:
-    kind: database
-    name: Redis
-    spec:
-      source:
-        image: redis:7.4-alpine
-    variables:
-      REDIS_PASSWORD: { secret: true }
-    volumes:
-      - volume: redis-data
-        mountPath: /data
-  redis-data:
-    kind: volume
-    spec:
-      config:
-        sizeBytes: 3221225472
-  web-app:
-    kind: service
-    name: Web app
-    spec:
-      source:
-        repo: https://github.com/example/web-app
-      config:
-        domains:
-          - kind: generated
-    variables:
-      REDIS_URL: \${{ redis.REDIS_URL }}
-environments:
-  production: {}
-  staging:
-    resources:
-      web-app:
-        spec:
-          source:
-            branch: develop
-`;
+type Env = Environment & { resources: Resource[] };
+const keyOf = (r: Resource) => r.hostname || slugLabel(r.name);
 
-const terraform = (name: string, id: string) => `# ${name} from Kild, for Terraform or OpenTofu 1.11 and newer.
-# Secrets are not here: Kild never sends them. It keeps the ones it has.
+/** Every environment in full; the real export writes the others as what differs from the first. */
+function yaml(p: Project, envs: Env[]): string {
+  const block = (list: Resource[], pad: string) =>
+    list.length === 0
+      ? [`${pad}resources: {}`]
+      : [
+          `${pad}resources:`,
+          ...list.flatMap((r) => [
+            `${pad}  ${keyOf(r)}:`,
+            `${pad}    kind: ${r.kind}`,
+            `${pad}    name: ${r.name}`,
+            ...(r.source ? [`${pad}    spec:`, `${pad}      source:`, ...Object.entries(r.source).map(([k, v]) => `${pad}        ${k}: ${v}`)] : []),
+            ...(r.volumes.length ? [`${pad}    volumes:`, ...r.volumes.flatMap((v) => [`${pad}      - volume: ${slugLabel(v.name)}`, `${pad}        mountPath: ${v.mountPath}`])] : []),
+          ]),
+        ];
+  const [first, ...rest] = envs;
+  return [
+    "# yaml-language-server: $schema=https://kild.example.com/v1/schemas/project-file.json",
+    "version: 1",
+    `project: ${p.name}`,
+    ...block(first?.resources ?? [], ""),
+    "environments:",
+    ...(first ? [`  ${first.name}: {}`] : []),
+    ...rest.flatMap((e) => [`  ${e.name}:`, ...block(e.resources, "    ")]),
+    "",
+  ].join("\n");
+}
+
+function terraform(p: Project, envs: Env[]): string {
+  const id = (s: string) => slugLabel(s).replaceAll("-", "_");
+  const q = JSON.stringify;
+  const out = [
+    `# ${p.name} from Kild, for Terraform or OpenTofu 1.11 and newer.
+# The import blocks take over what is there: nothing is made anew. Delete them after the first apply.
+# The values of secrets are not in here. null keeps the one Kild has.
 
 terraform {
   required_version = ">= 1.11"
+
   required_providers {
     kild = { source = "oxums/kild" }
   }
 }
 
 provider "kild" {
-  url = "https://kild.example.com" # the token: KILD_TOKEN
+  url = "https://kild.example.com"
+  # The token comes from the environment variable KILD_TOKEN.
 }
-
-import {
-  to = kild_project.this
-  id = "${id}"
-}
-
-resource "kild_project" "this" {
-  name = "${name}"
-}
-
-import {
-  to = kild_database.redis
-  id = "env_prod/redis"
-}
-
-resource "kild_database" "redis" {
-  environment = kild_project.this.environment_id
-  key         = "redis"
-  name        = "Redis"
-  image       = "redis:7.4-alpine"
-  secrets     = { REDIS_PASSWORD = null } # Kild keeps the one it has
-  volumes     = [{ volume = kild_volume.redis_data.key, mount_path = "/data" }]
-}
-
-import {
-  to = kild_service.web_app
-  id = "env_prod/web-app"
-}
-
-resource "kild_service" "web_app" {
-  environment = kild_project.this.environment_id
-  key         = "web-app"
-  name        = "Web app"
-  repo        = "https://github.com/example/web-app"
-  variables = {
-    REDIS_URL = "$\${{ redis.REDIS_URL }}"
+`,
+  ];
+  const add = (type: string, name: string, importId: string, attrs: string[][]) => {
+    const width = Math.max(...attrs.map(([k]) => k!.length));
+    out.push(`import {\n  to = ${type}.${name}\n  id = ${q(importId)}\n}\n`, `resource "${type}" "${name}" {\n${attrs.map(([k, v]) => `  ${k!.padEnd(width)} = ${v}`).join("\n")}\n}\n`);
+  };
+  const project = `kild_project.${id(p.name)}`;
+  for (const [i, e] of envs.entries()) {
+    const guarded = e.protected ? [["protected", "true"]] : [];
+    if (i === 0) add("kild_project", id(p.name), p.id, [["name", q(p.name)], ["environment", q(e.name)], ...guarded]);
+    else add("kild_environment", id(e.name), e.id, [["project", `${project}.id`], ["name", q(e.name)], ...guarded]);
+    for (const r of e.resources)
+      add(`kild_${r.kind}`, (i ? `${id(e.name)}_` : "") + id(keyOf(r)), `${e.id}/${keyOf(r)}`, [
+        ["environment", i ? `kild_environment.${id(e.name)}.id` : `${project}.environment_id`],
+        ["key", q(keyOf(r))],
+        ["name", q(r.name)],
+        ...Object.entries(r.source ?? {}).map(([k, v]) => [k, q(v)]),
+        ...(r.volumes.length ? [["volumes", `[${r.volumes.map((v) => `{ volume = ${q(slugLabel(v.name))}, mount_path = ${q(v.mountPath)} }`).join(", ")}]`]] : []),
+      ]);
   }
-  depends_on = [kild_database.redis]
+  return out.join("\n");
 }
-`;
 
 export function mockIac(): IacApi {
   const since = new Date(Date.now() - 6 * 86_400_000).toISOString();
@@ -110,8 +94,11 @@ export function mockIac(): IacApi {
   return {
     code: async (projectId, format) => {
       await lag();
-      const name = projectId === "prj_sidequest" ? "side-quest" : "example-project";
-      return { content: format === "terraform" ? terraform(name, projectId) : yaml(name), environments: ["production"] };
+      const state = mockServer()?.state;
+      const project = state?.projects.find((p) => p.id === projectId);
+      if (!state || !project) throw new ApiError(404, "No such project", "It was deleted, or you no longer have access to it.", "not_found");
+      const envs = state.environments.filter((e) => e.projectId === projectId).map((e) => ({ ...e, resources: state.resources[e.id] ?? [] }));
+      return { content: (format === "terraform" ? terraform : yaml)(project, envs), environments: envs.map((e) => e.name) };
     },
     managed: async (envId) => {
       await lag();

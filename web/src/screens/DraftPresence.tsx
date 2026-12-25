@@ -13,7 +13,8 @@ const MAX_FACES = 3;
 
 export function draftLine(d: OtherDraft): string {
   const who = d.author?.name.split(/\s+/)[0] || "A teammate";
-  return `${who} has ${d.count} staged ${d.count === 1 ? "change" : "changes"}`;
+  const tool = d.authorId.startsWith("iac:") ? "'s Terraform" : ""; // what it asks an approval for, apart from what they stage here; also my own
+  return `${who}${tool} has ${d.count} staged ${d.count === 1 ? "change" : "changes"}`;
 }
 
 /** The author's avatar, else their initials on their colour (both from the server). */

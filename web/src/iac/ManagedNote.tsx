@@ -1,7 +1,8 @@
 // "Managed by Terraform" at the top of a resource's settings (D376): a change
-// here works, and the tool undoes it with its next run, so say that before
-// somebody types. The panel asks for the list when it opens (useManaged), so
-// the note is there with the settings; should it come late, it grows in.
+// here works, and the tool undoes it with its next run where its configuration
+// says something else, so say that before somebody types. The panel asks for
+// the list when it opens (useManaged), so the note is there with the settings;
+// should it come late, it grows in.
 import { useQueryClient } from "@tanstack/react-query";
 import { BookOpen, Copy, EyeOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -57,7 +58,7 @@ function Note({ envId, m, className }: { envId: string; m: Managed; className?: 
     <div className={className} onContextMenu={menu}>
       <div role="note" className="flex min-h-9 items-center gap-2 rounded-sm bg-tint/[0.05] py-1 pr-1 pl-2.5 text-xs text-pretty text-fg-muted">
         <p className="min-w-0 flex-1">
-          <span className="font-medium text-fg">Managed by {tool}.</span> Changes here are undone by the next apply. <DocsLink href={`${TERRAFORM_GUIDE}#changes-in-the-dashboard`}>Guide</DocsLink>
+          <span className="font-medium text-fg">Managed by {tool}.</span> Its next apply undoes changes to what its configuration sets. <DocsLink href={`${TERRAFORM_GUIDE}#changes-in-the-dashboard`}>Guide</DocsLink>
         </p>
         <Tip content={`Takes this note away, for something ${tool} no longer has`}>
           <Button size="xs" variant="ghost" onClick={forget}>

@@ -290,7 +290,7 @@ resource "kild_service" "api" {
 }
 ```
 
-A resource managed by Terraform says so on its settings tab in the web app ("Managed by Terraform; changes here are undone by the next apply"), with a link to the guide. Nobody is locked out of the dashboard. The export dialog of a project gets a second tab next to the project file: the same content as `.tf`, with `import` blocks, so an existing project can be taken over without recreating anything. `kild iac pull --format terraform` does the same.
+A resource managed by Terraform says so on its settings tab in the web app ("Managed by Terraform. Its next apply undoes changes to what its configuration sets."), with a link to the guide. Nobody is locked out of the dashboard. The export dialog of a project gets a second tab next to the project file: the same content as `.tf`, with `import` blocks, so an existing project can be taken over without recreating anything. `kild iac pull --format terraform` does the same.
 
 **Engineering.**
 

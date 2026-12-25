@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { mockIac } from "@/mock/iac";
+import { draftLine } from "@/screens/DraftPresence";
 import { parts } from "./ExportCodeDialog";
 import { toolName } from "./ManagedNote";
 
@@ -15,6 +16,10 @@ describe("the export's text", () => {
 
 describe("what manages a resource", () => {
   it("is named as people write it", () => expect(["terraform", "pulumi", "acme"].map(toolName)).toEqual(["Terraform", "Pulumi", "acme"]));
+  it("is not taken for a person who edits", () => {
+    const author = { id: "usr_1", name: "Ann Lee", initials: "AL", color: "#fff" };
+    expect(["usr_1", "iac:usr_1"].map((authorId) => draftLine({ authorId, author, count: 2 }))).toEqual(["Ann has 2 staged changes", "Ann's Terraform has 2 staged changes"]);
+  });
   it("can be forgotten once", async () => {
     const api = mockIac();
     const id = (await api.managed("env_prod"))[0]!.id;

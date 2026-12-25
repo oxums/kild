@@ -1,0 +1,45 @@
+DatabaseError [SequelizeDatabaseError]: relation "users" does not exist
+    at findAll (/app/sequelize.js:4:28)
+    at Object.<anonymous> (/app/sequelize.js:5:7)
+    at Module._compile (node:internal/modules/cjs/loader:1968:14)
+    at Object..js (node:internal/modules/cjs/loader:2108:10)
+    at Module.load (node:internal/modules/cjs/loader:1690:32)
+    at Module._load (node:internal/modules/cjs/loader:1480:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)
+    at node:internal/main/run_main_module:33:47 {
+  parent: error: relation "users" does not exist
+      at parseErrorMessage (/app/sequelize.js:3:42)
+      at findAll (/app/sequelize.js:4:46)
+      at Object.<anonymous> (/app/sequelize.js:5:7)
+      at Module._compile (node:internal/modules/cjs/loader:1968:14)
+      at Object..js (node:internal/modules/cjs/loader:2108:10)
+      at Module.load (node:internal/modules/cjs/loader:1690:32)
+      at Module._load (node:internal/modules/cjs/loader:1480:12)
+      at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+      at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)
+      at node:internal/main/run_main_module:33:47 {
+    length: 104,
+    severity: 'ERROR',
+    code: '42P01',
+    routine: 'parserOpenTable'
+  },
+  original: error: relation "users" does not exist
+      at parseErrorMessage (/app/sequelize.js:3:42)
+      at findAll (/app/sequelize.js:4:46)
+      at Object.<anonymous> (/app/sequelize.js:5:7)
+      at Module._compile (node:internal/modules/cjs/loader:1968:14)
+      at Object..js (node:internal/modules/cjs/loader:2108:10)
+      at Module.load (node:internal/modules/cjs/loader:1690:32)
+      at Module._load (node:internal/modules/cjs/loader:1480:12)
+      at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+      at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)
+      at node:internal/main/run_main_module:33:47 {
+    length: 104,
+    severity: 'ERROR',
+    code: '42P01',
+    routine: 'parserOpenTable'
+  },
+  sql: 'SELECT * FROM "users"',
+  parameters: {}
+}

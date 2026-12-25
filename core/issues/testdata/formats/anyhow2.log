@@ -1,0 +1,5 @@
+Error: could not load the configuration
+
+Caused by:
+    0: could not read /etc/shop.toml
+    1: No such file or directory (os error 2)

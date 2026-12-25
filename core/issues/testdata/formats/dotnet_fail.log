@@ -1,0 +1,5 @@
+fail: Shop.Orders[0]
+      Could not load the order
+      Microsoft.Data.SqlClient.SqlException (0x80131904): Invalid object name 'Orders'.
+         at Microsoft.Data.SqlClient.SqlConnection.OnError(SqlException exception, Boolean breakConnection, Action`1 wrapCloseInAction)
+         at Shop.Orders.Load(Int32 id) in /app/Orders.cs:line 12

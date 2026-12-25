@@ -1,0 +1,7 @@
+com.fasterxml.jackson.core.JsonParseException: Unexpected character ('x' (code 120)): was expecting double-quote to start field name
+ at [Source: REDACTED (`StreamReadFeature.INCLUDE_SOURCE_IN_LOCATION` disabled); line: 4, column: 17]
+	at com.fasterxml.jackson.core.JsonParser._constructError(JsonParser.java:2584)
+	at com.fasterxml.jackson.databind.ObjectMapper.readValue(ObjectMapper.java:3825)
+	at com.shop.OrderListener.read(OrderListener.java:31)
+	at com.shop.OrderListener.onMessage(OrderListener.java:22)
+	at java.base/java.lang.Thread.run(Thread.java:840)

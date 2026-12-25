@@ -1,0 +1,9 @@
+2026-12-20T14:05:00.123Z ERROR 1 --- [shop] [nio-8080-exec-1] o.a.c.c.C.[.[.[/].[dispatcherServlet]    : Servlet.service() for servlet [dispatcherServlet] in context with path [] threw exception [Request processing failed: org.springframework.dao.DataIntegrityViolationException: could not execute statement [ERROR: duplicate key value violates unique constraint "customer_email_key"
+  Detail: Key (email)=(a@b.c) already exists.] [insert into customer (email,name,id) values (?,?,?)]; SQL [insert into customer (email,name,id) values (?,?,?)]; constraint [customer_email_key]] with root cause
+
+org.postgresql.util.PSQLException: ERROR: duplicate key value violates unique constraint "customer_email_key"
+  Detail: Key (email)=(a@b.c) already exists.
+	at org.postgresql.core.v3.QueryExecutorImpl.receiveErrorResponse(QueryExecutorImpl.java:2733) ~[postgresql-42.7.4.jar!/:42.7.4]
+	at org.postgresql.core.v3.QueryExecutorImpl.processResults(QueryExecutorImpl.java:2420) ~[postgresql-42.7.4.jar!/:42.7.4]
+	at com.shop.Customers.register(Customers.java:31) ~[!/:na]
+	at java.base/java.lang.Thread.run(Thread.java:1583) ~[na:na]

@@ -1,0 +1,4 @@
+Error: / by zero
+java.lang.ArithmeticException: / by zero
+	at com.shop.Cart.total(Cart.java:12)
+	at com.shop.Main.main(Main.java:9)

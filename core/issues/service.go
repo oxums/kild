@@ -110,7 +110,9 @@ type Service struct {
 	swept   time.Time
 	toSweep []string // projects, one per step
 	saved   time.Time
-	used    [][]Line // read chunks of the queue, to use again
+	start   int64                          // ms
+	before  map[string]map[[2]string]int64 // project → deployment and replica → its newest error of before the start
+	used    [][]Line                       // read chunks of the queue, to use again
 
 	recentMu sync.Mutex             // a write that took too long goes on beside the next one
 	minutes  map[string]*[10]minute // issue → its last ten minutes
@@ -154,8 +156,10 @@ func New(o Options) *Service {
 	s := &Service{o: o, now: o.Now, batch: map[string]map[string]*group{}, places: map[string]place{}, marks: map[string]marker{},
 		minutes: map[string]*[10]minute{}, told: map[string]told{}, heard: map[[2]string]source{}, problems: map[string]IssueProblem{}, dropped: map[string]uint64{},
 		pending: map[string]map[string]struct{}{}, saidAt: map[string]time.Time{}}
+	s.start, s.before = s.now().UnixMilli(), map[string]map[[2]string]int64{}
 	s.q.wake = make(chan struct{}, 1)
 	s.j = newJoiner(o.Now, s.found)
+	s.j.red = s.redact
 	s.settings()
 	o.Config.OnChange(func(_ config.Ref, key string) {
 		if strings.HasPrefix(key, "issues.") {
@@ -205,15 +209,12 @@ func (s *Service) Exception(l Line, typ, msg, stack string) {
 	if !s.on.Load() {
 		return
 	}
-	if n := 8 << 10; len(msg) > n { // at a word: half a secret would not be known as one
-		msg = msg[:n]
-		msg = msg[:max(strings.LastIndexAny(msg, " \n\t"), 0)] + "…"
-	}
-	l.Text, l.exc = cutMiddle(stack, maxStack), &IssueException{Type: cut(typ, 1000), Message: msg}
+	// Cut to what is kept only after redaction: half a secret would not be known as one.
+	l.Text, l.exc = cutMiddle(stack, maxStack), &IssueException{Type: cutMiddle(typ, maxStack), Message: cutMiddle(msg, maxStack)}
 	s.q.push(l)
 }
 
-// maxStack is how much of a stack trace from OpenTelemetry is read; issues.events.max_bytes of it are kept.
+// maxStack is how much of a stack trace or a message from OpenTelemetry is read; issues.events.max_bytes of it are kept.
 const maxStack = 256 << 10
 
 func (l *Line) size() int {
@@ -415,6 +416,7 @@ func (s *Service) rescue(resource string) {
 		s.o.Log.Error("reading log lines for errors failed; they are skipped. This is a mistake in Kild, please report it", "service", resource, "panic", r, "stack", string(debug.Stack()))
 		lim := s.j.lim
 		s.j = newJoiner(s.now, s.found)
+		s.j.red = s.redact
 		s.j.lim = lim
 	}
 }
@@ -425,7 +427,7 @@ func (s *Service) read(l Line) {
 	switch {
 	case s.twice(&l): // counted from its other source
 	case l.exc != nil:
-		f := fromStack(l, l.exc.Type, l.exc.Message, l.Text)
+		f := fromStack(l, s.redact(l.Resource, l.exc.Type), s.redact(l.Resource, l.exc.Message), s.redact(l.Resource, l.Text))
 		f.exc = nil
 		s.found(f)
 	default:
@@ -510,10 +512,35 @@ func (s *Service) Read(project, text string) *IssueTrace {
 	return tr
 }
 
+// counted reports whether an error was counted before the last stop: without a
+// log store, or when that does not answer, the collector reads all that a
+// container printed again.
+func (s *Service) counted(project string, l Line) bool {
+	if l.TimeMs >= s.start || l.Deployment == "" || l.Replica == "" || l.Stream == "otlp" {
+		return false
+	}
+	m, ok := s.before[project]
+	if !ok {
+		m = map[[2]string]int64{}
+		s.before[project] = m
+		if s.o.DB.Exists(project, File) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if err := s.o.DB.Read(ctx, project, File, func(q projdb.Querier) error { return newestEvents(ctx, q, m) }); err != nil {
+				s.o.Log.Warn("which errors were counted before the restart could not be read; some may count twice", "project", project, "err", err)
+			}
+		}
+	}
+	return l.TimeMs <= m[[2]string{cut(l.Deployment, 64), cut(clean(l.Replica), 200)}]
+}
+
 // found counts one whole error.
 func (s *Service) found(f found) {
 	p := s.placeOf(f.Resource)
 	if !p.on {
+		return
+	}
+	if s.counted(p.project, f.Line) {
 		return
 	}
 	mark, ok := s.marks[p.project]
@@ -542,6 +569,9 @@ func (s *Service) found(f found) {
 		ev.at = now
 	}
 	ev.fn, ev.file, ev.line = culprit(e)
+	if !f.mixed {
+		ev.fn, ev.file, ev.line = culprit(tr.origin())
+	}
 	ev.fn, ev.file = cut(ev.fn, 300), cut(ev.file, 300)
 
 	byKey := s.batch[p.project]
@@ -579,6 +609,13 @@ func (s *Service) found(f found) {
 		s.bytes -= len(g.events[0].text)
 		g.events = slices.Delete(g.events, 0, 1)
 	}
+}
+
+func (s *Service) redact(service, text string) string {
+	if s.o.Redact != nil {
+		text = s.o.Redact(service, text)
+	}
+	return text
 }
 
 // safe redacts the whole text again (a secret over several lines is no match

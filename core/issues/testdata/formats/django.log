@@ -1,0 +1,24 @@
+Internal Server Error: /orders/7/
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/django/db/backends/utils.py", line 105, in _execute
+    return self.cursor.execute(sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+psycopg.errors.UndefinedTable: relation "shop_order" does not exist
+LINE 1: SELECT "shop_order"."id" FROM "shop_order" WHERE "shop_order...
+                                      ^
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/django/core/handlers/exception.py", line 55, in inner
+    response = get_response(request)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/app/shop/views.py", line 12, in order
+    return render(request, "order.html", {"order": Order.objects.get(id=id)})
+                                                   ^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/local/lib/python3.12/site-packages/django/db/backends/utils.py", line 105, in _execute
+    return self.cursor.execute(sql, params)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+django.db.utils.ProgrammingError: relation "shop_order" does not exist
+LINE 1: SELECT "shop_order"."id" FROM "shop_order" WHERE "shop_order...
+                                      ^

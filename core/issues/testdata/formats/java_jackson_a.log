@@ -1,0 +1,8 @@
+com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException: Unrecognized field "colour" (class com.shop.Order), not marked as ignorable (3 known properties: "id", "total", "items"])
+ at [Source: (String)"{"id":7,"colour":"red"}"; line: 1, column: 18] (through reference chain: com.shop.Order["colour"])
+	at com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException.from(UnrecognizedPropertyException.java:61)
+	at com.fasterxml.jackson.databind.DeserializationContext.handleUnknownProperty(DeserializationContext.java:1153)
+	at com.fasterxml.jackson.databind.ObjectMapper.readValue(ObjectMapper.java:3825)
+	at com.shop.OrderListener.read(OrderListener.java:31)
+	at com.shop.OrderListener.onMessage(OrderListener.java:22)
+	at java.base/java.lang.Thread.run(Thread.java:840)

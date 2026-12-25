@@ -1,0 +1,3 @@
+2026-12-20 14:05:00.123 UTC [64] ERROR:  duplicate key value violates unique constraint "orders_pkey"
+2026-12-20 14:05:00.123 UTC [64] DETAIL:  Key (id)=(7) already exists.
+2026-12-20 14:05:00.123 UTC [64] STATEMENT:  insert into orders (id) values (7)

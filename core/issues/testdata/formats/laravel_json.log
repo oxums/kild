@@ -1,0 +1,1 @@
+{"message":"could not charge order 7","context":{"order":7},"level":400,"level_name":"ERROR","channel":"production","datetime":"2026-12-20T14:05:00.123456+00:00","extra":{}}

@@ -1,0 +1,25 @@
+Traceback (most recent call last):
+  File "/app/multiline.py", line 11, in execute
+    connect()
+    ~~~~~~~^^
+  File "/app/multiline.py", line 8, in connect
+    raise OperationalError('connection to server at "db" (10.0.0.2), port 5432 failed: Connection refused\n\tIs the server running on that host and accepting TCP/IP connections?\n')
+psycopg2.OperationalError: connection to server at "db" (10.0.0.2), port 5432 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/app/multiline.py", line 16, in <module>
+    load_orders()
+    ~~~~~~~~~~~^^
+  File "/app/multiline.py", line 15, in load_orders
+    execute()
+    ~~~~~~~^^
+  File "/app/multiline.py", line 13, in execute
+    raise DBAPIError("(psycopg2.OperationalError) " + str(e) + "\n(Background on this error at: https://sqlalche.me/e/20/e3q8)") from e
+sqlalchemy.exc.OperationalError: (psycopg2.OperationalError) connection to server at "db" (10.0.0.2), port 5432 failed: Connection refused
+	Is the server running on that host and accepting TCP/IP connections?
+
+(Background on this error at: https://sqlalche.me/e/20/e3q8)

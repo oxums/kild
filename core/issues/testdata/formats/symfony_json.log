@@ -1,0 +1,2 @@
+{"message":"Matched route \"order_show\".","context":{"route":"order_show"},"level":200,"level_name":"INFO","channel":"request","datetime":"2026-12-20T14:05:00.120000+00:00","extra":{}}
+{"message":"Uncaught PHP Exception RuntimeException: \"no price\" at OrderController.php line 12","context":{"exception":{"class":"RuntimeException","message":"no price","code":0,"file":"/app/src/Controller/OrderController.php:12"}},"level":500,"level_name":"CRITICAL","channel":"request","datetime":"2026-12-20T14:05:00.123456+00:00","extra":{}}

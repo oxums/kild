@@ -62,7 +62,7 @@ func Parse(text string) *IssueTrace {
 	if tr := parseHeaded(lines); tr != nil {
 		return tr
 	}
-	typ, msg := readMessage(text)
+	typ, msg := readMessage(cut(text, headMax))
 	return &IssueTrace{Exceptions: []IssueException{{Type: typ, Message: msg, Frames: []IssueFrame{}}}}
 }
 
@@ -90,6 +90,7 @@ func parsePython(lines []string) *IssueTrace {
 			push()
 		case ended && pyChained(l):
 		case ended && l == "":
+		case ended && len(cur.Message) > headMax:
 		case ended:
 			cur.Message += "\n" + l
 		default:
@@ -99,7 +100,7 @@ func parsePython(lines []string) *IssueTrace {
 			} else if l != "" && l[0] != ' ' && l[0] != '\t' && rePyType.MatchString(l) {
 				cur.Type, cur.Message, _ = strings.Cut(l, ":")
 				cur.Message, ended = strings.TrimSpace(cur.Message), true
-			} else if len(cur.Frames) > 0 && l != "" {
+			} else if len(cur.Frames) > 0 && l != "" && len(cur.Frames[len(cur.Frames)-1].Text) < headMax {
 				cur.Frames[len(cur.Frames)-1].Text += "\n" + l
 			}
 		}
@@ -124,7 +125,7 @@ func parseGo(lines []string) *IssueTrace {
 			break
 		}
 		if seen {
-			if l != "" && l[0] != '[' && l[0] != '\t' && !strings.HasPrefix(l, "runtime") {
+			if len(e.Message) < headMax && l != "" && l[0] != '[' && l[0] != '\t' && !strings.HasPrefix(l, "runtime") {
 				e.Message += "\n" + l
 			}
 			continue
@@ -137,7 +138,9 @@ func parseGo(lines []string) *IssueTrace {
 		} else if _, m, ok := strings.Cut(l, "panic: "); ok {
 			msg = m
 		} else {
-			e.Message = strings.TrimSpace(e.Message + "\n" + l)
+			if len(e.Message) < headMax {
+				e.Message = strings.TrimSpace(e.Message + "\n" + l)
+			}
 			continue
 		}
 		if e.Type == "" {
@@ -193,7 +196,7 @@ func parseRust(lines []string) *IssueTrace {
 	e := IssueException{Type: "panic", Message: m[2], Frames: []IssueFrame{}}
 	i := 1
 	for ; i < len(lines) && lines[i] != "stack backtrace:"; i++ {
-		if strings.HasPrefix(lines[i], "note: ") || lines[i] == "" {
+		if strings.HasPrefix(lines[i], "note: ") || lines[i] == "" || len(e.Message) > headMax {
 			continue
 		}
 		e.Message = strings.TrimSpace(e.Message + "\n" + lines[i])
@@ -220,6 +223,8 @@ func parseHeaded(lines []string) *IssueTrace {
 	var open []int // .NET: errors whose inner one is being read
 	cause, suppressed := 0, false
 	said := "" // the newest error's message without its last line
+	chain := false
+	closed := false // Rails closes a message with "):"; what follows are causes and source code
 	last := func() *IssueException {
 		if len(tr.Exceptions) == 0 {
 			return nil
@@ -261,6 +266,11 @@ func parseHeaded(lines []string) *IssueTrace {
 				suppressed = false
 			}
 			_, rest, _ := strings.Cut(s, " ")
+			rest = strings.TrimSpace(strings.TrimPrefix(rest, "by:"))
+			if rest == "" && s == "Caused by:" && e != nil && len(e.Frames) == 0 { // Rust's anyhow: the causes are lines of their own
+				chain, tr.Language = true, "rust"
+				continue
+			}
 			if h := firstJavaHead(rest); h != nil {
 				inner(h[1], h[2])
 			} else if rest != "" {
@@ -318,15 +328,23 @@ func parseHeaded(lines []string) *IssueTrace {
 			tr.Exceptions[len(tr.Exceptions)-1].Frames = []IssueFrame{{Function: m[3], File: m[1], Line: n, Text: m[1] + ":" + m[2] + ":in '" + m[3] + "'"}}
 			continue
 		}
+		if m := reRailsHead.FindStringSubmatch(l); m != nil || (e == nil || strings.Contains(l, "Information for")) && railsOpen(l) {
+			closed = m != nil
+			if !closed {
+				m = reRailsOpen.FindStringSubmatch(l)
+			}
+			if e == nil || len(e.Frames) == 0 {
+				begin(m[1], m[2])
+			} else {
+				inner(m[1], m[2])
+			}
+			tr.Language = "ruby"
+			continue
+		}
 		if e == nil || len(e.Frames) == 0 {
 			if m := reElixirHead.FindStringSubmatch(l); m != nil {
 				begin(m[1], m[2])
 				tr.Language = "elixir"
-				continue
-			}
-			if m := reRailsHead.FindStringSubmatch(l); m != nil {
-				begin(m[1], m[2])
-				tr.Language = "ruby"
 				continue
 			}
 			if s == "Unhandled exception:" {
@@ -346,10 +364,18 @@ func parseHeaded(lines []string) *IssueTrace {
 				continue
 			}
 			switch {
-			case e == nil || s == "" || tr.Language == "ruby" && reTag.MatchString(s):
+			case e == nil || s == "" || closed || tr.Language == "ruby" && reTag.MatchString(s):
+			case chain && s == "Stack backtrace:":
+				closed = true
+			case chain: // as anyhow writes them in one line
+				if len(e.Message) < headMax {
+					e.Message += ": " + reChain.ReplaceAllString(s, "")
+				}
+			case tr.Language == "ruby" && strings.HasSuffix(s, "):"):
+				closed, e.Message = true, strings.TrimSpace(cut(e.Message+"\n"+strings.TrimSuffix(s, "):"), headMax))
 			case strings.Trim(s, "^~") == "": // Deno: the line above it is source code
 				e.Message = said
-			case !reCodeLine.MatchString(l): // the message goes on
+			case len(e.Message) < headMax && !reCodeLine.MatchString(l): // the message goes on
 				said, e.Message = e.Message, strings.TrimSpace(e.Message+"\n"+s)
 			}
 		}
@@ -372,6 +398,7 @@ func (t *IssueTrace) done(cause int) *IssueTrace {
 }
 
 var (
+	reChain     = regexp.MustCompile(`^\d+: `)
 	reTag       = regexp.MustCompile(`^\[[^\]\s]*\]$`) // Rails starts each line with the id of the request
 	reGroupBar  = regexp.MustCompile(`^\s*(?:\| ?)+`)
 	reGroupLine = regexp.MustCompile(`^[\s|]*\+[-+]`)
@@ -396,7 +423,7 @@ var (
 func frame(l, s string) (IssueFrame, string, bool) {
 	f := IssueFrame{Text: strings.TrimSuffix(l, " {")}
 	switch {
-	case strings.HasPrefix(s, "at "):
+	case strings.HasPrefix(s, "at ") && isFrame(s):
 		if len(l) == len(s) { // a sentence, not a frame
 			return f, "", false
 		}
@@ -507,11 +534,22 @@ func (j *joiner) structured(l Line) {
 		}
 	}
 	said := str(m, "msg", "message", "event", "Message", "@m", "@mt")
+	for _, k := range []string{"fields", "record"} {
+		if o, ok := m[k].(map[string]any); ok && said == "" {
+			said, msg = str(o, "message", "msg"), orStr(msg, str(o, "error", "err"))
+		}
+	}
+	if s := str(m, "text"); text == "" && strings.Contains(s, "\nTraceback (most recent call last):") {
+		text = s
+	}
 	if e := orStr(msg, str(m, "error", "err")); e != "" && e != said && !strings.Contains(e, "\n") {
 		if said != "" {
 			said += ": "
 		}
 		said += e
+	}
+	if j.red != nil {
+		typ, msg, text, said = j.red(l.Resource, typ), j.red(l.Resource, msg), j.red(l.Resource, text), j.red(l.Resource, said)
 	}
 	if text != "" && strings.Contains(text, "\n") {
 		j.emit(fromStack(l, typ, orStr(msg, said), text))

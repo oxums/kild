@@ -1,0 +1,11 @@
+Error: connect ECONNREFUSED 127.0.0.1:1
+    at TCPConnectWrap.afterConnect [as oncomplete] (node:net:2085:16) {
+  errno: -4078,
+  code: 'ECONNREFUSED',
+  syscall: 'connect',
+  address: '127.0.0.1',
+  port: 1
+}
+Error: could not start the shop
+    at start (/app/then.js:3:93)
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)

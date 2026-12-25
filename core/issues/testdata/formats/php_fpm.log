@@ -1,0 +1,6 @@
+NOTICE: PHP message: PHP Fatal error:  Uncaught Error: Call to a member function total() on null in /app/public/index.php:12
+Stack trace:
+#0 /app/public/index.php(20): load()
+#1 {main}
+  thrown in /app/public/index.php on line 12
+10.0.0.1 -  20/Dec/2026:14:05:00 +0000 "GET /index.php" 500

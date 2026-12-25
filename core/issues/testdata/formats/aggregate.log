@@ -1,0 +1,25 @@
+Could not connect to the database AggregateError [ECONNREFUSED]: 
+    at internalConnectMultiple (node:net:1493:18)
+    at afterConnectMultiple (node:net:2163:7) {
+  code: 'ECONNREFUSED',
+  [errors]: [
+    Error: connect ECONNREFUSED ::1:1
+        at createConnectionError (node:net:2126:14)
+        at afterConnectMultiple (node:net:2156:16) {
+      errno: -4078,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '::1',
+      port: 1
+    },
+    Error: connect ECONNREFUSED 127.0.0.1:1
+        at createConnectionError (node:net:2126:14)
+        at afterConnectMultiple (node:net:2156:16) {
+      errno: -4078,
+      code: 'ECONNREFUSED',
+      syscall: 'connect',
+      address: '127.0.0.1',
+      port: 1
+    }
+  ]
+}

@@ -1,0 +1,1 @@
+{"timestamp":"2026-12-20T14:05:00.123456Z","level":"ERROR","fields":{"message":"could not charge order 7","error":"card declined"},"target":"shop::pay"}

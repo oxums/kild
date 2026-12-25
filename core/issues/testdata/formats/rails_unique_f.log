@@ -1,0 +1,11 @@
+F, [2026-12-20T14:05:00.123456 #1] FATAL -- : [3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] ActiveRecord::RecordNotUnique (PG::UniqueViolation: ERROR:  duplicate key value violates unique constraint "index_users_on_email"
+DETAIL:  Key (email)=(a@b.c) already exists.
+):
+[3f2a7c1e-0000-4000-8000-1234567890ab] 
+Causes:
+[3f2a7c1e-0000-4000-8000-1234567890ab] PG::UniqueViolation (ERROR:  duplicate key value violates unique constraint "index_users_on_email"
+DETAIL:  Key (email)=(a@b.c) already exists.
+)
+[3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/controllers/users_controller.rb:12:in 'UsersController#create'

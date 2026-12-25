@@ -1,0 +1,10 @@
+[14:05:00.123] ERROR (1): request failed
+    err: {
+      "type": "TypeError",
+      "message": "Cannot read properties of undefined (reading 'total')",
+      "stack":
+          TypeError: Cannot read properties of undefined (reading 'total')
+              at loadOrder (/app/src/orders.js:12:24)
+              at handle (/app/src/server.js:6:10)
+    }
+[14:05:01.200] INFO (1): request done

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -228,6 +229,9 @@ func TestRecordedLogs(t *testing.T) {
 	files, _ := filepath.Glob("testdata/*/*.log")
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.ToSlash(strings.TrimPrefix(filepath.ToSlash(f), "testdata/")), ".log")
+		if strings.HasPrefix(name, "formats/") { // TestFormats
+			continue
+		}
 		w, ok := cases[name]
 		if !ok {
 			t.Errorf("%s has no expectation", name)
@@ -1134,6 +1138,201 @@ Request: GET /orders/7
 			}
 		})
 	}
+}
+
+// Errors as frameworks, drivers and loggers print them: partly real output, partly written after their sources.
+func TestFormats(t *testing.T) {
+	want := map[string][]string{
+		"aggregate":           {"1 AggregateError||internalConnectMultiple"},
+		"aggregate2":          {"1 AggregateError||internalConnectMultiple"},
+		"anyhow":              {"1 Error|could not load the configuration: No such file or directory …|"},
+		"anyhow2":             {"1 Error|could not load the configuration: could not read /etc/shop.t…|"},
+		"celery":              {"1 ValueError|no price|charge"},
+		"django":              {"1 psycopg.errors.UndefinedTable|relation \"shop_order\" does not exist|order"},
+		"dotnet_ef":           {"1 Npgsql.PostgresException|23505: duplicate key value violates unique constraint \"PK_Or…|Shop.Orders.SaveAsync"},
+		"dotnet_fail":         {"1 Microsoft.Data.SqlClient.SqlException|Invalid object name 'Orders'.|Shop.Orders.Load"},
+		"dotnet_inner":        {"1 System.Net.Sockets.SocketException|Connection refused|Shop.Bank.Charge"},
+		"dotnet_pg":           {"1 Npgsql.PostgresException|42P01: relation \"orders\" does not exist|Shop.Orders.Load"},
+		"dotnet_socket":       {"1 System.Net.Sockets.SocketException|Connection refused|Shop.Cache.Open"},
+		"excgroup":            {"1 ValueError|order 1 has no price|charge"},
+		"java_caused_other":   {"1 |com.shop.PaymentDeclined: card declined|com.shop.Bank.pay"},
+		"java_jackson_a":      {"1 com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException|Unrecognized field \"colour\" (class com.shop.Order), not mark…|com.shop.OrderListener.read"},
+		"java_jackson_b":      {"1 com.fasterxml.jackson.databind.exc.UnrecognizedPropertyException|Unrecognized field \"colour\" (class com.shop.Order), not mark…|com.shop.OrderListener.read"},
+		"java_jackson_c":      {"1 com.fasterxml.jackson.core.JsonParseException|Unexpected character ('x' (code 120)): was expecting double-…|com.shop.OrderListener.read"},
+		"java_jackson_d":      {"1 com.fasterxml.jackson.core.JsonParseException|Unexpected character ('x' (code 120)): was expecting double-…|com.shop.OrderListener.read"},
+		"java_mybatis":        {"1 org.postgresql.util.PSQLException|ERROR: relation \"orders\" does not exist|com.shop.Orders.find"},
+		"java_println":        {"1 java.lang.ArithmeticException|/ by zero|com.shop.Cart.total"},
+		"java_sql_a":          {"1 org.postgresql.util.PSQLException|ERROR: relation \"orders\" does not exist|com.shop.Orders.list"},
+		"java_sql_a1":         {"1 org.postgresql.util.PSQLException|ERROR: relation \"orders\" does not exist|com.shop.Orders.list"},
+		"java_sql_b":          {"1 org.postgresql.util.PSQLException|ERROR: value too long for type character varying(20)|com.shop.Customers.rename"},
+		"java_sql_b1":         {"1 org.postgresql.util.PSQLException|ERROR: value too long for type character varying(20)|com.shop.Customers.rename"},
+		"laravel_json":        {"1 |could not charge order 7|"},
+		"loguru_json":         {"1 ZeroDivisionError|division by zero|main"},
+		"multiline":           {"1 psycopg2.OperationalError|connection to server at \"db\" (10.0.0.2), port 5432 failed: C…|connect"},
+		"multiline2":          {"1 psycopg2.errors.UndefinedTable|relation \"orders\" does not exist|run"},
+		"nest":                {"1 TypeError|Cannot read properties of undefined (reading 'total')|OrdersService.find"},
+		"nextjs":              {"1 TypeError|Cannot read properties of undefined (reading 'total')|loadOrder"},
+		"pg_server":           {"1 |duplicate key value violates unique constraint \"orders_pkey\"|"},
+		"phoenix_request":     {"1 |the bank did not answer|"},
+		"php_fpm":             {"1 Error|Call to a member function total() on null|"},
+		"pino_pretty":         {"1 TypeError|Cannot read properties of undefined (reading 'total')|loadOrder"},
+		"py_sql_a":            {"1 sqlite3.OperationalError|no such table: orders|list_orders"},
+		"py_sql_b":            {"1 sqlite3.OperationalError|database is locked|save_customer"},
+		"rails_errno_f":       {"1 Errno::ECONNREFUSED|Connection refused - connect(2) for \"10.0.0.2\" port 443|Bank#charge"},
+		"rails_errno_plain":   {"1 Errno::ECONNREFUSED|Connection refused - connect(2) for \"10.0.0.2\" port 443|Bank#charge"},
+		"rails_template_72":   {"1 ActionView::Template::Error|undefined method 'name' for nil|OrdersController#show"},
+		"rails_template_main": {"1 NoMethodError|undefined method 'name' for nil|_app_views_orders_show_html_erb"},
+		"rails_unique_f":      {"1 ActiveRecord::RecordNotUnique|PG::UniqueViolation: ERROR:  duplicate key value violates un…|UsersController#create"},
+		"rejection":           {"2 TypeError|x is not a function|loadOrder"},
+		"rust_first":          {"1 panic|index out of bounds: the len is 3 but the index is 7|"},
+		"rust_second":         {"1 panic|called `Option::unwrap()` on a `None` value|"},
+		"rust_third":          {"1 panic|the queue is gone|"},
+		"rust_tracing_a":      {"1 |could not charge order 7: card declined|"},
+		"rust_tracing_b":      {"1 |the queue is gone: broken pipe|"},
+		"sequelize":           {"1 DatabaseError|relation \"users\" does not exist|findAll"},
+		"spring_fail_start":   {"1 |1 --- [shop] [           main] o.s.b.d.LoggingFailureAnalysi…|"},
+		"spring_servlet":      {"1 org.postgresql.util.PSQLException|ERROR: duplicate key value violates unique constraint \"custo…|com.shop.Customers.register"},
+		"symfony_json":        {"1 |Uncaught PHP Exception RuntimeException: \"no price\" at Order…|"},
+		"then":                {"1 Error|connect ECONNREFUSED 127.0.0.1:1|TCPConnectWrap.afterConnect [as oncomplete]", "1 Error|could not start the shop|start"},
+		"twolines":            {"1 TypeError|Cannot read properties of undefined (reading 'total')|loadOrder"},
+		"twolines2":           {"1 TypeError|Cannot read properties of undefined (reading 'total')|loadOrder"},
+		"typeorm":             {"1 QueryFailedError|relation \"orders\" does not exist|find"},
+		"uncaught":            {"1 TypeError|Cannot read properties of undefined (reading 'total')|loadOrder"},
+		"uvicorn":             {"1 KeyError|'7'|order"},
+	}
+	files, _ := filepath.Glob("testdata/formats/*.log")
+	for _, f := range files {
+		name := strings.TrimSuffix(filepath.Base(f), ".log")
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := newHarness(t, nil)
+		for _, l := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
+			x := Line{Replica: "r1", Text: l}
+			if strings.HasPrefix(name, "ordinary") {
+				x.Level, x.Stream = "info", "stdout"
+			}
+			h.line(x)
+		}
+		var got []string
+		for _, i := range h.list(Filter{}) {
+			msg, _, _ := strings.Cut(i.Message, "\n")
+			got = append(got, fmt.Sprintf("%d %s|%s|%s", i.Count, i.Type, cut(msg, 60), i.Function))
+			if tr := Parse(h.events(i.ID)[0].Text); i.Function != "" && len(tr.cause().Frames) == 0 && len(tr.origin().Frames) == 0 {
+				t.Errorf("%s: the text that is kept reads as something else: %s", name, dump(tr))
+			}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want[name]) {
+			t.Errorf("%q: %#v,", name, got)
+		}
+	}
+}
+
+// Errors that differ stay apart, and the same one with other data does not.
+func TestFormatsAreToldApart(t *testing.T) {
+	for _, c := range []struct {
+		issues int
+		names  []string
+	}{
+		{2, []string{"java_sql_a", "java_sql_b"}}, {2, []string{"py_sql_a", "py_sql_b"}}, {3, []string{"rust_first", "rust_second", "rust_third"}},
+		{2, []string{"rust_tracing_a", "rust_tracing_b"}}, {2, []string{"rails_errno_f", "rails_unique_f"}}, {1, []string{"java_jackson_a", "java_jackson_b"}}, {2, []string{"anyhow", "anyhow2"}},
+		{1, []string{"rails_errno_f", "rails_errno_plain"}},
+	} {
+		h := newHarness(t, nil)
+		for _, n := range c.names {
+			b, err := os.ReadFile("testdata/formats/" + n + ".log")
+			if err != nil {
+				t.Fatal(err)
+			}
+			h.print("", string(b))
+			h.pass(6 * time.Second)
+		}
+		if l := h.list(Filter{}); len(l) != c.issues {
+			t.Errorf("%v: %d issues, want %d: %s", c.names, len(l), c.issues, dump(l))
+		}
+	}
+}
+
+// A message of very many lines is cheap, whoever wrote it.
+func TestEndlessMessageIsCheap(t *testing.T) {
+	many := strings.Repeat("a\n", 60_000)
+	for name, text := range map[string]string{
+		"header": "Error: x\n" + many, "python": "Traceback (most recent call last):\n  File \"a.py\", line 1, in f\nValueError: x\n" + many,
+		"python, source": "Traceback (most recent call last):\n  File \"a.py\", line 1, in f\n" + strings.ReplaceAll(many, "a", "  a"),
+		"go":             many + "goroutine 1 [running]:\nmain.main()\n\t/app/main.go:1 +0x1", "go panic": "panic: x\n" + many + "goroutine 1 [running]:\nmain.main()\n\t/app/main.go:1 +0x1",
+		"rust": "thread 'a' panicked at a.rs:1:1:\n" + many, "rails": "KeyError (x):\n" + many, "rails, open": "KeyError (x\n" + many,
+	} {
+		n := 0
+		for _, e := range Parse(text).Exceptions {
+			n += len(e.Message)
+			for _, f := range e.Frames {
+				n += len(f.Text)
+			}
+		}
+		if n > 3*headMax { // what grows line by line is copied line by line
+			t.Errorf("%s: %d bytes", name, n)
+		}
+	}
+}
+
+// Read before it is redacted, a secret over several lines would lose its line ends and be no match any more.
+func TestSecretOverSeveralLines(t *testing.T) {
+	h := newHarness(t, nil)
+	h.s.o.Redact = func(_, s string) string { return strings.ReplaceAll(s, "{\n  \"key\": \"hunter2\"\n}", "***") }
+	stack := "ConfigError: bad account {\n  \"key\": \"hunter2\"\n}\n    at load (/app/a.js:1:1)"
+	h.s.Exception(Line{Resource: svc, Stream: "otlp"}, "ConfigError", "bad account {\n  \"key\": \"hunter2\"\n}", stack)
+	b, _ := json.Marshal(map[string]any{"level": "error", "msg": "start failed", "stack": strings.Replace(stack, "ConfigError", "StartError", 1)})
+	h.line(Line{Text: string(b)})
+	h.print("", strings.Replace(stack, "ConfigError", "OtherError", 1))
+	h.s.Exception(Line{Resource: svc, Stream: "otlp"}, "LongError", strings.Repeat("x", 9<<10), "")
+	l := h.list(Filter{})
+	all := dump(l)
+	for _, i := range l {
+		all += dump(h.events(i.ID))
+	}
+	if len(l) != 4 || strings.Contains(all, "hunter2") || !strings.Contains(all, "xxxx") {
+		t.Fatal(len(l), all)
+	}
+}
+
+// Without a log store the collector reads a container's whole output again after a restart.
+func TestRestartCountsNothingTwice(t *testing.T) {
+	h := newHarness(t, nil)
+	d := h.deploy("dep_1")
+	at := h.clock
+	printAll := func(errors int) {
+		for i := range errors {
+			for _, l := range strings.Split(jsTrace, "\n") {
+				h.line(Line{Deployment: d, Replica: "r1", Text: l, TimeMs: at.Add(time.Duration(i) * time.Second).UnixMilli()})
+			}
+		}
+	}
+	printAll(3)
+	h.clock = at.Add(5 * time.Second)
+	h.pass(6 * time.Second)
+	h.clock = at.Add(time.Minute)
+	h.start()
+	printAll(5) // the three, and two from while the server was away
+	h.line(Line{Deployment: d, Replica: "r2", Text: "ERROR of a replica nobody read", TimeMs: at.UnixMilli()})
+	l := h.list(Filter{})
+	if len(l) != 2 || l[0].Count+l[1].Count != 6 {
+		t.Fatal(dump(l))
+	}
+}
+
+// JSON is read as JSON, also when a first line still waits for its frames.
+func TestLongJSONAfterAFirstLine(t *testing.T) {
+	h := newHarness(t, nil)
+	b, _ := json.Marshal(map[string]any{"level": "error", "msg": "order failed", "body": strings.Repeat("x", 20<<10), "stack": "TypeError: big\n    at f (/app/a.js:1:1)"})
+	h.print("", "ValueError: something small\n"+string(b))
+	for _, i := range h.list(Filter{}) {
+		if i.Type == "TypeError" && i.Function == "f" {
+			return
+		}
+	}
+	t.Fatal("not found")
 }
 
 // Two Python processes on one stream: nothing is better than a trace that never was.

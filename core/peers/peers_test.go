@@ -511,7 +511,7 @@ func TestHostileProbePlan(t *testing.T) {
 		}
 	}
 	o := w.options()
-	for _, ip := range []string{"10.0.0.1", "127.0.0.1", "192.168.1.1", "169.254.169.254", "100.64.0.1", "::1", "fd12::1"} {
+	for _, ip := range []string{"10.0.0.1", "127.0.0.1", "192.168.1.1", "169.254.169.254", "168.63.129.16", "100.64.0.1", "::1", "fd12::1"} {
 		if o.Refuse(net.ParseIP(ip)) == nil {
 			t.Errorf("a check of another instance may reach %s", ip)
 		}

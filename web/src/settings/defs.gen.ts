@@ -3,6 +3,17 @@
 import type { SettingDef } from "./types";
 
 export interface SettingValues {
+  "peers.look.debounce": number;
+  "peers.max_answer_bytes": number;
+  "peers.page.alerts": number;
+  "peers.poll.interval": number;
+  "peers.search.debounce": number;
+  "peers.search.limit": number;
+  "peers.search.timeout": number;
+  "peers.slow_timeout": number;
+  "peers.timeout": number;
+  "peers.update.health_timeout": number;
+  "peers.update.poll_interval": number;
   "ui.access.defaults_rows": number;
   "ui.access.session_presets": string;
   "ui.activity.page_size": number;
@@ -633,6 +644,154 @@ export interface SettingValues {
 export type SettingKey = keyof SettingValues;
 
 export const settingDefs: readonly SettingDef[] = [
+  {
+    "key": "peers.look.debounce",
+    "kind": "duration",
+    "default": 400,
+    "title": "Look while typing",
+    "description": "How long after the last key Add an instance looks what is at the address.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 100,
+    "max": 5000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "peers.max_answer_bytes",
+    "kind": "int",
+    "default": 1048576,
+    "title": "Longest answer",
+    "description": "This server and the page stop reading another instance's answer here, so a broken or hostile one cannot fill their memory.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 16384,
+    "max": 67108864,
+    "unit": "bytes",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "peers.page.alerts",
+    "kind": "int",
+    "default": 8,
+    "title": "Alerts shown first",
+    "description": "How many open alerts the Instances page lists before Show all.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 1,
+    "max": 200,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "peers.poll.interval",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Refresh",
+    "description": "How often the Instances page asks every instance again while it is open.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 5000,
+    "max": 3600000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "peers.search.debounce",
+    "kind": "duration",
+    "default": 250,
+    "title": "Search after",
+    "description": "How long after the last key the command palette asks the other instances.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 0,
+    "max": 5000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "peers.search.limit",
+    "kind": "int",
+    "default": 8,
+    "title": "Search results per instance",
+    "description": "How many projects and services of one other instance the command palette asks for.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 1,
+    "max": 100,
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "peers.search.timeout",
+    "kind": "duration",
+    "default": 1500,
+    "title": "Search waits",
+    "description": "How long the command palette waits for the projects and services of another instance.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 200,
+    "max": 30000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "peers.slow_timeout",
+    "kind": "duration",
+    "default": 30000,
+    "title": "Slow questions answer within",
+    "description": "How long another instance has for its own server checks and for looking whether an update is out. It asks others for those, so they take longer than peers.timeout.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 1000,
+    "max": 300000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "peers.timeout",
+    "kind": "duration",
+    "default": 5000,
+    "title": "Answer within",
+    "description": "How long another instance has to answer one question, from this server or from your browser, before it counts as not reachable.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 500,
+    "max": 60000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "peers.update.health_timeout",
+    "kind": "duration",
+    "default": 600000,
+    "title": "Update takes at most",
+    "description": "Update all goes on to the next instance once the last one runs the new version and answers. After this long without that it stops.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 30000,
+    "max": 7200000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "peers.update.poll_interval",
+    "kind": "duration",
+    "default": 3000,
+    "title": "Follow an update every",
+    "description": "How often the page and kild peers update ask an instance that is updating how far it is.",
+    "group": "Instances",
+    "scopes": null,
+    "min": 500,
+    "max": 60000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
   {
     "key": "ui.access.defaults_rows",
     "kind": "int",

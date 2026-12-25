@@ -2938,7 +2938,7 @@ export type ChangeRequestView = {
      */
     canDecide: boolean;
     /**
-     * Staged changes when it was requested or decided.
+     * Staged changes when it was requested or decided; those of now where it is read with its diff.
      */
     changes: number;
     changesetId: string;
@@ -3007,6 +3007,10 @@ export type ChangeRequestView = {
      */
     trigger?: string;
     updatedAt: string;
+    /**
+     * With diff: send it when approving, so that only what you looked at is applied.
+     */
+    version?: string;
 };
 
 export type ChangesetView = {
@@ -4901,6 +4905,10 @@ export type DecideInBody = {
      * Required when the changes delete resources.
      */
     confirmDestructive?: boolean;
+    /**
+     * The version of the request you looked at. Answers 409 request_changed when its changes are others by now: their author can go on editing, and Terraform adds one after another.
+     */
+    version?: string;
 };
 
 export type DecideOutBody = {
@@ -9206,7 +9214,7 @@ export type IaCResourceInput = {
      */
     message?: string;
     /**
-     * The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default.
+     * The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default, only a volume keeps its size: volumes only grow.
      */
     resource: IaCResource;
 };
@@ -22782,7 +22790,7 @@ export type IaCResourceInputWritable = {
      */
     message?: string;
     /**
-     * The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default.
+     * The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default, only a volume keeps its size: volumes only grow.
      */
     resource: IaCResource;
     /**

@@ -1729,7 +1729,7 @@ export const getChangeRequest = <ThrowOnError extends boolean = false>(options: 
 /**
  * Approve and apply a change request
  *
- * Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests.
+ * Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. Send the version of the request you looked at, so that nothing that was added since is applied with it.
  */
 export const approveChangeRequest = <ThrowOnError extends boolean = false>(options: Options<ApproveChangeRequestData, ThrowOnError>): RequestResult<ApproveChangeRequestResponses, ApproveChangeRequestErrors, ThrowOnError> => (options.client ?? client).post<ApproveChangeRequestResponses, ApproveChangeRequestErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -4348,7 +4348,7 @@ export const getDocument = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Replace the environment document
  *
- * Compare-and-swap on the head revision (If-Match), for imports and `kild apply`. Does not deploy.
+ * Compare-and-swap on the head revision (If-Match), for imports. Refuses a new domain or public port that another service on this server has. Does not deploy.
  */
 export const putDocument = <ThrowOnError extends boolean = false>(options: Options<PutDocumentData, ThrowOnError>): RequestResult<PutDocumentResponses, PutDocumentErrors, ThrowOnError> => (options.client ?? client).put<PutDocumentResponses, PutDocumentErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -4631,7 +4631,7 @@ export const iacListResources = <ThrowOnError extends boolean = false>(options: 
 /**
  * Delete one resource
  *
- * Answers 428 without confirmDestructive, and says what is lost. A volume that a service still uses answers 409 volume_attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+ * Answers 428 without confirmDestructive, and says what is lost. A volume that a service still uses answers 409 volume_attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
  */
 export const iacDeleteResource = <ThrowOnError extends boolean = false>(options: Options<IacDeleteResourceData, ThrowOnError>): RequestResult<IacDeleteResourceResponses, IacDeleteResourceErrors, ThrowOnError> => (options.client ?? client).delete<IacDeleteResourceResponses, IacDeleteResourceErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -4659,7 +4659,7 @@ export const iacGetResource = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Change parts of one resource
  *
- * An RFC 7386 merge patch over the resource: what it does not mention stays, null takes a value away, lists are replaced whole. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+ * An RFC 7386 merge patch over the resource: what it does not mention stays, null takes a value away, lists are replaced whole. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
  */
 export const iacPatchResource = <ThrowOnError extends boolean = false>(options: Options<IacPatchResourceData, ThrowOnError>): RequestResult<IacPatchResourceResponses, IacPatchResourceErrors, ThrowOnError> => (options.client ?? client).patch<IacPatchResourceResponses, IacPatchResourceErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -4678,7 +4678,7 @@ export const iacPatchResource = <ThrowOnError extends boolean = false>(options: 
 /**
  * Create or replace one resource
  *
- * The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+ * The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
  */
 export const iacPutResource = <ThrowOnError extends boolean = false>(options: Options<IacPutResourceData, ThrowOnError>): RequestResult<IacPutResourceResponses, IacPutResourceErrors, ThrowOnError> => (options.client ?? client).put<IacPutResourceResponses, IacPutResourceErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -4697,7 +4697,7 @@ export const iacPutResource = <ThrowOnError extends boolean = false>(options: Op
 /**
  * Delete one shared variable
  *
- * Answers 422 while a resource has it attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+ * Answers 422 while a resource has it attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
  */
 export const iacDeleteSharedVariable = <ThrowOnError extends boolean = false>(options: Options<IacDeleteSharedVariableData, ThrowOnError>): RequestResult<IacDeleteSharedVariableResponses, IacDeleteSharedVariableErrors, ThrowOnError> => (options.client ?? client).delete<IacDeleteSharedVariableResponses, IacDeleteSharedVariableErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -4725,7 +4725,7 @@ export const iacGetSharedVariable = <ThrowOnError extends boolean = false>(optio
 /**
  * Set one shared variable
  *
- * The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+ * The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
  */
 export const iacPutSharedVariable = <ThrowOnError extends boolean = false>(options: Options<IacPutSharedVariableData, ThrowOnError>): RequestResult<IacPutSharedVariableResponses, IacPutSharedVariableErrors, ThrowOnError> => (options.client ?? client).put<IacPutSharedVariableResponses, IacPutSharedVariableErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

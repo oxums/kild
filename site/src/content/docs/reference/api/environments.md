@@ -58,7 +58,7 @@ An open request carries the diff approving it would apply.
 | `author` | `AuthorView` |  |  |
 | `authorId` | `string` | yes |  |
 | `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author). |
-| `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided. |
+| `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided; those of now where it is read with its diff. |
 | `changesetId` | `string` | yes |  |
 | `commitSha` | `string` |  | Deploy approvals: the commit being deployed, when it came from git. |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -83,6 +83,7 @@ An open request carries the diff approving it would apply.
 | `state` | `"open" \| "approved" \| "rejected" \| "withdrawn" \| "expired"` | yes |  |
 | `trigger` | `string` |  | Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback). |
 | `updatedAt` | `string (date-time)` | yes |  |
+| `version` | `string` |  | With diff: send it when approving, so that only what you looked at is applied. |
 
 ## Approve and apply a change request
 
@@ -92,7 +93,7 @@ POST /v1/change-requests/{id}/approve
 
 Operation id `approve-change-request` · token or session
 
-Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests.
+Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. Send the version of the request you looked at, so that nothing that was added since is applied with it.
 
 ### Parameters
 
@@ -109,6 +110,7 @@ Applies the author's draft as a new revision (and deploys what changed when the 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `confirmDestructive` | `boolean` |  | Required when the changes delete resources. |
+| `version` | `string` |  | The version of the request you looked at. Answers 409 request_changed when its changes are others by now: their author can go on editing, and Terraform adds one after another. |
 
 ### Responses
 
@@ -161,7 +163,7 @@ The author keeps their draft, can change it and ask again.
 | `author` | `AuthorView` |  |  |
 | `authorId` | `string` | yes |  |
 | `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author). |
-| `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided. |
+| `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided; those of now where it is read with its diff. |
 | `changesetId` | `string` | yes |  |
 | `commitSha` | `string` |  | Deploy approvals: the commit being deployed, when it came from git. |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -186,6 +188,7 @@ The author keeps their draft, can change it and ask again.
 | `state` | `"open" \| "approved" \| "rejected" \| "withdrawn" \| "expired"` | yes |  |
 | `trigger` | `string` |  | Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback). |
 | `updatedAt` | `string (date-time)` | yes |  |
+| `version` | `string` |  | With diff: send it when approving, so that only what you looked at is applied. |
 
 ## Delete an environment
 
@@ -419,7 +422,7 @@ For protected environments with Require approval on. Your draft stays yours (you
 | `author` | `AuthorView` |  |  |
 | `authorId` | `string` | yes |  |
 | `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author). |
-| `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided. |
+| `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided; those of now where it is read with its diff. |
 | `changesetId` | `string` | yes |  |
 | `commitSha` | `string` |  | Deploy approvals: the commit being deployed, when it came from git. |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -444,6 +447,7 @@ For protected environments with Require approval on. Your draft stays yours (you
 | `state` | `"open" \| "approved" \| "rejected" \| "withdrawn" \| "expired"` | yes |  |
 | `trigger` | `string` |  | Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback). |
 | `updatedAt` | `string (date-time)` | yes |  |
+| `version` | `string` |  | With diff: send it when approving, so that only what you looked at is applied. |
 
 ## The environment document
 
@@ -486,7 +490,7 @@ PUT /v1/environments/{id}/document
 
 Operation id `put-document` · token or session
 
-Compare-and-swap on the head revision (If-Match), for imports and `kild apply`. Does not deploy.
+Compare-and-swap on the head revision (If-Match), for imports. Refuses a new domain or public port that another service on this server has. Does not deploy.
 
 ### Parameters
 

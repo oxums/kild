@@ -93,7 +93,7 @@ DELETE /v1/environments/{id}/iac/resources/{key}
 
 Operation id `iac-delete-resource` · token or session
 
-Answers 428 without confirmDestructive, and says what is lost. A volume that a service still uses answers 409 volume_attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+Answers 428 without confirmDestructive, and says what is lost. A volume that a service still uses answers 409 volume_attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
 
 ### Parameters
 
@@ -280,7 +280,7 @@ PATCH /v1/environments/{id}/iac/resources/{key}
 
 Operation id `iac-patch-resource` · token or session
 
-An RFC 7386 merge patch over the resource: what it does not mention stays, null takes a value away, lists are replaced whole. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+An RFC 7386 merge patch over the resource: what it does not mention stays, null takes a value away, lists are replaced whole. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
 
 ### Parameters
 
@@ -452,7 +452,7 @@ PUT /v1/environments/{id}/iac/resources/{key}
 
 Operation id `iac-put-resource` · token or session
 
-The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
 
 ### Parameters
 
@@ -474,7 +474,7 @@ The rest of the environment stays as it is. Checks, permissions, approvals and r
 | `dryRun` | `boolean` |  | Check everything and answer what would happen, without changing anything. Needs read access only. |
 | `managedBy` | `string` |  | Says in the dashboard that this tool manages the resource, e.g. terraform. |
 | `message` | `string` |  | Revision message. |
-| `resource` | `IaCResource` | yes | The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default. |
+| `resource` | `IaCResource` | yes | The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default, only a volume keeps its size: volumes only grow. |
 | `secrets` | `object` |  | Secret values by variable name: encrypted, and never sent back. A secret variable that is not here keeps the value it has. |
 
 ### Responses
@@ -623,7 +623,7 @@ DELETE /v1/environments/{id}/iac/shared-variables/{name}
 
 Operation id `iac-delete-shared-variable` · token or session
 
-Answers 422 while a resource has it attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+Answers 422 while a resource has it attached. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
 
 ### Parameters
 
@@ -802,7 +802,7 @@ PUT /v1/environments/{id}/iac/shared-variables/{name}
 
 Operation id `iac-put-shared-variable` · token or session
 
-The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe.
+The rest of the environment stays as it is. Checks, permissions, approvals and revisions are those of staged changes. Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one.
 
 ### Parameters
 

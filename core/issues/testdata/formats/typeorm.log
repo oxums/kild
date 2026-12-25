@@ -1,0 +1,45 @@
+QueryFailedError: relation "orders" does not exist
+    at find (/app/typeorm.js:17:25)
+    at Object.<anonymous> (/app/typeorm.js:18:7)
+    at Module._compile (node:internal/modules/cjs/loader:1968:14)
+    at Object..js (node:internal/modules/cjs/loader:2108:10)
+    at Module.load (node:internal/modules/cjs/loader:1690:32)
+    at Module._load (node:internal/modules/cjs/loader:1480:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)
+    at node:internal/main/run_main_module:33:47 {
+  query: 'SELECT * FROM orders WHERE id = $1',
+  parameters: [ 7 ],
+  driverError: error: relation "orders" does not exist
+      at parseErrorMessage (/app/typeorm.js:4:13)
+      at find (/app/typeorm.js:17:89)
+      at Object.<anonymous> (/app/typeorm.js:18:7)
+      at Module._compile (node:internal/modules/cjs/loader:1968:14)
+      at Object..js (node:internal/modules/cjs/loader:2108:10)
+      at Module.load (node:internal/modules/cjs/loader:1690:32)
+      at Module._load (node:internal/modules/cjs/loader:1480:12)
+      at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)
+      at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:173:5)
+      at node:internal/main/run_main_module:33:47 {
+    length: 104,
+    severity: 'ERROR',
+    code: '42P01',
+    detail: undefined,
+    hint: undefined,
+    position: '15',
+    internalPosition: undefined,
+    file: 'parse_relation.c',
+    line: '1449',
+    routine: 'parserOpenTable'
+  },
+  length: 104,
+  severity: 'ERROR',
+  code: '42P01',
+  detail: undefined,
+  hint: undefined,
+  position: '15',
+  internalPosition: undefined,
+  file: 'parse_relation.c',
+  line: '1449',
+  routine: 'parserOpenTable'
+}

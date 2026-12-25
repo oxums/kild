@@ -1,0 +1,10 @@
+F, [2026-12-20T14:05:00.123456 #1] FATAL -- : [3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] ActionView::Template::Error (undefined method 'name' for nil):
+[3f2a7c1e-0000-4000-8000-1234567890ab] 
+Causes:
+[3f2a7c1e-0000-4000-8000-1234567890ab] NoMethodError (undefined method 'name' for nil)
+[3f2a7c1e-0000-4000-8000-1234567890ab]     1: <h1>Order</h1>
+[3f2a7c1e-0000-4000-8000-1234567890ab]     2: <p><%= @order.name %></p>
+[3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/views/orders/show.html.erb:2
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/controllers/orders_controller.rb:7:in 'OrdersController#show'

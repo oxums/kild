@@ -1,0 +1,57 @@
+ERROR:    Exception in ASGI application
+  + Exception Group Traceback (most recent call last):
+  |   File "/app/excgroup.py", line 7, in collapse_excgroups
+  |     yield
+  |   File "/app/excgroup.py", line 23, in call_app
+  |     task_group()
+  |     ~~~~~~~~~~^^
+  |   File "/app/excgroup.py", line 20, in task_group
+  |     raise ExceptionGroup("unhandled errors in a TaskGroup", [e])
+  | ExceptionGroup: unhandled errors in a TaskGroup (1 sub-exception)
+  +-+---------------- 1 ----------------
+    | Traceback (most recent call last):
+    |   File "/app/excgroup.py", line 27, in <module>
+    |     call_app()
+    |     ~~~~~~~~^^
+    |   File "/app/excgroup.py", line 22, in call_app
+    |     with collapse_excgroups():
+    |          ~~~~~~~~~~~~~~~~~~^^
+    |   File "C:\Python313\Lib\contextlib.py", line 162, in __exit__
+    |     self.gen.throw(value)
+    |     ~~~~~~~~~~~~~~^^^^^^^
+    |   File "/app/excgroup.py", line 11, in collapse_excgroups
+    |     raise exc
+    |   File "/app/excgroup.py", line 18, in task_group
+    |     endpoint()
+    |     ~~~~~~~~^^
+    |   File "/app/excgroup.py", line 15, in endpoint
+    |     charge(1)
+    |     ~~~~~~^^^
+    |   File "/app/excgroup.py", line 13, in charge
+    |     raise ValueError("order %d has no price" % order)
+    | ValueError: order 1 has no price
+    +------------------------------------
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/app/excgroup.py", line 27, in <module>
+    call_app()
+    ~~~~~~~~^^
+  File "/app/excgroup.py", line 22, in call_app
+    with collapse_excgroups():
+         ~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python313\Lib\contextlib.py", line 162, in __exit__
+    self.gen.throw(value)
+    ~~~~~~~~~~~~~~^^^^^^^
+  File "/app/excgroup.py", line 11, in collapse_excgroups
+    raise exc
+  File "/app/excgroup.py", line 18, in task_group
+    endpoint()
+    ~~~~~~~~^^
+  File "/app/excgroup.py", line 15, in endpoint
+    charge(1)
+    ~~~~~~^^^
+  File "/app/excgroup.py", line 13, in charge
+    raise ValueError("order %d has no price" % order)
+ValueError: order 1 has no price

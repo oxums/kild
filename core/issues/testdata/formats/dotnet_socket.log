@@ -1,0 +1,5 @@
+Unhandled exception. System.Net.Sockets.SocketException (111): Connection refused
+   at System.Net.Sockets.Socket.DoConnect(EndPoint endPointSnapshot, SocketAddress socketAddress)
+   at System.Net.Sockets.Socket.Connect(EndPoint remoteEP)
+   at Shop.Cache.Open() in /app/Cache.cs:line 9
+   at Shop.Program.Main(String[] args) in /app/Program.cs:line 4

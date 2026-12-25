@@ -1,0 +1,6 @@
+java.lang.RuntimeException: could not charge
+	at com.shop.Pay.charge(Pay.java:12)
+	at com.shop.Main.main(Main.java:9)
+Caused by: com.shop.PaymentDeclined: card declined
+	at com.shop.Bank.pay(Bank.java:7)
+	... 1 more

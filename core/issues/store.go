@@ -968,3 +968,21 @@ func (s *Service) sweep(ctx context.Context, project string) error {
 	}
 	return nil
 }
+
+// newestEvents reads when each replica printed its newest error. Each issue keeps its newest occurrences, so it is among them.
+func newestEvents(ctx context.Context, q projdb.Querier, into map[[2]string]int64) error {
+	rows, err := q.QueryContext(ctx, `SELECT dep, replica, MAX(at) FROM events WHERE stream != 'otlp' GROUP BY dep, replica`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k [2]string
+		var at int64
+		if err := rows.Scan(&k[0], &k[1], &at); err != nil {
+			return err
+		}
+		into[k] = at
+	}
+	return rows.Err()
+}

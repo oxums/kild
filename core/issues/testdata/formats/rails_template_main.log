@@ -1,0 +1,17 @@
+[3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] ActionView::Template::Error (undefined method 'name' for nil)
+[3f2a7c1e-0000-4000-8000-1234567890ab] Caused by: NoMethodError (undefined method 'name' for nil)
+[3f2a7c1e-0000-4000-8000-1234567890ab] 
+Information for: ActionView::Template::Error (undefined method 'name' for nil):
+[3f2a7c1e-0000-4000-8000-1234567890ab]     1: <h1>Order</h1>
+[3f2a7c1e-0000-4000-8000-1234567890ab]     2: <p><%= @order.name %></p>
+[3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/views/orders/show.html.erb:2:in '_app_views_orders_show_html_erb'
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/controllers/orders_controller.rb:7:in 'OrdersController#show'
+[3f2a7c1e-0000-4000-8000-1234567890ab] 
+Information for cause: NoMethodError (undefined method 'name' for nil):
+[3f2a7c1e-0000-4000-8000-1234567890ab]     1: <h1>Order</h1>
+[3f2a7c1e-0000-4000-8000-1234567890ab]     2: <p><%= @order.name %></p>
+[3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/views/orders/show.html.erb:2:in '_app_views_orders_show_html_erb'
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/controllers/orders_controller.rb:7:in 'OrdersController#show'

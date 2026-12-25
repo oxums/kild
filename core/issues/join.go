@@ -77,6 +77,7 @@ type join struct {
 	hb, tb, mb int      // bytes of head, tail and maybe
 	maybe      []Line   // lines after the header that belong to it only if a frame follows
 	frames     int
+	cause      bool // the newest line names a cause: its message may go on
 	brace      bool // inside the { … } Node prints after a trace
 	mixed      bool
 	suspect    bool // two records of a logger came right after one another: two traces may follow at once
@@ -101,6 +102,7 @@ type joiner struct {
 	bytes   int
 	emit    func(found)
 	emitted int
+	red     func(service, text string) string
 	// ended is the stream whose error ended with the line now read, for a
 	// function's summary line, which repeats the error.
 	ended joinKey
@@ -241,6 +243,7 @@ func (j *joiner) keep(o *join, t string) {
 // feed gives an unfinished error its next line.
 func (j *joiner) feed(k joinKey, o *join, l Line) {
 	t := l.Text
+	was := o.at
 	o.at = j.now()
 	if m := invocation(t); m != nil && o.state != inPart {
 		if o.state == inPython && rePyType.MatchString(m[1]) { // a function's output is cut: this line has the type (edge case 18)
@@ -277,7 +280,12 @@ func (j *joiner) feed(k joinKey, o *join, l Line) {
 		j.idle(k, l)
 		return
 	case inSaid:
+		if _, _, ok := header(t); !ok && t != "" && (t[0] == ' ' || t[0] == '\t') && !orphan(t) {
+			o.at = was
+			return
+		}
 		if t == "" || strings.HasPrefix(t, "Server: ") || strings.HasPrefix(t, "Request: ") { // Spring Boot leaves a line empty before the trace, Phoenix names the request
+			o.at = was
 			return
 		}
 		if lang, st, ok := header(t); ok && !record(t) { // "ERROR could not load the order", then the trace: one error
@@ -310,8 +318,12 @@ func (j *joiner) feed(k joinKey, o *join, l Line) {
 	if isHeader && o.state == inHeader && o.lang == "" && !record(t) && lowerError(t) && !lowerError(o.headerText()) {
 		isHeader = false // "error: Environment variable not found" in the middle of Prisma's message
 	}
-	if o.waits() && !isHeader && len(o.maybe) < j.lim.message && (o.state != inPyEnd || t == "") {
-		if n := j.lim.bytes / 4; len(l.Text) > n {
+	if isHeader && (o.state == inHeader || o.cause) && o.lang == "ruby" && railsOpen(t) {
+		isHeader = false // Rails lists the causes below the message
+	}
+	n := j.lim.bytes / 4
+	if o.waits() && !isHeader && len(o.maybe) < j.lim.message && (len(t) <= n || t[0] != '{') { // cut, JSON would say nothing
+		if len(l.Text) > n {
 			l.Text = strings.ToValidUTF8(l.Text[:n], "") + "…"
 		}
 		o.maybe = append(o.maybe, l)
@@ -322,7 +334,7 @@ func (j *joiner) feed(k joinKey, o *join, l Line) {
 		// A line with a time or a level of its own is a new record of the logger, never the rest of the last one.
 		first, rec := o.headerText(), record(t)
 		same := o.lang == lang && headline(t) == headline(first)
-		if o.state == inHeader && !rec && t != first && blank(o.maybe) {
+		if o.state == inHeader && !rec && t != first && (blank(o.maybe) || record(first) && !records(o.maybe)) {
 			names := same || o.lang == lang && strings.Contains(first, headline(t))
 			// A logger's line, then the error itself; or, in Elixir, the reason below what happened.
 			if names || record(first) || strings.HasPrefix(t, "  ") && first[0] != ' ' {
@@ -339,7 +351,7 @@ func (j *joiner) feed(k joinKey, o *join, l Line) {
 			j.end(k, o, l)
 			return
 		}
-		mixed := !rec && (o.state == inPython && !o.group() || !same && lang == o.lang && (o.state == inHeader && len(o.maybe) == 0 && !record(first) || o.state == inFrames && o.frames < 2))
+		mixed := !rec && (o.state == inPython && !o.group() || !same && lang == o.lang && qualified(first) && (o.state == inHeader && len(o.maybe) == 0 && !record(first) || o.state == inFrames && o.frames < 2))
 		suspect := rec && !same && lang == o.lang && o.state == inHeader && len(o.maybe) == 0
 		o.mixed = o.mixed || mixed && o.state != inHeader
 		j.forget(o)
@@ -395,12 +407,15 @@ func (j *joiner) finish(k joinKey, o *join) {
 		j.message(o.first)
 		return
 	case inHeader:
-		if o.lang == "" && o.frames == 0 { // no trace came
+		if (o.lang == "" || railsOpen(o.headerText())) && o.frames == 0 { // no trace came
 			l := o.first
 			if o.said == "" && (j.stated(l) || namedHeader(l.Text) && l.Level == "error" && !j.now().Before(j.lim.settleTo)) {
 				j.message(l)
-			} else if o.said != "" {
+			} else if o.said != "" && j.stated(l) {
 				l.Text = o.said + ": " + strings.TrimSpace(o.headerText())
+				j.message(l)
+			} else if t := strings.TrimSpace(o.headerText()); o.said != "" && namedHeader(t) && l.Level == "error" {
+				l.Text = t
 				j.message(l)
 			}
 			return
@@ -449,7 +464,7 @@ func (o *join) headerText() string {
 
 // waits: the next lines may still be the message.
 func (o *join) waits() bool {
-	return o.state == inHeader || o.state == inPyEnd || o.state == inGoPanic || o.state == inRust && o.frames == 0
+	return o.state == inHeader || o.cause || o.state == inPyEnd || o.state == inGoPanic || o.state == inRust && o.frames == 0
 }
 
 // next is the table of rules: may t follow in this state, and what comes then.
@@ -463,7 +478,7 @@ func (o *join) next(t string) (state, bool) {
 		switch {
 		case o.brace:
 			if strings.HasPrefix(trimmed, "}") {
-				o.brace = false
+				o.brace = indented
 				return inFrames, true
 			}
 			if indented {
@@ -471,8 +486,12 @@ func (o *join) next(t string) (state, bool) {
 				return inFrames, true
 			}
 			return 0, false
+		case o.frames > 0 && trimmed == "Exception data:":
+			o.brace = true
+			return inFrames, true
 		case indented && isFrame(trimmed):
 			o.count(true)
+			o.cause = false
 			o.brace = strings.HasSuffix(t, " {")
 			return inFrames, true
 		case o.lang == "php" && (rePHPFrame.MatchString(t) || t == "Stack trace:" || strings.HasPrefix(trimmed, "thrown in ") || strings.HasPrefix(t, "Next ")):
@@ -486,20 +505,30 @@ func (o *join) next(t string) (state, bool) {
 			return inFrames, true
 		case o.lang == "ruby" && (indented || strings.HasSuffix(t, "'")) && reRubyFrame.MatchString(t): // Rails does not indent them
 			o.count(true)
+			o.cause = false
 			return inFrames, true
 		case o.lang == "ruby" && o.frames > 0 && reRubyHead.MatchString(t) && headline(t) != headline(o.headerText()):
 			return inFrames, true // its cause; the same line again is the next crash
+		case o.lang == "ruby" && o.frames > 0 && strings.Contains(t, "Information for cause: "):
+			o.cause = true
+			return inFrames, true
 		case strings.HasPrefix(trimmed, "Caused by:"), strings.HasPrefix(trimmed, "Suppressed: "), strings.HasPrefix(trimmed, "---> "),
 			strings.HasPrefix(trimmed, "--- End of "), strings.HasPrefix(trimmed, "nested exception is:"), strings.HasPrefix(trimmed, "[cause]: "):
 			if o.state == inHeader {
 				o.lang = orStr(o.lang, "trace")
 			}
+			o.cause = !strings.HasPrefix(trimmed, "--- End of ")
 			return inFrames, true
-		case o.state == inFrames && t == "" && o.lang == "php":
+		case o.cause && indented:
+			return inFrames, true
+		case o.state == inFrames && (o.lang == "php" && t == "" || o.lang == "ruby" && (blankText(t) || t[0] == '[' && reTag.MatchString(strings.TrimSpace(t)))): // Rails parts an error from its cause
 			return inFrames, true
 		}
 	case inPython:
-		if o.group() { // every line of it is indented
+		if o.frames > 0 && pyChained(t) {
+			return inPyEnd, true
+		}
+		if o.group() && t != "" { // every line of it is indented
 			o.count(indented && rePyFile.MatchString(t))
 			return inPython, indented && !strings.HasSuffix(t, groupHead)
 		}
@@ -539,6 +568,8 @@ func (o *join) next(t string) (state, bool) {
 		}
 	case inRust:
 		switch {
+		case o.frames == 0 && len(o.head) == 1 && strings.HasSuffix(o.head[0], ":"):
+			return inRust, true
 		case t == "stack backtrace:", strings.HasPrefix(t, "note: "):
 			o.count(t[0] == 's')
 			return inRust, true
@@ -590,10 +621,12 @@ func orStr(a, b string) string {
 // ---- first lines ----
 
 var (
-	reANSI        = regexp.MustCompile("\x1b(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^\x07\x1b]*(?:\x07|\x1b\\\\)?|[@-Z\\\\-_])")
-	reJavaHead    = regexp.MustCompile(`(?:^|[\s\[("'>:|])((?:[A-Za-z_$][\w$]*(?:\.|::|\\|/|\$))*[A-Za-z_$]?[\w$]*(?:Exception|Error|Throwable|Failure|Fault)|error)(?: \[[A-Za-z0-9_]+\])?(?::(?:\s+(.*))?|\s*)$`)
-	reRubyHead    = regexp.MustCompile("^(?:.*?[\\s:])?([^\\s:][^:]*):(\\d+):in [`'](.+?)': (.*) \\(([A-Z][\\w:]*)\\)$")
-	reRailsHead   = regexp.MustCompile(`^\s*(?:[A-Z], \[[^\]]*\] +[A-Z]+ -- [^:]*: )?(?:\[[^\]]*\] )*(?:\S+ )?([A-Z][\w:]*(?:Error|Exception|Invalid|NotFound|Missing)) \((.*)\):$`)
+	reANSI      = regexp.MustCompile("\x1b(?:\\[[0-9;?]*[ -/]*[@-~]|\\][^\x07\x1b]*(?:\x07|\x1b\\\\)?|[@-Z\\\\-_])")
+	reJavaHead  = regexp.MustCompile(`(?:^|[\s\[("'>:|])((?:[A-Za-z_$][\w$]*(?:\.|::|\\|/|\$))*[A-Za-z_$]?[\w$]*(?:Exception|Error|Throwable|Failure|Fault)|error)(?: \[[A-Za-z0-9_]+\]| \((?:0x[0-9A-Fa-f]+|-?\d+)\))?(?::(?:\s+(.*))?|\s*)$`)
+	reRubyHead  = regexp.MustCompile("^(?:.*?[\\s:])?([^\\s:][^:]*):(\\d+):in [`'](.+?)': (.*) \\(([A-Z][\\w:]*)\\)$")
+	reRailsHead = regexp.MustCompile(`^\s*(?:[A-Z], \[[^\]]*\] +[A-Z]+ -- [^:]*: )?(?:\[[^\]]*\] )*(?:Information for(?: cause)?: |\S+ )?([A-Z][\w:]*(?:Error|Exception|Invalid|NotFound|Missing)|[A-Z]\w*(?:::\w+)+) \((.*)\):$`)
+	// The same with a message of several lines: the one with "):" comes later.
+	reRailsOpen   = regexp.MustCompile(`^\s*(?:[A-Z], \[[^\]]*\] +[A-Z]+ -- [^:]*: )?(?:\[[^\]]*\] )*(?:Information for(?: cause)?: )?([A-Z][\w:]*(?:Error|Exception|Invalid|NotFound|Missing)|[A-Z]\w*(?:::\w+)+) \(([^)]*)$`)
 	reGoroutine   = regexp.MustCompile(`^goroutine \d+ (?:[^\[]*)\[[^\]]+\]:$`)
 	reGoCall      = regexp.MustCompile(`^[\w./\-~%*()\[\]{}@·]+\(.*\)$`)
 	reRustHead    = regexp.MustCompile(`thread '([^']*)'(?: \(\d+\))? panicked at (?:'(.*)', )?(\S+?):(\d+)(?::\d+)?:?$`)
@@ -618,7 +651,7 @@ var (
 
 // isFrame: a stack frame as Java, JavaScript and .NET print it, without its indent.
 func isFrame(t string) bool {
-	return strings.HasPrefix(t, "at ") || strings.HasPrefix(t, "eval at ") || strings.HasPrefix(t, "... ") && len(t) > 4 && t[4] >= '0' && t[4] <= '9'
+	return strings.HasPrefix(t, "at ") && !strings.HasPrefix(t, "at [Source: ") || strings.HasPrefix(t, "eval at ") || strings.HasPrefix(t, "... ") && len(t) > 4 && t[4] >= '0' && t[4] <= '9'
 }
 
 // headMax is how much of a line is looked at for the beginning of a trace.
@@ -627,9 +660,20 @@ const headMax = 4 << 10
 // record: the line starts with a time or a level, as each entry of a logger does.
 func record(t string) bool { return reRecord.MatchString(cut(t, 100)) }
 
+func records(lines []Line) bool {
+	for _, l := range lines {
+		if record(l.Text) {
+			return true
+		}
+	}
+	return false
+}
+
+func blankText(t string) bool { return strings.TrimSpace(t) == "" }
+
 func blank(lines []Line) bool {
 	for _, l := range lines {
-		if strings.TrimSpace(l.Text) != "" {
+		if !blankText(l.Text) {
 			return false
 		}
 	}
@@ -671,7 +715,7 @@ func header(t string) (lang string, st state, ok bool) {
 			return "rust", inRust, true
 		}
 	}
-	if strings.HasSuffix(t, "):") && reRailsHead.MatchString(t) {
+	if strings.HasSuffix(t, "):") && reRailsHead.MatchString(t) || railsOpen(t) {
 		return "ruby", inHeader, true
 	}
 	if strings.Contains(t, "rror") || strings.Contains(t, "xception") || strings.Contains(t, "hrowable") || strings.Contains(t, "ailure") || strings.Contains(t, "Fault") {
@@ -709,7 +753,15 @@ func header(t string) (lang string, st state, ok bool) {
 	return "", 0, false
 }
 
+func railsOpen(t string) bool {
+	i := strings.LastIndexByte(t, '(')
+	return i > 1 && t[i-1] == ' ' && word(t[i-2]) && strings.IndexByte(t[i:], ')') < 0 && reRailsOpen.MatchString(t)
+}
+
 func isJavaHead(t string) bool {
+	if t[0] == '#' {
+		return false
+	}
 	if t[0] == ' ' || t[0] == '\t' {
 		if strings.HasPrefix(strings.TrimLeft(t, " \t"), "at ") {
 			return false
@@ -723,7 +775,7 @@ func isJavaHead(t string) bool {
 				break
 			}
 			from += i + len(w)
-			if from == len(t) || t[from] == ':' || strings.HasPrefix(t[from:], " [") {
+			if from == len(t) || t[from] == ':' || strings.HasPrefix(t[from:], " [") || strings.HasPrefix(t[from:], " (") {
 				return reJavaHead.MatchString(t) || firstJavaHead(t) != nil
 			}
 		}
@@ -744,7 +796,7 @@ func firstJavaHead(t string) []string {
 			typ, rest = rest[in[2]:in[3]], rest[in[1]:]
 		}
 	}
-	if typ == "Error" || typ == "error" { // console.error("Error:", err)
+	if typ == "Error" || typ == "error" || typ == "Exception" { // console.error("Error:", err)
 		if in := reJavaType.FindStringSubmatchIndex(rest); in != nil && in[0] == 0 {
 			typ, rest = rest[in[2]:in[3]], rest[in[1]:]
 		}
@@ -752,7 +804,13 @@ func firstJavaHead(t string) []string {
 	return []string{t, typ, strings.TrimSpace(rest)}
 }
 
-var reJavaType = regexp.MustCompile(`(?:^|[\s\[("'>:|])((?:[A-Za-z_$][\w$]*(?:\.|::|\\|/|\$))*[A-Za-z_$]?[\w$]*(?:Exception|Error|Throwable|Failure|Fault)|error)(?: \[[A-Za-z0-9_]+\])?(?::\s|:?$)`)
+var reJavaType = regexp.MustCompile(`(?:^|[\s\[("'>:|])((?:[A-Za-z_$][\w$]*(?:\.|::|\\|/|\$))*[A-Za-z_$]?[\w$]*(?:Exception|Error|Throwable|Failure|Fault)|error)(?: \[[A-Za-z0-9_]+\]| \((?:0x[0-9A-Fa-f]+|-?\d+)\))?(?::\s|:?$)`)
+
+// qualified: the type has its package (java.lang.X, System.X).
+func qualified(t string) bool {
+	h := firstJavaHead(t)
+	return h != nil && strings.Contains(h[1], ".")
+}
 
 // headline is a first line without what differs between two prints of one error.
 func headline(t string) string {
@@ -785,12 +843,13 @@ func orphan(t string) bool {
 // ---- messages without a trace ----
 
 var levelWords = map[string]string{"FATAL": "fatal", "PANIC": "fatal", "CRITICAL": "fatal", "CRIT": "fatal", "EMERG": "fatal", "EMERGENCY": "fatal", "ALERT": "fatal",
-	"SEVERE": "error", "ERROR": "error", "ERR": "error", "WARN": "warn", "WARNING": "warn"}
+	"SEVERE": "error", "ERROR": "error", "ERR": "error", "WARN": "warn", "WARNING": "warn", "INFO": "info", "NOTICE": "info", "DEBUG": "info", "TRACE": "info"}
 
 var (
 	reLevelField = regexp.MustCompile(`(?i)(?:"(?:level|lvl|severity|log\.level|loglevel|@l)"\s*:\s*"?|(?:^|\s)(?:level|lvl|severity)=["']?)([a-z]+|\d+)`)
-	reStamp      = regexp.MustCompile(`^[\s\[(]*\d{2,4}[-/]\d\d[-/]\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:[.,]\d+)?)?\s*(?:Z|UTC|[+-]\d\d:?\d\d)?[\])]?[\s:|-]*`)
+	reStamp      = regexp.MustCompile(`^[\s\[(]*(?:\d{2,4}[-/]\d\d[-/]\d\d(?:[T ]\d\d:\d\d(?::\d\d)?(?:[.,]\d+)?)?|\d\d:\d\d:\d\d(?:[.,]\d+)?)\s*(?:Z|UTC|[+-]\d\d:?\d\d)?[\])]?[\s:|-]*`)
 	reLevelStart = regexp.MustCompile(`^(?:\[\d+\]\s*)?[\[<(]?(?i:fatal|panic|critical|crit|emerg|emergency|alert|severe|error|err|warn|warning)[\]>)]?(?:[:\s|-]+|$)`)
+	reRubyStart  = regexp.MustCompile(`^[A-Z], \[[^\]]*\] +[A-Z]+ -- [^:]*: `)
 	reLogfmtMsg  = regexp.MustCompile(`(?:^|\s)(?:msg|message)=(?:"((?:[^"\\]|\\.)*)"|(\S+))`)
 	reLogfmtErr  = regexp.MustCompile(`(?:^|\s)(?:err|error)=(?:"((?:[^"\\]|\\.)*)"|(\S+))`)
 )
@@ -812,6 +871,12 @@ func statedLevel(t string) string {
 				return "fatal"
 			case len(w) == 2 && w >= "50":
 				return "error"
+			case len(w) == 3 && w >= "500":
+				return "fatal"
+			case len(w) == 3 && w >= "400":
+				return "error"
+			case len(w) == 3 && w >= "300":
+				return "warn"
 			}
 			return "info"
 		}
@@ -890,7 +955,10 @@ func readMessage(t string) (typ, msg string) {
 		}
 		return "", strings.ReplaceAll(msg, `\"`, `"`)
 	}
-	t = strings.TrimSpace(reStamp.ReplaceAllString(t, ""))
+	t = strings.TrimSpace(reStamp.ReplaceAllString(reRubyStart.ReplaceAllString(t, ""), ""))
+	if reTag.MatchString(t) { // Rails begins an error with a line of its own that says nothing
+		return "", ""
+	}
 	t = strings.TrimSpace(reLevelStart.ReplaceAllString(t, ""))
 	if namedHeader(t) {
 		h := firstJavaHead(t)

@@ -1,0 +1,19 @@
+org.apache.ibatis.exceptions.PersistenceException: 
+### Error querying database.  Cause: org.postgresql.util.PSQLException: ERROR: relation "orders" does not exist
+  Position: 15
+### The error may exist in com/shop/OrderMapper.java (best guess)
+### The error may involve com.shop.OrderMapper.find-Inline
+### The error occurred while setting parameters
+### SQL: SELECT * FROM orders WHERE id = ?
+### Cause: org.postgresql.util.PSQLException: ERROR: relation "orders" does not exist
+  Position: 15
+	at org.apache.ibatis.exceptions.ExceptionFactory.wrapException(ExceptionFactory.java:30)
+	at org.apache.ibatis.session.defaults.DefaultSqlSession.selectList(DefaultSqlSession.java:153)
+	at com.shop.Orders.find(Orders.java:17)
+	at com.shop.Main.main(Main.java:9)
+Caused by: org.postgresql.util.PSQLException: ERROR: relation "orders" does not exist
+  Position: 15
+	at org.postgresql.core.v3.QueryExecutorImpl.receiveErrorResponse(QueryExecutorImpl.java:2733)
+	at org.postgresql.jdbc.PgPreparedStatement.execute(PgPreparedStatement.java:177)
+	at org.apache.ibatis.executor.statement.PreparedStatementHandler.query(PreparedStatementHandler.java:65)
+	... 9 more

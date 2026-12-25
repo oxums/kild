@@ -1,0 +1,28 @@
+Traceback (most recent call last):
+  File "/app/multiline2.py", line 10, in execute
+    run()
+    ~~~^^
+  File "/app/multiline2.py", line 7, in run
+    raise UndefinedTable('relation "orders" does not exist\nLINE 1: select * from orders\n                      ^\n')
+psycopg2.errors.UndefinedTable: relation "orders" does not exist
+LINE 1: select * from orders
+                      ^
+
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/app/multiline2.py", line 15, in <module>
+    load_orders()
+    ~~~~~~~~~~~^^
+  File "/app/multiline2.py", line 14, in load_orders
+    execute()
+    ~~~~~~~^^
+  File "/app/multiline2.py", line 12, in execute
+    raise DBAPIError("(psycopg2.errors.UndefinedTable) " + str(e) + "\n[SQL: select * from orders]\n(Background on this error at: https://sqlalche.me/e/20/f405)") from e
+sqlalchemy.exc.ProgrammingError: (psycopg2.errors.UndefinedTable) relation "orders" does not exist
+LINE 1: select * from orders
+                      ^
+
+[SQL: select * from orders]
+(Background on this error at: https://sqlalche.me/e/20/f405)

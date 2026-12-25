@@ -25,8 +25,8 @@ var (
 		"dart:", "[internal function]"}
 	libCalls = []string{"java.", "javax.", "jakarta.", "jdk.", "sun.", "com.sun.", "kotlin.", "kotlinx.", "scala.", "groovy.", "clojure.",
 		"org.springframework.", "org.apache.", "org.hibernate.", "org.eclipse.jetty.", "org.junit.", "io.netty.", "io.undertow.", "reactor.", "io.quarkus.", "io.micronaut.",
-		"com.zaxxer.hikari.", "org.postgresql.", "com.mysql.", "com.fasterxml.",
-		"System.", "Microsoft."} // Java and .NET
+		"com.zaxxer.hikari.", "org.postgresql.", "com.mysql.", "com.mongodb.", "com.fasterxml.", "com.google.", "io.grpc.", "software.amazon.", "com.amazonaws.",
+		"System.", "Microsoft.", "Npgsql.", "MySqlConnector.", "StackExchange.Redis.", "Grpc."} // Java and .NET
 	rustCalls = []string{"std::", "core::", "alloc::", "<alloc::", "<core::", "<std::", "rust_", "__rust", "_rust", "_main", "__libc", "_start", "tokio::", "<tokio::"}
 	// Elixir's frames name the application a file is from.
 	elixirApps = []string{"elixir", "stdlib", "kernel", "erts", "logger", "ex_unit", "mix", "iex", "eex", "ssl", "crypto", "inets", "phoenix", "phoenix_live_view", "phoenix_html",
@@ -125,7 +125,7 @@ func wild(p, s string) bool {
 // and the message. "These are different" ends there (Service.Split).
 func fingerprint(tr *IssueTrace, frames int) string {
 	e := tr.cause()
-	list := topFrames(e)
+	list := topFrames(tr.origin())
 	if frames >= 0 {
 		list = list[:min(frames, len(list))]
 	}
@@ -136,10 +136,26 @@ func fingerprint(tr *IssueTrace, frames int) string {
 	for _, f := range list {
 		add(f)
 	}
-	if len(list) == 0 || frames < 0 {
+	if len(list) == 0 || frames < 0 || !slices.ContainsFunc(list, func(f string) bool { return f[0] != '|' }) {
 		add(template(e.Message))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// origin is the error whose frames say where it came from: the cause, or, when no
+// frame of that is the app's (a driver's error a library wrapped), the nearest one that has some.
+func (t *IssueTrace) origin() *IssueException {
+	own := func(i int) bool {
+		return i >= 0 && i < len(t.Exceptions) && slices.ContainsFunc(t.Exceptions[i].Frames, func(f IssueFrame) bool { return f.App })
+	}
+	for d := range t.Exceptions {
+		for _, i := range []int{t.Cause - d, t.Cause + d} {
+			if own(i) {
+				return &t.Exceptions[i]
+			}
+		}
+	}
+	return t.cause()
 }
 
 // topFrames are the names of the frames that count, repeated runs written once.

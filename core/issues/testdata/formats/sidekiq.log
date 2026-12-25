@@ -1,0 +1,6 @@
+2026-12-20T14:05:00.123Z pid=1 tid=2ud class=ChargeJob jid=81d6 elapsed=0.012 INFO: fail
+2026-12-20T14:05:00.124Z pid=1 tid=2ud WARN: {"context":"Job raised exception","job":{"class":"ChargeJob"}}
+2026-12-20T14:05:00.124Z pid=1 tid=2ud WARN: ArgumentError: card declined
+2026-12-20T14:05:00.125Z pid=1 tid=2ud WARN: /app/app/jobs/charge_job.rb:5:in 'ChargeJob#perform'
+/usr/local/bundle/gems/sidekiq-7.3.7/lib/sidekiq/processor.rb:220:in 'Sidekiq::Processor#execute_job'
+/usr/local/bundle/gems/sidekiq-7.3.7/lib/sidekiq/processor.rb:185:in 'block (4 levels) in Sidekiq::Processor#process'

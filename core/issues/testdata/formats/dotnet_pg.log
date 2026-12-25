@@ -1,0 +1,13 @@
+Unhandled exception. Npgsql.PostgresException (0x80004005): 42P01: relation "orders" does not exist
+
+POSITION: 15
+   at Npgsql.Internal.NpgsqlConnector.ReadMessageLong(Boolean async, DataRowLoadingMode dataRowLoadingMode, Boolean readingNotifications, Boolean isReadingPrependedMessage)
+   at Npgsql.NpgsqlDataReader.NextResult(Boolean async, Boolean isConsuming, CancellationToken cancellationToken)
+   at Npgsql.NpgsqlCommand.ExecuteReader(Boolean async, CommandBehavior behavior, CancellationToken cancellationToken)
+   at Shop.Orders.Load(Int32 id) in /app/Orders.cs:line 12
+   at Shop.Program.Main(String[] args) in /app/Program.cs:line 4
+  Exception data:
+    Severity: ERROR
+    SqlState: 42P01
+    MessageText: relation "orders" does not exist
+    Position: 15

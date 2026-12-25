@@ -1,0 +1,8 @@
+[2026-12-20 14:05:00,123: ERROR/ForkPoolWorker-1] Task shop.tasks.charge[3f2a7c1e-0000-4000-8000-1234567890ab] raised unexpected: ValueError('no price')
+Traceback (most recent call last):
+  File "/usr/local/lib/python3.12/site-packages/celery/app/trace.py", line 453, in trace_task
+    R = retval = fun(*args, **kwargs)
+                 ^^^^^^^^^^^^^^^^^^^^
+  File "/app/shop/tasks.py", line 9, in charge
+    raise ValueError("no price")
+ValueError: no price

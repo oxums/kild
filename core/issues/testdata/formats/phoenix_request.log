@@ -1,0 +1,3 @@
+14:05:00.123 [error] the bank did not answer
+Request: GET /orders/7
+Request: GET /orders/8

@@ -1,0 +1,5 @@
+[3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] Errno::ECONNREFUSED (Connection refused - connect(2) for "10.0.0.2" port 443):
+[3f2a7c1e-0000-4000-8000-1234567890ab]   
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/models/bank.rb:12:in 'Bank#charge'
+[3f2a7c1e-0000-4000-8000-1234567890ab] app/controllers/orders_controller.rb:7:in 'OrdersController#create'

@@ -1,0 +1,6 @@
+[Nest] 1  - 12/20/2026, 2:05:00 PM   ERROR [ExceptionsHandler] Cannot read properties of undefined (reading 'total')
+TypeError: Cannot read properties of undefined (reading 'total')
+    at OrdersService.find (/app/dist/orders/orders.service.js:21:24)
+    at OrdersController.find (/app/dist/orders/orders.controller.js:28:35)
+    at /app/node_modules/@nestjs/core/router/router-execution-context.js:38:29
+[Nest] 1  - 12/20/2026, 2:05:01 PM     LOG [RouterExplorer] Mapped {/orders, GET} route

@@ -1,0 +1,5 @@
+ ⨯ TypeError: Cannot read properties of undefined (reading 'total')
+    at loadOrder (/app/.next/server/app/orders/page.js:1:2345)
+    at Page (/app/.next/server/app/orders/page.js:1:2500) {
+  digest: '2049163172'
+}

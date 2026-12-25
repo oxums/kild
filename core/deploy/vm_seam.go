@@ -143,7 +143,7 @@ const NoVMs = "Nothing on this server runs virtual machines yet. Kild uses Incus
 func (e *Engine) vmClient(snap *Snapshot) (containerv1connect.ContainerServiceClient, error) {
 	id := snap.Bindings[KindContainer]
 	if id == "" {
-		return nil, connect.NewError(connect.CodeNotFound, errors.New(NoVMs))
+		return nil, connect.NewError(connect.CodeNotFound, errors.New(NoVMs)) //nolint:staticcheck // shown to people as it is
 	}
 	return e.comps.Container(id)
 }
@@ -180,7 +180,7 @@ func (e *Engine) VMBackend(ctx context.Context, env *domain.Environment, r *doma
 		return nil, "", err
 	}
 	if id == "" {
-		return nil, "", connect.NewError(connect.CodeNotFound, errors.New(NoVMs))
+		return nil, "", connect.NewError(connect.CodeNotFound, errors.New(NoVMs)) //nolint:staticcheck // shown to people as it is
 	}
 	c, err := e.comps.Container(id)
 	return c, id, err

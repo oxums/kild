@@ -191,7 +191,9 @@ func TestHostileInputIsNeverConfiguration(t *testing.T) {
 	if _, err := c.Checkpoint(t.Context(), connect.NewRequest(&containerv1.CheckpointRequest{CheckpointId: in.Name + ".a/../../../x", LeaveRunning: true})); connect.CodeOf(err) != connect.CodeInvalidArgument {
 		t.Error(err)
 	}
-	exportAll(t, c, in.Name)
+	if _, _, err := exportAll(t, c, in.Name); err != nil {
+		t.Error(err)
+	}
 	keys := []string{"limits.cpu", "limits.memory", "boot.autostart", keyWorkload, keyImage, keyNetwork, keyStatic, keyReady, keyStop, keyRetired, keyClean, keyTemporary, keyApplied,
 		keyUserData, keyVendorData, keyNetConfig, keyLabel + "kild.vm", keyLabel + "kild.resource"}
 	devices := map[string][]string{"root": {"type", "path", "pool", "size"}, "eth0": {"type", "nictype", "name", "host_name", "hwaddr", "mtu"}}

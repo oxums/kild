@@ -20,6 +20,7 @@ import * as ops from "@/canvas/ops";
 import { sizeChoices } from "@/canvas/volume-sizes";
 import { GroupSelect, quotaNote, SizeField } from "@/canvas/VolumeSize";
 import { GroupVolumeNote } from "@/data/ha/PartBanner";
+import { ManagedNote } from "@/iac/ManagedNote";
 import { isPart, whole } from "@/data/ha/parts";
 import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
@@ -179,6 +180,10 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
         </div>
         <IconButton label="Close panel" shortcut={["escape"]} icon={X} onClick={onClose} />
       </header>
+      {/* The margin takes back the gap while there is no note. */}
+      <div className="-mt-5">
+        <ManagedNote envId={envId} id={volumeId} className="pt-5" />
+      </div>
       {owner?.ha ? <GroupVolumeNote envId={envId} owner={owner} /> : <LostNode envId={envId} places={places} />}
 
       {/* Usage: the bar fills with a spring; numbers keep fixed digits so they never jiggle. */}

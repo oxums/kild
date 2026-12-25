@@ -34,6 +34,7 @@ import { KV_ICON } from "./ops";
 import { StoreBadge } from "./parts";
 import { notFound, useKV, useKVLive } from "./queries";
 import { KVSettingsTab } from "./SettingsTab";
+import { ManagedNote } from "@/iac/ManagedNote";
 
 export type KVTab = "keys" | "connect" | "settings";
 
@@ -133,7 +134,12 @@ export function KVPanel({ envId, kvId, tab, onTabChange, onClose }: { envId: str
               <>
                 {current === "keys" && <KeysTab envId={envId} kvId={kvId} ns={ns} onNsChange={setNs} />}
                 {current === "connect" && <ConnectTab envId={envId} kvId={kvId} />}
-                {current === "settings" && <KVSettingsTab envId={envId} kvId={kvId} />}
+                {current === "settings" && (
+                  <div>
+                    <ManagedNote envId={envId} id={kvId} className="pb-4" />
+                    <KVSettingsTab envId={envId} kvId={kvId} />
+                  </div>
+                )}
               </>
             )}
           </motion.div>

@@ -32,6 +32,7 @@ import { QueueMetricsTab } from "./MetricsTab";
 import { QUEUE_ICON } from "./ops";
 import { notDeployed, useQueue, useQueueLive } from "./queries";
 import { QueueSettingsTab } from "./SettingsTab";
+import { ManagedNote } from "@/iac/ManagedNote";
 import { openQueueDialog, useQueueDialog } from "./store";
 
 export type QueueTab = "messages" | "metrics" | "consumers" | "settings";
@@ -135,7 +136,12 @@ export function QueuePanel({ envId, queueId, tab, onTabChange, onClose }: { envI
                 {current === "messages" && <MessagesTab envId={envId} queueId={queueId} />}
                 {current === "metrics" && <QueueMetricsTab envId={envId} queueId={queueId} />}
                 {current === "consumers" && <ConsumersTab envId={envId} queueId={queueId} />}
-                {current === "settings" && <QueueSettingsTab envId={envId} queueId={queueId} />}
+                {current === "settings" && (
+                  <div>
+                    <ManagedNote envId={envId} id={queueId} className="pb-4" />
+                    <QueueSettingsTab envId={envId} queueId={queueId} />
+                  </div>
+                )}
               </>
             )}
           </motion.div>

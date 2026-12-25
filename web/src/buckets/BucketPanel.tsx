@@ -30,6 +30,7 @@ import { ObjectsTab } from "./objects/ObjectsTab";
 import { eraseBucket, restoreBucket } from "./ops";
 import { useBucket } from "./queries";
 import { BucketSettings } from "./SettingsTab";
+import { ManagedNote } from "@/iac/ManagedNote";
 import { UsageTab } from "./UsageTab";
 
 export type BucketTab = "objects" | "keys" | "usage" | "settings" | "connect" | "access";
@@ -137,7 +138,12 @@ export function BucketPanel({ envId, bucketId, tab, onTabChange, onClose }: { en
                 {current === "objects" && <ObjectsTab envId={envId} bucketId={bucketId} />}
                 {current === "keys" && <KeysTab envId={envId} bucketId={bucketId} />}
                 {current === "usage" && <UsageTab envId={envId} bucketId={bucketId} />}
-                {current === "settings" && <BucketSettings envId={envId} bucketId={bucketId} />}
+                {current === "settings" && (
+                  <div>
+                    <ManagedNote envId={envId} id={bucketId} className="pb-4" />
+                    <BucketSettings envId={envId} bucketId={bucketId} />
+                  </div>
+                )}
                 {current === "connect" && <ConnectTab envId={envId} bucketId={bucketId} />}
                 {current === "access" && <AccessTab envId={envId} bucketId={bucketId} />}
               </>

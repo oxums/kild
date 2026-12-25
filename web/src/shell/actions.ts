@@ -64,6 +64,8 @@ import "@/automations/actions";
 import "@/inspector/actions";
 // kild connect (connect.open: the environment's connect settings and devices).
 import "@/connect/actions";
+// A project as code (project.exportCode, D376).
+import "@/iac/actions";
 // Capacity page (nav.capacity, D214).
 import "@/insight/actions";
 // The machines of this Kild (nav.nodes, nodes.add; D350).

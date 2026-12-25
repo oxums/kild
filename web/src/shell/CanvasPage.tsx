@@ -17,6 +17,7 @@ import { VolumePanel } from "@/panel/VolumePanel";
 import { BucketPanel, useIsBucket } from "@/buckets/BucketPanel";
 import { QueuePanel, useIsQueue } from "@/queues/QueuePanel";
 import { KVPanel, useIsKV } from "@/kv/KVPanel";
+import { useManaged } from "@/iac/api";
 import { FilePanel } from "@/panel/files/FilePanel";
 import { fileIn } from "@/panel/files/ops";
 import { getSetting, useSetting, useSettingDef } from "@/settings/store";
@@ -48,6 +49,7 @@ export function CanvasPage() {
   const [initialVp] = useState(() => parseViewport(search.vp));
 
   useEnvLive(envId);
+  useManaged(envId); // asked for with the canvas, so the note in a panel is there when it opens
   useEffect(() => rememberLocation(projectId, envId), [projectId, envId]);
   useEffect(() => {
     setAppContext({ projectId, envId, selection, tab, view: "canvas" });

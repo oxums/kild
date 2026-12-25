@@ -5,6 +5,7 @@ import { actionItem } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
 import { lastLocation } from "@/app/last";
 import { useProjects } from "@/api/queries";
+import { ExportCodeDialog } from "@/iac/ExportCodeDialog";
 import { IconPicker } from "@/panel/IconPicker";
 import { copy } from "@/panel/ops";
 import { useOnSignal } from "@/panel/panel-store";
@@ -27,6 +28,8 @@ export function ProjectEnvSelector() {
   const [picking, setPicking] = useState(false);
   useOnSignal("project.rename", () => project && setRenaming(project.name));
   useOnSignal("project.icon", () => project && setPicking(true));
+  const [exporting, setExporting] = useState<{ id: string; name: string } | null>(null);
+  useOnSignal("project.exportCode", () => project && setExporting({ id: project.id, name: project.name }));
 
   const commitRename = () => {
     const name = renaming?.trim();
@@ -64,6 +67,7 @@ export function ProjectEnvSelector() {
     actionItem("project.rename"),
     actionItem("project.icon"),
     actionItem("project.branching"),
+    actionItem("project.exportCode"),
     { kind: "separator" },
     actionItem("project.delete"),
   ]);
@@ -108,6 +112,7 @@ export function ProjectEnvSelector() {
       onContextMenu={menu}
       className="relative flex h-9 w-[400px] items-center rounded-xl bg-surface p-[3px] shadow-[0_0_0_1px_var(--color-line)]"
     >
+      <ExportCodeDialog project={exporting} onClose={() => setExporting(null)} />
       <IconPicker
         value={project?.icon}
         open={picking}

@@ -50,6 +50,7 @@ import { ImageSection } from "@/data/ImageSection";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
 import { BackendPicker } from "./BackendPicker";
+import { ManagedNote } from "@/iac/ManagedNote";
 import { CiSetupCard } from "@/forgebuild/CiSetupCard";
 import { DEFAULT as DEFAULT_BACKEND } from "./backend-logic";
 
@@ -277,6 +278,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
       }}
     >
       <GroupNote envId={envId} resource={resource} />
+      <ManagedNote envId={envId} id={resource.id} className="pb-3" />
       {staged > 0 && (
         <p className="mb-3 rounded-sm bg-staged/[0.08] px-2.5 py-1.5 text-xs text-staged">
           {staged} staged {staged === 1 ? "setting" : "settings"} · applied with the next deploy

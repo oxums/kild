@@ -44,7 +44,8 @@ export function RequestsSheet({ envId, ask, open, onClose }: { envId: string; as
   const me = useQuery(sessionQuery).data?.user.id;
   const draft = useChangeset(envId);
   const list = q.data ?? [];
-  const mineOpen = list.find((r) => r.state === "open" && r.authorId === me);
+  // By the draft, not the author: a request Terraform opened for me does not hold back my own draft.
+  const mineOpen = list.find((r) => r.state === "open" && !!draft && r.changesetId === draft.id);
   const canAsk = !!draft?.changes.length && !mineOpen;
   const openCount = list.filter((r) => r.state === "open").length;
 

@@ -266,7 +266,7 @@ func validTopic(t string, maxLen int) bool {
 	case "workspace", "component":
 		return len(p) == 2 && validID(p[1])
 	case "project":
-		return len(p) == 2 && validID(p[1]) || len(p) == 3 && validID(p[1]) && p[2] == "automations"
+		return len(p) == 2 && validID(p[1]) || len(p) == 3 && validID(p[1]) && (p[2] == "automations" || p[2] == "issues")
 	case "env":
 		return len(p) == 2 && validID(p[1]) || len(p) == 3 && validID(p[1]) && (p[2] == "metrics" || p[2] == "wires")
 	case "resource":

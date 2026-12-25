@@ -504,6 +504,101 @@ func TestRepeatedPut(t *testing.T) {
 	}
 }
 
+// The same PUT twice is one change, whatever the server fills in, cleans or takes away: for a
+// resource made in the dashboard, which has every default setting, and for a new one. A project
+// file that says the same agrees.
+func TestSamePutTwice(t *testing.T) {
+	const disk = 8 << 30 // above the default size: a volume only grows
+	config := func(kind string, cfg iacMap) iacMap { return iacMap{"kind": kind, "spec": iacMap{"config": cfg}} }
+	rows := []struct {
+		key     string
+		res     iacMap
+		secrets iacMap
+	}{
+		{"web", iacMap{"kind": "service", "name": "web", "spec": image("nginx:1"), "variables": iacMap{"GREETING": "hallo"}}, iacMap{"KEY": "hunter2", "GEN": "${{ secret(24) }}"}},
+		{"empty", iacMap{"kind": "service", "spec": iacMap{"source": iacMap{}, "config": iacMap{"domains": []any{}, "watchPaths": []any{}, "egressAllow": []any{}}},
+			"variables": iacMap{}, "sharedVariables": []any{}, "volumes": []any{}, "files": []any{}, "bindings": iacMap{}}, nil},
+		{"meant", config("service", iacMap{"access": iacMap{}, "analytics": iacMap{"presets": []any{}}}), nil},
+		{"ports", config("service", iacMap{"domains": []iacMap{{"kind": "generated"}, {"kind": "generated", "targetPort": 81}, {"kind": "custom", "host": "Shop.Example.com."}, {"kind": "tcp", "port": 5432}, {"kind": "tcp", "port": 5432}, {"kind": "udp", "port": 5432}}}), nil},
+		{"disk", config("volume", iacMap{"sizeBytes": disk}), nil},
+		{"grouped", iacMap{"kind": "volume", "volumeGroup": "media", "spec": iacMap{"config": iacMap{"sizeBytes": disk}}}, nil},
+		{"plain", iacMap{"kind": "volume"}, nil},
+		{"mounts", iacMap{"kind": "service", "volumes": []iacMap{{"volume": "disk", "mountPath": "/data//x/", "readOnly": true}},
+			"files": []iacMap{{"path": "/etc//app.conf", "content": "a"}, {"path": "/etc//tls.key", "sealed": true, "fromEnv": "TLS"}}}, iacMap{"TLS": "pem"}},
+		{"db", iacMap{"kind": "database", "spec": image("postgres:17"), "variables": iacMap{"POSTGRES_USER": "app"}}, nil},
+		{"job", iacMap{"kind": "cron", "spec": iacMap{"source": iacMap{"image": "busybox"}, "config": iacMap{"cronSchedule": "0 6 * * *"}}}, nil},
+		{"fn", iacMap{"kind": "function", "spec": iacMap{"function": iacMap{"entry": "index.ts", "files": []iacMap{{"path": "index.ts", "content": "x"}}}}}, nil},
+		{"docs", iacMap{"kind": "static", "spec": iacMap{"source": iacMap{"repo": "acme/docs"}, "config": iacMap{"proxy": []any{}}}}, nil},
+		{"media", config("bucket", iacMap{"publicPrefixes": []any{}, "cors": []any{}}), nil},
+		{"mail", config("queue", iacMap{"maxAttempts": 3, "push": []any{}}), nil},
+		{"cache", config("kv", iacMap{"compat": iacMap{"enabled": true}}), nil},
+	}
+	for _, dashboard := range []bool{true, false} {
+		h := newHarness(t)
+		h.fakes()
+		owner := h.setupOwner()
+		p := owner.project("shop")
+		o := oneEnv{owner, p.Environment.ID}
+		stage := func(change iacMap) { o.ok("POST", "/v1/environments/"+o.env+"/changeset/changes", change, nil) }
+		stage(iacMap{"op": "group", "group": iacMap{"name": "Media", "maxBytes": 50 << 30}})
+		for _, r := range rows {
+			if dashboard {
+				stage(iacMap{"op": "create", "input": iacMap{"name": r.key, "kind": r.res["kind"], "source": iacMap{}}})
+			}
+		}
+		o.ok("POST", "/v1/environments/"+o.env+"/changeset/apply", iacMap{"deploy": false}, nil)
+		file := iacMap{}
+		for _, r := range rows {
+			body := iacMap{"resource": r.res, "managedBy": "terraform"}
+			if r.secrets != nil {
+				body["secrets"] = r.secrets
+			}
+			first := o.put(r.key, body)
+			if again := o.put(r.key, body); again.Change != "none" || again.Revision != first.Revision {
+				t.Errorf("%s (dashboard %v): the same again is %+v", r.key, dashboard, again)
+			}
+			var got struct{ Resource iacMap }
+			o.ok("GET", o.at(r.key), nil, &got)
+			if again := o.put(r.key, iacMap{"resource": got.Resource}); again.Change != "none" {
+				t.Errorf("%s (dashboard %v): what it is now is %+v", r.key, dashboard, again)
+			}
+			if spec, _ := got.Resource["spec"].(iacMap); r.key == "meant" && fmt.Sprint(spec["config"]) != "map[access:map[] analytics:map[presets:[]]]" {
+				t.Errorf("an empty one that means something is gone: %v", spec)
+			}
+			if r.key == "web" || r.key == "empty" { // written out in the file
+				spec, _ := got.Resource["spec"].(iacMap)
+				if spec == nil {
+					spec = iacMap{"source": iacMap{}}
+				}
+				spec["config"], got.Resource["spec"] = iacMap{"domains": []any{}}, spec
+			}
+			file[r.key] = got.Resource
+		}
+		content, _ := json.Marshal(iacMap{"version": 1, "volumeGroups": iacMap{"media": iacMap{"name": "Media", "maxBytes": 50 << 30}}, "resources": file, "environments": iacMap{"production": iacMap{}}})
+		var plan struct {
+			Changes      bool
+			Environments []struct{ Resources []iacMap }
+		}
+		if o.ok("POST", "/v1/projects/"+p.Project.ID+"/iac/plan", iacMap{"content": string(content)}, &plan); plan.Changes {
+			t.Errorf("kild plan (dashboard %v): %+v", dashboard, plan.Environments)
+		}
+		for _, v := range []iacMap{{"value": "eu"}, {"value": "", "scope": "run"}, {"value": "s3cret", "secret": true}} {
+			var first, again oneResult
+			at := "/v1/environments/" + o.env + "/iac/shared-variables/REGION"
+			o.ok("PUT", at, v, &first)
+			if o.ok("PUT", at, v, &again); first.Change == "none" || again.Change != "none" || again.Revision != first.Revision {
+				t.Errorf("shared variable %v: %+v, then %+v", v, first, again)
+			}
+		}
+		// Out of the group it has the size it says.
+		for _, want := range []string{"changed", "none"} {
+			if r := o.put("grouped", iacMap{"resource": config("volume", iacMap{"sizeBytes": disk})}); r.Change != want || r.State.Resource.Spec.Config["sizeBytes"] != float64(disk) {
+				t.Errorf("out of the group: %+v", r)
+			}
+		}
+	}
+}
+
 // The checks of staging are these: every value the dashboard refuses, this refuses.
 func TestOneResourceSameChecks(t *testing.T) {
 	o, _ := oneHarness(t)
@@ -596,8 +691,12 @@ func TestOneResourceVolumeDriver(t *testing.T) {
 	o.put("data", iacMap{"resource": iacMap{"kind": "volume"}})
 	o.put("db", webRes(iacMap{"volumes": []iacMap{{"volume": "data", "mountPath": "/data"}}}))
 	bindings := func(r oneResult) iacMap { return r.State.Resource.Bindings }
-	if b := bindings(o.patch("db", iacMap{"resource": iacMap{"bindings": iacMap{"backend": vms}}})); b["backend"] != vms || b["volumeDriver"] != disks {
+	microVM := iacMap{"resource": iacMap{"bindings": iacMap{"backend": vms}}}
+	if b := bindings(o.patch("db", microVM)); b["backend"] != vms || b["volumeDriver"] != disks {
 		t.Fatalf("the driver did not follow the microVM: %v", b)
+	}
+	if r := o.patch("db", microVM); r.Change != "none" {
+		t.Errorf("the same again: %+v", r)
 	}
 	if b := bindings(o.patch("db", iacMap{"resource": iacMap{"bindings": iacMap{"backend": nil}}})); len(b) != 0 {
 		t.Fatalf("back on containers with a driver of disk images: %v", b)

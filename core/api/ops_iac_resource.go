@@ -917,8 +917,16 @@ func (s *Server) iacCheck(ctx context.Context, tx store.Tx, p *auth.Principal, e
 		r.Volumes = vols // mount paths cleaned
 	}
 	if rp.VolumeGroup != nil {
+		// A size that is said stays, as in the project file: a group does not use it, and it is what the volume has when it leaves.
+		size := specOf(r).Config["sizeBytes"]
+		if size != nil {
+			rp.Config["sizeBytes"] = size
+		}
 		if err := groupMembership(pl.live, pl.id, cur, *rp.VolumeGroup, map[string]any{}, rp.Config, s.usedFn(e.ID)); err != nil {
 			return err
+		}
+		if size != nil {
+			rp.Config["sizeBytes"] = size
 		}
 	}
 	if !reflect.DeepEqual(cur.Files, r.Files) || len(rp.Volumes) > 0 {
@@ -950,6 +958,9 @@ func (s *Server) iacCheck(ctx context.Context, tx store.Tx, p *auth.Principal, e
 			if cfg[k] = v; v == nil {
 				delete(cfg, k)
 			}
+		}
+		if len(cfg) == 0 {
+			delete(spec, "config")
 		}
 		r.Spec = mustJSON(spec)
 	}

@@ -69,7 +69,7 @@ YAML is a one-to-one form of JSON; `.kild/project.json` works too (with an optio
 | file mount `id: file_…` | no id: files are matched to the live ones by `path` |
 | `hostname` | none: the key is the hostname (left automatic when the name derives it) |
 
-References between resources in values (`${{ db.DATABASE_URL }}`) already use names or hostnames, so they need no rewriting. `spec` passes through unchanged (it holds no ids). Bindings hold component instance ids, which are instance-wide, not per environment.
+References between resources in values (`${{ db.DATABASE_URL }}`) already use names or hostnames, so they need no rewriting. `spec` passes through (it holds no ids), only that an empty `source`, an empty `config` and an empty list directly in `config` count as not written: the dashboard leaves them behind, and they would be a change for ever. Every other empty value stays, because it can mean something: `access: {}` is open to everyone whatever the project's default is, and `analytics: { presets: [] }` is none of the default presets. Bindings hold component instance ids, which are instance-wide, not per environment.
 
 ## Secrets
 
@@ -156,7 +156,7 @@ The file owns a whole environment. A tool that owns single resources (the Terraf
 - **Many at once.** Terraform changes ten things at a time. A change that meets another revision is worked out again on the new head (`iac.resource.retries`, `iac.resource.retry_wait`), and drafts in the dashboard are left as they are.
 - **Approval.** The change waits in a change request, and the answer is 409 `approval_required` with the address of the environment. All such changes of one person in an environment share one request, apart from that person's own draft. One that is added asks for the approvals again. The same request sent again does not ask twice; after the approval it finds its change made. An approver sends the `version` of the request they looked at (`GET /v1/change-requests/{id}`), and 409 `request_changed` says that the changes are others by now.
 - **Deleting** something with data needs `confirmDestructive`. A volume in use is never deleted.
-- **Repeats.** An `Idempotency-Key` works on `PUT`, `PATCH` and `DELETE` here too.
+- **Repeats.** The same `PUT` again answers `change: none` and makes no revision, also when Kild filled something in (a generated name, a public port, a cleaned path). An `Idempotency-Key` works on `PUT`, `PATCH` and `DELETE` here too.
 
 `GET /v1/projects/{id}/iac/pull?format=terraform` (`kild pull --terraform`, "Export as code…" in the dashboard) writes the project for the provider, with an `import` block for everything. `kild_project` is the project and its first environment, so an export without that environment has neither.
 

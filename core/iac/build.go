@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"path"
 	"sort"
 	"strings"
 
@@ -144,7 +146,11 @@ func nonEmpty[V any](m map[string]V) map[string]V {
 	return m
 }
 
-// specMap decodes a spec for the file; an empty spec is nil.
+// specMap decodes a spec for the file; an empty spec is nil. An empty source or
+// config and an empty list in config are left out: they say nothing, and against
+// a file without them they would be a change. An empty object in config stays, as
+// does what is deeper: access: {} is open to everyone, whatever the project's
+// default, and analytics.presets: [] is none of the default ones.
 func specMap(raw json.RawMessage) map[string]any {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil
@@ -152,7 +158,13 @@ func specMap(raw json.RawMessage) map[string]any {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var m map[string]any
-	if dec.Decode(&m) != nil || len(m) == 0 {
+	if dec.Decode(&m) != nil {
+		return nil
+	}
+	cfg, _ := m["config"].(map[string]any)
+	maps.DeleteFunc(cfg, func(_ string, v any) bool { l, ok := v.([]any); return ok && len(l) == 0 })
+	maps.DeleteFunc(m, func(_ string, v any) bool { o, ok := v.(map[string]any); return ok && len(o) == 0 })
+	if len(m) == 0 {
 		return nil
 	}
 	return m
@@ -467,25 +479,29 @@ func (b *builder) seal(owner, name, plain string) (string, error) {
 	return b.o.Secrets.Seal(owner, name, plain)
 }
 
+// filePath is what a file is matched by: /etc//app.conf is stored as /etc/app.conf.
+func filePath(p string) string { return path.Clean(strings.TrimSpace(p)) }
+
 // files converts mounted files, matched to the live ones by path (keeping
 // their ids, which sealed contents are bound to).
 func (b *builder) files(path, resID string, in []FileMount, lr *domain.Resource) []domain.FileMount {
 	liveByPath := map[string]domain.FileMount{}
 	if lr != nil {
 		for _, f := range lr.Files {
-			liveByPath[f.Path] = f
+			liveByPath[filePath(f.Path)] = f
 		}
 	}
 	var out []domain.FileMount
 	seen := map[string]bool{}
 	for i, f := range in {
 		p := fmt.Sprintf("%s/files/%d", path, i)
-		if seen[f.Path] {
-			b.bad(p+"/path", fmt.Sprintf("%s is mounted twice.", f.Path), "Keep one entry per path.")
+		at := filePath(f.Path)
+		if seen[at] {
+			b.bad(p+"/path", fmt.Sprintf("%s is mounted twice.", at), "Keep one entry per path.")
 			continue
 		}
-		seen[f.Path] = true
-		prev, had := liveByPath[f.Path]
+		seen[at] = true
+		prev, had := liveByPath[at]
 		id := prev.ID
 		if !had {
 			id = domain.NewID("file")

@@ -282,14 +282,15 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 		_, taken := used[k]
 		return !taken && (had[k] || !checkHost || hostFree(k.proto, k.port))
 	}
-	prev := map[portKey]int{} // (kind, inner port) → the public port it has now: an edit without publicPort keeps it
+	prev := map[portKey][]int{} // (kind, inner port) → the public ports it has now: an edit without publicPort keeps them
 	if r := draft.Resources[id]; r != nil {
 		list, _ := specOf(r).Config["domains"].([]any)
 		for _, raw := range list {
 			m, _ := raw.(map[string]any)
 			kind, _ := m["kind"].(string)
 			if pp := int(cfgNum(m, "publicPort")); pp > 0 {
-				prev[portKey{kind, int(cfgNum(m, "port"))}] = pp
+				k := portKey{kind, int(cfgNum(m, "port"))}
+				prev[k] = append(prev[k], pp)
 			}
 		}
 	}
@@ -300,9 +301,11 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 			return fmt.Errorf("%w: a %s port needs the port inside the service (1–65535)", store.ErrInvalid, kind)
 		}
 		k := portKey{kind, int(cfgNum(m, "publicPort"))}
-		if pp := prev[portKey{kind, inner}]; k.port == 0 && pp > 0 && free(portKey{kind, pp}) {
-			k.port = pp
-			m["publicPort"] = pp
+		for _, pp := range prev[portKey{kind, inner}] {
+			if k.port == 0 && free(portKey{kind, pp}) {
+				k.port = pp
+				m["publicPort"] = pp
+			}
 		}
 		if k.port == 0 {
 			for try := 0; try < 200; try++ {

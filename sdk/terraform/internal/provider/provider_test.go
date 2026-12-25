@@ -391,8 +391,10 @@ func TestWrittenAnotherWay(t *testing.T) {
 	x.apply("kild_shared_variable.empty", m{"environment": env, "name": "EMPTY"}, "create")
 	x.apply("kild_volume.data", m{"environment": env, "key": "data"}, "create")
 	web := m{"environment": env, "key": "web", "image": "nginx:1", "volumes": []any{m{"volume": "data", "mount_path": "/data/"}}, "files": []any{m{"path": "/etc//a.conf", "content": "x"}},
-		"watch_paths": []any{}, "settings": m{"domains": []any{m{"kind": "custom", "host": "Ways.Example.com"}}, "egressAllow": []any{}}}
+		"watch_paths": []any{}, "egress_allow": []any{}, "settings": m{"domains": []any{m{"kind": "custom", "host": "Ways.Example.com"}}}}
 	x.apply("kild_service.web", web, "create")
+	web["settings"] = m{"domains": []any{}}
+	x.apply("kild_service.web", web, "update")
 	web["variable_scopes"] = m{"TYPO": "run"}
 	if o := x.run("kild_service.web", web, false); !strings.Contains(o.err, "TYPO") {
 		t.Errorf("%+v", o)

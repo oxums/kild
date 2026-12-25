@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"google.golang.org/protobuf/proto"
 
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
@@ -125,6 +126,35 @@ func init() {
 			for _, x := range res.Msg.Networks {
 				if x.Spec.GetId() == s.Id {
 					t.Errorf("network still listed after DeleteNetwork")
+				}
+			}
+		}},
+		Scenario{Name: "egress-change", Description: "a running attachment takes over every other egress policy, keeps its address, and says which one it has", Run: func(t *T) {
+			c := networkClient(t)
+			res, err := c.GetCapabilities(t.Context(), connect.NewRequest(&networkv1.GetCapabilitiesRequest{}))
+			t.Must(err, "GetCapabilities")
+			if !res.Msg.Capabilities.GetEgressAllowlist() {
+				t.Skipf("egress_allowlist is false")
+			}
+			s := netSpec("egress")
+			netEnsure(t, s)
+			first := netAttach(t, s.Id, "wl-a")
+			only := func(cidrs ...string) *networkv1.EgressPolicy {
+				return &networkv1.EgressPolicy{Allowlist: true, AllowCidrs: cidrs}
+			}
+			policies := []*networkv1.EgressPolicy{only("203.0.113.0/24", "198.51.100.0/24"), only("203.0.113.0/24"), nil}
+			if res.Msg.Capabilities.GetEgressPaths() {
+				l7 := &networkv1.EgressPath{Id: "conf-l7-" + randID(), RedirectTcpPort: 21000}
+				policies = append(policies, &networkv1.EgressPolicy{Path: l7}, &networkv1.EgressPolicy{Path: l7, Allowlist: true, AllowCidrs: []string{"203.0.113.0/24"}}, nil)
+			}
+			for i, p := range policies {
+				got, err := c.Attach(t.Context(), connect.NewRequest(&networkv1.AttachRequest{NetworkId: s.Id, WorkloadId: "wl-a", Aliases: []string{"wl-a"}, Egress: p}))
+				t.Must(err, fmt.Sprintf("Attach with policy %d", i))
+				if got.Msg.Attachment.Ipv4 != first.Ipv4 {
+					t.Errorf("policy %d moved the attachment from %s to %s", i, first.Ipv4, got.Msg.Attachment.Ipv4)
+				}
+				if has := netAttachments(t, s.Id); len(has) != 1 || !proto.Equal(has[0].Egress, p) {
+					t.Errorf("policy %d: listed as %v, want %v", i, has, p)
 				}
 			}
 		}},

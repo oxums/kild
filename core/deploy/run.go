@@ -198,6 +198,7 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 		res, err := n.Attach(ctx, connect.NewRequest(req))
 		if err == nil {
 			att = res.Msg.Attachment
+			e.egress.note(wid, egressKey(egress))
 		}
 		return err
 	}

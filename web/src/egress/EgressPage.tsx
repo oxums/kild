@@ -1,6 +1,7 @@
 // /p/$projectId/egress: where a project's outbound traffic goes (D89).
 // - Outbound connections: open, or allow-list only (switching to allow-list
-//   asks first: everything not on the list is refused from the next restart).
+//   asks first: everything not on the list is refused at once, open connections
+//   included). Nodes that don't have a change yet are named, with the reason.
 // - Leaves through: straight out through this host, or an egress instance
 //   (e/gateway: a VPS's fixed address over WireGuard; e/ts: a Tailscale exit
 //   node). Switching asks first; admins open the gateway's setup script here.
@@ -31,6 +32,7 @@ import { Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
+import { SpinnerFill } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { egressApi, type CheckResult, type EgressInstance, type EgressMode, type EgressUpdate, type EgressView, type UsageWindow } from "./api";
 
@@ -43,7 +45,7 @@ export function EgressPage() {
   const ctx = useAppContext();
   useEffect(() => setAppContext({ projectId, view: "settings", selection: [] }), [projectId]);
   const qc = useQueryClient();
-  const q = useQuery({ queryKey: egressKey(projectId), queryFn: () => egressApi.get(projectId) });
+  const q = useQuery({ queryKey: egressKey(projectId), queryFn: () => egressApi.get(projectId), refetchInterval: ({ state: { data: v } }) => (v?.applying ? 1500 : v?.pending?.length ? 10_000 : false) });
   const envs = useQuery({ ...projectsQuery, select: (d) => d.environments.filter((e) => e.projectId === projectId) }).data ?? [];
   const [pickedEnv, setEnv] = useState<string | null>(null);
   const envId = pickedEnv ?? (envs.some((e) => e.id === ctx.envId) ? ctx.envId! : (envs[0]?.id ?? ""));
@@ -52,7 +54,7 @@ export function EgressPage() {
   const save = (u: EgressUpdate, success: string) =>
     toast.promise(
       egressApi.update(projectId, u).then((v) => qc.setQueryData(egressKey(projectId), v)),
-      { loading: "Saving…", success: { title: success, description: "Services pick it up on their next restart or deploy." }, error: (e) => ({ title: "Couldn't save the egress settings", description: errorText(e) }) },
+      { loading: "Saving…", success: { title: success, description: "Running services get it within seconds." }, error: (e) => ({ title: "Couldn't save the egress settings", description: errorText(e) }) },
     );
 
   return (
@@ -67,6 +69,7 @@ export function EgressPage() {
         <EmptyState icon={TriangleAlert} title="Couldn't load the egress settings" body={errorText(q.error)} action={<Button onClick={() => q.refetch()}>Try again</Button>} />
       ) : (
         <>
+          <Reach v={q.data} />
           <Policy v={q.data} save={save} />
           <Paths v={q.data} save={save} onSetup={setSetupFor} />
           <Check projectId={projectId} v={q.data} envs={envs} envId={envId} onEnv={setEnv} />
@@ -75,6 +78,58 @@ export function EgressPage() {
       <UsageCard projectId={projectId} envs={envs} envId={envId} />
       <SetupDialog inst={setupFor} onClose={() => setSetupFor(null)} />
     </div>
+  );
+}
+
+/** Where a change has not arrived yet: a line while it is on its way, then one per node that waits. */
+function Reach({ v }: { v: EgressView }) {
+  const spring = useSpring("snappy");
+  const reduce = useReduce();
+  const rows = [...(v.applying ? [null] : []), ...(v.pending ?? [])];
+  return (
+    <AnimatePresence initial={false}>
+      {rows.length > 0 && (
+        <motion.div
+          key="reach"
+          role="status"
+          initial={reduce ? { opacity: 0 } : { opacity: 0, height: 0, marginBottom: -24 }}
+          animate={{ opacity: 1, height: "auto", marginBottom: 0 }}
+          exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0, marginBottom: -24 }}
+          transition={spring}
+          className="overflow-hidden"
+        >
+          <ul className="flex flex-col gap-2 rounded-[14px] bg-surface-2 p-4 shadow-[inset_0_0_0_1px_var(--color-line)]">
+            {rows.map((p) =>
+              p ? (
+                <li
+                  key={p.node}
+                  className="flex items-start gap-3 text-xs"
+                  onContextMenu={(e) =>
+                    openContextMenu(e, [
+                      { kind: "item", label: "Copy the reason", icon: Copy, onSelect: () => void copy(`${p.name}: ${p.why}`, "Reason") },
+                      { kind: "item", label: "Copy node id", icon: Copy, onSelect: () => void copy(p.node, "Node id") },
+                    ])
+                  }
+                >
+                  <TriangleAlert size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+                  <span className="min-w-0">
+                    <span className="font-medium">
+                      {p.name} doesn't have this policy yet, for {p.services.length === 1 ? "one service" : `${p.services.length} services`}
+                    </span>
+                    <span className="block text-fg-muted">{p.why}</span>
+                  </span>
+                </li>
+              ) : (
+                <li key="applying" className="flex items-center gap-3 text-xs text-fg-muted">
+                  <SpinnerFill size={14} />
+                  On its way to the running services…
+                </li>
+              ),
+            )}
+          </ul>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 
@@ -106,7 +161,7 @@ function Policy({ v, save }: { v: EgressView; save(u: EgressUpdate, s: string): 
       m === "allowlist" &&
       !(await confirm({
         title: "Only allow listed destinations?",
-        body: `From each service's next restart, outbound connections to anything not on the list are refused${allow.length ? "" : ", and the list is empty: nothing gets out"}. DNS keeps working; services can still reach each other.`,
+        body: `Within seconds, running services can't connect to anything that is not on the list, and connections they have open to it are closed${allow.length ? "" : ", and the list is empty: nothing gets out"}. Connections to a listed name break once and work again as soon as the program looks the name up anew. Sandboxes and dev boxes get it with their next start. DNS keeps working; services can still reach each other.`,
         confirmLabel: "Allow listed only",
         danger: true,
       }))
@@ -182,8 +237,8 @@ function Paths({ v, save, onSetup }: { v: EgressView; save(u: EgressUpdate, s: s
       !(await confirm({
         title: `Send outbound traffic through ${i.name}?`,
         body: i.id
-          ? `Every service of this project leaves through ${i.name} (${i.component}) from its next restart${i.publicAddress ? `, from ${i.publicAddress}` : ""}. While the path is down, outbound connections fail instead of leaking out through this host.`
-          : "Every service of this project leaves straight through this host's own address from its next restart.",
+          ? `Every service of this project leaves through ${i.name} (${i.component}) within seconds${i.publicAddress ? `, from ${i.publicAddress}` : ""}. Connections that are open now break once. While the path is down, outbound connections fail instead of leaking out through this host.`
+          : "Every service of this project leaves straight through this host's own address within seconds. Connections that are open now break once.",
         confirmLabel: "Switch path",
       }))
     )
@@ -317,7 +372,7 @@ function Check({ projectId, v, envs, envId, onEnv }: { projectId: string; v: Egr
                       : res.expected
                         ? res.match
                           ? `Matches the path's address. Took ${res.tookMs} ms.`
-                          : `The path should leave from ${res.expected}: traffic isn't going through it. Check the path's status above, then redeploy a service.`
+                          : `The path should leave from ${res.expected}: traffic isn't going through it. Check the path's status above.`
                         : `Straight out through this host. Took ${res.tookMs} ms.`}
                   </div>
                 </>

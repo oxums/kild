@@ -134,6 +134,93 @@ func egressElements(atts []ruleAtt, f family) egressEls {
 	return out
 }
 
+// renderEgressCut ends connections that a workload opened before its rules were
+// what they are now, where they do not allow them: conntrack would let them go on
+// for as long as they live. The last eight bits of a connection's mark say under
+// which rules it was last looked at, so an allowed one is looked at once and then
+// lives on, also when the address its name had is forgotten. Only what the
+// workload opened itself counts: its answers to a kild connect tunnel are no egress.
+//
+// On an l7 path everything new goes to the proxy (host_in), so what still leaves
+// here by itself is from before the path. What an earlier path or list sent to
+// the proxy is ended in renderRedirectCut.
+func renderEgressCut(r func(string, string, ...any), in ruleInput, reject string) {
+	some := false
+	for _, a := range in.Atts {
+		if a.Cut == 0 {
+			continue
+		}
+		for _, f := range families {
+			if addr, _ := f.of(a); addr != "" {
+				some = true
+				old := fmt.Sprintf("%s saddr %s ct direction original ct mark and 0xff != %d", f.ip, addr, a.Cut)
+				if a.Redirect != 0 {
+					r("wl_out", "%s ct state established,related meta l4proto tcp reject with tcp reset", old)
+					r("wl_out", "%s ct state established,related %s", old, reject)
+				} else {
+					r("wl_out", "%s ct state established,related jump eg_cut", old)
+				}
+				r("wl_out", "%s ct mark set ct mark and 0xffffff00 or %d", old, a.Cut)
+			}
+		}
+	}
+	if !some {
+		return
+	}
+	no := func(what string) {
+		r("eg_cut", "%smeta l4proto tcp reject with tcp reset", what) // the program sees it at once and connects again
+		r("eg_cut", "%s%s", what, reject)
+	}
+	if !in.Egress.Enabled {
+		no("")
+		return
+	}
+	for _, f := range families {
+		no(fmt.Sprintf("%s saddr @egstrict%s %s saddr . %s daddr != @egcidr%s %s saddr . %s daddr != @egdns%s ", f.ip, f.suffix, f.ip, f.ip, f.suffix, f.ip, f.ip, f.suffix))
+		no(fmt.Sprintf("%s daddr != @allow%s %s daddr @deny%s ", f.ip, f.suffix, f.ip, f.suffix))
+	}
+}
+
+// renderRedirectCut ends the connections the proxy of an l7 path carries for a
+// workload from before its rules were what they are now. All of them: the proxy's
+// side of a connection does not say whether a name on the list still covers it.
+func renderRedirectCut(r func(string, string, ...any), in ruleInput) {
+	for _, a := range in.Atts {
+		if a.Cut == 0 {
+			continue
+		}
+		for _, f := range families {
+			addr, _ := f.of(a)
+			p := f.inside(in)
+			if addr == "" || p == "" {
+				continue
+			}
+			// Redirected (dnat) from an address outside: not a node service on the gateway.
+			via := fmt.Sprintf("iifname %s %s saddr %s ct direction original ct status dnat ct original %s daddr != %s ct mark and 0xff != %d",
+				quote(a.Bridge), f.ip, addr, f.ip, p, a.Cut)
+			r("host_in", "%s ct state established,related meta l4proto tcp reject with tcp reset", via)
+			r("host_in", "%s ct mark set ct mark and 0xffffff00 or %d", via, a.Cut)
+		}
+	}
+}
+
+// narrows says whether a policy takes something away that the one before it
+// allowed, or sends it another way. What only adds ends no open connection.
+func narrows(was, now *networkv1.EgressPolicy) bool {
+	if a, b := was.GetPath(), now.GetPath(); a.GetId() != b.GetId() || a.GetRedirectTcpPort() != b.GetRedirectTcpPort() {
+		return true
+	}
+	if !now.GetAllowlist() {
+		return false
+	}
+	return !was.GetAllowlist() || lost(was.AllowCidrs, now.AllowCidrs) || lost(was.AllowDomains, now.AllowDomains)
+}
+
+// lost says whether was has an entry that now does not have.
+func lost(was, now []string) bool {
+	return slices.ContainsFunc(was, func(x string) bool { return !slices.Contains(now, x) })
+}
+
 // renderEgressOut refuses what an allow-list does not cover, and UDP (but
 // DNS) from workloads on an l7 path.
 func renderEgressOut(r func(string, string, ...any), in ruleInput, reject string) {

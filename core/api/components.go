@@ -437,6 +437,9 @@ func (s *Server) configureAgent(ctx context.Context, id string, cfg json.RawMess
 		return v, problem(http.StatusUnprocessableEntity, "invalid_config", "The agent refused this configuration",
 			err.Error()+". Nothing changed; fix the field it names and save again.")
 	}
+	if v.Kind == deploy.KindNetwork {
+		s.deploy.EgressChanged() // the other machines follow (nodeRules)
+	}
 	return s.agentView(ctx, id)
 }
 

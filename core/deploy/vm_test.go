@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
 
 // The engine's side of virtual machines (D368): there is one machine per
@@ -549,5 +552,33 @@ func TestVmDeletionTakenBack(t *testing.T) {
 	w.eventually("wanted again", func() bool { return w.machine().Vm.RetiredAtMs == 0 })
 	if m := w.machine(); m.State != containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
 		t.Errorf("%v", m)
+	}
+}
+
+// A changed Internet access policy reaches a machine that runs, and does not restart it.
+// Not parallel: deploy.EgressPolicy is one for the process.
+func TestVmGetsChangedEgress(t *testing.T) {
+	var allow atomic.Value
+	allow.Store("203.0.113.0/24")
+	old := deploy.EgressPolicy
+	t.Cleanup(func() { deploy.EgressPolicy = old }) // after the engine has stopped: newWorld's cleanup comes first
+	deploy.EgressPolicy = func(context.Context, string, string, *domain.Resource) (*networkv1.EgressPolicy, error) {
+		return &networkv1.EgressPolicy{Allowlist: true, AllowCidrs: []string{allow.Load().(string)}}, nil
+	}
+	w := newVMWorld(t, "debian/13/cloud", nil)
+	w.up("first")
+	started := w.machine().GetStartedAtMs()
+	allow.Store("198.51.100.0/24")
+	w.eng.EgressChanged()
+	nc, err := w.spy.Network(w.inst["net"])
+	must(t, err)
+	w.eventually("the machine has the new policy", func() bool {
+		res, err := nc.ListAttachments(w.ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
+		must(t, err)
+		return len(res.Msg.Attachments) == 1 && res.Msg.Attachments[0].WorkloadId == deploy.VMWorkload(w.resID) &&
+			slices.Equal(res.Msg.Attachments[0].GetEgress().GetAllowCidrs(), []string{"198.51.100.0/24"})
+	})
+	if now := w.machine().GetStartedAtMs(); now != started {
+		t.Fatalf("the machine was restarted: %v, then %v", started, now)
 	}
 }

@@ -544,8 +544,8 @@ func (s *Server) setUpSandboxes(ctx context.Context, c *agent.Client) error {
 }
 
 // takeInternetRules lets a new node start with what workloads on the server's
-// own machine may not reach. Later changes are made on each machine. It says
-// false while the node has no network component that could take them.
+// own machine may not reach. Later changes there follow by themselves (nodeRules).
+// It says false while the node has no network component that could take them.
 func (s *Server) takeInternetRules(ctx context.Context, c *agent.Client, node []*agentv1.ComponentInstance) (bool, error) {
 	ac, ok := s.agent.(agentComponents)
 	if !ok {
@@ -573,36 +573,149 @@ func (s *Server) takeInternetRules(ctx context.Context, c *agent.Client, node []
 	return err == nil, err
 }
 
+// internetRules is what of the server's network configuration nodes follow.
+// What the server allows beyond the defaults is about its own LAN, so it stays there.
+type internetRules struct {
+	Egress *bool    `json:"egress,omitempty"`
+	Deny   []string `json:"egressDeny,omitempty"`
+}
+
+func (r internetRules) on() bool { return r.Egress == nil || *r.Egress }
+
+func (r internetRules) equal(o internetRules) bool {
+	return r.on() == o.on() && slices.Equal(slices.Compact(slices.Sorted(slices.Values(r.Deny))), slices.Compact(slices.Sorted(slices.Values(o.Deny))))
+}
+
 // stricter is a node's network configuration with the server's "Internet
-// access" off and "Also block" added, nil when that changes nothing. What the
-// server allows beyond the defaults is about its own LAN, so it stays there.
+// access" off and "Also block" added, nil when that changes nothing.
 func stricter(node, server []byte) ([]byte, error) {
-	type rules struct {
-		Egress *bool    `json:"egress"`
-		Deny   []string `json:"egressDeny"`
-	}
 	if len(node) == 0 || len(server) == 0 {
 		return nil, nil
 	}
-	var n, on rules
+	var on internetRules
+	if err := json.Unmarshal(server, &on); err != nil {
+		return nil, fmt.Errorf("reading the network component's configuration: %w", err)
+	}
+	return follow(node, internetRules{}, on)
+}
+
+// follow makes the change that the server's rules went through on a node's too,
+// nil when that changes nothing. Only the change: what somebody set on that
+// node alone stays.
+func follow(node []byte, was, now internetRules) ([]byte, error) {
+	var n internetRules
 	cfg := map[string]any{}
-	if err := errors.Join(json.Unmarshal(server, &on), json.Unmarshal(node, &n), json.Unmarshal(node, &cfg)); err != nil {
+	if err := errors.Join(json.Unmarshal(node, &n), json.Unmarshal(node, &cfg)); err != nil {
 		return nil, fmt.Errorf("reading the network component's configuration: %w", err)
 	}
 	changed := false
-	if on.Egress != nil && !*on.Egress && (n.Egress == nil || *n.Egress) {
-		cfg["egress"], changed = false, true
+	if was.on() != now.on() && n.on() != now.on() {
+		cfg["egress"], changed = now.on(), true
 	}
-	for _, d := range on.Deny {
-		if !slices.Contains(n.Deny, d) {
-			n.Deny, changed = append(n.Deny, d), true
+	deny := slices.DeleteFunc(slices.Clone(n.Deny), func(d string) bool { return slices.Contains(was.Deny, d) && !slices.Contains(now.Deny, d) })
+	changed = changed || len(deny) != len(n.Deny)
+	for _, d := range now.Deny {
+		if !slices.Contains(was.Deny, d) && !slices.Contains(deny, d) {
+			deny, changed = append(deny, d), true
 		}
 	}
 	if !changed {
 		return nil, nil
 	}
-	cfg["egressDeny"] = n.Deny
+	cfg["egressDeny"] = append([]string{}, deny...)
 	return json.Marshal(cfg)
+}
+
+const recNodeRules = "node.internet_rules" // the server's rules a node last got, by node
+
+// nodeRules takes a change of the server's own "Internet access" and "Also
+// block" to every connected node, and says which do not have it and why. A node
+// seen for the first time has what it was given when it joined, or by hand.
+func (s *Server) nodeRules(ctx context.Context, up map[string]bool) map[string]string {
+	ac, ok := s.agent.(agentComponents)
+	if !ok || len(up) == 0 {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*deploy.SetAskTimeout.Get(s.cfg, config.Instance))
+	defer cancel()
+	here, err := ac.Components(ctx)
+	if err != nil {
+		return nil // nobody knows of a change: the next pass asks again
+	}
+	_, name, _ := deploy.ParseAgentID(deploy.NodeInstance("", deploy.KindNetwork))
+	at := func(l []*agentv1.ComponentInstance) []byte {
+		if i := slices.IndexFunc(l, func(ci *agentv1.ComponentInstance) bool { return ci.Name == name }); i >= 0 {
+			return l[i].Config
+		}
+		return nil
+	}
+	raw := at(here)
+	var now internetRules
+	if len(raw) == 0 || json.Unmarshal(raw, &now) != nil {
+		return nil
+	}
+	recs, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: recNodeRules}, store.Page{Limit: 1000})
+	if err != nil {
+		s.log.Warn("reading which Internet rules the nodes have", "err", err)
+		return nil
+	}
+	gave := map[string]internetRules{}
+	for _, r := range recs.Items {
+		var was internetRules
+		if _, there := up[r.ID]; !there {
+			_ = s.st.DeleteRecord(ctx, recNodeRules, r.ID) // the node was removed
+		} else if json.Unmarshal(r.Data, &was) == nil {
+			gave[r.ID] = was
+		}
+	}
+	keep := func(node string) error {
+		data, _ := json.Marshal(now)
+		return s.st.PutRecord(ctx, &store.Record{Kind: recNodeRules, ID: node, Scope: "instance", Data: data})
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	late := map[string]string{}
+	for node, connected := range up {
+		was, known := gave[node]
+		if known && was.equal(now) {
+			continue
+		}
+		wg.Go(func() {
+			err := func() error {
+				if !known {
+					return keep(node)
+				}
+				if !connected {
+					return errors.New("It is not connected. It gets the server's changed Internet access rules as soon as it is back")
+				}
+				c := agent.Over(s.nodes.Client(node))
+				list, err := s.nodeInstances(ctx, c)
+				if err != nil {
+					return err
+				}
+				if there := at(list); len(there) > 0 {
+					cfg, err := follow(there, was, now)
+					if err != nil {
+						return err
+					}
+					if cfg != nil {
+						if _, err := c.PutComponent(ctx, name, deploy.AgentComponent(deploy.KindNetwork), cfg); err != nil {
+							return err
+						}
+						s.log.Info("a node follows the server's changed Internet access rules", "node", node)
+					}
+				}
+				return keep(node)
+			}()
+			if err != nil {
+				mu.Lock()
+				late[node] = strings.TrimRight(err.Error(), ".") + "."
+				mu.Unlock()
+			}
+		})
+	}
+	wg.Wait()
+	return late
 }
 
 // settledInstances waits until none of a node's components is still starting.
@@ -775,7 +888,7 @@ func (s *Server) registerNodes() {
 		if err != nil {
 			return nil, s.fail(err)
 		}
-		n.Warnings = append(append(n.Warnings, s.mesh.Warnings(n.ID)...), s.routers.Warnings(n.ID)...)
+		s.nodeWarnings(n)
 		if c, ok := s.routers.Check(n.ID, n.Public, firstAddresses(n)); ok {
 			n.Checks = append(n.Checks, c)
 		}

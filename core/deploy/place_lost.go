@@ -54,6 +54,9 @@ func (e *Engine) tend(ctx context.Context, active map[string]*domain.Deployment)
 		e.pl.resumed = true
 	}
 	came := e.sweepMachines(ctx)
+	if came {
+		e.EgressChanged() // it may have missed a change
+	}
 	e.replaceLost(ctx, active)
 	if now := time.Now(); came || now.Sub(e.pl.copies) >= placement.SetRecheck.Get(e.cfg, config.Instance) {
 		e.pl.copies = now

@@ -185,6 +185,7 @@ type netState struct {
 type attState struct {
 	a   *networkv1.Attachment
 	seq int
+	cut uint8 // counts the changes that took away what it may reach while attached, 1 to 255; 0: none (renderEgressCut)
 }
 
 type network struct {
@@ -256,6 +257,13 @@ func (n *network) configure(ctx context.Context, raw json.RawMessage) error {
 	if n.prefix != "" && c.NamePrefix != n.prefix && len(n.nets) > 0 {
 		return fmt.Errorf("namePrefix cannot change from %q to %q while %d networks exist: delete them first, or set namePrefix back to %q", n.prefix, c.NamePrefix, len(n.nets), n.prefix)
 	}
+	if n.prefix != "" { // not the first configuration
+		if was := n.cfg.Get(); was.Egress && !c.Egress || lost(c.EgressDeny, was.EgressDeny) || lost(was.EgressAllow, c.EgressAllow) {
+			for _, as := range n.atts {
+				as.cut = as.cut%255 + 1
+			}
+		}
+	}
 	if _, err := n.cfg.Set(raw); err != nil {
 		return err
 	}
@@ -319,6 +327,7 @@ type savedNet struct {
 type savedAtt struct {
 	Attachment json.RawMessage `json:"attachment"`
 	Seq        int             `json:"seq"`
+	Cut        uint8           `json:"cut,omitempty"`
 }
 
 type persisted struct {
@@ -384,7 +393,7 @@ func (n *network) load() error {
 		if err := protojson.Unmarshal(s.Attachment, a); err != nil {
 			return fmt.Errorf("read %s: %w", path, err)
 		}
-		n.atts[a.Id] = &attState{a: a, seq: s.Seq}
+		n.atts[a.Id] = &attState{a: a, seq: s.Seq, cut: s.Cut}
 	}
 	if err := n.loadHostPaths(p); err != nil {
 		return fmt.Errorf("read %s: %w", path, err)
@@ -413,7 +422,7 @@ func (n *network) save() error {
 	}
 	for _, as := range n.sortedAtts("") {
 		raw, _ := protojson.Marshal(as.a)
-		p.Attachments = append(p.Attachments, savedAtt{Attachment: raw, Seq: as.seq})
+		p.Attachments = append(p.Attachments, savedAtt{Attachment: raw, Seq: as.seq, Cut: as.cut})
 	}
 	n.saveHostPaths(&p)
 	data, _ := json.Marshal(p)
@@ -742,6 +751,7 @@ func (n *network) applyRules(ctx context.Context) error {
 		l := as.a.GetLimits()
 		ra := ruleAtt{Bridge: n.bridgeName(ns.index), IP4: as.a.Ipv4, IP6: as.a.Ipv6, GW4: gwString(ns.gatewayFor(as.a.Ipv4)), GW6: gwString(ns.gatewayFor(as.a.Ipv6)),
 			In: l.GetIngressBps(), Out: l.GetEgressBps(), Blocked: l.GetBlocked()}
+		ra.Cut = as.cut
 		n.egressRule(&ra, as.a.GetEgress())
 		in.Atts = append(in.Atts, ra)
 	}
@@ -967,7 +977,10 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 	if err := checkEgressPolicy(r.GetEgress()); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	old := clone(as.a)
+	old, cut := clone(as.a), as.cut
+	if !created && narrows(old.Egress, r.Egress) {
+		as.cut = as.cut%255 + 1
+	}
 	as.a.Aliases, as.a.Limits, as.a.Egress = append([]string(nil), r.Aliases...), clone(r.GetLimits()), clone(r.GetEgress())
 	as.a.PreferLocal = r.PreferLocal
 	undoPaths := n.notePaths([]*networkv1.EgressPath{old.GetEgress().GetPath()}, []*networkv1.EgressPath{as.a.GetEgress().GetPath()})
@@ -977,7 +990,7 @@ func (n *network) Attach(ctx context.Context, req *connect.Request[networkv1.Att
 			_ = n.dp.deleteWorkload(ctx, n.nsName(as.seq), n.vethName(as.seq))
 			delete(n.atts, as.a.Id)
 		} else {
-			as.a = old
+			as.a, as.cut = old, cut
 		}
 		return internal(err)
 	}

@@ -185,6 +185,7 @@ type Engine struct {
 	redact     func(resourceID, text string) string
 	readLog    func(ctx context.Context, instance, handle string, w *containerv1.Workload)
 
+	egress      egressApply // changed egress policies of running services (egress_apply.go)
 	routes      routeSync
 	lb          lbState      // replicas out of rotation (lb.go)
 	sleep       sleepState   // scale to zero (sleep.go)

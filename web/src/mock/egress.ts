@@ -13,6 +13,7 @@ const hours: Record<UsageWindow, number> = { "1h": 1, "24h": 24, "7d": 168, "30d
 
 export function mockEgress(): EgressApi {
   const views = new Map<string, EgressView>();
+  const changed = new Map<string, number>(); // when, to show how a change arrives
   const view = (pid: string): EgressView => {
     let v = views.get(pid);
     if (!v) {
@@ -20,7 +21,13 @@ export function mockEgress(): EgressApi {
       views.set(pid, v);
     }
     const inst = instances.find((i) => i.id === v.instance);
-    return { ...v, instances: instances.map((i) => (i === inst ? { ...i, ready: true } : i)) };
+    const age = Date.now() - (changed.get(pid) ?? 0);
+    return {
+      ...v,
+      instances: instances.map((i) => (i === inst ? { ...i, ready: true } : i)),
+      applying: age < 1500,
+      pending: changed.has(pid) && age >= 1500 ? [{ node: "nd_nyc", name: "nyc-1", services: ["res_worker"], why: "It is not connected. It gets the policy as soon as it is back; until then its services run under the one they had." }] : [],
+    };
   };
   return {
     get: async (pid) => view(pid),
@@ -36,6 +43,7 @@ export function mockEgress(): EgressApi {
         if (k === "instance") next.instance = "";
       }
       views.set(pid, next);
+      changed.set(pid, Date.now());
       return view(pid);
     },
     async check(pid) {

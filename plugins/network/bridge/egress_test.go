@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"net/netip"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,67 @@ func TestEgressPolicyAndPaths(t *testing.T) {
 	if mem.links[dev] {
 		t.Error("the path device outlived its last workload")
 	}
+}
+
+// An allow-list that arrives while a workload runs also ends the connections it
+// has open to what the list does not name; the same list again, or one that only
+// adds, ends nothing.
+func TestEgressPolicyChangesWhileRunning(t *testing.T) {
+	mem := newMem()
+	n := testNet(t, mem, nil)
+	ctx := context.Background()
+	if _, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{Id: "env-a", EnvironmentId: "env-a", Ipv4: true}})); err != nil {
+		t.Fatal(err)
+	}
+	attach := func(p *networkv1.EgressPolicy) string {
+		t.Helper()
+		res, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "api-1", Egress: p}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Msg.Attachment.Ipv4
+	}
+	list := func(c string) *networkv1.EgressPolicy {
+		return &networkv1.EgressPolicy{Allowlist: true, AllowCidrs: []string{c}}
+	}
+	ip := attach(nil)
+	if strings.Contains(mem.script, "ct mark") {
+		t.Fatal("rules for a policy that never changed")
+	}
+	inOrder := func(what string, parts ...string) {
+		t.Helper()
+		at := -1
+		for _, p := range parts {
+			i := strings.Index(mem.script, p)
+			if i <= at {
+				t.Fatalf("%s: %q is missing or too late in\n%s", what, p, mem.script)
+			}
+			at = i
+		}
+	}
+	more := list("198.51.100.0/24")
+	more.AllowDomains = []string{"api.example.com"}
+	for i, p := range []*networkv1.EgressPolicy{list("203.0.113.0/24"), list("203.0.113.0/24"), list("198.51.100.0/24"), more, nil} {
+		attach(p)
+		old := "wl_out ip saddr " + ip + " ct direction original ct mark and 0xff != " + []string{"1", "1", "2", "2", "2"}[i]
+		inOrder("change "+strconv.Itoa(i), old+" ct state established,related jump eg_cut", old+" ct mark set ct mark and 0xffffff00 or", "wl_out ct state established,related return")
+		inOrder("what is cut", "eg_cut ip saddr @egstrict4 ip saddr . ip daddr != @egcidr4 ip saddr . ip daddr != @egdns4 meta l4proto tcp reject with tcp reset",
+			"eg_cut ip daddr != @allow4 ip daddr @deny4 meta l4proto tcp reject with tcp reset")
+	}
+	// On an l7 path: what still leaves by itself is from before, and what the proxy carries is ended when the list or the path changes.
+	attach(&networkv1.EgressPolicy{Path: &networkv1.EgressPath{Id: "ts-p", RedirectTcpPort: 21000}})
+	old := "wl_out ip saddr " + ip + " ct direction original ct mark and 0xff != 3 ct state established,related "
+	inOrder("to the proxy", old+"meta l4proto tcp reject with tcp reset", old+"reject with icmpx", "wl_out ct state established,related return")
+	if strings.Contains(mem.script, old+"jump eg_cut") {
+		t.Fatal("a connection from before the path is judged as if it were still the way out")
+	}
+	attach(nil) // and away from it again
+	inOrder("what the proxy carries", "ct status dnat ct original ip daddr != ", "ct mark and 0xff != 4 ct state established,related meta l4proto tcp reject with tcp reset", "host_in ct state established,related accept")
+	// The machine's own rules: Internet access off ends all of them.
+	if err := n.configure(ctx, []byte(`{"namePrefix":"kild-t-","ipv4Pool":"10.89.0.0/16","ipv6Prefix":"fd6b:696c:6400::/48","mtu":1500,"dnsTimeoutMillis":300,"egress":false,"counterSetSize":1024,"commandTimeoutMillis":1000,"minIntervalMillis":50}`)); err != nil {
+		t.Fatal(err)
+	}
+	inOrder("Internet access off", "ct mark and 0xff != 5 ct state established,related jump eg_cut", "eg_cut meta l4proto tcp reject with tcp reset")
 }
 
 func TestAnswersFor(t *testing.T) {

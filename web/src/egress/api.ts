@@ -36,6 +36,17 @@ export interface EgressView {
   sources: Record<string, string>;
   instances: EgressInstance[] | null;
   checkUrl: string;
+  /** A change is on its way to the running services. Absent: an older server, where they get it with their next restart. */
+  applying?: boolean;
+  pending?: EgressPending[];
+}
+
+/** A node whose services of this project still run under an older policy. */
+export interface EgressPending {
+  node: string;
+  name: string;
+  services: string[];
+  why: string;
 }
 
 export interface EgressUpdate {

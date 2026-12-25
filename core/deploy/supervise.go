@@ -77,6 +77,7 @@ func (e *Engine) Supervise(ctx context.Context) error {
 	if err := e.tend(ctx, active); err != nil { // other machines (place_lost.go)
 		return err
 	}
+	e.applyEgress(ctx, active) // before anything is started again: a machine that is back has the current rules first
 	if e.vmPass.TryLock() { // by itself: an Incus that hangs holds up no service
 		vms := vmsOf(active)
 		e.wg.Go(func() {

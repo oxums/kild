@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/egress"
 	"github.com/lu2000luk/kild/core/egress/allow"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 	egressv1 "github.com/lu2000luk/kild/gen/kild/egress/v1"
 )
@@ -33,6 +34,13 @@ func (s *Server) initEgress() {
 	s.egress = egress.New(s.cfg, s.st, s.deploy.Components(), s.log.With("area", "egress"))
 	egress.SetDefault(s.egress)
 	deploy.EgressPolicy = s.egress.Policy
+	s.deploy.SetNodeRules(s.nodeRules)
+	s.cfg.OnChange(func(_ config.Ref, key string) { // from the project's page, the settings, the CLI or the API alike
+		if key == egress.SetMode.Key || key == egress.SetAllow.Key || key == egress.SetInstance.Key {
+			s.egress.Forget()
+			s.deploy.EgressChanged()
+		}
+	})
 }
 
 func (s *Server) startEgress(ctx context.Context) {
@@ -86,6 +94,9 @@ type EgressView struct {
 	Sources   map[string]string    `json:"sources" doc:"Per setting key: default, file, env or override, and the scope it came from."`
 	Instances []EgressInstanceView `json:"instances"`
 	CheckURL  string               `json:"checkUrl"`
+	// Running services get a change by themselves (core/deploy/egress_apply.go).
+	Applying bool                   `json:"applying" doc:"A change is on its way to the running services: seconds."`
+	Pending  []deploy.EgressPending `json:"pending" nullable:"false" doc:"Nodes with services of this project that still run under an older policy, and why."`
 }
 
 func (s *Server) egressView(ctx context.Context, projectID string) (*EgressView, error) {
@@ -97,6 +108,15 @@ func (s *Server) egressView(ctx context.Context, projectID string) (*EgressView,
 		return nil, err
 	}
 	v.Allow = list
+	if v.Pending, v.Applying = s.deploy.EgressPending(projectID); v.Pending == nil {
+		v.Pending = []deploy.EgressPending{}
+	}
+	for i, p := range v.Pending {
+		v.Pending[i].Name = "This server"
+		if p.Node != placement.Server {
+			v.Pending[i].Name = s.nodes.Name(p.Node)
+		}
+	}
 	for _, k := range []string{egress.SetMode.Key, egress.SetAllow.Key, egress.SetInstance.Key} {
 		r := s.cfg.Resolve(k, chain)
 		src := string(r.Source)
@@ -211,7 +231,8 @@ func (s *Server) registerEgress() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-project-egress", Method: http.MethodPut, Path: "/v1/projects/{id}/egress", Tags: tags,
 		Summary: "Change a project's egress policy",
-		Description: "Sets egress.mode, egress.allow and egress.instance at project scope (audited). Running services pick the change up when they next deploy or restart. " +
+		Description: "Sets egress.mode, egress.allow and egress.instance at project scope (audited). Running services get the change within seconds, without a restart: connections that an allow-list does not cover are closed. A node that is not connected gets it as soon as it is back; `pending` names those. Open connections to a listed name break once at the switch, and work again when the program looks the name up; one that keeps an address needs a restart. " +
+			"Sandboxes and dev boxes get the change with their next start, and a node whose agent is older than this release does not close open connections until it is updated. " +
 			"Switching to an allow-list cuts every destination not listed: list what the services need first."},
 		func(ctx context.Context, in *putIn) (*struct{ Body *EgressView }, error) {
 			p, err := me(ctx)

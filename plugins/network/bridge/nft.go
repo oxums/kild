@@ -41,6 +41,7 @@ type ruleAtt struct {
 	Strict   bool     // allow-list: only Cidrs and addresses learned from DNS
 	Cidrs    []string // allowed ranges, both families
 	Mark     uint32   // l3 path: packets leaving are marked for its routing table
+	Cut      uint8    // its rules changed while it ran: attState.cut
 	Redirect uint16   // l7 path: TCP leaving is redirected to this port on the gateway
 }
 
@@ -150,7 +151,7 @@ func render(in ruleInput) string {
 		{"eg_mark", "type filter hook prerouting priority -150; policy accept;"}, // l3 egress paths: mark before routing
 		{"eg_pre", "type nat hook prerouting priority -100; policy accept;"},     // l7 egress paths: redirect to the proxy
 	}
-	chains := []string{"host_in", "wl_out", "wl_peer", "wl_in", "lim_out", "lim_in", "count", "cn_out", "cn_in"}
+	chains := []string{"host_in", "wl_out", "wl_peer", "wl_in", "lim_out", "lim_in", "count", "cn_out", "cn_in", "eg_cut"}
 	external := "" // matches packets that leave the environment networks
 	if in.Mesh != nil {
 		external = " oifname != " + quote(in.Mesh.Dev)
@@ -193,6 +194,7 @@ func render(in ruleInput) string {
 	// Workload → host: DNS on the gateway, ICMP, replies and allow-listed ports; nothing else.
 	r("host_in", "jump lim_out")
 	r("host_in", "jump count")
+	renderRedirectCut(r, in)
 	r("host_in", "ct state established,related accept")
 	for _, n := range in.Nets {
 		if n.GW4 != "" {
@@ -238,6 +240,7 @@ func render(in ruleInput) string {
 			}
 		}
 	}
+	renderEgressCut(r, in, reject)
 	r("wl_out", "ct state established,related return")
 	renderEgressOut(r, in, reject) // allow-lists before the node's own allow and deny lists (egress.go)
 	if !in.Egress.Enabled {

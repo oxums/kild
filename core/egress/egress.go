@@ -242,8 +242,8 @@ func (s *Service) Policy(ctx context.Context, projectID, envID string, r *domain
 		}
 		if node := deploy.NodeOf(ctx); node != "" && res.GetPath().GetWireguard() == nil {
 			// On the node that port is nobody's, or another program's.
-			return nil, fmt.Errorf("egress instance %s sends project %s's traffic through a proxy on the server's own machine, which node %s cannot reach, and it is never sent out another way instead. "+
-				"Run this on the server's own machine (node \"server\"; for new sandboxes the setting sandbox.node), or pick a WireGuard gateway (e/gateway) in Project → Egress: it works on every node", eff.Instance, projectID, node)
+			return nil, deploy.NoWayThere{Err: fmt.Errorf("egress instance %s sends project %s's traffic through a proxy on the server's own machine, which node %s cannot reach, and it is never sent out another way instead. "+
+				"Run this on the server's own machine (node \"server\"; for new sandboxes the setting sandbox.node), or pick a WireGuard gateway (e/gateway) in Project → Egress: it works on every node", eff.Instance, projectID, node)}
 		}
 		pol.Path = res.GetPath()
 	}

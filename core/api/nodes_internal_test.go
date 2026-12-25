@@ -32,6 +32,28 @@ func TestNodeStartsWithServersRules(t *testing.T) {
 	}
 }
 
+// TestNodeFollowsTheServersRules: a later change on the server is made on the
+// node too, and what somebody set on the node alone stays.
+func TestNodeFollowsTheServersRules(t *testing.T) {
+	off, on := false, true
+	node := `{"egress":true,"egressDeny":["198.51.100.0/24","192.0.2.0/24"],"namePrefix":"k2-"}`
+	for name, c := range map[string]struct {
+		was, now internetRules
+		want     string
+	}{
+		"nothing new":          {internetRules{Deny: []string{"192.0.2.0/24"}}, internetRules{Egress: &on, Deny: []string{"192.0.2.0/24"}}, ""},
+		"switched off":         {internetRules{}, internetRules{Egress: &off}, `{"egress":false,"egressDeny":["198.51.100.0/24","192.0.2.0/24"],"namePrefix":"k2-"}`},
+		"one more blocked":     {internetRules{}, internetRules{Deny: []string{"203.0.113.0/24"}}, `{"egress":true,"egressDeny":["198.51.100.0/24","192.0.2.0/24","203.0.113.0/24"],"namePrefix":"k2-"}`},
+		"one not blocked more": {internetRules{Deny: []string{"192.0.2.0/24"}}, internetRules{}, `{"egress":true,"egressDeny":["198.51.100.0/24"],"namePrefix":"k2-"}`},
+		"it has that already":  {internetRules{}, internetRules{Deny: []string{"192.0.2.0/24"}}, ""},
+		"on again, as it is":   {internetRules{Egress: &off}, internetRules{Egress: &on}, ""},
+	} {
+		if got, err := follow([]byte(node), c.was, c.now); err != nil || string(got) != c.want {
+			t.Errorf("%s: %s %v, want %s", name, got, err, c.want)
+		}
+	}
+}
+
 // TestNodeWritesOnlyItsOwnLogs: a node says whose logs and numbers it sends, and
 // a stolen one would name somebody else's service. Only a sandbox this server
 // put on that very node counts, with the environment the server knows.

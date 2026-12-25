@@ -848,17 +848,21 @@ func TestArchiveHoleEndsChain(t *testing.T) {
 	r := newRig(t, newFakePG(170002, segTest))
 	r.on()
 	r.protected()
-	for i := range 3 {
-		r.pg.commit(fmt.Sprintf("row %d", i), 2000)
-		r.covered()
-	}
+	r.pg.commit("row 0", 2000)
+	r.covered()
+	lost := r.pg.commit("row 1", 2000)
+	r.covered()
+	r.pg.commit("row 2", 2000)
+	r.covered()
 	old := r.chains()[0]
 	r.shutdown()
 	dst, _, err := r.bk.OpenDestination(r.ctx, old.DestinationID)
 	must(t, err)
 	ps, err := listPieces(r.ctx, dst, old)
 	must(t, err)
-	must(t, dst.Delete(r.ctx, ps[len(ps)/2].Key))
+	// Not just any piece: without the log of its own time the base backup is lost too.
+	i := slices.IndexFunc(ps, func(p piece) bool { return p.Start < lost.End && p.End >= lost.End })
+	must(t, dst.Delete(r.ctx, ps[i].Key))
 	r.boot()
 	r.eventually("a new archive", func() bool { s := r.status(); return s.State == StateProtected && s.ChainID != old.ID })
 	if c := getChainT(r, old.ID); c.EndCode != "archive_hole" || r.hasNotice("pitr.gap") == nil {

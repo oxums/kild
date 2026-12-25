@@ -348,6 +348,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild peers update`](/reference/cli/kild-peers-update/) | Install the newest Kild on one instance, or on all of them |
 | [`kild peers watch`](/reference/cli/kild-peers-watch/) | Be told when it is silent, and when it is back |
 | [`kild plan`](/reference/cli/kild-plan/) | Show what kild apply would change |
+| [`kild platforms`](/reference/cli/kild-platforms/) | Which CPU architectures an image has builds for |
 | [`kild preview`](/reference/cli/kild-preview/) | PR environments: list, approve fork PRs, remove |
 | [`kild preview approve`](/reference/cli/kild-preview-approve/) | Build a fork PR's current commit (without secrets or build cache) |
 | [`kild preview enable`](/reference/cli/kild-preview-enable/) | Create PR environments for the linked project's new pull requests |

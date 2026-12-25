@@ -574,3 +574,42 @@ Use this version of victoria-metrics instead of the pinned 1.158.0. Set url and 
 | Scopes | instance |
 | Environment | `KILD_HELPERS_VICTORIA_METRICS_VERSION` |
 
+### `helpers.victoria-traces.sha256`
+
+**victoria-traces sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_VICTORIA_TRACES_SHA256` |
+
+### `helpers.victoria-traces.url`
+
+**victoria-traces download URL override** · _advanced_
+
+Download victoria-traces for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_VICTORIA_TRACES_URL` |
+
+### `helpers.victoria-traces.version`
+
+**victoria-traces version override** · _advanced_
+
+Use this version of victoria-traces instead of the pinned 0.13.0. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_VICTORIA_TRACES_VERSION` |
+

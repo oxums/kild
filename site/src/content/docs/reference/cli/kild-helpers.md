@@ -27,7 +27,7 @@ kild helpers
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--arch` | `string` | none | fetch for this architecture (amd64, arm64) instead of this host's |
+| `--arch` | `string` | none | fetch for this architecture (amd64, arm64, riscv64) instead of this host's |
 | `--data` | `string` | `/var/lib/kild (Linux); <user config dir>/Kild elsewhere` | data directory; env KILD_DATA_DIR |
 | `--os` | `string` | none | fetch for this OS instead of this host's, e.g. to prepare an air-gapped linux host |
 

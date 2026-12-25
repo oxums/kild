@@ -35,8 +35,8 @@ Set on the component instance (Settings › Components).
 | `token` | string | _secret_ | Token: Used only for repositories not connected through the GitHub App (g/github), whose short-lived tokens are preferred. Needs actions: read and contents: read. |
 | `requestTimeoutSeconds` | integer | `30` | Request timeout (unit s; range 1 – 600; advanced) |
 | `retryLimit` | integer | `5` | Retries while waiting: Failed GitHub requests in a row tolerated while waiting for a run (network blips) before the build fails. (range 0 – 100; advanced) |
-| `staticBase` | string | `"gcr.io/distroless/static-debian12"` | Base for static executables |
-| `glibcBase` | string | `"debian:bookworm-slim"` | Base for glibc executables |
+| `staticBase` | string | `"gcr.io/distroless/static-debian12"` | Base for static executables: For riscv64 the default is the Debian 13 one, as Debian 12 has no riscv64 build. |
+| `glibcBase` | string | `"debian:bookworm-slim"` | Base for glibc executables: For riscv64 the default is the Debian 13 one, as Debian 12 has no riscv64 build. |
 | `muslBase` | string | `"alpine:3"` | Base for musl executables |
 | `appDir` | string | `"/app"` | App folder: Where the artifact's files go in the image; also the working directory. (advanced) |
 | `baseViaMirror` | boolean | `true` | Pull bases through Kild's mirror: Take base images from the registry's pull-through mirror (no layer is copied, and upstream rate limits are avoided), falling back to the upstream registry. |
@@ -50,7 +50,7 @@ Set on the component instance (Settings › Components).
 | `registryInsecure` | boolean | `true` | Plain HTTP registry: Push over HTTP. Right for the embedded registry on loopback; turn off for a registry with TLS. |
 | `registryUsername` | string | `""` | Registry username: When the registry needs a login (registry.auth.username). (advanced) |
 | `registryPassword` | string | _secret_ | Registry password (advanced) |
-| `platforms` | array | `["linux/amd64","linux/arm64"]` | Platforms: Platforms this builder accepts; a build without one targets this host's when listed, else the first. |
+| `platforms` | array | `["linux/amd64","linux/arm64","linux/riscv64"]` | Platforms: Platforms this builder accepts; a build without one targets this host's when listed, else the first. |
 | `pollIntervalSeconds` | integer | `10` | Poll interval: How often Kild asks GitHub about the workflow run it waits for. (unit s; range 1 – 3600) |
 | `runAppearSeconds` | integer | `600` | Wait for the run to start: A commit with no workflow run after this fails the build (the workflow may not run on this branch). (unit s; range 1 – 86400) |
 | `waitTimeoutSeconds` | integer | `7200` | Wait for the run to finish: Longest Kild waits for a workflow run to complete. (unit s; range 10 – 604800) |

@@ -25,7 +25,7 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `emulation` | boolean | `false` | Allow emulation: Run services set to another CPU architecture under QEMU user-mode emulation (several times slower). Needs QEMU registered with the kernel: docker run --privileged --rm tonistiigi/binfmt --install arm64, or apt-get install -y qemu-user-static binfmt-support. |
+| `emulation` | boolean | `false` | Allow emulation: Run services set to another CPU architecture under QEMU user-mode emulation (several times slower). Needs QEMU registered with the kernel: docker run --privileged --rm tonistiigi/binfmt --install arm64 (until the next restart), or for good apt-get install -y qemu-user-static (qemu-user-binfmt on newer systems). |
 | `emulatedArchitectures` | array | `["amd64","arm64","riscv64"]` | Architectures to emulate: Which foreign architectures may run emulated. This node's own is always native. |
 | `binfmtDir` | string | `"/proc/sys/fs/binfmt_misc"` | binfmt_misc directory: Where the kernel lists registered interpreters. (advanced) |
 | `healthDefaults` | object | none | Health check defaults |

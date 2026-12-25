@@ -53,9 +53,10 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
-| [`helpers`](/reference/settings/helpers/) | 42 |
+| [`helpers`](/reference/settings/helpers/) | 45 |
 | [`iac`](/reference/settings/iac/) | 4 |
 | [`image`](/reference/settings/image/) | 3 |
+| [`images`](/reference/settings/images/) | 5 |
 | [`imports`](/reference/settings/imports/) | 9 |
 | [`insight`](/reference/settings/insight/) | 31 |
 | [`inspector`](/reference/settings/inspector/) | 16 |
@@ -87,7 +88,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`release`](/reference/settings/release/) | 16 |
 | [`rotation`](/reference/settings/rotation/) | 11 |
 | [`router`](/reference/settings/router/) | 26 |
-| [`runtime`](/reference/settings/runtime/) | 1 |
+| [`runtime`](/reference/settings/runtime/) | 2 |
 | [`s3`](/reference/settings/s3/) | 34 |
 | [`sandbox`](/reference/settings/sandbox/) | 48 |
 | [`scan`](/reference/settings/scan/) | 18 |

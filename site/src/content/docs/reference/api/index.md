@@ -70,6 +70,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Files](/reference/api/files/) | 10 |
 | [Functions](/reference/api/functions/) | 32 |
 | [Image scanning](/reference/api/image-scanning/) | 12 |
+| [Images](/reference/api/images/) | 2 |
 | [Imports](/reference/api/imports/) | 3 |
 | [Infrastructure as code](/reference/api/infrastructure-as-code/) | 15 |
 | [Instances](/reference/api/instances/) | 19 |
@@ -120,4 +121,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-850 operations in all.
+852 operations in all.

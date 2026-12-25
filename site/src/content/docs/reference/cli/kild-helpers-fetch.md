@@ -32,7 +32,7 @@ kild helpers fetch <name>... | --all [flags]
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--arch` | `string` | none | fetch for this architecture (amd64, arm64) instead of this host's |
+| `--arch` | `string` | none | fetch for this architecture (amd64, arm64, riscv64) instead of this host's |
 | `--data` | `string` | `/var/lib/kild (Linux); <user config dir>/Kild elsewhere` | data directory; env KILD_DATA_DIR |
 | `-i, --instance` | `string` | none | linked instance to use (an ID from kild instances, or its URL); same as kild &lt;id> &lt;command>; env KILD_INSTANCE |
 | `--json` | `bool` | `false` | print machine-readable JSON on stdout (NDJSON for streams); env KILD_JSON |

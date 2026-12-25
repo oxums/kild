@@ -103,6 +103,7 @@ Appends a revision (compare-and-swap on the head; if it moved, your patches are 
 |---|---|---|---|
 | `deployments` | `DeploymentView[]` | yes |  |
 | `revision` | `integer (int64)` | yes |  |
+| `warnings` | `ImageWarning[]` |  | Deployed services whose image has no build for the architecture they run on (images.platforms.warn): the pull will fail. Only what was looked up before, by a plan or GET /v1/environments/{id}/images/platforms: a deployment does not wait for registries. |
 
 ## Stage a change
 

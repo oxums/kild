@@ -36,8 +36,8 @@ Set on the component instance (Settings › Components).
 | `requestTimeoutSeconds` | integer | `30` | Request timeout (unit s; range 1 – 600; advanced) |
 | `retryLimit` | integer | `5` | Retries while waiting: Failed requests in a row tolerated while waiting (network blips, server errors) before the build fails. (range 0 – 100; advanced) |
 | `rateLimitMaxWaitSeconds` | integer | `300` | Longest rate limit pause: A 429 answer pauses polling for its Retry-After, at most this long at a time. (unit s; range 1 – 3600; advanced) |
-| `staticBase` | string | `"gcr.io/distroless/static-debian12"` | Base for static executables |
-| `glibcBase` | string | `"debian:bookworm-slim"` | Base for glibc executables |
+| `staticBase` | string | `"gcr.io/distroless/static-debian12"` | Base for static executables: For riscv64 the default is the Debian 13 one, as Debian 12 has no riscv64 build. |
+| `glibcBase` | string | `"debian:bookworm-slim"` | Base for glibc executables: For riscv64 the default is the Debian 13 one, as Debian 12 has no riscv64 build. |
 | `muslBase` | string | `"alpine:3"` | Base for musl executables |
 | `appDir` | string | `"/app"` | App folder: Where the artifact's files go in the image; also the working directory. (advanced) |
 | `baseViaMirror` | boolean | `true` | Pull bases through Kild's mirror: Take base images from the registry's pull-through mirror, falling back to the upstream registry. |
@@ -51,7 +51,7 @@ Set on the component instance (Settings › Components).
 | `registryInsecure` | boolean | `true` | Plain HTTP registry: Push over HTTP. Right for the embedded registry on loopback; turn off for a registry with TLS. |
 | `registryUsername` | string | `""` | Registry username: When the registry needs a login (registry.auth.username). (advanced) |
 | `registryPassword` | string | _secret_ | Registry password (advanced) |
-| `platforms` | array | `["linux/amd64","linux/arm64"]` | Platforms: Platforms this builder accepts; a build without one targets this host's when listed, else the first. |
+| `platforms` | array | `["linux/amd64","linux/arm64","linux/riscv64"]` | Platforms: Platforms this builder accepts; a build without one targets this host's when listed, else the first. |
 | `cancelOnAbort` | boolean | `false` | Cancel CI when the deployment is cancelled: Cancelling the deployment while it waits also cancels the CI run. Needs a token that may write (GitLab: api scope and the Developer role; Forgejo: write:repository). |
 | `pollIntervalSeconds` | integer | `10` | Poll interval: How often Kild asks about the run it waits for, at first. It backs off while nothing changes. (unit s; range 1 – 3600) |
 | `pollMaxSeconds` | integer | `60` | Longest poll interval: The interval grows by half each time nothing changed, up to this. (unit s; range 1 – 3600; advanced) |

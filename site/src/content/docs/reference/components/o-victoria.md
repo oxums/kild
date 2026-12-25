@@ -26,7 +26,7 @@ Set on the component instance (Settings › Components).
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `downloadURL` | string | `"https://github.com/VictoriaMetrics/{repo}/releases/download/{version}/{asset}"` | Download address: Template with {repo}, {version} and {asset}; point it at a mirror for offline installs. Checksums are verified either way. (advanced) |
+| `downloadURL` | string | `"https://github.com/VictoriaMetrics/{repo}/releases/download/{version}/{asset}"` | Download address: Template with {repo}, {version} and {asset}; point it at a mirror for offline installs, or set helpers.mirror for everything Kild downloads. Checksums are verified either way. (advanced) |
 | `downloadTimeoutSeconds` | integer | `600` | Download timeout (unit s; range 10 – 86400; advanced) |
 | `logsVersion` | string | `"v1.56.0"` | VictoriaLogs version (advanced) |
 | `metricsVersion` | string | `"v1.158.0"` | VictoriaMetrics version (advanced) |
@@ -62,6 +62,6 @@ Set on the component instance (Settings › Components).
 | `maxDiskPercent` | number | `10` | Disk cap: Share of the data disk telemetry may use. Logs are dropped (oldest first) to stay under it; metrics only expire by age. 0: no cap. (unit %; range 0 – 100) |
 | `tracesDiskShare` | number | `20` | Traces' share of the disk cap: Part of the disk cap reserved for traces (oldest days dropped first past it); logs get what metrics and traces leave. (unit %; range 1 – 90; advanced) |
 | `dataDir` | string | `""` | Data directory: Empty: the component's state directory (under the Kild data directory, /var/lib/kild/components/...). (advanced) |
-| `binDir` | string | `""` | Binary directory: Where downloaded binaries are kept, one folder per version. Empty: bin/ in the state directory. (advanced) |
+| `binDir` | string | `""` | Binary directory: Where the programs are kept, one folder per version. Empty: with Kild's other helper programs (helpers.dir). Programs an earlier version of Kild put into bin/ in the state directory are used from there. (advanced) |
 | `traces` | boolean | `true` | Store traces: Run VictoriaTraces for OpenTelemetry traces. Off saves its memory on small servers; trace views then say traces are off. |
 

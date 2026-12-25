@@ -981,6 +981,10 @@ export type ApplyInBody2 = {
 export type ApplyOutBody = {
     deployments: Array<DeploymentView> | null;
     revision: number;
+    /**
+     * Deployed services whose image has no build for the architecture they run on (images.platforms.warn): the pull will fail. Only what was looked up before, by a plan or GET /v1/environments/{id}/images/platforms: a deployment does not wait for registries.
+     */
+    warnings?: Array<ImageWarning> | null;
 };
 
 export type Approval = {
@@ -1005,6 +1009,12 @@ export type ApproveInBody = {
      * The head commit you reviewed. When set and the pull request moved on since, nothing is approved (409).
      */
     commit?: string;
+};
+
+export type ArchitectureChoice = {
+    architecture: 'amd64' | 'arm64' | 'riscv64';
+    detail: string;
+    runs: 'native' | 'emulated' | 'none';
 };
 
 export type Artifact = {
@@ -3224,6 +3234,10 @@ export type Check = {
      * Stable id, e.g. host.memory.
      */
     id: string;
+    /**
+     * host.parts, on processors Kild's parts are not all built for: each one, and what to use instead of the missing ones.
+     */
+    parts?: Array<Part> | null;
     status: 'ok' | 'warn' | 'fail' | 'skip';
     /**
      * What was checked, e.g. Memory.
@@ -3658,6 +3672,10 @@ export type ComponentCatalogEntry = {
     error?: string;
     info?: ComponentInfo;
     requirements?: RequirementReport;
+    /**
+     * Why it cannot run on this server, and what to use instead. Adding it answers 422 not_on_this_machine.
+     */
+    unavailable?: string;
 };
 
 export type ComponentContract = {
@@ -6219,6 +6237,22 @@ export type Environment = {
     protected: boolean;
     protection?: Protection;
     updatedAt: string;
+};
+
+export type EnvironmentImages = {
+    /**
+     * What a service set to Project default runs on.
+     */
+    architecture: string;
+    architectures: Array<ArchitectureChoice>;
+    /**
+     * images.platforms.warn here. Off: there are no warnings.
+     */
+    warn: boolean;
+    /**
+     * The services whose image has no build for their architecture, with your staged changes counted in.
+     */
+    warnings: Array<ImageWarning>;
 };
 
 export type EnvironmentPlacement = {
@@ -9381,6 +9415,24 @@ export type ImageChoice = {
     title: string;
 };
 
+export type ImagePlatforms = {
+    digest?: string;
+    /**
+     * False when nobody could look it up (a private image without a login, no network, a rate limit). That says nothing about the image.
+     */
+    known: boolean;
+    /**
+     * Asked with architecture, and the image has no build for it: the sentence to show, with what to use instead.
+     */
+    missing?: string;
+    platforms: Array<string>;
+    /**
+     * Why it is not known.
+     */
+    reason?: string;
+    ref: string;
+};
+
 export type ImagePreset = {
     image: string;
     name: string;
@@ -9395,6 +9447,29 @@ export type ImageSandbox = {
     id: string;
     name: string;
     projectId: string;
+};
+
+export type ImageWarning = {
+    /**
+     * The architecture the service runs on.
+     */
+    architecture: string;
+    code: 'image_platform_missing';
+    image: string;
+    /**
+     * An image of the same kind that has a build for the architecture; it was looked up.
+     */
+    instead?: string;
+    message: string;
+    /**
+     * The service.
+     */
+    name: string;
+    /**
+     * What the image has builds for.
+     */
+    platforms: Array<string>;
+    resourceId?: string;
 };
 
 export type ImportInput = {
@@ -12888,6 +12963,21 @@ export type Panel = {
     y: number;
 };
 
+export type Part = {
+    /**
+     * Works: what to know. Does not: why, and what to use instead.
+     */
+    detail?: string;
+    /**
+     * The feature, e.g. Deno functions.
+     */
+    title: string;
+    /**
+     * Whether it works on this machine.
+     */
+    works: boolean;
+};
+
 export type PasswordInBody = {
     /**
      * Your current password, to confirm it is you.
@@ -13917,6 +14007,10 @@ export type PrivateTemplate = {
     source?: string;
     tags?: Array<string> | null;
     title: string;
+    /**
+     * Why it cannot run on the machines there are: an image without a build for them.
+     */
+    unavailable?: string;
     updatedAt?: string;
     volumes?: number;
     workspaceId?: string;
@@ -20008,6 +20102,10 @@ export type TemplateHubEntry = {
     size?: number;
     tags?: Array<string> | null;
     title: string;
+    /**
+     * Why it cannot run on the machines there are: an image without a build for them.
+     */
+    unavailable?: string;
     updatedAt?: string;
     volumes?: number;
     workspaceId?: string;
@@ -20372,6 +20470,10 @@ export type TemplateView = {
     tags?: Array<string> | null;
     title: string;
     /**
+     * Why it cannot run on the machines there are: an image without a build for them.
+     */
+    unavailable?: string;
+    /**
      * Format version (x-kild.version); 0 for plain Compose.
      */
     version: number;
@@ -20546,7 +20648,7 @@ export type TokenCreated = {
 
 export type TokenDevice = {
     /**
-     * GOARCH: amd64, arm64.
+     * GOARCH: amd64, arm64, riscv64.
      */
     arch: string;
     /**
@@ -32533,6 +32635,36 @@ export type IacPutSharedVariableResponses = {
 
 export type IacPutSharedVariableResponse = IacPutSharedVariableResponses[keyof IacPutSharedVariableResponses];
 
+export type GetEnvironmentImagesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/images/platforms';
+};
+
+export type GetEnvironmentImagesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetEnvironmentImagesError = GetEnvironmentImagesErrors[keyof GetEnvironmentImagesErrors];
+
+export type GetEnvironmentImagesResponses = {
+    /**
+     * OK
+     */
+    200: EnvironmentImages;
+};
+
+export type GetEnvironmentImagesResponse = GetEnvironmentImagesResponses[keyof GetEnvironmentImagesResponses];
+
 export type PreviewImportData = {
     body: ImportInputWritable;
     path: {
@@ -35185,6 +35317,37 @@ export type ListImageUpdatesResponses = {
 };
 
 export type ListImageUpdatesResponse = ListImageUpdatesResponses[keyof ListImageUpdatesResponses];
+
+export type GetImagePlatformsData = {
+    body?: never;
+    path?: never;
+    query: {
+        ref: string;
+        /**
+         * The one it has to run on: missing then says what to do when the image has no build for it.
+         */
+        architecture?: 'amd64' | 'arm64' | 'riscv64';
+    };
+    url: '/v1/images/platforms';
+};
+
+export type GetImagePlatformsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetImagePlatformsError = GetImagePlatformsErrors[keyof GetImagePlatformsErrors];
+
+export type GetImagePlatformsResponses = {
+    /**
+     * OK
+     */
+    200: ImagePlatforms;
+};
+
+export type GetImagePlatformsResponse = GetImagePlatformsResponses[keyof GetImagePlatformsResponses];
 
 export type GetImageSbomData = {
     body?: never;

@@ -68,7 +68,10 @@ jobs:
           for i in $(seq 60); do curl -fsS http://127.0.0.1:18428/health && break; sleep 1; done
           curl -fsS --data-binary 'kild_probe{arch="riscv64"} 42' http://127.0.0.1:18428/api/v1/import/prometheus
           curl -fsS -X POST http://127.0.0.1:18428/internal/force_flush
-          curl -fsS 'http://127.0.0.1:18428/api/v1/query?query=kild_probe&latency_offset=1ms' | tee /tmp/vm/answer
+          for i in $(seq 20); do # a new sample shows after a second or two, on every architecture
+            curl -fsS 'http://127.0.0.1:18428/api/v1/query?query=kild_probe&latency_offset=1ms' | tee /tmp/vm/answer
+            grep -q '"42"' /tmp/vm/answer && break; sleep 1
+          done
           kill $pid
           grep -q '"42"' /tmp/vm/answer || { cat /tmp/vm/log; exit 1; }
       - uses: actions/upload-artifact@v7

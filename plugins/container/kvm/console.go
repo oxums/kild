@@ -363,7 +363,8 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 		return err
 	}
 	b.mu.Lock()
-	making := b.making[start.Handle] != nil
+	mk := b.making[start.Handle]
+	making := mk != nil && !mk.failed()
 	b.mu.Unlock()
 	if making {
 		return connect.NewError(connect.CodeFailedPrecondition, errors.New("the machine is still being made. Its console opens when it starts"))

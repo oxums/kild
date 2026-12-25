@@ -116,11 +116,8 @@ func (b *backend) all(ctx context.Context, cl *client, depth string) ([]*instanc
 
 // describe is a machine as the core sees it.
 func (b *backend) describe(in *instance, m *machine) *containerv1.Workload {
-	b.mu.Lock()
-	mk := b.making[m.Handle]
-	b.mu.Unlock()
-	if mk != nil {
-		return mk.workload(m.Handle)
+	if w := b.unmade(m.Handle); w != nil {
+		return w
 	}
 	w := &containerv1.Workload{Handle: m.Handle, WorkloadId: m.Workload, CreatedAtMs: in.CreatedAt.UnixMilli(),
 		Spec: &containerv1.WorkloadSpec{WorkloadId: m.Workload, Labels: maps.Clone(m.Labels),
@@ -193,6 +190,16 @@ func (b *backend) describe(in *instance, m *machine) *containerv1.Workload {
 	return w
 }
 
+// unmade is a machine that is being made, or could not be; nil: it is neither.
+func (b *backend) unmade(handle string) *containerv1.Workload {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if mk := b.making[handle]; mk != nil {
+		return mk.workload(handle)
+	}
+	return nil
+}
+
 // join puts two messages into one.
 func join(a, b string) string {
 	if a == "" || b == "" {
@@ -204,11 +211,8 @@ func join(a, b string) string {
 // one is a machine with everything that is known of it.
 func (b *backend) one(ctx context.Context, cl *client, handle string) (*containerv1.Workload, error) {
 	in, m, err := b.get(ctx, cl, handle)
-	b.mu.Lock()
-	mk := b.making[handle]
-	b.mu.Unlock()
-	if mk != nil {
-		return mk.workload(handle), nil
+	if w := b.unmade(handle); w != nil {
+		return w, nil
 	}
 	if err != nil {
 		return nil, err

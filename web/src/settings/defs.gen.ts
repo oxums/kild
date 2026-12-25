@@ -356,6 +356,9 @@ export interface SettingValues {
   "ui.inspector.new_highlight": number;
   "ui.inspector.page_size": number;
   "ui.inspector.split_min_width": number;
+  "ui.issues.ignore_counts": string;
+  "ui.issues.logs_after": number;
+  "ui.issues.logs_before": number;
   "ui.kv.editor_max_bytes": number;
   "ui.kv.expire_presets": string;
   "ui.kv.expiry_soon": number;
@@ -5823,6 +5826,50 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 480,
     "max": 2000,
     "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.issues.ignore_counts",
+    "kind": "string",
+    "default": "10, 100, 1000",
+    "title": "Ignore until it happened this often",
+    "description": "The numbers offered when you ignore an error until it occurs more often, comma-separated.",
+    "group": "errors",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.issues.logs_after",
+    "kind": "duration",
+    "default": 15000,
+    "title": "Log after an error",
+    "description": "And this long after it.",
+    "group": "errors",
+    "scopes": [
+      "user"
+    ],
+    "min": 1000,
+    "max": 3600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.issues.logs_before",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Log before an error",
+    "description": "Show in logs opens the log this long before the error.",
+    "group": "errors",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 3600000,
+    "unit": "ms",
     "client": true,
     "advanced": true
   },

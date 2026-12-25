@@ -279,6 +279,15 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild invites`](/reference/cli/kild-invites/) | Invite links: list, create, revoke |
 | [`kild invites create`](/reference/cli/kild-invites-create/) | Create an invite link to a project (or --workspace), shown once |
 | [`kild invites revoke`](/reference/cli/kild-invites-revoke/) | Revoke an invite so its link stops working |
+| [`kild issues`](/reference/cli/kild-issues/) | Errors in your services' logs, grouped and counted |
+| [`kild issues assign`](/reference/cli/kild-issues-assign/) | Give errors to somebody (default: you) |
+| [`kild issues delete`](/reference/cli/kild-issues-delete/) | Delete errors with their count and history (if they occur again they are new) |
+| [`kild issues ignore`](/reference/cli/kild-issues-ignore/) | Stop listing errors as open: for ever, for a time, or until they occur more often |
+| [`kild issues merge`](/reference/cli/kild-issues-merge/) | Make several errors of one service one: the first stays (can't be undone) |
+| [`kild issues reopen`](/reference/cli/kild-issues-reopen/) | List resolved or ignored errors as open again |
+| [`kild issues resolve`](/reference/cli/kild-issues-resolve/) | Mark errors as fixed: they come back when a newer deployment still has them |
+| [`kild issues show`](/reference/cli/kild-issues-show/) | One error: its newest stack trace, where it came from and what Kild knows about it |
+| [`kild issues split`](/reference/cli/kild-issues-split/) | These are different: tell an error's occurrences apart by one more stack frame |
 | [`kild link`](/reference/cli/kild-link/) | Link this CLI to a Kild instance and sign in through the browser |
 | [`kild list`](/reference/cli/kild-list/) | Everything you can see: projects, environments and resources with their state |
 | [`kild login`](/reference/cli/kild-login/) | Sign in again to a linked instance (or the local one on a server) |

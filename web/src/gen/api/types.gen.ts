@@ -5169,6 +5169,34 @@ export type DeployTemplateInput = {
     };
 };
 
+export type DeploymentIssues = {
+    /**
+     * Log lines that were not looked at since Kild started, because they came faster than they could be read (issues.queue.max). The logs have them.
+     */
+    dropped: number;
+    enabled: boolean;
+    /**
+     * Errors first seen in it, or that came back in it, most occurrences first.
+     */
+    items: Array<IssueView>;
+    /**
+     * How many errors from before occurred in it too.
+     */
+    known: number;
+    /**
+     * The setting that turned it off.
+     */
+    offBy?: 'issues.enabled' | 'issues.project';
+    /**
+     * Why new errors are not counted right now.
+     */
+    problem?: IssueProblem;
+    /**
+     * When it went live, or was made if it never did.
+     */
+    since: string;
+};
+
 export type DeploymentTransition = {
     actorId?: string;
     at: string;
@@ -10453,6 +10481,316 @@ export type Invocation = {
     traceId?: string;
     trigger: 'http' | 'schedule' | 'queue' | 'test';
     websocket?: SocketStats;
+};
+
+export type IssueBulkInBody = {
+    change?: IssueChange;
+    confirm?: boolean;
+    /**
+     * Delete them instead. Needs confirm.
+     */
+    delete?: boolean;
+    ids: Array<string>;
+};
+
+export type IssueChange = {
+    /**
+     * The id of somebody who may see the project, me, or empty for nobody.
+     */
+    assignee?: string;
+    /**
+     * With ignored: until it occurred this many times more.
+     */
+    ignoreCount?: number;
+    /**
+     * With ignored: until then. Absent: for ever.
+     */
+    ignoreUntil?: string;
+    /**
+     * With resolved: running (the default: the fix is live), next (the fix is not deployed yet), or the id of a deployment. It opens again when a deployment made after that one still has it.
+     */
+    resolvedIn?: string;
+    status?: 'open' | 'resolved' | 'ignored';
+};
+
+export type IssueChart = {
+    counts: Array<number>;
+    from: string;
+    stepMs: number;
+};
+
+export type IssueCounts = {
+    ignored: number;
+    open: number;
+    resolved: number;
+};
+
+export type IssueDeployment = {
+    commitSha?: string;
+    /**
+     * How often the error occurred in it. 0 where that is not what the field is about.
+     */
+    count: number;
+    createdAt: string;
+    id: string;
+    state: string;
+    title: string;
+};
+
+export type IssueDetail = {
+    assignee?: IssuePerson;
+    canEdit: boolean;
+    chart: IssueChart;
+    count: number;
+    /**
+     * Occurrences in each of the last 24 hours, oldest first.
+     */
+    day: Array<number>;
+    /**
+     * The service's deployments in the time of the chart and those the error occurred in, newest first.
+     */
+    deployments: Array<IssueDeployment>;
+    environmentId: string;
+    environmentName: string;
+    file?: string;
+    /**
+     * The deployment that introduced it. Absent when it is not known or was deleted.
+     */
+    firstIn?: IssueDeployment;
+    firstSeen: string;
+    /**
+     * Where in the app's code it came from, as of the newest occurrence.
+     */
+    function?: string;
+    /**
+     * What Kild knows about this kind of error.
+     */
+    hint?: Hint;
+    id: string;
+    /**
+     * Ignored until it occurs this many times more.
+     */
+    ignoreLeft?: number;
+    /**
+     * Ignored until then.
+     */
+    ignoreUntil?: string;
+    language?: string;
+    /**
+     * The deployment of the newest occurrence.
+     */
+    lastIn?: IssueDeployment;
+    lastSeen: string;
+    latest?: IssueEvent;
+    line?: number;
+    message: string;
+    /**
+     * This entry counts the errors past issues.new.max_per_hour, which were too many different ones to list.
+     */
+    other?: boolean;
+    resolvedAt?: string;
+    /**
+     * Resolved: only a deployment made after this one opens it again.
+     */
+    resolvedIn?: IssueDeployment;
+    /**
+     * When it came back after it was resolved.
+     */
+    returnedAt?: string;
+    /**
+     * The deployment it came back in after it was resolved.
+     */
+    returnedIn?: IssueDeployment;
+    /**
+     * Version of the grouping rules it was made with.
+     */
+    rules: number;
+    serviceId: string;
+    serviceName: string;
+    status: 'open' | 'resolved' | 'ignored';
+    /**
+     * The newest occurrence, read: which frames are the app's own and which are a library's.
+     */
+    trace?: IssueTrace;
+    /**
+     * Such as TypeError. Empty for a message without a type.
+     */
+    type?: string;
+};
+
+export type IssueEvent = {
+    at: string;
+    deployment?: IssueDeployment;
+    id: string;
+    /**
+     * Two errors were printed into one another here, so its frames are not used to group it.
+     */
+    mixed?: boolean;
+    replica?: string;
+    /**
+     * The number of its first log line, to open the logs there.
+     */
+    seq?: number;
+    spanId?: string;
+    /**
+     * stdout, stderr, or otlp when OpenTelemetry reported it.
+     */
+    stream?: string;
+    text: string;
+    traceId?: string;
+};
+
+export type IssueEventPage = {
+    items: Array<IssueEvent>;
+    next?: string;
+};
+
+export type IssueException = {
+    frames: Array<IssueFrame>;
+    message?: string;
+    type?: string;
+};
+
+export type IssueFrame = {
+    /**
+     * The app's own code. false: a library or the runtime.
+     */
+    app: boolean;
+    file?: string;
+    function?: string;
+    line?: number;
+    /**
+     * As it was printed.
+     */
+    text: string;
+};
+
+export type IssueMergeInBody = {
+    /**
+     * Errors of the same service that become part of it.
+     */
+    from: Array<string>;
+};
+
+export type IssuePage = {
+    /**
+     * How many there are per status, with every other filter.
+     */
+    counts: IssueCounts;
+    /**
+     * Log lines that were not looked at since Kild started, because they came faster than they could be read (issues.queue.max). The logs have them.
+     */
+    dropped: number;
+    enabled: boolean;
+    items: Array<IssueView>;
+    /**
+     * Pass as after for the next page.
+     */
+    next?: string;
+    /**
+     * The setting that turned it off.
+     */
+    offBy?: 'issues.enabled' | 'issues.project';
+    /**
+     * Why new errors are not counted right now.
+     */
+    problem?: IssueProblem;
+};
+
+export type IssuePerson = {
+    avatarUrl?: string;
+    id: string;
+    name: string;
+};
+
+export type IssueProblem = {
+    at: string;
+    /**
+     * What happened and what to do about it.
+     */
+    reason: string;
+};
+
+export type IssueTrace = {
+    /**
+     * Which of them is the innermost error: it names the issue.
+     */
+    cause: number;
+    /**
+     * In the order they were printed. A chained error has several.
+     */
+    exceptions: Array<IssueException>;
+    /**
+     * java, javascript, dotnet, python, go, ruby, php, rust, elixir or dart. Empty: a message without a trace.
+     */
+    language?: string;
+};
+
+export type IssueView = {
+    assignee?: IssuePerson;
+    canEdit: boolean;
+    count: number;
+    /**
+     * Occurrences in each of the last 24 hours, oldest first.
+     */
+    day: Array<number>;
+    environmentId: string;
+    environmentName: string;
+    file?: string;
+    /**
+     * The deployment that introduced it. Absent when it is not known or was deleted.
+     */
+    firstIn?: IssueDeployment;
+    firstSeen: string;
+    /**
+     * Where in the app's code it came from, as of the newest occurrence.
+     */
+    function?: string;
+    id: string;
+    /**
+     * Ignored until it occurs this many times more.
+     */
+    ignoreLeft?: number;
+    /**
+     * Ignored until then.
+     */
+    ignoreUntil?: string;
+    language?: string;
+    /**
+     * The deployment of the newest occurrence.
+     */
+    lastIn?: IssueDeployment;
+    lastSeen: string;
+    line?: number;
+    message: string;
+    /**
+     * This entry counts the errors past issues.new.max_per_hour, which were too many different ones to list.
+     */
+    other?: boolean;
+    resolvedAt?: string;
+    /**
+     * Resolved: only a deployment made after this one opens it again.
+     */
+    resolvedIn?: IssueDeployment;
+    /**
+     * When it came back after it was resolved.
+     */
+    returnedAt?: string;
+    /**
+     * The deployment it came back in after it was resolved.
+     */
+    returnedIn?: IssueDeployment;
+    /**
+     * Version of the grouping rules it was made with.
+     */
+    rules: number;
+    serviceId: string;
+    serviceName: string;
+    status: 'open' | 'resolved' | 'ignored';
+    /**
+     * Such as TypeError. Empty for a message without a type.
+     */
+    type?: string;
 };
 
 export type Item = {
@@ -28642,6 +28980,36 @@ export type BreakGlassResponses = {
 
 export type BreakGlassResponse = BreakGlassResponses[keyof BreakGlassResponses];
 
+export type ListDeploymentIssuesData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/issues';
+};
+
+export type ListDeploymentIssuesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListDeploymentIssuesError = ListDeploymentIssuesErrors[keyof ListDeploymentIssuesErrors];
+
+export type ListDeploymentIssuesResponses = {
+    /**
+     * OK
+     */
+    200: DeploymentIssues;
+};
+
+export type ListDeploymentIssuesResponse = ListDeploymentIssuesResponses[keyof ListDeploymentIssuesResponses];
+
 export type GetDeploymentPlacementData = {
     body?: never;
     path: {
@@ -39840,6 +40208,318 @@ export type IacPullResponses = {
 };
 
 export type IacPullResponse = IacPullResponses[keyof IacPullResponses];
+
+export type ListIssuesData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: {
+        status?: 'open' | 'resolved' | 'ignored' | 'all';
+        /**
+         * Environment id. Empty: every one you may read.
+         */
+        environment?: string;
+        /**
+         * Service id.
+         */
+        service?: string;
+        /**
+         * Id of a deployment: errors that occurred in it.
+         */
+        deployment?: string;
+        /**
+         * User id, or me.
+         */
+        assignee?: string;
+        /**
+         * Text in the type, the message, the file or the function.
+         */
+        q?: string;
+        /**
+         * last: seen last first. count: most occurrences first.
+         */
+        sort?: 'last' | 'count';
+        /**
+         * Cursor: the next value of the previous page.
+         */
+        after?: string;
+        /**
+         * Page size (0: issues.page.size).
+         */
+        limit?: number;
+    };
+    url: '/v1/projects/{id}/issues';
+};
+
+export type ListIssuesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListIssuesError = ListIssuesErrors[keyof ListIssuesErrors];
+
+export type ListIssuesResponses = {
+    /**
+     * OK
+     */
+    200: IssuePage;
+};
+
+export type ListIssuesResponse = ListIssuesResponses[keyof ListIssuesResponses];
+
+export type BulkIssuesData = {
+    body: IssueBulkInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/issues/bulk';
+};
+
+export type BulkIssuesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type BulkIssuesError = BulkIssuesErrors[keyof BulkIssuesErrors];
+
+export type BulkIssuesResponses = {
+    /**
+     * OK
+     */
+    200: Array<IssueView> | null;
+};
+
+export type BulkIssuesResponse = BulkIssuesResponses[keyof BulkIssuesResponses];
+
+export type DeleteIssueData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The error's id.
+         */
+        issue: string;
+    };
+    query?: {
+        /**
+         * Must be true: the count, the history and the assignee are gone for good.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/projects/{id}/issues/{issue}';
+};
+
+export type DeleteIssueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeleteIssueError = DeleteIssueErrors[keyof DeleteIssueErrors];
+
+export type DeleteIssueResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeleteIssueResponse = DeleteIssueResponses[keyof DeleteIssueResponses];
+
+export type GetIssueData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The error's id.
+         */
+        issue: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/issues/{issue}';
+};
+
+export type GetIssueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetIssueError = GetIssueErrors[keyof GetIssueErrors];
+
+export type GetIssueResponses = {
+    /**
+     * OK
+     */
+    200: IssueDetail;
+};
+
+export type GetIssueResponse = GetIssueResponses[keyof GetIssueResponses];
+
+export type UpdateIssueData = {
+    body: IssueChange;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The error's id.
+         */
+        issue: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/issues/{issue}';
+};
+
+export type UpdateIssueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdateIssueError = UpdateIssueErrors[keyof UpdateIssueErrors];
+
+export type UpdateIssueResponses = {
+    /**
+     * OK
+     */
+    200: IssueView;
+};
+
+export type UpdateIssueResponse = UpdateIssueResponses[keyof UpdateIssueResponses];
+
+export type ListIssueEventsData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The error's id.
+         */
+        issue: string;
+    };
+    query?: {
+        /**
+         * Cursor: the next value of the previous page.
+         */
+        after?: string;
+        /**
+         * Page size (0: 20).
+         */
+        limit?: number;
+    };
+    url: '/v1/projects/{id}/issues/{issue}/events';
+};
+
+export type ListIssueEventsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListIssueEventsError = ListIssueEventsErrors[keyof ListIssueEventsErrors];
+
+export type ListIssueEventsResponses = {
+    /**
+     * OK
+     */
+    200: IssueEventPage;
+};
+
+export type ListIssueEventsResponse = ListIssueEventsResponses[keyof ListIssueEventsResponses];
+
+export type MergeIssuesData = {
+    body: IssueMergeInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The error that stays.
+         */
+        issue: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/issues/{issue}/merge';
+};
+
+export type MergeIssuesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MergeIssuesError = MergeIssuesErrors[keyof MergeIssuesErrors];
+
+export type MergeIssuesResponses = {
+    /**
+     * OK
+     */
+    200: IssueView;
+};
+
+export type MergeIssuesResponse = MergeIssuesResponses[keyof MergeIssuesResponses];
+
+export type SplitIssueData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The error's id.
+         */
+        issue: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/issues/{issue}/split';
+};
+
+export type SplitIssueErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SplitIssueError = SplitIssueErrors[keyof SplitIssueErrors];
+
+export type SplitIssueResponses = {
+    /**
+     * OK
+     */
+    200: IssueView;
+};
+
+export type SplitIssueResponse = SplitIssueResponses[keyof SplitIssueResponses];
 
 export type ListLogMetricsData = {
     body?: never;

@@ -59,6 +59,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`imports`](/reference/settings/imports/) | 9 |
 | [`insight`](/reference/settings/insight/) | 31 |
 | [`inspector`](/reference/settings/inspector/) | 16 |
+| [`issues`](/reference/settings/issues/) | 24 |
 | [`jobs`](/reference/settings/jobs/) | 11 |
 | [`kv`](/reference/settings/kv/) | 41 |
 | [`limits`](/reference/settings/limits/) | 6 |
@@ -110,7 +111,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 627 |
+| [`ui`](/reference/settings/ui/) | 630 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

@@ -335,7 +335,7 @@ func (s *Server) registerIaCResources() {
 // IaCResourceInput creates or replaces a resource. Huma ignores embedded input
 // structs, so the options are written out (also below).
 type IaCResourceInput struct {
-	Resource  *iac.Resource     `json:"resource" doc:"The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default."`
+	Resource  *iac.Resource     `json:"resource" doc:"The whole resource as in the project file (kind, spec, variables, volumes…). What it leaves out goes back to its default, only a volume keeps its size: volumes only grow."`
 	Secrets   map[string]string `json:"secrets,omitempty" writeOnly:"true" doc:"Secret values by variable name: encrypted, and never sent back. A secret variable that is not here keeps the value it has."`
 	Deploy    bool              `json:"deploy,omitempty" doc:"Deploy what changed. Needs the deploy permission."`
 	DryRun    bool              `json:"dryRun,omitempty" doc:"Check everything and answer what would happen, without changing anything. Needs read access only."`
@@ -855,14 +855,12 @@ func (s *Server) iacCheck(ctx context.Context, tx store.Tx, p *auth.Principal, e
 	if err := s.checkConfig(r.Kind, rp.Config); err != nil {
 		return err
 	}
-	if v, ok := rp.Config["sizeBytes"]; ok && r.Kind == domain.KindVolume && r.VolumeGroup == "" && pl.live.Resources[pl.id] != nil {
-		if v == nil {
-			v = defaultConfig(domain.KindVolume)["sizeBytes"] // it goes back to the default, which may be smaller
+	if cur.VolumeGroup == "" && r.VolumeGroup == "" {
+		if err := checkResize(cur, rp.Config); err != nil {
+			return err
 		}
-		if cur.VolumeGroup == "" {
-			if err := checkResize(cur, map[string]any{"sizeBytes": v}); err != nil {
-				return err
-			}
+		if r.Kind == domain.KindVolume && pl.live.Resources[pl.id] == nil && rp.Config["sizeBytes"] == nil {
+			rp.Config["sizeBytes"] = defaultConfig(r.Kind)["sizeBytes"] // as in the dashboard: without a size nothing can say that it is nearly full
 		}
 	}
 	if err := s.checkReleaseStage(ctx, e, pl.live, cur, rp.Config); err != nil {

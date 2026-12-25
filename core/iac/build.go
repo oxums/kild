@@ -289,6 +289,7 @@ func Build(body *Body, live *domain.Document, o Options) (*domain.Document, []Se
 	}
 	keepDependsOn(live, doc)
 	keepRotation(live, doc)
+	keepSize(live, doc)
 	if len(body.SharedVariables) > 0 {
 		doc.SharedVariables = map[string]domain.Variable{}
 		for _, name := range sortedKeys(body.SharedVariables) {
@@ -356,15 +357,42 @@ func keepRotation(live, doc *domain.Document) {
 		if json.Unmarshal(lr.Spec, &was) != nil || json.Unmarshal(r.Spec, &now) != nil && len(r.Spec) > 0 || was.Config.TokenGeneration <= now.Config.TokenGeneration {
 			continue
 		}
-		spec := map[string]any{}
-		_ = json.Unmarshal(r.Spec, &spec)
-		cfg, _ := spec["config"].(map[string]any)
-		if cfg == nil {
-			cfg = map[string]any{}
-		}
-		cfg["tokenGeneration"], spec["config"] = was.Config.TokenGeneration, cfg
-		r.Spec, _ = json.Marshal(spec)
+		setConfig(r, "tokenGeneration", was.Config.TokenGeneration)
 	}
+}
+
+// keepSize keeps the size of a volume that says none, or gives it its size group's
+// when it leaves that. Volumes only grow: without a size the driver would pick one,
+// however much is on it, and the same change again would be one to a smaller size.
+func keepSize(live, doc *domain.Document) {
+	size := func(r *domain.Resource) any {
+		cfg, _ := specMap(r.Spec)["config"].(map[string]any)
+		return cfg["sizeBytes"]
+	}
+	for id, r := range doc.Resources {
+		lr := live.Resources[id]
+		if lr == nil || r.Kind != domain.KindVolume || r.VolumeGroup != "" || size(r) != nil {
+			continue
+		}
+		was := size(lr)
+		if g, ok := live.VolumeGroups[lr.VolumeGroup]; ok {
+			was = g.MaxBytes
+		}
+		if was != nil {
+			setConfig(r, "sizeBytes", was)
+		}
+	}
+}
+
+func setConfig(r *domain.Resource, key string, v any) {
+	spec := map[string]any{}
+	_ = json.Unmarshal(r.Spec, &spec)
+	cfg, _ := spec["config"].(map[string]any)
+	if cfg == nil {
+		cfg = map[string]any{}
+	}
+	cfg[key], spec["config"] = v, cfg
+	r.Spec, _ = json.Marshal(spec)
 }
 
 func escape(s string) string { return strings.NewReplacer("~", "~0", "/", "~1").Replace(s) }

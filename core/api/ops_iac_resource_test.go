@@ -439,7 +439,9 @@ func TestVolumeInUse(t *testing.T) {
 		t.Errorf("detail %q", pb.Detail)
 	}
 	// Smaller would cut data off, as when it is staged.
-	o.fails(422, "", "PATCH", o.at("data"), iacMap{"resource": iacMap{"spec": iacMap{"config": iacMap{"sizeBytes": 256 << 20}}}})
+	if pb := o.fails(422, "volume_shrink", "PATCH", o.at("data"), iacMap{"resource": iacMap{"spec": iacMap{"config": iacMap{"sizeBytes": 256 << 20}}}}); !strings.Contains(pb.Detail, "“data” has 1.0 GiB") {
+		t.Error(pb.Detail)
+	}
 	o.fails(422, "iac_invalid", "PATCH", o.at("data"), iacMap{"resource": iacMap{"kind": "service"}})
 	o.fails(428, "confirmation_required", "DELETE", o.at("web"), nil)
 	var r oneResult
@@ -655,19 +657,29 @@ func TestRotationStays(t *testing.T) {
 	}
 }
 
-// A volume that leaves its size group keeps a size of its own.
-func TestVolumeLeavesGroup(t *testing.T) {
+// A volume has a size, said or not: the default one, or its size group's when it leaves that. It keeps it when the
+// same is said again.
+func TestVolumeSizeLeftOut(t *testing.T) {
 	o, _ := oneHarness(t)
+	if r := o.put("new", iacMap{"resource": iacMap{"kind": "volume"}}); r.State.Resource.Spec.Config["sizeBytes"] != float64(5<<30) {
+		t.Errorf("a new one: %+v", r)
+	}
 	id := o.put("data", iacMap{"resource": iacMap{"kind": "volume", "spec": iacMap{"config": iacMap{"sizeBytes": 1 << 30}}}}).State.ID
 	changes := "/v1/environments/" + o.env + "/changeset/changes"
 	var cs struct{ Changes []struct{ ID string } }
-	o.ok("POST", changes, iacMap{"op": "group", "group": iacMap{"name": "Media", "maxBytes": 5 << 30}}, &cs)
+	o.ok("POST", changes, iacMap{"op": "group", "group": iacMap{"name": "Media", "maxBytes": 7 << 30}}, &cs)
 	gid := cs.Changes[0].ID[strings.LastIndex(cs.Changes[0].ID, "/")+1:]
-	o.ok("POST", changes, iacMap{"op": "update", "resourceId": id, "patch": iacMap{"volumeGroup": gid}}, nil)
-	o.ok("POST", "/v1/environments/"+o.env+"/changeset/apply", iacMap{"deploy": false}, nil)
-	r := o.patch("data", iacMap{"resource": iacMap{"volumeGroup": nil}})
-	if got := r.State.Resource.Spec.Config["sizeBytes"]; got != float64(5<<30) {
-		t.Errorf("size %v, %+v", got, r)
+	for name, leave := range map[string]func() oneResult{
+		"PATCH": func() oneResult { return o.patch("data", iacMap{"resource": iacMap{"volumeGroup": nil}}) },
+		"PUT":   func() oneResult { return o.put("data", iacMap{"resource": iacMap{"kind": "volume"}}) },
+	} {
+		o.ok("POST", changes, iacMap{"op": "update", "resourceId": id, "patch": iacMap{"volumeGroup": gid}}, nil)
+		o.ok("POST", "/v1/environments/"+o.env+"/changeset/apply", iacMap{"deploy": false}, nil)
+		for _, want := range []string{"changed", "none"} {
+			if r := leave(); r.Change != want || r.State.Resource.Spec.Config["sizeBytes"] != float64(7<<30) {
+				t.Errorf("%s: want %s and 7 GiB, got %+v", name, want, r)
+			}
+		}
 	}
 }
 

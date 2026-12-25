@@ -71,6 +71,8 @@ YAML is a one-to-one form of JSON; `.kild/project.json` works too (with an optio
 
 References between resources in values (`${{ db.DATABASE_URL }}`) already use names or hostnames, so they need no rewriting. `spec` passes through (it holds no ids), only that an empty `source`, an empty `config` and an empty list directly in `config` count as not written: the dashboard leaves them behind, and they would be a change for ever. Every other empty value stays, because it can mean something: `access: {}` is open to everyone whatever the project's default is, and `analytics: { presets: [] }` is none of the default presets. Bindings hold component instance ids, which are instance-wide, not per environment.
 
+A volume that says no `sizeBytes` keeps the size it has, or gets its size group's when it leaves that: volumes only grow.
+
 ## Secrets
 
 Secret values are never in the file, and never in a plan or saved plan.

@@ -251,6 +251,8 @@ Pulumi keeps what you pass in its own state, `secrets` too. Pass them as Pulumi 
 
 **`A project file manages this environment too`** (a warning). `kild apply` ran after Terraform began here. It deletes what its file does not list, so the next one would delete what Terraform makes. Take the environment out of one of the two.
 
+**`Volumes only grow`**. The volume has more than `size_bytes` says: somebody enlarged it in the dashboard, or you wrote less. Write the size in the message or more, or take `size_bytes` out. The volume then keeps the size it has.
+
 **`Secrets will be deleted`** (a warning). A name is no longer in `secrets`. If that is not what you want, write it with `null`: Kild keeps the value.
 
 **`STRIPE_KEY is stored in clear`** (a warning) or **`A secret in clear`**. It is in `variables`, or in `value` of a shared variable, and so in the state. Move it to `secrets`, or to `secret_value`.

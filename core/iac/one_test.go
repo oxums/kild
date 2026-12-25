@@ -85,6 +85,33 @@ func TestBuildKeepsWhatTheFileCannotSay(t *testing.T) {
 	}
 }
 
+// Volumes only grow: one whose size is left out keeps it, or its size group's when it leaves that.
+func TestVolumeKeepsItsSize(t *testing.T) {
+	live := oneDoc()
+	live.VolumeGroups = map[string]domain.VolumeGroup{"vgr_1": {Name: "Disks", MaxBytes: 50 << 30}}
+	own, vol := json.RawMessage(`{"config":{"sizeBytes":8589934592}}`), live.Resources["res_03"]
+	for _, c := range []struct {
+		name  string
+		live  json.RawMessage
+		group string // the live one; the file has none
+		file  map[string]any
+		want  string
+	}{
+		{"left out", own, "", nil, `{"config":{"sizeBytes":8589934592}}`},
+		{"out of the group", own, "vgr_1", nil, `{"config":{"sizeBytes":53687091200}}`},
+		{"said", own, "vgr_1", map[string]any{"config": map[string]any{"sizeBytes": 9 << 30}}, `{"config":{"sizeBytes":9663676416}}`},
+		{"never had one", nil, "", nil, ""},
+	} {
+		vol.Spec, vol.VolumeGroup = c.live, c.group
+		body := Export(live)
+		body.Resources["data"].VolumeGroup, body.Resources["data"].Spec = "", c.file
+		doc, _, _, ps := Build(body, live, Options{})
+		if got := string(doc.Resources["res_03"].Spec); len(ps) > 0 || got != c.want {
+			t.Errorf("%s: %s, want %s %v", c.name, got, c.want, ps)
+		}
+	}
+}
+
 func TestDeleteKeepsHostnames(t *testing.T) {
 	live := oneDoc()
 	live.Resources["res_01"].DependsOn = nil

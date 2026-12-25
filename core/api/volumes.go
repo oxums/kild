@@ -117,8 +117,9 @@ func checkResize(cur *domain.Resource, cfg map[string]any) error {
 		return problem(http.StatusUnprocessableEntity, "volume_in_group", "Size comes from the group",
 			"This volume shares its size group's max and has no size of its own. Resize the group, or take the volume out of the group first.")
 	}
-	if int64(n) < volumeSize(cur) {
-		return problem(http.StatusUnprocessableEntity, "volume_shrink", "Volumes only grow", "A volume can be made bigger, never smaller: shrinking could lose data.")
+	if size := volumeSize(cur); int64(n) < size {
+		return problem(http.StatusUnprocessableEntity, "volume_shrink", "Volumes only grow",
+			fmt.Sprintf("“%s” has %s, and shrinking it could lose data. Give it that much or more. For a smaller one, make a new volume and copy the data.", cur.Name, helpers.HumanBytes(size)))
 	}
 	return nil
 }

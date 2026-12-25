@@ -302,12 +302,21 @@ func (e *Engine) mayWrite(ctx context.Context, d *domain.Deployment, snap *Snaps
 
 // written notes that a new volume exists now, so nobody ever makes it again.
 func (e *Engine) written(ctx context.Context, l store.VolumeLease) (store.VolumeLease, error) {
-	if l.State != placement.LeaseNew && l.State != placement.LeaseEmpty {
-		return l, nil
+	for l.State == placement.LeaseNew || l.State == placement.LeaseEmpty {
+		next := l
+		next.State = placement.LeaseReady
+		got, err := e.fleet.Book.Take(ctx, l, next, placement.ReadLease(l))
+		if !errors.Is(err, placement.ErrMoved) {
+			return got, err
+		}
+		// Often only something was noted meanwhile, such as an old copy on another machine that is closed now.
+		now, ok := e.fleet.Book.Lease(l.Volume)
+		if !ok || now.Node != l.Node || now.State == placement.LeaseHeld {
+			return l, connect.NewError(connect.CodeUnavailable, err) // the next try places it again
+		}
+		l = now
 	}
-	next := l
-	next.State = placement.LeaseReady
-	return e.fleet.Book.Take(ctx, l, next, placement.ReadLease(l))
+	return l, nil
 }
 
 // stopHolders stops what still runs with a volume on a node and has no place

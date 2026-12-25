@@ -1,0 +1,133 @@
+# c/kubernetes and v/csi (D365): the packages a server installs. They are not in
+# the kild binary, because client-go is several times what Kild needs.
+#
+#   pull request, push to master
+#   or to check/kubernetes...  → both packages, as a server would load them
+#   tag kubernetes-v<version>  → a GitHub release with
+#                                  c-kubernetes-<version>.kpkg
+#                                  v-csi-<version>.kpkg
+#                                  SHA256SUMS
+#                                signed with the secret KILD_PACKAGE_MINISIGN_KEY,
+#                                a minisign key without a password; a release
+#                                without it is refused
+#
+# The tests, with real clusters, are the job "kubernetes" of ci.yml.
+# To release: raise Version in plugins/container/kubernetes/kubernetes.go, then push the tag.
+name: kubernetes
+
+on:
+  push:
+    tags: ["kubernetes-v*"]
+    branches: [master, "check/kubernetes**"]
+    paths: # path filters are not applied to tag pushes
+      - .github/workflows/kubernetes.yml
+      - plugins/container/kubernetes/**
+      - scripts/pack-kubernetes.sh
+      - sdk/go/**
+  pull_request:
+    paths:
+      - .github/workflows/kubernetes.yml
+      - plugins/container/kubernetes/**
+      - scripts/pack-kubernetes.sh
+      - sdk/go/**
+  workflow_dispatch:
+
+concurrency:
+  group: kubernetes-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - uses: actions/cache@v6
+        if: "!startsWith(github.ref, 'refs/tags/')" # a release is always built from its source
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-kubernetes-pack-${{ hashFiles('go.sum', 'plugins/container/kubernetes/go.sum') }}
+          restore-keys: go-kubernetes-pack-
+      - name: The tag is the version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          version=$(sed -n 's/^[[:space:]]*Version = "\(.*\)"$/\1/p' plugins/container/kubernetes/kubernetes.go)
+          [ "$GITHUB_REF_NAME" = "kubernetes-v$version" ] || { echo "::error::the tag is $GITHUB_REF_NAME and Version in kubernetes.go is $version"; exit 1; }
+      - name: Key
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          KEY: ${{ secrets.KILD_PACKAGE_MINISIGN_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "::error::the secret KILD_PACKAGE_MINISIGN_KEY is not set, and servers refuse unsigned packages. Make a key with: minisign -G -W -s kild-packages.key -p kild-packages.pub"; exit 1; }
+          sudo apt-get update && sudo apt-get install -y minisign
+          (umask 077; printf '%s\n' "$KEY" >"$RUNNER_TEMP/minisign.key")
+          echo "MINISIGN_KEY=$RUNNER_TEMP/minisign.key" >>"$GITHUB_ENV"
+      - name: Pack
+        run: just pack-kubernetes dist
+      - name: The public key, for servers that do not know it
+        if: startsWith(github.ref, 'refs/tags/')
+        run: minisign -R -s "$MINISIGN_KEY" -p dist/kild-packages.pub
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/minisign.key"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kubernetes-packages
+          path: |
+            dist/*.kpkg
+            dist/*.pub
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/kubernetes-v')
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the kubernetes-v<version> release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: kubernetes-packages
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $GITHUB_REF_NAME exists already: servers that pinned its checksums would refuse a new build. Raise the version instead"; exit 1
+          fi
+          cd dist
+          sha256sum -- * > ../SHA256SUMS
+          mv ../SHA256SUMS .
+          cat > ../notes.md <<EOF
+          Kubernetes for Kild: services in namespaces of a cluster you already have (\`c/kubernetes\`), and volumes from its storage classes (\`v/csi\`), for amd64 and arm64.
+
+          Install both, then follow the guide: https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/site/src/content/docs/guides/kubernetes.mdx
+
+              kild components packages add c-kubernetes-${GITHUB_REF_NAME#kubernetes-v}.kpkg
+              kild components packages add v-csi-${GITHUB_REF_NAME#kubernetes-v}.kpkg
+
+          If your server does not know the key they are signed with, put it into the setting \`component.packages.trusted_keys\` first:
+
+              $(tail -n 1 kild-packages.pub)
+
+          Built from $GITHUB_SHA by run $GITHUB_RUN_ID.
+          EOF
+          # A pre-release is never GitHub's "latest", which is where scripts/install.sh looks for Kild's newest version.
+          gh release create "$GITHUB_REF_NAME" ./* --repo "$GITHUB_REPOSITORY" --prerelease --title "Kubernetes ${GITHUB_REF_NAME#kubernetes-v}" --notes-file ../notes.md

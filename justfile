@@ -216,6 +216,23 @@ publish-postgres-ha version name="cr.hf.co/lu2000luk/kild-postgres-ha":
             -t "{{ name }}:$v-{{ version }}" -t "{{ name }}:$v" --push images/postgres-ha; \
     done
 
+# About 1 GB of downloads and eight minutes a version. The cluster is a kind one, deleted at the end.
+# Prove c/kubernetes and v/csi on a real cluster, with both conformance suites (Linux with Docker, kind, kubectl): `just test-kubernetes` or `just test-kubernetes kindest/node:v1.34.11`
+[group('test')]
+test-kubernetes *images:
+    bash scripts/test-kubernetes.sh {{ images }}
+
+# c/kubernetes is a Go module of its own, which `go test ./...` does not enter: client-go must never reach kild.
+# Test and vet c/kubernetes and v/csi without a cluster
+[group('test')]
+test-kubernetes-unit *args:
+    cd plugins/container/kubernetes && go vet ./... && go test ./... {{ args }}
+
+# Build the packages c-kubernetes-<version>.kpkg and v-csi-<version>.kpkg into a folder (MINISIGN_KEY signs them); publishes nothing
+[group('build')]
+pack-kubernetes out="plugins/container/kubernetes/dist":
+    sh scripts/pack-kubernetes.sh {{ out }}
+
 # Parts: sync, async (ten kills of the primary each; KILD_TEST_PGHA_KILLS), voters, moves, two, archive. 3 to 12 minutes each; one at a time on a machine.
 # Prove high-availability groups with real Patroni, etcd and HAProxy (Linux with Docker): `just test-pgha` or `just test-pgha sync:19`
 [group('test')]

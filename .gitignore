@@ -1,6 +1,7 @@
 # Build output
 /bin/
 /dist/
+plugins/container/kubernetes/dist/
 web/dist/
 *.exe
 *.test

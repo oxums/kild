@@ -219,6 +219,9 @@ func (s *Service) pickTarget(ctx context.Context, envID, resID string, b *store.
 
 // compatible refuses a target that cannot take the backup.
 func compatible(b *store.Backup, t *target) *Problem {
+	if b.Method == MethodMachine || isMachine(t.res) {
+		return machineCompatible(b, t)
+	}
 	if _, ok := dataVolume(t); !ok {
 		return problemf("no_volume", t.res.Name+" has no data volume", "A restore writes into a new volume that replaces the resource's data volume, and it has none.",
 			"Attach a volume at the data path (database templates do), deploy, and retry.", nil)
@@ -510,6 +513,9 @@ func (s *Service) testResult(ctx context.Context, r *store.Restore, b *store.Bac
 
 // restoreStep runs one step and returns a message for the step list.
 func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore, b *store.Backup, t *target, w *restoreWork, logf func(string, ...any)) (string, error) {
+	if b.Method == MethodMachine {
+		return s.machineStep(ctx, name, r, b, t, w)
+	}
 	c := s.settings(ctx, t.env.ProjectID, t.env.ID)
 	switch name {
 	case stepCheck:
@@ -969,6 +975,9 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 	}
 	var w restoreWork
 	_ = json.Unmarshal(r.Work, &w)
+	if w.VolResID != "" && w.WorkloadID == deploy.VMWorkload(w.VolResID) {
+		return s.swapMachine(ctx, r, &w, author)
+	}
 	head, err := s.st.GetRevision(ctx, r.TargetEnvironmentID, 0)
 	if err != nil {
 		return nil, err

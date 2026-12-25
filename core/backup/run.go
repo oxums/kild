@@ -320,6 +320,8 @@ func (s *Service) execute(ctx context.Context, b *store.Backup, logf func(string
 		res, err = s.archive(ctx, t, dst, b, h, "", logf)
 	case "snapshot":
 		res, err = s.snapshotArchive(ctx, t, dst, b, h, logf)
+	case MethodMachine:
+		res, err = s.machine(ctx, t, dst, b, h, logf)
 	}
 	if err != nil {
 		return res, err

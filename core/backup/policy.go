@@ -208,7 +208,7 @@ func (s *Service) PoliciesFor(ctx context.Context, envID string) ([]ResourcePoli
 		if r.HA != nil && !r.InHA(domain.HADatabase) { // the database's policy is the whole group's
 			continue
 		}
-		if eng == nil && r.Kind != domain.KindVolume && byRes[id] == nil {
+		if eng == nil && r.Kind != domain.KindVolume && !isMachine(r) && byRes[id] == nil {
 			continue
 		}
 		// shortcut: snapshot support is not probed per resource here (one RPC

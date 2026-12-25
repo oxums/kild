@@ -176,7 +176,7 @@ Check it from your computer: `docker login registry.example.com:5443`.
 | Users | No process runs as root (**Pod security**: `restricted`). Set **Run as user** to a number for images that would. With `baseline`, root in the container is allowed |
 | Restart | The restart policies work as everywhere: Kild starts the service again, not the cluster. While Kild is off, a service that ends stays ended |
 | Stop signal | The one the image names (`STOPSIGNAL`), or SIGTERM. The setting of the service is ignored |
-| Logs | The normal output and the error output come together. After a node is lost, the lines of the old pod are gone from the cluster; Kild keeps those it has read |
+| Logs | The normal output and the error output come together, which can [cut a stack trace](/guides/errors/#a-stack-trace-is-cut-or-mixed-up). After a node is lost, the lines of the old pod are gone from the cluster; Kild keeps those it has read |
 | CPU and memory | From the cluster's metrics server, or, without one, measured in the container, which needs a shell in the image |
 | Mounted files | A change needs a deployment. Together with the variables they can have 1 MB for each service |
 

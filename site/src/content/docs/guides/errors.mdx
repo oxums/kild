@@ -7,7 +7,7 @@ sidebar:
 
 import { Aside } from '@astrojs/starlight/components';
 
-Kild reads what your services print. When it sees a stack trace or an error it joins the lines, recognises errors that are the same, and lists each one once: how often it happened, since when, and in which deployment it first appeared. There is nothing to install and nothing leaves your server.
+Kild reads what your services print. When it sees a stack trace or an error it joins the lines, recognises errors that are the same, and lists each one once: how often it happened, since when, and in which deployment it first appeared. There is nothing to install or to turn on, and nothing leaves your server.
 
 You find them in three places:
 
@@ -26,11 +26,13 @@ You find them in three places:
 | An OpenTelemetry log record with the level error, but without `exception.type` or `exception.message` | No |
 | The word "error" in an ordinary line | No |
 
-Lines Kild writes itself and the output of builds are not looked at.
+The output of cron jobs and pre-deploy commands is read too, however short they run. Lines Kild writes itself and the output of builds are not.
 
 Some loggers write an error in a form of their own that says neither a level nor a type Kild knows: the recovery handlers of gin, chi and echo in Go, Sinatra in Ruby, the `simple` format of winston in Node, and the `fail:` lines of .NET's console logger. An error from them is listed only when a readable stack trace is part of it. The same goes for an error whose type has a name Kild cannot know as one, such as `NoSuchKey: ...` or `com.shop.PaymentDeclined: ...`: it needs the level error, or a name that ends in `Error` or `Exception`. Sidekiq writes the errors of its jobs with the level WARN; add `warn` to `issues.levels` to list them. To be sure, let the logger write JSON, one line per error, with the stack in a field: every logger can, and it also keeps the lines of two errors apart.
 
-Secrets are removed from the text before it is kept, the same way as in the logs. Of an error that OpenTelemetry sends, and of a crash while starting, Kild can keep more of the text than the log shows, up to 16 KB (`issues.events.max_bytes`).
+Secrets are masked before the text is kept, the same way as in the logs: the values of sealed variables, those of variables whose name says so (such as `API_TOKEN`), and passwords, keys and tokens in the forms Kild knows. The values are recognised in JSON, in a URL and in Base64 too, and line by line when they have several. A secret your app changes in another way is not. For anything else, write regular expressions into `logs.share.redact.patterns`, one per line.
+
+Of an error that OpenTelemetry sends, and of a crash while starting, Kild can keep more of the text than the log shows, up to 16 KB (`issues.events.max_bytes`).
 
 ## When two errors are the same
 
@@ -53,11 +55,11 @@ When the grouping does not fit:
 
 Old replicas often print the old error while a new version rolls out. That does not open it again, and neither does a rollback to an older deployment: the entry then says "still in" that deployment.
 
-**Ignore** what you do not want to see: for ever, for some time, or until it happened a number of times more.
+**Ignore** what you do not want to see: forever, for some time, or until it happened a number of times more.
 
 **Assign** gives it to somebody who may see the project.
 
-All of these can be undone from the message that appears. On the keyboard: arrows move, `e` resolves, `i` ignores, `a` assigns to you.
+All of these can be undone from the message that appears. On the keyboard: arrows move, `e` resolves, `i` ignores, `a` assigns to you. A right click has everything else, such as **Show in logs** and **Copy link**.
 
 ## Get told
 
@@ -67,7 +69,7 @@ Three notifications can go to your channels, in the group Errors:
 - **Error came back**: a resolved error occurred in a newer deployment, or an ignored one as often as you allowed.
 - **Error suddenly frequent**: at least 50 times in ten minutes (`issues.spike.min`) and ten times as often as in its usual hour (`issues.spike.factor`).
 
-Only channels that subscribe to them get them, and these notifications have the severity **Info**: a new channel starts at **Warning**, so set its lowest severity to Info, or nothing arrives. A service announces at most 20 an hour (`issues.alerts.max_per_hour`). The automation "Look at a new error" can let the assistant start on a new error by itself.
+Only channels that subscribe to them get them, and these notifications have the severity **Info**: a new channel starts at **Warning**, so set its **Minimum severity** to **Info**, or nothing arrives. A service announces at most 20 an hour (`issues.alerts.max_per_hour`). The [automation](/guides/automations/) "Look at a new error" can let an agent start on a new error by itself.
 
 ## From the command line and the API
 
@@ -82,7 +84,22 @@ kild issues ignore iss_01jx --times 100
 kild issues assign iss_01jx
 ```
 
+There are also `kild issues reopen`, `merge`, `split` (**These are different**) and `delete`.
+
 In the API they are `/v1/projects/{id}/issues`, and what a deployment brought is `/v1/deployments/{id}/issues`. Assistants connected over MCP have the tools `list-issues` and `get-issue`. Reading errors needs the right to read the environment's logs, changing them needs the right to edit it.
+
+## Turn it off, or on again
+
+An owner of the project turns off **Group errors of this project** in its settings, or, for a whole project or one environment:
+
+```sh
+kild config set issues.project false --scope project --id prj_…
+kild config set issues.project false --scope environment --id env_…
+```
+
+An admin turns it off for the whole instance with `kild config set issues.enabled false`. What was found stays until you delete it, and the Errors page has a button to turn it on again. Then what is printed from there on is counted.
+
+**What it costs.** Kild reads beside the logs and never holds them up. On a desktop processor a line takes about half a microsecond, a whole stack trace about 60. Lines that wait take at most 32 MB of memory (`issues.queue.max_bytes`). Each project has one file for its errors on the server's disk, which `projdb.file.max_bytes` limits.
 
 ## Settings
 
@@ -103,10 +120,25 @@ In the API they are `/v1/projects/{id}/issues`, and what a deployment brought is
 
 - It takes a few seconds: Kild waits two seconds for the rest of a stack trace (`issues.join.wait`) and saves every five (`issues.flush.interval`).
 - It has no stack trace and no level. Let your logger write the level, or print the whole exception instead of its message only.
-- It is listed under **Resolved** or **Ignored**.
+- It is listed under **Resolved** or **Ignored**, or a filter hides it.
 - Its message has more than 25 lines before the first stack frame. Raise `issues.join.message_lines`.
 - Its logger writes a form Kild does not read, see [What counts as an error](#what-counts-as-an-error). Write JSON.
-- Grouping is off. The page says so, and which setting did it. An owner of the project can turn on `issues.project`, only an admin of the instance `issues.enabled`.
+- Grouping is off, see below.
+
+### "Errors are off for this project"
+
+Or for an environment, or for this instance. The command line says "Errors are not grouped in this project". Somebody [turned it off](#turn-it-off-or-on-again). Press **Turn on**, or run the command that `kild issues` prints. Without a button you may not: ask an owner of the project for `issues.project`, or an admin of the instance for `issues.enabled`.
+
+### A resolved error is open again
+
+A deployment made after the one it was resolved in printed it. Hover over **Came back** to see which. If your fix was not in that one yet, resolve it again with *In the next one*.
+
+### No notification for a new error
+
+- The channel's **Minimum severity** is **Warning**, as for every new channel. Set it to **Info**.
+- The channel does not subscribe to the group **Errors**, or only to other projects.
+- It is not new: it occurred before, also as a resolved or ignored one.
+- The service announced 20 in this hour already (`issues.alerts.max_per_hour`).
 
 ### "Other errors, too many kinds to list"
 
@@ -126,15 +158,19 @@ The project's file for errors cannot be written. The page has the exact reason. 
 
 ### "These cannot be told apart"
 
-You chose **These are different**, but the entry is already compared by all of its frames and its message (`nothing_to_split`). A more telling message, or an error type of its own in your code, tells them apart.
+You chose **These are different**, but nothing in the occurrences differs any more: their stack traces are the same, and their messages too, except for numbers, ids and quoted text (`nothing_to_split`). A more telling message, or an error type of its own in your code, tells them apart.
 
 ### "Not of one service"
 
 Only errors of the same service can be merged (`other_service`): each service has its own code and its own deployments.
 
-### Somebody cannot be chosen for an error
+### Somebody cannot be chosen, or "Cannot be assigned"
 
 An error can be assigned only to somebody who may see the project (`not_a_member`). Add them to the project or its workspace first (**Team**).
+
+### "You can't change this"
+
+You may read the errors of this environment, but not change them. That needs the editor role and, if the environment is protected, a grant in its **Protection** settings. An owner of the project gives both.
 
 ### An error is there twice
 
@@ -144,8 +180,23 @@ An error can be assigned only to somebody who may see the project (`not_a_member
 
 ### A stack trace is cut or mixed up
 
+- On a [Kubernetes cluster](/guides/kubernetes/) the normal and the error output come as one stream, so an ordinary line can end up inside a stack trace and end it. JSON logs avoid it there too.
 - Longer ones lose their middle past 500 lines or 64 KiB (`issues.join.max_lines`, `issues.join.max_bytes`). The logs have the whole one.
 - When two threads print at the same time their lines end up between one another. Kild marks these as mixed and does not use their frames. Two that overlap only after their first few frames can look like two complete ones. A logger that writes one line of JSON per error avoids this.
+
+### Other messages
+
+| You see | Why | What to do |
+|---|---|---|
+| **This error is gone**, or **Error not found** (`issue_not_found`) | It was deleted, merged into another one, or not seen for longer than `issues.retention`. Or you may not read the logs of its environment | Look for it in the list. After a merge, open the one it was merged into |
+| **Not in the logs** | OpenTelemetry reported it, so no line was printed. Or its deployment is gone, and its logs with it | Read it in the error: the newest 50 occurrences keep their text |
+| **Show in logs** opens an empty log | The lines are older than the log goes back, or a cron job or pre-deploy command ended before its log was read | The same |
+| **That time has passed** (`until_is_past`) | The time until which to ignore it is not in the future | Choose a later one, or ignore it forever |
+| **Only for ignored errors** (`needs_ignored`), **Only for resolved errors** (`needs_resolved`) | In the API, `ignoreUntil` and `ignoreCount` go with the status `ignored`, and `resolvedIn` with `resolved` | Send the status with them |
+| **Not a deployment of this service** (`not_its_deployment`) | `resolvedIn` is the id of another service's deployment, or of one that is gone | Send `running`, `next`, or an id that `kild deployments` lists |
+| **Not a page of this list** (`bad_cursor`) | `after` is not the `next` of an answer before | Leave it out to start again |
+
+If the page itself fails, look at the server's log with `journalctl -u kild -n 50 --no-pager`, and run `kild doctor --remote`.
 
 <Aside>
 The text of an error was printed by your app and may contain what its users typed. Kild shows it as plain text and removes control characters, and the assistant is told that it is data and no instruction. Read it with that in mind before you run a command from it.

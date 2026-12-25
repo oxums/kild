@@ -47,6 +47,8 @@ export default {
 
 The API never throws because telemetry is off: with traces off, `kild.trace` just runs `fn`, and `kild.log` still writes the line.
 
+What a function logs as an error, and every stack trace it prints, is also grouped and counted: see [Errors](/guides/errors/).
+
 ### Editor types
 
 New functions get `.kild/kild.d.ts`, which declares the global `kild` and the handler types (`KildHandlers`, `KildEnv`, `KildScheduledEvent`, `KildMessageBatch`). The starter `index.ts` references it on its first line, and ends with `satisfies KildHandlers`, so your editor completes and checks the handlers. The file is for editors only: Kild never bundles it, and it is read-only in VS Code. To add it to an older function, create `.kild/kild.d.ts` from a new function's copy and add the line:

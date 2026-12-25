@@ -382,6 +382,7 @@ function ComponentStep({ item, row, defaultName, onBack }: { item: ComponentCata
       const c = await api.createComponent({ component: item.component, name: name.trim() || item.displayName, config: draft, isDefault: makeDefault });
       void qc.invalidateQueries({ queryKey: qk.components });
       toast({ title: `${c.name} added`, description: "It's starting; its page shows the lifecycle.", tone: "success" });
+      if (c.warning) toast({ title: "Some services move later", description: c.warning, tone: "info", duration: Infinity });
       void navigate({ to: "/components/$id", params: { id: c.id } });
     } catch (e) {
       setError(`Couldn't add ${item.displayName}. ${errorText(e)}`);

@@ -360,3 +360,56 @@ func TestDeleteBackendInUse(t *testing.T) {
 	}
 	owner.ok("DELETE", del(broken, "broken"), nil, nil)
 }
+
+// A new default container backend says which running services it moves, in the
+// settings and in the component's own menu, and says nothing when it moves none.
+func TestNewDefaultSaysWhatMoves(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	ctx := store.WithActor(context.Background(), "system")
+	add := func(id, name string) string {
+		s, err := h.host.Create(ctx, component.CreateRequest{ID: domain.NewID(domain.PrefixComponent), Component: id, Name: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.ID
+	}
+	spare, bus := add("c/fake", "spare"), add("bc/fake", "bus")
+	owner := h.setupOwner()
+	env := owner.project("moves").Environment.ID
+	base := "/v1/environments/" + env
+	web, _ := owner.stageService(env, "web")
+	owner.ok("POST", base+"/changeset/apply", map[string]any{"deploy": true}, nil)
+	owner.waitStatus(env, web, func(s statusOut) bool { return s.State == "active" })
+
+	const setting = "/v1/config/instance/deploy.instance.c"
+	var out struct{ Warning string }
+	owner.ok("PUT", setting, map[string]any{"value": spare}, &out)
+	if !strings.Contains(out.Warning, "web") || !strings.Contains(out.Warning, spare) {
+		t.Fatalf("the setting does not say what moves: %q", out.Warning)
+	}
+	out.Warning = ""
+	owner.ok("DELETE", setting, nil, &out)
+	if out.Warning != "" {
+		t.Fatalf("back to what runs still warns: %q", out.Warning)
+	}
+	var ch struct{ Default struct{ ID string } }
+	owner.ok("GET", "/v1/resources/"+web+"/backends", nil, &ch)
+	var other, menu struct{ Instance struct{ Warning string } }
+	owner.ok("POST", "/v1/components/"+bus+"/default", nil, &other)
+	if other.Instance.Warning != "" {
+		t.Fatalf("another kind warns: %q", other.Instance.Warning)
+	}
+	owner.ok("POST", "/v1/components/"+spare+"/default", nil, &menu)
+	if !strings.Contains(menu.Instance.Warning, "web") {
+		t.Fatalf("the menu does not say what moves: %q", menu.Instance.Warning)
+	}
+
+	// A service that names its backend stays: nothing to say.
+	owner.ok("POST", base+"/changeset/changes", map[string]any{"op": "update", "resourceId": web, "patch": map[string]any{"bindings": map[string]any{"backend": ch.Default.ID}}}, nil)
+	owner.ok("POST", base+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	owner.ok("PUT", setting, map[string]any{"value": spare}, &out)
+	if out.Warning != "" {
+		t.Fatalf("a service that names its backend does not move: %q", out.Warning)
+	}
+}

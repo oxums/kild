@@ -45,6 +45,7 @@ export async function writeSetting(key: string, value: unknown, prev = resolvedS
       return false;
     }
     if (!hidden) putResolved(r);
+    if (r.warning) toast({ title: "Saved. Some services move later", description: r.warning, tone: "info", duration: Infinity });
     return true;
   } catch (e) {
     restore(key, prev);
@@ -64,6 +65,7 @@ export async function resetSetting(key: string, ref: ScopeRef = mine(key)): Prom
       return false;
     }
     if (!hidden) putResolved(r);
+    if (r.warning) toast({ title: "Saved. Some services move later", description: r.warning, tone: "info", duration: Infinity });
     return true;
   } catch (e) {
     restore(key, prev);

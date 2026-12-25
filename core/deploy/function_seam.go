@@ -195,6 +195,9 @@ func FunctionHosts(snap *Snapshot) []string {
 	return out
 }
 
+// Isolate reports whether snap runs without a container: in its function runner, or as files of a static site.
+func Isolate(snap *Snapshot) bool { return isolate(snap) }
+
 func isolate(snap *Snapshot) bool {
 	return staticSite(snap) || // a static site goes the same way (static_seam.go)
 		IsolateFunction != nil && DeployIsolate != nil && snap.Resource != nil && snap.Resource.Kind == domain.KindFunction && IsolateFunction(snap.Resource)

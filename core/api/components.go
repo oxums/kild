@@ -233,6 +233,7 @@ type ComponentView struct {
 	Node         string               `json:"node,omitempty" doc:"The node it runs on, id agent@<node>:<name>; empty: the server's own machine."`
 	NodeName     string               `json:"nodeName,omitempty"`
 	Stale        bool                 `json:"stale,omitempty" doc:"Its node did not answer in time, so this is its last known state."`
+	Warning      string               `json:"warning,omitempty" doc:"Only in the answer to making it the default: what that means for what runs now."`
 	ConfigNote   string               `json:"configNote,omitempty" doc:"Set when the config can't be changed here: why, and how to change it."`
 	Fix          string               `json:"fix,omitempty" doc:"Set when this instance can't work where it runs: why, and the steps that fix it."`
 	// Requirements is filled by GET /v1/components/{id} only (D114).
@@ -562,17 +563,18 @@ var setUsageList = config.NewInt("api.components.usage_list", 20,
 // shortcut: fixed table until component kinds declare their aspect in Describe (P1).
 var componentAspect = map[string]string{"c": "backend", "b": "builder", "bc": "buildCache", "i": "ingress", "e": "egress", "s": "source", "v": "volumeDriver", "st": "storage"}
 
-// componentUsage scans every environment's head (three queries) for resources
-// that bind ci, or inherit it when it is the default of its kind.
-func (s *Server) componentUsage(ctx context.Context, ci *domain.ComponentInstance) (ComponentUsage, error) {
-	out := ComponentUsage{Resources: []ComponentUser{}}
+// everyHead lists the environments under ref with their head documents (three queries, whatever their number).
+func (s *Server) everyHead(ctx context.Context, ref config.Ref) ([]*domain.Environment, map[string]*domain.Revision, error) {
 	var projectIDs []string
 	for after := ""; ; {
 		page, err := s.st.ListProjects(ctx, store.ProjectFilter{}, store.Page{After: after, Limit: 500})
 		if err != nil {
-			return out, err
+			return nil, nil, err
 		}
 		for _, p := range page.Items {
+			if ref.Scope == config.ScopeWorkspace && p.WorkspaceID != ref.ID || ref.Scope == config.ScopeProject && p.ID != ref.ID {
+				continue
+			}
 			projectIDs = append(projectIDs, p.ID)
 		}
 		if after = page.Next; after == "" {
@@ -580,23 +582,35 @@ func (s *Server) componentUsage(ctx context.Context, ci *domain.ComponentInstanc
 		}
 	}
 	if len(projectIDs) == 0 {
-		return out, nil
+		return nil, nil, nil
 	}
 	envs, err := s.st.ListEnvironments(ctx, projectIDs...)
 	if err != nil {
-		return out, err
+		return nil, nil, err
+	}
+	if ref.Scope == config.ScopeEnvironment {
+		envs = slices.DeleteFunc(envs, func(e *domain.Environment) bool { return e.ID != ref.ID })
 	}
 	ids := make([]string, len(envs))
 	for i, e := range envs {
 		ids[i] = e.ID
 	}
 	heads, err := s.st.HeadDocuments(ctx, ids)
+	return envs, heads, err
+}
+
+// componentUsage scans every environment's head (three queries) for resources
+// that bind ci, or inherit it when it is the default of its kind.
+func (s *Server) componentUsage(ctx context.Context, ci *domain.ComponentInstance) (ComponentUsage, error) {
+	out := ComponentUsage{Resources: []ComponentUser{}}
+	envs, heads, err := s.everyHead(ctx, config.Instance[0])
 	if err != nil {
 		return out, err
 	}
 	aspect := componentAspect[ci.Kind]
 	max := setUsageList.Get(s.cfg, config.Instance)
-	for _, envID := range ids {
+	for _, e := range envs {
+		envID := e.ID
 		rev := heads[envID]
 		if rev == nil || rev.Document == nil {
 			continue
@@ -779,7 +793,11 @@ func (s *Server) registerComponents() {
 				}
 			}
 			rec, _ := s.st.GetComponentInstance(ctx, snap.ID)
-			return &struct{ Body ComponentView }{s.componentView(ctx, snap, rec)}, nil
+			v := s.componentView(ctx, snap, rec)
+			if in.Body.IsDefault {
+				v.Warning = s.movesNext(ctx, v.Kind, config.Instance[0])
+			}
+			return &struct{ Body ComponentView }{v}, nil
 		})
 
 	type detail struct {
@@ -1039,7 +1057,11 @@ func (s *Server) registerComponents() {
 			if err := s.st.SetDefaultComponentInstance(ctx, kind, in.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			return get(ctx, in.ID)
+			out, err := get(ctx, in.ID)
+			if err == nil {
+				out.Body.Instance.Warning = s.movesNext(ctx, kind, config.Instance[0])
+			}
+			return out, err
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "component-logs", Method: http.MethodGet, Path: "/v1/components/{id}/logs", Tags: tags,

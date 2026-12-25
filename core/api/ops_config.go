@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -118,7 +119,7 @@ func (s *Server) registerConfig() {
 			if err := s.changeSetting(ctx, ref, in.Key, in.Body.Value, p.User.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body config.Resolved }{s.publishSetting(ctx, ref, in.Key)}, nil
+			return s.settingSaved(ctx, ref, in.Key), nil
 		})
 
 	type resetIn struct {
@@ -143,8 +144,17 @@ func (s *Server) registerConfig() {
 			if err := s.changeSetting(ctx, ref, in.Key, nil, p.User.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body config.Resolved }{s.publishSetting(ctx, ref, in.Key)}, nil
+			return s.settingSaved(ctx, ref, in.Key), nil
 		})
+}
+
+// settingSaved publishes a change and answers with the value in effect, and what it means for services that run now.
+func (s *Server) settingSaved(ctx context.Context, ref config.Ref, key string) *struct{ Body config.Resolved } {
+	out := &struct{ Body config.Resolved }{s.publishSetting(ctx, ref, key)}
+	if kind, ok := strings.CutPrefix(key, "deploy.instance."); ok {
+		out.Body.Warning = s.movesNext(ctx, kind, ref)
+	}
+	return out
 }
 
 // changeSetting saves a value, or for nil takes the override away. Stored

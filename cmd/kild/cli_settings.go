@@ -41,8 +41,9 @@ type apiResolved struct {
 		Scope string `json:"scope"`
 		ID    string `json:"id"`
 	} `json:"ref"`
-	Locked string `json:"locked"`
-	IsSet  bool   `json:"isSet"`
+	Locked  string `json:"locked"`
+	IsSet   bool   `json:"isSet"`
+	Warning string `json:"warning"`
 }
 
 type apiSettings struct {
@@ -298,6 +299,9 @@ func init() {
 				return printJSON(out)
 			}
 			stderr.step("config", gOK, fmt.Sprintf("%s = %s (%s)", d.Key, shownValue(d, out), at))
+			if out.Warning != "" {
+				stderr.step("note", gWarn, out.Warning)
+			}
 			if d.Restart {
 				stderr.note("restart", "Takes effect after Kild restarts: "+initsys.Host().Restart("kild"))
 			}
@@ -343,6 +347,9 @@ func init() {
 				return printJSON(out)
 			}
 			stderr.step("config", gOK, fmt.Sprintf("%s = %s (from %s)", d.Key, shownValue(d, out), shownSource(out)))
+			if out.Warning != "" {
+				stderr.step("note", gWarn, out.Warning)
+			}
 			return nil
 		},
 	}

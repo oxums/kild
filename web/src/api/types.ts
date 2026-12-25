@@ -575,6 +575,8 @@ export type ComponentState =
   | "degraded";
 
 export interface ComponentInstance {
+  /** Only in the answer to making it the default: what that means for what runs now. */
+  warning?: string;
   id: ID;
   kind: string; // "c", "b", "net"…
   component: string; // "c/container"

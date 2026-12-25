@@ -33,4 +33,6 @@ export interface ResolvedSetting {
   source: "default" | "file" | "env" | "override";
   ref?: { scope: SettingScope; id?: string };
   locked?: string;
+  /** Only in the answer to a change that was saved: what it means for what runs now. */
+  warning?: string;
 }

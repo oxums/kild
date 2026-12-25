@@ -360,6 +360,8 @@ type Resolved struct {
 	Ref    *Ref   `json:"ref,omitempty"`    // set when Source is FromOverride
 	Locked string `json:"locked,omitempty"` // env var or file that locks the instance value
 	IsSet  bool   `json:"isSet,omitempty"`  // for secrets, which never carry Value to clients
+	// Warning is only in the answer to a change.
+	Warning string `json:"warning,omitempty" doc:"Only in the answer to a change that was saved: what it means for what runs now."`
 }
 
 // Resolver layers defaults, file, env and stored overrides. Safe for concurrent use.

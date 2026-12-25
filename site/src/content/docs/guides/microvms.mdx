@@ -109,7 +109,7 @@ kild config set deploy.instance.c agent:microvm --scope project --id <project id
 kild config set deploy.instance.v agent:image --scope project --id <project id>
 ```
 
-These are the settings **Default container backend** and **Default volume driver**. Always set both.
+These are the settings **Default container backend** and **Default volume driver**. Always set both. When you save one, Kild names the services that run on another one now and move with their next deploy.
 
 <Aside type="caution">
 The defaults also move services that are there already and have no backend of their own, each at its next deploy. Those that have data in volumes go on running where they are, and their next deploy is [refused](/guides/troubleshooting/#a-deployment-is-refused-because-a-volume-would-start-empty), because the volumes would start empty. In a project with data, choose the backend service by service.

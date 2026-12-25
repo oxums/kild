@@ -1,5 +1,5 @@
 // Package helpers downloads the third-party binaries components run (Caddy,
-// BuildKit, VictoriaMetrics, VictoriaLogs) on first use, pinned by sha256 in a
+// BuildKit, the Victoria stores) on first use, pinned by sha256 in a
 // manifest built into Kild (docs/14-dev-release.md).
 //
 // Ensure returns the path of a verified binary, downloading it when needed:
@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -110,6 +111,7 @@ func WithProgress(ctx context.Context, fn func(Progress)) context.Context {
 type Options struct {
 	Config   *config.Resolver // nil: defaults and KILD_* env only
 	DataDir  string           // helpers live in <DataDir>/helpers unless helpers.dir is set
+	Dir      string           // where helpers live, whatever helpers.dir says ("": as above)
 	Manifest *Manifest        // nil: the embedded one
 	OS, Arch string           // nil: this host (runtime.GOOS/GOARCH)
 	Progress func(Progress)
@@ -181,6 +183,9 @@ func (m *Manager) Platform() string { return m.opts.OS + "/" + m.opts.Arch }
 
 // Dir is the helpers directory.
 func (m *Manager) Dir() string {
+	if m.opts.Dir != "" {
+		return m.opts.Dir
+	}
 	if d := SetDir.Get(m.opts.Config, config.Instance); d != "" {
 		return d
 	}
@@ -191,6 +196,30 @@ func (m *Manager) Dir() string {
 		return filepath.Join(d, "kild", "helpers")
 	}
 	return filepath.Join(os.TempDir(), "kild-helpers")
+}
+
+// In is a Manager like m that keeps its helpers in dir.
+func (m *Manager) In(dir string) *Manager {
+	o := m.opts
+	o.Dir = dir
+	return New(o)
+}
+
+// With is a Manager like m for one build that a component's own settings
+// name: h is taken as it is, without the helpers.<name>.* override.
+func (m *Manager) With(h Helper) (*Manager, error) {
+	if !reVersion.MatchString(h.Version) {
+		return nil, fmt.Errorf("version %q may only hold letters, digits, '.', '_', '+' and '-' (it names a directory)", h.Version)
+	}
+	for _, a := range h.Platforms {
+		if err := validArtifact(a); err != nil {
+			return nil, err
+		}
+	}
+	h.Overridden = true
+	o := m.opts
+	o.Manifest = &Manifest{Schema: 1, Helpers: []Helper{h}}
+	return New(o), nil
 }
 
 // Manifest is the manifest without config overrides.
@@ -205,7 +234,7 @@ func (m *Manager) resolve(name string) (Helper, Artifact, error) {
 			Why:  "this Kild knows: " + strings.Join(m.opts.Manifest.Names(), ", "),
 			Fix:  "kild helpers list"}
 	}
-	if o, ok := overrides[name]; ok {
+	if o, ok := overrides[name]; ok && !h.Overridden {
 		r, c := m.opts.Config, config.Instance
 		var err error
 		if h, err = applyOverride(h, m.Platform(), o.version.Get(r, c), o.url.Get(r, c), o.sha256.Get(r, c)); err != nil {

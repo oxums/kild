@@ -23,6 +23,14 @@
           "unpacked": 47317152,
           "archive": "tar.gz",
           "files": ["caddy"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/caddyserver/caddy/releases/download/v2.11.9/caddy_2.11.9_linux_riscv64.tar.gz",
+          "sha256": "26f3eaa43eb9202a29f5ebcbf2bf98bba2e0f2a7bb578686f848ab6e5490ea92",
+          "size": 17111656,
+          "unpacked": 45285536,
+          "archive": "tar.gz",
+          "files": ["caddy"]
         }
       }
     },
@@ -46,6 +54,14 @@
           "sha256": "57def7822b3159b49843bcce41adde80f5622d0f28352acd5779a082b6ab9eb1",
           "size": 87133942,
           "unpacked": 121918324,
+          "archive": "tar.gz",
+          "files": ["bin/buildkitd", "bin/buildctl", "bin/buildkit-runc"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-riscv64.tar.gz",
+          "sha256": "20802f230543de0e6c810a516d30a093d03dec07ba725b2eee86a367ce010a19",
+          "size": 92177372,
+          "unpacked": 119620549,
           "archive": "tar.gz",
           "files": ["bin/buildkitd", "bin/buildctl", "bin/buildkit-runc"]
         }
@@ -102,6 +118,31 @@
       }
     },
     {
+      "name": "victoria-traces",
+      "version": "0.13.0",
+      "description": "VictoriaTraces single-node, the trace store.",
+      "homepage": "https://github.com/VictoriaMetrics/VictoriaTraces/releases/tag/v0.13.0",
+      "checksum_source": "sha256: official victoria-traces-linux-<arch>-v0.13.0_checksums.txt release assets, checked against a download of both",
+      "platforms": {
+        "linux/amd64": {
+          "url": "https://github.com/VictoriaMetrics/VictoriaTraces/releases/download/v0.13.0/victoria-traces-linux-amd64-v0.13.0.tar.gz",
+          "sha256": "789e006d076f3c8b99de7bb1d0277024a7db776db0294d1c27fcc5422d98c4bc",
+          "size": 13251004,
+          "unpacked": 25243136,
+          "archive": "tar.gz",
+          "files": ["victoria-traces-prod"]
+        },
+        "linux/arm64": {
+          "url": "https://github.com/VictoriaMetrics/VictoriaTraces/releases/download/v0.13.0/victoria-traces-linux-arm64-v0.13.0.tar.gz",
+          "sha256": "210bc863666865ba9a4ff0a19901318042da0c474d248fec69ca71c07b1e5f7a",
+          "size": 11932099,
+          "unpacked": 23221760,
+          "archive": "tar.gz",
+          "files": ["victoria-traces-prod"]
+        }
+      }
+    },
+    {
       "name": "syft",
       "version": "1.58.0",
       "description": "Syft, the bill of materials (SBOM) generator image scanning uses. Fetched only once an admin downloads it or turns scanning on.",
@@ -121,6 +162,14 @@
           "sha256": "3d9c44f7ce58599d3bd81461dfec1db79d0df5590485376831b079896448b1e2",
           "size": 28895079,
           "unpacked": 105000000,
+          "archive": "tar.gz",
+          "files": ["syft"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/anchore/syft/releases/download/v1.58.0/syft_1.58.0_linux_riscv64.tar.gz",
+          "sha256": "fb59706e65b757391907eeb6673a85b133181f8454df8756776a6a1fa229ba97",
+          "size": 30361759,
+          "unpacked": 82641056,
           "archive": "tar.gz",
           "files": ["syft"]
         }

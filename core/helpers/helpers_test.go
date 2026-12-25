@@ -588,6 +588,42 @@ func TestOverride(t *testing.T) {
 	wantCode(t, err, CodeBadOverride)
 }
 
+// A program without a riscv64 build is refused with the way out, and somebody's own build of it, named in
+// the environment, is downloaded and checked like any other.
+func TestOverrideOnRiscv(t *testing.T) {
+	raw := []byte("#!/bin/sh\necho grype\n")
+	s := newSrv(t, raw)
+	on := func() *Manager {
+		return New(Options{Config: config.NewResolver(nil, nil), DataDir: t.TempDir(), OS: "linux", Arch: "riscv64", FreeSpace: func(string) (uint64, error) { return 1 << 40, nil }})
+	}
+	m := on()
+	if m.Supports("grype") {
+		t.Skip("the manifest has a riscv64 build of grype now: name another program here")
+	}
+	_, err := m.Ensure(context.Background(), "grype")
+	if e := wantCode(t, err, CodeUnsupported); !strings.Contains(e.What, "linux/riscv64") || !strings.Contains(e.Fix, "KILD_HELPERS_GRYPE_URL") {
+		t.Errorf("the refusal: %v", e)
+	}
+	t.Setenv("KILD_HELPERS_GRYPE_VERSION", "9.9.9-mine")
+	t.Setenv("KILD_HELPERS_GRYPE_URL", s.URL+"/grype")
+	t.Setenv("KILD_HELPERS_GRYPE_SHA256", sum(raw))
+	m = on()
+	if !m.Supports("grype") {
+		t.Error("the override does not switch it on")
+	}
+	p, err := m.Ensure(context.Background(), "grype")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, err := os.ReadFile(p); err != nil || string(b) != string(raw) {
+		t.Errorf("%s: %q, %v", p, b, err)
+	}
+	t.Setenv("KILD_HELPERS_GRYPE_SHA256", strings.Repeat("0", 64))
+	if _, err := on().Ensure(context.Background(), "grype"); err == nil {
+		t.Error("a file with another checksum was accepted")
+	}
+}
+
 func TestMirror(t *testing.T) {
 	blob := goodArchive(t)
 	var gotPath string

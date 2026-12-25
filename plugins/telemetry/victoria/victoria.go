@@ -1,9 +1,8 @@
 // Package victoria is o/victoria, Kild's default telemetry store (docs/09):
 // VictoriaLogs for logs, VictoriaMetrics for metrics and VictoriaTraces for
 // traces (P2, traces.go), single-node binaries
-// (Apache-2.0) downloaded on demand from their GitHub releases, verified
-// against checksums pinned in this file, and run as supervised child
-// processes bound to 127.0.0.1.
+// (Apache-2.0) downloaded on demand and verified by core/helpers (install.go),
+// and run as supervised child processes bound to 127.0.0.1.
 //
 // Live tail is served from Ingest itself: every record passes through this
 // component, so tails see records with no polling and no delay.
@@ -32,6 +31,8 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/lu2000luk/kild/core/slowhost"
 	"github.com/lu2000luk/kild/core/telemetry/query"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -40,6 +41,9 @@ import (
 )
 
 const ID = "o/victoria"
+
+// defaultURL is downloadURL's default: with it, core/helpers' own addresses count.
+const defaultURL = "https://github.com/VictoriaMetrics/{repo}/releases/download/{version}/{asset}"
 
 func init() { sdk.Register(ID, New) }
 
@@ -104,9 +108,9 @@ var instanceSchema = []byte(`{
     "logsPort": {"type": "integer", "default": 9428, "minimum": 1, "maximum": 65535, "title": "VictoriaLogs port", "description": "Bound to 127.0.0.1 only.", "x-ui": {"group": "Network", "order": 10, "advanced": true}},
     "metricsPort": {"type": "integer", "default": 8428, "minimum": 1, "maximum": 65535, "title": "VictoriaMetrics port", "description": "Bound to 127.0.0.1 only.", "x-ui": {"group": "Network", "order": 11, "advanced": true}},
     "dataDir": {"type": "string", "default": "", "title": "Data directory", "description": "Empty: the component's state directory (under the Kild data directory, /var/lib/kild/components/...).", "x-ui": {"group": "Storage", "order": 20, "advanced": true}},
-    "binDir": {"type": "string", "default": "", "title": "Binary directory", "description": "Where downloaded binaries are kept, one folder per version. Empty: bin/ in the state directory.", "x-ui": {"group": "Storage", "order": 21, "advanced": true}},
+    "binDir": {"type": "string", "default": "", "title": "Binary directory", "description": "Where the programs are kept, one folder per version. Empty: with Kild's other helper programs (helpers.dir). Programs an earlier version of Kild put into bin/ in the state directory are used from there.", "x-ui": {"group": "Storage", "order": 21, "advanced": true}},
     "downloadURL": {"type": "string", "default": "https://github.com/VictoriaMetrics/{repo}/releases/download/{version}/{asset}", "title": "Download address",
-      "description": "Template with {repo}, {version} and {asset}; point it at a mirror for offline installs. Checksums are verified either way.", "x-ui": {"group": "Install", "order": 30, "advanced": true}},
+      "description": "Template with {repo}, {version} and {asset}; point it at a mirror for offline installs, or set helpers.mirror for everything Kild downloads. Checksums are verified either way.", "x-ui": {"group": "Install", "order": 30, "advanced": true}},
     "downloadTimeoutSeconds": {"type": "integer", "default": 600, "minimum": 10, "maximum": 86400, "title": "Download timeout", "x-ui": {"group": "Install", "order": 31, "unit": "s", "advanced": true}},
     "logsVersion": {"type": "string", "default": "v1.56.0", "title": "VictoriaLogs version", "x-ui": {"group": "Install", "order": 32, "advanced": true}},
     "metricsVersion": {"type": "string", "default": "v1.158.0", "title": "VictoriaMetrics version", "x-ui": {"group": "Install", "order": 33, "advanced": true}},
@@ -177,7 +181,7 @@ func validate(_ context.Context, raw json.RawMessage, binding bool) *componentv1
 	if c.Traces && c.TracesPort != 0 && (c.TracesPort == c.LogsPort || c.TracesPort == c.MetricsPort) {
 		d.Errors = append(d.Errors, &componentv1.FieldError{Path: "/tracesPort", Code: "conflict", Message: "VictoriaTraces needs a port of its own (not the logs or metrics port)."})
 	}
-	if why := platformError(); why != "" {
+	if why := platformError(helpers.Default(), &c); why != "" {
 		d.Warnings = append(d.Warnings, &componentv1.FieldError{Path: "", Code: "platform", Message: why})
 	}
 	return d
@@ -214,12 +218,12 @@ type store struct {
 }
 
 func (s *store) configure(_ context.Context, raw json.RawMessage) error {
-	if why := platformError(); why != "" {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New(why))
-	}
 	c, err := s.cfg.Set(raw)
 	if err != nil {
 		return err
+	}
+	if why := platformError(helpers.Default(), c); why != "" {
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New(why))
 	}
 	if s.cancel != nil {
 		return nil // not live-reloadable: the host restarts the component for a new config
@@ -236,11 +240,14 @@ func (s *store) configure(_ context.Context, raw json.RawMessage) error {
 		binDir = filepath.Join(s.dataDir, "bin")
 	}
 	for _, d := range []string{s.dataDir, binDir} {
+		if d == binDir && c.BinDir == "" {
+			continue // only looked at: core/helpers keeps the programs
+		}
 		if err := os.MkdirAll(d, 0o750); err != nil {
 			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("create %s: %w (check the directory's owner and free space, or set dataDir/binDir)", d, err))
 		}
 	}
-	s.inst = &installer{dir: binDir, urlTmpl: c.DownloadURL, timeout: time.Duration(c.DownloadTimeoutSeconds) * time.Second}
+	s.inst = &installer{m: helpers.Default(), dir: binDir, ownDir: c.BinDir != "", urlTmpl: c.DownloadURL, timeout: time.Duration(c.DownloadTimeoutSeconds) * time.Second, log: s.env.Logger}
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel, s.started = cancel, time.Now()
 	if old, ok := supervisors.Swap(s.dataDir, s); ok && old.(*store) != s {
@@ -261,20 +268,19 @@ func (s *store) release() {
 
 // boot downloads what is missing and starts (or adopts) both stores.
 func (s *store) boot(ctx context.Context, c *Config) {
-	logsBin, err := s.inst.ensure(ctx, binary{name: "victoria-logs", repo: "VictoriaLogs", exe: "victoria-logs-prod", version: c.LogsVersion, sha256: c.LogsSha256})
+	logs, metrics, traces := programs(c)
+	var metricsBin, tracesBin string
+	logsBin, err := s.inst.ensure(ctx, logs)
 	if err == nil {
-		var metricsBin string
-		if metricsBin, err = s.inst.ensure(ctx, binary{name: "victoria-metrics", repo: "VictoriaMetrics", exe: "victoria-metrics-prod", version: c.MetricsVersion, sha256: c.MetricsSha256}); err == nil {
-			var tracesBin string
-			if c.Traces {
-				tracesBin, err = s.inst.ensure(ctx, binary{name: "victoria-traces", repo: "VictoriaTraces", exe: "victoria-traces-prod", version: c.TracesVersion, sha256: c.TracesSha256})
-			}
-			if err == nil {
-				s.inst.progress.Store("")
-				s.startChildren(ctx, c, logsBin, metricsBin, tracesBin)
-				return
-			}
-		}
+		metricsBin, err = s.inst.ensure(ctx, metrics)
+	}
+	if err == nil && c.Traces {
+		tracesBin, err = s.inst.ensure(ctx, traces)
+	}
+	if err == nil {
+		s.inst.progress.Store("")
+		s.startChildren(ctx, c, logsBin, metricsBin, tracesBin)
+		return
 	}
 	if ctx.Err() == nil {
 		s.failed.Store(err.Error())
@@ -415,7 +421,7 @@ func (s *store) health(ctx context.Context) error {
 		}
 	}
 	if why := s.state(); why != "" {
-		if f, _ := s.failed.Load().(string); f == "" && failing == "" && time.Since(s.started) < time.Duration(s.cfg.Get().StartupGraceSeconds)*time.Second {
+		if f, _ := s.failed.Load().(string); f == "" && failing == "" && time.Since(s.started) < slowhost.Stretch(nil, time.Duration(s.cfg.Get().StartupGraceSeconds)*time.Second) {
 			return nil // still downloading or starting: calls wait (readyWaitSeconds)
 		}
 		return errors.New(firstNonEmpty(failing, why))

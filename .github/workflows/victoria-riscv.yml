@@ -1,0 +1,104 @@
+# The programs whose makers publish no riscv64 build but whose source compiles for it (D378):
+# VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype, at the versions core/helpers/manifest.json
+# pins. scripts/build-riscv64-helpers.sh builds them.
+#
+#   changes to this file, the script or the manifest, by hand
+#                                → builds them, starts each one under QEMU, publishes nothing
+#   tag riscv64-helpers-v<number>
+#                                → the same, then a GitHub release with
+#                                    victoria-metrics-linux-riscv64-v<version>.tar.gz and the others
+#                                    SHA256SUMS
+#                                    manifest.json
+#
+# To release: push the next tag (riscv64-helpers-v1, then -v2 when a pinned version changes), then paste
+# the entries of the release's manifest.json into core/helpers/manifest.json (and the three Victoria checksums
+# into plugins/telemetry/victoria/install.go, which its test asks for). From then on Kild offers
+# metrics, logs, traces and image scanning on riscv64; nothing else has to change.
+name: victoria-riscv
+
+on:
+  push:
+    tags: ["riscv64-helpers-v*"]
+    branches: [master, "check/riscv**"]
+    paths: # path filters are not applied to tag pushes
+      - .github/workflows/victoria-riscv.yml
+      - scripts/build-riscv64-helpers.sh
+      - core/helpers/manifest.json
+  pull_request:
+    paths:
+      - .github/workflows/victoria-riscv.yml
+      - scripts/build-riscv64-helpers.sh
+      - core/helpers/manifest.json
+  workflow_dispatch:
+
+concurrency:
+  group: victoria-riscv-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest # always GitHub's own: what is published comes from here
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - name: QEMU
+        run: docker run --privileged --rm tonistiigi/binfmt --install riscv64
+      - name: Build, and start each one
+        env:
+          TAG: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || 'riscv64-helpers-v0' }}
+        run: bash scripts/build-riscv64-helpers.sh dist "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG"
+      # A store that starts is not yet one that works: write a sample and read it back.
+      - name: VictoriaMetrics stores and answers
+        run: |
+          mkdir /tmp/vm && tar -xzf dist/victoria-metrics-*.tar.gz -C /tmp/vm
+          /tmp/vm/victoria-metrics-prod -storageDataPath=/tmp/vm/data -httpListenAddr=127.0.0.1:18428 > /tmp/vm/log 2>&1 &
+          pid=$!
+          for i in $(seq 60); do curl -fsS http://127.0.0.1:18428/health && break; sleep 1; done
+          curl -fsS --data-binary 'kild_probe{arch="riscv64"} 42' http://127.0.0.1:18428/api/v1/import/prometheus
+          curl -fsS http://127.0.0.1:18428/internal/force_flush
+          curl -fsS 'http://127.0.0.1:18428/api/v1/query?query=kild_probe&latency_offset=0s' | tee /tmp/vm/answer
+          kill $pid
+          grep -q '"42"' /tmp/vm/answer || { cat /tmp/vm/log; exit 1; }
+      - uses: actions/upload-artifact@v7
+        with:
+          name: riscv64-helpers
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/riscv64-helpers-v')
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the riscv64-helpers-v<number> release
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: riscv64-helpers
+          path: dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::release $GITHUB_REF_NAME exists already: servers that pinned its checksums would refuse a new build. Push the next number instead"; exit 1
+          fi
+          cd dist
+          sha256sum -c SHA256SUMS
+          # A pre-release is never GitHub's "latest", which is where scripts/install.sh looks for Kild's newest version.
+          gh release create "$GITHUB_REF_NAME" ./*.tar.gz SHA256SUMS manifest.json --repo "$GITHUB_REPOSITORY" --prerelease --title "Programs for riscv64 ${GITHUB_REF_NAME#riscv64-helpers-}" \
+            --notes "VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype for linux/riscv64, whose makers publish none. Unchanged sources, Apache License 2.0 (in every archive). Built from $GITHUB_SHA by run $GITHUB_RUN_ID."

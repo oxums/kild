@@ -47,8 +47,7 @@ URL=${KILD_DOWNLOAD_URL%/}
 PFX=$(printf '%s' "$URL" | sed -E 's#^[a-zA-Z]+://[^/]*/?##')
 PFX=${PFX:+$PFX/}
 [ -f dist/SHA256SUMS ] || die "dist/SHA256SUMS is missing: run goreleaser first (goreleaser release --clean --skip=publish)."
-ls dist/kild_"$VERSION"_linux_*.tar.gz >/dev/null 2>&1 || die "dist/ has no kild_${VERSION}_linux_*.tar.gz: does the tag match VERSION=$VERSION?"
-ls dist/kild-cli_"$VERSION"_windows_*.zip >/dev/null 2>&1 || die "dist/ has no kild-cli_${VERSION}_windows_*.zip: the kild-cli build in .goreleaser.yaml did not run (install.ps1 and the CLI's self-update need it)."
+sh scripts/check-release.sh dist "$VERSION" || exit 1
 # kild-tcp is built before GoReleaser, which only adds its archives to SHA256SUMS (checksum.extra_files).
 TCP=$(sh scripts/package-kild-tcp.sh check "$VERSION") || exit 1
 for f in $TCP; do

@@ -21,7 +21,7 @@ builds:
     binary: kild
     env: [CGO_ENABLED=0] # one static binary, no cgo (docs/02-tech-stack.md)
     goos: [linux] # the full binary (server, agent, components, CLI) runs on Linux only; Windows uses kild-cli (D175)
-    goarch: [amd64, arm64]
+    goarch: [amd64, arm64, riscv64] # riscv64 is experimental and stays at Go's default, rva20u64: most boards are no more than that
     flags: [-trimpath]
     tags: [webembed] # embed web/dist into the binary
     # cmd/kild may declare `var version, commit, date string` to report these; the linker
@@ -40,8 +40,11 @@ builds:
     binary: kild
     env: [CGO_ENABLED=0]
     goos: [linux, darwin, windows]
-    goarch: [amd64, arm64]
-    ignore: [{ goos: darwin, goarch: amd64 }] # no Intel Macs (D389)
+    goarch: [amd64, arm64, riscv64]
+    ignore: # no Intel Macs (D389), and riscv64 is Linux only
+      - { goos: darwin, goarch: amd64 }
+      - { goos: darwin, goarch: riscv64 }
+      - { goos: windows, goarch: riscv64 }
     flags: [-trimpath]
     tags: [usercli]
     ldflags:

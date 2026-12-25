@@ -270,6 +270,10 @@ jobs:
       - name: Build and sign
         if: github.ref_type == 'tag'
         run: goreleaser release --clean --skip=publish
+      # A missing file would be found by the people whose machine it is for: a riscv64 server that updates
+      # reads SHA256SUMS. So every archive is asked for by name, and the riscv64 program for its header.
+      - name: SHA256SUMS covers every build of kild
+        run: sh scripts/check-release.sh dist
       - name: SHA256SUMS covers kild-tcp
         run: |
           grep ' kild-tcp_' dist/SHA256SUMS > /tmp/kild-tcp.sums || true

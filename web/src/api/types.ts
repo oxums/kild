@@ -363,8 +363,8 @@ export interface RoutePort {
   kind: "tcp" | "udp";
   /** The public port. */
   port: number;
-  /** listening: open, the app answered or nothing tried yet; no_replica: nothing running behind it; asleep: a sleeping service's UDP port; refusing: the app refused the last connection; error: not open or the router can't be reached. */
-  state: "listening" | "no_replica" | "asleep" | "refusing" | "error";
+  /** listening: open, the app answered or nothing tried yet; no_replica: nothing running behind it; asleep: a sleeping service's UDP port; refusing: the app refused the last connection; closed: closed on purpose, only its HTTP addresses reach it; error: not open or the router can't be reached. */
+  state: "listening" | "no_replica" | "asleep" | "refusing" | "closed" | "error";
   /** What is happening, why, and how to fix it. */
   message: string;
   endpoints: number;
@@ -731,6 +731,8 @@ export interface PublicDomain {
   exposure?: string;
   /** tcp: connections reach the app with a PROXY protocol v2 header carrying the client's address (D98). */
   proxyProtocol?: boolean;
+  /** tcp: the router does not listen on publicPort; only the service's HTTP addresses reach it. */
+  closed?: boolean;
   /** generated: the publisher the name was made under (D126): "router" or an n/cf or n/ts instance id. Staged with no host, the server makes the name under its base. */
   via?: string;
 }

@@ -100,6 +100,7 @@ afterEach(() => {
   Reflect.deleteProperty(navigator, "clipboard");
 });
 
+const changed = vi.fn();
 const settle = async () => {
   for (let i = 0; i < 8; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
 };
@@ -107,7 +108,7 @@ const show = async (value: PublicDomain[]) => {
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <Domains value={value} onChange={vi.fn()} serviceName="db" envId="env_1" resourceId="res_1" />
+        <Domains value={value} onChange={changed} serviceName="db" envId="env_1" resourceId="res_1" />
         <ContextMenuHost />
       </QueryClientProvider>,
     ),
@@ -318,6 +319,32 @@ describe("what people should know", () => {
     await show([TCP]);
     await click(button("Make an HTTP address"));
     expect(popup().querySelector("[role=alert]")!.textContent).toContain("Not allowed");
+  });
+});
+
+describe("the public port beside the addresses", () => {
+  it("is offered to be closed once there is an address, and closes only after a yes", async () => {
+    await openWith();
+    expect(popup().textContent).not.toContain("still open");
+    await click(button("Make an HTTP address", "[role=dialog]"));
+    expect(popup().textContent).toContain("h:23000 is still open");
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    await click(button("Close the port…", "[role=dialog]"));
+    expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ danger: true, body: expect.stringContaining("loses access") }));
+    expect(changed).not.toHaveBeenCalled();
+    await click(button("Close the port…", "[role=dialog]"));
+    expect(changed).toHaveBeenCalledExactlyOnceWith([{ ...TCP, closed: true }]);
+  });
+
+  it("opens again, from the popover and the row's menu", async () => {
+    list = [address("a")];
+    await show([{ ...TCP, closed: true }]);
+    expect((await menu(el.querySelector("li")!)).map((m) => m.textContent)).toContain("Open the public port again…");
+    await act(async () => closeContextMenu());
+    await click(button("1 HTTP"));
+    expect(popup().textContent).toContain("Only these addresses reach it");
+    await click(button("Open it…", "[role=dialog]"));
+    expect(changed).toHaveBeenCalledExactlyOnceWith([TCP]);
   });
 });
 

@@ -39,6 +39,7 @@ const (
 	PortNoReplica = "no_replica" // open, but no running replica to send connections to
 	PortAsleep    = "asleep"     // UDP of a sleeping service: nothing wakes it
 	PortRefusing  = "refusing"   // open, but the app refused or timed out the last connection
+	PortClosed    = "closed"     // closed on purpose: only the service's HTTP addresses reach it (closed_ports.go)
 	PortError     = "error"      // the router can't open it (in use, no privilege, invalid) or can't be reached
 )
 
@@ -48,7 +49,7 @@ const (
 type RoutePort struct {
 	Kind            string     `json:"kind" enum:"tcp,udp"`
 	Port            int        `json:"port" doc:"The public port."`
-	State           string     `json:"state" enum:"listening,no_replica,asleep,refusing,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); refusing: open, but the app refused the last connection; error: not open, or the router can't be reached."`
+	State           string     `json:"state" enum:"listening,no_replica,asleep,refusing,closed,error" doc:"listening: open, the app answered or nothing tried yet; closed: closed on purpose, only the service's HTTP addresses reach it; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); refusing: open, but the app refused the last connection; error: not open, or the router can't be reached."`
 	Message         string     `json:"message" doc:"What is happening, why, and how to fix it."`
 	Endpoints       int        `json:"endpoints" doc:"Running replicas behind the port."`
 	ListenAddresses []string   `json:"listenAddresses,omitempty" doc:"Where the router listens (0.0.0.0:p and [::]:p)."`
@@ -79,6 +80,7 @@ type routeInfo struct {
 	router       string
 	asleep       bool
 	proxyProto   bool
+	closed       bool
 	upstreams    []string
 }
 
@@ -155,6 +157,9 @@ func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time) RoutePort {
 	}
 	up := strings.ToUpper(in.kind)
 	switch {
+	case in.closed:
+		p.State = PortClosed
+		p.Message = fmt.Sprintf("Closed: nothing listens on TCP port %d of this server. Only the service's HTTP addresses reach it, with kild-tcp. The port stays this service's; open it again in its Settings › Networking.", in.port)
 	case st.State == ingressv1.RouteState_ROUTE_STATE_ERROR:
 		p.State, p.Message = PortError, st.Message
 	case p.Endpoints == 0 && !st.UpstreamHealthy && in.asleep:

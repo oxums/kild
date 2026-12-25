@@ -61,6 +61,8 @@ One binary, two faces:
 - **`kild tcp`** in the Go CLI makes and manages addresses; it does not open them.
 - **The switch in the record is `disabled`**, so an address works unless someone switched it off.
 
+**Closing the public port.** An address lives on the port's entry in `config.domains`, so deleting the entry would end the address. `closed: true` on the entry keeps both: `core/deploy/closed_ports.go` takes the route out of the tables after `core/tcphttp` read its endpoints and before the routers get them. The port's state is `closed`. The popover and `kild tcp` offer it; nothing closes without a click.
+
 Where things are: `core/tcphttp` (records, serving, wire, settings), `core/access/tcp.go` (sign-in), `core/api/ops_tcphttp.go`, `cmd/kild/cli_tcp.go`, `web/src/tcphttp`, `tools/kild-tcp`, `scripts/package-kild-tcp.sh`; the user guide is `site/src/content/docs/guides/tcp-over-https.mdx`.
 
 ## Protocol: kild-tcp.v1 (as built)

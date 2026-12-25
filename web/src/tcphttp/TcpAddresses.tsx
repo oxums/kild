@@ -46,6 +46,15 @@ const popupClass = cn(
 const card = "rounded-sm bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]";
 const link = "k-ring rounded-xs text-fg underline decoration-line-strong underline-offset-2 outline-none transition-colors duration-150 hover:decoration-fg";
 
+interface Closing {
+  closed: boolean;
+  /** That is only staged: the running deployment still has it the other way. */
+  staged: boolean;
+  at: string;
+  readOnly: string | false;
+  set(on: boolean): Promise<void>;
+}
+
 interface Props {
   envId?: string;
   resourceId?: string;
@@ -55,6 +64,8 @@ interface Props {
   query: ReturnType<typeof useTcpAddresses>;
   /** Why the port can't get an address yet. */
   blocked?: string | false;
+  /** The public port itself: closed or not in your draft, its host:port, and the change (it asks first). */
+  closing?: Closing;
   open: boolean;
   onOpenChange(open: boolean): void;
   children?: ReactNode;
@@ -126,12 +137,13 @@ interface BodyProps {
   publicPort?: number;
   query: Props["query"];
   blocked: string | false;
+  closing?: Closing;
   createRef: RefObject<HTMLButtonElement | null>;
   close(): void;
   hold(f: () => Promise<void>): Promise<void>;
 }
 
-function Body({ envId, resourceId, publicPort, query, blocked, createRef, close, hold }: BodyProps) {
+function Body({ envId, resourceId, publicPort, query, blocked, closing, createRef, close, hold }: BodyProps) {
   const { list } = query;
   const view = useEnvironmentView(envId).data;
   const r = view?.resources.find((x) => x.id === resourceId);
@@ -225,8 +237,41 @@ function Body({ envId, resourceId, publicPort, query, blocked, createRef, close,
       )}
 
       {publicPort && <Create envId={envId} resourceId={resourceId} publicPort={publicPort} first={!list.length} blocked={blocked || readOnly} buttonRef={createRef} onMade={setShown} />}
+      <AnimatePresence initial={false}>
+        {closing && (list.length > 0 || closing.closed) && (
+          <motion.div key="port" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="shrink-0 overflow-hidden">
+            <PortItself c={closing} none={!list.length} hold={hold} />
+          </motion.div>
+        )}
+      </AnimatePresence>
       {publicPort && <ClientDownload />}
     </>
+  );
+}
+
+/** The offer to close the port the addresses carry: it stays open beside them until somebody closes it. */
+function PortItself({ c, none, hold }: { c: Closing; none: boolean; hold: BodyProps["hold"] }) {
+  return (
+    <div className="flex items-center gap-2 rounded-sm bg-tint/[0.04] px-2.5 py-2 leading-4 text-fg-muted">
+      <p className="min-w-0 flex-1 text-pretty">
+        {c.staged ? (
+          c.closed ? "The public port closes when you deploy the change. After that only these addresses reach it." : "The public port opens again when you deploy the change."
+        ) : c.closed ? (
+          none ? "The public port is closed and there is no address: nobody outside reaches it." : "The public port is closed. Only these addresses reach it."
+        ) : (
+          <>
+            <span className="font-mono break-all text-fg">{c.at}</span> is still open: people can connect to it directly, without the access policy.
+          </>
+        )}
+      </p>
+      <Tip content={c.readOnly} disabled={!c.readOnly}>
+        <span className="flex shrink-0">
+          <Button size="xs" disabled={!!c.readOnly} onClick={() => void hold(() => c.set(!c.closed))}>
+            {c.closed ? "Open it…" : "Close the port…"}
+          </Button>
+        </span>
+      </Tip>
+    </div>
   );
 }
 

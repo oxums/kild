@@ -52,8 +52,18 @@ Databases have a policy too, in their **Settings › Access**. It guards their H
 A sign-in is kept on that computer and lasts as long as one in the browser (`access.session.max_age`, 24 hours). It opens this service's addresses only.
 
 <Aside type="caution">
-The policy guards the HTTPS address. The public TCP port it carries can still be reached directly at the server, unless a firewall closes it.
+The policy guards the HTTPS address. The public TCP port it carries can still be reached directly at the server until you [close it](#close-the-public-port).
 </Aside>
+
+## Close the public port
+
+Once everybody uses an address, the port itself does not need to be open any more. Kild offers to close it and never does so by itself:
+
+- **In the dashboard**, the popover says that the port is still open: press **Close the port…**, or pick **Close the public port…** in the port's right-click menu. Then deploy the change.
+- **From a terminal**, `kild tcp <service>` asks after it made an address. Later: `kild tcp close-port postgres`, and `kild tcp open-port postgres` to undo it. Both deploy the service (`--stage` only stages the change).
+- **In a project file or through the API**, set `closed: true` on the port in the service's `domains`.
+
+When it is closed, nothing listens on the port, and the service's addresses work as before. Everyone who connected straight to `host:port` loses access, other services that use `KILD_TCP_PROXY_DOMAIN` and `KILD_TCP_PROXY_PORT` included: let those use the service's private name (`postgres.internal`), which does not change. The number stays reserved for the service, so opening the port again gives the same one.
 
 ## Install kild-tcp
 
@@ -202,6 +212,7 @@ kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_che
 | The service does not answer | It runs, but nothing answers on its port, or it did not wake up | Check its logs |
 | This address is switched off | Its owner switched it off | Ask them to switch it on: `kild tcp on <address id>` |
 | No such TCP address | It was revoked, or has a typo | Ask for a new one |
+| Connection refused on the old `host:port`, without kild-tcp | The public port was closed: the port's row says **only over HTTPS** | Use an HTTP address, or open it again: `kild tcp open-port <service>` |
 | Too many connections | `tcp_http.max_connections` is reached | Use a smaller pool, or raise the setting |
 | A browser check stands in the way | A router rule asks visitors for a challenge | Let the rule leave out the header `Sec-WebSocket-Protocol: kild-tcp.v1` |
 | The proxy … wants a sign-in | It answered 407 | `HTTPS_PROXY=http://user:password@proxy:port` |

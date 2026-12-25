@@ -37,7 +37,7 @@
 // and applying refuse a taken one too (409 domain_taken).
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowRight, Cable, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
+import { Activity, ArrowRight, Cable, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, LockKeyholeOpen, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/api";
@@ -130,8 +130,17 @@ export const withProxy = (d: PublicDomain, on: boolean): PublicDomain => {
   else delete next.proxyProtocol;
   return next;
 };
+/** A TCP entry closed or open: closed, only the service's HTTP addresses reach it. */
+export const withClosed = (d: PublicDomain, on: boolean): PublicDomain => {
+  const next = { ...d };
+  if (on) next.closed = true;
+  else delete next.closed;
+  return next;
+};
+/** Whether d closes or opens its port only once it is deployed. */
+const closesLater = (d: PublicDomain, port: RoutePort | undefined) => !!port && (port.state === "closed") !== !!d.closed;
 /** A port state in a few words, for the row. */
-const STATE_WORD: Record<PortTest["state"], string> = { listening: "open", no_replica: "no replica running", asleep: "asleep", refusing: "app not answering", error: "not open", not_running: "not deployed" };
+const STATE_WORD: Record<PortTest["state"], string> = { listening: "open", no_replica: "no replica running", asleep: "asleep", refusing: "app not answering", closed: "only over HTTPS", error: "not open", not_running: "not deployed" };
 /** Not served by a running deployment: why, and what to do. */
 const NOT_RUNNING = "Not open: no running deployment has this port. Deploy the change to open it; if it is deployed, the service is building, failed or stopped (see its Deployments). Test connection says which.";
 const PROXY_TIP =
@@ -325,6 +334,21 @@ export function Domains({
     query: { ...http, list: http.list.filter((a) => a.publicPort === d.publicPort) },
     blocked: portBlocked(d.publicPort, appliedPorts, !!envId && !!resourceId),
   });
+  /** Closes the public port behind its HTTP addresses, or opens it again; staged, like every edit here. */
+  const setClosed = async (d: PublicDomain, on: boolean) => {
+    const n = httpOf(d).query.list.length;
+    const at = label(d);
+    const ok = await confirm({
+      title: on ? `Close port ${d.publicPort}?` : `Open port ${d.publicPort} again?`,
+      body: on
+        ? `Everyone who connects straight to ${at} loses access once this change is deployed, other services and programs included, and their open connections may end. ${n ? `Only ${serviceName}'s ${plural(n, "HTTP address", "HTTP addresses")} will reach the port, with kild-tcp.` : `${serviceName} has no HTTP address, so nobody outside will reach the port until you make one.`} The number stays reserved, so you can open it again.`
+        : `Once this change is deployed, anyone who reaches this server can connect to ${at}. The access policy guards the HTTP addresses, not the port.`,
+      confirmLabel: on ? "Close the port" : "Open the port",
+      danger: true,
+    });
+    if (ok) commit(list.map((x) => (x.kind === "tcp" && x.publicPort === d.publicPort ? withClosed(x, on) : x)));
+  };
+  const closing = (d: PublicDomain) => ({ closed: !!d.closed, staged: closesLater(d, portStateOf(d, routePorts)), at: label(d), readOnly: ro, set: (on: boolean) => setClosed(d, on) });
   const httpGone = http.list.filter((a) => !list.some((d) => d.kind === "tcp" && d.publicPort === a.publicPort));
 
   const menu = (i: number): MenuEntry[] => {
@@ -340,6 +364,8 @@ export function Domains({
     const made = query.list.length;
     const overHttp: MenuEntry[] =
       d.kind === "tcp" ? [{ kind: "item", label: made ? `${plural(made, "HTTP address", "HTTP addresses")}…` : "Make an HTTP address…", icon: Cable, disabled: !made && blocked, onSelect: () => setHttpOpen(d.publicPort!) }] : [];
+    if (d.kind === "tcp" && d.publicPort && (made || d.closed))
+      overHttp.push({ kind: "item", label: d.closed ? "Open the public port again…" : "Close the public port…", icon: d.closed ? LockKeyholeOpen : LockKeyhole, disabled: ro, onSelect: () => void setClosed(d, !d.closed) });
     const second: MenuEntry[] = isPort(d)
       ? [
           { kind: "item", label: "Test connection", icon: Activity, disabled: !resourceId ? "Save the service first" : !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => setTesting(i) },
@@ -416,7 +442,8 @@ export function Domains({
                   ca={ca}
                   problem={routeErrorOf(d, routeErrors, servicePort, fn)}
                   port={portStateOf(d, routePorts)}
-                  http={d.kind === "tcp" && <TcpAddresses {...httpOf(d)} envId={envId} resourceId={resourceId} publicPort={d.publicPort} open={!!d.publicPort && httpOpen === d.publicPort} onOpenChange={(o) => setHttpOpen(o ? d.publicPort! : null)} />}
+                  // store-read-ok: closing reads the store only in the click that asks first
+                  http={d.kind === "tcp" && <TcpAddresses {...httpOf(d)} envId={envId} resourceId={resourceId} publicPort={d.publicPort} closing={d.publicPort ? closing(d) : undefined} open={!!d.publicPort && httpOpen === d.publicPort} onOpenChange={(o) => setHttpOpen(o ? d.publicPort! : null)} />}
                   resourceId={resourceId}
                   testOpen={testing === i}
                   onTestOpen={(open) => setTesting(open ? i : null)}
@@ -670,7 +697,7 @@ function DomainRow({
   });
   const pending = !d.host;
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.
-  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" ? "ok" : port.state === "error" ? "problem" : "wait";
+  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" ? "problem" : "wait";
   const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
   const tone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" ? "idle" : "ok";
   const status = problem
@@ -806,6 +833,8 @@ function DomainRow({
         {portTone && !problem && (
           <span className={cn("min-w-0 truncate", portTone === "problem" ? "text-danger" : portTone === "wait" ? "text-warning" : portTone === "ok" ? "text-live" : "")} title={status}>
             · {STATE_WORD[port?.state ?? "not_running"]}
+            {/* Staged: what the running deployment does until this is deployed. */}
+            {closesLater(d, port) ? (d.closed ? ", closes on deploy" : ", opens on deploy") : ""}
             {port && port.active > 0 ? `, ${port.active} connected` : ""}
           </span>
         )}
@@ -912,7 +941,7 @@ function DomainRow({
 
 /** A connection test's outcome: the verdict, each check, and how to reach the port from elsewhere. */
 function PortTestResult({ r }: { r: PortTest }) {
-  const tone = r.state === "listening" ? "text-live" : r.state === "error" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
+  const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
   return (
     <>
       <p className={cn("text-xs", tone)}>{r.message}</p>

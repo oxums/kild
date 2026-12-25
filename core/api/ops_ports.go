@@ -26,7 +26,7 @@ import (
 )
 
 // Public TCP and UDP ports (docs/06 "TCP and UDP ports"): a service's
-// domains list may hold {kind: tcp|udp, port, publicPort, proxyProtocol}.
+// domains list may hold {kind: tcp|udp, port, publicPort, proxyProtocol, closed}.
 // The server owns the public port: it is picked from the pool
 // (ui.forms.domains.tcp_port_min … tcp_port_max) when the client sends none,
 // kept when the service already has it (sticky), and refused when another
@@ -260,6 +260,10 @@ func (s *Server) preparePorts(ctx context.Context, tx store.Tx, e *domain.Enviro
 			return problem(http.StatusUnprocessableEntity, "proxy_protocol_udp", "PROXY protocol is for TCP",
 				"A UDP port can't send the PROXY protocol header (Kild sends it at the start of a TCP connection; UDP has none). Turn proxyProtocol off for this UDP port.")
 		}
+		if shut, _ := m["closed"].(bool); shut && m["kind"] == "udp" {
+			return problem(http.StatusUnprocessableEntity, "closed_udp", "Only a TCP port can be closed",
+				"A closed port is reached through the service's HTTP addresses, and those carry TCP only: closed, this UDP port would reach nobody. Leave `closed` out, or delete the UDP port.")
+		}
 	}
 	if err := s.checkRouterL4(ctx, e, draft, id, mine); err != nil {
 		return err
@@ -430,7 +434,7 @@ type PortCheck struct {
 type PortTest struct {
 	Kind    string            `json:"kind" enum:"tcp,udp"`
 	Port    int               `json:"port"`
-	State   string            `json:"state" enum:"listening,no_replica,asleep,refusing,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
+	State   string            `json:"state" enum:"listening,no_replica,asleep,refusing,closed,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
 	Message string            `json:"message" doc:"What is happening, why, and how to fix it."`
 	Checks  []PortCheck       `json:"checks"`
 	Hints   []string          `json:"hints,omitempty" doc:"How to reach the port from elsewhere (WSL, firewalls)."`
@@ -500,8 +504,11 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 		return out
 	}
 	out.Status, out.State, out.Message = st, st.State, st.Message
+	if st.State == deploy.PortClosed {
+		out.Hints = nil // about letting people in
+	}
 	timeout := setPortTestTimeout.Get(s.cfg, config.Instance)
-	if kind == "tcp" && setPortHostCheck.Get(s.cfg, config.Instance) && st.State != deploy.PortError {
+	if kind == "tcp" && setPortHostCheck.Get(s.cfg, config.Instance) && st.State != deploy.PortError && st.State != deploy.PortClosed {
 		for _, h := range []string{"127.0.0.1", "::1"} {
 			addr := net.JoinHostPort(h, strconv.Itoa(port))
 			if h == "::1" && !netx.HasIPv6() {

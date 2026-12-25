@@ -22,6 +22,8 @@ type RouteMeta struct {
 	Paused bool
 	// Sleeping: a deployment of the resource is asleep (its UDP ports have no endpoint, D98).
 	Sleeping bool
+
+	closed map[int]portSay // its public TCP ports, by number (closeRoutes)
 }
 
 // DecorateRoutes, when set, adds router rules, custom pages, maintenance and

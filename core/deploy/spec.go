@@ -127,6 +127,8 @@ type settings struct {
 		Exposure   string `json:"exposure"`   // tunnel: the exposure instance (n/cf, n/ts) that publishes Host (D88)
 		// tcp: connections reach the app with a PROXY protocol v2 header carrying the client's address (D98)
 		ProxyProtocol bool `json:"proxyProtocol"`
+		// tcp: the router does not listen on PublicPort; the service's HTTP addresses still carry it (core/tcphttp)
+		Closed bool `json:"closed"`
 	} `json:"domains"`
 	SimulateCrash        bool `json:"simulateCrash"`
 	SimulateBuildFailure bool `json:"simulateBuildFailure"`

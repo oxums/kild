@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -123,6 +124,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	activators := map[activator.Key]bool{}    // sleeping deployments' targets in use
 	meta := map[string]RouteMeta{}            // resource id → where it lives (router rules, router_seam.go)
 	ups := map[string][]*ingressv1.Endpoint{} // resource id → HTTP endpoints, public or not (route rules' targets)
+	closed := map[string]map[int]portSay{}    // resource id → its TCP ports, closed or not (closed_ports.go)
 	fnIDs := map[string][2]string{}           // isolate function or static site resource id → its header and value (function_seam.go)
 	for _, d := range deps {
 		snap := ReadSnapshot(d)
@@ -144,7 +146,8 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			hn, hv := routeHeader(&snap, d)
 			fnIDs[d.ResourceID] = [2]string{hn, hv}
 		}
-		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource),
+		closed[d.ResourceID] = sayPorts(closed[d.ResourceID], d, &snap)
+		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), closed: closed[d.ResourceID],
 			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping, Paused: d.State == domain.DeployPaused || meta[d.ResourceID].Paused}
 	}
 	for rid, d := range pending {
@@ -395,13 +398,14 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	if RoutesSyncing != nil {
 		RoutesSyncing(ctx, tables, meta)
 	}
+	shut, statuses := closeRoutes(tables, meta) // after RoutesSyncing: the HTTP addresses keep the closed ports
 	var others []RouterNode
 	if e.routers != nil {
 		others = e.routers.List(ctx) // none on an installation with one machine
 	}
 	e.spanRoutes(tables, len(others) > 0)
 	infos := routeInfos(tables, meta)
-	var statuses []*ingressv1.RouteStatus
+	maps.Copy(infos, shut)
 	var errs []error
 	for id, t := range tables {
 		in, err := e.comps.Ingress(id)

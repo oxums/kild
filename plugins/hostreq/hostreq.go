@@ -71,6 +71,40 @@ var KVM = require.Requirement{
 	},
 }
 
+// Incus runs c/kvm's virtual machines. Debian and Ubuntu ship versions before
+// 6.0.6, so their recipe takes the Incus project's own packages (Zabbly, the
+// long-term version 7.0). Each command also makes the place for the disks, when
+// there is none: `incus admin init --minimal`.
+var Incus = require.Requirement{
+	Name: "Incus", DocsURL: "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#what-the-machine-needs",
+	Why:         "Runs the virtual machines and keeps their disks. Kild works in a project of its own in it, and leaves everything else there alone.",
+	Binaries:    []string{"incus"},
+	VersionArgs: []string{"--version"},
+	MinVersion:  "6.0.6",
+	Recipes: []require.Recipe{
+		{ID: "apt", Label: "Debian / Ubuntu (Zabbly's repository)", OS: []string{"debian", "ubuntu"}, GOOS: linux, Arch: []string{"amd64", "arm64"}, Manager: "apt-get", NeedsRoot: true,
+			DocsURL: "https://github.com/zabbly/incus",
+			Command: `sudo apt-get update && sudo apt-get install -y ca-certificates curl && sudo install -m 0755 -d /etc/apt/keyrings && . /etc/os-release && ` +
+				`sudo curl -fsSL https://pkgs.zabbly.com/key.asc -o /etc/apt/keyrings/zabbly.asc && ` +
+				`printf 'Types: deb\nURIs: https://pkgs.zabbly.com/incus/lts-7.0\nSuites: %s\nComponents: main\nArchitectures: %s\nSigned-By: /etc/apt/keyrings/zabbly.asc\n' "${UBUNTU_CODENAME:-$VERSION_CODENAME}" "$(dpkg --print-architecture)" | sudo tee /etc/apt/sources.list.d/zabbly-incus-lts-7.0.sources >/dev/null && ` +
+				`sudo apt-get update && sudo apt-get install -y incus && ` + incusInit},
+		{ID: "dnf-rhel", Label: "RHEL / Rocky / Alma (a community repository)", OS: el, GOOS: linux, Manager: "dnf", NeedsRoot: true,
+			DocsURL: "https://linuxcontainers.org/incus/docs/main/installing/",
+			Command: `sudo dnf install -y epel-release dnf-plugins-core && sudo dnf config-manager --enable crb && ` +
+				`{ sudo dnf copr enable -y neelc/incus || sudo curl -fsSL "https://copr.fedorainfracloud.org/coprs/neelc/incus/repo/rhel+epel-$(rpm -E %rhel)/neelc-incus-rhel+epel-$(rpm -E %rhel).repo" -o /etc/yum.repos.d/neelc-incus.repo; } && ` +
+				`sudo dnf install -y incus && sudo systemctl enable --now incus && ` + incusInit},
+		{ID: "dnf", Label: "Fedora", OS: []string{"fedora"}, GOOS: linux, Manager: "dnf", NeedsRoot: true,
+			DocsURL: "https://linuxcontainers.org/incus/docs/main/installing/",
+			Command: "sudo dnf install -y incus && sudo systemctl enable --now incus && " + incusInit},
+		{ID: "pacman", Label: "Arch", OS: []string{"arch"}, GOOS: linux, Manager: "pacman", NeedsRoot: true,
+			DocsURL: "https://linuxcontainers.org/incus/docs/main/installing/",
+			Command: "sudo pacman -S --needed --noconfirm incus qemu-base edk2-ovmf && sudo systemctl enable --now incus && " + incusInit},
+	},
+}
+
+// incusInit leaves an Incus alone that was set up before.
+const incusInit = `{ sudo incus storage show default >/dev/null 2>&1 || sudo incus admin init --minimal; }`
+
 var Containerd = require.Requirement{
 	Name: "containerd", DocsURL: "https://github.com/containerd/containerd/blob/main/docs/getting-started.md",
 	Why:      "c/container and c/gvisor run workloads through this node's containerd and its runc v2 shim (containerd-shim-runc-v2, part of the package).",

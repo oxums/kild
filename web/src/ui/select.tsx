@@ -145,7 +145,7 @@ export function Select<T extends string>({
                   {rich ? (
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className={cn("flex items-center gap-1.5", it.disabled && it.description && "opacity-45")}>
-                        <Base.ItemText className="min-w-0 truncate">{it.label}</Base.ItemText>
+                        <Base.ItemText className="min-w-0 truncate" title={it.label}>{it.label}</Base.ItemText>
                         <Badge it={it} />
                         {it.extra && (
                           <span {...keep} className="ml-auto shrink-0 text-2xs opacity-0 transition-opacity duration-150 group-data-highlighted:opacity-100">

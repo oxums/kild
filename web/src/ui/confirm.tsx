@@ -14,6 +14,7 @@ import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "./button";
 import { Dialog } from "./dialog";
 import { Input } from "./input";
+import { Truncated } from "./tooltip";
 import "./ui.css";
 
 export interface ConfirmOptions {
@@ -104,8 +105,8 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
               {label}
             </HoldButton>
           ) : (
-            <Button ref={confirmRef} variant={p.danger ? "danger" : "primary"} disabled={!matches} onClick={submit}>
-              {label}
+            <Button ref={confirmRef} variant={p.danger ? "danger" : "primary"} disabled={!matches} onClick={submit} className="max-w-full [&>span]:min-w-0">
+              <Truncated>{label}</Truncated>
             </Button>
           )}
         </>
@@ -119,7 +120,7 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
           }}
           className="flex flex-col gap-3"
         >
-          {p.body && <div className="text-pretty text-fg-muted">{settingNode(p.body)}</div>}
+          {p.body && <div className="text-pretty whitespace-pre-line text-fg-muted">{settingNode(p.body)}</div>}
           {typed && <TypedName name={p.typeToConfirm!} value={text} onChange={setText} shake={shake} ref={inputRef} />}
         </form>
       )}

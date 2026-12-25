@@ -37,7 +37,7 @@ export function AddSheet({ open, view, onClose }: { open: boolean; view?: PeerVi
       open={open}
       onOpenChange={(o) => !o && onClose()}
       title={v ? `Sign in to ${v.peer.name}` : "Add an instance"}
-      description={v ? (again ? "This replaces the access you have there now." : "You see there what your own account may see. Nobody else gets your access.") : "Another Kild of yours. This one then shows how it is doing, and can watch and update it."}
+      description={v ? (again ? "This replaces the access you have there now." : "You see there what your own account may see. Nobody else gets your access.") : "Another Kild of yours: see how it is doing, watch it and update it."}
     >
       <Step k={v ? "sign-in" : "address"}>
         {v ? <SignIn key={`${key}-${v.peer.id}`} v={v} live={open} onClose={onClose} onAnother={mine ? () => setAdded(undefined) : undefined} /> : <Address key={String(key)} onAdded={(x) => setAdded({ key, v: x })} />}
@@ -170,7 +170,7 @@ function SignIn({ v, live, onClose, onAnother }: { v: PeerView; live: boolean; o
         <li>
           Check that it shows <span className="font-mono text-fg">{l?.code ?? "the same code"}</span>, and choose what this page may do there.
         </li>
-        <li>Allow it, and come back here.</li>
+        <li>Choose Approve there, and come back here.</li>
       </ol>
       <div className="flex items-center gap-3">
         <a

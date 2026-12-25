@@ -316,7 +316,8 @@ func (s *Service) RemoveProbe(ctx context.Context, id, probeID string) (*Peer, e
 
 // trim cuts a plan down to what this server is willing to do for another instance, and says how
 // much it left out. The plan is that instance's word: it may be hostile. So: no fallback posts, no
-// check that sends data of its choosing, no DNS check through this server's own resolver, bounded
+// check that sends data of its choosing, no DNS check (the hosts file and
+// the search domain of this machine would answer, or go out to a resolver of its choosing), bounded
 // work. New ids do not run sooner: the plan is not asked for more often than a check may run.
 func (s *Service) trim(plan *probe.Plan) int {
 	n := len(plan.Checks)
@@ -325,7 +326,7 @@ func (s *Service) trim(plan *probe.Plan) int {
 	kept := []probe.Check{}
 	for _, c := range plan.Checks {
 		sp := &c.Spec
-		if len(kept) >= most || c.MonitorID == "" || len(c.MonitorID) > 64 || sp.Type == checks.DNS && sp.Resolver == "" || sp.Send != "" ||
+		if len(kept) >= most || c.MonitorID == "" || len(c.MonitorID) > 64 || sp.Type == checks.DNS || sp.Send != "" ||
 			sp.Method != "" && sp.Method != http.MethodGet && sp.Method != http.MethodHead || checks.Normalize(sp) != nil {
 			continue
 		}
@@ -348,7 +349,14 @@ func (s *Service) options() checks.Options {
 	if s.Checks != nil {
 		o = s.Checks()
 	}
+	own, err := net.InterfaceAddrs()
+	if err != nil {
+		s.log.Warn("reading this machine's addresses", "err", err)
+	}
 	o.Refuse = func(ip net.IP) error {
+		if err != nil || slices.ContainsFunc(own, func(a net.Addr) bool { n, ok := a.(*net.IPNet); return ok && n.IP.Equal(ip) }) && !s.Loopback {
+			return errNotPublic // its own public address, where the firewall does not look
+		}
 		a, ok := netip.AddrFromSlice(ip)
 		if ok && s.Loopback && a.Unmap().IsLoopback() {
 			return nil
@@ -422,15 +430,16 @@ func (s *Service) runProbe(ctx context.Context, id, key string, pr Probe) {
 				wait, err = r.Step(ctx)
 				var no *probe.RevokedError
 				if errors.As(err, &no) && ctx.Err() == nil {
-					_, _ = s.change(ctx, id, func(p *Peer) error {
+					if _, err := s.change(ctx, id, func(p *Peer) error {
 						for i := range p.Probes {
 							if p.Probes[i].ID == pr.ID && p.Probes[i].Token == pr.Token {
 								p.Probes[i].Problem = "It stopped: " + clean(no.Detail, 300)
 							}
 						}
 						return nil
-					})
-					return
+					}); err == nil { // else it is refused again, and written down then
+						return
+					}
 				}
 			}
 		}

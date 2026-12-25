@@ -236,6 +236,7 @@ func (s *Service) collect(ctx context.Context, l *linking, p *Peer, userID, orig
 }
 
 func (s *Service) keep(ctx context.Context, p *Peer, userID, origin string, g *grant) error {
+	ctx = context.WithoutCancel(ctx) // it exists over there now: kept here, or given back
 	if g.AccessToken == "" || len(g.AccessToken) > 512 || !reToken.MatchString(g.TokenID) {
 		return notKild(p.URL, "a token this Kild does not understand", nil)
 	}
@@ -246,15 +247,16 @@ func (s *Service) keep(ctx context.Context, p *Peer, userID, origin string, g *g
 		}
 	}
 	defer s.lock(a.id())()
-	old, err := s.access(ctx, p.ID, userID)
-	if err != nil {
-		return err
-	}
 	sealed, err := s.seal(ctx, a.ad(), g.AccessToken)
 	if err != nil {
 		return err
 	}
 	a.Secret = sealed
+	old, err := s.access(ctx, p.ID, userID)
+	if err != nil {
+		s.giveBack(ctx, p, []*access{a})
+		return err
+	}
 	if err := s.store(ctx, p, a); err != nil {
 		return err
 	}
@@ -375,6 +377,7 @@ func (s *Service) renew(ctx context.Context, p *Peer, a *access, secret string) 
 	if _, err := s.is(ctx, p.URL, p.InstanceID); err != nil {
 		return "", err
 	}
+	ctx = context.WithoutCancel(ctx) // from here on it may exist over there: never lose it to a closed tab
 	var got struct {
 		Token struct {
 			ID        string    `json:"id"`
@@ -393,7 +396,6 @@ func (s *Service) renew(ctx context.Context, p *Peer, a *access, secret string) 
 		return "", err
 	}
 	a.Secret, a.TokenID, a.ExpiresAt, a.GotAt = sealed, got.Token.ID, got.Token.ExpiresAt, s.Now().UTC()
-	ctx = context.WithoutCancel(ctx) // it exists over there now: never lose it to a closed tab
 	return got.Secret, s.store(ctx, p, a)
 }
 

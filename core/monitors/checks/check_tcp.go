@@ -19,7 +19,7 @@ func runTCP(ctx context.Context, s Spec, o Options, timeout time.Duration) Resul
 	start := time.Now()
 	conn, err := o.dialer(timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connecting to %s failed after %s: %v", addr, round(time.Since(start)), err)}
+		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connecting to %s failed after %s: %s", addr, round(time.Since(start)), o.why(err))}
 	}
 	defer func() { _ = conn.Close() }()
 	if dl, ok := ctx.Deadline(); ok {
@@ -28,7 +28,7 @@ func runTCP(ctx context.Context, s Spec, o Options, timeout time.Duration) Resul
 	connected := time.Since(start)
 	if s.Send != "" {
 		if _, err := conn.Write([]byte(Unescape(s.Send))); err != nil {
-			return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connected to %s, but sending failed: %v", addr, err)}
+			return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connected to %s, but sending failed: %s", addr, o.why(err))}
 		}
 	}
 	if s.Expect == "" {

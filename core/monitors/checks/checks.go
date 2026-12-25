@@ -281,6 +281,18 @@ func (o Options) dialer(timeout time.Duration) dialer {
 	}}}
 }
 
+// why is err in words for the result. For another instance it names no address of this machine:
+// Go puts both ends of a connection into its errors.
+func (o Options) why(err error) string {
+	if o.Refuse == nil {
+		return err.Error()
+	}
+	for op := (*net.OpError)(nil); errors.As(err, &op); {
+		err = op.Err
+	}
+	return err.Error()
+}
+
 func (o Options) hint() string {
 	if o.LocalHint != "" {
 		return o.LocalHint

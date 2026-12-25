@@ -27,7 +27,7 @@ func runCert(ctx context.Context, s Spec, o Options, timeout time.Duration) Resu
 	defer cancel()
 	raw, err := o.dialer(timeout).DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connecting to %s failed: %v", addr, err)}
+		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("Connecting to %s failed: %s", addr, o.why(err))}
 	}
 	defer func() { _ = raw.Close() }()
 	if dl, ok := ctx.Deadline(); ok {
@@ -48,7 +48,7 @@ func runCert(ctx context.Context, s Spec, o Options, timeout time.Duration) Resu
 		case errors.As(err, &ne) && ne.Timeout(), errors.Is(err, context.DeadlineExceeded):
 			return Result{Value: -1, Reason: "timeout", Message: fmt.Sprintf("%s accepted the connection but no TLS handshake finished within %s. Check the port (443 for HTTPS).", addr, round(timeout))}
 		}
-		return Result{Value: -1, Reason: "not_tls", Message: fmt.Sprintf("The TLS handshake with %s failed: %v", addr, err)}
+		return Result{Value: -1, Reason: "not_tls", Message: fmt.Sprintf("The TLS handshake with %s failed: %s", addr, o.why(err))}
 	}
 	certs := conn.ConnectionState().PeerCertificates
 	if len(certs) == 0 {

@@ -358,6 +358,7 @@ func (s *Service) Remove(ctx context.Context, id string) (*Peer, []Left, error) 
 	if err := s.st.DeleteRecord(ctx, Kind, id); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return nil, nil, err
 	}
+	ctx = context.WithoutCancel(ctx) // half of the accesses given back is worse than a request that ran on
 	s.mu.Lock()
 	delete(s.seen, id)
 	s.mu.Unlock()

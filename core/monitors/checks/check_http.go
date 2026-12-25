@@ -85,7 +85,7 @@ func runHTTP(ctx context.Context, s Spec, o Options, timeout time.Duration) Resu
 	res, err := httpClient(timeout, o).Do(req)
 	elapsed := time.Since(start)
 	if err != nil {
-		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("%s %s failed after %s: %v", method, s.URL, round(elapsed), err)}
+		return Result{Value: -1, Reason: dialReason(err), Message: fmt.Sprintf("%s %s failed after %s: %s", method, s.URL, round(elapsed), o.why(err))}
 	}
 	defer func() { _ = res.Body.Close() }()
 	ranges, _ := ParseStatus(firstNonEmpty(s.ExpectStatus, "200-399"))

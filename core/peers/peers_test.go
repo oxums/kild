@@ -498,10 +498,11 @@ func TestHostileProbePlan(t *testing.T) {
 		{MonitorID: "post", Spec: checks.Spec{Type: checks.HTTP, URL: "https://shop.example", Method: "POST"}},
 		{MonitorID: "send", Spec: checks.Spec{Type: checks.TCP, Host: "shop.example", Port: 25, Send: "MAIL FROM"}},
 		{MonitorID: "dns", Spec: checks.Spec{Type: checks.DNS, Host: "shop.example"}},
+		{MonitorID: "dns2", Spec: checks.Spec{Type: checks.DNS, Host: "nas", Resolver: "93.184.215.14"}}, // the hosts file answers first
 		{MonitorID: "bad", Spec: checks.Spec{Type: "exec"}},
 		{MonitorID: "a", IntervalSeconds: 0, Spec: ok}, {MonitorID: "b", IntervalSeconds: 1, Spec: ok}, {MonitorID: "c", Spec: ok}}}
 	plan.Checks = append(plan.Checks, probe.Check{MonitorID: strings.Repeat("x", 1<<16), Spec: ok})
-	if n := w.trim(plan); n != 6 || len(plan.Checks) != 2 || plan.Fallback != nil || plan.PollSeconds < 30 { // no sooner than a check may run, or new ids would
+	if n := w.trim(plan); n != 7 || len(plan.Checks) != 2 || plan.Fallback != nil || plan.PollSeconds < 30 { // no sooner than a check may run, or new ids would
 		t.Fatalf("%d left out, %+v", n, plan)
 	}
 	for _, c := range plan.Checks {
@@ -517,6 +518,15 @@ func TestHostileProbePlan(t *testing.T) {
 	}
 	if err := o.Refuse(net.ParseIP("93.184.215.14")); err != nil {
 		t.Error(err)
+	}
+	own, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range own { // a public one among them is on the inside of the firewall
+		if n, ok := a.(*net.IPNet); ok && o.Refuse(n.IP) == nil {
+			t.Errorf("a check of another instance may reach this machine at %s", n.IP)
+		}
 	}
 	// And in earnest: a check on a server of this machine.
 	hit := false
@@ -542,15 +552,16 @@ func TestHostileProbePlan(t *testing.T) {
 	}
 }
 
-// TestPeerProbeRuns: the checks of a peer run from here with the plan cut down, stop when the
-// probe is refused over there, and new ids in every plan neither pile up nor run sooner.
+// TestPeerProbeRuns: the checks of a peer run from here with the plan cut down, are not asked for
+// again before a check may run, and stop when the probe is refused over there.
 func TestPeerProbeRuns(t *testing.T) {
 	w, o := newWorld(t), newOther(t)
 	p := w.add(t, o)
 	shop := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 	defer shop.Close()
-	results, refused := make(chan probe.Results, 10), atomic.Bool{}
+	results, refused, plans := make(chan probe.Results, 10), atomic.Bool{}, atomic.Int32{}
 	o.on("GET "+probe.PathChecks, func(rw http.ResponseWriter, _ *http.Request) {
+		plans.Add(1)
 		if refused.Load() {
 			rw.WriteHeader(http.StatusUnauthorized)
 			_, _ = io.WriteString(rw, `{"code":"unauthenticated","title":"The probe was deleted"}`)
@@ -579,6 +590,9 @@ func TestPeerProbeRuns(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("no result")
+	}
+	if n := plans.Load(); n > 2 { // once when it was added, once by the runner
+		t.Errorf("the plan was asked for %d times at once", n)
 	}
 	// A new token for the same probe replaces the runner; refused, it says so and is not started again.
 	refused.Store(true)
@@ -620,17 +634,28 @@ func TestRemoveWhileRenewing(t *testing.T) {
 	const fresh = "tok_00000000000000000000000009"
 	var back atomic.Bool
 	o.on("DELETE /v1/me/tokens/"+fresh, func(http.ResponseWriter, *http.Request) { back.Store(true) })
+	removed := make(chan error, 1)
 	o.on("POST /v1/me/tokens/"+tokA+"/rotate", func(rw http.ResponseWriter, r *http.Request) {
-		_ = w.st.DeleteRecord(r.Context(), Kind, p.ID) // the moment Remove is at
+		go func() {
+			_, _, err := w.Remove(t.Context(), p.ID)
+			removed <- err
+		}()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) { // until the peer is gone; Remove then waits for this renewal
+			if _, err := w.Get(t.Context(), p.ID); err != nil {
+				break
+			}
+		}
 		_, _ = fmt.Fprintf(rw, `{"token":{"id":%q,"expiresAt":%q},"secret":"kild_pat_new"}`, fresh, w.now.Add(90*24*time.Hour).Format(time.RFC3339))
 	})
 	w.now = w.now.Add(80 * 24 * time.Hour)
 	_, err := w.Token(t.Context(), p.ID, "usr_1")
 	wantCode(t, err, "not_found")
+	if err := <-removed; err != nil {
+		t.Error(err)
+	}
 	if !back.Load() {
 		t.Error("the new access lives on over there")
 	}
-	w.sweep(t.Context())
 	if l, _ := w.st.ListRecords(t.Context(), store.RecordFilter{Kind: KindToken}, store.Page{Limit: 10}); len(l.Items) != 0 {
 		t.Error("the token is still here")
 	}

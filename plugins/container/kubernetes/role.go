@@ -81,6 +81,7 @@ func (c Config) roleManifest(user string) string {
 	return strings.Join(append(docs, c.policyManifest(user)), "---\n")
 }
 
+// policyManifest keeps every expression in a folded block: ": " and " #" mean something else in plain YAML.
 func (c Config) policyManifest(user string) string {
 	return fmt.Sprintf(`apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
@@ -101,9 +102,11 @@ spec:
       resources: ["rolebindings"]
   matchConditions:
   - name: only-kild
-    expression: request.userInfo.username == %[1]q
+    expression: >-
+      request.userInfo.username == %[1]q
   validations:
-  - expression: (request.kind.kind == "Namespace" ? request.name : request.namespace).startsWith(%[2]q)
+  - expression: >-
+      (request.kind.kind == "Namespace" ? request.name : request.namespace).startsWith(%[2]q)
     message: Kild may only touch namespaces that start with %[3]s
   - expression: >-
       request.kind.kind != "Namespace" || (request.operation == "CREATE"

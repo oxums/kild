@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -25,11 +26,13 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/runtime/serializer"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 	discofake "k8s.io/client-go/discovery/fake"
 	dynfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ktest "k8s.io/client-go/testing"
 	"k8s.io/client-go/tools/remotecommand"
@@ -385,6 +388,32 @@ func TestK8sMissingRights(t *testing.T) { // pin 1
 	}
 	if err := w.applyErr(goodSpec()); connect.CodeOf(err) != connect.CodePermissionDenied || !strings.Contains(err.Error(), "Test connection") {
 		t.Errorf("Apply without rights: %v", err)
+	}
+}
+
+// What Test connection gives to paste must be YAML that a real API server takes: every document, no field too many.
+func TestRoleIsValid(t *testing.T) {
+	strict := serializer.NewCodecFactory(scheme.Scheme, serializer.EnableStrict).UniversalDeserializer()
+	for _, user := range []string{"system:serviceaccount:kild-system:kild", `oidc: #1 "a\b" 'c'`} {
+		var kinds []string
+		for i, doc := range strings.Split(Config{NamespacePrefix: "kild-"}.roleManifest(user), "---\n") {
+			o, kind, err := strict.Decode([]byte(doc), nil, nil)
+			if err != nil {
+				t.Fatalf("document %d: %v\n%s", i, err, doc)
+			}
+			kinds = append(kinds, kind.Kind)
+			if p, is := o.(*admissionv1.ValidatingAdmissionPolicy); is {
+				if got, want := p.Spec.MatchConditions[0].Expression, fmt.Sprintf("request.userInfo.username == %q", user); got != want {
+					t.Errorf("who the policy is for: %s, want %s", got, want)
+				}
+				if got := p.Spec.Validations[0].Expression; !strings.HasSuffix(got, `? request.name : request.namespace).startsWith("kild-")`) {
+					t.Errorf("the prefix: %s", got)
+				}
+			}
+		}
+		if want := []string{"ClusterRole", "ClusterRole", "ClusterRoleBinding", "ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding"}; !slices.Equal(kinds, want) {
+			t.Errorf("documents %v, want %v", kinds, want)
+		}
 	}
 }
 

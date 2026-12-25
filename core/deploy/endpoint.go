@@ -39,7 +39,7 @@ func (e *Engine) Endpoint(ctx context.Context, d *domain.Deployment) (*Endpoint,
 	if err != nil {
 		return nil, err
 	}
-	ip := addrs[workloadID(d.ID, 0)]
+	ip := addrs[replicaID(d, &snap, 0)]
 	if ip == "" {
 		return nil, fmt.Errorf("deployment %s is not attached to network %s (not running)", d.ID, nid)
 	}

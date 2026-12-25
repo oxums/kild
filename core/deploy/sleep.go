@@ -239,6 +239,9 @@ func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) er
 		return nil
 	}
 	snap := ReadSnapshot(d)
+	if isVM(&snap) {
+		return fmt.Errorf("%w: a virtual machine does not sleep, since a request could not wake it in time; stop it instead", store.ErrConflict)
+	}
 	if d, err = e.transition(ctx, d, domain.DeploySleeping, "", msg); err != nil {
 		return err
 	}

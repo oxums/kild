@@ -26,6 +26,7 @@
 package quota
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -214,7 +215,7 @@ type resConfig struct {
 
 func runs(k domain.ResourceKind) bool {
 	switch k {
-	case domain.KindService, domain.KindFunction, domain.KindDatabase, domain.KindCron, domain.KindSandbox:
+	case domain.KindService, domain.KindFunction, domain.KindDatabase, domain.KindCron, domain.KindSandbox, domain.KindVM:
 		return true
 	}
 	return false
@@ -245,6 +246,9 @@ func (c *Checker) ResourceUsage(s Scope, doc *domain.Document, r *domain.Resourc
 			mem = setUnsetMemory.Get(c.cfg, chain)
 		}
 		u[Services], u[Replicas], u[CPU], u[Memory] = 1, n, cpu*n, mem*n
+		if r.Kind == domain.KindVM { // its disk, like a volume's size
+			u[VolumeBytes] = cmp.Or(rc.Config.SizeBytes, 20<<30) // vmSchema's default
+		}
 	case r.Kind == domain.KindVolume:
 		u[Volumes] = 1
 		if r.VolumeGroup == "" || doc == nil || doc.VolumeGroups[r.VolumeGroup].MaxBytes == 0 {

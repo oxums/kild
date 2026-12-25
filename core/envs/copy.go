@@ -176,6 +176,8 @@ func Copy(src *domain.Document, o CopyOptions) (*domain.Document, []Note) {
 			notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteEmpty, Detail: r.Name + " starts empty: volume data is not copied."})
 		case domain.KindDatabase:
 			notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteEmpty, Detail: r.Name + " starts empty: database data is not copied (D16)."})
+		case domain.KindVM:
+			notes = append(notes, Note{ResourceID: id, Resource: r.Name, Kind: NoteEmpty, Detail: r.Name + " is made anew from its system: what is on the machine's disk is not copied (D368)."})
 		}
 		// 3. The spec: domains, branch, deploy-on-push.
 		sp, ok := specMap(r)

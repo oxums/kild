@@ -35,7 +35,10 @@ const KindStatic ResourceKind = "static"
 // KindKV is a key-value store (P3b, D207, D271): keys kept by a kv/* store, reached through the data API.
 const KindKV ResourceKind = "kv"
 
-var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron, KindStatic, KindQueue, KindKV}
+// KindVM is a virtual machine made from a system image, with a disk of its own (P4, D368).
+const KindVM ResourceKind = "vm"
+
+var ResourceKinds = []ResourceKind{KindService, KindFunction, KindDatabase, KindBucket, KindVolume, KindSandbox, KindCron, KindStatic, KindQueue, KindKV, KindVM}
 
 type IconKind string
 
@@ -317,6 +320,14 @@ func (d *Document) Validate() error {
 				bad("volume %s is attached twice", va.Volume)
 			}
 			attachedTo[va.Volume] = id
+		}
+		if r.Kind == KindVM { // a whole system, not a process Kild starts
+			if len(r.Variables) > 0 || len(r.SharedVariables) > 0 {
+				bad("a virtual machine takes no variables: nothing inside it would read them. Remove them, and write what it needs in its cloud-init or on its console")
+			}
+			if len(r.Volumes) > 0 {
+				bad("a virtual machine has a disk of its own and mounts no volumes. Detach them, and make its disk larger instead (Settings → Resources)")
+			}
 		}
 		if r.VolumeGroup != "" {
 			if r.Kind != KindVolume {

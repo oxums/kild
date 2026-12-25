@@ -185,7 +185,7 @@ func TestCrashLoopIsRead(t *testing.T) {
 	w := newWorld(t)
 	w.setSpec(`{"source":{"image":"alpine"},"config":{"replicas":2,"restartPolicy":"on-failure","restartMaxRetries":4}}`)
 	var applied atomic.Int32
-	w.spy.onApply = func(s *containerv1.WorkloadSpec) {
+	w.spy.onSpec = func(s *containerv1.WorkloadSpec) {
 		life := "50ms"
 		if applied.Add(1) <= 2 {
 			life = "2s" // long enough to go live on a busy machine

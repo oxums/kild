@@ -244,6 +244,9 @@ type Recv struct {
 func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, cols, rows uint32, env map[string]string, probe time.Duration) (
 	*connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse], <-chan Recv, string, error) {
 	var last error
+	if wl.VM() && tty { // its serial console, which everybody who opens it shares (D368)
+		shells = [][]string{nil}
+	}
 	for _, cmd := range shells {
 		// A missing shell shows as a start error or (crun, runc) as an exit with
 		// 126, 127 or 255, sometimes only seconds later: ask it first, without a TTY.
@@ -260,7 +263,7 @@ func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, c
 		stream := wl.Backend.Exec(ctx)
 		if err := stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
 			Handle: wl.Replica.Handle, Command: cmd, Tty: tty, Cols: cols, Rows: rows, Env: env}}}); err != nil {
-			return nil, nil, "", startProblem(cmd[0], sendErr(stream, err))
+			return nil, nil, "", startProblem(firstWord(cmd), sendErr(stream, err))
 		}
 		msgs := make(chan Recv, 64)
 		go func() {
@@ -273,11 +276,19 @@ func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, c
 				}
 			}
 		}()
-		return stream, msgs, cmd[0], nil
+		return stream, msgs, firstWord(cmd), nil
 	}
 	return nil, nil, "", problem(409, "no_shell", "No shell in this image",
 		fmt.Sprintf("None of %s exists in the container (%s). Add one to the image (e.g. `RUN apk add bash`), or set terminal.shells to a program it has.",
 			joinShells(shells), connectMsg(last)))
+}
+
+// firstWord is the program of a command; a machine's console has none.
+func firstWord(cmd []string) string {
+	if len(cmd) == 0 {
+		return "console"
+	}
+	return cmd[0]
 }
 
 var errShellMissing = errors.New("not in the image")

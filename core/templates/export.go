@@ -302,6 +302,7 @@ func unsupportedDetail(r *domain.Resource) string {
 		domain.KindCron:     "templates describe services and databases; a cron job is added on the canvas (Add › Cron job)",
 		domain.KindStatic:   "a static site's files are uploaded or built into Kild, and a template carries no files",
 		domain.KindQueue:    "templates don't describe queues yet; add one on the canvas (Add › Queue) after deploying",
+		domain.KindVM:       "templates don't describe virtual machines yet; add one on the canvas (Add › Virtual machine) after deploying",
 		domain.KindKV:       "templates don't describe key-value stores yet; add one on the canvas (Add › Key-value) after deploying",
 	}[r.Kind]
 	if what == "" {

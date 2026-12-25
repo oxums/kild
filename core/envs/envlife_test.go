@@ -181,6 +181,7 @@ func TestStartOrder(t *testing.T) {
 		"res_cache":  {Kind: domain.KindDatabase, Name: "cache"},
 		"res_vol":    {Kind: domain.KindVolume, Name: "data"},
 		"res_worker": {Kind: domain.KindService, Name: "worker"},
+		"res_box":    {Kind: domain.KindVM, Name: "box"}, // only a person stops a machine
 	})
 	got := StartOrder(d)
 	want := []string{"res_cache", "res_db", "res_api", "res_worker", "res_web"} // databases first, then by dependency depth, then name

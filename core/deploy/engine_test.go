@@ -381,10 +381,11 @@ type spy struct {
 	dead    map[string]bool          // workload id → stopped or deleted
 	handles map[string]string        // backend handle → workload id
 	broken  []string
-	builds  []*builderv1.BuildRequest     // every Build call (build_test.go)
-	scopes  []*buildcachev1.Scope         // every cache Resolve call
-	onBuild func(*builderv1.BuildRequest) // called before each Build reaches the builder
-	onApply func(*containerv1.WorkloadSpec)
+	builds  []*builderv1.BuildRequest       // every Build call (build_test.go)
+	scopes  []*buildcachev1.Scope           // every cache Resolve call
+	onBuild func(*builderv1.BuildRequest)   // called before each Build reaches the builder
+	onSpec  func(*containerv1.WorkloadSpec) // called with each Apply's spec
+	onApply func() error                    // a refusal of the backend, before each Apply reaches it
 }
 
 func (s *spy) Container(id string) (containerv1connect.ContainerServiceClient, error) {
@@ -458,8 +459,16 @@ type spyContainer struct {
 }
 
 func (c *spyContainer) Apply(ctx context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
-	if c.s.onApply != nil {
-		c.s.onApply(req.Msg.Spec)
+	if c.s.onSpec != nil {
+		c.s.onSpec(req.Msg.Spec)
+	}
+	c.s.mu.Lock()
+	refuse := c.s.onApply
+	c.s.mu.Unlock()
+	if refuse != nil {
+		if err := refuse(); err != nil {
+			return nil, err
+		}
 	}
 	res, err := c.ContainerServiceClient.Apply(ctx, req)
 	if err == nil {

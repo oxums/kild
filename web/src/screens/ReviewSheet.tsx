@@ -14,6 +14,9 @@ import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { api } from "@/api/api";
 import { qk, useChangeset, useEnvironmentView } from "@/api/queries";
 import type { EnvironmentView, Impact, JsonSchema, StagedChange } from "@/api/types";
+import { PlatformWarning } from "@/images/PlatformNote";
+import { useEnvironmentImages } from "@/images/platforms";
+import { Reveal } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { impactBadge, maxImpact } from "@/lib/impact";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -50,6 +53,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
   const suggested = suggestMessage(changes);
   const impact = changeset?.impact ?? maxImpact(changes.map((c) => c.impact ?? "deploy"));
   const nameOf = (id: string) => view?.resources.find((x) => x.id === id)?.name;
+  const cannotRun = useEnvironmentImages(envId, open).data?.warnings ?? [];
 
   // Start fetching the diff renderer as the sheet opens, so it's usually there before the rows are.
   useEffect(() => {
@@ -202,6 +206,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
           {[...groups].map(([rid, list]) => {
             const r = view?.resources.find((x) => x.id === rid);
             const name = r?.name ?? list[0]!.resourceName;
+            const warning = cannotRun.find((w) => w.resourceId === rid)?.message;
             return (
               <section key={rid} className="flex flex-col gap-1.5">
                 <h3 className="flex items-center gap-2 text-[13px] font-medium text-fg">
@@ -209,6 +214,9 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
                   {name}
                   <span className="text-2xs text-fg-subtle tabular">{list.length}</span>
                 </h3>
+                <Reveal show={!!warning}>
+                  <PlatformWarning message={warning ?? ""} />
+                </Reveal>
                 <ul className="flex flex-col gap-1">
                   <AnimatePresence initial={false}>
                     {list.map((c) => (

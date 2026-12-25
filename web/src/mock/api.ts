@@ -147,6 +147,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (hostname !== undefined) Object.assign(after, { hostname, internalHost: hostname ? `${hostname}.internal` : "" });
       if (patch.name !== undefined) after.name = patch.name;
       if (patch.icon !== undefined) after.icon = patch.icon;
+      if (patch.source !== undefined) after.source = patch.source ?? undefined;
       if (volumes) after.volumes = volumes;
       if (files) setMounts(after, files);
       if (patch.config) after.config = { ...after.config, ...patch.config };
@@ -161,6 +162,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       if (patch.name !== undefined) up("name", head.name, patch.name, `Rename “${head.name}” to “${patch.name}”`);
       if (hostname !== undefined) up("hostname", head.hostname, hostname, hostname ? `Change hostname to ${hostname}` : `Derive the hostname of ${name} from its name`);
       if (patch.icon !== undefined) up("icon", head.icon, patch.icon, `Change the icon of ${name}`);
+      if (patch.source !== undefined) up("source", head.source, patch.source ?? undefined, patch.source?.image ? `Switch ${name} to ${patch.source.image}` : `Change the source of ${name}`);
       if (patch.dependsOn !== undefined) up("dependsOn", head.dependsOn ?? [], patch.dependsOn, `Change what ${name} starts after`);
       for (const [k, v] of Object.entries(patch.bindings ?? {}))
         up(`bindings.${k}`, head.bindings?.[k], v || undefined, v ? `Run on container backend ${v}` : "Container backend back to the default");

@@ -20,6 +20,16 @@ export interface Check {
   fix?: string;
   /** The exact shell command that fixes it, nothing else; copy buttons copy only this. */
   command?: string;
+  /** host.parts: every part of Kild on a processor they are not all built for. */
+  parts?: Part[];
+}
+
+/** One line of "What works on this machine" (core/doctor/parts.go). */
+export interface Part {
+  title: string;
+  works: boolean;
+  /** Works: what to know. Does not: why, and what to use instead. */
+  detail?: string;
 }
 
 export interface HostInfo {
@@ -91,7 +101,7 @@ export function impactOf(c: Check): { disables: string; instead: string } | unde
     case "host.os":
       return { disables: "Every real runtime: containers, the bridge network and the Caddy ingress", instead: "The fake components, for trying the dashboard. Install on Linux for real apps." };
     case "host.arch":
-      return { disables: "Prebuilt helpers (BuildKit, Caddy) on this architecture", instead: "An x86-64 or arm64 host" };
+      return { disables: "The parts listed under What works on this machine", instead: "An x86-64 or arm64 host for production" };
     case "host.cgroup":
       return { disables: "Per-service CPU and memory limits, and live metrics", instead: "Boot with cgroup v2; services still run, unlimited and unmeasured" };
     case "host.kvm":

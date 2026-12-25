@@ -37,6 +37,7 @@ function card(t: TemplateView): HubEntry {
     volumes: t.services.filter((s) => s.kind === "volume").length || undefined,
     inputs: t.inputs.length || undefined,
     required: t.inputs.filter((i) => i.required).length || undefined,
+    unavailable: t.unavailable,
   };
 }
 
@@ -109,7 +110,7 @@ export function mockTemplateHub(): TemplateHubApi {
 
   return {
     hub: async (w) => {
-      const bundled = (await gallery.list()).map(card);
+      const bundled = (await gallery.list()).map(card).sort((a, b) => Number(!!a.unavailable) - Number(!!b.unavailable)); // sorted by the server
       const own = [...store.entries()].filter(([id]) => !w || id === w).flatMap(([, m]) => [...m.values()].map(strip));
       return [...bundled, ...own];
     },

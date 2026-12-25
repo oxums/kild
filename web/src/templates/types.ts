@@ -109,6 +109,8 @@ export interface TemplateView {
   inputs: TemplateInput[];
   services: TemplateService[];
   source?: string;
+  /** Why it cannot run on the machines there are: an image without a build for them. */
+  unavailable?: string;
 }
 
 export interface PlanMount {

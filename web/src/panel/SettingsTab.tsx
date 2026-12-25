@@ -47,6 +47,8 @@ import { toast } from "@/ui/toast";
 import { GroupNote, Held } from "@/data/ha/PartBanner";
 import { HELD_CONFIG, SET_BY_GROUP, isPart } from "@/data/ha/parts";
 import { ImageSection } from "@/data/ImageSection";
+import { PlatformNote } from "@/images/PlatformNote";
+import { useEnvironmentImages, withArchitectures } from "@/images/platforms";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
 import { BackendPicker } from "./BackendPicker";
@@ -123,9 +125,10 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
   const runner = useRunners(fn).data?.find((r) => r.id === fnView?.runner);
   const isolate = fn && (runner?.tier || fnView?.spec.tier) === "isolate";
   const invokePath = fnView?.invokePath ?? `/v1/functions/${resource.id}/invoke/`;
+  const architectures = useEnvironmentImages(envId, !!resource.configSchema?.properties?.architecture).data?.architectures;
   const schema = useMemo(
-    () => resource.configSchema && (fn ? withoutServiceSource(resource.configSchema) : withSourceSwitch(resource.configSchema, draft.sourceKind as SourceKind)),
-    [resource.configSchema, draft.sourceKind, fn],
+    () => resource.configSchema && withArchitectures(fn ? withoutServiceSource(resource.configSchema) : withSourceSwitch(resource.configSchema, draft.sourceKind as SourceKind), architectures),
+    [resource.configSchema, draft.sourceKind, fn, architectures],
   );
   const errors = hasSchema ? validateAll(resource.configSchema!, draft) : {};
   const hostDirty = host !== savedHost;
@@ -306,7 +309,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           }}
           slots={{
             ...(noProcess ? {} : { Networking: { meta: NETWORKING, node: network, summary: netSummary } }),
-            ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : {}),
+            ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : resource.kind === "service" ? { Source: { node: <PlatformNote envId={envId} image={draft.repo ? "" : String(draft.image ?? "")} architecture={String(draft.architecture ?? "")} />, end: true } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: resource.ha ? <Held value={src?.image ?? ""} what="the image">{SET_BY_GROUP}. To upgrade Postgres, go back to a single one first.</Held> : <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
             ...(runsOnBackend && !part ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
             ...(schema?.properties?.builder ? { Build: { node: <CiSetupCard builder={draft.builder} value={draft} />, end: true } } : {}),

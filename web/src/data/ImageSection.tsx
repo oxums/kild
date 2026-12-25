@@ -21,6 +21,7 @@ import { qk } from "@/api/queries";
 import type { Resource } from "@/api/types";
 import { canvasHandle } from "@/canvas/handle";
 import { Reveal } from "@/forms/widgets/common";
+import { PlatformNote } from "@/images/PlatformNote";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton, copyText } from "@/panel/CopyButton";
@@ -196,6 +197,7 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
       </Field>
       {/* Always two lines tall, so the switch and buttons below never move while typing. */}
       <p className="-mt-1 min-h-8 text-2xs text-pretty text-fg-subtle">{upgradeFirst ? "A newer major version can't read the current data files as they are: upgrade the data, or start empty." : changed && valid ? riskText[risk] : "Pick one above, or type any image of the same engine. Keep the tag's major version to keep the data."}</p>
+      <PlatformNote envId={envId} image={valid ? image.trim() : ""} architecture="" />
       <Reveal show={upgradeFirst}>
         <UpgradeOffer s={up.data} to={pgMajor(image)} onStart={() => showUpgrade(target, image.trim())} />
       </Reveal>

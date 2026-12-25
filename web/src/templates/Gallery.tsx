@@ -3,7 +3,7 @@
 // creates); the picker's plan card below shows the server's live preview and
 // notes. Gallery search filters locally (the list is small), so it is instant.
 import { AnimatePresence, motion, type Transition } from "motion/react";
-import { ArrowUpRight, Cable, ChevronRight, Copy, Database, Globe, HardDrive, LayoutTemplate } from "lucide-react";
+import { ArrowUpRight, Cable, ChevronRight, Copy, Cpu, Database, Globe, HardDrive, LayoutTemplate } from "lucide-react";
 import { useContextMenu } from "@/ui/context-menu";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Draft } from "@/canvas/add/plan";
@@ -19,6 +19,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Slider } from "@/ui/slider";
 import { SpinnerScan } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
+import { PlatformWarning } from "@/images/PlatformNote";
 import { cn } from "@/lib/cn";
 import { holds } from "./cond";
 import { categoryOrder, csv, effectiveValues, filterGallery, fullRows, inputType, inputVisible, segmentedInput, serviceCount, templateDomains, templateIcon, validateInputs, wideInput, type FetchedOptions } from "./logic";
@@ -60,7 +61,7 @@ function Gallery({ set, switchTo }: Props) {
   const [cat, setCat] = useState("");
   const all = q.data ?? [];
   const cats = categoryOrder(all, order);
-  const shown = filterGallery(all, search, cat).sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.title.localeCompare(b.title));
+  const shown = filterGallery(all, search, cat).sort((a, b) => Number(!!a.unavailable) - Number(!!b.unavailable) || (a.order ?? 0) - (b.order ?? 0) || a.title.localeCompare(b.title));
   const pick = (t: TemplateView) => set({ template: t.id, values: {}, name: "" });
   return (
     <motion.div {...pageMotion(reduce, -1)} transition={spring} className="flex flex-col gap-2.5">
@@ -132,6 +133,7 @@ function Card({ t, onPick }: { t: TemplateView; onPick(): void }) {
       whileHover={reduce ? undefined : { y: -2, scale: 1.012 }}
       whileTap={{ scale: 0.975 }}
       transition={spring}
+      title={t.unavailable?.replaceAll("`", "")}
       className="group flex h-[98px] cursor-default flex-col gap-1 rounded-md bg-tint/[0.025] p-2.5 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,box-shadow] duration-150 ease-out hover:bg-surface-2 hover:shadow-[0_0_0_1px_var(--color-line-strong),0_6px_18px_-8px_#0008] k-ring"
     >
       <span className="flex items-center gap-2">
@@ -143,13 +145,23 @@ function Card({ t, onPick }: { t: TemplateView; onPick(): void }) {
         {t.description}
       </span>
       <span className="mt-auto flex h-4 shrink-0 gap-1 overflow-hidden">
-        {(t.tags ?? []).slice(0, 3).map((tag) => (
+        {t.unavailable && <CannotRunHere />}
+        {(t.tags ?? []).slice(0, t.unavailable ? 1 : 3).map((tag) => (
           <span key={tag} className="rounded-full bg-tint/[0.05] px-1.5 text-[10px] leading-4 text-fg-subtle">
             {tag}
           </span>
         ))}
       </span>
     </motion.button>
+  );
+}
+
+/** The mark of a template whose images have no build for the machines there are; its page says which. */
+export function CannotRunHere() {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-warning/15 px-1.5 text-[10px] leading-4 text-warning">
+      <Cpu size={10} aria-hidden /> Cannot run here
+    </span>
   );
 }
 
@@ -201,6 +213,7 @@ function TemplateDetail({ t, draft, set }: Props & { t: TemplateView }) {
           <p className="text-xs text-pretty text-fg-muted">{t.description}</p>
         </div>
       </div>
+      {t.unavailable && <PlatformWarning message={t.unavailable} />}
       <motion.div layout="position" transition={spring} className="flex flex-wrap items-center gap-1.5 text-2xs text-fg-subtle" aria-label="What it creates">
         <span>Creates</span>
         <AnimatePresence initial={false} mode="popLayout">

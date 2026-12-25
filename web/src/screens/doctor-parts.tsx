@@ -12,7 +12,7 @@
 // reachable (Base UI Popover openOnHover), and grow from the chip
 // (transform-origin at the trigger: Emil Kowalski, "origin-aware popovers").
 import { Popover } from "@base-ui/react/popover";
-import { Check as CheckIcon, CircleCheck, CircleDashed, CircleX, Copy, Hash, RotateCw, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Check as CheckIcon, CircleCheck, CircleDashed, CircleX, ClipboardList, Copy, Hash, RotateCw, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -23,7 +23,7 @@ import { getSetting, useSetting } from "@/settings/store";
 import type { MenuEntry } from "@/ui/menu-types";
 import { useContextMenu } from "@/ui/context-menu";
 import { toast } from "@/ui/toast";
-import { chipLabel, impactOf, statusWord, type Check, type CheckStatus } from "./doctor-logic";
+import { chipLabel, impactOf, statusWord, type Check, type CheckStatus, type Part } from "./doctor-logic";
 
 export const toneText: Record<CheckStatus, string> = { ok: "text-live", warn: "text-warning", fail: "text-danger", skip: "text-fg-subtle" };
 const toneChip: Record<CheckStatus, string> = {
@@ -123,6 +123,27 @@ export function FixLine({ fix, command, className }: { fix?: string; command?: s
   );
 }
 
+/** "What works on this machine": every part with a tick, or why not and what to use instead. What is missing comes first. */
+export function PartList({ parts, className }: { parts: readonly Part[]; className?: string }) {
+  return (
+    <ul aria-label="What works on this machine" className={cn("flex flex-col gap-1.5", className)}>
+      {parts.toSorted((a, b) => Number(a.works) - Number(b.works)).map((p) => (
+        <li key={p.title} className="flex items-start gap-2 text-xs">
+          {p.works ? <CircleCheck size={13} className="mt-px shrink-0 text-live" aria-label="Works" /> : <CircleX size={13} className="mt-px shrink-0 text-fg-subtle" aria-label="Not on this machine" />}
+          <span className="min-w-0 text-pretty">
+            <span className={p.works ? "text-fg" : "text-fg-muted"}>{p.title}</span>
+            {p.detail && (
+              <span className="block text-fg-subtle">
+                <SettingText text={p.detail} />
+              </span>
+            )}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Everything known about a check: what was found, why it matters, what it turns off, how to fix it. */
 export function CheckDetail({ check }: { check: Check }) {
   const impact = impactOf(check);
@@ -147,6 +168,7 @@ export function CheckDetail({ check }: { check: Check }) {
           <dd className="text-fg">{impact.instead}</dd>
         </dl>
       )}
+      {check.parts && <PartList parts={check.parts} className="max-h-72 overflow-y-auto overscroll-contain" />}
       <FixLine fix={check.fix} command={check.command} />
     </div>
   );
@@ -157,6 +179,7 @@ export function checkMenu(c: Check, rerun?: () => void): MenuEntry[] {
   return [
     { kind: "item", label: "Copy command", icon: Copy, disabled: !c.command && (c.fix ? "This fix isn't a command" : "Nothing to fix"), onSelect: () => void copy(c.command ?? "", "the command") },
     { kind: "item", label: "Copy value", disabled: !c.value && "No value", onSelect: () => void copy(c.value ?? "", "the value") },
+    ...(c.parts ? [{ kind: "item" as const, label: "Copy the list", icon: ClipboardList, onSelect: () => void copy(c.parts!.map((p) => `${p.works ? "[x]" : "[ ]"} ${p.title}${p.detail ? `: ${p.detail}` : ""}`).join("\n"), "the list") }] : []),
     { kind: "item", label: "Copy check id", icon: Hash, onSelect: () => void copy(c.id, "the check id") },
     { kind: "separator" },
     { kind: "item", label: "Run again", icon: RotateCw, disabled: !rerun && "Not available here", onSelect: () => rerun?.() },

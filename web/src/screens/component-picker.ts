@@ -45,7 +45,7 @@ export function pickerRow(item: ComponentCatalogItem, instances: ComponentInstan
     installed: mine.length,
     isDefault: mine.some((i) => i.isDefault),
     needsSetup: p?.needsSetup ? p.reason || "Needs credentials or an endpoint first: fill in its settings." : undefined,
-    unavailable: p && !p.available ? p.reason || "This host can't run it." : undefined,
+    unavailable: item.unavailable || (p && !p.available ? p.reason || "This host can't run it." : undefined),
   };
 }
 

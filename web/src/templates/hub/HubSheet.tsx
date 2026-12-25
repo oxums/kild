@@ -10,6 +10,7 @@ import { useState } from "react";
 import { useProjects } from "@/api/queries";
 import { useAppContext } from "@/app/context";
 import { NodeIcon } from "@/canvas/NodeIcon";
+import { PlatformWarning } from "@/images/PlatformNote";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
@@ -146,6 +147,12 @@ function Details({ e, onSource }: { e: HubEntry; onSource(): void }) {
             <Wrench aria-hidden size={12} className="mt-0.5 shrink-0 text-warning" />
             {e.broken.fix}
           </span>
+        </motion.div>
+      )}
+
+      {e.unavailable && (
+        <motion.div {...item(1)}>
+          <PlatformWarning message={e.unavailable} />
         </motion.div>
       )}
 

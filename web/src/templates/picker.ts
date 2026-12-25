@@ -24,8 +24,8 @@ export interface ServerPlan {
   stage(): Promise<string[]>;
 }
 
-/** Quick-add templates, in order. */
-export const quickAdds = (list: TemplateView[] | undefined) => (list ?? []).filter((t) => t.quickAdd).sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+/** Quick-add templates, in order; what cannot run on this server's machines last. */
+export const quickAdds = (list: TemplateView[] | undefined) => (list ?? []).filter((t) => t.quickAdd).sort((a, b) => Number(!!a.unavailable) - Number(!!b.unavailable) || (a.order ?? 0) - (b.order ?? 0));
 
 /** Can this resource take a connection variable? */
 const isClient = (kind?: string) => !!kind && kind !== "database" && kind !== "volume" && kind !== "bucket";

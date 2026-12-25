@@ -38,6 +38,8 @@ async function call(path: string, init?: RequestInit): Promise<Response> {
 }
 
 export async function runDoctor(groups: CheckGroup[], domain?: string, signal?: AbortSignal): Promise<Report> {
+  const demo = bootMode() === "mock" ? (await import("@/mock/images")).boardReport(groups) : null;
+  if (demo) return demo;
   const q = new URLSearchParams({ group: groups.join(",") });
   if (domain) q.set("domain", domain);
   const r = (await (await call(`/v1/admin/doctor?${q}`, { signal })).json()) as Report;

@@ -24,6 +24,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { SearchInput } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { templateHubApi } from "../api";
+import { CannotRunHere } from "../Gallery";
 import { csv, templateIcon } from "../logic";
 import { categoryLabel, facets, filterHits, gridMove, hubSearch, hubSummary, indexHub, searchHub, tagsOf, toggleTag, type HubFilter, type HubHit, type HubSearch } from "./logic";
 import { cardMenu, hk, workspaceOf } from "./ops";
@@ -287,7 +288,8 @@ const Card = memo(function Card({ h, index, tab, onFocus, onOpen, onSource }: { 
         onClick={() => onOpen(e)}
         whileTap={reduce ? undefined : { scale: 0.985 }}
         transition={spring}
-        aria-label={`${e.title}${e.private ? `, ${e.workspaceName ?? "workspace"} template` : ""}${e.broken ? ", broken" : ""}`}
+        aria-label={`${e.title}${e.private ? `, ${e.workspaceName ?? "workspace"} template` : ""}${e.broken ? ", broken" : e.unavailable ? ", cannot run here" : ""}`}
+        title={e.unavailable?.replaceAll("`", "")}
         className="k-ring flex h-full w-full cursor-default flex-col gap-1.5 rounded-lg p-3 text-left"
       >
         <span className="flex items-center gap-2.5 pr-7">
@@ -308,7 +310,7 @@ const Card = memo(function Card({ h, index, tab, onFocus, onOpen, onSource }: { 
         )}
         <span className="mt-auto flex h-5 min-w-0 items-center gap-1.5 overflow-hidden text-2xs text-fg-subtle">
           <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 leading-5">{categoryLabel(e.category)}</span>
-          <span className="shrink-0 tabular">{hubSummary(e)}</span>
+          {e.unavailable ? <CannotRunHere /> : <span className="shrink-0 tabular">{hubSummary(e)}</span>}
           {e.private && (
             <span className="ml-auto flex min-w-0 items-center gap-1 rounded-full bg-accent/10 px-1.5 leading-5 text-accent" title={`Saved in ${e.workspaceName ?? "a workspace"}${e.createdByName ? ` by ${e.createdByName}` : ""}`}>
               <Lock aria-hidden size={10} className="shrink-0" />

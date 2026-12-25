@@ -50,6 +50,8 @@ export interface HubEntry {
   size?: number;
   /** Listed, not deployable. */
   broken?: HubBroken;
+  /** Why it cannot run on the machines there are: an image without a build for them. */
+  unavailable?: string;
 }
 
 /** A workspace's own template; `source` only when one is read. */

@@ -7,6 +7,7 @@
 //
 // Try the failure paths: a Compose file with no services:, a required input
 // left empty (pgweb's Postgres service), or a .env line without "=".
+import { buildsOf, runsHere } from "./images";
 import { ApiError } from "@/api/api";
 import type { Changeset, Icon, ID, Resource } from "@/api/types";
 import { parseCompose, splitImage } from "@/canvas/detect";
@@ -319,12 +320,16 @@ function view(t: Tpl): TemplateView {
     const options = optionsOf(i);
     return { ...i, options, default: options?.length && !options.includes(i.default ?? "") ? options[0] : i.default };
   });
+  const defaults = Object.fromEntries(inputs.map((i) => [i.name, i.default ?? ""]));
   const services = t.services.flatMap((s) => {
     const a = s.adopt ? byId.get(s.adopt)?.services[0] : undefined;
-    return [{ key: s.key, name: a?.name ?? s.name, kind: a?.kind ?? s.kind, icon: a?.icon ?? s.icon, image: s.image, ...(s.when && { when: s.when }), ...(s.domains && { domains: s.domains }) }];
+    return [{ key: s.key, name: a?.name ?? s.name, kind: a?.kind ?? s.kind, icon: a?.icon ?? s.icon, image: s.image && interp(s.image, defaults), ...(s.when && { when: s.when }), ...(s.domains && { domains: s.domains }) }];
   });
   const vols = t.services.flatMap((s) => adopted(s).mounts ?? []).map((m) => ({ key: `volume:${m.volume}`, name: m.volume, kind: "volume" as const }));
-  return clone({ version: 1, ...t.view, inputs, services: [...services, ...vols] });
+  const lacks = services.map((s) => (s.image && !s.when ? buildsOf(s.image) : undefined)).findIndex((has) => has && !runsHere(has));
+  const image = lacks < 0 ? "" : services[lacks]!.image!;
+  const unavailable = image ? `Cannot run on the machines there are: \`${image}\` has no riscv64 build. It needs a node with x86-64 or ARM64.` : undefined;
+  return clone({ version: 1, ...t.view, inputs, services: [...services, ...vols], ...(unavailable && { unavailable }) });
 }
 
 // ---------------------------------------------------------------- render

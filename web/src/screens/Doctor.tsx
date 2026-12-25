@@ -35,7 +35,7 @@ import { Spinner } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { doctorBundle, downloadText, publicUrlQuery, runDoctor } from "./doctor-api";
 import { domainOfUrl, isProblem, parseDomain, statusWord, summary, worst, type Check, type CheckGroup } from "./doctor-logic";
-import { AllGood, checkMenu, FixLine, StatusGlyph, toneText, useDebounced } from "./doctor-parts";
+import { AllGood, checkMenu, FixLine, PartList, StatusGlyph, toneText, useDebounced } from "./doctor-parts";
 import { problemOf } from "./fields";
 import { SettingText } from "@/settings/SettingLink";
 import { Truncated } from "@/ui/tooltip";
@@ -296,7 +296,7 @@ function Row({ check: c, index, rerun }: { check: Check; index: number; rerun():
   const spring = useSpring("gentle");
   const reduce = useReduce();
   const menu = useContextMenu(() => checkMenu(c, rerun));
-  const open = c.status !== "ok" && (c.detail || c.fix || c.command);
+  const open = c.parts || (c.status !== "ok" && (c.detail || c.fix || c.command));
   return (
     <motion.li
       layout={reduce ? false : "position"}
@@ -320,6 +320,7 @@ function Row({ check: c, index, rerun }: { check: Check; index: number; rerun():
               <SettingText text={c.detail} />
             </p>
           )}
+          {c.parts && <PartList parts={c.parts} className="py-1" />}
           <FixLine fix={c.fix} command={c.command} />
         </div>
       ) : c.detail && c.status === "ok" ? (

@@ -372,6 +372,7 @@ export function createHttpApi(base = ""): KildApi {
                 schema: (e.info.instanceSchema ?? {}) as JsonSchema,
                 defaults: (e.info.defaults ?? {}) as Record<string, unknown>,
                 requirements: e.requirements,
+                unavailable: e.unavailable,
               },
             ]
           : [],

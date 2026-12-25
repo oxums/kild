@@ -611,6 +611,8 @@ export interface ComponentCatalogItem {
   defaults: Record<string, unknown>;
   /** What it needs on the host it would run on, checked there, with install commands (D114). */
   requirements?: import("@/components/requirements").RequirementReport;
+  /** Why it cannot run on this server's processor, and what to use instead. */
+  unavailable?: string;
 }
 
 /** What happened to one component setup or "Add missing" asked for. */

@@ -6,6 +6,8 @@ import type { EnvironmentView } from "@/api/types";
 import type { Draft } from "@/canvas/add/plan";
 import { NodeIcon } from "@/canvas/NodeIcon";
 import { whole } from "@/data/ha/parts";
+import { Reveal } from "@/forms/widgets/common";
+import { PlatformWarning } from "@/images/PlatformNote";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { errorText } from "@/panel/ops";
@@ -37,11 +39,12 @@ export function QuickAddForm({ envId, view, draft, set }: { envId: string; view?
               return (
                 <label
                   key={x.id}
-                  title={x.description}
+                  title={x.unavailable?.replaceAll("`", "") ?? x.description}
                   className={cn(
                     "relative flex h-[74px] cursor-default flex-col items-center justify-center gap-1.5 rounded-md px-1 text-xs select-none has-focus-visible:ring-2 has-focus-visible:ring-accent/70",
                     "transition-[background-color,scale,color] duration-150 ease-out active:scale-[0.96]",
                     on ? "text-fg" : "text-fg-muted hover:bg-surface-2",
+                    x.unavailable && !on && "opacity-55",
                   )}
                 >
                   <input type="radio" name="k-add-engine" className="sr-only" checked={on} data-back={on ? "" : undefined} onChange={() => set({ engine: x.id, version: "" })} />
@@ -54,6 +57,9 @@ export function QuickAddForm({ envId, view, draft, set }: { envId: string; view?
               );
             })}
       </fieldset>
+      <Reveal show={!!t?.unavailable}>
+        <PlatformWarning message={t?.unavailable ?? ""} className="pt-3" />
+      </Reveal>
       {q.error && <p className="mt-2 text-xs text-pretty text-danger">{errorText(q.error)}</p>}
       <div className="mt-3 grid grid-cols-2 gap-3">
         <Field label={vi?.title || "Version"} hint={vi?.setting ? "The list is a setting: Settings › Add" : undefined}>

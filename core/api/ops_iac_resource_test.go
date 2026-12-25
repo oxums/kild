@@ -473,6 +473,19 @@ func TestRenameKey(t *testing.T) {
 	o.fails(404, "", "GET", o.at("db"), nil)
 }
 
+// Nor does a new key take the private name that a connection string answers at.
+func TestKeyOfConnectionString(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	owner := h.setupOwner()
+	o := oneEnv{owner, owner.project("names").Environment.ID}
+	o.put("cache", iacMap{"resource": iacMap{"kind": "kv"}})
+	o.patch("cache", iacMap{"resource": iacMap{"spec": iacMap{"config": iacMap{"compat": iacMap{"enabled": true}}}}})
+	o.put("web", webRes(nil))
+	o.fails(409, "hostname_taken", "PUT", o.at("kv-cache"), webRes(nil))
+	o.fails(409, "hostname_taken", "PATCH", o.at("web"), iacMap{"key": "kv-cache"})
+}
+
 // Edge case 15: a change that is there already makes no revision, and a repeated request is one request.
 func TestRepeatedPut(t *testing.T) {
 	o, _ := oneHarness(t)

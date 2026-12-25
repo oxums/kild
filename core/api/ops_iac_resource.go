@@ -123,7 +123,7 @@ func (s *Server) registerIaCResources() {
 	const same = "Checks, permissions, approvals and revisions are those of staged changes. " +
 		"Changes to different resources never conflict: when the environment moved meanwhile, the change is made again on its newest revision (iac.resource.retries). Drafts are left alone. " +
 		"On an environment that needs approval, a change by someone who may not approve is asked for and answers 409 approval_required; repeating it does not ask again. " +
-		"An Idempotency-Key makes repeating safe."
+		"An Idempotency-Key makes repeating safe. A key keeps its answer: to go on after an approval, send the change with a new one."
 	errs := []int{404, 409, 412, 422, 428}
 	type out struct{ Body *IaCOneResult }
 	run := func(ctx context.Context, c iacOne) (*out, error) {
@@ -559,7 +559,8 @@ type iacPlanned struct {
 	live    *domain.Document // the document it was worked out on, without what a high-availability group adds
 	id      string           // the resource's; empty for a shared variable
 	missing []iac.Missing
-	was     string // its key before, when that changes
+	was     string           // its key before, when that changes
+	unnamed *domain.Document // live as it was before that
 }
 
 // refresh works out again what changes.
@@ -611,7 +612,7 @@ func (s *Server) iacPlanOne(ctx context.Context, ops store.Ops, e *domain.Enviro
 			if lost := slices.DeleteFunc(before, func(k string) bool { return slices.Contains(after, k) }); len(lost) > 0 {
 				pl.Warnings = append(pl.Warnings, fmt.Sprintf("These variables name %s and will be empty: %s. Write %s there.", c.key, strings.Join(lost, ", "), c.rename))
 			}
-			pl.live, live, pl.was = doc, doc, c.key
+			pl.unnamed, pl.live, live, pl.was = live, doc, doc, c.key
 		}
 		c.key = c.rename // or it has that key already, and this is a repeat
 	}
@@ -901,7 +902,11 @@ func (s *Server) iacCheck(ctx context.Context, tx store.Tx, p *auth.Principal, e
 			}
 		}
 	}
-	if err := checkCompatNames(pl.live, pl.Document); err != nil {
+	before := pl.live
+	if pl.was != "" {
+		before = pl.unnamed
+	}
+	if err := checkCompatNames(before, pl.Document); err != nil {
 		return err
 	}
 	if len(rp.Volumes) > 0 {
@@ -1220,7 +1225,7 @@ func (w *iacWrite) ask(ctx context.Context, tx store.Tx, head *domain.Revision, 
 	}
 	held := func(asked string) error {
 		w.held = problem(http.StatusConflict, "approval_required", "Approval required",
-			fmt.Sprintf("“%s” is protected, so the change to %s was not made. %s %s can approve it: %s\nWhen it is approved, run this again: it goes on from there and does not ask twice.", e.Name, c.key, asked, who, s.iacEnvURL(ctx, e)))
+			fmt.Sprintf("“%s” is protected, so the change to %s was not made. %s %s can approve it under Change requests: %s\nWhen it is approved, run this again: it goes on from there and does not ask twice.", e.Name, c.key, asked, who, s.iacEnvURL(ctx, e)))
 		return nil
 	}
 	cs, err := tx.OpenChangeset(ctx, e.ID, author)

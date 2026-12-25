@@ -477,9 +477,20 @@ func TestApprovalStopsAndGoesOn(t *testing.T) {
 func TestTokens(t *testing.T) {
 	x := newTF(t, m{})
 	env := x.project("tokens")
-	x.apply("kild_token.ci", m{"type": "dep", "name": "ci", "environment": env, "expires_at": time.Now().Add(30 * time.Minute).UTC().Format(time.RFC3339)}, "create")
+	ci := m{"type": "dep", "name": "ci", "environment": env, "expires_at": time.Now().Add(30 * time.Minute).UTC().Format(time.RFC3339)}
+	x.apply("kild_token.ci", ci, "create")
 	if !strings.HasPrefix(str(x.get("kild_token.ci", "secret")), "kild_") {
 		t.Error("no secret")
+	}
+	// Somebody else's run cannot see it: it neither makes another one nor says that this one is gone.
+	base, _ := serverEnv(t)
+	y := newTF(t, m{"url": base, "token": os.Getenv("KILD_TF_TEST_EDITOR")})
+	y.states["kild_token.ci"] = x.states["kild_token.ci"]
+	if o := y.run("kild_token.ci", ci, false); o.action != "none" || o.err != "" || !y.warnedOf("belongs to somebody else") {
+		t.Errorf("%+v %v", o, y.warned)
+	}
+	if o := y.run("kild_token.ci", nil, true); o.err != "" || !y.warnedOf("was not revoked") {
+		t.Errorf("%+v %v", o, y.warned)
 	}
 	x.apply("kild_token.ci", nil, "delete")
 

@@ -812,6 +812,12 @@ type tokenRow struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
+// works: it has not run out, as far as the state says.
+func works(token map[string]any) bool {
+	at, err := time.Parse(time.RFC3339, str(token["expires_at"]))
+	return err != nil || time.Now().Before(at)
+}
+
 const tokenNeeds = " Making tokens needs a personal token with every scope in the provider, and a new one cannot live longer than that one."
 
 func tokenDef() *def {
@@ -852,18 +858,31 @@ func tokenDef() *def {
 				return err
 			}
 			for _, t := range l {
-				if t.ID == o.state["id"] && t.RevokedAt == "" && time.Now().Before(t.ExpiresAt) {
-					o.set["name"] = t.Name
-					return nil
+				if t.ID != o.state["id"] {
+					continue
 				}
+				if t.RevokedAt != "" || !time.Now().Before(t.ExpiresAt) {
+					return errGone // the next plan makes another
+				}
+				o.set["name"] = t.Name
+				return nil
 			}
-			return errGone // revoked or run out: the next plan makes another
+			if !works(o.state) {
+				return errGone
+			}
+			// Made anew for everybody who applies, the ones before would go on working unseen.
+			o.warn(fmt.Sprintf("The token %v belongs to somebody else", o.state["name"]), fmt.Sprintf("Kild shows a token only to its owner, and whoever owns KILD_TOKEN has no token %v. It is left as it is. Run this configuration with the KILD_TOKEN of one person everywhere, best of a user made for it. If that token is gone for good, make another: terraform apply -replace=kild_token.<its name>", o.state["id"]))
+			return nil
 		},
 		update: func(ctx context.Context, o *op) error {
 			return o.c.do(ctx, http.MethodPatch, "/v1/me/tokens/"+str(o.state["id"]), map[string]any{"name": o.plan["name"]}, nil)
 		},
 		remove: func(ctx context.Context, o *op) error {
-			return o.c.do(ctx, http.MethodDelete, "/v1/me/tokens/"+str(o.state["id"]), nil, nil)
+			err := o.c.do(ctx, http.MethodDelete, "/v1/me/tokens/"+str(o.state["id"]), nil, nil)
+			if isGone(err) && works(o.state) {
+				o.warn(fmt.Sprintf("The token %v was not revoked", o.state["name"]), fmt.Sprintf("Whoever owns KILD_TOKEN has no token %v that still works. If it is somebody else's, it works until %v. They can end it now: kild tokens revoke %v", o.state["id"], o.state["expires_at"], o.state["id"]))
+			}
+			return err
 		},
 		parse: func(context.Context, *client, string) (map[string]any, error) {
 			return nil, &apiError{Title: "A token cannot be imported", Detail: "Kild shows the secret of a token only once, when it is made. Make a new one with this resource and revoke the old one: kild tokens revoke <token>"}

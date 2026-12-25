@@ -1856,7 +1856,7 @@ check_host() {
 	check_userland
 	if [ "$ARCH" = riscv64 ]; then
 		warn host "riscv64 is experimental: built and tested under emulation, not on a real machine"
-		detail "Containers, Dockerfile builds and HTTPS work. gVisor, microVMs, Railpack builds and Deno functions have no riscv64 build and stay off. The whole list: kild doctor --group host"
+		detail "Containers, Dockerfile builds and HTTPS work. gVisor, microVMs, Railpack builds and Deno functions have no riscv64 build and stay off; in some releases logs, metrics and image scanning do too. The whole list: kild doctor --group host"
 	fi
 	if [ "$KNOWN_DISTRO" = 0 ]; then
 		warn host "Unknown distribution (${D_ID:-no /etc/os-release}): continuing, but package hints may be wrong"
@@ -3319,7 +3319,7 @@ node_needs() {
 		# ask: it adds gVisor's own repository, or puts its binary in /usr/local/bin.
 		need "gVisor (runsc) is not installed" "sandboxes use it unless they ask for another runtime" ask "$(runsc_cmd)" || _nn_ok=0
 	fi
-	[ "$_nn_ok" = 1 ] && ok needs "containerd $DOT crun or runc $DOT gVisor"
+	[ "$_nn_ok" = 1 ] && ok needs "containerd $DOT crun or runc$([ "$ARCH" = riscv64 ] || printf ' %s gVisor' "$DOT")"
 	return 0
 }
 

@@ -75,7 +75,7 @@ func platformError(m *helpers.Manager, c *Config) string {
 		return "o/victoria runs VictoriaLogs and VictoriaMetrics on Linux; this host is " + host + ". Use o/fake for development on this machine."
 	}
 	return "o/victoria cannot run on this server: there is no " + host + " build of " + strings.Join(missing, ", ") + ". " +
-		"Kild runs without it, and then keeps no logs, metrics and traces. If you have builds of your own, name them in helpers." + missing[0] + ".url, .version and .sha256."
+		"Kild runs without it, and then keeps no logs, metrics and traces. If you have builds of your own, name each in helpers." + strings.Join(missing, ".url, helpers.") + ".url, with the .version and .sha256 next to it."
 }
 
 // installer finds the programs, and downloads what is missing through

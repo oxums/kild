@@ -19,6 +19,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/doctor"
+	"github.com/lu2000luk/kild/core/helpers"
 )
 
 func init() {
@@ -87,6 +88,7 @@ func runDoctor(cmd *cobra.Command, dataDir, domain, bundle string, remote bool, 
 		}
 	}
 	cfg := config.NewResolver(nil, file)
+	helpers.SetDefault(helpers.New(helpers.Options{Config: cfg, DataDir: dataDir})) // programs named in instance.yaml count too
 	runLocal := func(text string) doctor.Report {
 		sp := stderr.spin("check", text)
 		defer sp.end(gNone, "")

@@ -48,9 +48,10 @@ var parts = []part{
 		why: "Railpack is published for x86-64 and arm64 only.", instead: "Add a Dockerfile to the repository, or build with GitHub Actions."},
 	{title: "Nixpacks builds", components: []string{"b/nixpacks"}, arch: most, program: require.Requirement{Binaries: []string{"nixpacks"}, Paths: []string{"~/.local/bin/nixpacks"}}, own: "binary",
 		why: "Nixpacks is published for x86-64 and arm64 only.", instead: "Add a Dockerfile to the repository."},
+	{title: "Static sites", know: "Upload the built files. To build a site from its repository, set its Build image to one with a build for this processor, such as alpine:3: Kild's default is a Node.js image, which has none."},
 	{title: "Logs, metrics and traces", components: []string{"o/victoria"}, helpers: []string{"victoria-logs", "victoria-metrics", "victoria-traces"}, own: "logsSha256",
 		why:     "VictoriaMetrics publishes no builds for this processor, and this version of Kild brings none of its own.",
-		instead: "Kild runs without them, and keeps nothing. Builds of your own can be named in helpers.victoria-logs.url and the settings next to it."},
+		instead: "Kild runs without them, and keeps nothing. Builds of your own can be named in helpers.victoria-logs.url, helpers.victoria-metrics.url and helpers.victoria-traces.url, with the version and sha256 next to each."},
 	{title: "Functions built into images", know: "Python, Go, Rust, PHP and Ruby. The official images of Node.js, Bun, Java and .NET have no build for this processor."},
 	{title: "Deno functions", components: []string{"f/deno"}, arch: most, program: require.Requirement{Binaries: []string{"deno"}, Paths: []string{"~/.deno/bin/deno"}}, own: "binary",
 		why: "Deno is published for x86-64 and arm64 only.", instead: "Write the function in Python, Go, Rust, PHP or Ruby."},
@@ -58,10 +59,15 @@ var parts = []part{
 		why: "workerd is published for x86-64 and arm64 only.", instead: "Write the function in Python, Go, Rust, PHP or Ruby."},
 	{title: "WebAssembly functions", components: []string{"f/wasm"}, helpers: []string{"f-wasm"}, program: require.Requirement{Binaries: []string{"f-wasm"}, Paths: []string{"~/.local/bin/f-wasm"}}, own: "binary",
 		why: "Kild's runner for them is not built for this processor: its sandbox has not been tested on one.", instead: "Write the function in Python, Go, Rust, PHP or Ruby."},
-	{title: "Ready-made sandboxes and coding agents", arch: []string{"amd64"},
-		why: "Kild's own images for them exist for x86-64 only.", instead: "Create the sandbox from an image that has a build for this processor, such as debian:trixie."},
+	{title: "Sandboxes and coding agents", arch: []string{"amd64"},
+		why:     "They run in gVisor, which does not exist for this processor, and Kild's own images for them exist for x86-64 only.",
+		instead: "Add an x86-64 node: new ones run there by themselves. Here they can run as ordinary containers, for code you trust: set sandbox.backend to agent:container, and sandbox.image to an image with a build, such as debian:trixie."},
+	{title: "Dev boxes", arch: most,
+		why: "Their image and their browser editor are published for x86-64 and arm64 only.", instead: "Create them on an x86-64 or arm64 node. Here they have a terminal and SSH, once sandbox.backend is agent:container and devbox.default_image names an image with git and curl for this processor, such as buildpack-deps:trixie."},
 	{title: "Highly available Postgres", arch: most,
 		why: "Kild's image for it exists for x86-64 and arm64 only.", instead: "Use a single Postgres with backups: its official image has a build."},
+	{title: "Connection pooling for Postgres", arch: most,
+		why: "The image of PgBouncer exists for x86-64 and arm64 only.", instead: "Connect to the database directly, and raise its Max connections when they run out."},
 	{title: "Image scanning", helpers: []string{"syft", "grype"},
 		why: "Grype is published for x86-64 and arm64 only.", instead: "Scan the image where it is built, for example in GitHub Actions."},
 	{title: "gVisor isolation", components: []string{"c/gvisor"}, arch: most,
@@ -112,6 +118,14 @@ func (h Host) Refuse(component string, settings map[string]any) string {
 		return ""
 	}
 	return why
+}
+
+// MissingOn is Missing for another machine, of which only the processor is known.
+func MissingOn(arch, component string) string {
+	if arch == "" { // it never said
+		return ""
+	}
+	return Host{parts: (&Probe{GOOS: "linux", GOARCH: arch}).Parts()}.Missing(component)
 }
 
 func (h Host) missing(component string) (why, own string) {

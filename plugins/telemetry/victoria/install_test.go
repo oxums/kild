@@ -207,7 +207,7 @@ func TestPlatformError(t *testing.T) {
 		t.Fatalf("arm64: %s", why)
 	}
 	why := platformError(m("mips64", nil), &Config{Traces: true})
-	for _, want := range []string{"linux/mips64", "victoria-logs, victoria-metrics, victoria-traces", "helpers.victoria-logs.url"} {
+	for _, want := range []string{"linux/mips64", "build of victoria-logs, victoria-metrics, victoria-traces", "helpers.victoria-logs.url, helpers.victoria-metrics.url, helpers.victoria-traces.url"} {
 		if !strings.Contains(why, want) {
 			t.Errorf("%q does not say %q", why, want)
 		}

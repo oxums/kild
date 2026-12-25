@@ -52,6 +52,11 @@ func TestParts(t *testing.T) {
 	if !strings.Contains(h.Missing("c/gvisor"), "Use c/container") {
 		t.Error(h.Missing("c/gvisor"))
 	}
+	for arch, missing := range map[string]bool{"amd64": false, "arm64": false, "riscv64": true, "": false} { // a node that never said is not judged
+		if (MissingOn(arch, "c/gvisor") != "") != missing || MissingOn(arch, "c/container") != "" {
+			t.Errorf("a node with %q: %q", arch, MissingOn(arch, "c/gvisor"))
+		}
+	}
 	// Pinning a build switches the part on by itself.
 	if why := riscvProbe("victoria-logs", "victoria-metrics", "victoria-traces").Host("").Missing("o/victoria"); why != "" {
 		t.Errorf("with builds: %s", why)

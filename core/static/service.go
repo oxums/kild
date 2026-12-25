@@ -175,7 +175,7 @@ func (s *Service) plan(r *domain.Resource) *deploy.FetchPlan {
 	return &deploy.FetchPlan{Repo: src.Repo, Branch: src.Branch, Builder: "dockerfile", RootDirectory: c.RootDirectory,
 		DockerfileInline: Dockerfile(c, SetBuildImage.Get(s.Config, config.Instance)), Dir: buildDir,
 		What: fmt.Sprintf("%s (%s, output %s)", at, steps, c.Output()),
-		Hint: ". Fix the build (its log is above), or change the site's Settings > Build (build command, output directory), then deploy again"}
+		Hint: ". Fix the build (its log is above), or change the site's Settings > Build (build image, build command, output directory), then deploy again"}
 }
 
 // fetched is deploy.StaticFetched: the build's output streamed into the

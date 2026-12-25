@@ -217,6 +217,40 @@ func TestExportNeverFollowsALink(t *testing.T) {
 	}
 }
 
+// The link that replaces a file may get the file's inode number.
+func TestReplacedUnderTheSameInode(t *testing.T) {
+	src := t.TempDir()
+	d, err := openFolder(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.close()
+	for range 1000 {
+		write(t, src, "file", "x")
+		was, err := d.root.Lstat("file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(os.Remove(filepath.Join(src, "file")), os.Symlink("/etc", filepath.Join(src, "file"))); err != nil {
+			t.Fatal(err)
+		}
+		now, err := d.root.Lstat("file")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if os.SameFile(was, now) {
+			if _, err := (&exporter{}).file(d, "file", was, &entry{path: "file"}); !gone(err) {
+				t.Errorf("a file that was replaced counts as unreadable: %v", err)
+			}
+			return
+		}
+		if err := os.Remove(filepath.Join(src, "file")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Skip("this file system does not use inode numbers again")
+}
+
 func TestOwnersAreShiftedBack(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("needs root to give files away")

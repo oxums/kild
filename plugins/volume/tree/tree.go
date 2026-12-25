@@ -256,8 +256,9 @@ var errGone = fmt.Errorf("changed while it was read: %w", fs.ErrNotExist)
 func gone(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // explain turns err into errGone when name is not what it was a moment ago.
+// A new file may get the inode number of the one deleted just before it, so the type counts too.
 func (d *folder) explain(name string, was fs.FileInfo, err error) error {
-	if now, statErr := d.root.Lstat(name); statErr != nil || !os.SameFile(was, now) {
+	if now, statErr := d.root.Lstat(name); statErr != nil || !os.SameFile(was, now) || was.Mode().Type() != now.Mode().Type() {
 		return errGone
 	}
 	return err

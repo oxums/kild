@@ -50,7 +50,7 @@ You choose this on the other instance when you sign in:
 |---|---|
 | **See its state** | Version, name, checks of the server, whether an update is out. Always on. |
 | **See names and alerts** | Projects, services and open alerts that **you** may see there. No logs, variables or data. |
-| **Install updates here** | Off until you tick it, and only for admins of that instance. |
+| **Install updates here** | Off until you tick it, whoever asks, and only for admins of that instance. |
 
 Everybody signs in for themselves. Two admins of the same page can see different things on the same instance, because each sees it with their own account there.
 
@@ -99,7 +99,7 @@ Let two instances watch each other. One alone cannot tell you that it is down.
 
 </Steps>
 
-This server runs checks for others with care: at most `peers.probe.max_checks` per project, not more often than `peers.probe.min_interval`, none that send data, and none into your own network.
+This server runs checks for others with care: at most `peers.probe.max_checks` per project, not more often than `peers.probe.min_interval`, none that send data, and none into your own network. The other instance learns the results, and nothing about names or addresses in your network.
 
 ## Update them one after the other
 
@@ -111,6 +111,8 @@ Keep the tab open while it runs. If you close it, the update that is running fin
 kild peers update frankfurt
 kild peers update --all
 ```
+
+`--all` leaves out the instances you are not signed in to or may not update, and says so. Both ask before they start; in a script add `--yes`.
 
 An instance is part of it when you ticked **Install updates here** and it can be [updated from its dashboard](/guides/updating/).
 
@@ -127,15 +129,17 @@ Adding an instance does not make either of them responsible for the other. If so
 | They have | They can | They cannot |
 |---|---|---|
 | The instance **you added** | Show you wrong names, alerts and versions, and open its own pages when you click them | Get your access to other instances, reach your network through your server, or run anything on yours |
-| The instance **whose page you use** | Do on the others what people ticked when they signed in there: see state, names and alerts, and **install updates** where that was ticked | Read logs, variables or data, change projects, make tokens, or install anything but a release signed by Kild |
+| The instance **whose page you use** | Do on the others what people ticked when they signed in there: see state, names and alerts, and **install updates** where that was ticked | Read logs, variables or data, change projects, get wider or other access, or install anything but the newest release that instance found itself |
 
-So tick **Install updates here** only for a page on a server you trust as much as this one, and use **Cut off** on the others when a server with an Instances page was taken over.
+So tick **Install updates here** only for a page on a server you trust as much as this one, and use **Cut off** on the others when a server with an Instances page was taken over. An access that was stolen can be renewed by the thief until you cut it off, and for `peers.token.max_age` (a year from the sign-in) at most.
+
+Releases are checked before they are installed. By default the signature is only checked when `cosign` is installed on that server: set `update.signature` to `require` there to insist on it.
 
 What Kild does for that:
 
 - Access given to an Instances page opens a short, fixed list of questions, whatever the account behind it may do.
 - Your server keeps your access encrypted. Your browser gets it when the page opens, keeps it in memory and never stores it.
-- Before every round the page asks who is there. A different instance at the same address gets nothing.
+- Before every round the page asks who is there. A different instance at the same address gets nothing. This protects you from mix-ups, not from somebody who took over the domain: they can repeat the old answer. If you lose a domain, remove its card first, then choose **Cut off** or revoke the token on the instance itself.
 - No redirect is followed, answers have a limit in size and time, and your server never asks its own or a cloud's internal addresses.
 - Only the exact address you signed in from may ask from a browser, and never with your cookies.
 
@@ -143,7 +147,7 @@ What Kild does for that:
 
 - You cannot edit projects of another instance from here. A click opens them there.
 - There is no single sign-in for all instances.
-- Tested with several servers in one test and with two pages in a browser test. Not tested by us: the question browsers ask about your local network, and certificates from your own authority.
+- Tested by us with several servers in one test, not yet with real browsers on two addresses. Also not tested: the question browsers ask about your local network, and certificates from your own authority.
 
 ## Settings
 
@@ -156,6 +160,7 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 | `peers.down_after` | 2 minutes | How long a watched instance is silent before you are told. |
 | `peers.poll.interval` | 30 seconds | How often the open page asks again. |
 | `peers.token.lifetime` | 90 days | How long your access lasts when you do not use it. It is renewed while you do. |
+| `peers.token.max_age` | 365 days | How long another Kild can keep renewing an access that somebody gave it here. |
 | `peers.update.health_timeout` | 10 minutes | How long one instance may take to come back during **Update all**. |
 
 ## Troubleshooting
@@ -209,11 +214,20 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 **This Kild does not know its own address**
 : The other instance has to know which page may ask it. Set it once: `kild config set server.http.public_url https://kild.example.com`
 
-**It was denied over there, so nothing changed.**
-: Somebody chose **Deny** on the other instance. Choose **Get a new code** if that was a mistake.
+**It was denied over there, so nothing changed.** · **It was denied over there, so nothing was shared. Start again if that was a mistake.**
+: Somebody chose **Deny** on the other instance. Choose **Get a new code**, or run `kild peers login <name>` again.
 
-**The code ran out before anybody allowed it over there.**
-: Codes only last a few minutes. Choose **Get a new code**.
+**The code ran out before anybody allowed it over there.** · **Nobody allowed it in time. Start again.** · **The code ran out, or it was used already. Start again.**
+: Codes only last a few minutes. Choose **Get a new code**, or run `kild peers login <name>` again.
+
+**This server forgot the sign-in, most likely because it restarted.** · **The sign-in ended before it was allowed**
+: A sign-in in progress does not survive a restart. Nothing was shared: get a new code.
+
+**Signed out over there** · **Signed out**
+: The other instance no longer takes your access: it ran out, somebody revoked it, or it reached `peers.token.max_age` there. Choose **Sign in again** on its card, or run `kild peers login <name>`.
+
+**The Kild at … can see this one**
+: Not an error: the message every person gets on the instance they signed in to. If that was not you, revoke the token it names at once.
 
 **The other instance refused**
 : The message has its reason. If it says that browser sign-in for the CLI is off, an admin there turns it on: `kild config set auth.cli.enabled true`
@@ -229,23 +243,59 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 **This browser may not ask it**
 : Your server reaches the instance and your browser does not. The card names one of these:
 
-  - *You signed in there from another address.* It answers only the address you signed in from. Choose **Sign in again**.
-  - *This page is https and that instance is not.* Browsers refuse to mix the two. Give that instance a certificate and add its `https://` address.
-  - *Your browser does not reach it.* Allow access to your local network when the browser asks, or join the VPN the instance is in.
+  - **You signed in there from …, and it answers browsers only from that address.** Choose **Sign in again**.
+  - **This page is https and that instance is not, and browsers refuse to mix the two.** Give that instance a certificate and add its `https://` address.
+  - **This server reaches it, but your browser does not:** allow access to your local network when the browser asks, or join the VPN the instance is in.
+
+**This browser gets no answer from it**
+: The instance is not reachable, takes longer than `peers.timeout`, or does not answer this page. Its card says which, after your server asked it too.
+
+**Its answer is not one this page understands**
+: The two run versions that are too far apart, or something else answers. Update the older of the two: `sudo kild update`
+
+**It is too old to list its alerts.**
+: Update it on its server: `sudo kild update`
+
+**It could not list its alerts just now.**
+: Your own instance had a problem listing its alerts. The page asks again by itself; if it stays, run `kild doctor` on its server.
+
+**Nothing is wrong on the ones that answered. Not known: …**
+: Not an all-clear for the instances it names. Look at their cards.
 
 **You did not allow seeing projects and alerts when you signed in there.**
 : Choose **Sign in again** and tick **See names and alerts**.
 
-**This access was given to another Kild's Instances page**
+**This access was given to another Kild's Instances page** · **Not for another Kild's Instances page**
 : A program used the token of an Instances page for something else. Create a token of its own: `kild tokens create`
+
+**No such instance**
+: Somebody removed it from the page. See what is there: `kild peers list`
 
 ### While updating
 
-**Stopped at …**
+**Stopped at …** · **… was not updated, so this stops here** · **It did not come back with … in time**
 : That instance did not come back with the new version. On its server: `sudo kild update status`. Then start **Update all** again: the ones that are done are skipped.
 
-**You did not allow updates when you signed in there.**
-: Choose **Sign in again** and tick **Install updates here**.
+**You signed out here, so this page stopped.**
+: Updates run with the access of the person who started them. The one that had begun goes on. Sign in and start **Update all** again.
+
+**You did not allow updates when you signed in there** · **… cannot be updated from here** · **… was left out**
+: Choose **Sign in again**, or run `kild peers login <name>`, and tick **Install updates here**.
+
+**This is not the version that is offered**
+: From another Kild's page only the newest release can be installed. For another version, on its server: `sudo kild update --version 0.5.0`
+
+**Another Kild answers there, so your access was not sent to it** · **Another Kild answers at …** · **it redirects, and your access would go along**
+: The address does not lead to the instance you added any more. Look at its card, and see **Another Kild answers there** or **It sends visitors elsewhere** above.
+
+**An update is running** · **It has to answer this page first** · **It runs the newest version it knows of**
+: Why **Update** is grey. Wait, or see the state of its card.
+
+**Only its admins may update it**
+: Your account there is not an admin. Ask one, or to be made one.
+
+**Which instance?** · **… is not on the Instances page**
+: `kild peers list` shows the names.
 
 **It cannot be updated from a dashboard.**
 : On its server: `sudo kild update`
@@ -255,8 +305,14 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 **This is not a probe token** · **That probe token does not work**
 : Tokens of probes begin with `kpr_` and are shown once. Add a new probe on the other instance and paste its token.
 
+**It stopped: …**
+: The other instance refused the probe's token: somebody deleted the probe there. Add a new one and paste its token, or stop it here.
+
+**it does not lead to a public address, and nothing else is reached for another Kild**
+: Shown on the other instance, in the result of a check. Checks of addresses in a private network have to run there.
+
 **Too many projects** · **Not running here**
-: This server runs the checks of at most 50 projects of one instance. Stop one first. If a check is not listed any more, somebody stopped it already.
+: This server runs the checks of at most `peers.probe.max_projects` projects of one instance. Stop one first. If a check is not listed any more, somebody stopped it already.
 
 ### After removing one
 

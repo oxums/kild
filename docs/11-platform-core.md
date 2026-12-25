@@ -245,4 +245,5 @@ Built in P3 (D100) for the instance and projects (workspace and user scopes are 
 | Platform feature flags | This file | P3 |
 | Extensible components: drop-in packages, native libraries, support tiers | [04](04-component-system.md) | P3 |
 | Database high availability | [08](08-data-and-storage.md) | P4 |
+| Several instances on one page | [36](36-p4b-build.md) | P4 |
 | Multi-region | [03](03-architecture.md), [06](06-networking.md) | P4 |

@@ -715,7 +715,7 @@ export default defineProject({ project: "shop", environments: ["production", "st
 - **Why three.** Patroni can keep a primary only while its store has a majority, so to survive the loss of a site the store has to span three; the third may hold nothing but a vote [patroni-multidc]. A primary that cannot reach the store goes read-only [patroni-faq], so etcd on two machines makes things worse than one. With two machines the guide's answer is a standby that a person promotes, which is the Promote button. A voter needs about 100 MB of memory.
 - **Regions.** When the nodes have regions, each member gets its region as Patroni's `site` (all members or none), so a failover stays in the region of the old primary if it can [patroni-multidc]. Needs a Patroni version with site-aware mode; pin it.
 - **Failsafe mode** is on: when only the store is down, the primary stays as long as it reaches every member [patroni-failsafe].
-- **Fencing.** With `/dev/watchdog` or `softdog` present on the node, Patroni uses it, which covers a primary that is frozen and wakes up later [patroni-watchdog]. The page says whether it is active.
+- **Fencing.** (As built: containers have no watchdog device, so there is no setting for one; the guide says what fences a lost primary, "What keeps a lost primary from writing".) With `/dev/watchdog` or `softdog` present on the node, Patroni uses it, which covers a primary that is frozen and wakes up later [patroni-watchdog]. The page says whether it is active.
 - **Data loss is a choice.** `maximum_lag_on_failover` bounds it for asynchronous replicas; synchronous mode loses nothing and can stop writes when the replica is gone [patroni-repl]. Default asynchronous with 1 MiB; the wizard asks in one sentence.
 - **Address.** `<name>.internal` points at a small proxy on every node that asks Patroni which member is primary, so `DATABASE_URL` does not change and a client's old connections are closed at a failover. `<name>-ro.internal` goes to replicas. The pooler sits behind it.
 - **Image.** The official image plus a pinned Patroni (Q7), same data folder and user, so an existing volume is taken over in place: the first member starts on the old volume, the others copy from it.
@@ -724,7 +724,7 @@ export default defineProject({ project: "shop", environments: ["production", "st
 
 **API and data.** `GET /v1/databases/{id}/ha`, `POST .../ha/convert|switchover|promote|revert`; events `database.failover`, `database.ha.degraded`. Records only.
 
-**Settings.** `pgha.ttl` 30 s; `pgha.loop_wait` 10 s; `pgha.max_lag_on_failover` 1 MiB; `pgha.synchronous` false; `pgha.failsafe` true; `pgha.watchdog` auto; `pgha.revert.window` 7 d; `pgha.replicas` 1; `pgha.voter.memory` 128 MiB.
+**Settings.** `pgha.ttl` 30 s; `pgha.loop_wait` 10 s; `pgha.max_lag_on_failover` 1 MiB; `pgha.synchronous` false; `pgha.failsafe` true; `pgha.revert.window` 7 d; `pgha.replicas` 1; `pgha.voter.memory` 128 MiB.
 
 **Edge cases.**
 1. The primary's machine loses power: a replica is primary within `ttl` plus a few seconds, and clients reconnect to the same name. Pins `TestFailoverOnNodeLoss`.

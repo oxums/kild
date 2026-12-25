@@ -98,13 +98,24 @@ Without waiting, a replica usually lacks a few milliseconds of writes. One that 
 
 With waiting, the primary goes on alone when no replica is there, and nothing fails over until one has caught up. If you prefer that writes stop instead, turn on `pgha.synchronous.strict`.
 
-**A primary that freezes and wakes up again** is a special case: its machine was paused, or its disk stood still for longer than `pgha.ttl`. Another member has taken over by then. For a moment, before the old one looks at the votes again, it could still take a write. When writes wait for a replica, such a write is never acknowledged. When they don't wait, it is lost. The page shows this behind the question mark next to **Votes**.
-
 A connection that breaks during a commit leaves your application without an answer. The write may be there or not, as with any Postgres. Look before you repeat it.
 
 <Aside type="caution" title="It is not a backup">
 A `DELETE` without a `WHERE` reaches every replica at once. Keep [backups and point-in-time recovery](/guides/point-in-time-recovery/) on. Both go on in a group.
 </Aside>
+
+## What keeps a lost primary from writing
+
+Two primaries that both take writes would be worse than none. This is what prevents it:
+
+1. **It gives up by itself.** A primary has to renew its vote every few seconds. When it can't reach the voters, it stops taking writes within `pgha.ttl`, and only after that may another member take over.
+2. **Nobody is sent to it.** The proxies ask each member whether it is the primary, with a certificate of the group. They end the connections to one that is not and send everybody to the new one. That holds for `db.internal`, not for programs that use a member's own name.
+3. **It does not come back as a primary.** Before a member that was away starts, Kild looks at its data. An old primary follows the new one, rewound or copied again.
+4. **A person confirms what no program can see.** With two machines nobody can tell a dead one from a broken line, so [Promote](#promote-by-hand) asks whether the other machine is really off.
+
+**What this does not cover: a primary that freezes and wakes up again**, because its machine was paused or its disk stood still for longer than `pgha.ttl`. Another member has taken over by then. For a moment, before the old one looks at the votes again, it could still take a write. When writes wait for a replica, such a write is never acknowledged. When they don't wait, it is lost. The page shows this behind the question mark next to **Votes**.
+
+Elsewhere a watchdog closes that gap: a device that restarts a machine whose primary went silent. Containers have none, so Kild has no setting for it. If a write must never be lost, let writes wait for a replica (`pgha.synchronous`), and don't suspend or snapshot the virtual machines of a group while they run.
 
 ## When a machine dies
 
@@ -347,7 +358,7 @@ If the log says `requested WAL segment … has already been removed`, the member
 
 **The parts don't trust each other** (`certificate is not yet valid`, `x509` in the voters' or members' logs). A machine's clock is more than a few minutes off. `kild nodes list` warns about it. On that machine: `sudo timedatectl set-ntp true`.
 
-**Nobody becomes the primary after a change of settings.** `pgha.watchdog` is `required`, and containers have no such device. Set it back: `kild config set pgha.watchdog auto`.
+**`No setting pgha.watchdog`** (in the API: `setting "pgha.watchdog": not found`). The setting is gone: `required` kept every member from becoming the primary, because containers have no such device. Take it out of your scripts; a value saved before is ignored. [What protects you instead](#what-keeps-a-lost-primary-from-writing).
 
 **The disk of the primary fills up.** It keeps its log for a member that is away, up to 10% of the volume, and at least 1 GiB. Bring that member back, or set the limit: `pgha.max_retained`.
 

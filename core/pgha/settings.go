@@ -37,8 +37,6 @@ var (
 		config.Desc("Stop writes without a replica", "For synchronous groups. On: while no replica is there, nothing is committed. Off: the primary goes on alone and nothing fails over until a replica has caught up."), scoped, config.IsAdvanced())
 	setFailsafe = config.NewBool("pgha.failsafe", true,
 		config.Desc("Keep the primary when only the voters are gone", "While no voter answers, the primary stays as long as it reaches every other member. Off: it stops taking writes."), scoped)
-	setWatchdog = config.NewEnum("pgha.watchdog", "auto", []string{"auto", "required", "off"},
-		config.Desc("Watchdog", "A device that restarts a machine whose primary froze. auto: used where the container has one. required: a member without one never becomes primary. Kild's containers have no such device today, so auto means none, and the page says so."), scoped, config.IsAdvanced())
 	setWindow = config.NewDuration("pgha.revert.window", 7*24*time.Hour,
 		config.Desc("Time to go back to a single Postgres", "How long after a conversion its way back is offered, and the backup taken before it is kept. 0: always."), config.UnitOf("ms"), config.Range(0, 3650*24*3_600_000), scoped)
 	setReplicas = config.NewInt("pgha.replicas", 1,
@@ -88,7 +86,7 @@ type Tuning struct {
 	TTL, Loop, Retry         time.Duration
 	MaxLag, Retained         int
 	Strict, Failsafe, Fresh  bool
-	Watchdog                 string
+	Watchdog                 string // always "auto"; it was a setting, and every group's fixed() was made with it
 	VoterImage, ProxyImage   string
 	VoterMemory, ProxyMemory int
 	Beat, Idle, Check        time.Duration
@@ -99,7 +97,7 @@ type Tuning struct {
 // tuning reads the settings once.
 func tuning(r *config.Resolver, c config.Chain) Tuning {
 	t := Tuning{TTL: setTTL.Get(r, c), Loop: setLoop.Get(r, c), Retry: setRetry.Get(r, c), MaxLag: setMaxLag.Get(r, c), Retained: setRetained.Get(r, c), Strict: setStrict.Get(r, c), Failsafe: setFailsafe.Get(r, c), Fresh: setFresh.Get(r, c),
-		Watchdog: setWatchdog.Get(r, c), VoterImage: setVoterImage.Get(r, config.Instance), ProxyImage: setProxyImage.Get(r, config.Instance), VoterMemory: setVoterMemory.Get(r, c), ProxyMemory: setProxyMemory.Get(r, c),
+		Watchdog: "auto", VoterImage: setVoterImage.Get(r, config.Instance), ProxyImage: setProxyImage.Get(r, config.Instance), VoterMemory: setVoterMemory.Get(r, c), ProxyMemory: setProxyMemory.Get(r, c),
 		Beat: setVoterBeat.Get(r, c), Idle: setProxyIdle.Get(r, c), Check: setProxyCheck.Get(r, c), Conns: setProxyConns.Get(r, c), StartTimeout: setStart.Get(r, c)}
 	t.TTL = max(t.TTL, t.Loop+2*t.Retry) // Patroni's own rule: with less, one missed round trip is a failover
 	return t

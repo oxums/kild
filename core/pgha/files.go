@@ -1,7 +1,6 @@
 package pgha
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -77,7 +76,7 @@ func patroni(g *Group, s *Shape, p Part, k *keys, t Tuning, dataDir string) ([]b
 			"create_replica_methods": []string{"basebackup"}, "basebackup": obj{"checkpoint": "fast"},
 			"remove_data_directory_on_rewind_failure": t.Fresh, "remove_data_directory_on_diverged_timelines": t.Fresh,
 		},
-		"watchdog": obj{"mode": map[string]string{"auto": "automatic", "required": "required", "off": "off"}[cmp.Or(t.Watchdog, "auto")]},
+		"watchdog": obj{"mode": "automatic"}, // used where a container has one. Never "required": Kild's have none, so nobody could lead
 	}
 	tags := obj{"clonefrom": p.ID != s.Seed}
 	if s.Level == Manual && p.ID != s.Seed {

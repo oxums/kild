@@ -584,6 +584,10 @@ func TestReplicaSlotBounded(t *testing.T) {
 	if seed.Bootstrap.DCS["check_timeline"] != false || d["check_timeline"] != true {
 		t.Fatal("the first start waits for a role that is made after it, or the check stays off")
 	}
+	// A pgha.watchdog saved before the setting went changes nothing (core/config ignores a key it does not know), and no group is told to arrange itself again.
+	if !strings.Contains(string(b), `"watchdog":{"mode":"automatic"}`) || tune.Watchdog != "auto" {
+		t.Fatalf("watchdog %q in %s", tune.Watchdog, b)
+	}
 	p := d["postgresql"].(obj)["parameters"].(obj)
 	if p["max_slot_wal_keep_size"] != "10240MB" || p["max_connections"] != "250" || p["wal_level"] != "replica" || p["wal_log_hints"] != "on" {
 		t.Fatalf("%v", p)

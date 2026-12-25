@@ -2,6 +2,8 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"net/http"
 	"slices"
@@ -34,6 +36,7 @@ type ChangeRequestView struct {
 	Approvers []*AuthorView        `json:"approvers,omitempty" doc:"Who approved so far, in order (deploy gates: several approvals)."`
 	CanDecide bool                 `json:"canDecide" doc:"You may approve or reject it (manage rights, and not its author)."`
 	Diff      *domain.DocumentDiff `json:"diff,omitempty" doc:"Open requests, single reads: what approving would change."`
+	Version   string               `json:"version,omitempty" doc:"With diff: send it when approving, so that only what you looked at is applied."`
 }
 
 func (s *Server) registerEnvsProtection() {
@@ -156,7 +159,8 @@ func (s *Server) registerEnvsProtection() {
 	type decideIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			ConfirmDestructive bool `json:"confirmDestructive,omitempty" doc:"Required when the changes delete resources."`
+			ConfirmDestructive bool   `json:"confirmDestructive,omitempty" doc:"Required when the changes delete resources."`
+			Version            string `json:"version,omitempty" maxLength:"64" doc:"The version of the request you looked at. Answers 409 request_changed when its changes are others by now: their author can go on editing, and Terraform adds one after another."`
 		}
 	}
 	type decideOut struct {
@@ -168,7 +172,7 @@ func (s *Server) registerEnvsProtection() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "approve-change-request", Method: http.MethodPost, Path: "/v1/change-requests/{id}/approve", Tags: tags,
 		Summary:     "Approve and apply a change request",
-		Description: "Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests."},
+		Description: "Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. Send the version of the request you looked at, so that nothing that was added since is applied with it."},
 		func(ctx context.Context, in *decideIn) (*decideOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -180,6 +184,15 @@ func (s *Server) registerEnvsProtection() {
 			}
 			if r.Deploy {
 				if _, _, err := s.Authz.Env(ctx, p, authz.Deploy, e.ID); err != nil {
+					return nil, s.fail(err)
+				}
+			}
+			if in.Body.Version != "" && r.Kind != envs.KindDeploy { // an approval that only counts is for what was looked at, too
+				cs, err := s.st.GetChangeset(ctx, r.ChangesetID)
+				if err == nil {
+					err = sameRequest(in.Body.Version, r, cs)
+				}
+				if err != nil {
 					return nil, s.fail(err)
 				}
 			}
@@ -203,7 +216,9 @@ func (s *Server) registerEnvsProtection() {
 			out := &decideOut{}
 			rev, deps, err := s.applyChangeset(ctx, p, e, func(tx store.Tx) (*domain.Changeset, error) {
 				var err error
-				cs, err = tx.GetChangeset(ctx, r.ChangesetID)
+				if cs, err = tx.GetChangeset(ctx, r.ChangesetID); err == nil {
+					err = sameRequest(in.Body.Version, r, cs)
+				}
 				return cs, err
 			}, r.Message, r.Deploy, in.Body.ConfirmDestructive, func(tx store.Tx, rev *domain.Revision) error {
 				now := time.Now().UTC()
@@ -285,6 +300,21 @@ func (s *Server) registerEnvsProtection() {
 			s.gates.Settled(ctx, r, e) // deploy approvals: its waiting deployments end now (ops_gates.go)
 			return nil, nil
 		})
+}
+
+// requestVersion is a fingerprint of what approving r would do.
+func requestVersion(r *envs.ChangeRequest, cs *domain.Changeset) string {
+	sum := sha256.Sum256(mustJSON([]any{cs.Patches, r.Deploy}))
+	return hex.EncodeToString(sum[:8])
+}
+
+// sameRequest refuses an approval of something else than what was looked at.
+func sameRequest(seen string, r *envs.ChangeRequest, cs *domain.Changeset) error {
+	if seen == "" || cs.State != domain.ChangesetDraft || seen == requestVersion(r, cs) {
+		return nil
+	}
+	return problem(http.StatusConflict, "request_changed", "The changes are others by now",
+		"More was added, or something was edited, after you opened this request. Nothing was approved. Look at its changes again, then approve it.")
 }
 
 // approvalGate refuses a direct change to an environment that requires
@@ -387,8 +417,10 @@ func (s *Server) requestViews(ctx context.Context, p *auth.Principal, e *domain.
 			v.Approvers = append(v.Approvers, av)
 		}
 		if withDiff && r.State == envs.RequestOpen {
-			if _, diff, err := s.st.DraftDocument(ctx, r.ChangesetID); err == nil {
-				v.Diff = &diff
+			if cs, err := s.st.GetChangeset(ctx, r.ChangesetID); err == nil { // before the diff: a change in between is refused, not missed
+				if _, diff, err := s.st.DraftDocument(ctx, r.ChangesetID); err == nil {
+					v.Diff, v.Version, v.Changes = &diff, requestVersion(r, cs), len(cs.Patches)
+				}
 			}
 		}
 		out = append(out, v)

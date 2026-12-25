@@ -3,6 +3,7 @@ package envs
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
@@ -46,7 +47,7 @@ type ChangeRequest struct {
 	AuthorID      string     `json:"authorId"`
 	State         string     `json:"state" enum:"open,approved,rejected,withdrawn,expired"`
 	Message       string     `json:"message,omitempty" doc:"What the change does, from its author."`
-	Changes       int        `json:"changes" doc:"Staged changes when it was requested or decided."`
+	Changes       int        `json:"changes" doc:"Staged changes when it was requested or decided; those of now where it is read with its diff."`
 	Deploy        bool       `json:"deploy" doc:"The author asked for changed resources to be deployed once approved."`
 	DecidedBy     string     `json:"decidedBy,omitempty"`
 	DecidedAt     *time.Time `json:"decidedAt,omitempty"`
@@ -73,10 +74,21 @@ func NeedsApproval(e *domain.Environment) bool {
 }
 
 // SaveRequest stores r inside tx and publishes it on the environment topic
-// ("change_request.updated"), so open review screens update live.
+// ("change_request.updated"), so open review screens update live. It answers
+// store.ErrConflict when somebody else saved the request after r was read: two
+// people decide at once, or Terraform adds to what one of them approves.
 func SaveRequest(ctx context.Context, tx store.Tx, r *ChangeRequest) error {
 	if r.ID == "" {
 		r.ID = domain.NewID("crq")
+	}
+	if !r.UpdatedAt.IsZero() {
+		was, err := GetRequest(ctx, tx, r.ID)
+		if err != nil {
+			return err
+		}
+		if !was.UpdatedAt.Equal(r.UpdatedAt) {
+			return fmt.Errorf("%w: this change request changed at the same moment, so nothing was done; look at it again", store.ErrConflict)
+		}
 	}
 	now := time.Now().UTC().Truncate(time.Millisecond)
 	if r.CreatedAt.IsZero() {

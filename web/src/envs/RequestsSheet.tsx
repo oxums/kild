@@ -155,6 +155,17 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
   const put = (x: ChangeRequest) => qc.setQueryData<ChangeRequest[]>(requestsKey(r.environmentId), (l) => l?.map((y) => (y.id === x.id ? { ...y, ...x } : y)));
 
   const approve = async () => {
+    // Its author can go on editing, so an approval is for what was looked at here, or else for what is there now.
+    let seen = detail.data;
+    if (!isDeploy && !seen) {
+      try {
+        seen = await envsApi.request(r.id);
+      } catch (e) {
+        toast({ title: "Couldn't approve", description: errorText(e), tone: "danger" });
+        return;
+      }
+    }
+    const changes = seen?.changes ?? r.changes;
     const ok = await confirm(
       isDeploy
         ? {
@@ -163,30 +174,32 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
             confirmLabel: "Approve deploy",
           }
         : {
-            title: `Approve ${r.author?.name ?? "this"}'s ${r.changes} ${r.changes === 1 ? "change" : "changes"}?`,
+            title: `Approve ${r.author?.name ?? "this"}'s ${changes} ${changes === 1 ? "change" : "changes"}?`,
             body: r.deploy ? "They apply as a new revision and what changed deploys now." : "They apply as a new revision. Nothing deploys until someone deploys it.",
             confirmLabel: r.deploy ? "Approve and deploy" : "Approve and apply",
           },
     );
     if (!ok) return;
-    try {
-      put(await envsApi.approve(r.id));
-      void qc.invalidateQueries({ queryKey: qk.env(r.environmentId) });
-      toast({ title: "Approved", tone: "success" });
-    } catch (e) {
-      if (e instanceof ApiError && e.code === "confirmation_required") {
-        const sure = await confirm({ title: "It deletes services", body: `${e.detail ?? ""} Their deployments stop and attached data is gone for good.`, confirmLabel: "Approve anyway", danger: true });
-        if (sure) {
-          try {
-            put(await envsApi.approve(r.id, true));
-          } catch (err) {
-            toast({ title: "Couldn't approve", description: errorText(err), tone: "danger" });
-          }
+    const send = async (sure: boolean): Promise<void> => {
+      try {
+        put(await envsApi.approve(r.id, seen?.version, sure));
+        void qc.invalidateQueries({ queryKey: qk.env(r.environmentId) });
+        toast({ title: "Approved", tone: "success" });
+      } catch (e) {
+        const p = e instanceof ApiError ? e : undefined;
+        if (p?.code === "confirmation_required" && !sure) {
+          if (await confirm({ title: "It deletes services", body: `${p.detail ?? ""} Their deployments stop and attached data is gone for good.`, confirmLabel: "Approve anyway", danger: true })) await send(true);
+          return;
         }
-        return;
+        if (p?.code === "request_changed") { // show what is there now
+          void qc.invalidateQueries({ queryKey: requestsKey(r.environmentId) });
+          void detail.refetch();
+          setExpanded(true);
+        }
+        toast({ title: "Couldn't approve", description: errorText(e), tone: "danger" });
       }
-      toast({ title: "Couldn't approve", description: errorText(e), tone: "danger" });
-    }
+    };
+    await send(false);
   };
   const reject = async () => {
     try {

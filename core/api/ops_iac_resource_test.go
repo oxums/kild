@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"slices"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/store"
 	cfake "github.com/lu2000luk/kild/plugins/container/fake"
 	vfake "github.com/lu2000luk/kild/plugins/volume/fake"
@@ -258,6 +260,39 @@ func TestOneResourceNeedsApproval(t *testing.T) {
 	// Whoever may approve needs no approval, as with a draft.
 	if r := o.patch("web", iacMap{"resource": iacMap{"spec": image("nginx:3")}}); r.Change != "changed" {
 		t.Errorf("owner: %+v", r)
+	}
+}
+
+// Terraform adds its changes to one request, one after another: approving
+// applies what was looked at, and of two decisions at once only one counts.
+func TestApprovalIsForWhatWasSeen(t *testing.T) {
+	o, p := oneHarness(t)
+	dev := o.editor(p)
+	o.protect()
+	dev.fails(409, "approval_required", "PUT", dev.at("web"), webRes(nil))
+	var l []struct{ ID string }
+	o.ok("GET", "/v1/environments/"+o.env+"/change-requests?state=open", nil, &l)
+	at := "/v1/change-requests/" + l[0].ID
+	var seen struct{ Version string }
+	o.ok("GET", at, nil, &seen)
+	dev.fails(409, "approval_required", "PUT", dev.at("api"), webRes(nil))
+	if pb := o.fails(409, "request_changed", "POST", at+"/approve", iacMap{"version": seen.Version}); seen.Version == "" || !strings.Contains(pb.Detail, "Nothing was approved") || len(o.state().Resources) != 0 {
+		t.Fatalf("version %q, %q, %d resources", seen.Version, pb.Detail, len(o.state().Resources))
+	}
+
+	ctx := store.WithActor(context.Background(), "system")
+	r, err := envs.GetRequest(ctx, o.h.st, l[0].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.ok("GET", at, nil, &seen)
+	o.ok("POST", at+"/approve", iacMap{"version": seen.Version}, nil)
+	if n := len(o.state().Resources); n != 2 {
+		t.Errorf("%d resources", n)
+	}
+	r.State = envs.RequestRejected // by somebody who read it before that
+	if err := o.h.st.Tx(ctx, func(tx store.Tx) error { return envs.SaveRequest(ctx, tx, r) }); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("rejected after it was applied: %v", err)
 	}
 }
 

@@ -95,6 +95,8 @@ export interface ChangeRequest {
   decider?: Person;
   canDecide: boolean;
   diff?: DocumentDiff;
+  /** With `diff`: what was looked at, sent along with the approval. */
+  version?: string;
   // Deploy gates (src/gates, core/gates): a deploy approval instead of a draft to apply.
   kind?: "" | "deploy";
   deploymentIds?: string[];
@@ -164,7 +166,7 @@ export const envsApi = {
   requests: async (envId: string, state?: RequestState) => (await get<ChangeRequest[] | null>(`/v1/environments/${enc(envId)}/change-requests${state ? `?state=${state}` : ""}`)) ?? [],
   request: (id: string) => get<ChangeRequest>(`/v1/change-requests/${enc(id)}`),
   ask: (envId: string, message: string, deploy: boolean) => send<ChangeRequest>("POST", `/v1/environments/${enc(envId)}/change-requests`, { message, deploy }),
-  approve: (id: string, confirmDestructive = false) => send<ChangeRequest>("POST", `/v1/change-requests/${enc(id)}/approve`, { confirmDestructive }),
+  approve: async (id: string, version?: string, confirmDestructive = false) => (await send<{ request: ChangeRequest }>("POST", `/v1/change-requests/${enc(id)}/approve`, { version, confirmDestructive })).request,
   reject: (id: string, reason: string) => send<ChangeRequest>("POST", `/v1/change-requests/${enc(id)}/reject`, { reason }),
   withdraw: (id: string) => send<void>("DELETE", `/v1/change-requests/${enc(id)}`),
 };

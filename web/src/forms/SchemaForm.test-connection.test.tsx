@@ -10,9 +10,8 @@ import { SchemaForm, type TestResult } from "./SchemaForm";
 
 const schema = {
   type: "object",
-  "x-test": true,
   properties: {
-    kubeconfig: { type: "string", title: "Kubeconfig", "x-secret": true, "x-ui": { widget: "textarea" } },
+    kubeconfig: { type: "string", title: "Kubeconfig", "x-secret": true, "x-action": "test", "x-ui": { widget: "textarea" } },
     token: { type: "string", title: "Token", "x-secret": true },
   },
 } as JsonSchema;
@@ -64,5 +63,10 @@ describe("Test connection", () => {
     await act(async () => button.click());
     const text = el.querySelector('[aria-label="What the test found"]')!.textContent;
     for (const s of ["Kubernetes v1.37.0", "Apply Kild's role", "kubectl apply -f role.yaml"]) expect(text).toContain(s);
+  });
+
+  it("is there only for a component that can be tested", async () => {
+    await act(async () => root.render(<SchemaForm schema={{ type: "object", properties: { host: { type: "string" } } }} value={{}} onChange={() => {}} onTest={async () => ({ ok: true, message: "" })} />));
+    expect(el.textContent).not.toContain("Test connection");
   });
 });

@@ -8,7 +8,7 @@ Import with the `@/` alias. No barrel files: import from the module itself.
 
 | Module | Exports |
 |---|---|
-| `api/types.ts` | Domain types: `Resource`, `Deployment`, `DeploymentState`, `EnvironmentView`, `Changeset`, `StagedChange`, `Variable`, `ComponentInstance`, `ComponentState`, `JsonSchema` (with `x-ui`, `x-secret`, `x-test`), `Icon`… |
+| `api/types.ts` | Domain types: `Resource`, `Deployment`, `DeploymentState`, `EnvironmentView`, `Changeset`, `StagedChange`, `Variable`, `ComponentInstance`, `ComponentState`, `JsonSchema` (with `x-ui`, `x-secret`, `x-action`), `Icon`… |
 | `api/api.ts` | `KildApi` interface (THE REST seam), `api` (active impl), `setApi`, `ApiError` |
 | `api/queries.ts` | `qk` keys, `useProjects`, `useEnvironmentView`, `useResource(envId,id)`, `useStagedIds`, `useChangeset`, `useDeployments`, `useVariables`, `envQuery` |
 | `live/stores.ts` | `metricsStore` (`get(id): MetricWindow`, `subscribe(id, f)`, `push`), `wireStore` (`get(a,b)`, `subscribe(f)`, `push`), `MetricWindow` (ring of typed arrays: `t netIn netOut mem cpu`, `count`, `at(k)`, `latest()`) |

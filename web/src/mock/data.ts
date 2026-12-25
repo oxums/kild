@@ -372,7 +372,7 @@ function hash(s: string): number {
   return h | 0;
 }
 
-// ---- schemas (x-ui hints, x-secret, x-test) ----
+// ---- schemas (x-ui hints, x-secret, x-action) ----
 
 // The resource config schemas are core/api/schemas.go's, mirrored by
 // TestMockSchemaMirror, minus the fake-pipeline switches this backend doesn't
@@ -398,7 +398,7 @@ const staticSchema: JsonSchema = mirrored.static as unknown as JsonSchema;
 const kubernetesSchema: JsonSchema = {
   type: "object",
   title: "Kubernetes",
-  "x-test": true,
+  "x-action": "test",
   properties: {
     kubeconfig: { type: "string", title: "Kubeconfig", "x-secret": true, description: "Paste the output of kubectl config view --raw --minify --flatten. Encrypted, and never shown again.", "x-ui": { widget: "textarea", group: "Cluster", order: 1 } },
     namespacePrefix: { type: "string", title: "Namespace prefix", default: "kild-", description: "Every environment gets a namespace of its own, named with this and its id.", "x-ui": { group: "Cluster", order: 3 } },
@@ -410,7 +410,7 @@ const kubernetesSchema: JsonSchema = {
 const dockerSchema: JsonSchema = {
   type: "object",
   title: "Docker",
-  "x-test": true,
+  "x-action": "test",
   required: ["socket"],
   properties: {
     socket: { type: "string", title: "Docker socket", default: "unix:///var/run/docker.sock", "x-ui": { placeholder: "unix:///var/run/docker.sock", group: "Connection", order: 1 } },
@@ -426,7 +426,7 @@ const dockerSchema: JsonSchema = {
 const buildkitSchema: JsonSchema = {
   type: "object",
   title: "BuildKit",
-  "x-test": true,
+  "x-action": "test",
   properties: {
     address: { type: "string", title: "buildkitd address", default: "unix:///run/buildkit/buildkitd.sock", "x-ui": { order: 1 } },
     parallelism: { type: "integer", title: "Parallel builds", minimum: 1, maximum: 16, default: 4, "x-ui": { widget: "slider" } },
@@ -448,7 +448,7 @@ const bridgeSchema: JsonSchema = {
 const caddySchema: JsonSchema = {
   type: "object",
   title: "Caddy",
-  "x-test": true,
+  "x-action": "test",
   properties: {
     acmeEmail: { type: "string", title: "ACME email", format: "email", "x-ui": { placeholder: "you@example.com", group: "Certificates" } },
     challenge: { type: "string", title: "Challenge", enum: ["http-01", "tls-alpn-01", "dns-01"], default: "http-01", "x-ui": { widget: "segmented", group: "Certificates" } },
@@ -473,7 +473,7 @@ const sqliteSchema: JsonSchema = {
 const githubSchema: JsonSchema = {
   type: "object",
   title: "GitHub App",
-  "x-test": true,
+  "x-action": "test",
   required: ["appId"],
   properties: {
     appId: { type: "string", title: "App ID", pattern: "^\\d+$" },

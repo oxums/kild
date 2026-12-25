@@ -91,7 +91,7 @@ type HealthDefaults struct {
 }
 
 const connectionProps = `
-    "kubeconfig": {"type": "string", "writeOnly": true, "x-secret": true, "maxLength": 262144, "title": "Kubeconfig",
+    "kubeconfig": {"type": "string", "writeOnly": true, "x-secret": true, "maxLength": 262144, "title": "Kubeconfig", "x-action": "test",
       "description": "Paste the output of kubectl config view --raw --minify --flatten. Encrypted, and never shown again. Kild runs no program and reads no file it names, so it must have the token or the certificate in it. Empty: the service account of the pod Kild runs in.", "x-ui": {"group": "Cluster", "order": 1, "widget": "textarea"}},
     "context": {"type": "string", "default": "", "maxLength": 253, "title": "Context", "description": "Which context of the kubeconfig to use. Empty: its current one.", "x-ui": {"group": "Cluster", "order": 2, "advanced": true}},
     "namespacePrefix": {"type": "string", "default": "kild-", "pattern": "^[a-z][a-z0-9-]{0,30}$", "title": "Namespace prefix",
@@ -109,7 +109,6 @@ var containerSchema = []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "title": "Kubernetes",
-  "x-test": true,
   "description": "Runs services, databases and cron jobs in namespaces of a cluster you already have. Test connection says what the cluster is, and which rights are missing.",
   "properties": {` + connectionProps + `,
     "resyncMinutes": {"type": "integer", "default": 10, "minimum": 1, "maximum": 1440, "title": "Compare with the cluster every", "description": "How often the shared objects of every environment are looked at again. Changes of services are seen at once.", "x-ui": {"group": "Changes", "order": 22, "unit": "min"}},
@@ -142,7 +141,6 @@ var volumeSchema = []byte(`{
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "title": "Kubernetes volumes",
-  "x-test": true,
   "description": "Volumes for services that run on Kubernetes: a claim each, from a storage class of the cluster.",
   "properties": {` + connectionProps + `,
     "storageClass": {"type": "string", "default": "", "maxLength": 253, "title": "Storage class", "description": "Where new volumes come from. Empty: the cluster's default class. Volumes that exist keep theirs.", "x-options": {"rpc": "storageClass", "dependsOn": ["kubeconfig", "context"]}, "x-ui": {"group": "Volumes", "order": 12}},

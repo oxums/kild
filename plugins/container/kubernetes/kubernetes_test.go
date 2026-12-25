@@ -46,7 +46,16 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 	sdk "github.com/lu2000luk/kild/sdk/go"
+	forms "github.com/lu2000luk/kild/sdk/go/schema"
 )
+
+func TestSchemasLint(t *testing.T) {
+	for id, form := range map[string][]byte{ID: containerSchema, CSI: volumeSchema} {
+		if issues := forms.Lint(form, forms.DefaultLimits); len(issues) > 0 {
+			t.Errorf("%s: %v", id, issues)
+		}
+	}
+}
 
 // world is a fake cluster and the two components in front of it. The fake has
 // no controllers: a test plays the Job controller and the kubelet itself.

@@ -17,7 +17,6 @@ import {
 const schema: JsonSchema = {
   type: "object",
   required: ["host", "token"],
-  "x-test": true,
   properties: {
     host: { type: "string", title: "Host", format: "uri", "x-ui": { order: 1 } },
     port: { type: "integer", minimum: 1, maximum: 65535, default: 5432, "x-ui": { order: 2 } },

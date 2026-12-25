@@ -69,10 +69,9 @@ function schemaOf(type: string): JsonSchema {
   const t = TYPES[type]!;
   return {
     type: "object",
-    "x-test": true,
     properties: {
       baseUrl: { type: "string", title: "Base URL", format: "uri", default: BASE_URL_PRESETS[type]?.[0]?.url, description: "The API's address. Change it for a proxy, a gateway or a compatible server." },
-      apiKey: { type: "string", title: "API key", "x-secret": true, description: "Used for everyone who hasn't set their own key." },
+      apiKey: { type: "string", title: "API key", "x-secret": true, "x-action": "test", description: "Used for everyone who hasn't set their own key." },
       defaultModel: { type: "string", title: "Default model", examples: t.models.map((x) => x.id), description: "Asked when nobody picked a model in Settings → AI." },
       requestTimeoutSeconds: { type: "integer", title: "Request timeout", minimum: 5, maximum: 600, default: 120, "x-ui": { unit: "s", advanced: true } },
     },

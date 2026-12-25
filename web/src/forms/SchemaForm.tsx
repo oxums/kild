@@ -2,7 +2,7 @@
 // (docs/04-component-system.md "Two config schemas"). A custom renderer, not
 // rjsf: rjsf's theme layer would fight the design system, ships ~100 kB for
 // features the schema linter forbids anyway (deep oneOf, if/then), and our
-// hints (x-ui.group/order/advanced, x-secret, x-test) map one-to-one onto a few
+// hints (x-ui.group/order/advanced, x-secret, x-action) map one-to-one onto a few
 // hundred lines. Layout follows rjsf's ui:order/ui:widget and JSON Forms'
 // Group/Categorization ideas, expressed as x-ui hints on the schema itself.
 import { ChevronRight, Eye, EyeOff, KeyRound, Plus, PlugZap, RotateCcw } from "lucide-react";
@@ -62,7 +62,7 @@ export interface SchemaFormProps {
   schema: JsonSchema;
   value: Value | undefined;
   onChange: (v: Value) => void;
-  /** Shown as "Test connection" when the schema has x-test. */
+  /** Shown as "Test connection" when the schema or one of its fields has x-action: "test". */
   onTest?: (v: Value) => Promise<TestResult>;
   readOnly?: boolean;
   /** Top-level fields that something else decides: shown, not editable, with why on hover. */
@@ -111,6 +111,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, locked, 
     if (!list.some((g) => g.name === name)) list.push({ name, meta: slot.meta ?? schema["x-ui"]?.groups?.[name], basic: [], advanced: [] });
   list.sort((a, b) => (a.name === "" ? -1 : b.name === "" ? 1 : (a.meta?.order ?? Number.MAX_SAFE_INTEGER) - (b.meta?.order ?? Number.MAX_SAFE_INTEGER)));
   const errors = validateAll(schema, v);
+  const testable = [schema, ...Object.values(schema.properties ?? {})].some((s) => s["x-action"] === "test");
   const seen = shallowDefaults(schema, v);
   // Regions count the replicas themselves (D356): the replicas field and the section's summary then show their sum.
   const placed = regionSum(v.placement);
@@ -198,7 +199,7 @@ export function SchemaForm({ schema, value, onChange, onTest, readOnly, locked, 
           </Section>
         ),
       )}
-      {schema["x-test"] && onTest && <TestConnection value={v} onTest={onTest} invalid={Object.keys(errors).length > 0} />}
+      {onTest && testable && <TestConnection value={v} onTest={onTest} invalid={Object.keys(errors).length > 0} />}
     </div>
     </StoredSecrets>
   );

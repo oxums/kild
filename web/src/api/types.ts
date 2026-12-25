@@ -628,7 +628,7 @@ export interface ComponentTransition {
   message?: string;
 }
 
-/** A JSON Schema with Kild's UI extensions (x-ui, x-secret, x-test). */
+/** A JSON Schema with Kild's UI extensions (x-ui, x-secret, x-action). */
 export interface JsonSchema {
   type?: "object" | "string" | "number" | "integer" | "boolean" | "array";
   title?: string;
@@ -682,8 +682,8 @@ export interface JsonSchema {
   "x-secret"?: boolean;
   /** What a change of this setting needs before it takes effect (D74); absent: deploy. */
   "x-kild-impact"?: Impact;
-  /** This object has a "Test connection" button that calls the component's test op. */
-  "x-test"?: boolean;
+  /** On a form or one of its fields: the form has a "Test connection" button that calls the component's test op. */
+  "x-action"?: "test";
 }
 
 export interface SchemaOption {

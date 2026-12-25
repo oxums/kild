@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { defaultPicks, dnsPhase, domainOfUrl, fileNameOf, hostChips, impactOf, instanceYaml, parseDomain, summary, worst, type Check } from "./doctor-logic";
+import { chipLabel, defaultPicks, dnsPhase, domainOfUrl, fileNameOf, hostChips, impactOf, instanceYaml, parseDomain, summary, worst, type Check } from "./doctor-logic";
 import { clearWizard, loadWizard, saveWizard } from "./setup-wizard";
 import { checkMenu } from "./doctor-parts";
 
@@ -22,6 +22,9 @@ describe("hostChips", () => {
   it("orders host checks and drops other groups", () => {
     const out = hostChips([c("host.kvm", "warn"), { ...c("network.port.80", "ok"), group: "network" }, c("host.os", "ok"), c("host.zzz", "ok")]);
     expect(out.map((x) => x.id)).toEqual(["host.os", "host.kvm", "host.zzz"]);
+  });
+  it("says what works here beside the processor, by a name that fits the chip", () => {
+    expect(hostChips([c("host.parts", "warn"), c("host.memory", "ok"), c("host.arch", "warn")]).map(chipLabel)).toEqual(["Arch", "Works", "Memory"]);
   });
 });
 

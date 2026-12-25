@@ -131,9 +131,9 @@ export function PartList({ parts, className }: { parts: readonly Part[]; classNa
         <li key={p.title} className="flex items-start gap-2 text-xs">
           {p.works ? <CircleCheck size={13} className="mt-px shrink-0 text-live" aria-label="Works" /> : <CircleX size={13} className="mt-px shrink-0 text-fg-subtle" aria-label="Not on this machine" />}
           <span className="min-w-0 text-pretty">
-            <span className={p.works ? "text-fg" : "text-fg-muted"}>{p.title}</span>
+            <span className="text-fg">{p.title}</span>
             {p.detail && (
-              <span className="block text-fg-subtle">
+              <span className="block text-fg-muted">
                 <SettingText text={p.detail} />
               </span>
             )}
@@ -168,7 +168,8 @@ export function CheckDetail({ check }: { check: Check }) {
           <dd className="text-fg">{impact.instead}</dd>
         </dl>
       )}
-      {check.parts && <PartList parts={check.parts} className="max-h-72 overflow-y-auto overscroll-contain" />}
+      {/* Fades out at the bottom, over the padding once it is scrolled to its end. */}
+      {check.parts && <PartList parts={check.parts} className="max-h-72 overflow-y-auto overscroll-contain pb-6 [mask-image:linear-gradient(to_bottom,#000_calc(100%-24px),transparent)]" />}
       <FixLine fix={check.fix} command={check.command} />
     </div>
   );
@@ -232,7 +233,7 @@ export function CheckChip({ check, index = 0, rerun, celebrate, bare }: { check:
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={12} className="z-50">
-            <Popover.Popup className={cn(popupClass, "w-80")}>
+            <Popover.Popup className={cn(popupClass, check.parts ? "w-96" : "w-80")}>
               <CheckDetail check={check} />
             </Popover.Popup>
           </Popover.Positioner>

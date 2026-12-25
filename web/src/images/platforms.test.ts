@@ -36,7 +36,7 @@ describe("withArchitectures", () => {
 
 describe("the demo's images", () => {
   it("names what to use instead, and says nothing about what it does not know", () => {
-    expect(missing("mariadb:11", "riscv64")).toBe("`mariadb:11` has no riscv64 build. Use `postgres:17`, which has one, or run this service on x86-64 or ARM64.");
+    expect(missing("mariadb:11", "riscv64")).toBe("`mariadb:11` has no riscv64 build. Use `postgres:17`, which has one, or run it on x86-64 or ARM64.");
     expect(missing("docker.io/library/node:24@sha256:00", "riscv64")).toContain("Use an image that has one");
     expect(missing("mariadb:11", "arm64")).toBe("");
     expect(missing("ghcr.io/acme/private:1", "riscv64")).toBe("");

@@ -123,7 +123,7 @@ export function impactOf(c: Check): { disables: string; instead: string } | unde
 }
 
 /** Order of the wizard's host chips; anything else follows in report order. */
-const CHIP_ORDER = ["host.os", "host.arch", "host.cpu", "host.memory", "host.disk", "host.cgroup", "host.kvm", "host.systemd", "host.docker", "host.firewall", "host.container"];
+const CHIP_ORDER = ["host.os", "host.arch", "host.parts", "host.cpu", "host.memory", "host.disk", "host.cgroup", "host.kvm", "host.systemd", "host.docker", "host.firewall", "host.container"];
 
 export function hostChips(checks: readonly Check[]): Check[] {
   const rank = (c: Check) => {
@@ -229,6 +229,7 @@ export function dnsPhase(s: { input: string; settled: string; fetching: boolean;
 const CHIP_LABEL: Record<string, string> = {
   "host.os": "OS",
   "host.arch": "Arch",
+  "host.parts": "Works",
   "host.cpu": "CPU",
   "host.memory": "Memory",
   "host.disk": "Disk",

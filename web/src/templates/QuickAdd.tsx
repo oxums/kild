@@ -44,12 +44,11 @@ export function QuickAddForm({ envId, view, draft, set }: { envId: string; view?
                     "relative flex h-[74px] cursor-default flex-col items-center justify-center gap-1.5 rounded-md px-1 text-xs select-none has-focus-visible:ring-2 has-focus-visible:ring-accent/70",
                     "transition-[background-color,scale,color] duration-150 ease-out active:scale-[0.96]",
                     on ? "text-fg" : "text-fg-muted hover:bg-surface-2",
-                    x.unavailable && !on && "opacity-55",
                   )}
                 >
                   <input type="radio" name="k-add-engine" className="sr-only" checked={on} data-back={on ? "" : undefined} onChange={() => set({ engine: x.id, version: "" })} />
                   {on && <motion.span layoutId="k-add-engine" transition={spring} className="absolute inset-0 rounded-md bg-surface-3 shadow-[0_0_0_1px_var(--color-line-strong)]" />}
-                  <span className="relative">
+                  <span className={cn("relative transition-opacity duration-150 ease-out", x.unavailable && !on && "opacity-45")}>
                     <NodeIcon icon={templateIcon(x)} name={x.title} size={26} />
                   </span>
                   <span className="relative w-full truncate text-center">{x.title}</span>

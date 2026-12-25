@@ -1,11 +1,12 @@
 // "`mariadb:11` has no riscv64 build. Use `postgres:17`, which has one…": the
 // server's sentence, as a warning that folds open where the image is chosen.
 import { Copy, Cpu } from "lucide-react";
-import { useState } from "react";
-import { Reveal } from "@/forms/widgets/common";
+import { DocsLink, Reveal } from "@/forms/widgets/common";
 import { copy } from "@/panel/ops";
 import { useContextMenu } from "@/ui/context-menu";
 import { useMissingBuild } from "./platforms";
+
+const GUIDE = "../site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor";
 
 /** Text with `code` in it. */
 export function Ticks({ text }: { text: string }) {
@@ -30,7 +31,7 @@ export function PlatformWarning({ message, className }: { message: string; class
       <p role="status" onContextMenu={menu} className="flex items-start gap-2 rounded-md bg-warning/[0.08] px-2.5 py-2 text-xs text-pretty text-fg-muted shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-warning)_26%,transparent)]">
         <Cpu size={13} className="mt-px shrink-0 text-warning" aria-hidden />
         <span className="min-w-0">
-          <Ticks text={message} />
+          <Ticks text={message} /> <DocsLink href={GUIDE}>Guide</DocsLink>
         </span>
       </p>
     </div>
@@ -40,11 +41,9 @@ export function PlatformWarning({ message, className }: { message: string; class
 /** Nothing while the image has a build, or nobody knows. */
 export function PlatformNote({ envId, image, architecture }: { envId: string; image: string; architecture: string }) {
   const message = useMissingBuild(envId, image, architecture);
-  const [last, setLast] = useState(message); // keeps its words while it folds away
-  if (message && message !== last) setLast(message);
   return (
     <Reveal show={!!message}>
-      <PlatformWarning message={message || last} className="pb-3" />
+      <PlatformWarning message={message} className="pb-3" />
     </Reveal>
   );
 }

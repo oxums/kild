@@ -197,7 +197,6 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
       </Field>
       {/* Always two lines tall, so the switch and buttons below never move while typing. */}
       <p className="-mt-1 min-h-8 text-2xs text-pretty text-fg-subtle">{upgradeFirst ? "A newer major version can't read the current data files as they are: upgrade the data, or start empty." : changed && valid ? riskText[risk] : "Pick one above, or type any image of the same engine. Keep the tag's major version to keep the data."}</p>
-      <PlatformNote envId={envId} image={valid ? image.trim() : ""} architecture="" />
       <Reveal show={upgradeFirst}>
         <UpgradeOffer s={up.data} to={pgMajor(image)} onStart={() => showUpgrade(target, image.trim())} />
       </Reveal>
@@ -234,8 +233,9 @@ export function ImageSection({ envId, resource: r }: { envId: string; resource: 
           Change type…
         </Button>
       </div>
-      {/* Reserved: the staged note or an error appears here without moving what's above. */}
+      {/* Reserved: the registry's late answer, the staged note or an error appears here without moving what's above. */}
       <div className="min-h-[44px]">
+        <PlatformNote envId={envId} image={valid ? image.trim() : ""} architecture="" />
         <AnimatePresence mode="popLayout" initial={false}>
           {error ? <Problem key="err" error={error} onRetry={() => setError(null)} /> : staged ? <StagedNote key="staged" envId={envId}>{staged}</StagedNote> : null}
         </AnimatePresence>

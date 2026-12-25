@@ -33,12 +33,12 @@ export function missing(image: string, arch: string): string {
   const has = buildsOf(image);
   if (!has || has.includes(arch)) return "";
   const alt = INSTEAD[repoOf(image)];
-  return `\`${image}\` has no ${title(arch)} build. ${alt ? `Use \`${alt}\`, which has one` : "Use an image that has one"}, or run this service on ${has.map(title).join(" or ")}.`;
+  return `\`${image}\` has no ${title(arch)} build. ${alt ? `Use \`${alt}\`, which has one` : "Use an image that has one"}, or run it on ${has.map(title).join(" or ")}.`;
 }
 
 const BOARD: ArchitectureChoice[] = [
-  { architecture: "amd64", runs: "none", detail: "No machine here runs it. Add a node with x86-64, or turn on Allow emulation in the container backend's settings." },
-  { architecture: "arm64", runs: "none", detail: "No machine here runs it. Add a node with ARM64, or turn on Allow emulation in the container backend's settings." },
+  { architecture: "amd64", runs: "none", detail: "Needs a node with x86-64, or emulation (Settings › Components)." },
+  { architecture: "arm64", runs: "none", detail: "Needs a node with ARM64, or emulation (Settings › Components)." },
   { architecture: "riscv64", runs: "native", detail: "Runs natively on the server." },
 ];
 const ARCHITECTURES: ArchitectureChoice[] = [
@@ -68,10 +68,22 @@ export function boardReport(groups: string[]): Report | null {
     { title: "Public addresses with HTTPS", works: true },
     { title: "Builds from a Dockerfile", works: true },
     { title: "Builds without a Dockerfile", works: false, detail: "Railpack is published for x86-64 and arm64 only. Add a Dockerfile to the repository, or build with GitHub Actions." },
-    { title: "Logs, metrics and traces", works: false, detail: "VictoriaMetrics publishes no builds for this processor, and this version of Kild brings none of its own. Kild runs without them, and keeps nothing. Builds of your own can be named in helpers.victoria-logs.url and the settings next to it." },
+    { title: "Nixpacks builds", works: false, detail: "Nixpacks is published for x86-64 and arm64 only. Add a Dockerfile to the repository." },
+    { title: "Static sites", works: true, detail: "Upload the built files. To build a site from its repository, set its Build image to one with a build for this processor, such as alpine:3: Kild's default is a Node.js image, which has none." },
+    { title: "Logs, metrics and traces", works: false, detail: "VictoriaMetrics publishes no builds for this processor, and this version of Kild brings none of its own. Kild runs without them, and keeps nothing. Builds of your own can be named in helpers.victoria-logs.url, helpers.victoria-metrics.url and helpers.victoria-traces.url, with the version and sha256 next to each." },
     { title: "Functions built into images", works: true, detail: "Python, Go, Rust, PHP and Ruby. The official images of Node.js, Bun, Java and .NET have no build for this processor." },
+    { title: "Deno functions", works: false, detail: "Deno is published for x86-64 and arm64 only. Write the function in Python, Go, Rust, PHP or Ruby." },
+    { title: "workerd functions", works: false, detail: "workerd is published for x86-64 and arm64 only. Write the function in Python, Go, Rust, PHP or Ruby." },
+    { title: "WebAssembly functions", works: false, detail: "Kild's runner for them is not built for this processor: its sandbox has not been tested on one. Write the function in Python, Go, Rust, PHP or Ruby." },
+    { title: "Sandboxes and coding agents", works: false, detail: "They run in gVisor, which does not exist for this processor, and Kild's own images for them exist for x86-64 only. Add an x86-64 node: new ones run there by themselves. Here they can run as ordinary containers, for code you trust: set sandbox.backend to agent:container, and sandbox.image to an image with a build, such as debian:trixie." },
+    { title: "Dev boxes", works: false, detail: "Their image and their browser editor are published for x86-64 and arm64 only. Create them on an x86-64 or arm64 node. Here they have a terminal and SSH, once sandbox.backend is agent:container and devbox.default_image names an image with git and curl for this processor, such as buildpack-deps:trixie." },
     { title: "Highly available Postgres", works: false, detail: "Kild's image for it exists for x86-64 and arm64 only. Use a single Postgres with backups: its official image has a build." },
+    { title: "Connection pooling for Postgres", works: false, detail: "The image of PgBouncer exists for x86-64 and arm64 only. Connect to the database directly, and raise its Max connections when they run out." },
+    { title: "Image scanning", works: false, detail: "Grype is published for x86-64 and arm64 only. Scan the image where it is built, for example in GitHub Actions." },
+    { title: "gVisor isolation", works: false, detail: "gVisor does not exist for this processor. Use c/container, and run code you do not trust on an x86-64 or arm64 machine." },
     { title: "microVMs", works: false, detail: "Firecracker does not exist for this processor. Use c/container, and run code you do not trust on an x86-64 or arm64 machine." },
+    { title: "Cloudflare Tunnel", works: false, detail: "cloudflared is published for x86-64 and arm64 only. Run cloudflared on another machine and set the component's Connector to external, or use Caddy." },
+    { title: "Envoy router", works: false, detail: "Envoy is published for x86-64 and arm64 only. Use Caddy, NGINX or Traefik, which have builds." },
   ];
   const checks: Report["checks"] = [
     { id: "host.os", group: "host", title: "Operating system", status: "ok", value: "Ubuntu 24.04.3 LTS" },
@@ -81,7 +93,7 @@ export function boardReport(groups: string[]): Report | null {
       fix: "Use an x86-64 or arm64 host for production. If you run it on a board, tell us how it went: https://github.com/oxums/kild/issues.",
     },
     {
-      id: "host.parts", group: "host", title: "What works on this machine", status: "warn", value: "4 of 8 parts", parts,
+      id: "host.parts", group: "host", title: "What works on this machine", status: "warn", value: `${parts.filter((x) => x.works).length} of ${parts.length} parts`, parts,
       detail: "Some parts of Kild are programs or images of others that are not built for this processor. They are switched off here, and each says what to use instead.",
       fix: "Nothing has to be fixed. For what is missing, use what its line names, or add an x86-64 or arm64 machine as a node, set the service's Architecture to that processor, and place it there.",
     },

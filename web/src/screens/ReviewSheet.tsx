@@ -53,7 +53,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
   const suggested = suggestMessage(changes);
   const impact = changeset?.impact ?? maxImpact(changes.map((c) => c.impact ?? "deploy"));
   const nameOf = (id: string) => view?.resources.find((x) => x.id === id)?.name;
-  const cannotRun = useEnvironmentImages(envId, open).data?.warnings ?? [];
+  const cannotRun = useEnvironmentImages(envId, open || changes.length > 0).data?.warnings ?? []; // asked before it opens, so no row moves when a registry answers late
 
   // Start fetching the diff renderer as the sheet opens, so it's usually there before the rows are.
   useEffect(() => {

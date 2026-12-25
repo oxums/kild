@@ -153,7 +153,15 @@ func execErr(err error) error {
 	return err
 }
 
-func connectMsg(err error) string {
+func connectMsg(err error) string { return rpcError{err}.Error() }
+
+// rpcError reads like connectMsg and still says what it is: component.ErrNotFound of a machine that was removed.
+type rpcError struct{ err error }
+
+func (e rpcError) Unwrap() error { return e.err }
+
+func (e rpcError) Error() string {
+	err := e.err
 	var ce *connect.Error
 	if errors.As(err, &ce) {
 		return ce.Message()

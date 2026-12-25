@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -449,7 +450,12 @@ func (m *Manager) drop(ctx context.Context, r *store.Restore, w *work, onTx func
 	if err := m.Host.DropVolume(ctx, r.TargetEnvironmentID, w.Spare); errors.Is(err, ErrInUse) {
 		log("The old volume is in use again, so it is kept")
 		return forget()
-	} else if errors.Is(err, store.ErrNotFound) { // the environment is gone, and its volumes with it
+	} else if errors.Is(err, store.ErrNotFound) { // the environment is gone
+		if w.On != nil && w.Spare == w.NewVolume && w.NewDeploymentID == "" { // a copy that nothing was ever switched to
+			if err := m.gone(r, w).DeleteVolume(ctx, w.Spare); err != nil && !errors.Is(err, component.ErrNotFound) {
+				return err
+			}
+		}
 		return forget()
 	} else if err != nil {
 		return err

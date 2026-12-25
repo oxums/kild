@@ -286,7 +286,7 @@ After each of these the old version runs again with all its data; after a failed
 | **Something else holds the database's volume** | Another container has it mounted | Stop that one |
 | **The copy is not what was checked**, **The new data is not of the new version** | The database or the image changed since the check | Start it again |
 | **Stopped** | Someone stopped it | Nothing |
-| **The database is gone** | It was deleted during the upgrade | Nothing |
+| **The database is gone** | It, its environment or its project was deleted during the upgrade | Nothing: the upgrade stopped, and its helper container and its copy are removed. If the machine it ran on was removed from Kild too, the message names the containers to remove there |
 | **The upgrade failed** | Something else went wrong; the log has all of it | Fix the cause. If it can't be found there, report it |
 
 Two of these need you at once, because the database is not running. **The version that ran before did not start again either**: its logs say why, and its data is still in the old volume. Fix that and deploy. **Someone changed the database's image or volume meanwhile, so it was left as it is**: set the image and the volume you want in its settings, and deploy.

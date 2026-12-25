@@ -364,6 +364,10 @@ func (f containerSide) Exec(_ context.Context, st *connect.BidiStream[containerv
 		}
 	}
 	f.mu.Lock()
+	if f.wls[w.id] != w { // removed meanwhile, which ends what runs in it
+		f.mu.Unlock()
+		return connect.NewError(connect.CodeUnavailable, errors.New("the container is gone"))
+	}
 	out, err := f.run(w, name, env, in.String())
 	f.mu.Unlock()
 	if err != nil {

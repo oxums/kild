@@ -101,6 +101,23 @@ func (s *Service) LiveOf(ctx context.Context, envID, resID, depID string) (*Live
 	return l, nil
 }
 
+// Backends are the instances that keep a database's containers and its volumes.
+type Backends struct {
+	Container string `json:"container"`
+	Volume    string `json:"volume"`
+}
+
+func (l *Live) Backends() Backends {
+	return Backends{Container: l.t.bindings[deploy.KindContainer], Volume: l.t.bindings[deploy.KindVolume]}
+}
+
+// LiveGone is LiveOf for a database whose environment was deleted: good for
+// removing helpers and volumes, which outlive the rows that named them.
+func (s *Service) LiveGone(envID, resID, name string, on Backends) *Live {
+	return &Live{EnvironmentID: envID, ResourceID: resID, Name: name, svc: s, t: &target{resID: resID, member: resID, res: &domain.Resource{Name: name},
+		bindings: map[string]string{deploy.KindContainer: on.Container, deploy.KindVolume: on.Volume}}}
+}
+
 // VolumeID is the resource id of the data volume, "" without one.
 func (l *Live) VolumeID() string {
 	v, _ := dataVolume(l.t)
@@ -241,10 +258,10 @@ func (l *Live) DropHelper(ctx context.Context, owner, id string) error {
 			continue
 		}
 		if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: x.Handle, GracePeriodMs: 5000})); err != nil && !isNotFound(err) {
-			return fmt.Errorf("stop the helper %s: %s", x.WorkloadId, connectMsg(err))
+			return fmt.Errorf("stop the helper %s: %w", x.WorkloadId, rpcError{err})
 		}
 		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: x.Handle})); err != nil && !isNotFound(err) {
-			return fmt.Errorf("remove the helper %s: %s", x.WorkloadId, connectMsg(err))
+			return fmt.Errorf("remove the helper %s: %w", x.WorkloadId, rpcError{err})
 		}
 	}
 	return nil
@@ -298,7 +315,7 @@ func (l *Live) DeleteVolume(ctx context.Context, resID string) error {
 		return err
 	}
 	if _, err := v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: deploy.VolumeKey(l.EnvironmentID, resID)})); err != nil && !isNotFound(err) {
-		return fmt.Errorf("delete volume %s: %s", resID, connectMsg(err))
+		return fmt.Errorf("delete volume %s: %w", resID, rpcError{err})
 	}
 	return nil
 }
@@ -324,7 +341,7 @@ func (l *Live) Release(ctx context.Context, key, id string) error {
 		return err
 	}
 	if _, err := v.Detach(ctx, connect.NewRequest(&volumev1.DetachRequest{VolumeId: key, WorkloadId: id})); err != nil && !isNotFound(err) {
-		return fmt.Errorf("let go of volume %s: %s", key, connectMsg(err))
+		return fmt.Errorf("let go of volume %s: %w", key, rpcError{err})
 	}
 	return nil
 }

@@ -797,6 +797,88 @@ func TestUpgradeCopyStaysBehind(t *testing.T) {
 	}
 }
 
+// The environment, or its whole project, is deleted at any point of an
+// upgrade: it stops, and its helper and its copy go, also when Kild restarts meanwhile.
+func TestUpgradeEnvironmentDeleted(t *testing.T) {
+	t.Parallel()
+	remove := map[string]func(r *rig) error{
+		"environment": func(r *rig) error { return r.st.DeleteEnvironment(r.ctx, r.env.ID) },
+		"project":     func(r *rig) error { return r.st.DeleteProject(r.ctx, r.env.ProjectID) },
+	}
+	clean := func(t *testing.T, r *rig, x *store.Restore, volumes int) {
+		t.Helper()
+		r.failed(x, "target_gone")
+		if len(r.said) != 0 {
+			t.Errorf("it told people about a database they deleted: %+v", r.said)
+		}
+		r.f.mu.Lock()
+		defer r.f.mu.Unlock()
+		for id := range r.f.wls {
+			if strings.HasPrefix(id, "kpu-") {
+				t.Errorf("helper %s is left", id)
+			}
+		}
+		if len(r.f.vols) != volumes || r.f.vols[r.key(r.vol)] == nil {
+			t.Errorf("%d volumes are left, want %d; deleted %v\n%s", len(r.f.vols), volumes, r.f.deleted, r.log(x.ID))
+		}
+	}
+	for what, del := range remove {
+		for _, mode := range []string{ModeRehearsal, ModeRun} {
+			t.Run(what+" during a "+mode, func(t *testing.T) {
+				t.Parallel()
+				r := newRig(t, 16, "postgres:16")
+				var x *store.Restore
+				if mode == ModeRun {
+					r.rehearsed("postgres:17", method(MethodDump))
+					x = r.started()
+				} else {
+					var err error
+					x, err = r.act(ActRehearse, image("postgres:17"), method(MethodDump))
+					must(t, err)
+				}
+				r.f.ran = nil
+				r.f.hook = func(name string, _ *fakeWL) error {
+					if name == "dump" {
+						must(t, del(r))
+						time.Sleep(200 * time.Millisecond) // the dump takes a while; it is told meanwhile
+					}
+					return nil
+				}
+				x = r.finish(x.ID)
+				if slices.Contains(r.f.ran, "restore") {
+					t.Error("it went on as if nothing had happened")
+				}
+				clean(t, r, x, 1)
+			})
+		}
+		for _, at := range []string{"stopped", "copied", "compared", "switched"} {
+			t.Run(what+" while Kild is down, "+at, func(t *testing.T) {
+				t.Parallel()
+				r := newRig(t, 16, "postgres:16")
+				x := r.dies(at)
+				must(t, del(r))
+				clean(t, r, r.finish(x.ID), map[bool]int{true: 2, false: 1}[at == "switched"]) // the volume in use is not the upgrade's any more
+			})
+		}
+	}
+	t.Run("the copy can't be deleted at first", func(t *testing.T) {
+		t.Parallel()
+		r := newRig(t, 16, "postgres:16")
+		x := r.dies("copied")
+		must(t, r.st.DeleteEnvironment(r.ctx, r.env.ID))
+		r.f.stuck = true
+		x = r.finish(x.ID)
+		clean(t, r, x, 2)
+		r.m.Expire(r.ctx, time.Now().Add(time.Second))
+		if workOf(r.get(x.ID)).Spare == "" {
+			t.Fatal("it forgot a copy that is still there")
+		}
+		r.f.stuck = false
+		r.m.Expire(r.ctx, time.Now().Add(time.Second))
+		clean(t, r, r.get(x.ID), 1)
+	})
+}
+
 // Whatever somebody else does to the database while it is stopped is noticed before the switch.
 func TestUpgradeChangedMeanwhile(t *testing.T) {
 	t.Parallel()

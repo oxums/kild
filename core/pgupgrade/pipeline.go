@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -739,7 +740,7 @@ func (j *job) limit(ctx context.Context) (context.Context, context.CancelFunc) {
 func (j *job) again(ctx context.Context, f func() error) error {
 	for end := time.Now().Add(setStart.Get(j.Config, j.set)); ; {
 		err := f()
-		if err == nil || interrupted(ctx, err) || errors.Is(err, errServed) || errors.Is(err, ErrChanged) || time.Now().After(end) {
+		if err == nil || interrupted(ctx, err) || errors.Is(err, errServed) || errors.Is(err, ErrChanged) || errors.Is(err, component.ErrNotFound) || time.Now().After(end) {
 			return err
 		}
 		j.log("Trying again: %s", scrub(err.Error()))

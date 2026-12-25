@@ -4,17 +4,39 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
 )
+
+type noMachine struct{}
+
+func (noMachine) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, fmt.Errorf("machine nyc: %w", component.ErrNotFound)
+}
+
+// A machine that was removed from Kild is told from one that does not answer, through every layer in between.
+func TestRemovedMachine(t *testing.T) {
+	l := &Live{EnvironmentID: "env", svc: &Service{comps: &fakeComps{v: volumev1connect.NewVolumeServiceClient(&http.Client{Transport: noMachine{}}, "http://nyc")}},
+		t: &target{res: &domain.Resource{}, bindings: map[string]string{deploy.KindVolume: "agent:dir"}}}
+	for what, err := range map[string]error{"delete": l.DeleteVolume(t.Context(), "res_1"), "release": l.Release(t.Context(), "k", "w")} {
+		if !errors.Is(err, component.ErrNotFound) || !strings.Contains(err.Error(), "machine nyc") || strings.Contains(err.Error(), "unavailable:") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+}
 
 // The helper of a restore in a cluster runs as the service whose files it writes (D365).
 func TestRunsAs(t *testing.T) {

@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -108,7 +109,34 @@ func New(o Options) *Manager {
 	o.Logger = o.Logger.With("area", "pgupgrade")
 	m := &Manager{Options: o, stops: map[string]context.CancelCauseFunc{}}
 	o.Backups.SetUpgrader(m)
+	o.Store.AfterCommit(func(c store.Commit) {
+		if slices.ContainsFunc(c.Events, func(e domain.Event) bool { return e.Kind == "environment.deleted" || e.Kind == "project.deleted" }) {
+			go m.stopGone(context.Background()) // a hook must not wait
+		}
+	})
 	return m
+}
+
+// stopGone stops what runs here for an environment that was deleted. A run that
+// nobody told, because Kild was down, finds out by itself when it goes on (lost).
+func (m *Manager) stopGone(ctx context.Context) {
+	m.mu.Lock()
+	ids := slices.Collect(maps.Keys(m.stops))
+	m.mu.Unlock()
+	for _, id := range ids {
+		r, err := m.Store.GetRestore(ctx, id)
+		if err != nil {
+			continue
+		}
+		if _, err := m.Store.GetEnvironment(ctx, r.TargetEnvironmentID); !errors.Is(err, store.ErrNotFound) {
+			continue
+		}
+		m.mu.Lock()
+		if stop := m.stops[id]; stop != nil {
+			stop(errGone)
+		}
+		m.mu.Unlock()
+	}
 }
 
 // Modes of a record.
@@ -154,6 +182,9 @@ type work struct {
 	OldRel       string `json:"oldRel"` // the data directory in the volume
 	NewRel       string `json:"newRel"`
 	SetPGData    string `json:"setPgdata,omitempty"`
+
+	// Where its helpers and its copy are, to find them when the environment is deleted.
+	On *backup.Backends `json:"on,omitempty"`
 
 	// What the check found out and a later step needs, also after a restart.
 	Super string            `json:"super,omitempty"`
@@ -209,6 +240,7 @@ func workOf(r *store.Restore) *work {
 var (
 	errGivenUp = errors.New("another run of this upgrade took over")
 	errStopped = &backup.Problem{Code: "stopped", What: "Stopped", Why: "Someone stopped it.", Fix: "Start it again whenever you like."}
+	errGone    = &backup.Problem{Code: "target_gone", What: "The database is gone", Why: "Its environment was deleted.", Fix: "Nothing to do: its helper container and its copy are removed."}
 )
 
 func open(r *store.Restore) bool { return !r.Terminal() && r.State != store.RestoreFailed }
@@ -364,14 +396,15 @@ func (m *Manager) once(ctx context.Context, id string) error {
 	if env, err := m.Store.GetEnvironment(ctx, j.r.TargetEnvironmentID); err == nil {
 		j.set, _ = m.Backups.Chain(ctx, env.ProjectID, env.ID)
 	}
+	rctx, done := m.listen(ctx, id) // before the look at the environment: one deleted after it is heard of
+	defer done()
 	if j.live, err = m.Backups.LiveOf(ctx, j.r.TargetEnvironmentID, j.r.TargetResourceID, j.w.DeploymentID); errors.Is(err, store.ErrNotFound) {
 		return m.lost(ctx, j, err)
 	} else if err != nil {
 		return err
 	}
-
-	rctx, done := m.listen(ctx, id)
-	defer done()
+	on := j.live.Backends()
+	j.w.On = &on // saved with the first step, before anything is made there
 	if j.w.Mode == ModeRehearsal {
 		err = j.rehearse(ctx, rctx)
 	} else {
@@ -386,11 +419,26 @@ func (m *Manager) once(ctx context.Context, id string) error {
 	return err
 }
 
-// lost ends a record whose environment or deployment is gone: there is nothing to put back.
+// lost ends a record whose environment or deployment is gone: there is nothing
+// to put back, only what the run made to remove. An error means: again later,
+// because its machine does not answer now.
 func (m *Manager) lost(ctx context.Context, j *job, err error) error {
-	j.r.State = store.RestoreFailed
-	j.r.Error = &store.BackupError{Code: "target_gone", What: "The database is gone", Why: scrub(err.Error()), Fix: "Nothing to do."}
-	return j.save(ctx)
+	e := store.BackupError{Code: errGone.Code, What: errGone.What, Why: scrub(err.Error()), Fix: errGone.Fix}
+	if j.w.On == nil { // it had made nothing, or it began before Kild kept this
+		e.Fix = "Nothing to do."
+	} else {
+		j.live = m.gone(j.r, j.w)
+		if err := j.discard(ctx); errors.Is(err, component.ErrNotFound) {
+			e.Fix = "The machine or the backend that it ran on was removed from Kild. If that machine still exists, remove the containers named " + helperID(j.r.ID, "old") + " and " + helperID(j.r.ID, "new") + " there."
+		} else if err != nil {
+			return err
+		}
+	}
+	return j.fail(ctx, &e, false)
+}
+
+func (m *Manager) gone(r *store.Restore, w *work) *backup.Live {
+	return m.Backups.LiveGone(r.TargetEnvironmentID, r.TargetResourceID, r.TargetResourceName, *w.On)
 }
 
 // interrupted says whether err comes from Kild stopping, not from the work.
@@ -457,7 +505,7 @@ func (j *job) fail(ctx context.Context, e *store.BackupError, harm bool) error {
 	if err := j.save(ctx); err != nil {
 		return err
 	}
-	if e.Code != errStopped.Code {
+	if e.Code != errStopped.Code && e.Code != errGone.Code {
 		j.tell(ctx, "pgupgrade.failed", e.What, e.Why+" "+e.Fix, map[bool]string{true: "error", false: "warning"}[harm])
 	}
 	return nil

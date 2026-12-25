@@ -14,7 +14,7 @@
 import { Popover } from "@base-ui/react/popover";
 import { Check as CheckIcon, CircleCheck, CircleDashed, CircleX, ClipboardList, Copy, Hash, RotateCw, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
@@ -201,6 +201,7 @@ export function CheckChip({ check, index = 0, rerun, celebrate, bare }: { check:
   const delay = useSetting("ui.feedback.tooltip_delay");
   const stagger = useSetting("ui.setup.chip_stagger");
   const menu = useContextMenu(() => checkMenu(check, rerun));
+  const popup = useRef<HTMLDivElement>(null);
   return (
     <motion.div
       initial={{ opacity: 0, y: reduce ? 0 : 6, scale: reduce ? 1 : 0.96 }}
@@ -233,7 +234,8 @@ export function CheckChip({ check, index = 0, rerun, celebrate, bare }: { check:
         </Popover.Trigger>
         <Popover.Portal>
           <Popover.Positioner side="bottom" align="start" sideOffset={6} collisionPadding={12} className="z-50">
-            <Popover.Popup className={cn(popupClass, check.parts ? "w-96" : "w-80")}>
+            {/* Focus on the first link inside a long list would open it scrolled past its first rows (WAI-ARIA APG, dialog: where focus starts). */}
+            <Popover.Popup ref={popup} initialFocus={check.parts ? popup : undefined} className={cn(popupClass, check.parts ? "w-96" : "w-80")}>
               <CheckDetail check={check} />
             </Popover.Popup>
           </Popover.Positioner>

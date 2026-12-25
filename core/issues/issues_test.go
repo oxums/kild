@@ -25,7 +25,8 @@ const (
 )
 
 type harness struct {
-	blind  bool // deployments can not be looked up
+	svc    string // the service that prints and is listed; tables take one per case, in one file
+	blind  bool   // deployments can not be looked up
 	t      *testing.T
 	s      *Service
 	cfg    *config.Resolver
@@ -41,7 +42,7 @@ type harness struct {
 
 func newHarness(t *testing.T, set map[string]any) *harness {
 	t.Helper()
-	h := &harness{t: t, dir: t.TempDir(), clock: time.Date(2026, 12, 20, 14, 5, 0, 0, time.UTC), deps: map[string]Deployment{}, gone: map[string]bool{}}
+	h := &harness{t: t, svc: svc, dir: t.TempDir(), clock: time.Date(2026, 12, 20, 14, 5, 0, 0, time.UTC), deps: map[string]Deployment{}, gone: map[string]bool{}}
 	h.cfg = config.NewResolver(config.NewMemStore(), nil)
 	for k, v := range set {
 		h.set(config.Ref{Scope: config.ScopeInstance}, k, v)
@@ -93,7 +94,7 @@ func (h *harness) line(l Line) {
 	h.seq++
 	l.Seq = h.seq
 	if l.Resource == "" {
-		l.Resource = svc
+		l.Resource = h.svc
 	}
 	if l.Stream == "" {
 		l.Stream = "stderr"
@@ -184,6 +185,7 @@ const jsTrace = `TypeError: Cannot read properties of undefined (reading 'name')
 // ---- recorded logs ----
 
 func TestRecordedLogs(t *testing.T) {
+	t.Parallel()
 	type want struct {
 		lang, typ, msg, fn, file string
 		line                     int
@@ -228,6 +230,7 @@ func TestRecordedLogs(t *testing.T) {
 		"rust/unwrap":      {"rust", "panic", "called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }", "unwrap::port", "unwrap.rs", 2, 0},
 		"rust/thread":      {"rust", "panic", "queue is gone", "thread::main::closure$0", "thread.rs", 3, 0},
 	}
+	h := newHarness(t, nil)
 	files, _ := filepath.Glob("testdata/*/*.log")
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.ToSlash(strings.TrimPrefix(filepath.ToSlash(f), "testdata/")), ".log")
@@ -245,10 +248,10 @@ func TestRecordedLogs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			h := newHarness(t, nil)
+			h.svc = "svc_" + name
 			h.print("", string(text))
 			h.print("", string(text)) // the next crash
-			l := h.list(Filter{})
+			l := h.list(Filter{Service: h.svc})
 			if len(l) != max(w.count, 1) {
 				t.Fatalf("%d issues: %s", len(l), dump(l))
 			}
@@ -277,6 +280,7 @@ func TestRecordedLogs(t *testing.T) {
 // ---- the brief's edge cases ----
 
 func TestStdoutDoesNotCutATrace(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	for i, l := range strings.Split(jsTrace, "\n") {
 		h.line(Line{Text: l})
@@ -288,6 +292,7 @@ func TestStdoutDoesNotCutATrace(t *testing.T) {
 }
 
 func TestInterleavedTraces(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	a := []string{"java.lang.IllegalStateException: a", "\tat com.shop.A.one(A.java:1)", "\tat com.shop.A.two(A.java:2)", "\tat com.shop.Main.main(Main.java:9)"}
 	b := []string{"java.lang.NullPointerException: b", "\tat com.shop.B.one(B.java:1)", "\tat com.shop.B.two(B.java:2)", "\tat com.shop.Main.main(Main.java:9)"}
@@ -308,6 +313,7 @@ func TestInterleavedTraces(t *testing.T) {
 }
 
 func TestInnermostErrorWins(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", `Exception in thread "main" java.lang.RuntimeException: could not start
 	at com.shop.Main.start(Main.java:20)
@@ -334,6 +340,7 @@ func goPanic(goroutines int) string {
 }
 
 func TestGoPanicFirstGoroutine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", goPanic(200))
 	h.print("", goPanic(3))
@@ -344,6 +351,7 @@ func TestGoPanicFirstGoroutine(t *testing.T) {
 }
 
 func TestFirstLines(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		"panic: runtime error: invalid memory address or nil pointer dereference":                                    "go",
 		"2026/12/20 14:05:00 http: panic serving 10.0.0.7:5000: runtime error: index out of range [3] with length 0": "go",
@@ -358,6 +366,7 @@ func TestFirstLines(t *testing.T) {
 }
 
 func TestRecursionCollapses(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	deep := func(n int) string {
 		b := &strings.Builder{}
@@ -382,6 +391,7 @@ func TestRecursionCollapses(t *testing.T) {
 }
 
 func TestHashedFileNames(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", jsTrace)
 	h.print("", strings.Replace(strings.Replace(jsTrace, "a1b2c3d4", "9f8e7d6c", 1), ":3:20", ":4:22", 1))
@@ -401,6 +411,7 @@ func TestHashedFileNames(t *testing.T) {
 }
 
 func TestMessageParameters(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	for i := range 20 {
 		h.print("", fmt.Sprintf("2026-12-20 14:05:%02d ERROR could not load order %d of user_01hx%08d for 'c%d@example.com' after %dms (6ba7b810-9dad-11d1-80b4-00c04fd4%04d)", i, 1000+i, i, i, i*7, i))
@@ -412,6 +423,7 @@ func TestMessageParameters(t *testing.T) {
 }
 
 func TestWordErrorIsNoIssue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	for _, l := range []string{"Error: 0", "Errors: none", "0 errors, 2 warnings", "error rate 0.1%", "GET /error 200", "no error found", "Error handling is on", "don't panic: all is well", "    at the end of the day", "#1 in the list"} {
 		h.line(Line{Text: l, Stream: "stdout", Level: "info"})
@@ -424,6 +436,7 @@ func TestWordErrorIsNoIssue(t *testing.T) {
 }
 
 func TestSplitLine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b, _ := json.Marshal(map[string]any{"level": "error", "msg": "request failed", "body": strings.Repeat("x", 300<<10), "err": map[string]any{"type": "TypeError", "message": "x is not a function", "stack": strings.Replace(jsTrace, "Cannot read properties of undefined (reading 'name')", "x is not a function", 1)}})
 	h.line(Line{Text: string(b[:256<<10])})
@@ -434,6 +447,7 @@ func TestSplitLine(t *testing.T) {
 }
 
 func TestIssueTextIsRedacted(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", "ValueError: a key over two lines BEGIN\nEND\n    at load (/app/a.js:1:1)")
 	h.line(Line{Text: `{"level":"error","msg":"login failed","err":{"type":"AuthError","message":"wrong password hunt\u0065r2","stack":"AuthError: wrong password hunt\u0065r2\n    at login (/app/hunt\u0065r2.js:2:2)"}}`})
@@ -470,6 +484,7 @@ func TestIssueTextIsRedacted(t *testing.T) {
 }
 
 func TestHalfTraceAfterRestart(t *testing.T) {
+	t.Parallel()
 	half := map[string]string{
 		"js":     "    at handle (/app/src/server.js:6:10)\n    at node:internal/main/run_main_module:33:47",
 		"java":   "\tat com.shop.Main.main(Main.java:9)\nCaused by: java.io.IOException: x\n\tat com.shop.B.b(B.java:1)",
@@ -497,6 +512,7 @@ func TestHalfTraceAfterRestart(t *testing.T) {
 }
 
 func TestOldReplicaDoesNotReopen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	d1 := h.deploy("dep_1")
 	h.print(d1, jsTrace)
@@ -528,6 +544,7 @@ func TestOldReplicaDoesNotReopen(t *testing.T) {
 }
 
 func TestRollbackDoesNotReopen(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	d1 := h.deploy("dep_1")
 	h.print(d1, jsTrace)
@@ -566,18 +583,17 @@ func TestReplacedDeploymentDoesNotReopen(t *testing.T) {
 }
 
 func TestFloodGoesToOther(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, map[string]any{"issues.new.max_per_hour": 100})
 	flood := func(from int) {
-		for i := range 5000 {
+		for i := range batchMax * 3 / 2 { // more than one save takes
 			h.print("", fmt.Sprintf("ERROR Kind%s went wrong", letters(from+i)))
-			if i%1000 == 999 {
-				h.pass(6 * time.Second)
-			}
 		}
+		h.pass(6 * time.Second)
 	}
 	flood(0)
 	h.start() // the limit holds over a restart
-	flood(5000)
+	flood(batchMax * 3 / 2)
 	l := h.list(Filter{})
 	var other *Issue
 	n := int64(0)
@@ -587,7 +603,7 @@ func TestFloodGoesToOther(t *testing.T) {
 			other = i
 		}
 	}
-	if len(l) != 101 || other == nil || other.Message != OtherTitle || n != 10_000 {
+	if len(l) != 101 || other == nil || other.Message != OtherTitle || n != 3*batchMax {
 		t.Fatal(len(l), n, dump(other))
 	}
 	if ev := h.events(other.ID); len(ev) != 50 {
@@ -608,8 +624,9 @@ func letters(n int) string {
 }
 
 func TestFullFileKeepsLogsFlowing(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, map[string]any{"projdb.file.max_bytes": 1 << 20, "issues.new.max_per_hour": 1000})
-	for i := range 400 {
+	for i := range 150 { // twice what fits
 		h.print("", fmt.Sprintf("K%sError: x\n    at f%s (/app/a.js:1:1)\n    %s", letters(i), letters(i), "at "+strings.Repeat("g", 8000)+" (/app/b.js:1:1)"))
 		if i%50 == 49 {
 			h.pass(6 * time.Second)
@@ -640,6 +657,7 @@ func TestFullFileKeepsLogsFlowing(t *testing.T) {
 }
 
 func TestIgnoreUntilCountSurvives(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", jsTrace)
 	i := h.change(h.one().ID, Change{Status: Ignored, IgnoreMore: 100})
@@ -677,6 +695,7 @@ func TestIgnoreUntilCountSurvives(t *testing.T) {
 }
 
 func TestFunctionBatch(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	tr := []string{"Traceback (most recent call last):"}
 	for i := range 49 {
@@ -708,6 +727,7 @@ func TestFunctionBatch(t *testing.T) {
 }
 
 func TestIssuesFollowTheService(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", jsTrace)
 	h.line(Line{Resource: "svc_api", Text: "ERROR boom"})
@@ -752,6 +772,7 @@ func TestIssuesFollowTheService(t *testing.T) {
 // ---- the exit checks ----
 
 func TestCrashLoopIsOneIssue(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	d := h.deploy("dep_1")
 	for i := range 12 {
@@ -830,6 +851,7 @@ func TestLinesOfferedTogetherStayTogether(t *testing.T) {
 }
 
 func TestOff(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, map[string]any{"issues.enabled": false})
 	h.print("", jsTrace)
 	if h.s.q.n != 0 {
@@ -847,6 +869,7 @@ func TestOff(t *testing.T) {
 }
 
 func TestSpike(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", jsTrace)
 	for range 5 { // five hours with one each
@@ -878,6 +901,7 @@ func TestSpike(t *testing.T) {
 // ---- people's changes ----
 
 func TestSplitAndMerge(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, map[string]any{"issues.frames": 1})
 	ctx := context.Background()
 	tr := func(caller string) string {
@@ -945,6 +969,7 @@ func TestSplitAndMerge(t *testing.T) {
 }
 
 func TestListPagesAndFilters(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	for i := range 7 {
 		for range i + 1 {
@@ -990,6 +1015,7 @@ func TestListPagesAndFilters(t *testing.T) {
 // ---- strangers' text ----
 
 func TestTextOfStrangersIsBounded(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, map[string]any{"issues.queue.max": 1000, "issues.queue.max_bytes": 1 << 20})
 	// The queue.
 	for range 5000 {
@@ -1003,7 +1029,7 @@ func TestTextOfStrangersIsBounded(t *testing.T) {
 		t.Fatal(n)
 	}
 	// Unfinished traces: many streams, each with a long beginning.
-	for i := range 600 {
+	for i := range 120 { // several times what fits
 		h.line(Line{Replica: fmt.Sprint(i), Text: "TypeError: " + strings.Repeat("x", 60_000)})
 		h.line(Line{Replica: fmt.Sprint(i), Text: strings.Repeat("y", 60_000)})
 		if i%8 == 0 {
@@ -1018,7 +1044,7 @@ func TestTextOfStrangersIsBounded(t *testing.T) {
 		t.Fatal("bytes of errors that are done are still counted:", h.s.j.bytes)
 	}
 	// Many short beginnings that all grow.
-	for range 20 {
+	for range 3 { // one of them is more than fits
 		for i := range 500 {
 			h.line(Line{Replica: fmt.Sprint(i), Text: "TypeError: x"})
 			h.line(Line{Replica: fmt.Sprint(i), Text: strings.Repeat("y", 1000)})
@@ -1045,7 +1071,7 @@ func TestTextOfStrangersIsBounded(t *testing.T) {
 		t.Fatal(h.s.j.bytes)
 	}
 	// What waits for the next save.
-	for i := range 3000 {
+	for i := range batchMax*3/2 + 1 { // read for the last time when more than one save takes would wait
 		h.print("", "ERROR "+letters(i)+strings.Repeat(" word", 200))
 		if i%500 == 0 {
 			h.s.drain()
@@ -1057,6 +1083,7 @@ func TestTextOfStrangersIsBounded(t *testing.T) {
 }
 
 func TestTextOfStrangersIsClean(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", "\x1b[31mTypeError\x1b[0m: <img src=x onerror=alert(1)> \u202egnp.exe\x00\x07 \U000e0041\U000e01ef \x1b]8;;http://evil\x07link\x1b]8;;\x07\n    at \x1b[36mload\x1b[0m (/app/a\u200e.js:1:1)\n    at b\xff (/app/b.js:1:1)")
 	i := h.one()
@@ -1076,6 +1103,7 @@ func TestTextOfStrangersIsClean(t *testing.T) {
 	for _, f := range files {
 		b, _ := os.ReadFile(f)
 		lines := strings.Split(string(b), "\n")
+		lines = lines[:min(len(lines), 100)] // go/many goes on with 1500 lines of the same goroutine
 		for n := range lines {
 			Parse(strings.Join(lines[n:], "\n"))
 			Parse(strings.Join(lines[:n], "\n"))
@@ -1123,7 +1151,9 @@ func FuzzJoin(f *testing.F) {
 
 // What loggers and frameworks print around an error. want: "count type|message|function".
 func TestLoggersAndFrameworks(t *testing.T) {
+	t.Parallel()
 	js := strings.Split(jsTrace, "\n")
+	h := newHarness(t, nil)
 	for _, c := range []struct {
 		name, text string
 		want       []string
@@ -1174,7 +1204,7 @@ Request: GET /orders/7
 		{"npm about the exit of the app", js[0] + "\n" + js[1] + "\nnpm ERR! code ELIFECYCLE\nnpm ERR! errno 1", []string{"1 TypeError|Cannot read properties of undefined (reading 'name')|findUser"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			h := newHarness(t, nil)
+			h.svc = "svc_" + c.name
 			for _, l := range strings.Split(c.text, "\n") {
 				level := "error"
 				if strings.HasPrefix(l, "WARN") {
@@ -1182,7 +1212,7 @@ Request: GET /orders/7
 				}
 				h.line(Line{Replica: "r1", Text: l, Level: level})
 			}
-			l := h.list(Filter{})
+			l := h.list(Filter{Service: h.svc})
 			if len(l) != len(c.want) {
 				t.Fatalf("%d issues: %s", len(l), dump(l))
 			}
@@ -1209,6 +1239,7 @@ Request: GET /orders/7
 
 // Errors as frameworks, drivers and loggers print them: partly real output, partly written after their sources.
 func TestFormats(t *testing.T) {
+	t.Parallel()
 	want := map[string][]string{
 		"aggregate":           {"1 AggregateError||internalConnectMultiple"},
 		"aggregate2":          {"1 AggregateError||internalConnectMultiple"},
@@ -1267,6 +1298,7 @@ func TestFormats(t *testing.T) {
 		"uncaught":            {"1 TypeError|Cannot read properties of undefined (reading 'total')|loadOrder"},
 		"uvicorn":             {"1 KeyError|'7'|order"},
 	}
+	h := newHarness(t, nil)
 	files, _ := filepath.Glob("testdata/formats/*.log")
 	for _, f := range files {
 		name := strings.TrimSuffix(filepath.Base(f), ".log")
@@ -1274,7 +1306,7 @@ func TestFormats(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := newHarness(t, nil)
+		h.svc = "svc_" + name
 		for _, l := range strings.Split(strings.TrimRight(string(b), "\n"), "\n") {
 			x := Line{Replica: "r1", Text: l}
 			if strings.HasPrefix(name, "ordinary") {
@@ -1283,7 +1315,7 @@ func TestFormats(t *testing.T) {
 			h.line(x)
 		}
 		var got []string
-		for _, i := range h.list(Filter{}) {
+		for _, i := range h.list(Filter{Service: h.svc}) {
 			msg, _, _ := strings.Cut(i.Message, "\n")
 			got = append(got, fmt.Sprintf("%d %s|%s|%s", i.Count, i.Type, cut(msg, 60), i.Function))
 			if tr := Parse(h.events(i.ID)[0].Text); i.Function != "" && len(tr.cause().Frames) == 0 && len(tr.origin().Frames) == 0 {
@@ -1299,6 +1331,8 @@ func TestFormats(t *testing.T) {
 
 // Errors that differ stay apart, and the same one with other data does not.
 func TestFormatsAreToldApart(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
 	for _, c := range []struct {
 		issues int
 		names  []string
@@ -1307,7 +1341,7 @@ func TestFormatsAreToldApart(t *testing.T) {
 		{2, []string{"rust_tracing_a", "rust_tracing_b"}}, {2, []string{"rails_errno_f", "rails_unique_f"}}, {1, []string{"java_jackson_a", "java_jackson_b"}}, {2, []string{"anyhow", "anyhow2"}},
 		{1, []string{"rails_errno_f", "rails_errno_plain"}},
 	} {
-		h := newHarness(t, nil)
+		h.svc = "svc_" + c.names[0] + c.names[1]
 		for _, n := range c.names {
 			b, err := os.ReadFile("testdata/formats/" + n + ".log")
 			if err != nil {
@@ -1316,7 +1350,7 @@ func TestFormatsAreToldApart(t *testing.T) {
 			h.print("", string(b))
 			h.pass(6 * time.Second)
 		}
-		if l := h.list(Filter{}); len(l) != c.issues {
+		if l := h.list(Filter{Service: h.svc}); len(l) != c.issues {
 			t.Errorf("%v: %d issues, want %d: %s", c.names, len(l), c.issues, dump(l))
 		}
 	}
@@ -1324,6 +1358,7 @@ func TestFormatsAreToldApart(t *testing.T) {
 
 // A message of very many lines is cheap, whoever wrote it.
 func TestEndlessMessageIsCheap(t *testing.T) {
+	t.Parallel()
 	many := strings.Repeat("a\n", 60_000)
 	for name, text := range map[string]string{
 		"header": "Error: x\n" + many, "python": "Traceback (most recent call last):\n  File \"a.py\", line 1, in f\nValueError: x\n" + many,
@@ -1366,6 +1401,7 @@ func TestHugeRecordIsCheap(t *testing.T) { // not parallel: it counts what is al
 
 // Read before it is redacted, a secret over several lines would lose its line ends and be no match any more.
 func TestSecretOverSeveralLines(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.s.o.Redact = func(_, s string) string { return strings.ReplaceAll(s, "{\n  \"key\": \"hunter2\"\n}", "***") }
 	stack := "ConfigError: bad account {\n  \"key\": \"hunter2\"\n}\n    at load (/app/a.js:1:1)"
@@ -1386,6 +1422,7 @@ func TestSecretOverSeveralLines(t *testing.T) {
 
 // Without a log store the collector reads a container's whole output again after a restart.
 func TestRestartCountsNothingTwice(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	d := h.deploy("dep_1")
 	at := h.clock
@@ -1411,6 +1448,7 @@ func TestRestartCountsNothingTwice(t *testing.T) {
 
 // JSON is read as JSON, also when a first line still waits for its frames.
 func TestLongJSONAfterAFirstLine(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	b, _ := json.Marshal(map[string]any{"level": "error", "msg": "order failed", "body": strings.Repeat("x", 20<<10), "stack": "TypeError: big\n    at f (/app/a.js:1:1)"})
 	h.print("", "ValueError: something small\n"+string(b))
@@ -1424,6 +1462,7 @@ func TestLongJSONAfterAFirstLine(t *testing.T) {
 
 // Two Python processes on one stream: nothing is better than a trace that never was.
 func TestInterleavedPython(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", "Traceback (most recent call last):\nTraceback (most recent call last):\n  File \"/app/a.py\", line 3, in a\n  File \"/app/b.py\", line 4, in b\n    a()\n    b()\nKeyError: 'a'\nValueError: b")
 	for _, i := range h.list(Filter{}) {
@@ -1434,6 +1473,7 @@ func TestInterleavedPython(t *testing.T) {
 }
 
 func TestQueueDropsTheOldest(t *testing.T) {
+	t.Parallel()
 	q := &queue{maxLines: 1000, maxBytes: 1 << 20, wake: make(chan struct{}, 1)}
 	next := 0
 	push := func(n int) {
@@ -1485,6 +1525,7 @@ func TestQueueDropsTheOldest(t *testing.T) {
 
 // Text that finds a mistake in the reader costs its line, not the server.
 func TestReaderSurvivesAPanic(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.s.j.emit = func(found) { panic("a mistake") }
 	h.print("", jsTrace+"\nnext")
@@ -1496,6 +1537,7 @@ func TestReaderSurvivesAPanic(t *testing.T) {
 }
 
 func TestDamagedFileStartsAnew(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", jsTrace)
 	h.one()
@@ -1525,6 +1567,7 @@ func TestDamagedFileStartsAnew(t *testing.T) {
 }
 
 func TestDeletedEnvironment(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	h.print("", jsTrace)
 	i := h.one()
@@ -1581,6 +1624,7 @@ func TestSplitErrorWithALibraryCause(t *testing.T) {
 }
 
 func TestSplitTracesOfDifferentDepth(t *testing.T) {
+	t.Parallel()
 	h := newHarness(t, nil)
 	ctx := context.Background()
 	deep := "TypeError: x"

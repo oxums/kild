@@ -42,7 +42,7 @@ var (
 	setMCPCore = config.NewString("mcp.tools.core",
 		"list-projects,list-environments,get-environment-view,list-environment-deployments,get-deployment,resource-logs,search-project-logs,"+
 			"query-telemetry,get-telemetry-query-schema,resource-variables,get-changeset,stage-change,discard-change,apply-changeset,"+
-			"list-templates,deploy-template,redeploy-resource,rollback-deployment,explain-error",
+			"list-templates,deploy-template,redeploy-resource,rollback-deployment,explain-error,list-issues,get-issue",
 		config.GroupOf("AI"),
 		config.Desc("Curated tools", "Operations offered as their own tools in curated mode (comma-separated operation ids, as in the API reference). Every other operation stays reachable through search-operations and call-operation."))
 	setMCPSearchLimit = config.NewInt("mcp.search.limit", 5, config.Range(1, 50), config.GroupOf("AI"), config.IsAdvanced(),

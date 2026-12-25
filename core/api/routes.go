@@ -36,6 +36,7 @@ func (s *Server) register() {
 	s.registerScan()           // image scanning (ops_scan.go); after registerGates
 	s.registerAnalytics()      // router analytics (ops_analytics.go, D202)
 	s.registerQueueResources() // queue resources and the data API, in analytics' project data files (ops_queues.go, D207)
+	s.registerIssues()         // errors in the logs, grouped, in analytics' project data files (ops_issues.go, D375)
 	s.registerInspector()      // the webhook inspector, in analytics' project data files (ops_inspector.go, D210)
 	s.registerLogs()
 	s.registerConfig()

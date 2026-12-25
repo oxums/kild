@@ -331,6 +331,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startEnvLife(ctx)   // envlife: schedule and lifetime tick (ops_envs_life_init.go)
 	s.gates.Start(ctx)    // re-checks waiting deployments (ops_gates.go)
 	s.startScan(ctx)      // scanner tools, daily re-check (ops_scan.go)
+	s.startIssues(ctx)    // before startAnalytics, which closes the project data files at the end (ops_issues.go, D375)
 	s.startAnalytics(ctx) // counting and flushing (ops_analytics.go, D202)
 	s.startCache(ctx)
 	s.startObsP2(ctx)

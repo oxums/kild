@@ -48,6 +48,7 @@ func (s *Server) newEngine() *deploy.Engine {
 			}
 			return s.logs.redact(resID, text)
 		},
+		CrashOutput: s.crashOutput, // to the error reader (ops_issues.go, D375)
 		Events: func(ctx context.Context, tx store.Tx, kind string, d *domain.Deployment) ([]domain.Event, error) {
 			st, err := s.statusEvent(ctx, tx, d.EnvironmentID, d.ResourceID)
 			if err != nil {

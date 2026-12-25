@@ -365,7 +365,7 @@ func (a *Authorizer) Topic(ctx context.Context, p *auth.Principal, topic string)
 		return p != nil && p.User != nil && parts[1] == p.User.ID && tokenAllows(p.Token, Read, Resource{Kind: KindUser, ID: parts[1]})
 	case len(parts) == 2 && parts[0] == "workspace":
 		return ok(Read, Resource{Kind: KindWorkspace, ID: parts[1], WorkspaceID: parts[1]}, nil)
-	case parts[0] == "project" && (len(parts) == 2 || len(parts) == 3 && parts[2] == "automations"):
+	case parts[0] == "project" && (len(parts) == 2 || len(parts) == 3 && (parts[2] == "automations" || parts[2] == "issues")):
 		pr, err := a.st.GetProject(ctx, parts[1])
 		return err == nil && ok(Read, ProjectResource(pr), nil)
 	case parts[0] == "env" && (len(parts) == 2 || len(parts) == 3 && (parts[2] == "metrics" || parts[2] == "wires")):

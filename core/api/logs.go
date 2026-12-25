@@ -67,6 +67,9 @@ type logBuffer struct {
 	capture func(resourceID, deploymentID, stream string, texts []string)
 	// ship sends a kept line to the telemetry store (nil: memory only).
 	ship func(resourceID string, l *livev1.LogLine, m logMeta)
+	// errors looks for stack traces in a kept line, after redact (nil: none).
+	// It must not block, nor change the line (ops_issues.go, D375).
+	errors func(resourceID string, l *livev1.LogLine, m logMeta)
 	// history reads stored lines with after < seq < before, newest kept, oldest first (nil: none).
 	history func(ctx context.Context, resourceID string, after, before uint64, limit int, f *logFilter) []*livev1.LogLine
 
@@ -135,13 +138,16 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 		r.lines = append(r.lines[:0:0], r.lines[over:]...)
 	}
 	b.mu.Unlock()
-	if b.ship != nil {
-		for i, l := range out {
-			lm := m
-			if i < len(m.each) {
-				lm = m.each[i]
-			}
+	for i, l := range out {
+		lm := m
+		if i < len(m.each) {
+			lm = m.each[i]
+		}
+		if b.ship != nil {
 			b.ship(resourceID, l, lm)
+		}
+		if b.errors != nil {
+			b.errors(resourceID, l, lm)
 		}
 	}
 	b.bus.PublishEphemeral(domain.Event{Topic: domain.TopicResourceLogs(resourceID), Kind: "logs", SubjectID: resourceID, Time: now,

@@ -2018,6 +2018,26 @@
       "status": "active",
       "issue": "P4b peers",
       "go": "TestPeersInstancesPage"
+    },
+    {
+      "id": "issues.deployment",
+      "title": "Errors, grouped: a service that throws while it starts gives one error on the deployment that brought it, with its place in the code; resolved, it comes back as the same one when a later deployment still has it",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P4",
+      "area": "observability",
+      "status": "active",
+      "issue": "P4b issues",
+      "go": "TestIssuesNewInDeployment"
+    },
+    {
+      "id": "issues.otlp",
+      "title": "Errors from OpenTelemetry: an exception on a log record is read whole, so the innermost error names it although the stack is longer than what the logs keep",
+      "row": "Tracing and OpenTelemetry export",
+      "phase": "P4",
+      "area": "observability",
+      "status": "active",
+      "issue": "P4b issues",
+      "go": "TestIssuesOpenTelemetry"
     }
   ]
 }

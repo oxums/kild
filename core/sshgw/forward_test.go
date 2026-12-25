@@ -17,7 +17,7 @@ func TestForwardAllowed(t *testing.T) {
 			t.Errorf("%s refused with sshgw.forward.public on", h)
 		}
 	}
-	if forwardAllowed("169.254.169.254", true) == nil || forwardAllowed("metadata.google.internal", true) == nil {
+	if forwardAllowed("169.254.169.254", true) == nil || forwardAllowed("168.63.129.16", true) == nil || forwardAllowed("metadata.google.internal", true) == nil {
 		t.Error("metadata allowed with sshgw.forward.public on")
 	}
 }

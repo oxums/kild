@@ -21,7 +21,7 @@ func TestConfig(t *testing.T) {
 	m := &functionv1.Manifest{FunctionId: "res_1"}
 	out := Config(cfg, m, 4200, map[string]string{"B": "two", "A": `"quoted"`})
 	for _, want := range []string{`address = "127.0.0.1:4200"`, `esModule = embed "worker.js"`, `compatibilityDate = "2025-09-01"`,
-		`compatibilityFlags = ["nodejs_compat"]`, `(name = "A", text = "\"quoted\""), (name = "B", text = "two")`, `allow = ["public"]`, `globalOutbound = "internet"`} {
+		`compatibilityFlags = ["nodejs_compat"]`, `(name = "A", text = "\"quoted\""), (name = "B", text = "two")`, `allow = ["public"], deny = ["168.63.129.16/32"]`, `globalOutbound = "internet"`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("config.capnp lacks %s:\n%s", want, out)
 		}

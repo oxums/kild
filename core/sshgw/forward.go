@@ -29,7 +29,7 @@ func forwardAllowed(host string, public bool) error {
 	h := strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
 	if ip := net.ParseIP(h); ip != nil {
 		switch {
-		case ip.Equal(metadataIP) || ip.Equal(metadataIPv6):
+		case ip.Equal(metadataIP) || ip.Equal(metadataIPv6) || ip.Equal(azureHostIP):
 			return fmt.Errorf("%s is the cloud metadata address, which is never forwarded", host)
 		case ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast(), public:
 			return nil
@@ -48,6 +48,7 @@ func forwardAllowed(host string, public bool) error {
 var (
 	metadataIP    = net.IPv4(169, 254, 169, 254)
 	metadataIPv6  = net.ParseIP("fd00:ec2::254")
+	azureHostIP   = net.IPv4(168, 63, 129, 16)
 	metadataNames = map[string]bool{"metadata": true, "metadata.google.internal": true, "instance-data": true, "instance-data.ec2.internal": true}
 )
 

@@ -13,7 +13,7 @@ func TestFlags(t *testing.T) {
 	cfg := &isolate.Config{EgressDefault: []string{"*"}, DenyNet: []string{"localhost", "169.254.169.254"}}
 	m := &functionv1.Manifest{Permissions: &functionv1.Permissions{Env: []string{"HOME"}, Read: []string{"/tmp"}}, Limits: &functionv1.Limits{MemoryBytes: 256 << 20}}
 	got := Flags(cfg, m, []string{"API_KEY", "API_KEY"}, 4100)
-	want := []string{"--allow-env=API_KEY,KILD_TRIGGER_TOKEN,HOME", "--allow-net", "--deny-net=localhost,169.254.169.254", "--allow-read=/tmp", "--v8-flags=--max-old-space-size=256"}
+	want := []string{"--allow-env=API_KEY,KILD_TRIGGER_TOKEN,HOME", "--allow-net", "--deny-net=localhost,169.254.169.254,168.63.129.16", "--allow-read=/tmp", "--v8-flags=--max-old-space-size=256"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("flags %v, want %v", got, want)
 	}

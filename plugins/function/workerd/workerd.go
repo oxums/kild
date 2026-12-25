@@ -150,7 +150,7 @@ using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     (name = "main", worker = .fn),
-    (name = "internet", network = (allow = %s, tlsOptions = (trustBrowserCas = true))),%s
+    (name = "internet", network = (allow = %s, deny = ["168.63.129.16/32"], tlsOptions = (trustBrowserCas = true))),%s
   ],
   sockets = [ (name = "http", address = "127.0.0.1:%d", http = (), service = "main") ],
 );

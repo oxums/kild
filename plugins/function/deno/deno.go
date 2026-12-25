@@ -11,6 +11,7 @@ package deno
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -53,7 +54,7 @@ var instanceSchema = []byte(`{
       "description": "How long each call waits after the answer so log lines printed just before it are kept with the invocation. Lines printed later still reach the function's logs. 0: no wait (fastest; the last lines may miss the invocation record).", "x-ui": {"group": "Limits", "order": 17, "unit": "ms", "advanced": true}},
     "egressDefault": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": ["*"], "title": "Default outbound hosts",
       "description": "Hosts (host or host:port) a function may reach when neither it nor its project's egress policy names any. * is the internet.", "x-ui": {"group": "Network", "order": 20}},
-    "denyNet": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": ["localhost", "[::1]", "169.254.169.254", "metadata.google.internal"], "title": "Always blocked hosts",
+    "denyNet": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": ["localhost", "[::1]", "169.254.169.254", "168.63.129.16", "metadata.google.internal"], "title": "Always blocked hosts",
       "description": "Passed as --deny-net. 127.0.0.1 cannot be listed: deno serve listens there.", "x-ui": {"group": "Network", "order": 21}}
   }
 }`)
@@ -79,9 +80,8 @@ func Flags(cfg *isolate.Config, m *functionv1.Manifest, envKeys []string, port i
 	} else {
 		out = append(out, "--allow-net="+strings.Join(append(append([]string(nil), hosts...), fmt.Sprintf("127.0.0.1:%d", port)), ","))
 	}
-	if len(cfg.DenyNet) > 0 {
-		out = append(out, "--deny-net="+strings.Join(cfg.DenyNet, ","))
-	}
+	// Azure's host service always: a runner saved before the default had it keeps its own list.
+	out = append(out, "--deny-net="+strings.Join(dedupe(append(slices.Clone(cfg.DenyNet), "168.63.129.16")), ","))
 	if r := dedupe(append(append([]string(nil), m.GetPermissions().GetRead()...), reads...)); len(r) > 0 {
 		out = append(out, "--allow-read="+strings.Join(r, ","))
 	}

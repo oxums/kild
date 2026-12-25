@@ -25,12 +25,14 @@ const ID = "e/direct"
 // (AWS, GCP, Azure, DigitalOcean and OpenStack metadata at 169.254.169.254),
 // RFC 6890 special-purpose registries, RFC 4193 unique-local and RFC 4291
 // link-local for IPv6, and AWS's IPv6 metadata address fd00:ec2::254 (inside
-// fc00::/7, listed for clarity).
+// fc00::/7, listed for clarity). 168.63.129.16 looks public: Azure's host
+// service, which gives a machine its secrets. The machine itself still asks it
+// for names, and egress.allow opens it.
 var (
 	DefaultDeny4 = []string{
 		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
 		"192.0.0.0/24", "192.0.2.0/24", "192.88.99.0/24", "192.168.0.0/16", "198.18.0.0/15",
-		"198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4",
+		"198.51.100.0/24", "203.0.113.0/24", "224.0.0.0/4", "240.0.0.0/4", "168.63.129.16/32",
 	}
 	DefaultDeny6 = []string{
 		"::/128", "::1/128", "::ffff:0:0/96", "64:ff9b:1::/48", "100::/64", "2001:db8::/32",

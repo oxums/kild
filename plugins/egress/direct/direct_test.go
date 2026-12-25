@@ -12,7 +12,7 @@ func TestPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	v4, v6 := Split(p.Deny, false), Split(p.Deny, true)
-	for _, want := range []string{"169.254.0.0/16", "172.20.0.0/20", "8.8.8.0/24"} {
+	for _, want := range []string{"169.254.0.0/16", "168.63.129.16/32", "172.20.0.0/20", "8.8.8.0/24"} {
 		if !slices.Contains(v4, want) {
 			t.Errorf("deny v4 lacks %s: %v", want, v4)
 		}

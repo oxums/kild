@@ -158,6 +158,10 @@ sudo systemctl restart kild-agent
 
 containerd somewhere other than `/run/containerd/containerd.sock`? Set `agent.containerd.address` in `/etc/kild/agent.yaml`.
 
+### An image has no build for this server's processor
+
+**What:** "… has no riscv64 build" (or ARM64, or x86-64) on a service, "Cannot run here" on a template, "exec format error" in a log, or a component that "does not work on this server". **Why:** many images and some programs are made for x86-64 and arm64 only, or for x86-64 only. **Fix:** see what an image is built for with `kild platforms <image>`. Then use another image, or run that service on a machine that fits. Every message with its fix is in [Kild on riscv64](/guides/riscv64/#troubleshooting), which counts for arm64 servers too.
+
 ### A deployment is refused because a volume would start empty
 
 **What:** "… was not deployed, and what runs now goes on: its volume … would start empty". **Why:** a volume's data stays with the volume driver that made it, or with the container backend itself (Docker's named volumes). Something changed which one the service gets: the setting `deploy.instance.c` or `deploy.instance.v`, the environment's `bindings`, or the instance marked default. There, the volume would be new and empty. Kild stops before it touches anything: the old deployment goes on running, and the data is where it was. The message says what changed and where the data is. **Fix:** choose one.

@@ -1,6 +1,6 @@
 ---
 title: Kild on riscv64
-description: Run Kild on a RISC-V board. What works and what does not, which machines and systems to use, slow boards, images without a riscv64 build, riscv64 services on other servers, and what each message means.
+description: Run Kild on a RISC-V board. What works and what does not, which machines and systems to use, slow boards, images without a build for your processor, riscv64 services on other servers, and what each message means.
 sidebar:
   order: 42
 ---
@@ -25,7 +25,7 @@ Then [install Kild](/getting-started/install/) the usual way. The installer find
 
 ## What works
 
-`kild doctor` prints the list for your machine under **What works on this machine**, with a reason and a way out for each part that is missing. The web app has it in **Doctor**, and setup offers only what can run.
+`kild doctor` prints the list for your machine under **What works on this machine**, with a reason and a way out for each part that is missing. The dashboard has it on the **Doctor** page (⌘K › Open doctor), and setup offers only what can run.
 
 | | On riscv64 | Instead |
 |---|---|---|
@@ -45,19 +45,19 @@ Then [install Kild](/getting-started/install/) the usual way. The installer find
 
 A component without a build is switched off: setup does not offer it, and adding it is refused with the reason. For databases, functions and images, the doctor and a warning before you deploy tell you.
 
-For what your board cannot do, add an x86-64 or arm64 machine as a [node](/guides/nodes/). Then open the service, set **Settings › Resources › Architecture** to that processor and choose the node under **Where it runs**. Without the first step the service is still built for riscv64, and the node is not used.
+For what your board cannot do, add an x86-64 or arm64 machine as a [node](/guides/nodes/). Then open the service's **Settings › Resources**, set **Architecture** (under **Advanced**) to that processor and choose the node under **Where it runs**. Without the first step the service is still built for riscv64, and the node is not used.
 
-## Images without a riscv64 build
+## Images without a build for your processor
 
-Many images on Docker Hub are built for x86-64 and arm64 only. Kild asks the image's registry before you deploy and says it where you choose the image:
+Many images on Docker Hub are built for x86-64 and arm64 only, and some for x86-64 only. Kild asks the image's registry before you deploy, on every server and not just on riscv64, and says it where you choose the image:
 
 > `mariadb:11` has no riscv64 build. Use `postgres:17`, which has one, or run this service on x86-64 or ARM64.
 
-You see it in the service's **Source** section, in the review of staged changes, in the plan of a [project file](/guides/configuration/), and when a change is applied. It is a warning and stops nothing. Templates that cannot run on your machines are marked and come last.
+You see it in the service's **Source** section (for a database: **Image**), in the review of staged changes, in the plan of a [project file](/guides/project-file-in-typescript/), and when a change is applied. It is a warning and stops nothing. Only two things are refused: an automatic update to such an image, and a sandbox of it on a riscv64 machine. Templates that cannot run on your machines say **Cannot run here** and come last.
 
 Kild only reads the list of builds. It does not pull the image for this. When the registry does not answer, or an image is private and Kild has no login for it, there is no warning, because then nobody knows.
 
-To look at one image:
+To look at one image, and to see why Kild cannot tell:
 
 ```sh
 kild platforms mariadb:11 --arch riscv64
@@ -68,6 +68,7 @@ kild platforms mariadb:11 --arch riscv64
 | `images.platforms.warn` | on | The warnings, for the server, a workspace, a project or an environment |
 | `images.platforms.cache_ttl` | 24 hours | How long an answer is used. An image that lacks a build is looked up again each time |
 | `images.platforms.timeout` | 5 seconds | How long to wait for a registry |
+| `images.platforms.retry_after` | 1 minute | How long an image is left alone after its registry did not answer |
 
 ## Slow boards
 
@@ -80,12 +81,17 @@ kild config set runtime.slow_host_factor 4
 
 The measurement covers the processor, not the disk, so a board that runs from an SD card may need more. Two processes have to know the value:
 
-- The containers' own component starts under the agent, which measures by itself at each start. To choose its value, put `runtime.slow_host_factor: 4` into `/etc/kild/agent.yaml` and restart the agent.
+- The containers' own component starts under the agent, which measures by itself at each start. To choose its value, put `runtime.slow_host_factor: 4` into `/etc/kild/agent.yaml` and restart the agent with `sudo systemctl restart kild-agent` ([without systemd](/getting-started/install/#commands)).
 - A riscv64 node of a server with another processor: first health checks use the server's value, so raise it there.
 
 ## riscv64 services on another server
 
-You can run a riscv64 image on an x86-64 or arm64 server, for example to test a build. Set the service's **Architecture** to RISC-V 64. The picker says how each architecture runs on the machines you have: natively, under emulation, or not at all. Emulation is several times slower and has to be allowed in the container backend's settings.
+You can run a riscv64 image on an x86-64 or arm64 server, for example to test a build. Set the service's **Architecture** (**Settings › Resources**, under **Advanced**) to RISC-V 64. The list says how each architecture runs on the machines you have: natively, under emulation, or not at all.
+
+Emulation is several times slower, and off until you allow it:
+
+1. Register QEMU with the server's kernel: `sudo apt-get install -y qemu-user-static binfmt-support`, or, where Docker is installed, `docker run --privileged --rm tonistiigi/binfmt --install riscv64`.
+2. Turn on **Allow emulation** in the settings of the container backend, in **Settings › Components**.
 
 ## A program of your own
 
@@ -99,25 +105,70 @@ kild config set helpers.victoria-logs.sha256 <the file's sha256>
 
 Logs, metrics and traces come as one component, so do the same for `victoria-metrics`, and for `victoria-traces` unless you turn traces off in the component's settings. Then the component can be added.
 
-In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_SHA256`. `kild helpers list` shows every program, and whether there is a build for your machine. On the server itself it reads the environment, not what you set with `kild config set`.
+In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_SHA256`. `kild helpers list` shows every program, and whether there is a build for your machine. It and `kild doctor` read the server's `instance.yaml` and the environment. What you saved with `kild config set` is in Kild's database, so ask the running server for it: `kild doctor --remote`.
 
 ## Troubleshooting
 
+### Installing and updating
+
 | What you see | Why | What to do |
 |---|---|---|
-| `This system is 32-bit, on a 64-bit kernel` | The CPU could run Kild, but the distribution's packages, and with them containerd, are 32-bit | Install the 64-bit version of your distribution, then run the installer again |
-| `… has no build for linux/riscv64` from `kild helpers fetch` | Its makers publish none | Use what the doctor names instead, or [a program of your own](#a-program-of-your-own) |
-| `kild … has no build for linux/riscv64` during an update | That release came out without a riscv64 file | Nothing was changed. Wait for the next release |
-| `not_on_this_machine` when adding a component | It has no build for this processor | The message says what to use |
-| `… has no riscv64 build` on a service | The image is not built for riscv64 | Another image, or another machine for this service |
-| A build stops at a `FROM` line with the same words | The Dockerfile's base image is not built for riscv64 | Change that line. `python`, `golang`, `rust`, `ruby`, `php`, `debian`, `ubuntu` and `alpine` have builds |
-| `exec format error` in a service's log | The image says it is for riscv64, but the program in it is not | Ask who made the image, or build it on this machine |
-| `Illegal instruction` | The program was built for a newer profile (RVA23) than your board has | Use a build for RVA20 or rv64gc |
-| Components or deploys time out while starting | The board is slower than Kild measured | Raise `runtime.slow_host_factor` |
+| `This system is 32-bit, on a 64-bit kernel` | The processor could run Kild, but the distribution's packages, and with them containerd, are 32-bit | Install the 64-bit version of your distribution, then run the installer again. `getconf LONG_BIT` says which one you have |
+| `This system is 32-bit on a 64-bit kernel` as a warning, on a server that has Kild already | The same. Kild was updated, but 64-bit containers cannot run there | Plan a move to a 64-bit system |
+| `32-bit CPUs are not supported` | Kild has 64-bit builds only | Use another machine |
+| `kild … has no build for linux/riscv64`, or `… for Linux riscv64` where only the command line is installed | That release came out without a riscv64 file | Nothing was changed. Wait for the next release, or pick another one: `kild update check` |
+| `kild … did not become healthy within …` | The new version takes longer to start than Kild waits, so the one before is back | Wait longer: `sudo KILD_UPDATE_HEALTH_TIMEOUT=180s kild update`. With the installer: `KILD_HEALTH_TIMEOUT=180 sh install.sh` |
 | Ubuntu does not boot after an upgrade | Ubuntu 25.10 and newer need RVA23 | Stay on 24.04 LTS |
-| `This image cannot run here` when a sandbox is created | The sandbox's machine is riscv64 and the image is not built for it | Name another image, such as `debian:trixie`, or a node the image has a build for |
-| `The running version stays until it has one` in a service's automatic updates | The newer image has no build for the processor the service runs on | Nothing to do: the update is made as soon as there is a build |
-| `Nobody could tell what … is built for` | The registry did not answer, asks for a login, or is on a private address | Check the name. A login goes into `registry.mirror.logins`; a registry on your own network into `registry.mirror.upstreams` |
-| `o/victoria cannot run on this server` | There is no build of its programs for riscv64 | Leave it off, or name [programs of your own](#a-program-of-your-own) |
-| `No amd64 image: the service is built for riscv64` for a node | The service still asks for riscv64 | Set **Settings › Resources › Architecture** to x86-64 |
-| There is no warning though the image has no build | The registry did not answer, or the image is private | `kild platforms <image>` says why |
+
+### Parts that are switched off
+
+| What you see | Why | What to do |
+|---|---|---|
+| **… does not work on this server** when you add a component, in the API `not_on_this_machine` | It has no build for this processor | The sentence below it says what to use instead |
+| `o/victoria cannot run on this server: there is no linux/riscv64 build of …` | Its programs have no build for riscv64 | Leave it off, or name [programs of your own](#a-program-of-your-own) |
+| `… has no build for linux/riscv64` from `kild helpers fetch` | Its makers publish none | Use what the doctor names instead, or [a program of your own](#a-program-of-your-own) |
+
+### Choosing an image
+
+| What you see | Why | What to do |
+|---|---|---|
+| `… has no riscv64 build` on a service, in the review or in a plan | The image is not built for the processor the service runs on | Another image, or [another machine](#what-works) for this service |
+| **Cannot run here** on a template, `Cannot run on the machines there are: …` | An image it starts with has no build for any of your machines | Another template, or add a [node](/guides/nodes/) with a processor the message names |
+| **No machine** beside an architecture, `Needs a node with …, or emulation` | None of your machines runs it | Add such a node, or [allow emulation](#riscv64-services-on-another-server) |
+| **This image cannot run here** when a sandbox is created | The sandbox's machine is riscv64 and the image is not built for it | Name another image, such as `debian:trixie`, or a node that the image has a build for. The image of sandboxes that name none is the setting `sandbox.image` |
+| `The running version stays until it has one` in a service's automatic updates | The newer image has no build for the processor the service runs on | Nothing. The update is made as soon as there is a build |
+| There is no warning though the image has no build | Nobody could tell | `kild platforms <image>` says why: see the next table |
+
+`kild platforms` ends with `Nobody could tell what … is built for`, and the line below says why:
+
+| Reason | What to do |
+|---|---|
+| `The registry asks for a login, or has no such image` | Registries say the same for both. Check the name, or add a login to `registry.mirror.logins` |
+| `The registry has no such image or tag` | Check the name and the tag |
+| `It is not the name of an image` | Write it as in a Dockerfile: `postgres:17`, `ghcr.io/owner/app:1.2` |
+| `The registry has it, but it does not say which CPU it is for` | It is a Helm chart or another file, or its makers left it out. Ask them |
+| `The registry's request limit is used up for now` | Wait. A login in `registry.mirror.logins`, also a free one, gets a higher limit |
+| `Kild asks no registry on a private address` | So that nobody in a project can make the server call into your network. An admin can allow a registry: add it to `registry.mirror.upstreams` |
+| `Kild asks through its own registry, and that is off` | `kild config set registry.enabled true`, then `sudo systemctl restart kild` |
+| `The registry did not answer` | Check the server's connection. Kild asks again after `images.platforms.retry_after` |
+
+### Building, deploying and running
+
+| What you see | Why | What to do |
+|---|---|---|
+| A build stops with `Dockerfile line …, FROM …: … has no riscv64 build` | The Dockerfile's base image is not built for riscv64 | Change that line. `python`, `golang`, `rust`, `ruby`, `php`, `debian`, `ubuntu` and `alpine` have builds |
+| `… has no linux/riscv64 image (the registry offers other architectures only)` | The same, found when the image was pulled | Another image, or [another machine](#what-works) for this service |
+| `No amd64 image: the service is built for riscv64` for a node | The service still asks for riscv64 | In **Settings › Resources**, under **Advanced**, set **Architecture** to x86-64 |
+| `… workloads need emulation, which is off on this backend` | The service's **Architecture** is not the one of its machine | Set it back to **Project default**, or [allow emulation](#riscv64-services-on-another-server) |
+| `exec format error` | The image says it is for riscv64, but the program in it is not | Ask who made the image, or build it on this machine |
+| `Illegal instruction`, or `Exited with code 132` | The program was built for a newer profile (RVA23) than your board has | Use a build for RVA20 or rv64gc |
+
+### Starts that take too long
+
+| What you see | Why | What to do |
+|---|---|---|
+| `no handshake within … (component.handshake.timeout)` on a component | It takes longer to start than Kild waits | Raise [`runtime.slow_host_factor`](#slow-boards), for the components of the agent (`c/`, `v/`) in `/etc/kild/agent.yaml` |
+| `Health check failed: … within …` though the service works | It takes longer to start than its health check waits | Raise `runtime.slow_host_factor`, or this service's own **Health check timeout** in **Settings › Deploy** |
+| `the slow server allowance could not be stored` in the server's log | Kild's database could not be written just then | Nothing: it is measured again at the next start. If it stays, the end of the line names the error |
+
+Not in these lists? See [Troubleshooting](/guides/troubleshooting/) for everything that is not about the processor, and attach the output of `kild doctor` when you open an issue.

@@ -32,6 +32,8 @@ Syft and Grype are checked against pinned SHA-256 sums. The database is about 25
 A scan that could not run (the tools are missing, no internet, the database is out of date) never fails a deploy. The Security tab then says **not scanned**, with what happened and how to fix it. It is never shown as clean.
 </Aside>
 
+On a [riscv64 server](/guides/riscv64/#what-works), scanning needs a version of Kild that brings its own build of Grype. `kild doctor` says whether yours does.
+
 Offline servers: point `helpers.mirror` at a mirror of the two programs and `scan.db.url` at a copy of the database listing.
 
 ## The policy

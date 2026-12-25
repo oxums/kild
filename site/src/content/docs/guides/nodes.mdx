@@ -387,7 +387,7 @@ A deployment that finds no node says **No machine can run it now, so it waits an
 | Reason | Fix |
 |---|---|
 | **Not enough memory:** *4 GiB* **free, and it needs** *6 GiB* | Give the service a lower **Memory limit** (**Settings › Resources**), stop something on that node, or keep less free for the machine itself (`placement.reserve_memory`) |
-| **No** *arm64* **image: the service is built for** *amd64* | Build it for that processor too: **Settings › Resources › Architecture** |
+| **No** *arm64* **image: the service is built for** *amd64* | Build it for that processor instead: **Settings › Resources**, under **Advanced**, **Architecture** |
 | **It has no region, and this replica belongs in** *eu-west*, or **It is in** *us-east*… | Give the node that region (`kild nodes set berlin-1 --region eu-west`), or change **Where it runs** |
 | **The service is limited to** *berlin-1* | Tick more nodes under **Where it runs** |
 | **It is closed for new work**, or **draining** | `kild nodes uncordon berlin-1` |

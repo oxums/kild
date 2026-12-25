@@ -126,7 +126,7 @@ The macOS programs are signed ad hoc, only because Apple silicon refuses to run 
 
 ## Programs for riscv64
 
-VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype publish no riscv64 builds. `.github/workflows/victoria-riscv.yml` builds them from their unchanged sources at the versions Kild pins. Push the next tag, `riscv64-helpers-v1` the first time, then copy the entries of the release's `manifest.json` into `core/helpers/manifest.json`. From the next Kild release on, [riscv64 servers](/guides/riscv64/) have metrics, logs, traces and image scanning. When a pinned version changes, push the next number.
+VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype publish no riscv64 builds. `.github/workflows/victoria-riscv.yml` builds them from their unchanged sources at the versions Kild pins. Push the next tag, `riscv64-helpers-v1` the first time, then copy the entries of the release's `manifest.json` into `core/helpers/manifest.json`, and the checksums of the three Victoria programs into `released` in `plugins/telemetry/victoria/install.go` too (the test `TestPinnedIsReleased` fails until both say the same). From the next Kild release on, [riscv64 servers](/guides/riscv64/) have metrics, logs, traces and image scanning. When a pinned version changes, push the next number.
 
 ## When something goes wrong
 
@@ -135,7 +135,8 @@ VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype publish no riscv64 build
 | The job waits forever at "Waiting for a runner" | The Blacksmith app can't reach the repository, or the repository isn't in an organization | Steps 1 and 2 above; in Blacksmith, check the app's repository access |
 | `Not set: variable:KILD_DOWNLOAD_URL …` | A variable or secret is missing or misspelled | Step 6; then **Re-run jobs** |
 | `bin/kild-tcp has no kild-tcp_…` | A kild-tcp archive was not built or handed over | **Re-run failed jobs**. The archives are kept for 7 days; after that, **Re-run all jobs** |
-| `SHA256SUMS does not cover …` in the step "SHA256SUMS covers every build of kild" | A build of `kild` or its CLI is missing, for example the one for riscv64. Nothing was uploaded | Look at the GoReleaser step, then **Re-run all jobs**. The expected files are listed in `scripts/check-release.sh` |
+| `check-release: dist has no …`, `… does not have … with its sum` or `… has no package like …`, in the step "SHA256SUMS covers every build of kild" | A build of `kild`, its CLI or its packages is missing, for example the one for riscv64. Nothing was uploaded | Look at the GoReleaser step, then **Re-run all jobs**. The expected files are listed in `scripts/check-release.sh` |
+| `check-release: the program in … is not one for 64-bit RISC-V` | The archive for riscv64 holds a program for another processor. Nothing was uploaded | Look at `goarch` in `.goreleaser.yaml`, then tag again |
 | `dist/SHA256SUMS does not cover kild-tcp_…` | GoReleaser ran without the archives, or they changed after it | **Re-run all jobs** |
 | `An error occurred (AccessDenied)` while uploading | The token has no write access to this bucket | Create the token again with Object Read & Write on this bucket (step 5) |
 | `… is not reachable: is public access on for the bucket` | The bucket has no public address, or `KILD_DOWNLOAD_URL` doesn't match it | Step 4; the variable must be the custom domain exactly |

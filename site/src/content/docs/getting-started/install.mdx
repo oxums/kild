@@ -414,6 +414,7 @@ Every error prints what happened, why, and how to fix it, with the exact command
 |---|---|---|
 | `os-unsupported` | Not Linux (macOS, Windows, a BSD) | macOS: a Lima VM (`limactl start template://ubuntu`), then run the installer inside it. Windows: `wsl --install -d Ubuntu`, enable systemd, run it there |
 | `arch-unsupported` | A 32-bit or unknown CPU, or the CLI on an Intel Mac | Use an amd64 or arm64 host; check 64-bit support with `grep -o -w lm /proc/cpuinfo`. The CLI for macOS is for Apple silicon only: on an Intel Mac use the dashboard, or the CLI in a Linux VM |
+| `userland-32bit` | "This system is 32-bit, on a 64-bit kernel": the processor could run Kild, but the distribution's packages, containerd among them, are 32-bit | Install the 64-bit version of the distribution (Raspberry Pi OS: the 64-bit image), then run the installer again. `getconf LONG_BIT` says which one you have |
 | `systemd-missing` | No init system the installer knows is running (systemd, OpenRC, runit, SysVinit) | WSL: `printf '[boot]\nsystemd=true\n' \| sudo tee -a /etc/wsl.conf`, then `wsl --shutdown` from Windows. If one of the four does run the host: `sh install.sh --init openrc` (or `runit`, `sysvinit`). Containers and other inits: `sh install.sh --init none` |
 | `init-dir-missing` | The service directory of the init system named with `--init` does not exist | Let the installer detect it (`--init auto`), or name the directory: `KILD_UNIT_DIR` for OpenRC and SysVinit, `KILD_RUNIT_SVDIR` for runit |
 | `not-root` | Not root, and no sudo | `su -c 'sh install.sh'` |
@@ -459,6 +460,8 @@ Every error prints what happened, why, and how to fix it, with the exact command
 | Port 80 or 443 is used by another program | `sudo systemctl disable --now <program>` (it names the unit) |
 | Docker's `FORWARD` policy is `DROP` | Rerun with `--docker-forward` |
 | `kild-agent` is not running | Usually containerd is missing: `journalctl -u kild-agent -n 50 --no-pager`, install containerd, then `sudo systemctl restart kild-agent` |
+| riscv64 is experimental | Nothing. What works there, and what does not: [Kild on riscv64](/guides/riscv64/) |
+| This system is 32-bit on a 64-bit kernel | Kild was updated, but 64-bit containers cannot run there. Plan a move to a 64-bit system |
 | Not signed / signature not checked | Install cosign to check signatures; add `--require-signature` to make it mandatory |
 
 After installing, `kild doctor` runs a fuller set of host checks. See [Troubleshooting](/guides/troubleshooting/).

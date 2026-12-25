@@ -112,7 +112,7 @@ func slackPayload(cfg *config.Resolver, n Notification, link string) map[string]
 	blocks = append(blocks, map[string]any{"type": "context", "elements": []any{map[string]any{"type": "mrkdwn",
 		"text": severityLabel(n.Severity) + " · " + slackEscaper.Replace(eventTitle(n.Event)) + " · <!date^" + strconv.FormatInt(n.Time.Unix(), 10) + "^{date_short_pretty} {time}|" + n.Time.UTC().Format(time.RFC1123) + ">"}}})
 	return map[string]any{
-		"text":        severityLabel(n.Severity) + ": " + n.Title, // notification and fallback text
+		"text":        severityLabel(n.Severity) + ": " + slackEscaper.Replace(n.Title), // notification and fallback text; <!channel> in it would call everybody
 		"username":    setSenderName.Get(cfg, config.Instance),
 		"attachments": []any{map[string]any{"color": severityColor(cfg, n.Severity), "blocks": blocks}},
 	}

@@ -199,6 +199,13 @@ func TestRoutingInboxAndChannels(t *testing.T) {
 	if att := sl["attachments"].([]any)[0].(map[string]any); att["color"] != "#ff9f0a" {
 		t.Errorf("slack colour = %v", att["color"])
 	}
+	_, body, err := Format(nil, TypeSlack, Notification{Event: "test", Title: "<!channel> does not answer", Body: "<!here>", Fields: map[string]string{"Instance": "<!everyone>"}})
+	must(t, err)
+	for _, call := range []string{"channel", "here", "everyone"} { // another Kild names itself, and is no reason to call everybody
+		if strings.Contains(string(body), `\u003c!`+call) {
+			t.Errorf("a name calls %s: %s", call, body)
+		}
+	}
 	if strings.Contains(string(slack.bodies[0]), "hunter2secret") {
 		t.Error("slack body not redacted")
 	}

@@ -1,10 +1,8 @@
 package kubernetes
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -45,7 +43,8 @@ type live struct {
 	emit   func(t containerv1.EventType, w *containerv1.Workload)
 
 	mu      sync.Mutex
-	found   bool // the namespaces were listed once
+	found   bool      // the namespaces were listed once
+	asked   time.Time // since when they could have been: the cluster answers since then
 	watch   map[string]*watched
 	ready   map[string]bool // namespaces whose shared objects are in place
 	specs   map[types.UID]*containerv1.WorkloadSpec
@@ -60,6 +59,7 @@ type watched struct {
 	jobs   batchlist.JobNamespaceLister
 	pods   corelist.PodNamespaceLister
 	synced func() bool
+	since  time.Time // when it began
 	wanted time.Time // when somebody last asked for it
 	stop   context.CancelFunc
 }
@@ -77,7 +77,7 @@ const tick = 2 * time.Second
 
 func newLive(k *cluster, emit func(containerv1.EventType, *containerv1.Workload)) *live {
 	ctx, cancel := context.WithCancel(context.Background())
-	return &live{cluster: k, ctx: ctx, cancel: cancel, emit: emit, watch: map[string]*watched{}, ready: map[string]bool{},
+	return &live{cluster: k, ctx: ctx, cancel: cancel, emit: emit, asked: time.Now(), watch: map[string]*watched{}, ready: map[string]bool{},
 		specs: map[types.UID]*containerv1.WorkloadSpec{}, seen: map[string]*memory{}, gone: map[string]types.UID{}, pending: map[string]time.Time{}}
 }
 
@@ -112,6 +112,10 @@ func (l *live) loop() {
 				l.resync(l.ctx)
 				synced = time.Now()
 			}
+		} else {
+			l.mu.Lock()
+			l.asked = time.Now()
+			l.mu.Unlock()
 		}
 		select {
 		case <-l.ctx.Done():
@@ -153,7 +157,7 @@ func (l *live) follow(ns string) *watched {
 		return w
 	}
 	ctx, cancel := context.WithCancel(l.ctx)
-	f := informers.NewSharedInformerFactoryWithOptions(l.cs, 0, informers.WithNamespace(ns),
+	f := informers.NewSharedInformerFactoryWithOptions(l.long, 0, informers.WithNamespace(ns),
 		informers.WithTweakListOptions(func(o *metav1.ListOptions) { o.LabelSelector = selector(l.labels()) }))
 	jobs, pods := f.Batch().V1().Jobs(), f.Core().V1().Pods()
 	on := func(o any) {
@@ -174,7 +178,7 @@ func (l *live) follow(ns string) *watched {
 	quiet := func(context.Context, *cache.Reflector, error) {}
 	_ = jobs.Informer().SetWatchErrorHandlerWithContext(quiet)
 	_ = pods.Informer().SetWatchErrorHandlerWithContext(quiet)
-	w := &watched{jobs: jobs.Lister().Jobs(ns), pods: pods.Lister().Pods(ns), wanted: now, stop: cancel,
+	w := &watched{jobs: jobs.Lister().Jobs(ns), pods: pods.Lister().Pods(ns), since: now, wanted: now, stop: cancel,
 		synced: func() bool { return jobs.Informer().HasSynced() && pods.Informer().HasSynced() }}
 	f.Start(ctx.Done())
 	l.watch[ns] = w
@@ -193,38 +197,45 @@ func (l *live) unfollow(ns string, since time.Time) {
 		delete(l.watch, ns)
 	}
 	delete(l.ready, ns)
-	for h := range l.seen {
+	for h, m := range l.seen {
 		if strings.HasPrefix(h, ns+".") {
+			delete(l.specs, m.uid)
 			delete(l.seen, h)
 			delete(l.gone, h)
 		}
 	}
 }
 
-// settled waits until every watch has its first list.
-func (l *live) settled(ctx context.Context) error {
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(max(1, l.cfg.RequestSeconds))*time.Second)
-	defer cancel()
-	for {
+// settled waits until the watch of a namespace has its first list, or with none given every watch: an answer
+// without one would look as if everything there had ended. The time for it counts from the start of the
+// watch, not of the call. So one namespace that Kild may not read fails each call at once, and the core,
+// which asks its backends in turn, does not stand still for it.
+func (l *live) settled(ctx context.Context, only ...string) error {
+	for ; ; sleep(ctx, 50*time.Millisecond) {
 		if err := l.lost(); err != nil {
 			return err
 		}
+		late, behind := done(ctx), []string(nil)
+		wait := func(what string, since time.Time) {
+			behind = append(behind, what)
+			late = late || time.Since(since) > l.cfg.requestTimeout()
+		}
 		l.mu.Lock()
-		ok := l.found
-		var behind []string
+		if !l.found && (len(only) == 0 || l.watch[only[0]] == nil) {
+			wait("it", l.asked)
+		}
 		for _, ns := range keys(l.watch) {
-			if !l.watch[ns].synced() {
-				ok, behind = false, append(behind, ns)
+			if w := l.watch[ns]; (len(only) == 0 || slices.Contains(only, ns)) && !w.synced() {
+				wait(ns, w.since)
 			}
 		}
 		l.mu.Unlock()
-		if ok {
+		if behind == nil {
 			return nil
 		}
-		if done(ctx) { // an answer without it would look as if everything there had ended
-			return connect.NewError(connect.CodeUnavailable, errors.New("the cluster answers, but Kild could not list what runs in "+cmp.Or(strings.Join(behind, ", "), "it")+". Press Test connection on the Kubernetes component: a right may be missing"))
+		if late {
+			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the cluster answers, but Kild could not list what runs in %s. Press Test connection on the Kubernetes component: a right may be missing", strings.Join(behind, ", ")))
 		}
-		sleep(ctx, 50*time.Millisecond)
 	}
 }
 

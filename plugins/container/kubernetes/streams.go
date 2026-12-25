@@ -63,7 +63,7 @@ func fallback(err error) bool {
 // exec runs a command in a pod's container, over a WebSocket, or SPDY where the cluster has no such thing yet.
 func (k *cluster) remote(ctx context.Context, p *corev1.Pod, o *corev1.PodExecOptions, s remotecommand.StreamOptions) error {
 	o.Container = container
-	u := k.cs.CoreV1().RESTClient().Post().Resource("pods").Namespace(p.Namespace).Name(p.Name).SubResource("exec").VersionedParams(o, scheme.ParameterCodec).URL()
+	u := k.long.CoreV1().RESTClient().Post().Resource("pods").Namespace(p.Namespace).Name(p.Name).SubResource("exec").VersionedParams(o, scheme.ParameterCodec).URL()
 	ws, err := remotecommand.NewWebSocketExecutor(k.conn.rest, http.MethodGet, u.String())
 	if err != nil {
 		return err
@@ -238,7 +238,7 @@ type pipe struct {
 func (p *pipe) close() { _ = p.conn.Close() }
 
 func (k *cluster) dial(p *corev1.Pod) (httpstream.Connection, error) {
-	u := k.cs.CoreV1().RESTClient().Post().Resource("pods").Namespace(p.Namespace).Name(p.Name).SubResource("portforward").URL()
+	u := k.long.CoreV1().RESTClient().Post().Resource("pods").Namespace(p.Namespace).Name(p.Name).SubResource("portforward").URL()
 	ws, err := portforward.NewSPDYOverWebsocketDialer(u, k.conn.rest)
 	if err != nil {
 		return nil, err
@@ -448,7 +448,7 @@ func (l *live) tail(ctx context.Context, p *corev1.Pod, follow bool, lines uint3
 	if since > 0 {
 		o.SinceTime = ptr.To(metav1.NewTime(time.UnixMilli(since)))
 	}
-	rc, err := l.cs.CoreV1().Pods(p.Namespace).GetLogs(p.Name, o).Stream(ctx)
+	rc, err := l.long.CoreV1().Pods(p.Namespace).GetLogs(p.Name, o).Stream(ctx)
 	if err != nil {
 		return since, l.fail("read the logs", err)
 	}

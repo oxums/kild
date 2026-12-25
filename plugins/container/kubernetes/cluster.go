@@ -28,6 +28,7 @@ import (
 	applyrbac "k8s.io/client-go/applyconfigurations/rbac/v1"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/remotecommand"
 )
 
@@ -55,7 +56,8 @@ type cluster struct {
 	conn *connection
 	cs   kubernetes.Interface
 	dyn  dynamic.Interface
-	id   string // the component's id
+	long kubernetes.Interface // cs without its time limit: for watches, logs, commands and forwards
+	id   string               // the component's id
 	log  *slog.Logger
 	// What the typed client cannot do; tests put their own here.
 	exec func(ctx context.Context, p *corev1.Pod, o *corev1.PodExecOptions, s remotecommand.StreamOptions) error
@@ -75,15 +77,21 @@ func (c Config) cluster(env clusterEnv) (*cluster, error) {
 	if err != nil {
 		return nil, err
 	}
-	cs, err := kubernetes.NewForConfig(conn.rest)
+	// An API that takes a request and never answers it must not hold up a deployment for ever.
+	short := rest.CopyConfig(conn.rest)
+	short.Timeout = c.requestTimeout()
+	cs, err := kubernetes.NewForConfig(short)
 	if err != nil {
 		return nil, errors.New(conn.clean(err.Error()))
 	}
-	dyn, err := dynamic.NewForConfig(conn.rest)
+	dyn, err := dynamic.NewForConfig(short)
 	if err != nil {
 		return nil, errors.New(conn.clean(err.Error()))
 	}
 	k := newCluster(c, conn, cs, dyn, env)
+	if k.long, err = kubernetes.NewForConfig(conn.rest); err != nil {
+		return nil, errors.New(conn.clean(err.Error()))
+	}
 	k.exec = k.remote
 	k.raw = func(ctx context.Context, path string) ([]byte, error) {
 		return cs.CoreV1().RESTClient().Get().AbsPath(path).DoRaw(ctx)
@@ -97,8 +105,12 @@ type clusterEnv struct {
 }
 
 func newCluster(c Config, conn *connection, cs kubernetes.Interface, dyn dynamic.Interface, env clusterEnv) *cluster {
-	return &cluster{cfg: c, conn: conn, cs: cs, dyn: dyn, id: labelValue(env.id), log: env.log,
+	return &cluster{cfg: c, conn: conn, cs: cs, dyn: dyn, long: cs, id: labelValue(env.id), log: env.log,
 		bound: map[string]bool{}, drift: map[string]string{}, failed: map[string]string{}}
+}
+
+func (c Config) requestTimeout() time.Duration {
+	return time.Duration(max(1, c.RequestSeconds)) * time.Second
 }
 
 var notLabel = regexp.MustCompile(`[^a-z0-9.-]+`)
@@ -201,21 +213,30 @@ func (k *cluster) refused() string {
 
 // ---- the API's health ----
 
-// ping asks the cheapest question there is; it needs no rights but does check the credentials.
-func (k *cluster) ping(caller context.Context) (*version.Info, error) {
-	ctx, cancel := context.WithTimeout(caller, time.Duration(max(1, k.cfg.RequestSeconds))*time.Second)
+// reach asks the cheapest question there is; it needs no rights but does check the credentials.
+func (k *cluster) reach(ctx context.Context) (*version.Info, error) {
+	ctx, cancel := context.WithTimeout(ctx, k.cfg.requestTimeout())
 	defer cancel()
 	v, err := k.cs.Discovery().ServerVersionWithContext(ctx)
-	if err != nil && done(caller) {
-		return nil, err // whoever asked went away, not the cluster
+	if err == nil {
+		return v, nil
 	}
-	if err != nil {
-		if apierrors.IsUnauthorized(err) {
-			err = errors.New(k.refused())
-		} else {
-			err = fmt.Errorf("the cluster at %s does not answer: %s. Services there keep running, and nothing is restarted or removed until it does. Check from this server: curl -k %s",
-				k.conn.rest.Host, k.conn.clean(err.Error()), quoted(k.conn.rest.Host+"/version"))
-		}
+	if apierrors.IsUnauthorized(err) {
+		return nil, errors.New(k.refused())
+	}
+	why := k.conn.clean(err.Error())
+	if done(ctx) { // which only says "context deadline exceeded"
+		why = "nothing came back in time, as when a firewall drops what is sent"
+	}
+	return nil, fmt.Errorf("the cluster at %s does not answer: %s. Services there keep running, and nothing is restarted or removed until it does. Check from this server: curl -k %s",
+		k.conn.rest.Host, why, quoted(k.conn.rest.Host+"/version"))
+}
+
+// ping reaches the cluster, keeps whether it is there, and says when that changes.
+func (k *cluster) ping(ctx context.Context) (*version.Info, error) {
+	v, err := k.reach(ctx)
+	if err != nil && done(ctx) {
+		return nil, err // whoever asked went away, not the cluster
 	}
 	k.mu.Lock()
 	was := k.away

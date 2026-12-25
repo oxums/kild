@@ -220,8 +220,8 @@ func (b *backend) Fingerprint(ctx context.Context, _ *connect.Request[containerv
 		return nil, connect.NewError(connect.CodeUnavailable, err)
 	}
 	n := l.nodes(ctx)
-	if !n.known || n.total == 0 {
-		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the cluster shows no nodes. Press Test connection on the Kubernetes component: the right to list them may be missing"))
+	if len(n.archs) == 0 {
+		return nil, connect.NewError(connect.CodeUnavailable, errors.New("the cluster shows no node a service could run on. Press Test connection on the Kubernetes component: the right to list them may be missing"))
 	}
 	arch := archOf(n.archs[0])
 	if slices.Contains(n.archs, runtime.GOARCH) {
@@ -256,7 +256,7 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 	if s.RuntimeHints[hintLost] != "" {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the variables and files of this workload are gone: its Secret was removed from the cluster, not by Kild. Kild starts it again from its deployment"))
 	}
-	if err := l.settled(ctx); err != nil {
+	if err := l.lost(); err != nil {
 		return nil, err
 	}
 	env, err := l.envFor(ctx, s)
@@ -274,6 +274,9 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 		return nil, err
 	}
 	w := l.follow(ns)
+	if err := l.settled(ctx, ns); err != nil {
+		return nil, err
+	}
 	l.mu.Lock()
 	delete(l.pending, h)
 	l.mu.Unlock()
@@ -503,8 +506,10 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 	}
 	h := req.Msg.Handle
 	defer b.lock(h)()
-	if err := l.settled(ctx); err != nil {
-		return nil, err
+	if ns, _, ok := splitHandle(h); ok {
+		if err := l.settled(ctx, ns); err != nil {
+			return nil, err
+		}
 	}
 	j, w, err := l.job(h)
 	if err != nil {
@@ -599,7 +604,7 @@ func (b *backend) Delete(ctx context.Context, req *connect.Request[containerv1.D
 }
 
 func (l *live) remove(ctx context.Context, h string) error {
-	if err := l.settled(ctx); err != nil {
+	if err := l.lost(); err != nil {
 		return err
 	}
 	ns, name, ok := splitHandle(h)
@@ -631,12 +636,17 @@ func (l *live) catchUp(ctx context.Context) {
 	todo := keys(l.pending)
 	l.mu.Unlock()
 	for _, h := range todo {
-		if err := l.remove(ctx, h); connect.CodeOf(err) == connect.CodeUnavailable || done(ctx) {
+		err := l.remove(ctx, h)
+		if connect.CodeOf(err) == connect.CodeUnavailable || done(ctx) {
 			return
 		}
 		l.mu.Lock()
 		delete(l.pending, h)
 		l.mu.Unlock()
+		if err != nil {
+			l.log.Warn("could not remove " + h + ", which was waiting for the cluster to answer: " + err.Error())
+			continue
+		}
 		l.log.Info("removed " + h + ", which was waiting for the cluster to answer")
 	}
 }

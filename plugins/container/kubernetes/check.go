@@ -45,6 +45,15 @@ func (r *report) answer(good string) *componentv1.TestConfigResponse {
 	return out
 }
 
+// early ends before the caller does: a cluster that hangs is then told by the
+// step it hung at, not by a call that ran out of time.
+func early(ctx context.Context) (context.Context, context.CancelFunc) {
+	if end, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(ctx, end.Add(-time.Until(end)/5))
+	}
+	return context.WithCancel(ctx)
+}
+
 // basics are the checks both components need. ok false: nothing more can be asked.
 func (r *report) basics(ctx context.Context, raw json.RawMessage, open func(Config) (*cluster, error)) (*cluster, *version.Info, bool) {
 	r.at = time.Now()
@@ -55,7 +64,11 @@ func (r *report) basics(ctx context.Context, raw json.RawMessage, open func(Conf
 	}
 	k, err := open(c)
 	if err != nil {
-		r.add("kubeconfig", "Kubeconfig", "error", err.Error(), "", "kubectl config view --raw --minify --flatten")
+		command := "kubectl config view --raw --minify --flatten"
+		if !strings.Contains(err.Error(), command) { // it would print the same again, as for EKS
+			command = ""
+		}
+		r.add("kubeconfig", "Kubeconfig", "error", err.Error(), "", command)
 		return nil, nil, false
 	}
 	switch e := k.conn.expires; {
@@ -70,7 +83,7 @@ func (r *report) basics(ctx context.Context, raw json.RawMessage, open func(Conf
 	default:
 		r.add("kubeconfig", "Kubeconfig", "ok", "Uses "+k.conn.from+", whose credentials end on "+e.UTC().Format("2 January 2006"), "", "")
 	}
-	v, err := k.ping(ctx)
+	v, err := k.reach(ctx)
 	if err != nil {
 		r.add("cluster", "Cluster", "error", err.Error(), "", "curl -k "+quoted(k.conn.rest.Host+"/version"))
 		return nil, nil, false
@@ -108,6 +121,8 @@ func (r *report) basics(ctx context.Context, raw json.RawMessage, open func(Conf
 }
 
 func (b *backend) test(ctx context.Context, raw json.RawMessage) *componentv1.TestConfigResponse {
+	ctx, cancel := early(ctx)
+	defer cancel()
 	r := &report{}
 	k, v, ok := r.basics(ctx, raw, b.open)
 	if !ok {
@@ -119,6 +134,8 @@ func (b *backend) test(ctx context.Context, raw json.RawMessage) *componentv1.Te
 	defer l.cancel()
 	n := l.nodes(ctx)
 	switch {
+	case !n.known:
+		r.add("nodes", "Nodes", "error", "The cluster did not list its nodes in time", "Test again. If it stays, the cluster's API is overloaded or the way to it is slow", "kubectl get nodes")
 	case n.ready == 0:
 		r.add("nodes", "Nodes", "error", "No node of the cluster can take a service", "Look why they are not ready", "kubectl get nodes")
 	default:
@@ -256,6 +273,8 @@ var (
 )
 
 func (d *driver) test(ctx context.Context, raw json.RawMessage) *componentv1.TestConfigResponse {
+	ctx, cancel := early(ctx)
+	defer cancel()
 	r := &report{}
 	k, v, ok := r.basics(ctx, raw, d.connect)
 	if !ok {

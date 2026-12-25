@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -98,6 +101,14 @@ func react(f *ktest.Fake, verb, resource string, do ktest.ReactionFunc) {
 	f.PrependReactor(verb, resource, do)
 }
 
+// unreadable is a namespace in which Kild may list nothing.
+const unreadable = "kild-env-unreadable"
+
+func noRight(a ktest.Action) error {
+	r := a.GetResource().Resource
+	return apierrors.NewForbidden(schema.GroupResource{Resource: r}, "", fmt.Errorf(`User "kild" cannot %s resource %q in API group "" in the namespace %q`, a.GetVerb(), r, a.GetNamespace()))
+}
+
 const defaults = `"namespacePrefix":"kild-","fieldManager":"kild","onDrift":"report","requestsPerSecond":50,"requestTimeoutSeconds":2,"apiCheckSeconds":1,"expiryWarnDays":14,
 "resyncMinutes":10,"networkPolicy":true,"podSecurity":"restricted","fsGroup":10001,"imageCheckSeconds":10,"pullGraceSeconds":60,"nodeLostSeconds":300,"namespaceGraceMinutes":60,
 "cpuRequestMillis":50,"memoryRequestMiB":128,"stopGraceMs":10000,"maxMounts":3,"statsSeconds":5,"healthDefaults":{"intervalMs":10000,"timeoutMs":5000,"retries":3},
@@ -123,6 +134,9 @@ func newWorld(t *testing.T, extra string, objs ...runtime.Object) *world {
 		w.mu.Lock()
 		defer w.mu.Unlock()
 		return w.down != nil, nil, w.down
+	})
+	w.cs.PrependReactor("list", "*", func(a ktest.Action) (bool, runtime.Object, error) {
+		return a.GetNamespace() == unreadable, nil, noRight(a)
 	})
 	uid := 0
 	w.cs.PrependReactor("create", "*", func(a ktest.Action) (bool, runtime.Object, error) { // the fake gives no uids
@@ -849,6 +863,20 @@ func TestK8sArchitecture(t *testing.T) { // pin 8
 	}
 }
 
+func TestNodesWithoutArchitecture(t *testing.T) { // a virtual kubelet names none
+	w := newWorld(t, "")
+	nodes := w.cs.CoreV1().Nodes()
+	if err := nodes.Delete(t.Context(), "n1", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodes.Create(t.Context(), node("virtual", ""), metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.b.Fingerprint(t.Context(), connect.NewRequest(&containerv1.FingerprintRequest{})); connect.CodeOf(err) != connect.CodeUnavailable {
+		t.Errorf("Fingerprint: %v", err)
+	}
+}
+
 func TestK8sPodSecurity(t *testing.T) { // pin 10
 	w := newWorld(t, "")
 	c := w.b.l.cfg
@@ -1304,6 +1332,90 @@ func TestNoSecondWriter(t *testing.T) {
 	}
 	if err := start("dep_2-0"); err != nil {
 		t.Errorf("after the old one went: %v", err)
+	}
+}
+
+// A namespace Kild may not read holds up nothing in another one, and after the first wait it is told at once:
+// the core asks every backend in turn.
+func TestUnreadableNamespace(t *testing.T) {
+	w := newWorld(t, `,"requestTimeoutSeconds":1`, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: unreadable, UID: "u",
+		Labels: map[string]string{labelManaged: managed, labelInstance: "cmp-kube", labelEnvironment: "env-unreadable"}}})
+	for end := time.Now().Add(5 * time.Second); !w.b.l.discovered() && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	x := w.apply(goodSpec())
+	w.pod(x.Handle, "p", ended(0, "Completed"))
+	time.Sleep(1100 * time.Millisecond)
+	began := time.Now()
+	if _, err := w.list(); connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), unreadable) {
+		t.Errorf("List without a namespace would look as if everything there had ended: %v", err)
+	}
+	if d := time.Since(began); d > 500*time.Millisecond {
+		t.Errorf("List waits %s for it each time", d)
+	}
+	if _, err := w.b.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: x.Handle})); err != nil {
+		t.Errorf("Stop: %v", err)
+	}
+	if _, err := w.b.Delete(t.Context(), connect.NewRequest(&containerv1.DeleteRequest{Handle: x.Handle})); err != nil {
+		t.Errorf("Delete: %v", err)
+	}
+}
+
+// slow is a cluster over a real connection; what stuck names is accepted and never answered.
+func slow(t *testing.T, stuck func(path string) bool) string {
+	t.Helper()
+	end := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if stuck(r.URL.Path) {
+			select {
+			case <-r.Context().Done():
+			case <-end:
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"major":"1","minor":"37","gitVersion":"v1.37.0"}`))
+	}))
+	t.Cleanup(func() { close(end); srv.Close() })
+	ca := base64.StdEncoding.EncodeToString(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	doc, _ := json.Marshal(strings.Replace(fmt.Sprintf(plain, ", certificate-authority-data: "+ca, "token: t"), "https://10.0.0.1:6443", srv.URL, 1))
+	return `,"kubeconfig":` + string(doc)
+}
+
+// Kild waits only so long for a test. The step that took too long must be in the answer.
+func TestConnectionThatHangs(t *testing.T) {
+	raw := json.RawMessage("{" + defaults + `,"requestTimeoutSeconds":30` + slow(t, func(string) bool { return true }) + "}")
+	b := newBackend(&sdk.Env{InstanceID: "cmp_kube", Logger: slog.New(slog.DiscardHandler)})
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	res := b.test(ctx, raw)
+	if ctx.Err() != nil {
+		t.Error("the answer is later than the one who waits for it")
+	}
+	s := res.Steps[len(res.Steps)-1]
+	contains(t, "step", s.Id+": "+s.Message+" "+s.Command, "cluster: ", "does not answer", "firewall", "curl -k 'https://127.0.0.1")
+	if res.Ok {
+		t.Error("passed")
+	}
+}
+
+// Everything but the version hangs: no call may wait for ever, or the loop that watches the cluster stands still.
+func TestRequestsEnd(t *testing.T) {
+	c := must(decode(json.RawMessage("{" + defaults + `,"requestTimeoutSeconds":1` + slow(t, func(p string) bool { return p != "/version" }) + "}")))
+	k, err := c.cluster(clusterEnv{"cmp_kube", slog.New(slog.DiscardHandler)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := k.ping(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	if _, err := k.spaces(ctx, nil); err == nil || ctx.Err() != nil {
+		t.Errorf("typed: %v, %v", err, ctx.Err())
+	}
+	if _, err := k.dyn.Resource(snapshotGVR).Namespace("x").List(ctx, metav1.ListOptions{}); err == nil || ctx.Err() != nil {
+		t.Errorf("dynamic: %v, %v", err, ctx.Err())
 	}
 }
 

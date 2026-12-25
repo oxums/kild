@@ -30,6 +30,10 @@ var (
 		config.UnitOf("ms"), config.Range(100, 60_000), config.IsAdvanced())
 )
 
+// crashOutputLines is how much of it Options.CrashOutput gets: a stack trace is
+// often longer than what the deploy logs show.
+const crashOutputLines = 500
+
 type logsClient interface {
 	Logs(context.Context, *connect.Request[containerv1.LogsRequest]) (*connect.ServerStreamForClient[containerv1.LogsResponse], error)
 }
@@ -64,10 +68,21 @@ func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n 
 func (e *Engine) lastWords(ctx context.Context, c logsClient, d *domain.Deployment, snap *Snapshot, w *containerv1.Workload) string {
 	chain := e.chain(snap.ProjectID, d.EnvironmentID)
 	n := setCrashTail.Get(e.cfg, chain)
+	if n <= 0 && e.crashOutput == nil {
+		return ""
+	}
+	read := n
+	if e.crashOutput != nil {
+		read = max(n, crashOutputLines)
+	}
+	lines := e.outputTail(ctx, c, w.Handle, read)
+	if e.crashOutput != nil && len(lines) > 0 {
+		e.crashOutput(d.ResourceID, d.ID, w.Spec.GetLabels()[LabelReplica], lines)
+	}
 	if n <= 0 {
 		return ""
 	}
-	lines := e.outputTail(ctx, c, w.Handle, n)
+	lines = lines[max(0, len(lines)-n):]
 	who := lowerFirst(replicaName(w))
 	if len(lines) == 0 {
 		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("%s printed nothing before it exited with code %d.", replicaName(w), w.ExitCode))

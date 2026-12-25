@@ -228,7 +228,7 @@ func TestMain(m *testing.M) {
 // The BuildKit of a microVM is not trusted: it cannot fill this process's memory.
 func TestRunStopsAFlood(t *testing.T) {
 	t.Setenv("KILD_FAKE_BUILDCTL", "1")
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute) // over a minute in QEMU
 	defer cancel()
 	_, err := Run(ctx, Tools{Addr: "unix:///x", Buildctl: os.Args[0], Isolated: true}, Solve{ImageRef: "127.0.0.1:5100/a:b", Dir: t.TempDir()}, func(*builderv1.BuildResponse) {})
 	if err == nil || !strings.Contains(err.Error(), "more than 128.0MB of progress") {

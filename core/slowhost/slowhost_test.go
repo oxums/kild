@@ -2,13 +2,21 @@ package slowhost
 
 import (
 	"log/slog"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
 )
 
+// unset takes away the factor that scripts/test-riscv64.sh gives emulated tests.
+func unset(t *testing.T) {
+	t.Setenv("KILD_RUNTIME_SLOW_HOST_FACTOR", "") // puts it back afterwards
+	_ = os.Unsetenv("KILD_RUNTIME_SLOW_HOST_FACTOR")
+}
+
 func TestStretch(t *testing.T) {
+	unset(t)
 	if got := Stretch(config.NewResolver(nil, nil), 30*time.Second); got != 30*time.Second {
 		t.Fatalf("without a setting: %s", got)
 	}
@@ -37,6 +45,7 @@ func TestFactor(t *testing.T) {
 
 // A riscv64 server is measured once; what somebody chose stays, and no other server is measured.
 func TestMeasureOnce(t *testing.T) {
+	unset(t)
 	log, chain := slog.New(slog.DiscardHandler), config.Chain{{Scope: config.ScopeInstance}}
 	r := config.NewResolver(config.NewMemStore(), nil)
 	MeasureOnce(r, "amd64", log)

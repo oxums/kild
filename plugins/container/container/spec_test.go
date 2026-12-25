@@ -289,7 +289,12 @@ func TestHostileSpecs(t *testing.T) {
 		"runtime not allowed": func(s *containerv1.WorkloadSpec) {
 			s.RuntimeHints = map[string]string{"container/runtime": "/tmp/evil-runtime"}
 		},
-		"foreign architecture":          func(s *containerv1.WorkloadSpec) { s.Architecture = containerv1.Architecture_ARCHITECTURE_RISCV64 },
+		"foreign architecture": func(s *containerv1.WorkloadSpec) {
+			s.Architecture = containerv1.Architecture_ARCHITECTURE_RISCV64
+			if runtime.GOARCH == "riscv64" {
+				s.Architecture = containerv1.Architecture_ARCHITECTURE_ARM64
+			}
+		},
 		"gpu":                           func(s *containerv1.WorkloadSpec) { s.Resources.Gpus = 1 },
 		"env name with =":               func(s *containerv1.WorkloadSpec) { s.Env = map[string]string{"A=B": "x"} },
 		"user with shell metacharacter": func(s *containerv1.WorkloadSpec) { s.Process = &containerv1.Process{User: "root;id"} },

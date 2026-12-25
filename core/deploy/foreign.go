@@ -47,6 +47,28 @@ func OwnCluster(c *containerv1.Capabilities) bool {
 	return c.GetNetwork() == containerv1.NetworkAttachment_NETWORK_ATTACHMENT_FOREIGN && c.GetPortForward() && slices.Contains(c.GetVolumeKinds(), "claim")
 }
 
+// ownCluster asks what the component says of itself, which this server keeps, before it asks the instance: a
+// cron job deploys while its backend is down, and must not wait for it only to hear that it is no cluster.
+func (e *Engine) ownCluster(ctx context.Context, snap *Snapshot, id string) (is bool, err error) {
+	if h, ok := e.comps.(interface {
+		Provides(context.Context, string) ([]string, bool)
+	}); ok {
+		if p, ok := h.Provides(ctx, id); ok {
+			return slices.Contains(p, "network.foreign") && slices.Contains(p, "volume.claim"), nil // docker has the first alone
+		}
+	}
+	c, err := e.comps.Container(id)
+	if err != nil {
+		return false, err
+	}
+	err = retryUnavailable(ctx, e.retry(snap), func() error {
+		res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+		is = err == nil && OwnCluster(res.Msg.GetCapabilities())
+		return err
+	})
+	return is, err
+}
+
 // settleForeign notes on the snapshot that its backend is a cluster, before
 // anything starts there. refused: what the service asks for cannot be kept there.
 func (e *Engine) settleForeign(ctx context.Context, d *domain.Deployment, snap *Snapshot) (refused string, err error) {
@@ -54,23 +76,8 @@ func (e *Engine) settleForeign(ctx context.Context, d *domain.Deployment, snap *
 	if id == "" || OnAgent(id) {
 		return "", nil
 	}
-	c, err := e.comps.Container(id)
-	if err != nil {
+	if is, err := e.ownCluster(ctx, snap, id); err != nil || !is {
 		return "", err
-	}
-	var caps *containerv1.Capabilities
-	err = retryUnavailable(ctx, e.retry(snap), func() error {
-		res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
-		if err == nil {
-			caps = res.Msg.GetCapabilities()
-		}
-		return err
-	})
-	if err != nil {
-		return "", err
-	}
-	if !OwnCluster(caps) {
-		return "", nil
 	}
 	if refused, err := ClusterRefuses(ctx, snap.ProjectID, d.EnvironmentID, snap.Resource); err != nil || refused != "" {
 		return refused, err

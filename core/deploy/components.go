@@ -246,6 +246,21 @@ func (h *HostComponents) volume(id string) (volumev1connect.VolumeServiceClient,
 	})
 }
 
+// Provides are the features the component of an instance has by its own words
+// ("volume.claim"), also while the instance is down. ok false: not one of this server's.
+func (h *HostComponents) Provides(ctx context.Context, id string) (features []string, ok bool) {
+	for _, in := range h.List() {
+		if in.ID == id {
+			info, err := h.Host.Describe(ctx, in.Component) // cached
+			if err != nil {
+				return nil, false
+			}
+			return info.Provides, true
+		}
+	}
+	return nil, false
+}
+
 // List lists the running component instances (build.Host).
 func (h *HostComponents) List() []component.Snapshot {
 	if h.Host == nil {

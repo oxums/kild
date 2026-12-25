@@ -311,7 +311,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 						"raise deploy.start.prepare_timeout in Settings → Deploy, or pull it on the server ahead of time (`kild agent images pull %s` with c/container, `docker pull %s` with c/docker) and deploy again.",
 						prep, humanize.Bytes(st.DoneBytes), humanize.Bytes(st.TotalBytes), st.Phase, st.Image, st.Image), nil
 				}
-				if said != "" { // no machine of a cluster has room, a volume that cannot be made...
+				if said != "" && snap.Foreign { // no machine of the cluster has room, a volume that cannot be made...
 					return domain.DeployFailed, fmt.Sprintf("It did not start within %s: %s. If it only needs longer, raise deploy.start.prepare_timeout in Settings → Deploy.", prep, strings.TrimSuffix(said, ".")), nil
 				}
 				return domain.DeployFailed, fmt.Sprintf("The image was not ready to start within %s (still pulling it or preparing its files). "+

@@ -225,3 +225,33 @@ func TestReach(t *testing.T) {
 		t.Fatalf("the error tells the password: %v", err)
 	}
 }
+
+// described are components that say what they are, with no instance that would answer.
+type described struct {
+	Components
+	provides map[string][]string
+}
+
+func (d described) Provides(_ context.Context, id string) ([]string, bool) {
+	p, ok := d.provides[id]
+	return p, ok
+}
+
+// A cron job deploys while its backend is down. What the component says of itself is enough to know that it
+// is no cluster: asking the instance would hold the deployment for the whole retry budget, and then fail it.
+func TestBackendThatIsDownIsNotAsked(t *testing.T) {
+	e, _ := foreignEngine(t)
+	e.comps = described{provides: map[string][]string{"dock": {"volume.named", "network.foreign"}, "k8s": {"volume.claim", "network.foreign"}}}
+	old := EgressPolicy
+	t.Cleanup(func() { EgressPolicy = old })
+	EgressPolicy = func(context.Context, string, string, *domain.Resource) (*networkv1.EgressPolicy, error) {
+		return &networkv1.EgressPolicy{}, nil // a cluster is told by its refusal
+	}
+	d := &domain.Deployment{ID: "dep_1", ResourceID: "res_1", EnvironmentID: "env_1"}
+	for id, cluster := range map[string]bool{"dock": false, "k8s": true} {
+		refused, err := e.settleForeign(t.Context(), d, &Snapshot{Resource: &domain.Resource{Name: "web"}, Bindings: map[string]string{KindContainer: id}})
+		if err != nil || (refused != "") != cluster {
+			t.Errorf("%s: %q %v", id, refused, err)
+		}
+	}
+}

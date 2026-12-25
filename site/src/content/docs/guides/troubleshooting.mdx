@@ -131,6 +131,19 @@ Kild recognises about fifty common failures (disk full, an image for another CPU
 | A YAML error naming `instance.yaml` at start | The file is not valid YAML. Fix it or move it away: `sudo mv /var/lib/kild/instance.yaml /var/lib/kild/instance.yaml.bak` |
 | It works on the server but not from your computer | A firewall blocks the port. With ufw: `sudo ufw allow 7680/tcp`. On WSL, ports are reachable from Windows only |
 
+### "Another Kild server uses this data folder"
+
+Only one server at a time may use a data folder: two would overwrite each other's data. The second one refuses to start and names the process that has the folder, its machine, and the address it listens on.
+
+| You see | Do |
+|---|---|
+| **process** 1234 **on** this machine | `ps -fp 1234` (Windows: `tasklist /fi "PID eq 1234"`) says what it is. Is it the installed service? Then use that one, or stop it with `sudo systemctl stop kild`. Did you want a second server? Start it with its own folder and port: `kild server --data ./second --listen :7690` |
+| A process on another machine | The folder is on a shared disk. Stop the server there first |
+| "a process that did not write down its name" | It has only just started. Try again in a moment |
+| "Another Kild server took over the data folder" in the log | This machine lost the shared disk for a while, and another server started on it. This one has stopped to protect the data. Decide which machine runs Kild |
+
+There is never a stale lock to delete: the lock ends with the process, also after a crash or a power cut. `server.lock` in the data folder may stay there. After a crash, or with a folder restored from a backup, Kild may first watch for about 25 seconds whether the server that the file names still runs on another machine; `server.lock.beat` sets how long. `kild` commands that only talk to a server never need the lock.
+
 ### The setup link does not work
 
 **What:** "Setup link not valid". **Why:** every server start makes a new setup token, and only the newest link works; or setup is already done. **Fix:** read the current link with `sudo cat /var/lib/kild/setup-link`. If the file is empty or missing, setup is complete: sign in instead. Too many wrong tries from one address lock it out for a while (settings `auth.setup.check_max_failures` and `auth.setup.check_window`).

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/component/index"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/datalock"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/events"
 	"github.com/lu2000luk/kild/core/helpers"
@@ -55,6 +57,12 @@ var (
 	setShutdownTimeout = config.NewDuration("server.shutdown.timeout", 15*time.Second,
 		config.Desc("Shutdown grace period", "How long a stopping server waits for requests, live clients and jobs to finish."),
 		config.UnitOf("ms"), config.Range(0, 600_000))
+	setLockWait = config.NewDuration("server.lock.wait", 10*time.Second,
+		config.Desc("Wait for the data folder", "How long a starting server waits for another one to let go of the data folder, as in a restart, before it refuses to start."),
+		config.UnitOf("ms"), config.Range(0, 600_000), config.NeedsRestart(), config.IsAdvanced())
+	setLockBeat = config.NewDuration("server.lock.beat", 10*time.Second,
+		config.Desc("Data folder sign of life", "How often the server writes into the data folder that it still runs. A server on another machine that shares the folder watches this for two and a half times as long before it takes over, because some shared disks do not pass on locks."),
+		config.UnitOf("ms"), config.Range(1000, 300_000), config.NeedsRestart(), config.IsAdvanced())
 	setWebDir = config.NewString("server.web.dir", "",
 		config.Desc("Dashboard directory", "Serve the dashboard from this directory (e.g. web/dist) instead of the bundle built into the binary."),
 		config.NeedsRestart(), config.IsAdvanced())
@@ -84,10 +92,11 @@ type app struct {
 	ln     net.Listener
 	log    *slog.Logger
 	base   string
+	lock   *datalock.Lock // on the data directory
 }
 
 // startApp opens the store and starts every part, in dependency order.
-func startApp(ctx context.Context, sc serverConfig) (*app, error) {
+func startApp(ctx context.Context, sc serverConfig) (_ *app, err error) {
 	log := sc.Logger
 	if err := os.MkdirAll(sc.DataDir, 0o750); err != nil {
 		return nil, err
@@ -102,6 +111,15 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	}
 	// Bootstrap settings come from instance.yaml/env only: overrides live in the database being opened.
 	boot := config.NewResolver(nil, file)
+	lock, err := lockData(ctx, sc.DataDir, cmp.Or(sc.Listen, setListen.Get(boot, config.Instance)), boot, log) // before the first write, which is a new master key
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			lock.Release()
+		}
+	}()
 	master, source, generated, err := secrets.LoadMasterKey(sc.DataDir, nil)
 	if err != nil {
 		return nil, err
@@ -139,7 +157,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	} else if n > 0 {
 		log.Info("encrypted plaintext secret settings", "rows", n)
 	}
-	a := &app{st: st, log: log}
+	a := &app{st: st, log: log, lock: lock}
 	ok := false
 	defer func() {
 		if !ok {
@@ -223,6 +241,7 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	if a.ln, err = netx.Listen("tcp", listen); err != nil {
 		return nil, fmt.Errorf("listen on %s: %w (another kild running? set --listen or KILD_PORT)", listen, err)
 	}
+	a.lock.Listening(a.ln.Addr().String())
 	_, port, _ := net.SplitHostPort(a.ln.Addr().String())
 	a.base = strings.TrimSuffix(setPublicURL.Get(a.cfg, config.Instance), "/")
 	if a.base == "" {
@@ -320,6 +339,30 @@ func (a *app) close(ctx context.Context) {
 	if a.st != nil {
 		_ = a.st.Close()
 	}
+	a.lock.Release() // last: whoever waits for it opens the database next
+}
+
+// lockData makes this the only server on a data directory.
+func lockData(ctx context.Context, dir, listen string, cfg *config.Resolver, log *slog.Logger) (*datalock.Lock, error) {
+	l, err := datalock.Take(ctx, dir, datalock.Options{Listen: listen, Wait: setLockWait.Get(cfg, config.Instance), Beat: setLockBeat.Get(cfg, config.Instance), Logger: log})
+	var held *datalock.HeldError
+	if errors.As(err, &held) {
+		e := &cliError{What: "Another Kild server uses this data folder", Why: held.Error() + ". Two servers on one folder would overwrite each other's data.", Code: "data_folder_in_use",
+			Fix: "Use the one that runs, or give this one a folder of its own with --data. If the other one is an installed service, stop that service on its machine. Otherwise, there:"}
+		switch {
+		case held.Owner.PID == 0:
+			e.Fix = "Look for another kild server that uses " + dir + ", here and on every machine that shares the folder, and stop it. Or give this one a folder of its own with --data."
+		case held.Owner.OS == "windows":
+			e.Cmd = fmt.Sprintf("taskkill /PID %d", held.Owner.PID)
+		default:
+			e.Cmd = fmt.Sprintf("kill %d", held.Owner.PID)
+		}
+		return nil, e
+	}
+	if err != nil && ctx.Err() == nil {
+		return nil, &cliError{What: "The data folder can't be locked", Why: err.Error(), Fix: "Make " + dir + " writable for the user that runs Kild, on a disk that has space, then start it again.", Code: "data_folder_lock", err: err}
+	}
+	return l, err
 }
 
 // runUntilSignal starts the stack and stops it on Ctrl+C or SIGTERM.
@@ -330,11 +373,17 @@ func runUntilSignal(sc serverConfig) error {
 	if err != nil {
 		return err
 	}
-	<-ctx.Done()
+	select {
+	case <-ctx.Done():
+		err = nil
+	case o := <-a.lock.Lost(): // this one was silent for so long that another took over: the database is theirs now
+		// Not a.close: a tidy stop writes to the database once more.
+		return &cliError{What: "Another Kild server took over the data folder", Why: o.String() + " started on it while this one could not be heard.", Fix: "Run one server on this folder. If its disk is shared between machines, look at why this machine lost it.", Code: "data_folder_lost"}
+	}
 	stop()
 	a.log.Info("shutting down")
 	a.close(context.Background())
-	return nil
+	return err
 }
 
 func newLogger(level string) *slog.Logger {

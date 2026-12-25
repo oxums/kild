@@ -341,13 +341,13 @@ func (m *Manager) fileLock(ctx context.Context, h Helper, dir string) (func(), e
 	deadline := time.Now().Add(wait)
 	told := false
 	for {
-		ok, err := tryLock(f)
+		ok, err := TryLock(f)
 		if err != nil {
 			_ = f.Close()
 			return nil, fsError(h.Name, m.Dir(), "locking "+p, err)
 		}
 		if ok {
-			return func() { _ = unlock(f); _ = f.Close() }, nil
+			return func() { _ = Unlock(f); _ = f.Close() }, nil
 		}
 		if !told {
 			told = true
@@ -632,9 +632,9 @@ func (m *Manager) busy(dir string) bool {
 		if d.Name() != ".lock" {
 			return nil
 		}
-		ok, err := tryLock(f)
+		ok, err := TryLock(f)
 		if ok {
-			_ = unlock(f)
+			_ = Unlock(f)
 		}
 		held = err == nil && !ok
 		return nil

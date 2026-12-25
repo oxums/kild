@@ -175,6 +175,18 @@ test-root *groups:
 test-kvm *parts="host start suite failures state snapshots builds":
     '{{ just_executable() }}' test-root $(printf 'microvm-%s ' {{ parts }})
 
+# On Linux with KVM, asks for sudo, takes about 15 minutes and 10 GB. An Incus that is missing is installed with the command Kild
+# shows, and stays; the test's machines are in a project of their own (kild-test), which goes at the end. The container needs containerd.
+# Test c/kvm with real virtual machines on a real Incus: from start to delete, and by name with a container
+[group('test')]
+test-incus:
+    @[ "$(uname -s)" = Linux ] || { echo "test-incus starts virtual machines on Incus, which needs Linux with KVM. Run it there, or push to a branch check/incus-<name> and read the workflow incus." >&2; exit 2; }
+    @[ -c /dev/kvm ] || { echo "test-incus needs /dev/kvm, and this machine has none: turn virtualization on in its firmware, or, in a virtual machine, nested virtualization at its host." >&2; exit 2; }
+    mkdir -p {{ bin_dir }}/incus
+    go build -buildvcs=false -o {{ bin_dir }}/incus/ ./plugins/container/kvm/cmd/c-kvm ./plugins/container/container/cmd/c-container ./plugins/network/bridge/cmd/net-bridge
+    go test -c -buildvcs=false -tags incus -o {{ bin_dir }}/incus/kvm.test ./plugins/container/kvm
+    sudo env "KILD_TEST_INCUS=$(realpath {{ bin_dir }}/incus)" "KILD_TEST_CONTAINERD=${KILD_TEST_CONTAINERD:-}" {{ bin_dir }}/incus/kvm.test -test.v -test.run '^TestRealIncus$' -test.timeout "${KILD_TEST_INCUS_TIMEOUT:-40m}"
+
 # Run a real server and a node as two systemd containers: join, sandbox, crash, cut link, drain, remove (Linux with Docker; --mesh, --keep, --clean)
 [group('test')]
 two-nodes *args:

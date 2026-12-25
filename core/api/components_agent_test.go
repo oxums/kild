@@ -10,6 +10,7 @@ import (
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/component"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 )
 
 // fakeAgent stands in for *agent.Client: one container backend, reconfigurable.
@@ -38,6 +39,10 @@ func (a *fakeAgent) PutComponent(_ context.Context, name, comp string, cfg []byt
 	ci := &agentv1.ComponentInstance{Name: name, Component: comp, Kind: "c", State: "serving", Healthy: true, Config: cfg}
 	a.added = append(a.added, ci)
 	return ci, nil
+}
+
+func (a *fakeAgent) TestComponent(_ context.Context, name string, cfg []byte) (*componentv1.TestConfigResponse, error) {
+	return &componentv1.TestConfigResponse{Message: name + " " + string(cfg), Steps: []*componentv1.TestStep{{Name: "Reach it", Message: "it hangs"}}}, nil
 }
 
 func (a *fakeAgent) DeleteComponent(_ context.Context, name string) error {
@@ -98,6 +103,15 @@ func TestAgentComponentsListed(t *testing.T) {
 		t.Fatalf("not sent to the agent: %s", ag.cfg)
 	}
 	owner.fails(409, "agent_managed", "POST", "/v1/components/agent:container/restart", nil)
+	var test struct {
+		OK      bool
+		Message string
+		Steps   []struct{ What, Why, State string }
+	}
+	owner.ok("POST", "/v1/components/agent:container/test", map[string]any{"config": map[string]any{"namespace": "x"}}, &test)
+	if test.OK || test.Message != `container {"namespace":"x"}` || len(test.Steps) != 1 || test.Steps[0].State != "error" || test.Steps[0].Why != "it hangs" {
+		t.Errorf("test connection through the agent: %+v", test)
+	}
 
 	ag.down = true
 	owner.ok("GET", "/v1/components", nil, &list)

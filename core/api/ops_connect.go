@@ -336,7 +336,8 @@ func connectTargets(doc *domain.Document, serving map[string]*domain.Deployment,
 		}
 		if r.Kind != domain.KindService && r.Kind != domain.KindDatabase {
 			why := map[domain.ResourceKind]string{domain.KindCron: "a cron job only runs on its schedule", domain.KindFunction: "a function answers HTTP on its trigger URL, not a TCP port",
-				domain.KindSandbox: "reach a sandbox with kild sandbox ssh"}[r.Kind]
+				domain.KindSandbox: "reach a sandbox with kild sandbox ssh",
+				domain.KindVM:      "reach a virtual machine by its name from the services beside it, on its console (kild vm console), or over SSH through a TCP port in its Networking settings"}[r.Kind]
 			if why == "" {
 				why = "a " + string(r.Kind) + " has no TCP port"
 			}

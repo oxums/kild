@@ -258,6 +258,18 @@ func (s *service) PutComponent(ctx context.Context, req *connect.Request[agentv1
 	return connect.NewResponse(&agentv1.PutComponentResponse{Component: s.toInstance(ctx, snap)}), nil
 }
 
+func (s *service) TestComponent(ctx context.Context, req *connect.Request[agentv1.TestComponentRequest]) (*connect.Response[agentv1.TestComponentResponse], error) {
+	snap, ok := s.a.instanceByName(req.Msg.Name)
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("the agent runs no component named %s", req.Msg.Name))
+	}
+	res, err := s.a.host.TestConfig(ctx, snap.Component, snap.ID, req.Msg.Config)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	return connect.NewResponse(&agentv1.TestComponentResponse{Result: res}), nil
+}
+
 func (s *service) DeleteComponent(ctx context.Context, req *connect.Request[agentv1.DeleteComponentRequest]) (*connect.Response[agentv1.DeleteComponentResponse], error) {
 	if err := s.a.del(ctx, req.Msg.Name); err != nil {
 		code := connect.CodeInternal

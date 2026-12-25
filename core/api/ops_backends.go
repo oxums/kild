@@ -225,6 +225,8 @@ func backendFit(b backendInstance, r *domain.Resource, network string, allowed b
 	switch {
 	case b.ci.Kind != deploy.KindContainer:
 		return fmt.Sprintf("%s is a %q component, not a container backend. Pick an instance of kind \"c\" (GET /v1/resources/{id}/backends lists them).", name, b.ci.Kind), nil
+	case b.ci.Component == deploy.ComponentVM && r.Kind != domain.KindVM:
+		return fmt.Sprintf("%s runs whole virtual machines from system images (Add → Virtual machine), not containers. For a service with a kernel of its own, pick c/microvm.", name), nil
 	case !b.ci.Enabled:
 		return fmt.Sprintf("%s is turned off, so nothing can start on it. Turn it on in Settings → Components → %s, or pick another backend.", name, b.ci.Name), nil
 	case !allowed:
@@ -456,6 +458,10 @@ func (s *Server) checkBindings(ctx context.Context, ops store.Ops, p *auth.Princ
 		if cur.Kind == domain.KindFunction {
 			return problem(http.StatusUnprocessableEntity, "binding_not_applicable", "Functions pick a runner",
 				fmt.Sprintf("“%s” is a function: it runs on a function runner, not a container backend. Choose its runner in the function's Settings › Runner instead.", cur.Name))
+		}
+		if cur.Kind == domain.KindVM {
+			return problem(http.StatusUnprocessableEntity, "binding_not_applicable", "Machines run on c/kvm",
+				fmt.Sprintf("“%s” is a virtual machine: c/kvm runs it, and a machine never moves from where it was made. Remove bindings.backend from the patch.", cur.Name))
 		}
 		if !runsOnBackend(cur.Kind) {
 			return problem(http.StatusUnprocessableEntity, "binding_not_applicable", "Nothing to run",

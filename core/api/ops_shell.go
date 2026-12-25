@@ -223,7 +223,7 @@ func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 			return nil, s.shellErr(err)
 		}
 		if res.Kind == domain.KindVolume || res.Kind == domain.KindBucket || res.Kind == domain.KindQueue || res.Kind == domain.KindKV {
-			return nil, &terminal.Problem{Status: 400, Code: "invalid", Title: "No shell for a " + string(res.Kind), Detail: "Only services and databases run a container to open a shell in. Browse a volume's files instead."}
+			return nil, &terminal.Problem{Status: 400, Code: "invalid", Title: "No shell for a " + string(res.Kind), Detail: "Only services, databases and virtual machines have something to open a shell in. Browse a volume's files instead."}
 		}
 		wl, err := s.access.workloads.Find(ctx, e.ID, res, id, params.Replica)
 		if err != nil {

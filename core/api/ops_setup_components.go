@@ -79,6 +79,7 @@ var extras = []proposalSpec{
 	{kind: "bc", component: "bc/s3", name: "S3 build cache", needs: "Needs an S3 bucket and access keys."},
 	{kind: "c", component: "c/docker", name: "Docker", needs: "Needs Docker or Podman running on this host, with its socket readable by kild."},
 	{kind: "c", component: "c/microvm", name: "microVMs", linux: true, kvm: true, needs: "Gives every service that uses it a virtual machine with its own kernel. v/image is added with it for their volumes."},
+	{kind: "c", component: deploy.ComponentVM, name: "Virtual machines", linux: true, kvm: true, needs: "Runs whole virtual machines (Add → Virtual machine) on Incus, which an admin installs first: the component lists the commands. Services keep their own backend."},
 	{kind: "v", component: "v/image", name: "Disk image volumes", linux: true, needs: "Only for services on c/microvm, and added together with it. Containers keep v/dir."},
 	{kind: "v", component: "v/btrfs", name: "Btrfs volumes", needs: "Needs a btrfs filesystem for the volume directory (snapshots and quotas)."},
 	{kind: "v", component: "v/zfs", name: "ZFS volumes", needs: "Needs a ZFS pool: set the dataset volumes go under, e.g. tank/kild."},
@@ -102,6 +103,10 @@ var setInstallAll = config.NewBool("component.setup.install_all", true,
 // noKVM is said before anyone chooses c/microvm on a server that cannot run it.
 const noKVM = "This server has no KVM (/dev/kvm is missing), so microVMs do not start on it. A dedicated server usually has it: run sudo modprobe kvm_intel || sudo modprobe kvm_amd. " +
 	"A virtual server has it only where its provider allows VMs inside (nested virtualization). Without it, c/gvisor isolates untrusted code. It can be added now, and starts once this server has KVM."
+
+// noKVMForVMs is noKVM for c/kvm, which has nothing to fall back to.
+const noKVMForVMs = "This server has no KVM (/dev/kvm is missing), so virtual machines do not start on it. A dedicated server usually has it: run sudo modprobe kvm_intel || sudo modprobe kvm_amd, then sudo systemctl restart incus. " +
+	"A virtual server has it only where its provider allows VMs inside (nested virtualization): ask them, or use a dedicated server."
 
 // isFake marks the development components (b/fake, c/fake…): kild dev starts them; setup never offers them.
 func isFake(id string) bool { return strings.HasSuffix(id, "/fake") }
@@ -155,6 +160,11 @@ func buildProposals(defs []string, insts []*domain.ComponentInstance, h doctor.H
 			cp.Available, cp.Reason = false, "Needs cgroup v2, which this host lacks. The doctor page shows how to enable it."
 		case p.tailscale && tailscale != nil:
 			cp.Available, cp.Reason = false, "Uses this host's own Tailscale, which isn't ready: "+tailscale.Error()+"."
+		case p.component == deploy.ComponentVM:
+			cp.Reason, cp.Why = p.needs, p.needs
+			if !h.KVM {
+				cp.Reason = noKVMForVMs
+			}
 		case p.kvm && !h.KVM: // not unavailable: it can be added first and starts once KVM is there
 			cp.Reason, cp.Why = noKVM, p.needs
 		case p.kvm:

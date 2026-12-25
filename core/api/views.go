@@ -457,6 +457,9 @@ func (v *viewCtx) resource(id string, r *domain.Resource) ResourceView {
 		u := v.usage(id)
 		out.SizeBytes, out.UsedBytes, out.Usage, out.VolumeGroup = volumeCapacity(v.doc, r), u.used, u.state, r.VolumeGroup
 	}
+	if r.Kind == domain.KindVM { // its own disk; what of it is used is in GET /v1/vms/{id}
+		out.HTTPPort, out.SizeBytes = vars.HTTPPort(r, v.defPort), int64(vmDisk(r))
+	}
 	out.Files = fileViews(v.doc, r, v.inline)
 	out.DependsOn = r.DependsOn
 	out.Bindings = r.Bindings

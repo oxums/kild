@@ -72,6 +72,9 @@ func (p *metricsProducer) Sample(ctx context.Context, topic string) (*domain.Eve
 			}
 			rm.RequestsPerSec = float32(sites[envID+"/"+id].PerSec)
 		}
+		if r.Kind == domain.KindVM {
+			rm.DiskLimitBytes = uint64(max(vmDisk(r), 0))
+		}
 		for _, va := range r.Volumes {
 			if v := doc.Resources[va.Volume]; v != nil {
 				rm.DiskLimitBytes += uint64(volumeCapacity(doc, v)) //nolint:gosec // sizes are positive

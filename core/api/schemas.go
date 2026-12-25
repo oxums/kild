@@ -260,6 +260,8 @@ func configSchemaFor(k domain.ResourceKind) json.RawMessage {
 		return queueSchema // ops_queues.go
 	case domain.KindKV:
 		return kvSchema // ops_kv.go (D271)
+	case domain.KindVM:
+		return vmSchema // vm_schema.go (D368)
 	}
 	return serviceSchema
 }

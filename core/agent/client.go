@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 
 	"github.com/lu2000luk/kild/core/initsys"
 )
@@ -75,6 +76,18 @@ func (c *Client) PutComponent(ctx context.Context, name, component string, cfg [
 		return nil, tooOld(component, err)
 	}
 	return res.Msg.Component, nil
+}
+
+// TestComponent runs "Test connection" of the agent's instance called name with a config that is not saved.
+func (c *Client) TestComponent(ctx context.Context, name string, cfg []byte) (*componentv1.TestConfigResponse, error) {
+	res, err := c.Agent.TestComponent(ctx, connect.NewRequest(&agentv1.TestComponentRequest{Name: name, Config: cfg}))
+	if connect.CodeOf(err) == connect.CodeUnimplemented {
+		return nil, fmt.Errorf("the kild agent is older than this server and cannot test a component. On this server, %s starts the new one; on another machine, run kild nodes update <its name>", initsys.Host().Hint("restart", "kild-agent"))
+	}
+	if err != nil {
+		return nil, err
+	}
+	return res.Msg.Result, nil
 }
 
 // DeleteComponent stops and deletes the agent's instance called name (not a default one).

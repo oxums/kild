@@ -310,6 +310,11 @@ func (s *Server) iacPlan(ctx context.Context, ops store.Ops, run *iacRun, in *Ia
 		sec := iacSecrets{ctx: ctx, sealer: s.st.Sealer(), ks: ops, projectID: run.project.ID, envID: envID, dry: dry, blind: e != nil && !run.can(authz.Edit, e)}
 		ep, ps := iac.PlanEnv(n, envID, base, live, body, iac.Options{Secrets: sec, Env: in.Env})
 		ps = append(ps, s.placementProblems(body)...) // regions and nodes there are none of (ops_placement.go, D356)
+		if len(ps) == 0 {
+			if ps, err = s.vmProblems(ctx, ops, envID, body, ep.Document); err != nil { // machines (ops_vms.go, D368)
+				return nil, err
+			}
+		}
 		if len(ps) > 0 {
 			var ie *iac.Error
 			if errors.As(run.parsed.Locate(n, ps), &ie) {

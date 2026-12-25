@@ -104,7 +104,7 @@ func (s *Server) registerBulk() {
 					case "restart":
 						err = s.bulkRestart(ctx, p, e, id, r)
 					case "stop":
-						err = s.bulkStop(ctx, e, id, r)
+						err = s.bulkStop(ctx, p, e, id, r)
 					case "delete":
 						ch := &changeIn{ID: e.ID}
 						ch.Body.Op, ch.Body.ResourceID, ch.Body.RemoveDependencies = "delete", id, in.Body.RemoveDependencies
@@ -197,7 +197,7 @@ func (s *Server) bulkRestart(ctx context.Context, p *auth.Principal, e *domain.E
 	})
 }
 
-func (s *Server) bulkStop(ctx context.Context, e *domain.Environment, id string, r *domain.Resource) error {
+func (s *Server) bulkStop(ctx context.Context, p *auth.Principal, e *domain.Environment, id string, r *domain.Resource) error {
 	if !deployable(r.Kind) {
 		return problem(http.StatusConflict, "not_deployable", "Nothing to stop", fmt.Sprintf("A %s does not run.", r.Kind))
 	}
@@ -210,6 +210,12 @@ func (s *Server) bulkStop(ctx context.Context, e *domain.Environment, id string,
 	}
 	if serving[id] == nil {
 		return problem(http.StatusConflict, "not_running", "Not running", "It has no running deployment to stop.")
+	}
+	if r.Kind == domain.KindVM { // off, and started again with Start (deploy/vm_seam.go)
+		if _, err := s.deploy.StopVM(ctx, e.ID, id, p.User.Name, false, nil); err != nil {
+			return vmProblem(err, "Could not stop it")
+		}
+		return nil
 	}
 	return s.st.Tx(ctx, func(tx store.Tx) error {
 		if err := s.deploy.Teardown(ctx, tx, e.ID, id); err != nil {

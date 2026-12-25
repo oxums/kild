@@ -84,6 +84,14 @@ var samples = []struct{ text, code string }{
 	{`failed to create veth pair: operation not supported`, "bridge_failed"},
 	{`Could not access KVM kernel module: No such file or directory; open /dev/kvm: no such file or directory`, "kvm_unavailable"},
 
+	// Virtual machines (plugins/container/kvm, core/deploy/vm_seam.go)
+	{`Incus is not installed on this server, or too old (dial unix /run/incus/unix.socket: connect: no such file or directory), and virtual machines run on it.`, "incus_missing"},
+	{`Incus is version 6.0.4 here, and Kild needs 6.0.6 or newer: older ones cannot limit a project to one image server`, "incus_missing"},
+	{`Incus does not answer on /run/incus/unix.socket (dial unix /run/incus/unix.socket: connect: connection refused). Machines that run go on running meanwhile.`, "incus_down"},
+	{`This server cannot run virtual machines yet: KVM is missing (KVM support is missing (no /dev/kvm)). Virtualization has to be on in the machine's firmware`, "vm_kvm_missing"},
+	{`Incus' storage is full (Failed creating instance from image: write /var/lib/incus/storage-pools/default/root.img: no space left on device). Free space on it, or make it larger`, "vm_storage_full"},
+	{`This machine ran before, and Incus on this server has no machine of it any more, so Kild does not start an empty one in its place.`, "vm_gone"},
+
 	// microVMs (plugins/container/microvm, tools/kild-init)
 	{`the processor can run VMs, but the kernel's module for it is not loaded (/dev/kvm is missing). Load it now and at every start: sudo modprobe kvm_intel`, "kvm_unavailable"},
 	{`this machine is a virtual one, and its host does not let it run VMs of its own (nested virtualization). Turn that on where the machine is managed.`, "kvm_unavailable"},

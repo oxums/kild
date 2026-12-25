@@ -579,6 +579,7 @@ func (s *Server) registerRuntime() {
 	s.registerCron()
 	s.registerSleep()
 	s.registerPause()
+	s.registerVMs()
 }
 
 // renderPreview renders file i of a resource as a deployment would now,

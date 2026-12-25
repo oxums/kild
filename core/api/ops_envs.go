@@ -26,7 +26,7 @@ type NewServiceInput struct {
 	EnvironmentID string              `json:"environmentId,omitempty" doc:"Ignored: the path names the environment."`
 	Name          string              `json:"name" minLength:"1" maxLength:"100"`
 	Hostname      string              `json:"hostname,omitempty" doc:"DNS label; empty: derived from the name, and kept in step with it."`
-	Kind          domain.ResourceKind `json:"kind" enum:"service,function,database,bucket,volume,sandbox,cron,static,queue,kv"`
+	Kind          domain.ResourceKind `json:"kind" enum:"service,function,database,bucket,volume,sandbox,cron,static,queue,kv,vm"`
 	Icon          *domain.Icon        `json:"icon,omitempty"`
 	Source        *SourceView         `json:"source,omitempty"`
 	Config        map[string]any      `json:"config,omitempty" doc:"Default: the kind's schema defaults."`
@@ -620,6 +620,8 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 			if next, _, err := tx.DraftDocument(ctx, cs.ID); err != nil {
 				return err
 			} else if err := checkCompatNames(draft, next); err != nil { // private names of connection strings (ops_compat.go)
+				return err
+			} else if err := s.checkVMStage(ctx, tx, e.ID, patch.ResourceID, next.Resources[patch.ResourceID]); err != nil { // ops_vms.go
 				return err
 			}
 		}

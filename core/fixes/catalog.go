@@ -52,7 +52,40 @@ func do(text string, command ...string) []Step {
 // lists the messages below and more.
 const nodesGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx"
 
+// machines is the guide about virtual machines; its Troubleshooting has every message.
+const machines = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx"
+
 var builtin = []Pattern{
+	// ---- virtual machines (D368). Their texts quote Incus, whose words the
+	// generic patterns (disk full, KVM) would take for something else ----
+	{Match: `Incus is not installed on this server|Incus is version \S+ here, and Kild needs`, Hint: Hint{
+		Code: "incus_missing", Title: "This server needs a newer Incus", Docs: machines + "#what-the-machine-needs",
+		Why:   "Virtual machines run on Incus. The packages of Debian and Ubuntu are older than what Kild needs, so take the ones of the Incus project.",
+		Steps: do("Install it as the guide shows, then look again with Test connection in Settings, Components, kvm", "incus version"),
+	}},
+	{Match: `Incus does not answer on `, Hint: Hint{
+		Code: "incus_down", Title: "Incus does not answer", Docs: machines + "#the-server-cannot-run-machines",
+		Why:   "It is stopped, or listens on another socket. Virtual machines that run go on running meanwhile.",
+		Steps: do("Start it, and see what it says", host.Hint("start", "incus"), "sudo journalctl -u incus -n 50 --no-pager"),
+	}},
+	{Match: `cannot run virtual machines yet: KVM is missing`, Hint: Hint{
+		Code: "vm_kvm_missing", Title: "This server has no KVM", Docs: machines + "#the-server-cannot-run-machines",
+		Why: "Virtual machines need the processor's virtualization. It is off in the firmware, or this is a cloud server whose provider allows no VMs inside.",
+		Steps: steps(
+			do("Load the module, and have Incus look again: it looks only when it starts", "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm", host.Restart("incus")),
+			do("If /dev/kvm is still missing, turn virtualization on in the firmware, or ask the provider for nested virtualization"),
+		),
+	}},
+	{Match: `Incus' storage is full`, Hint: Hint{
+		Code: "vm_storage_full", Title: "The storage pool of the virtual machines is full", Docs: machines + "#a-machine-does-not-start",
+		Why:   "The disks of machines, their snapshots and the downloaded systems share one pool.",
+		Steps: do("See what is left, then delete snapshots or machines you do not need, or make the pool larger", "sudo incus storage list", "sudo incus storage info default"),
+	}},
+	{Match: `This machine ran before, and Incus on this server has no machine of it any more`, Hint: Hint{
+		Code: "vm_gone", Title: "The virtual machine is not there any more", Docs: machines + "#a-machine-does-not-start",
+		Why:   "It ran before, so Kild does not start an empty one in its place. It was deleted with Incus' own tools, or the component now uses another project.",
+		Steps: do("See whether it is in another project. If it is gone, restore a backup of it (Backups, Restore)", "sudo incus list --all-projects"),
+	}},
 	// ---- services and volumes on several nodes (D356). Their texts name what
 	// happened and may quote a generic error, so they come first ----
 	{Match: `which copy is the right one|Kild forgot which machine writes volume|Kild does not know which machine has the current data|ever used the volume, so its word alone`, Hint: Hint{

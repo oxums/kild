@@ -87,6 +87,10 @@ func (h *Host) Unused(ctx context.Context, s Snapshot) error {
 	default:
 		return nil
 	}
+	if s.Component == "c/kvm" { // a machine cannot move to another backend
+		return fmt.Errorf("%w: %q has virtual machines (%d), each with a disk that is somebody's data, and nothing could start or stop them once it is gone. Make a backup of what you need, delete the machines (their page, Settings, Delete), and wait until their disks are deleted too, which is vm.delete_grace later. Then delete %q again",
+			ErrInUse, s.Name, n, s.Name)
+	}
 	some := map[bool]string{true: "one service, job or sandbox", false: fmt.Sprintf("%d services, jobs or sandboxes", n)}[n == 1]
 	return fmt.Errorf("%w: %q has %s, and nothing could stop them once it is gone. For each service, choose another Container backend in its Settings, Deploy, and deploy it. Delete the sandboxes. Then delete %q again",
 		ErrInUse, s.Name, some, s.Name)

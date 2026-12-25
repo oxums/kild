@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -26,6 +27,7 @@ import (
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/plugins/source/github"
 	"github.com/lu2000luk/kild/sdk/go/require"
 )
@@ -448,6 +450,10 @@ func (s *Server) createOnAgent(ctx context.Context, ac agentComponents, componen
 		return ComponentView{}, problem(http.StatusServiceUnavailable, "agent_unreachable", "The kild agent isn't answering",
 			componentID+" needs root, so it runs under the kild agent, which didn't answer ("+err.Error()+"). Check it: sudo systemctl status kild-agent; start it: sudo systemctl start kild-agent")
 	}
+	if componentID == deploy.ComponentVM && slices.ContainsFunc(list, func(ci *agentv1.ComponentInstance) bool { return ci.Component == componentID }) {
+		return ComponentView{}, problem(http.StatusConflict, "already_added", "Virtual machines are set up already",
+			"This server has one Incus, and c/kvm already uses it. Change its settings in Settings → Components instead of adding it again.")
+	}
 	name := agentName(componentID, list)
 	if _, err := ac.PutComponent(ctx, name, componentID, cfg); err != nil {
 		return ComponentView{}, problem(http.StatusUnprocessableEntity, "invalid_config", "The agent refused this component",
@@ -596,6 +602,9 @@ func (s *Server) componentUsage(ctx context.Context, ci *domain.ComponentInstanc
 				bound = or(r.Bindings[aspect], doc.Bindings[aspect])
 			}
 			inherited := bound == "" && ci.IsDefault && deployable(r.Kind)
+			if r.Kind == domain.KindVM && ci.Kind == deploy.KindContainer { // on c/kvm and nothing else (D368)
+				inherited = ci.Component == deploy.ComponentVM
+			}
 			if bound != ci.ID && !inherited {
 				continue
 			}
@@ -880,19 +889,29 @@ func (s *Server) registerComponents() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "test-component", Method: http.MethodPost, Path: "/v1/components/{id}/test", Tags: tags,
-		Summary: "Test connection with an unsaved config"},
+		Summary: "Test connection with an unsaved config", Description: "Also for the components that the kild agent runs."},
 		func(ctx context.Context, in *configIn) (*testOut, error) {
-			if err := s.admin(ctx); err != nil {
-				return nil, s.fail(err)
-			}
-			if err := s.agentManaged(in.ID, "test"); err != nil {
-				return nil, s.fail(err)
-			}
-			snap, err := s.host.Get(in.ID)
+			err := s.admin(ctx)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			res, err := s.host.TestConfig(ctx, snap.Component, in.ID, in.Body.Config)
+			var res *componentv1.TestConfigResponse
+			if node, name, ok := deploy.ParseAgentID(in.ID); ok {
+				ac, ok := s.agentOf(node).(interface {
+					TestComponent(ctx context.Context, name string, cfg []byte) (*componentv1.TestConfigResponse, error)
+				})
+				if !ok {
+					_, err := s.agentView(ctx, in.ID) // says why there is none
+					return nil, s.fail(cmp.Or(err, s.agentManaged(in.ID, "test")))
+				}
+				res, err = ac.TestComponent(ctx, name, in.Body.Config)
+			} else {
+				var snap component.Snapshot
+				if snap, err = s.host.Get(in.ID); err != nil {
+					return nil, s.fail(err)
+				}
+				res, err = s.host.TestConfig(ctx, snap.Component, in.ID, in.Body.Config)
+			}
 			out := &testOut{}
 			out.Body.Steps = []PublishCheck{}
 			if err != nil {

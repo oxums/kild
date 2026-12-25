@@ -307,6 +307,10 @@ func leftHere(ctx context.Context, cl *agent.Client) ([]left, error) {
 		}
 		for _, w := range res.Msg.Workloads {
 			labels := w.GetSpec().GetLabels()
+			if labels[deploy.LabelVM] != "" { // its disk is somebody's data, and goes with it
+				stderr.note("", "The virtual machine "+sanitize(w.Handle)+" and its disk are left as they are. If nobody needs it: sudo incus list --all-projects shows its project, then sudo incus delete --force --project <project> "+sanitize(w.Handle))
+				continue
+			}
 			name, kind := labels[sandbox.LabelSandbox], "sandbox"
 			if name == "" {
 				if !slices.ContainsFunc(slices.Collect(maps.Keys(labels)), func(k string) bool { return strings.HasPrefix(k, "kild.") }) {

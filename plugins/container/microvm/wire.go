@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	guestv1 "github.com/lu2000luk/kild/gen/kild/guest/v1"
+	"github.com/lu2000luk/kild/plugins/container/vmnet"
 )
 
 // The host's side of kild.guest.v1. Everything read here was written by a
@@ -190,21 +191,7 @@ func failure(f *guestv1.Failure) error {
 
 // printable makes a guest's text fit for a log line or an error: one line, no
 // control characters (a terminal would obey them), and bounded.
-func printable(s string, limit int) string {
-	s = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\t' || r == '\r':
-			return ' '
-		case r < ' ' || r >= 0x7f && r < 0xa0 || r == '\u2028' || r == '\u2029' || r == 0xfffd:
-			return -1
-		}
-		return r
-	}, s)
-	if len(s) > limit {
-		s = strings.ToValidUTF8(s[:limit], "") + "…"
-	}
-	return strings.TrimSpace(s)
-}
+var printable = vmnet.Printable
 
 // dialGuest connects to kild-init through Firecracker's vsock socket at path.
 // Nothing answers before the guest listens: that is errNotListening.

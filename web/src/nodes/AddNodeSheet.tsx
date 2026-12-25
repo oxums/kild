@@ -27,7 +27,7 @@ import { SpinnerAtom } from "@/ui/spinners";
 import { SwapLabel } from "@/ui/swap-label";
 import { nodesApi, type Node, type NodeJoin, type NodeList } from "./api";
 import { Checklist } from "./Checklist";
-import { checklist, clock, expired, nameProblem, progressText } from "./logic";
+import { checklist, clock, expired, nameProblem, progressText, runsSandboxes } from "./logic";
 import { copy, checkNode, newSandboxOn } from "./ops";
 import { ListenerNotice } from "./parts";
 import { nk } from "./queries";
@@ -138,9 +138,11 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
           <p className="mr-auto min-w-0 text-2xs text-pretty text-fg-subtle">{join && !nodeId && !over && !error ? `You can close this: the command works until ${until}, and the page lists it.` : ""}</p>
           {done ? (
             <>
-              <Button size="sm" icon={Boxes} onClick={() => newSandboxOn(node.id)}>
-                New sandbox here
-              </Button>
+              {runsSandboxes(node) && (
+                <Button size="sm" icon={Boxes} onClick={() => newSandboxOn(node.id)}>
+                  New sandbox here
+                </Button>
+              )}
               <Button size="sm" variant="primary" icon={Check} onClick={onClose}>
                 Done
               </Button>

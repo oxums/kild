@@ -231,6 +231,10 @@ describe("Add a node", () => {
     expect(status()).toEqual(["berlin is ready."]);
     expect(button("New sandbox here")).toBeTruthy();
     expect(button("Done")).toBeTruthy();
+    list = { ...list, nodes: [SERVER, node({ arch: "riscv64", steps: steps(6) })] }; // no gVisor there
+    await changed();
+    expect(button("New sandbox here")).toBeFalsy();
+    expect(button("Done")).toBeTruthy();
   });
   it("replaces a command that ran out in place", async () => {
     ttl = 40;

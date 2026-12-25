@@ -17,7 +17,7 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { Tip, Truncated } from "@/ui/tooltip";
 import type { Node, NodeList, NodesCheck, Work } from "./api";
 import { Checklist } from "./Checklist";
-import { AGENT_LOG, cannotUpdate, clock, describe, facts } from "./logic";
+import { AGENT_LOG, cannotUpdate, clock, describe, facts, runsSandboxes } from "./logic";
 import { addressOf, nodeMenu, type PageActions } from "./menus";
 import { NodeRole } from "./NodeRole";
 import * as ops from "./ops";
@@ -232,7 +232,13 @@ function WorkList({ n }: { n: Node }) {
     <Section title={n.state === "drained" ? "Kept here" : "What runs here"} note={n.work.length ? String(n.work.length) : ""}>
       {n.work.length === 0 ? (
         <p className="text-xs text-pretty text-fg-subtle">
-          Nothing. While <SettingLink k="sandbox.node" /> is auto, a new sandbox runs on the machine with the most free memory. Services go where <SettingLink k="placement.strategy" /> says with their next deployment.
+          Nothing.{" "}
+          {runsSandboxes(n) && (
+            <>
+              While <SettingLink k="sandbox.node" /> is auto, a new sandbox runs on the machine with the most free memory.{" "}
+            </>
+          )}
+          Services go where <SettingLink k="placement.strategy" /> says with their next deployment.
         </p>
       ) : (
         <ul className="flex flex-col rounded-lg bg-surface-2 p-1">

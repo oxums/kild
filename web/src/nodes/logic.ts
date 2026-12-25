@@ -38,6 +38,9 @@ export function clock(iso: string | undefined, now: number): string {
 
 const running = (n: Node) => n.work.filter((w) => w.running);
 
+/** gVisor, which sandboxes and dev boxes on a node run in, does not exist for riscv64. */
+export const runsSandboxes = (n: Pick<Node, "arch">) => n.arch !== "riscv64";
+
 /** A machine's state: always a word beside the dot (WCAG 1.4.1), then what it means for the work there. */
 export function describe(n: Node, now: number): { word: string; tone: StateTone; detail: string } {
   if (n.updating) return { word: "Updating", tone: "building", detail: "What runs there keeps running while its agent restarts." };
@@ -57,8 +60,7 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
       return { word, tone, detail: "What runs there stays." };
     case "ready":
       if (n.stale) return { word: "Reconnecting", tone: "building", detail: "Its connection dropped a moment ago. What runs there keeps running." };
-      // gVisor, which sandboxes and dev boxes run in, does not exist for riscv64.
-      return { word, tone, detail: n.server ? "Services, databases and crons run here." : n.arch === "riscv64" ? "Takes services, databases and crons." : "Takes services, sandboxes and dev boxes." };
+      return { word, tone, detail: n.server ? "Services, databases and crons run here." : runsSandboxes(n) ? "Takes services, sandboxes and dev boxes." : "Takes services, databases and crons." };
     case "joining":
       return { word, tone, detail: "It has its certificate and connects next." };
     default:
@@ -134,7 +136,8 @@ export function checklist(n: Node | undefined, over = false): ChecklistRow[] {
       problems = [{ name: "", fix: "It joined and then went silent. Check that the machine is on and online, then read its agent's log on it.", command: AGENT_LOG }];
     }
     if (state !== "failed") problems = [];
-    return { id, title: state === "failed" ? failed : state === "running" ? doing : title, state, problems };
+    const now = id === "ready" && n && !runsSandboxes(n) ? "Getting it ready" : doing;
+    return { id, title: state === "failed" ? failed : state === "running" ? now : title, state, problems };
   });
   // The last step fails whenever an earlier one did: only say so when it has a reason of its own.
   const last = rows.at(-1)!;

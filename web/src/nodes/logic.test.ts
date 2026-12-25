@@ -68,6 +68,11 @@ describe("the join checklist", () => {
     expect(states(node())).toEqual(Array(6).fill("done"));
     expect(progressText(node())).toBe("berlin is ready.");
   });
+  it("does not claim to test a sandbox where gVisor does not exist", () => {
+    const last = (arch: string) => checklist(node({ arch, state: "joining", steps: steps("dddddr") })).at(-1)!.title;
+    expect(last("arm64")).toBe("Starting a test sandbox");
+    expect(last("riscv64")).toBe("Getting it ready");
+  });
   it("shows a failed check's own fix at its step, and not again at the last one", () => {
     const n = node({ state: "not_ready", steps: steps("dddfdf"), checks: [check("containerd", { ok: false, fix: "Install it.", command: "sudo apt-get install -y containerd" })] });
     const rows = checklist(n);

@@ -1,0 +1,20 @@
+name: gen
+on: { push: { branches: ["check/gen"] } }
+jobs:
+  gen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+      - run: just web-install --frozen-lockfile
+      - run: just gen && cd web && bun run gen:settings
+      - run: KILD_UPDATE_MOCK=1 go test ./core/api/ -run TestMockSchemaMirror || true
+      - run: KILD_UPDATE_MOCK=1 go test ./core/fixes -run TestWebMirror || true
+      - run: "! grep -q ^terraform-docs: justfile || just terraform-docs"
+      - run: just site-gen
+      - run: git add -A && git diff --cached --binary > /tmp/gen.patch; git diff --cached --stat | tail -40
+      - uses: actions/upload-artifact@v4
+        with: { name: gen, path: /tmp/gen.patch }
+      - run: just lint-go
+      - run: for a in amd64 arm64; do GOARCH=$a go vet ./...; done; GOOS=windows go vet ./...; GOOS=darwin GOARCH=arm64 go build ./cmd/kild
+        if: always()

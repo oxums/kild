@@ -350,7 +350,7 @@ type updateStatus struct {
 	Latest    *struct {
 		Version string `json:"version"`
 	} `json:"latest"`
-	Dashboard struct {
+	Dashboard *struct {
 		Enabled bool             `json:"enabled"`
 		Reason  *json.RawMessage `json:"reason"`
 	} `json:"dashboard"`
@@ -523,19 +523,19 @@ func updateTargets(home *apiClient, l *apiPeers, ref string, all bool, lim updat
 // one that refuses you is left out like one you are not signed in to.
 func updateEach(ctx context.Context, targets []updateTarget, all bool, lim updateLimits) error {
 	done := []string{}
-	skipped := func(t updateTarget, why string) {
-		stderr.step("", gWarn, t.name+" was left out: "+why+" Sign in there: kild peers login "+t.url)
+	skipped := func(t updateTarget, r *refusedError) {
+		stderr.step("", gWarn, t.name+" was left out: "+r.why+" "+r.fix+" "+r.cmd)
 	}
 	for i, t := range targets {
 		if t.skip != "" {
-			skipped(t, t.skip)
+			skipped(t, &refusedError{t.skip, "Sign in there:", "kild peers login " + t.url})
 			continue
 		}
 		was, now, err := updateOne(ctx, t, lim)
 		var refused *refusedError
 		switch {
 		case errors.As(err, &refused) && all:
-			skipped(t, refused.Error())
+			skipped(t, refused)
 		case err != nil:
 			left := []string{}
 			for _, o := range targets[i+1:] {
@@ -552,7 +552,7 @@ func updateEach(ctx context.Context, targets []updateTarget, all bool, lim updat
 			}
 			e := &cliError{What: t.name + " was not updated, so this stops here", Why: why, Fix: "On that server see what happened, then start again:", Cmd: "sudo kild update status", Code: "update_stopped", err: err}
 			if refused != nil {
-				e.What, e.Fix, e.Cmd = t.name+" was not updated", "Sign in there again:", "kild peers login "+t.url
+				e.What, e.Fix, e.Cmd = t.name+" was not updated", refused.fix, refused.cmd
 			}
 			return e
 		case was == now:
@@ -566,9 +566,11 @@ func updateEach(ctx context.Context, targets []updateTarget, all bool, lim updat
 }
 
 // refusedError: the instance answers, and does not let you. Nothing was started.
-type refusedError struct{ why string }
+type refusedError struct{ why, fix, cmd string }
 
 func (e *refusedError) Error() string { return e.why }
+
+const signInThere = "Sign in there again:"
 
 // said is an error of another instance in words that are safe to print; its commands are not shown.
 func (t updateTarget) said(err error) error {
@@ -581,9 +583,9 @@ func (t updateTarget) said(err error) error {
 	}
 	switch e.Code {
 	case "unauthenticated", "signed_out", "not_signed_in":
-		return &refusedError{"It no longer takes your access: it ran out, or somebody revoked it there."}
+		return &refusedError{"It no longer takes your access: it ran out, or somebody revoked it there.", signInThere, "kild peers login " + t.url}
 	case "token_limited", "admin_only", "forbidden":
-		return &refusedError{sanitize(e.What) + "."}
+		return &refusedError{sanitize(e.What) + ".", signInThere, "kild peers login " + t.url}
 	}
 	return &cliError{What: sanitize(e.What), Why: sanitize(e.Why), Code: "refused"}
 }
@@ -600,6 +602,9 @@ func updateOne(ctx context.Context, t updateTarget, lim updateLimits) (was, now 
 	st.clean()
 	if !st.Available || st.Latest == nil {
 		return st.Current, st.Current, nil
+	}
+	if st.Dashboard != nil && !st.Dashboard.Enabled {
+		return "", "", &refusedError{"It does not install updates from a dashboard.", "On that server run:", "sudo kild update"}
 	}
 	want, before := st.Latest.Version, ""
 	if st.Run != nil {
@@ -618,7 +623,11 @@ func updateOne(ctx context.Context, t updateTarget, lim updateLimits) (was, now 
 		case <-time.After(lim.every):
 		}
 		var s updateStatus
-		if err := c.do(ctx, http.MethodGet, "/v1/admin/update", nil, nil, &s); err != nil { // it restarts
+		c, err := t.open(ctx) // who is there is asked again: another one may answer after the restart
+		if err == nil {
+			err = c.do(ctx, http.MethodGet, "/v1/admin/update", nil, nil, &s)
+		}
+		if err != nil { // it restarts
 			last = t.said(err).Error()
 			continue
 		}

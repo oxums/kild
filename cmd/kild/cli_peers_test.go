@@ -164,6 +164,23 @@ func TestCLIUpdateHostilePeer(t *testing.T) {
 			t.Errorf("one by name: %v", err)
 		}
 	}
+	off := target(answer(200, `{"current":"0.4.0","available":true,"latest":{"version":"0.5.0"},"dashboard":{"enabled":false}}`))
+	eout.Reset()
+	if err := updateEach(t.Context(), []updateTarget{off}, true, lim); err != nil || !strings.Contains(eout.String(), "sudo kild update") {
+		t.Errorf("updates from the dashboard are off there: %v %q", err, eout.String())
+	}
+	opened := 0
+	other := target(answer(200, `{"current":"0.4.0","available":true,"latest":{"version":"0.5.0"}}`))
+	open := other.open
+	other.open = func(ctx context.Context) (*apiClient, error) {
+		if opened++; opened > 1 {
+			return nil, &cliError{What: "Another Kild answers there", Code: "changed"}
+		}
+		return open(ctx)
+	}
+	if err := updateEach(t.Context(), []updateTarget{other}, false, lim); err == nil || opened < 3 || !strings.Contains(err.Error()+"", "evil") {
+		t.Errorf("after the restart nobody asked who is there: %d %v", opened, err)
+	}
 	asked := 0
 	slow := target(func(w http.ResponseWriter, r *http.Request) {
 		run, cur := `{"id":"upr_1","phase":"failed","error":{"what":"Last week","why":"disk full"}}`, "0.4.0"

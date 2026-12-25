@@ -16,9 +16,9 @@ The Kild provider lets Terraform and OpenTofu make and change what runs on your 
 | Install | Nothing but `kild` | Terraform or OpenTofu, and a place for its state |
 | Unit | A whole environment. What the file does not have is deleted | One resource. What Terraform does not know is left alone |
 | Reach | One Kild project | Kild next to DNS, cloud accounts and everything else you manage there |
-| A change in the dashboard | Shown by `kild plan` | Undone by the next apply |
+| A change in the dashboard | Shown by `kild plan` | Undone by the next apply, if it is something you wrote in the configuration |
 
-Use the project file unless you have Terraform already, or need Kild and other systems in one plan. Do not manage the same resource with both: each undoes the other. `kild plan` warns when Terraform manages something it would change.
+Use the project file unless you have Terraform already, or need Kild and other systems in one plan. Do not manage the same resource with both: each undoes the other. `kild plan` warns when Terraform manages something it would change, and `terraform plan` when `kild apply` ran since.
 
 ## Install the provider
 
@@ -109,7 +109,7 @@ terraform init
 terraform apply     # or: tofu init, tofu apply
 ```
 
-An apply is done when the deployments serve. When one takes longer than `timeouts`, or waits for something, the apply ends with a warning and the deployment goes on. Set `wait_for_deploy = false` in the provider to go on at once, or `deploy = false` to change the environment and deploy later.
+An apply is done when the deployments serve. When one takes longer than `timeouts`, or waits for a person or a date, the apply ends with a warning and the deployment goes on. Set `wait_for_deploy = false` in the provider to go on at once, or `deploy = false` to change the environment and deploy later.
 
 ## References between services
 
@@ -164,6 +164,8 @@ terraform apply
 
 `kild.tf` has an `import` block for everything. Delete those blocks after the apply. What the provider has no resource for is in the file as a comment.
 
+`--env staging` writes only that environment. The project is then in the file only if `staging` is its first environment, because `kild_project` is the two together.
+
 One at a time, by names or by id:
 
 ```sh
@@ -172,9 +174,9 @@ terraform import kild_service.web shop/production/web
 
 ## Changes in the dashboard
 
-The settings of a resource say **Managed by Terraform. Changes here are undone by the next apply.** You can still change it: to try something, or in an emergency. The next `terraform plan` shows the difference.
+The settings of a resource say **Managed by Terraform.** You can still change it: to try something, or in an emergency. The next `terraform plan` shows the difference, and the next apply undoes it.
 
-Only what you wrote in the configuration is managed. A variable, a domain or a setting that is not in it can be set in the dashboard and stays.
+That is so for what you wrote in the configuration. A variable, a setting, a description or the protection of an environment that is not in it can be set in the dashboard and stays. A list counts as one: with `domains` in `settings`, or with `volumes`, the next apply takes away what somebody added to it. A domain of its own (`kild_domain`) leaves the others alone.
 
 When Terraform no longer has a resource, for example after `terraform state rm`, choose **Not any more** on the note.
 
@@ -186,9 +188,10 @@ The provider can do what its token can do, and nothing more. In an environment t
 Error: Approval required
 ```
 
-Nothing is changed then. The message has the address of the environment, where the request waits, and says who can approve it. When somebody has, run `terraform apply` again.
+Nothing is changed then. The message says who can approve it, and has the address of the environment. There, right-click the environment's name and choose **Change requests…**: the request shows what it changes. When somebody has approved it, run `terraform apply` again.
 
-- What one person's applies ask for in an environment waits in **one** request. A change that comes later is added to it, and needs the approvals again.
+- What one person's applies ask for in an environment waits in **one** request. A change that comes later is added to it, and needs the approvals again. Whoever is just looking at the request then reads **The changes are others by now** and looks at the new ones.
+- To take a waiting request back, choose **Withdraw** on it. Taking the change out of the configuration does not do that.
 - Terraform makes what others depend on first. So a database, and a service with `depends_on` that database, need two rounds: approve, apply, approve, apply.
 - Changes that wait in the dashboard as a draft are never applied along with it.
 
@@ -218,19 +221,57 @@ Pulumi keeps what you pass in its own state, `secrets` too. Pass them as Pulumi 
 
 ## Troubleshooting
 
-**`Kild: token is not set`** or **`Kild: url is not set`**. Set `KILD_TOKEN` and `KILD_URL` where Terraform runs. In CI they are secrets of the pipeline.
-
-**`Kild does not answer`** or **`Not a Kild server`**. `url` is the address you open the dashboard at. Try `curl <url>/v1/health` on the machine that runs Terraform.
-
-**`Kild is at another address`**. The address in `url` leads somewhere else, often from `http` to `https`. Set `url` to the address in the message.
-
-**A request ends after two minutes**. A large environment or a slow line: set `request_timeout = "5m"` in the provider.
+### Install and connect
 
 **`Failed to query available provider packages`** on `terraform init`. The provider is not where Terraform looks. The folder has to end in `oxums/kild`, with the zip file directly in it, and begin with `registry.terraform.io` for Terraform or `registry.opentofu.org` for OpenTofu. Version and system in the file's name have to be yours.
 
+**`Kild: token is not set`** or **`Kild: url is not set`**. Set `KILD_TOKEN` and `KILD_URL` where Terraform runs. In CI they are secrets of the pipeline.
+
+**`Kild: url is known only after the apply`** (a warning) or **`Kild is not known yet`**. The address or the token comes from something this run makes. Apply that first with `-target`, or set the two environment variables.
+
+**`Kild does not answer`** or **`Not a Kild server`**. `url` is the address you open the dashboard at. Try `curl <url>/v1/health` on the machine that runs Terraform.
+
+**`Kild answered 502 Bad Gateway`**, or another number. Something in front of Kild answered in its place: look at the log of your proxy.
+
+**`Kild is at another address`**. The address in `url` leads somewhere else, often from `http` to `https`. Set `url` to the address in the message.
+
 **`This Kild server is too old`**. Update the server with `sudo kild update`, or use the provider of the server's version.
 
+**A request ends after two minutes**. A large environment or a slow line: set `request_timeout = "5m"` in the provider.
+
+### Plan
+
+**`The environment of web is gone`** (a warning). This token sees no such environment, so Terraform would make everything in it anew. If you did not delete it, do not apply: `KILD_URL` is another server, or the owner of the token lost access.
+
+**`Data would be lost`**. See [above](#data-is-not-deleted-by-accident).
+
+**`Changes here need an approval`** (a warning). See [above](#protected-environments-and-approvals).
+
+**`web names something that is not there yet`** (a warning). It reads a variable, a volume or a component that does not exist. If Terraform makes it in the same run, add `depends_on`.
+
+**`A project file manages this environment too`** (a warning). `kild apply` ran after Terraform began here. It deletes what its file does not list, so the next one would delete what Terraform makes. Take the environment out of one of the two.
+
+**`Secrets will be deleted`** (a warning). A name is no longer in `secrets`. If that is not what you want, write it with `null`: Kild keeps the value.
+
+**`STRIPE_KEY is stored in clear`** (a warning) or **`A secret in clear`**. It is in `variables`, or in `value` of a shared variable, and so in the state. Move it to `secrets`, or to `secret_value`.
+
+**`db has nowhere to keep its data`**. A database made from a template needs a volume. The message has the block to add.
+
+**`Missing key/value separator`** or **`Extra characters after interpolation expression`**. A reference has one `$`. Write `$${{ … }}`.
+
+**`A variable and a secret at once`**, **`A scope without a variable`**, **`A setting with a place of its own`**, **`Not a key`**, **`Not a time`** or **`web is not valid`**. The configuration says something Kild cannot keep. The message names it and says what to write.
+
+**Every plan shows a change nobody made**. Something else manages it too: the project file, another configuration, or a person. The history of the environment in the dashboard says who changed it.
+
+### Apply
+
+**`Approval required`**. See [above](#protected-environments-and-approvals).
+
+**`The change was rejected`**. Somebody looked at the request and said no. The message has the reason. Change the configuration and apply. Applying it unchanged a second time asks again.
+
 **`… already exists`** or **`The domain already exists`**. It was made in the dashboard or by another configuration. Import it with the command in the message. Nothing was changed.
+
+**`Domain in use`** or **`Public port taken`**. Another service on this server has it, here or in another project, and it goes to one only. Nothing was changed. Take it away there first, or use another one.
 
 **`The deployment of web failed`**. The change is made and in the state, but its deployment did not start. The message ends with the reason. Fix the configuration and apply again. If it was the first deployment, Terraform marks the resource as tainted and would replace it; take the mark away first with `terraform untaint kild_service.web`.
 
@@ -238,24 +279,18 @@ Pulumi keeps what you pass in its own state, `secrets` too. Pass them as Pulumi 
 
 **`web was not deployed`** or **`web waits to be deployed`** (warnings). The change is made; something holds its deployment, such as a freeze window or an approval. The message says what.
 
-**`The change was rejected`**. Somebody looked at the request and said no. The message has the reason. Change the configuration and apply. Applying it unchanged a second time asks again.
-
 **`The environment keeps changing`**. Others changed the environment at the same moment, again and again. Apply again, or run Terraform with `-parallelism=2`.
-
-**`A project file manages this environment too`** (a warning). `kild apply` deletes what its file does not list, so it would delete what Terraform makes. Take the environment out of one of the two.
-
-**`Secrets will be deleted`** (a warning). A name is no longer in `secrets`. If that is not what you want, write it with `null`: Kild keeps the value.
-
-**`Data would be lost`**. See [above](#data-is-not-deleted-by-accident).
-
-**`db has nowhere to keep its data`**. A database made from a template needs a volume. The message has the block to add.
-
-**`web names something that is not there yet`** (a warning). It reads a variable, a volume or a component that does not exist. If Terraform makes it in the same run, add `depends_on`.
 
 **`Volume in use`**. A service still uses the volume. Take it out of the service's `volumes` and apply, or delete both in one apply.
 
 **A changed secret has no effect**. Raise `secrets_version`.
 
-**`Missing key/value separator`** or **`Extra characters after interpolation expression`**. A reference has one `$`. Write `$${{ … }}`.
+**`The token … belongs to somebody else`** or **`The token … was not revoked`** (warnings). Only its owner sees a token made with `kild_token`, and this run has the `KILD_TOKEN` of another person. The token goes on working. Use the `KILD_TOKEN` of one user everywhere, best of one made for Terraform. The owner ends a token with `kild tokens revoke <id>`; the id is in the message.
 
-**Every plan shows a change nobody made**. Something else manages it too: the project file, another configuration, or a person. The history of the environment in the dashboard says who changed it.
+### Import
+
+**`Not an import id`**, **`Nothing to import`**, **`No such project`** or **`No such environment`**. Write `project/environment/key`, like `shop/production/web`. The token has to reach the project: `kild projects list` shows those it does.
+
+**`Two projects of that name`**. Several workspaces have one. Use the id in the message.
+
+**`Another kind of resource`**. The block is for a service and the id is of a database, for example. The message has the right block.

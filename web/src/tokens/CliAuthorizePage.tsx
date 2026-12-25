@@ -269,7 +269,7 @@ function Approval({ d }: { d: DeviceRequest }) {
   const now = useTick(1000, true);
   const net = networkHint(d.network);
   const picked = choices.find((c) => c.id === scope) ?? choices[0]!;
-  const [ticks, setTicks] = useState<string[]>(d.scopes);
+  const [ticks, setTicks] = useState<string[]>(() => d.scopes.filter((s) => s !== "instance:update")); // whoever asks: only you tick that one
 
   const decide = async (kind: "approve" | "deny") => {
     setBusy(kind);

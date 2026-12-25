@@ -1,6 +1,6 @@
 import { describe as group, expect, it } from "vitest";
 import type { InstanceInfo, PeerView } from "./api";
-import { alertLink, allAlerts, DAY, dayText, describe, hitLink, segments, updateEach, updateSummary, whyBlocked, type Asked, type Status, type UpdateStep, type UpdateTarget } from "./logic";
+import { alertLink, allAlerts, DAY, dayText, describe, hitLink, readAlerts, readDoctor, readHits, readInfo, segments, updateEach, updateSummary, whyBlocked, type Asked, type Status, type UpdateStep, type UpdateTarget } from "./logic";
 
 const NOW = Date.parse("2026-12-23T12:00:00Z");
 const iso = (ago: number) => new Date(NOW - ago).toISOString();
@@ -48,7 +48,21 @@ group("updating one after the other", () => {
     expect(states).toEqual(["failed", "skipped"]);
     expect(steps[0]!.problem).toBe("The download stopped: the disk is full. It runs 1.0.0.");
   });
-  it("TestUpdateSelfLast: the next starts only when the last runs the new version, so the last in the list goes last", async () => {
+  it("does not take the failure of the run before for this one's", async () => {
+    const old = { id: "upr_1", phase: "failed", error: { what: "Last week" } };
+    let n = 0;
+    const t: UpdateTarget = { id: "a", name: "a", check: async () => ({ current: "1.0.0", available: true, latest: { version: "2.0.0" }, run: old }), apply: async () => {}, status: async () => (n++ < 3 ? { current: "1.0.0", available: true, run: old } : { current: "2.0.0", available: false, run: { id: "upr_2", phase: "done" } }) };
+    expect((await run([t])).states).toEqual(["done"]);
+  });
+  it("stops when the person who started it signs out", async () => {
+    const log: string[] = [];
+    let t = 0;
+    const steps = await updateEach([target("a", { log }), target("b", { log })], { wait: 600_000, every: 3000, now: () => t, sleep: async (ms) => void (t += ms), onStep: () => {}, stop: () => (log.includes("apply a") ? "You signed out" : undefined) });
+    expect(steps.map((s) => s.state)).toEqual(["failed", "skipped"]);
+    expect(steps[0]!.problem).toBe("You signed out");
+    expect(log).toEqual(["check a", "apply a"]);
+  });
+  it("the next starts only when the last runs the new version, so the last in the list goes last", async () => {
     const log: string[] = [];
     const { states } = await run([target("a", { log, restarts: 5 }), target("this one", { log })]);
     expect(states).toEqual(["done", "done"]);
@@ -88,6 +102,14 @@ group("what a card says", () => {
 });
 
 group("what another instance sends", () => {
+  it("reaches the page only in the shape it knows", () => {
+    for (const bad of [null, 1, "x", [], {}, { total: 1 }, { items: {} }, { items: "abc" }]) expect(readAlerts(bad)).toBeUndefined();
+    expect(readAlerts({ total: "9", items: [null, 3, { id: "mon_1", name: { a: 1 }, since: iso(0) }, { id: "mon_2", name: "Disk", since: "never" }, { id: "mon_3", name: "Disk", since: iso(0), projectName: ["x"] }] })).toMatchObject({ total: 0, items: [{ id: "mon_3", projectName: "" }] });
+    for (const bad of [null, [], { id: 1 }, { id: "ins_1" }]) expect(readInfo(bad)).toBeUndefined();
+    expect(readInfo({ id: "ins_1", version: "2", name: {}, admin: "yes", mayUpdate: 1, update: { available: true, latest: {} } })).toEqual({ id: "ins_1", version: "2", name: "", architecture: "", admin: false, mayUpdate: false, update: { available: true, ready: false, latest: undefined } });
+    expect(readHits({ items: [{ id: "a", name: {} }, { id: "b", name: "b" }] })).toHaveLength(1);
+    expect(readDoctor({ checks: 5 })).toEqual({ checks: [] });
+  });
   it("never decides where a link goes", () => {
     const url = "https://b.example";
     expect(alertLink(url, { id: "mon_1", projectId: "prj_1" })).toBe("https://b.example/p/prj_1/monitors?monitor=mon_1");

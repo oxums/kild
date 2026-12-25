@@ -78,7 +78,7 @@ export interface RemoteApi {
   /** Who is there. Sent without the token: it decides whether the token goes. */
   health(url: string, signal?: AbortSignal): Promise<{ version: string; instance?: string }>;
   get<T>(t: PeerToken, path: string, opts?: { timeout?: number; signal?: AbortSignal }): Promise<T>;
-  post<T>(t: PeerToken, path: string, body: unknown): Promise<T>;
+  post<T>(t: PeerToken, path: string, body: unknown, opts?: { timeout?: number }): Promise<T>;
 }
 
 /** The answer's text, read only up to `most` bytes. */
@@ -140,7 +140,7 @@ export async function ask<T>(url: string, path: string, init: { method?: string;
 const liveRemote: RemoteApi = {
   health: (url, signal) => ask(url, "/v1/health", { signal }),
   get: (t, path, opts) => ask(t.url, path, { token: t.token, ...opts }),
-  post: (t, path, body) => ask(t.url, path, { method: "POST", token: t.token, body }),
+  post: (t, path, body, opts) => ask(t.url, path, { method: "POST", token: t.token, body, ...opts }),
 };
 const r = backendOf<RemoteApi>(liveRemote, () => import("./mock").then((m) => m.mockPeers().there));
 export const remoteApi = r.api;

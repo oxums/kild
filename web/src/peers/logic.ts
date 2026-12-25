@@ -3,7 +3,7 @@
 // updating one after the other.
 import type { ApiError } from "@/api/api";
 import type { StateTone } from "@/ui/status";
-import type { InstanceAlert, InstanceAlerts, InstanceHit, InstanceInfo, Peer, PeerLeft, PeerView } from "./api";
+import type { DoctorSummary, InstanceAlert, InstanceAlerts, InstanceHit, InstanceInfo, Peer, PeerLeft, PeerView } from "./api";
 
 /** What one round of questions to an instance came to. */
 export type Asked =
@@ -14,6 +14,46 @@ export type Asked =
   /** It answers this server, and this browser may not ask it. */
   | { state: "blocked"; why: string; again?: boolean }
   | { state: "changed" | "old" | "down"; why: string };
+
+// ---------------------------------------------------------------- what it answered
+
+/** Another instance's answer is only JSON: a text that is not one, or a list that is none, must not reach React. */
+const str = (v: unknown) => (typeof v === "string" ? v : "");
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+const obj = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, unknown>) : undefined);
+const rows = (v: unknown) => (Array.isArray(v) ? v.flatMap<Record<string, unknown>>((x) => obj(x) ?? []) : undefined);
+
+export const NOT_UNDERSTOOD = "Its answer is not one this page understands. Update the older of the two: sudo kild update";
+
+export function readInfo(v: unknown): InstanceInfo | undefined {
+  const x = obj(v);
+  if (!x || !str(x.id) || !str(x.version)) return undefined;
+  const u = obj(x.update);
+  return {
+    id: str(x.id), name: str(x.name), version: str(x.version), architecture: str(x.architecture), admin: x.admin === true, mayUpdate: x.mayUpdate === true,
+    ...(u && { update: { available: u.available === true, ready: u.ready === true, latest: str(u.latest) || undefined } }),
+  };
+}
+export function readAlerts(v: unknown): InstanceAlerts | undefined {
+  const x = obj(v);
+  const items = rows(x?.items);
+  if (!x || !items) return undefined;
+  const ok = items.filter((a) => str(a.id) && str(a.name) && !Number.isNaN(Date.parse(str(a.since))));
+  return {
+    total: num(x.total), projects: num(x.projects), services: num(x.services),
+    items: ok.map((a) => ({
+      id: str(a.id), name: str(a.name), state: a.state === "resolving" ? "resolving" : "firing", since: str(a.since), message: str(a.message), acknowledged: a.acknowledged === true, silenced: a.silenced === true,
+      projectId: str(a.projectId), projectName: str(a.projectName), environmentId: str(a.environmentId) || undefined, environmentName: str(a.environmentName),
+    })),
+  };
+}
+export const readHits = (v: unknown): InstanceHit[] =>
+  (rows(obj(v)?.items) ?? [])
+    .filter((h) => str(h.id) && str(h.name))
+    .map((h) => ({ kind: str(h.kind), id: str(h.id), name: str(h.name), projectId: str(h.projectId), projectName: str(h.projectName), environmentId: str(h.environmentId) || undefined, environmentName: str(h.environmentName) }));
+export const readDoctor = (v: unknown): DoctorSummary => ({
+  checks: (rows(obj(v)?.checks) ?? []).map((c, i) => ({ id: str(c.id) || String(i), title: str(c.title), status: str(c.status), value: str(c.value), detail: str(c.detail), fix: str(c.fix) })),
+});
 
 export interface CardText {
   tone: StateTone;
@@ -149,7 +189,7 @@ export interface Status {
   current: string;
   available: boolean;
   latest?: { version: string };
-  run?: { phase: string; error?: { what: string; why?: string } };
+  run?: { id?: string; phase: string; error?: { what: string; why?: string } };
 }
 export interface UpdateTarget {
   id: string;
@@ -164,7 +204,7 @@ export interface UpdateTarget {
  * Updates one after the other, in the order given (the page puts this instance last). The next
  * starts only when the last runs the new version and answers; the first that does not stops it all.
  */
-export async function updateEach(targets: UpdateTarget[], o: { wait: number; every: number; onStep(steps: UpdateStep[]): void; sleep?: (ms: number) => Promise<void>; now?: () => number }): Promise<UpdateStep[]> {
+export async function updateEach(targets: UpdateTarget[], o: { wait: number; every: number; onStep(steps: UpdateStep[]): void; /** Why it may not go on, asked before every step. */ stop?: () => string | undefined; sleep?: (ms: number) => Promise<void>; now?: () => number }): Promise<UpdateStep[]> {
   const sleep = o.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const now = o.now ?? Date.now;
   let steps: UpdateStep[] = targets.map((t) => ({ id: t.id, name: t.name, state: "waiting" }));
@@ -178,8 +218,9 @@ export async function updateEach(targets: UpdateTarget[], o: { wait: number; eve
   };
   for (const [i, t] of targets.entries()) {
     set(i, { state: "updating" });
-    let problem = "";
+    let problem = o.stop?.() ?? "";
     try {
+      if (problem) throw new Error(problem);
       const before = await t.check();
       const to = before.latest?.version;
       if (!before.available || !to) {
@@ -193,11 +234,13 @@ export async function updateEach(targets: UpdateTarget[], o: { wait: number; eve
       let done = false;
       while (!done && !problem && now() < end) {
         await sleep(o.every);
+        if ((problem = o.stop?.() ?? "")) break;
         try {
           const s = await t.status();
           last = `It still runs ${s.current}.`;
           if (!s.run || s.run.phase === "running") continue;
           if (s.current === to) done = true;
+          else if (s.run.id && s.run.id === before.run?.id) continue; // the run before this one
           else if (s.run.phase === "failed" || s.run.phase === "rolled_back") problem = `${s.run.error ? `${[s.run.error.what, s.run.error.why].filter(Boolean).join(": ")}. ` : ""}It runs ${s.current}.`;
         } catch (e) {
           last = text(e); // it restarts

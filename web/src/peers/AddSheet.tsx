@@ -95,12 +95,13 @@ function Address({ onAdded }: { onAdded(v: PeerView): void }) {
       <Field label="Address" htmlFor="k-peer-address" hint={found ? <span className="text-live">Kild {found.version} answers there</span> : could && look.isFetching ? "Looking…" : "Where you open its dashboard."}>
         <Input id="k-peer-address" ref={input} mono type="text" inputMode="url" placeholder="https://kild.example.com" value={address} maxLength={500} spellCheck={false} autoComplete="off" autoCapitalize="none" onChange={(e) => (setAddress(e.target.value), setError(undefined))} />
       </Field>
-      <Field label="Name (optional)" htmlFor="k-peer-label" hint="On this page only. Empty: what it calls itself.">
+      <Field label="Name (optional)" htmlFor="k-peer-label" hint="On this page only. Empty: what it calls itself, once you are signed in there.">
         <Input id="k-peer-label" value={name} maxLength={60} autoComplete="off" onChange={(e) => setName(e.target.value)} />
       </Field>
       <Button variant="primary" className="self-start" icon={Plus} onClick={add}>
         Add it
       </Button>
+      <button type="submit" hidden aria-label="Add it" />
       {/* Below the button: an error moves nothing. */}
       {!!problem && <Problem error={problem} />}
     </form>
@@ -146,7 +147,7 @@ function SignIn({ v, live, onClose, onAnother }: { v: PeerView; live: boolean; o
   if (error) return <Problem error={error} onRetry={start} />;
   if (state === "done") return <Done name={v.peer.name} onClose={onClose} onAnother={onAnother} />;
   if (over(l)) {
-    const text = state === "denied" ? "It was denied over there, so nothing changed." : state === "expired" ? "The code ran out before anybody allowed it over there." : l?.problem || "It did not work, and nothing changed.";
+    const text = state === "denied" ? "It was denied over there, so nothing changed." : state === "expired" ? "The code ran out before anybody allowed it over there." : l?.problem || "This server forgot the sign-in, most likely because it restarted. Nothing changed: get a new code.";
     return (
       <div className="flex flex-col items-start gap-3">
         <p role="alert" className="text-pretty text-fg">

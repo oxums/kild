@@ -24,7 +24,7 @@ export const useRun = () =>
     () => run,
   );
 
-export async function runUpdates(targets: UpdateTarget[], o: { wait: number; every: number }): Promise<UpdateStep[]> {
+export async function runUpdates(targets: UpdateTarget[], o: { wait: number; every: number; stop?: () => string | undefined }): Promise<UpdateStep[]> {
   set({ steps: targets.map((t) => ({ id: t.id, name: t.name, state: "waiting" })), running: true });
   window.addEventListener("beforeunload", warn);
   try {

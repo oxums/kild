@@ -28,6 +28,7 @@ function Body({ w, open, onClose }: { w: What; open: boolean; onClose(): void })
   const save = async () => {
     const to = name.trim();
     if (to === was) return onClose();
+    if (!to && !isPeer(w)) return setError("It needs a name, like the city its server is in.");
     try {
       if (isPeer(w)) putPeer(await peersApi.rename(w.peer.id, to));
       else {
@@ -67,8 +68,9 @@ function Body({ w, open, onClose }: { w: What; open: boolean; onClose(): void })
           label="Name"
           htmlFor="k-peer-name"
           error={error}
-          hint={isPeer(w) ? "On this page only. Empty: what it calls itself." : "Next to the logo, on the Instances page and in messages from here. Only people who are signed in see it."}
+          hint={isPeer(w) ? "On this page only. Empty: what it calls itself, or its address while you are not signed in there." : "Next to the logo, on the Instances page and in messages from here. Only people who are signed in see it."}
         >
+          <button type="submit" hidden aria-label="Rename" />
           <Input id="k-peer-name" ref={input} value={name} maxLength={60} autoComplete="off" onFocus={(e) => e.target.select()} onChange={(e) => (setName(e.target.value), setError(""))} />
         </Field>
       </form>

@@ -6,8 +6,11 @@ import { queryClient } from "@/app/queryClient";
 import { useTopic } from "@/live/LiveProvider";
 import { useIsAdmin } from "@/nodes/queries";
 import { getSetting, useSetting } from "@/settings/store";
-import { peersApi, remoteApi, type DoctorSummary, type InstanceAlerts, type InstanceHit, type InstanceInfo, type PeerList, type PeerToken, type PeerView } from "./api";
-import { hitLink, isStatus, whyBlocked, type Asked } from "./logic";
+import { useDebounced } from "@/templates/queries";
+import { peersApi, remoteApi, type DoctorSummary, type InstanceAlerts, type InstanceHit, type PeerList, type PeerToken, type PeerView } from "./api";
+import { qk } from "@/api/queries";
+import type { Session } from "@/api/types";
+import { hitLink, isStatus, NOT_UNDERSTOOD, readAlerts, readDoctor, readHits, readInfo, whyBlocked, type Asked } from "./logic";
 
 export const pk = {
   all: ["peers"] as const,
@@ -31,17 +34,27 @@ export const useOrigins = (enabled: boolean) => useQuery({ queryKey: pk.origins,
 
 /** Your tokens live here, in this tab's memory, and nowhere else in the browser. */
 const tokens = new Map<string, Promise<PeerToken>>();
+let owner: string | undefined;
+/** Who is signed in to this Kild in this tab. */
+export const whoami = () => queryClient.getQueryData<Session | null>(qk.session)?.user.id;
+/** They are one person's: whoever signs in after them in this tab starts with none. */
+function mine() {
+  const me = whoami();
+  if (me !== owner) tokens.clear();
+  owner = me;
+  return tokens;
+}
 export function forgetToken(id: string) {
   tokens.delete(id);
 }
 function readToken(id: string) {
   const t = peersApi.token(id);
   tokens.set(id, t);
-  t.catch(() => tokens.delete(id));
+  t.catch(() => tokens.get(id) === t && tokens.delete(id));
   return t;
 }
 /** The server renews it when it is about to run out, so then it is read again. */
-export const tokenOf = (id: string): Promise<PeerToken> => (tokens.get(id) ?? readToken(id)).then((x) => (Date.parse(x.expiresAt) - Date.now() > 60_000 ? x : readToken(id)));
+export const tokenOf = (id: string): Promise<PeerToken> => (mine().get(id) ?? readToken(id)).then((x) => (Date.parse(x.expiresAt) - Date.now() > 60_000 ? x : readToken(id)));
 
 /** Runs fn with your token there. A refused token is fetched once more (it may have been renewed), then given up. */
 export async function withToken<T>(id: string, fn: (t: PeerToken) => Promise<T>): Promise<T> {
@@ -52,6 +65,13 @@ export async function withToken<T>(id: string, fn: (t: PeerToken) => Promise<T>)
     forgetToken(id);
     return fn(await tokenOf(id));
   }
+}
+
+/** withToken, once the instance that was added is the one that answers. */
+export async function guarded<T>(v: PeerView, fn: (t: PeerToken) => Promise<T>): Promise<T> {
+  const h = await remoteApi.health(v.peer.url);
+  if (h.instance !== v.peer.instanceId) throw new Error("Another Kild answers there, so your access was not sent to it");
+  return withToken(v.peer.id, fn);
 }
 
 const code = (e: unknown) => (e as { code?: string }).code;
@@ -68,18 +88,23 @@ export async function askPeer(v: PeerView, signal?: AbortSignal): Promise<Asked>
   const start = performance.now();
   try {
     const h = await remoteApi.health(p.url, signal);
-    if (!h.instance) return { state: "old", why: `It runs Kild ${h.version}, which knows nothing of Instances pages. Update it there: sudo kild update` };
+    if (typeof h.instance !== "string" || !h.instance) return { state: "old", why: `It runs Kild ${h.version}, which knows nothing of Instances pages. Update it there: sudo kild update` };
     if (h.instance !== p.instanceId) return { state: "changed", why: "It is not the instance that was added, so your access was not sent to it. If that is right, remove this card and add it again." };
-    const [info, alerts] = await Promise.all([
-      withToken(p.id, (t) => remoteApi.get<InstanceInfo>(t, "/v1/instance", { signal })),
-      withToken(p.id, (t) => remoteApi.get<InstanceAlerts>(t, "/v1/instance/alerts", { signal })).then(
-        (alerts) => ({ alerts }),
+    const [answer, alerts] = await Promise.all([
+      withToken(p.id, (t) => remoteApi.get<unknown>(t, "/v1/instance", { signal })),
+      withToken(p.id, (t) => remoteApi.get<unknown>(t, "/v1/instance/alerts", { signal })).then(
+        (x): { alerts?: InstanceAlerts; alertsProblem?: string } => {
+          const alerts = readAlerts(x);
+          return alerts ? { alerts } : { alertsProblem: NOT_UNDERSTOOD };
+        },
         (e: unknown) => {
           if (isStatus(e, 401)) throw e;
           return { alertsProblem: isStatus(e, 403) ? "You did not allow seeing projects and alerts when you signed in there." : isStatus(e, 404) ? "It is too old to list its alerts." : words(e) };
         },
       ),
     ]);
+    const info = readInfo(answer);
+    if (!info) return { state: "old", why: NOT_UNDERSTOOD };
     return { state: "ok", info, ...alerts, ms: Math.round(performance.now() - start) };
   } catch (e) {
     if (signal?.aborted) throw e;
@@ -114,7 +139,7 @@ export function useAsked(items: PeerView[]) {
 export const useDoctor = (v: PeerView, on: boolean) =>
   useQuery({
     queryKey: pk.doctor(v.peer.id),
-    queryFn: () => withToken(v.peer.id, (t) => remoteApi.get<DoctorSummary>(t, "/v1/admin/doctor?group=host&group=components", { timeout: 30_000 })),
+    queryFn: (): Promise<DoctorSummary> => guarded(v, (t) => remoteApi.get<unknown>(t, "/v1/admin/doctor?group=host&group=components", { timeout: getSetting("peers.slow_timeout") })).then(readDoctor),
     enabled: on,
     retry: false,
     staleTime: 5 * 60_000,
@@ -140,6 +165,7 @@ export interface FoundThere extends InstanceHit {
 /** Projects and services of the other instances by name: each has peers.search.timeout, and one that is silent is left out. */
 export async function searchThere(items: PeerView[], q: string, signal?: AbortSignal): Promise<FoundThere[]> {
   const timeout = getSetting("peers.search.timeout") as number;
+  const limit = getSetting("peers.search.limit") as number;
   const all = await Promise.all(
     items
       .filter((v) => v.access.signedIn && v.access.scopes.includes("project:read"))
@@ -148,8 +174,8 @@ export async function searchThere(items: PeerView[], q: string, signal?: AbortSi
           const until = AbortSignal.any([AbortSignal.timeout(timeout), ...(signal ? [signal] : [])]); // for both questions
           const h = await remoteApi.health(v.peer.url, until);
           if (h.instance !== v.peer.instanceId) return [];
-          const r = await withToken(v.peer.id, (t) => remoteApi.get<{ items: InstanceHit[] }>(t, `/v1/instance/search?limit=8&q=${encodeURIComponent(q)}`, { signal: until }));
-          return r.items.map((h) => ({ ...h, instance: v.peer.name, link: hitLink(v.peer.url, h) }));
+          const r = await withToken(v.peer.id, (t) => remoteApi.get<unknown>(t, `/v1/instance/search?limit=${limit}&q=${encodeURIComponent(q)}`, { signal: until }));
+          return readHits(r).slice(0, limit).map((h) => ({ ...h, instance: v.peer.name, link: hitLink(v.peer.url, h) }));
         } catch {
           return [];
         }
@@ -161,7 +187,7 @@ export async function searchThere(items: PeerView[], q: string, signal?: AbortSi
 export function useSearchThere(q: string) {
   const admin = useIsAdmin() === true;
   const list = usePeerList(admin).data;
-  const text = q.trim();
+  const text = useDebounced(q.trim(), useSetting("peers.search.debounce") as number);
   const on = admin && !!list?.enabled && text.length > 1 && list.items.some((v) => v.access.signedIn);
   return useQuery({ queryKey: ["peers-search", text], queryFn: ({ signal }) => searchThere(list!.items, text, signal), enabled: on, retry: false, staleTime: 30_000 }).data ?? [];
 }

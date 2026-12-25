@@ -58,7 +58,7 @@ function Body({ v, open, onClose }: { v: PeerView; open: boolean; onClose(): voi
           <li>Add a probe there and name it after this server.</li>
           <li>Copy the token it shows once, and paste it here.</li>
         </ol>
-        <a href={v.peer.url} target="_blank" rel="noreferrer noopener" className={buttonVariants({ size: "sm", className: "self-start" })}>
+        <a href={ops.hrefThere(v.peer.url)} target="_blank" rel="noreferrer noopener" className={buttonVariants({ size: "sm", className: "self-start" })}>
           <ExternalLink size={14} aria-hidden /> Open {v.peer.name}
         </a>
         <form

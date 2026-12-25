@@ -10,12 +10,12 @@ import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { peersApi, remoteApi, type AllowedOrigin, type InstanceInfo, type PeerLeft, type PeerList, type PeerView, type UpdateStatus } from "./api";
 import { leftText, updateSummary, type Status, type UpdateTarget } from "./logic";
-import { openThere } from "./open";
-import { askAgain, forgetToken, putPeer, readList, withToken } from "./queries";
+import { hrefThere, openThere } from "./open";
+import { askAgain, forgetToken, guarded, putPeer, readList, whoami } from "./queries";
 import { runUpdates, updating } from "./update-store";
 import { UpdateOrder } from "./parts";
 
-export { copy, openThere };
+export { copy, hrefThere, openThere };
 const swallow = () => {};
 const act = (p: Promise<PeerView>, loading: string, success: string, error: string, description?: string) =>
   toast.promise(p, { loading, success: (v) => (putPeer(v), { title: success, description }), error }).catch(swallow);
@@ -90,16 +90,10 @@ export const targetOf = (v: PeerView): UpdateTarget => ({
   id: v.peer.id,
   name: v.peer.name,
   // Who is there is asked before the token goes, also after the restart.
-  check: () => guarded(v, (t) => remoteApi.post<UpdateStatus>(t, "/v1/admin/update/check", {})).then(toStatus),
+  check: () => guarded(v, (t) => remoteApi.post<UpdateStatus>(t, "/v1/admin/update/check", {}, { timeout: getSetting("peers.slow_timeout") })).then(toStatus),
   status: () => guarded(v, (t) => remoteApi.get<UpdateStatus>(t, "/v1/admin/update")).then(toStatus),
   apply: (version) => guarded(v, (t) => remoteApi.post(t, "/v1/admin/update/apply", { version, confirm: true })),
 });
-
-async function guarded<T>(v: PeerView, fn: Parameters<typeof withToken<T>>[1]): Promise<T> {
-  const h = await remoteApi.health(v.peer.url);
-  if (h.instance !== v.peer.instanceId) throw new Error("Another Kild answers there, so your access was not sent to it");
-  return withToken(v.peer.id, fn);
-}
 
 export const selfTarget = (self: InstanceInfo): UpdateTarget => ({
   id: self.id,
@@ -109,10 +103,13 @@ export const selfTarget = (self: InstanceInfo): UpdateTarget => ({
   apply: (version) => updates.apply(version),
 });
 
-/** Asks, shows the order, and updates them one after the other. This instance goes last: it restarts under this page. */
+/** What is updated, in this order: this instance goes last, because it restarts under this page. */
+export const targetsOf = (list: PeerList, ready: { view: PeerView }[], self: boolean) => [...ready.map((r) => targetOf(r.view)), ...(self ? [selfTarget(list.self)] : [])];
+
+/** Asks, shows the order, and updates them one after the other. */
 export async function updateAll(list: PeerList, ready: { view: PeerView; info: InstanceInfo }[], self: boolean) {
   if (updating()) return;
-  const targets = [...ready.map((r) => targetOf(r.view)), ...(self ? [selfTarget(list.self)] : [])];
+  const targets = targetsOf(list, ready, self);
   if (!targets.length) return;
   const one = targets.length === 1;
   const rows = [...ready.map((r) => ({ name: r.view.peer.name, from: r.info.version, to: r.info.update?.latest })), ...(self ? [{ name: list.self.name, from: list.self.version, to: list.self.update?.latest }] : [])];
@@ -122,7 +119,12 @@ export async function updateAll(list: PeerList, ready: { view: PeerView; info: I
     confirmLabel: one ? "Update" : "Update all",
   });
   if (!ok || updating()) return;
-  const steps = await runUpdates(targets, { wait: getSetting("peers.update.health_timeout") as number, every: 3000 });
+  const me = whoami();
+  const steps = await runUpdates(targets, {
+    wait: getSetting("peers.update.health_timeout") as number,
+    every: getSetting("peers.update.poll_interval") as number,
+    stop: () => (whoami() === me ? undefined : "You signed out here, so this page stopped. An update that had begun there goes on."),
+  });
   const s = updateSummary(steps);
   // On the page the panel above the cards says it, with the command.
   if (router.state.location.pathname !== "/settings/instances")

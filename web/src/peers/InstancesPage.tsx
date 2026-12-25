@@ -9,7 +9,7 @@
 // first, then the way in) and its dashboard practices (a page answers one
 // question, here "is anything wrong anywhere"); Uncloud, Coolify, Fly and
 // Nomad (rolling updates one after the other, stop at the first that fails).
-import { ArrowLeft, BellRing, CircleArrowUp, ExternalLink, Eye, KeyRound, Layers, MoreHorizontal, Plus, Server, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ArrowLeft, BellRing, CircleArrowUp, CircleHelp, ExternalLink, Eye, KeyRound, Layers, MoreHorizontal, Plus, Server, ShieldAlert, ShieldCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { setAppContext } from "@/app/context";
@@ -20,6 +20,7 @@ import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { StatusGlyph } from "@/screens/doctor-parts";
 import { SettingText } from "@/settings/SettingLink";
+import { useSetting } from "@/settings/store";
 import { ago } from "@/tokens/logic";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
@@ -98,7 +99,7 @@ export function InstancesPage() {
       </div>
       <p className="mb-4 max-w-2xl text-xs text-pretty text-fg-subtle">
         {off ? (
-          <SettingText text="The Instances page is switched off (peers.enabled): this server asks no other Kild, and the ones that were added stay kept." />
+          <SettingText text="The Instances page is turned off (peers.enabled): this server asks no other Kild, and the ones that were added stay kept." />
         ) : (
           "Every Kild you run. Your browser asks each one itself, with your own account there: you see what you may see there, and no more."
         )}
@@ -114,7 +115,7 @@ export function InstancesPage() {
           <ul className="grid gap-3 md:grid-cols-2" aria-label="Instances" aria-busy={!list}>
             {list ? (
               <>
-                <SelfCard list={list} alerts={own.data} page={page} />
+                <SelfCard list={list} alerts={own.data} problem={own.isError} page={page} />
                 <AnimatePresence initial={false} mode="popLayout">
                   {items.map((v, i) => (
                     <PeerCard key={v.peer.id} v={v} asked={asked[i]?.data} at={asked[i]?.dataUpdatedAt ?? 0} list={list} now={now} page={page} onDoctor={setDoctorOf} />
@@ -130,7 +131,7 @@ export function InstancesPage() {
               ))
             )}
           </ul>
-          {items.length > 0 && <Alerts alerts={alerts} waiting={asked.some((a) => a.isPending)} now={now} />}
+          {items.length > 0 && <Alerts alerts={alerts} waiting={asked.some((a) => a.isPending) || own.isPending} unknown={[...(own.isError ? [list!.self.name] : []), ...items.flatMap((v, i) => (asked[i]?.data && !okOf(asked[i]?.data)?.alerts ? [v.peer.name] : []))]} now={now} />}
           {list && <Origins list={origins.data} error={origins.error} onRetry={() => origins.refetch()} now={now} />}
         </>
       )}
@@ -201,7 +202,7 @@ const Chip = ({ children }: { children: ReactNode }) => <span className="shrink-
 const many = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 const inside = (a?: InstanceAlerts) => (a ? `${many(a.projects, "project")}, ${many(a.services, "service")}` : "");
 
-function SelfCard({ list, alerts, page }: { list: PeerList; alerts?: InstanceAlerts; page: PageActions }) {
+function SelfCard({ list, alerts, problem, page }: { list: PeerList; alerts?: InstanceAlerts; problem: boolean; page: PageActions }) {
   const s = list.self;
   const n = alerts?.total ?? 0;
   const u = s.update;
@@ -213,7 +214,7 @@ function SelfCard({ list, alerts, page }: { list: PeerList; alerts?: InstanceAle
       entries={selfMenu(list, page)}
       state={<State s={n ? { tone: "crashed", word: many(n, "alert"), detail: "" } : { tone: "live", word: "Running", detail: "" }} />}
       quick={u?.available && cannotUpdate(s) === false ? <UpdateButton to={u.latest} onClick={() => ops.updateAll(list, [], true)} /> : undefined}
-      detail={n ? (alerts!.items[0]?.name ?? "") : u?.available && !u.ready ? "An update is out. Install it on the server: sudo kild update" : "Nothing is wrong here."}
+      detail={n ? (alerts!.items[0]?.name ?? "") : u?.available && !u.ready ? "An update is out. Install it on the server: sudo kild update" : alerts ? "Nothing is wrong here." : problem ? "It could not list its alerts just now. It is asked again by itself." : ""}
       foot={<Foot left={inside(alerts)} />}
     />
   );
@@ -312,8 +313,6 @@ function AddCard({ onAdd }: { onAdd(): void }) {
   );
 }
 
-const SHOWN = 8; // shortcut: a fixed first page, "Show all" has the rest
-
 function Section({ title, note, children }: { title: string; note: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-6" aria-label={title}>
@@ -325,9 +324,12 @@ function Section({ title, note, children }: { title: string; note: ReactNode; ch
 }
 const ROWS = "overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]";
 
-function Alerts({ alerts, waiting, now }: { alerts: PlacedAlert[]; waiting: boolean; now: number }) {
+/** unknown: the instances whose alerts nobody knows now, so an empty list is no all-clear. */
+function Alerts({ alerts, waiting, unknown, now }: { alerts: PlacedAlert[]; waiting: boolean; unknown: string[]; now: number }) {
   const [all, setAll] = useState(false);
-  const rows = all ? alerts : alerts.slice(0, SHOWN);
+  const shown = useSetting("peers.page.alerts") as number;
+  const rows = all ? alerts : alerts.slice(0, shown);
+  const missing = unknown.length ? `Not known: ${unknown.join(", ")}` : "";
   return (
     <Section title="Wrong anywhere" note="Open alerts of every instance you are signed in to, newest first.">
       <ul className={ROWS}>
@@ -339,11 +341,23 @@ function Alerts({ alerts, waiting, now }: { alerts: PlacedAlert[]; waiting: bool
           </AnimatePresence>
         ) : (
           <li className="flex h-11 items-center gap-2.5 px-4 text-xs text-fg-muted">
-            {waiting ? <Skeleton className="h-4 w-56 rounded-xs" /> : <><ShieldCheck size={14} aria-hidden className="text-live" /> Nothing that you may see is wrong</>}
+            {waiting ? (
+              <Skeleton className="h-4 w-56 rounded-xs" />
+            ) : missing ? (
+              <>
+                <CircleHelp size={14} aria-hidden className="shrink-0 text-fg-subtle" />
+                <Truncated>{`Nothing is wrong on the ones that answered. ${missing}`}</Truncated>
+              </>
+            ) : (
+              <>
+                <ShieldCheck size={14} aria-hidden className="shrink-0 text-live" /> Nothing that you may see is wrong
+              </>
+            )}
           </li>
         )}
       </ul>
-      {alerts.length > SHOWN && (
+      {!!rows.length && !waiting && missing && <p className="mt-1.5 text-2xs text-pretty text-fg-subtle">{missing}</p>}
+      {alerts.length > shown && (
         <Button size="xs" variant="ghost" className="mt-1" onClick={() => setAll(!all)}>
           {all ? "Show fewer" : `Show all ${alerts.length}`}
         </Button>
@@ -357,7 +371,7 @@ function AlertRow({ a, now }: { a: PlacedAlert; now: number }) {
   const menu = useContextMenu(() => alertMenu(a));
   return (
     <motion.li initial={{ height: 0, opacity: 0 }} animate={{ height: 44, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} onContextMenu={menu} className="overflow-hidden not-first:border-t not-first:border-line">
-      <a href={a.link} target="_blank" rel="noreferrer noopener" className="flex h-11 items-center gap-2.5 px-4 text-xs outline-none transition-colors duration-150 hover:bg-tint/[0.04] k-ring">
+      <a href={ops.hrefThere(a.link)} target="_blank" rel="noreferrer noopener" className="flex h-11 items-center gap-2.5 px-4 text-xs outline-none transition-colors duration-150 hover:bg-tint/[0.04] k-ring">
         <BellRing size={13} aria-hidden className={cn("shrink-0", a.acknowledged || a.silenced ? "text-fg-subtle" : "text-danger")} />
         <span className="flex min-w-0 flex-1 flex-col leading-4">
           <Truncated className="text-fg">{a.name}</Truncated>

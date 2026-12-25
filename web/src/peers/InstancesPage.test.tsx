@@ -10,7 +10,8 @@ import { queryClient } from "@/app/queryClient";
 import { ask, setPeersApi, setRemoteApi, type InstanceInfo, type PeersApi, type PeerView, type RemoteApi } from "./api";
 import { InstancesPage } from "./InstancesPage";
 import { createMockPeers } from "./mock";
-import { askPeer, forgetToken } from "./queries";
+import { selfTarget, targetsOf } from "./ops";
+import { askPeer, forgetToken, tokenOf } from "./queries";
 
 const at = vi.hoisted(() => ({ search: {} as { add?: true; open?: string }, go: vi.fn() }));
 vi.mock("@/app/router", () => ({ instancesRoute: { useSearch: () => at.search, useNavigate: () => at.go }, router: { navigate: vi.fn() } }));
@@ -90,6 +91,43 @@ it("sends no token to another machine at the same address, or to one too old to 
   health.mockResolvedValue({ version: "0.9.0" });
   expect(await askPeer(items[0]!)).toMatchObject({ state: "old" });
   expect(get).not.toHaveBeenCalled();
+});
+
+it("keeps no token for whoever signs in next in this tab", async () => {
+  const token = vi.fn(async () => ({ url: "https://s1.example", instanceId: "inst_1", token: "t", scopes: [], expiresAt: "2099-01-01T00:00:00Z" }));
+  setPeersApi({ token } as unknown as PeersApi);
+  await tokenOf("peer_1");
+  await tokenOf("peer_1");
+  expect(token).toHaveBeenCalledTimes(1);
+  queryClient.clear(); // signed out
+  queryClient.setQueryData(qk.session, { user: { id: "usr_2", role: "admin" } } as never);
+  await tokenOf("peer_1");
+  expect(token).toHaveBeenCalledTimes(2);
+});
+
+it("TestUpdateSelfLast: this instance is the last target, whatever the order on the page", () => {
+  const list = { enabled: true, self: info("Home"), items: [view(1), view(2)] };
+  expect(targetsOf(list, [{ view: view(2) }, { view: view(1) }], true).map((t) => t.name)).toEqual(["site 2", "site 1", selfTarget(list.self).name]);
+  expect(targetsOf(list, [{ view: view(1) }], false).map((t) => t.name)).toEqual(["site 1"]);
+});
+
+it("a hostile answer is a card, not a broken page", async () => {
+  items = [view(1), view(2)];
+  get.mockImplementation(async (t, path) => (numberOf(t.url) === "1" ? (path.endsWith("/alerts") ? { total: 1 } : info("inst_1")) : { id: 7 }));
+  await draw();
+  expect(text()).toContain("Its answer is not one this page understands");
+  expect(text()).toContain("Too old for this page");
+});
+
+it("gives no all-clear for instances that did not answer", async () => {
+  items = [view(1), view(2)];
+  get.mockImplementation(async (t, path) => {
+    if (numberOf(t.url) === "2") throw new ApiError(401, "Sign in first");
+    return path.endsWith("/alerts") ? { items: [], total: 0, projects: 1, services: 2 } : info("inst_1");
+  });
+  await draw();
+  expect(text()).toContain("Nothing is wrong on the ones that answered. Not known: site 2");
+  expect(text()).not.toContain("Nothing that you may see is wrong");
 });
 
 it("shows what an older one knows: no alerts, still its state", async () => {

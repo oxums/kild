@@ -171,6 +171,12 @@ func TestDeviceFlowDenyExpireAndLimits(t *testing.T) {
 		t.Fatalf("pending limit: %v", err)
 	}
 	start(t, f, svc, "203.0.113.11") // other addresses are not affected
+	start(t, f, svc, "2001:db8:1:2::1")
+	start(t, f, svc, "2001:db8:1:2::2")
+	if _, err := svc.StartDevice(f.ctx, tokens.DeviceStart{IP: "2001:db8:1:2:3::9"}); xcode(t, err) != "slow_down" { // one machine has all of them
+		t.Fatalf("pending limit of a /64: %v", err)
+	}
+	start(t, f, svc, "2001:db8:1:3::1")
 
 	must(t, f.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "auth.cli.code_attempts", 3, ""))
 	for range 3 {

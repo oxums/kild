@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
@@ -59,7 +60,7 @@ var (
 		config.Desc("CLI sign-in code length", "Letters in the code people compare between terminal and browser. 8 gives about 34 bits (RFC 8628 6.1)."),
 		config.Range(6, 12), config.IsAdvanced())
 	setCLIMaxPending = config.NewInt("auth.cli.max_pending_per_address", 5,
-		config.Desc("Waiting CLI sign-ins per address", "How many unapproved kild link codes one address may hold at once. More are refused until one is used or expires."),
+		config.Desc("Waiting CLI sign-ins per address", "How many unapproved kild link codes one address (one /64 network for IPv6) may hold at once. More are refused until one is used or expires."),
 		config.Range(1, 1000))
 	setCLIAttempts = config.NewInt("auth.cli.code_attempts", 10,
 		config.Desc("Wrong CLI codes per person", "How many unknown codes one person may look up per auth.cli.code_ttl before lookups are refused (stops guessing, RFC 8628 5.1)."),
@@ -224,7 +225,7 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 	life := s.cliLifetime(time.Duration(in.Lifetime) * time.Second)
 
 	now, ttl := s.now(), setCLICodeTTL.Get(s.cfg, config.Instance)
-	if wait, err := s.pendingWait(ctx, in.IP, now); err != nil {
+	if wait, err := s.pendingWait(ctx, caller(in.IP), now); err != nil {
 		return nil, err
 	} else if wait > 0 {
 		e := xerr(http.StatusTooManyRequests, "slow_down", "Too many kild link codes waiting",
@@ -252,7 +253,7 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 		device := deviceCodePre + code + "_" + base64.RawURLEncoding.EncodeToString(secret)
 		rec.Hash = domain.HashSecret(device)
 		data, _ := json.Marshal(rec)
-		if err := s.st.PutRecord(ctx, &store.Record{Kind: KindDevice, ID: code, Scope: "address", ScopeID: in.IP, Data: data}); err != nil {
+		if err := s.st.PutRecord(ctx, &store.Record{Kind: KindDevice, ID: code, Scope: "address", ScopeID: caller(in.IP), Data: data}); err != nil {
 			return nil, err
 		}
 		return &DeviceGrant{DeviceCode: device, UserCode: DisplayCode(code), ExpiresIn: int(ttl / time.Second),
@@ -269,9 +270,17 @@ func (s *Service) cliLifetime(want time.Duration) time.Duration {
 	return max(time.Minute, min(want, s.auth.TokenMaxLifetime()))
 }
 
-// pendingWait: how long until this address may start another request (0: now).
-func (s *Service) pendingWait(ctx context.Context, ip string, now time.Time) (time.Duration, error) {
-	list, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: KindDevice, Scope: "address", ScopeIDs: []string{ip}}, store.Page{Limit: 1000})
+// caller is what the limit of waiting codes counts: an address, and for IPv6 its /64, which one machine has all of.
+func caller(ip string) string {
+	if a, err := netip.ParseAddr(ip); err == nil && a.Unmap().Is6() {
+		return netip.PrefixFrom(a, 64).Masked().String()
+	}
+	return ip
+}
+
+// pendingWait: how long until this caller may start another request (0: now).
+func (s *Service) pendingWait(ctx context.Context, from string, now time.Time) (time.Duration, error) {
+	list, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: KindDevice, Scope: "address", ScopeIDs: []string{from}}, store.Page{Limit: 1000})
 	if err != nil {
 		return 0, err
 	}

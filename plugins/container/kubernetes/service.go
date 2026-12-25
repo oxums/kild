@@ -472,7 +472,7 @@ func (l *live) claimsOf(ctx context.Context, ns string, s *containerv1.WorkloadS
 			return nil, l.fail("look for the volume "+m.VolumeId, err)
 		}
 		if err != nil || !ours(c) {
-			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the volume %s has no claim in the namespace %s. The Kubernetes volumes component must use the same cluster and the same Namespace prefix (%s) as the Kubernetes component", m.VolumeId, ns, l.cfg.NamespacePrefix))
+			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the volume %s has no claim in the namespace %s. A service in a cluster needs the cluster's volume driver too: set deploy.instance.v to the Kubernetes volumes component (v/csi) where deploy.instance.c names this one. If it has it, both components must have the same cluster and the same Namespace prefix (%s)", m.VolumeId, ns, l.cfg.NamespacePrefix))
 		}
 		if v, err := readMeta(c); err != nil || v.Lease == nil || v.Lease.WorkloadID != s.WorkloadId || v.Lease.Generation != m.LeaseGeneration {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the volume %s is not leased to this workload any more: another one took it over. Deploy again", m.VolumeId))

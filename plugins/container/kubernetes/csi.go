@@ -175,19 +175,48 @@ func missing(volume string) error {
 	return connect.NewError(connect.CodeNotFound, fmt.Errorf("the cluster has no volume %s", volume))
 }
 
+// volumesHere is the label of a namespace that has volumes of this component.
+func (k *cluster) volumesHere() string { return "volumes.kild.dev/" + k.id }
+
+// withVolumes are the namespaces to look in. Another Kild's are not among them, so a refusal is never theirs.
+func (k *cluster) withVolumes(ctx context.Context) ([]string, error) {
+	list, err := k.spaces(ctx, map[string]string{k.volumesHere(): "true"})
+	var out []string
+	for i := range list {
+		if list[i].DeletionTimestamp == nil { // else its volumes go with it
+			out = append(out, list[i].Name)
+		}
+	}
+	return out, err
+}
+
+// inside does something in a namespace, and takes Kild's rights in it once more when they are gone. What is
+// refused after that is an error and not "no such volume": the core would make that one again, empty.
+func (k *cluster) inside(ctx context.Context, ns string, do func() error) error {
+	err := do()
+	if apierrors.IsForbidden(err) {
+		k.unbind(ns)
+		if err := k.bind(ctx, ns); err != nil {
+			return err
+		}
+		err = do()
+	}
+	return err
+}
+
 // all are this component's claims, namespace by namespace: Kild has no right to list the whole cluster's.
 func (d *driver) all(ctx context.Context, k *cluster) ([]corev1.PersistentVolumeClaim, error) {
-	spaces, err := k.spaces(ctx, nil)
+	spaces, err := k.withVolumes(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []corev1.PersistentVolumeClaim
-	for i := range spaces {
-		list, err := k.cs.CoreV1().PersistentVolumeClaims(spaces[i].Name).List(ctx, metav1.ListOptions{LabelSelector: selector(k.labels())})
-		if apierrors.IsForbidden(err) || apierrors.IsNotFound(err) {
-			continue // another Kild's, or one that is just going
-		}
-		if err != nil {
+	for _, ns := range spaces {
+		var list *corev1.PersistentVolumeClaimList
+		if err := k.inside(ctx, ns, func() (err error) {
+			list, err = k.cs.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{LabelSelector: selector(k.labels())})
+			return err
+		}); err != nil {
 			return nil, k.fail("list the volumes", err)
 		}
 		out = append(out, list.Items...)
@@ -224,7 +253,11 @@ func (d *driver) claim(ctx context.Context, k *cluster, volume string) (*corev1.
 			return nil, nil, missing(volume)
 		}
 	}
-	c, err := k.cs.CoreV1().PersistentVolumeClaims(ns).Get(ctx, claimName(volume), metav1.GetOptions{})
+	var c *corev1.PersistentVolumeClaim
+	err := k.inside(ctx, ns, func() (err error) {
+		c, err = k.cs.CoreV1().PersistentVolumeClaims(ns).Get(ctx, claimName(volume), metav1.GetOptions{})
+		return err
+	})
 	if apierrors.IsNotFound(err) || err == nil && (c.DeletionTimestamp != nil || !k.mine(c)) {
 		return nil, nil, missing(volume)
 	}
@@ -275,6 +308,10 @@ func (k *cluster) newClaim(ns string, m *dir.Meta, class *string, from *corev1.T
 
 func (d *driver) make(ctx context.Context, k *cluster, s *volumev1.VolumeSpec, size uint64, class *string, from *corev1.TypedLocalObjectReference, ns string) (*dir.Meta, error) {
 	m := &dir.Meta{VolumeID: s.VolumeId, SizeBytes: size, CreatedMs: time.Now().UnixMilli(), Labels: s.Labels}
+	b, _ := json.Marshal(map[string]any{"metadata": map[string]any{"labels": map[string]string{k.volumesHere(): "true"}}})
+	if _, err := k.cs.CoreV1().Namespaces().Patch(ctx, ns, types.MergePatchType, b, metav1.PatchOptions{FieldManager: k.cfg.FieldManager}); err != nil {
+		return nil, k.fail("make the volume", err)
+	}
 	_, err := k.cs.CoreV1().PersistentVolumeClaims(ns).Create(ctx, k.newClaim(ns, m, class, from), metav1.CreateOptions{FieldManager: k.cfg.FieldManager})
 	if apierrors.IsAlreadyExists(err) {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the namespace %s has a claim %s already that is not this volume's, or that is still being removed. Try again in a minute; to see it: kubectl -n %s describe pvc %s", ns, claimName(s.VolumeId), ns, claimName(s.VolumeId)))
@@ -397,23 +434,45 @@ func (d *driver) grow(ctx context.Context, volume string, size uint64) (*dir.Met
 	if err != nil || again == nil {
 		return m, err
 	}
-	claims := k.cs.CoreV1().PersistentVolumeClaims(again.Namespace)
+	// Between the two claims there is none, and what the volume was restored from is written only there. So
+	// whoever asked may give up now, and this goes on; and when the larger one is refused, the old one comes back.
+	safe := context.WithoutCancel(ctx)
+	api := k.cs.CoreV1().PersistentVolumeClaims(again.Namespace)
 	opt := only(again)
-	opt.Preconditions.ResourceVersion = &again.ResourceVersion                               // bound meanwhile: refused, and the caller asks again
-	if err := claims.Delete(ctx, again.Name, opt); apierrors.IsConflict(err) && !done(ctx) { // the cluster wrote its state meanwhile
+	opt.Preconditions.ResourceVersion = &again.ResourceVersion // bound meanwhile: refused, and looked at again
+	err = api.Delete(safe, again.Name, opt)
+	if apierrors.IsConflict(err) && !done(ctx) {
 		sleep(ctx, 100*time.Millisecond)
 		return d.grow(ctx, volume, size)
-	} else if err != nil {
-		return nil, k.fail("make the volume larger", err)
 	}
-	fresh := k.newClaim(again.Namespace, m, again.Spec.StorageClassName, again.Spec.DataSource)
-	for range 50 { // a pod that waits for it holds the old claim back for a moment
-		if _, err = claims.Create(ctx, fresh, metav1.CreateOptions{FieldManager: k.cfg.FieldManager}); !apierrors.IsAlreadyExists(err) || done(ctx) {
-			break
+	if err = k.fail("make the volume larger", err); err != nil && connect.CodeOf(err) != connect.CodeUnavailable { // without an answer it may be gone
+		return nil, err
+	}
+	put := func(c *corev1.PersistentVolumeClaim) error { // gives the cluster's own words, because fail says that nothing was changed
+		ctx, cancel := context.WithTimeout(safe, k.cfg.requestTimeout())
+		defer cancel()
+		for {
+			_, err := api.Create(ctx, c, metav1.CreateOptions{FieldManager: k.cfg.FieldManager})
+			if apierrors.IsAlreadyExists(err) { // the old one is still going, or this one is there and the answer got lost
+				if x, gerr := api.Get(ctx, c.Name, metav1.GetOptions{}); gerr == nil && x.DeletionTimestamp == nil && x.Annotations[annVolume] == c.Annotations[annVolume] {
+					return nil
+				}
+			}
+			if code := connect.CodeOf(k.fail("", err)); err == nil || code != connect.CodeAborted && code != connect.CodeUnavailable || done(ctx) {
+				return err
+			}
+			sleep(ctx, 200*time.Millisecond)
 		}
-		sleep(ctx, 200*time.Millisecond)
 	}
-	return m, k.fail("make the volume larger", err)
+	if err = put(k.newClaim(again.Namespace, m, again.Spec.StorageClassName, again.Spec.DataSource)); err == nil {
+		return m, nil
+	}
+	old := &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: again.Namespace, Name: again.Name, Labels: again.Labels,
+		Annotations: map[string]string{annVolume: again.Annotations[annVolume]}}, Spec: again.Spec}
+	if back := put(old); back != nil {
+		return nil, connect.NewError(connect.CodeDataLoss, fmt.Errorf("the volume %s has no claim in the cluster any more: %s, and it could not be put back either (%s). No service had written to it yet. If it was restored from a backup or a snapshot, restore that again; else deploy again, which makes it new", volume, k.conn.clean(err.Error()), k.conn.clean(back.Error())))
+	}
+	return nil, k.fail("make the volume larger", err)
 }
 
 func (d *driver) Delete(ctx context.Context, req *connect.Request[volumev1.DeleteRequest]) (*connect.Response[volumev1.DeleteResponse], error) {
@@ -585,17 +644,17 @@ type stored struct {
 }
 
 func (k *cluster) snapshots(ctx context.Context) ([]stored, error) {
-	spaces, err := k.spaces(ctx, nil)
+	spaces, err := k.withVolumes(ctx)
 	if err != nil {
 		return nil, err
 	}
 	var out []stored
-	for i := range spaces {
-		list, err := k.dyn.Resource(snapshotGVR).Namespace(spaces[i].Name).List(ctx, metav1.ListOptions{LabelSelector: selector(k.labels())})
-		if apierrors.IsForbidden(err) {
-			continue
-		}
-		if err != nil {
+	for _, ns := range spaces {
+		var list *unstructured.UnstructuredList
+		if err := k.inside(ctx, ns, func() (err error) {
+			list, err = k.dyn.Resource(snapshotGVR).Namespace(ns).List(ctx, metav1.ListOptions{LabelSelector: selector(k.labels())})
+			return err
+		}); err != nil {
 			return nil, k.fail("list the snapshots", err)
 		}
 		for j := range list.Items {

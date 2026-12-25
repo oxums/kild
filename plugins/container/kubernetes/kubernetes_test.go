@@ -25,6 +25,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -1220,6 +1221,79 @@ func TestCsiLateBindingAndGrow(t *testing.T) { // pin 9
 	contains(t, "error", err.Error(), "fixed", "allowVolumeExpansion")
 	if g, _ := w.d.Get(t.Context(), connect.NewRequest(&volumev1.GetRequest{VolumeId: "vol_2"})); g.Msg.Volume.SizeBytes != 1<<30 {
 		t.Error("the volume says it is larger than it is")
+	}
+}
+
+// A claim without storage is made again to grow. When the cluster refuses the larger one, the old one comes
+// back, with the snapshot it is to be filled from: else the restored data would be gone without a word.
+func TestGrowThatIsRefused(t *testing.T) {
+	w := newWorld(t, "", class("fast", true))
+	w.volume("vol_1", 1<<30)
+	w.claim("vol_1", func(c *corev1.PersistentVolumeClaim) {
+		c.Spec.DataSource = &corev1.TypedLocalObjectReference{APIGroup: ptr.To("snapshot.storage.k8s.io"), Kind: "VolumeSnapshot", Name: "snap"}
+	})
+	limit := int64(1 << 30)
+	react(&w.cs.Fake, "create", "persistentvolumeclaims", func(a ktest.Action) (bool, runtime.Object, error) {
+		if c := a.(ktest.CreateAction).GetObject().(*corev1.PersistentVolumeClaim); c.Spec.Resources.Requests.Storage().Value() <= limit {
+			return false, nil, nil
+		}
+		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "persistentvolumeclaims"}, "x", errors.New("exceeded quota: disks"))
+	})
+	_, err := w.d.Resize(t.Context(), connect.NewRequest(&volumev1.ResizeRequest{VolumeId: "vol_1", SizeBytes: 2 << 30}))
+	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "exceeded quota") {
+		t.Errorf("Resize: %v", err)
+	}
+	if c := w.claim("vol_1", nil); c.Spec.DataSource == nil || c.Spec.DataSource.Name != "snap" || c.Spec.Resources.Requests.Storage().Value() != 1<<30 {
+		t.Errorf("not as it was: %+v", c.Spec)
+	}
+	if g, err := w.d.Get(t.Context(), connect.NewRequest(&volumev1.GetRequest{VolumeId: "vol_1"})); err != nil || g.Msg.Volume.SizeBytes != 1<<30 {
+		t.Errorf("Get: %v %v", g, err)
+	}
+	limit = 0 // not even the old one: said as it is, and never "nothing was changed"
+	_, err = w.d.Resize(t.Context(), connect.NewRequest(&volumev1.ResizeRequest{VolumeId: "vol_1", SizeBytes: 2 << 30}))
+	if connect.CodeOf(err) != connect.CodeDataLoss {
+		t.Fatalf("Resize: %v", err)
+	}
+	contains(t, "message", err.Error(), "no claim in the cluster any more", "exceeded quota", "restore that again")
+	if strings.Contains(err.Error(), "changed") {
+		t.Errorf("Resize: %v", err)
+	}
+}
+
+// A volume in a namespace Kild may not read is not a missing one: the core would start its service on an empty
+// one. Kild takes its role there again first, which also covers a kubeconfig of another account.
+func TestVolumeThatCannotBeRead(t *testing.T) {
+	w := newWorld(t, "", class("fast", true), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: unreadable, Labels: map[string]string{labelManaged: managed}}})
+	w.volume("vol_1", 1<<30)
+	get := func(patience time.Duration) error {
+		w.d.mu.Lock()
+		clear(w.d.where) // Kild was started again since
+		w.d.mu.Unlock()
+		ctx, cancel := context.WithTimeout(t.Context(), patience)
+		defer cancel()
+		_, err := w.d.Get(ctx, connect.NewRequest(&volumev1.GetRequest{VolumeId: "vol_1"}))
+		return err
+	}
+	if err := get(5 * time.Second); err != nil {
+		t.Errorf("a namespace of another Kild is in the way: %v", err)
+	}
+	var binds, bound bool // both change under the fake's lock
+	react(&w.cs.Fake, "*", "persistentvolumeclaims", func(a ktest.Action) (bool, runtime.Object, error) { return !bound, nil, noRight(a) })
+	react(&w.cs.Fake, "patch", "rolebindings", func(ktest.Action) (bool, runtime.Object, error) {
+		bound = binds
+		return true, &rbacv1.RoleBinding{}, nil
+	})
+	w.mu.Lock()
+	w.denied = func(a authzv1.ResourceAttributes) bool { return a.Resource == "jobs" && !bound }
+	w.mu.Unlock()
+	if err := get(300 * time.Millisecond); connect.CodeOf(err) != connect.CodePermissionDenied {
+		t.Errorf("Get: %v, want permission denied", err)
+	}
+	w.cs.Lock()
+	binds = true
+	w.cs.Unlock()
+	if err := get(5 * time.Second); err != nil {
+		t.Errorf("Kild does not take its rights again: %v", err)
 	}
 }
 

@@ -1,0 +1,147 @@
+# Kild on riscv64 (experimental, D378): the tests of what cares about the machine, every program Kild
+# downloads, and the installer, all as riscv64 programs. ci.yml only compiles and vets for it.
+#
+#   changes to the files below, every night, by hand
+#     go         the tests of the packages in scripts/test-riscv64.sh. Its summary counts what is skipped, with reasons
+#     helpers    each program starts with --version, or is refused with the reason
+#     installer  scripts/install.sh in a riscv64 Ubuntu container
+#     root       scripts/test-root.sh: real riscv64 hardware only, so never under QEMU and never required
+#
+# Where they run is one repository variable (Settings, Secrets and variables, Actions, Variables):
+#   KILD_RISCV_RUNNER   unset: GitHub's own ubuntu-latest, with QEMU.
+#                       ubuntu-24.04-riscv: the RISE project's boards (https://ci.riseproject.dev), after its GitHub app
+#                       is installed (https://github.com/apps/rise-risc-v-runners). Pull requests of forks stay on GitHub's.
+#
+# With the variable set, these jobs run on somebody else's machines. So no secret may be used in this file, its
+# token only reads this public repository, it cannot write a cache, and checkout does not leave the token on the
+# disk. scripts/check-riscv-runner.sh holds it to that: in the job guard, which the others wait for, and in ci.yml.
+# Not here either: mise and just. Neither has a riscv64 build at the versions Kild uses.
+name: riscv
+
+on:
+  push:
+    branches: [master, "check/riscv**"]
+    paths: &paths
+      - .github/workflows/riscv.yml
+      - .goreleaser.yaml
+      - mise.toml
+      - scripts/check-riscv-runner.sh
+      - scripts/test-root.sh
+      - scripts/install.sh
+      - scripts/test-install.sh
+      - scripts/test-riscv64.sh
+      - core/agent/**
+      - core/component/**
+      - core/deploy/arch.go
+      - core/doctor/**
+      - core/helpers/**
+      - core/image/**
+      - core/initsys/**
+      - core/registry/**
+      - core/secrets/**
+      - core/slowhost/**
+      - core/store/sqlite/**
+      - core/update/**
+      - plugins/builder/internal/bk/**
+      - plugins/container/container/**
+      - plugins/hostreq/**
+      - plugins/network/bridge/**
+      - plugins/telemetry/victoria/**
+      - plugins/volume/dir/**
+      - go.mod
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "41 2 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: riscv-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# A release restores the caches of master, and whoever holds a job's token could write them under any key:
+# https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching
+# So no job here may, wherever it runs. They read what ci.yml saved.
+cache-mode: read
+
+env:
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  guard: # before anything goes to a third party's machine
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: sh scripts/check-riscv-runner.sh
+
+  test:
+    needs: guard
+    name: ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [go, helpers, installer]
+    runs-on: ${{ github.event.pull_request.head.repo.fork != true && vars.KILD_RISCV_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Go, at the version of mise.toml
+        run: &go |
+          v=$(sed -n 's/^go = "\([^"]*\)".*/\1/p' mise.toml) a=$(uname -m)
+          curl -fsSL --retry 3 "https://go.dev/dl/go$v.linux-${a/x86_64/amd64}.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/go/bin/go" version
+          command -v zstd >/dev/null || sudo apt-get install -y zstd || true # what actions/cache packed ci.yml's cache with
+          echo "$RUNNER_TEMP/go/bin" >>"$GITHUB_PATH"
+      - name: Go modules and build cache, as ci.yml left them
+        uses: actions/cache/restore@v6
+        with:
+          # The same three paths and key as its lint job, which compiles for riscv64: another list is another cache.
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+            ~/AppData/Local/go-build
+          key: go-${{ runner.os }}-lint-${{ hashFiles('go.sum') }}
+          restore-keys: go-${{ runner.os }}-lint-
+      - name: QEMU, unless this is a riscv64 machine
+        run: |
+          uname -m
+          [ "$(uname -m)" = riscv64 ] || docker run --privileged --rm tonistiigi/binfmt --install riscv64
+      - name: Build
+        if: matrix.part == 'helpers'
+        run: CGO_ENABLED=0 GOARCH=riscv64 go build -trimpath -o bin/kild-linux-riscv64 ./cmd/kild
+      - name: Run
+        run: bash scripts/test-riscv64.sh ${{ matrix.part }}
+      - uses: actions/upload-artifact@v7
+        if: failure() && matrix.part == 'installer'
+        with:
+          name: installer-logs
+          path: bin/riscv64-logs
+
+  root:
+    name: root (real hardware)
+    needs: guard
+    if: vars.KILD_RISCV_RUNNER != '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ${{ vars.KILD_RISCV_RUNNER }}
+    continue-on-error: true
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Go, at the version of mise.toml
+        run: *go
+      - run: |
+          [ "$(uname -m)" = riscv64 ] || { echo "KILD_RISCV_RUNNER is a $(uname -m) runner: this job is for real riscv64 hardware"; exit 0; }
+          sudo env "PATH=$PATH" "HOME=$HOME" CGO_ENABLED=0 sh scripts/test-root.sh container net mesh btrfs zfs quota # not obs: no VictoriaMetrics for riscv64 yet

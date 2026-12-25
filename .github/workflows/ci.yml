@@ -58,6 +58,16 @@ jobs:
       - name: Build
         if: matrix.part == 'lint' || matrix.part == 'all'
         run: just build-go
+      # riscv64 (experimental): it compiles and passes vet. riscv.yml runs the tests as riscv64 programs.
+      - name: Build and vet for riscv64
+        if: matrix.part == 'lint'
+        run: just build-riscv64
+      - name: The release's file check refuses what it should
+        if: matrix.part == 'lint'
+        run: sh scripts/check-release.sh --self-test
+      - name: Nothing secret can reach a third-party riscv64 runner
+        if: matrix.part == 'lint'
+        run: sh scripts/check-riscv-runner.sh
       - name: Test (race detector)
         if: matrix.packages
         env:

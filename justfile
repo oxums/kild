@@ -118,6 +118,14 @@ build-linux arch="amd64": web-build
     GOOS=linux GOARCH={{ arch }} go build -trimpath -o "{{ bin_dir }}/kild-shim-linux-{{ arch }}" ./cmd/kild-shim
     @echo "✓ built {{ bin_dir }}/kild-linux-{{ arch }}"
 
+# Compile and vet Kild for riscv64 (experimental, D378), and build bin/kild-linux-riscv64 without the web bundle
+[group('build')]
+build-riscv64:
+    CGO_ENABLED=0 GOOS=linux GOARCH=riscv64 go build ./...
+    CGO_ENABLED=0 GOOS=linux GOARCH=riscv64 go build -trimpath -o "{{ bin_dir }}/kild-linux-riscv64" ./cmd/kild
+    CGO_ENABLED=0 GOOS=linux GOARCH=riscv64 go build -tags usercli -o "{{ bin_dir }}/kild-cli-linux-riscv64" ./cmd/kild
+    CGO_ENABLED=0 GOOS=linux GOARCH=riscv64 go vet ./...
+
 # Build the web bundle (web/ `build` script); the Go embed package serves it
 [group('build')]
 web-build: _web-deps (_web "run" "--if-present" "build")
@@ -160,6 +168,12 @@ test-go *args="./...":
 [group('test')]
 test-race *args="./...":
     CGO_ENABLED=1 go test -race {{ args }}
+
+# go: tests as riscv64 programs. helpers: every program Kild downloads. installer: install.sh in a container (Docker).
+# Run Kild as riscv64 programs, natively or under QEMU (Linux): `just test-riscv64 go`, `helpers` or `installer`
+[group('test')]
+test-riscv64 part *args:
+    bash scripts/test-riscv64.sh {{ part }} {{ args }}
 
 # On Linux, asks for sudo; Go still runs as you. KILD_TEST_ROOT_* in scripts/test-root.sh sets paths, sizes and time limits.
 # Run the Go tests that need root (containerd, nftables, btrfs, ZFS, quotas): `just test-root` or `just test-root btrfs zfs`

@@ -242,6 +242,8 @@ func (s *Server) registerWeb() {
 	}
 	files := http.FileServerFS(s.web)
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		// An app on a subdomain gets the session cookie into a frame too, and could lay a page over Approve.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name == "" {
 			name = "index.html"

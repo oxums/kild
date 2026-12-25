@@ -20,6 +20,7 @@ func TestOneResourceAPI(t *testing.T) {
 	var res struct {
 		Change   string
 		Revision int64
+		Fields   []any
 	}
 	head := p.head(t)
 	body := map[string]any{"resource": map[string]any{"kind": "service", "name": "web", "spec": map[string]any{"source": map[string]any{"image": "nginx:1"}}, "variables": map[string]any{"GREETING": "hallo"}}, "managedBy": "terraform"}

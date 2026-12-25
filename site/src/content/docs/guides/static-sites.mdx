@@ -34,7 +34,7 @@ kild up ./dist --static        # --static is picked by itself when the linked se
 | Build command | detected | Runs in the repository (or its root directory) after the install. |
 | Install command | from the lockfile | `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile` or `bun install --frozen-lockfile`. |
 | Output directory | `dist` | The folder the build writes, relative to the root directory. A build that leaves it empty fails and says which folder it looked in. |
-| Build image | `static.build.image` (`node:22-bookworm-slim`) | Any image with the tools your build needs. |
+| Build image | `static.build.image` (`node:22-bookworm-slim`) | Any image with the tools your build needs. A riscv64 server needs [another one](/guides/riscv64/#static-sites). |
 
 The build runs like any Kild build: logs stream to the Deployments tab, tool caches and the build cache apply, and nothing goes live until the files are stored.
 

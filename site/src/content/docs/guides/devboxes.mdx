@@ -296,7 +296,7 @@ When the owner leaves the project (or is removed), their dev boxes there stop at
 
 ## Architecture
 
-Dev boxes run on the CPU architecture of their machine (the server's, or their [node's](#on-another-node)) and are never emulated (gVisor runs native code only). An image without a build for it fails to start with that reason. Use a multi-architecture image (the `mcr.microsoft.com/devcontainers` images are), or build one for that architecture.
+Dev boxes run on the CPU architecture of their machine (the server's, or their [node's](#on-another-node)) and are never emulated (gVisor runs native code only). An image without a build for it fails to start with that reason. Use a multi-architecture image (the `mcr.microsoft.com/devcontainers` images are), or build one for that architecture. gVisor does not exist for riscv64: on such a server, dev boxes need [a node or other settings](/guides/riscv64/#sandboxes-and-dev-boxes).
 
 ## Troubleshooting
 

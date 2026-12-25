@@ -33,12 +33,14 @@ Then [install Kild](/getting-started/install/) the usual way. The installer find
 | Public addresses with HTTPS | Works, with Caddy or Traefik | |
 | Builds from a Dockerfile | Works | |
 | Builds without a Dockerfile (Railpack, Nixpacks) | No | Add a Dockerfile, or build with GitHub Actions |
-| Functions built into images | Python, Go, Rust, PHP and Ruby | The official images of Node.js, Bun, Java and .NET have no build |
+| Static sites | Uploaded ones | Built from a repository: with [another build image](#static-sites) |
+| Functions built into images | Python, Go, Rust, PHP and Ruby | The official images of Node.js, Bun, Java and .NET have no build. A language comes back once **Settings › Components › Source functions** names an image for it that has one |
 | Deno, workerd and WebAssembly functions | No | One of the languages above |
 | Logs, metrics and traces | Once a version of Kild brings its own builds. The doctor says which yours is | Your own builds, see [below](#a-program-of-your-own) |
 | Single databases | Postgres, Redis | MySQL, MariaDB, MongoDB and Valkey have no build |
 | Highly available Postgres | No | One Postgres with [backups](/guides/point-in-time-recovery/) |
-| Ready-made sandboxes and coding agents | No | A sandbox from an image with a riscv64 build, such as `debian:trixie` |
+| Connection pooling for Postgres (PgBouncer) | No | Connect directly, and raise the database's **Max connections** when they run out |
+| Sandboxes, coding agents, dev boxes | Not by themselves | [A node, or ordinary containers](#sandboxes-and-dev-boxes) |
 | gVisor and microVMs | No, neither exists for riscv64 | `c/container`. Run code you do not trust on another machine |
 | Image scanning | With the same builds as metrics | Scan where you build |
 | Cloudflare Tunnel, Envoy | No | Caddy or Traefik |
@@ -47,13 +49,49 @@ A component without a build is switched off: setup does not offer it, and adding
 
 For what your board cannot do, add an x86-64 or arm64 machine as a [node](/guides/nodes/). Then open the service's **Settings › Resources**, set **Architecture** (under **Advanced**) to that processor and choose the node under **Where it runs**. Without the first step the service is still built for riscv64, and the node is not used.
 
+A database has neither of the two. Make an environment for it, and set the processor for all of that environment before you add the database:
+
+```sh
+kild config set runtime.architecture amd64 --scope environment --id <environment id>
+```
+
+The id is the part after `/e/` in the dashboard's address. The setting counts for everything there whose **Architecture** is **Project default**, from its next deployment. Kild then picks a node with that processor by itself.
+
+It works the other way round too: a riscv64 machine can be a node of an x86-64 or arm64 server. It takes services, databases and crons. Sandboxes, coding tasks and dev boxes stay on the other machines.
+
+### Static sites
+
+A folder you built elsewhere works as it is: `kild up ./dist --static`. To build a site from its repository, Kild starts a Node.js image, and that has no riscv64 build. In the site's **Settings › Build**, set:
+
+| | |
+|---|---|
+| **Build image** | `alpine:3` |
+| **Install command** | `apk add --no-cache nodejs npm && npm ci` |
+
+A site without a build command needs only the first. `kild config set static.build.image alpine:3` changes the image for all sites. Some npm packages bring a program of their own, and not all of those have a riscv64 build. If the build stops at one, build the site on another machine and upload the folder.
+
+### Sandboxes and dev boxes
+
+Sandboxes, coding tasks and dev boxes run in gVisor, which does not exist for riscv64. There are two ways:
+
+- **On an x86-64 [node](/guides/nodes/).** New sandboxes and coding tasks go there by themselves. For a dev box, choose the node when you create it.
+- **On the board, as ordinary containers.** They share the board's kernel, so run only code you trust. They cannot be paused or saved: a sandbox is deleted at the end of its time.
+
+  ```sh
+  kild config set sandbox.backend agent:container
+  kild config set sandbox.image debian:trixie
+  kild config set devbox.default_image buildpack-deps:trixie
+  ```
+
+  Coding tasks take their image from `coding.image`: it needs git and a shell. A dev box has its terminal, SSH and ports. The browser editor has no riscv64 build, and `kild config set devbox.ide.enabled false` leaves it out.
+
 ## Images without a build for your processor
 
 Many images on Docker Hub are built for x86-64 and arm64 only, and some for x86-64 only. Kild asks the image's registry before you deploy, on every server and not just on riscv64, and says it where you choose the image:
 
-> `mariadb:11` has no riscv64 build. Use `postgres:17`, which has one, or run this service on x86-64 or ARM64.
+> `mariadb:11` has no riscv64 build. Use `postgres:17`, which has one, or run it on x86-64 or ARM64.
 
-You see it in the service's **Source** section (for a database: **Image**), in the review of staged changes, in the plan of a [project file](/guides/project-file-in-typescript/), and when a change is applied. It is a warning and stops nothing. Only two things are refused: an automatic update to such an image, and a sandbox of it on a riscv64 machine. Templates that cannot run on your machines say **Cannot run here** and come last.
+You see it in the service's **Source** section (for a database: **Image**), in the review of staged changes, in the plan of a [project file](/guides/project-file-in-typescript/), and when a change is applied. It is a warning and stops nothing. Only two things are refused: an automatic update to such an image, and a sandbox from it on a riscv64 machine (on an ARM64 one only when it is one of Kild's own images, which exist for x86-64 only). Templates that cannot run on your machines say **Cannot run here** and come last.
 
 Kild only reads the list of builds. It does not pull the image for this. When the registry does not answer, or an image is private and Kild has no login for it, there is no warning, because then nobody knows.
 
@@ -90,8 +128,8 @@ You can run a riscv64 image on an x86-64 or arm64 server, for example to test a 
 
 Emulation is several times slower, and off until you allow it:
 
-1. Register QEMU with the server's kernel: `sudo apt-get install -y qemu-user-static binfmt-support`, or, where Docker is installed, `docker run --privileged --rm tonistiigi/binfmt --install riscv64`.
-2. Turn on **Allow emulation** in the settings of the container backend, in **Settings › Components**.
+1. Register QEMU with the server's kernel: `sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt` (newer systems have only the second). Where Docker is installed, `docker run --privileged --rm tonistiigi/binfmt --install riscv64` does it until the next restart.
+2. Turn on **Allow emulation** in the settings of `c/container`, in **Settings › Components**. `c/docker` has no such switch: it finds QEMU by itself. For a Docker on another machine, name riscv64 under **Emulated architectures**.
 
 ## A program of your own
 
@@ -116,7 +154,7 @@ In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_S
 | `This system is 32-bit, on a 64-bit kernel` | The processor could run Kild, but the distribution's packages, and with them containerd, are 32-bit | Install the 64-bit version of your distribution, then run the installer again. `getconf LONG_BIT` says which one you have |
 | `This system is 32-bit on a 64-bit kernel` as a warning, on a server that has Kild already | The same. Kild was updated, but 64-bit containers cannot run there | Plan a move to a 64-bit system |
 | `32-bit CPUs are not supported` | Kild has 64-bit builds only | Use another machine |
-| `kild … has no build for linux/riscv64`, or `… for Linux riscv64` where only the command line is installed | That release came out without a riscv64 file | Nothing was changed. Wait for the next release, or pick another one: `kild update check` |
+| `kild … has no build for linux/riscv64`, or `… for linux riscv64` where only the command line is installed | That release came out without a riscv64 file | Nothing was changed. Wait for the next release, or pick another one: `kild update check` |
 | `kild … did not become healthy within …` | The new version takes longer to start than Kild waits, so the one before is back | Wait longer: `sudo KILD_UPDATE_HEALTH_TIMEOUT=180s kild update`. With the installer: `KILD_HEALTH_TIMEOUT=180 sh install.sh` |
 | Ubuntu does not boot after an upgrade | Ubuntu 25.10 and newer need RVA23 | Stay on 24.04 LTS |
 
@@ -135,7 +173,9 @@ In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_S
 | `… has no riscv64 build` on a service, in the review or in a plan | The image is not built for the processor the service runs on | Another image, or [another machine](#what-works) for this service |
 | **Cannot run here** on a template, `Cannot run on the machines there are: …` | An image it starts with has no build for any of your machines | Another template, or add a [node](/guides/nodes/) with a processor the message names |
 | **No machine** beside an architecture, `Needs a node with …, or emulation` | None of your machines runs it | Add such a node, or [allow emulation](#riscv64-services-on-another-server) |
-| **This image cannot run here** when a sandbox is created | The sandbox's machine is riscv64 and the image is not built for it | Name another image, such as `debian:trixie`, or a node that the image has a build for. The image of sandboxes that name none is the setting `sandbox.image` |
+| **This image cannot run here** when a sandbox is created | The image is not built for the sandbox's machine | Name another image, such as `debian:trixie`, or a node that the image has a build for. Where nobody names an image, a setting has it: `sandbox.image`, `devbox.default_image` for dev boxes, `coding.image` for coding tasks |
+| **No sandbox backend**, `Sandboxes run in gVisor, which does not exist for this server's processor` | There is no gVisor for riscv64 | [A node, or ordinary containers](#sandboxes-and-dev-boxes) |
+| **This node runs no sandboxes** | You chose a riscv64 node for a sandbox or a dev box | Choose an x86-64 or arm64 machine |
 | `The running version stays until it has one` in a service's automatic updates | The newer image has no build for the processor the service runs on | Nothing. The update is made as soon as there is a build |
 | There is no warning though the image has no build | Nobody could tell | `kild platforms <image>` says why: see the next table |
 
@@ -156,11 +196,11 @@ In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_S
 
 | What you see | Why | What to do |
 |---|---|---|
-| A build stops with `Dockerfile line …, FROM …: … has no riscv64 build` | The Dockerfile's base image is not built for riscv64 | Change that line. `python`, `golang`, `rust`, `ruby`, `php`, `debian`, `ubuntu` and `alpine` have builds |
+| A build stops with `Dockerfile line …, FROM …: … has no riscv64 build` | The base image is not built for riscv64 | Change that line. `debian`, `ubuntu`, `alpine`, `python`, `golang`, `rust`, `ruby` and `php` have builds in their tags of Debian 13 (`trixie`) and Alpine (`rust` from 1.99 on), and none in those of Debian 12 (`bookworm`). A [static site](#static-sites) has its image in **Settings › Build**, a function in **Settings › Components › Source functions** |
 | `… has no linux/riscv64 image (the registry offers other architectures only)` | The same, found when the image was pulled | Another image, or [another machine](#what-works) for this service |
 | `No amd64 image: the service is built for riscv64` for a node | The service still asks for riscv64 | In **Settings › Resources**, under **Advanced**, set **Architecture** to x86-64 |
 | `… workloads need emulation, which is off on this backend` | The service's **Architecture** is not the one of its machine | Set it back to **Project default**, or [allow emulation](#riscv64-services-on-another-server) |
-| `exec format error` | The image says it is for riscv64, but the program in it is not | Ask who made the image, or build it on this machine |
+| `exec format error` | The program in the image is for another processor. Kild warns of that before a deploy, but not when the image names the wrong processor itself | Use an image for riscv64. If it says it is one, ask who made it, or build it on this machine |
 | `Illegal instruction`, or `Exited with code 132` | The program was built for a newer profile (RVA23) than your board has | Use a build for RVA20 or rv64gc |
 
 ### Starts that take too long

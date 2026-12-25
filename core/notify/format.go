@@ -120,16 +120,20 @@ func slackPayload(cfg *config.Resolver, n Notification, link string) map[string]
 
 // ---- Discord (https://discord.com/developers/docs/resources/message#embed-object) ----
 
+// Discord reads Markdown; text can be a stranger's (the message of an error in a
+// log), and must not become a link with another name on it.
+var discordEscaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, "\n#", "\n\\#", "\n>", "\n\\>")
+
 func discordPayload(cfg *config.Resolver, n Notification, link string) map[string]any {
 	color, _ := strconv.ParseInt(strings.TrimPrefix(severityColor(cfg, n.Severity), "#"), 16, 32)
 	embed := map[string]any{
-		"title":     truncate(n.Title, 256),
+		"title":     truncate(discordEscaper.Replace(n.Title), 256),
 		"color":     color,
 		"timestamp": n.Time.UTC().Format(time.RFC3339),
 		"footer":    map[string]any{"text": truncate(severityLabel(n.Severity)+" · "+eventTitle(n.Event), 2048)},
 	}
 	if n.Body != "" {
-		embed["description"] = truncate(n.Body, 4096)
+		embed["description"] = truncate(discordEscaper.Replace(n.Body), 4096)
 	}
 	if link != "" {
 		embed["url"] = link
@@ -137,7 +141,7 @@ func discordPayload(cfg *config.Resolver, n Notification, link string) map[strin
 	if keys := sortedFields(n); len(keys) > 0 {
 		var fields []any
 		for _, k := range keys[:min(len(keys), 25)] { // Discord allows 25 fields
-			fields = append(fields, map[string]any{"name": truncate(k, 256), "value": truncate(n.Fields[k], 1024), "inline": len(n.Fields[k]) <= 40})
+			fields = append(fields, map[string]any{"name": truncate(k, 256), "value": truncate(discordEscaper.Replace(n.Fields[k]), 1024), "inline": len(n.Fields[k]) <= 40})
 		}
 		embed["fields"] = fields
 	}

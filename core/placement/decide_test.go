@@ -139,6 +139,20 @@ func TestPlacementArchitecture(t *testing.T) {
 	}
 }
 
+// TestPlacementNamesArch: a riscv64 machine joins, and the reason it gets no x86-64 service names both architectures.
+func TestPlacementNamesArch(t *testing.T) {
+	nodes := machines(set("nd_a", func(n *Node) { n.Arch = "riscv64" }), set("nd_b", func(n *Node) { n.Arch = "riscv64" }))
+	c := Decide(Request{Replicas: 1, Arch: "amd64"}, nodes)[0]
+	if c.Node != Server {
+		t.Fatalf("%+v", c)
+	}
+	for _, l := range c.Why.Looked {
+		if l.Node != Server && l.Reason != "No riscv64 image: the service is built for amd64" {
+			t.Errorf("%s: %q", l.Name, l.Reason)
+		}
+	}
+}
+
 func TestReplace(t *testing.T) {
 	now := time.Unix(1_800_000_000, 0)
 	health := map[string]Health{"up": {}, "short": {Gone: true, Since: now.Add(-time.Minute)}, "long": {Gone: true, Since: now.Add(-10 * time.Minute)}, "gone": {Gone: true, Removed: true}, "ahead": {Gone: true, Since: now.Add(time.Hour)}}

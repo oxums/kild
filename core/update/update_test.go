@@ -383,6 +383,20 @@ func TestApplyRefusals(t *testing.T) {
 	}
 }
 
+// TestUpdateWithoutPlatform: a release without a file for this CPU says so, and the running version stays.
+func TestUpdateWithoutPlatform(t *testing.T) {
+	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
+	u, h := newTestUpdater(t, srv.URL, "0.2.0")
+	u.Arch = "riscv64"
+	st, err := u.Apply(context.Background(), Plan{Version: "0.3.0"})
+	if !IsCode(err, CodeChecksum) || !strings.Contains(err.Error(), "no build for linux/riscv64") || !strings.Contains(err.Error(), "keeps running") {
+		t.Fatalf("%v", err)
+	}
+	if st.Phase != PhaseFailed || h.content(u.In.Bin) != "kild 0.2.0\n" || h.called("stop") {
+		t.Fatalf("it must leave the running version alone: %+v %v", st, h.calls)
+	}
+}
+
 func TestRecoverInterrupted(t *testing.T) {
 	srv, _ := releaseServer(t, "0.3.0", "0.3.0")
 	u, h := newTestUpdater(t, srv.URL, "0.3.0")

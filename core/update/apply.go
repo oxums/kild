@@ -409,9 +409,9 @@ func (u *Updater) fetch(ctx context.Context, p Plan, cur string) (string, string
 	archive := ArchiveName(ver, u.Arch)
 	sum, ok := sums[archive]
 	if !ok {
-		return "", "", &Error{Code: CodeChecksum, What: "SHA256SUMS of kild " + ver + " has no line for " + archive,
-			Why: "the release has no linux/" + u.Arch + " build, or the checksum list belongs to another release",
-			Fix: "pick another version (kild update check), or check update.base_url"}
+		return "", "", &Error{Code: CodeChecksum, What: "kild " + ver + " has no build for linux/" + u.Arch + " (its SHA256SUMS has no line for " + archive + "). Nothing was changed: the installed version keeps running",
+			Why: "the release was made without this architecture, or the checksum list belongs to another release",
+			Fix: "wait for the next release, pick another version (kild update check), or check update.base_url"}
 	}
 	url := u.Source.Dir(ver) + "/" + archive
 	u.logf(StepDownload, false, "Downloading %s", url)

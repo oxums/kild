@@ -174,7 +174,8 @@ func (s *Server) startAnalytics(ctx context.Context) {
 		for {
 			select {
 			case <-ctx.Done():
-				<-ran // Run's last flush writes before the files close
+				<-ran             // Run's last flush writes before the files close
+				<-s.issues().done // and that of the errors (ops_issues.go)
 				_ = s.an.db.Close()
 				if s.an.tmp != "" {
 					_ = os.RemoveAll(s.an.tmp)

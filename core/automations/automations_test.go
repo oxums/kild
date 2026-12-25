@@ -20,6 +20,7 @@ import (
 	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	_ "github.com/lu2000luk/kild/core/issues" // registers issue.new
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/previews"
 	_ "github.com/lu2000luk/kild/core/scan" // registers scan.findings.new

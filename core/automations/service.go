@@ -592,9 +592,9 @@ var Starts = []AutomationStart{
 		Triggers: []AutomationTrigger{{Type: TriggerEvent, Events: []string{"deployment.failed"}}},
 		Prompt: "A deployment failed. Read its log and the code it was built from, find the cause, and fix it in this repository with the smallest change that works. " +
 			"Run the build or the tests that failed, if they run here. If the cause is not in this repository (a full disk, a registry that is down, a missing variable), change nothing and say what it is."},
-	{ID: "look-at-errors", Name: "Look at a new error", Description: "When an alert on your logs or metrics fires, looks for the cause in the code.",
-		Triggers: []AutomationTrigger{{Type: TriggerEvent, Events: []string{"alert.firing", "deployment.crashed"}}},
-		Prompt: "An alert fired or a service crashed. Find the code that explains it and fix the cause, with a test that fails without the fix when the project has tests. " +
+	{ID: "look-at-errors", Name: "Look at a new error", Description: "When your logs show an error they never showed before, looks for the cause in the code.",
+		Triggers: []AutomationTrigger{{Type: TriggerEvent, Events: []string{"issue.new"}}},
+		Prompt: "A service printed an error it never printed before. Find the code that explains it and fix the cause, with a test that fails without the fix when the project has tests. " +
 			"If the event does not say enough to be sure, change nothing and say what to look at next."},
 	{ID: "update-dependencies", Name: "Update dependencies", Description: "Every Monday morning: updates what can be updated safely, and runs the tests.",
 		Triggers: []AutomationTrigger{{Type: TriggerSchedule, Schedule: "0 9 * * 1"}},

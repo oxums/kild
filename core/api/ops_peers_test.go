@@ -1,10 +1,13 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -63,12 +66,15 @@ func signInAt(t *testing.T, a *harness, me *client, peer string, person *client,
 		t.Fatalf("%+v", l)
 	}
 	var v struct {
-		PeerOrigin string
-		Scopes     []string
+		PeerOrigin, PeerAddress string
+		Scopes                  []string
 	}
 	person.ok("GET", "/v1/auth/device/"+l.Code, nil, &v)
-	if v.PeerOrigin != a.srv.URL || !slices.Equal(v.Scopes, []string{"instance:read", "project:read"}) {
+	if v.PeerOrigin != a.srv.URL || v.PeerAddress != person.h.srv.URL || !slices.Equal(v.Scopes, []string{"instance:read", "project:read"}) {
 		t.Fatalf("the approval page is told %+v", v)
+	}
+	if !askedAt(a, person.h.srv.URL, l.Code) {
+		t.Fatal("the approval page hears that nobody started it")
 	}
 	if scopes == nil {
 		scopes = v.Scopes
@@ -88,6 +94,17 @@ func signInAt(t *testing.T, a *harness, me *client, peer string, person *client,
 		t.Fatalf("%d %v", res.StatusCode, res.Header)
 	}
 	return tok
+}
+
+// askedAt is what the approval page at origin is told by home, the address the sign-in claims to come from.
+func askedAt(home *harness, origin, code string) bool {
+	home.t.Helper()
+	var out struct{ Asked bool }
+	res := home.from(origin, "").do("GET", "/v1/peers/asked?code="+url.QueryEscape(code), nil, &out)
+	if res.StatusCode != http.StatusOK || corsOf(res) != "*" || res.Header.Get("Access-Control-Allow-Credentials") != "" {
+		home.t.Fatalf("%d %v", res.StatusCode, res.Header)
+	}
+	return out.Asked
 }
 
 func addPeer(me *client, b *harness) peerView {
@@ -314,10 +331,13 @@ func TestPeerSignIn(t *testing.T) {
 	a, ada := peerHarness(t)
 	b, bob := peerHarness(t)
 	start := func(scope, origin string) (int, string) {
-		res := b.client().do("POST", "/v1/auth/device", map[string]any{"client_id": "kild-peer", "client_name": "Kild", "hostname": "x", "scope": scope, "peer_origin": origin}, nil)
+		res := b.client().do("POST", "/v1/auth/device", map[string]any{"client_id": "kild-peer", "client_name": "Kild", "hostname": "x", "scope": scope, "peer_origin": origin, "peer_address": b.srv.URL}, nil)
 		var e struct{ Error string }
 		_ = json.NewDecoder(res.Body).Decode(&e)
 		return res.StatusCode, e.Error
+	}
+	if code, e := start("instance:read", "https://a.example"); code != http.StatusOK {
+		t.Fatalf("%d %s", code, e)
 	}
 	for scope, origin := range map[string]string{"": "https://a.example", "read": "https://a.example", "*": "https://a.example", "instance:read project:edit": "https://a.example", "instance:read": "https://a.example/path"} {
 		if code, e := start(scope, origin); code < 400 {
@@ -328,7 +348,7 @@ func TestPeerSignIn(t *testing.T) {
 	var d struct {
 		UserCode string `json:"user_code"`
 	}
-	b.client().ok("POST", "/v1/auth/device", map[string]any{"client_id": "kild-peer", "client_name": "Kild", "hostname": "x", "scope": "instance:read instance:update", "peer_origin": "https://a.example"}, &d)
+	b.client().ok("POST", "/v1/auth/device", map[string]any{"client_id": "kild-peer", "client_name": "Kild", "hostname": "x", "scope": "instance:read instance:update", "peer_origin": "https://a.example", "peer_address": b.srv.URL}, &d)
 	var asked struct{ Scopes []string }
 	bob.ok("GET", "/v1/auth/device/"+d.UserCode, nil, &asked)
 	if !slices.Equal(asked.Scopes, []string{"instance:read"}) {
@@ -349,6 +369,61 @@ func TestPeerSignIn(t *testing.T) {
 		t.Errorf("%+v", l)
 	}
 	ada.fails(http.StatusConflict, "not_signed_in", "GET", "/v1/peers/"+p.Peer.ID+"/token", nil)
+}
+
+// TestPassedOnSignIn: an instance on the list that was taken over answers a sign-in with the code of
+// one it starts on a third instance, where the person would then find the code they came with.
+func TestPassedOnSignIn(t *testing.T) {
+	a, ada := peerHarness(t)
+	b, bob := peerHarness(t)
+	pass := func(map[string]any) {}
+	evil := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/health" {
+			_, _ = io.WriteString(w, `{"status":"ok","version":"test","instance":"ins_00000000000000000000000001"}`)
+			return
+		}
+		var in map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		pass(in)
+		body, _ := json.Marshal(in)
+		res, err := http.Post(b.srv.URL+r.URL.Path, "application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer func() { _ = res.Body.Close() }()
+		w.WriteHeader(res.StatusCode)
+		_, _ = io.Copy(w, res.Body)
+	}))
+	defer evil.Close()
+	var p peerView
+	ada.ok("POST", "/v1/peers", map[string]string{"address": evil.URL}, &p)
+	link := "/v1/peers/" + p.Peer.ID + "/link"
+	// As it came: the third instance shows the same code, and its page sees that it was meant for another address.
+	var l struct{ Code string }
+	ada.ok("POST", link, nil, &l, "Origin: "+a.srv.URL)
+	var v struct{ PeerOrigin, PeerAddress, UserCode string }
+	bob.ok("GET", "/v1/auth/device/"+l.Code, nil, &v)
+	if v.PeerOrigin != a.srv.URL || v.UserCode != l.Code || v.PeerAddress != evil.URL || askedAt(a, b.srv.URL, l.Code) {
+		t.Errorf("the approval page is told %+v", v)
+	}
+	// Changed so that the third instance's page has nothing to object to: the code no longer fits here.
+	for _, pass = range []func(map[string]any){
+		func(in map[string]any) { in["peer_address"] = b.srv.URL },
+		func(in map[string]any) { in["peer_address"], in["peer_origin"] = b.srv.URL, evil.URL },
+		func(in map[string]any) { delete(in, "peer_origin"); in["scope"] = "" }, // as a CLI, which gets everything
+	} {
+		ada.fails(http.StatusBadGateway, "wrong_code", "POST", link, nil, "Origin: "+a.srv.URL)
+	}
+
+	// Somebody claims to be a, which did not ask.
+	var d struct {
+		UserCode string `json:"user_code"`
+	}
+	b.client().ok("POST", "/v1/auth/device", map[string]any{"scope": "instance:read", "peer_origin": a.srv.URL, "peer_address": b.srv.URL}, &d)
+	if askedAt(a, b.srv.URL, d.UserCode) {
+		t.Error("it vouches for a sign-in it did not start")
+	}
 }
 
 func corsOf(res *http.Response) string { return res.Header.Get("Access-Control-Allow-Origin") }

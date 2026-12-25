@@ -19,6 +19,7 @@ import (
 	"unicode"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/tokens"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 )
 
@@ -131,21 +132,17 @@ func (s *Service) Address(raw string) (string, error) {
 	if raw != "" && !strings.Contains(raw, "://") {
 		raw = "https://" + raw
 	}
-	u, err := outbound.CheckURL(raw, true)
-	if err != nil || len(u.Host) > 260 || strings.ContainsAny(u.Host, " \"'<>\\") {
+	base := ""
+	if u, err := outbound.CheckURL(raw, true); err == nil {
+		base = tokens.PeerOrigin(u.Scheme + "://" + strings.Replace(u.Host, u.Hostname(), strings.TrimSuffix(u.Hostname(), "."), 1))
+	}
+	if base == "" {
 		return "", fail(422, "bad_address", "This is not an address", "Type the address you open the other Kild's dashboard at, like https://kild.example.com.")
 	}
-	host := strings.ToLower(u.Host)
-	if p := u.Port(); p == "" || p == "443" && u.Scheme == "https" || p == "80" && u.Scheme == "http" {
-		host = strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
-		if strings.Contains(host, ":") {
-			host = "[" + host + "]"
-		}
+	if u, _ := url.Parse(base); u.Scheme == "http" && !s.Loopback && !setPrivate.Get(s.cfg, config.Instance) {
+		return "", fail(422, "needs_https", "It needs https", "Over http anybody on the way could read your access to it. Give that instance a certificate (there, kild doctor --domain %s says what is missing) and use https://%s. For one in your own network an admin can turn on peers.private_addresses.", u.Hostname(), u.Host)
 	}
-	if u.Scheme == "http" && !s.Loopback && !setPrivate.Get(s.cfg, config.Instance) {
-		return "", fail(422, "needs_https", "It needs https", "Over http anybody on the way could read your access to it. Give that instance a certificate (kild doctor --domain there says what is missing) and use https://%s. For one in your own network an admin can turn on peers.private_addresses.", host)
-	}
-	return u.Scheme + "://" + host, nil
+	return base, nil
 }
 
 // clean makes another instance's words safe to keep and show: one line, no control or direction characters.

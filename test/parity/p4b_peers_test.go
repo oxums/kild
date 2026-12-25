@@ -30,7 +30,7 @@ func TestPeersInstancesPage(t *testing.T) {
 		User   string `json:"user_code"`
 	}
 	guest := newClient(c.base)
-	guest.ok(t, "POST", "/v1/auth/device", map[string]any{"client_id": "kild-peer", "client_name": "Kild", "scope": "instance:read project:read", "peer_origin": page}, &dev)
+	guest.ok(t, "POST", "/v1/auth/device", map[string]any{"client_id": "kild-peer", "client_name": "Kild", "scope": "instance:read project:read", "peer_origin": page, "peer_address": c.base}, &dev)
 	var asks struct{ PeerOrigin string }
 	c.ok(t, "GET", "/v1/auth/device/"+dev.User, nil, &asks)
 	if asks.PeerOrigin != page {

@@ -6,13 +6,20 @@ package tokens
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
+	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/net/idna"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
@@ -43,20 +50,46 @@ func notForPeers(scopes []string) string {
 	return ""
 }
 
-// PeerOrigin is raw as a browser writes it in an Origin header, or "" when it is not one.
+var reOriginHost = regexp.MustCompile(`^[a-z0-9._:\[\]-]{1,260}$`)
+
+// PeerOrigin is raw as a browser writes it in an Origin header, or "" when it is not one. A name with
+// other letters gets its xn-- form, so on the approval page it cannot pass for a similar one.
 func PeerOrigin(raw string) string {
 	u, err := url.Parse(strings.ToLower(strings.TrimSpace(raw)))
-	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || u.User != nil || len(u.Host) > 260 ||
+	if err != nil || u.Scheme != "https" && u.Scheme != "http" || u.Hostname() == "" || u.User != nil ||
 		u.Path != "" && u.Path != "/" || u.RawQuery != "" || u.Fragment != "" {
 		return ""
 	}
-	host := u.Host
+	host, name := u.Host, u.Hostname()
+	if ip, err := netip.ParseAddr(name); err == nil {
+		host = strings.Replace(host, name, ip.String(), 1)
+	} else if ascii, err := idna.Lookup.ToASCII(name); err == nil && !reOriginHost.MatchString(host) {
+		host = strings.Replace(host, name, ascii, 1)
+	}
+	if !reOriginHost.MatchString(host) {
+		return ""
+	}
 	if u.Scheme == "https" {
 		host = strings.TrimSuffix(host, ":443")
 	} else {
 		host = strings.TrimSuffix(host, ":80")
 	}
 	return u.Scheme + "://" + host
+}
+
+// PeerCode is the code, as it is shown, of a sign-in of the page at origin to the Kild its server asked
+// at address: six digits at random, and six that follow from them and from both addresses.
+func PeerCode(random, origin, address string) string {
+	sum := sha256.Sum256([]byte(random + "\n" + origin + "\n" + address))
+	return fmt.Sprintf("%s-%06d", random, binary.BigEndian.Uint64(sum[:])%1_000_000)
+}
+
+var rePeerCode = regexp.MustCompile(`^[0-9]{6}-[0-9]{6}$`)
+
+// IsPeerCode says whether a code was made for these two addresses. An instance that was taken over cannot
+// pass on the one of a sign-in it started elsewhere: of a million that it starts, one fits.
+func IsPeerCode(shown, origin, address string) bool {
+	return rePeerCode.MatchString(shown) && shown == PeerCode(shown[:6], origin, address)
 }
 
 type peerLink struct {

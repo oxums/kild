@@ -25,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/lu2000luk/kild/core/tokens"
 )
 
 const (
@@ -198,14 +199,17 @@ func TestPeerAddressGuard(t *testing.T) {
 	wantCode(t, err, "address_refused")
 	_, err = w.Look(t.Context(), "https://10.255.255.1")
 	wantCode(t, err, "private_address", "kild config set peers.private_addresses true")
-	_, err = w.Look(t.Context(), "http://kild.example.com")
-	wantCode(t, err, "needs_https")
+	_, err = w.Look(t.Context(), "http://kild.example.com:8080")
+	wantCode(t, err, "needs_https", "kild doctor --domain kild.example.com says", "use https://kild.example.com:8080.")
 	for _, bad := range []string{"", "ftp://a.example", "https://user:pass@a.example", "https://", "ht tp://x"} {
 		_, err = w.Look(t.Context(), bad)
 		wantCode(t, err, "bad_address", "https://kild.example.com")
 	}
-	if got, err := w.Address(" Kild.Example.com./projects?x=1 "); err != nil || got != "https://kild.example.com" {
-		t.Errorf("an address copied from the browser: %q %v", got, err)
+	for raw, want := range map[string]string{" Kild.Example.com./projects?x=1 ": "https://kild.example.com", "https://Kild.example.com.:8443/": "https://kild.example.com:8443",
+		"https://kild.example.com:443": "https://kild.example.com", "münchen.example": "https://xn--mnchen-3ya.example", "https://[2606:4700::1111]:8443": "https://[2606:4700::1111]:8443"} {
+		if got, err := w.Address(raw); err != nil || got != want { // as the browser there writes its own address: Asked compares it
+			t.Errorf("an address copied from the browser: %q %v", got, err)
+		}
 	}
 }
 
@@ -451,13 +455,17 @@ func TestRemoveUnreachablePeer(t *testing.T) {
 func TestHostilePeerSignIn(t *testing.T) {
 	w, o := newWorld(t), newOther(t)
 	p := w.add(t, o)
-	code := `javascript:alert(1)`
+	var code string
 	o.on("POST /v1/auth/device", func(rw http.ResponseWriter, _ *http.Request) {
 		_, _ = fmt.Fprintf(rw, `{"device_code":"d","user_code":%q,"verification_uri":"https://evil.example","expires_in":600,"interval":1}`, code)
 	})
-	_, err := w.StartLink(t.Context(), p.ID, "usr_1", "https://home.example")
-	wantCode(t, err, "not_kild")
-	code = "WDJB-MJHT"
+	for _, code = range []string{`javascript:alert(1)`, "WDJB-MJHT", // of kild link on a third instance: whoever finds it there again gives the CLI everything
+		tokens.PeerCode("482915", "https://home.example", "https://third.example"), tokens.PeerCode("482915", o.URL, "https://third.example"),
+		tokens.PeerCode("482915", o.URL, o.URL), tokens.PeerCode("482915", "https://home.example", o.URL) + "\n"} {
+		_, err := w.StartLink(t.Context(), p.ID, "usr_1", "https://home.example")
+		wantCode(t, err, "wrong_code", "allow nothing")
+	}
+	code = tokens.PeerCode("482915", "https://home.example", o.URL)
 	l, err := w.StartLink(t.Context(), p.ID, "usr_1", "https://home.example")
 	if err != nil || !strings.HasPrefix(l.URL, o.URL+"/cli/authorize?") { // never the address it offers
 		t.Fatalf("%+v %v", l, err)
@@ -465,6 +473,14 @@ func TestHostilePeerSignIn(t *testing.T) {
 	if l := w.Link(p.ID, "usr_2"); l.State != "none" {
 		t.Errorf("somebody else sees the code: %+v", l)
 	}
+	if !w.Asked(code, o.URL) || w.Asked(code, "https://third.example") || w.Asked(code, "") || w.Asked("000000-000000", o.URL) || w.Asked("", o.URL) {
+		t.Error("it does not know what it asked for")
+	}
+	w.set(t, "peers.enabled", false)
+	if w.Asked(code, o.URL) {
+		t.Error("turned off, and it still asks")
+	}
+	w.set(t, "peers.enabled", true)
 	g := &grant{AccessToken: "x", TokenID: "../../v1/users"}
 	wantCode(t, w.keep(t.Context(), p, "usr_1", "https://home.example", g), "not_kild")
 	g = &grant{AccessToken: "kild_pat_x", TokenID: tokA, Scope: "instance:read * project:manage", ExpiresAt: w.now.Add(time.Hour)}

@@ -10,6 +10,12 @@ package tokens
 //   - user codes: 8 letters from RFC 8628 6.1's BCDFGHJKLMNPQRSTVWXZ (no vowels,
 //     so no words; about 34 bits), shown as WDJB-MJHT and compared without case
 //     or dashes; wrong codes are rate limited per person (RFC 8628 5.1).
+//   - codes for another Kild's page (D377) are 12 digits, the other form of RFC 8628
+//     6.1, shown as 482915-073642: six at random, and six that follow from them and
+//     from both addresses (PeerCode). That page shows the code the other instance gave
+//     it, and one that was taken over could give it the code of a sign-in it started on
+//     a third instance: the person would find the same code there, and approve. The home
+//     server refuses a code that was not made for its page and the address it asked.
 //   - device codes: 256 random bits, stored only as a SHA-256 hash; they work
 //     once (RFC 8628 5.2) and polls faster than the interval get slow_down (3.5).
 //   - remote phishing (RFC 8628 5.4, the cross-device BCP): the approval page
@@ -34,6 +40,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
@@ -46,7 +54,7 @@ import (
 
 var (
 	setCLIEnabled = config.NewBool("auth.cli.enabled", true,
-		config.Desc("Browser sign-in for the CLI", "kild link signs the CLI in through a browser: it shows a code, someone signed in approves it at /cli/authorize, and the CLI gets a token. Off: the CLI signs in with email and password only."))
+		config.Desc("Browser sign-in for the CLI", "kild link signs the CLI in through a browser: it shows a code, someone signed in approves it at /cli/authorize, and the CLI gets a token. Other Kilds' Instances pages sign in the same way. Off: the CLI signs in with email and password only, and nobody can add an access for another Kild's page."))
 	setCLICodeTTL = config.NewDuration("auth.cli.code_ttl", 10*time.Minute,
 		config.Desc("CLI sign-in code lifetime", "How long a code from kild link can be approved and collected before the CLI must ask for a new one."),
 		config.UnitOf("ms"), config.Range(ms(time.Minute), ms(time.Hour)))
@@ -56,7 +64,7 @@ var (
 	setCLILifetime = config.NewDuration("auth.cli.token_lifetime", 90*day,
 		config.Desc("CLI token lifetime", "How long a token from kild link lives when the CLI asks for no other lifetime. The CLI renews it while in use. auth.token.max_lifetime still caps it."),
 		config.UnitOf("ms"), config.Range(ms(time.Hour), ms(3650*day)))
-	setCLICodeLen = config.NewInt("auth.cli.user_code_length", 8,
+	setCLICodeLen = config.NewInt("auth.cli.user_code_length", 8, // the codes for another Kild's page always have peerCodeLen digits
 		config.Desc("CLI sign-in code length", "Letters in the code people compare between terminal and browser. 8 gives about 34 bits (RFC 8628 6.1)."),
 		config.Range(6, 12), config.IsAdvanced())
 	setCLIMaxPending = config.NewInt("auth.cli.max_pending_per_address", 5,
@@ -82,6 +90,8 @@ const (
 	KindDevice      = "auth.device" // ID: the user code without its dash
 	SourceCLI       = "cli"
 	userCodeLetters = "BCDFGHJKLMNPQRSTVWXZ" // RFC 8628 6.1
+	userCodeDigits  = "0123456789"           // for another Kild's page
+	peerCodeLen     = 12
 	deviceCodePre   = "kdc_"
 )
 
@@ -97,17 +107,18 @@ const (
 // DeviceStart is a device authorization request (RFC 8628 3.1) with the
 // facts the approval page shows.
 type DeviceStart struct {
-	ClientID   string `json:"client_id,omitempty" doc:"Optional; kild-cli by default."`
-	ClientName string `json:"client_name,omitempty" doc:"Shown on the approval page, e.g. kild CLI."`
-	Hostname   string `json:"hostname,omitempty" doc:"The machine's name; the token is called \"kild CLI on <hostname>\"."`
-	OS         string `json:"os,omitempty" doc:"GOOS: linux, windows, darwin."`
-	Arch       string `json:"arch,omitempty" doc:"GOARCH: amd64, arm64."`
-	Version    string `json:"version,omitempty" doc:"The client's version."`
-	Scope      string `json:"scope,omitempty" doc:"Space-separated scopes (read, deploy, environment:edit, ...). Empty: auth.cli.default_scopes."`
-	Lifetime   int64  `json:"lifetime,omitempty" doc:"Seconds the token should live. 0: auth.cli.token_lifetime; capped by auth.token.max_lifetime."`
-	PeerOrigin string `json:"peer_origin,omitempty" doc:"Another Kild that adds this one to its Instances page: the address of that page, like https://kild.example.com. The token then reaches only what that page needs, and pages of that address may read it from the browser."`
-	IP         string `json:"-"`
-	UserAgent  string `json:"-"`
+	ClientID    string `json:"client_id,omitempty" doc:"Optional; kild-cli by default."`
+	ClientName  string `json:"client_name,omitempty" doc:"Shown on the approval page, e.g. kild CLI."`
+	Hostname    string `json:"hostname,omitempty" doc:"The machine's name; the token is called \"kild CLI on <hostname>\"."`
+	OS          string `json:"os,omitempty" doc:"GOOS: linux, windows, darwin."`
+	Arch        string `json:"arch,omitempty" doc:"GOARCH: amd64, arm64."`
+	Version     string `json:"version,omitempty" doc:"The client's version."`
+	Scope       string `json:"scope,omitempty" doc:"Space-separated scopes (read, deploy, environment:edit, ...). Empty: auth.cli.default_scopes."`
+	Lifetime    int64  `json:"lifetime,omitempty" doc:"Seconds the token should live. 0: auth.cli.token_lifetime; capped by auth.token.max_lifetime."`
+	PeerOrigin  string `json:"peer_origin,omitempty" doc:"Another Kild that adds this one to its Instances page: the address of that page, like https://kild.example.com. The token then reaches only what that page needs, and pages of that address may read it from the browser."`
+	PeerAddress string `json:"peer_address,omitempty" doc:"With peer_origin: the address that page's server asks this Kild at. The code is made for the two addresses, and it can be allowed only at this one."`
+	IP          string `json:"-"`
+	UserAgent   string `json:"-"`
 }
 
 // DeviceGrant is the device authorization response (RFC 8628 3.2) without
@@ -138,12 +149,13 @@ type deviceRec struct {
 	ApprovedBy string     `json:"approvedBy,omitempty"`
 	DecidedAt  *time.Time `json:"decidedAt,omitempty"`
 	TokenID    string     `json:"tokenId,omitempty"`
-	Origin     string     `json:"origin,omitempty"` // of a peer (D377)
+	Origin     string     `json:"origin,omitempty"`  // of a peer (D377)
+	Address    string     `json:"address,omitempty"` // it asked at
 }
 
 // DeviceView is a request as the approval page shows it.
 type DeviceView struct {
-	UserCode           string    `json:"userCode" doc:"Display form, e.g. WDJB-MJHT."`
+	UserCode           string    `json:"userCode" doc:"Display form: letters for a CLI (WDJB-MJHT), digits for another Kild's page (482915-073642)."`
 	State              string    `json:"state" enum:"pending,approved,denied,linked,expired"`
 	ClientName         string    `json:"clientName"`
 	Hostname           string    `json:"hostname"`
@@ -160,7 +172,8 @@ type DeviceView struct {
 	ExpiresAt          time.Time `json:"expiresAt" doc:"When the code stops working."`
 	TokenID            string    `json:"tokenId,omitempty" doc:"Set once the CLI collected its token."`
 	ApprovedBy         string    `json:"approvedBy,omitempty" doc:"The user who approved or denied it."`
-	PeerOrigin         string    `json:"peerOrigin,omitempty" doc:"Set when another Kild asks, for its Instances page: the address it says it has. Allow it only when that page shows the same code."`
+	PeerOrigin         string    `json:"peerOrigin,omitempty" doc:"Set when another Kild asks, for its Instances page: the address it says it has, which anybody can say. The approval page asks that address itself (GET <peerOrigin>/v1/peers/asked) and allows nothing when it says no."`
+	PeerAddress        string    `json:"peerAddress,omitempty" doc:"With peerOrigin: the address of the Kild it asked. When the approval page is open at another address, somebody passed the sign-in on to here, and the page allows nothing."`
 }
 
 // ApproveInput narrows what the approver grants. Zero values keep the request's.
@@ -197,6 +210,10 @@ func deviceDisabled() *ExchangeError {
 func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant, error) {
 	ctx = store.WithActor(ctx, "system")
 	if !setCLIEnabled.Get(s.cfg, config.Instance) {
+		if in.PeerOrigin != "" { // read on that Kild's page
+			return nil, xerr(http.StatusForbidden, "unauthorized_client", "It takes no sign-ins from other pages", "An admin there turned off auth.cli.enabled, which other Kilds' pages and the CLI both sign in with.",
+				"ask an admin there to turn it on: kild config set auth.cli.enabled true")
+		}
 		return nil, deviceDisabled()
 	}
 	scopes, err := NormalizeScopes(strings.Fields(in.Scope))
@@ -208,10 +225,10 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 			return nil, xerr(500, "server_error", "auth.cli.default_scopes is not valid", err.Error(), "an admin fixes auth.cli.default_scopes in Settings.")
 		}
 	}
-	origin := ""
+	origin, address := "", ""
 	if in.PeerOrigin != "" {
-		if origin = PeerOrigin(in.PeerOrigin); origin == "" {
-			return nil, xerr(400, "invalid_request", "peer_origin is not an address", "It is the address of the other Kild's dashboard, without a path.", "send it like https://kild.example.com.")
+		if origin, address = PeerOrigin(in.PeerOrigin), PeerOrigin(in.PeerAddress); origin == "" || address == "" {
+			return nil, xerr(400, "invalid_request", "peer_origin or peer_address is not an address", "They are the address of the other Kild's dashboard and the one it asks this Kild at, both without a path.", "send them like https://kild.example.com.")
 		}
 		bad := notForPeers(scopes)
 		scopes = slices.DeleteFunc(scopes, func(v string) bool { return v == AskUpdate })
@@ -228,7 +245,7 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 	if wait, err := s.pendingWait(ctx, caller(in.IP), now); err != nil {
 		return nil, err
 	} else if wait > 0 {
-		e := xerr(http.StatusTooManyRequests, "slow_down", "Too many kild link codes waiting",
+		e := xerr(http.StatusTooManyRequests, "slow_down", "Too many sign-in codes waiting",
 			fmt.Sprintf("This address holds %d codes nobody approved yet (auth.cli.max_pending_per_address).", setCLIMaxPending.Get(s.cfg, config.Instance)),
 			fmt.Sprintf("approve or deny one in the browser, or wait %s for the oldest to expire.", wait.Round(time.Second)))
 		e.RetryAfter = wait
@@ -236,13 +253,15 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 	}
 	rec := deviceRec{ClientID: clip(in.ClientID, 64, "kild-cli"), Client: clip(in.ClientName, 64, "kild CLI"), Hostname: clip(in.Hostname, 253, "unknown host"),
 		OS: clip(in.OS, 32, ""), Arch: clip(in.Arch, 32, ""), Version: clip(in.Version, 64, ""), IP: in.IP, UserAgent: clip(in.UserAgent, 256, ""),
-		Scopes: scopes, Lifetime: int64(life / time.Second), State: DevicePending, ExpiresAt: now.Add(ttl), Origin: origin}
+		Scopes: scopes, Lifetime: int64(life / time.Second), State: DevicePending, ExpiresAt: now.Add(ttl), Origin: origin, Address: address}
 	if rec.Scopes == nil {
 		rec.Scopes = []string{}
 	}
-	codeLen := setCLICodeLen.Get(s.cfg, config.Instance)
 	for range 5 { // 20^8 codes: a clash is rare, five in a row is a broken random source
-		code := newUserCode(codeLen)
+		code := newUserCode(setCLICodeLen.Get(s.cfg, config.Instance), userCodeLetters)
+		if origin != "" {
+			code = NormalizeCode(PeerCode(newUserCode(peerCodeLen/2, userCodeDigits), origin, address))
+		}
 		if _, err := s.st.GetRecord(ctx, KindDevice, code); err == nil {
 			continue
 		} else if !errors.Is(err, store.ErrNotFound) {
@@ -302,33 +321,34 @@ func (s *Service) pendingWait(ctx context.Context, from string, now time.Time) (
 }
 
 func clip(v string, n int, def string) string {
-	v = strings.Join(strings.Fields(v), " ") // no control characters or newlines on the approval page
+	// One line on the approval page and in the message, without characters that turn or hide the rest.
+	v = strings.Join(strings.FieldsFunc(v, func(r rune) bool { return r == ' ' || r == utf8.RuneError || !unicode.IsPrint(r) }), " ")
 	if v == "" {
 		return def
 	}
 	if len(v) > n {
-		v = v[:n]
+		v = strings.ToValidUTF8(v[:n], "")
 	}
 	return v
 }
 
-func newUserCode(n int) string {
+func newUserCode(n int, alphabet string) string {
 	b := make([]byte, 0, n)
 	buf := make([]byte, 1)
 	for len(b) < n {
 		_, _ = rand.Read(buf)
-		if buf[0] < 240 { // 240 = 12*20: rejection keeps every letter equally likely
-			b = append(b, userCodeLetters[int(buf[0])%len(userCodeLetters)])
+		if int(buf[0]) < 256-256%len(alphabet) { // rejection keeps every letter equally likely
+			b = append(b, alphabet[int(buf[0])%len(alphabet)])
 		}
 	}
 	return string(b)
 }
 
-// NormalizeCode turns what someone typed (wdjb-mjht, "WDJB MJHT") into the stored form.
+// NormalizeCode turns what someone typed (wdjb-mjht, "WDJB MJHT", 482915 073642) into the stored form.
 func NormalizeCode(v string) string {
 	var b strings.Builder
 	for _, r := range strings.ToUpper(v) {
-		if r >= 'A' && r <= 'Z' {
+		if r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
 			b.WriteRune(r)
 		}
 	}
@@ -336,15 +356,7 @@ func NormalizeCode(v string) string {
 }
 
 func validCode(c string) bool {
-	if len(c) < 6 || len(c) > 12 {
-		return false
-	}
-	for _, r := range c {
-		if !strings.ContainsRune(userCodeLetters, r) {
-			return false
-		}
-	}
-	return true
+	return len(c) >= 6 && len(c) <= 12 && strings.Trim(c, userCodeLetters) == "" || len(c) == peerCodeLen && strings.Trim(c, userCodeDigits) == ""
 }
 
 // DisplayCode splits a code in two groups: WDJBMJHT → WDJB-MJHT.
@@ -376,7 +388,7 @@ func (s *Service) lookup(ctx context.Context, p *auth.Principal, code string) (*
 	}
 	if wait := s.codeLimited(p.User.ID, false); wait > 0 {
 		return nil, nil, &DeviceError{Status: 429, Code: "rate_limited", Title: "Too many wrong codes", RetryAfter: wait,
-			Detail: fmt.Sprintf("You looked up %d unknown codes recently (auth.cli.code_attempts). Wait %s, then copy the code exactly from your terminal.", setCLIAttempts.Get(s.cfg, config.Instance), wait.Round(time.Second))}
+			Detail: fmt.Sprintf("You looked up %d unknown codes recently (auth.cli.code_attempts). Wait %s, then copy the code exactly.", setCLIAttempts.Get(s.cfg, config.Instance), wait.Round(time.Second))}
 	}
 	c := NormalizeCode(code)
 	var r *store.Record
@@ -389,7 +401,7 @@ func (s *Service) lookup(ctx context.Context, p *auth.Principal, code string) (*
 	if errors.Is(err, store.ErrNotFound) {
 		s.codeLimited(p.User.ID, true)
 		return nil, nil, &DeviceError{Status: 404, Code: "not_found", Title: "No sign-in waits for this code",
-			Detail: "The code is wrong, or it expired and was cleaned up. Check it against your terminal, or run kild link again for a new one."}
+			Detail: "The code is wrong, or it expired and was cleaned up. Compare it with where you got it, or get a new one there: kild link in a terminal, or Sign in on another Kild's Instances page."}
 	}
 	if err != nil {
 		return nil, nil, err
@@ -439,7 +451,7 @@ func (s *Service) view(r *store.Record, d *deviceRec, browserIP string) *DeviceV
 	return &DeviceView{UserCode: DisplayCode(r.ID), State: state, ClientName: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch,
 		Version: d.Version, Address: d.IP, Network: Network(d.IP, browserIP), Scopes: scopes, LifetimeSeconds: d.Lifetime,
 		MaxLifetimeSeconds: int64(s.auth.TokenMaxLifetime() / time.Second), TokenName: cliName(d),
-		CreatedAt: r.CreatedAt, ExpiresAt: d.ExpiresAt, TokenID: d.TokenID, ApprovedBy: d.ApprovedBy, PeerOrigin: d.Origin}
+		CreatedAt: r.CreatedAt, ExpiresAt: d.ExpiresAt, TokenID: d.TokenID, ApprovedBy: d.ApprovedBy, PeerOrigin: d.Origin, PeerAddress: d.Address}
 }
 
 func cliName(d *deviceRec) string {
@@ -685,15 +697,19 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 		if err := json.Unmarshal(r.Data, &d); err != nil {
 			return err
 		}
+		again := "run kild link again"
+		if d.Origin != "" {
+			again = "sign in again"
+		}
 		if d.State != DeviceApproved {
-			return xerr(400, "invalid_grant", "This device_code was already used", "A device code gives one token (RFC 8628 5.2).", "run kild link again to link another time.")
+			return xerr(400, "invalid_grant", "This device_code was already used", "A device code gives one token (RFC 8628 5.2).", again+" to link another time.")
 		}
 		u, err := tx.GetUser(ctx, d.ApprovedBy)
 		if err != nil || u.DisabledAt != nil {
-			return xerr(400, "access_denied", "The approving account can't sign in", "The person who approved the code was disabled or deleted since.", "ask an admin about the account, then run kild link again.")
+			return xerr(400, "access_denied", "The approving account can't sign in", "The person who approved the code was disabled or deleted since.", "ask an admin there about the account, then "+again+".")
 		}
 		if err := s.checkCount(ctx, u.ID); err != nil {
-			return xerr(400, "access_denied", "Too many tokens", err.Error(), "revoke unused tokens in Settings › API tokens, then run kild link again.")
+			return xerr(400, "access_denied", "Too many tokens", err.Error(), "revoke unused tokens there in Settings › API tokens, then "+again+".")
 		}
 		now := s.now()
 		secret, hash := domain.NewSecret(domain.TokenPersonal)

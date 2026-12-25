@@ -8,13 +8,25 @@ describe("user codes", () => {
     expect(cleanCode(" WDJB MJHT extra")).toEqual({ letters: "WDJBMJHT", rejected: "EA" });
     expect(cleanCode("wdjbmjhtx").letters).toBe("WDJBMJHT");
   });
-  it("rejects vowels and digits once each", () => {
-    expect(cleanCode("A1A")).toEqual({ letters: "", rejected: "A1" });
+  it("rejects vowels, and digits among letters, once each", () => {
+    expect(cleanCode("AWA1A1")).toEqual({ letters: "W", rejected: "A1" });
   });
-  it("inserts the dash after four letters", () => {
+  it("takes twelve digits, which another Kild's page shows, and never a mix", () => {
+    expect(cleanCode(" 482915-073642 9")).toEqual({ letters: "482915073642", rejected: "" });
+    expect(cleanCode("4W8")).toEqual({ letters: "48", rejected: "W" });
+    expect(codeFromParam("482915073642")).toBe("482915-073642");
+    expect(codeFromParam("482915-07364")).toBeNull();
+    expect(codeFromParam("482915-07364W")).toBeNull();
+    expect(codeProblem("48291")).toBe("7 more digits");
+    expect(codeProblem("482915-073642")).toBeNull();
+    expect(codeProblem("482915", "W")).toMatch(/begin with a digit never contain W.*only digits/);
+  });
+  it("inserts the dash in the middle", () => {
     expect(formatCode("WDJB")).toBe("WDJB");
     expect(formatCode("WDJBM")).toBe("WDJB-M");
     expect(formatCode("WDJBMJHT")).toBe("WDJB-MJHT");
+    expect(formatCode("482915")).toBe("482915");
+    expect(formatCode("4829150")).toBe("482915-0");
   });
   it("reads ?code= only when it is a whole valid code", () => {
     expect(codeFromParam("wdjbmjht")).toBe("WDJB-MJHT");
@@ -26,6 +38,7 @@ describe("user codes", () => {
     expect(codeProblem("WDJB-MJHT")).toBeNull();
     expect(codeProblem("WDJB-MJH")).toBe("1 more letter");
     expect(codeProblem("WDJE")).toMatch(/never contain E/);
+    expect(codeProblem("WDJ", "1")).toMatch(/^Codes never contain 1/);
   });
 });
 

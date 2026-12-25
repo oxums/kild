@@ -210,8 +210,35 @@ func TestDeviceHelpers(t *testing.T) {
 			t.Errorf("Network(%q, %q) = %s, want %s", c.a, c.b, got, c.want)
 		}
 	}
-	if tokens.NormalizeCode(" wdjb-mjht ") != "WDJBMJHT" || tokens.DisplayCode("WDJBMJHT") != "WDJB-MJHT" || tokens.DisplayCode("BCDFGHJ") != "BCDF-GHJ" {
+	if tokens.NormalizeCode(" wdjb-mjht ") != "WDJBMJHT" || tokens.DisplayCode("WDJBMJHT") != "WDJB-MJHT" || tokens.DisplayCode("BCDFGHJ") != "BCDF-GHJ" ||
+		tokens.NormalizeCode("482915 073642") != "482915073642" || tokens.DisplayCode("482915073642") != "482915-073642" {
 		t.Fatal("code formatting")
+	}
+	for raw, want := range map[string]string{"https://Kild.example.com:443/": "https://kild.example.com", "http://10.0.0.5:8080": "http://10.0.0.5:8080", "https://[2001:DB8:0:0::1]:8443": "https://[2001:db8::1]:8443", "https://[fe80::1%25eth0]": "", "https://my_kild.example": "https://my_kild.example",
+		"https://münchen.example:8443": "https://xn--mnchen-3ya.example:8443", "https://kild.еxample.com": "https://kild.xn--xample-2of.com", // that e is Cyrillic
+		"https://kild.example.com\u202e.evil.example": "", "https://a b": "", "https://a.example/x": "", "https://a.example?x": "", "https://u@a.example": "", "ftp://a.example": "", "null": "", "": ""} {
+		if got := tokens.PeerOrigin(raw); got != want {
+			t.Errorf("PeerOrigin(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+// TestPeerCodeIsNoCLICode: another Kild's code has a form of its own, and who asks cannot write over
+// the approval page with what it calls itself.
+func TestPeerCodeIsNoCLICode(t *testing.T) {
+	f, svc, _ := deviceFixture(t)
+	g, err := svc.StartDevice(f.ctx, tokens.DeviceStart{ClientName: "Ki\x1b[2Jld", Hostname: "\u202eemoh\n\t of  Ada\u200b", Scope: "instance:read", PeerOrigin: "https://home.example", PeerAddress: "https://Here.example/", IP: "203.0.113.7"})
+	must(t, err)
+	if !tokens.IsPeerCode(g.UserCode, "https://home.example", "https://here.example") || tokens.IsPeerCode(g.UserCode, "https://home.example", "https://there.example") || tokens.IsPeerCode(g.UserCode, "https://there.example", "https://here.example") {
+		t.Errorf("code %q", g.UserCode)
+	}
+	v, err := svc.GetDevice(f.ctx, session(f.ada), strings.Replace(g.UserCode, "-", " ", 1), "")
+	must(t, err)
+	if v.UserCode != g.UserCode || v.ClientName != "Ki [2Jld" || v.Hostname != "emoh of Ada" || v.PeerAddress != "https://here.example" {
+		t.Errorf("%+v", v)
+	}
+	if c := start(t, f, svc, "203.0.113.8").UserCode; strings.ContainsAny(c, "0123456789") {
+		t.Errorf("the CLI got %q", c)
 	}
 }
 
@@ -226,7 +253,7 @@ func peerAccess(t *testing.T, f *fixture, svc *tokens.Service, who *auth.Princip
 
 func approvedPeer(t *testing.T, f *fixture, svc *tokens.Service, who *auth.Principal, origin string) *tokens.DeviceGrant {
 	t.Helper()
-	g, err := svc.StartDevice(f.ctx, tokens.DeviceStart{ClientName: "Kild", Hostname: "x", Scope: "instance:read", PeerOrigin: origin, IP: "203.0.113.7"})
+	g, err := svc.StartDevice(f.ctx, tokens.DeviceStart{ClientName: "Kild", Hostname: "x", Scope: "instance:read", PeerOrigin: origin, PeerAddress: "https://here.example", IP: "203.0.113.7"})
 	must(t, err)
 	_, err = svc.ApproveDevice(f.ctx, session(who), g.UserCode, "", tokens.ApproveInput{})
 	must(t, err)

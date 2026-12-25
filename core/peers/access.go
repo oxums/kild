@@ -111,6 +111,7 @@ type linking struct {
 	mu   sync.Mutex
 	view Linking
 	stop context.CancelFunc
+	at   string // the address of the peer, which is the origin of its pages
 }
 
 func (l *linking) set(state, problem string) {
@@ -118,8 +119,6 @@ func (l *linking) set(state, problem string) {
 	defer l.mu.Unlock()
 	l.view.State, l.view.Problem = state, problem
 }
-
-var reCode = regexp.MustCompile(`^[A-Z]{3,6}-[A-Z]{3,6}$`)
 
 // StartLink begins a person's sign-in on a peer. origin is the address of this
 // Kild their browser uses: the other instance lets pages of that address ask it.
@@ -146,17 +145,20 @@ func (s *Service) StartLink(ctx context.Context, id, userID, origin string) (*Li
 	life := setTokenLife.Get(s.cfg, config.Instance)
 	if err := s.ask(ctx, p.URL, question{method: http.MethodPost, path: "/v1/auth/device", out: &got, in: tokens.DeviceStart{ClientID: "kild-peer", ClientName: "Kild",
 		Hostname: s.Name(), OS: runtime.GOOS, Arch: runtime.GOARCH, Version: s.Version, Scope: strings.Join(tokens.PeerScopes[:2], " "),
-		Lifetime: int64(life / time.Second), PeerOrigin: origin}}); err != nil {
+		Lifetime: int64(life / time.Second), PeerOrigin: origin, PeerAddress: p.URL}}); err != nil {
 		return nil, err
 	}
-	if !reCode.MatchString(got.UserCode) || got.DeviceCode == "" || len(got.DeviceCode) > 512 {
+	if got.DeviceCode == "" || len(got.DeviceCode) > 512 {
 		return nil, notKild(p.URL, "a sign-in this Kild does not understand", nil)
+	}
+	if !tokens.IsPeerCode(got.UserCode, origin, p.URL) {
+		return nil, fail(502, "wrong_code", "Its code is for something else", "%s answered with a code that was not made for a sign-in from this page to that address, so it is not shown. Update the older of the two (sudo kild update) and try again. If both are up to date, somebody may control that server and pass on the sign-in of another Kild to get in there with your account: allow nothing, and look at that server first.", p.URL)
 	}
 	wait := time.Duration(min(max(got.Interval, 1), 60)) * time.Second
 	ends := s.Now().Add(time.Duration(min(max(got.ExpiresIn, 30), 3600)) * time.Second)
 	key := tokenID(id, userID)
 	lctx, stop := context.WithDeadline(s.running(), ends)
-	l := &linking{stop: stop, view: Linking{State: "waiting", Code: got.UserCode, URL: approveURL(p.URL, got.UserCode), ExpiresAt: ends.UTC()}}
+	l := &linking{stop: stop, at: p.URL, view: Linking{State: "waiting", Code: got.UserCode, URL: approveURL(p.URL, got.UserCode), ExpiresAt: ends.UTC()}}
 	s.mu.Lock()
 	if old := s.links[key]; old != nil {
 		old.stop()
@@ -183,6 +185,25 @@ func (s *Service) Link(id, userID string) Linking {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.view
+}
+
+// Asked answers the page at origin where somebody is about to allow a sign-in: does this Kild wait for
+// that code, from there? Anybody can start a sign-in in this Kild's name.
+func (s *Service) Asked(code, origin string) bool {
+	if s.off() != nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, l := range s.links {
+		l.mu.Lock()
+		waits := l.at == origin && l.view.State == "waiting" && l.view.Code == code
+		l.mu.Unlock()
+		if waits {
+			return true
+		}
+	}
+	return false
 }
 
 type grant struct {
@@ -214,6 +235,10 @@ func (s *Service) collect(ctx context.Context, l *linking, p *Peer, userID, orig
 			case "slow_down":
 				wait += 5 * time.Second
 			case "access_denied":
+				if !strings.Contains(err.Error(), "denied in the browser") { // it was allowed, and something else is in the way
+					l.set("failed", err.Error())
+					return
+				}
 				l.set("denied", "It was denied over there, so nothing was shared. Start again if that was a mistake.")
 				return
 			case "expired_token", "invalid_grant":

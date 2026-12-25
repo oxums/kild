@@ -5,6 +5,10 @@
 // instance, an address with "nobody" in it does not answer, "login" has a login
 // page in front of it, "old" is too old and "self" is this one; signing in to
 // "denied" is refused over there, and to "expired" the code runs out.
+//
+// The approval page: /cli/authorize?mock=1&code=111111-111111 was started by the
+// page it names. 222222-222222 was not, 333333-333333 is from a page this browser
+// cannot ask, and 444444-444444 is for another address (mock/tokens.ts).
 import { ApiError } from "@/api/api";
 import type { AllowedOrigin, DoctorSummary, InstanceAlert, InstanceAlerts, InstanceHit, InstanceInfo, PeerLinking, PeerList, PeersApi, PeerView, RemoteApi } from "./api";
 
@@ -146,7 +150,7 @@ export function createMockPeers(opts: { latency?: number; restart?: number; show
       }),
     link: (id) =>
       call(() => {
-        const l = { state: "waiting" as const, code: "PPPP-PPPP", url: `${location.origin}/cli/authorize?code=PPPP-PPPP`, expiresAt: iso(Date.now() + 10 * MIN), at: Date.now() };
+        const l = { state: "waiting" as const, code: "111111-111111", url: `${location.origin}/cli/authorize?code=111111-111111`, expiresAt: iso(Date.now() + 10 * MIN), at: Date.now() };
         links.set(id, l);
         return l;
       }),
@@ -228,6 +232,11 @@ export function createMockPeers(opts: { latency?: number; restart?: number; show
     return status(t);
   };
   const thereApi: RemoteApi = {
+    started: (_url, code) =>
+      call(() => {
+        if (code.startsWith("3")) throw new ApiError(0, "This browser gets no answer from it", undefined, "no_answer");
+        return !code.startsWith("2");
+      }),
     health: (url) => call(() => (at(url), { version: at(url).info.version, instance: at(url).kind === "old" ? undefined : at(url).info.id })),
     get: <T>(t: { url: string }, path: string) => call(() => answer(at(t.url), path) as T),
     post: <T>(t: { url: string }, path: string) =>

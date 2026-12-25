@@ -12,6 +12,7 @@ import type { AllowedOrigin, InstanceAlert, InstanceAlerts, InstanceHit, Instanc
 import * as sdk from "@/gen/api/sdk.gen";
 import { getSetting } from "@/settings/store";
 import { backendOf, o } from "@/traces/http";
+import { NOT_UNDERSTOOD } from "./logic";
 
 export type { AllowedOrigin, InstanceAlert, InstanceAlerts, InstanceHit, InstanceInfo, Peer, PeerAccess, PeerFound, PeerLeft, PeerLinking, PeerProbe, PeerToken, PeerView };
 export interface PeerList {
@@ -76,6 +77,8 @@ export interface DoctorSummary {
 export interface RemoteApi {
   /** Who is there. Sent without the token: it decides whether the token goes. */
   health(url: string, signal?: AbortSignal): Promise<{ version: string; instance?: string }>;
+  /** Did somebody there start the sign-in with this code? The approval page asks, of whoever a sign-in says it is from. */
+  started(url: string, code: string): Promise<boolean>;
   get<T>(t: PeerToken, path: string, opts?: { timeout?: number; signal?: AbortSignal }): Promise<T>;
   post<T>(t: PeerToken, path: string, body: unknown, opts?: { timeout?: number }): Promise<T>;
 }
@@ -138,6 +141,11 @@ export async function ask<T>(url: string, path: string, init: { method?: string;
 
 const liveRemote: RemoteApi = {
   health: (url, signal) => ask(url, "/v1/health", { signal }),
+  started: async (url, code) => {
+    const a = await ask<{ asked?: unknown } | null>(url, `/v1/peers/asked?code=${encodeURIComponent(code)}`);
+    if (typeof a?.asked !== "boolean") throw new Error(NOT_UNDERSTOOD);
+    return a.asked;
+  },
   get: (t, path, opts) => ask(t.url, path, { token: t.token, ...opts }),
   post: (t, path, body, opts) => ask(t.url, path, { method: "POST", token: t.token, body, ...opts }),
 };

@@ -516,6 +516,26 @@ func (s *Server) registerPeers() {
 			return &peerLinkOut{s.peers.Link(in.ID, p.User.ID)}, nil
 		})
 
+	type peerAskedIn struct {
+		Code   string `query:"code" maxLength:"40" doc:"The code, as the approval page shows it."`
+		Origin string `header:"Origin" doc:"Set by the browser: the address of the page that asks."`
+	}
+	type peerAskedOut struct {
+		AllowOrigin  string `header:"Access-Control-Allow-Origin"`
+		CacheControl string `header:"Cache-Control"`
+		Body         struct {
+			Asked bool `json:"asked" doc:"Whether somebody here started a sign-in to the Kild at the address that asks, and it waits with this code."`
+		}
+	}
+	// The one answer any page may read: it says nothing to whoever does not know the code already.
+	huma.Register(s.api, huma.Operation{OperationID: "peer-sign-in-asked", Method: http.MethodGet, Path: "/v1/peers/asked", Tags: tags, Security: public,
+		Summary: "Did this Kild start that sign-in?", Description: "Public. The page where somebody allows another Kild's sign-in asks this from the browser, at the address the sign-in claims to come from, and lets nobody allow what that Kild did not start. No cookie or token is looked at."},
+		func(_ context.Context, in *peerAskedIn) (*peerAskedOut, error) {
+			out := &peerAskedOut{AllowOrigin: "*", CacheControl: "no-store"}
+			out.Body.Asked = s.peers.Asked(in.Code, in.Origin)
+			return out, nil
+		})
+
 	type peerTokenOut struct {
 		CacheControl string `header:"Cache-Control"`
 		Body         *peers.Token

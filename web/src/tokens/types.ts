@@ -72,6 +72,8 @@ export interface DeviceRequest {
   approvedBy?: string;
   /** Another Kild asks, for its Instances page (D377): the address it says it has. */
   peerOrigin?: string;
+  /** With peerOrigin: the address of the Kild it asked. Not this page's: somebody passed the sign-in on. */
+  peerAddress?: string;
 }
 
 /** POST /v1/auth/device/{userCode}/approve: the approver may narrow scopes, lifetime and name. */

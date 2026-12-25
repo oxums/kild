@@ -30,12 +30,12 @@ import { Segmented } from "@/ui/segmented";
 import { SpinnerFill } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import { tokensApi } from "./api";
-import { choiceOf, cleanCode, codeFromParam, codeProblem, CODE_LENGTH, formatCode, lifetimeChoices, networkHint, osLabel, SCOPE_CHOICES, scopeChoices, type ScopeChoice } from "./device";
-import { PeerAccessTicks, PeerFrom, peerScopes } from "@/peers/Approval";
+import { choiceOf, cleanCode, codeFromParam, codeLength, codeProblem, formatCode, isPeerCode, lifetimeChoices, networkHint, osLabel, SCOPE_CHOICES, scopeChoices, type ScopeChoice } from "./device";
+import { NotStarted, PeerAccessTicks, PeerFrom, peerScopes, StartedLine, useStarted, type Started } from "@/peers/Approval";
 import { ago, countdown, fullDate, humanDuration, parsePresets } from "./logic";
 import { OsIcon, ProblemCard, problemOf } from "./parts";
 import { tk } from "./queries";
-import type { DeviceRequest } from "./types";
+import type { ApproveDeviceInput, DeviceRequest } from "./types";
 
 export function CliAuthorizePage() {
   const search = cliAuthorizeRoute.useSearch();
@@ -90,7 +90,7 @@ function CodeEntry({ initial }: { initial?: string }) {
   const [bad, setBad] = useState(() => (initial ? cleanCode(initial).rejected : ""));
   const [tried, setTried] = useState(!!initial);
   const letters = cleanCode(raw).letters;
-  const error = bad ? codeProblem(bad) : tried ? codeProblem(raw) : null;
+  const error = bad || tried ? codeProblem(raw, bad) : null;
   const onChange = (e: ChangeEvent<HTMLInputElement>) => {
     const c = cleanCode(e.target.value);
     setRaw(formatCode(c.letters));
@@ -100,7 +100,7 @@ function CodeEntry({ initial }: { initial?: string }) {
     e.preventDefault();
     setTried(true);
     setBad("");
-    if (letters.length < CODE_LENGTH) return;
+    if (letters.length < codeLength(letters)) return;
     void navigate({ search: { code: formatCode(letters) }, replace: true });
   };
   return (
@@ -112,21 +112,21 @@ function CodeEntry({ initial }: { initial?: string }) {
         <div className="min-w-0">
           <h2 className="text-base font-medium text-pretty text-fg">Link the Kild CLI</h2>
           <p className="mt-0.5 text-[13px] text-pretty text-fg-muted">
-            Enter the code <Rich text="`kild link`" /> shows in your terminal.
+            Enter the code <Rich text="`kild link`" /> shows in your terminal. One from another Kild's Instances page works here too.
           </p>
         </div>
       </div>
-      <Field htmlFor="cli-code" hint={letters.length ? `${letters.length} of ${CODE_LENGTH} letters. Any case; the dash is added for you.` : "Eight letters, any case. Pasting the whole code works too."} error={error}>
+      <Field htmlFor="cli-code" hint={letters.length ? `${letters.length} of ${codeLength(letters)} ${isPeerCode(letters) ? "digits" : "letters. Any case"}; the dash is added for you.` : "Eight letters, any case, or twelve digits. Pasting the whole code works too."} error={error}>
         <Input
           ref={focusOnMount}
           id="cli-code"
-          aria-label="Code from your terminal"
+          aria-label="Code"
           autoComplete="one-time-code"
           autoCapitalize="characters"
           spellCheck={false}
           inputMode="text"
           placeholder="XXXX-XXXX"
-          maxLength={CODE_LENGTH + 2}
+          maxLength={14}
           value={raw}
           onChange={onChange}
           className="h-12 text-center font-mono text-xl tracking-[0.2em] uppercase placeholder:text-fg-faint"
@@ -146,10 +146,10 @@ function SignIn({ code }: { code: string }) {
     <InlineSignIn
       id="cli-signin"
       icon={KeyRound}
-      title="Sign in to link the Kild CLI"
+      title={isPeerCode(code) ? "Sign in to this Kild first" : "Sign in to link the Kild CLI"}
       subtitle={
         <>
-          Then you'll check the code <span className="font-mono text-fg">{code}</span> and approve.
+          Then you'll check the code <span className="font-mono text-fg">{code}</span> and {isPeerCode(code) ? "choose what the other Kild's page may see here." : "approve."}
         </>
       }
       redirect={`/cli/authorize?code=${encodeURIComponent(code)}`}
@@ -170,6 +170,7 @@ function DeviceStep({ code }: { code: string }) {
     refetchOnWindowFocus: (query) => query.state.data?.state === "approved",
   });
   const now = useTick(1000, q.data?.state === "pending");
+  const started = useStarted(q.data);
 
   let view: { key: string; node: ReactNode };
   if (q.isPending) view = { key: "loading", node: <Loading /> };
@@ -177,16 +178,16 @@ function DeviceStep({ code }: { code: string }) {
   else {
     const d = q.data;
     const state = d.state === "pending" && Date.parse(d.expiresAt) <= now ? "expired" : d.state;
-    view = { key: state, node: <StateView d={d} state={state} /> };
+    view = state === "pending" && (started === "no" || started === "elsewhere") ? { key: "not-started", node: <OnlyDeny d={d} /> } : { key: state, node: <StateView d={d} state={state} started={started} /> };
   }
   return <Swap k={view.key}>{view.node}</Swap>;
 }
 
-function StateView({ d, state }: { d: DeviceRequest; state: DeviceRequest["state"] }) {
+function StateView({ d, state, started }: { d: DeviceRequest; state: DeviceRequest["state"]; started: Started }) {
   const again = useEnterAnother();
   switch (state) {
     case "pending":
-      return <Approval d={d} />;
+      return <Approval d={d} started={started} />;
     case "approved":
       return <Waiting d={d} />;
     case "linked":
@@ -238,7 +239,7 @@ function RequestError({ err, code }: { err: unknown; code: string }) {
         <Notice
           icon={KeyRound}
           title="Your session ended"
-          body="You were signed out while this page was open. Sign in again to approve the CLI."
+          body="You were signed out while this page was open. Sign in again to go on."
           action={
             <Button size="sm" variant="primary" onClick={() => void qc.setQueryData(qk.session, null)}>
               Sign in again
@@ -254,36 +255,16 @@ function RequestError({ err, code }: { err: unknown; code: string }) {
 
 // ---------------------------------------------------------------- approve
 
-function Approval({ d }: { d: DeviceRequest }) {
+/** Approve or deny it, and show what it is then. */
+function useDecide(d: DeviceRequest) {
   const qc = useQueryClient();
-  const presets = useSetting("ui.tokens.cli_lifetimes");
-  const own = choiceOf(d.scopes);
-  const choices = scopeChoices(d.scopes);
-  const lifetimes = lifetimeChoices(parsePresets(presets), d.lifetimeSeconds * 1000, d.maxLifetimeSeconds * 1000);
-  const top = lifetimes.at(-1)?.ms ?? d.lifetimeSeconds * 1000;
-  const [scope, setScope] = useState<ScopeChoice>(own);
-  const [life, setLife] = useState(top);
-  const [name, setName] = useState(d.tokenName);
   const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
   const [error, setError] = useState<unknown>(null);
-  const now = useTick(1000, true);
-  const net = networkHint(d.network);
-  const picked = choices.find((c) => c.id === scope) ?? choices[0]!;
-  const [ticks, setTicks] = useState<string[]>(() => d.scopes.filter((s) => s !== "instance:update")); // whoever asks: only you tick that one
-
-  const decide = async (kind: "approve" | "deny") => {
+  const decide = async (kind: "approve" | "deny", input: ApproveDeviceInput = {}) => {
     setBusy(kind);
     setError(null);
     try {
-      const next =
-        kind === "deny"
-          ? await tokensApi.denyDevice(d.userCode)
-          : await tokensApi.approveDevice(d.userCode, {
-              name: name.trim() && name.trim() !== d.tokenName ? name.trim() : undefined,
-              scopes: d.peerOrigin ? peerScopes(ticks) : scope === own ? undefined : picked.scopes,
-              lifetimeSeconds: life === d.lifetimeSeconds * 1000 ? undefined : Math.round(life / 1000),
-            });
-      qc.setQueryData(tk.device(d.userCode), next);
+      qc.setQueryData(tk.device(d.userCode), await (kind === "deny" ? tokensApi.denyDevice(d.userCode) : tokensApi.approveDevice(d.userCode, input)));
     } catch (err) {
       // 409: decided elsewhere (another tab, or the code expired); show what it is now.
       if (err instanceof ApiError && err.status === 409) await qc.invalidateQueries({ queryKey: tk.device(d.userCode) });
@@ -292,6 +273,57 @@ function Approval({ d }: { d: DeviceRequest }) {
       setBusy(null);
     }
   };
+  const problem = (
+    <AnimatePresence initial={false}>
+      {!!error && (
+        <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden text-left">
+          <ProblemCard problem={problemOf(error)} className="mb-3" />
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+  return { busy, decide, problem };
+}
+
+/** Another Kild's page did not ask for this, or not here: there is nothing to approve. */
+function OnlyDeny({ d }: { d: DeviceRequest }) {
+  const { decide, problem } = useDecide(d);
+  return (
+    <NotStarted
+      d={d}
+      action={
+        <>
+          {problem}
+          <Button icon={Ban} onClick={() => decide("deny")}>
+            Deny
+          </Button>
+        </>
+      }
+    />
+  );
+}
+
+function Approval({ d, started }: { d: DeviceRequest; started: Started }) {
+  const { busy, decide, problem } = useDecide(d);
+  const presets = useSetting("ui.tokens.cli_lifetimes");
+  const own = choiceOf(d.scopes);
+  const choices = scopeChoices(d.scopes);
+  const lifetimes = lifetimeChoices(parsePresets(presets), d.lifetimeSeconds * 1000, d.maxLifetimeSeconds * 1000);
+  const top = lifetimes.at(-1)?.ms ?? d.lifetimeSeconds * 1000;
+  const [scope, setScope] = useState<ScopeChoice>(own);
+  const [life, setLife] = useState(top);
+  const [name, setName] = useState(d.tokenName);
+  const now = useTick(1000, true);
+  const net = networkHint(d.network);
+  const picked = choices.find((c) => c.id === scope) ?? choices[0]!;
+  const [ticks, setTicks] = useState<string[]>(() => d.scopes.filter((s) => s !== "instance:update")); // whoever asks: only you tick that one
+
+  const approve = () =>
+    decide("approve", {
+      name: name.trim() && name.trim() !== d.tokenName ? name.trim() : undefined,
+      scopes: d.peerOrigin ? peerScopes(ticks) : scope === own ? undefined : picked.scopes,
+      lifetimeSeconds: life === d.lifetimeSeconds * 1000 ? undefined : Math.round(life / 1000),
+    });
 
   return (
     <div className="flex flex-col">
@@ -300,14 +332,14 @@ function Approval({ d }: { d: DeviceRequest }) {
         <div className="min-w-0">
           <h2 className="text-base font-medium text-pretty text-fg">{d.peerOrigin ? "Show this Kild on another one's page?" : "Link the Kild CLI to your account?"}</h2>
           <p className="mt-0.5 text-[13px] text-pretty text-fg-muted">
-            {d.peerOrigin ? "Another Kild wants to show you this one on its Instances page, with your rights here." : `${d.clientName || "kild CLI"} ${d.version} wants a token that acts as you.`}
+            {d.peerOrigin ? `Another Kild wants to show you ${location.host} on its Instances page, with your rights here.` : `${d.clientName || "kild CLI"} ${d.version} wants a token that acts as you.`}
           </p>
         </div>
       </div>
 
       <div className="mb-4 flex flex-col items-center gap-1 rounded-lg bg-surface-2 px-3 py-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
-        <span className="font-mono text-[28px] leading-9 font-semibold tracking-[0.18em] text-fg select-all">{d.userCode}</span>
-        <span className="text-center text-xs text-pretty text-fg-muted">{d.peerOrigin ? "Check that the page you came from shows the same code" : "Check that this matches the code in your terminal"}</span>
+        <span className="font-mono text-[clamp(20px,6.4vw,28px)] leading-9 font-semibold tracking-[0.18em] whitespace-nowrap text-fg select-all">{d.userCode}</span>
+        {d.peerOrigin ? <StartedLine started={started} /> : <span className="text-center text-xs text-pretty text-fg-muted">Check that this matches the code in your terminal</span>}
       </div>
 
       <dl className="mb-3 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">
@@ -361,18 +393,12 @@ function Approval({ d }: { d: DeviceRequest }) {
         </Row>
       </div>
 
-      <AnimatePresence initial={false}>
-        {!!error && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
-            <ProblemCard problem={problemOf(error)} className="mb-3" />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {problem}
 
       <p className="mb-3 flex items-center gap-1.5 text-xs text-fg">
         <TriangleAlert size={13} className="shrink-0 text-warning" aria-hidden />
         {d.peerOrigin ? (
-          "Only approve if you just clicked Sign in on that page yourself."
+          "Only approve if you just started this sign-in yourself."
         ) : (
           <span>
             Only approve if you just ran <Rich text="`kild link`" /> yourself.
@@ -384,7 +410,7 @@ function Approval({ d }: { d: DeviceRequest }) {
         <Button size="lg" icon={Ban} disabled={busy === "approve"} onClick={() => decide("deny")}>
           Deny
         </Button>
-        <Button size="lg" variant="primary" icon={ShieldCheck} disabled={busy === "deny" || !name.trim()} onClick={() => decide("approve")}>
+        <Button size="lg" variant="primary" icon={ShieldCheck} disabled={busy === "deny" || !name.trim() || started === "asking"} onClick={approve}>
           Approve
         </Button>
       </div>

@@ -235,9 +235,10 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
 
   /** The request behind a code, created on first look; an approved one links once the "CLI" has polled. */
   function device(raw: string): DeviceRequest {
-    const letters = raw.toUpperCase().replace(/[^A-Z]/g, "");
-    const code = `${letters.slice(0, 4)}-${letters.slice(4)}`;
-    if (letters.length !== 8 || letters === "BBBBBBBB")
+    const letters = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const peer = /^\d{12}$/.test(letters); // another Kild asks for its Instances page (D377)
+    const code = `${letters.slice(0, letters.length / 2)}-${letters.slice(letters.length / 2)}`;
+    if (!(peer || /^[A-Z]{8}$/.test(letters)) || letters === "BBBBBBBB")
       throw fail(404, "No sign-in with this code", `no \`kild link\` is waiting for the code ${code}: it may be mistyped or already cleaned up`, "check the code in your terminal, or run `kild link` again", "not_found");
     const now = Date.now();
     let d = devices.get(code);
@@ -258,8 +259,7 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
         tokenName: "kild CLI on LAPTOP-7",
         createdAt: iso(now - 20_000),
         expiresAt: iso(letters === "ZZZZZZZZ" ? now - MIN : now + 10 * MIN - 20_000),
-        // Another Kild asks for its Instances page (D377).
-        ...(letters === "PPPPPPPP" && { peerOrigin: "https://home.kild.example", clientName: "Kild", hostname: "Home", os: "linux", tokenName: "Instances page of https://home.kild.example", scopes: ["instance:read", "project:read"], network: "different_network" as const }),
+        ...(peer && { peerOrigin: "https://home.kild.example", peerAddress: letters.startsWith("4") ? "https://shop.kild.example" : location.origin, clientName: "Kild", hostname: "Home", os: "linux", tokenName: "Instances page of home.kild.example", scopes: ["instance:read", "project:read"], network: "different_network" as const }),
       };
       devices.set(code, d);
     }

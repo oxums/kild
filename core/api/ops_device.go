@@ -22,7 +22,7 @@ import (
 // deviceAuthOut is the RFC 8628 3.2 device authorization response.
 type deviceAuthOut struct {
 	DeviceCode              string `json:"device_code" doc:"Secret: poll POST /v1/tokens/exchange with it. Never show it."`
-	UserCode                string `json:"user_code" doc:"Show it to the person, e.g. WDJB-MJHT; the approval page shows it too."`
+	UserCode                string `json:"user_code" doc:"Show it to the person, e.g. WDJB-MJHT, or 482915-073642 with peer_origin; the approval page shows it too."`
 	VerificationURI         string `json:"verification_uri" doc:"Where to type the code: <dashboard>/cli/authorize."`
 	VerificationURIComplete string `json:"verification_uri_complete" doc:"The same page with the code filled in: open this in the browser."`
 	ExpiresIn               int    `json:"expires_in" doc:"Seconds the codes work (auth.cli.code_ttl)."`
@@ -55,7 +55,7 @@ func (s *Server) registerDevice() {
 		}})
 
 	type codePath struct {
-		Code string `path:"code" doc:"The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht)."`
+		Code string `path:"code" doc:"The user code as typed: case and dashes don't matter (WDJB-MJHT, wdjbmjht, 482915-073642)."`
 	}
 	type viewOut struct{ Body *tokens.DeviceView }
 	huma.Register(s.api, huma.Operation{OperationID: "get-device-authorization", Method: http.MethodGet, Path: "/v1/auth/device/{code}", Tags: []string{"CLI sign-in"},
@@ -166,7 +166,7 @@ func (s *Server) serveDeviceStart(w http.ResponseWriter, r *http.Request) {
 		f := r.PostForm
 		life, _ := strconv.ParseInt(f.Get("lifetime"), 10, 64)
 		in = tokens.DeviceStart{ClientID: f.Get("client_id"), ClientName: f.Get("client_name"), Hostname: f.Get("hostname"), OS: f.Get("os"),
-			Arch: f.Get("arch"), Version: f.Get("version"), Scope: f.Get("scope"), Lifetime: life, PeerOrigin: f.Get("peer_origin")}
+			Arch: f.Get("arch"), Version: f.Get("version"), Scope: f.Get("scope"), Lifetime: life, PeerOrigin: f.Get("peer_origin"), PeerAddress: f.Get("peer_address")}
 	default:
 		writeExchangeErr(w, &tokens.ExchangeError{Status: 400, Code: "invalid_request", What: "Unsupported Content-Type " + ct,
 			Why: "Device authorization takes a form (RFC 8628) or JSON.", Fix: "send Content-Type: application/x-www-form-urlencoded or application/json."})

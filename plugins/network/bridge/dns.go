@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/rand/v2"
@@ -91,12 +92,19 @@ var running = struct {
 }{byAddr: map[string]*resolver{}}
 
 // listenBoth opens UDP and TCP on one port. With port 0 (tests) the UDP side
-// may find the port taken, so a few fresh ports are tried. TCP picks first:
-// Windows hands out UDP ports in sequence, through runs of TCP-reserved ones.
+// may find the port taken, so a few others are tried, at random: Windows hands
+// out ports in sequence, and reserves runs of a hundred for one of the two.
 func listenBoth(addr string) (net.PacketConn, net.Listener, error) {
+	host, anyPort := strings.CutSuffix(addr, ":0")
 	for try := 0; ; try++ {
+		if try > 0 {
+			addr = fmt.Sprintf("%s:%d", host, 20000+rand.IntN(12000))
+		}
 		tcp, err := net.Listen("tcp", addr)
 		if err != nil {
+			if anyPort && try > 0 && try < 20 {
+				continue
+			}
 			return nil, nil, err
 		}
 		udp, err := net.ListenPacket("udp", tcp.Addr().String())
@@ -104,7 +112,7 @@ func listenBoth(addr string) (net.PacketConn, net.Listener, error) {
 			return udp, tcp, nil
 		}
 		_ = tcp.Close()
-		if !strings.HasSuffix(addr, ":0") || try == 20 {
+		if !anyPort || try == 20 {
 			return nil, nil, err
 		}
 	}

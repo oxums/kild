@@ -112,7 +112,7 @@ group("what a card says", () => {
   it("names the reason a browser may not ask", () => {
     const here = { origin: "https://home.example", secure: true };
     expect(whyBlocked(view({}, { origin: "http://10.0.0.4" }), here)).toMatchObject({ again: true });
-    expect(whyBlocked(view({ url: "http://b.example" }), here).why).toContain("certificate");
+    expect(whyBlocked(view({ url: "http://b.example" }), here).why).toContain("Settings › Networking › Publishing");
     expect(whyBlocked(view(), here).why).toContain("local network");
   });
 });

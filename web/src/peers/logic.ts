@@ -129,7 +129,7 @@ export const isStatus = (e: unknown, status: number) => (e as ApiError | undefin
 export function whyBlocked(v: PeerView, here: { origin: string; secure: boolean }): { why: string; again?: boolean } {
   if (v.access.origin && v.access.origin !== here.origin)
     return { why: `You signed in there from ${v.access.origin}, and it answers browsers only from that address. Sign in again from here.`, again: true };
-  if (here.secure && v.peer.url.startsWith("http://")) return { why: "This page is https and that instance is not, and browsers refuse to mix the two. Give it a certificate and add its https:// address." };
+  if (here.secure && v.peer.url.startsWith("http://")) return { why: "This page is https and that instance is not, and browsers refuse to mix the two. Serve that one at an https address too (there: Settings › Networking › Publishing) and add that address." };
   return { why: "This server reaches it, but your browser does not: allow access to your local network when the browser asks, or join the VPN it is in." };
 }
 

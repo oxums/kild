@@ -17,6 +17,8 @@ You need to be an admin of the instance whose page you open. Something does not 
 
 ## Add an instance
 
+Each instance you add needs an `https://` address. The port Kild answers on after the installation (`http://…:7680`) has none, so serve that dashboard [through Cloudflare Tunnel or Tailscale](/guides/serve-kild-through-a-tunnel/) first, or put a web server with a certificate in front of it. Instances in your own network can do without: see the note below.
+
 <Steps>
 
 1. Under **Settings → Instances** choose **Open**, then **Add an instance**.
@@ -40,7 +42,7 @@ kild peers rename kild.example.com Berlin    # what it is called on your page
 ```
 
 <Aside type="note" title="An instance in your own network">
-A server at home or in a VPN has a private address, and Kild does not ask those unless an admin allows it: turn on `peers.private_addresses`. Then plain `http://` works for private addresses too. Leave it off when you do not need it, because whoever may add instances could then make your server ask other machines in its network.
+A server at home or in a VPN has a private address, on Tailscale too, and Kild does not ask those unless an admin allows it: turn on `peers.private_addresses`. Then plain `http://` works for private addresses too. Leave it off when you do not need it, because whoever may add instances could then make your server ask other machines in its network.
 </Aside>
 
 ## What the page may do there
@@ -151,6 +153,8 @@ What Kild does for that:
 - No redirect is followed, answers have a limit in size and time, and your server never asks its own or a cloud's internal addresses.
 - Only the exact address you signed in from may ask from a browser, and never with your cookies.
 
+Open your own page over `https://` as well. Over plain http anybody on the way can read what it shows and take your access to the others.
+
 ## Limits
 
 - You cannot edit projects of another instance from here. A click opens them there.
@@ -179,7 +183,7 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 : Type the address where you open the other dashboard, like `https://kild.example.com`.
 
 **It needs https**
-: Over plain http, anybody on the way could read your access. Give that instance a certificate: on its server, `kild doctor --domain kild.example.com` says what is missing. For a server in your own network, turn on `peers.private_addresses` here.
+: Over plain http, anybody on the way could read your access. Serve that Kild at an `https://` address: [through Cloudflare Tunnel or Tailscale](/guides/serve-kild-through-a-tunnel/), or behind a web server of yours that has a certificate. For a server in your own network, turn on `peers.private_addresses` here instead.
 
 **It is in a private network**
 : Your server does not ask private addresses unless an admin allows it: `kild config set peers.private_addresses true`
@@ -193,8 +197,8 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 **Nothing listens there** · **No answer in time** · **It cannot be reached**
 : Kild is not running there, it has another port, or a firewall is in the way. On that server: `sudo systemctl status kild`
 
-**Its certificate is not trusted** · **It does not speak https**
-: Kild gets a certificate by itself once its domain points at it. If you use your own authority, add it to the trusted ones of this server.
+**It does not speak https** · **It has no certificate for this name** · **Its certificate is not trusted**
+: Kild's own port, 7680, speaks plain http, and the certificates Kild gets by itself are for your apps, not for its dashboard. Give the dashboard an address of its own, as under **It needs https** above. If you use your own authority, add it to the ones this server trusts.
 
 **It sends visitors elsewhere** · **Something else answers there**
 : A login page or a proxy stands in front of that Kild, for example Cloudflare Access or oauth2-proxy. Let paths that begin with `/v1/` through it. If the message names a new address and your Kild lives there, use that one.
@@ -273,7 +277,7 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 : Your server reaches the instance and your browser does not. The card names one of these:
 
   - **You signed in there from …, and it answers browsers only from that address.** Choose **Sign in again**.
-  - **This page is https and that instance is not, and browsers refuse to mix the two.** Give that instance a certificate and add its `https://` address.
+  - **This page is https and that instance is not, and browsers refuse to mix the two.** Serve that one at an `https://` address too, as under **It needs https** above, and add that address.
   - **This server reaches it, but your browser does not:** allow access to your local network when the browser asks, or join the VPN the instance is in.
 
 **This browser gets no answer from it**

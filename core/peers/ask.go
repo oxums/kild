@@ -140,7 +140,7 @@ func (s *Service) Address(raw string) (string, error) {
 		return "", fail(422, "bad_address", "This is not an address", "Type the address you open the other Kild's dashboard at, like https://kild.example.com.")
 	}
 	if u, _ := url.Parse(base); u.Scheme == "http" && !s.Loopback && !setPrivate.Get(s.cfg, config.Instance) {
-		return "", fail(422, "needs_https", "It needs https", "Over http anybody on the way could read your access to it. Give that instance a certificate (there, kild doctor --domain %s says what is missing) and use https://%s. For one in your own network an admin can turn on peers.private_addresses.", u.Hostname(), u.Host)
+		return "", fail(422, "needs_https", "It needs https", "Over http anybody on the way could read your access to it. "+httpsHow+" For one in your own network an admin can turn on peers.private_addresses instead.")
 	}
 	return base, nil
 }
@@ -255,6 +255,12 @@ func notKild(base, status string, b []byte) error {
 	return fail(502, "not_kild", "Something else answers there", "%s answered %s, but not as Kild: “%s”. Check the address. If a login page or a proxy stands in front of Kild, let /v1/ through it.", base, clean(status, 40), said)
 }
 
+// httpsHow: a domain that points at the server gets a certificate for the app that has it. The dashboard's port speaks plain http.
+const httpsHow = "Serve that Kild at an https address: through Cloudflare Tunnel or Tailscale (there: Settings › Networking › Publishing, or kild publish kild), or behind a web server of yours that has a certificate."
+
+// reNoCert is what a server says that has no certificate for the name it is asked for: Caddy the first, Cloudflare the last.
+var reNoCert = regexp.MustCompile(`remote error: tls: (internal error|unrecognized name|handshake failure)`)
+
 // unreachable says in words why no answer came.
 func (s *Service) unreachable(ctx context.Context, base string, err error) error {
 	u, _ := url.Parse(base)
@@ -270,13 +276,15 @@ func (s *Service) unreachable(ctx context.Context, base string, err error) error
 	case errors.As(err, &ae) && ae.private:
 		return fail(422, "private_address", "It is in a private network", "%s is a private address, and this server does not ask those unless an admin allows it: turn on peers.private_addresses in Settings, or run: kild config set peers.private_addresses true", host)
 	case errors.As(err, &ae) && ae.plain:
-		return fail(422, "needs_https", "It needs https", "%s is on the internet, and over http anybody on the way could read your access to it. Use its https:// address.", host)
+		return fail(422, "needs_https", "It needs https", "%s is on the internet, and over http anybody on the way could read your access to it. "+httpsHow, host)
 	case errors.As(err, &ae):
 		return fail(422, "address_refused", "This server does not ask that address", "%s leads to this machine itself or to a reserved address (loopback, link-local, a cloud's metadata service). Use the address other machines reach that Kild at.", host)
 	case errors.As(err, &ce):
-		return fail(502, "bad_certificate", "Its certificate is not trusted", "%s: %s. Give that instance a certificate from a public authority (Kild gets one by itself once its domain points at it), or add your own authority to this server's trusted ones.", host, clean(ce.Err.Error(), 200))
-	case errors.As(err, &rh):
-		return fail(502, "not_tls", "It does not speak https", "%s answers on this port without encryption. Check the port, or give that instance a certificate.", host)
+		return fail(502, "bad_certificate", "Its certificate is not trusted", "%s: %s. "+httpsHow+" If you use your own authority, add it to the ones this server trusts.", host, clean(ce.Err.Error(), 200))
+	case errors.As(err, &rh) || errors.Is(err, http.ErrSchemeMismatch):
+		return fail(502, "not_tls", "It does not speak https", "%s answers on this port without encryption, as Kild's own port does. "+httpsHow, host)
+	case reNoCert.MatchString(err.Error()):
+		return fail(502, "no_certificate", "It has no certificate for this name", "%s answers, but has no certificate for this name (%s). Those that Kild gets by itself are for your apps, not for its dashboard. "+httpsHow, host, reNoCert.FindString(err.Error()))
 	case errors.As(err, &dns) && dns.IsNotFound:
 		return fail(502, "no_such_name", "There is no such name", "DNS knows no %s. Check the spelling, and that its domain still points at it.", host)
 	case errors.As(err, &ne) && ne.Timeout():

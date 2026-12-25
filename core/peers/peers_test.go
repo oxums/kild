@@ -3,7 +3,9 @@ package peers
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -200,7 +202,7 @@ func TestPeerAddressGuard(t *testing.T) {
 	_, err = w.Look(t.Context(), "https://10.255.255.1")
 	wantCode(t, err, "private_address", "kild config set peers.private_addresses true")
 	_, err = w.Look(t.Context(), "http://kild.example.com:8080")
-	wantCode(t, err, "needs_https", "kild doctor --domain kild.example.com says", "use https://kild.example.com:8080.")
+	wantCode(t, err, "needs_https", "kild publish kild", "peers.private_addresses")
 	for _, bad := range []string{"", "ftp://a.example", "https://user:pass@a.example", "https://", "ht tp://x"} {
 		_, err = w.Look(t.Context(), bad)
 		wantCode(t, err, "bad_address", "https://kild.example.com")
@@ -210,6 +212,22 @@ func TestPeerAddressGuard(t *testing.T) {
 		if got, err := w.Address(raw); err != nil || got != want { // as the browser there writes its own address: Asked compares it
 			t.Errorf("an address copied from the browser: %q %v", got, err)
 		}
+	}
+}
+
+// TestPeerWithoutHTTPS: a dashboard has no https address until somebody gives it one, so whichever way
+// people miss that, the message says how.
+func TestPeerWithoutHTTPS(t *testing.T) {
+	w, port := newWorld(t), newOther(t)
+	proxy := httptest.NewTLSServer(http.NotFoundHandler())
+	t.Cleanup(proxy.Close)
+	router := httptest.NewUnstartedServer(http.NotFoundHandler()) // Kild's own, asked for a name that no app has
+	router.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) { return nil, errors.New("no certificate for it") }}
+	router.StartTLS()
+	t.Cleanup(router.Close)
+	for code, address := range map[string]string{"not_tls": strings.Replace(port.URL, "http:", "https:", 1), "bad_certificate": proxy.URL, "no_certificate": router.URL} {
+		_, err := w.Look(t.Context(), address)
+		wantCode(t, err, code, "kild publish kild")
 	}
 }
 

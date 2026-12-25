@@ -107,6 +107,11 @@ func updateProblem(err error) error {
 	return problem(status, string(e.Code), e.What, detail)
 }
 
+// offered: another Kild may install what its page showed, and nothing of its own choosing.
+func offered(version string, latest *update.Release) bool {
+	return latest != nil && strings.TrimPrefix(version, "v") == strings.TrimPrefix(latest.Version, "v")
+}
+
 func (s *Server) registerUpdate() {
 	tags := []string{"Updates"}
 	type statusOut struct{ Body update.Status }
@@ -175,7 +180,7 @@ func (s *Server) registerUpdate() {
 					"Installing an update restarts the server (the dashboard is down for a few seconds; workloads keep running). Repeat the request with \"confirm\": true.")
 			}
 			if v := in.Body.Version; v != "" && ofPeer(p) {
-				if l := s.updates.Status(ctx).Latest; l == nil || strings.TrimPrefix(v, "v") != strings.TrimPrefix(l.Version, "v") {
+				if !offered(v, s.updates.Status(ctx).Latest) {
 					return nil, problem(http.StatusConflict, "not_offered", "This is not the version that is offered",
 						"Another Kild's Instances page installs only the newest release this instance found itself (GET /v1/admin/update). Check for updates first, or install another version on the server: sudo kild update --version "+v)
 				}

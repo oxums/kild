@@ -1,6 +1,9 @@
 package source
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"runtime"
+)
 
 // Config is the instance config, by the keys of settings.
 type Config map[string]any
@@ -30,6 +33,18 @@ func memory(preset, label, does string) setting {
 		desc: "Memory in MB the " + label + " compiler may use. " + does}
 }
 
+// rustImages are what Rust functions are built and run in. On riscv64 it is not Alpine: Rust 1.97 has no such build, and
+// what a newer one compiles needs libgcc, which alpine does not have (that target links musl dynamically:
+// https://doc.rust-lang.org/rustc/platform-support/riscv64gc-unknown-linux-musl.html).
+func rustImages(arch string) (build, run string) {
+	if arch == "riscv64" {
+		return "rust:1.97-slim-trixie", "gcr.io/distroless/cc-debian13"
+	}
+	return "rust:1.97-alpine", "alpine:3.24"
+}
+
+var rustImage, rustRuntimeImage = rustImages(runtime.GOARCH)
+
 var settings = []setting{
 	image("nodeImage", "node:24-alpine", "Node image", "Base image of Node functions. Node 24 runs .ts files directly (type stripping).", "Node"),
 	start("node", "Node", 300),
@@ -41,8 +56,8 @@ var settings = []setting{
 	image("goRuntimeImage", "alpine:3.24", "Go runtime image", "What a compiled Go function runs in.", "Go"),
 	memory("go", "Go", "Go keeps to it as far as it can and compiles one package at a time for each 512 MB."),
 	start("go", "Go", 300),
-	image("rustImage", "rust:1.97-alpine", "Rust build image", "Compiles Rust functions. Its C library must be the runtime image's (musl for Alpine).", "Rust"),
-	image("rustRuntimeImage", "alpine:3.24", "Rust runtime image", "What a compiled Rust function runs in.", "Rust"),
+	image("rustImage", rustImage, "Rust build image", "Compiles Rust functions. Its C library must be the runtime image's (musl for Alpine).", "Rust"),
+	image("rustRuntimeImage", rustRuntimeImage, "Rust runtime image", "What a compiled Rust function runs in.", "Rust"),
 	memory("rust", "Rust", "One crate is compiled at a time for each 1024 MB."),
 	start("rust", "Rust", 300),
 	image("phpImage", "php:8.5-apache", "PHP image", "Runs PHP functions: an official php image with Apache. Use your own, built on it, to add PHP extensions.", "PHP"),

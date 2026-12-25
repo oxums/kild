@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"unicode/utf8"
@@ -45,8 +46,20 @@ var safePath = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 
 type planner struct{ cfg *sdk.Config[Config] }
 
+// offered are the languages to choose from on arch. The images of Node.js, Bun, Java and .NET have no riscv64 build:
+// there such a language is offered once the settings name an image of one's own for it.
+func (p planner) offered(arch string) []string {
+	if arch != "riscv64" {
+		return Presets
+	}
+	return slices.DeleteFunc(slices.Clone(Presets), func(name string) bool {
+		image := name + "Image"
+		return slices.Contains([]string{"node", "bun", "java", "dotnet"}, name) && p.cfg.Get().str(image) == Config{}.str(image)
+	})
+}
+
 func (p planner) Capabilities() *functionv1.Capabilities {
-	c := &functionv1.Capabilities{Presets: Presets, Concurrency: "instance: one server per function", Isolation: "container (the bound container backend)"}
+	c := &functionv1.Capabilities{Presets: p.offered(runtime.GOARCH), Concurrency: "instance: one server per function", Isolation: "container (the bound container backend)"}
 	for _, l := range presets {
 		c.Runtimes = append(c.Runtimes, l.runtime)
 		for _, lang := range l.languages {

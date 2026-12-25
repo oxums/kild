@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 // sample is a small valid function in preset, with extra files (path, content...).
@@ -239,12 +240,15 @@ func TestBuildOutOfMemory(t *testing.T) {
 
 // TestPresetArchitectures: every image is a pinned tag that exists for amd64 and arm64 (edge case 7).
 func TestPresetArchitectures(t *testing.T) {
+	if build, run := rustImages("riscv64"); strings.Contains(build+run, "alpine") {
+		t.Errorf("Rust on riscv64 is built in %s and runs in %s: what it compiles on Alpine there does not start", build, run)
+	}
 	for _, s := range settings {
 		if !strings.HasSuffix(s.key, "Image") {
 			continue
 		}
 		ref := s.def.(string)
-		if _, tag, ok := strings.Cut(ref, ":"); !ok || !regexp.MustCompile(`^\d`).MatchString(tag) {
+		if !regexp.MustCompile(`(:|-debian)\d`).MatchString(ref) {
 			t.Errorf("%s: %s names no version", s.key, ref)
 		}
 		if !docker {
@@ -272,6 +276,24 @@ func TestPresetArchitectures(t *testing.T) {
 				t.Errorf("%s has no linux/%s", ref, arch)
 			}
 		}
+	}
+}
+
+// TestOfferedLanguages: on riscv64 a language without an image is offered only with an image of one's own.
+func TestOfferedLanguages(t *testing.T) {
+	cfg := &sdk.Config[Config]{}
+	p := planner{cfg}
+	if got := p.offered("amd64"); !slices.Equal(got, Presets) {
+		t.Errorf("amd64: %v", got)
+	}
+	if got := strings.Join(p.offered("riscv64"), " "); got != "python go rust php ruby" {
+		t.Errorf("riscv64: %s", got)
+	}
+	if _, err := cfg.Set([]byte(`{"nodeImage":"ghcr.io/acme/node-riscv64:24"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := p.offered("riscv64"); got[0] != "node" || len(got) != 6 {
+		t.Errorf("with an image for Node.js: %v", got)
 	}
 }
 

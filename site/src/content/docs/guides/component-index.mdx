@@ -47,6 +47,8 @@ You need to be an admin of the Kild server. Something does not work? Copy a few 
 The publisher declares what a component does outside its own folder and signs that list. Kild shows it, and holds back an update that asks for more. It does **not** enforce it: a component runs with the rights of the Kild server. Only install from publishers you trust.
 
 Components marked **Sandboxed** are the exception. They are WebAssembly: they see no files, start no programs and reach only the hosts on their list. They still see what Kild sends them, including the credentials you enter. When an update of a sandboxed component is a normal program, Kild marks that as new and waits for you, even if its list of permissions did not change.
+
+An amber **Sandboxed** means that this server also runs such components where its kernel lacks one of the walls around them (`component.wasm.sandbox` is `best-effort`). The server's log says which. `kild config set component.wasm.sandbox strict` refuses to start them there instead.
 </Aside>
 
 | Badge | Meaning |

@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1252,6 +1253,27 @@ func TestBackupHelper(t *testing.T) {
 	b := &containerv1.WorkloadSpec{WorkloadId: "kbk-2", Image: &containerv1.Image{Ref: "alpine:3"}, Labels: map[string]string{"kild.backup": "rst_1", "kild.beside": "vol_1"}}
 	if ns, _, _ := splitHandle(w.apply(b).Handle); ns != nsName {
 		t.Errorf("the one beside it is in %s", ns)
+	}
+}
+
+// A deployment may make a namespace while Kild compares all of them with the cluster, by a list that is older.
+func TestNamespaceMadeMeanwhile(t *testing.T) {
+	w := newWorld(t, "")
+	h := w.apply(goodSpec()).Handle
+	var made atomic.Bool
+	react(&w.cs.Fake, "list", "namespaces", func(ktest.Action) (bool, runtime.Object, error) {
+		if made.Load() {
+			w.b.l.follow(nsName) // as the deployment does it
+		}
+		return true, &corev1.NamespaceList{}, nil
+	})
+	for _, since := range []bool{true, false} {
+		made.Store(since)
+		time.Sleep(20 * time.Millisecond) // more than a step of the clock on Windows
+		w.b.l.resync(t.Context())
+		if _, _, err := w.b.l.job(h); (err == nil) != since {
+			t.Errorf("made since the list: %v, found: %v", since, err)
+		}
 	}
 }
 

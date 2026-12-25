@@ -60,6 +60,7 @@ type watched struct {
 	jobs   batchlist.JobNamespaceLister
 	pods   corelist.PodNamespaceLister
 	synced func() bool
+	wanted time.Time // when somebody last asked for it
 	stop   context.CancelFunc
 }
 
@@ -146,7 +147,9 @@ func (l *live) discover(ctx context.Context) error {
 func (l *live) follow(ns string) *watched {
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	now := time.Now()
 	if w := l.watch[ns]; w != nil {
+		w.wanted = now
 		return w
 	}
 	ctx, cancel := context.WithCancel(l.ctx)
@@ -171,17 +174,21 @@ func (l *live) follow(ns string) *watched {
 	quiet := func(context.Context, *cache.Reflector, error) {}
 	_ = jobs.Informer().SetWatchErrorHandlerWithContext(quiet)
 	_ = pods.Informer().SetWatchErrorHandlerWithContext(quiet)
-	w := &watched{jobs: jobs.Lister().Jobs(ns), pods: pods.Lister().Pods(ns), stop: cancel,
+	w := &watched{jobs: jobs.Lister().Jobs(ns), pods: pods.Lister().Pods(ns), wanted: now, stop: cancel,
 		synced: func() bool { return jobs.Informer().HasSynced() && pods.Informer().HasSynced() }}
 	f.Start(ctx.Done())
 	l.watch[ns] = w
 	return w
 }
 
-func (l *live) unfollow(ns string) {
+// unfollow ends the watch of a namespace, but not one that somebody asked for since a time (zero: whatever).
+func (l *live) unfollow(ns string, since time.Time) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if w := l.watch[ns]; w != nil {
+		if !since.IsZero() && !w.wanted.Before(since) {
+			return
+		}
 		w.stop()
 		delete(l.watch, ns)
 	}
@@ -555,6 +562,7 @@ func only(o metav1.Object) metav1.DeleteOptions {
 
 // resync puts back what disappeared, looks for drift, and removes namespaces nobody needs.
 func (l *live) resync(ctx context.Context) {
+	asked := time.Now() // what a deployment makes from here on may be missing in the list, and must stay
 	list, err := l.spaces(ctx, map[string]string{labelInstance: l.id})
 	if err != nil {
 		if !done(ctx) {
@@ -567,7 +575,7 @@ func (l *live) resync(ctx context.Context) {
 		ns := &list[i]
 		there[ns.Name] = true
 		if ns.DeletionTimestamp != nil {
-			l.unfollow(ns.Name)
+			l.unfollow(ns.Name, asked)
 			l.unbind(ns.Name)
 			continue
 		}
@@ -597,20 +605,25 @@ func (l *live) resync(ctx context.Context) {
 			l.log.Warn("the namespace " + ns.Name + ": " + msg)
 		}
 	}
+	followed := func() []string {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return keys(l.watch)
+	}
+	for _, ns := range followed() {
+		if !there[ns] { // deleted outside Kild: its workloads are gone, and the watches say so before they end
+			l.unfollow(ns, asked)
+			l.unbind(ns)
+		}
+	}
+	for _, ns := range followed() {
+		there[ns] = true
+	}
 	l.cluster.mu.Lock()
 	for _, m := range []map[string]string{l.failed, l.drift} { // both end with the namespace's name
 		maps.DeleteFunc(m, func(what, _ string) bool { return !there[what[strings.LastIndexByte(what, ' ')+1:]] })
 	}
 	l.cluster.mu.Unlock()
-	l.mu.Lock()
-	followed := keys(l.watch)
-	l.mu.Unlock()
-	for _, ns := range followed {
-		if !there[ns] { // deleted outside Kild: its workloads are gone, and the watches say so before they end
-			l.unfollow(ns)
-			l.unbind(ns)
-		}
-	}
 }
 
 // sweep deletes a namespace that has been empty for the grace period. Empty is
@@ -645,7 +658,7 @@ func (l *live) sweep(ctx context.Context, ns *corev1.Namespace) (removed bool, e
 		return false, l.fail("remove the empty namespace "+ns.Name, err)
 	}
 	l.log.Info("removed the namespace " + ns.Name + ": nothing was in it")
-	l.unfollow(ns.Name)
+	l.unfollow(ns.Name, time.Time{})
 	l.unbind(ns.Name)
 	return true, nil
 }

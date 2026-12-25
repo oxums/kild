@@ -48,6 +48,10 @@ describe("backendRows", () => {
     expect(backendRows({ default: {}, options: [{ ...vm, usable: false, reason: why }] }, "")[1]).toMatchObject({ disabled: true, description: "Cannot start VMs on this machine: this machine is a virtual one. Proxmox: CPU type host." });
   });
 
+  it("says what a cluster is", () => {
+    expect(backendRows({ default: {}, options: [opt("k8s", "c/kubernetes")] }, "")[1]!.description).toMatch(/cluster you already have/);
+  });
+
   it("keeps a binding to a deleted instance visible", () => {
     const rows = backendRows(choices, "gone");
     expect(rows.at(-1)).toMatchObject({ value: "gone", disabled: true });

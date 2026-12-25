@@ -173,6 +173,7 @@ export function seed(now = Date.now()): MockState {
         id: "res_bot", environmentId: "env_sq", kind: "service", name: "Bot", icon: { kind: "emoji", value: "🤖" },
         source: { repo: "github.com/example/side-quest-bot", branch: "main" }, internalHost: "bot.internal", position: { x: 0, y: 0 },
         status: { state: "active", deploymentId: "dep_bot_1", since: iso(2 * day) },
+        bindings: { backend: "cmp_k8s" },
       }),
       // A cron job (P2 runtime): runs every 2 minutes, so the Cron runs tab fills while you watch.
       svc({
@@ -312,6 +313,8 @@ export function seed(now = Date.now()): MockState {
     }),
     // A second container backend, kept disabled: disabling Docker offers it as the new default.
     comp({ id: "cmp_podman", kind: "c", component: "c/container", version: "0.1.0", name: "Podman", isDefault: false, enabled: false, state: "stopped", config: { socket: "unix:///run/podman/podman.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema }),
+    // A cluster that was there before (D365): the bot runs on it.
+    comp({ id: "cmp_k8s", kind: "c", component: "c/kubernetes", version: "0.1.0", name: "Kubernetes", isDefault: false, state: "serving", config: { namespacePrefix: "kild-", onDrift: "report", podSecurity: "restricted" }, configSchema: kubernetesSchema }),
   ];
 
   const grace: User = { id: "usr_grace", email: "grace@example.com", name: "Grace Hopper", role: "admin" };
@@ -391,6 +394,18 @@ export const schemaOf = (kind: Resource["kind"]): JsonSchema =>
   kind === "database" ? databaseSchema : kind === "volume" ? volumeSchema : kind === "static" ? staticSchema : serviceSchema;
 const volumeSchema: JsonSchema = mirrored.volume as JsonSchema;
 const staticSchema: JsonSchema = mirrored.static as unknown as JsonSchema;
+
+const kubernetesSchema: JsonSchema = {
+  type: "object",
+  title: "Kubernetes",
+  "x-test": true,
+  properties: {
+    kubeconfig: { type: "string", title: "Kubeconfig", "x-secret": true, description: "Paste the output of kubectl config view --raw --minify --flatten. Encrypted, and never shown again.", "x-ui": { widget: "textarea", group: "Cluster", order: 1 } },
+    namespacePrefix: { type: "string", title: "Namespace prefix", default: "kild-", description: "Every environment gets a namespace of its own, named with this and its id.", "x-ui": { group: "Cluster", order: 3 } },
+    onDrift: { type: "string", title: "Changes by others", enum: ["report", "overwrite"], default: "report", description: "report: leave it, and say what differs in Test connection and in the log. overwrite: put Kild's value back.", "x-ui": { group: "Changes", order: 20 } },
+    podSecurity: { type: "string", title: "Pod security", enum: ["restricted", "baseline"], default: "restricted", "x-ui": { group: "Security", order: 31 } },
+  },
+};
 
 const dockerSchema: JsonSchema = {
   type: "object",

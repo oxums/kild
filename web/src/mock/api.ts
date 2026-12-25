@@ -17,7 +17,7 @@ import { mockReport, mockRequirementItems } from "@/components/requirements-mock
 import { mockIndexCatalog } from "@/components/index/mock";
 import { applyShared, checkFiles, contentOf, mountsOf, setMounts, sharedOf, type MockMount } from "./files";
 import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
-import { checkMockBindings, mockBackends } from "./backends";
+import { checkMockBindings, k8sChecks, mockBackends } from "./backends";
 import { mergeBindings } from "@/panel/backend-logic";
 
 const gibs = (n: number) => `${+(n / 2 ** 30).toFixed(2)} GiB`;
@@ -698,11 +698,12 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
           if (bad) return { ok: false, message: `Connection refused: dial ${String(bad[1])}: no such file or directory` };
           const ok: Record<string, string> = {
             "c/container": "Connected to Docker Engine 27.3.1 (API 1.47), 12 containers running.",
+            "c/kubernetes": "Kubernetes v1.37.0 with 3 nodes",
             "b/buildkit": "Connected to buildkitd v0.17.2, 4 workers, 18.2 GB cache.",
             "ingress/caddy": "Caddy v2.9.1 admin API reachable. ACME account ok.",
             "src/github": "Authenticated as the GitHub App “kild-example”, installed on 3 repositories.",
           };
-          return { ok: true, message: ok[c.component] ?? "Connection ok." };
+          return { ok: true, message: ok[c.component] ?? "Connection ok.", ...(c.component === "c/kubernetes" ? { steps: k8sChecks } : {}) };
         },
         { auth: true, extra: 500 + Math.random() * 700 },
       ),

@@ -22,6 +22,7 @@ const BLURBS: Record<string, string> = {
   "c/gvisor": "gVisor sandbox: a user-space kernel in between, no KVM needed. Slower syscalls and disk I/O.",
   "c/microvm": "A virtual machine with its own kernel. Strongest isolation; needs KVM, some more memory and about a second to start.",
   "c/docker": "Your Docker or Podman daemon, with its own networks and named volumes.",
+  "c/kubernetes": "A Kubernetes cluster you already have, with its own network and storage classes. Survives a machine going down.",
   "c/fake": "Pretend workloads in memory, for development.",
 };
 

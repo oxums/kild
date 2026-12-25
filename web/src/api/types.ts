@@ -332,6 +332,8 @@ export interface BackendChoices {
   default: { id?: ID; name?: string; from?: "environment" | "setting" | "default" | "only" };
   /** The instance its serving deployment runs on. */
   serving?: ID;
+  /** It runs in a Kubernetes cluster: the command that opens a shell in it with your own kubeconfig. */
+  kubectl?: string;
   options: BackendOption[];
 }
 

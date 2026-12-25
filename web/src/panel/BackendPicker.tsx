@@ -10,7 +10,7 @@
 // current value; the line under it is one reserved row (truncated, the full
 // text in its title and tooltip), swapped with a spring.
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Box, Container, Cpu, FlaskConical, Layers, ShieldCheck, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Box, Container, Cpu, FlaskConical, Layers, ShieldCheck, ShipWheel, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { backendsQuery } from "@/api/queries";
 import { cn } from "@/lib/cn";
@@ -20,9 +20,10 @@ import { Select } from "@/ui/select";
 import type { BackendChoices } from "@/api/types";
 import { confirm } from "@/ui/confirm";
 import { backendRows, backendStatus, DEFAULT, effective } from "./backend-logic";
+import { CopyButton } from "./CopyButton";
 import { errorText } from "./ops";
 
-const ICONS: Record<string, LucideIcon> = { "c/container": Box, "c/gvisor": ShieldCheck, "c/microvm": Cpu, "c/docker": Container, "c/fake": FlaskConical };
+const ICONS: Record<string, LucideIcon> = { "c/container": Box, "c/gvisor": ShieldCheck, "c/microvm": Cpu, "c/docker": Container, "c/kubernetes": ShipWheel, "c/fake": FlaskConical };
 export const backendIcon = (component?: string): LucideIcon => (component && ICONS[component]) || Box;
 
 /** Switching to a backend with consequences (its warnings: volume data that stays behind) asks first. */
@@ -62,21 +63,24 @@ export function BackendPicker({ resourceId, value, saved, onChange }: { resource
           };
         })}
       />
-      <div className="relative h-4 overflow-hidden text-2xs leading-4" aria-live="polite">
-        <AnimatePresence initial={false} mode="popLayout">
-          <motion.span
-            key={status.text}
-            initial={{ opacity: 0, y: reduce ? 0 : 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: reduce ? 0 : -6, transition: { duration: 0.1 } }}
-            transition={spring}
-            title={status.text}
-            className={cn("absolute inset-0 flex items-center gap-1 truncate", tone)}
-          >
-            {status.tone !== "muted" && <AlertTriangle size={11} className="shrink-0" aria-hidden />}
-            <span className="truncate">{status.text}</span>
-          </motion.span>
-        </AnimatePresence>
+      <div className="flex items-center gap-1">
+        <div className="relative h-4 min-w-0 flex-1 overflow-hidden text-2xs leading-4" aria-live="polite">
+          <AnimatePresence initial={false} mode="popLayout">
+            <motion.span
+              key={status.text}
+              initial={{ opacity: 0, y: reduce ? 0 : 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: reduce ? 0 : -6, transition: { duration: 0.1 } }}
+              transition={spring}
+              title={status.text}
+              className={cn("absolute inset-0 flex items-center gap-1 truncate", tone)}
+            >
+              {status.tone !== "muted" && <AlertTriangle size={11} className="shrink-0" aria-hidden />}
+              <span className="truncate">{status.text}</span>
+            </motion.span>
+          </AnimatePresence>
+        </div>
+        {q.data?.kubectl && <CopyButton text={q.data.kubectl} what="the command that opens a shell in it" label="Open in kubectl" className="-my-1" />}
       </div>
     </div>
   );

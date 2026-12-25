@@ -32,7 +32,8 @@ export async function copyText(text: string | (() => Promise<string>), what: str
   }
 }
 
-export function CopyButton({ text, what, className }: { text: string | (() => Promise<string>); what: string; className?: string }) {
+/** label: words beside the icon, for a copy that its place alone does not explain. */
+export function CopyButton({ text, what, label, className }: { text: string | (() => Promise<string>); what: string; label?: string; className?: string }) {
   const [copied, setCopied] = useState(0); // a counter, so a second click restarts the timer
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -52,14 +53,16 @@ export function CopyButton({ text, what, className }: { text: string | (() => Pr
     <Tip content={copied ? "Copied" : `Copy ${what}`}>
       <button
         type="button"
-        aria-label={`Copy ${what}`}
+        aria-label={label ? `${label}: copy ${what}` : `Copy ${what}`}
         onClick={() => void onClick()}
         className={cn(
-          "k-ring relative grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 ease-out hover:bg-tint/[0.06] hover:text-fg active:scale-[0.9]",
+          "k-ring relative grid h-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 ease-out hover:bg-tint/[0.06] hover:text-fg active:scale-[0.9]",
+          label ? "grid-flow-col gap-1 px-1.5 text-2xs" : "w-6",
           copied && "text-live hover:text-live",
           className,
         )}
       >
+        {label}
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
             key={copied ? "check" : "copy"}

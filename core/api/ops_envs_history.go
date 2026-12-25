@@ -55,7 +55,7 @@ type RestorePlan struct {
 	Revision int64               `json:"revision"`
 	Diff     domain.DocumentDiff `json:"diff" doc:"From your draft (or the head) to the revision, values masked."`
 	Removes  []string            `json:"removes" doc:"Resources restoring removes (their data is deleted on deploy)."`
-	Empty    []string            `json:"empty" doc:"Databases and volumes restoring brings back: they come back as configuration only, without their old data (data time travel is P4b)."`
+	Empty    []string            `json:"empty" doc:"Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data (data time travel is P4b)."`
 }
 
 func (s *Server) registerEnvsHistory() {
@@ -297,6 +297,16 @@ func (s *Server) restorePlan(ctx context.Context, ops store.Ops, userID string, 
 	diff := domain.Diff(target, old.Document)
 	plan := &RestorePlan{Revision: number, Diff: envs.RedactDiff(diff), Removes: []string{}, Empty: []string{}}
 	for _, r := range diff.Resources {
+		if r.Change == domain.ResourceAdded && r.Kind == domain.KindVM {
+			lost, err := s.deploy.VMLost(ctx, ops, e.ID, r.ID)
+			if err != nil {
+				return nil, nil, err
+			}
+			if lost {
+				plan.Empty = append(plan.Empty, r.Name)
+			}
+			continue
+		}
 		switch {
 		case r.Change == domain.ResourceRemoved:
 			plan.Removes = append(plan.Removes, r.Name)

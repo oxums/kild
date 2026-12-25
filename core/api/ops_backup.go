@@ -673,6 +673,7 @@ func (s *Server) registerBackups() {
 		Summary: "Swap the restored data in",
 		Description: "Stages a changeset that adds the restored volume and points the resource at it. confirm must be the target resource's name. " +
 			"Review and deploy the changeset to go live; the old volume stays (detached) until you delete it. " +
+			"A virtual machine is never written over: the changeset adds the restored one as a second machine beside it. " +
 			"A high-availability group has no changeset: it restarts from the restored data at once, so this asks for what a deploy asks for (deploy rights, approval, open windows)."},
 		func(ctx context.Context, in *confirmIn) (*swapOut, error) {
 			r, err := getRestore(ctx, authz.Edit, in.ID)
@@ -792,6 +793,8 @@ func (s *Server) serveBackupLog(w http.ResponseWriter, r *http.Request, svc *bac
 
 func plainExt(b *store.Backup) string {
 	switch {
+	case b.Method == backup.MethodMachine:
+		return ".tar.zst"
 	case b.Method != "dump":
 		return ".tar"
 	case b.Engine == "redis":

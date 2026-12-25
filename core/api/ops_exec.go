@@ -73,7 +73,7 @@ func (s *Server) registerResourceExec() {
 				return nil, s.fail(err)
 			}
 			if res.Kind == domain.KindVolume || res.Kind == domain.KindBucket || res.Kind == domain.KindQueue || res.Kind == domain.KindKV {
-				return nil, problem(http.StatusBadRequest, "invalid", "Nothing runs in a "+string(res.Kind), "Only services and databases run a container to run commands in. Browse a volume's files instead.")
+				return nil, problem(http.StatusBadRequest, "invalid", "Nothing runs in a "+string(res.Kind), "Only services, databases and virtual machines have something to run commands in. Browse a volume's files instead.")
 			}
 			chain := accessChain(e, pr)
 			if !terminal.SetEnabled.Get(s.cfg, chain) {

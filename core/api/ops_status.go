@@ -782,7 +782,7 @@ func (s *Server) statusCatalog(ctx context.Context) (*statusChoices, error) {
 		isProd := statuspage.IsProduction(e.Name, e.Protected, prod)
 		ce := statusChoiceEnv{ID: e.ID, Name: e.Name, ProjectID: e.ProjectID, ProjectName: names[e.ProjectID], Production: isProd, Shown: sel.EnvShown(e.ID, isProd), Services: []statusChoiceService{}}
 		for id, r := range head.Document.Resources {
-			if r == nil || r.Kind != domain.KindService && r.Kind != domain.KindDatabase {
+			if r == nil || r.Kind != domain.KindService && r.Kind != domain.KindDatabase && r.Kind != domain.KindVM {
 				continue
 			}
 			ce.Services = append(ce.Services, statusChoiceService{ID: id, Key: statuspage.Key("service", statuspage.ServiceKey(e.ID, id)), Name: r.Name, Kind: string(r.Kind), Shown: sel.ServiceShown(e.ID, id, newOn), Chosen: sel.Chosen(e.ID, id)})

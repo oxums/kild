@@ -13,7 +13,7 @@ import (
 const mockSchemas = "../../web/src/mock/schemas.gen.json"
 
 func TestMockSchemaMirror(t *testing.T) {
-	want := map[string]json.RawMessage{"service": serviceSchema, "database": databaseSchema, "volume": volumeSchema, "static": staticSchema, "kv": kvSchema}
+	want := map[string]json.RawMessage{"service": serviceSchema, "database": databaseSchema, "volume": volumeSchema, "static": staticSchema, "kv": kvSchema, "vm": vmSchema}
 	if os.Getenv("KILD_UPDATE_MOCK") == "1" {
 		b, err := json.MarshalIndent(want, "", "  ")
 		if err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -29,6 +30,9 @@ import (
 // to store the answer), so they survive a restart. Anonymous POSTs are not
 // covered: the only anonymous POSTs (sign-in, setup) are skipped anyway, and
 // unauthenticated callers must not be able to fill the table.
+//
+// Answers are encrypted at rest: keys, invites and signing secrets are shown
+// once and kept nowhere else in clear.
 //
 // The body is compared by its first api.request.max_body bytes and its length:
 // uploads with a limit of their own are larger, and none is kept in memory whole.
@@ -114,12 +118,21 @@ func (m *idempotency) middleware(next http.Handler) http.Handler {
 				"The first request with this Idempotency-Key has not finished. Retry shortly.")
 			return
 		default:
+			answer := e.Body
+			if secrets.IsSealed(string(answer)) { // those kept by an older version are not
+				if answer, err = m.st.Sealer().Open(r.Context(), m.st, idemAD(claim), string(answer)); err != nil {
+					m.log.Error("idempotency replay", "err", err)
+					writeProblem(w, http.StatusServiceUnavailable, "unavailable", "The first answer cannot be read",
+						"This request was made already, and the answer Kild kept for its repeat cannot be decrypted, as after a change of the master key. Look at what is there before you send it again with a new Idempotency-Key.")
+					return
+				}
+			}
 			for h, v := range e.Header {
 				w.Header()[h] = v
 			}
 			w.Header().Set("Idempotent-Replayed", "true")
 			w.WriteHeader(e.Status)
-			_, _ = w.Write(e.Body)
+			_, _ = w.Write(answer)
 			return
 		}
 
@@ -129,9 +142,13 @@ func (m *idempotency) middleware(next http.Handler) http.Handler {
 			panicked := recover()
 			var err error
 			if panicked == nil && rec.status < 500 && !rec.overflow {
-				claim.Done, claim.Status, claim.Header, claim.Body = true, rec.status, w.Header().Clone(), rec.buf.Bytes()
+				claim.Done, claim.Status, claim.Header = true, rec.status, w.Header().Clone()
 				claim.ExpiresAt = time.Now().Add(setIdemTTL.Get(m.cfg, config.Instance))
-				err = m.st.FinishIdempotencyKey(ctx, claim)
+				var sealed string // many answers show a secret, once
+				if sealed, err = m.st.Sealer().Seal(ctx, m.st, secrets.Instance, idemAD(claim), rec.buf.Bytes()); err == nil {
+					claim.Body = []byte(sealed)
+					err = m.st.FinishIdempotencyKey(ctx, claim)
+				}
 			} else {
 				err = m.st.ReleaseIdempotencyKey(ctx, claim)
 			}
@@ -145,6 +162,9 @@ func (m *idempotency) middleware(next http.Handler) http.Handler {
 		next.ServeHTTP(rec, r)
 	})
 }
+
+// idemAD ties a stored answer to its key.
+func idemAD(k *store.IdempotencyKey) string { return "idempotency:" + k.Owner + ":" + k.Key }
 
 // idemMethod: every POST, and the writes of one resource by its key (D376). Creating with
 // If-None-Match is a PUT whose repeat would answer that the resource is already there.

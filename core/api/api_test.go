@@ -651,6 +651,15 @@ func TestIdempotencyKey(t *testing.T) {
 	}
 	owner.fails(422, "idempotency_key_reused", "POST", "/v1/projects", map[string]any{"name": "other"}, "Idempotency-Key: k-1")
 	owner.fails(409, "name_taken", "POST", "/v1/projects", map[string]any{"name": "ONCE"})
+
+	// What is kept for the repeat is encrypted: many answers show a secret, once.
+	var who struct{ User struct{ ID string } }
+	owner.ok("GET", "/v1/session", nil, &who)
+	now := time.Now()
+	kept, _, err := h.st.ClaimIdempotencyKey(context.Background(), &store.IdempotencyKey{Owner: who.User.ID, Key: "k-1", CreatedAt: now, ExpiresAt: now.Add(time.Minute)})
+	if err != nil || !kept.Done || !secrets.IsSealed(string(kept.Body)) {
+		t.Errorf("kept in clear: %v %+v", err, kept)
+	}
 }
 
 func TestStreams(t *testing.T) {

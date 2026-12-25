@@ -149,6 +149,7 @@ Plain tables and one function, `can(subject, action, resource)`, which is the on
 - Envelope encryption: each project has a data key; the instance master key encrypts the data keys.
 - The master key lives in a file outside the database, or comes from an environment variable or a systemd credential.
 - Each ciphertext is bound to its project, environment and name, so values cannot be swapped between rows, and carries a key id so the master key can be rotated by rewrapping.
+- The answers kept for a repeated request (`Idempotency-Key`) are encrypted with the instance's data key: many of them show a secret, once.
 - Losing the master key loses every secret. The setup wizard requires downloading a recovery copy.
 - The secret store is an internal interface with one local implementation. External stores (OpenBao or Vault, a cloud KMS) are the reason to promote it to a component kind later.
 - **Redaction**: known secret values, and their base64 and URL-encoded forms, are masked in log streams, build output and notifications. Values shorter than six characters are skipped. Transformed secrets cannot be caught, and the docs say so.

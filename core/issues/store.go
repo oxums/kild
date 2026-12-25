@@ -392,12 +392,13 @@ func (w *writer) count(id string, g *group, fresh bool) error {
 	switch {
 	case i.Status == Resolved:
 		// Only what was deployed after the fix can say that the error is still
-		// there: old replicas print it until they stop (edge case 12), and so
-		// does a rollback (edge case 13).
+		// there: old replicas print it until they stop (edge case 12), also the
+		// newer ones that a rollback replaced, and so does a rollback (edge case 13).
+		// Ids of deployments sort by when they were made.
 		var since int64
 		for dep, c := range g.deps {
 			d, known := w.deps[dep]
-			if known && d.Made.UnixMilli() > resolvedMade && resolvedMade > 0 || (!known || resolvedMade == 0) && c.last > resolvedAt {
+			if known && d.Made.UnixMilli() > resolvedMade && resolvedMade > 0 && dep > i.ResolvedDep || (!known || resolvedMade == 0) && c.last > resolvedAt {
 				if since == 0 || c.first < since {
 					since, backDep = c.first, dep
 				}
@@ -856,7 +857,7 @@ func notFound(err error) error {
 }
 
 // ErrSplit: nothing is left that could tell the occurrences apart.
-var ErrSplit = errors.New("nothing in these occurrences tells them apart any more: their stack traces and messages are the same")
+var ErrSplit = errors.New("nothing in these occurrences tells them apart any more: their stack traces are the same, and their messages but for numbers, ids and quoted text")
 
 // Split answers "these are different": from now on this issue's errors are told
 // apart by one more frame, and after the last one by their message too. The
@@ -873,15 +874,15 @@ func (s *Service) Split(ctx context.Context, project, id string) error {
 		}
 		tr := Parse(text)
 		s.markerOf(project).mark(tr)
-		if mixed {
-			tr.cause().Frames = nil
+		if mixed { // counted without its frames (Service.found)
+			tr = &IssueTrace{Exceptions: []IssueException{{Type: tr.cause().Type, Message: tr.cause().Message}}}
 		}
 		fps, err := w.strings(`SELECT fp FROM prints WHERE service = ? AND issue = ?`, service, id)
 		if err != nil {
 			return err
 		}
 		// How deep the issue's own fingerprint looks, found by trying.
-		n := len(topFrames(tr.cause()))
+		n := len(topFrames(tr.origin()))
 		depth, found := 0, false
 		for d := 1; d <= n; d++ {
 			if slices.Contains(fps, fingerprint(tr, d)) {

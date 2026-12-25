@@ -430,7 +430,7 @@ func (s *Service) read(l Line) {
 	switch {
 	case s.twice(&l): // counted from its other source
 	case l.exc != nil:
-		f := fromStack(l, s.redact(l.Resource, l.exc.Type), s.redact(l.Resource, l.exc.Message), s.redact(l.Resource, l.Text))
+		f := s.j.fromStack(l, s.redact(l.Resource, l.exc.Type), s.redact(l.Resource, l.exc.Message), s.redact(l.Resource, l.Text))
 		f.exc = nil
 		s.found(f)
 	default:
@@ -642,10 +642,11 @@ func (s *Service) redact(service, text string) string {
 // line by line, and JSON hid what it escaped), makes it fit to show, and reads it.
 func (s *Service) safe(service, text string, tr *IssueTrace) (string, *IssueTrace) {
 	red := func(t string) string {
-		if s.o.Redact != nil {
-			t = s.o.Redact(service, t)
+		t = s.redact(service, t)
+		if c := clean(t); c != t { // what was taken out may have stood in the middle of a secret
+			t = s.redact(service, c)
 		}
-		return clean(t)
+		return t
 	}
 	was := text
 	text = red(text)

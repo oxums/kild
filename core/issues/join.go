@@ -453,7 +453,7 @@ func (j *joiner) message(l Line) {
 	if msg == "" && typ == "" {
 		return
 	}
-	j.emit(found{Line: l, text: l.Text, tr: &IssueTrace{Exceptions: []IssueException{{Type: typ, Message: msg}}}})
+	j.emit(found{Line: l, text: cutMiddle(l.Text, j.lim.bytes), tr: &IssueTrace{Exceptions: []IssueException{{Type: typ, Message: msg}}}})
 }
 
 func (o *join) headerText() string {

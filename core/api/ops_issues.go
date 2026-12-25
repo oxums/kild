@@ -444,7 +444,7 @@ type IssueEvent struct {
 type IssueChange struct {
 	Status      *string    `json:"status,omitempty" enum:"open,resolved,ignored"`
 	ResolvedIn  string     `json:"resolvedIn,omitempty" doc:"With resolved: running (the default: the fix is live), next (the fix is not deployed yet), or the id of a deployment. It opens again when a deployment made after that one still has it."`
-	IgnoreUntil *time.Time `json:"ignoreUntil,omitempty" doc:"With ignored: until then. Absent: for ever."`
+	IgnoreUntil *time.Time `json:"ignoreUntil,omitempty" doc:"With ignored: until then. Absent: forever."`
 	IgnoreCount int64      `json:"ignoreCount,omitempty" minimum:"0" maximum:"1000000000" doc:"With ignored: until it occurred this many times more."`
 	Assignee    *string    `json:"assignee,omitempty" doc:"The id of somebody who may see the project, me, or empty for nobody."`
 }
@@ -734,7 +734,7 @@ func (s *Server) changeIssues(ctx context.Context, project string, ids []string,
 	case ch.Status != issues.Resolved && in.ResolvedIn != "":
 		return nil, problem(http.StatusUnprocessableEntity, "needs_resolved", "Only for resolved errors", "resolvedIn says where an error is fixed: send status resolved with it.")
 	case in.IgnoreUntil != nil && !in.IgnoreUntil.After(time.Now()):
-		return nil, problem(http.StatusUnprocessableEntity, "until_is_past", "That time has passed", "ignoreUntil is not in the future. Send a later time, or leave it out to ignore the error for ever.")
+		return nil, problem(http.StatusUnprocessableEntity, "until_is_past", "That time has passed", "ignoreUntil is not in the future. Send a later time, or leave it out to ignore the error forever.")
 	}
 	svc := s.issues().svc
 	switch ch.Status {
@@ -753,8 +753,10 @@ func (s *Server) changeIssues(ctx context.Context, project string, ids []string,
 			ch := ch
 			d, err := s.resolvedIn(ctx, service, in.ResolvedIn)
 			if err == nil && d != nil {
-				ch.Deployment = d.ID
-				ch.Made, err = s.madeAt(ctx, d)
+				ch.Deployment, ch.Made = d.ID, time.Now()
+				if in.ResolvedIn != "next" { // next: none that is there has the fix, also when the newest is a rollback
+					ch.Made, err = s.madeAt(ctx, d)
+				}
 			}
 			if err != nil {
 				return nil, err

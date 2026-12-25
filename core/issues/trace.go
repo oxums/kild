@@ -552,7 +552,7 @@ func (j *joiner) structured(l Line) {
 		typ, msg, text, said = j.red(l.Resource, typ), j.red(l.Resource, msg), j.red(l.Resource, text), j.red(l.Resource, said)
 	}
 	if text != "" && strings.Contains(text, "\n") {
-		j.emit(fromStack(l, typ, orStr(msg, said), text))
+		j.emit(j.fromStack(l, typ, orStr(msg, said), text))
 		return
 	}
 	if !j.stated(l) {
@@ -562,6 +562,7 @@ func (j *joiner) structured(l Line) {
 		j.message(l)
 		return
 	}
+	typ, said = cut(typ, headMax), cutMiddle(said, j.lim.bytes)
 	j.emit(found{Line: l, text: prefixed(typ) + said, tr: &IssueTrace{Exceptions: []IssueException{{Type: typ, Message: said, Frames: []IssueFrame{}}}}})
 }
 
@@ -572,10 +573,12 @@ func prefixed(typ string) string {
 	return typ + ": "
 }
 
-// fromStack is an error whose type, message and stack came apart. A stack
-// usually starts with both; a Go logger's does not.
-func fromStack(l Line, typ, msg, stack string) found {
-	stack = strings.TrimRight(strings.ReplaceAll(stack, "\r\n", "\n"), "\n")
+// fromStack is an error whose type, message and stack came apart, redacted. A stack
+// usually starts with both; a Go logger's does not. It may be no larger than
+// one that came line by line: one goroutine reads for every project.
+func (j *joiner) fromStack(l Line, typ, msg, stack string) found {
+	typ, msg = cut(typ, headMax), cutMiddle(msg, j.lim.bytes)
+	stack = cutMiddle(strings.TrimRight(strings.ReplaceAll(stack, "\r\n", "\n"), "\n"), j.lim.bytes)
 	if stack == "" {
 		return found{Line: l, text: prefixed(typ) + msg, tr: &IssueTrace{Exceptions: []IssueException{{Type: typ, Message: msg, Frames: []IssueFrame{}}}}}
 	}
@@ -629,7 +632,7 @@ func bad(r rune) bool {
 	switch {
 	case r == '\n', r == '\t':
 		return false
-	case r < 0x20, r >= 0x7f && r < 0xa0, r == utf8.RuneError, r >= 0x202a && r <= 0x202e, r >= 0x2060 && r <= 0x2069, r >= 0x200b && r <= 0x200f, r == 0x061c, r == 0xfeff, r >= 0xe0000 && r <= 0xe007f: // the invisible ones too: an assistant reads them
+	case r < 0x20, r >= 0x7f && r < 0xa0, r == utf8.RuneError, r >= 0x202a && r <= 0x202e, r >= 0x2060 && r <= 0x2069, r >= 0x200b && r <= 0x200f, r == 0x061c, r == 0xfeff, r >= 0xe0000 && r <= 0xe0fff: // the invisible ones too: an assistant reads them
 		return true
 	}
 	return unicode.Is(unicode.Co, r)
@@ -643,7 +646,7 @@ func cut(s string, n int) string {
 	return strings.ToValidUTF8(s[:n], "") + "…"
 }
 
-// cutMiddle keeps the first three quarters and the last one.
+// cutMiddle keeps the first three quarters and the last one. The smaller of the two settings is the one that cut.
 func cutMiddle(s string, n int) string {
 	if len(s) <= n {
 		return s
@@ -655,7 +658,7 @@ func cutMiddle(s string, n int) string {
 	if i := strings.IndexByte(t, '\n'); i >= 0 {
 		t = t[i+1:]
 	}
-	return strings.ToValidUTF8(h, "") + "\n… cut here (issues.events.max_bytes) …\n" + strings.ToValidUTF8(t, "")
+	return strings.ToValidUTF8(h, "") + "\n… cut here (issues.events.max_bytes, issues.join.max_bytes) …\n" + strings.ToValidUTF8(t, "")
 }
 
 func reverse(f []IssueFrame) {

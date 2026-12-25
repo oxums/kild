@@ -283,6 +283,38 @@ func TestMaskingOfWhatRuns(t *testing.T) {
 	masked("rolled back", "first-key", "first-token", "second-key")
 }
 
+// TestResolvedInNext: an older version that is deployed again is not the next one.
+func TestResolvedInNext(t *testing.T) {
+	h := newHarness(t)
+	h.set("issues.flush.interval", 200)
+	h.set("issues.join.wait", 200)
+	c := &crashed{h: h, owner: h.setupOwner()}
+	c.p = c.owner.project("shop")
+	c.base = "/v1/projects/" + c.p.Project.ID + "/issues"
+	c.res = deployedService(t, c.owner, c.p.Environment.ID)
+	running := func() string {
+		return c.owner.waitStatus(c.p.Environment.ID, c.res, func(s statusOut) bool { return s.State == "active" && s.DeploymentID != c.deployment }).DeploymentID
+	}
+	again := func(path string) string {
+		c.owner.ok("POST", path, nil, nil)
+		c.deployment = running()
+		h.api.PrintLog(c.res, c.deployment, "stderr", true, "ERROR: out of stock")
+		return c.deployment
+	}
+	first := running()
+	c.deployment = first
+	second := again("/v1/resources/" + c.res + "/redeploy")
+	again("/v1/deployments/" + first + "/rollback")
+	i := c.wait("not found", "", func(pg issuePage) bool { return len(pg.Items) == 1 && pg.Items[0].Count == 2 }).Items[0]
+	c.owner.ok("PATCH", c.base+"/"+i.ID, map[string]any{"status": "resolved", "resolvedIn": "next"}, nil)
+	again("/v1/deployments/" + second + "/rollback")
+	if pg := c.wait("not counted", "?status=all", func(pg issuePage) bool { return len(pg.Items) == 1 && pg.Items[0].Count == 3 }); pg.Items[0].Status != "resolved" {
+		t.Errorf("back with an older version: %+v", pg.Items[0])
+	}
+	again("/v1/resources/" + c.res + "/redeploy")
+	c.wait("not back with the next version", "", func(pg issuePage) bool { return len(pg.Items) == 1 && pg.Items[0].Count == 4 })
+}
+
 // split tells an error's occurrences apart until nothing is left to tell them by.
 func split(c *crashed, id string) string {
 	for range 3 {

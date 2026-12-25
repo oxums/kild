@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -438,15 +439,16 @@ func TestIssueTextIsRedacted(t *testing.T) {
 	h.line(Line{Text: `{"level":"error","msg":"login failed","err":{"type":"AuthError","message":"wrong password hunt\u0065r2","stack":"AuthError: wrong password hunt\u0065r2\n    at login (/app/hunt\u0065r2.js:2:2)"}}`})
 	h.s.Exception(Line{Resource: svc, Stream: "otlp"}, "IOError", "hunter2 refused", "IOError: hunter2 refused\n    at read (/app/b.js:1:1)")
 	h.s.Exception(Line{Resource: svc, Stream: "otlp"}, "NoTrace", "hunter2 again", "")
+	h.print("", "WideError: h\x00u\x00n\x00t\x00e\x00r\x002\x00 as UTF-16 has it\n    at wide (/app/c.js:1:1)") // no secret until the zeros are taken out
 	l := h.list(Filter{})
-	if len(l) != 4 {
+	if len(l) != 5 {
 		t.Fatal(dump(l))
 	}
 	all := dump(l)
 	for _, i := range l {
 		all += dump(h.events(i.ID))
 	}
-	if strings.Contains(all, "hunter2") || strings.Contains(all, `BEGIN\nEND`) || strings.Count(all, "***") < 6 {
+	if strings.Contains(all, "hunter2") || strings.Contains(all, `BEGIN\nEND`) || strings.Count(all, "***") < 7 {
 		t.Fatal(all)
 	}
 	if err := h.db.Close(); err != nil {
@@ -536,6 +538,29 @@ func TestRollbackDoesNotReopen(t *testing.T) {
 	h.deps["dep_3"] = Deployment{Service: svc, Made: h.deps[d1].Made} // a rollback runs what dep_1 did
 	h.print("dep_3", jsTrace)
 	if i = h.one(); i.Status != Resolved || i.LastDep != "dep_3" || i.Count != 2 {
+		t.Fatal(dump(i))
+	}
+}
+
+// Rolled back and resolved there: the deployment that was replaced prints the
+// error until it stops, and its code is newer. Deployed again, it is news.
+func TestReplacedDeploymentDoesNotReopen(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	d1, d2 := h.deploy("dep_1"), h.deploy("dep_2")
+	h.print(d2, jsTrace)
+	i := h.one()
+	back := h.deploy("dep_3")
+	h.deps[back] = Deployment{Service: svc, Made: h.deps[d1].Made}
+	h.change(i.ID, Change{Status: Resolved, Deployment: back, Made: h.deps[back].Made})
+	h.print(d2, jsTrace)
+	if i = h.one(); i.Status != Resolved || i.Count != 2 {
+		t.Fatal(dump(i))
+	}
+	again := h.deploy("dep_4")
+	h.deps[again] = Deployment{Service: svc, Made: h.deps[d2].Made}
+	h.print(again, jsTrace)
+	if i = h.one(); i.Status != Open || i.BackDep != again {
 		t.Fatal(dump(i))
 	}
 }
@@ -1033,14 +1058,14 @@ func TestTextOfStrangersIsBounded(t *testing.T) {
 
 func TestTextOfStrangersIsClean(t *testing.T) {
 	h := newHarness(t, nil)
-	h.print("", "\x1b[31mTypeError\x1b[0m: <img src=x onerror=alert(1)> \u202egnp.exe\x00\x07 \x1b]8;;http://evil\x07link\x1b]8;;\x07\n    at \x1b[36mload\x1b[0m (/app/a\u200e.js:1:1)\n    at b\xff (/app/b.js:1:1)")
+	h.print("", "\x1b[31mTypeError\x1b[0m: <img src=x onerror=alert(1)> \u202egnp.exe\x00\x07 \U000e0041\U000e01ef \x1b]8;;http://evil\x07link\x1b]8;;\x07\n    at \x1b[36mload\x1b[0m (/app/a\u200e.js:1:1)\n    at b\xff (/app/b.js:1:1)")
 	i := h.one()
 	if i.Type != "TypeError" || i.Function != "load" || i.File != "/app/a.js" {
 		t.Fatal(dump(i))
 	}
 	for _, s := range []string{i.Message, i.File, h.events(i.ID)[0].Text} {
 		for _, r := range s {
-			if r != '\n' && bad(r) {
+			if r != '\n' && (bad(r) || r > 0xe0000) { // the last ones are text that only a model reads
 				t.Errorf("%q holds %U", s, r)
 			}
 		}
@@ -1319,6 +1344,26 @@ func TestEndlessMessageIsCheap(t *testing.T) {
 	}
 }
 
+// One goroutine reads for every project: a stack that comes whole is no larger
+// than one that comes line by line, and a name in it is cut.
+func TestHugeRecordIsCheap(t *testing.T) { // not parallel: it counts what is allocated
+	h := newHarness(t, nil)
+	stack := "Error: x\n    at f (/app/" + strings.Repeat("a1b2c3d4-", 28<<10) + ".js:1:1)" // each part looks like the hash of a build
+	b, _ := json.Marshal(map[string]any{"level": "error", "msg": strings.Repeat("x", 100<<10), "stack": stack})
+	var was, is runtime.MemStats
+	runtime.ReadMemStats(&was)
+	h.line(Line{Text: string(b)})
+	h.s.Exception(Line{Resource: svc, Stream: "otlp"}, "E", "x", stack)
+	h.pass(6 * time.Second)
+	runtime.ReadMemStats(&is)
+	if n := (is.TotalAlloc - was.TotalAlloc) >> 20; n > 100 {
+		t.Fatalf("two records of 256 KiB took %d MiB to read", n)
+	}
+	if l := h.list(Filter{}); len(l) != 2 {
+		t.Fatal(dump(l))
+	}
+}
+
 // Read before it is redacted, a secret over several lines would lose its line ends and be no match any more.
 func TestSecretOverSeveralLines(t *testing.T) {
 	h := newHarness(t, nil)
@@ -1504,6 +1549,37 @@ func TestDeletedEnvironment(t *testing.T) {
 }
 
 // Traces of different depth merged, then told apart again: the short one has no deeper frame.
+// A driver's error that a library wrapped: its own frames are all of libraries, and the
+// app's are those of the error around it. "These are different" looks at the latter.
+func TestSplitErrorWithALibraryCause(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	failed := func(cause string) string {
+		return "Error: the query failed\n    at query (/app/src/db.js:3:5) {\n  [cause]: Error: " + cause + `
+      at Socket.connect (node:net:1:1)
+      at Pool.open (/app/node_modules/pg/pool.js:5:1)
+      at Pool.get (/app/node_modules/pg/pool.js:9:1)
+      at Client.run (/app/node_modules/pg/client.js:2:1)
+}`
+	}
+	refused, unknown := failed("connect refused by db"), failed("no such host")
+	h.print("", refused)
+	h.print("", unknown)
+	i := h.one()
+	if err := h.s.Split(ctx, proj, i.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.print("", refused)
+	h.print("", unknown)
+	if l := h.list(Filter{}); len(l) != 2 || l[0].Count+l[1].Count != 4 {
+		t.Fatal(dump(l))
+	}
+	if err := h.s.Split(ctx, proj, i.ID); !errors.Is(err, ErrSplit) {
+		t.Fatal("nothing is left to tell them apart by:", err)
+	}
+}
+
 func TestSplitTracesOfDifferentDepth(t *testing.T) {
 	h := newHarness(t, nil)
 	ctx := context.Background()

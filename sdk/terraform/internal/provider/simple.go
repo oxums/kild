@@ -403,17 +403,27 @@ func sharedVariableDef() *def {
 		}
 		return b
 	}
-	write := func(ctx context.Context, o *op, header ...string) error {
+	put := func(ctx context.Context, o *op, dry bool) (*result, error) {
+		r, header := &result{}, []string{}
+		if o.state == nil {
+			header = append(header, "If-None-Match: *")
+		}
+		err := o.c.do(ctx, http.MethodPut, path(o.plan), send(o, dry), r, header...)
+		if isCode(err, "already_exists") {
+			e := err.(*apiError) //nolint:errorlint // isCode found it
+			e.Title = str(o.plan["name"]) + " already exists"
+			e.Detail += fmt.Sprintf("\nTo manage the one that is there:\n  terraform import kild_shared_variable.<its name> %s/%s\nIf an earlier apply made it and a deployment failed, take the mark away that makes Terraform replace it:\n  terraform untaint kild_shared_variable.<its name>", str(o.plan["environment"]), str(o.plan["name"]))
+		}
+		return r, err
+	}
+	write := func(ctx context.Context, o *op) error {
 		defer o.c.forget(str(o.plan["environment"]))
-		r := &result{}
-		if err := o.c.do(ctx, http.MethodPut, path(o.plan), send(o, false), r, header...); err != nil {
-			if isCode(err, "already_exists") {
-				e := err.(*apiError) //nolint:errorlint // isCode found it
-				e.Detail += fmt.Sprintf("\nTo manage the one that is there:\n  terraform import kild_shared_variable.<its name> %s/%s", str(o.plan["environment"]), str(o.plan["name"]))
-			}
+		r, err := put(ctx, o, false)
+		if err != nil {
 			return err
 		}
 		o.set["id"] = str(o.plan["environment"]) + "/" + str(o.plan["name"])
+		o.notices(str(o.plan["name"]), r)
 		return o.c.follow(ctx, o, str(o.plan["environment"]), str(o.plan["name"]), r)
 	}
 	return &def{name: "shared_variable", about: "A variable that several services of an environment can use.", imports: "shop/production/API_URL or env_…/API_URL",
@@ -441,8 +451,8 @@ resource "kild_shared_variable" "stripe" {
 			"scope":          text(false, "`build` or `run`: exists only then. Default: both."),
 			"timeouts":       timeoutsAttr(),
 		},
-		create: func(ctx context.Context, o *op) error { return write(ctx, o, "If-None-Match: *") },
-		update: func(ctx context.Context, o *op) error { return write(ctx, o) },
+		create: write,
+		update: write,
 		read: func(ctx context.Context, o *op) error {
 			env, err := o.c.environment(ctx, str(o.state["environment"]))
 			if isGone(err) {
@@ -495,7 +505,17 @@ resource "kild_shared_variable" "stripe" {
 			if hasUnknown(o.config) || o.state != nil && reflect.DeepEqual(clean(o.plan), clean(o.state)) {
 				return nil
 			}
-			return o.c.do(ctx, http.MethodPut, path(o.plan), send(o, true), nil)
+			r, err := put(ctx, o, true)
+			if isCode(err, "already_exists") { // a tainted one is planned as if it were not there
+				e := err.(*apiError) //nolint:errorlint // isCode found it
+				o.warn(e.Title, e.Detail)
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			o.foretell(ctx, str(o.plan["environment"]), name, r)
+			return nil
 		},
 		parse: func(ctx context.Context, c *client, id string) (map[string]any, error) {
 			i := strings.LastIndex(id, "/")
@@ -515,8 +535,10 @@ resource "kild_shared_variable" "stripe" {
 	}
 }
 
+// canonHost is a host name as Kild keeps it.
+func canonHost(h any) string { return strings.TrimSuffix(strings.ToLower(str(h)), ".") }
+
 func domainDef() *def {
-	canon := func(h any) string { return strings.TrimSuffix(strings.ToLower(str(h)), ".") }
 	path := func(m map[string]any) string {
 		return "/v1/environments/" + url.PathEscape(str(m["environment"])) + "/iac/resources/" + url.PathEscape(str(m["service"]))
 	}
@@ -531,7 +553,7 @@ func domainDef() *def {
 			}
 			l, _ := obj(obj(r.Resource["spec"])["config"])["domains"].([]any)
 			for _, d := range l {
-				if canon(obj(d)["host"]) == canon(m["host"]) {
+				if canonHost(obj(d)["host"]) == canonHost(m["host"]) {
 					return obj(d), nil
 				}
 			}
@@ -539,7 +561,7 @@ func domainDef() *def {
 		return nil, nil
 	}
 	body := func(o *op, domain any) map[string]any {
-		return map[string]any{"deploy": o.c.deploy, "domains": map[string]any{canon(o.plan["host"]): domain}}
+		return map[string]any{"deploy": o.c.deploy, "domains": map[string]any{canonHost(o.plan["host"]): domain}}
 	}
 	made := func(o *op) map[string]any {
 		d := map[string]any{"kind": "custom"}
@@ -557,7 +579,23 @@ func domainDef() *def {
 			return err
 		}
 		o.set["id"] = fmt.Sprintf("%s/%s/%s", o.plan["environment"], o.plan["service"], o.plan["host"])
+		o.notices(str(o.plan["host"]), r)
 		return o.c.follow(ctx, o, str(o.plan["environment"]), str(o.plan["service"]), r)
+	}
+	// taken: its service has it already, and set up in another way.
+	taken := func(ctx context.Context, o *op) error {
+		d, err := find(ctx, o, o.plan)
+		if err != nil || d == nil {
+			return err
+		}
+		mine, same := made(o), true
+		for _, k := range []string{"kind", "targetPort", "exposure"} {
+			same = same && contained(mine[k], d[k]) && contained(d[k], mine[k])
+		}
+		if same { // the service got another key, or an answer was lost
+			return nil
+		}
+		return &apiError{Code: "already_exists", Title: "The domain already exists", Detail: fmt.Sprintf("%s already leads to %s, so nothing was changed. To manage it here:\n  terraform import kild_domain.<its name> %s/%s/%s", o.plan["host"], o.plan["service"], o.plan["environment"], o.plan["service"], o.plan["host"])}
 	}
 	return &def{name: "domain", about: "A domain of a service or a static site. Do not list the domains of the same service in its `settings` as well.", imports: "shop/production/web/shop.example.com or env_…/web/shop.example.com",
 		sample: `resource "kild_domain" "shop" {
@@ -578,10 +616,8 @@ func domainDef() *def {
 		},
 		create: func(ctx context.Context, o *op) error {
 			o.c.forget(str(o.plan["environment"]))
-			if d, err := find(ctx, o, o.plan); err != nil {
+			if err := taken(ctx, o); err != nil {
 				return err
-			} else if d != nil && !contained(made(o), any(d)) { // the same one: the service got another key, or an answer was lost
-				return &apiError{Title: "The domain already exists", Detail: fmt.Sprintf("%s already leads to %s, so nothing was changed. To manage it here:\n  terraform import kild_domain.<its name> %s/%s/%s", o.plan["host"], o.plan["service"], o.plan["environment"], o.plan["service"], o.plan["host"])}
 			}
 			return write(ctx, o)
 		},
@@ -616,17 +652,26 @@ func domainDef() *def {
 			if o.plan == nil || o.c == nil || hasUnknown(o.config) || o.state != nil && reflect.DeepEqual(clean(o.plan), clean(o.state)) {
 				return nil
 			}
-			b := body(o, made(o))
+			if o.state == nil {
+				if err := taken(ctx, o); isCode(err, "already_exists") {
+					o.warn("The domain already exists", err.(*apiError).Detail) //nolint:errorlint // isCode found it
+					return nil
+				}
+			}
+			b, r := body(o, made(o)), &result{}
 			b["dryRun"] = true
-			err := o.c.do(ctx, http.MethodPatch, path(o.plan), b, nil)
+			err := o.c.do(ctx, http.MethodPatch, path(o.plan), b, r)
 			switch {
 			case isCode(err, "domain_taken"):
 				moving(o, err)
 				return nil
 			case isGone(err): // the service may come first
 				return nil
+			case err != nil:
+				return err
 			}
-			return err
+			o.foretell(ctx, str(o.plan["environment"]), str(o.plan["host"]), r)
+			return nil
 		},
 		parse: func(ctx context.Context, c *client, id string) (map[string]any, error) {
 			p := strings.Split(id, "/")
@@ -786,7 +831,14 @@ func componentDef() *def {
 				o.set["secret_names"] = unknown{}
 				return nil
 			}
-			o.set["secret_names"] = anys(slices.Sorted(maps.Keys(obj(o.config["secrets"]))))
+			had, names := strs(o.state["secret_names"]), []string{}
+			for n, v := range obj(o.config["secrets"]) {
+				if v != nil || slices.Contains(had, n) { // null keeps a value, and there may be none
+					names = append(names, n)
+				}
+			}
+			slices.Sort(names)
+			o.set["secret_names"] = anys(names)
 			return nil
 		},
 		parse: func(_ context.Context, _ *client, id string) (map[string]any, error) {

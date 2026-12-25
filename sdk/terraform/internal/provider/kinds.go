@@ -301,7 +301,9 @@ func (k *kind) body(m map[string]any) map[string]any {
 	}
 	vars, scopes := map[string]any{}, obj(m["variable_scopes"])
 	for n, v := range obj(m["variables"]) {
-		vars[n] = map[string]any{"value": v}
+		if v != nil { // null is not written, and not the empty text
+			vars[n] = map[string]any{"value": v}
+		}
 	}
 	for _, n := range strs(m["secret_names"]) {
 		vars[n] = map[string]any{"secret": true}
@@ -521,9 +523,9 @@ func (k *kind) done(o *op, r *result) {
 	}
 }
 
-func (k *kind) notices(o *op, r *result) {
+func (o *op) notices(what string, r *result) {
 	for _, w := range r.Warnings {
-		o.warn("Kild: "+str(o.plan["key"]), w)
+		o.warn("Kild: "+what, w)
 	}
 }
 
@@ -539,7 +541,7 @@ func (k *kind) create(ctx context.Context, o *op) error {
 		return err
 	}
 	k.done(o, r)
-	k.notices(o, r)
+	o.notices(key, r)
 	return o.c.follow(ctx, o, env, key, r)
 }
 
@@ -564,7 +566,7 @@ func (k *kind) update(ctx context.Context, o *op) error {
 		return err
 	}
 	k.done(o, r)
-	k.notices(o, r)
+	o.notices(key, r)
 	return o.c.follow(ctx, o, env, key, r)
 }
 
@@ -586,9 +588,7 @@ func (k *kind) remove(ctx context.Context, o *op) error {
 	if err := o.c.do(ctx, http.MethodDelete, fmt.Sprintf("%s?confirmDestructive=true&deploy=%t", k.path(env, key), o.c.deploy), nil, r); err != nil {
 		return err
 	}
-	for _, w := range r.Warnings {
-		o.warn("Kild: "+key, w)
-	}
+	o.notices(key, r)
 	return nil
 }
 
@@ -659,6 +659,10 @@ func (k *kind) observe(o *op, s state) {
 			rest[key] = v
 		}
 	}
+	if l, ok := rest["domains"].([]any); ok {
+		mine, _ := obj(o.state["settings"])["domains"].([]any)
+		rest["domains"] = spelled(l, mine)
+	}
 	see("settings", some(pick(rest, obj(o.state["settings"]), all)))
 	if k.vars {
 		k.observeVars(o, r, all, see)
@@ -701,6 +705,19 @@ func (k *kind) observe(o *op, s state) {
 		}
 		see("files", out)
 	}
+}
+
+// spelled is domains with the host names as mine has them: Kild keeps
+// Shop.Example.com as shop.example.com.
+func spelled(domains, mine []any) []any {
+	out := slices.Clone(domains)
+	for i := range min(len(out), len(mine)) {
+		if h := str(obj(mine[i])["host"]); h != "" && canonHost(h) == obj(out[i])["host"] {
+			d := maps.Clone(obj(out[i])) // others read the server's
+			d["host"], out[i] = h, d
+		}
+	}
+	return out
 }
 
 func sameMounts(a, b []any) bool {
@@ -808,7 +825,8 @@ func (k *kind) check(ctx context.Context, o *op) error {
 		k.planSecrets(o)
 	}
 	if k.source { // unknown when they may change
-		if o.state != nil && !replace && reflect.DeepEqual(clean(obj(o.plan["settings"])["domains"]), clean(obj(o.state["settings"])["domains"])) {
+		_, open := o.plan["settings"].(unknown)
+		if !open && o.state != nil && !replace && reflect.DeepEqual(clean(obj(o.plan["settings"])["domains"]), clean(obj(o.state["settings"])["domains"])) {
 			o.set["hosts"] = o.state["hosts"]
 		} else {
 			o.set["hosts"] = unknown{}
@@ -840,7 +858,8 @@ func (k *kind) ownNames(o *op) error {
 	return nil
 }
 
-// scoped refuses a scope for a variable that is not there: Kild has no place for it.
+// scoped refuses a scope for a variable that is not there, and a name that is
+// a variable and a secret at once: Kild has no place for either.
 func (k *kind) scoped(o *op) error {
 	vars, secrets := o.config["variables"], o.config["secrets"]
 	if _, open := vars.(unknown); open {
@@ -849,9 +868,14 @@ func (k *kind) scoped(o *op) error {
 	if _, open := secrets.(unknown); open {
 		return nil
 	}
+	files := slices.Collect(maps.Values(fileSecrets(o.config)))
+	for _, n := range slices.Sorted(maps.Keys(obj(secrets))) {
+		if obj(vars)[n] != nil && !slices.Contains(files, n) && !namesOpen(o.config["files"]) {
+			return &apiError{Title: "A variable and a secret at once", Detail: fmt.Sprintf("%v has %s in variables and in secrets. Take it out of variables, where its value is in the state in clear, or out of secrets.", o.plan["key"], n)}
+		}
+	}
 	for _, n := range slices.Sorted(maps.Keys(obj(o.config["variable_scopes"]))) {
-		_, plain := obj(vars)[n]
-		if _, secret := obj(secrets)[n]; !plain && !secret {
+		if _, secret := obj(secrets)[n]; obj(vars)[n] == nil && !secret {
 			return &apiError{Title: "A scope without a variable", Detail: fmt.Sprintf("variable_scopes of %v has %s, which is in neither variables nor secrets. Correct the name, or take it out.", o.plan["key"], n)}
 		}
 	}
@@ -861,7 +885,7 @@ func (k *kind) scoped(o *op) error {
 // planSecrets plans the names of the secrets, which is all a plan may show of them.
 func (k *kind) planSecrets(o *op) {
 	cfg := o.config["secrets"]
-	if _, open := cfg.(unknown); open {
+	if _, open := cfg.(unknown); open || namesOpen(o.plan["files"]) {
 		o.set["secret_names"] = unknown{}
 		return
 	}
@@ -890,6 +914,14 @@ func (k *kind) planSecrets(o *op) {
 	}
 }
 
+// namesOpen: it is not known yet which secrets hold files, so neither is which
+// ones are variables. Terraform plans again during the apply and refuses a plan
+// that says something else than the first one.
+func namesOpen(files any) bool {
+	l, _ := files.([]any)
+	return files == unknown{} || slices.ContainsFunc(l, func(f any) bool { return f == unknown{} || obj(f)["secret"] == unknown{} })
+}
+
 // dryRun asks the server what the change would do, so that a wrong setting
 // fails while planning, with the text the dashboard shows.
 func (k *kind) dryRun(ctx context.Context, o *op, env, key string) error {
@@ -910,14 +942,20 @@ func (k *kind) dryRun(ctx context.Context, o *op, env, key string) error {
 		o.warn(e.Title, e.Detail)
 		return nil
 	}
-	if isCode(err, "domain_taken") {
+	if isCode(err, "domain_taken", "port_taken") {
 		moving(o, err)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	k.notices(o, r)
+	o.foretell(ctx, env, key, r)
+	return nil
+}
+
+// foretell says while planning what the server answered to a dry run.
+func (o *op) foretell(ctx context.Context, env, what string, r *result) {
+	o.notices(what, r)
 	for _, m := range r.Missing {
 		name := m.Name
 		switch {
@@ -927,20 +965,19 @@ func (k *kind) dryRun(ctx context.Context, o *op, env, key string) error {
 			name, _, _ = strings.Cut(name, ".")
 		}
 		if !o.c.planned(env, name) {
-			o.warn(key+" names something that is not there yet", m.Message+" If this configuration makes it, add that resource to depends_on, or the apply can fail: Terraform does not see a reference inside a text.")
+			o.warn(what+" names something that is not there yet", m.Message+" If this configuration makes it, add that resource to depends_on, or the apply can fail: Terraform does not see a reference inside a text.")
 		}
 	}
 	if a := r.Approval; a != nil && o.c.first("approval/"+env) {
-		o.warn("Changes here need an approval", fmt.Sprintf("Applying this asks for it and stops. %s can approve it: %s\nThen apply again.", a.Who, a.URL))
+		o.warn("Changes here need an approval", fmt.Sprintf("Applying this asks for it and stops. %s can approve it under Change requests: %s\nThen apply again.", a.Who, a.URL))
 	}
 	if e, err := o.c.environment(ctx, env); err == nil && e.fileManages() && o.c.first("file/"+env) {
 		o.warn("A project file manages this environment too", "It was last changed with kild apply on "+e.ProjectFile.Format(time.RFC1123)+". The next kild apply deletes what the file does not list, and that is everything Terraform makes. Keep each environment in one of the two: leave it out of the file, or run kild pull and commit.")
 	}
-	return nil
 }
 
-// moving: a domain that another service still has while planning is free by the
-// time of the apply when Terraform takes it away there first.
+// moving: a domain or a public port that another service still has while planning
+// is free by the time of the apply when Terraform takes it away there first.
 func moving(o *op, err error) {
 	e := err.(*apiError) //nolint:errorlint // isCode found it
 	o.warn(e.Title, e.Detail+"\nIf this apply takes it away there, that is fine. Else it fails here.")

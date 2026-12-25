@@ -317,6 +317,32 @@ func (x *tf) apply(addr string, cfg map[string]any, want string) {
 	}
 }
 
+// settles is Terraform's "Provider produced inconsistent final plan": it plans
+// again during the apply, when the values that were unknown are there, and what
+// the first plan knew has to be the same.
+func (x *tf) settles(addr string, before, after map[string]any) {
+	x.t.Helper()
+	typ, _, _ := strings.Cut(addr, ".")
+	s := x.schemas[typ]
+	prior := tftypes.NewValue(s.ValueType(), nil)
+	if in := x.states[addr]; in != nil {
+		prior = in.state
+	}
+	var plans [2]map[string]tftypes.Value
+	for i, cfg := range []map[string]any{before, after} {
+		conf := x.value(s, cfg)
+		r, err := x.srv.PlanResourceChange(context.Background(), &tfprotov6.PlanResourceChangeRequest{TypeName: typ, PriorState: x.dyn(prior), ProposedNewState: x.dyn(x.proposed(s, prior, conf)), Config: x.dyn(conf)})
+		must(x.t, r, err)
+		noErr(x.t, r.Diagnostics)
+		must(x.t, 0, x.back(s, r.PlannedState).As(&plans[i]))
+	}
+	for k, v := range plans[0] {
+		if v.IsFullyKnown() && !v.Equal(plans[1][k]) {
+			x.t.Errorf("%s.%s: first %s, then %s", addr, k, v, plans[1][k])
+		}
+	}
+}
+
 func (x *tf) imports(addr, id string) string {
 	x.t.Helper()
 	typ, _, _ := strings.Cut(addr, ".")

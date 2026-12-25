@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -389,7 +390,8 @@ func TestWrittenAnotherWay(t *testing.T) {
 	env := x.project("ways")
 	x.apply("kild_shared_variable.empty", m{"environment": env, "name": "EMPTY"}, "create")
 	x.apply("kild_volume.data", m{"environment": env, "key": "data"}, "create")
-	web := m{"environment": env, "key": "web", "image": "nginx:1", "volumes": []any{m{"volume": "data", "mount_path": "/data/"}}, "files": []any{m{"path": "/etc//a.conf", "content": "x"}}}
+	web := m{"environment": env, "key": "web", "image": "nginx:1", "volumes": []any{m{"volume": "data", "mount_path": "/data/"}}, "files": []any{m{"path": "/etc//a.conf", "content": "x"}},
+		"watch_paths": []any{}, "settings": m{"domains": []any{m{"kind": "custom", "host": "Ways.Example.com"}}, "egressAllow": []any{}}}
 	x.apply("kild_service.web", web, "create")
 	web["variable_scopes"] = m{"TYPO": "run"}
 	if o := x.run("kild_service.web", web, false); !strings.Contains(o.err, "TYPO") {
@@ -397,7 +399,84 @@ func TestWrittenAnotherWay(t *testing.T) {
 	}
 }
 
-// A domain moves from one service to another in one apply.
+// null is a value that was not written, and not the empty text. A name is a variable or a secret.
+func TestNullVariable(t *testing.T) {
+	x := newTF(t, m{})
+	env := x.project("null")
+	web := m{"environment": env, "key": "web", "image": "nginx:1", "variables": m{"A": "1", "B": nil}}
+	has := func(want ...string) {
+		t.Helper()
+		var got struct{ Resource m }
+		call(t, "GET", "/v1/environments/"+env+"/iac/resources/web", nil, &got)
+		if names := slices.Sorted(maps.Keys(obj(got.Resource["variables"]))); !slices.Equal(names, want) {
+			t.Errorf("%v, want %v", names, want)
+		}
+	}
+	x.apply("kild_service.web", web, "create")
+	has("A")
+	web["variables"] = m{"A": nil}
+	x.apply("kild_service.web", web, "update")
+	has()
+	web["variable_scopes"] = m{"A": "run"}
+	if o := x.run("kild_service.web", web, false); !strings.Contains(o.err, "neither variables nor secrets") {
+		t.Errorf("%+v", o)
+	}
+	web["variables"], web["variable_scopes"], web["secrets"] = m{"KEY": "x"}, nil, m{"KEY": "y"}
+	if o := x.run("kild_service.web", web, false); !strings.Contains(o.err, "KEY in variables and in secrets") {
+		t.Errorf("%+v", o)
+	}
+}
+
+// Shared variables and domains say while planning what the apply would meet, as every other resource does.
+func TestForetold(t *testing.T) {
+	x := newTF(t, m{})
+	env := x.project("foretold")
+	x.apply("kild_service.web", m{"environment": env, "key": "web", "image": "nginx:1"}, "create")
+	call(t, "PUT", "/v1/environments/"+env+"/iac/shared-variables/THEIRS", m{"value": "1"}, nil)
+	call(t, "PATCH", "/v1/environments/"+env+"/iac/resources/web", m{"domains": m{"theirs.example.com": m{"kind": "custom", "targetPort": 81}}}, nil)
+	x = again(x)
+	v := m{"environment": env, "name": "THEIRS", "value": "2"}
+	d := m{"environment": env, "service": "web", "host": "theirs.example.com"}
+	for addr, cfg := range map[string]m{"kild_shared_variable.v": v, "kild_domain.d": d} {
+		if o := x.run(addr, cfg, false); o.err != "" || o.action != "create" {
+			t.Errorf("%s: %+v", addr, o)
+		}
+		typ, _, _ := strings.Cut(addr, ".")
+		if o := x.run(addr, cfg, true); !strings.Contains(o.err, "terraform import "+typ+".") {
+			t.Errorf("%s: %+v", addr, o)
+		}
+	}
+	if !x.warnedOf("THEIRS already exists") || !x.warnedOf("The domain already exists") {
+		t.Errorf("the plan did not say so: %v", x.warned)
+	}
+	v["name"], v["value"] = "REF", "${{ nope.PORT }}"
+	if o := x.run("kild_shared_variable.v", v, false); o.err != "" || !x.warnedOf("REF names something that is not there yet") {
+		t.Errorf("%+v %v", o, x.warned)
+	}
+	base, _ := serverEnv(t)
+	dev := newTF(t, m{"url": base, "token": os.Getenv("KILD_TF_TEST_EDITOR")})
+	if o := dev.run("kild_shared_variable.v", m{"environment": os.Getenv("KILD_TF_TEST_PROTECTED"), "name": "FORETOLD", "value": "1"}, false); o.err != "" || !dev.warnedOf("Changes here need an approval") {
+		t.Errorf("%+v %v", o, dev.warned)
+	}
+}
+
+// Terraform plans a second time while it applies: with the values that were unknown before.
+func TestPlansTwice(t *testing.T) {
+	x := newTF(t, m{})
+	env := x.project("twice")
+	web := func(more m) m {
+		c := m{"environment": env, "key": "web", "image": "nginx:1", "secrets": m{"TLS": "pem", "A": "x"}}
+		maps.Copy(c, more)
+		return c
+	}
+	files := []any{m{"path": "/etc/tls.key", "secret": "TLS"}}
+	x.settles("kild_service.web", web(m{"files": unknown{}}), web(m{"files": files}))
+	x.settles("kild_service.web", web(m{"files": []any{m{"path": "/etc/tls.key", "secret": unknown{}}}}), web(m{"files": files}))
+	x.apply("kild_service.web", web(m{"files": files}), "create")
+	x.settles("kild_service.web", web(m{"files": files, "settings": unknown{}}), web(m{"files": files, "settings": m{"domains": []any{m{"kind": "generated"}}}}))
+}
+
+// A domain, or a public port, moves from one service to another in one apply.
 func TestDomainMoves(t *testing.T) {
 	x := newTF(t, m{})
 	env := x.project("moves")
@@ -416,6 +495,12 @@ func TestDomainMoves(t *testing.T) {
 	d["service"] = "c"
 	if o := x.run("kild_domain.d", d, true); o.err != "" {
 		t.Errorf("%+v", o)
+	}
+	// A public port moves too.
+	port := m{"domains": []any{m{"kind": "tcp", "port": 80, "publicPort": 23457}}}
+	x.apply("kild_service.a", m{"environment": env, "key": "a", "image": "nginx:1", "settings": port}, "update")
+	if o := x.run("kild_service.new", m{"environment": env, "key": "new", "image": "nginx:1", "settings": port}, false); o.err != "" || !x.warnedOf("Public port taken") {
+		t.Errorf("%+v %v", o, x.warned)
 	}
 }
 
@@ -561,6 +646,8 @@ func TestComponent(t *testing.T) {
 		t.Errorf("the secret is still there: %v", v)
 	}
 	x.apply("kild_component.c", nil, "delete")
+	x.apply("kild_component.none", m{"component": "c/fake", "name": "None", "secrets": m{"apiToken": nil}}, "create") // null keeps a value, and there is none
+	x.apply("kild_component.none", nil, "delete")
 }
 
 // Edge case 15: the answer to a change gets lost, and the change is made once.

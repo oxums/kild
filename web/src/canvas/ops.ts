@@ -95,6 +95,7 @@ export function cannotAttach(envId: ID, serviceId: ID, v = view(envId)): string 
   if (!r) return "Select a service first";
   if (r.ha) return heldByGroup(r, v?.resources);
   if (r.kind === "volume" || r.kind === "bucket") return `A ${r.kind} can't have volumes`;
+  if (r.kind === "vm") return "A machine has a disk of its own: make it bigger in Settings › Resources";
   const max = volumeLimit(envId, v);
   return r.volumes.length >= max ? `At the limit of ${max} volumes` : false;
 }

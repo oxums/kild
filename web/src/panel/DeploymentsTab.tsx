@@ -83,7 +83,7 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
       <EmptyState
         icon={GalleryVerticalEnd}
         title="Not deployed yet"
-        body="It builds and runs when you deploy your staged changes. Every deployment appears here. To deploy files from your computer, pick or drop a folder."
+        body={resource.kind === "vm" ? "Deploying your staged changes downloads its system, makes its disk and starts it. Every deployment appears here." : "It builds and runs when you deploy your staged changes. Every deployment appears here. To deploy files from your computer, pick or drop a folder."}
         action={folderButton(envId, resource)}
       />
     );

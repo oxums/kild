@@ -49,6 +49,7 @@ import { HELD_CONFIG, SET_BY_GROUP, isPart } from "@/data/ha/parts";
 import { ImageSection } from "@/data/ImageSection";
 import { PlatformNote } from "@/images/PlatformNote";
 import { useEnvironmentImages, withArchitectures } from "@/images/platforms";
+import { useMadeOnce } from "@/vm/MadeOnce";
 import { CopyButton } from "./CopyButton";
 import { stage } from "./ops";
 import { BackendPicker } from "./BackendPicker";
@@ -262,6 +263,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
     </div>
   );
 
+  const vm = useMadeOnce(envId, resource); // what a machine read once, when it was made
   const part = isPart(resource); // of a high-availability group (D360): everything is the group's
   const backendPicker = part ? null : <BackendPicker resourceId={resource.id} value={backend} saved={savedBackend} onChange={setBackend} />;
 
@@ -297,7 +299,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           onChange={(v) => setDraft(v.sourceKind !== draft.sourceKind ? switchKind(v, v.sourceKind as SourceKind) : v)}
           showErrors={tried}
           readOnly={part}
-          locked={resource.ha && { keys: HELD_CONFIG, why: SET_BY_GROUP }}
+          locked={resource.ha ? { keys: HELD_CONFIG, why: SET_BY_GROUP } : vm.locked}
           context={{
             name: resource.name,
             httpPort: resource.httpPort,
@@ -309,6 +311,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           }}
           slots={{
             ...(noProcess ? {} : { Networking: { meta: NETWORKING, node: network, summary: netSummary } }),
+            ...vm.slots,
             ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : resource.kind === "service" ? { Source: { node: <PlatformNote envId={envId} image={draft.repo ? "" : String(draft.image ?? "")} architecture={String(draft.architecture ?? "")} />, end: true } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: resource.ha ? <Held value={src?.image ?? ""} what="the image">{SET_BY_GROUP}. To upgrade Postgres, go back to a single one first.</Held> : <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
             ...(runsOnBackend && !part ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),

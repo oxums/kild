@@ -165,7 +165,7 @@ export function SleepDialog({
       Object.entries(res.data ?? {})
         .filter(
           ([, r]) =>
-            r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "cron",
+            r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "cron" && r.kind !== "vm",
         )
         .sort(
           ([, a], [, b]) =>

@@ -4,6 +4,7 @@
 import { ApiError } from "@/api/api";
 import type { ShellApi, ShellSessionInfo, SshKey } from "./api";
 import type { SocketLike } from "./protocol";
+import { vmTty, type Tty } from "@/mock/vm";
 import { decodeBase64, fingerprint, parseWireKey } from "./sshkey";
 
 interface Sess {
@@ -13,6 +14,8 @@ interface Sess {
   line: string;
   cwd: string;
   sock: FakeShellSocket | null;
+  /** A machine's console instead of a shell (mock/vm.ts). */
+  tty?: Tty;
 }
 
 const sessions = new Map<string, Sess>();
@@ -21,6 +24,7 @@ const te = new TextEncoder();
 const files: Record<string, string[]> = { "/app": ["node_modules", "package.json", "server.js", "README.md"], "/": ["app", "bin", "etc", "home", "tmp", "usr", "var"] };
 
 function run(s: Sess, cmd: string): string | null {
+  if (s.tty) return s.tty.enter(cmd);
   const [name = "", ...args] = cmd.trim().split(/\s+/);
   switch (name) {
     case "":
@@ -56,7 +60,7 @@ function run(s: Sess, cmd: string): string | null {
   }
 }
 
-const prompt = (s: Sess) => `root@${s.info.resourceName}-${s.info.replica}:${s.cwd}# `;
+const prompt = (s: Sess) => s.tty?.prompt() ?? `root@${s.info.resourceName}-${s.info.replica}:${s.cwd}# `;
 
 class FakeShellSocket implements SocketLike {
   binaryType: BinaryType = "arraybuffer";
@@ -83,7 +87,10 @@ class FakeShellSocket implements SocketLike {
     const resumed = !!s;
     if (!s) {
       const id = `tsn_${Math.random().toString(36).slice(2, 10)}`;
-      s = { info: { id, resourceId: rid, resourceName: "app", environmentId: "", replica, shell: rid.startsWith("sandbox_") ? "/bin/zsh" : "/bin/sh", source: "web", startedMs: Date.now() }, out: [], bytes: 0, line: "", cwd: "/app", sock: null };
+      s = { info: { id, resourceId: rid, resourceName: "app", environmentId: "", replica, shell: rid.startsWith("sandbox_") ? "/bin/zsh" : "/bin/sh", source: "web", startedMs: Date.now() }, out: [], bytes: 0, line: "", cwd: "/app", sock: null, tty: vmTty(rid) };
+      if (s.tty) s.info.shell = "console";
+      const it = s;
+      s.tty?.onOff(() => (sessions.delete(id), it.sock?.exit(it, 0, "The machine went off.")));
       sessions.set(id, s);
     }
     if (s.sock && s.sock !== this) s.sock.kick();
@@ -96,7 +103,7 @@ class FakeShellSocket implements SocketLike {
         if (at + chunk.length > offset) this.bin(chunk.slice(Math.max(0, offset - at)));
         at += chunk.length;
       }
-    } else this.emit(`\x1b[2mConnected to a mock container. Type help.\x1b[0m\r\n${prompt(s)}`);
+    } else this.emit(s.tty ? s.tty.greet + prompt(s) : `\x1b[2mConnected to a mock container. Type help.\x1b[0m\r\n${prompt(s)}`);
   }
 
   private emit(text: string) {
@@ -150,13 +157,13 @@ class FakeShellSocket implements SocketLike {
         this.emit(`\x1b[2J\x1b[H${prompt(s)}${s.line}`);
       } else if (ch >= " ") {
         s.line += ch;
-        this.emit(ch);
+        if (s.tty?.echo() !== false) this.emit(ch);
       }
     }
   }
 
   private exit(s: Sess, code: number, reason: string) {
-    this.emit("\r\nlogout\r\n");
+    if (!s.tty) this.emit("\r\nlogout\r\n");
     sessions.delete(s.info.id);
     this.ctl({ type: "exit", code, reason });
     this.close(1000, "session ended");

@@ -215,7 +215,8 @@ function PickTarget({
   const source = sourceView?.resources.find((r) => r.id === subject.resourceId);
   // A moment is restored from the archive's base backup; the server picks which one.
   const from = moment ? { method: "base" as const, engine: "postgres", resourceName: subject.name } : backup;
-  const candidates = backupable(view).filter((r) => (from?.method === "dump" || from?.method === "base" ? r.kind === "database" : r.kind !== "database"));
+  const machine = subject.kind === "vm"; // never written over: its backup becomes a second machine
+  const candidates = backupable(view).filter((r) => (from?.method === "dump" || from?.method === "base" ? r.kind === "database" : machine ? r.kind === "vm" : r.kind !== "database" && r.kind !== "vm"));
   const target = view?.resources.find((r) => r.id === resourceId);
   const mismatch = from ? targetMismatch(from, target) : null;
   const sameEnv = envId === subject.envId;
@@ -259,7 +260,7 @@ function PickTarget({
             items={envs.map((e) => ({ value: e.id, label: e.name, badge: e.id === subject.envId ? "current" : e.protected ? "protected" : undefined, badgeTone: e.protected ? ("warn" as const) : ("neutral" as const) }))}
           />
         </Field>
-        <Field label="Restore into" error={resourceId && mismatch ? "Doesn't fit this backup" : undefined} hint={target ? (target.id === subject.resourceId ? "The same resource" : target.name === subject.name ? "Its counterpart here" : "Another resource") : "Pick a resource"}>
+        <Field label={machine ? "Beside" : "Restore into"} error={resourceId && mismatch ? "Doesn't fit this backup" : undefined} hint={target ? (machine ? "It is not touched: the new machine takes its network and settings" : target.id === subject.resourceId ? "The same resource" : target.name === subject.name ? "Its counterpart here" : "Another resource") : "Pick a resource"}>
           <Select
             aria-label="Target resource"
             value={resourceId ?? null}
@@ -281,6 +282,10 @@ function PickTarget({
               <span>
                 Kild rebuilds {subject.name} as it was at that moment, in a <b className="font-medium text-fg">separate copy</b> you can look into. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in{isGroup(target) ? "" : " and deploy the change"}.
               </span>
+            ) : machine ? (
+              <span>
+                Kild makes a <b className="font-medium text-fg">second machine</b> from the backup, without the domains of the first. {target?.name ?? "The machine"} is not touched. The new one stays off until you deploy the change, which starts it. From then on its jobs and timers run too, beside those of the first: look at it, then delete the one you do not need.
+              </span>
             ) : (
               <span>
                 Kild first backs up {target?.name ?? "the target"}'s current data, then restores into a <b className="font-medium text-fg">staged copy</b> and checks it. {target?.name ?? "The target"} keeps running on its current data until you swap the copy in{isGroup(target) ? "" : " and deploy the change"}.
@@ -292,7 +297,7 @@ function PickTarget({
       {problem && <ProblemCard problem={problem} actions={moment && <PitrHelp />} />}
       <div className="flex justify-end gap-2 border-t border-line pt-3">
         <Button variant="primary" icon={ArchiveRestore} disabled={!resourceId || !!mismatch || !from} onClick={start}>
-          {moment ? "Restore a copy to look at" : "Start restore"}
+          {moment ? "Restore a copy to look at" : machine ? "Restore as a new machine" : "Start restore"}
         </Button>
       </div>
     </div>
@@ -321,7 +326,9 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
   // Restored to a moment: the copy runs, so look before you swap.
   const look = ready && !staged && !!r.targetTime;
   // A high-availability group has nothing to stage: it restarts from the copy at once.
-  const group = isGroup(useQuery(envQuery(r.targetEnvironmentId)).data?.resources.find((x) => x.id === r.targetResourceId));
+  const target = useQuery(envQuery(r.targetEnvironmentId)).data?.resources.find((x) => x.id === r.targetResourceId);
+  const group = isGroup(target);
+  const machine = target?.kind === "vm";
 
   const swap = async () => {
     if (await ops.swapRestore(r, typed)) setStaged(true);
@@ -361,7 +368,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
             <motion.div key="staged" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={bouncy} className="flex flex-col items-start gap-2">
               <CircleCheck size={22} className="text-live" />
               <p className="text-[13px] text-fg">{group ? "Swapped in" : "Staged in the changeset bar"}</p>
-              <p className="text-xs text-pretty text-fg-muted">{group ? `The high-availability group of ${r.targetResourceName} restarts from the restored copy now, and its other members copy it again.` : `${r.targetResourceName} switches to the restored data when you deploy the change. Discard it there to keep the current data.`}</p>
+              <p className="text-xs text-pretty text-fg-muted">{group ? `The high-availability group of ${r.targetResourceName} restarts from the restored copy now, and its other members copy it again.` : machine ? `Deploying the change starts the restored machine beside ${r.targetResourceName}. Until then it stays off. Discard it there to drop it.` : `${r.targetResourceName} switches to the restored data when you deploy the change. Discard it there to keep the current data.`}</p>
               <Button
                 variant="primary"
                 className="mt-1"
@@ -375,13 +382,13 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
             </motion.div>
           ) : ready ? (
             <motion.div key="swap" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={spring} className="flex flex-col gap-2">
-              <p className="text-[13px] text-fg">Ready to swap in</p>
-              <p className="text-xs text-pretty text-fg-muted">{group ? <><b className="font-medium text-warning">This is live at once.</b> {r.targetResourceName} is a high-availability group: it restarts from the restored copy, and there is no change to review first.</> : <>This stages a change that points {r.targetResourceName} at the restored copy.</>} {r.preRestoreBackupId ? "Its current data is kept as the backup taken before the restore." : "Its current data stays in the continuous archive, and its old volume is kept."}</p>
+              <p className="text-[13px] text-fg">{machine ? "Ready to add" : "Ready to swap in"}</p>
+              <p className="text-xs text-pretty text-fg-muted">{machine ? <>This stages a second machine made from the backup. It stays off until you deploy the change, which starts it. {r.targetResourceName} is not touched.</> : <>{group ? <><b className="font-medium text-warning">This is live at once.</b> {r.targetResourceName} is a high-availability group: it restarts from the restored copy, and there is no change to review first.</> : <>This stages a change that points {r.targetResourceName} at the restored copy.</>} {r.preRestoreBackupId ? "Its current data is kept as the backup taken before the restore." : "Its current data stays in the continuous archive, and its old volume is kept."}</>}</p>
               <Field label={<>Type <span className="font-mono text-fg">{r.targetResourceName}</span> to confirm</>} htmlFor="bk-swap">
                 <Input id="bk-swap" mono autoComplete="off" spellCheck={false} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ok && void swap()} aria-invalid={typed !== "" && !ok ? true : undefined} />
               </Field>
-              <Button variant="danger" disabled={!ok} onClick={swap}>
-                Swap in
+              <Button variant={machine ? "primary" : "danger"} disabled={!ok} onClick={swap}>
+                {machine ? "Add the machine" : "Swap in"}
               </Button>
               <Button variant="ghost" size="sm" onClick={async () => (await ops.abortRestore(r)) && onClose()}>
                 {look ? "Discard…" : "Abort…"}
@@ -397,7 +404,7 @@ export function Progress({ restore: r, onClose }: { restore: Restore; onClose():
             </motion.p>
           ) : (
             <motion.div key="run" initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex flex-col gap-2 text-xs text-fg-muted">
-              <p className="text-pretty">Restoring into a staged copy. You can close this: the restore keeps going, and its badge on {r.targetResourceName} brings you back.</p>
+              <p className="text-pretty">{machine ? "Making a second machine from the backup." : "Restoring into a staged copy."} You can close this: the restore keeps going, and its badge on {r.targetResourceName} brings you back.</p>
               <Button size="sm" variant="ghost" className="self-start" onClick={async () => (await ops.abortRestore(r)) && onClose()}>
                 Abort…
               </Button>

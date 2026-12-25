@@ -88,6 +88,7 @@ const cleanPath = (p: string) => {
 /** Like core/api prepareFiles: validates a service's new file list against the draft and stores it. */
 export function checkFiles(state: MockState, envId: string, target: Resource, inputs: FileMountInput[], volumePaths: string[], newId: () => string): MockMount[] {
   if (target.kind === "volume" || target.kind === "bucket") throw new ApiError(422, "Files can't be mounted here", `A ${target.kind} has no process to mount files into.`, "files_unsupported");
+  if (target.kind === "vm" && inputs.length) throw new ApiError(422, "Files can't be mounted into a machine", "Write them with cloud-init, or copy them over SSH.", "vm_files");
   if (inputs.length > FILE_LIMIT) throw new ApiError(422, "Too many files", `A service can mount ${FILE_LIMIT} files (limits.service.files).`, "file_limit");
   const old = new Map(mountsOf(target).map((f) => [f.id, f]));
   const shared = sharedOf(state, envId);

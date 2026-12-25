@@ -9,6 +9,7 @@ import { engines, type AddTypeId } from "./catalog";
 import { sourceErrors } from "@/functions/logic";
 import { bytes } from "@/lib/format";
 import { staticPlan, type StaticDraft } from "@/static/plan";
+import { vmPlan, type VMDraft } from "@/vm/plan";
 
 /** One resource the plan stages. */
 export interface StageItem {
@@ -102,6 +103,8 @@ export interface Draft {
   };
   /** A static site: repository or folder, and its build (web/src/static/plan.ts). */
   static?: StaticDraft;
+  /** A virtual machine: its system, size and who may sign in (web/src/vm/plan.ts). */
+  vm?: VMDraft;
 }
 
 export const emptyDraft = (): Draft => ({
@@ -314,7 +317,7 @@ function volumePlan(d: Draft, o: PlanDefaults): Plan {
 }
 
 /** `base`, else base-2, base-3… not in `taken` (case-insensitive). */
-function freeName(base: string, taken: readonly string[]) {
+export function freeName(base: string, taken: readonly string[]) {
   const t = new Set(taken.map((n) => n.toLowerCase()));
   if (!t.has(base)) return base;
   for (let i = 2; ; i++) if (!t.has(`${base}-${i}`)) return `${base}-${i}`;
@@ -348,6 +351,8 @@ export function plan(type: AddTypeId, d: Draft, o: PlanDefaults): Plan {
         return folderPlan(d, o);
       case "empty":
         return { items: [{ name: d.name.trim() || "service", kind: "service", icon: { kind: "lucide", value: "box" } }], lines: ["No source yet: add a repository or an image in Settings"] };
+      case "vm":
+        return vmPlan(d, o);
       case "static":
         return staticPlan(d, o);
       case "function":

@@ -66,6 +66,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
   /** Like core/api checkVolumes (D46): the mounts a service may have, as the tabs it shows. */
   function checkVolumes(envId: string, target: Resource, mounts: { volume: string; mountPath: string }[]): Volume[] {
     if (target.kind === "volume" || target.kind === "bucket") throw new ApiError(422, `A ${target.kind} can't have volumes`, undefined, "volumes_unsupported");
+    if (target.kind === "vm" && mounts.length) throw new ApiError(422, "A machine takes no volumes", "It has a disk of its own: make that bigger in Settings › Resources.", "vm_volumes");
     if (mounts.length > VOLUME_LIMIT)
       throw new ApiError(422, "Too many volumes", `A service can have at most ${VOLUME_LIMIT} volumes (limits.service.volumes).`, "volume_limit");
     const draft = server.draftResources(envId);

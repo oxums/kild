@@ -519,7 +519,7 @@ function Configure({ c, open, onOpenChange, focus }: { c: ComponentInstance; ope
         onChange={setDraft}
         readOnly={!!c.configNote}
         showErrors={tried}
-        onTest={c.agent ? undefined : (v) => api.testComponent(c.id, v)}
+        onTest={(v) => api.testComponent(c.id, v)}
         focus={focus}
         secretsSet={c.secretsSet}
       />

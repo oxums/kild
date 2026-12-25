@@ -31,6 +31,7 @@ import { Sparklines } from "./Sparklines";
 import { BucketNode } from "@/buckets/BucketNode";
 import { QueueNode } from "@/queues/QueueNode";
 import { KVNode } from "@/kv/KVNode";
+import { VMNode } from "@/vm/VMNode";
 import { FileTab, useFileDrop } from "@/panel/files/FileTab";
 import { ScanShield } from "@/scan/ScanShield";
 import { StaticBadge } from "@/static/StaticBadge";
@@ -199,7 +200,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const height = useSetting("ui.canvas.node.height");
   const volumeH = useSetting("ui.canvas.node.volume_height");
   const spring = useSpring("bouncy");
-  const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "static" && r.kind !== "queue" && r.kind !== "kv");
+  const drop = useFileDrop(envId, id, !!r && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "static" && r.kind !== "queue" && r.kind !== "kv" && r.kind !== "vm");
   const stats = useReportsStats(id);
   // Where its replicas and its data are (D356). Empty with one machine.
   const places = usePlaces(envId, id, r ? [id, ...r.volumes.map((v) => v.id)] : undefined, r?.status?.deploymentId);
@@ -208,6 +209,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   if (r.kind === "bucket") return <BucketNode id={id} />;
   if (r.kind === "queue") return <QueueNode id={id} />;
   if (r.kind === "kv") return <KVNode id={id} />;
+  if (r.kind === "vm") return <VMNode id={id} />;
   const isVolume = r.kind === "volume";
   const note = cardNote(places.volumes, places.replicas);
   const known = r.status ? serviceStatus(r.status).tone : "old";

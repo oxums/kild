@@ -47,7 +47,7 @@ import {
   UserCog,
   KeyRound,
 } from "lucide-react";
-import { registerActions, type Action, type ActionCtx } from "@/actions/registry";
+import { registerActions, runAction, type Action, type ActionCtx } from "@/actions/registry";
 import { groupPartsShown, heldByGroup, isPart, showGroupParts } from "@/data/ha/parts";
 import { bindingOf } from "@/lib/binding";
 import { getSetting } from "@/settings/store";
@@ -107,7 +107,7 @@ function tab(id: string, title: string, t: string, icon: Action["icon"], shortcu
     group: "Service",
     icon,
     shortcut,
-    disabled: needOne,
+    disabled: (c) => needOne(c) || (t === "variables" && res(c)?.kind === "vm" ? "A machine has no variables: set what it needs with cloud-init, or over SSH" : false),
     run: (c) => canvas()?.openResource(c.targets[0]!, t),
   };
 }
@@ -260,7 +260,7 @@ const actions: Action[] = [
     icon: RotateCcw,
     shortcut: ["shift", "r"],
     disabled: needSome,
-    run: (c) => ops.restart(env(c), c.targets),
+    run: (c) => (c.targets.length === 1 && res(c)?.kind === "vm" ? runAction("vm.restart", c) : ops.restart(env(c), c.targets)),
   },
   {
     id: "service.rollback",

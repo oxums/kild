@@ -66,9 +66,9 @@ export function cannotBackUp(s: Pick<Subject, "kind"> | undefined): string | fal
   return false;
 }
 
-/** Resources of an environment that can have backups: databases, volumes, buckets, and services with volumes. */
+/** Resources of an environment that can have backups: databases, volumes, buckets, machines, and services with volumes. */
 export function backupable(view: EnvironmentView | undefined): Resource[] {
-  return whole(view?.resources ?? []).filter((r) => r.kind === "database" || r.kind === "volume" || r.kind === "bucket" || (r.kind === "service" && r.volumes.length > 0));
+  return whole(view?.resources ?? []).filter((r) => r.kind === "database" || r.kind === "volume" || r.kind === "bucket" || r.kind === "vm" || (r.kind === "service" && r.volumes.length > 0));
 }
 
 // ---------------------------------------------------------------- states
@@ -97,7 +97,7 @@ export const restoreActive = (r: Pick<Restore, "state">) => r.state === "prepari
 export const restoreOpen = (r: Pick<Restore, "state">) => restoreActive(r) || r.state === "ready";
 
 export const TRIGGER_LABEL: Record<Backup["trigger"], string> = { schedule: "Scheduled", manual: "Manual", pre_restore: "Before restore", export: "Export" };
-export const METHOD_LABEL: Record<string, string> = { auto: "Automatic", dump: "Logical dump", archive: "File archive", snapshot: "Snapshot", base: "Base backup", none: "Nothing to back up" };
+export const METHOD_LABEL: Record<string, string> = { auto: "Automatic", dump: "Logical dump", archive: "File archive", snapshot: "Snapshot", base: "Base backup", machine: "Whole disk", none: "Nothing to back up" };
 
 // ---------------------------------------------------------------- timeline
 
@@ -295,6 +295,9 @@ export function restoreProgress(r: Pick<Restore, "steps" | "state">): number {
 /** Whether a backup can go into a target resource, and if not, why and what to do. */
 export function targetMismatch(b: Pick<Backup, "method" | "engine" | "resourceName">, target: Pick<Resource, "kind" | "name" | "source" | "icon"> | undefined): string | null {
   if (!target) return "Pick a resource to restore into.";
+  // A machine's backup makes a second machine beside the target; nothing else can take it.
+  if ((b.method as string) === "machine" || target.kind === "vm")
+    return (b.method as string) === "machine" && target.kind === "vm" ? null : target.kind === "vm" ? `This is a backup of ${b.resourceName}, which is no machine. Copy the files into ${target.name} over SSH, or restore it into what it came from.` : `This is a machine's whole disk. It restores beside a virtual machine, and ${target.name} is a ${target.kind}.`;
   if (b.method === "base") {
     const e = engineOf(target);
     if (target.kind !== "database" || (e && e !== "postgres")) return `The archive holds ${b.resourceName}'s Postgres data, and ${target.name} ${target.kind === "database" ? `runs ${e}` : `is a ${target.kind}`}. Restore into a Postgres database, or add one from the template gallery first.`;

@@ -10,7 +10,7 @@
 // current value; the line under it is one reserved row (truncated, the full
 // text in its title and tooltip), swapped with a spring.
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, Box, Container, Cpu, FlaskConical, Layers, ShieldCheck, ShipWheel, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Box, Container, Cpu, FlaskConical, Layers, Monitor, ShieldCheck, ShipWheel, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { backendsQuery } from "@/api/queries";
 import { cn } from "@/lib/cn";
@@ -23,7 +23,7 @@ import { backendRows, backendStatus, DEFAULT, effective } from "./backend-logic"
 import { CopyButton } from "./CopyButton";
 import { errorText } from "./ops";
 
-const ICONS: Record<string, LucideIcon> = { "c/container": Box, "c/gvisor": ShieldCheck, "c/microvm": Cpu, "c/docker": Container, "c/kubernetes": ShipWheel, "c/fake": FlaskConical };
+const ICONS: Record<string, LucideIcon> = { "c/container": Box, "c/gvisor": ShieldCheck, "c/microvm": Cpu, "c/docker": Container, "c/kubernetes": ShipWheel, "c/kvm": Monitor, "c/fake": FlaskConical };
 export const backendIcon = (component?: string): LucideIcon => (component && ICONS[component]) || Box;
 
 /** Switching to a backend with consequences (its warnings: volume data that stays behind) asks first. */

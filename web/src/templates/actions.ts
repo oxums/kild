@@ -23,7 +23,7 @@ const envOf = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId ?? "";
 const resources = (envId: ID) => queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources ?? [];
 const isDb = (r?: Resource) => r?.kind === "database";
 /** What can take a connection variable: anything that runs code. */
-const isClient = (r?: Resource) => !!r && r.kind !== "database" && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "queue" && r.kind !== "kv";
+const isClient = (r?: Resource) => !!r && r.kind !== "database" && r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "queue" && r.kind !== "kv" && r.kind !== "vm";
 const byName = (a: Resource, b: Resource) => a.name.localeCompare(b.name);
 
 /** The variable a database hands out: from the reference catalog when loaded, else guessed from its image. */

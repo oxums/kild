@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -130,7 +131,11 @@ type downError struct {
 func (e *downError) Unwrap() error { return e.err }
 func (e *downError) Error() string {
 	var u *url.Error
+	var busy *apiError
 	err := e.err
+	if errors.As(err, &busy) {
+		return fmt.Sprintf("Incus is starting or stopping right now (%s). Kild asks again by itself, or try again in a moment. If this stays, `sudo journalctl -u incus -n 50` says why", busy.Msg)
+	}
 	if errors.As(err, &u) {
 		err = u.Err
 	}
@@ -176,8 +181,17 @@ func (c *client) send(ctx context.Context, method, address string, body io.Reade
 	if json.Unmarshal(b, &r) != nil || r.Error == "" {
 		r.Error = vmnet.Printable(string(b), 300)
 	}
-	return nil, &apiError{res.StatusCode, vmnet.Printable(r.Error, 2000)}
+	refused := &apiError{res.StatusCode, vmnet.Printable(r.Error, 2000)}
+	if refused.Code == http.StatusServiceUnavailable && busyPattern.MatchString(refused.Msg) {
+		return nil, &downError{c.where, refused}
+	}
+	return nil, refused
 }
+
+// busyPattern is how Incus answers everything until it has started, which takes
+// a while after the server's own start, and what it takes no more while it
+// stops. A 503 with another text is a real refusal: a storage pool is away.
+var busyPattern = regexp.MustCompile(`(?i)starting up|shutting down`)
 
 // call makes a request with a JSON body. out gets the answer's metadata; an
 // answer that is an operation is returned instead.

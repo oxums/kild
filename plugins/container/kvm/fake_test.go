@@ -90,6 +90,7 @@ type fakeIncus struct {
 	hidden     bool            // the list was made before the instances were
 	maxMemory  string          // starting one with this much fails
 	hang       string          // paths with this in them get no answer
+	starting   bool            // it answers, and is not ready yet
 	net        *fakeNet
 	conns      map[net.Conn]bool
 }
@@ -328,10 +329,14 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.reqs = append(f.reqs, rec)
 	f.mu.Unlock()
 	f.mu.Lock()
-	hangs := f.hang != "" && strings.Contains("/"+path, f.hang)
+	hangs, starting := f.hang != "" && strings.Contains("/"+path, f.hang), f.starting
 	f.mu.Unlock()
 	if hangs {
 		<-r.Context().Done()
+		return
+	}
+	if starting { // the check of d.setupChan in cmd/incusd/daemon.go
+		f.fail(w, 503, "Daemon is starting up")
 		return
 	}
 	if s := seg[0]; (s == "instances" || s == "operations" || s == "events") && r.URL.Query().Get("project") != "kild" {

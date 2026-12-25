@@ -290,17 +290,17 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 		return nil // settings apply on the next start (LiveReload is off)
 	}
 	if err := b.net.Check(); err != nil {
-		return err
+		return cannotStart(err)
 	}
 	cl := newClient(c, b.dial)
 	early, cancel := before(ctx)
 	info, _, err := b.look(early, cl)
 	cancel()
 	if err != nil {
-		return errors.New(text(err))
+		return cannotStart(err)
 	}
 	if err := b.net.Guard(ctx); err != nil {
-		return fmt.Errorf("keep machines off this server's own network until they are in theirs: %w", err)
+		return cannotStart(fmt.Errorf("keep machines off this server's own network until they are in theirs: %w", err))
 	}
 	b.mu.Lock()
 	b.info = info
@@ -308,6 +308,12 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 	b.cl.Store(cl)
 	go b.watchIncus(cl)
 	return nil
+}
+
+// cannotStart is err for this component's page. The agent tries a component
+// that refuses to start only once, until its settings are saved or it starts anew.
+func cannotStart(err error) error {
+	return errors.New(join(text(err), "After a change on the server, have Kild look again: sudo systemctl restart kild-agent"))
 }
 
 // ---- what this server can do ----

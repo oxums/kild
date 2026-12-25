@@ -49,6 +49,7 @@ func TestIncusRequirements(t *testing.T) {
 			b.installed = func() error { return errors.New("incus: not found") }
 		}},
 		{name: "does not answer", start: true, says: "systemctl status incus", set: func(f *fakeIncus, _ *backend) { f.down = true }},
+		{name: "is starting", start: true, says: "Incus is starting or stopping right now (Daemon is starting up)", set: func(f *fakeIncus, _ *backend) { f.starting = true }},
 		{name: "too old", says: "needs 6.0.6, or 6.22 or newer", set: func(f *fakeIncus, _ *backend) { f.version = "6.0.4" }},
 		{name: "between", says: "limit a project to one image server", set: func(f *fakeIncus, _ *backend) { f.version, f.noLimit = "6.21", true }},
 		{name: "no KVM", says: "nested virtualization", set: func(f *fakeIncus, _ *backend) { f.driver, f.warning = "lxc", "KVM support is missing (no /dev/kvm)" }},
@@ -73,7 +74,7 @@ func TestIncusRequirements(t *testing.T) {
 			if res.Ok != (c.says == "") || !strings.Contains(res.Message, c.says) {
 				t.Errorf("ok %v: %q, want %q", res.Ok, res.Message, c.says)
 			}
-			if err := b.configure(t.Context(), config(c.conf)); (err == nil) != c.start {
+			if err := b.configure(t.Context(), config(c.conf)); (err == nil) != c.start || err != nil && !strings.HasSuffix(err.Error(), "sudo systemctl restart kild-agent") {
 				t.Errorf("configure: %v", err)
 			}
 			if n := len(f.sent("", "")); n > 0 {
@@ -84,6 +85,31 @@ func TestIncusRequirements(t *testing.T) {
 	if hostreq.Incus.MinVersion != "6.0.6" {
 		t.Error("the texts say 6.0.6")
 	}
+}
+
+// After a start of the server, Kild's agent may be there first, and Incus
+// refuses everything until it is ready. That is no reason to give up.
+func TestIncusStartsLater(t *testing.T) {
+	f := newFake(t)
+	f.starting = true
+	b := f.backend()
+	if err := b.configure(t.Context(), config(nil)); err != nil {
+		t.Fatal(err)
+	}
+	c := f.client(b)
+	_, err := c.List(t.Context(), connect.NewRequest(&containerv1.ListRequest{}))
+	wantErr(t, err, connect.CodeUnavailable, "starting or stopping")
+	_, err = apply(t, c, spec())
+	wantErr(t, err, connect.CodeUnavailable, "starting or stopping")
+	f.set(func() { f.starting = false })
+	eventually(t, "it knows Incus", func() bool { return b.server().Version == "7.0.2" })
+	box(t, f, c)
+
+	f.set(func() { f.starting = true }) // Incus is updated
+	_, err = c.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: handleOf(wid)}))
+	wantErr(t, err, connect.CodeUnavailable, "starting or stopping")
+	f.set(func() { f.starting = false })
+	inState(t, c, running)
 }
 
 // Other people's instances are not shown, not touched, and not taken over.

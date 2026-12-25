@@ -111,7 +111,9 @@ export function describe(v: PeerView, asked: Asked | undefined, now: number): Ca
         ? { tone: "crashed", word: `No answer since ${time(p.state.since!, now)}`, detail: p.state.problem ?? "" }
         : { tone: "old", word: "Not signed in", detail: "Everybody signs in there themselves and sees what they may see there." };
     case "signed_out":
-      return { tone: "queued", word: "Signed out", detail: "It no longer takes your access: it ran out, or somebody revoked it there." };
+      return Date.parse(v.access.expiresAt ?? "") > now
+        ? { tone: "crashed", word: "Signed out", detail: "Your access ended before its time. If nobody revoked it there, somebody else may have used it: look at its API tokens and its audit log." }
+        : { tone: "queued", word: "Signed out", detail: "It no longer takes your access: it ran out, or somebody revoked it there." };
     case "blocked":
       return { tone: "queued", word: "This browser may not ask it", detail: asked.why };
     case "changed":

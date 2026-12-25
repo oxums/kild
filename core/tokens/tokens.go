@@ -341,6 +341,12 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 		}
 		life = min(life, end.Sub(now))
 	}
+	dev := old.Device
+	if old.Source == SourceCLI && dev != nil && dev.Since.IsZero() { // of an older Kild: the renewal says from which sign-in it is
+		now := *dev
+		now.Since, _ = signIn(old)
+		dev = &now
+	}
 	var t *domain.Token
 	var secret string
 	// In one transaction with a second look at the old token: whoever revokes it either stops this, or finds the new one.
@@ -353,14 +359,16 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 			return fmt.Errorf("%w: %q was revoked just now, so it can't be rotated; create a new token instead (kild tokens create)", ErrRevoked, old.Name)
 		}
 		if t, secret, err = s.auth.CreateTokenIn(ctx, tx, p.User.ID, auth.TokenInput{Type: old.Type, Name: old.Name, ProjectID: old.ProjectID,
-			EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: old.Device}); err != nil {
+			EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: dev}); err != nil {
 			return err
 		}
 		if err := putPeerLink(ctx, tx, t); err != nil {
 			return err
 		}
-		if _, err := endSiblings(ctx, tx, list, old, now); err != nil {
-			return err
+		if old.Source == domain.SourcePeer { // not of kild link: two commands on one machine may renew at the same moment, and both keep theirs
+			if _, err := endSiblings(ctx, tx, list, old, now); err != nil {
+				return err
+			}
 		}
 		switch {
 		case !Active(old, now): // already expired: nothing to wind down

@@ -30,9 +30,20 @@ describe("user codes", () => {
   });
   it("reads ?code= only when it is a whole valid code", () => {
     expect(codeFromParam("wdjbmjht")).toBe("WDJB-MJHT");
-    expect(codeFromParam("WDJB-MJH")).toBeNull();
+    expect(codeFromParam("WDJB-M")).toBeNull();
     expect(codeFromParam("WDJB-MJHA")).toBeNull();
     expect(codeFromParam(undefined)).toBeNull();
+  });
+  it("takes codes of every length auth.cli.user_code_length allows, with the dash where the terminal has it", () => {
+    expect(codeFromParam("WDJ-BMJ")).toBe("WDJ-BMJ");
+    expect(codeFromParam("WDJB-MJH")).toBe("WDJB-MJH");
+    expect(codeFromParam("WDJBMJ-HTWDJB")).toBe("WDJBMJ-HTWDJB");
+    expect(codeFromParam("WDJBMJ-HTWDJBM")).toBeNull();
+    expect(cleanCode("wdjb-mjht-wd", 10).letters).toBe("WDJBMJHTWD");
+    expect(formatCode("WDJBMJ", 10)).toBe("WDJBM-J");
+    expect(codeProblem("WDJBMJHT", "", 10)).toBe("2 more letters");
+    expect(codeProblem("WDJBMJ", "", 6)).toBeNull();
+    expect(cleanCode("482915-073642", 6).letters).toBe("482915073642");
   });
   it("explains what is wrong with a typed code", () => {
     expect(codeProblem("WDJB-MJHT")).toBeNull();

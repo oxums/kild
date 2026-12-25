@@ -206,6 +206,9 @@ func deviceDisabled() *ExchangeError {
 
 // ---- start (public) ----
 
+// CodeLength is how many letters a code of kild link has; the page where it is typed counts them.
+func (s *Service) CodeLength() int { return setCLICodeLen.Get(s.cfg, config.Instance) }
+
 // StartDevice opens a device request. Errors are *ExchangeError (RFC 6749 5.2).
 func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant, error) {
 	ctx = store.WithActor(ctx, "system")
@@ -713,10 +716,10 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 		}
 		now := s.now()
 		secret, hash := domain.NewSecret(domain.TokenPersonal)
-		dev := &domain.TokenDevice{Client: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch, Version: d.Version, IP: d.IP, Origin: d.Origin}
+		dev := &domain.TokenDevice{Client: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch, Version: d.Version, IP: d.IP, Origin: d.Origin, Since: now}
 		source, life := SourceCLI, s.cliLifetime(time.Duration(d.Lifetime)*time.Second)
 		if d.Origin != "" {
-			source, dev.Since, life = domain.SourcePeer, now, min(life, setPeerMaxAge.Get(s.cfg, config.Instance))
+			source, life = domain.SourcePeer, min(life, setPeerMaxAge.Get(s.cfg, config.Instance))
 		}
 		t := &domain.Token{Type: domain.TokenPersonal, Name: cliName(&d), UserID: u.ID, Scopes: d.Scopes, Hash: hash, Hint: domain.SecretHint(secret),
 			ExpiresAt: now.Add(life), Source: source, Device: dev}

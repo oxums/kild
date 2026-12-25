@@ -16,7 +16,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowRight, Ban, Clock, KeyRound, ShieldAlert, ShieldCheck, ShieldOff, SquareTerminal, TriangleAlert, WifiOff } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
-import { ApiError } from "@/api/api";
+import { api, ApiError } from "@/api/api";
 import { qk, sessionQuery } from "@/api/queries";
 import { cliAuthorizeRoute } from "@/app/router";
 import { cn } from "@/lib/cn";
@@ -85,23 +85,24 @@ function useEnterAnother() {
 
 function CodeEntry({ initial }: { initial?: string }) {
   const navigate = useNavigate({ from: cliAuthorizeRoute.fullPath });
+  const size = useQuery({ queryKey: ["setup-status"], queryFn: () => api.setupStatus(), staleTime: 60_000 }).data?.codeLength ?? 8; // auth.cli.user_code_length
   // The field only ever holds valid letters; what was dropped from the last edit is explained under it until the next one.
-  const [raw, setRaw] = useState(() => (initial ? formatCode(cleanCode(initial).letters) : ""));
+  const [raw, setRaw] = useState(() => (initial ? formatCode(cleanCode(initial, 12).letters) : ""));
   const [bad, setBad] = useState(() => (initial ? cleanCode(initial).rejected : ""));
   const [tried, setTried] = useState(!!initial);
-  const letters = cleanCode(raw).letters;
-  const error = bad || tried ? codeProblem(raw, bad) : null;
+  const letters = cleanCode(raw, size).letters;
+  const error = bad || tried ? codeProblem(raw, bad, size) : null;
   const onChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const c = cleanCode(e.target.value);
-    setRaw(formatCode(c.letters));
+    const c = cleanCode(e.target.value, size);
+    setRaw(formatCode(c.letters, size));
     setBad(c.rejected);
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
     setTried(true);
     setBad("");
-    if (letters.length < codeLength(letters)) return;
-    void navigate({ search: { code: formatCode(letters) }, replace: true });
+    if (letters.length < codeLength(letters, size)) return;
+    void navigate({ search: { code: formatCode(letters, size) }, replace: true });
   };
   return (
     <form className="flex flex-col" noValidate onSubmit={submit}>
@@ -116,7 +117,7 @@ function CodeEntry({ initial }: { initial?: string }) {
           </p>
         </div>
       </div>
-      <Field htmlFor="cli-code" hint={letters.length ? `${letters.length} of ${codeLength(letters)} ${isPeerCode(letters) ? "digits" : "letters. Any case"}; the dash is added for you.` : "Eight letters, any case, or twelve digits. Pasting the whole code works too."} error={error}>
+      <Field htmlFor="cli-code" hint={letters.length ? `${letters.length} of ${codeLength(letters, size)} ${isPeerCode(letters) ? "digits" : "letters. Any case"}; the dash is added for you.` : `${size === 8 ? "Eight" : size} letters, any case, or twelve digits. Pasting the whole code works too.`} error={error}>
         <Input
           ref={focusOnMount}
           id="cli-code"
@@ -125,7 +126,7 @@ function CodeEntry({ initial }: { initial?: string }) {
           autoCapitalize="characters"
           spellCheck={false}
           inputMode="text"
-          placeholder="XXXX-XXXX"
+          placeholder={formatCode("X".repeat(size), size)}
           maxLength={14}
           value={raw}
           onChange={onChange}

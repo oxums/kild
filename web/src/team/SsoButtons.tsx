@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { GitHubMark } from "@/tokens/parts";
 import { buttonVariants } from "@/ui/button";
-import { pendingInvite, rememberInvite, safeRedirect, ssoStartUrl } from "./logic";
+import { afterSignIn, pendingInvite, rememberInvite, ssoStartUrl } from "./logic";
 import { useSsoOptions } from "./queries";
 
 /** The callback's error, read once from ?sso_error= and removed from the address bar (a reload shouldn't show it again). */
@@ -68,7 +68,7 @@ export function SsoButtons({ redirect, keepInvite, className, divider = true }: 
   const providers = q.data?.providers ?? [];
   const spring = useSpring("snappy");
   const [going, setGoing] = useState<string | null>(null);
-  const target = redirect ?? (pendingInvite() ? "/invite" : safeRedirect(new URLSearchParams(location.search).get("redirect")));
+  const target = redirect ?? (pendingInvite() ? "/invite" : afterSignIn(new URLSearchParams(location.search).get("next")));
   if (!providers.length) return null;
   return (
     <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={spring} className={cn("flex flex-col gap-2", className)}>

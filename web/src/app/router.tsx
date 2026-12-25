@@ -15,6 +15,7 @@ import { parseSearch as parseAuditSearch } from "@/audit/logic";
 import { parseSearch as parseErrorsSearch } from "@/issues/logic";
 import { CanvasPage } from "@/shell/CanvasPage";
 import { AppShell } from "@/shell/AppShell";
+import { afterSignIn } from "@/team/logic";
 import { RootLayout } from "@/shell/RootLayout";
 import { NotFound } from "@/shell/NotFound";
 import { lastLocation } from "./last";
@@ -48,9 +49,13 @@ const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/signin",
   // Already signed in: straight to the app. Asks the server (not the cache), so an expired or revoked cookie still gets the form.
-  beforeLoad: async ({ context }) => {
+  validateSearch: (s: Record<string, unknown>): { next?: string; sso_error?: string } => ({ next: str(s.next), sso_error: str(s.sso_error) }),
+  beforeLoad: async ({ context, search }) => {
     const session = await context.queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => null);
-    if (session && !session.recoveryKeyPending) throw redirect({ to: "/" });
+    if (session && !session.recoveryKeyPending) {
+      const next = afterSignIn(search.next);
+      throw redirect({ href: next, reloadDocument: next.startsWith("/v1/") }); // those are pages of the server
+    }
   },
   component: lazyRouteComponent(() => import("@/screens/SignIn"), "SignInScreen"),
 });
@@ -63,11 +68,13 @@ export const setupRoute = createRoute({
 });
 
 /** Redirects to /setup (no owner yet, or the recovery key unsaved) or /signin when there is no session. */
-async function requireSession({ context }: { context: { queryClient: QueryClient } }) {
+async function requireSession({ context, location }: { context: { queryClient: QueryClient }; location: { href: string } }) {
   const session = await context.queryClient.ensureQueryData(sessionQuery);
   if (!session) {
     const status = await import("@/api/api").then((m) => m.api.setupStatus()).catch(() => ({ setupComplete: true }));
-    throw redirect({ to: status.setupComplete ? "/signin" : "/setup", search: status.setupComplete ? undefined : {} });
+    if (!status.setupComplete) throw redirect({ to: "/setup", search: {} });
+    const next = afterSignIn(location.href);
+    throw redirect({ to: "/signin", search: next === "/" ? {} : { next } });
   }
   // The owner hasn't saved the master key's recovery copy yet: that step comes before anything else.
   if (session.recoveryKeyPending) throw redirect({ to: "/setup", search: {} });

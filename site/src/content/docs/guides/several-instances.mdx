@@ -66,7 +66,7 @@ To change your choice, choose **Sign in again** in the card's menu.
 | **Running** | It answers your browser, and nothing is wrong that you may see. |
 | **2 alerts** | Open alerts. The list below the cards has them all; a click opens the instance at the right place. |
 | **Not signed in** | Choose **Sign in**. |
-| **Signed out** | Your access ended there: it ran out, or somebody revoked it. The page does not ask again until you sign in. |
+| **Signed out** | Your access ended there: it ran out, or somebody revoked it. The page does not ask again until you sign in. With a red dot it ended before its time: see [Signed out](#troubleshooting) below. |
 | **This browser may not ask it** | Your server reaches it, your browser does not. The card says why. |
 | **No answer since 14:02** | Your server gets no answer either. |
 | **Updating** | An update you started is at this one. It restarts for a few seconds. |
@@ -237,6 +237,9 @@ All of them are under **Settings → Instances**. These are the ones you may nee
 
 **Signed out over there** · **Signed out**
 : The other instance no longer takes your access: it ran out, somebody revoked it, or it reached `peers.token.max_age` there. Choose **Sign in again** on its card, or run `kild peers login <name>`.
+
+**Your access ended before its time.** · **… stopped taking your access before its time was up.**
+: You, or an admin there, revoked it: then sign in again, and all is well. If nobody did, somebody else may have had your access. An access is renewed by itself, and a renewal ends the one before, so whoever renews a stolen one signs you out. On the other instance, look at **Settings › API tokens** (revoke every access for an Instances page that you do not know) and at **Audit log** (what was done with it, from which address). An admin can end all of them at once with **Cut off** under **Who may see this one**. Then sign in again.
 
 **The Kild at … can see this one**
 : Not an error: the message every person gets on the instance they signed in to. If that was not you, revoke the token it names at once: that ends the access and everything it was renewed to.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adminsAfter, dropLeftover, formatDim, leftoverSummary, leftoverWho, grantText, initials, meter, ownedRows, parseDim, parseDomains, parseInviteToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
+import { adminsAfter, afterSignIn, dropLeftover, formatDim, leftoverSummary, leftoverWho, grantText, initials, meter, ownedRows, parseDim, parseDomains, parseInviteToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
 
 describe("parseInviteToken", () => {
   it("reads #token=", () => expect(parseInviteToken("#token=kild_inv_abc-DEF_123")).toBe("kild_inv_abc-DEF_123"));
@@ -10,6 +10,16 @@ describe("parseInviteToken", () => {
     expect(parseInviteToken("#token=")).toBeNull();
     expect(parseInviteToken("#token=kild_pat_abc")).toBeNull();
     expect(parseInviteToken("#token=kild_inv_<script>")).toBeNull();
+  });
+});
+
+describe("afterSignIn", () => {
+  it("leads to where somebody was going, on this Kild only", () => {
+    expect(afterSignIn("/v1/access/authorize?rd=%2F&host=a.example.com")).toBe("/v1/access/authorize?rd=%2F&host=a.example.com");
+    expect(afterSignIn("/p/prj_1/e/env_1?s=res_1")).toBe("/p/prj_1/e/env_1?s=res_1");
+    expect(afterSignIn("/devices?code=x#boxes")).toBe("/devices?code=x#boxes");
+    expect(afterSignIn("https://evil.com/#boxes")).toBe("/");
+    for (const bad of ["https://evil.com/", "//evil.com", "/\t/evil.com", "/\\evil.com", "/signin?next=/signin", "/setup", undefined]) expect(afterSignIn(bad)).toBe("/");
   });
 });
 

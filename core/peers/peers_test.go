@@ -370,9 +370,14 @@ func TestPeerTokenIsYours(t *testing.T) {
 	for range 2 { // refused once, and then nobody asks again
 		_, err = w.Token(t.Context(), p.ID, "usr_1")
 		wantCode(t, err, "signed_out", "kild peers login")
+		wantCode(t, err, "signed_out", "/audit") // before its time: somebody else may have it
 	}
 	if n := strings.Count(strings.Join(o.sent(), " "), "kild_pat_new"); n != 1 {
 		t.Errorf("a refused token was sent %d times", n)
+	}
+	w.now = w.now.Add(91 * 24 * time.Hour)
+	if _, err = w.Token(t.Context(), p.ID, "usr_1"); err == nil || strings.Contains(err.Error(), "/audit") || !strings.Contains(err.Error(), "it ran out") {
+		t.Errorf("after its time: %v", err)
 	}
 	if strings.Contains(w.log.String(), "kild_pat_") {
 		t.Error("a token is in the log")

@@ -393,3 +393,62 @@ func TestRenewalDoesNotMultiply(t *testing.T) {
 		t.Errorf("a second sign-in ended the first: %d work", n)
 	}
 }
+
+// TestRevokeEndsTheCLISignIn: the message about a new CLI names its first token too. Two commands that
+// renew at the same moment both go on, and one kild link does not end another.
+func TestRevokeEndsTheCLISignIn(t *testing.T) {
+	f, svc, c := deviceFixture(t)
+	link := func() *domain.Token {
+		t.Helper()
+		g := start(t, f, svc, "203.0.113.7")
+		_, err := svc.ApproveDevice(f.ctx, session(f.ada), g.UserCode, "", tokens.ApproveInput{})
+		must(t, err)
+		r, err := poll(f, svc, g.DeviceCode)
+		must(t, err)
+		return r.Token
+	}
+	renew := func(old *domain.Token) *domain.Token {
+		t.Helper()
+		r, err := svc.Rotate(f.ctx, &auth.Principal{User: f.ada.User, Token: old}, old.ID, nil)
+		must(t, err)
+		return r.Token
+	}
+	works := func(want ...*domain.Token) {
+		t.Helper()
+		list, err := f.st.ListTokens(f.ctx, f.ada.User.ID)
+		must(t, err)
+		got := map[string]bool{}
+		for _, x := range list {
+			if tokens.Active(x, c.now()) {
+				got[x.ID] = true
+			}
+		}
+		for _, x := range want {
+			if !got[x.ID] {
+				t.Errorf("%s does not work", x.ID)
+			}
+		}
+		if len(got) != len(want) {
+			t.Errorf("%d work, not %d", len(got), len(want))
+		}
+	}
+	first := link()
+	c.add(time.Minute)
+	other := link()
+	a, b := renew(first), renew(first)
+	works(first, a, b, other)
+	last := renew(a)
+	must(t, svc.Revoke(f.ctx, f.ada.User.ID, first.ID))
+	works(other)
+	_ = last
+
+	// Linked before Kild noted when: its renewals are found all the same.
+	was := *other.Device
+	was.Since = time.Time{}
+	old, _, err := f.auth.CreateToken(f.ctx, f.ada.User.ID, auth.TokenInput{Type: domain.TokenPersonal, Name: "old", ExpiresAt: c.now().Add(24 * time.Hour), Source: tokens.SourceCLI, Device: &was})
+	must(t, err)
+	x := renew(old)
+	works(other, old, x, renew(x), renew(old))
+	must(t, svc.Revoke(f.ctx, f.ada.User.ID, old.ID))
+	works(other)
+}

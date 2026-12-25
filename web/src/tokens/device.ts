@@ -1,6 +1,6 @@
 // Pure logic of the `kild link` approval page (/cli/authorize) and the Linked
-// CLIs group: user-code entry (RFC 8628 6.1: eight letters from a vowel-free
-// set, any case, dash optional; twelve digits when another Kild's Instances page
+// CLIs group: user-code entry (RFC 8628 6.1: letters from a vowel-free set, eight
+// unless auth.cli.user_code_length says otherwise, any case, dash optional; twelve digits when another Kild's Instances page
 // asks), the network hint, OS labels, and the scope and lifetime choices an
 // approver may narrow to.
 import { shortDuration, type Choice } from "./logic";
@@ -12,39 +12,43 @@ const DIGITS = "0123456789";
 
 /** A code for another Kild's page: its first character already tells. */
 export const isPeerCode = (code: string) => /^\d/.test(code);
-export const codeLength = (letters: string) => (isPeerCode(letters) ? 12 : 8);
+/** What auth.cli.user_code_length allows; the server says which it is (`GET /v1/setup`). */
+const [MIN_LETTERS, MAX_LETTERS, LETTERS] = [6, 12, 8];
+export const codeLength = (code: string, letters = LETTERS) => (isPeerCode(code) ? 12 : letters);
 
 /** Typed or pasted text → the code's letters (uppercased, separators dropped) and any characters the set doesn't have. */
-export function cleanCode(raw: string): { letters: string; rejected: string } {
+export function cleanCode(raw: string, length = LETTERS): { letters: string; rejected: string } {
   let letters = "";
   let rejected = "";
   for (const ch of raw.toUpperCase()) {
     if ((!letters ? CODE_ALPHABET + DIGITS : isPeerCode(letters) ? DIGITS : CODE_ALPHABET).includes(ch)) {
-      if (letters.length < codeLength(letters)) letters += ch;
+      if (letters.length < codeLength(letters, length)) letters += ch;
     } else if (!/[\s\-_.]/.test(ch) && !rejected.includes(ch)) rejected += ch;
   }
   return { letters, rejected };
 }
 
-/** "WDJBM" → "WDJB-M" and "4829150" → "482915-0": the dash appears as soon as the letter behind it does. */
-export function formatCode(letters: string): string {
-  const half = codeLength(letters) / 2;
+/** "WDJBM" → "WDJB-M" and "4829150" → "482915-0": the dash appears as soon as the letter behind it does, where the server puts it. */
+export function formatCode(letters: string, length = LETTERS): string {
+  const half = Math.ceil(codeLength(letters, length) / 2);
   return letters.length > half ? `${letters.slice(0, half)}-${letters.slice(half)}` : letters;
 }
 
-/** A ?code= value as a full display code, or null when it isn't one. */
+/** A ?code= value as a full display code, or null when it can't be one, of any length a server may be set to. */
 export function codeFromParam(v: unknown): string | null {
   if (typeof v !== "string") return null;
-  const { letters, rejected } = cleanCode(v);
-  return letters.length === codeLength(letters) && !rejected ? formatCode(letters) : null;
+  const { letters, rejected } = cleanCode(v, MAX_LETTERS + 1);
+  const n = letters.length;
+  const whole = isPeerCode(letters) ? n === codeLength(letters) : n >= MIN_LETTERS && n <= MAX_LETTERS;
+  return whole && !rejected ? formatCode(letters, n) : null;
 }
 
 /** Why the typed code can't be used yet, for the hint under the field; null when it's complete. rejected: what the last edit dropped. */
-export function codeProblem(raw: string, rejected = cleanCode(raw).rejected): string | null {
-  const { letters } = cleanCode(raw);
+export function codeProblem(raw: string, rejected = cleanCode(raw).rejected, length = LETTERS): string | null {
+  const { letters } = cleanCode(raw, length);
   const peer = isPeerCode(letters);
   if (rejected) return `${peer ? "Codes that begin with a digit" : "Codes"} never contain ${[...rejected].join(" ")}. They use only ${peer ? "digits" : CODE_ALPHABET}.`;
-  const more = codeLength(letters) - letters.length;
+  const more = codeLength(letters, length) - letters.length;
   return more ? `${more} more ${peer ? "digit" : "letter"}${more === 1 ? "" : "s"}` : null;
 }
 

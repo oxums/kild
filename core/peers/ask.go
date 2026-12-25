@@ -55,6 +55,12 @@ func codeOf(err error) string {
 
 const signedOut = "signed_out"
 
+// errEnded is for an access that ended before its time. Whoever else has one renews it, and that ends the owner's.
+func errEnded(url string) *Error {
+	return fail(409, signedOut, "Signed out over there",
+		"%s stopped taking your access before its time was up. You or an admin may have revoked it there. If nobody did, somebody else may have used it: look at %s/tokens and %s/audit for what you do not know, and revoke it. Then choose Sign in again on its card, or run: kild peers login %s", url, url, url, url)
+}
+
 func errSignedOut(url string) *Error {
 	return fail(409, signedOut, "Signed out over there",
 		"%s no longer takes your access: it ran out, or somebody revoked it there. Choose Sign in again on its card, or run: kild peers login %s", url, url)

@@ -12,6 +12,7 @@ import { Field, Input } from "@/ui/input";
 import { focusOnMount } from "@/panel/ops";
 import { AuthCard, AuthLayout } from "./AuthLayout";
 import { FormError, PasswordField, problemOf } from "./fields";
+import { afterSignIn } from "@/team/logic";
 import { SignInNotice, SsoButtons } from "@/team/SsoButtons";
 
 export function SignInScreen() {
@@ -35,7 +36,9 @@ export function SignInScreen() {
       setError(null);
       qc.setQueryData(qk.session, session);
       await qc.invalidateQueries({ queryKey: qk.session });
-      await navigate({ to: "/" });
+      const next = afterSignIn(new URLSearchParams(location.search).get("next"));
+      if (next.startsWith("/v1/")) location.assign(next); // a page of the server: opening a protected service, or an editor
+      else await navigate({ href: next });
     } catch (err) {
       setError(problemOf(err));
       setAttempt((n) => n + 1);

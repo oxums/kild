@@ -50,6 +50,7 @@ func (s *Server) registerAuth() {
 	type setupStatus struct {
 		Body struct {
 			SetupComplete bool `json:"setupComplete"`
+			CodeLength    int  `json:"codeLength" doc:"Letters in a kild link code (auth.cli.user_code_length), for the page where it is typed."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-setup", Method: http.MethodGet, Path: "/v1/setup", Tags: []string{"Auth"},
@@ -60,7 +61,7 @@ func (s *Server) registerAuth() {
 				return nil, s.fail(err)
 			}
 			out := &setupStatus{}
-			out.Body.SetupComplete = !pending
+			out.Body.SetupComplete, out.Body.CodeLength = !pending, s.p2.tokens.CodeLength()
 			return out, nil
 		})
 

@@ -206,6 +206,12 @@ func TestRoutingInboxAndChannels(t *testing.T) {
 			t.Errorf("a name calls %s: %s", call, body)
 		}
 	}
+	const masked = "[Sign in](https://elsewhere.example)" // Discord would show the words and hide the address
+	_, body, err = Format(nil, TypeDiscord, Notification{Event: "test", Title: masked, Body: masked, Fields: map[string]string{masked: masked}})
+	must(t, err)
+	if strings.Contains(string(body), "[Sign in](") || strings.Count(string(body), "https://elsewhere.example") != 4 {
+		t.Errorf("a link without its address: %s", body)
+	}
 	if strings.Contains(string(slack.bodies[0]), "hunter2secret") {
 		t.Error("slack body not redacted")
 	}

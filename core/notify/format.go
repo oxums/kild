@@ -143,7 +143,7 @@ func discordPayload(cfg *config.Resolver, n Notification, link string) map[strin
 	if keys := sortedFields(n); len(keys) > 0 {
 		var fields []any
 		for _, k := range keys[:min(len(keys), 25)] { // Discord allows 25 fields
-			fields = append(fields, map[string]any{"name": truncate(k, 256), "value": truncate(discordText(n.Fields[k]), 1024), "inline": len(n.Fields[k]) <= 40})
+			fields = append(fields, map[string]any{"name": truncate(discordText(k), 256), "value": truncate(discordText(n.Fields[k]), 1024), "inline": len(n.Fields[k]) <= 40})
 		}
 		embed["fields"] = fields
 	}

@@ -110,16 +110,30 @@ func putPeerLink(ctx context.Context, st interface {
 	return st.PutRecord(ctx, &store.Record{Kind: KindPeerLink, ID: t.ID, Scope: "user", ScopeID: t.UserID, Data: b})
 }
 
+// signIn tells one sign-in of a person from another: every renewal keeps when and where it was. Tokens
+// kild link got before Kild noted the time begin with the one that is renewed first, so what such a token was
+// renewed to before that update is not found from it: it is on the list under its own name.
+func signIn(t *domain.Token) (since time.Time, where string) {
+	if since = t.Device.Since; since.IsZero() {
+		since = t.CreatedAt
+	}
+	return since.UTC(), t.Device.Origin + " " + t.Device.Hostname
+}
+
 // endSiblings revokes what else grew from the sign-in old is from, and says how many that were. The
 // old token works a while longer after a renewal; without this, whoever stole it could renew it again
 // and again and hold many. If the owner's is among them, they are signed out there, which is how they notice.
 func endSiblings(ctx context.Context, tx store.Tx, all []*domain.Token, old *domain.Token, now time.Time) (int, error) {
 	n := 0
-	if old.Source != domain.SourcePeer || old.Device == nil {
+	if old.Source == "" || old.Device == nil {
 		return 0, nil
 	}
+	since, where := signIn(old)
 	for _, t := range all {
-		if t.ID == old.ID || t.Source != domain.SourcePeer || !Active(t, now) || t.Device == nil || t.Device.Origin != old.Device.Origin || !t.Device.Since.Equal(old.Device.Since) {
+		if t.ID == old.ID || t.Source != old.Source || !Active(t, now) || t.Device == nil {
+			continue
+		}
+		if s, w := signIn(t); !s.Equal(since) || w != where {
 			continue
 		}
 		if err := tx.RevokeToken(ctx, t.ID); err != nil {
@@ -130,8 +144,9 @@ func endSiblings(ctx context.Context, tx store.Tx, all []*domain.Token, old *dom
 	return n, nil
 }
 
-// Revoke ends one of a person's tokens. Of an access for another Kild it ends every renewal as well:
-// whoever was tricked into giving one knows its first id, from the message, and a thief renews at once.
+// Revoke ends one of a person's tokens. Of an access for another Kild, and of a sign-in with kild link, it
+// ends every renewal as well: whoever was tricked into giving one knows its first id, from the message,
+// and a thief renews at once.
 func (s *Service) Revoke(ctx context.Context, userID, id string) error {
 	return s.st.Tx(ctx, func(tx store.Tx) error {
 		all, err := tx.ListTokens(ctx, userID)

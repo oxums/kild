@@ -370,8 +370,11 @@ func (s *Service) Token(ctx context.Context, id, userID string) (*Token, error) 
 		return nil, fail(409, "not_signed_in", "You are not signed in there", "Everybody signs in on %s themselves. Choose Sign in on its card, or run: kild peers login %s", p.Name, p.URL)
 	}
 	now := s.Now()
-	if a.SignedOut || !a.ExpiresAt.After(now) {
+	if !a.ExpiresAt.After(now) {
 		return nil, errSignedOut(p.URL)
+	}
+	if a.SignedOut {
+		return nil, errEnded(p.URL)
 	}
 	secret, err := s.open(ctx, a.ad(), a.Secret)
 	if err != nil {
@@ -386,7 +389,7 @@ func (s *Service) Token(ctx context.Context, id, userID string) (*Token, error) 
 				return nil, err
 			}
 			s.publish("peer.updated", id)
-			return nil, errSignedOut(p.URL)
+			return nil, errEnded(p.URL)
 		case codeOf(err) == "not_found":
 			return nil, err
 		case err != nil:

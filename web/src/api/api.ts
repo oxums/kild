@@ -163,7 +163,7 @@ export interface KildApi {
   signOut(): Promise<void>;
   /** First run: exchange the one-time setup token for the owner account. */
   setup(input: { token: string; name: string; email: string; password: string }): Promise<Session>;
-  setupStatus(): Promise<{ setupComplete: boolean }>;
+  setupStatus(): Promise<{ setupComplete: boolean; codeLength?: number }>;
   /**
    * Checks a setup token without redeeming it. null: the server can't check tokens (the UI just doesn't show a verdict).
    * Too many checks from one address: throws ApiError 429 (code rate_limited, `retryAfter` seconds).

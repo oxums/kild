@@ -124,6 +124,13 @@ export function safeRedirect(path: string | null | undefined, fallback = "/"): s
   }
 }
 
+/** Where `/signin?next=` leads: a path of this Kild, and never back to the sign-in or the setup. */
+export function afterSignIn(next: string | null | undefined): string {
+  const to = safeRedirect(next);
+  if (/^\/(signin|setup)(\/|\?|$)/.test(to)) return "/";
+  return to === safeRedirect(next, "") ? to + (/#.*$/.exec(next!)?.[0] ?? "") : to; // the fragment stays in this browser
+}
+
 /** Where a sign-in (or "Connect") button goes: a full page navigation to the server's flow. */
 export function ssoStartUrl(providerId: string, redirect?: string, link = false): string {
   const q = new URLSearchParams();

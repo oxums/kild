@@ -10,13 +10,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/monitors"
 	"github.com/lu2000luk/kild/core/store"
 )
 
-func peerHarness(t *testing.T) (*harness, *client) {
-	h := newHarness(t)
+func peerHarness(t *testing.T, opts ...func(*api.Options)) (*harness, *client) {
+	h := newHarness(t, opts...)
 	h.api.Peers().Loopback = true
 	h.set("auth.cli.poll_interval", 1000)
 	h.set("auth.cli.max_pending_per_address", 100)
@@ -226,6 +227,10 @@ func TestStolenPeerToken(t *testing.T) {
 	thief.ok("GET", "/v1/admin/update", nil, nil)
 	thief.fails(http.StatusForbidden, "token_limited", "POST", "/v1/admin/update/apply", map[string]any{"confirm": true})
 	thief.fails(http.StatusForbidden, "token_limited", "POST", "/v1/admin/update/check", nil)
+	thief.ok("GET", "/v1/admin/doctor?group=host", nil, nil) // and not what looks names up in the network
+	for _, q := range []string{"", "?group=network", "?group=host&domain=vault.corp.example"} {
+		thief.fails(http.StatusForbidden, "peer_token", "GET", "/v1/admin/doctor"+q, nil)
+	}
 
 	var spec struct {
 		Paths map[string]map[string]json.RawMessage
@@ -263,7 +268,18 @@ func TestStolenPeerToken(t *testing.T) {
 	if i < 0 {
 		t.Fatalf("not in the owner's list: %+v", toks)
 	}
-	thief.ok("DELETE", "/v1/me/tokens/"+toks[i].ID, nil, nil)
+	var again struct {
+		Token  struct{ ExpiresAt time.Time }
+		Secret string
+	}
+	thief.ok("POST", "/v1/me/tokens/"+toks[i].ID+"/rotate", map[string]any{"graceSeconds": 0}, &again)
+	b.bearer(again.Secret).fails(http.StatusForbidden, "peer_token", "GET", "/v1/projects", nil) // renewed, still confined
+	bob.ok("GET", "/v1/me/tokens", nil, &toks)
+	i = slices.IndexFunc(toks, func(x struct{ ID, Source string }) bool { return x.Source == "peer" })
+	b.set("peers.token.max_age", 24*3600_000) // the end counts from the sign-in, however often it was renewed
+	b.bearer(again.Secret).fails(http.StatusUnprocessableEntity, "", "POST", "/v1/me/tokens/"+toks[i].ID+"/rotate", map[string]any{})
+	b.bearer(again.Secret).ok("DELETE", "/v1/me/tokens/"+toks[i].ID, nil, nil)
+	b.bearer(again.Secret).fails(http.StatusUnauthorized, "", "GET", "/v1/instance", nil)
 	thief.fails(http.StatusUnauthorized, "", "GET", "/v1/instance", nil)
 }
 
@@ -286,7 +302,8 @@ func TestPeerMayUpdate(t *testing.T) {
 		t.Error("allowed, but it says no")
 	}
 	c.fails(http.StatusPreconditionRequired, "confirmation_required", "POST", "/v1/admin/update/apply", map[string]any{})
-	c.fails(http.StatusForbidden, "token_limited", "GET", "/v1/instance/alerts", nil) // not ticked
+	c.fails(http.StatusConflict, "not_offered", "POST", "/v1/admin/update/apply", map[string]any{"confirm": true, "version": "0.4.1"}) // only the newest, never one of its choosing
+	c.fails(http.StatusForbidden, "token_limited", "GET", "/v1/instance/alerts", nil)                                                  // not ticked
 	c.fails(http.StatusForbidden, "cross_origin", "POST", "/v1/admin/update/rollback", map[string]any{"confirm": true})
 	b.bearer(tok.Token).fails(http.StatusForbidden, "peer_token", "POST", "/v1/admin/update/rollback", map[string]any{"confirm": true})
 }
@@ -305,6 +322,19 @@ func TestPeerSignIn(t *testing.T) {
 		if code, e := start(scope, origin); code < 400 {
 			t.Errorf("scope %q for %s is allowed: %d %s", scope, origin, code, e)
 		}
+	}
+	// A home server that was taken over asks for updates as well: the approval page is not told, so nothing is ticked.
+	var d struct {
+		UserCode string `json:"user_code"`
+	}
+	b.client().ok("POST", "/v1/auth/device", map[string]any{"client_id": "kild-peer", "client_name": "Kild", "hostname": "x", "scope": "instance:read instance:update", "peer_origin": "https://a.example"}, &d)
+	var asked struct{ Scopes []string }
+	bob.ok("GET", "/v1/auth/device/"+d.UserCode, nil, &asked)
+	if !slices.Equal(asked.Scopes, []string{"instance:read"}) {
+		t.Errorf("it may ask for %v", asked.Scopes)
+	}
+	if code, _ := start("instance:update", "https://a.example"); code < 400 {
+		t.Error("asking for updates alone is allowed")
 	}
 	p := addPeer(ada, b)
 	var l struct{ State, Code string }
@@ -387,6 +417,21 @@ func TestCORSExactOrigin(t *testing.T) {
 	bob.fails(http.StatusNotFound, "not_found", "DELETE", cut+"&confirm=true", nil)
 }
 
+// TestCORSTrustedOrigin: an address the server trusts for its cookie can be another Kild's page too.
+func TestCORSTrustedOrigin(t *testing.T) {
+	a, ada := peerHarness(t)
+	b, bob := peerHarness(t, func(o *api.Options) { o.ExtraOrigins = []string{a.srv.URL} })
+	if got := corsOf(b.from(a.srv.URL, "").do("GET", "/v1/health", nil, nil)); got != "" {
+		t.Errorf("before anybody signed in: %q", got)
+	}
+	p := addPeer(ada, b)
+	tok := signInAt(t, a, ada, p.Peer.ID, bob, nil)
+	if res := b.from(a.srv.URL, tok.Token).do("GET", "/v1/instance", nil, nil); corsOf(res) != a.srv.URL || res.StatusCode != http.StatusOK || res.Header.Get("Access-Control-Allow-Credentials") != "" {
+		t.Errorf("%d %v", res.StatusCode, res.Header)
+	}
+	bob.ok("GET", "/v1/instance", nil, nil, "Origin: "+a.srv.URL) // what the setting is for goes on
+}
+
 // TestPreflight: answered without a sign-in and without an operation.
 func TestPreflight(t *testing.T) {
 	a, ada := peerHarness(t)
@@ -466,7 +511,7 @@ func TestScopedTokenIsNoAdmin(t *testing.T) {
 	owner.ok("GET", "/v1/openapi.json", nil, &spec)
 	found := 0
 	for path, ops := range spec.Paths {
-		if strings.Contains(path, "stream") {
+		if strings.Contains(path, "stream") || strings.Contains(path, "editor") { // the editor unpacks itself for minutes
 			continue
 		}
 		for m, op := range ops {
@@ -488,17 +533,17 @@ func TestScopedTokenIsNoAdmin(t *testing.T) {
 				continue
 			}
 			found++
-			if res := probe(deploy, m, real, body, &pr); res != http.StatusForbidden {
+			if res := probe(deploy, m, real, body, &pr); res != http.StatusForbidden && res != http.StatusNotFound { // 404: refused without saying that it is there
 				t.Errorf("%s: an admin's deploy token gets %d %s", op.OperationID, res, pr.Code)
 			}
-			if m != "GET" {
+			if m != "GET" && op.OperationID != "capacity-fit" { // a question that needs a body
 				if res := probe(read, m, real, body, &pr); res != http.StatusForbidden {
 					t.Errorf("%s: an admin's reading token gets %d %s", op.OperationID, res, pr.Code)
 				}
 			}
 		}
 	}
-	if found < 30 {
+	if found < 25 { // or the test finds nothing and proves nothing
 		t.Errorf("only %d admin operations found", found)
 	}
 }

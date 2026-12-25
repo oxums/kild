@@ -79,9 +79,15 @@ func (s *Server) peerCORS(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		ok := s.peerPage(r.Context(), origin)
+		// An address in server.http.trusted_origins may already use the cookie, and may be a page as well.
+		trusted := slices.Contains(s.origins, origin)
+		if trusted && !ok {
+			next.ServeHTTP(w, r)
+			return
+		}
 		h := w.Header()
 		h.Add("Vary", "Origin")
-		ok := s.peerPage(r.Context(), origin)
 		if ok {
 			h.Set("Access-Control-Allow-Origin", origin)
 			h.Set("Access-Control-Expose-Headers", "ETag, Retry-After")
@@ -100,7 +106,7 @@ func (s *Server) peerCORS(next http.Handler) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if ok {
+		if ok && !trusted {
 			r = r.Clone(r.Context())
 			r.Header.Del("Cookie")
 			if scheme, _, _ := strings.Cut(r.Header.Get("Authorization"), " "); strings.EqualFold(scheme, "Bearer") {
@@ -116,5 +122,5 @@ func (s *Server) peerCORS(next http.Handler) http.Handler {
 // ownOrigin: this instance's own dashboard, which signs in with its cookie.
 func (s *Server) ownOrigin(r *http.Request, origin string) bool {
 	_, host, _ := strings.Cut(origin, "://")
-	return r.Header.Get("Sec-Fetch-Site") == "same-origin" || strings.EqualFold(host, r.Host) || origin == s.publicURL() || slices.Contains(s.origins, origin)
+	return r.Header.Get("Sec-Fetch-Site") == "same-origin" || strings.EqualFold(host, r.Host) || origin == s.publicURL()
 }

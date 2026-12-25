@@ -132,7 +132,7 @@ type InstanceAlert struct {
 
 // InstanceAlerts is what is wrong on an instance, as one person sees it.
 type InstanceAlerts struct {
-	Items    []InstanceAlert `json:"items" nullable:"false" doc:"Longest first."`
+	Items    []InstanceAlert `json:"items" nullable:"false" doc:"Newest first."`
 	Total    int             `json:"total" doc:"Items is cut at peers.alerts.max."`
 	Projects int             `json:"projects" doc:"Projects you may see."`
 	Services int             `json:"services" doc:"Services, databases and the rest in them."`
@@ -152,6 +152,11 @@ type InstanceHit struct {
 var setInstanceAlerts = config.NewInt("peers.alerts.max", 200, config.GroupOf("Instances"),
 	config.Desc("Alerts per instance", "Most open alerts this instance hands to an Instances page at once. The number of all of them is always right."),
 	config.Range(1, 5000), config.IsAdvanced())
+
+// ofPeer: p came with a token that was made for another Kild's Instances page.
+func ofPeer(p *auth.Principal) bool {
+	return p.Token != nil && p.Token.Source == domain.SourcePeer
+}
 
 // seenBy is everything p may see on this instance: a few queries, whatever its size.
 func (s *Server) seenBy(ctx context.Context, p *auth.Principal) (map[string]*domain.Project, []*domain.Environment, error) {
@@ -209,7 +214,7 @@ func (s *Server) instanceAlerts(ctx context.Context, p *auth.Principal) (*Instan
 		out.Items = append(out.Items, InstanceAlert{ID: m.ID, Name: m.Name, State: m.State.State, Since: since, Message: m.State.Message, Acknowledged: m.State.AckBy != "",
 			Silenced: m.State.SilencedUntil.After(now), ProjectID: pr.ID, ProjectName: pr.Name, EnvironmentID: m.EnvironmentID, EnvironmentName: names[m.EnvironmentID], ServiceID: m.ServiceID})
 	}
-	slices.SortFunc(out.Items, func(a, b InstanceAlert) int { return cmp.Or(a.Since.Compare(b.Since), strings.Compare(a.ID, b.ID)) })
+	slices.SortFunc(out.Items, func(a, b InstanceAlert) int { return cmp.Or(b.Since.Compare(a.Since), strings.Compare(a.ID, b.ID)) })
 	out.Total = len(out.Items)
 	out.Items = out.Items[:min(out.Total, setInstanceAlerts.Get(s.cfg, config.Instance))]
 	return out, nil
@@ -404,7 +409,7 @@ func (s *Server) registerPeers() {
 	type peerAddIn struct {
 		Body struct {
 			Address string `json:"address" minLength:"1" maxLength:"500"`
-			Name    string `json:"name,omitempty" maxLength:"60" doc:"Empty: what it calls itself."`
+			Name    string `json:"name,omitempty" maxLength:"60" doc:"Empty: its address, and what it calls itself once somebody signed in there."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "add-peer", Method: http.MethodPost, Path: "/v1/peers", Tags: tags, DefaultStatus: http.StatusCreated,
@@ -434,7 +439,7 @@ func (s *Server) registerPeers() {
 	type peerRenameIn struct {
 		ID   string `path:"id"`
 		Body struct {
-			Name string `json:"name" maxLength:"60" doc:"Empty: what it calls itself."`
+			Name string `json:"name" maxLength:"60" doc:"Empty: what it calls itself, or its address while you are not signed in there."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "rename-peer", Method: http.MethodPatch, Path: "/v1/peers/{id}", Tags: tags, Summary: "Name another instance", Description: "Here only. The instance keeps its own name."},
@@ -443,7 +448,7 @@ func (s *Server) registerPeers() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			x, err := s.peers.Rename(ctx, in.ID, in.Body.Name)
+			x, err := s.peers.Rename(ctx, in.ID, p.User.ID, in.Body.Name)
 			return show(ctx, p.User.ID, x, err)
 		})
 
@@ -648,7 +653,7 @@ func (s *Server) registerInstance() {
 
 	type instanceAlertsOut struct{ Body *InstanceAlerts }
 	huma.Register(s.api, huma.Operation{OperationID: "list-instance-alerts", Method: http.MethodGet, Path: "/v1/instance/alerts", Tags: tags,
-		Summary: "What is wrong on this instance", Description: "Open alerts (firing, or about to resolve) of every project you may see, longest first, and how much there is to see."},
+		Summary: "What is wrong on this instance", Description: "Open alerts (firing, or about to resolve) of every project you may see, newest first, and how much there is to see."},
 		func(ctx context.Context, _ *empty) (*instanceAlertsOut, error) {
 			p, err := me(ctx)
 			if err != nil {

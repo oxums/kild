@@ -192,12 +192,16 @@ func (s *Server) registerDoctor() {
 			"optionally a domain's DNS, and each component's health. Every check that isn't ok carries a `detail` (what and why) and a `fix` (how, as prose); when a shell command fixes it, `command` holds only that command, ready to copy. " +
 			"The setup wizard's host and reachability steps use it too. Thresholds: doctor.* settings."},
 		func(ctx context.Context, in *doctorIn) (*struct{ Body doctor.Report }, error) {
-			if _, err := s.instanceAdmin(ctx, authz.Read); err != nil {
+			p, err := s.instanceAdmin(ctx, authz.Read)
+			if err != nil {
 				return nil, s.fail(err)
 			}
 			groups, err := groupsOf(in.Group)
 			if err != nil {
 				return nil, err
+			}
+			if ofPeer(p) && (in.Domain != "" || slices.Contains(groups, doctor.GroupNetwork)) { // it looks names up in this network
+				return nil, problem(http.StatusForbidden, "peer_token", "Not for another Kild's Instances page", "It may ask for the groups host and components, and for no domain. Run the network checks on this instance itself.")
 			}
 			return &struct{ Body doctor.Report }{s.doctorReport(ctx, groups, in.Domain)}, nil
 		})

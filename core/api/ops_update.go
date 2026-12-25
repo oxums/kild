@@ -174,6 +174,12 @@ func (s *Server) registerUpdate() {
 				return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
 					"Installing an update restarts the server (the dashboard is down for a few seconds; workloads keep running). Repeat the request with \"confirm\": true.")
 			}
+			if v := in.Body.Version; v != "" && ofPeer(p) {
+				if l := s.updates.Status(ctx).Latest; l == nil || strings.TrimPrefix(v, "v") != strings.TrimPrefix(l.Version, "v") {
+					return nil, problem(http.StatusConflict, "not_offered", "This is not the version that is offered",
+						"Another Kild's Instances page installs only the newest release this instance found itself (GET /v1/admin/update). Check for updates first, or install another version on the server: sudo kild update --version "+v)
+				}
+			}
 			st, err := s.updates.Request(ctx, "update", in.Body.Version, false, p.User.ID)
 			if err != nil {
 				return nil, updateProblem(err)

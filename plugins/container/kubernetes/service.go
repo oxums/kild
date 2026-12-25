@@ -21,7 +21,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	k8slabels "k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/utils/ptr"
 
@@ -297,10 +296,6 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 		return nil, err
 	}
 
-	if err := l.alone(ctx, name, w, s, p.claims); err != nil {
-		return nil, err
-	}
-
 	jobs := l.cs.BatchV1().Jobs(ns)
 	j, err := jobs.Get(ctx, name, metav1.GetOptions{})
 	switch {
@@ -314,13 +309,16 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 	if j != nil {
 		_, ended, _ := jobDone(j)
 		if j.DeletionTimestamp != nil || ended || j.Annotations[annHash] != p.hash || j.Annotations[annStop] != "" {
-			if err := l.replace(ctx, j, w, len(s.Mounts) > 0); err != nil {
+			if err := l.replace(ctx, j); err != nil {
 				return nil, err
 			}
 			j = nil
 		} else {
 			p.secret = j.Annotations[annSecret]
 		}
+	}
+	if err := l.alone(ctx, ns, j, s, p.claims); err != nil {
+		return nil, err
 	}
 	if j == nil {
 		if j, err = jobs.Create(ctx, build(s, p, l.cfg), metav1.CreateOptions{FieldManager: l.cfg.FieldManager}); err != nil {
@@ -401,9 +399,10 @@ func (l *live) envFor(ctx context.Context, s *containerv1.WorkloadSpec) (string,
 	return envOf(s.Labels), nil // claimsOf says what is missing
 }
 
-// alone waits until no other workload can write the volumes of this one. The
-// lease says who may; a pod on a node that does not answer has not heard of it.
-func (l *live) alone(ctx context.Context, name string, w *watched, s *containerv1.WorkloadSpec, volumes map[string]string) error {
+// alone waits until no pod but those of own can write the volumes of a workload: none of another workload, and
+// none of an earlier Job of the same one, which a restart deletes and whose pod ends in its own time. The
+// lease says who may write; a pod on a node that does not answer has not heard of it.
+func (l *live) alone(ctx context.Context, ns string, own *batchv1.Job, s *containerv1.WorkloadSpec, volumes map[string]string) error {
 	mine := map[string]bool{}
 	for _, m := range s.Mounts {
 		if !m.ReadOnly {
@@ -413,20 +412,22 @@ func (l *live) alone(ctx context.Context, name string, w *watched, s *containerv
 	if len(mine) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(max(1, l.cfg.RequestSeconds))*time.Second)
-	defer cancel()
-	for {
-		all, _ := w.pods.List(k8slabels.Everything())
-		i := slices.IndexFunc(all, func(p *corev1.Pod) bool {
-			return p.Labels[labelWorkload] != name && holding(p) && slices.ContainsFunc(claims(p), func(c string) bool { return mine[c] })
+	for began := time.Now(); ; sleep(ctx, 250*time.Millisecond) {
+		// Asked and not watched: a watch may not have heard of the last pod yet.
+		list, err := l.cs.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: labelManaged + "=" + managed})
+		if err != nil {
+			return l.fail("look who has the volume", err)
+		}
+		i := slices.IndexFunc(list.Items, func(p corev1.Pod) bool {
+			return holding(&p) && (own == nil || !metav1.IsControlledBy(&p, own)) && slices.ContainsFunc(claims(&p), func(c string) bool { return mine[c] })
 		})
 		if i < 0 {
 			return nil
 		}
-		if done(ctx) {
-			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("another pod still has the volume and may write it, so Kild starts no second one. Look at it: kubectl -n %s get pod %s -o wide. If its node is really off: kubectl delete node %s", all[i].Namespace, all[i].Name, all[i].Spec.NodeName))
+		p := &list.Items[i]
+		if time.Since(began) > l.cfg.requestTimeout()+time.Duration(ptr.Deref(p.Spec.TerminationGracePeriodSeconds, 30))*time.Second {
+			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the pod %s still has the volume and may write it, so Kild starts no second one. It should have ended by now. Look at it: kubectl -n %s get pod %s -o wide. If its node is really off: kubectl delete node %s", p.Name, ns, p.Name, p.Spec.NodeName))
 		}
-		sleep(ctx, 200*time.Millisecond)
 	}
 }
 
@@ -441,30 +442,23 @@ func random() string {
 	return hex.EncodeToString(b)
 }
 
-// replace removes a Job so that its name is free, and with a volume waits until nothing writes it any more.
-func (l *live) replace(ctx context.Context, j *batchv1.Job, w *watched, alone bool) error {
+// replace removes a Job so that its name is free. Its pod may go on for a while.
+func (l *live) replace(ctx context.Context, j *batchv1.Job) error {
 	jobs := l.cs.BatchV1().Jobs(j.Namespace)
 	if err := jobs.Delete(ctx, j.Name, only(j)); err != nil && !apierrors.IsNotFound(err) && !apierrors.IsConflict(err) {
 		return l.fail("remove the old workload", err)
 	}
-	ctx, cancel := context.WithTimeout(ctx, time.Duration(max(1, l.cfg.RequestSeconds))*time.Second+time.Duration(ptr.Deref(j.Spec.Template.Spec.TerminationGracePeriodSeconds, 30))*time.Second)
-	defer cancel()
-	for {
+	for began := time.Now(); ; sleep(ctx, 200*time.Millisecond) {
 		x, err := jobs.Get(ctx, j.Name, metav1.GetOptions{})
-		gone := apierrors.IsNotFound(err) || err == nil && x.UID != j.UID
-		if gone && alone {
-			gone = !slices.ContainsFunc(podsOf(j, w), holding)
-		}
-		if gone {
+		if apierrors.IsNotFound(err) || err == nil && x.UID != j.UID {
 			return nil
 		}
-		if err != nil && !apierrors.IsNotFound(err) {
+		if err != nil {
 			return l.fail("wait for the old workload to end", err)
 		}
-		if done(ctx) {
-			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the old pod of this workload does not end, and a second one would write the same volume. Look at it: kubectl -n %s get pods -l %s=%s -o wide. If its node is really off: kubectl delete node <node>", j.Namespace, labelWorkload, j.Name))
+		if time.Since(began) > l.cfg.requestTimeout() {
+			return connect.NewError(connect.CodeUnavailable, fmt.Errorf("the cluster does not let go of the old Job of this workload, so no new one can take its name. Look what holds it (finalizers): kubectl -n %s get job %s -o yaml", j.Namespace, j.Name))
 		}
-		sleep(ctx, 200*time.Millisecond)
 	}
 }
 

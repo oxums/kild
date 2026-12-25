@@ -1316,6 +1316,7 @@ func TestNoSecondWriter(t *testing.T) {
 		}
 		s := goodSpec()
 		s.WorkloadId, s.Mounts = id, []*containerv1.Mount{{VolumeId: "vol_1", Path: "/data", LeaseGeneration: a.Msg.Lease.Generation}}
+		s.Stop = &containerv1.StopPolicy{GracePeriodMs: 1}
 		return w.applyErr(s)
 	}
 	if err := start("dep_1-0"); err != nil {
@@ -1332,6 +1333,22 @@ func TestNoSecondWriter(t *testing.T) {
 	}
 	if err := start("dep_2-0"); err != nil {
 		t.Errorf("after the old one went: %v", err)
+	}
+	// The same workload again, as a restart starts it: its Job is gone at once, the pod takes its time.
+	h = handleOf(nsName, jobName("dep_2-0"))
+	w.pod(h, "slow", isRunning)
+	w.eventually("running", h, func(x *containerv1.Workload) bool { return x.State == running })
+	if _, err := w.b.Delete(t.Context(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h})); err != nil {
+		t.Fatal(err)
+	}
+	if err := start("dep_2-0"); connect.CodeOf(err) != connect.CodeUnavailable || !strings.Contains(err.Error(), "may write it") {
+		t.Errorf("a second writer after a restart: %v", err)
+	}
+	if err := w.cs.CoreV1().Pods(nsName).Delete(t.Context(), "slow", metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := start("dep_2-0"); err != nil {
+		t.Errorf("after its pod ended: %v", err)
 	}
 }
 

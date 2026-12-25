@@ -14,6 +14,7 @@ package bk
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/lu2000luk/kild/core/slowhost"
 	"github.com/lu2000luk/kild/sdk/go/schema"
 	"os"
 	"path/filepath"
@@ -130,6 +131,11 @@ func (c *Config) workDir(stateDir string) string {
 		return filepath.Join(filepath.Dir(stateDir), "_buildkit")
 	}
 	return filepath.Join(os.TempDir(), "kild-buildkit")
+}
+
+// daemonStart is daemonStartSeconds, longer on a slow server.
+func (c *Config) daemonStart() time.Duration {
+	return slowhost.Stretch(nil, time.Duration(max(1, c.DaemonStartSeconds))*time.Second)
 }
 
 func (c *Config) buildTimeout(ms uint32) time.Duration {

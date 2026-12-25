@@ -355,7 +355,7 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 	}
 	defPort := setDefaultPort.Get(e.cfg, e.chain(req.Env.ProjectID, req.Env.ID))
 	snap.Port = vars.HTTPPort(r, defPort)
-	snap.Architecture = e.architecture(r, req.Env.ProjectID, req.Env.ID) // frozen with the deployment (arch.go, D91)
+	snap.Architecture = e.Architecture(r, req.Env.ProjectID, req.Env.ID) // frozen with the deployment (arch.go, D91)
 	snap.Emulated = snap.Architecture != runtime.GOARCH
 	for _, va := range r.Volumes {
 		m := Mount{VolumeID: va.Volume, Name: va.Volume, MountPath: va.MountPath, ReadOnly: va.ReadOnly}

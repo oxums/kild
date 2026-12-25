@@ -8,12 +8,17 @@ package deploy
 // several times slower.
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/slowhost"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
 var (
@@ -27,8 +32,8 @@ var (
 		config.Range(1, 20), config.StepOf(0.5), scoped)
 )
 
-// architecture is the GOARCH-style architecture r deploys for.
-func (e *Engine) architecture(r *domain.Resource, projectID, envID string) string {
+// Architecture is the GOARCH-style architecture r deploys for.
+func (e *Engine) Architecture(r *domain.Resource, projectID, envID string) string {
 	if a := strings.TrimSpace(specOf(r).Config.Architecture); a != "" && a != "default" {
 		return a
 	}
@@ -36,6 +41,25 @@ func (e *Engine) architecture(r *domain.Resource, projectID, envID string) strin
 		return a
 	}
 	return runtime.GOARCH
+}
+
+// Emulates lists the architectures the default container backend runs under emulation; none when it does not say.
+func (e *Engine) Emulates(ctx context.Context) []string {
+	c, err := e.comps.Container("")
+	if err != nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance))
+	defer cancel()
+	res, err := c.GetCapabilities(ctx, connect.NewRequest(&containerv1.GetCapabilitiesRequest{}))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, a := range res.Msg.GetCapabilities().GetEmulatedArchitectures() {
+		out = append(out, strings.ToLower(strings.TrimPrefix(a.String(), "ARCHITECTURE_")))
+	}
+	return out
 }
 
 // archOf is the snapshot's architecture; deployments made before D91 ran on the host's.
@@ -47,8 +71,11 @@ func archOf(snap *Snapshot) string {
 	return runtime.GOARCH
 }
 
-// stretch is t, times deploy.emulation.health_factor for an emulated deployment.
+// stretch is t, times runtime.slow_host_factor, and times deploy.emulation.health_factor for an emulated deployment.
+//
+// shortcut: the factor of the server also counts for its nodes: a fast node only waits longer for what is broken.
 func (e *Engine) stretch(snap *Snapshot, t time.Duration) time.Duration {
+	t = slowhost.Stretch(e.cfg, t)
 	if !snap.Emulated {
 		return t
 	}

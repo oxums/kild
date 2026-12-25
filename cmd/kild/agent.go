@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -21,6 +22,7 @@ import (
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/initsys"
+	"github.com/lu2000luk/kild/core/slowhost"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/container/container"
@@ -39,7 +41,7 @@ func agentConfig(path string) (*config.Resolver, error) {
 	if err != nil {
 		return nil, err
 	}
-	return config.NewResolver(nil, file), nil
+	return config.NewResolver(config.NewMemStore(), file), nil // in memory: only slowhost.MeasureOnce sets something
 }
 
 func init() {
@@ -69,9 +71,11 @@ Settings come from /etc/kild/agent.yaml and KILD_* variables
 				return fmt.Errorf("find the kild binary to start components: %w", err)
 			}
 			agent.Version = versionString()
+			log := newLogger(logLevel)
+			slowhost.MeasureOnce(cfg, runtime.GOARCH, log) // the server's setting does not reach the components this process starts
 			ctx, stop := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
-			return agent.Run(ctx, agent.Options{Config: cfg, Logger: newLogger(logLevel), Exe: exe, Args: []string{"agent", "component"}})
+			return agent.Run(ctx, agent.Options{Config: cfg, Logger: log, Exe: exe, Args: []string{"agent", "component"}})
 		},
 	}
 	cmd.PersistentFlags().StringVar(&cfgPath, "config", "/etc/kild/agent.yaml", "agent settings file (missing is fine)")

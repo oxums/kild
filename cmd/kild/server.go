@@ -32,6 +32,7 @@ import (
 	"github.com/lu2000luk/kild/core/netx"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/slowhost"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
 	"github.com/lu2000luk/kild/plugins/ai/openai"
@@ -153,6 +154,8 @@ func startApp(ctx context.Context, sc serverConfig) (*app, error) {
 	}
 	// Components fetch helper binaries (Caddy, BuildKit…) on demand into <data>/helpers, with stored overrides.
 	helpers.SetDefault(helpers.New(helpers.Options{Config: a.cfg, DataDir: sc.DataDir}))
+	slowhost.Use(a.cfg)
+	slowhost.MeasureOnce(a.cfg, runtime.GOARCH, log)
 	if a.bus, err = events.New(ctx, st, a.cfg); err != nil {
 		return nil, err
 	}

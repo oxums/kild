@@ -202,7 +202,8 @@ func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools
 	if d.Log != nil {
 		d.Log.Info("started BuildKit daemon", "pid", pid, "addr", t.Addr, "rootless", rootless, "version", helperBuildKit.Version)
 	}
-	deadline := time.Now().Add(time.Duration(max(1, c.DaemonStartSeconds)) * time.Second)
+	limit := c.daemonStart()
+	deadline := time.Now().Add(limit)
 	for {
 		select {
 		case err := <-exited:
@@ -215,14 +216,15 @@ func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools
 			return nil
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("buildkitd (pid %d) did not answer on %s within %ds (daemonStartSeconds). Its last log lines (%s):\n%s", pid, t.Addr, c.DaemonStartSeconds, logPath, tail(logPath, 15))
+			return fmt.Errorf("buildkitd (pid %d) did not answer on %s within %s (daemonStartSeconds). Its last log lines (%s):\n%s", pid, t.Addr, limit, logPath, tail(logPath, 15))
 		}
 	}
 }
 
 // wait probes the running daemon pid until it answers or daemonStartSeconds pass.
 func (d *Daemon) wait(ctx context.Context, c *Config, t Tools, pid int, logPath string) error {
-	deadline := time.Now().Add(time.Duration(max(1, c.DaemonStartSeconds)) * time.Second)
+	limit := c.daemonStart()
+	deadline := time.Now().Add(limit)
 	for {
 		if probe(ctx, t) == nil {
 			return nil
@@ -231,8 +233,8 @@ func (d *Daemon) wait(ctx context.Context, c *Config, t Tools, pid int, logPath 
 			return fmt.Errorf("the BuildKit daemon (pid %d) exited; the next build starts a new one. Its last log lines (%s):\n%s", pid, logPath, tail(logPath, 15))
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("the BuildKit daemon (pid %d) is running but did not answer on %s within %ds (daemonStartSeconds). "+
-				"Stop it (sudo kill %d) so the next build starts a fresh one, or raise daemonStartSeconds. Its last log lines (%s):\n%s", pid, t.Addr, c.DaemonStartSeconds, pid, logPath, tail(logPath, 15))
+			return fmt.Errorf("the BuildKit daemon (pid %d) is running but did not answer on %s within %s (daemonStartSeconds). "+
+				"Stop it (sudo kill %d) so the next build starts a fresh one, or raise daemonStartSeconds. Its last log lines (%s):\n%s", pid, t.Addr, limit, pid, logPath, tail(logPath, 15))
 		}
 		select {
 		case <-ctx.Done():

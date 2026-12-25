@@ -34,6 +34,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/slowhost"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/sdk/go/require"
@@ -316,6 +317,8 @@ type CatalogEntry struct {
 	Error      string         `json:"error,omitempty"`
 	// Requirements is what it needs from the host it would run on, checked there (D114); the API fills it.
 	Requirements *require.RequirementReport `json:"requirements,omitempty"`
+	// Unavailable is set where this server's processor has no build of it (D378); the API fills it.
+	Unavailable string `json:"unavailable,omitempty" doc:"Why it cannot run on this server, and what to use instead. Adding it answers 422 not_on_this_machine."`
 }
 
 // Catalog describes every registered component, in parallel.
@@ -801,7 +804,7 @@ func (h *Host) startSpec(def Definition, instanceID string, sink func(LogLine)) 
 		def: def, instanceID: instanceID, stateDir: dir, token: randHex(32),
 		socket:    filepath.Join(sockDir, "kild-"+shortID(instanceID)+"-"+randHex(3)+".sock"),
 		transport: setTransport.Get(h.cfg, config.Instance), logLevel: setLogLevel.Get(h.cfg, config.Instance),
-		maxLine: setLogMaxLine.Get(h.cfg, config.Instance), handshake: setHandshakeTimeout.Get(h.cfg, config.Instance), sink: sink,
+		maxLine: setLogMaxLine.Get(h.cfg, config.Instance), handshake: slowhost.Stretch(h.cfg, setHandshakeTimeout.Get(h.cfg, config.Instance)), sink: sink,
 	}
 	if def.Mode == ModeWasm {
 		s.wasm, s.wasmErr = h.wasmOptions(def, instanceID, s.logLevel)

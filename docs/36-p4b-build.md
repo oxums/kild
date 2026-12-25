@@ -51,6 +51,7 @@ They win over the recommended defaults above.
 10. Errors of dev boxes link to their place in the guide.
 11. The trust points left from the review of the component index: names like Kild's for publishers and indexes, look-alikes by name and not only by id, blank-looking letters, unknown kinds, network errors in plain words.
 12. Small defaults the owner left to the lead: the Sandboxed label warns when the policy is `best-effort`; a warning when the default backend is saved while services use another one; the volume driver can be picked where the backend can; higher key limit for KV; new functions open on the Code tab; block 168.63.129.16; `dataapi.sql.enabled` stays on (the owner's answer). They are listed in the notes of the nightly that has them.
+13. Left from the review of Terraform: `kild approve` reads the request first, shows what it changes and sends its `version`, so changes that were added meanwhile are not approved unseen; a request that waits while the approval requirement is switched off says so, with Apply and Withdraw; `kild plan` names a domain or public port that another service has, as the apply does; a token that `kild_token` made and whose answer was lost is found again.
 
 Decided and nothing to build: coding agents may change `package.json` and similar files without approval; an attached dev box needs deploy rights to start; `kild conformance` stays in the client; packing a Python component requires `uv`; no Homebrew or winget for now; Kild's own component index later.
 

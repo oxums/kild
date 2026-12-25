@@ -235,6 +235,8 @@ func (s *Service) startWorkload(ctx context.Context, c containerv1connect.Contai
 	w, err := s.startMounted(ctx, c, v, id, image, env, cmd, []HelperMount{{Volume: volKey, Path: mountPath}}, owner, resID, user, timeout)
 	if w != nil {
 		w.volKey = volKey
+	} else { // refused, so nothing runs with the volume; a leased one could not be deleted
+		_, _ = v.Detach(context.WithoutCancel(ctx), connect.NewRequest(&volumev1.DetachRequest{VolumeId: volKey, WorkloadId: id}))
 	}
 	return w, err
 }

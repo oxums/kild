@@ -2,6 +2,7 @@
 // day, the run of updates, and what the confirm dialogs show.
 import { Check, CircleDashed, Minus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { StateDot } from "@/nodes/parts";
@@ -45,7 +46,8 @@ export function DayBar({ peer, now }: { peer: Peer; now: number }) {
   );
 }
 
-export function UpdateOrder({ rows, self }: { rows: { name: string; from: string; to?: string }[]; self: boolean }) {
+/** left: the names of those an update of all passes by. */
+export function UpdateOrder({ rows, self, left }: { rows: { name: string; from: string; to?: string }[]; self: boolean; left: string[] }) {
   return (
     <div className="flex flex-col gap-2">
       <ol className="flex max-h-60 flex-col gap-1 overflow-y-auto">
@@ -60,9 +62,14 @@ export function UpdateOrder({ rows, self }: { rows: { name: string; from: string
         ))}
       </ol>
       <p className="text-xs text-pretty text-fg-muted">
-        {rows.length > 1 ? "One after the other: the next starts when the last answers with the new version, and the first that does not stops it. " : ""}
+        {rows.length > 1 ? "One after the other: the next starts once the last answers with the new version. If one does not, it stops there. " : ""}
         Each restarts for a few seconds; what runs on it keeps running.{self && " This one goes last, and this page reconnects by itself."} Keep this tab open.
       </p>
+      {left.length > 0 && (
+        <p className="text-xs text-pretty text-fg-muted">
+          Left out: {left.length > 6 ? `${left.slice(0, 5).join(", ")} and ${left.length - 5} more` : left.join(", ")}. Update in the menu of each says why.
+        </p>
+      )}
     </div>
   );
 }
@@ -93,9 +100,10 @@ function StepIcon({ state }: { state: StepState }) {
   );
 }
 
+const ROW = 24;
 function Step({ s }: { s: UpdateStep }) {
   return (
-    <li className="flex h-6 items-center gap-2 text-xs">
+    <li className="flex items-center gap-2 text-xs" style={{ height: ROW }}>
       <StepIcon state={s.state} />
       <Truncated className="min-w-0 flex-1 text-fg">{s.name}</Truncated>
       {s.to && s.from !== s.to && <span className="shrink-0 font-mono text-2xs text-fg-subtle">{`${s.from} to ${s.to}`}</span>}
@@ -110,6 +118,12 @@ export function RunPanel() {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const end = run && !run.running ? updateSummary(run.steps) : undefined;
+  // A long run scrolls inside its panel, and follows the one whose turn it is.
+  const list = useRef<HTMLOListElement>(null);
+  const turn = run?.steps.findIndex((s) => s.state === "updating" || s.state === "failed") ?? -1;
+  useEffect(() => {
+    if (turn >= 0) list.current?.scrollTo?.({ top: (turn - 4) * ROW, behavior: reduce ? "auto" : "smooth" });
+  }, [turn, reduce]);
   return (
     <AnimatePresence initial={false}>
       {run && (
@@ -135,19 +149,23 @@ export function RunPanel() {
                 <span className="text-2xs text-fg-subtle">Keep this tab open</span>
               )}
             </div>
-            <ol className="flex flex-col">
+            <ol ref={list} className="flex max-h-60 flex-col overflow-y-auto">
               {run.steps.map((s) => (
                 <Step key={s.id} s={s} />
               ))}
             </ol>
-            {end?.command && (
-              <div className="mt-2 flex flex-col gap-2">
-                <p className="text-xs text-pretty text-fg-muted select-text">
-                  <SettingText text={end.detail} />
-                </p>
-                <CommandLine command={end.command} />
-              </div>
-            )}
+            <AnimatePresence initial={false}>
+              {end?.command && (
+                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: "auto" }} exit={{ opacity: 0, height: 0 }} transition={spring} className="overflow-hidden">
+                  <div className="flex flex-col gap-2 pt-2">
+                    <p className="text-xs text-pretty text-fg-muted select-text">
+                      <SettingText text={end.detail} />
+                    </p>
+                    <CommandLine command={end.command} />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
           </div>
         </motion.section>
       )}

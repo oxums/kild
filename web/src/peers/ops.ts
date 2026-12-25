@@ -92,6 +92,7 @@ export const targetOf = (v: PeerView): UpdateTarget => ({
   check: () => guarded(v, (t) => remoteApi.post<unknown>(t, "/v1/admin/update/check", {}, { timeout: getSetting("peers.slow_timeout") })).then(readStatus),
   status: () => guarded(v, (t) => remoteApi.get<unknown>(t, "/v1/admin/update")).then(readStatus),
   apply: (version) => guarded(v, (t) => remoteApi.post(t, "/v1/admin/update/apply", { version, confirm: true })),
+  after: () => void askAgain(v.peer.id),
 });
 
 export const selfTarget = (self: InstanceInfo): UpdateTarget => ({
@@ -105,8 +106,8 @@ export const selfTarget = (self: InstanceInfo): UpdateTarget => ({
 /** What is updated, in this order: this instance goes last, because it restarts under this page. */
 export const targetsOf = (list: PeerList, ready: { view: PeerView }[], self: boolean) => [...ready.map((r) => targetOf(r.view)), ...(self ? [selfTarget(list.self)] : [])];
 
-/** Asks, shows the order, and updates them one after the other. */
-export async function updateAll(list: PeerList, ready: { view: PeerView; info: InstanceInfo }[], self: boolean) {
+/** Asks, shows the order and who is left out, and updates them one after the other. */
+export async function updateAll(list: PeerList, ready: { view: PeerView; info: InstanceInfo }[], self: boolean, left: string[] = []) {
   if (updating()) return;
   const targets = targetsOf(list, ready, self);
   if (!targets.length) return;
@@ -114,7 +115,7 @@ export async function updateAll(list: PeerList, ready: { view: PeerView; info: I
   const rows = [...ready.map((r) => ({ name: r.view.peer.name, from: r.info.version, to: r.info.update?.latest })), ...(self ? [{ name: list.self.name, from: list.self.version, to: list.self.update?.latest }] : [])];
   const ok = await confirm({
     title: one ? `Update ${targets[0]!.name}?` : `Update ${targets.length} instances?`,
-    body: createElement(UpdateOrder, { rows, self }),
+    body: createElement(UpdateOrder, { rows, self, left }),
     confirmLabel: one ? "Update" : "Update all",
   });
   if (!ok || updating()) return;
@@ -128,6 +129,5 @@ export async function updateAll(list: PeerList, ready: { view: PeerView; info: I
   // On the page the panel above the cards says it, with the command.
   if (router.state.location.pathname !== "/settings/instances")
     toast({ title: s.title, description: s.command ? "The Instances page says why, and what to do." : s.detail, tone: s.command ? "danger" : "success", ...(s.command && { duration: Infinity, action: { label: "Show", onClick: () => void router.navigate({ to: "/settings/instances" }) } }) });
-  for (const t of targets) void askAgain(t.id);
   void readList();
 }

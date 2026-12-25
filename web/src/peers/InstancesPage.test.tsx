@@ -12,6 +12,7 @@ import { InstancesPage } from "./InstancesPage";
 import { createMockPeers } from "./mock";
 import { selfTarget, targetsOf } from "./ops";
 import { askPeer, forgetToken, tokenOf } from "./queries";
+import { clearRun, runUpdates } from "./update-store";
 
 const at = vi.hoisted(() => ({ search: {} as { add?: true; open?: string }, go: vi.fn() }));
 vi.mock("@/app/router", () => ({ instancesRoute: { useSearch: () => at.search, useNavigate: () => at.go }, router: { navigate: vi.fn() } }));
@@ -155,6 +156,25 @@ it("asks others without cookies, follows no redirect, and stops at a long answer
   await expect(ask("https://s1.example", "/v1/health")).rejects.toMatchObject({ code: "too_big" });
   f.mockResolvedValue(new Response("<html>Sign in</html>"));
   await expect(ask("https://s1.example", "/v1/health")).rejects.toMatchObject({ code: "not_kild" });
+});
+
+it("offers no update on any card while a run goes on, and says which one is at it", async () => {
+  items = [view(1), view(2)];
+  get.mockImplementation(async (t, path) =>
+    path.endsWith("/alerts") ? { items: [], total: 0, projects: 1, services: 2 } : path.includes("doctor") ? { checks: [] } : { ...info(`inst_${numberOf(t.url)}`), admin: true, mayUpdate: true, update: { latest: "1.6.0", available: true, ready: true } },
+  );
+  await draw();
+  const cards = () => document.querySelector('[aria-label="Instances"]')!.textContent!;
+  expect(cards().match(/Update to 1\.6\.0/g)).toHaveLength(2);
+  let fail!: (e: Error) => void;
+  const target = (n: number) => ({ id: `peer_${n}`, name: `site ${n}`, check: () => new Promise<never>((_, no) => (fail = no)), status: vi.fn(), apply: vi.fn() });
+  let run!: Promise<unknown>;
+  await act(async () => void (run = runUpdates([target(1), target(2)], { wait: 1000, every: 1 })));
+  expect(cards()).not.toContain("Update to");
+  expect(cards().match(/Updating/g)).toHaveLength(1);
+  await act(async () => (fail(new Error("gone")), void (await run)));
+  expect(cards().match(/Update to 1\.6\.0/g)).toHaveLength(2);
+  clearRun();
 });
 
 it("draws the mock's every state", async () => {

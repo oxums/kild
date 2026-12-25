@@ -54,6 +54,22 @@ group("updating one after the other", () => {
     const t: UpdateTarget = { id: "a", name: "a", check: async () => ({ current: "1.0.0", available: true, latest: { version: "2.0.0" }, run: old }), apply: async () => {}, status: async () => (n++ < 3 ? { current: "1.0.0", available: true, run: old } : { current: "2.0.0", available: false, run: { id: "upr_2", phase: "done" } }) };
     expect((await run([t])).states).toEqual(["done"]);
   });
+  it("waits for an update that runs there already, and its failure counts", async () => {
+    const there = (ends: Status) => {
+      let n = 0;
+      const mine = { id: "upr_1", phase: "running" };
+      const t: UpdateTarget = {
+        id: "a", name: "a",
+        check: async () => ({ current: "1.0.0", available: true, latest: { version: "2.0.0" }, run: mine }),
+        apply: async () => Promise.reject(Object.assign(new Error("an update is already in progress"), { code: "update_running" })),
+        status: async () => (n++ < 3 ? { current: "1.0.0", available: true, run: mine } : ends),
+      };
+      return t;
+    };
+    expect((await run([there({ current: "2.0.0", available: false, run: { id: "upr_1", phase: "done" } })])).states).toEqual(["done"]);
+    const bad = await run([there({ current: "1.0.0", available: true, run: { id: "upr_1", phase: "failed", error: { what: "The disk is full" } } })]);
+    expect(bad.steps[0]!.problem).toContain("The disk is full");
+  });
   it("stops when the person who started it signs out", async () => {
     const log: string[] = [];
     let t = 0;

@@ -6,18 +6,19 @@ import type { MenuEntry } from "@/ui/menu-types";
 import type { AllowedOrigin, InstanceInfo, PeerList, PeerView } from "./api";
 import { updatable, type Asked, type PlacedAlert } from "./logic";
 import * as ops from "./ops";
-import { updating } from "./update-store";
 
 export interface PageActions {
   signIn(v: PeerView): void;
   rename(v: PeerView | "self"): void;
   checksFromHere(v: PeerView): void;
+  /** The id of the one a run updates now; undefined: nothing runs. Handed in, because the compiler keeps what a card worked out until its props change. */
+  updating?: string;
 }
 const sep: MenuEntry = { kind: "separator" };
 
 /** Why it cannot be updated from here now; false when it can. */
-export function cannotUpdate(info: InstanceInfo | undefined): string | false {
-  if (updating()) return "An update is running";
+export function cannotUpdate(info: InstanceInfo | undefined, a: Pick<PageActions, "updating">): string | false {
+  if (a.updating !== undefined) return "An update is running";
   if (!info) return "It has to answer this page first";
   if (!info.admin) return "Only its admins may update it";
   if (!info.update?.available) return "It runs the newest version it knows of";
@@ -33,7 +34,7 @@ export function peerMenu(v: PeerView, asked: Asked | undefined, list: PeerList, 
     { kind: "item", label: "Open its dashboard", icon: ExternalLink, onSelect: () => ops.openThere(p.url) },
     { kind: "item", label: v.access.signedIn ? "Sign in again…" : "Sign in…", icon: KeyRound, onSelect: () => a.signIn(v) },
     { kind: "item", label: "Check now", icon: RefreshCw, onSelect: () => void ops.checkNow(v) },
-    { kind: "item", label: updatable(info) ? `Update to ${info!.update!.latest}…` : "Update…", icon: CircleArrowUp, disabled: cannotUpdate(info), onSelect: () => void ops.updateAll(list, [{ view: v, info: info! }], false) },
+    { kind: "item", label: updatable(info) ? `Update to ${info!.update!.latest}…` : "Update…", icon: CircleArrowUp, disabled: cannotUpdate(info, a), onSelect: () => void ops.updateAll(list, [{ view: v, info: info! }], false) },
     sep,
     { kind: "item", label: "Watch from here", icon: Eye, checked: p.watch, onSelect: () => void ops.setWatch(v, !p.watch) },
     { kind: "item", label: "Run its checks from here…", icon: ListChecks, onSelect: () => a.checksFromHere(v) },
@@ -47,7 +48,7 @@ export function peerMenu(v: PeerView, asked: Asked | undefined, list: PeerList, 
 export function selfMenu(list: PeerList, a: PageActions): MenuEntry[] {
   return [
     { kind: "item", label: "Rename…", icon: Pencil, onSelect: () => a.rename("self") },
-    { kind: "item", label: "Update…", icon: CircleArrowUp, disabled: cannotUpdate(list.self), onSelect: () => void ops.updateAll(list, [], true) },
+    { kind: "item", label: "Update…", icon: CircleArrowUp, disabled: cannotUpdate(list.self, a), onSelect: () => void ops.updateAll(list, [], true) },
     { kind: "item", label: "Run checks", icon: Activity, onSelect: () => void router.navigate({ to: "/doctor" }) },
     { kind: "item", label: "Copy address", icon: Copy, onSelect: () => void ops.copy(list.self.address || location.origin, "the address") },
     sep,

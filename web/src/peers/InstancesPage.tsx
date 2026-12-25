@@ -33,7 +33,7 @@ import { Tip, Truncated } from "@/ui/tooltip";
 import { AddSheet } from "./AddSheet";
 import type { AllowedOrigin, DoctorSummary, InstanceAlerts, InstanceInfo, PeerList, PeerView } from "./api";
 import { ChecksDialog } from "./ChecksDialog";
-import { allAlerts, CONSENT, describe, namesOf, updatable, type Asked, type PlacedAlert } from "./logic";
+import { allAlerts, CONSENT, describe, namesOf, updatable, UPDATING, type Asked, type PlacedAlert } from "./logic";
 import { alertMenu, cannotUpdate, originMenu, peerMenu, selfMenu, type PageActions } from "./menus";
 import * as ops from "./ops";
 import { DayBar, RunPanel, State } from "./parts";
@@ -65,13 +65,15 @@ export function InstancesPage() {
     signIn: (v) => set({ open: v.peer.id }),
     rename: (v) => setRenaming(v === "self" ? list?.self : v),
     checksFromHere: setChecksOf,
+    updating: run?.running ? (run.steps.find((s) => s.state === "updating")?.id ?? "") : undefined,
   };
 
   const ready = items.flatMap((view, i) => {
     const a = asked[i]?.data;
     return a?.state === "ok" && updatable(a.info) && a.info.update?.ready ? [{ view, info: a.info }] : [];
   });
-  const selfToo = !!list && cannotUpdate(list.self) === false;
+  const left = items.flatMap((v, i) => (ready.some((r) => r.view === v) || okOf(asked[i]?.data)?.info.update?.available === false ? [] : [v.peer.name]));
+  const selfToo = !!list && cannotUpdate(list.self, page) === false;
   const count = ready.length + (selfToo ? 1 : 0);
   const alerts = list ? allAlerts([{ name: list.self.name, url: list.self.address || location.origin, alerts: own.data }, ...items.map((v, i) => ({ name: v.peer.name, url: v.peer.url, alerts: okOf(asked[i]?.data)?.alerts }))]) : [];
 
@@ -84,7 +86,7 @@ export function InstancesPage() {
           <>
             <Tip content={run?.running ? "An update is running" : count ? "One after the other, this one last" : "Nothing here can be updated by you now"}>
               <span>
-                <Button size="sm" icon={CircleArrowUp} disabled={!count || !!run?.running} onClick={() => ops.updateAll(list!, ready, selfToo)}>
+                <Button size="sm" icon={CircleArrowUp} disabled={!count || !!run?.running} onClick={() => void ops.updateAll(list!, ready, selfToo, left)}>
                   Update all
                 </Button>
               </span>
@@ -206,15 +208,16 @@ function SelfCard({ list, alerts, problem, page }: { list: PeerList; alerts?: In
   const s = list.self;
   const n = alerts?.total ?? 0;
   const u = s.update;
+  const updating = page.updating === s.id;
   return (
     <Shell
       name={s.name}
       chip={<Chip>This one</Chip>}
       facts={[s.address?.replace(/^https?:\/\//, ""), `Kild ${s.version}`, s.architecture].filter(Boolean).join(" · ")}
       entries={selfMenu(list, page)}
-      state={<State s={n ? { tone: "crashed", word: many(n, "alert"), detail: "" } : { tone: "live", word: "Running", detail: "" }} />}
-      quick={u?.available && cannotUpdate(s) === false ? <UpdateButton to={u.latest} onClick={() => ops.updateAll(list, [], true)} /> : undefined}
-      detail={n ? (alerts!.items[0]?.name ?? "") : u?.available && !u.ready ? "An update is out. Install it on the server: sudo kild update" : alerts ? "Nothing is wrong here." : problem ? "It could not list its alerts just now. It is asked again by itself." : ""}
+      state={<State s={updating ? UPDATING : n ? { tone: "crashed", word: many(n, "alert"), detail: "" } : { tone: "live", word: "Running", detail: "" }} />}
+      quick={u?.available && cannotUpdate(s, page) === false ? <UpdateButton to={u.latest} onClick={() => void ops.updateAll(list, [], true)} /> : undefined}
+      detail={updating ? UPDATING.detail : n ? (alerts!.items[0]?.name ?? "") : u?.available && !u.ready ? "An update is out. Install it on the server: sudo kild update" : alerts ? "Nothing is wrong here." : problem ? "It could not list its alerts just now. It is asked again by itself." : ""}
       foot={<Foot left={inside(alerts)} />}
     />
   );
@@ -227,7 +230,7 @@ const Foot = ({ left, right }: { left: ReactNode; right?: ReactNode }) => (
   </div>
 );
 
-const UpdateButton = ({ to, onClick }: { to?: string; onClick(): Promise<unknown> }) => (
+const UpdateButton = ({ to, onClick }: { to?: string; onClick(): void }) => (
   <Button size="xs" icon={CircleArrowUp} onClick={onClick} className="max-w-40">
     <span className="truncate">Update{to && ` to ${to}`}</span>
   </Button>
@@ -239,7 +242,8 @@ function PeerCard({ v, asked, at, list, now, page, onDoctor, ref }: { v: PeerVie
   const info = ok?.info;
   const doctor = useDoctor(v, !!info?.admin);
   const bad = (doctor.data?.checks ?? []).filter((c) => c.status === "fail" || c.status === "warn");
-  const s = describe(v, asked, now);
+  const updating = page.updating === p.id;
+  const s = updating ? UPDATING : describe(v, asked, now);
   const own = info?.name && info.name !== p.name ? info.name : "";
   return (
     <Shell
@@ -258,7 +262,7 @@ function PeerCard({ v, asked, at, list, now, page, onDoctor, ref }: { v: PeerVie
       facts={[own, p.url.replace(/^https?:\/\//, ""), `Kild ${info?.version ?? p.version}`, info?.architecture].filter(Boolean).join(" · ")}
       entries={peerMenu(v, asked, list, page)}
       state={<State s={s} />}
-      quick={<Quick v={v} asked={asked} list={list} page={page} />}
+      quick={!updating && <Quick v={v} asked={asked} list={list} page={page} />}
       detail={s.detail}
       foot={
         <>
@@ -284,7 +288,7 @@ function PeerCard({ v, asked, at, list, now, page, onDoctor, ref }: { v: PeerVie
 /** The one thing a state asks for, without opening the menu. */
 function Quick({ v, asked, list, page }: { v: PeerView; asked?: Asked; list: PeerList; page: PageActions }) {
   const info = okOf(asked)?.info;
-  if (info && cannotUpdate(info) === false) return <UpdateButton to={info.update?.latest} onClick={() => ops.updateAll(list, [{ view: v, info }], false)} />;
+  if (info && cannotUpdate(info, page) === false) return <UpdateButton to={info.update?.latest} onClick={() => void ops.updateAll(list, [{ view: v, info }], false)} />;
   if (asked?.state === "sign_in" || asked?.state === "signed_out" || (asked?.state === "blocked" && asked.again))
     return (
       <Button size="xs" icon={KeyRound} onClick={() => page.signIn(v)}>

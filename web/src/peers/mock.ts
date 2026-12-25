@@ -205,7 +205,7 @@ export function createMockPeers(opts: { latency?: number; restart?: number; show
 
   const at = (url: string): There => {
     const t = there.get(url);
-    if (!t || t.kind === "down" || t.kind === "blocked" || (t.run?.phase === "running" && t.run.until - Date.now() < restart / 2)) throw new ApiError(0, "This browser gets no answer from it", undefined, "no_answer");
+    if (!t || t.kind === "down" || t.kind === "blocked" || (t.run?.phase === "running" && t.run.until - Date.now() < restart / 2 && Date.now() < t.run.until)) throw new ApiError(0, "This browser gets no answer from it", undefined, "no_answer");
     return t;
   };
   const status = (t: There) => {

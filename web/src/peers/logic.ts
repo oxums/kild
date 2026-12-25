@@ -88,6 +88,9 @@ export const time = (iso: string, now: number) => {
   return d.toLocaleString(undefined, today ? { hour: "2-digit", minute: "2-digit" } : { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 };
 
+/** While its turn in a run lasts: it restarts, so what it answers or not says nothing. */
+export const UPDATING: CardText = { tone: "building", word: "Updating", detail: "It restarts for a few seconds. What runs on it keeps running." };
+
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : one.endsWith("y") ? `${one.slice(0, -1)}ies` : `${one}s`}`;
 
 /** The dot, its word and a line that says why, for each state of a card. `asked` undefined: still on the way. */
@@ -219,6 +222,8 @@ export interface UpdateTarget {
   check(): Promise<Status>;
   status(): Promise<Status>;
   apply(version: string): Promise<unknown>;
+  /** Its turn is over, however it went. */
+  after?(): void;
 }
 
 /**
@@ -232,6 +237,7 @@ export async function updateEach(targets: UpdateTarget[], o: { wait: number; eve
   const set = (i: number, s: Partial<UpdateStep>) => {
     steps = steps.map((x, k) => (k === i ? { ...x, ...s } : x));
     o.onStep(steps);
+    if (s.state && s.state !== "updating") targets[i]!.after?.();
   };
   for (const [i, t] of targets.entries()) {
     set(i, { state: "updating" });
@@ -245,7 +251,11 @@ export async function updateEach(targets: UpdateTarget[], o: { wait: number; eve
         continue;
       }
       set(i, { from: before.current, to });
-      await t.apply(to);
+      // One that runs there already, started by somebody else or from a tab since closed, is waited for like an own one.
+      await t.apply(to).catch((e: unknown) => {
+        if ((e as { code?: string }).code !== "update_running") throw e;
+      });
+      const old = before.run?.phase === "running" ? undefined : before.run?.id;
       const end = now() + o.wait;
       let last = "It did not answer.";
       let done = false;
@@ -257,7 +267,7 @@ export async function updateEach(targets: UpdateTarget[], o: { wait: number; eve
           last = `It still runs ${s.current}.`;
           if (!s.run || s.run.phase === "running") continue;
           if (s.current === to) done = true;
-          else if (s.run.id && s.run.id === before.run?.id) continue; // the run before this one
+          else if (s.run.id && s.run.id === old) continue; // the run before this one
           else if (s.run.phase === "failed" || s.run.phase === "rolled_back") problem = `${s.run.error ? `${[s.run.error.what, s.run.error.why].filter(Boolean).join(": ")}. ` : ""}It runs ${s.current}.`;
         } catch (e) {
           last = wordsOf(e); // it restarts

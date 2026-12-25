@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	stdmaps "maps" // maps is a helper below
 	"reflect"
 	"slices"
 	"sort"
@@ -239,7 +240,9 @@ func (d *Document) Validate() error {
 	names := map[string]string{}
 	hostnames := map[string]string{}
 	attachedTo := map[string]string{} // volume → the resource it is attached to (single writer)
-	for id, r := range d.Resources {
+	// Ids are in order of time: of two that clash the newer one is wrong.
+	for _, id := range slices.Sorted(stdmaps.Keys(d.Resources)) {
+		r := d.Resources[id]
 		bad := func(format string, a ...any) {
 			errs = append(errs, fmt.Errorf("resource %s: "+format, append([]any{id}, a...)...))
 		}

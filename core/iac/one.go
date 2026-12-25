@@ -61,8 +61,10 @@ func mustRaw(v any) []byte {
 func inside(at string, ps []Problem) []Problem {
 	out := slices.Clone(ps)
 	for i := range out {
-		if rest, ok := strings.CutPrefix(out[i].Path, at); ok {
+		if rest, ok := strings.CutPrefix(out[i].Path, at); ok && (rest == "" || rest[0] == '/') {
 			out[i].Path = rest
+		} else if strings.HasPrefix(out[i].Path, "/resources/") {
+			out[i].Path = "" // of two that clash the check may name the other one, but this one changed
 		}
 	}
 	return out

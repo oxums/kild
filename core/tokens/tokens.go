@@ -334,6 +334,13 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 	if p.Token != nil && !self && now.Add(life).After(p.Token.ExpiresAt) {
 		life = p.Token.ExpiresAt.Sub(now) // made by a token: never outlives it
 	}
+	if old.Source == domain.SourcePeer && old.Device != nil {
+		end := old.Device.Since.Add(setPeerMaxAge.Get(s.cfg, config.Instance))
+		if !end.After(old.ExpiresAt) {
+			return nil, fmt.Errorf("%w: this access was given on %s and is renewed no longer (peers.token.max_age); sign in from the other Kild's Instances page again", store.ErrInvalid, old.Device.Since.UTC().Format("2006-01-02"))
+		}
+		life = min(life, end.Sub(now))
+	}
 	t, secret, err := s.auth.CreateToken(ctx, p.User.ID, auth.TokenInput{Type: old.Type, Name: old.Name, ProjectID: old.ProjectID,
 		EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: old.Device})
 	if err != nil {

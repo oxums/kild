@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -211,7 +212,9 @@ func (s *Service) StartDevice(ctx context.Context, in DeviceStart) (*DeviceGrant
 		if origin = PeerOrigin(in.PeerOrigin); origin == "" {
 			return nil, xerr(400, "invalid_request", "peer_origin is not an address", "It is the address of the other Kild's dashboard, without a path.", "send it like https://kild.example.com.")
 		}
-		if bad := notForPeers(scopes); bad != "" || len(scopes) == 0 {
+		bad := notForPeers(scopes)
+		scopes = slices.DeleteFunc(scopes, func(v string) bool { return v == AskUpdate })
+		if bad != "" || len(scopes) == 0 {
 			return nil, xerr(400, "invalid_scope", "Another Kild may not ask for this", fmt.Sprintf("It asked for %q; an Instances page gets at most %s.", in.Scope, strings.Join(PeerScopes, ", ")), "ask for some of these.")
 		}
 	}
@@ -683,12 +686,12 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 		now := s.now()
 		secret, hash := domain.NewSecret(domain.TokenPersonal)
 		dev := &domain.TokenDevice{Client: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch, Version: d.Version, IP: d.IP, Origin: d.Origin}
-		source := SourceCLI
+		source, life := SourceCLI, s.cliLifetime(time.Duration(d.Lifetime)*time.Second)
 		if d.Origin != "" {
-			source = domain.SourcePeer
+			source, dev.Since, life = domain.SourcePeer, now, min(life, setPeerMaxAge.Get(s.cfg, config.Instance))
 		}
 		t := &domain.Token{Type: domain.TokenPersonal, Name: cliName(&d), UserID: u.ID, Scopes: d.Scopes, Hash: hash, Hint: domain.SecretHint(secret),
-			ExpiresAt: now.Add(s.cliLifetime(time.Duration(d.Lifetime) * time.Second)), Source: source, Device: dev}
+			ExpiresAt: now.Add(life), Source: source, Device: dev}
 		if err := tx.CreateToken(ctx, t); err != nil {
 			return err
 		}

@@ -7,12 +7,13 @@ package tokens
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -23,6 +24,13 @@ const KindPeerLink = "peer.link"
 // PeerScopes is all that another Kild's Instances page can be given: see the
 // state, see names and alerts, install updates (only when the person ticks it).
 var PeerScopes = []string{"instance:read", "project:read", "instance:update"}
+
+// AskUpdate is the one of them nobody may ask for: the person adds it, or it is not given.
+const AskUpdate = "instance:update"
+
+var setPeerMaxAge = config.NewDuration("peers.token.max_age", 365*24*time.Hour, config.GroupOf("Instances"),
+	config.Desc("Access of other Kilds ends after", "How long another Kild's Instances page can keep renewing the access somebody gave it here, counted from the sign-in. After that the person signs in there again, so an access that was stolen does not live for ever."),
+	config.UnitOf("ms"), config.Range(86_400_000, 3650*86_400_000))
 
 // notForPeers is the first scope that another Kild may not have.
 func notForPeers(scopes []string) string {
@@ -75,7 +83,8 @@ type PeerAccess struct {
 }
 
 // PeerAccesses lists the working tokens of other Kilds' Instances pages, and forgets the rest.
-// One query for the links and one for each person who allowed one.
+// One query for the links, one for the people and one for each person's tokens.
+// shortcut: a query per person, fine for the few who allowed one; ListTokens for many when it is not.
 func (s *Service) PeerAccesses(ctx context.Context) ([]PeerAccess, error) {
 	byUser := map[string][]*store.Record{}
 	for page := (store.Page{Limit: 500}); ; {
@@ -93,18 +102,19 @@ func (s *Service) PeerAccesses(ctx context.Context) ([]PeerAccess, error) {
 	}
 	var out []PeerAccess
 	now := s.now()
+	users, err := s.st.GetUsers(ctx, slices.Collect(maps.Keys(byUser)))
+	if err != nil {
+		return nil, err
+	}
 	for userID, links := range byUser {
-		list, err := s.st.ListTokens(ctx, userID)
-		if err != nil {
-			return nil, err
-		}
-		switch u, err := s.st.GetUser(ctx, userID); {
-		case errors.Is(err, store.ErrNotFound):
-			list = nil
-		case err != nil:
-			return nil, err
-		case u.DisabledAt != nil:
-			continue // they may be let in again: kept, but nothing of theirs works
+		var list []*domain.Token
+		if u := users[userID]; u != nil {
+			if u.DisabledAt != nil {
+				continue // they may be let in again: kept, but nothing of theirs works
+			}
+			if list, err = s.st.ListTokens(ctx, userID); err != nil {
+				return nil, err
+			}
 		}
 		for _, r := range links {
 			i := slices.IndexFunc(list, func(t *domain.Token) bool { return t.ID == r.ID && Active(t, now) })

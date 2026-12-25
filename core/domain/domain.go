@@ -176,6 +176,8 @@ type TokenDevice struct {
 	Version  string `json:"version" doc:"The client's version."`
 	IP       string `json:"ip" doc:"The address that started the sign-in."`
 	Origin   string `json:"origin,omitempty" doc:"Of a peer: the address of the Kild whose Instances page uses the token."`
+	// Since is kept through renewals, which end peers.token.max_age after it.
+	Since time.Time `json:"since,omitzero" doc:"Of a peer: when the person signed in there."`
 }
 
 // ---- tenancy ----

@@ -88,6 +88,15 @@ service ContainerService {
   // copies of each, and answers how they are. A template that is not named and
   // that nothing uses is deleted. Only with capabilities.warm_pool (D359).
   rpc TendTemplates(TendTemplatesRequest) returns (TendTemplatesResponse);
+
+  // Capabilities.vm: the machines of a "vm" resource (D368). Exec without a
+  // command is the machine's serial console, one for everybody who opens it.
+  rpc ListVmImages(ListVmImagesRequest) returns (ListVmImagesResponse);
+  // A whole machine as one archive, taken from a snapshot. Only Kild's own
+  // archives go back in: core/backup seals them.
+  rpc ExportVm(ExportVmRequest) returns (stream ExportVmResponse);
+  // Makes a new, stopped machine from such an archive. Never writes into one that exists.
+  rpc ImportVm(stream ImportVmRequest) returns (ImportVmResponse);
 }
 
 enum Isolation {
@@ -148,7 +157,13 @@ message Capabilities {
   // is never touched. c/docker leaves this false: Docker copies up paths the
   // image has, but a path it lacks stays owned by root.
   bool volume_init = 18;
-  WarmPool warm_pool = 20; // unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 and 21 are taken, docs/33)
+  WarmPool warm_pool = 20; // unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 is taken, docs/33)
+  VmSupport vm = 21; // set: it runs WorkloadSpec.vm, and only that
+}
+
+// VmSupport: the backend runs whole virtual machines from system images (D368).
+message VmSupport {
+  string version = 1; // what runs them ("Incus 6.0.6"); empty while it cannot be reached
 }
 
 // WarmPool: the backend can save a workload that is ready to start and has not
@@ -318,8 +333,59 @@ message WorkloadSpec {
   // What was saved holds a workload's memory and files, so a backend may refuse
   // it for a workload whose labels name another environment, or none.
   string restore_from = 16;
-  SnapshotUse snapshot = 19; // 17 and 18 are taken (docs/33)
+  SnapshotUse snapshot = 19; // 17 is taken (docs/33)
   Nested nested = 20;
+  // A virtual machine with a disk of its own (capabilities.vm). Image, process,
+  // env, files, mounts and health are empty then.
+  VmSpec vm = 18;
+}
+
+// VmSpec is a virtual machine. Its disk is the user's data: Apply on a machine
+// that exists changes its limits, its labels and its network, may grow the
+// disk, and never makes the machine anew. image, cloud_init, ssh_keys and
+// static_address are only read when the machine is made.
+message VmSpec {
+  string image = 1; // a system of ListVmImages: "debian/13/cloud"
+  uint64 disk_bytes = 2; // 0: leave it as it is. A smaller size than the disk has is InvalidArgument
+  string cloud_init = 3; // the user's own cloud-init user data; may hold secrets
+  repeated string ssh_keys = 4; // authorized_keys lines for the system's default user
+  bool static_address = 5; // write the address into the system through cloud-init instead of answering DHCP
+  // The machine ran before: NotFound when the backend has none, never a new empty one.
+  bool must_exist = 6;
+}
+
+// VmStatus is what the backend knows about a machine.
+message VmStatus {
+  string image = 1; // it was made from
+  uint64 disk_bytes = 2;
+  uint64 disk_used_bytes = 3; // 0: not known
+  bool agent = 4; // its guest agent answers: clean snapshots, and Exec with a command
+  VmCloudInit cloud_init = 5; // unset: not known (no agent, or no cloud-init in the image)
+  repeated VmSnapshot snapshots = 6; // newest first
+  VmStopReason stop_reason = 7; // of a stopped machine
+  int64 retired_at_ms = 8; // StopRequest.retire: when it was given up. 0: in use
+  string firmware_note = 9; // what the image needs that differs from the default (no Secure Boot), for the page
+}
+
+message VmCloudInit {
+  string status = 1; // "running", "done", "error", "disabled"
+  repeated string errors = 2; // its own words
+  string log_tail = 3; // the end of its output log, when it failed
+}
+
+// VmSnapshot is a checkpoint of a machine (Checkpoint, CHECKPOINT_FS). Its
+// checkpoint id is "<handle>.<name>".
+message VmSnapshot {
+  string name = 1; // letters, digits and '-', at least two
+  int64 created_at_ms = 2;
+  bool clean = 3; // the guest's file systems were frozen while it was taken; false: as after a power cut
+  uint64 size_bytes = 4; // 0: not known
+}
+
+enum VmStopReason {
+  VM_STOP_REASON_UNSPECIFIED = 0; // not known: the machine it runs on restarted, or lost power
+  VM_STOP_REASON_ASKED = 1; // Stop
+  VM_STOP_REASON_GUEST = 2; // shut down from inside
 }
 
 // Nested is a workload that makes containers itself, such as BuildKit (D359).
@@ -411,6 +477,7 @@ message Workload {
   // (CMD ["zsh"]), before the user's login shell.
   repeated string image_command = 14;
   StartInfo start = 15; // how it was started the last time
+  VmStatus vm = 16; // of a workload with WorkloadSpec.vm
 }
 
 message ImagePull {
@@ -470,6 +537,11 @@ message WatchResponse {
 message StopRequest {
   string handle = 1;
   uint32 grace_period_ms = 2; // 0: the spec's policy
+  // WorkloadSpec.vm only. A machine that ignores being asked to shut down is
+  // never cut off on its own: Stop then answers Aborted and it runs on. So does
+  // an Apply that has to start it again for new limits.
+  bool force = 3; // cut the power, at once
+  bool retire = 4; // its resource is gone: shut down, cut off after the grace period, and noted with the time in VmStatus.retired_at_ms
 }
 
 message StopResponse {
@@ -636,6 +708,7 @@ message CheckpointInfo {
   string host_key = 8; // WarmPool.host_key it was saved under; empty when the backend has none
   string build_key = 9; // idem
   bool template = 10; // saved before its process started
+  bool clean = 11; // WorkloadSpec.vm: the guest's file systems were frozen meanwhile
 }
 
 message CheckpointRequest {
@@ -689,4 +762,55 @@ message TemplateState {
   uint32 copies = 3; // ready now
   uint32 in_use = 4; // workloads that run on its memory
   string error = 5; // it is damaged or does not fit any more: make a new one
+}
+
+// ---- virtual machines (P4, capabilities.vm, D368) ----
+
+message ListVmImagesRequest {}
+
+message ListVmImagesResponse {
+  repeated VmImage images = 1; // those for this machine's processor
+}
+
+// VmImage is a system a machine can be made from.
+message VmImage {
+  string alias = 1; // VmSpec.image: "debian/13/cloud"
+  string os = 2; // "Debian"
+  string release = 3; // "trixie"
+  string variant = 4; // "cloud", "default"
+  bool cloud_init = 5; // it reads VmSpec.cloud_init and ssh_keys
+  uint64 size_bytes = 6; // to download
+}
+
+message ExportVmRequest {
+  string handle = 1;
+}
+
+message ExportVmResponse {
+  oneof msg {
+    VmArchive archive = 1; // first message
+    bytes data = 2;
+  }
+}
+
+message VmArchive {
+  string image = 1;
+  uint64 disk_bytes = 2;
+  bool clean = 3; // as VmSnapshot.clean
+}
+
+message ImportVmRequest {
+  oneof msg {
+    ImportVmStart start = 1; // first message
+    bytes data = 2;
+  }
+}
+
+message ImportVmStart {
+  string workload_id = 1; // AlreadyExists when there is one
+  map<string, string> labels = 2;
+}
+
+message ImportVmResponse {
+  Workload workload = 1;
 }

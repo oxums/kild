@@ -55,6 +55,16 @@ func TestTerraformExport(t *testing.T) {
 	}
 }
 
+// Without the first environment the file says nothing about the project: a
+// kild_project that is silent about protection takes it off production.
+func TestTerraformExportWithoutTheFirst(t *testing.T) {
+	got := string(Terraform(TerraformProject{ID: "prj_1", Name: "Shop", URL: "https://kild.example.com", First: "production", Environments: []TerraformEnvironment{
+		{ID: "env_2", Name: "staging", Body: Export(oneDoc())}}}))
+	if strings.Contains(got, "kild_project") || strings.Contains(got, "production") || !strings.Contains(got, "  project = \"prj_1\"\n  name    = \"staging\"\n") || !strings.Contains(got, "\n# The project itself is not in here") {
+		t.Error(got)
+	}
+}
+
 // Many services that all name each other are written in no time.
 func TestTerraformExportDense(t *testing.T) {
 	doc := domain.NewDocument()

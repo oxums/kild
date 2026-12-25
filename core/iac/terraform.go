@@ -22,7 +22,7 @@ type TerraformProject struct {
 	ID, Name, Description string
 	URL                   string                     // the server's address
 	Kinds                 map[string]json.RawMessage // kind → JSON Schema of its settings, or the name of a kind with the same
-	First                 string                     // the environment that belongs to kild_project
+	First                 string                     // the environment that belongs to kild_project, written here or not
 	Environments          []TerraformEnvironment
 }
 
@@ -72,33 +72,37 @@ func Terraform(p TerraformProject) []byte {
 		names[typ+"."+n] = true
 		return n
 	}
-	project := "kild_project." + name("kild_project", p.Name)
 	res := func(addr, id string, body func()) {
 		typ, n, _ := strings.Cut(addr, ".")
 		w.block("import", func() { w.raw("to", addr); w.attr("id", id) })
 		w.block(fmt.Sprintf("resource %q %q", typ, n), body)
 	}
-	res(project, p.ID, func() {
-		w.attr("name", p.Name)
-		if p.Description != "" {
-			w.attr("description", p.Description)
-		}
-		if p.First != "" {
-			w.attr("environment", p.First)
-		}
-		for _, e := range p.Environments {
-			if e.Name == p.First {
-				protection(w, e)
+	// kild_project is the project and its first environment. When that one is not
+	// written here, neither is the project: what the file does not say about it
+	// (its protection) would be taken for what it should be.
+	project, projectID := "", quote(p.ID)
+	if i := slices.IndexFunc(p.Environments, func(e TerraformEnvironment) bool { return e.Name == p.First }); i >= 0 {
+		project = "kild_project." + name("kild_project", p.Name)
+		projectID = project + ".id"
+		res(project, p.ID, func() {
+			w.attr("name", p.Name)
+			if p.Description != "" {
+				w.attr("description", p.Description)
 			}
-		}
-	})
+			w.attr("environment", p.First)
+			protection(w, p.Environments[i])
+		})
+	} else {
+		w.line("# The project itself is not in here, because its first environment is not: the two are one resource.")
+		w.line("")
+	}
 	for _, e := range p.Environments {
 		t := &tfEnv{hcl: w, e: e, kinds: p.Kinds, at: project + ".environment_id", addr: map[string]string{}, shared: map[string]string{}}
 		var prefix []string
 		if e.Name != p.First {
 			t.at = "kild_environment." + name("kild_environment", e.Name)
 			res(t.at, e.ID, func() {
-				w.raw("project", project+".id")
+				w.raw("project", projectID)
 				w.attr("name", e.Name)
 				protection(w, e)
 			})

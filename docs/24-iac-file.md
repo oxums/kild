@@ -158,7 +158,7 @@ The file owns a whole environment. A tool that owns single resources (the Terraf
 - **Deleting** something with data needs `confirmDestructive`. A volume in use is never deleted.
 - **Repeats.** An `Idempotency-Key` works on `PUT`, `PATCH` and `DELETE` here too.
 
-`GET /v1/projects/{id}/iac/pull?format=terraform` (`kild pull --terraform`, "Export as code…" in the dashboard) writes the project for the provider, with an `import` block for everything.
+`GET /v1/projects/{id}/iac/pull?format=terraform` (`kild pull --terraform`, "Export as code…" in the dashboard) writes the project for the provider, with an `import` block for everything. `kild_project` is the project and its first environment, so an export without that environment has neither.
 
 ## Validation
 

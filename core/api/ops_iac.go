@@ -159,7 +159,7 @@ type iacRun struct {
 	roles   domain.Roles
 	p       *auth.Principal
 	envs    map[string]*domain.Environment // the project's environments the caller can read, by name
-	first   string                         // the oldest of them
+	first   string                         // the oldest of the project's environments, also when the caller cannot read it
 	targets []string                       // the file's environments to plan, sorted
 }
 
@@ -193,9 +193,9 @@ func (s *Server) iacScope(ctx context.Context, ops store.Ops, p *auth.Principal,
 		return nil, err
 	}
 	for _, e := range envs {
+		run.first = firstNonEmpty(run.first, e.Name)
 		if run.can(authz.Read, e) {
 			run.envs[e.Name] = e
-			run.first = firstNonEmpty(run.first, e.Name)
 		}
 	}
 	if len(run.envs) == 0 && !run.can(authz.Read, nil) {

@@ -628,6 +628,31 @@ func TestFileAndProviderTogether(t *testing.T) {
 	}
 }
 
+// The export of one environment says nothing about the others. The first one
+// belongs to the project: for a token that cannot read it no other one takes its place.
+func TestTerraformExportOfOneEnvironment(t *testing.T) {
+	o, p := oneHarness(t)
+	o.protect()
+	var st struct{ ID string }
+	o.ok("POST", "/v1/projects/"+p.Project.ID+"/environments", iacMap{"name": "staging"}, &st)
+	var tok struct{ Secret string }
+	o.ok("POST", "/v1/me/tokens", iacMap{"type": "prj", "name": "staging", "environmentId": st.ID, "expiresAt": inAnHour()}, &tok)
+	pull := func(c *client, more string) string {
+		t.Helper()
+		var out struct{ Content string }
+		c.ok("GET", "/v1/projects/"+p.Project.ID+"/iac/pull?format=terraform"+more, nil, &out)
+		return out.Content
+	}
+	if got := pull(o.client, ""); !strings.Contains(got, `resource "kild_project" "shop"`) || !strings.Contains(got, "  protected   = true\n") || !strings.Contains(got, "project = kild_project.shop.id") {
+		t.Error(got)
+	}
+	for _, got := range []string{pull(o.client, "&environment=staging"), pull(o.h.bearer(tok.Secret), "")} {
+		if strings.Contains(got, "kild_project") || strings.Contains(got, "production") || !strings.Contains(got, `project = "`+p.Project.ID+`"`) {
+			t.Error(got)
+		}
+	}
+}
+
 // A project file is no way around the approval of a protected environment.
 func TestProjectFileNeedsApproval(t *testing.T) {
 	o, p := oneHarness(t)

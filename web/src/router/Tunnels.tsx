@@ -4,13 +4,15 @@
 // and the exposures panel on the project's Certificates and pages screen.
 // Status comes from GET /v1/ingress/exposures (each exposure's routes).
 import { useQuery } from "@tanstack/react-query";
-import { CircleCheck, Clock3, Copy, ExternalLink, Pencil, Trash2, TriangleAlert, Waypoints } from "lucide-react";
+import { CircleCheck, CircleDashed, Clock3, Copy, Ellipsis, ExternalLink, Pencil, Trash2, TriangleAlert, Waypoints } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import type { PublicDomain } from "@/api/types";
 import { egressApi, type Exposure } from "@/egress/api";
+import { Meta, metaPart, RowState, toneClass, whenWide } from "@/forms/widgets/DomainMeta";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { CopyButton } from "@/panel/CopyButton";
 import { copy, errorText } from "@/panel/ops";
 import { dnsFreeHostError, suggestUnder, underWildcard, wildcardBase } from "@/publishing/logic";
 import { Button, IconButton } from "@/ui/button";
@@ -113,16 +115,16 @@ export function TunnelDomainForm({ initial, taken, onAdd, onCancel }: { initial?
   );
 }
 
-/** Where host stands on its exposure: ready, pending (with why), or a problem. */
+/** Where host stands on its exposure: ready, pending or a problem, in a word and in full. */
 function statusOf(d: PublicDomain, list: Exposure[] | undefined) {
   const x = list?.find((e) => e.id === d.exposure);
-  if (!list) return { tone: "wait" as const, text: "Checking the tunnel…", x };
-  if (!x) return { tone: "bad" as const, text: `The tunnel ${d.exposure ?? ""} is gone. Edit this domain and pick another one.`, x };
-  if (x.unreachable) return { tone: "bad" as const, text: x.unreachable, x };
+  if (!list) return { tone: "wait" as const, word: "Checking", text: "Checking the tunnel…", x };
+  if (!x) return { tone: "problem" as const, word: "Tunnel gone", text: `The tunnel ${d.exposure ?? ""} is gone. Edit this domain and pick another one.`, x };
+  if (x.unreachable) return { tone: "problem" as const, word: "Tunnel unreachable", text: x.unreachable, x };
   const r = x.routes?.find((rt) => rt.publicUrls?.some((u) => new URL(u).hostname === d.host));
-  if (!r) return { tone: "wait" as const, text: `Published through ${x.name} once this change is deployed.`, x };
-  if (r.state === "ready") return { tone: "ok" as const, text: `Serving through ${x.name}`, x };
-  return { tone: r.state === "error" ? ("bad" as const) : ("wait" as const), text: r.message || `${x.name} is setting it up…`, x };
+  if (!r) return { tone: "idle" as const, word: "Not deployed", text: `Published through ${x.name} once this change is deployed.`, x };
+  if (r.state === "ready") return { tone: "ok" as const, word: "Serving", text: `Serving through ${x.name}`, x };
+  return { ...(r.state === "error" ? { tone: "problem" as const, word: "Not served" } : { tone: "wait" as const, word: "Setting up" }), text: r.message || `${x.name} is setting it up…`, x };
 }
 
 export function TunnelDomainRow({
@@ -133,6 +135,7 @@ export function TunnelDomainRow({
   onEdit,
   onDone,
   onDelete,
+  onMore,
 }: {
   d: PublicDomain;
   editing: boolean;
@@ -141,6 +144,8 @@ export function TunnelDomainRow({
   onEdit(): void;
   onDone(next?: PublicDomain): void;
   onDelete(): void;
+  /** Opens the row's menu at the button. */
+  onMore(e: React.MouseEvent): void;
 }) {
   const ex = useExposures();
   const bouncy = useSpring("bouncy");
@@ -152,31 +157,36 @@ export function TunnelDomainRow({
       </div>
     );
   return (
-    <div className="group/dom px-2.5 py-2">
+    <div className="group/dom @container px-2.5 py-2">
       <div className="flex items-center gap-2">
         <Tip content={s.text}>
-          <span className={cn("grid size-4 shrink-0 place-items-center transition-[color] duration-200", s.tone === "bad" ? "text-danger" : s.tone === "wait" ? "text-warning" : "text-live")}>
+          <span className={cn("grid size-4 shrink-0 place-items-center transition-[color] duration-200", toneClass[s.tone])}>
             <AnimatePresence initial={false} mode="popLayout">
               <motion.span key={s.tone} className="grid place-items-center" initial={{ scale: 0.4, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.4, opacity: 0 }} transition={bouncy}>
-                {s.tone === "bad" ? <TriangleAlert size={14} aria-label={s.text} /> : s.tone === "wait" ? <Clock3 size={14} aria-label={s.text} /> : <CircleCheck size={14} aria-label={s.text} />}
+                {s.tone === "problem" ? <TriangleAlert size={14} aria-label={s.text} /> : s.tone === "wait" ? <Clock3 size={14} aria-label={s.text} /> : s.tone === "idle" ? <CircleDashed size={14} aria-label={s.text} /> : <CircleCheck size={14} aria-label={s.text} />}
               </motion.span>
             </AnimatePresence>
           </span>
         </Tip>
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg">{d.host}</span>
-        <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-2xs leading-4 text-fg-muted">{s.x ? s.x.name : "Tunnel"}</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg" title={d.host}>
+          {d.host}
+        </span>
         <span className="flex shrink-0 items-center opacity-60 transition-opacity duration-150 group-focus-within/dom:opacity-100 group-hover/dom:opacity-100">
-          <IconButton label="Copy domain" icon={Copy} size="icon-sm" onClick={() => copy(d.host, "Domain")} />
-          <IconButton label="Edit" icon={Pencil} size="icon-sm" disabled={disabled} onClick={onEdit} />
-          <IconButton label="Delete" icon={Trash2} size="icon-sm" disabled={disabled} onClick={onDelete} className="hover:not-disabled:text-danger" />
+          <CopyButton text={d.host} what="domain" className="size-7" />
+          <IconButton label="Edit" icon={Pencil} size="icon-sm" disabled={disabled} onClick={onEdit} className={whenWide} />
+          <IconButton label="Delete" icon={Trash2} size="icon-sm" disabled={disabled} onClick={onDelete} className={cn(whenWide, "hover:not-disabled:text-danger")} />
+          <IconButton label="More" icon={Ellipsis} size="icon-sm" onClick={onMore} aria-haspopup="menu" />
         </span>
       </div>
-      <div className="flex h-5 items-center gap-1 pl-6 text-2xs text-fg-subtle">
-        <Waypoints size={11} aria-hidden />
-        <span className="truncate" title={s.text}>
-          {s.tone === "ok" ? `No open port · ${s.x ? kindName(s.x.component) : "tunnel"}` : s.text}
+      <Meta reason={s.tone === "problem" ? s.text : undefined}>
+        <span className={metaPart}>
+          <Waypoints size={11} aria-hidden className="mr-1 shrink-0" />
+          <Tip content={`No port opens on this host: ${s.x ? kindName(s.x.component) : "the tunnel"} carries the traffic.`}>
+            <span className="truncate">{s.x ? s.x.name : "Tunnel"}</span>
+          </Tip>
         </span>
-      </div>
+        <RowState word={s.word} tone={s.tone} tip={s.text} />
+      </Meta>
     </div>
   );
 }

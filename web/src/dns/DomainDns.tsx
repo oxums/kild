@@ -143,8 +143,8 @@ export function DnsDomainStatus({ host, target, environmentId }: { host: string;
   if (q.error && !quiet(q.error)) body = <Warning text={`Couldn't read ${host}'s DNS records: ${errorText(q.error)}`} />;
   else if (s?.mode === "none")
     body = (
-      <span className="flex h-5 items-center gap-1 text-2xs text-fg-subtle">
-        No connected DNS provider holds this zone ·
+      <span className="flex min-h-5 flex-wrap items-center gap-x-1.5 text-2xs text-fg-subtle">
+        No connected DNS provider holds this zone.
         <button type="button" onClick={settings} className="rounded-xs text-accent hover:underline k-ring">
           Connect your DNS provider
         </button>

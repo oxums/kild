@@ -381,13 +381,18 @@ function DomainLine({ p }: { p: SandboxPort }) {
     retry: false,
   });
   const ready = check.data?.ready;
+  const word = ready ? "DNS ready" : check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS";
+  const why = ready ? undefined : check.data ? (check.data.message ?? `Add a CNAME record ${p.domain} → ${p.host}`) : check.error ? `Couldn't check DNS: ${errText(check.error)}` : undefined;
   return (
-    <Truncated as="p" className="font-mono text-2xs text-fg-muted">
-      {p.domain}{" "}
-      <span className={cn("font-sans", ready ? "text-live" : "text-warning")}>
-        · {ready ? "DNS ready" : check.error ? `couldn't check DNS: ${errText(check.error)}` : (check.data?.message ?? `waiting for DNS: add a CNAME record ${p.domain} → ${p.host}`)}
-      </span>
-    </Truncated>
+    <div className="text-2xs">
+      <p className="flex gap-1 text-fg-muted">
+        <span className="truncate font-mono" title={p.domain}>
+          {p.domain}
+        </span>
+        <span className={cn("shrink-0", ready ? "text-live" : "text-warning")}>· {word}</span>
+      </p>
+      {why && <p className="text-fg-subtle [overflow-wrap:anywhere]">{why}</p>}
+    </div>
   );
 }
 

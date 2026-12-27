@@ -95,8 +95,8 @@ export function TcpAddresses({ query, blocked = false, open, onOpenChange, child
             aria-disabled={off || undefined}
             aria-label={off ? `Make an HTTP address (${blocked})` : undefined}
             className={cn(
-              "k-ring relative flex items-center gap-1 rounded-xs text-accent outline-none transition-[opacity,scale] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-1",
-              off ? "cursor-not-allowed text-fg-subtle opacity-60" : "hover:underline active:scale-[0.97]",
+              "k-ring relative flex items-center gap-1 rounded-xs text-fg-muted outline-none transition-[color,opacity,scale] duration-150 ease-out before:absolute before:-inset-x-1 before:-inset-y-1",
+              off ? "cursor-not-allowed text-fg-subtle opacity-60" : "hover:text-fg aria-expanded:text-fg active:scale-[0.97]",
             )}
           >
             <Cable size={11} aria-hidden />

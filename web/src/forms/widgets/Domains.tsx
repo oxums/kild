@@ -37,15 +37,15 @@
 // and applying refuse a taken one too (409 domain_taken).
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowRight, Cable, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, Clock3, Copy, EthernetPort, ExternalLink, Globe, Info, Link, LockKeyhole, LockKeyholeOpen, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
+import { Activity, ArrowRight, Cable, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, ClipboardList, Clock3, Copy, Ellipsis, EthernetPort, ExternalLink, Globe, Info, Link, ListTree, LockKeyhole, LockKeyholeOpen, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
-import type { DomainAvailability } from "@/api/api";
+import type { DnsCheck, DomainAvailability } from "@/api/api";
 import type { PortTest, PublicDomain, RouteError, RoutePort } from "@/api/types";
 import { errorText } from "@/panel/ops";
-import { CopyButton } from "@/panel/CopyButton";
+import { CopyButton, copyText } from "@/panel/CopyButton";
 import { cn } from "@/lib/cn";
 import { dnsLabelError, normalizeLabel, slugLabel } from "@/lib/dns";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -65,6 +65,7 @@ import { usePublishers } from "@/publishing/hooks";
 import { canonHost, coverNote, publisherOfEntry, relabel, wildcardCover } from "@/publishing/logic";
 import { KIND_ICON, PublisherChip } from "@/publishing/PublisherChip";
 import { isInternalHost, isPlainHttpHost, showTrustHint, useLocalCa, useTrustProbe, type LocalCa } from "./local-ca";
+import { Meta, metaPart, RowState, type RowTone, toneClass, whenWide } from "./DomainMeta";
 import { TrustChip, TrustPanel } from "./TrustCert";
 import { openShare } from "@/access/share-store";
 import { getPanel } from "@/panel/panel-store";
@@ -140,7 +141,7 @@ export const withClosed = (d: PublicDomain, on: boolean): PublicDomain => {
 /** Whether d closes or opens its port only once it is deployed. */
 const closesLater = (d: PublicDomain, port: RoutePort | undefined) => !!port && (port.state === "closed") !== !!d.closed;
 /** A port state in a few words, for the row. */
-const STATE_WORD: Record<PortTest["state"], string> = { listening: "open", no_replica: "no replica running", asleep: "asleep", refusing: "app not answering", closed: "only over HTTPS", error: "not open", not_running: "not deployed" };
+const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", refusing: "App not answering", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
 /** Not served by a running deployment: why, and what to do. */
 const NOT_RUNNING = "Not open: no running deployment has this port. Deploy the change to open it; if it is deployed, the service is building, failed or stopped (see its Deployments). Test connection says which.";
 const PROXY_TIP =
@@ -240,6 +241,7 @@ export function Domains({
   const [editing, setEditing] = useState<number | null>(null);
   const spring = useSpring("snappy");
   const reduce = useReduce();
+  const qc = useQueryClient();
 
   const web = list.filter((d) => !isPort(d));
   const custom = list.filter((d) => d.kind === "custom");
@@ -324,6 +326,7 @@ export function Domains({
     }));
   const [testing, setTesting] = useState<number | null>(null); // the row whose connection test is open
   const [trusting, setTrusting] = useState<number | null>(null); // the row whose Trust certificate panel is open
+  const [dnsFor, setDnsFor] = useState<string | null>(null); // the host whose DNS records are shown
   const fn = target === "function";
   const ca = useLocalCa(list.some((d) => !isPort(d) && d.kind !== "tunnel")).data;
   // HTTP addresses of the TCP ports (docs/31): made and changed at once, not with the form.
@@ -351,8 +354,19 @@ export function Domains({
   const closing = (d: PublicDomain) => ({ closed: !!d.closed, staged: closesLater(d, portStateOf(d, routePorts)), at: label(d), readOnly: ro, set: (on: boolean) => setClosed(d, on) });
   const httpGone = http.list.filter((a) => !list.some((d) => d.kind === "tcp" && d.publicPort === a.publicPort));
 
+  const cname = generated?.host ?? `${slugLabel(serviceName) || "app"}.${routerBase}`;
   const menu = (i: number): MenuEntry[] => {
     const d = list[i]!;
+    // What is wrong, if anything, first: Test connection and the details below it say why and how to fix it.
+    const seen = portStateOf(d, routePorts);
+    const problem = routeErrorOf(d, routeErrors, servicePort, fn);
+    const bad = problem ? (isPort(d) ? "Not open" : "Not served") : seen && seen.state !== "listening" ? STATE_WORD[seen.state] : undefined;
+    const why = problem ?? seen?.message;
+    const details: MenuEntry[] = bad && why ? [{ kind: "item", label: "Copy error details", icon: ClipboardList, onSelect: () => void copyText(why, "error details") }] : [];
+    const records: MenuEntry[] =
+      d.kind === "custom" && d.host && !wildcardCover(pubs.publishers, d.host)
+        ? [{ kind: "item", label: "DNS records", icon: ListTree, checked: dnsFor === d.host, disabled: qc.getQueryData<DnsCheck>(qk.domainDns(d.host, cname))?.ready ? "The record is in place: there is nothing to add" : false, onSelect: () => setDnsFor(dnsFor === d.host ? null : d.host) }]
+        : [];
     const url = urlOf(d);
     const site = !isPort(d) && d.kind !== "tunnel" && !!d.host;
     const trust: MenuEntry[] = [
@@ -369,10 +383,11 @@ export function Domains({
     const second: MenuEntry[] = isPort(d)
       ? [
           { kind: "item", label: "Test connection", icon: Activity, disabled: !resourceId ? "Save the service first" : !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => setTesting(i) },
+          ...details,
           ...overHttp,
           ...proxy,
         ]
-      : [{ kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") }, ...trust];
+      : [{ kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") }, ...details, ...records, ...trust];
     const cur = d.kind === "generated" && d.host ? publisherOfEntry(pubs.publishers, d.host, d.via) : undefined;
     const via: MenuEntry[] =
       d.kind === "generated" && d.host
@@ -387,7 +402,8 @@ export function Domains({
           ]
         : [];
     return [
-      { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
+      ...(bad ? [{ kind: "label" as const, label: bad }] : []),
+      { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
       ...second,
       ...via,
       // Share links and the access policy (D199): a web row shares the port it reaches.
@@ -431,7 +447,7 @@ export function Domains({
                   editing={editing === i}
                   disabled={disabled}
                   taken={list.filter((_, j) => j !== i).map((x) => x.host)}
-                  cname={generated?.host ?? `${slugLabel(serviceName) || "app"}.${routerBase}`}
+                  cname={cname}
                   publisher={d.kind === "generated" ? (d.host ? publisherOfEntry(pubs.publishers, d.host, d.via) : pubOf(d.via)) : undefined}
                   cover={d.kind === "custom" ? wildcardCover(pubs.publishers, d.host) : undefined}
                   publishers={pubs.publishers}
@@ -449,6 +465,9 @@ export function Domains({
                   onTestOpen={(open) => setTesting(open ? i : null)}
                   trustOpen={trusting === i}
                   onTrustOpen={(open) => setTrusting(open ? i : null)}
+                  dnsOpen={!!d.host && dnsFor === d.host}
+                  onDnsOpen={(open) => setDnsFor(open ? d.host : null)}
+                  onMore={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, menu(i))}
                   onEdit={() => setEditing(i)}
                   onFill={(isPort(d) ? routerBase : baseOf(d.via)).trim() ? () => fill(i) : undefined}
                   onDone={(next) => {
@@ -626,10 +645,13 @@ function DomainRow({
   onTestOpen,
   trustOpen,
   onTrustOpen,
+  dnsOpen,
+  onDnsOpen,
   onEdit,
   onFill,
   onDone,
   onDelete,
+  onMore,
   publisher,
   cover,
   coverKnown = true,
@@ -661,20 +683,25 @@ function DomainRow({
   problem?: string;
   /** TCP/UDP: the port's state from the server (D98); undefined: no running deployment has it. */
   port?: RoutePort;
-  /** TCP: its HTTP addresses' button, at the end of the second line. */
+  /** TCP: its HTTP addresses' button, at the end of the second line or, in a narrow row, under it. */
   http?: React.ReactNode;
   resourceId?: string;
   /** TCP/UDP: the connection test panel is open (it runs the test). */
   testOpen?: boolean;
   onTestOpen?: (open: boolean) => void;
+  /** Custom: the DNS records to create are shown. */
+  dnsOpen?: boolean;
+  onDnsOpen?: (open: boolean) => void;
   onEdit: () => void;
   /** Gives a pending entry (no host yet) its address; undefined while there is no domain base. */
   onFill?: () => void;
   onDone: (next?: PublicDomain) => void;
   onDelete: () => void;
+  /** Opens the row's menu at the button. */
+  onMore: (e: React.MouseEvent) => void;
 }) {
-  const tcpOverride = useSetting("ui.forms.domains.tcp_host");
-  const [dns, setDns] = useState(false);
+  const address = label(d, useSetting("ui.forms.domains.tcp_host"));
+  const portAt = isPort(d) ? address.lastIndexOf(":") : address.length;
   const spring = useSpring("snappy");
   const bouncy = useSpring("bouncy");
   const poll = useSetting("ui.forms.domains.dns_poll");
@@ -699,7 +726,7 @@ function DomainRow({
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.
   const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" ? "problem" : "wait";
   const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
-  const tone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" ? "idle" : "ok";
+  const tone: RowTone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" ? "idle" : "ok";
   const status = problem
     ? problem
     : pending
@@ -714,9 +741,14 @@ function DomainRow({
         ? cover
           ? `Serving: *.${cover.base} (${cover.name}) already answers it, so it needs no DNS record`
           : "Serving"
-        : check.error
-          ? `Couldn't check DNS: ${errorText(check.error)}`
-          : (check.data?.message ?? "Waiting for DNS: create the record below.");
+        : check.data
+          ? (check.data.message ?? "Waiting for DNS: create the record that DNS records shows.")
+          : check.error
+            ? `Couldn't check DNS: ${errorText(check.error)}`
+            : "Checking whether its DNS record is in place.";
+  const word = problem || portTone === "problem" ? (isP ? "Not open" : "Not served") : pending ? "No address yet" : isP ? (portTone ? (closesLater(d, port) ? (d.closed ? "Closes on deploy" : "Opens on deploy") : STATE_WORD[port?.state ?? "not_running"]) : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : undefined;
+  // In full under the line: what is broken, and what a click here can't fix.
+  const reason = problem ?? (portTone === "problem" ? port?.message : pending && !onFill ? status : undefined);
   const runTest = () => (testOpen ? test.refetch() : onTestOpen?.(true));
   const apex = d.host.replace(/^\*\./, "").split(".").length === 2;
   // Local-CA trust (D125): probed once a web domain is served (not while it waits for DNS or an address).
@@ -725,7 +757,7 @@ function DomainRow({
   const probe = useTrustProbe(d.host, hintOn || (internal && !!trustOpen));
   const trustHint = showTrustHint(hintOn, probe.data);
 
-  if (d.kind === "tunnel") return <TunnelDomainRow d={d} editing={editing} disabled={disabled} taken={taken} onEdit={onEdit} onDone={onDone} onDelete={onDelete} />;
+  if (d.kind === "tunnel") return <TunnelDomainRow d={d} editing={editing} disabled={disabled} taken={taken} onEdit={onEdit} onDone={onDone} onDelete={onDelete} onMore={onMore} />;
   if (editing)
     return (
       <div className="p-2">
@@ -760,13 +792,13 @@ function DomainRow({
     );
 
   return (
-    <div className="group/dom px-2.5 py-2">
+    <div className="group/dom @container px-2.5 py-2">
       <div className="flex items-center gap-2">
         <Tip content={status}>
           <span
             className={cn(
               "grid size-4 shrink-0 place-items-center transition-[color] duration-200",
-              tone === "problem" ? "text-danger" : tone === "wait" ? "text-warning" : tone === "idle" ? "text-fg-subtle" : "text-live",
+              toneClass[tone],
             )}
           >
             <AnimatePresence initial={false} mode="popLayout">
@@ -791,16 +823,13 @@ function DomainRow({
             </AnimatePresence>
           </span>
         </Tip>
-        <span className={cn("min-w-0 flex-1 truncate text-xs", pending ? "text-fg-subtle" : "font-mono text-fg")} title={pending ? status : label(d, tcpOverride)}>
-          {pending ? `${isPort(d) ? portName(d) : "Generated domain"}, waiting for an address` : label(d, tcpOverride)}
+        {/* A long host is cut, never its port. */}
+        <span className={cn("flex min-w-0 flex-1 text-xs", pending ? "text-fg-subtle" : "font-mono text-fg")} title={pending ? status : address}>
+          <span className="truncate">{pending ? (isP ? portName(d) : "Generated domain") : address.slice(0, portAt)}</span>
+          {!pending && isP && <span className="shrink-0">{address.slice(portAt)}</span>}
         </span>
-        {pending && onFill && (
-          <Button size="xs" icon={Zap} disabled={disabled} onClick={onFill}>
-            Generate
-          </Button>
-        )}
         <span className="flex shrink-0 items-center opacity-60 transition-opacity duration-150 group-focus-within/dom:opacity-100 group-hover/dom:opacity-100">
-          <CopyButton text={label(d, tcpOverride)} what={isPort(d) ? "address" : "domain"} />
+          {!pending && (!isP || !!d.publicPort) && <CopyButton text={address} what={isP ? "address" : "domain"} className="size-7" />}
           {isP && (
             <IconButton
               label={!resourceId ? "Test connection (save the service first)" : !d.publicPort ? "Test connection (the public port is assigned when you save)" : testOpen ? "Test again" : "Test connection"}
@@ -808,59 +837,53 @@ function DomainRow({
               size="icon-sm"
               disabled={!canTest}
               onClick={runTest}
+              className={whenWide}
             />
           )}
-          <IconButton label="Edit" icon={Pencil} size="icon-sm" disabled={disabled} onClick={onEdit} />
-          <IconButton label="Delete" icon={Trash2} size="icon-sm" disabled={disabled} onClick={onDelete} className="hover:not-disabled:text-danger" />
+          <IconButton label="Edit" icon={Pencil} size="icon-sm" disabled={disabled} onClick={onEdit} className={whenWide} />
+          <IconButton label="Delete" icon={Trash2} size="icon-sm" disabled={disabled} onClick={onDelete} className={cn(whenWide, "hover:not-disabled:text-danger")} />
+          <IconButton label="More" icon={Ellipsis} size="icon-sm" onClick={onMore} aria-haspopup="menu" />
         </span>
       </div>
-      <div className="flex h-5 items-center gap-1 pl-6 text-2xs text-fg-subtle">
-        <ArrowRight size={11} aria-hidden />
-        {fn && !isP ? (
-          <FnTargetLabel fn={fn} />
-        ) : (
-          <button type="button" disabled={disabled} onClick={onEdit} className="shrink-0 rounded-xs whitespace-nowrap hover:text-fg k-ring" title={portTitle(d, servicePort)}>
-            {isPort(d) || d.targetPort ? "Port" : "PORT"} <span className="font-mono text-fg-muted tabular">{isPort(d) ? d.port : (d.targetPort || servicePort || "")}</span>
-          </button>
-        )}
-        {isPort(d) && <span className="shrink-0">· {d.kind.toUpperCase()}</span>}
+      <Meta wide={d.proxyProtocol} reason={reason} aside={pending && onFill ? <Button size="xs" icon={Zap} disabled={disabled} onClick={onFill}>Generate</Button> : http}>
+        <span className={metaPart}>
+          <ArrowRight size={11} aria-hidden className="mr-1 shrink-0" />
+          {fn && !isP ? (
+            <FnTargetLabel fn={fn} />
+          ) : (
+            <button type="button" disabled={disabled} onClick={onEdit} className="rounded-xs hover:not-disabled:text-fg k-ring" title={portTitle(d, servicePort)}>
+              {isP || d.targetPort ? "Port" : "PORT"} <span className="font-mono text-fg-muted tabular">{isP ? d.port : (d.targetPort || servicePort || "")}</span>
+            </button>
+          )}
+        </span>
+        {isP && <span className={metaPart}>{d.kind.toUpperCase()}</span>}
         {d.kind === "tcp" && d.proxyProtocol && (
-          <Tip content={PROXY_TIP}>
-            <span className="text-accent">· PROXY v2</span>
-          </Tip>
-        )}
-        {isPort(d) && !d.publicPort && <span className="min-w-0 truncate" title="The server picks a free public port from its pool and keeps it">· public port assigned on save</span>}
-        {portTone && !problem && (
-          <span className={cn("min-w-0 truncate", portTone === "problem" ? "text-danger" : portTone === "wait" ? "text-warning" : portTone === "ok" ? "text-live" : "")} title={status}>
-            {/* A staged change comes first: the line is short, and its title says how the port is now. */}
-            · {closesLater(d, port) ? (d.closed ? "closes on deploy" : "opens on deploy") : STATE_WORD[port?.state ?? "not_running"]}
-            {port && port.active > 0 ? `, ${port.active} connected` : ""}
+          <span className={metaPart}>
+            <Tip content={PROXY_TIP}>
+              <span>PROXY v2</span>
+            </Tip>
           </span>
         )}
-        {pending && !onFill && <span className="truncate" title={status}>· set ui.forms.domains.base to serve it</span>}
-        {problem && (
-          <span className="min-w-0 truncate text-danger" title={problem}>
-            · {isPort(d) ? "not listening" : "not served"}: {problem}
-          </span>
-        )}
+        {word && <RowState word={word} tone={tone} className={d.proxyProtocol ? "@max-[24rem]:basis-full" : undefined /* a narrow row has no room for it beside PROXY v2, whatever the word */} tip={canTest ? `${status}${port?.active ? ` ${port.active} connected now.` : ""} Click to test it.` : status} open={canTest ? !!testOpen : undefined} onClick={canTest ? () => onTestOpen?.(!testOpen) : undefined} />}
+        {!problem && port && port.active > 0 && <span className={cn(metaPart, whenWide, "tabular")}>{port.active} connected</span>}
         {waiting && !pending && !isP && (
-          <>
-            <span>·</span>
-            <button type="button" aria-expanded={dns} onClick={() => setDns((x) => !x)} className="rounded-xs text-accent hover:underline k-ring">
+          <span className={metaPart}>
+            <button type="button" aria-expanded={!!dnsOpen} onClick={() => onDnsOpen?.(!dnsOpen)} className="rounded-xs text-accent hover:underline k-ring">
               DNS records
             </button>
-          </>
+          </span>
         )}
         {cover && (
-          <Tip content={`No DNS record needed: the wildcard *.${cover.base} of ${cover.name} already answers ${d.host}, so it is served at once.`}>
-            <span className="truncate">· via *.{cover.base}</span>
-          </Tip>
+          <span className={metaPart}>
+            <Tip content={`No DNS record needed: the wildcard *.${cover.base} of ${cover.name} already answers ${d.host}, so it is served at once.`}>
+              <span className="truncate">via *.{cover.base}</span>
+            </Tip>
+          </span>
         )}
         <TrustChip show={trustHint} open={!!trustOpen} onToggle={() => onTrustOpen?.(!trustOpen)} />
         {/* Only when it isn't the plain router (the default says nothing); last on the line, so it moves nothing. */}
-        {d.kind === "generated" && publisher && publisher.kind !== "router" && <PublisherChip p={publisher} className="ml-auto" />}
-        {http && <span className="ml-auto flex shrink-0 pl-1">{http}</span>}
-      </div>
+        {d.kind === "generated" && publisher && publisher.kind !== "router" && <PublisherChip p={publisher} className="ml-auto self-center" />}
+      </Meta>
       {/* Custom domains: the connected DNS provider's records and steps (D201), all in src/dns. */}
       {d.kind === "custom" && !pending && !cover && coverKnown && <DnsDomainStatus host={d.host} target={cname} environmentId={where?.environmentId} />}
       <AnimatePresence initial={false}>
@@ -888,7 +911,7 @@ function DomainRow({
             <div className="mt-1.5 flex flex-col gap-1.5 rounded-xs bg-bg/60 p-2 text-2xs">
               <output className="flex flex-col gap-1.5" aria-live="polite" aria-busy={test.isFetching || undefined}>
                 {test.isPending ? (
-                  <span className="text-fg-subtle">Testing {label(d, tcpOverride)}: syncing the routes, then connecting to the port and the app behind it…</span>
+                  <span className="text-fg-subtle">Testing {address}: syncing the routes, then connecting to the port and the app behind it…</span>
                 ) : test.error ? (
                   <span className="text-danger">Couldn't run the test: {errorText(test.error)}</span>
                 ) : (
@@ -906,7 +929,7 @@ function DomainRow({
             </div>
           </motion.div>
         )}
-        {waiting && dns && !isP && (
+        {waiting && dnsOpen && !isP && (
           <motion.div
             key="dns"
             initial={{ height: 0, opacity: 0 }}

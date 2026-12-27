@@ -11,11 +11,12 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { Button, buttonVariants } from "@/ui/button";
 import { FitSegmented } from "@/ui/segmented";
 import { Tip } from "@/ui/tooltip";
+import { metaPart } from "./DomainMeta";
 import { CA_FILE, INSTALL, osGuess, type LocalCa, type TrustOs } from "./local-ca";
 
 const NOT_TRUSTED = "This certificate isn't trusted yet (or the domain didn't answer over HTTPS)";
 
-/** "· Not trusted yet" in the row's meta line; renders nothing unless show. */
+/** "Not trusted yet" in the row's meta line; renders nothing unless show. */
 export function TrustChip({ show, open, onToggle }: { show: boolean; open: boolean; onToggle: () => void }) {
   const bouncy = useSpring("bouncy");
   const reduce = useReduce();
@@ -24,18 +25,17 @@ export function TrustChip({ show, open, onToggle }: { show: boolean; open: boole
       {show && (
         <motion.span
           key="trust"
-          className="flex min-w-0 items-center gap-1"
+          className={metaPart}
           initial={{ opacity: 0, scale: reduce ? 1 : 0.9, filter: "blur(2px)" }}
           animate={{ opacity: 1, scale: 1, filter: "blur(0px)" }}
           exit={{ opacity: 0, scale: reduce ? 1 : 0.9, transition: { duration: 0.12 } }}
           transition={bouncy}
           style={{ transformOrigin: "left center" }}
         >
-          <span>·</span>
           <Tip content={`${NOT_TRUSTED}. Click for the certificate and the command that trusts it.`}>
             <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 items-center gap-1 rounded-xs text-warning hover:underline k-ring">
               <ShieldAlert size={11} aria-hidden className="shrink-0" />
-              <span className="truncate">Not trusted yet</span>
+              Not trusted yet
             </button>
           </Tip>
         </motion.span>

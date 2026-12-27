@@ -1,6 +1,7 @@
-// The query language on the client (core/telemetry/ql is the real parser):
-// a tolerant tokenizer for highlighting, and the completion context at the
-// caret for autocomplete. Both work on half-typed queries and never throw.
+// kQL on the client (core/telemetry/ql is the real parser): a tolerant
+// tokenizer for highlighting, the completion context at the caret for
+// autocomplete, and the edits behind the graph menus (add, move, remove,
+// compare). All of it works on half-typed queries and never throws.
 import type { Field } from "@/gen/api/types.gen";
 import type { QlSchema } from "./api";
 
@@ -28,43 +29,49 @@ export interface Token {
 }
 
 export const SOURCES = ["http", "logs", "build_logs", "spans", "traces", "metric"];
-const KEYWORDS = new Set(["rollup", "by", "over", "offset", "without", "per", "to", "AND", "OR"]);
+const KEYWORDS = new Set(["rollup", "by", "over", "offset", "without", "per", "to", "as", "AND", "OR"]);
 const OPS = ["!=*", "=*", "=~", "!~", ":~", "!=", ">=", "<=", "=", ":", ">", "<"];
 
 const re = {
   space: /^\s+/,
   comment: /^--[^\n]*/,
-  string: /^"(?:[^"\\]|\\.)*"?/,
+  string: /^"(?:[^"\\]|\\[\s\S]?)*"?/,
   number: /^\d+(?:\.\d+)?(?:ms|s|min|h|d|w|B|kB|MB|GB|TB|KiB|MiB|GiB|TiB|%)?(?![\w.])/,
   word: /^@?[A-Za-z_*][\w.*\\/-]*/,
-  value: /^[^\s{}()|,"]+/,
 };
+
+/** The text with its -- comments blanked, as the server reads it: they start anywhere outside quotes, also inside a word. */
+const blankComments = (q: string) => q.replace(/"(?:[^"\\]|\\[\s\S]?)*"?|--[^\n]*/g, (m) => (m[0] === "-" ? " ".repeat(m.length) : m));
 
 /** Splits a query into tokens; every character lands in exactly one token. */
 export function tokenize(q: string): Token[] {
   const out: Token[] = [];
+  const src = blankComments(q);
   let i = 0;
   // context: are we in a filter, and does the next word name a field or a value?
-  const stack: ("filter" | "group")[] = [];
+  const stack: ("}" | ")" | "group")[] = []; // a filter's entry is what ends it
   let expectSource = true;
   let afterPipe = false;
   let afterRollup = false;
   let afterOp = false;
   let prevWord = "";
-  const push = (kind: TokenKind, text: string) => {
-    out.push({ kind, text, start: i, end: i + text.length });
-    i += text.length;
+  const push = (kind: TokenKind, { length }: string) => {
+    out.push({ kind, text: q.slice(i, i + length), start: i, end: i + length });
+    i += length;
   };
   while (i < q.length) {
-    const rest = q.slice(i);
-    const inFilter = stack.at(-1) === "filter";
+    const top = stack.at(-1);
+    const inFilter = top === "}" || top === ")";
     let m: RegExpMatchArray | null;
-    if ((m = rest.match(re.space))) {
-      push("space", m[0]);
+    if (src[i] === " " && (m = q.slice(i).match(re.comment))) {
+      push("comment", m[0]);
       continue;
     }
-    if ((m = rest.match(re.comment))) {
-      push("comment", m[0]);
+    const rest = src.slice(i);
+    if ((m = rest.match(re.space))) {
+      // up to the next comment, which is blank here
+      const n = [...m[0]].findIndex((_, k) => q[i + k] === "-");
+      push("space", n < 0 ? m[0] : m[0].slice(0, n));
       continue;
     }
     if ((m = rest.match(re.string))) {
@@ -72,16 +79,24 @@ export function tokenize(q: string): Token[] {
       afterOp = false;
       continue;
     }
-    const op = OPS.find((o) => rest.startsWith(o));
+    // =* asks for any value; in =*bot the star begins the value
+    const op = OPS.find((o) => rest.startsWith(o) && !(o.endsWith("*") && /[^\s)}]/.test(rest[o.length] ?? "")));
+    // an unquoted value may hold anything up to a space or the bracket that ends the filter: ; & ( { and quotes too
+    if (inFilter && afterOp && (m = rest.match(stack.includes("}") ? (top === "}" ? /^[^\s}]+/ : /^[^\s})]+/) : /^[^\s)]+/))) {
+      push(/^-?\d+(\.\d+)?[a-zA-Z%]*$/.test(m[0]) ? "number" : "value", m[0]);
+      afterOp = false;
+      continue;
+    }
     if (op && (inFilter || op === "=")) {
       push("op", op);
-      afterOp = inFilter;
+      afterOp = inFilter && !op.endsWith("*");
       continue;
     }
     const c = rest[0]!;
     if ("{(".includes(c)) {
-      const filter = c === "{" || (out.length > 0 && lastSignificant(out)?.kind === "source");
-      stack.push(filter ? "filter" : "group");
+      const before = out.at(-1);
+      const filter = c === "{" || inFilter || before?.kind === "source" || isMetricName(out);
+      stack.push(filter ? (c === "{" ? "}" : ")") : "group");
       if (!filter) expectSource = true;
       push("punct", c);
       afterOp = false;
@@ -104,9 +119,12 @@ export function tokenize(q: string): Token[] {
       if (c !== ",") expectSource = true;
       continue;
     }
-    if (inFilter && afterOp && (m = rest.match(re.value))) {
-      push(/^-?\d+(\.\d+)?[a-zA-Z%]*$/.test(m[0]) ? "number" : "value", m[0]);
-      afterOp = false;
+    if ((c === ";" || c === "&") && !inFilter) {
+      push("punct", c); // the next query starts here
+      expectSource = true;
+      afterPipe = false;
+      afterRollup = false;
+      prevWord = "";
       continue;
     }
     if (!inFilter && (m = rest.match(re.number))) {
@@ -114,7 +132,8 @@ export function tokenize(q: string): Token[] {
       continue;
     }
     if ((m = rest.match(re.word))) {
-      const w = m[0];
+      const word = m[0];
+      const w = inFilter ? word : word.toLowerCase(); // AS, HTTP and COMPARE are fine; AND and OR are upper case only
       let kind: TokenKind = "ident";
       if (w.startsWith("@")) kind = "custom";
       else if (inFilter) kind = KEYWORDS.has(w) ? "keyword" : "field";
@@ -124,7 +143,7 @@ export function tokenize(q: string): Token[] {
       else if (KEYWORDS.has(w)) kind = "keyword";
       else if (prevWord === "metric") kind = "field";
       else if (prevWord === "by" || prevWord === "without") kind = "field";
-      push(kind, w);
+      push(kind, word);
       if (!inFilter) {
         expectSource = false;
         afterPipe = false;
@@ -142,9 +161,140 @@ export function tokenize(q: string): Token[] {
   return out;
 }
 
+/** Whether the last token is the cpu of `metric cpu`, right after which a ( opens a filter. */
+function isMetricName(ts: Token[]): boolean {
+  const [a, b, c] = ts.slice(-3);
+  return c?.kind === "field" && b?.kind === "space" && a?.text.toLowerCase() === "metric";
+}
+
 function lastSignificant(ts: Token[]): Token | undefined {
   for (let k = ts.length - 1; k >= 0; k--) if (ts[k]!.kind !== "space" && ts[k]!.kind !== "comment") return ts[k];
   return undefined;
+}
+
+// ---- several graphs (D392) ----
+
+/** One query between the ; and & of a text, with the separator before it. */
+export interface QueryPart {
+  sep: "" | ";" | "&";
+  /** Its text with the comments around it. */
+  text: string;
+  /** Where that text starts in the whole. */
+  start: number;
+}
+
+/** The queries of a text, as the server counts them (graphs[].parts): a ; or & in quotes, brackets or a comment does not split, and a ; at the end is harmless. */
+export function splitParts(q: string): QueryPart[] {
+  const out: QueryPart[] = [];
+  let sep: QueryPart["sep"] = "";
+  let from = 0;
+  let depth = 0;
+  const put = (to: number) => {
+    const raw = q.slice(from, to);
+    const text = raw.trim();
+    // nothing after a last ; but space and comments
+    if (to === q.length && sep === ";" && !lastSignificant(tokenize(raw))) return;
+    out.push({ sep, text, start: from + raw.indexOf(text) });
+  };
+  for (const t of tokenize(q)) {
+    if (t.kind !== "punct") continue;
+    if (t.text === "{" || t.text === "(") depth++;
+    else if (t.text === "}" || t.text === ")") depth = Math.max(0, depth - 1);
+    else if ((t.text === ";" || t.text === "&") && !depth) {
+      put(t.start);
+      sep = t.text;
+      from = t.end;
+    }
+  }
+  put(q.length);
+  return out;
+}
+
+/** The texts of a query's graphs, each with its lines, as the ; and & say. */
+export function graphTexts(q: string): string[][] {
+  const out: string[][] = [];
+  for (const p of splitParts(q)) {
+    if (p.sep === "&") out.at(-1)!.push(p.text);
+    else out.push([p.text]);
+  }
+  return out;
+}
+
+/** Writes graphs (each the texts of its lines) as one query, a graph per line. */
+export function joinGraphs(graphs: string[][]): string {
+  // a comment runs to the end of its line, so what follows needs a new one
+  const glue = (a: string, b: string, sep: string) => a + (tokenize(a).at(-1)?.kind === "comment" ? "\n" : " ") + sep + b;
+  return graphs.map((g) => g.reduce((a, b) => glue(a, b, "& "))).reduce((a, b) => glue(a, b, ";\n"));
+}
+
+/** The | compare of one query: how much earlier, in ms, and the text without it. */
+export function readCompare(text: string): { back: number[]; bare: string } {
+  const ts = tokenize(text).filter((t) => t.kind !== "space" && t.kind !== "comment");
+  const back: number[] = [];
+  let bare = "";
+  let at = 0;
+  for (let i = 0; i < ts.length; i++) {
+    if (ts[i]!.text !== "|" || ts[i + 1]?.kind !== "stage" || ts[i + 1]!.text.toLowerCase() !== "compare") continue;
+    let k = i + 2;
+    for (; ts[k]?.kind === "number" || (ts[k]?.text === "," && ts[k + 1]?.kind === "number"); k++) if (ts[k]!.kind === "number") back.push(durationMs(ts[k]!.text));
+    bare += text.slice(at, ts[i]!.start).trimEnd();
+    at = ts[k - 1]!.end;
+    i = k - 1;
+  }
+  return { back, bare: bare + text.slice(at) };
+}
+
+/** One query compared with these earlier times; none takes compare away. */
+export function setCompare(text: string, back: number[]): string {
+  const { bare } = readCompare(text);
+  if (!back.length) return bare;
+  const end = lastSignificant(tokenize(bare))?.end ?? bare.length; // before a comment at the end
+  return `${bare.slice(0, end)} | compare ${back.map(fmtStep).join(", ")}${bare.slice(end)}`;
+}
+
+const DURATION_MS: Record<string, number> = { ms: 1, s: 1000, min: 60_000, h: 3_600_000, d: 86_400_000, w: 604_800_000 };
+
+/** "1d" in ms; 0 when it is no duration. */
+export function durationMs(s: string): number {
+  const m = /^(\d+(?:\.\d+)?)(ms|s|min|h|d|w)$/.exec(s.trim());
+  return m ? Number(m[1]) * DURATION_MS[m[2]!]! : 0;
+}
+
+const EARLIER: Record<number, string> = { 3_600_000: "an hour earlier", 86_400_000: "a day earlier", 604_800_000: "a week earlier" };
+/** "a day earlier", "6h earlier". */
+export const fmtEarlier = (ms: number) => EARLIER[ms] ?? `${fmtStep(ms)} earlier`;
+
+/** The service a query is about (service=api), as it is written, or undefined. */
+export function serviceOf(q: string): string | undefined {
+  const ts = tokenize(q).filter((t) => t.kind !== "space" && t.kind !== "comment");
+  const i = ts.findIndex((t, k) => t.kind === "field" && t.text === "service" && ts[k - 1]?.text !== "-" && ts[k + 1]?.text === "=" && ["value", "string", "number"].includes(ts[k + 2]?.kind ?? ""));
+  return i < 0 ? undefined : ts[i + 2]!.text;
+}
+
+/** The query about one service only, when it names none yet. */
+export function forService(q: string, service: string | undefined): string {
+  if (!service || serviceOf(q)) return q;
+  const ts = tokenize(q).filter((t) => t.kind !== "space" && t.kind !== "comment");
+  let out = "";
+  let at = 0;
+  const put = (to: number, text: string) => {
+    out += q.slice(at, to) + text;
+    at = to;
+  };
+  ts.forEach((t, i) => {
+    if (t.kind !== "source") return;
+    const name = t.text.toLowerCase() === "metric" ? ts[++i] : t;
+    if (!name) return;
+    const open = ts[i + 1];
+    if (open?.text !== "{" && !(open?.text === "(" && open.start === name.end)) return put(name.end, `{service=${service}}`);
+    let depth = 0;
+    const close = ts.slice(i + 1).find((x) => x.kind === "punct" && ("{(".includes(x.text) ? (depth++, false) : "})".includes(x.text) && --depth === 0));
+    // OR next to another term needs brackets of its own
+    const or = close && ts.some((x) => x.text === "OR" && x.kind === "keyword" && x.start > open.end && x.end < close.start);
+    put(open.end, `service=${service} ${or ? "(" : ""}`);
+    if (or) put(close.start, ")");
+  });
+  return out + q.slice(at);
 }
 
 /** The highlight class of each token kind (theme tokens, so light and dark both read). */
@@ -199,8 +349,10 @@ export interface CompletionContext {
   /** For arguments: the rollup being called. */
   fn?: string;
   prefix: string;
-  /** For keywords: what the caret follows. */
-  after?: "source" | "filter" | "rollup" | "stage" | "group";
+  /** For keywords: what the caret follows (end: compare or a name, where only those and the next query fit). */
+  after?: "source" | "filter" | "rollup" | "stage" | "group" | "end";
+  /** Inside parentheses, where names, compare, ; and & do not belong. */
+  nested?: boolean;
   /** For keywords: the ones already written in this part of the pipeline. */
   used?: string[];
   /** For keywords after a pipe: the stage they would belong to. */
@@ -237,18 +389,38 @@ const METRIC_LABELS: [string, string, string][] = [
 ];
 
 const DURATIONS = ["30s", "1min", "5min", "15min", "1h", "6h", "1d"];
+const COMPARES = ["1d", "7d", "1h", "6h", "30d"];
 const EXTRACTS = /^(p\d+|quantile|avg|sum|min|max|count)$/;
+
+/** Whether a text ends inside quotes that are not closed yet. */
+export function openQuote(before: string): boolean {
+  const last = tokenize(before).at(-1);
+  return last?.kind === "string" && !/^"(?:[^"\\]|\\[\s\S])*"$/.test(last.text);
+}
 
 /** What may be typed at the caret, and the word it replaces. */
 export function contextAt(q: string, caret: number): CompletionContext {
   const before = q.slice(0, caret);
   const ts = tokenize(before);
   const last = ts.at(-1);
+  // in a name, a text to look for or a comment there is nothing to suggest
+  if (last?.kind === "comment" || openQuote(before)) return { from: caret, to: caret, kind: "none", prefix: "" };
   // the word being typed, if the caret is at the end of one
   const typing = last && last.end === caret && ["source", "fn", "stage", "field", "custom", "ident", "keyword", "value", "number"].includes(last.kind) ? last : undefined;
   const from = typing ? typing.start : caret;
   const prefix = typing ? typing.text : "";
-  const prior = ts.slice(0, typing ? -1 : undefined).filter((t) => t.kind !== "space" && t.kind !== "comment");
+  const words = ["source", "fn", "stage", "keyword"];
+  const all = ts.slice(0, typing ? -1 : undefined).flatMap((t) => (t.kind === "space" || t.kind === "comment" ? [] : words.includes(t.kind) && t.text !== "AND" && t.text !== "OR" ? { ...t, text: t.text.toLowerCase() } : t));
+  // the query being written: after the last ; or & outside brackets
+  let begin = 0;
+  let depth = 0;
+  all.forEach((t, k) => {
+    if (t.kind !== "punct") return;
+    if (t.text === "{" || t.text === "(") depth++;
+    else if (t.text === "}" || t.text === ")") depth = Math.max(0, depth - 1);
+    else if ((t.text === ";" || t.text === "&") && !depth) begin = k + 1;
+  });
+  const prior = all.slice(begin);
   const prev = prior.at(-1);
   const prev2 = prior.at(-2);
   // the source of the innermost pipeline, and the bracket the caret is inside
@@ -263,14 +435,14 @@ export function contextAt(q: string, caret: number): CompletionContext {
     if (t.text === "}" || t.text === ")") closedCall = stack.pop()?.call ?? false;
   });
   const top = stack.at(-1);
-  const ctx = (kind: CompletionContext["kind"], extra: Partial<CompletionContext> = {}): CompletionContext => ({ from, to: caret, kind, source, prefix, ...extra });
+  const ctx = (kind: CompletionContext["kind"], extra: Partial<CompletionContext> = {}): CompletionContext => ({ from, to: caret, kind, source, prefix, ...(top ? { nested: true } : {}), ...extra });
   if (top?.filter) {
     if (prev?.kind === "op" && prev.text !== "-" && !prev.text.endsWith("*")) return ctx("value", { field: prev2?.text });
     if (!typing && (prev?.kind === "field" || prev?.kind === "custom")) return ctx("op", { field: prev.text });
     return ctx("field");
   }
   if (prev?.text === "(" && top?.call) return prev2?.kind === "fn" ? ctx("arg", { fn: prev2.text }) : ctx("none");
-  if (!prev || prev.text === "(" || ["*", "/", "+"].includes(prev.text)) return ctx("source", { whole: !prev && q.slice(caret).trim() === "" });
+  if (!prev || prev.text === "(" || ["*", "/", "+"].includes(prev.text)) return ctx("source", { whole: !prev && !begin && q.slice(caret).trim() === "" });
   // this pipeline (inside the innermost parentheses), and its part after the last pipe
   const group = prior.slice(top ? top.at + 1 : 0);
   let pipe = -1;
@@ -284,6 +456,9 @@ export function contextAt(q: string, caret: number): CompletionContext {
     const rated = group.some((t) => t.kind === "stage" && t.text === "rate");
     return ctx("stage", { input: fn === "histogram" && !read ? "histogram" : (fn === "count" || fn === "sum") && !rated ? "counter" : "series" });
   }
+  const comparing = seg[0]?.kind === "stage" && seg[0].text === "compare";
+  if (comparing && (prev.text === "compare" || prev.text === ",")) return ctx("duration", { stage: "compare" });
+  if (prev.text === "as" && prev.kind === "keyword") return ctx("none"); // a name in quotes comes next
   if (prev.text === "rollup") return ctx("fn");
   if (prev.text === "metric") return ctx("metric");
   if (prev.text === "by" || prev.text === "without" || (prev.text === "," && prior.some((t) => t.text === "by" || t.text === "without"))) return ctx("label");
@@ -292,6 +467,7 @@ export function contextAt(q: string, caret: number): CompletionContext {
   if (prev.kind === "fn" && prev.text !== "count") return ctx("none"); // its (field) comes next
   if (prev.kind === "stage" && ["top", "bottom", "fill", "quantile"].includes(prev.text)) return ctx("none"); // a number comes next
   const used = seg.filter((t) => t.kind === "keyword").map((t) => t.text);
+  if (comparing || used.includes("as")) return ctx("keyword", { after: "end", used });
   const after = prev.text === ")" && !closedCall ? "group" : pipe >= 0 ? "stage" : used.includes("rollup") ? "rollup" : prev.text === "}" ? "filter" : "source";
   return ctx("keyword", { after, used, stage: pipe >= 0 ? seg.find((t) => t.kind === "stage")?.text : undefined });
 }
@@ -381,14 +557,15 @@ const STAGE_HELP: Record<string, { sig?: string; ex?: string; insert?: string; c
   to: { sig: "to unit", ex: "metric memory | to GiB", insert: "to " },
   top: { sig: "top N", ex: "http rollup count by path | top 5", insert: "top " },
   bottom: { sig: "bottom N", ex: "http rollup count by path | bottom 5", insert: "bottom " },
+  compare: { sig: "compare duration, duration", ex: "metric memory | sum | compare 1d", insert: "compare " },
   fill: { sig: "fill n", ex: "logs{level=error} rollup count | fill 0", insert: "fill " },
 };
 
 /** The stages that fit what flows into the pipe, best first; the rest follow in the schema's order. */
 const STAGE_ORDER: Record<NonNullable<CompletionContext["input"]>, string[]> = {
   histogram: ["p95", "p99", "p50", "p90", "p75", "quantile", "merge", "avg", "max", "count"],
-  counter: ["rate", "sum", "top", "cumsum", "fill"],
-  series: ["sum", "avg", "max", "min", "top", "to"],
+  counter: ["rate", "sum", "top", "compare", "cumsum", "fill"],
+  series: ["sum", "avg", "max", "min", "top", "compare", "to"],
 };
 
 const OP_HELP: [string, string, string, boolean][] = [
@@ -416,6 +593,9 @@ const KEYWORD_HELP: Record<string, [string, string, string]> = {
   offset: ["offset duration", "Reads the same query this much earlier, to compare with.", "(http rollup count) / (http rollup count offset 1d)"],
   per: ["rate per duration", "The rate per this period instead of per second.", "http rollup count | rate per 1h"],
   "|": ["query | stage", "Pipes the result into a stage: a percentile, a rate, a sum across series, a unit.", "http rollup histogram(total_duration) | p95"],
+  ";": ["query ; query", "Another graph under this one, on the same time axis with its own unit: CPU over memory.", "metric cpu | sum ; metric memory | sum"],
+  "&": ["query & query", "Another line in this graph. It needs the same kind of unit; use ; for a different one.", "metric memory | max & metric memory_limit | max"],
+  as: ['query as "Name"', "Names the graph, or its line when a graph has several.", 'metric memory | sum as "Memory"'],
   "/": ["(query) / (query)", "Divides one query by another, point by point: a share, a comparison.", "((http{http_status>=500} rollup count) / (http rollup count)) | to %"],
 };
 
@@ -462,7 +642,9 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
     case "stage": {
       const order = STAGE_ORDER[c.input ?? "series"];
       const rank = (n: string) => (order.includes(n) ? order.indexOf(n) : order.length);
-      items = (schema?.stages ?? [])
+      // compare stands with the stages in the text, but works on the whole graph
+      const compare = c.nested ? [] : (schema?.combine ?? []).filter((s) => s.name === "compare");
+      items = [...(schema?.stages ?? []), ...compare]
         .map((s): Completion => {
           const h = STAGE_HELP[s.name];
           return { label: s.name, kind: "stage", detail: s.doc, insert: h?.insert ?? s.name, caret: h?.caret, signature: h?.sig ?? s.name, doc: s.doc, example: h?.ex };
@@ -516,19 +698,22 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
       items = (schema?.units ?? ["ms", "s", "min", "h", "%", "KiB", "MiB", "GiB"]).map((u) => ({ label: u, kind: "unit" as const, insert: u }));
       break;
     case "duration":
-      items = DURATIONS.map((d) => ({ label: d, kind: "duration" as const, insert: d }));
+      items = (c.stage === "compare" ? COMPARES : DURATIONS).map((d) => ({ label: d, kind: "duration" as const, insert: d }));
       break;
     case "keyword": {
       const used = c.used ?? [];
       const names =
-        c.after === "group"
+        c.after === "end"
+          ? used.includes("as") ? [] : ["as"]
+          : c.after === "group"
           ? ["|", "/"]
           : c.after === "stage"
             ? [...(/^(sum|avg|min|max|merge)$/.test(c.stage ?? "") && !used.includes("by") && !used.includes("without") ? ["by", "without"] : []), ...(c.stage === "rate" && !used.includes("per") ? ["per"] : []), "|"]
             : c.after === "rollup"
               ? ["by", "over", "offset", "|"].filter((k) => !used.includes(k))
               : [...(c.after === "source" && (src?.fields?.length || c.source === "metric" || !src) ? ["{"] : []), ...(c.source !== "metric" && (!src || src.rollups) ? ["rollup"] : []), ...(!src || src.rollups ? ["|"] : [])];
-      items = names.map((k) => (k === "{" ? kw(k, "{}", 1) : kw(k)));
+      if (!c.nested) names.push(...(c.after === "end" ? [";", "&"] : c.after === "source" && c.source !== "metric" ? [] : ["as", ";", "&"]));
+      items = names.map((k) => (k === "{" ? kw(k, "{}", 1) : k === "as" ? kw(k, 'as ""', 4) : kw(k)));
       break;
     }
   }
@@ -602,18 +787,24 @@ export interface Chip {
   query: string;
 }
 
-/** Reads ui.query.chips: "Title: query; Title: query". */
+const STARTS_QUERY = new RegExp(`^(?:\\(|--|(?:${SOURCES.join("|")})\\b)`);
+
+/**
+ * Reads ui.query.chips: "Title: query; Title: query". A query may hold a ;
+ * itself (metric cpu ; metric memory): a piece that is a query with no title
+ * before it belongs to the chip it follows.
+ */
 export function parseChips(spec: string): Chip[] {
-  return spec
-    .split(";")
-    .map((part) => {
-      const k = part.indexOf(":");
-      if (k < 0) return null;
-      const title = part.slice(0, k).trim();
-      const query = part.slice(k + 1).trim();
-      return title && query ? { title, query } : null;
-    })
-    .filter((c): c is Chip => c !== null);
+  const out: Chip[] = [];
+  for (const raw of spec.split(";")) {
+    const part = raw.trim();
+    const k = part.indexOf(":");
+    const query = part.slice(k + 1).trim();
+    const last = out.at(-1);
+    if (last && STARTS_QUERY.test(part) && (k < 0 || !STARTS_QUERY.test(query))) last.query += ` ; ${part}`;
+    else if (k > 0 && query) out.push({ title: part.slice(0, k).trim(), query });
+  }
+  return out;
 }
 
 /** Splits a step in ms into the "30s" / "5min" / "1h" form the status line shows. */
@@ -625,10 +816,11 @@ export function fmtStep(ms: number): string {
   return `${ms}ms`;
 }
 
-/** The view a query likely wants, read from its text (rows, heatmap or line). */
+/** The view the first graph of a query likely wants, read from its text (rows, heatmap or line). */
 // shortcut: guesses from the text instead of asking the server for the result kind; the dashboard save still validates it.
-export function guessViz(q: string): "rows" | "heatmap" | "line" {
-  if (!/\brollup\b/.test(q)) return "rows";
+export function guessViz(text: string): "rows" | "heatmap" | "line" {
+  const q = splitParts(text)[0]?.text ?? "";
+  if (!/\brollup\b|\bmetric\s/.test(q)) return "rows";
   if (/\bhistogram\s*\(/.test(q) && !/\|\s*(p\d+|avg|count|sum|min|max|quantile)\b/.test(q)) return "heatmap";
   return "line";
 }

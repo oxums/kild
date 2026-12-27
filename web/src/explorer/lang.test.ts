@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { QlSchema } from "./api";
-import { addedRanges, applyCompletion, complete, contextAt, fmtStep, fuzzy, ghostOf, guessViz, parseChips, tokenize } from "./lang";
+import { addedRanges, applyCompletion, complete, contextAt, durationMs, fmtEarlier, fmtStep, forService, fuzzy, ghostOf, graphTexts, guessViz, joinGraphs, openQuote, parseChips, readCompare, serviceOf, setCompare, splitParts, tokenize } from "./lang";
 
 const kinds = (q: string) => tokenize(q).filter((t) => t.kind !== "space").map((t) => [t.kind, t.text]);
 
@@ -13,7 +13,7 @@ describe("tokenize", () => {
     }
   });
 
-  it("classifies a RailQL query", () => {
+  it("classifies a query", () => {
     expect(kinds("http{status>=500} rollup count by service | rate")).toEqual([
       ["source", "http"],
       ["punct", "{"],
@@ -50,6 +50,68 @@ describe("tokenize", () => {
       ["string", '"timed out"'],
       ["punct", "}"],
     ]);
+  });
+});
+
+describe("several graphs", () => {
+  const texts = (q: string) => splitParts(q).map((p) => p.sep + p.text);
+  it("splits at ; and &, not in quotes, filters, comments or parentheses", () => {
+    expect(texts("metric cpu ; metric memory & metric memory_limit")).toEqual(["metric cpu", ";metric memory", "&metric memory_limit"]);
+    expect(texts('logs{"a;b&c"} rollup count')).toEqual(['logs{"a;b&c"} rollup count']);
+    expect(texts("http{path=/a?b=1&c=2;d} rollup count ; metric cpu")).toEqual(["http{path=/a?b=1&c=2;d} rollup count", ";metric cpu"]);
+    expect(texts("metric cpu -- one; two & three\n; metric memory")).toEqual(["metric cpu -- one; two & three", ";metric memory"]);
+    expect(texts("(metric cpu ; metric memory)")).toEqual(["(metric cpu ; metric memory)"]);
+  });
+  it("counts parts as the server does: a last ; is nothing, a missing query is a part", () => {
+    expect(texts("metric cpu ;")).toEqual(["metric cpu"]);
+    expect(texts("metric cpu ; -- more to come")).toEqual(["metric cpu"]);
+    expect(texts("metric cpu ; ; metric memory")).toEqual(["metric cpu", ";", ";metric memory"]);
+    expect(texts("metric cpu &")).toEqual(["metric cpu", "&"]);
+  });
+  it("knows where each part starts", () => {
+    const q = "metric cpu ;\n  metric memory";
+    expect(splitParts(q).map((p) => q.slice(p.start, p.start + p.text.length))).toEqual(["metric cpu", "metric memory"]);
+  });
+  it("writes graphs back so that they split the same", () => {
+    const gs = [["metric cpu -- why"], ["metric memory", "metric memory_limit"]];
+    expect(joinGraphs(gs)).toBe("metric cpu -- why\n;\nmetric memory & metric memory_limit");
+    expect(graphTexts(joinGraphs(gs))).toEqual(gs);
+  });
+  it("highlights the second query like the first", () => {
+    expect(kinds("metric cpu | sum ; metric memory as \"M\"").slice(4)).toEqual([["punct", ";"], ["source", "metric"], ["field", "memory"], ["keyword", "as"], ["string", '"M"']]);
+  });
+  it("reads, sets and removes compare, wherever the name stands", () => {
+    expect(readCompare('metric cpu | sum | compare 1d, 7d as "CPU"')).toEqual({ back: [86_400_000, 604_800_000], bare: 'metric cpu | sum as "CPU"' });
+    expect(setCompare('metric cpu as "CPU"', [3_600_000])).toBe('metric cpu as "CPU" | compare 1h');
+    expect(setCompare("metric cpu -- note", [86_400_000])).toBe("metric cpu | compare 1d -- note");
+    expect(setCompare("metric cpu | compare 1d", [])).toBe("metric cpu");
+    expect(setCompare("metric cpu | compare 1d", [86_400_000, 604_800_000])).toBe("metric cpu | compare 1d, 7d");
+    expect(readCompare("metric cpu | compare").back).toEqual([]);
+  });
+  it("names times", () => {
+    expect([durationMs("1d"), durationMs("90min"), durationMs("soon")]).toEqual([86_400_000, 5_400_000, 0]);
+    expect([fmtEarlier(86_400_000), fmtEarlier(21_600_000)]).toEqual(["a day earlier", "6h earlier"]);
+  });
+  it("carries the service over to an added graph", () => {
+    expect(serviceOf('metric cpu{service="my api"} | sum')).toBe('"my api"');
+    expect(serviceOf("metric cpu | sum by service")).toBeUndefined();
+    expect(serviceOf("logs{-service=api} rollup count")).toBeUndefined();
+    expect(forService("http(method=GET) rollup count", "api")).toBe("http(service=api method=GET) rollup count");
+    expect(forService("metric cpu {kind=service}", "api")).toBe("metric cpu {service=api kind=service}");
+    expect(forService("(metric cpu) / (metric cpu_limit)", "api")).toBe("(metric cpu{service=api}) / (metric cpu_limit{service=api})");
+    expect(forService("http{method=GET OR method=PUT} rollup count", "api")).toBe("http{service=api (method=GET OR method=PUT)} rollup count");
+    expect(forService("metric memory | sum", "api")).toBe("metric memory{service=api} | sum");
+    expect(forService("logs{level>=error} rollup count", "api")).toBe("logs{service=api level>=error} rollup count");
+    expect(forService("http{service=web} rollup count", "api")).toBe("http{service=web} rollup count");
+  });
+  it("completes inside the part the caret is in", () => {
+    const at = (q: string) => contextAt(q, q.length);
+    expect(at("http rollup count ; ")).toMatchObject({ kind: "source", whole: false });
+    expect(at("http rollup count ; metric cpu{")).toMatchObject({ kind: "field", source: "metric" });
+    expect(at("metric cpu | compare ")).toMatchObject({ kind: "duration", stage: "compare" });
+    expect(at("http rollup count by service | compare 1d, ")).toMatchObject({ kind: "duration", stage: "compare" });
+    expect(at("metric cpu | compare 1d ")).toMatchObject({ kind: "keyword", after: "end" });
+    expect(at("metric cpu as ").kind).toBe("none");
   });
 });
 
@@ -207,11 +269,13 @@ describe("complete", () => {
   it("offers the keywords that fit the place", () => {
     expect(labels("http ")).toEqual(["{", "rollup", "|"]);
     expect(labels("traces ")).toEqual(["{"]);
-    expect(labels("http rollup count ")).toEqual(["by", "over", "offset", "|"]);
-    expect(labels("http rollup count by service ")).toEqual(["over", "offset", "|"]);
-    expect(labels("http rollup count | sum ")).toEqual(["by", "without", "|"]);
-    expect(labels("http rollup count | rate ")).toEqual(["per", "|"]);
-    expect(labels("(http rollup count) ")).toEqual(["|", "/"]);
+    expect(labels("http rollup count ")).toEqual(["by", "over", "offset", "|", "as", ";", "&"]);
+    expect(labels("http rollup count by service ")).toEqual(["over", "offset", "|", "as", ";", "&"]);
+    expect(labels("http rollup count | sum ")).toEqual(["by", "without", "|", "as", ";", "&"]);
+    expect(labels("http rollup count | rate ")).toEqual(["per", "|", "as", ";", "&"]);
+    expect(labels("(http rollup count) ")).toEqual(["|", "/", "as", ";", "&"]);
+    // not inside parentheses, where they mean nothing
+    expect(labels("(http rollup count ")).toEqual(["by", "over", "offset", "|"]);
     const brace = complete(contextAt("http ", 5), schema)[0]!;
     expect(applyCompletion("http ", contextAt("http ", 5), brace)).toEqual({ query: "http {}", caret: 6 });
   });
@@ -242,6 +306,46 @@ describe("complete", () => {
     const [item] = complete(c, schema);
     expect(item!.label).toBe("rollup");
     expect(applyCompletion("http ro", c, item!)).toEqual({ query: "http rollup ", caret: 12 });
+  });
+});
+
+// The answers are the server's (core/telemetry/ql split), so the menus edit the parts it draws.
+describe("the text of a filter", () => {
+  const count = (q: string) => splitParts(q).length;
+  it("lets a value without quotes hold any sign up to a space or its bracket", () => {
+    expect(count("http{path=/a(b} rollup count ; metric cpu")).toBe(2);
+    expect(count("http{path=/a)b;c} rollup count")).toBe(1);
+    expect(count('http{path=/a"b} rollup count ; metric cpu')).toBe(2);
+    expect(count("http{path=/a,b;c} rollup count")).toBe(1);
+    expect(count("http{path=/a{b} rollup count ; metric cpu")).toBe(2);
+    expect(count("http(path=/a;b) rollup count ; metric cpu")).toBe(2);
+    expect(count("http{(path=/a;b OR path=/c) method=GET} rollup count ; metric cpu")).toBe(2);
+    expect(count("metric cpu(service=a;b) ; metric memory")).toBe(2);
+    expect(count("http{path=*;* method=GET} rollup count")).toBe(1);
+  });
+  it("starts a comment anywhere outside quotes", () => {
+    expect(count("metric a--b ; metric cpu")).toBe(1);
+    expect(count("metric cpu--note ; x\n; metric memory")).toBe(2);
+    expect(count('metric cpu as "a--b" ; metric memory')).toBe(2);
+    expect(count('logs{"a\\\nb ; c"} rollup count ; metric cpu')).toBe(2);
+  });
+  it("puts every character in one token", () => {
+    for (const q of ['http{a=b~"# @a:&x} rollup count -- "x\n; logs("é--|" -@a=~";\\;")', 'metric cpu as "open -- ; x', "a \\", "http{x=* y=1} -- "]) expect(tokenize(q).map((t) => t.text).join("")).toBe(q);
+  });
+  it("reads words in any case, as the server does", () => {
+    expect(readCompare("METRIC cpu | COMPARE 1d AS \"CPU\"")).toEqual({ back: [86_400_000], bare: 'METRIC cpu AS "CPU"' });
+    expect(tokenize("HTTP ROLLUP count").map((t) => t.kind)).toEqual(["source", "space", "keyword", "space", "fn"]);
+    expect(contextAt("http ROLLUP ", 12).kind).toBe("fn");
+  });
+});
+
+describe("inside quotes", () => {
+  it("suggests nothing in a name or a comment, and does after it", () => {
+    for (const q of ['metric cpu as "', 'metric cpu as "by se', 'logs{"time', "metric cpu -- http ro"]) expect(contextAt(q, q.length).kind).toBe("none");
+    expect(contextAt('metric cpu as "CPU" ', 20).kind).toBe("keyword");
+    expect(openQuote('as "CPU')).toBe(true);
+    expect(openQuote('as "a \\"')).toBe(true);
+    expect(openQuote('as "CPU"')).toBe(false);
   });
 });
 
@@ -284,6 +388,17 @@ describe("parseChips", () => {
   });
 });
 
+describe("chips with several graphs", () => {
+  it("keeps a ; that belongs to the query", () => {
+    expect(parseChips("CPU and memory: metric cpu | sum ; metric memory | sum; Errors: logs{level>=error} rollup count")).toEqual([
+      { title: "CPU and memory", query: "metric cpu | sum ; metric memory | sum" },
+      { title: "Errors", query: "logs{level>=error} rollup count" },
+    ]);
+    expect(parseChips('One: metric cpu ; http{path:"/a"} rollup count')).toEqual([{ title: "One", query: 'metric cpu ; http{path:"/a"} rollup count' }]);
+    expect(parseChips("http errors: http{http_status>=500} rollup count; no title here")).toHaveLength(1);
+  });
+});
+
 describe("fmtStep", () => {
   it("uses the largest whole unit", () => {
     expect([30_000, 60_000, 300_000, 3_600_000, 86_400_000, 1500].map(fmtStep)).toEqual(["30s", "1min", "5min", "1h", "1d", "1500ms"]);
@@ -296,6 +411,7 @@ describe("guessViz", () => {
     expect(guessViz("http rollup histogram(total_duration)")).toBe("heatmap");
     expect(guessViz("http rollup histogram(total_duration) | p95")).toBe("line");
     expect(guessViz("http rollup count | rate")).toBe("line");
+    expect(guessViz("metric cpu ; logs{level>=error}")).toBe("line");
   });
 });
 

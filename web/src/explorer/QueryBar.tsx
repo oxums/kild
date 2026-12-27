@@ -31,7 +31,7 @@ import { Kbd } from "@/ui/kbd";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
 import { queryApi, type Diagnostic, type QlSchema, type QueryAnswer } from "./api";
-import { addedRanges, applyCompletion, complete, contextAt, ghostOf, tokenClass, tokenize, type Completion, type CompletionContext, type CompletionKind } from "./lang";
+import { addedRanges, applyCompletion, complete, contextAt, ghostOf, openQuote, tokenClass, tokenize, type Completion, type CompletionContext, type CompletionKind } from "./lang";
 import { qk } from "./queries";
 import { SparkPrompt } from "./QuerySpark";
 
@@ -320,8 +320,8 @@ export function QueryBar({
       return;
     }
     if (collapsed && !mod && !e.altKey) {
-      // brackets: ) and } type through the one already there, ( and { bring their closer, Backspace takes an empty pair
-      if ((e.key === ")" || e.key === "}") && value[at] === e.key) {
+      // brackets and quotes: ) } and " type through the one already there, ( and { bring their closer, Backspace takes an empty pair
+      if ((e.key === ")" || e.key === "}" || (e.key === '"' && openQuote(value.slice(0, at)))) && value[at] === e.key) {
         e.preventDefault();
         el.setSelectionRange(at + 1, at + 1);
         setCaret(at + 1);

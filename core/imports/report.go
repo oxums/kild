@@ -98,9 +98,11 @@ func (r ImportReport) Text(day time.Time) (name, text string) {
 	return name, b.String()
 }
 
-// Commands and addresses of the other platform can carry a secret in line: KEY=value, ?token=value, user:password@host.
+// Commands and addresses of the other platform can carry a secret in line: KEY=value, ?token=value,
+// user:password@host, --token value, Authorization: Bearer value.
 var (
 	inlineValue = regexp.MustCompile("(^|[\\s\"'`;&|(?])([A-Za-z_][\\w.-]*)=(\"[^\"]*\"|'[^']*'|[^\\s&`\"']+)")
+	inlineFlag  = regexp.MustCompile("(?i)((?:^|\\s)--?[\\w-]*(?:token|secret|passw|api-?key|credential)[\\w-]*\\s+|authorization:\\s*[a-z]+\\s+)(\"[^\"]*\"|'[^']*'|[^\\s&`\"']+)")
 	inlineLogin = regexp.MustCompile(`://[^/\s@]+@`)
 )
 
@@ -116,6 +118,7 @@ func plain(s string) string {
 		return r
 	}, s)
 	s = inlineLogin.ReplaceAllString(s, "://...@")
+	s = inlineFlag.ReplaceAllString(s, "$1...")
 	return strings.Join(strings.Fields(inlineValue.ReplaceAllString(s, "$1$2=...")), " ")
 }
 

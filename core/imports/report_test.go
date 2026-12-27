@@ -122,7 +122,7 @@ func TestReportHasNoValues(t *testing.T) {
 	}
 	heroku, err := FromHeroku(HerokuInput{Procfile: "web: npm start", ConfigVars: "DATABASE_URL=postgres://u:" + secret + "@h/d\nKEY=" + secret,
 		AppJSON: `{"name":"shop","env":{"A":{"value":"` + secret + `"},"B":{"required":true}},"addons":["heroku-postgresql","papertrail"],"buildpacks":[{"url":"heroku/nodejs"}],
-			"formation":{"web":{"quantity":0}},"scripts":{"postdeploy":"KEY='` + secret + `' curl https://me:` + secret + `@acme.com/?token=` + secret + `"}}`})
+			"formation":{"web":{"quantity":0}},"scripts":{"postdeploy":"KEY='` + secret + `' curl https://me:` + secret + `@acme.com/?token=` + secret + ` --api-token ` + secret + ` -H 'Authorization: Bearer ` + secret + `'"}}`})
 	if err != nil {
 		t.Fatal(err)
 	}

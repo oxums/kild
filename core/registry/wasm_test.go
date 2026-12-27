@@ -614,7 +614,7 @@ func TestWasmPullRefuses(t *testing.T) {
 	_, err = r.PullWasm(t.Context(), "reg.test/o/app:nope", wasmRepo, 2000)
 	wantErr(t, err, ErrNotFound, "check the image name and tag")
 	_, err = r.PullWasm(t.Context(), "reg.test/o/private:1", wasmRepo, 2000)
-	wantErr(t, err, nil, "registry.mirror.logins")
+	wantErr(t, err, nil, "Settings → Registries")
 	nothingStored(t, r)
 }
 

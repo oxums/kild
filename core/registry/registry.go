@@ -147,6 +147,7 @@ type Registry struct {
 	mirOnce sync.Once // pull-through cache state (mirror.go), made on first use
 	mir     *mirror
 
+	logins    LookupLogin   // who knows the login for an image (login.go); nil: nobody
 	platforms platformCache // what images have builds for (platforms.go)
 
 	srvMu  sync.Mutex

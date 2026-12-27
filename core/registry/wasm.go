@@ -499,18 +499,20 @@ func (r *Registry) guardedClient() (_ *http.Client, done func()) {
 		return d.DialContext(ctx, network, addr)
 	}
 	return &http.Client{
-		Transport: loopGuard{tr, r.self},
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 10 { // net/http's own limit, which setting CheckRedirect turns off
-				return errors.New("stopped after 10 redirects")
-			}
-			// net/http keeps Authorization for another port and for a subdomain.
-			if first := via[0].URL; req.URL.Host != first.Host || req.URL.Scheme != first.Scheme {
-				req.Header.Del("Authorization")
-			}
-			return nil
-		},
+		Transport:     loopGuard{tr, r.self},
+		CheckRedirect: redirectWithoutLogin,
 	}, tr.CloseIdleConnections
+}
+
+func redirectWithoutLogin(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 { // net/http's own limit, which setting CheckRedirect turns off
+		return errors.New("stopped after 10 redirects")
+	}
+	// net/http keeps Authorization for another port and for a subdomain.
+	if first := via[0].URL; req.URL.Host != first.Host || req.URL.Scheme != first.Scheme {
+		req.Header.Del("Authorization")
+	}
+	return nil
 }
 
 // loopGuard finds out that a request came back to this server's own registry,

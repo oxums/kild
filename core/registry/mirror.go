@@ -28,7 +28,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -73,6 +72,7 @@ var (
 			"name is the registry host clients use in image references and the path segment after the prefix; tagTtlMs overrides registry.mirror.tag_ttl."})
 	setMirrorLogins = config.NewString("registry.mirror.logins", "",
 		config.Desc("Pull-through logins", `Credentials for upstreams, as Docker config JSON ({"auths":{"docker.io":{"username":"me","password":"<token>"}}}). `+
+			"The old place for them: Settings, Registries is easier, checks each login and wins over this setting. "+
 			"A Docker Hub login raises the pull limit; private upstream images are then cached for everyone who can pull from this registry."),
 		config.IsSecret())
 	setMirrorTagTTL = config.NewDuration("registry.mirror.tag_ttl", 10*time.Minute,
@@ -171,12 +171,15 @@ func (r *Registry) mirror() *mirror {
 		m := &mirror{tokens: map[string]token{}, stats: map[string]*MirrorStats{}}
 		tr := http.DefaultTransport.(*http.Transport).Clone()
 		tr.ResponseHeaderTimeout = setMirrorTimeout.Get(r.cfg, config.Instance)
-		m.client = &http.Client{Transport: tr}
+		m.client = &http.Client{Transport: tr, CheckRedirect: redirectWithoutLogin}
+		r.mir = m
+		if r.dir == "" { // Asker: it keeps nothing
+			return
+		}
 		if b, err := os.ReadFile(filepath.Join(r.dir, "mirror-stats.json")); err == nil {
 			_ = json.Unmarshal(b, &m.stats) // lost statistics are not worth failing over
 		}
 		_ = os.RemoveAll(filepath.Join(r.dir, "mirror-tmp")) // downloads a crash cut short
-		r.mir = m
 	})
 	return r.mir
 }
@@ -531,11 +534,15 @@ func (r *Registry) mirrorPassthrough(w http.ResponseWriter, req *http.Request, u
 }
 
 // upstream sends a request to /v2/<urepo><path> of up, answering Basic and
-// Bearer (token) challenges with registry.mirror.logins or anonymously.
+// Bearer (token) challenges with the login for it (login.go) or anonymously.
 func (r *Registry) upstream(ctx context.Context, up Upstream, method, urepo, path string, hdr http.Header) (*http.Response, error) {
 	m := r.mirror()
 	client := cmp.Or(up.client, m.client)
-	key := up.Name + "|" + urepo
+	login, err := r.loginFor(ctx, up, urepo)
+	if err != nil {
+		return nil, err
+	}
+	key := up.Name + "|" + urepo + "|" + login.key() // a token got with one login is never used for who has another
 	u := up.URL + "/v2/" + urepo + path
 	send := func(auth string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, method, u, nil)
@@ -568,19 +575,18 @@ func (r *Registry) upstream(ctx context.Context, up Upstream, method, urepo, pat
 	}
 	challenge := res.Header.Get("WWW-Authenticate")
 	_ = res.Body.Close() // replaced by the authenticated retry
-	user, pass := r.mirrorLogin(up.Name)
 	if asked, err := url.Parse(u); err != nil || res.Request.URL.Host != asked.Host {
-		user, pass = "", "" // the host of a redirect asks: the login is not for it, nor for the realm it names
+		login = Login{} // the host of a redirect asks: the login is not for it, nor for the realm it names
 	}
 	scheme, params := parseChallenge(challenge)
 	switch scheme {
 	case "basic":
-		if user == "" && pass == "" {
-			return nil, errf(502, "UNAUTHORIZED", "the upstream %s wants a login for %s; add one to registry.mirror.logins", up.Name, urepo)
+		if login.Password == "" {
+			return nil, errf(502, "UNAUTHORIZED", "the upstream %s wants a login for %s; add one in Settings → Registries", up.Name, urepo)
 		}
-		auth = "Basic " + base64.StdEncoding.EncodeToString([]byte(user+":"+pass))
+		auth = basicAuth(login)
 	case "bearer":
-		t, err := r.fetchToken(ctx, up, params, urepo, user, pass)
+		t, err := r.fetchToken(ctx, up, params, "repository:"+urepo+":pull", login)
 		if err != nil {
 			return nil, err
 		}
@@ -595,7 +601,11 @@ func (r *Registry) upstream(ctx context.Context, up Upstream, method, urepo, pat
 	return send(auth)
 }
 
-func (r *Registry) fetchToken(ctx context.Context, up Upstream, p map[string]string, urepo, user, pass string) (token, error) {
+// fetchToken asks the token service a registry names in its challenge
+// (https://distribution.github.io/distribution/spec/auth/token/). The login
+// goes to that service only: not on over plain HTTP when the registry itself
+// has TLS, and not to where the service redirects.
+func (r *Registry) fetchToken(ctx context.Context, up Upstream, p map[string]string, scope string, login Login) (token, error) {
 	realm, err := url.Parse(p["realm"])
 	if err != nil || realm.Host == "" {
 		return token{}, errf(502, "UNAUTHORIZED", "the upstream %s sent a token challenge without a usable realm (%q)", up.Name, p["realm"])
@@ -604,26 +614,47 @@ func (r *Registry) fetchToken(ctx context.Context, up Upstream, p map[string]str
 	if s := p["service"]; s != "" {
 		q.Set("service", s)
 	}
-	q.Set("scope", "repository:"+urepo+":pull")
+	if scope != "" {
+		q.Set("scope", scope)
+	}
 	realm.RawQuery = q.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, realm.String(), nil)
+	if login.Password != "" && login.Username == "" { // an identity token: https://distribution.github.io/distribution/spec/auth/oauth/
+		q.Set("grant_type", "refresh_token")
+		q.Set("refresh_token", login.Password)
+		q.Set("client_id", "kild")
+		realm.RawQuery = ""
+		if req, err = http.NewRequestWithContext(ctx, http.MethodPost, realm.String(), strings.NewReader(q.Encode())); err == nil {
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		}
+	}
 	if err != nil {
 		return token{}, err
 	}
-	if user != "" || pass != "" {
-		req.SetBasicAuth(user, pass)
+	client := *cmp.Or(up.client, r.mirror().client)
+	if login.Password != "" {
+		if realm.Scheme != "https" && strings.HasPrefix(up.URL, "https:") {
+			return token{}, errf(502, "UNAUTHORIZED", "the upstream %s wants its login sent to %s without encryption, so Kild did not send it; ask whoever runs that registry to give its token service an https address", up.Name, realm.Host)
+		}
+		if login.Username != "" {
+			req.Header.Set("Authorization", basicAuth(login))
+		}
+		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
-	res, err := cmp.Or(up.client, r.mirror().client).Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return token{}, unreachable(up, err)
 	}
 	defer func() { _ = res.Body.Close() }() // read below
 	if res.StatusCode != http.StatusOK {
-		hint := "the image may be private: add a login for " + up.Name + " to registry.mirror.logins"
-		if user != "" {
-			hint = "check the login for " + up.Name + " in registry.mirror.logins"
+		hint := "the image may be private: add a login for " + up.Name + " in Settings → Registries"
+		if login.Password != "" {
+			hint = "check the login for " + up.Name + " in Settings → Registries"
 		}
-		return token{}, errf(502, "UNAUTHORIZED", "the upstream %s refused a pull token for %s (HTTP %d); %s", up.Name, urepo, res.StatusCode, hint)
+		e := errf(502, "UNAUTHORIZED", "the upstream %s refused a pull token for %s (HTTP %d); %s", up.Name, cmp.Or(strings.TrimSuffix(strings.TrimPrefix(scope, "repository:"), ":pull"), "this login"), res.StatusCode, hint)
+		b, _ := io.ReadAll(io.LimitReader(res.Body, 4<<10))
+		e.cause = &tokenRefused{status: res.StatusCode, scope: scopeWords.Match(b)}
+		return token{}, e
 	}
 	var body struct {
 		Token       string `json:"token"`
@@ -632,6 +663,9 @@ func (r *Registry) fetchToken(ctx context.Context, up Upstream, p map[string]str
 	}
 	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&body); err != nil {
 		return token{}, errf(502, "UNAUTHORIZED", "the upstream %s sent an unreadable token: %v", up.Name, err)
+	}
+	if body.Token == "" && body.AccessToken == "" {
+		return token{}, errf(502, "UNAUTHORIZED", "the token service of %s answered without a token", up.Name)
 	}
 	t := token{value: body.Token, until: time.Now().Add(time.Duration(max(60, body.ExpiresIn)-30) * time.Second)}
 	if t.value == "" {
@@ -666,43 +700,6 @@ func parseChallenge(h string) (string, map[string]string) {
 	return strings.ToLower(scheme), p
 }
 
-// mirrorLogin finds the upstream's credentials in registry.mirror.logins.
-func (r *Registry) mirrorLogin(host string) (user, pass string) {
-	raw := setMirrorLogins.Reveal(r.cfg, config.Instance)
-	if strings.TrimSpace(raw) == "" {
-		return "", ""
-	}
-	var cfg struct {
-		Auths map[string]struct {
-			Auth     string `json:"auth"`
-			Username string `json:"username"`
-			Password string `json:"password"`
-		} `json:"auths"`
-	}
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		r.log.Warn("registry.mirror.logins is not Docker config JSON; pulling anonymously", "err", err)
-		return "", ""
-	}
-	for k, a := range cfg.Auths {
-		h := strings.TrimPrefix(strings.TrimPrefix(k, "https://"), "http://")
-		h, _, _ = strings.Cut(h, "/")
-		if h == "index.docker.io" || h == "registry-1.docker.io" {
-			h = "docker.io"
-		}
-		if h != host {
-			continue
-		}
-		if a.Auth != "" {
-			if dec, err := base64.StdEncoding.DecodeString(a.Auth); err == nil {
-				u, p, _ := strings.Cut(string(dec), ":")
-				return u, p
-			}
-		}
-		return a.Username, a.Password
-	}
-	return "", ""
-}
-
 // isUpstreamNotFound: the upstream says the image does not exist (no stale copy is served then).
 func isUpstreamNotFound(err error) bool {
 	var re *regErr
@@ -714,9 +711,9 @@ func upstreamErr(up Upstream, urepo, ref string, res *http.Response) error {
 	case http.StatusNotFound:
 		return errf(404, "MANIFEST_UNKNOWN", "%s/%s:%s does not exist on the upstream %s; check the image name and tag", up.Name, urepo, ref, up.Name)
 	case http.StatusTooManyRequests:
-		return errf(429, "TOOMANYREQUESTS", "the upstream %s rate-limited this pull of %s; add a login to registry.mirror.logins to raise the limit, or wait. Cached tags keep being served", up.Name, urepo)
+		return errf(429, "TOOMANYREQUESTS", "the upstream %s rate-limited this pull of %s; add a login for it in Settings → Registries to raise the limit, or wait. Cached tags keep being served", up.Name, urepo)
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return errf(502, "UNAUTHORIZED", "the upstream %s refused %s (HTTP %d); for a private image add a login to registry.mirror.logins", up.Name, urepo, res.StatusCode)
+		return errf(502, "UNAUTHORIZED", "the upstream %s refused %s (HTTP %d); for a private image add a login in Settings → Registries", up.Name, urepo, res.StatusCode)
 	}
 	return errf(502, "UNKNOWN", "the upstream %s answered HTTP %d for %s:%s; try again later or check %s", up.Name, res.StatusCode, urepo, ref, up.URL)
 }

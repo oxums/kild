@@ -3,7 +3,7 @@ package registry
 // Reading files out of an image (D121): a function whose source is a build's
 // output takes a file or folder of the built image as its code. The layers
 // are streamed from the image's registry (the embedded one, or any other with
-// registry.mirror.logins) and applied as the OCI image spec says
+// the login of the image's project) and applied as the OCI image spec says
 // (https://github.com/opencontainers/image-spec/blob/main/layer.md):
 // whiteouts and opaque whiteouts hide what lower layers had, a later layer's
 // file replaces an earlier one. Only files under the asked path are kept in

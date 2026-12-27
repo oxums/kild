@@ -2,7 +2,7 @@ package registry
 
 // Reading a remote repository for automatic updates (core/autoupdate): its
 // tag list and an image's OCI labels, authenticated like the pull-through
-// cache (registry.mirror.logins).
+// cache (login.go).
 
 import (
 	"context"
@@ -30,7 +30,10 @@ func (r *Registry) remoteUpstream(ref string) (up Upstream, repo, tag string) {
 	ups, _ := Upstreams(r.cfg)
 	for _, u := range ups {
 		if u.Name == host {
-			up = u // the configured URL wins (a private mirror of docker.io, a test)
+			return u, repo, tag // the configured URL wins (a private mirror of docker.io, a test)
+		}
+		if _, at, _ := strings.Cut(u.URL, "://"); at == host { // a name has no port, so registry.example.com:5000 is known by its URL
+			up.URL = u.URL
 		}
 	}
 	return up, repo, tag

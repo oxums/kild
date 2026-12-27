@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/image"
 )
 
 var (
@@ -103,9 +105,25 @@ var (
 	errNoPlatform  = errors.New("it names no platform")
 )
 
+// platformsKey keeps answers apart by project: what one project's login may
+// read is not for another to hear, and a login that is added helps at once.
+func platformsKey(ctx context.Context, ref string) string { return Project(ctx) + "|" + ref }
+
+// ForgetPlatforms drops what is remembered of a registry's images, after its logins changed.
+func (r *Registry) ForgetPlatforms(host string) {
+	c := &r.platforms
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.m, func(k string, _ platformsEntry) bool {
+		_, ref, _ := strings.Cut(k, "|")
+		h, _, _ := SplitImageRef(ref)
+		return image.LoginHost(h) == image.LoginHost(host)
+	})
+}
+
 // KnownPlatforms is Platforms for callers that must not wait: only what is remembered, and not too old.
-func (r *Registry) KnownPlatforms(ref string) (Platforms, error) {
-	e, ok := r.platforms.get(ref)
+func (r *Registry) KnownPlatforms(ctx context.Context, ref string) (Platforms, error) {
+	e, ok := r.platforms.get(platformsKey(ctx, ref))
 	if !ok || time.Since(e.at) >= setPlatformsTTL.Get(r.cfg, config.Instance) {
 		return Platforms{}, errNotAsked
 	}
@@ -121,13 +139,14 @@ func (r *Registry) Platforms(ctx context.Context, ref, arch string) (Platforms, 
 		return Platforms{}, fmt.Errorf("%q: %w (%w)", ref, errNoReference, err)
 	}
 	now := time.Now()
-	old, ok := r.platforms.get(ref)
+	key := platformsKey(ctx, ref)
+	old, ok := r.platforms.get(key)
 	known := ok && old.err == nil && now.Sub(old.at) < setPlatformsTTL.Get(r.cfg, config.Instance)
 	silent := ok && now.Sub(old.failed) < setPlatformsRetry.Get(r.cfg, config.Instance)
 	if known && (silent || arch == "" || old.Has(arch)) || silent && old.err != nil {
 		return old.Platforms, old.err
 	}
-	asked := r.platforms.asks.DoChan(ref, func() (any, error) {
+	asked := r.platforms.asks.DoChan(key, func() (any, error) {
 		// Not ended when the first caller leaves: others may wait for the same answer.
 		lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), setPlatformsTimeout.Get(r.cfg, config.Instance))
 		defer cancel()
@@ -139,7 +158,7 @@ func (r *Registry) Platforms(ctx context.Context, ref, arch string) (Platforms, 
 		case err != nil:
 			e.err, e.failed = err, now
 		}
-		r.platforms.put(ref, e, setPlatformsKept.Get(r.cfg, config.Instance))
+		r.platforms.put(key, e, setPlatformsKept.Get(r.cfg, config.Instance))
 		return e.Platforms, e.err
 	})
 	select {
@@ -254,7 +273,7 @@ func UnknownWhy(err error) string {
 	case errors.Is(err, ErrNotFound):
 		return "The registry has no such image or tag"
 	case errors.Is(err, ErrLogin):
-		return "The registry asks for a login, or has no such image: check the name, or add a login to registry.mirror.logins"
+		return "The registry asks for a login, or has no such image: check the name, or add a login in Settings, Registries"
 	case errors.As(err, &e) && e.status == http.StatusTooManyRequests:
 		return "The registry's request limit is used up for now"
 	}

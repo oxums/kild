@@ -165,18 +165,18 @@ func TestPlatformsCacheByDigest(t *testing.T) {
 	f.status.Store(500)
 	ask("riscv64", false, 3, 1)
 	ask("riscv64", false, 3, 1)
-	if _, err := r.KnownPlatforms("mariadb:11"); err != nil {
+	if _, err := r.KnownPlatforms(t.Context(), "mariadb:11"); err != nil {
 		t.Fatalf("forgotten: %v", err)
 	}
 	f.status.Store(200)
-	e, _ := r.platforms.get("mariadb:11")
+	e, _ := r.platforms.get("|mariadb:11")
 	e.failed = time.Time{}
 	stale := e
 	stale.at = e.at.Add(-25 * time.Hour)
-	if r.platforms.put("mariadb:11", stale, 10); !errors.Is(second(r.KnownPlatforms("mariadb:11")), errNotAsked) {
+	if r.platforms.put("|mariadb:11", stale, 10); !errors.Is(second(r.KnownPlatforms(t.Context(), "mariadb:11")), errNotAsked) {
 		t.Fatal("an answer older than images.platforms.cache_ttl is no answer")
 	}
-	r.platforms.put("mariadb:11", e, 10)
+	r.platforms.put("|mariadb:11", e, 10)
 	// The tag gets a riscv64 build.
 	b := recorded(t, "postgres_17")
 	f.body.Store(&b)

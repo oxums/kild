@@ -39,7 +39,7 @@ func (e *regErr) Is(target error) bool {
 	return target == ErrNotFound && e.status == http.StatusNotFound || target == ErrLogin && e.code == "UNAUTHORIZED"
 }
 
-// ErrLogin: another registry wants a login that registry.mirror.logins does not have, or refused the one it has.
+// ErrLogin: another registry wants a login and Kild has none for it (login.go), or it refused the one Kild has.
 var ErrLogin = errors.New("the registry wants a login")
 
 var (

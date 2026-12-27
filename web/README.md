@@ -23,7 +23,7 @@ bun run dev            # http://localhost:5173 — proxies /v1 (HTTP + WebSocket
 | `bun run test` | Vitest |
 | `bun run build` | typecheck + production bundle in `dist/` |
 | `bun run gen` | `gen:settings` + `gen:api` |
-| `bun run gen:settings` | `core/config/ui*.go` → `src/settings/defs.gen.ts` |
+| `bun run gen:settings` | `core/config/ui*.go` → `src/settings/defs.gen.ts`, the other settings → `src/settings/server-defs.gen.ts` |
 | `bun run gen:api` | the server's OpenAPI spec → `gen/openapi/kild.json` → typed client in `src/gen/api` (used by `src/api/http.ts`) |
 
 The protobuf TypeScript in `src/gen/kild` is not made here: run `just gen-proto` (`buf generate`) at the repo root.

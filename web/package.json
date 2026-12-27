@@ -13,7 +13,7 @@
     "gen:templates": "cd .. && go run ./cmd/kild gen-templates-index",
     "gen:twemoji": "bun tools/twemoji/pack.ts",
     "gen:icons": "bun tools/icons/pack.ts",
-    "gen:settings": "cd .. && go run ./web/tools/gensettings.go web/src/settings/defs.gen.ts",
+    "gen:settings": "cd .. && go run ./web/tools/gensettings.go web/src/settings/defs.gen.ts web/src/settings/server-defs.gen.ts",
     "gen:api": "cd .. && go run ./cmd/kild openapi -o gen/openapi/kild.json && cd web/tools/api-client && bun install --frozen-lockfile && bun run gen"
   },
   "dependencies": {

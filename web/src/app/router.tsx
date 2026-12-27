@@ -20,6 +20,7 @@ import { RootLayout } from "@/shell/RootLayout";
 import { NotFound } from "@/shell/NotFound";
 import { PageCrash } from "@/shell/PageCrash";
 import { lastLocation } from "./last";
+import { ensureAllDefs, showServerDefs } from "@/settings/store";
 import { queryClient } from "./queryClient";
 
 /** A panel tab's id. Each panel checks it against the tabs it shows and falls back to its first,
@@ -212,6 +213,13 @@ export const settingsRoute = createRoute({
   // #<key> opens one setting (settings/links.ts); scope: edit at "instance" or "project:<id>" (also workspace, environment).
   // login: opens the registry login sheet for this host or image (src/registries).
   validateSearch: (s: Record<string, unknown>): { q?: string; section?: string; scope?: string; login?: string } => ({ q: str(s.q), section: str(s.section), scope: str(s.scope), login: str(s.login) }),
+  // Next to the page's own chunk, not after it: the definitions it draws, and the server's answer with the values.
+  loader: ({ context, location }) => {
+    const role = context.queryClient.getQueryData(sessionQuery.queryKey)?.user.role;
+    if (!(location.search as { scope?: string }).scope) void ensureAllDefs(); // a scope has values of its own
+    return showServerDefs(role === "owner" || role === "admin").catch(() => {}); // the page's chunk fails the same way, and says so
+  },
+  shouldReload: false, // not on every letter of a search
   component: lazyRouteComponent(() => import("@/shell/SettingsPage"), "SettingsPage"),
 });
 

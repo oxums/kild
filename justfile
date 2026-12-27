@@ -19,7 +19,7 @@ bin_dir := env("KILD_BIN_DIR", "bin")
 web_dir := "web"
 
 # Generated files and directories (checked by check-drift; add new generator outputs here)
-gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts" + " sdk/ts/src/gen sdk/rust/kild.binpb sdk/python/src/kild_component/gen tools/kild-init/guest.binpb"
+gen_paths := "gen " + web_dir / "src/gen " + web_dir / "src/settings/defs.gen.ts " + web_dir / "src/settings/server-defs.gen.ts" + " sdk/ts/src/gen sdk/rust/kild.binpb sdk/python/src/kild_component/gen tools/kild-init/guest.binpb"
 
 # Branch that contract changes are compared against (env KILD_BASE_REF)
 base_ref := env("KILD_BASE_REF", "origin/master")

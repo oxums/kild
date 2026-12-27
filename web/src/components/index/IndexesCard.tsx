@@ -17,7 +17,8 @@ import { useSpring } from "@/lib/motion";
 import { useIsAdmin } from "@/nodes/queries";
 import { copy, errorText } from "@/panel/ops";
 import { SettingText } from "@/settings/SettingLink";
-import { useResolvedSetting, useSettingDef } from "@/settings/store";
+import { held } from "@/settings/held";
+import { useResolvedSetting, useSettingDef, useValuePending } from "@/settings/store";
 import { writeSetting } from "@/settings/screen-write";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
@@ -38,10 +39,11 @@ export function IndexesCard() {
   const q = useIndexList(admin);
   const r = useResolvedSetting(INDEXES_KEY);
   const def = useSettingDef(INDEXES_KEY);
+  const pending = useValuePending(INDEXES_KEY);
   const spring = useSpring("snappy");
   const [adding, setAdding] = useState(false);
   const entries = parseIndexes(String(r?.value ?? def?.default ?? ""));
-  const denied = !admin ? "Only admins of this Kild can change the indexes" : r?.locked ? `Locked: ${r.locked}` : false;
+  const denied = !admin ? "Only admins of this Kild can change the indexes" : r?.locked ? `Locked: ${r.locked}` : pending && "Not loaded yet";
   const save = (l: readonly IndexEntry[]) => writeSetting(INDEXES_KEY, joinIndexes(l), r);
 
   const add = async (e: IndexEntry) => {
@@ -62,7 +64,7 @@ export function IndexesCard() {
   return (
     <div data-setting={INDEXES_KEY} tabIndex={-1} className="flex flex-col outline-none">
       {entries.length > 0 ? (
-        <ul aria-label="Component indexes" className="flex flex-col py-1">
+        <ul aria-label="Component indexes" inert={pending} aria-busy={pending || undefined} className={cn("flex flex-col py-1", pending && held)}>
           <AnimatePresence initial={false}>
             {entries.map((e) => (
               <motion.li key={e.official ? "official" : e.location} layout="position" initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }} transition={spring}>

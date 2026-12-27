@@ -23,7 +23,8 @@ import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-import { useResolvedSetting, useSettingDef } from "@/settings/store";
+import { Held } from "@/settings/held";
+import { useResolvedSetting, useSettingDef, useValuePending } from "@/settings/store";
 import { writeSetting } from "@/settings/screen-write";
 import type { SettingDef } from "@/settings/types";
 import { call } from "@/imports/http";
@@ -147,6 +148,7 @@ export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySe
   // A static copy uses every setting below too, so they stay live while it is chosen, even with the page here off.
   const site = useResolvedSetting(SITE_KEY)?.value;
   const active = on || !!site;
+  const pending = useValuePending(ENABLED);
   const [editing, setEditing] = useState<Editing>(null);
   const [choosing, setChoosing] = useState(false);
   const [advOpen, setAdvOpen] = useState(false);
@@ -154,9 +156,11 @@ export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySe
   return (
     <div className="flex flex-col">
       <SettingRow k={ENABLED} row={row} focus={focus} />
-      <Overview on={on} onIncident={() => setEditing("new")} />
+      <Held k={ENABLED} className="mx-3 mb-3">
+        <Overview on={on} onIncident={() => setEditing("new")} />
+      </Held>
       {/* Off (and no copy): dimmed and inert, never hidden, so nothing moves when it turns on. */}
-      <div inert={!active} aria-disabled={!active} className={cn("transition-[opacity,filter] duration-300 ease-out", !active && "opacity-45 saturate-50")}>
+      <div inert={!active} aria-disabled={!active} className={cn("transition-[opacity,filter] duration-300 ease-out", !active && !pending && "opacity-45 saturate-50")}>
         <Heading>Page</Heading>
         <Rows keys={SECTIONS.page} row={row} focus={focus} />
         <Heading>What's shown</Heading>
@@ -194,7 +198,7 @@ export function StatusPageCard({ row, focus }: { row: RowFor; focus?: ReadonlySe
         </div>
         <Rows keys={SECTIONS.copy} row={row} focus={focus} />
       </div>
-      <div inert={!active} aria-disabled={!active} className={cn("transition-[opacity,filter] duration-300 ease-out", !active && "opacity-45 saturate-50")}>
+      <div inert={!active} aria-disabled={!active} className={cn("transition-[opacity,filter] duration-300 ease-out", !active && !pending && "opacity-45 saturate-50")}>
         <div className="border-t border-line">
           <button
             type="button"
@@ -238,7 +242,7 @@ function Overview({ on, onIncident }: { on: boolean; onIncident(): void }) {
   ]);
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every action is also a button
-    <div onContextMenu={menu} className="mx-3 mb-3 flex min-h-14 items-center gap-3 rounded-lg bg-surface-2/70 px-3.5 py-2.5 shadow-[0_0_0_1px_var(--color-line)]">
+    <div onContextMenu={menu} className="flex min-h-14 items-center gap-3 rounded-lg bg-surface-2/70 px-3.5 py-2.5 shadow-[0_0_0_1px_var(--color-line)]">
       <span className="relative grid size-2.5 shrink-0 place-items-center" aria-hidden>
         {on && page.data ? (
           <motion.span layout transition={spring} className="size-2.5 rounded-full" style={{ background: tone[page.data.overall] }} />

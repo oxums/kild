@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { setApi, type KildApi } from "@/api/api";
-import { mergeDefs } from "../store";
+import { loadAnswer, mergeDefs } from "../store";
 import type { SettingDef } from "../types";
 import { aiKeys, type AIProvider, type AIProviders } from "./api";
 import { ChoiceCards } from "./ChoiceCards";
@@ -89,7 +89,7 @@ describe("Settings › AI choice cards", () => {
   });
 
   it("shows a clicked effort level at once and keeps it after the save", async () => {
-    mergeDefs([effortDef]);
+    loadAnswer({ defs: [effortDef], values: [] }); // before the server's answer the control takes no input
     await show();
     expect(level("Default")?.getAttribute("aria-checked")).toBe("true");
     expect(el.querySelector('[aria-label="Reset Effort"]')).toBeNull();

@@ -34,6 +34,7 @@ import { copy, errorText } from "@/panel/ops";
 import { CopyButton } from "@/panel/CopyButton";
 import { useExposures } from "@/router/Tunnels";
 import { componentsQuery } from "@/settings/components-card";
+import { Held } from "@/settings/held";
 import { parseScope, targetOf, type ScopeRef } from "@/settings/links";
 import { writeSetting } from "@/settings/screen-write";
 import { putResolved, useResolvedSetting, useSetting, useSettingDef } from "@/settings/store";
@@ -860,7 +861,7 @@ function SandboxRow({ v, value, onChange, admin, focused }: { v: PublishingView;
         <p className="text-[13px] text-fg">Sandbox ports</p>
         <p className="text-xs text-pretty text-fg-subtle">Where a sandbox's exposed ports get their names, unless the port picks another. Private ports always need the access token.</p>
       </div>
-      <div className="w-56 shrink-0">
+      <Held k="net.publish.sandbox_ports" className="w-56 shrink-0">
         <Select<string>
           aria-label="Publish sandbox ports through"
           value={value}
@@ -880,7 +881,7 @@ function SandboxRow({ v, value, onChange, admin, focused }: { v: PublishingView;
             }),
           ]}
         />
-      </div>
+      </Held>
     </div>
   );
 }

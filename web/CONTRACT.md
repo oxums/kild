@@ -14,6 +14,7 @@ Import with the `@/` alias. No barrel files: import from the module itself.
 | `live/stores.ts` | `metricsStore` (`get(id): MetricWindow`, `subscribe(id, f)`, `push`), `wireStore` (`get(a,b)`, `subscribe(f)`, `push`), `MetricWindow` (ring of typed arrays: `t netIn netOut mem cpu`, `count`, `at(k)`, `latest()`) |
 | `settings/store.ts` | `useSetting(key)`, `getSetting(key)`, `subscribeSetting`, `settingSource`, `loadResolved`, `putResolved`, `allDefs`, `useSettingsVersion` |
 | `settings/defs.gen.ts` | generated from `core/config/ui.go`: `SettingKey`, `SettingValues`, `settingDefs`. Regenerate: `bun run gen:settings` |
+| `settings/server-defs.gen.ts` | generated with it: every other setting's definition, a chunk only the Settings page loads, so all rows are there before `GET /v1/config` has answered. Never import it statically |
 | `lib/motion.ts` | `useSpring("snappy"|"bouncy"|"gentle")` → Motion transition, `springOf`, `useReduce()` |
 | `lib/format.ts` | `bytes`, `rate`, `duration`, `ago`, `cores` |
 | `lib/cn.ts` | `cn(...)` |

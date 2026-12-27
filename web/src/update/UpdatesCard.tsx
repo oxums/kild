@@ -22,6 +22,7 @@ import { Markdown } from "@/assistant/Markdown";
 import { useLiveStatus } from "@/live/LiveProvider";
 import { copy } from "@/panel/ops";
 import { writeSetting } from "@/settings/screen-write";
+import { Held } from "@/settings/held";
 import { useResolvedSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
@@ -171,7 +172,9 @@ export function UpdatesCard() {
             Changelog
           </Button>
         </Tip>
-        <ChannelPicker />
+        <Held k="update.channel">
+          <ChannelPicker />
+        </Held>
         <Tip content="Check for a newer release now">
           <Button size="sm" icon={RefreshCw} onClick={check} disabled={active(s)}>
             Check now

@@ -73,7 +73,7 @@ import { api } from "@/api/api";
 import { projectsQuery } from "@/api/queries";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
-import { copy } from "@/panel/ops";
+import { copy, errorText } from "@/panel/ops";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import { EmptyState } from "@/ui/empty-state";
@@ -88,11 +88,12 @@ import { AiProvidersCard } from "./ai/ProvidersCard";
 import { sourceStyle, sourceTip } from "./source-style";
 import { ComponentFieldRow, ComponentsSettingsCard, componentsQuery, type ComponentField } from "./components-card";
 import { revealAndFlash, toCenter } from "./flash";
+import { held, useWaitingRow } from "./held";
 import { SettingLink } from "./SettingLink";
 import { allows, findSettingKeys, parseComponentKey, parseScope, resolveInstance, settingPath, targetOf, type ScopeRef } from "./links";
 import { SettingControl } from "./screen-controls";
 import { ColorPreview, MotionPreview } from "./screen-previews";
-import { matchWords, prepareDoc, splitQuery, type SearchHit } from "./screen-search";
+import { matchWords, prepareDoc, splitQuery, type PreparedDoc, type SearchHit } from "./screen-search";
 import { previewSetting, resetSetting, writeSetting } from "./screen-write";
 import { GitHubSourcesSection } from "@/sources/GitHubSourcesSection";
 import { SecuritySection } from "./security";
@@ -115,7 +116,7 @@ import { RegistriesCard } from "@/registries/RegistriesCard";
 import { ChallengeProviderCard } from "@/router/ChallengeProviderCard";
 import { GeoIPCard } from "@/router/GeoIPCard";
 import { CONNECT_KEYS, ConnectIcon, ConnectSettingsCard } from "@/connect/ConnectCard";
-import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
+import { askAll, getSetting, loadAnswer, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
 import type { SettingDef } from "./types";
 import { ThemePicker } from "@/theme/ThemePicker";
 import { IndexesCard } from "@/components/index/IndexesCard";
@@ -353,6 +354,13 @@ function metaOf(g: string): GroupMeta {
   const last = g.split(".").at(-1) ?? g;
   return { title: last.charAt(0).toUpperCase() + last.slice(1).replace(/_/g, " "), icon: Activity };
 }
+const docs = new WeakMap<SettingDef, PreparedDoc>();
+/** What the search reads of a setting, lowercased once and only when somebody searches: there are thousands. */
+function docOf(d: SettingDef): PreparedDoc {
+  let doc = docs.get(d);
+  if (!doc) docs.set(d, (doc = prepareDoc({ key: d.key, title: d.title, description: d.description ?? "", group: metaOf(groupOf(d)).title })));
+  return doc;
+}
 const rank = (g: string) => (ORDER.includes(g) ? ORDER.indexOf(g) : g.startsWith(SERVER) ? 200 : 99);
 
 function chainOf(s: ScopeRef | undefined) {
@@ -367,12 +375,14 @@ function chainOf(s: ScopeRef | undefined) {
  */
 export function useServerSettings(scope: ScopeRef | undefined) {
   const chain = chainOf(scope);
-  const q = useQuery({ queryKey: ["settings", "all", chain], queryFn: () => api.settings({ all: true, ...chain }), gcTime: 0 });
+  const q = useQuery({ queryKey: ["settings", "all", chain], queryFn: () => (scope?.id ? api.settings({ all: true, ...chain }) : askAll()), gcTime: 0 });
   useEffect(() => {
-    if (!q.data) return;
-    mergeDefs(q.data.defs);
-    loadResolved(q.data.values);
+    if (q.data) loadAnswer(q.data);
   }, [q.data]);
+  const { error, refetch } = q;
+  useEffect(() => {
+    if (error) toast({ title: "Couldn't load what the settings are set to", description: errorText(error), tone: "danger", action: { label: "Try again", onClick: () => void refetch() } });
+  }, [error, refetch]);
   return q.isFetched;
 }
 
@@ -446,14 +456,11 @@ export function SettingsScreen({
   const deferred = useDeferredValue(query);
   const searching = deferred.trim().length > 0;
 
-  // Lowercased once per defs change (a new array when server defs merge), not per keystroke.
   // A scoped link (?scope=project:…) lists only what can be set there, like VS Code's Workspace tab.
   const defs = useAllDefs();
   const index = useMemo(
     () =>
-      defs
-        .filter((d) => !scope || allows(d, parseScope(scope)?.scope ?? "instance"))
-        .map((d) => ({ def: d, doc: prepareDoc({ key: d.key, title: d.title, description: d.description ?? "", group: metaOf(groupOf(d)).title }) })),
+      defs.filter((d) => !scope || allows(d, parseScope(scope)?.scope ?? "instance")),
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- scope is scopeRef's source
     [defs, scope],
   );
@@ -473,8 +480,8 @@ export function SettingsScreen({
     const words = splitQuery(deferred);
     const groups = new Map<string, { def: SettingDef; hit: SearchHit }[]>();
     const hits: { def: SettingDef; hit: SearchHit }[] = [];
-    for (const { def, doc } of index) {
-      const hit = matchWords(doc, words);
+    for (const def of index) {
+      const hit = words.length ? matchWords(docOf(def), words) : NO_HIT;
       if (hit) hits.push({ def, hit });
     }
     const compAll = words.length
@@ -618,7 +625,7 @@ export function SettingsScreen({
     }
     handled.current = target;
     if (scopeRef && !allows(def, scopeRef.scope)) onScopeChange(undefined);
-    if (query.trim() && !matchWords(prepareDoc({ key: def.key, title: def.title, description: def.description ?? "", group: metaOf(groupOf(def)).title }), splitQuery(query)))
+    if (query.trim() && !matchWords(docOf(def), splitQuery(query)))
       onQueryChange("", true);
     // The link is an outside event (URL, async defs): opening Advanced here, once per link, is the sync.
     // oxlint-disable-next-line react/set-state-in-effect
@@ -635,14 +642,20 @@ export function SettingsScreen({
   // After every render until the row exists (the query clears and Advanced opens a render or two later).
   useEffect(() => {
     const key = reveal.current;
-    const el = key && scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`);
+    const find = () => scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key ?? "")}"]`);
+    const el = key && find();
     if (!el) return;
     reveal.current = undefined;
     requestAnimationFrame(() => {
-      revealAndFlash(el, document.getElementById(`setting-${key}`));
+      const control = document.getElementById(`setting-${key}`);
+      revealAndFlash(el, control && !control.matches(":disabled") ? control : el); // a waiting row hands the focus on (useWaitingRow)
       unhold.current?.();
-      // The cards above may still be loading, and would push the row out of view again.
-      if (scroller.current) unhold.current = keepPlaced(scroller.current, () => toCenter(el));
+      // The cards above may still be loading, and would push the row out of view again. Found anew: its own card may be a placeholder now.
+      if (scroller.current)
+        unhold.current = keepPlaced(scroller.current, () => {
+          const now = find();
+          if (now) toCenter(now);
+        });
     });
   });
   useEffect(() => () => unhold.current?.(), []);
@@ -956,15 +969,22 @@ async function change(def: SettingDef, value: unknown, at: ScopeRef, debounce?: 
 }
 
 
+/** The size of a setting's control where the kind alone tells it, so a waiting row needs no control; "" for the others. */
+function boxOf(def: SettingDef): string {
+  if (def.widget && def.kind === "string") return "";
+  if (def.kind === "bool") return "h-[18px] w-[30px] rounded-full";
+  if (def.kind === "string") return "h-7 w-56";
+  return (def.kind === "int" || def.kind === "float" || def.kind === "duration") && def.min !== undefined && !def.widget ? "h-7 w-72" : "";
+}
+
 // Memoised: a row re-renders only when its own hit changes; its value comes from useResolvedSetting.
 // scope is the raw ?scope= string, so memo compares it by value.
 const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: SearchHit; scope?: string }) {
   const r = useResolvedSetting(def.key);
+  const [row, waiting] = useWaitingRow(def.key);
+  const box = waiting && boxOf(def);
   const value = r?.value !== undefined ? r.value : def.default;
-  const source = sourceOf(r);
-  const locked = r?.locked;
   const id = `setting-${def.key}`;
-  const spring = useSpring("bouncy");
   const linked = parseScope(scope);
   const at = targetOf(def, linked);
   // Reset removes the override at the scope this row edits (yours, the instance's or the linked scope's).
@@ -974,12 +994,12 @@ const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: Searc
     { kind: "item", label: "Reset to default", icon: RotateCcw, disabled: overridden ? false : "Already the default", onSelect: () => void resetSetting(def.key, at) },
     { kind: "separator" },
     { kind: "item", label: "Copy key", icon: Copy, onSelect: () => void copy(def.key, "key") },
-    { kind: "item", label: "Copy value", icon: Copy, onSelect: () => void copy(JSON.stringify(value), "value") },
+    { kind: "item", label: "Copy value", icon: Copy, disabled: waiting && "Not loaded yet", onSelect: () => void copy(JSON.stringify(value), "value") },
     { kind: "item", label: "Copy link to this setting", icon: Link2, onSelect: () => void copy(link, "link") },
   ]);
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; reset and copy are also buttons or keys
-    <div onContextMenu={menu} data-setting={def.key} tabIndex={-1} className="group/row flex min-h-14 items-center gap-6 px-4 py-2.5 outline-none">
+    <div ref={row} onContextMenu={menu} data-setting={def.key} tabIndex={-1} className="group/row flex min-h-14 items-center gap-6 px-4 py-2.5 outline-none">
       <div className="min-w-0 flex-1">
         <label htmlFor={id} className="flex items-center gap-2 text-[13px] text-fg">
           <span>
@@ -1002,33 +1022,57 @@ const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: Searc
           <Marked text={def.key} at={hit.key} />
         </p>
       </div>
-      {/* The reset button is in the gap and the source as wide as it gets: a change never wraps the text anew, which would move a slider under the pointer. */}
-      <div className="relative flex shrink-0 items-center gap-2">
-        <AnimatePresence initial={false}>
-          {overridden && !locked && (
-            <motion.span className="absolute right-full" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>
-              <Tip content="Reset to default">
-                <button
-                  type="button"
-                  aria-label={`Reset ${def.title}`}
-                  onClick={() => void resetSetting(def.key, at)}
-                  className="grid size-6 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90"
-                >
-                  <RotateCcw size={12} />
-                </button>
-              </Tip>
-            </motion.span>
-          )}
-        </AnimatePresence>
-        <span className={cn("flex justify-end", at.scope === "environment" ? "min-w-19" : "min-w-16")}>
-          <Tip content={locked ? `Locked: ${locked}` : at.scope === "user" ? sourceTip[source] : `${sourceTip[source]}. Changes here apply ${at.scope === "instance" ? "to everyone on this instance" : `to this ${at.scope}`}.`}>
-            <span className={cn("rounded-full px-1.5 text-[10px] leading-4 font-medium transition-colors duration-200", sourceStyle[source])}>{locked ? "locked" : source}</span>
-          </Tip>
-        </span>
-        <fieldset disabled={!!locked} className={cn("flex min-w-0 items-center", (def.kind === "int" || def.kind === "float" || def.kind === "duration") && def.min !== undefined && "w-72")}>
-          <SettingControl id={id} def={def} value={value} scope={scope} onChange={(v, o) => void change(def, v, at, o?.debounce)} />
-        </fieldset>
-      </div>
+      {box ? (
+        <div className="flex shrink-0 items-center gap-2">
+          <span className={sourceWidth(at.scope)} />
+          <span aria-busy className={cn(held, box)} />
+        </div>
+      ) : (
+        <RowControl def={def} r={r} value={value} scope={scope} at={at} overridden={overridden} waiting={waiting} />
+      )}
     </div>
   );
 });
+
+const sourceWidth = (scope: string) => (scope === "environment" ? "min-w-19" : "min-w-16");
+
+/**
+ * The right half of a row: reset, source and control. Only made once the value is known where boxOf
+ * says how wide it gets: most of what a row costs is in here, and the page has hundreds of them.
+ */
+function RowControl({ def, r, value, scope, at, overridden, waiting }: { def: SettingDef; r: ReturnType<typeof useResolvedSetting>; value: unknown; scope?: string; at: ScopeRef; overridden: boolean; waiting: boolean }) {
+  const spring = useSpring("bouncy");
+  const source = sourceOf(r);
+  const locked = r?.locked;
+  return (
+    // The reset button is in the gap and the source as wide as it gets: a change never wraps the text anew, which would move a slider under the pointer.
+    <div className="relative flex shrink-0 items-center gap-2">
+      <AnimatePresence initial={false}>
+        {overridden && !locked && (
+          <motion.span className="absolute right-full" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>
+            <Tip content="Reset to default">
+              <button
+                type="button"
+                aria-label={`Reset ${def.title}`}
+                onClick={() => void resetSetting(def.key, at)}
+                className="grid size-6 place-items-center rounded-full text-fg-subtle transition-[color,background-color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90"
+              >
+                <RotateCcw size={12} />
+              </button>
+            </Tip>
+          </motion.span>
+        )}
+      </AnimatePresence>
+      <span className={cn("flex justify-end", sourceWidth(at.scope))}>
+        {!waiting && (
+          <Tip content={locked ? `Locked: ${locked}` : at.scope === "user" ? sourceTip[source] : `${sourceTip[source]}. Changes here apply ${at.scope === "instance" ? "to everyone on this instance" : `to this ${at.scope}`}.`}>
+            <span className={cn("rounded-full px-1.5 text-[10px] leading-4 font-medium transition-colors duration-200", sourceStyle[source])}>{locked ? "locked" : source}</span>
+          </Tip>
+        )}
+      </span>
+      <fieldset disabled={!!locked || waiting} aria-busy={waiting || undefined} className={cn("flex min-w-0 items-center", waiting && held, (def.kind === "int" || def.kind === "float" || def.kind === "duration") && def.min !== undefined && "w-72")}>
+        <SettingControl id={`setting-${def.key}`} def={def} value={value} scope={scope} onChange={(v, o) => void change(def, v, at, o?.debounce)} />
+      </fieldset>
+    </div>
+  );
+}

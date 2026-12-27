@@ -31,7 +31,8 @@ import { Tip } from "@/ui/tooltip";
 import { parseScope, settingPath, targetOf } from "../links";
 import { resetSetting, writeSetting } from "../screen-write";
 import { sourceStyle, sourceTip } from "../source-style";
-import { resolvedSetting, settingDef, sourceOf, useResolvedSetting, useSettingDef } from "../store";
+import { held, Held, useWaitingRow } from "../held";
+import { resolvedSetting, settingDef, sourceOf, useResolvedSetting, useSettingDef, useValuePending, valuePending } from "../store";
 import type { AIProviders } from "./api";
 import { setProviderEnabled } from "./actions";
 import { InstanceLogo } from "@/components/InstanceLogo";
@@ -85,6 +86,7 @@ function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data:
   const ownModel = useStringSetting(keys[1]);
   const ownEffort = useStringSetting(keys[2]);
   const effortDef = useSettingDef(keys[2]);
+  const pending = useValuePending(keys[0]);
   // "Same as assistant" is nothing of its own set (the query writer thinks less by default); switching it off opens the controls before anything is written.
   const [choosing, setChoosing] = useState(false);
   const same = follows && !ownInst && !ownModel && ownEffort === (effortDef?.default ?? "");
@@ -112,7 +114,7 @@ function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data:
   const menu = useContextMenu((): MenuEntry[] => [
     ...(follows
       ? ([
-          { kind: "item", label: "Same as assistant", icon: Bot, checked: !open, onSelect: () => setSame(open) },
+          { kind: "item", label: "Same as assistant", icon: Bot, checked: !open, disabled: pending && "Not loaded yet", onSelect: () => setSame(open) },
           ...(use === "query" ? [fastEntry(scope)] : []),
           { kind: "separator" },
         ] satisfies MenuEntry[])
@@ -139,7 +141,9 @@ function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data:
         {follows && (
           <label htmlFor={sameId} className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted select-none">
             Same as assistant
-            <Switch id={sameId} checked={!open} onCheckedChange={setSame} aria-label={sameLabel} />
+            <Held k={keys[0]}>
+              <Switch id={sameId} checked={!open} onCheckedChange={setSame} aria-label={sameLabel} />
+            </Held>
           </label>
         )}
       </div>
@@ -161,7 +165,7 @@ function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data:
             transition={spring}
             className="flex items-center gap-2 overflow-hidden text-[13px] text-fg"
           >
-            <span className="flex min-w-0 items-center gap-2 pt-1.5">
+            <span className={cn("mt-1.5 flex min-w-0 items-center gap-2", pending && held)}>
               {p && <InstanceLogo icon={p.icon} custom={p.customIcon} name={p.displayName} size={16} />}
               <span className="truncate">{p?.name ?? "Nothing"}</span>
               {shownModel && <span className="truncate font-mono text-2xs text-fg-muted">{shownModel}</span>}
@@ -201,7 +205,7 @@ function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data:
 
 function fastEntry(scope?: string): MenuEntry {
   const { r, at, value } = placeOf(FAST, scope);
-  return { kind: "item", label: "Fast", icon: Zap, checked: value === true, disabled: r?.locked ? `Locked: ${r.locked}` : at ? false : "Not loaded yet", onSelect: () => at && void writeSetting(FAST, value !== true, r, at) };
+  return { kind: "item", label: "Fast", icon: Zap, checked: value === true, disabled: r?.locked ? `Locked: ${r.locked}` : at && !valuePending(FAST) ? false : "Not loaded yet", onSelect: () => at && void writeSetting(FAST, value !== true, r, at) };
 }
 
 /** The query writer's fast tier: on or off, in the card's head so it is there however the model is chosen. */
@@ -209,6 +213,7 @@ function FastSwitch({ scope, marked }: { scope?: string; marked: boolean }) {
   const r = useResolvedSetting(FAST);
   const d = useSettingDef(FAST);
   const { def, at, value } = placeOf(FAST, scope, r, d);
+  const pending = useValuePending(FAST);
   if (!def || !at) return null;
   const id = `setting-${FAST}`;
   return (
@@ -222,9 +227,11 @@ function FastSwitch({ scope, marked }: { scope?: string; marked: boolean }) {
         )}
       >
         <span className="flex items-center gap-1">
-          <Zap size={11} aria-hidden className={cn("transition-[color,fill] duration-200", value === true ? "fill-current text-warning" : "text-fg-subtle")} /> Fast
+          <Zap size={11} aria-hidden className={cn("transition-[color,fill] duration-200", value === true && !pending ? "fill-current text-warning" : "text-fg-subtle")} /> Fast
         </span>
-        <Switch id={id} checked={value === true} disabled={!!r?.locked} onCheckedChange={(v) => void writeSetting(FAST, v, r, at)} aria-label={def.title} />
+        <Held k={FAST}>
+          <Switch id={id} checked={value === true} disabled={!!r?.locked} onCheckedChange={(v) => void writeSetting(FAST, v, r, at)} aria-label={def.title} />
+        </Held>
       </label>
     </Tip>
   );
@@ -235,6 +242,7 @@ function Field({ k, label, scope, marked }: { k: string; label: string; scope?: 
   const r = useResolvedSetting(k); // re-renders on change
   const d = useSettingDef(k); // and when the defs arrive
   const spring = useSpring("bouncy");
+  const [row, pending] = useWaitingRow(k);
   const { def, at, here, value } = placeOf(k, scope, r, d);
   if (!def || !at) return null;
   const source = sourceOf(r);
@@ -242,6 +250,7 @@ function Field({ k, label, scope, marked }: { k: string; label: string; scope?: 
   const id = `setting-${k}`;
   return (
     <div
+      ref={row}
       data-setting={k}
       tabIndex={-1}
       className={cn(
@@ -254,10 +263,10 @@ function Field({ k, label, scope, marked }: { k: string; label: string; scope?: 
           {label}
         </label>
       </Tip>
-      <fieldset disabled={!!locked} className="flex min-w-0 flex-1 items-center">
+      <fieldset disabled={!!locked || pending} aria-busy={pending || undefined} className={cn("flex min-w-0 flex-1 items-center", pending && held)}>
         <AiWidget def={def} value={value} id={id} scope={scope} wide onChange={(v) => void writeSetting(k, v, resolvedSetting(k), at, !!def.dangerous)} />
       </fieldset>
-      <span className="flex w-24 shrink-0 items-center justify-end gap-1">
+      <span className={cn("flex w-24 shrink-0 items-center justify-end gap-1", pending && "invisible")}>
         <AnimatePresence initial={false}>
           {here && !locked && (
             <motion.span initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>

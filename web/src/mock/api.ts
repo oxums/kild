@@ -833,14 +833,22 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
       }),
 
     // ---- settings ----
-    settings: () =>
-      call(
+    settings: async (o) => {
+      const own = [...aiMockDefs, ...poolMockDefs, ...buildMockDefs, ...mcpMockDefs, ...indexMockDefs];
+      const defs = o?.all ? (await import("@/settings/server-defs.gen")).serverDefs.filter((d) => d.client || s().user.role !== "user") : own;
+      return call(
         () => ({
-          defs: [...aiMockDefs, ...poolMockDefs, ...buildMockDefs, ...mcpMockDefs, ...indexMockDefs],
-          values: s().signedIn ? Object.entries(s().settings).map(([key, value]): ResolvedSetting => ({ key, value, source: "override", ref: { scope: "user" } })) : [],
+          defs: [...defs],
+          values: s().signedIn
+            ? [
+                ...own.map((d): ResolvedSetting => ({ key: d.key, value: d.default, source: "default" })), // the demo's own, where they differ from the server's
+                ...Object.entries(s().settings).map(([key, value]): ResolvedSetting => ({ key, value, source: "override", ref: { scope: "user" } })),
+              ]
+            : [],
         }),
         { auth: false },
-      ),
+      );
+    },
     // The demo keeps one layer: every scope's override is stored as yours.
     setSetting: (key, value, ref = { scope: "user" }) =>
       call(() => {

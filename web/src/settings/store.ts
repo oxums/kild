@@ -9,6 +9,7 @@ import type { ResolvedSetting, SettingDef } from "./types";
 
 type Listener = () => void;
 
+const builtIn = new Set<string>(settingDefs.map((d) => d.key));
 const defsByKey = new Map<string, SettingDef>(settingDefs.map((d) => [d.key, d]));
 const resolved = new Map<string, ResolvedSetting>();
 const listeners = new Map<string, Set<Listener>>();
@@ -32,6 +33,40 @@ export function mergeDefs(defs: SettingDef[]) {
   bump();
 }
 
+// The keys of the server's list as it is shown now; null: not even the built-in copy is in yet.
+let served: Set<string> | null = null;
+
+/**
+ * The definitions this build's server has (server-defs.gen.ts, a chunk of its own), so the
+ * Settings page has every category and row before the server's answer. Non-admins get theirs.
+ */
+export async function showServerDefs(admin: boolean): Promise<void> {
+  if (served) return;
+  const { serverDefs } = await import("./server-defs.gen");
+  if (served) return; // the server was faster
+  const list = admin ? serverDefs : serverDefs.filter((d) => d.client);
+  served = new Set(list.map((d) => d.key));
+  for (const k of served) defsByKey.delete(k); // boot may have some already: all in the server's order
+  for (const d of list) defsByKey.set(d.key, d);
+  defList = null;
+  bump();
+}
+
+/** The server's whole answer: its definitions replace the built-in copy, each in its place, new ones after them. */
+export function loadAnswer({ defs, values }: SettingsAnswer) {
+  const own = defs.filter((d) => !builtIn.has(d.key));
+  const keys = new Set(own.map((d) => d.key));
+  for (const k of served ?? []) if (!keys.has(k) && defsByKey.delete(k)) defList = null;
+  for (const d of own) {
+    if (JSON.stringify(d) === JSON.stringify(defsByKey.get(d.key))) continue; // the same object: its row is not drawn again
+    defsByKey.set(d.key, d);
+    defList = null;
+  }
+  served = keys;
+  answered = true;
+  loadResolved(values);
+}
+
 export function getSetting<K extends SettingKey>(key: K): SettingValues[K] {
   const r = resolved.get(key);
   if (r && r.value !== undefined) return r.value as SettingValues[K];
@@ -51,6 +86,13 @@ export function sourceOf(r: ResolvedSetting | undefined): SettingSource {
   return r.ref.scope === "user" ? "you" : r.ref.scope;
 }
 
+type SettingsAnswer = Awaited<ReturnType<typeof api.settings>>;
+let asking: Promise<SettingsAnswer> | undefined;
+/** Asks for every setting the caller may see. Whoever asks while an answer is on its way gets that one: it is about a megabyte. */
+export function askAll(): Promise<SettingsAnswer> {
+  return (asking ??= api.settings({ all: true }).finally(() => (asking = undefined)));
+}
+
 let allLoad: Promise<void> | undefined;
 /**
  * Loads every setting the caller may see (server settings too, for admins) once
@@ -58,15 +100,9 @@ let allLoad: Promise<void> | undefined;
  * (SettingText). Boot loads only the dashboard's own settings to stay small.
  */
 export function ensureAllDefs(): Promise<void> {
-  allLoad ??= api.settings({ all: true }).then(
-    ({ defs, values }) => {
-      mergeDefs(defs);
-      loadResolved(values);
-    },
-    () => {
-      allLoad = undefined; // signed out or offline: try again next time
-    },
-  );
+  allLoad ??= askAll().then(loadAnswer, () => {
+    allLoad = undefined; // signed out or offline: try again next time
+  });
   return allLoad;
 }
 
@@ -85,7 +121,12 @@ function bump(keys?: string[]) {
   anyListeners.forEach((f) => f());
 }
 
+// Whether the server has said the values of all settings, and of the dashboard's own.
+let answered = false;
+let heard = false;
+
 export function loadResolved(values: ResolvedSetting[]) {
+  heard = true;
   for (const v of values) resolved.set(v.key, v);
   bump();
 }
@@ -123,6 +164,16 @@ export function useResolvedSetting(key: string): ResolvedSetting | undefined {
   return useSyncExternalStore(
     (f) => subscribeSetting(key, f),
     () => resolved.get(key),
+  );
+}
+
+/** True until the server has said this setting's value: show a placeholder then (settings/held.tsx), not the default as if it were set. */
+export const valuePending = (key: string) => !resolved.has(key) && !answered && !(heard && builtIn.has(key));
+
+export function useValuePending(key: string): boolean {
+  return useSyncExternalStore(
+    (f) => subscribeSetting(key, f),
+    () => valuePending(key),
   );
 }
 

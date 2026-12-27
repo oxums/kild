@@ -43,9 +43,12 @@ export function ComponentsSettingsCard() {
   );
   if (isPending)
     return (
-      <div className="flex flex-col gap-2 px-4 py-3">
-        <Skeleton className="h-5 w-full" />
-        <Skeleton className="h-5 w-2/3" />
+      <div aria-busy className="flex flex-col py-1">
+        {Array.from({ length: max + 1 }, (_, i) => (
+          <div key={i} className={cn("mx-4 flex items-center", i < max ? "h-9" : "mt-0.5 h-8")}>
+            <Skeleton className={i < max ? "h-4 w-full" : "h-4 w-1/2"} />
+          </div>
+        ))}
       </div>
     );
   if (error) return <p className="px-4 py-3 text-xs text-fg-subtle">Only admins can see and configure components.</p>;

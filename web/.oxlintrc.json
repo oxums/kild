@@ -26,6 +26,7 @@
   },
   "ignorePatterns": [
     "src/gen/**",
-    "src/settings/defs.gen.ts"
+    "src/settings/defs.gen.ts",
+    "src/settings/server-defs.gen.ts"
   ]
 }

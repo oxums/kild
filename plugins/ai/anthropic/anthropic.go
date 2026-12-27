@@ -350,6 +350,9 @@ func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 		blocks := make([]json.RawMessage, 0, len(m.Content))
 		for _, b := range m.Content {
 			if len(b.Raw) > 0 && b.Provider == provider {
+				if b.Type == aiv1.BlockType_BLOCK_TYPE_TEXT && (b.Text == "" || len(m.Content) == 1 && strings.TrimSpace(b.Text) == "") {
+					continue // cut off before its first word: the API sends such a block, and refuses it back
+				}
 				blocks = append(blocks, b.Raw)
 				continue
 			}

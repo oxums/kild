@@ -54,6 +54,12 @@ func TestStoppedServerToolIsAnswered(t *testing.T) {
 	call := rawBlockOf(aiv1.BlockType_BLOCK_TYPE_TOOL_USE, `{"type":"tool_use","id":"toolu_1","name":"get-project","input":{}}`)
 	result := &aiv1.Message{Role: "user", Content: []*aiv1.Block{{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: "toolu_1", Text: "Cancelled"}}}
 	assistant := func(b ...*aiv1.Block) *aiv1.Message { return &aiv1.Message{Role: "assistant", Content: b} }
+	said := func(text string) *aiv1.Block {
+		q, _ := json.Marshal(text)
+		b := rawBlockOf(aiv1.BlockType_BLOCK_TYPE_TEXT, `{"type":"text","text":`+string(q)+`}`)
+		b.Text = text
+		return b
+	}
 	for name, c := range map[string]struct {
 		in   []*aiv1.Message
 		want string
@@ -74,6 +80,11 @@ func TestStoppedServerToolIsAnswered(t *testing.T) {
 		"answered in the next turn": {[]*aiv1.Message{aitest.User("q"), assistant(search, call), result, assistant(found), aitest.User("thanks")},
 			"user: text|assistant: server_tool_use tool_use|user: tool_result|assistant: web_search_tool_result|user: text"},
 		"a turn without a word is left out": {[]*aiv1.Message{aitest.User("q"), assistant(), aitest.User("again")},
+			"user: text|user: text"},
+		// Cut off at the length limit as its text began: the API sends an empty block, and refuses it back.
+		"cut off before the first word": {[]*aiv1.Message{aitest.User("q"), assistant(think, said("")), aitest.User("again")},
+			"user: text|assistant: thinking|user: text"},
+		"nothing but a blank line": {[]*aiv1.Message{aitest.User("q"), assistant(said("\n")), aitest.User("again")},
 			"user: text|user: text"},
 	} {
 		if got := strings.Join(types(t, c.in), "|"); got != c.want {

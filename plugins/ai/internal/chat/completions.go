@@ -12,6 +12,10 @@ package chat
 // message, or streamed on a delta): they become Markdown links after the text
 // (kit.Cite) and one server tool block pair listing them (the API names no
 // queries, so the query is empty).
+//
+// Mistral's API and the chat templates of many local models want an assistant
+// message before each one of the person, with words or calls in it. An answer
+// that was stopped, cut off or failed leaves none, so Messages puts one there.
 
 import (
 	"bytes"
@@ -45,6 +49,12 @@ func Messages(system string, in []*aiv1.Message, tag string) []map[string]any {
 	var out []map[string]any
 	if system != "" {
 		out = append(out, map[string]any{"role": "system", "content": system})
+	}
+	user := func(content any) {
+		if n := len(out); n > 0 && (out[n-1]["role"] == "tool" || out[n-1]["role"] == "user") {
+			out = append(out, map[string]any{"role": "assistant", "content": "…"})
+		}
+		out = append(out, map[string]any{"role": "user", "content": content})
 	}
 	for _, m := range in {
 		var text strings.Builder
@@ -83,6 +93,9 @@ func Messages(system string, in []*aiv1.Message, tag string) []map[string]any {
 			}
 		}
 		if m.Role == "assistant" {
+			if text.Len() == 0 && len(calls) == 0 {
+				continue
+			}
 			msg := map[string]any{"role": "assistant", "content": text.String()}
 			if len(calls) > 0 {
 				msg["tool_calls"] = calls
@@ -96,9 +109,9 @@ func Messages(system string, in []*aiv1.Message, tag string) []map[string]any {
 			if text.Len() > 0 {
 				parts = append(parts, map[string]any{"type": "text", "text": text.String()})
 			}
-			out = append(out, map[string]any{"role": "user", "content": append(parts, files...)})
+			user(append(parts, files...))
 		} else if text.Len() > 0 {
-			out = append(out, map[string]any{"role": "user", "content": text.String()})
+			user(text.String())
 		}
 	}
 	return out

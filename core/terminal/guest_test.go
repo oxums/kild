@@ -73,3 +73,17 @@ func TestStuckInput(t *testing.T) {
 		t.Error("not ended")
 	}
 }
+
+// The end of a guest's session is a time on the clock: a machine that slept gives no more of
+// it. Whoever takes the shell over has no such end.
+func TestGuestTimeByTheClock(t *testing.T) {
+	s, _ := guestSession(t)
+	later := s.Started.Round(0).Add(61 * time.Second) // Round takes the reading of the timer's clock away
+	if why := s.expired(later); why != "time_up" {
+		t.Errorf("%q", why)
+	}
+	s.HandOver(t.Context(), "usr_ana", "Ana")
+	if why := s.expired(later); why != "" {
+		t.Errorf("Ana's shell ends: %q", why)
+	}
+}

@@ -444,9 +444,7 @@ func (m *Manager) reap() {
 			return
 		case now := <-t.C:
 			for _, s := range m.List("") {
-				if why := s.expired(now); why != "" {
-					s.End(why)
-				}
+				s.expire(now)
 			}
 		}
 	}
@@ -458,9 +456,25 @@ func (s *Session) ownedBy(owner string) bool {
 	return s.Owner == owner
 }
 
-func (s *Session) expired(now time.Time) string {
+// expire ends the session when a limit is reached. It looks and ends under one lock, so
+// a guest's limit never ends the shell of somebody who took it over in that moment.
+func (s *Session) expire(now time.Time) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
+	why := s.expired(now)
+	if why != "" && s.reason == "" {
+		s.reason = why
+	}
+	s.mu.Unlock()
+	if why != "" {
+		s.stop(why)
+	}
+}
+
+// expired is the limit that is reached, or "". Called with mu held.
+func (s *Session) expired(now time.Time) string {
+	if !s.until.IsZero() && !now.Round(0).Before(s.until) { // by the clock on the wall: untilTimer stands still while the machine sleeps
+		return "time_up"
+	}
 	if d := setMaxDuration.Get(s.m.cfg, s.chain); d > 0 && now.Sub(s.Started) > d {
 		return "max_duration"
 	}

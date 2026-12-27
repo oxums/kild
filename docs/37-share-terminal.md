@@ -72,16 +72,18 @@ workspace, project, environment. For the instance: `.rate.count`, `.rate.window`
 | The link leaks through logs, proxies or the Referer | the token is after `#`; the page sends no referrer and nothing to other hosts | `TestGuestPageHeaders`, `web join.test` |
 | A chat preview or mail scanner opens the link | nothing is spent before the POST of a click | `TestLookSpendsNothing` |
 | Replay of a used link | uses are counted in one transaction | `TestJoinOnceUnderRace` |
-| Guessing a token | about 190 random bits, a limit per address, one answer for all that is unknown | `TestUnknownTokensLookAlike`, `TestJoinRateLimit` |
+| Guessing a token | about 190 random bits, a limit of failures per address, one answer for all that is unknown | `TestUnknownTokensLookAlike`, `TestJoinRateLimit` |
 | Session fixation | the server makes the session token; nothing the client sends names a session | `TestJoinIgnoresClientTokens` |
 | The session token used elsewhere in the API | the auth layer refuses its type | `TestGuestTokenOpensNothingElse` |
 | Clickjacking | `frame-ancestors 'none'` on the page | `TestGuestPageHeaders` |
 | Another site opens the socket | the Origin must be ours, and the token is not a cookie | `TestGuestSocketOrigin` |
 | Escape sequences for the terminal of whoever claims | guest output passes an allow list; at a claim, questions to the terminal are taken out of the replay too | `TestGuestFilter`, `TestClaim` |
-| The guest types on after a claim | only the attached client's input counts, and ownership is checked when attaching | `TestHandOver` |
+| The guest types or reads on after a claim | only the attached client's input counts, a client that is behind gets nothing written after the claim, and ownership is checked when attaching | `TestHandOver` |
 | The maker or a member loses access in the middle | checked every `terminal.share.check_interval` | `TestLostRightsEndSessions` |
-| `terminal.enabled` or sharing is switched off | same check | `TestSwitchedOffEndsSessions` |
+| `terminal.enabled` or sharing is switched off | same check; a claim in between is refused | `TestSwitchedOffEndsSessions` |
 | The replica is on another node | the shell goes through the node's backend like every other; its loss ends the session with a reason | `TestRedeployedIsExplained` |
+| Limits are lowered after a link was made | a session gets the limits of now | `TestLoweredLimitsCount` |
+| The place was removed | the link says so, and does not blame its maker | `TestGoneIsExplained` |
 | Kild restarts | open records are closed as `restarted`; the guest's page says so | `TestRestartIsExplained` |
 | The answer to a join is lost | the same browser may ask again with its attempt key and gets the same session | `TestJoinRetryCostsNothing` |
 | Too many guests | a limit of running sessions per environment, checked before a use is spent | `TestSessionLimit` |

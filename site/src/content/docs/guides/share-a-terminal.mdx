@@ -81,7 +81,7 @@ The dialog lists the links that wait to be used and the guests who are in, live.
 | End a session | **End session** next to the guest | `kild shell revoke <session id>` |
 | Stop a link | **Revoke link** next to the link | `kild shell revoke <link id>` |
 
-- **Claiming** opens the terminal in a new tab with everything that is on its screen. It goes on as your own shell, without a time limit. The guest is disconnected for good and told who took over.
+- **Claiming** opens the terminal in a new tab with everything that is on its screen. It goes on as your own shell, without the guest's time limit; only `terminal.max_duration` still counts, from when the guest opened it. The guest is disconnected for good and told who took over.
 - **Revoking** a link asks whether guests who came through it should be disconnected too. If not, they stay until their own time is up.
 - **Ending** a session stops the shell and everything running in it. If the link has uses left, the guest can open a new session. Revoke the link as well to keep them out.
 
@@ -126,11 +126,18 @@ A guest who types nothing for `terminal.idle_timeout` (30 minutes) is disconnect
 | **This link was withdrawn** | Somebody revoked it | Make a new link |
 | **This link is for members of another workspace** | It is a **Workspace** link, and the account that is signed in is not a member | Sign in with the right account, invite them to the workspace, or make a link for **Everyone** |
 | **This link no longer works** | The person who made it can no longer open a shell there | Somebody else of the team makes a new link |
-| **Terminals are switched off there** | `terminal.enabled`, `terminal.share.enabled` or `terminal.share.everyone` was turned off after the link was made | `kild config set terminal.share.enabled true` (or the one that is off) |
+| **Terminals are switched off there** | `terminal.enabled`, `terminal.share.enabled` or `terminal.share.everyone` was turned off after the link was made | The team sees which one in the **Share terminal** dialog, with the command that turns it on |
 | **… has no terminal to open right now** | The service is stopped, asleep or starting, or its image has no shell. The use was not spent | Open the service's own **Shell** tab: it says what is wrong and how to fix it |
 | **Too many guests right now** | `terminal.share.max_sessions` guests are in. The use was not spent | End a session, or `kild config set terminal.share.max_sessions 40` |
 | **The terminal couldn't start** | The browser blocks WebAssembly, which draws the terminal | Allow it for this address, or use another browser or `kild join`. A reload costs no use |
 | **You were away for too long** | The connection was gone for longer than `terminal.reconnect_grace` | Open the link again if it has uses left. For bad networks: `kild config set terminal.reconnect_grace 10m` |
+| **Shared terminals were switched off** | One of the three settings above was turned off while the guest was in | The same |
+| **You no longer have access** | A guest from the workspace signed out, or was removed from it | Sign in again and open the link, if it has uses left |
+| **… was deployed again**, **… stopped** | The container the shell ran in was replaced or stopped | Open the link again if it has uses left; it leads into the new container |
+| **… took over this terminal** | Somebody of the team claimed the session | Ask them; the shell goes on in their window |
+| **The terminal was cut off** | The connection between Kild and the container broke | Try again. If it keeps happening, `kild doctor` on the server says what is wrong with the container backend |
+| **Couldn't connect to the shell** | The page loads, but its WebSocket never opens: a proxy in between blocks it | Try another network. In front of Kild, nginx needs `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers |
+| *too many failed terminal link attempts* | 30 links that do not work were tried from this address within a minute (`terminal.share.rate.count`) | Wait a minute. Behind your own proxy, set `server.http.trust_forwarded`, or all visitors count as one address |
 | **Kild was restarted** | Terminals do not outlive a restart or an update of Kild | Open the link again if it has uses left, or make a new one |
 
 ### In the CLI
@@ -146,9 +153,10 @@ A guest who types nothing for `terminal.idle_timeout` (30 minutes) is disconnect
 
 | Message | Why | Fix |
 |---|---|---|
-| **Shell access is off here** | `terminal.enabled` is off | `kild config set terminal.enabled true` |
-| **Sharing a terminal is off here** | `terminal.share.enabled` is off | `kild config set terminal.share.enabled true` |
-| **Only members of the workspace can be invited here** | `terminal.share.everyone` is off | Pick **Workspace**, or `kild config set terminal.share.everyone true` |
+| **Shell access is off here** | `terminal.enabled` is off | `kild config set terminal.enabled true --scope environment --id <environment id>`. The message has the id filled in |
+| **Sharing a terminal is off here** | `terminal.share.enabled` is off | `kild config set terminal.share.enabled true --scope environment --id <environment id>` |
+| **Only members of the workspace can be invited here** | `terminal.share.everyone` is off | Pick **Workspace**, or `kild config set terminal.share.everyone true --scope environment --id <environment id>` |
 | **Uses out of range**, **Time to join out of range**, **Session length out of range** | More than this environment allows | Pick less, or raise the setting the message names |
 | **Too many terminal links** | `terminal.share.max_per_environment` links are waiting | Revoke one, or raise the setting |
-| **That session is over** | The guest left a moment before you pressed | Nothing to do |
+| **This link opens on this computer only** | You opened Kild at `localhost`, and it does not know its public address | `kild config set server.public_url https://kild.example.com`, then make a new link |
+| **That session is over** | The guest left, or a colleague ended or claimed the session, a moment before you pressed | Nothing to do |

@@ -194,7 +194,7 @@ ssh <resource>.<environment>.<project>@ssh.<instance> -p 2222
 - **Audit**: every session is logged; terminal recording is optional.
 - Agent forwarding is disabled.
 
-The **web terminal** is the same `Exec` stream over an authenticated WebSocket into xterm.js, with control sequences that touch the clipboard or links filtered.
+The **web terminal** is the same `Exec` stream over an authenticated WebSocket into xterm.js, with control sequences that touch the clipboard or links filtered. At the end of a session Kild also hangs up its shell inside the container (`core/terminal/hangup.go`), because Docker, Podman and Kubernetes let it run on.
 
 **Which shell** (D116): interactive sessions (web terminal, `kild shell`, `ssh` without a command) run the image's own shell: the login shell in `/etc/passwd` of the user the container runs as, else `$SHELL`, else `terminal.shells` (bash, ash, sh), each probed before it is used and cached per container for `terminal.shell_cache`. `terminal.shell` (and `sandbox.shell` for sandboxes) overrides it. `ssh host cmd` always runs `/bin/sh -c cmd`.
 

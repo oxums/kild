@@ -236,18 +236,20 @@
 }
 
 /* ---------- AI prompt ----------
- * One even hairline in a quiet accent. While the model works two lights run
+ * A real border and not a ring of box-shadow, which smears on half pixels: its
+ * sides look cut off then. While the model works two lights run
  * along it. They follow an offset-path, whose distance is a share of the
  * path's length, so they are as fast on the long sides as at the ends at every
  * width (a turning conic gradient is not), and moving them repaints nothing. */
 .k-spark {
-  box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-accent) 38%, var(--color-line)), 0 8px 24px -8px #0008;
+  border: 1px solid color-mix(in oklab, var(--color-fg) 16%, var(--color-surface-2));
+  box-shadow: 0 8px 24px -8px #0008;
 }
 .k-spark-run {
   position: absolute;
   inset: -1px;
   padding: 1px;
-  border-radius: calc(var(--radius-sm) + 1px);
+  border-radius: var(--radius-sm);
   pointer-events: none;
   overflow: hidden;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);

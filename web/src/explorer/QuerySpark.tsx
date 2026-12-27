@@ -107,7 +107,7 @@ export function SparkPrompt({
       transition={spring}
       style={{ transformOrigin: "top right" }}
       data-busy={busy || undefined}
-      className="k-spark absolute top-full right-0 z-50 mt-1 flex w-[min(100%,28rem)] flex-col rounded-sm bg-overlay backdrop-blur-xl"
+      className="k-spark absolute top-full right-0 z-50 mt-1 flex w-[min(100%,28rem)] flex-col rounded-sm bg-surface-2"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -140,7 +140,7 @@ export function SparkPrompt({
         </div>
       ) : (
         <>
-          <div className="flex h-8 items-center gap-2 pr-1 pl-2.5">
+          <div className="flex h-[30px] items-center gap-2 pr-[3px] pl-2.5">
             <span className="grid size-4 shrink-0 place-items-center text-[var(--color-accent)]">{busy ? <Spinner kind="stencil" size={14} /> : <Sparkles size={13} aria-hidden />}</span>
             <div className="relative min-w-0 flex-1">
               <input

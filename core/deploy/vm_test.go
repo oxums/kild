@@ -548,6 +548,8 @@ func TestVmDeletionTakenBack(t *testing.T) {
 	w.revise(nil)
 	must(t, w.st.Tx(w.ctx, func(tx store.Tx) error { return w.engine().Teardown(w.ctx, tx, w.env.ID, w.resID) }))
 	w.eventually("given up", func() bool { return w.machine().Vm.RetiredAtMs > 0 })
+	// A deployment that waits, as for an approval, does not have it yet.
+	must(t, w.st.CreateDeployment(w.ctx, &domain.Deployment{EnvironmentID: w.env.ID, ResourceID: w.resID, State: domain.DeployWaiting}))
 	w.vm("debian/13/cloud", 2, 20, nil)
 	w.eventually("wanted again", func() bool { return w.machine().Vm.RetiredAtMs == 0 })
 	if m := w.machine(); m.State != containerv1.WorkloadState_WORKLOAD_STATE_EXITED {

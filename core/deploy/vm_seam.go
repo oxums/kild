@@ -743,13 +743,14 @@ func (e *Engine) offUnowned(ctx context.Context, d *domain.Deployment, snap *Sna
 	return err
 }
 
-// vmOwned reports whether a deployment has the machine of a resource, or is about to.
-func (e *Engine) vmOwned(ctx context.Context, envID, resID string) (bool, error) {
+// vmOwned reports whether a deployment has the machine of a resource, or is
+// about to; without is a state that does not count, beside draining.
+func (e *Engine) vmOwned(ctx context.Context, envID, resID string, without ...domain.DeploymentState) (bool, error) {
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID, Unfinished: true}, store.Page{Limit: 100})
 	if err != nil {
 		return false, err
 	}
-	return slices.ContainsFunc(list.Items, func(d *domain.Deployment) bool { return d.State != domain.DeployDraining }), nil
+	return slices.ContainsFunc(list.Items, func(d *domain.Deployment) bool { return d.State != domain.DeployDraining && !slices.Contains(without, d.State) }), nil
 }
 
 func humanizeFor(d time.Duration) string {
@@ -849,8 +850,9 @@ func (e *Engine) sweepVM(ctx context.Context, c containerv1connect.ContainerServ
 	}
 	if !gone {
 		if at != 0 && stopped(w) { // the deletion was taken back: the next one counts from its own day
-			// A deployment takes the mark off itself, and may have started the machine since w was listed.
-			if owned, err := e.vmOwned(ctx, lb[LabelEnvironment], lb[LabelResource]); err != nil || owned {
+			// A deployment takes the mark off itself, and may have started the machine since w was listed. One that
+			// waits (for an approval: days) does not yet, and a second deletion would count from the old mark.
+			if owned, err := e.vmOwned(ctx, lb[LabelEnvironment], lb[LabelResource], domain.DeployWaiting); err != nil || owned {
 				return
 			}
 			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle})); err != nil {

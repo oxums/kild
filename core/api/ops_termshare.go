@@ -61,17 +61,24 @@ func (s *Server) startTermShare(ctx context.Context) { s.wg.Go(func() { s.termSh
 // termTarget is the place a shared terminal opens in, for somebody who may open a shell there.
 // envID "" is found from the id.
 func (s *Server) termTarget(ctx context.Context, p *auth.Principal, envID, id string) (*termshare.Target, error) {
-	gone := &terminal.Problem{Status: 404, Code: termshare.Gone, Title: "It no longer exists", Detail: "The service or sandbox was removed. Pick one that runs."}
+	// missing tells a place that was removed from one that is hidden from p: both answer 404.
+	missing := func(err error) error {
+		if pr := (*Problem)(nil); envID == "" || !errors.As(s.fail(err), &pr) || pr.Status != http.StatusNotFound {
+			return s.shellErr(err)
+		}
+		if _, err := s.st.GetEnvironment(ctx, envID); err == nil {
+			if _, _, err := s.Authz.Env(ctx, p, authz.Edit, envID); err != nil {
+				return s.shellErr(err)
+			}
+		} else if !errors.Is(err, store.ErrNotFound) {
+			return s.shellErr(err)
+		}
+		return &terminal.Problem{Status: 404, Code: termshare.Gone, Title: "It no longer exists", Detail: "The service or sandbox was removed. Pick one that runs."}
+	}
 	if isSandboxID(id) {
 		sb, e, pr, err := s.sandboxAccess(ctx, p, authz.Edit, id)
-		if errors.Is(err, store.ErrNotFound) && envID != "" {
-			if _, _, err := s.Authz.Env(ctx, p, authz.Edit, envID); err != nil {
-				return nil, s.shellErr(err)
-			}
-			return nil, gone
-		}
 		if err != nil {
-			return nil, s.shellErr(err)
+			return nil, missing(err)
 		}
 		if _, dev := sb.Metadata[coding.MetaDevbox]; dev {
 			return nil, &terminal.Problem{Status: 409, Code: "devbox", Title: "A dev box cannot be shared",
@@ -88,14 +95,8 @@ func (s *Server) termTarget(ctx context.Context, p *auth.Principal, envID, id st
 			}}, nil
 	}
 	e, pr, _, res, err := s.resource(ctx, p, authz.Edit, id)
-	if errors.Is(err, store.ErrNotFound) && envID != "" {
-		if _, _, err := s.Authz.Env(ctx, p, authz.Edit, envID); err != nil {
-			return nil, s.shellErr(err)
-		}
-		return nil, gone
-	}
 	if err != nil {
-		return nil, s.shellErr(err)
+		return nil, missing(err)
 	}
 	switch res.Kind {
 	case domain.KindVM:
@@ -141,7 +142,7 @@ func (s *Server) termShareHappened(ctx context.Context, what string, sh *termsha
 	switch what {
 	case termshare.Created:
 		n.Title = sh.CreatedByName + " shared a terminal in " + name
-		n.Body = fmt.Sprintf("For %s: %d session(s) of %s, to be opened by %s.", who[sh.Audience], sh.MaxUses, time.Duration(sh.SessionSeconds)*time.Second, sh.ExpiresAt.UTC().Format("2 Jan 15:04 UTC"))
+		n.Body = fmt.Sprintf("For %s: %d × %s, to be opened by %s.", who[sh.Audience], sh.MaxUses, termshare.Words(time.Duration(sh.SessionSeconds)*time.Second), sh.ExpiresAt.UTC().Format("2 Jan 15:04 UTC"))
 	case termshare.Revoked:
 		n.Title = sh.RevokedBy + " withdrew a terminal link for " + name
 	case termshare.Used:
@@ -151,7 +152,7 @@ func (s *Server) termShareHappened(ctx context.Context, what string, sh *termsha
 		n.Title = g.EndedBy + " took over a guest's terminal in " + name
 	case termshare.Ended:
 		n.Title = "A guest's terminal in " + name + " ended"
-		n.Body, _ = termshare.Describe(g.Reason, g.EndedBy, g)
+		n.Body = termShareEnd(g)
 	}
 	n.ProjectID, n.EnvironmentID, n.ResourceID = project, env, res
 	n.Link = "/p/" + project + "/e/" + env
@@ -163,6 +164,24 @@ func (s *Server) termShareHappened(ctx context.Context, what string, sh *termsha
 		n.UserIDs = []string{maker}
 	}
 	s.lifeNotify(ctx, n)
+}
+
+// termShareEnd says why a guest's session ended, to the team (termshare.Describe says it to the guest).
+func termShareEnd(g *termshare.TerminalGuest) string {
+	by := g.EndedBy
+	if by == "" {
+		by = "Somebody"
+	}
+	if why, ok := map[string]string{
+		"exited": "The shell exited.", "closed": g.Name + " left.", "idle": "Nothing was typed for terminal.idle_timeout.", "detached": g.Name + " was disconnected for longer than terminal.reconnect_grace.",
+		"time_up": "Its time was up.", "max_duration": "It reached terminal.max_duration.", "revoked": by + " withdrew the link.", "ended": by + " ended it.",
+		"shell_off": "terminal.enabled was switched off.", "share_off": "terminal.share.enabled was switched off.", "everyone_off": "terminal.share.everyone was switched off.",
+		"maker_lost_access": g.MakerName + ", who made the link, can no longer open a shell there.", "guest_lost_access": g.Name + " signed out or left the workspace.",
+		termshare.Gone: g.ResourceName + " was removed.", "redeployed": g.ResourceName + " was deployed again.", "stopped": "The container stopped or restarted.", "restarted": "Kild was restarted.",
+	}[g.Reason]; ok {
+		return why
+	}
+	return "The connection to the container broke."
 }
 
 // TerminalShareCreate makes a terminal link.
@@ -179,7 +198,8 @@ type TerminalShareCreate struct {
 type TerminalShareCreated struct {
 	Share termshare.TerminalShareView `json:"share"`
 	Token string                      `json:"token" doc:"Shown this once; Kild keeps a hash."`
-	Path  string                      `json:"path" doc:"Append to the address of this Kild: the link for browsers, and for kild join."`
+	Path  string                      `json:"path" doc:"The link without this Kild's address."`
+	URL   string                      `json:"url,omitempty" doc:"The link for browsers, and for kild join. Absent when server.public_url is not set: put the address you reach this Kild at before path."`
 }
 
 // TerminalShareList is an environment's shared terminals.
@@ -230,7 +250,11 @@ func (s *Server) registerTermShare() {
 			}
 			c := *sh
 			c.Hash = ""
-			return &struct{ Body TerminalShareCreated }{TerminalShareCreated{Share: termshare.TerminalShareView{TerminalShare: &c, State: "pending"}, Token: token, Path: "/join#" + token}}, nil
+			link := s.team.sso.BaseURL(nil)
+			if link != "" {
+				link += "/join#" + token
+			}
+			return &struct{ Body TerminalShareCreated }{TerminalShareCreated{Share: termshare.TerminalShareView{TerminalShare: &c, State: "pending"}, Token: token, Path: "/join#" + token, URL: link}}, nil
 		})
 
 	type listIn struct {
@@ -356,7 +380,7 @@ func (s *Server) registerTermShare() {
 		r := requestFrom(ctx)
 		v := termshare.Visitor{Principal: principalFrom(ctx), Address: s.clientIP(r), UserAgent: r.UserAgent(), Client: client}
 		if wait := s.termShares.Limited(v.Address); wait > 0 {
-			return v, s.fail(&auth.RateLimitError{RetryAfter: wait})
+			return v, s.fail(&auth.RateLimitError{RetryAfter: wait, What: "terminal link attempts"})
 		}
 		return v, nil
 	}
@@ -376,6 +400,7 @@ func (s *Server) registerTermShare() {
 			}
 			out, err := s.termShares.Look(ctx, in.Body.Token, v)
 			if err != nil {
+				s.termShares.Failed(v.Address)
 				return nil, s.fail(err)
 			}
 			return &struct{ Body termshare.TerminalInvite }{*out}, nil
@@ -405,6 +430,7 @@ func (s *Server) registerTermShare() {
 			}
 			out, err := s.termShares.Join(ctx, termshare.JoinInput{Token: in.Body.Token, Attempt: in.Body.Attempt, Cols: in.Body.Cols, Rows: in.Body.Rows}, v)
 			if err != nil {
+				s.termShares.Failed(v.Address)
 				return nil, s.fail(err)
 			}
 			return &struct{ Body termshare.TerminalJoined }{*out}, nil

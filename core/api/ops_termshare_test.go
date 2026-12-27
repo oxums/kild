@@ -318,6 +318,24 @@ func TestJoinRetryCostsNothing(t *testing.T) {
 	}
 	readUntil(t, s.enter(one.SessionToken), ":/app# ")
 	s.h.client().fails(410, "terminal_link_used", "POST", "/v1/terminal-guest/join", body) // the answer arrived: the key is spent
+
+	// Asked again while the first is still running.
+	made = s.share(s.owner, map[string]any{"audience": "everyone", "maxUses": 9})
+	body["token"] = made.Token
+	var wg sync.WaitGroup
+	got := make([]joinedOut, 4)
+	for i := range got {
+		wg.Go(func() { s.h.client().do("POST", "/v1/terminal-guest/join", body, &got[i]) })
+	}
+	wg.Wait()
+	for _, j := range got {
+		if j.SessionToken == "" || j.SessionToken != got[0].SessionToken {
+			t.Fatalf("one attempt, several sessions: %+v", got)
+		}
+	}
+	if l := s.list(""); l.Shares[0].Uses != 1 {
+		t.Fatalf("%d uses for one attempt", l.Shares[0].Uses)
+	}
 }
 
 // TestGuestTokenOpensNothingElse: neither token is a sign-in, as a bearer or as a cookie.
@@ -435,9 +453,40 @@ func TestSwitchedOffEndsSessions(t *testing.T) {
 			t.Fatalf("%s: %+v", key, b)
 		}
 		s.h.client().fails(403, "terminal_link_blocked", "POST", "/v1/terminal-guest/join", map[string]any{"token": made.Token})
+		s.h.client().fails(403, "terminal_link_blocked", "POST", "/v1/terminal-guest/look", map[string]any{"token": made.Token}) // the page says it before the click
 		s.owner.fails(403, "", "POST", "/v1/resources/"+s.res+"/terminal-shares", map[string]any{"audience": "everyone"})
 		s.h.set(key, true)
 	}
+	// A claim in the moment before the check must not turn the guest's shell into a lasting one.
+	s.h.set("terminal.share.check_interval", 60_000)
+	time.Sleep(200 * time.Millisecond) // the running wait is still the short one
+	s.join(s.h.client(), made.Token)
+	id := s.list("").Sessions[0].ID
+	s.h.set("terminal.enabled", false)
+	s.owner.fails(403, "shell_disabled", "POST", "/v1/terminal-shares/sessions/"+id+"/claim", nil)
+}
+
+// TestLoweredLimitsCount: an old link gives no more than the settings allow now.
+func TestLoweredLimitsCount(t *testing.T) {
+	s := sharedHarness(t)
+	made := s.share(s.owner, map[string]any{"audience": "everyone", "sessionSeconds": 3600})
+	s.h.set("terminal.share.max_session_lifetime", 60_000)
+	var look struct{ SessionSeconds int }
+	s.h.client().ok("POST", "/v1/terminal-guest/look", map[string]any{"token": made.Token}, &look)
+	if j := s.join(s.h.client(), made.Token); look.SessionSeconds != 60 || time.Until(j.EndsAt) > time.Minute {
+		t.Fatalf("%+v, until %s", look, j.EndsAt)
+	}
+}
+
+// TestGoneIsExplained: what was removed is not blamed on the link's maker.
+func TestGoneIsExplained(t *testing.T) {
+	s := sharedHarness(t)
+	var sb struct{ ID string }
+	s.owner.ok("POST", "/v1/environments/"+s.p.Environment.ID+"/sandboxes?wait=true", map[string]any{"name": "z", "image": "example/dev:zsh"}, &sb)
+	var made shareMade
+	s.owner.ok("POST", "/v1/resources/"+sb.ID+"/terminal-shares", map[string]any{"audience": "everyone"}, &made)
+	s.owner.ok("DELETE", "/v1/sandboxes/"+sb.ID+"?confirm=true", nil, nil)
+	s.h.client().fails(410, "terminal_link_blocked", "POST", "/v1/terminal-guest/look", map[string]any{"token": made.Token})
 }
 
 func TestRevokeAndEnd(t *testing.T) {

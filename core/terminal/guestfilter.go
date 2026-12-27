@@ -1,5 +1,10 @@
 package terminal
 
+import (
+	"slices"
+	"strings"
+)
+
 // guestFilter is the output filter of shared terminals (D402). Whoever claims
 // a guest's session has the guest's output replayed into their own terminal,
 // so what a terminal does beyond drawing is let through by an allow list:
@@ -93,34 +98,42 @@ func (f *guestFilter) step(out []byte, c byte) []byte {
 		default:
 			out = append(out, c)
 		}
-	case gfEsc:
+	case gfEsc, gfInter:
 		switch {
-		case c == 0x1b:
-			f.seq = append(f.seq[:0], c)
+		case c == 0x1b: // starts anew: letting it through as an end would hide the next sequence
+			f.state, f.seq = gfEsc, append(f.seq[:0], c)
+		case c < 0x20: // terminals run controls inside a sequence
+			out = append(out, c)
+		case c == 0x7f:
+		case c >= 0x80 || len(f.seq) > maxGuestSeq:
+			out, f.state = append(out, c), gfText
+		case c <= 0x2f:
+			f.state, f.seq = gfInter, append(f.seq, c)
+		case f.state == gfInter: // charsets and line sizes; not ESC % (leaves UTF-8) or ESC SP (8-bit answers)
+			if strings.IndexByte("()*+-./#", f.seq[1]) >= 0 {
+				out = append(append(out, f.seq...), c)
+			}
+			f.state = gfText
 		case c == '[':
 			f.state, f.seq = gfCSI, append(f.seq, c)
 		case c == ']':
 			f.state, f.seq = gfOSC, append(f.seq, c)
 		case c == 'P' || c == 'X' || c == '^' || c == '_':
 			f.state = gfDrop
-		case c >= 0x20 && c <= 0x2f:
-			f.state, f.seq = gfInter, append(f.seq, c)
 		case c == 'Z' && f.replay: // DECID
 			f.state = gfText
 		default:
 			out, f.state = append(append(out, f.seq...), c), gfText
 		}
-	case gfInter:
-		f.seq = append(f.seq, c)
-		if c < 0x20 || c > 0x2f || len(f.seq) > maxGuestSeq {
-			out, f.state = append(out, f.seq...), gfText
-		}
 	case gfCSI:
 		switch {
 		case c == 0x1b: // cut short: a new sequence starts
 			f.state, f.seq = gfEsc, append(f.seq[:0], c)
-		case c < 0x20: // terminals run controls inside a sequence
+		case c < 0x20:
 			out = append(out, c)
+		case c == 0x7f:
+		case c >= 0x80:
+			out, f.state = append(out, c), gfText
 		case len(f.seq) > maxGuestSeq:
 			f.state = gfText
 		default:
@@ -138,6 +151,7 @@ func (f *guestFilter) step(out []byte, c byte) []byte {
 			out, f.state = f.osc(out), gfText
 		case c == 0x1b:
 			f.state = gfOSCST
+		case c < 0x20: // what a control does inside a string differs between terminals
 		case len(f.seq) > maxGuestSeq:
 			f.state = gfDrop
 		default:
@@ -181,31 +195,29 @@ func (f *guestFilter) osc(out []byte) []byte {
 	if !guestOSC[num] {
 		return out
 	}
-	if f.replay && len(rest) > 0 && rest[len(rest)-1] == '?' { // asks for a colour
+	if f.replay && slices.Contains(strings.Split(rest, ";"), "?") { // asks for a colour
 		return out
 	}
 	return append(append(out, f.seq...), 0x07)
 }
 
+// replayCSI are the control sequences of a replay, by private prefix and
+// intermediates: they draw or set a mode. Everything a terminal answers is not here.
+var replayCSI = map[string]string{"": "@ABCDEFGHIJKLMPSTXZ`abdefghlmrsu", "?": "hlJKsr", ">": "mu", "<": "u", "=": "u", " ": "q", "!": "p", "\"": "q"}
+
 func (f *guestFilter) allowedCSI() bool {
 	final, params := f.seq[len(f.seq)-1], string(f.seq[2:len(f.seq)-1])
-	if final == 't' { // window operations: move, resize, report the title
+	if final == 't' || final == 'i' { // window operations (move, resize, report the title), printing
 		return false
 	}
 	if !f.replay {
 		return true
 	}
-	switch final {
-	case 'n', 'c', 'x': // DSR, DA, DECREQTPARM
-		return false
-	case 'q':
-		return params == "" || params[0] != '>' // XTVERSION; plain q shapes the cursor
-	case 'u':
-		return params == "" || params[0] != '?' // the kitty keyboard query; plain u restores the cursor
-	case 'p':
-		return params == "" || params[len(params)-1] != '$' // DECRQM
+	kind := strings.TrimLeft(params, "0123456789;:")
+	if kind != "" && kind[0] >= '<' && kind[0] <= '?' { // a private prefix; what follows are parameters and intermediates
+		kind = kind[:1] + strings.TrimLeft(kind[1:], "0123456789;:")
 	}
-	return true
+	return strings.IndexByte(replayCSI[kind], final) >= 0
 }
 
 // replayFilter cleans kept output for another person's terminal. A sequence

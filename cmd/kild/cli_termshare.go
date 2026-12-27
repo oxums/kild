@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -122,11 +123,15 @@ func addShareTerminal(shell *cobra.Command) {
 				Share cliTermShare `json:"share"`
 				Token string       `json:"token"`
 				Path  string       `json:"path"`
+				URL   string       `json:"url"`
 			}
 			if err := s.c.do(cmd.Context(), http.MethodPost, "/v1/resources/"+url.PathEscape(s.id)+"/terminal-shares", nil, body, &out); err != nil {
 				return err
 			}
-			link := s.c.base.String() + out.Path
+			link := out.URL
+			if link == "" { // server.public_url is not set
+				link = s.c.base.String() + out.Path
+			}
 			if flagJSON {
 				return printJSON(struct {
 					Share   cliTermShare `json:"share"`
@@ -141,6 +146,9 @@ func addShareTerminal(shell *cobra.Command) {
 			}
 			stdout.step("shell", gOK, who+" can open a terminal in "+out.Share.ResourceName)
 			bigLine(link)
+			if u, err := url.Parse(link); err == nil && (u.Hostname() == "localhost" || net.ParseIP(u.Hostname()).IsLoopback()) {
+				stdout.step("", gWarn, "This link opens on this computer only. Tell Kild the address others reach it at, then make a new link: kild config set server.public_url https://kild.example.com")
+			}
 			stdout.step("", gInfo, "In a terminal: kild join and the same link")
 			stdout.step("", gInfo, termShareLimits(out.Share))
 			if out.Share.Audience == "everyone" {
@@ -169,7 +177,14 @@ func addShareTerminal(shell *cobra.Command) {
 			}
 			var e apiEnv
 			q := url.Values{}
-			if len(args) == 1 {
+			if len(args) == 1 && strings.HasPrefix(args[0], "sandbox_") {
+				var sb struct{ Name, EnvironmentID string }
+				if err := s.c.do(cmd.Context(), http.MethodGet, "/v1/sandboxes/"+url.PathEscape(args[0]), nil, nil, &sb); err != nil {
+					return err
+				}
+				e.ID, e.Name = sb.EnvironmentID, sb.Name
+				q.Set("resource", args[0])
+			} else if len(args) == 1 {
 				var r treeRes
 				if _, e, r, err = s.service(args[0]); err != nil {
 					return err
@@ -473,7 +488,14 @@ func joinTerminal(ctx context.Context, link string, reconnects int) (int32, erro
 		u := *c.base
 		u.Scheme = map[string]string{"https": "wss", "http": "ws"}[u.Scheme]
 		u.Path += "/v1/terminal-guest/socket"
-		conn, res, err := websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: c.hc, HTTPHeader: http.Header{"User-Agent": {userAgent()}}})
+		dial := func() (*websocket.Conn, *http.Response, error) {
+			return websocket.Dial(ctx, u.String(), &websocket.DialOptions{HTTPClient: c.hc, HTTPHeader: http.Header{"User-Agent": {userAgent()}}})
+		}
+		conn, res, err := dial()
+		for try := 0; err != nil && res == nil && try < 3 && ctx.Err() == nil; try++ { // a use is spent and the shell waits: one lost packet must not waste it
+			time.Sleep(time.Second)
+			conn, res, err = dial()
+		}
 		if err != nil {
 			return nil, res, err
 		}

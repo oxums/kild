@@ -571,6 +571,24 @@ func (s *Session) EndBy(reason, by string) {
 		s.reason, s.by = reason, by
 	}
 	s.mu.Unlock()
+	s.stop(reason)
+}
+
+// EndGuest is EndBy for a guest's session only. False: it is over, or somebody took it over just now.
+func (s *Session) EndGuest(reason, by string) bool {
+	s.mu.Lock()
+	ok := s.hooks != nil && s.reason == ""
+	if ok {
+		s.reason, s.by = reason, by
+	}
+	s.mu.Unlock()
+	if ok {
+		s.stop(reason)
+	}
+	return ok
+}
+
+func (s *Session) stop(reason string) {
 	s.sendMu.Lock()
 	_ = s.stream.CloseRequest()
 	s.sendMu.Unlock()
@@ -585,17 +603,7 @@ func (s *Session) EndBy(reason, by string) {
 }
 
 // timeUp ends a guest's session at its limit, unless somebody took it over just now.
-func (s *Session) timeUp() {
-	s.mu.Lock()
-	ok := s.hooks != nil && s.reason == ""
-	if ok {
-		s.reason = "time_up"
-	}
-	s.mu.Unlock()
-	if ok {
-		s.End("time_up")
-	}
-}
+func (s *Session) timeUp() { s.EndGuest("time_up", "") }
 
 // Input sends keystrokes to the shell.
 func (s *Session) Input(p []byte) error {
@@ -646,6 +654,13 @@ func (s *Session) Read(offset int64, max int) ([]byte, int64, bool, <-chan struc
 		data = data[:max]
 	}
 	return append([]byte(nil), data...), offset + int64(len(data)), truncated, s.notify
+}
+
+// readFor is Read for a client. ok is false once another one took its place:
+// asked after the read, so a client that is behind never gets what is the next one's.
+func (s *Session) readFor(a *attachment, offset int64, max int) (data []byte, next int64, cut bool, more <-chan struct{}, ok bool) {
+	data, next, cut, more = s.Read(offset, max)
+	return data, next, cut, more, s.holds(a)
 }
 
 // errTakenOver answers a client whose session changed hands between finding it and attaching.
@@ -702,8 +717,8 @@ func (s *Session) Activity() (attached bool, lastInput time.Time) {
 // HandOver gives a guest's session to owner for good: the guest is told and
 // disconnected, the time limit is lifted, and what is kept of the output is
 // cleaned of everything that would make a terminal answer. False: it has ended,
-// or was no guest's any more.
-func (s *Session) HandOver(owner, name string) bool {
+// or was no guest's any more. ctx carries who takes it, for the audit entries from now on.
+func (s *Session) HandOver(ctx context.Context, owner, name string) bool {
 	s.mu.Lock()
 	if s.hooks == nil || s.reason != "" {
 		s.mu.Unlock()
@@ -711,6 +726,7 @@ func (s *Session) HandOver(owner, name string) bool {
 	}
 	hooks := s.hooks
 	s.Owner, s.OwnerName, s.hooks, s.until = owner, name, nil, time.Time{}
+	s.AuditCtx = context.WithoutCancel(ctx)
 	if s.untilTimer != nil {
 		s.untilTimer.Stop()
 	}

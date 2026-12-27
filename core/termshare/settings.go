@@ -51,10 +51,10 @@ var (
 		config.Range(1, 1000), scopes, config.GroupOf(group))
 
 	setRateCount = config.NewInt("terminal.share.rate.count", 30,
-		config.Desc("Join attempts per address", "How often one address may open or use terminal links within terminal.share.rate.window."),
+		config.Desc("Failed links per address", "How many terminal links that do not work one address (one /64 network for IPv6) may try within terminal.share.rate.window. Links that work do not count."),
 		config.Range(1, 100_000), config.GroupOf(group), config.IsAdvanced())
 	setRateWindow = config.NewDuration("terminal.share.rate.window", time.Minute,
-		config.Desc("Join attempt window", "The window for terminal.share.rate.count."),
+		config.Desc("Failed link window", "The window for terminal.share.rate.count."),
 		config.UnitOf("ms"), config.Range(1000, dayMs), config.GroupOf(group), config.IsAdvanced())
 	setCheck = config.NewDuration("terminal.share.check_interval", 10*time.Second,
 		config.Desc("Access check interval", "How often running guest sessions are checked again: whether the link's maker and the guest still have access, and whether shells and sharing are still on."),

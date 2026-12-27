@@ -183,8 +183,16 @@ func (m *Manager) run(ctx context.Context, conn *websocket.Conn, p SocketParams,
 	go m.readLoop(ctx, cancel, conn, s, a)
 	offset := start
 	frame := setFrame.Get(m.cfg, config.Instance)
+	bye := func(why kicked) {
+		writeJSON(ctx, conn, m, ServerMsg{Type: "detached", ID: hello.ID, Reason: why.reason, By: why.by, Title: why.title, Detail: why.detail})
+		_ = conn.Close(websocket.StatusNormalClosure, "detached")
+	}
 	for {
-		data, next, trunc, more := s.Read(offset, frame)
+		data, next, trunc, more, ok := s.readFor(a, offset, frame)
+		if !ok {
+			bye(<-a.kick)
+			return
+		}
 		if trunc {
 			writeJSON(ctx, conn, m, ServerMsg{Type: "session", ID: hello.ID, Replica: &replica, Shell: s.Shell, Resumed: true, Offset: next - int64(len(data)), Truncated: true,
 				EndsMs: hello.EndsMs, WarnMs: hello.WarnMs})
@@ -203,8 +211,7 @@ func (m *Manager) run(ctx context.Context, conn *websocket.Conn, p SocketParams,
 		case <-more:
 		case <-s.Done(): // finish swaps in a fresh notify, so a Read after it gets one that never fires
 		case why := <-a.kick:
-			writeJSON(ctx, conn, m, ServerMsg{Type: "detached", ID: hello.ID, Reason: why.reason, By: why.by, Title: why.title, Detail: why.detail})
-			_ = conn.Close(websocket.StatusNormalClosure, "detached")
+			bye(why)
 			return
 		case <-ctx.Done():
 			_ = conn.CloseNow()
@@ -212,20 +219,24 @@ func (m *Manager) run(ctx context.Context, conn *websocket.Conn, p SocketParams,
 		}
 		select {
 		case <-s.Done():
-			if d, n, _, _ := s.Read(offset, frame); len(d) > 0 { // flush what the shell printed last
+			d, n, _, _, ok := s.readFor(a, offset, frame)
+			if !ok {
+				continue // it changed hands first; the top of the loop says so
+			}
+			if len(d) > 0 { // flush what the shell printed last
 				offset = n
 				_ = conn.Write(ctx, websocket.MessageBinary, d)
 				continue
 			}
 			code, reason := s.Exit()
-			bye := ServerMsg{Type: "exit", ID: hello.ID, Code: &code, Reason: reason, Offset: offset}
+			end := ServerMsg{Type: "exit", ID: hello.ID, Code: &code, Reason: reason, Offset: offset}
 			s.mu.Lock()
 			if s.hooks != nil {
-				bye.By = s.by
-				bye.Title, bye.Detail = s.hooks.Describe(reason, s.by)
+				end.By = s.by
+				end.Title, end.Detail = s.hooks.Describe(reason, s.by)
 			}
 			s.mu.Unlock()
-			writeJSON(ctx, conn, m, bye)
+			writeJSON(ctx, conn, m, end)
 			_ = conn.Close(websocket.StatusNormalClosure, "session ended")
 			return
 		default:

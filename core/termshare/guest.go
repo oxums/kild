@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"strings"
 	"time"
 
@@ -29,9 +30,37 @@ type Visitor struct {
 var errUnknown = problem(404, "terminal_link_unknown", "This link does not work",
 	"It is incomplete, was mistyped, or ended long ago. Copy it again in full, or ask the person who sent it for a new one.")
 
-// Limited counts an attempt of an address and answers how long to wait, 0 when it may go on.
+// network is what an address's failures count against: for IPv6 its /64, inside which a machine picks its own.
+func network(address string) string {
+	a, err := netip.ParseAddr(address)
+	if err != nil {
+		return address
+	}
+	if a = a.Unmap(); a.Is6() {
+		if p, err := a.Prefix(64); err == nil {
+			return p.String()
+		}
+	}
+	return a.String()
+}
+
+// Limited says how long an address must wait after too many failures, 0 when it may go on.
 func (s *Service) Limited(address string) time.Duration {
 	mx, win := setRateCount.Get(s.o.Config, config.Instance), setRateWindow.Get(s.o.Config, config.Instance)
+	now := s.o.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if w := s.rates[network(address)]; w != nil && w.n >= mx && now.Sub(w.start) < win {
+		return w.start.Add(win).Sub(now)
+	}
+	return 0
+}
+
+// Failed counts a link that did not work against its address. People who open
+// a real link do not count: a whole office may share one address.
+func (s *Service) Failed(address string) {
+	win := setRateWindow.Get(s.o.Config, config.Instance)
+	address = network(address)
 	now := s.o.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -48,10 +77,6 @@ func (s *Service) Limited(address string) time.Duration {
 		s.rates[address] = w
 	}
 	w.n++
-	if w.n > mx {
-		return w.start.Add(win).Sub(now)
-	}
-	return 0
 }
 
 // shareOf finds the share of a token. Whoever does not hold a real one learns nothing.
@@ -116,8 +141,37 @@ func (s *Service) Look(ctx context.Context, token string, v Visitor) (*TerminalI
 		}
 		return nil, err
 	}
-	out.Service, out.Maker, out.SessionSeconds = sh.ResourceName, sh.CreatedByName, sh.SessionSeconds
+	t, err := s.open(ctx, sh)
+	if err != nil {
+		return nil, err
+	}
+	out.Service, out.Maker, out.SessionSeconds = sh.ResourceName, sh.CreatedByName, min(sh.SessionSeconds, s.LimitsOf(t.Chain).MaxSessionSeconds)
 	return out, nil
+}
+
+// open finds where a share leads, or says why it lets nobody in: its maker may
+// no longer open a shell there, the place is gone, or shells or sharing are off.
+func (s *Service) open(ctx context.Context, sh *TerminalShare) (*Target, error) {
+	maker, err := s.o.Store.GetUser(ctx, sh.CreatedBy)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	noMaker := problem(403, "terminal_link_blocked", "This link no longer works", "The person who made it can no longer open a terminal there. Ask somebody else of the team for a new link.")
+	if err != nil || maker.DisabledAt != nil {
+		return nil, noMaker
+	}
+	t, err := s.o.Target(ctx, &auth.Principal{User: maker}, sh.EnvironmentID, sh.ResourceID)
+	if p := (*terminal.Problem)(nil); errors.As(err, &p) && p.Code == Gone {
+		return nil, problem(410, "terminal_link_blocked", sh.ResourceName+" no longer exists", "It was removed after this link was made. Ask "+sh.CreatedByName+" about it.")
+	} else if denied(err) {
+		return nil, noMaker
+	} else if err != nil {
+		return nil, err
+	}
+	if why := s.off(t.Chain, sh.Audience); why != "" {
+		return nil, problem(403, "terminal_link_blocked", "Terminals are switched off there", "Somebody turned shared terminals off after this link was made. Ask "+sh.CreatedByName+" about it.")
+	}
+	return t, nil
 }
 
 // admit checks who may use a share.
@@ -164,9 +218,11 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 	attempt := ""
 	if len(in.Attempt) >= attemptMin {
 		attempt = domain.HashSecret(hash + "\x00" + in.Attempt)
-		if j := s.again(attempt); j != nil {
-			return j, nil
+		j, done, err := s.again(ctx, attempt)
+		if j != nil || err != nil {
+			return j, err
 		}
+		defer done()
 	}
 	sh, err := s.shareOf(ctx, s.o.Store, in.Token)
 	if err != nil {
@@ -178,24 +234,9 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 	if err := s.admit(ctx, sh, v); err != nil {
 		return nil, err
 	}
-	maker, err := s.o.Store.GetUser(ctx, sh.CreatedBy)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
+	t, err := s.open(ctx, sh)
+	if err != nil {
 		return nil, err
-	}
-	noMaker := problem(403, "terminal_link_blocked", "This link no longer works", "The person who made it can no longer open a terminal there. Ask somebody else of the team for a new link.")
-	if err != nil || maker.DisabledAt != nil {
-		return nil, noMaker
-	}
-	t, err := s.o.Target(ctx, &auth.Principal{User: maker}, sh.EnvironmentID, sh.ResourceID)
-	if p := (*terminal.Problem)(nil); errors.As(err, &p) && p.Code == Gone {
-		return nil, problem(410, "terminal_link_blocked", sh.ResourceName+" no longer exists", "It was removed after this link was made. Ask "+sh.CreatedByName+" about it.")
-	} else if denied(err) {
-		return nil, noMaker
-	} else if err != nil {
-		return nil, err
-	}
-	if why := s.off(t.Chain, sh.Audience); why != "" {
-		return nil, problem(403, "terminal_link_blocked", "Terminals are switched off there", "Somebody turned shared terminals off after this link was made. Ask "+sh.CreatedByName+" about it.")
 	}
 	replica := -1
 	if sh.Replica != nil {
@@ -219,10 +260,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 	defer s.unreserve(sh.EnvironmentID)
 	token, ghash := domain.NewSecret(tokenGuest)
 	now := s.o.Now().UTC()
-	ends := now.Add(time.Duration(sh.SessionSeconds) * time.Second)
-	if d := terminal.MaxDuration(s.o.Config, t.Chain); d > 0 && now.Add(d).Before(ends) {
-		ends = now.Add(d)
-	}
+	ends := now.Add(time.Duration(min(sh.SessionSeconds, s.LimitsOf(t.Chain).MaxSessionSeconds)) * time.Second) // the limits of now, not of when it was made
 	g := &TerminalGuest{ID: recordID("tgs", ghash), ShareID: sh.ID, EnvironmentID: sh.EnvironmentID, ProjectID: sh.ProjectID, WorkspaceID: sh.WorkspaceID, ResourceID: sh.ResourceID, ResourceName: t.Name,
 		Replica: wl.Replica.Index, Audience: sh.Audience, Label: sh.Label, Name: "Guest", Address: v.Address, UserAgent: cut(v.UserAgent, 256), Client: v.Client,
 		StartedAt: now, EndsAt: ends, MakerID: sh.CreatedBy, MakerName: sh.CreatedByName, DeploymentID: wl.DeploymentID, Hash: ghash}
@@ -261,7 +299,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 	s.o.Changed(ctx, g.EnvironmentID, g.ID)
 	// Revoked while the shell was starting: Revoke did not see this session yet.
 	if sh, err := get[TerminalShare](ctx, s.o.Store, KindShare, sh.ID); err == nil && sh.RevokedAt != nil && !sh.KeepSessions {
-		ses.EndBy("revoked", sh.RevokedBy)
+		ses.EndGuest("revoked", sh.RevokedBy)
 	}
 	return &TerminalJoined{SessionToken: token, Service: g.ResourceName, Maker: g.MakerName, Replica: g.Replica, EndsAt: g.EndsAt}, nil
 }
@@ -288,19 +326,37 @@ func guestProblem(sh *TerminalShare, err error) error {
 		p.Title+". The link was not used up: try again in a moment, or tell "+sh.CreatedByName+".")
 }
 
-// again answers a repeated join whose first answer got lost.
-func (s *Service) again(attempt string) *TerminalJoined {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	f := s.fresh[attempt]
-	if f == nil {
-		return nil
+// again answers a repeated join whose first answer got lost, and waits for one
+// that is still running. Without either, the caller is the one to join: done
+// lets the others go on.
+func (s *Service) again(ctx context.Context, attempt string) (j *TerminalJoined, done func(), err error) {
+	for {
+		s.mu.Lock()
+		if f := s.fresh[attempt]; f != nil {
+			if l := s.live[f.id]; l != nil {
+				s.mu.Unlock()
+				return &TerminalJoined{SessionToken: f.token, Service: l.g.ResourceName, Maker: l.g.MakerName, Replica: l.g.Replica, EndsAt: l.g.EndsAt}, nil, nil
+			}
+		}
+		wait := s.joining[attempt]
+		if wait == nil {
+			mine := make(chan struct{})
+			s.joining[attempt] = mine
+			s.mu.Unlock()
+			return nil, func() {
+				s.mu.Lock()
+				delete(s.joining, attempt)
+				s.mu.Unlock()
+				close(mine)
+			}, nil
+		}
+		s.mu.Unlock()
+		select {
+		case <-wait:
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
 	}
-	l := s.live[f.id]
-	if l == nil {
-		return nil
-	}
-	return &TerminalJoined{SessionToken: f.token, Service: l.g.ResourceName, Maker: l.g.MakerName, Replica: l.g.Replica, EndsAt: l.g.EndsAt}
 }
 
 func (s *Service) reserve(sh *TerminalShare, chain config.Chain) error {
@@ -389,7 +445,8 @@ func (s *Service) Attach(ctx context.Context, token string) (*terminal.Session, 
 		return nil, "", problem(404, "session_unknown", "This terminal is closed", "Its session ended, and Kild no longer knows why. Ask the person who invited you for a new link.")
 	}
 	if err != nil {
-		return nil, "", err
+		s.log.Error("a guest's session could not be looked up", "session", id, "err", err)
+		return nil, "", problem(503, "unavailable", "Kild can't look your terminal up", "The server has a problem of its own right now; your shell may still be there. Try again in a minute, or tell the person who invited you.")
 	}
 	why := g.Reason
 	if why == "" {
@@ -451,7 +508,7 @@ func (s *Service) explain(l *live, why string, code int32) string {
 
 // Describe says why a session ended, to its guest.
 func Describe(why, by string, g *TerminalGuest) (title, detail string) {
-	ask := " Ask " + g.MakerName + " for a new link if you need to go on."
+	ask := " To go on, open the link again if it has uses left, or ask " + g.MakerName + " for a new one."
 	if by == "" {
 		by = "Somebody of the team"
 	}
@@ -484,10 +541,10 @@ func Describe(why, by string, g *TerminalGuest) (title, detail string) {
 		return g.ResourceName + " was deployed again", "The container this terminal was in was replaced by a new one, and the shell ended with it." + ask
 	case "stopped":
 		return g.ResourceName + " stopped", "The container this terminal was in stopped or restarted, and the shell ended with it." + ask
-	case "restarted":
+	case "restarted", "server shutting down":
 		return "Kild was restarted", "Terminals do not outlive a restart of the server they run through." + ask
 	}
-	return "The terminal was cut off", "The connection to the container broke. Try the link again, or tell " + g.MakerName + "."
+	return "The terminal was cut off", "The connection to the container broke." + ask
 }
 
 // ---- upkeep ----
@@ -532,15 +589,17 @@ func (s *Service) recover(ctx context.Context) {
 	}
 }
 
+func (g *TerminalGuest) chain() config.Chain {
+	return config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: g.WorkspaceID}, {Scope: config.ScopeProject, ID: g.ProjectID}, {Scope: config.ScopeEnvironment, ID: g.EnvironmentID}}
+}
+
 // Check ends sessions that would not be allowed to start now, and tells the
 // owners when a guest falls idle or types again.
 func (s *Service) Check(ctx context.Context) {
 	idleAfter := setIdleAfter.Get(s.o.Config, config.Instance)
 	makers, guests := map[string]string{}, map[string]bool{}
 	for _, l := range s.running(func(*live) bool { return true }) {
-		chain := config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: l.g.WorkspaceID},
-			{Scope: config.ScopeProject, ID: l.g.ProjectID}, {Scope: config.ScopeEnvironment, ID: l.g.EnvironmentID}}
-		why := s.off(chain, l.g.Audience)
+		why := s.off(l.g.chain(), l.g.Audience)
 		if why == "" {
 			key := l.g.MakerID + " " + l.g.ResourceID
 			w, ok := makers[key]
@@ -562,7 +621,7 @@ func (s *Service) Check(ctx context.Context) {
 			}
 		}
 		if why != "" {
-			l.ses.End(why)
+			l.ses.EndGuest(why, "")
 			continue
 		}
 		_, last := l.ses.Activity()

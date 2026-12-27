@@ -25,6 +25,12 @@ func TestGuestFilter(t *testing.T) {
 		{"other questions", "\x1b[>qa\x1b[?ub\x1b[?25$pc\x1bZd\x05e\x1b]11;?\x07f", "\x1b[>qa\x1b[?ub\x1b[?25$pc\x1bZd\x05e\x1b]11;?\x07f", "abcdef"},
 		{"cursor shape and restore", "\x1b[2 q\x1b[u", "\x1b[2 q\x1b[u", "\x1b[2 q\x1b[u"},
 		{"a sequence hidden in a string", "\x1b]52;c;\x1b[21tx", "x", "x"},
+		{"hidden behind a charset", "\x1b(\x1b]52;c;eA==\x07b\x1b(\x1bP$q\x1b\\c", "bc", "bc"},
+		{"hidden behind a control", "\x1b\n]52;c;eA==\x07b\x1b\x7f]52;c;eA==\x07c\x1b(\x00\x1b[21td", "\nbc\x00d", "\nbc\x00d"},
+		{"hidden behind a letter", "\x1bé]52;x", "é]52;x", "é]52;x"},
+		{"leaves UTF-8", "\x1b%@a\x1b F", "a", "a"},
+		{"questions in disguise", "\x1b]4;1;?;2;#fff\x07a\x1b[1$wb\x1b[2;2$uc\x1b[\x7f?ud\x1b[1;1;1;1;1;1*ye", "\x1b]4;1;?;2;#fff\x07a\x1b[1$wb\x1b[2;2$uc\x1b[?ud\x1b[1;1;1;1;1;1*ye", "abcde"},
+		{"what vim and htop send", "\x1b[?1049h\x1b[?2004h\x1b[>4;2m\x1b[?1006;1000h\x1b[38:2::1:2:3mx\x1b[1;24r\x1b[!p\x1b)0\x1b#8\x1b[?25l", "\x1b[?1049h\x1b[?2004h\x1b[>4;2m\x1b[?1006;1000h\x1b[38:2::1:2:3mx\x1b[1;24r\x1b[!p\x1b)0\x1b#8\x1b[?25l", "\x1b[?1049h\x1b[?2004h\x1b[>4;2m\x1b[?1006;1000h\x1b[38:2::1:2:3mx\x1b[1;24r\x1b[!p\x1b)0\x1b#8\x1b[?25l"},
 		{"cancelled", "\x1b]52;c;abc\x18b", "b", "b"},
 	} {
 		for size := 1; size <= len(c.in); size++ { // split anywhere
@@ -61,7 +67,7 @@ func TestHandOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.buf, s.end = []byte("hi\x1b[6n"), 900
-	if !s.HandOver("usr_ana", "Ana") {
+	if !s.HandOver(t.Context(), "usr_ana", "Ana") {
 		t.Fatal("refused")
 	}
 	if k := <-a.kick; k.reason != "claimed" || k.by != "Ana" || k.title != "Ana took over" {
@@ -73,16 +79,22 @@ func TestHandOver(t *testing.T) {
 	if _, err := s.attach("guest:1"); err == nil {
 		t.Error("the guest came back")
 	}
+	if _, _, _, _, ok := s.readFor(a, 0, 100); ok {
+		t.Error("a guest who is behind reads on")
+	}
 	if b, end, cut, _ := s.Read(0, 100); string(b) != "hi" || end != 2 || cut {
 		t.Errorf("replay %q %d %v", b, end, cut)
 	}
 	if _, err := s.attach("usr_ana"); err != nil {
 		t.Error(err)
 	}
-	if s.HandOver("usr_bob", "Bob") || len(ended) != 1 || ended[0] != "claimed Ana" {
+	if s.HandOver(t.Context(), "usr_bob", "Bob") || len(ended) != 1 || ended[0] != "claimed Ana" {
 		t.Errorf("twice, or reported as %v", ended)
 	}
 	s.timeUp() // the old limit no longer counts
+	if s.EndGuest("revoked", "Bo") {
+		t.Error("the guest's end reached the owner's shell")
+	}
 	if s.reasonSet() {
 		t.Error("the guest's limit ended the owner's shell")
 	}

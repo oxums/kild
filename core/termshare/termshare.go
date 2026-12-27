@@ -194,9 +194,10 @@ type Service struct {
 	join sync.Mutex // one join is counted at a time, on every database engine
 
 	mu       sync.Mutex
-	live     map[string]*live  // by guest id
-	starting map[string]int    // joins between counting and a running shell, by environment
-	fresh    map[string]*fresh // by attempt
+	live     map[string]*live         // by guest id
+	starting map[string]int           // joins between counting and a running shell, by environment
+	fresh    map[string]*fresh        // by attempt
+	joining  map[string]chan struct{} // by attempt: closed when that join is through
 	rates    map[string]*window
 }
 
@@ -214,7 +215,7 @@ func New(o Options) *Service {
 		o.Logger = slog.Default()
 	}
 	return &Service{o: o, log: o.Logger.With("area", "termshare"), boot: o.Now(), live: map[string]*live{}, starting: map[string]int{},
-		fresh: map[string]*fresh{}, rates: map[string]*window{}}
+		fresh: map[string]*fresh{}, joining: map[string]chan struct{}{}, rates: map[string]*window{}}
 }
 
 func problem(status int, code, title, detail string) *terminal.Problem {
@@ -284,13 +285,28 @@ func (s *Service) off(chain config.Chain, audience string) string {
 	return ""
 }
 
-var offText = map[string]*terminal.Problem{
-	"shell_off": problem(403, "shell_disabled", "Shell access is off here",
-		"terminal.enabled is off for this environment, so nobody can open shells in it, guests included. An admin can turn it on: kild config set terminal.enabled true"),
-	"share_off": problem(403, "terminal_share_off", "Sharing a terminal is off here",
-		"terminal.share.enabled is off for this environment. An admin can turn it on: kild config set terminal.share.enabled true"),
-	"everyone_off": problem(403, "terminal_share_everyone_off", "Only members of the workspace can be invited here",
-		"terminal.share.everyone is off for this environment, so a link needs an account of the workspace. Choose Workspace, or an admin can allow links for everyone: kild config set terminal.share.everyone true"),
+// offErr explains a reason code of off, with the command that turns it back on where it counts.
+func offErr(why, envID string) *terminal.Problem {
+	on := func(key string) string { return "kild config set " + key + " true --scope environment --id " + envID }
+	switch why {
+	case "shell_off":
+		return problem(403, "shell_disabled", "Shell access is off here",
+			"terminal.enabled is off for this environment, so nobody can open shells in it, guests included. An admin can turn it on: "+on("terminal.enabled"))
+	case "everyone_off":
+		return problem(403, "terminal_share_everyone_off", "Only members of the workspace can be invited here",
+			"terminal.share.everyone is off for this environment, so a link needs an account of the workspace. Choose Workspace, or an admin can allow links for everyone: "+on("terminal.share.everyone"))
+	}
+	return problem(403, "terminal_share_off", "Sharing a terminal is off here",
+		"terminal.share.enabled is off for this environment. An admin can turn it on: "+on("terminal.share.enabled"))
+}
+
+func envOf(chain config.Chain) string {
+	for _, r := range chain {
+		if r.Scope == config.ScopeEnvironment {
+			return r.ID
+		}
+	}
+	return ""
 }
 
 // TerminalShareLimits are the defaults and limits of a scope.
@@ -323,7 +339,7 @@ func (s *Service) LimitsOf(chain config.Chain) TerminalShareLimits {
 	l.DefaultSeconds = min(secs(SetLifetime.Get(c, chain)), l.MaxSeconds)
 	l.DefaultSessionSeconds = min(secs(SetSession.Get(c, chain)), l.MaxSessionSeconds)
 	if why := s.off(chain, Workspace); why != "" {
-		l.Enabled, l.Reason = false, offText[why].Title+". "+offText[why].Detail
+		l.Enabled, l.Reason = false, offErr(why, envOf(chain)).Detail
 	}
 	return l
 }
@@ -348,7 +364,7 @@ func (s *Service) Create(ctx context.Context, t *Target, in CreateInput) (*Termi
 		return nil, "", problem(422, "invalid", "Unknown audience", "audience is workspace or everyone.")
 	}
 	if why := s.off(t.Chain, in.Audience); why != "" {
-		return nil, "", offText[why]
+		return nil, "", offErr(why, t.EnvironmentID)
 	}
 	if in.MaxUses == 0 {
 		in.MaxUses = lim.DefaultUses
@@ -360,13 +376,13 @@ func (s *Service) Create(ctx context.Context, t *Target, in CreateInput) (*Termi
 		in.Lifetime = time.Duration(lim.DefaultSeconds) * time.Second
 	}
 	if mx := time.Duration(lim.MaxSeconds) * time.Second; in.Lifetime < time.Minute || in.Lifetime > mx {
-		return nil, "", problem(422, "invalid_lifetime", "Time to join out of range", fmt.Sprintf("A terminal link can be used for one minute to %s (terminal.share.max_lifetime). Pick a shorter time, or raise the setting.", words(mx)))
+		return nil, "", problem(422, "invalid_lifetime", "Time to join out of range", fmt.Sprintf("A terminal link can be used for one minute to %s (terminal.share.max_lifetime). Pick a shorter time, or raise the setting.", Words(mx)))
 	}
 	if in.SessionLength == 0 {
 		in.SessionLength = time.Duration(lim.DefaultSessionSeconds) * time.Second
 	}
 	if mx := time.Duration(lim.MaxSessionSeconds) * time.Second; in.SessionLength < time.Minute || in.SessionLength > mx {
-		return nil, "", problem(422, "invalid_session_length", "Session length out of range", fmt.Sprintf("A guest's session lasts one minute to %s (the shorter of terminal.share.max_session_lifetime and terminal.max_duration). Pick a shorter time, or raise them.", words(mx)))
+		return nil, "", problem(422, "invalid_session_length", "Session length out of range", fmt.Sprintf("A guest's session lasts one minute to %s (the shorter of terminal.share.max_session_lifetime and terminal.max_duration). Pick a shorter time, or raise them.", Words(mx)))
 	}
 	if in.Replica != nil && *in.Replica < 0 {
 		return nil, "", problem(422, "invalid", "Not a replica", "replica is 0 or more; leave it out for the first running one.")
@@ -553,8 +569,9 @@ func (s *Service) Revoke(ctx context.Context, id, by string, keep bool) (*Termin
 			s.mu.Lock()
 			l.byCtx = context.WithoutCancel(ctx)
 			s.mu.Unlock()
-			l.ses.EndBy("revoked", by)
-			n++
+			if l.ses.EndGuest("revoked", by) {
+				n++
+			}
 		}
 	}
 	s.o.Happened(ctx, Revoked, sh, nil)
@@ -574,7 +591,7 @@ func (s *Service) running(ok func(*live) bool) []*live {
 	return out
 }
 
-var errOver = problem(409, "session_over", "That session is over", "The guest left, or somebody ended it a moment ago.")
+var errOver = problem(409, "session_over", "That session is over", "The guest left, or somebody ended it or took it over a moment ago.")
 
 // find is the running session somebody of the team is about to end or claim.
 func (s *Service) find(ctx context.Context, id string) (*live, error) {
@@ -593,7 +610,9 @@ func (s *Service) End(ctx context.Context, id, by string) error {
 	if err != nil {
 		return err
 	}
-	l.ses.EndBy("ended", by)
+	if !l.ses.EndGuest("ended", by) {
+		return errOver
+	}
 	return nil
 }
 
@@ -603,14 +622,17 @@ func (s *Service) Claim(ctx context.Context, id string, u *domain.User) (*termin
 	if err != nil {
 		return nil, err
 	}
-	if !l.ses.HandOver(u.ID, nameOf(u)) {
+	if !terminal.SetEnabled.Get(s.o.Config, l.g.chain()) { // the next Check ends it; a claim must not save it
+		return nil, offErr("shell_off", l.g.EnvironmentID)
+	}
+	if !l.ses.HandOver(ctx, u.ID, nameOf(u)) {
 		return nil, errOver
 	}
 	return l.ses, nil
 }
 
-// words writes a duration as people say it.
-func words(d time.Duration) string {
+// Words writes a duration as people say it.
+func Words(d time.Duration) string {
 	unit := func(n int, one string) string {
 		if n == 1 {
 			return "1 " + one

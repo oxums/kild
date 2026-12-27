@@ -12,7 +12,7 @@ var vmSchema = mustJSON(map[string]any{
 		"System":     x{"icon": "monitor", "description": "What the machine is made from, and how you get in. Read once, when it is made.", "docs": vmDocs + "#add-a-machine", "order": 1},
 		"Resources":  x{"icon": "cpu", "description": "Processors, memory and disk.", "docs": vmDocs + "#size", "order": 2},
 		"Networking": x{"icon": "network", "description": "Addresses the machine answers on.", "docs": vmDocs + "#network", "order": 3},
-		"Egress":     x{"icon": "shield-check", "description": "Where it may connect to on the internet (D89).", "docs": docs + "#egress", "order": 4},
+		"Egress":     x{"icon": "shield-check", "description": "Where it may connect to on the internet.", "docs": docs + "#egress", "order": 4},
 		"Simulation": simulationGroup,
 	}},
 	"properties": map[string]any{

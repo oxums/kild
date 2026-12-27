@@ -244,7 +244,7 @@ export function VolumePanel({ envId, volumeId, onClose }: { envId: string; volum
             onChange={setMode}
             items={[
               { value: "own", label: "Own size" },
-              { value: "group", label: "Shared group", disabled: groups ? undefined : "This server doesn't support size groups yet (D48). Update Kild." },
+              { value: "group", label: "Shared group", disabled: groups ? undefined : "This server doesn't support size groups yet. Update Kild." },
             ]}
           />
         </div>

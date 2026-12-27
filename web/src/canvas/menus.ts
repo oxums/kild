@@ -275,7 +275,7 @@ function sizeGroupMenu(volumeId: string): MenuEntry {
     kind: "submenu",
     label: "Size group",
     icon: Boxes,
-    disabled: groups ? heldByGroup(ops.volumeOf(envId, volumeId)?.owner, ops.view(envId)?.resources) : "This server doesn't support size groups yet (D48)",
+    disabled: groups ? heldByGroup(ops.volumeOf(envId, volumeId)?.owner, ops.view(envId)?.resources) : "This server doesn't support size groups yet. Update Kild.",
     items: [
       ...(groups?.length ? [{ kind: "label", label: "Share a group's max" } as MenuEntry] : []),
       ...(groups ?? []).map(

@@ -356,7 +356,7 @@ function VolumeForm({ envId, view: v, draft, set }: FormProps) {
               onChange={(m) => set({ sizeMode: m, sizeProblem: "", group: m === "group" && !draft.group ? (groups?.[0]?.id ?? "new") : draft.group })}
               items={[
                 { value: "own", label: "Own" },
-                { value: "group", label: "Shared", disabled: groups ? undefined : "This server doesn't support size groups yet (D48). Update Kild." },
+                { value: "group", label: "Shared", disabled: groups ? undefined : "This server doesn't support size groups yet. Update Kild." },
               ]}
             />
           </div>

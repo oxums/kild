@@ -64,7 +64,7 @@ var serviceGroups = x{
 	"Resources":  x{"icon": "cpu", "description": "Replicas, CPU and memory.", "docs": docs + "#resources", "order": 5},
 	"Bandwidth":  x{"icon": "arrow-down-up", "description": "Speed limits and a traffic quota.", "docs": docs + "#bandwidth", "order": 6},
 	"Networking": x{"icon": "globe", "description": "Private hostname, public domains, TCP and UDP ports.", "docs": docs + "#networking", "order": 7},
-	"Egress":     x{"icon": "shield-check", "description": "Where it may connect to on the internet (D89).", "docs": docs + "#egress", "order": 7.5},
+	"Egress":     x{"icon": "shield-check", "description": "Where it may connect to on the internet.", "docs": docs + "#egress", "order": 7.5},
 	"Teardown":   x{"icon": "power", "description": "What happens to the old deployment when a new one starts.", "docs": docs + "#teardown", "order": 8},
 	"Updates":    x{"icon": "refresh-ccw-dot", "description": "Follow the image's tag and pick up new versions (services deployed from an image).", "docs": docs + "#image-updates", "order": 9},
 	"Superuser":  superuserGroup(10),
@@ -122,7 +122,7 @@ var serviceSchema = mustJSON(map[string]any{
 		"autoDeploy":    x{"x-kild-impact": "none", "type": "boolean", "title": "Deploy on push", "description": "Deploy automatically when the branch gets a push.", "default": true, "x-ui": x{"group": "Source", "order": 4, "showIf": x{"repo": true, "branch": true}}},
 		"waitForCi":     x{"x-kild-impact": "none", "type": "boolean", "title": "Wait for CI", "description": "Deploy a push only after its checks (GitHub Actions and others) pass.", "default": false, "x-ui": x{"group": "Source", "order": 5, "showIf": x{"repo": true, "branch": true, "autoDeploy": true}}},
 		"ciChecks": x{"x-kild-impact": "none", "type": "string", "title": "Checks to wait for", "enum": []string{"all", "actions", "named"}, "default": "all", "x-ui": x{"widget": "richselect", "group": "Source", "order": 6, "showIf": x{"repo": true, "waitForCi": true}, "options": []x{
-			opt("all", "Every check", "Waits for every check run and commit status on the commit (D17).", "Default", "accent", ""),
+			opt("all", "Every check", "Waits for every check run and commit status on the commit.", "Default", "accent", ""),
 			opt("actions", "GitHub Actions only", "Ignores other apps' checks and statuses, as Railway does.", "", "", ""),
 			opt("named", "Named checks", "Waits only for the checks listed below.", "", "", ""),
 		}}},

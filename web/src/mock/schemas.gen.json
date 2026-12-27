@@ -1055,7 +1055,7 @@
             {
               "badge": "Default",
               "badgeTone": "accent",
-              "description": "Waits for every check run and commit status on the commit (D17).",
+              "description": "Waits for every check run and commit status on the commit.",
               "label": "Every check",
               "value": "all"
             },
@@ -2759,7 +2759,7 @@
           "order": 3
         },
         "Egress": {
-          "description": "Where it may connect to on the internet (D89).",
+          "description": "Where it may connect to on the internet.",
           "docs": "20-service-settings.md#egress",
           "icon": "shield-check",
           "order": 7.5
@@ -3356,7 +3356,7 @@
     "x-ui": {
       "groups": {
         "Egress": {
-          "description": "Where it may connect to on the internet (D89).",
+          "description": "Where it may connect to on the internet.",
           "docs": "20-service-settings.md#egress",
           "icon": "shield-check",
           "order": 4

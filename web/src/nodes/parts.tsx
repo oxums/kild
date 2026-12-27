@@ -20,7 +20,7 @@ export function StateDot({ tone }: { tone: ReturnType<typeof describe>["tone"] }
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   return (
-    <span aria-hidden className={cn("relative grid size-3 shrink-0 place-items-center", toneText[tone])}>
+    <span aria-hidden className={cn("on-cap relative grid size-3 shrink-0 place-items-center", toneText[tone])}>
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span
           key={tone}
@@ -41,7 +41,7 @@ export function StateDot({ tone }: { tone: ReturnType<typeof describe>["tone"] }
 export function StateWord({ n, now, className }: { n: Node; now: number; className?: string }) {
   const s = describe(n, now);
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5 text-xs", className)}>
+    <span className={cn("inline-flex min-w-0 items-baseline gap-1.5 text-xs leading-4", className)}>
       <StateDot tone={s.tone} />
       <span className={cn("tabular truncate font-medium", toneText[s.tone])}>{s.word}</span>
     </span>

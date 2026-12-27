@@ -164,6 +164,21 @@ body {
   background: color-mix(in oklab, var(--color-accent) 40%, transparent);
 }
 
+/* A dot (or a small spinner) and its word on one line. Centring both boxes is not enough: with display
+   scaling the browser rounds the letters and the dot to whole pixels apart from each other, and they end
+   up to two pixels off. So the dot stands on the text's baseline and is moved to the middle of a capital. */
+@utility dot-line {
+  display: inline-grid;
+  grid-auto-flow: column;
+  align-content: center;
+  align-items: baseline;
+  line-height: 1rem;
+}
+@utility on-cap {
+  contain: layout; /* its lower edge is its baseline, whatever is in it */
+  translate: 0 calc(50% - 0.3636em); /* half of Inter's capital height */
+}
+
 /* Focus ring: visible only for keyboard users. */
 @layer base {
   :focus-visible {

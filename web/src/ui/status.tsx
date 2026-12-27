@@ -109,8 +109,8 @@ export function StatusLine({
 }) {
   const tone = toneOverride ?? stateTone(state);
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], className)}>
-      <span className="grid size-3 shrink-0 place-items-center">
+    <span className={cn("inline-flex min-w-0 items-baseline gap-1.5 font-mono text-2xs transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], className)}>
+      <span className="on-cap grid size-3 shrink-0 place-items-center">
         {tone === "building" || tone === "restarting" || tone === "queued" ? (
           <SpinnerClassic size={12} />
         ) : state === "sleeping" ? (

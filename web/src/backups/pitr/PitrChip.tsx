@@ -15,7 +15,7 @@ import { chipOf, type ChipTone } from "./logic";
 import { usePitr } from "./queries";
 
 const tones: Record<ChipTone, string> = { ok: "bg-live/12 text-live", warn: "bg-warning/15 text-warning", idle: "bg-tint/[0.07] text-fg-muted" };
-const cls = "inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-2xs font-medium whitespace-nowrap transition-[background-color,color] duration-200";
+const cls = "dot-line h-5 shrink-0 gap-1.5 rounded-full px-2 text-2xs font-medium whitespace-nowrap transition-[background-color,color] duration-200";
 
 export function PitrChip({ status, onClick }: { status: PitrStatus | undefined; onClick?: () => void }) {
   const spring = useSpring("bouncy");
@@ -23,7 +23,7 @@ export function PitrChip({ status, onClick }: { status: PitrStatus | undefined; 
   const c = chipOf(status, localZone(), useNow());
   const inner = c && (
     <>
-      <span className="size-1.5 rounded-full bg-current" aria-hidden />
+      <span className="on-cap size-1.5 rounded-full bg-current" aria-hidden />
       {c.label}
     </>
   );

@@ -102,10 +102,10 @@ export function ColorPreview() {
         {states.map((s) => (
           <span
             key={s.label}
-            className="inline-flex h-6 items-center gap-1.5 rounded-full px-2 text-[11px] transition-colors duration-300"
+            className="dot-line h-6 gap-1.5 rounded-full px-2 text-[11px] transition-colors duration-300"
             style={{ color: `var(${s.v})`, background: `color-mix(in oklab, var(${s.v}) 14%, transparent)`, boxShadow: `inset 0 0 0 1.5px color-mix(in oklab, var(${s.v}) 60%, transparent)` }}
           >
-            <span className="size-1.5 rounded-full bg-current" />
+            <span className="on-cap size-1.5 rounded-full bg-current" />
             {s.label}
           </span>
         ))}

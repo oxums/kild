@@ -12,11 +12,12 @@ import { durationWords } from "@/access/logic";
 import { ErrorNote } from "@/envs/parts";
 import { CopyButton } from "@/panel/CopyButton";
 import { AuthCard, AuthLayout } from "@/screens/AuthLayout";
-import { AutoHeight, InlineSignIn, Loading, Notice, SignedInAs, Swap } from "@/screens/authorize-parts";
+import { AutoHeight, InlineSignIn, Notice, SignedInAs, Swap } from "@/screens/authorize-parts";
 import { errText } from "@/traces/http";
 import { Button } from "@/ui/button";
 import { Disclosure } from "@/ui/disclosure";
 import { Segmented } from "@/ui/segmented";
+import { Skeleton } from "@/ui/skeleton";
 import { termShareApi, type TerminalInvite } from "./api";
 import { GuestTerminal } from "./GuestTerminal";
 import { freshHeld, hold, takeLink, type Held } from "./held";
@@ -102,7 +103,7 @@ function Invite({ held, onJoined }: { held: Held | "bad" | null; onJoined(h: Hel
       ),
     };
   else if (look.isError) view = { key: "error", node: <Closed error={look.error} retry={() => look.refetch()} /> };
-  else if (!look.data) view = { key: "loading", node: <Loading /> };
+  else if (!look.data) view = { key: "loading", node: <ReadySkeleton /> };
   else if (look.data.state === "sign_in")
     view = {
       key: "signin",
@@ -143,6 +144,23 @@ function Closed({ error, retry }: { error: unknown; retry(): Promise<unknown> })
         )
       }
     />
+  );
+}
+
+/** As tall as the invitation, so the card does not grow when it arrives. */
+function ReadySkeleton() {
+  return (
+    <div aria-busy>
+      <Skeleton className="mb-5 h-[104px] w-full rounded-lg" />
+      <Skeleton className="h-12 w-3/4 sm:h-6" />
+      <div className="mt-1.5 flex h-[60px] flex-col justify-evenly">
+        <Skeleton className="h-3.5 w-full" />
+        <Skeleton className="h-3.5 w-11/12" />
+        <Skeleton className="h-3.5 w-3/5" />
+      </div>
+      <Skeleton className="mt-5 h-9 w-full" />
+      <Skeleton className="mt-4 h-4 w-44" />
+    </div>
   );
 }
 

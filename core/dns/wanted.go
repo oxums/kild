@@ -323,15 +323,17 @@ func (s *Service) autoWant() *Want {
 }
 
 type domainEntry struct {
-	Kind string `json:"kind"`
-	Host string `json:"host"`
+	Kind   string `json:"kind"`
+	Host   string `json:"host"`
+	Closed bool   `json:"closed"`
 }
 
 // portNames adds the names people connect to a document's public TCP and UDP ports by.
 // Cloudflare's proxy carries websites only, so such a name cannot go through it.
 // The automatic domains' wildcard stays as it is set: a record beside it that is
 // not proxied would show this server's address without being asked. The port says
-// that its name is proxied (core/deploy/portnames.go).
+// that its name is proxied (core/deploy/portnames.go). Nobody connects to a closed
+// port by its name, so that one stays as it is set too.
 func portNames(doc *domain.Document, override, public string, to map[string]bool) {
 	for _, r := range doc.Resources {
 		if r == nil || len(r.Spec) == 0 {
@@ -346,7 +348,7 @@ func portNames(doc *domain.Document, override, public string, to map[string]bool
 			continue
 		}
 		for _, d := range spec.Config.Domains {
-			if d.Kind == "tcp" || d.Kind == "udp" {
+			if (d.Kind == "tcp" || d.Kind == "udp") && !d.Closed {
 				to[Canon(vars.TCPHost(d.Host, override, public))] = true
 			}
 		}

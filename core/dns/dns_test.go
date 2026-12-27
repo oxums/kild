@@ -114,6 +114,7 @@ type fx struct {
 	pid   string
 	env   string
 	ports []string // names of public TCP ports the service has too
+	shut  bool     // those are closed
 }
 
 func newFx(t *testing.T) *fx {
@@ -171,12 +172,12 @@ func (f *fx) attach(id string, m *fake.Memory) *fake.Memory {
 // domains sets the web service's custom domains (beside its generated one).
 func (f *fx) domains(hosts ...string) {
 	f.t.Helper()
-	list := []map[string]string{{"kind": "generated", "host": generated}}
+	list := []map[string]any{{"kind": "generated", "host": generated}}
 	for _, h := range hosts {
-		list = append(list, map[string]string{"kind": "custom", "host": h})
+		list = append(list, map[string]any{"kind": "custom", "host": h})
 	}
 	for _, h := range f.ports {
-		list = append(list, map[string]string{"kind": "tcp", "host": h})
+		list = append(list, map[string]any{"kind": "tcp", "host": h, "closed": f.shut})
 	}
 	spec, _ := json.Marshal(map[string]any{"config": map[string]any{"domains": list}})
 	rev, err := f.st.GetRevision(f.ctx, f.env, 0)
@@ -512,6 +513,13 @@ func TestProxiedDefault(t *testing.T) {
 		if one(t, m, "example.test", "shop", "CNAME").Proxied || !one(t, m, "example.test", "www", "CNAME").Proxied {
 			t.Fatalf("%+v: the name of a TCP port is proxied, or another one is not", c)
 		}
+		f.shut = true // nobody connects by it now, so nothing is won by showing this server's address
+		f.domains("shop.example.test", "www.example.test")
+		f.mustPass()
+		if !one(t, m, "example.test", "shop", "CNAME").Proxied {
+			t.Fatalf("%+v: the name of a closed port lost the proxy", c)
+		}
+		f.shut = false
 		f.ports = nil
 		f.domains("shop.example.test")
 		f.mustPass()

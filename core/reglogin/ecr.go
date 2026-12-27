@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -38,15 +39,27 @@ type madeLogin struct {
 // ecrEndpoint is where a region's ECR answers; a test puts its own here.
 var ecrEndpoint = func(region, cn string) string { return "https://api.ecr." + region + ".amazonaws.com" + cn + "/" }
 
-func (s *Service) aws(ctx context.Context, r *record, sec secret) (registry.Login, error) {
+func (s *Service) aws(ctx context.Context, r *record, sec secret) (_ registry.Login, err error) {
 	s.mu.Lock()
 	m, ok := s.made[r.ID]
+	quiet := s.silent[r.ID]
 	s.mu.Unlock()
 	if ok && m.of.Equal(r.UpdatedAt) && s.Now().Add(SetRenewBefore.Get(s.Config, config.Instance)).Before(m.until) {
 		return m.login, nil
 	}
+	if quiet.err != nil && s.Now().Sub(quiet.since) < SetRetry.Get(s.Config, config.Instance) {
+		return registry.Login{}, quiet.err
+	}
+	caller := ctx
 	ctx, cancel := s.timeout(ctx)
 	defer cancel()
+	defer func() { // every replica of every service would wait for the same silence
+		if p := (*Problem)(nil); r.ID != "" && caller.Err() == nil && errors.As(err, &p) && p.Code == "unreachable" {
+			s.mu.Lock()
+			s.silent[r.ID] = silence{s.Now(), err}
+			s.mu.Unlock()
+		}
+	}()
 	at := ecrHost.FindStringSubmatch(r.Host)
 	if at == nil {
 		return registry.Login{}, fmt.Errorf("%s is not an ECR registry", r.Host)

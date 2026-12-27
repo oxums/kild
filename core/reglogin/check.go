@@ -61,6 +61,10 @@ func (s *Service) CheckSaved(ctx context.Context, id, img string) (Result, error
 	if err != nil {
 		return Result{}, err
 	}
+	s.mu.Lock() // a person asks how it is now, and not an hour ago
+	delete(s.made, id)
+	delete(s.silent, id)
+	s.mu.Unlock()
 	res := s.try(ctx, r.Login, sec, img)
 	err = s.update(ctx, id, r.UpdatedAt, func(r *record) { k := kept(res, r.Host); r.Check = &k })
 	return res, err

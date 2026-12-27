@@ -66,7 +66,7 @@ var (
 	SetRecheck = config.NewDuration("registry.login.recheck", 5*time.Minute, config.GroupOf(group), config.UnitOf("ms"), config.Range(0, 24*3_600_000), config.IsAdvanced(),
 		config.Desc("Trust a connected GitHub account for", "Before a pull, Kild asks GitHub's registry whether it still takes the login of a connected account, at most this often. One that was revoked is renewed once, and otherwise shown as ended."))
 	SetRetry = config.NewDuration("registry.login.retry_after", time.Minute, config.GroupOf(group), config.UnitOf("ms"), config.Range(0, 3_600_000), config.IsAdvanced(),
-		config.Desc("Ask a silent GitHub again after", "When GitHub does not answer while Kild renews or checks a connected account, pulls do not wait for it again before this time is over."))
+		config.Desc("Ask a silent GitHub or AWS again after", "When GitHub does not answer while Kild renews or checks a connected account, or AWS while Kild makes a login from an access key, pulls do not wait for it again before this time is over."))
 	SetCheckParallel = config.NewInt("registry.login.check_parallel", 8, config.GroupOf(group), config.Range(1, 100), config.IsAdvanced(),
 		config.Desc("Registries asked at once", "How many registries Kild asks at the same time when a whole Docker config is imported."))
 )
@@ -148,7 +148,7 @@ type Service struct {
 	made    map[string]madeLogin // by record: short-lived logins made of a key (ecr.go)
 	proven  map[string]time.Time // by record: when a connected account last worked
 	unsaved map[string]secret    // by record: a renewed pair the store did not take yet
-	silent  map[string]silence   // by record: a renewal GitHub did not answer
+	silent  map[string]silence   // by record: a renewal GitHub, or a login AWS, did not answer
 }
 
 // New is the service.

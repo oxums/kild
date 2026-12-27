@@ -540,6 +540,24 @@ func TestECR(t *testing.T) {
 			t.Errorf("%s: %v", kind, err)
 		}
 	}
+	// AWS is down: only the first pull waits for it, and a person who checks asks it anew.
+	refuse = "ThrottlingException"
+	asks := func() (err error) { _, err = f.For(f.ctx, f.shop, host+"/api:1"); return err }
+	if err := asks(); err == nil || !strings.Contains(err.Error(), "AWS is busy") {
+		t.Errorf("AWS is down: %v", err)
+	}
+	refuse = ""
+	if err := asks(); err == nil {
+		t.Error("the next pull waited for AWS again")
+	}
+	f.later(2 * time.Minute)
+	if err := asks(); err != nil {
+		t.Errorf("AWS is back: %v", err)
+	}
+	refuse = "UnrecognizedClientException"
+	if res, err := f.CheckSaved(f.ctx, l.ID, ""); err != nil || res.OK {
+		t.Errorf("the key was turned off, and its check says %+v (%v)", res, err)
+	}
 	// What a person copied from aws ecr get-login-password is a plain login.
 	refuse = ""
 	if l := f.add(t, Place{"project", f.shop}, host, "", "AWS", "short-lived"); l.Kind != KindToken {

@@ -41,7 +41,7 @@ They win over the recommended defaults above. Q10 to Q12 were answered on 2026-1
 | Q8 errors | On from the start |
 | Q9 CouchDB | One server only, marked as experimental |
 | Q10 who builds after the update | Yes: only the server, until other machines are allowed |
-| Q11 nobody can build | An active pool with a strategy (Round robin, More resources available in real amounts, Auto as default) and any number of fallbacks in order. When all fail, the build fails with **Build elsewhere**, which picks a machine directly and has checkboxes to clear the build cache afterwards and to ignore it. A setting clears the build cache automatically or shares it |
+| Q11 nobody can build | An active pool with a strategy (Round robin, More resources available in real amounts, Auto as default) and any number of fallbacks in order. When all fail, the build fails with **Build elsewhere**, which picks a machine directly and has checkboxes to clear the build cache afterwards and to ignore it. A setting clears the build cache automatically or shares it. All of it can be saved as a **Build List** in the settings, which a project just picks; the assistant can make such lists |
 | Q12 the emulation button | Yes: Kild's own checked copy of QEMU |
 | `e/cf` (D369) | Dropped |
 | Phone layout | Not needed. 800 px stays the smallest width |
@@ -809,13 +809,17 @@ CLI: `kild workflows list|runs|show|start|send|cancel|pause|retry`; `kild workfl
 **Design.**
 
 - **What a machine is for.** Each machine, the server included, has one choice on its page, in its context menu, and when it is joined: **Services and builds**, **Services only**, **Builds only**. It is not the same as closing a node for new work, which is for maintenance and ends again.
-- **Where builds run**, on the page for build settings, for the whole instance; workspace, project, environment and service inherit it or have their own.
+- **Build Lists.** A Build List is a named preset: an active pool with its strategy, the fallbacks in order, and what happens to the build cache. They are made in **Settings › Builds**, by an admin for the instance or by a workspace for itself (only with machines it may use).
+  - One list is the default for the instance. A workspace, project, environment or service picks another one from a menu, or keeps the inherited one. A project has nothing else to set up, and never a copy: changing a list changes it for everybody who uses it, and the editor says who that is ("Used by 4 projects").
+  - Each list is a card with its machines as chips, the strategy and the fallbacks as a numbered row. Context menu: Edit, Duplicate, Make default, Copy as kild.ts, Delete. Deleting asks, names the projects, and says which list they get instead.
+  - **The assistant can make them.** "Make a build list that uses node-2 and node-3 and falls back to the server" becomes a card with the finished list and **Create**, as with everything the assistant prepares; so can "use it for this project". The same tools are in MCP, with approval. The assistant sees each machine's processor and free resources and says when a list would build under emulation.
+- **What a list holds.**
   - **Active pool**: the machines that share the builds, and below them how the next one is picked: **Auto** (default), **More resources available** or **Round robin**.
   - **Fallbacks**: any number of machines, in order, added with a plus and moved by dragging or from the context menu. A machine can be in the pool or a fallback, not both.
   - One line under it says what would happen now: "The next build runs on node-2, for ARM with emulation: most free memory and processor." Once a service was built both ways, it shows the measured times.
-  - Without any choice the pool is the server alone, which is what happens today.
+  - The first list is called Default and has the server alone in its pool, which is what happens today.
 - **When everything failed**, the build fails, and the deployment has a button **Build elsewhere**. It opens a menu with every machine, what it has free, its processor, and why it was not used. Below are two checkboxes: **Clear build cache afterwards** and **Ignore build cache**. One click on a machine starts the build there. It is also in the deployment's context menu, for every build and not only failed ones.
-- **Build cache**, one choice next to it: **Keep on the machine**, **Share between machines**, **Clear automatically** after each build. Share is the default once the pool has two machines, Keep before that.
+- **Build cache**, one choice in each list: **Keep on the machine**, **Share between machines**, **Clear automatically** after each build. Share is the default once the pool has two machines, Keep before that.
 - **While it builds**, the deployment names the machine and its processor in the steps it already has: Building on node-2 (for ARM, emulated), Sending to node-1 with `84 of 210 MB`, Starting. Numbers are tabular and rows keep their height.
 - **Why here?** opens the same list as for replicas (D356): every machine with the reason why it was picked or not.
 - **Preparing a machine to run other processors' images.** On the machine's page: "Runs: ARM. Can also run x64 with emulation" and **Turn on**. Where Kild cannot do it, the button's place shows the exact command for that system with Copy, and Check again. The same offer appears where the need appears: at a service whose image exists only for another processor. **Turn off** names the services that would stop working and asks.
@@ -861,7 +865,9 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 | Pool and fallbacks all failed | The build fails with one line per machine and **Build elsewhere** |
 | All machines of the pool are busy | The build waits in the queue. It does not jump to a fallback |
 | Two builds start in the same moment | Each counts the other as running, so they do not both land on the machine that was freest |
-| A machine of the pool is removed or renamed | It leaves the lists; an empty pool falls back to the server, and the page says so |
+| A machine is removed | It leaves every list. Removing asks and names the lists; one whose pool gets empty goes on with its fallbacks, and shows a warning when nothing is left |
+| A list is changed while a build waits | The build uses the new list; one that runs is not moved |
+| A list with a machine that a workspace may not use any more | The machine is left out with that reason, the rest goes on |
 | Clear build cache while another build uses the same cache | The other build is not disturbed; the cache goes when it ends |
 | The destination is away when the image is ready | The image stays; the deployment waits as for any replica |
 | Disk full on the build machine, the server or the destination | Says which of the three, how much is missing, and what to clean |
@@ -875,13 +881,13 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 | Cancel | Reaches the machine, ends its processes, frees the place |
 | The server restarts during a build | The deployment ends as interrupted, as today, and the node stops the orphan |
 
-**Interfaces.** `GET` and `PATCH /v1/nodes/{id}` with `role`; `POST` and `DELETE /v1/nodes/{id}/emulation/{arch}` (`node:update`); `GET /v1/services/{id}/build-machine` answers "where would it build". CLI: `kild nodes role node-1 services`, `kild nodes emulation node-1 add amd64`, `kild builds pool add node-2`, `kild builds fallback add node-3`, `kild builds strategy auto`, `kild deploy --build-on node-2 --ignore-cache --clear-cache`. The API has the same as one document, `GET` and `PUT /v1/build-machines`, for each level. The project file has `build.pool`, `build.fallbacks`, `build.strategy` and `build.cache`. MCP reads all of it, and changes a role only with approval.
+**Interfaces.** `GET` and `PATCH /v1/nodes/{id}` with `role`; `POST` and `DELETE /v1/nodes/{id}/emulation/{arch}` (`node:update`); `GET /v1/services/{id}/build-machine` answers "where would it build". CLI: `kild nodes role node-1 services`, `kild nodes emulation node-1 add amd64`, `kild builds list`, `kild builds create fast --pool node-2,node-3 --fallback server --strategy auto --cache share`, `kild builds use fast --project shop`, `kild deploy --build-on node-2 --ignore-cache --clear-cache`. The API has `/v1/build-lists` (list, create, change with the revision that was read, delete, who uses it). A project file names a list in `build.list`; Terraform gets it as `kild_build_list`. The record kind is `build.list`. MCP reads all of it, and changes a role only with approval.
 
-**Settings.** `build.nodes.pool` (the server), `build.nodes.fallbacks` (none), `build.nodes.strategy` (`auto`), `build.nodes.weight.resources`, `.cache` and `.architecture` (1 each), `build.nodes.cache_fresh` (7 days), `build.cache.mode` (`keep`, `share`, `clear`), `build.nodes.concurrency` (1 per machine), `build.nodes.cpu_percent` and `build.nodes.memory_percent` (50 where services run, 90 for Builds only), `build.nodes.min_free_disk` (5 GB), `build.nodes.idle_timeout` (10 minutes), `build.nodes.upload_max` (10 GB), `build.nodes.emulate` (on), `node.emulation.mirror`.
+**Settings.** `build.list` (Default; which list is used, inherited), `build.nodes.weight.resources`, `.cache` and `.architecture` (1 each), `build.nodes.cache_fresh` (7 days), `build.nodes.concurrency` (1 per machine), `build.nodes.cpu_percent` and `build.nodes.memory_percent` (50 where services run, 90 for Builds only), `build.nodes.min_free_disk` (5 GB), `build.nodes.idle_timeout` (10 minutes), `build.nodes.upload_max` (10 GB), `build.nodes.emulate` (on), `node.emulation.mirror`.
 
 **Proof in CI.** `two-nodes`: a build on the node, deployed on the server, and the other way round, with the node killed in the middle. `linux-root`: the emulation button on x64 and on ARM runners, a reboot played by clearing the handlers, a foreign handler left alone. An emulated build of a small Go, Node and Python app for ARM on x64 and for x64 on ARM. Hostile uploads against the registry with Go tests. Not provable there: speed on real hardware and builds over a slow line; the guide says so.
 
-**Order of work**, each part useful alone: (1) emulators for builds, so that the server builds for every processor without setup; (2) the emulation button; (3) builders on nodes, the right to upload, sending; (4) pool, strategies, fallbacks, **Build elsewhere**, caches, "Why here?" and the settings. About one builder at `high` for 1, 2 and 4 and `max` for the upload right in 3, then a fresh review at `max`.
+**Order of work**, each part useful alone: (1) emulators for builds, so that the server builds for every processor without setup; (2) the emulation button; (3) builders on nodes, the right to upload, sending; (4) Build Lists with pool, strategies and fallbacks, also for the assistant, **Build elsewhere**, caches, "Why here?" and the settings. About one builder at `high` for 1, 2 and 4 and `max` for the upload right in 3, then a fresh review at `max`.
 
 **Guide.** `guides/build-machines.mdx`: pick what a machine is for, the ARM and x64 example of the owner step by step, what is slower and why, making a Dockerfile cross-compile, what a build machine gets to see, Troubleshooting with every message.
 

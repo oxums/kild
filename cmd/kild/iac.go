@@ -446,8 +446,8 @@ func renderPlan(w *tw, project string, p *iac.Plan) {
 	w.printf("%s\n", w.paint(rBold, sum))
 }
 
-// renderChanges prints what happens to each resource, field by field, then the environment's own fields.
-// renderChanges prints a diff, with values of up to n characters. Names, paths
+// renderChanges prints what happens to each resource, field by field, then the
+// environment's own fields, with values of up to n characters. Names, paths
 // and values are other people's: they never steer the terminal.
 func renderChanges(w *tw, list []iac.ResourceChange, fields []domain.FieldChange, n int) {
 	short, dotted := n*3/4, func(p string) string { return w.paint(rDim, oneLine(iac.Dotted(p), 200)+":") }

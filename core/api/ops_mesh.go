@@ -266,7 +266,7 @@ func (s *Server) nodeImage(node, ref string) (string, error) {
 
 // ---- what the nodes page shows ----
 
-// listNodes are the nodes, with what the network between them has to say about each.
+// nodeWarnings adds what the network between the nodes, the routers and the Internet access rules have to say about one.
 func (s *Server) nodeWarnings(n *nodes.Node) {
 	n.Warnings = append(append(n.Warnings, s.mesh.Warnings(n.ID)...), s.routers.Warnings(n.ID)...)
 	if why := s.deploy.NodeRulesLate(n.ID); why != "" {
@@ -274,6 +274,7 @@ func (s *Server) nodeWarnings(n *nodes.Node) {
 	}
 }
 
+// listNodes are the nodes, each with its warnings.
 func (s *Server) listNodes(ctx context.Context) ([]nodes.Node, error) {
 	list, err := s.nodes.List(ctx)
 	for i := range list {

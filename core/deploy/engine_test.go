@@ -100,6 +100,7 @@ func newWorld(t *testing.T) *world {
 		w.inst[f.kind] = snap.ID
 		must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, "deploy.instance."+f.kind, snap.ID, ""))
 	}
+	allServe(t, h)
 	w.spy = &spy{HostComponents: &deploy.HostComponents{Host: h, Store: st}, dead: map[string]bool{}, handles: map[string]string{}}
 
 	ws := &domain.Workspace{Name: "Team"}
@@ -124,6 +125,20 @@ func newWorld(t *testing.T) *world {
 		_ = st.Close()
 	})
 	return w
+}
+
+// allServe waits until every component takes calls, which is a moment after it was made.
+func allServe(t *testing.T, h *component.Host) {
+	t.Helper()
+	for end := time.Now().Add(15 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+		i := slices.IndexFunc(h.List(), func(s component.Snapshot) bool { return s.State != component.StateServing })
+		if i < 0 {
+			return
+		}
+		if time.Now().After(end) {
+			t.Fatalf("not every component serves: %+v", h.List())
+		}
+	}
 }
 
 // boot starts a server: a job runner and an engine, as cmd/kild does.

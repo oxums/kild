@@ -1,5 +1,6 @@
-// The service node's runtime entry, one by its state: Run now on a schedule
-// (with Cron runs), Wake now while it sleeps, Resume while paused, else Pause.
+// The service node's runtime entries, by its state: Run now on a schedule
+// (with Cron runs), Wake now while it sleeps, Resume while paused, else Sleep
+// now and Pause. A function has Pause or Resume only.
 import { actionItem } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { Deployment, EnvironmentView, Resource } from "@/api/types";
@@ -14,7 +15,8 @@ export function runtimeMenu(envId: string, id: string): MenuEntry[] {
   if (r?.kind !== "service" && r?.kind !== "function") return [];
   const t = { targets: [id] };
   if (isCron(r)) return [actionItem("service.runCron", t, "Run now"), actionItem("service.cronRuns", t, "Cron runs")];
-  return [r.status?.state === "sleeping" ? actionItem("service.wake", t, "Wake now") : pauseItem(envId, r)];
+  if (r.kind === "function" || r.status?.state === "paused") return [pauseItem(envId, r)];
+  return r.status?.state === "sleeping" ? [actionItem("service.wake", t, "Wake now")] : [actionItem("service.sleep", t, "Sleep now"), pauseItem(envId, r)];
 }
 
 /** Pause, or Resume while paused (disabled with the reason when neither applies). */

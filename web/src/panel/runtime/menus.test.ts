@@ -1,4 +1,4 @@
-// The card's menu offers one runtime entry, the one that fits the state.
+// The card's menu offers the runtime entries that fit the state.
 import { afterEach, expect, it, vi } from "vitest";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
@@ -13,7 +13,7 @@ const menu = (r: object) => {
 };
 
 it.each([
-  ["a running service", { kind: "service", status: { state: "active" } }, ["service.pause"]],
+  ["a running service", { kind: "service", status: { state: "active" } }, ["service.sleep", "service.pause"]],
   ["a sleeping one", { kind: "service", status: { state: "sleeping" } }, ["service.wake"]],
   ["a paused one", { kind: "service", status: { state: "paused" } }, ["service.resume"]],
   ["one on a schedule", { kind: "service", config: { cronSchedule: "0 * * * *" }, status: { state: "active" } }, ["service.runCron", "service.cronRuns"]],

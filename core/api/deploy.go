@@ -47,7 +47,7 @@ func (s *Server) newEngine() *deploy.Engine {
 			if s.logs.redact == nil {
 				return text
 			}
-			return s.logs.redact(resID, text)
+			return s.logs.redact(resID, "", text)
 		},
 		ReadLog: func(ctx context.Context, instance, handle string, w *containerv1.Workload) { // set once telemetry is wired
 			if s.obs != nil && s.obs.coll != nil {

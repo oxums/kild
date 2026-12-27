@@ -2,29 +2,38 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/events"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
+	"github.com/lu2000luk/kild/core/telemetry"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
 // countingStore counts the reads a live tick could make.
 type countingStore struct {
 	store.Store
-	heads, latest, projects atomic.Int64
+	heads, latest, projects, deployments atomic.Int64
+}
+
+func (c *countingStore) ListDeployments(ctx context.Context, f store.DeploymentFilter, p store.Page) (store.List[*domain.Deployment], error) {
+	c.deployments.Add(1)
+	return c.Store.ListDeployments(ctx, f, p)
 }
 
 func (c *countingStore) HeadDocuments(ctx context.Context, ids []string) (map[string]*domain.Revision, error) {
@@ -145,6 +154,63 @@ func TestLiveTicksReadNoDatabaseOnceWarm(t *testing.T) {
 	if _, err := s.index.env(ctx, "res_web"); err == nil {
 		t.Fatal("deleted environment still indexed")
 	}
+}
+
+// TestSecretsOfWhatIsDeleted: what a deployment runs with is masked until it ends, also after its service and
+// its environment are deleted, and not for ever. All who ask after a change get the same redactor.
+func TestSecretsOfWhatIsDeleted(t *testing.T) {
+	s, st := newInternal(t)
+	ctx := context.Background()
+	ws := &domain.Workspace{Name: "Team"}
+	must(t, st.CreateWorkspace(ctx, ws, ""))
+	p := &domain.Project{WorkspaceID: ws.ID, Name: "shop"}
+	must(t, st.CreateProject(ctx, p))
+	doc, of := domain.NewDocument(), map[string]*domain.Deployment{}
+	for _, name := range []string{"web", "worker"} {
+		r := &domain.Resource{Kind: domain.KindService, Name: name, Variables: map[string]domain.Variable{"API_TOKEN": {Value: name + "-token"}}}
+		doc.Resources["res_"+name] = r
+		raw, err := json.Marshal(deploy.Snapshot{Resource: r, Env: map[string]string{"API_TOKEN": name + "-token"}})
+		must(t, err)
+		of[name] = &domain.Deployment{ResourceID: "res_" + name, Revision: 1, State: domain.DeployActive, Snapshot: raw}
+	}
+	e := &domain.Environment{ProjectID: p.ID, Name: "production"}
+	must(t, st.CreateEnvironment(ctx, e, doc))
+	for _, d := range of {
+		d.EnvironmentID = e.ID
+		must(t, st.CreateDeployment(ctx, d))
+	}
+	said := func(when, want string) {
+		t.Helper()
+		s.collectedLine(map[string]string{telemetry.LabelResource: "res_web", telemetry.LabelEnvironment: e.ID}, telemetry.Line{Stream: "stdout", Text: "web-token worker-token"})
+		if l := s.logs.lines(ctx, "res_web", 0, 1, nil); len(l) != 1 || l[0].Text != want {
+			t.Errorf("%s: %v, want %q", when, l, want)
+		}
+	}
+	said("both run", "[REDACTED] [REDACTED]")
+	head, err := st.GetRevision(ctx, e.ID, 0)
+	must(t, err)
+	_, err = st.AppendRevision(ctx, e.ID, head.Number, domain.NewDocument(), "delete both")
+	must(t, err)
+	said("deleted, and still stopping", "[REDACTED] [REDACTED]")
+	for _, to := range [][2]domain.DeploymentState{{domain.DeployActive, domain.DeployDraining}, {domain.DeployDraining, domain.DeployRemoved}} {
+		_, err = st.TransitionDeployment(ctx, of["worker"].ID, to[0], to[1], "", "")
+		must(t, err)
+	}
+	said("one has ended", "[REDACTED] worker-token")
+
+	s.index.invalidateAll()
+	st.deployments.Store(0)
+	var wg sync.WaitGroup
+	for range 20 {
+		wg.Go(func() { s.redactorOf(e.ID) })
+	}
+	wg.Wait()
+	if n := st.deployments.Load(); n > 2 { // 2: one looked just before the first was done
+		t.Errorf("built %d times for 20 who asked at once", n)
+	}
+
+	must(t, st.DeleteEnvironment(ctx, e.ID))
+	said("the environment is gone, too", "[REDACTED] worker-token")
 }
 
 func must(t *testing.T, err error) {

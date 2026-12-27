@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"connectrpc.com/connect"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
@@ -68,6 +70,7 @@ type obs struct {
 	projects map[string]string    // environment → project
 	redact   map[string]*envRedactor
 	masking  int                               // up by one when a setting about masking changes
+	building singleflight.Group                // redactors being built
 	deps     map[string]map[string]string      // deployment → workload labels (deployments never change)
 	wires    map[string]map[[2]string]wireRate // environment → resource pair (a < b) → latest rates
 	wireLast map[string][2]uint64              // network/a/b workload pair → last cumulative bytes
@@ -92,7 +95,13 @@ func (s *Server) initTelemetry() {
 		stored: map[string]time.Time{}, projects: map[string]string{}, redact: map[string]*envRedactor{},
 		deps: map[string]map[string]string{}, wires: map[string]map[[2]string]wireRate{}, wireLast: map[string][2]uint64{}, sandbox: map[string]string{}}
 	s.obs.pipe = telemetry.NewPipeline(s.cfg, s.log, s.telemetryClient)
-	s.logs.redact = s.redactLine
+	s.logs.redact = func(resourceID, envID, text string) string {
+		if envID == "" {
+			return s.redactLine(resourceID, text)
+		}
+		out, _ := s.redactorOf(envID).redact(text) // also when its service or environment was just deleted
+		return out
+	}
 	s.cfg.OnChange(func(_ config.Ref, key string) { // another pattern, mask or shortest value: from the next line on
 		if strings.HasPrefix(key, "logs.share.redact.") {
 			s.obs.mu.Lock()
@@ -216,32 +225,47 @@ func (s *Server) telemetryClient() (telemetryv1connect.TelemetryServiceClient, b
 	return nil, false
 }
 
-// redactLine masks the environment's secret values and token patterns. The
-// redactor is rebuilt when the environment's head document, one of its
-// deployments or a setting about masking changes. While they can not be read,
-// the last one goes on, or the patterns alone.
+// redactLine masks the secrets of a resource's environment.
 func (s *Server) redactLine(resourceID, text string) string {
+	envID, _ := s.index.env(context.Background(), resourceID)
+	out, _ := s.redactorOf(envID).redact(text)
+	return out
+}
+
+// redactorOf knows an environment's secret values and the token patterns. It is
+// built anew when the environment's head document, one of its deployments or a
+// setting about masking changes. While they can not be read, or are deleted, the
+// last one goes on, or the patterns alone.
+func (s *Server) redactorOf(envID string) *redactor {
+	if envID == "" {
+		return s.newRedactor(nil)
+	}
 	ctx := context.Background()
-	var er *envRedactor
-	if envID, err := s.index.env(ctx, resourceID); err == nil {
-		s.obs.mu.Lock()
-		var masking int
-		er, masking = s.obs.redact[envID], s.obs.masking
-		s.obs.mu.Unlock()
-		if doc, latest, err := s.envState(ctx, envID); err == nil && (er == nil || er.doc != doc || er.masking != masking) {
-			if next, err := s.newEnvRedactor(ctx, envID, doc, latest, er); err == nil {
-				er, next.masking = next, masking
-				s.obs.mu.Lock()
-				s.obs.redact[envID] = er
-				s.obs.mu.Unlock()
+	doc, latest, err := s.envState(ctx, envID)
+	s.obs.mu.Lock()
+	er, masking := s.obs.redact[envID], s.obs.masking
+	s.obs.mu.Unlock()
+	if err == nil && latest != nil && (er == nil || er.doc != doc || er.masking != masking) { // nil: it was deleted
+		// The next line of every service asks for this one: the first builds it, the others wait.
+		next, err, _ := s.obs.building.Do(fmt.Sprintf("%s %p %d", envID, doc, masking), func() (any, error) {
+			next, err := s.newEnvRedactor(ctx, envID, doc, latest, er)
+			if err != nil {
+				return nil, err
 			}
+			next.masking = masking
+			s.obs.mu.Lock()
+			s.obs.redact[envID] = next
+			s.obs.mu.Unlock()
+			return next, nil
+		})
+		if err == nil {
+			er = next.(*envRedactor)
 		}
 	}
 	if er == nil {
-		er = &envRedactor{r: s.newRedactor(nil)}
+		return s.newRedactor(nil)
 	}
-	out, _ := er.r.redact(text)
-	return out
+	return er.r
 }
 
 // newEnvRedactor knows the secrets of the environment's variables, and those its
@@ -256,8 +280,13 @@ func (s *Server) newEnvRedactor(ctx context.Context, envID string, doc *domain.D
 	}
 	open := vars.NewOpener(s.st.Sealer(), s.st, envID)
 	er := &envRedactor{doc: doc, runs: map[string][]string{}}
+	for id, d := range latest { // also one that crashed, but none of a service that is gone
+		if doc.Resources[id] != nil {
+			run.Items = append(run.Items, d)
+		}
+	}
 	var all []string
-	for _, d := range slices.AppendSeq(run.Items, maps.Values(latest)) { // latest: also one that crashed
+	for _, d := range run.Items {
 		values, known := er.runs[d.ID]
 		if known {
 			continue
@@ -287,8 +316,8 @@ func deploymentSecrets(ctx context.Context, open vars.Opener, d *domain.Deployme
 	}
 	if snap.Resource != nil {
 		for name, v := range snap.Resource.Variables {
-			if !vars.IsSealed(v) && reSecretName.MatchString(name) {
-				out = append(out, v.Value)
+			if value := cmp.Or(snap.Env[name], v.Value); !vars.IsSealed(v) && secretByName(name, value) { // Env: with its references filled in
+				out = append(out, value)
 			}
 		}
 	}
@@ -427,7 +456,7 @@ func (s *Server) logHistory(ctx context.Context, resourceID string, after, befor
 // ---- collector callbacks ----
 
 func (s *Server) collectedLine(lb map[string]string, l telemetry.Line) {
-	m := logMeta{level: l.Level, attrs: l.Attrs, app: true}
+	m := logMeta{level: l.Level, attrs: l.Attrs, env: lb[telemetry.LabelEnvironment], app: true}
 	if r := lb[telemetry.LabelReplica]; r != "" {
 		m.labels = map[string]string{telemetry.KeyReplica: r}
 	}

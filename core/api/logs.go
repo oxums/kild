@@ -49,6 +49,7 @@ type logMeta struct {
 	level  string            // "" = detect
 	attrs  map[string]string // structured fields
 	labels map[string]string // extra record labels (project, replica)
+	env    string            // where its workload runs ("" = where the resource is now): its secrets are masked
 	app    bool              // the workload's own output, not Kild's words about it (logs.markers.scope kild ignores its markers, and only it is read for errors)
 	trace  string            // the line's trace and span ids ("" = read from the text: traceOf)
 	span   string
@@ -61,7 +62,7 @@ type logBuffer struct {
 	now func() time.Time
 
 	// redact masks secrets before a line is kept, shown or stored (nil: none).
-	redact func(resourceID, text string) string
+	redact func(resourceID, envID, text string) string
 	// capture sees the raw lines before redact (nil: none): superuser setups
 	// keep the first line their regex matches, which redaction may mask (D77).
 	capture func(resourceID, deploymentID, stream string, texts []string)
@@ -100,7 +101,7 @@ func (b *logBuffer) appendAt(resourceID, deploymentID, stream string, at time.Ti
 	}
 	if b.redact != nil {
 		for i, t := range texts {
-			texts[i] = b.redact(resourceID, t)
+			texts[i] = b.redact(resourceID, m.env, t)
 		}
 	}
 	keep := setLogLines.Get(b.cfg, config.Instance)

@@ -261,7 +261,7 @@ func TestMaskingOfWhatRuns(t *testing.T) {
 	change(map[string]any{"op": "create", "input": map[string]any{"name": "Sessions", "kind": "kv", "config": map[string]any{"compat": map[string]any{"enabled": true}}}})
 	give := func(key, token string) {
 		change(map[string]any{"op": "update", "resourceId": res, "patch": map[string]any{
-			"sealedVariables": map[string]any{"STRIPE": key}, "variables": map[string]any{"APP_TOKEN": token, "CACHE": "${{ Sessions.REDIS_PASSWORD }}"}}})
+			"sealedVariables": map[string]any{"STRIPE": key}, "variables": map[string]any{"REGION": "eu", "APP_TOKEN": "${{ REGION }}-" + token, "CACHE": "${{ Sessions.REDIS_PASSWORD }}"}}})
 	}
 	give("first-key", "first-token")
 	apply(true)
@@ -280,15 +280,15 @@ func TestMaskingOfWhatRuns(t *testing.T) {
 			}
 		}
 	}
-	masked("deployed", "first-key", "first-token", password)
+	masked("deployed", "first-key", "eu-first-token", password)
 	give("second-key", "second-token")
 	apply(false)
-	masked("changed, and the old version still runs", "first-key", "first-token", "second-key", password)
+	masked("changed, and the old version still runs", "first-key", "eu-first-token", "second-key", password)
 	owner.ok("POST", "/v1/resources/"+res+"/redeploy", nil, nil)
 	running()
 	owner.ok("POST", "/v1/deployments/"+first+"/rollback", nil, nil)
 	running()
-	masked("rolled back", "first-key", "first-token", "second-key")
+	masked("rolled back", "first-key", "eu-first-token", "second-key")
 }
 
 // TestResolvedInNext: an older version that is deployed again is not the next one.

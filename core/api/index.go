@@ -223,18 +223,20 @@ func (x *resourceIndex) rebuild(ctx context.Context, start uint64) error {
 	return nil
 }
 
-// env returns the environment holding a resource, or store.ErrNotFound.
+// env returns the environment holding a resource, or store.ErrNotFound. While the
+// store can not be read, what is loaded holds: a resource never moves to another one.
 func (x *resourceIndex) env(ctx context.Context, resourceID string) (string, error) {
-	if err := x.refresh(ctx); err != nil {
-		return "", err
-	}
+	err := x.refresh(ctx)
 	x.mu.RLock()
 	envID, ok := x.envOf[resourceID]
 	x.mu.RUnlock()
-	if !ok {
-		return "", store.ErrNotFound
+	switch {
+	case ok:
+		return envID, nil
+	case err != nil:
+		return "", err
 	}
-	return envID, nil
+	return "", store.ErrNotFound
 }
 
 // count is how many resources the environments in envs hold.
@@ -312,9 +314,12 @@ func (x *resourceIndex) state(ctx context.Context, envID string) (*domain.Docume
 		}
 	}
 	x.mu.Lock()
+	defer x.mu.Unlock()
+	if first := x.envs[envID]; first != nil {
+		return first.doc, first.latest, nil // loaded at the same time: one document for all, which callers compare by its address
+	}
 	if rev := heads[envID]; rev != nil && x.inval[envID] <= start && x.clearSeq <= start {
 		x.envs[envID] = e // unchanged since the load began; a missing env is not cached
 	}
-	x.mu.Unlock()
 	return e.doc, e.latest, nil
 }

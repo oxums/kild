@@ -27,6 +27,7 @@ const BLOCKED: Record<string, string> = {
   share_off: "Sharing terminals is off here (terminal.share.enabled).",
   everyone_off: "Links for everyone are off here (terminal.share.everyone).",
   maker_lost_access: "Who made it can no longer open a shell there.",
+  token_ended: "The API token it was made with has ended.",
   service_gone: "The service was removed.",
 };
 export const blockedWhy = (code: string) => `It lets nobody in right now. ${BLOCKED[code] ?? code}`;

@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/terminal"
 	"github.com/lu2000luk/kild/core/termshare"
+	"github.com/lu2000luk/kild/core/tokens"
 )
 
 // Shared terminals (D402, docs/37-share-terminal.md): a guest gets a shell in
@@ -39,14 +40,17 @@ func init() {
 
 func (s *Server) initTermShare() {
 	s.termShares = termshare.New(termshare.Options{Store: s.st, Config: s.cfg, Logger: s.log, Terminals: s.access.terms,
-		Target: s.termTarget,
+		Target: s.termTarget, Maker: s.asNow,
 		Member: func(ctx context.Context, p *auth.Principal, workspaceID string) error {
-			if err := s.Auth.Revalidate(ctx, p); err != nil {
+			tokenID := ""
+			if p.Token != nil {
+				tokenID = p.Token.ID
+			} else if err := s.Auth.Revalidate(ctx, p); err != nil {
 				return s.shellErr(err)
 			}
-			u, err := s.st.GetUser(ctx, p.User.ID) // p is from when they joined; an admin may be none any more
+			p, err := s.asNow(ctx, p.User.ID, tokenID)
 			if err == nil {
-				_, err = s.Authz.Workspace(ctx, &auth.Principal{User: u, Session: p.Session, Token: p.Token}, authz.Read, workspaceID)
+				_, err = s.Authz.Workspace(ctx, p, authz.Read, workspaceID)
 			}
 			return s.shellErr(err)
 		},
@@ -55,6 +59,25 @@ func (s *Server) initTermShare() {
 		},
 		Happened: s.termShareHappened,
 	})
+}
+
+// asNow is a person as they are now, not as they were when they made a link or used one: an admin may be
+// none any more. tokenID is the API token they used ("": none); the CLI may have renewed it since.
+func (s *Server) asNow(ctx context.Context, userID, tokenID string) (*auth.Principal, error) {
+	u, err := s.st.GetUser(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if u.DisabledAt != nil {
+		return nil, auth.ErrDisabled
+	}
+	p := &auth.Principal{User: u}
+	if tokenID != "" {
+		if p.Token, err = s.p2.tokens.Current(ctx, userID, tokenID); errors.Is(err, store.ErrNotFound) {
+			return nil, termshare.ErrTokenEnded
+		}
+	}
+	return p, err
 }
 
 func (s *Server) startTermShare(ctx context.Context) { s.wg.Go(func() { s.termShares.Run(ctx) }) }
@@ -76,6 +99,10 @@ func (s *Server) termTarget(ctx context.Context, p *auth.Principal, envID, id st
 		}
 		return &terminal.Problem{Status: 404, Code: termshare.Gone, Title: "It no longer exists", Detail: "The service or sandbox was removed. Pick one that runs."}
 	}
+	var until time.Time
+	if p.Token != nil && p.Token.Source != tokens.SourceCLI { // the CLI renews its sign-in
+		until = p.Token.ExpiresAt
+	}
 	if isSandboxID(id) {
 		sb, e, pr, err := s.sandboxAccess(ctx, p, authz.Edit, id)
 		if err != nil {
@@ -86,7 +113,7 @@ func (s *Server) termTarget(ctx context.Context, p *auth.Principal, envID, id st
 				Detail: "It is somebody's own machine, with their sign-ins and keys in it. Make a sandbox from the same repository and share a terminal in that."}
 		}
 		chain := accessChain(e, pr)
-		return &termshare.Target{WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, EnvironmentID: e.ID, ResourceID: id, Name: sb.Name, Chain: chain,
+		return &termshare.Target{WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, EnvironmentID: e.ID, ResourceID: id, Name: sb.Name, Chain: chain, Until: until,
 			Workload: func(ctx context.Context, _ int) (*terminal.Workload, string, func(), error) {
 				wl, _, err := s.sbx().Workload(ctx, id)
 				if err != nil {
@@ -107,7 +134,7 @@ func (s *Server) termTarget(ctx context.Context, p *auth.Principal, envID, id st
 	default:
 		return nil, &terminal.Problem{Status: 400, Code: "invalid", Title: "No shell for a " + string(res.Kind), Detail: "Only services, databases and sandboxes have a terminal to share."}
 	}
-	return &termshare.Target{WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, EnvironmentID: e.ID, ResourceID: id, Name: res.Name, Chain: accessChain(e, pr),
+	return &termshare.Target{WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID, EnvironmentID: e.ID, ResourceID: id, Name: res.Name, Chain: accessChain(e, pr), Until: until,
 		Workload: func(ctx context.Context, replica int) (*terminal.Workload, string, func(), error) {
 			wl, err := s.access.workloads.Find(ctx, e.ID, res, id, replica)
 			return wl, "", func() {}, err
@@ -177,7 +204,7 @@ func termShareEnd(g *termshare.TerminalGuest) string {
 		"exited": "The shell exited.", "closed": g.Name + " left.", "idle": "Nothing was typed for terminal.idle_timeout.", "detached": g.Name + " was disconnected for longer than terminal.reconnect_grace.",
 		"time_up": "Its time was up.", "max_duration": "It reached terminal.max_duration.", "revoked": by + " withdrew the link.", "ended": by + " ended it.",
 		"shell_off": "terminal.enabled was switched off.", "share_off": "terminal.share.enabled was switched off.", "everyone_off": "terminal.share.everyone was switched off.",
-		"maker_lost_access": g.MakerName + ", who made the link, can no longer open a shell there.", "guest_lost_access": g.Name + " signed out or left the workspace.",
+		"maker_lost_access": g.MakerName + ", who made the link, can no longer open a shell there.", termshare.TokenEnded: "The API token the link was made with was revoked or expired.", "guest_lost_access": g.Name + " signed out or left the workspace.",
 		termshare.Gone: g.ResourceName + " was removed.", "redeployed": g.ResourceName + " was deployed again.", "stopped": "The container stopped or restarted.", "restarted": "Kild was restarted.",
 	}[g.Reason]; ok {
 		return why
@@ -233,7 +260,7 @@ func (s *Server) registerTermShare() {
 	huma.Register(s.api, huma.Operation{OperationID: "create-terminal-share", Method: http.MethodPost, Path: "/v1/resources/{id}/terminal-shares", Tags: tags, DefaultStatus: http.StatusCreated,
 		Summary: "Share a terminal",
 		Description: "Makes a link that gives a guest a shell in the service, in a browser or with `kild join`. A shell shows the service's variables and secrets to whoever is in it. " +
-			"The token is in this answer only. Guests cannot use plain SSH." + who},
+			"The token is in this answer only. Guests cannot use plain SSH. A link made with an API token ends when that is revoked or expires." + who},
 		func(ctx context.Context, in *createIn) (*struct{ Body TerminalShareCreated }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -243,9 +270,12 @@ func (s *Server) registerTermShare() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			b := in.Body
+			b, tokenID := in.Body, ""
+			if p.Token != nil {
+				tokenID = p.Token.ID
+			}
 			sh, token, err := s.termShares.Create(ctx, t, termshare.CreateInput{Audience: b.Audience, MaxUses: b.MaxUses, Lifetime: time.Duration(b.LifetimeSeconds) * time.Second,
-				SessionLength: time.Duration(b.SessionSeconds) * time.Second, Replica: b.Replica, Label: b.Label, Maker: p.User})
+				SessionLength: time.Duration(b.SessionSeconds) * time.Second, Replica: b.Replica, Label: b.Label, Maker: p.User, TokenID: tokenID})
 			if err != nil {
 				return nil, s.fail(err)
 			}

@@ -166,27 +166,38 @@ func (s *Service) Look(ctx context.Context, token string, v Visitor) (_ *Termina
 	if err != nil {
 		return nil, err
 	}
-	out.Service, out.Maker, out.SessionSeconds = sh.ResourceName, sh.CreatedByName, min(sh.SessionSeconds, s.LimitsOf(t.Chain).MaxSessionSeconds)
+	now := s.o.Now()
+	out.Service, out.Maker, out.SessionSeconds = sh.ResourceName, sh.CreatedByName, int(s.sessionEnd(sh, t, now).Sub(now).Seconds())
 	return out, nil
 }
 
-// open finds where a share leads, or says why it lets nobody in: its maker may
-// no longer open a shell there, the place is gone, or shells or sharing are off.
+// sessionEnd is when a session that starts now is over: by the limits of now, not of when the link was made.
+func (s *Service) sessionEnd(sh *TerminalShare, t *Target, now time.Time) time.Time {
+	ends := now.Add(time.Duration(min(sh.SessionSeconds, s.LimitsOf(t.Chain).MaxSessionSeconds)) * time.Second)
+	if !t.Until.IsZero() && t.Until.Before(ends) {
+		return t.Until
+	}
+	return ends
+}
+
+// open finds where a share leads, or says why it lets nobody in: its maker may no longer open a shell
+// there, the API token they used is over, the place is gone, or shells or sharing are off.
 func (s *Service) open(ctx context.Context, sh *TerminalShare) (*Target, error) {
-	maker, err := s.o.Store.GetUser(ctx, sh.CreatedBy)
-	if err != nil && !errors.Is(err, store.ErrNotFound) {
-		return nil, err
+	var t *Target
+	maker, err := s.o.Maker(ctx, sh.CreatedBy, sh.TokenID)
+	if err == nil {
+		t, err = s.o.Target(ctx, maker, sh.EnvironmentID, sh.ResourceID)
 	}
-	noMaker := problem(403, "terminal_link_blocked", "This link no longer works", "The person who made it can no longer open a terminal there. Ask somebody else of the team for a new link.")
-	if err != nil || maker.DisabledAt != nil {
-		return nil, noMaker
-	}
-	t, err := s.o.Target(ctx, &auth.Principal{User: maker}, sh.EnvironmentID, sh.ResourceID)
-	if p := (*terminal.Problem)(nil); errors.As(err, &p) && p.Code == Gone {
+	p := &terminal.Problem{}
+	errors.As(err, &p)
+	switch {
+	case p.Code == Gone:
 		return nil, problem(410, "terminal_link_blocked", sh.ResourceName+" no longer exists", "It was removed after this link was made. Ask "+sh.CreatedByName+" about it.")
-	} else if denied(err) {
-		return nil, noMaker
-	} else if err != nil {
+	case p.Code == TokenEnded:
+		return nil, problem(403, "terminal_link_blocked", "This link no longer works", "The access it was made with has ended. Ask "+sh.CreatedByName+" for a new one.")
+	case denied(err):
+		return nil, problem(403, "terminal_link_blocked", "This link no longer works", "The person who made it can no longer open a terminal there. Ask somebody else of the team for a new link.")
+	case err != nil:
 		return nil, err
 	}
 	if why := s.off(t.Chain, sh.Audience); why != "" {
@@ -288,7 +299,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (_ *Termina
 	defer s.unreserve(sh.EnvironmentID)
 	token, ghash := domain.NewSecret(tokenGuest)
 	now := s.o.Now().UTC()
-	ends := now.Add(time.Duration(min(sh.SessionSeconds, s.LimitsOf(t.Chain).MaxSessionSeconds)) * time.Second) // the limits of now, not of when it was made
+	ends := s.sessionEnd(sh, t, now)
 	g := &TerminalGuest{ID: recordID("tgs", ghash), ShareID: sh.ID, EnvironmentID: sh.EnvironmentID, ProjectID: sh.ProjectID, WorkspaceID: sh.WorkspaceID, ResourceID: sh.ResourceID, ResourceName: t.Name,
 		Replica: wl.Replica.Index, Audience: sh.Audience, Label: sh.Label, Name: "Guest", Address: v.Address, UserAgent: cut(v.UserAgent, 256), Client: v.Client,
 		StartedAt: now, EndsAt: ends, MakerID: sh.CreatedBy, MakerName: sh.CreatedByName, DeploymentID: wl.DeploymentID, Hash: ghash}
@@ -299,7 +310,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (_ *Termina
 		return nil, err
 	}
 
-	l := &live{g: g, ctx: context.WithoutCancel(ctx), wl: wl, guest: v.Principal, attempt: attempt, release: release}
+	l := &live{g: g, ctx: context.WithoutCancel(ctx), tokenID: sh.TokenID, wl: wl, guest: v.Principal, attempt: attempt, release: release}
 	ready := make(chan struct{}) // the shell may end before it is listed
 	ses, err := s.o.Terminals.Start(ctx, terminal.StartParams{Owner: owner(g.ID), OwnerName: g.Name, EnvID: g.EnvironmentID, ProjectID: g.ProjectID, ResourceID: g.ResourceID, ResName: t.Name,
 		Workload: wl, Chain: t.Chain, Cols: in.Cols, Rows: in.Rows, Source: v.Client, AuditCtx: l.ctx, Shell: shell, Until: ends,
@@ -601,6 +612,8 @@ func Describe(why, by string, g *TerminalGuest) (title, detail string) {
 		return "Shared terminals were switched off", "An admin turned them off for " + g.ResourceName + ", and the shell was stopped. Ask " + g.MakerName + " about it."
 	case "maker_lost_access":
 		return "This invitation is no longer valid", g.MakerName + ", who made it, can no longer open terminals there, so yours was stopped too. Ask somebody else of the team."
+	case TokenEnded:
+		return "This invitation is no longer valid", "The access it was made with has ended, so your shell was stopped. Ask " + g.MakerName + " for a new one."
 	case "guest_lost_access":
 		return "You no longer have access", "You signed out, or you are no longer in the workspace this terminal belongs to. The shell was stopped." + ask
 	case Gone:
@@ -678,10 +691,10 @@ func (s *Service) Check(ctx context.Context) {
 	for _, l := range s.running(func(*live) bool { return true }) {
 		why := s.off(l.g.chain(), l.g.Audience)
 		if why == "" {
-			key := l.g.MakerID + " " + l.g.ResourceID
+			key := l.g.MakerID + " " + l.tokenID + " " + l.g.ResourceID
 			w, ok := makers[key]
 			if !ok {
-				w = s.makerWhy(ctx, l.g.MakerID, l.g.EnvironmentID, l.g.ResourceID)
+				w = s.makerWhy(ctx, l.g.MakerID, l.tokenID, l.g.EnvironmentID, l.g.ResourceID)
 				makers[key] = w
 			}
 			why = w

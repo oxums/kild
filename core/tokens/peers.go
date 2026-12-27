@@ -120,28 +120,57 @@ func signIn(t *domain.Token) (since time.Time, where string) {
 	return since.UTC(), t.Device.Origin + " " + t.Device.Hostname
 }
 
-// endSiblings revokes what else grew from the sign-in old is from, and says how many that were. The
-// old token works a while longer after a renewal; without this, whoever stole it could renew it again
-// and again and hold many. If the owner's is among them, they are signed out there, which is how they notice.
-func endSiblings(ctx context.Context, tx store.Tx, all []*domain.Token, old *domain.Token, now time.Time) (int, error) {
-	n := 0
+// siblings are the other working tokens that grew from the sign-in old is from.
+func siblings(all []*domain.Token, old *domain.Token, now time.Time) []*domain.Token {
 	if old.Source == "" || old.Device == nil {
-		return 0, nil
+		return nil
 	}
+	var out []*domain.Token
 	since, where := signIn(old)
 	for _, t := range all {
 		if t.ID == old.ID || t.Source != old.Source || !Active(t, now) || t.Device == nil {
 			continue
 		}
-		if s, w := signIn(t); !s.Equal(since) || w != where {
-			continue
+		if s, w := signIn(t); s.Equal(since) && w == where {
+			out = append(out, t)
 		}
+	}
+	return out
+}
+
+// endSiblings revokes what else grew from the sign-in old is from, and says how many that were. The
+// old token works a while longer after a renewal; without this, whoever stole it could renew it again
+// and again and hold many. If the owner's is among them, they are signed out there, which is how they notice.
+func endSiblings(ctx context.Context, tx store.Tx, all []*domain.Token, old *domain.Token, now time.Time) (int, error) {
+	list := siblings(all, old, now)
+	for n, t := range list {
 		if err := tx.RevokeToken(ctx, t.ID); err != nil {
 			return n, err
 		}
-		n++
 	}
-	return n, nil
+	return len(list), nil
+}
+
+// Current is the token of this id while it works, or, of a sign-in with kild link, what the CLI renewed it
+// to; else store.ErrNotFound.
+// shortcut: a renewed token is forgotten tokens.prune.after its end, and what still names it then is over;
+// keep the sign-in instead of the id when something is to outlast that.
+func (s *Service) Current(ctx context.Context, userID, id string) (*domain.Token, error) {
+	all, err := s.st.ListTokens(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	i := slices.IndexFunc(all, func(t *domain.Token) bool { return t.ID == id })
+	if i >= 0 && Active(all[i], now) {
+		return all[i], nil
+	}
+	if i >= 0 && all[i].Source == SourceCLI {
+		if list := siblings(all, all[i], now); len(list) > 0 {
+			return list[0], nil
+		}
+	}
+	return nil, store.ErrNotFound
 }
 
 // Revoke ends one of a person's tokens. Of an access for another Kild, and of a sign-in with kild link, it

@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/lu2000luk/kild/core/api"
+	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
@@ -814,4 +815,110 @@ func TestKilledCommandIsNoStop(t *testing.T) {
 	if b := bye(t, conn); b.Reason != "stopped" {
 		t.Fatalf("a sandbox that was paused: %+v", b)
 	}
+}
+
+// laptop is a user's CLI signed in with kild link, and what renews its token as the CLI does, but with the old one over at once.
+func (s *shared) laptop(userID string) (c *client, renew func() (id string)) {
+	s.h.t.Helper()
+	tok, secret, err := s.h.api.Auth.CreateToken(store.WithActor(context.Background(), "system"), userID, auth.TokenInput{Type: domain.TokenPersonal, Name: "laptop",
+		ExpiresAt: time.Now().Add(48 * time.Hour), Source: "cli", Device: &domain.TokenDevice{Hostname: "laptop", Since: time.Now().Add(-time.Hour)}})
+	if err != nil {
+		s.h.t.Fatal(err)
+	}
+	c = s.h.bearer(secret)
+	return c, func() string {
+		s.h.t.Helper()
+		var next apiTok
+		c.ok("POST", "/v1/me/tokens/"+tok.ID+"/rotate", map[string]any{"graceSeconds": 0}, &next)
+		c.fails(401, "", "GET", "/v1/projects", nil)
+		return next.Token.ID
+	}
+}
+
+// TestRenewedSignInStaysIn: the CLI renews its sign-in by itself, also while its user is in somebody's terminal.
+func TestRenewedSignInStaysIn(t *testing.T) {
+	s := sharedHarness(t)
+	member, id := s.h.member(s.owner, s.p, "mia@example.com", "")
+	s.inWorkspace(id, true)
+	cli, renew := s.laptop(id)
+	made := s.share(s.owner, map[string]any{"audience": "workspace"})
+	conn := s.enter(s.join(cli, made.Token).SessionToken)
+	readUntil(t, conn, ":/app# ")
+	tok := renew()
+	time.Sleep(400 * time.Millisecond) // some checks
+	say(conn, "echo still-here\r")
+	readUntil(t, conn, "still-here\r\n")
+	member.ok("DELETE", "/v1/me/tokens/"+tok, nil, nil)
+	if b := bye(t, conn); b.Reason != "guest_lost_access" {
+		t.Fatalf("%+v", b)
+	}
+}
+
+// TestLinkEndsWithItsToken: a link is worth what the API token that made it is worth.
+func TestLinkEndsWithItsToken(t *testing.T) {
+	s := sharedHarness(t)
+	in := func(d time.Duration) time.Time { return time.Now().Add(d).UTC().Truncate(time.Second) }
+	token := func(body map[string]any) apiTok {
+		var tok apiTok
+		s.owner.ok("POST", "/v1/me/tokens", body, &tok)
+		return tok
+	}
+	open := map[string]any{"audience": "everyone", "maxUses": 9}
+	gone := func(made shareMade, conn *websocket.Conn) {
+		t.Helper()
+		if b := bye(t, conn); b.Reason != "token_ended" || b.Title != "This invitation is no longer valid" {
+			t.Fatalf("%+v", b)
+		}
+		s.h.client().fails(403, "terminal_link_blocked", "POST", "/v1/terminal-guest/look", map[string]any{"token": made.Token})
+		s.h.client().fails(403, "terminal_link_blocked", "POST", "/v1/terminal-guest/join", map[string]any{"token": made.Token})
+		if l := s.list(""); len(l.Shares) != 1 || l.Shares[0].Blocked != "token_ended" {
+			t.Fatalf("%+v", l)
+		}
+		s.owner.ok("DELETE", "/v1/terminal-shares/"+made.Share.ID+"?confirm=true", nil, nil)
+	}
+
+	// Revoked, with somebody in it. A project token is enough to share, and its rights are the link's.
+	tok := token(map[string]any{"type": "prj", "name": "ci", "projectId": s.p.Project.ID, "scopes": []string{"edit"}, "expiresAt": in(48 * time.Hour)})
+	made := s.share(s.h.bearer(tok.Secret), open)
+	conn := s.enter(s.join(s.h.client(), made.Token).SessionToken)
+	readUntil(t, conn, ":/app# ")
+	s.owner.ok("DELETE", "/v1/me/tokens/"+tok.Token.ID, nil, nil)
+	gone(made, conn)
+
+	// A token that ends soon: neither the link nor a session promises more than it has.
+	tok = token(map[string]any{"type": "pat", "name": "short", "expiresAt": in(10 * time.Minute)})
+	var short struct {
+		Token string
+		Share struct {
+			ID        string
+			ExpiresAt time.Time
+		}
+	}
+	s.h.bearer(tok.Secret).ok("POST", "/v1/resources/"+s.res+"/terminal-shares", map[string]any{"audience": "everyone", "lifetimeSeconds": 3600, "sessionSeconds": 3600}, &short)
+	if short.Share.ExpiresAt.After(tok.Token.ExpiresAt) {
+		t.Fatalf("the link says %s, its token ends %s", short.Share.ExpiresAt, tok.Token.ExpiresAt)
+	}
+	if j := s.join(s.h.client(), short.Token); j.EndsAt.After(tok.Token.ExpiresAt) {
+		t.Fatalf("the session says %s, its token ends %s", j.EndsAt, tok.Token.ExpiresAt)
+	}
+	s.owner.ok("DELETE", "/v1/terminal-shares/"+short.Share.ID+"?confirm=true", nil, nil)
+
+	// The CLI renews its sign-in by itself: the link goes on with what it was renewed to, until that ends.
+	var me struct{ User struct{ ID string } }
+	s.owner.ok("GET", "/v1/session", nil, &me)
+	cli, renew := s.laptop(me.User.ID)
+	made = s.share(cli, open)
+	conn = s.enter(s.join(s.h.client(), made.Token).SessionToken)
+	readUntil(t, conn, ":/app# ")
+	id := renew()
+	time.Sleep(400 * time.Millisecond) // some checks
+	say(conn, "echo still-here\r")
+	readUntil(t, conn, "still-here\r\n")
+	s.join(s.h.client(), made.Token)
+	s.owner.ok("DELETE", "/v1/me/tokens/"+id, nil, nil)
+	gone(made, conn)
+
+	// A link from the dashboard needs no token.
+	made = s.share(s.owner, open)
+	s.join(s.h.client(), made.Token)
 }

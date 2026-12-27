@@ -61,7 +61,7 @@ type cliTermShares struct {
 // blockedWhy says why a link would let nobody in right now.
 var blockedWhy = map[string]string{
 	"shell_off": "terminal.enabled is off here", "share_off": "terminal.share.enabled is off here", "everyone_off": "links for everyone are off here (terminal.share.everyone)",
-	"maker_lost_access": "who made it can no longer open a shell there", "service_gone": "the service was removed",
+	"maker_lost_access": "who made it can no longer open a shell there", "token_ended": "the API token it was made with has ended", "service_gone": "the service was removed",
 }
 
 // termSpan reads a duration flag; "" is 0, the server's default.

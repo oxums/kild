@@ -65,6 +65,7 @@ type TerminalShare struct {
 	Label          string     `json:"label,omitempty" doc:"Who it is for. Guests never see it."`
 	CreatedBy      string     `json:"createdBy"`
 	CreatedByName  string     `json:"createdByName"`
+	TokenID        string     `json:"tokenId,omitempty" doc:"The API token it was made with: it ends with that."`
 	CreatedAt      time.Time  `json:"createdAt"`
 	RevokedAt      *time.Time `json:"revokedAt,omitempty"`
 	RevokedBy      string     `json:"revokedBy,omitempty" doc:"Name of who revoked it."`
@@ -104,7 +105,7 @@ type TerminalGuest struct {
 	StartedAt     time.Time  `json:"startedAt"`
 	EndsAt        time.Time  `json:"endsAt"`
 	EndedAt       *time.Time `json:"endedAt,omitempty"`
-	Reason        string     `json:"reason,omitempty" doc:"Why it ended: exited, closed, idle, detached, max_duration, time_up, revoked, ended, claimed, shell_off, share_off, everyone_off, maker_lost_access, guest_lost_access, service_gone, redeployed, stopped, restarted."`
+	Reason        string     `json:"reason,omitempty" doc:"Why it ended: exited, closed, idle, detached, max_duration, time_up, revoked, ended, claimed, shell_off, share_off, everyone_off, maker_lost_access, token_ended, guest_lost_access, service_gone, redeployed, stopped, restarted."`
 	EndedBy       string     `json:"endedBy,omitempty" doc:"Name of who ended or claimed it."`
 	MakerID       string     `json:"makerId,omitempty"`
 	MakerName     string     `json:"makerName,omitempty"`
@@ -132,6 +133,7 @@ type TerminalShareView struct {
 type Target struct {
 	WorkspaceID, ProjectID, EnvironmentID, ResourceID, Name string
 	Chain                                                   config.Chain
+	Until                                                   time.Time // the asker's API token ends then, and what it made; zero: no such end
 	// Workload finds the replica (-1: the first running one), the shell to run ("": the image's)
 	// and what to call when the session is over.
 	Workload func(ctx context.Context, replica int) (*terminal.Workload, string, func(), error)
@@ -146,6 +148,8 @@ type Options struct {
 	// Target checks that p may open a shell in the resource and resolves it.
 	// A resource that is gone from an environment p may use is a problem with the code service_gone.
 	Target func(ctx context.Context, p *auth.Principal, envID, resourceID string) (*Target, error)
+	// Maker is a link's maker as they are now, with the API token it was made with ("": none). ErrTokenEnded when that is over.
+	Maker func(ctx context.Context, userID, tokenID string) (*auth.Principal, error)
 	// Member checks that p is (still) signed in and in the workspace.
 	Member func(ctx context.Context, p *auth.Principal, workspaceID string) error
 	// Changed is called after every change of an environment's shares or sessions; id is what changed.
@@ -155,8 +159,14 @@ type Options struct {
 	Now      func() time.Time
 }
 
-// Gone is the reason and the problem code of a service that was removed.
-const Gone = "service_gone"
+// Reasons that are problem codes too.
+const (
+	Gone       = "service_gone" // the service was removed
+	TokenEnded = "token_ended"
+)
+
+// ErrTokenEnded: the API token somebody used was revoked or is past its end.
+var ErrTokenEnded = problem(403, TokenEnded, "The API token has ended", "It was revoked, or it expired.")
 
 // What Happened reports.
 const (
@@ -172,6 +182,7 @@ type live struct {
 	g       *TerminalGuest
 	ctx     context.Context // who joined, for the audit log
 	ses     *terminal.Session
+	tokenID string // its link's
 	wl      *terminal.Workload
 	guest   *auth.Principal // workspace shares: checked again and again
 	attempt string
@@ -356,6 +367,7 @@ type CreateInput struct {
 	Replica                 *int
 	Label                   string
 	Maker                   *domain.User
+	TokenID                 string // the API token the maker used
 }
 
 // Create makes a share in t; the token is returned this once.
@@ -396,10 +408,14 @@ func (s *Service) Create(ctx context.Context, t *Target, in CreateInput) (*Termi
 		return nil, "", problem(422, "invalid", "Label too long", "Keep the label under 200 characters.")
 	}
 	now := s.o.Now().UTC()
+	ends := now.Add(in.Lifetime)
+	if !t.Until.IsZero() && t.Until.Before(ends) {
+		ends = t.Until
+	}
 	token, hash := domain.NewSecret(tokenShare)
 	sh := &TerminalShare{ID: recordID("tsh", hash), WorkspaceID: t.WorkspaceID, ProjectID: t.ProjectID, EnvironmentID: t.EnvironmentID, ResourceID: t.ResourceID,
-		ResourceName: t.Name, Audience: in.Audience, MaxUses: in.MaxUses, SessionSeconds: int(in.SessionLength / time.Second), ExpiresAt: now.Add(in.Lifetime).Truncate(time.Second),
-		Replica: in.Replica, Label: in.Label, CreatedBy: in.Maker.ID, CreatedByName: nameOf(in.Maker), CreatedAt: now, Hash: hash}
+		ResourceName: t.Name, Audience: in.Audience, MaxUses: in.MaxUses, SessionSeconds: int(in.SessionLength / time.Second), ExpiresAt: ends.Truncate(time.Second),
+		Replica: in.Replica, Label: in.Label, CreatedBy: in.Maker.ID, CreatedByName: nameOf(in.Maker), TokenID: in.TokenID, CreatedAt: now, Hash: hash}
 	err := s.o.Store.Tx(ctx, func(tx store.Tx) error {
 		n := 0
 		if err := each(ctx, tx, inEnv(KindShare, t.EnvironmentID), func(x *TerminalShare) {
@@ -470,10 +486,10 @@ func (s *Service) List(ctx context.Context, envID, resourceID string, chain conf
 		}
 		why := s.off(chain, x.Audience)
 		if why == "" {
-			key := x.CreatedBy + " " + x.ResourceID
+			key := x.CreatedBy + " " + x.TokenID + " " + x.ResourceID
 			w, ok := makers[key]
 			if !ok {
-				w = s.makerWhy(ctx, x.CreatedBy, envID, x.ResourceID)
+				w = s.makerWhy(ctx, x.CreatedBy, x.TokenID, envID, x.ResourceID)
 				makers[key] = w
 			}
 			why = w
@@ -513,16 +529,13 @@ func (s *Service) view(g *TerminalGuest) TerminalGuestView {
 
 // makerWhy is "" while the maker may still open a shell there, else a reason code.
 // An error that says nothing about their rights (a database that is away) is no reason.
-func (s *Service) makerWhy(ctx context.Context, userID, envID, resourceID string) string {
-	u, err := s.o.Store.GetUser(ctx, userID)
+func (s *Service) makerWhy(ctx context.Context, userID, tokenID, envID, resourceID string) string {
+	maker, err := s.o.Maker(ctx, userID, tokenID)
 	if err == nil {
-		if u.DisabledAt != nil {
-			return "maker_lost_access"
-		}
-		_, err = s.o.Target(ctx, &auth.Principal{User: u}, envID, resourceID)
+		_, err = s.o.Target(ctx, maker, envID, resourceID)
 	}
-	if p := (*terminal.Problem)(nil); errors.As(err, &p) && p.Code == Gone {
-		return Gone
+	if p := (*terminal.Problem)(nil); errors.As(err, &p) && (p.Code == Gone || p.Code == TokenEnded) {
+		return p.Code
 	}
 	if denied(err) {
 		return "maker_lost_access"

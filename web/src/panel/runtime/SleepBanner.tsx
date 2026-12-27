@@ -85,12 +85,16 @@ function Strip({ show, look, lead, text, part = 0, children }: { show: boolean; 
 
 /** It runs, but nothing listens on its port (D400): what is wrong and how to fix it. It folds away by itself once the app answers. */
 export function SilentBanner({ resource }: { resource: Resource }) {
-  const why = resource.status?.restarting ? undefined : silentReason(resource.status?.state, resource.status?.message);
+  // Not `resource.status!` in the button: the React Compiler then reads the status unguarded, and one that was never deployed has none.
+  const status = resource.status;
+  const why = status?.restarting ? undefined : silentReason(status?.state, status?.message);
   return (
     <Strip show={!!why} look="silent" lead="Not answering" text={`: ${(why ?? "").replace(/^./, (c) => c.toLowerCase())}`}>
-      <Button size="xs" variant="ghost" icon={ScrollText} aria-label="Open its logs" onClick={() => openDeployment(resource.id, resource.status!.deploymentId, "runtime")}>
-        Logs
-      </Button>
+      {status && (
+        <Button size="xs" variant="ghost" icon={ScrollText} aria-label="Open its logs" onClick={() => openDeployment(resource.id, status.deploymentId, "runtime")}>
+          Logs
+        </Button>
+      )}
     </Strip>
   );
 }

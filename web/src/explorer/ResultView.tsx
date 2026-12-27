@@ -216,6 +216,8 @@ export function changeSince(now: ResultSeries, past: ResultSeries, incompleteFro
   return p && before ? (p[1] - before) / Math.abs(before) : undefined;
 }
 
+const NUMBERS_MAX = 12;
+
 /** The latest value of each series, large. `named`: its name is above it already. */
 function Numbers({ r, names, named }: { r: QueryResult; names: Record<string, string>; named: boolean }) {
   const spring = useSpring("bouncy");
@@ -223,10 +225,11 @@ function Numbers({ r, names, named }: { r: QueryResult; names: Record<string, st
   return (
     <div className="flex h-full flex-wrap [align-content:safe_center] items-center gap-x-8 gap-y-4 overflow-y-auto px-2">
       <AnimatePresence initial={false}>
-        {now.slice(0, 12).map((s) => {
-          const last = s.points.at(-1)?.[1];
+        {now.slice(0, NUMBERS_MAX).map((s) => {
           const key = seriesId(s, true);
           const changes = r.series.filter((x) => x.compareMs && seriesId(x, true) === key).map((x) => ({ ms: x.compareMs!, by: changeSince(s, x, r.incompleteFromMs) }));
+          // beside a change it is the value the change is about, not the one of the step that is still filling up
+          const last = ((changes.length > 0 && s.points.findLast(([t]) => t < (r.incompleteFromMs ?? Infinity))) || s.points.at(-1))?.[1];
           return (
             <motion.div key={key} layout="position" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="flex flex-col gap-1">
               {!(named && now.length === 1 && !Object.keys(s.labels).length) && <span className="text-2xs text-fg-subtle">{seriesLabel(s, now, names)}</span>}
@@ -241,6 +244,7 @@ function Numbers({ r, names, named }: { r: QueryResult; names: Record<string, st
           );
         })}
       </AnimatePresence>
+      {now.length > NUMBERS_MAX && <span className="text-2xs text-fg-subtle">and {now.length - NUMBERS_MAX} more: the table shows them all</span>}
       {!r.series.length && <span className="text-2xs text-fg-subtle">No data in this range</span>}
     </div>
   );

@@ -26,6 +26,12 @@ it("copies through a field that is gone afterwards, and gives the focus back", a
   expect(document.activeElement).toBe(button);
 });
 
+it("is there for everything that asks navigator.clipboard", async () => {
+  document.execCommand = () => true; // jsdom, like a page over plain http, has no clipboard of its own
+  await expect(navigator.clipboard.writeText("x")).resolves.toBeUndefined();
+  expect(navigator.clipboard.readText).toBeUndefined();
+});
+
 it("says so when the browser refuses", async () => {
   vi.stubGlobal("navigator", {});
   document.execCommand = () => false;

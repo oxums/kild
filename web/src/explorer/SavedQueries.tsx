@@ -13,6 +13,7 @@ import { useRef, useState, type ComponentProps } from "react";
 import { ApiError } from "@/api/api";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
+import { copy } from "@/panel/ops";
 import { errText } from "@/traces/http";
 import { useOpenKey } from "@/traces/parts";
 import { Button } from "@/ui/button";
@@ -52,7 +53,6 @@ export function savedLink(q: SavedQueryView): string {
   return u.toString();
 }
 
-const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => toast({ tone: "success", title: `Copied ${what}` }));
 
 export function savedMenu(qc: ReturnType<typeof useQueryClient>, q: SavedQueryView, a: SavedActions): MenuEntry[] {
   const ro = q.canEdit ? false : "Only its owner (or a project editor, when shared) can change it";

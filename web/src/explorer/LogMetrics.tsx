@@ -11,6 +11,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { ApiError } from "@/api/api";
 import { useSpring } from "@/lib/motion";
+import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { useOpenKey } from "@/traces/parts";
@@ -241,7 +242,7 @@ function ListBody({ open, onClose, projectId, onChart }: { open: boolean; onClos
   };
   const menu = (m: LogMetricView) => [
     { kind: "item" as const, label: "Chart it", icon: LineChart, onSelect: () => (onChart(chartQuery(m.stored)), onClose()) },
-    { kind: "item" as const, label: "Copy name", icon: Copy, onSelect: () => void navigator.clipboard.writeText(m.stored).then(() => toast({ tone: "success", title: "Copied the name" })) },
+    { kind: "item" as const, label: "Copy name", icon: Copy, onSelect: () => void copy(m.stored, "the name") },
     { kind: "separator" as const },
     { kind: "item" as const, label: "Delete…", icon: Trash2, danger: true, onSelect: () => void remove(m) },
   ];

@@ -18,6 +18,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { MonitorEditor } from "@/monitors/Editor";
 import { blank } from "@/monitors/logic";
 import type { Resource } from "@/api/types";
+import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
@@ -224,7 +225,6 @@ export function Explorer({
     monitor: (q) => (setTarget(q), setScope(undefined), setAlerting(true)),
   };
   const forRan = (f: () => void) => () => (setTarget(undefined), setScope(undefined), f());
-  const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => toast({ tone: "success", title: `Copied ${what}` }));
   const link = () => {
     const u = new URL(location.href);
     u.searchParams.set("q", ran);

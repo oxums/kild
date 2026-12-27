@@ -24,6 +24,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
+import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
@@ -376,11 +377,12 @@ export function QueryBar({
     },
     ...(noteOn ? [{ kind: "item" as const, label: "Undo the AI change", icon: Undo2, shortcut: ["mod", "z"], onSelect: undoWritten }] : []),
     { kind: "separator" },
-    { kind: "item", label: "Copy query", icon: Copy, disabled: value ? false : "The bar is empty", onSelect: () => void navigator.clipboard.writeText(value).then(() => toast({ tone: "success", title: "Copied the query" })) },
+    { kind: "item", label: "Copy query", icon: Copy, disabled: value ? false : "The bar is empty", onSelect: () => void copy(value, "the query") },
     {
       kind: "item",
       label: "Paste",
       icon: ClipboardPaste,
+      disabled: "readText" in navigator.clipboard ? false : "On a page without https the browser does not let Kild read the clipboard: press Ctrl+V or ⌘V in the bar",
       onSelect: () =>
         void navigator.clipboard.readText().then(
           (t) => {

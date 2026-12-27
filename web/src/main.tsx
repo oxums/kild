@@ -1,4 +1,5 @@
 import "./lib/random-uuid"; // first: plain-HTTP dashboards have no crypto.randomUUID
+import "./lib/clipboard"; // and no navigator.clipboard
 import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";

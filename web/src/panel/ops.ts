@@ -163,7 +163,7 @@ export async function copy(text: string, what: string) {
     await writeClipboard(text);
     toast({ title: `Copied ${what}`, tone: "success", duration: 1600 });
   } catch {
-    toast({ title: `Couldn't copy ${what}`, description: "The browser blocked clipboard access.", tone: "danger" });
+    toast({ title: `Couldn't copy ${what}`, description: "The browser blocked clipboard access. Allow it for this site, or select the text and press Ctrl+C.", tone: "danger" });
   }
 }
 

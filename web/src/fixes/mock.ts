@@ -107,10 +107,10 @@ function suggestionsFor(d: Deployment): Pick<FixSuggestions, "suggestions" | "no
 }
 
 /** Holds a change against the draft as it is now, like core/api fixDoc.refresh. */
-function refresh(v: FixSuggestionView, d: Deployment): FixSuggestionView {
+function refresh(was: FixSuggestionView, d: Deployment): FixSuggestionView {
+  const v = { ...was, approve: "startCommand" in (was.change?.config ?? {}) || undefined };
   const st = mockServer()!.state;
   if (!v.change) return v;
-  v = { ...v, approve: "startCommand" in (v.change.config ?? {}) || undefined };
   const r = st.resources[d.environmentId]?.find((x) => x.id === d.resourceId);
   const staged = (st.changesets[d.environmentId]?.changes ?? []).filter((c) => c.resourceId === d.resourceId);
   if (!r || staged.some((c) => c.op === "delete")) return { ...v, state: "outdated", problem: "The service was deleted, or its deletion is staged." };

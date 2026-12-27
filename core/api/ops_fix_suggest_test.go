@@ -253,7 +253,7 @@ func TestSuggestFixesStartCommand(t *testing.T) {
 	if got = ask(`"server --token=abcdef0123456789abcdef"`); len(got.Suggestions) != 1 || got.Suggestions[0].Approve {
 		t.Errorf("a secret is written out: %+v", got)
 	}
-	c.owner.ok("POST", "/v1/environments/"+c.p.Environment.ID+"/changeset/changes", map[string]any{"op": "update", "resourceId": c.resource, "patch": map[string]any{"config": map[string]any{"startCommand": "redis-cli -a hunter2 ping"}}}, nil)
+	c.owner.ok("POST", "/v1/environments/"+c.p.Environment.ID+"/changeset/changes", map[string]any{"op": "update", "resourceId": c.res, "patch": map[string]any{"config": map[string]any{"startCommand": "redis-cli -a hunter2 ping"}}}, nil)
 	if got = ask(`"nginx"`); len(got.Suggestions) != 1 || got.Suggestions[0].Approve {
 		t.Errorf("a command whose password was masked is replaced: %+v", got)
 	}

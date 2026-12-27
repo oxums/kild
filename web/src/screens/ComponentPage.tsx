@@ -1,6 +1,7 @@
 // One component instance: its live lifecycle (docs/04-component-system.md
-// "Lifecycle") as a track Starting → Handshake → Healthy → Serving with the
-// Backing off → Degraded branch, the transitions timeline, capabilities, the
+// "Lifecycle") as one track Starting → Handshake → Healthy → Serving (a failure
+// is a cross on the step it happened in, with the next try and Restart now
+// under it), the transitions timeline, capabilities, the
 // enable switch, and Configure (schema form + Test connection). A component the
 // kild agent runs (agent:<name>, D76) shows its state and config; lifecycle
 // actions are the agent's, and a config the agent can't report is read-only
@@ -8,12 +9,14 @@
 import type { StateTone } from "@/ui/status";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { ArrowLeft, Boxes, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Smile, Star, Trash2, Undo2, Wrench, Zap } from "lucide-react";
-import { AnimatePresence, LayoutGroup, motion } from "motion/react";
+import { ArrowLeft, Boxes, Check, Ellipsis, Power, PowerOff, RotateCcw, Settings2, Smile, Star, Trash2, Undo2, Wrench, X, Zap } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { countdown } from "@/access/logic";
 import { api, ApiError } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { ComponentInstance, ComponentState, ComponentTransition, Icon, JsonSchema } from "@/api/types";
+import { useNow } from "@/backups/parts";
 import { SchemaForm } from "@/forms/SchemaForm";
 import { secretIsSet, validateAll, widgetFor, formatBytes, formatDuration } from "@/forms/validate";
 import { cn } from "@/lib/cn";
@@ -29,9 +32,11 @@ import { confirm } from "@/ui/confirm";
 import { Sheet } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
+import { SpinnerAtom } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { Tip, Truncated } from "@/ui/tooltip";
+import { AutoHeight } from "./authorize-parts";
 import { AgentPill, componentLabel, componentTone, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, setComponentEnabled, setComponentIcon } from "./component-state";
 import { InstanceLogoPicker } from "@/components/InstanceLogo";
 import { ComponentAccess } from "@/team/ComponentAccess";
@@ -85,7 +90,7 @@ export function ComponentPage({ id }: { id: string }) {
       ) : (
         <>
           <Header c={data.instance} onConfigure={() => onConfiguring(true)} />
-          <Lifecycle state={data.instance.state} enabled={data.instance.enabled} message={data.instance.stateMessage} />
+          <Lifecycle c={data.instance} transitions={data.transitions} />
           {data.instance.fix && (
             <section className="flex gap-3 rounded-xl bg-warning/10 px-4 py-3 shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-warning)_25%,transparent)]">
               <Wrench size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
@@ -97,7 +102,7 @@ export function ComponentPage({ id }: { id: string }) {
           )}
           {!data.instance.fix && BRANCH.includes(data.instance.state) && <FixHint message={data.instance.lastError || data.instance.stateMessage} />}
           {data.instance.requirements && !!data.instance.requirements.missing && BRANCH.includes(data.instance.state) && <RequirementsPanel report={data.instance.requirements} />}
-          <div className="grid grid-cols-[1fr_280px] gap-6">
+          <div className="grid grid-cols-[minmax(0,1fr)_280px] gap-6">
             <Timeline transitions={data.transitions} agent={data.instance.agent} />
             <aside className="flex flex-col gap-5">
               <Capabilities caps={data.instance.capabilities} />
@@ -220,29 +225,30 @@ function Header({ c, onConfigure }: { c: ComponentInstance; onConfigure(): void 
 const MAIN: ComponentState[] = ["starting", "handshake", "healthy", "serving"];
 const BRANCH: ComponentState[] = ["backoff", "degraded"];
 
-/** Where a state sits on the drawing. */
-function place(s: ComponentState): { row: "main" | "branch" | "none"; i: number } {
+/** The step of MAIN a state belongs to; -1: not started, or failed (see failedIn). */
+function stepOf(s: ComponentState): number {
   switch (s) {
     case "starting":
-      return { row: "main", i: 0 };
+      return 0;
     case "handshake":
     case "negotiating":
     case "configuring":
-      return { row: "main", i: 1 };
+      return 1;
     case "healthy":
-      return { row: "main", i: 2 };
+      return 2;
     case "serving":
     case "reconfiguring":
     case "draining":
-      return { row: "main", i: 3 };
-    case "backoff":
-      return { row: "branch", i: 0 };
-    case "degraded":
-      return { row: "branch", i: 1 };
+      return 3;
     default:
-      return { row: "none", i: -1 };
+      return -1;
   }
 }
+
+const newestFirst = (ts: ComponentTransition[]) => ts.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
+
+/** The state it was in when it failed. */
+const failedIn = (ts: ComponentTransition[]): ComponentState => newestFirst(ts).find((t) => BRANCH.includes(t.to) && stepOf(t.from) >= 0)?.from ?? "starting";
 
 const toneColor: Record<StateTone, string> = {
   live: "var(--color-live)",
@@ -255,94 +261,110 @@ const toneColor: Record<StateTone, string> = {
   old: "var(--color-old)",
 };
 
-function Lifecycle({ state, enabled, message }: { state: ComponentState; enabled: boolean; message?: string }) {
-  const at = place(state);
-  const tone = componentTone(state);
+/** A state as a mark: a check, the reconnecting atom while it is under way, a cross, or a dot. over: it is history, so its atom stands still. */
+function Mark({ tone, size, over }: { tone: StateTone; size: number; over?: boolean }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
-  const color = toneColor[tone];
-
-  const node = (s: ComponentState, row: "main" | "branch", i: number) => {
-    const current = at.row === row && at.i === i;
-    const past = row === "main" && at.row === "main" && i < at.i;
-    const label = current ? componentLabel[state] : componentLabel[s];
-    return (
-      <div key={s} className="relative flex flex-col items-center gap-2">
-        <div className="relative grid size-9 place-items-center">
-          {current && (
-            <motion.span
-              layoutId="lc-current"
-              transition={spring}
-              className="absolute inset-0 rounded-full"
-              style={{ background: `color-mix(in oklab, ${color} 22%, transparent)`, boxShadow: `0 0 0 1.5px ${color}, 0 0 24px -4px ${color}` }}
-            />
-          )}
-          {current && !reduce && tone === "building" && (
-            <span className="absolute inset-0 animate-ping rounded-full opacity-30" style={{ boxShadow: `0 0 0 2px ${color}` }} />
-          )}
-          <span
-            className="relative size-2.5 rounded-full transition-colors duration-300"
-            style={{ background: current ? color : past ? "var(--color-live)" : "var(--color-surface-3)" }}
-          />
-        </div>
-        <span className={cn("text-xs transition-colors duration-300", current ? "font-medium text-fg" : past ? "text-fg-muted" : "text-fg-subtle")}>{label}</span>
-      </div>
-    );
-  };
-
-  const filled = at.row === "main" ? at.i : at.row === "branch" ? 0 : -1;
   return (
-    <section className="rounded-xl bg-surface px-8 pt-6 pb-5 shadow-[0_0_0_1px_var(--color-line)]">
-      <LayoutGroup>
-        <div className="relative grid grid-cols-4">
-          {/* connectors between main nodes, filling up to the current one */}
-          {[0, 1, 2].map((i) => (
-            <span key={i} aria-hidden className="absolute top-[18px] h-0.5 overflow-hidden rounded-full bg-surface-3" style={{ left: `${12.5 + i * 25 + 4}%`, width: "17%" }}>
-              <motion.span
-                className="block h-full origin-left rounded-full bg-live"
-                initial={false}
-                animate={{ scaleX: i < filled ? 1 : 0 }}
-                transition={spring}
-              />
-            </span>
-          ))}
-          {MAIN.map((s, i) => node(s, "main", i))}
-        </div>
-        <div className="relative mt-4 grid grid-cols-4">
-          <span aria-hidden className="col-start-1 flex items-center justify-end pr-3 text-2xs text-fg-subtle">
-            <RotateCcw size={11} className="mr-1" /> restarts
-          </span>
-          <span aria-hidden className="absolute top-[18px] h-px border-t border-dashed border-crashed/50" style={{ left: "41.5%", width: "17%" }} />
-          <div className="col-start-2">{node(BRANCH[0]!, "branch", 0)}</div>
-          <div className="col-start-3">{node(BRANCH[1]!, "branch", 1)}</div>
-        </div>
-      </LayoutGroup>
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.p
-          key={`${state}${message ?? ""}`}
-          initial={{ opacity: 0, y: 4 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0 }}
+    <span aria-hidden className="relative grid place-items-center" style={{ width: size, height: size, color: toneColor[tone] }}>
+      <AnimatePresence initial={false} mode="popLayout">
+        <motion.span
+          key={tone}
+          className="grid place-items-center"
+          initial={{ scale: 0.4, opacity: 0, rotate: reduce ? 0 : -30 }}
+          animate={{ scale: 1, opacity: 1, rotate: 0 }}
+          exit={{ scale: 0.4, opacity: 0 }}
           transition={spring}
-          className="mt-4 min-h-5 text-center text-xs text-fg-muted"
         >
-          {message ? <SettingText text={message} /> : at.row === "none" ? (enabled ? `${componentLabel[state]}: not running` : "Disabled: kept stopped until you enable it") : ""}
-        </motion.p>
+          {tone === "live" ? (
+            <Check size={size} strokeWidth={3} />
+          ) : tone === "building" ? (
+            <SpinnerAtom size={size} className={cn(over && "[&_*]:![animation-play-state:paused]")} />
+          ) : tone === "crashed" ? (
+            <X size={size} strokeWidth={3} />
+          ) : (
+            <span className="rounded-full bg-current" style={{ width: size / 2, height: size / 2 }} />
+          )}
+        </motion.span>
       </AnimatePresence>
+    </span>
+  );
+}
+
+function Lifecycle({ c, transitions }: { c: ComponentInstance; transitions: ComponentTransition[] }) {
+  const { state, enabled, stateMessage: message } = c;
+  const failed = BRANCH.includes(state);
+  const shown = failed ? failedIn(transitions) : state;
+  const at = stepOf(shown);
+  const color = toneColor[componentTone(state)];
+  const spring = useSpring("bouncy");
+  const note = message || (at < 0 ? (enabled ? `${componentLabel[state]}: not running` : "Disabled: kept stopped until you enable it") : "");
+  return (
+    <section className="rounded-xl bg-surface px-8 py-6 shadow-[0_0_0_1px_var(--color-line)]">
+      <div className="relative grid grid-cols-4">
+        {/* the line between two steps fills up to the current one */}
+        {[0, 1, 2].map((i) => (
+          <span key={i} aria-hidden className="absolute top-[17px] h-0.5 overflow-hidden rounded-full bg-surface-3" style={{ left: `${12.5 + i * 25 + 4}%`, width: "17%" }}>
+            <motion.span className="block h-full origin-left rounded-full bg-live" initial={false} animate={{ scaleX: i < at ? 1 : 0 }} transition={spring} />
+          </span>
+        ))}
+        {MAIN.map((s, i) => {
+          const current = i === at;
+          return (
+            <div key={s} aria-current={current ? "step" : undefined} className="flex flex-col items-center gap-2">
+              <div className="relative grid size-9 place-items-center">
+                {current && (
+                  <motion.span
+                    layoutId="lc-current"
+                    transition={spring}
+                    className="absolute inset-0 rounded-full transition-[background-color,box-shadow] duration-[calc(300ms*var(--k-dur,1))]"
+                    style={{ backgroundColor: `color-mix(in oklab, ${color} 16%, transparent)`, boxShadow: `inset 0 0 0 1.5px ${color}` }}
+                  />
+                )}
+                <Mark tone={current ? componentTone(state) : i < at ? "live" : "old"} size={16} />
+              </div>
+              <span className={cn("text-xs transition-colors duration-300", current ? "font-medium text-fg" : i < at ? "text-fg-muted" : "text-fg-subtle")}>{componentLabel[current ? shown : s]}</span>
+            </div>
+          );
+        })}
+      </div>
+      <AutoHeight>
+        {(note || failed) && (
+          <div className="flex min-h-7 flex-wrap items-center justify-center gap-x-3 gap-y-2 pt-4 text-xs text-fg-muted">
+            {note && (
+              <p className="min-w-0 text-center text-pretty break-words select-text first-letter:uppercase">
+                <SettingText text={note} />
+              </p>
+            )}
+            {failed && c.nextRetryAt && <NextTry at={c.nextRetryAt} />}
+            {failed && !c.agent && enabled && (
+              <Button size="xs" icon={RotateCcw} onClick={() => controlComponent(c, "restart")}>
+                Restart now
+              </Button>
+            )}
+          </div>
+        )}
+      </AutoHeight>
     </section>
   );
+}
+
+/** Counts down to the supervisor's next try. */
+function NextTry({ at }: { at: string }) {
+  const left = Date.parse(at) - useNow(1000);
+  return <span className="whitespace-nowrap text-fg tabular">{left > 0 ? `Next try in ${countdown(left)}` : "Trying again…"}</span>;
 }
 
 function Timeline({ transitions, agent }: { transitions: ComponentTransition[]; agent?: boolean }) {
   const spring = useSpring("snappy");
   // The fetched history and live events can carry the same transition: show it once.
   const seen = new Set<string>();
-  const list = transitions
-    .filter((t) => {
+  const list = newestFirst(
+    transitions.filter((t) => {
       const k = `${t.at}${t.from}${t.to}`;
       return !seen.has(k) && seen.add(k);
-    })
-    .toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at));
+    }),
+  );
   return (
     <section className="flex flex-col gap-2">
       <h2 className="text-xs font-medium text-fg-subtle">Transitions</h2>
@@ -358,18 +380,20 @@ function Timeline({ transitions, agent }: { transitions: ComponentTransition[]; 
         </p>
       ) : (
         <ol className="relative flex flex-col">
-          <span aria-hidden className="absolute top-2 bottom-2 left-[5px] w-px bg-line" />
+          <span aria-hidden className="absolute top-3 bottom-3 left-[6.5px] w-px bg-line" />
           <AnimatePresence initial={false}>
-            {list.map((t) => (
+            {list.map((t, i) => (
               <motion.li
                 key={`${t.at}${t.from}${t.to}`}
                 layout="position"
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={spring}
-                className="relative flex items-start gap-3 py-1.5 pl-5"
+                className="relative flex items-start gap-3 py-1.5 pl-6"
               >
-                <span aria-hidden className="absolute top-[11px] left-0.5 size-[7px] rounded-full ring-2 ring-bg" style={{ background: toneColor[componentTone(t.to)] }} />
+                <span className="absolute top-[7px] left-0 grid h-4 w-3.5 place-items-center bg-bg">
+                  <Mark tone={componentTone(t.to)} size={13} over={i > 0} />
+                </span>
                 <div className="min-w-0 flex-1">
                   <div className="text-[13px] text-fg">
                     <span className="text-fg-subtle">{componentLabel[t.from]}</span> → {componentLabel[t.to]}

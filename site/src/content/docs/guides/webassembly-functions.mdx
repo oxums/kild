@@ -225,6 +225,8 @@ A [Spin](https://spinframework.dev) application is a `spin.toml` with one or mor
 
 You first see a list of what each part becomes, what needs a value and what has no counterpart in Kild, each with the reason and what to do. Nothing changes until you stage it, and nothing runs until you deploy the draft.
 
+**Download failures** in that dialog saves what could not be imported as a text file, a to-do list with the reason and the way to do each part by hand; it works for Railway, Heroku and CapRover projects too, and the message after staging has the same button. In a terminal, add `--failures todo.txt` to `kild import spin`; the file never has the value of a variable in it.
+
 | In `spin.toml` | In Kild |
 |---|---|
 | A component | A function on `f/wasm` |

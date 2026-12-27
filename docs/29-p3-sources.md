@@ -43,6 +43,8 @@ Never copied: database contents and volume files (the report gives the dump and 
 
 API: `POST /v1/environments/{id}/imports/preview` (`{from, railway|heroku|caprover}`), `POST /v1/environments/{id}/imports/stage` (the preview's `source`, `envFiles`, `config`, and `skip`). Settings: `imports.api.railway_url`, `imports.api.timeout`.
 
+**Download failures** saves what was not carried over as a text to-do list (`core/imports/report.go` writes it for all: the dialog and the API over `POST /v1/imports/failures`, `kild import spin --failures <file>` directly). A staging that is refused is refused as a whole; its reason is in the file too. Reports never hold a variable's value.
+
 Spin applications have an importer of their own (`POST /v1/imports/spin`): see "WASM functions" in [10-functions-sandboxes-ai.md](10-functions-sandboxes-ai.md).
 
 ## Status page

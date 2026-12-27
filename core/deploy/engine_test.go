@@ -77,7 +77,7 @@ func newWorld(t *testing.T) *world {
 		"jobs.poll.interval": 20, "jobs.retry.base": 10, "jobs.retry.max": 100, "jobs.retry.jitter": 0, "jobs.shutdown.timeout": 0,
 		"jobs.lease.duration": 2000, "jobs.lease.heartbeat": 200,
 		"deploy.health.poll_interval": 50, "deploy.cutover.settle": 0, "deploy.stop.grace": 100,
-		"deploy.supervise.interval": 100, "deploy.restart.backoff.base": 0, "deploy.orphans.grace": 600_000,
+		"deploy.supervise.interval": 100, "deploy.supervise.silent_interval": 100, "deploy.restart.backoff.base": 0, "deploy.orphans.grace": 600_000,
 		"component.supervisor.backoff.base": 20, "component.supervisor.backoff.max": 200,
 	} {
 		must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""))

@@ -14,6 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -50,6 +52,14 @@ const (
 	msgSilent   = domain.SaysSilent
 )
 
+// A refused connection is about 130 bytes. Asked in every pass, a few silent
+// ports would be traffic (deploy.sleep.idle_bytes) and keep a service that
+// sleeps when idle awake for ever.
+var setSilentEvery = config.NewDuration("deploy.supervise.silent_interval", 15*time.Second,
+	config.Desc("Ask a silent port again", "How often Kild asks a port of a service that is Not answering whether something listens there by now, once it has been silent for longer than the health check timeout. "+
+		"Until then it asks at every supervisor pass. Set very low, the questions count as traffic: a service that sleeps when idle then stays awake."),
+	config.UnitOf("ms"), config.Range(0, 3_600_000), config.IsAdvanced())
+
 // saysListen reports whether a message is one of listen.go's.
 func saysListen(msg string) bool {
 	return strings.HasPrefix(msg, msgStarting) || strings.HasPrefix(msg, msgSilent)
@@ -66,8 +76,9 @@ const (
 )
 
 type listenState struct {
-	mu   sync.Mutex
-	deps map[string]*listenDep // running deployments with a port to ask
+	mu    sync.Mutex
+	deps  map[string]*listenDep // running deployments with a port to ask
+	where singleflight.Group    // one lookup of a network's addresses, however many services ask at once (Kild has just started)
 }
 
 // listenDep is what the replicas of one deployment said; listenState.mu guards it.
@@ -83,6 +94,7 @@ type listenDep struct {
 
 type listenPort struct {
 	since   time.Time // refused since
+	next    time.Time // silent for long: not asked again before
 	settled bool      // nothing to ask now
 	refused bool
 	late    bool
@@ -91,6 +103,9 @@ type listenPort struct {
 	doubt   time.Time // the router's failed connection that made us ask again
 	cleared time.Time // failed connections up to here are explained: it answers again
 }
+
+// due reports whether to ask the port now.
+func (p *listenPort) due() bool { return !p.settled && !time.Now().Before(p.next) }
 
 func (p *listenPort) phase() listenPhase {
 	switch {
@@ -346,11 +361,11 @@ func (e *Engine) watchListen(ctx context.Context, c logsClient, d *domain.Deploy
 	ask := false
 	for _, p := range l.ports {
 		if again && p.refused && p.okAt.IsZero() {
-			p.settled = false // it never listened: a restart is no new chance, or a crash loop would be starting for ever
+			p.settled, p.next = false, time.Time{} // it never listened: a restart is no new chance, or a crash loop would be starting for ever
 		} else if again {
 			*p = listenPort{since: now}
 		}
-		ask = ask || !p.settled
+		ask = ask || p.due()
 	}
 	if prefix, _ := l.stage(); l.asking || !ask && (prefix == "" && !saysListen(d.Message) || prefix != "" && strings.HasPrefix(d.Message, prefix)) {
 		e.listen.mu.Unlock()
@@ -372,18 +387,23 @@ func (e *Engine) watchListen(ctx context.Context, c logsClient, d *domain.Deploy
 
 // askPorts tries each port of l that is not settled on the replicas, until one takes the connection.
 func (e *Engine) askPorts(ctx context.Context, d *domain.Deployment, snap *Snapshot, l *listenDep, workloads []string) {
-	addrs, err := e.attachments(ctx, snap.Bindings[KindNetwork])
-	if err != nil {
-		return // the next pass asks again
-	}
 	e.listen.mu.Lock()
 	var ports []int
 	for n, p := range l.ports {
-		if !p.settled {
+		if p.due() {
 			ports = append(ports, n)
 		}
 	}
 	e.listen.mu.Unlock()
+	if len(ports) == 0 {
+		return
+	}
+	nid := snap.Bindings[KindNetwork]
+	got, err, _ := e.listen.where.Do(nid, func() (any, error) { return e.attachments(ctx, nid) })
+	if err != nil {
+		return // the next pass asks again
+	}
+	addrs := got.(map[string]string)
 	limit, changed := e.healthTimeout(snap), false
 	for _, n := range ports {
 		ok, refused, asked := false, false, false
@@ -416,6 +436,9 @@ func (e *Engine) askPorts(ctx context.Context, d *domain.Deployment, snap *Snaps
 			changed = changed || !p.okAt.IsZero() // then the router's word counts again
 		}
 		p.late = p.late || p.refused && time.Since(p.since) >= limit
+		if p.late {
+			p.next = time.Now().Add(setSilentEvery.Get(e.cfg, config.Instance))
+		}
 		changed = changed || was != p.phase()
 		e.listen.mu.Unlock()
 	}

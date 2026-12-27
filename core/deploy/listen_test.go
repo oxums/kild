@@ -431,6 +431,32 @@ func TestSilentAfterARefusal(t *testing.T) {
 	w.says(d.ID, "Not answering: ")
 }
 
+// Asked all the time, a port that never listens would be the traffic that keeps
+// a service from going to sleep.
+func TestSilentPortIsAskedSeldom(t *testing.T) {
+	app := newApps(t)
+	w := newWorld(t)
+	w.set("deploy.health.timeout", 1000)
+	w.set("deploy.supervise.silent_interval", 600_000)
+	w.publish(`"domains":[` + game + `]`)
+	w.bootWithLog(&logSink{})
+	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	w.says(d.ID, "Not answering: ")
+	n := app.asked("25565")
+	time.Sleep(500 * time.Millisecond) // five passes
+	if again := app.asked("25565") - n; again != 0 || n < 3 {
+		t.Errorf("asked %d times until it was late, and %d times after it", n, again)
+	}
+	// A process that starts again is asked at once.
+	app.listen("25565")
+	w.reports(func(ws []*containerv1.Workload) {
+		for _, x := range ws {
+			x.StartedAtMs = time.Now().Add(time.Hour).UnixMilli()
+		}
+	})
+	w.says(d.ID, "Running")
+}
+
 // A machine that went away says nothing about its replica.
 func TestSilentReplicaIsNotAsked(t *testing.T) {
 	app := newApps(t, "25565")

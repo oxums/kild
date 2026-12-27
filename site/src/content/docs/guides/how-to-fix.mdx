@@ -1,0 +1,175 @@
+---
+title: How to fix
+description: "What you can do on the How to fix card of a failed deployment: look at the machine with one press, paste what a command printed, get suggested fixes from a model and stage them, and what every message on it means."
+sidebar:
+  order: 3
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+When something fails in a way Kild knows, the card **How to fix** stands under the error. It says what happened, why, and what to do, with the exact commands. You find it under a failed or crashed deployment, an error of your app, a failed sandbox, a component that does not run, and in forms.
+
+Where Kild knows the machine, the card can also look at it for you. On a failed deployment it can suggest fixes, which you put into your draft with one press.
+
+## Look at the machine
+
+Some of the commands only look at something: the processor, the memory, the free disk space, the ports in use, the kernel's log. Under such a command stands **Run on** and the name of the machine. Press it, and Kild runs the command where this failed, also when that is another [node](/guides/nodes/).
+
+What you get is the one line that matters. For `lscpu` under "The program needs a newer processor" that is:
+
+```text
+x86-64-v2, no AVX2 · Intel(R) Xeon(R) CPU E5-2670 0 @ 2.60GHz
+```
+
+**View** opens everything it printed, to select, copy or save. If the command failed, its exit code stands beside the line. **Stop** ends a check while it runs, and so does closing the sheet.
+
+What Kild runs, and what it does not:
+
+- **Only a fixed list of commands, the checks.** Each one reads, takes seconds, and installs and changes nothing. `kild fixes checks` lists them, with exactly what each one starts.
+- **Never a command that repairs or installs something**, one with a name or an address from the error in it, or one that a model wrote. Those have a copy button.
+- **Only for admins of this Kild.** What a check prints is about the machine, and not about one project. Everybody else can copy the commands and paste what they print.
+- **Every run is in the [audit log](/reference/api/audit/)**: which check, on which machine, and who ran it. What it printed is not, and Kild stores it nowhere.
+
+### Checks that need root
+
+A few of them need root, for example to read the kernel's log. Their button says **Run as root on** and the name of the machine. You type no password: the kild agent runs as root on every machine already, and it is the agent that runs the check. A password nobody types can't leak.
+
+Before the first run of each of them, Kild shows the exact commands and asks. The setting `ui.fixes.confirm_root` changes that to every time, or never.
+
+## Paste what a command printed
+
+Every command also has the button **Paste what it printed**. It is for the commands Kild does not run, and for machines it can't reach. Run the command yourself, select everything it prints, and paste it. From then on it counts like a run: you see the line that matters, **View** opens it, and the model and the assistant can read it.
+
+Secrets that Kild knows are masked in it, such as the values of sealed variables. The text stays in this browser tab until you reload the page.
+
+## Suggested fixes
+
+**Suggest fixes** asks a model once what to do about this failure. It answers with up to three suggestions, the most likely first:
+
+- **A change to the service**, such as more memory, another tag of its image, or a variable. Open the row to see each setting before and after. **Stage** puts the change into your draft, as if you had made it yourself, and nothing is deployed until you deploy. Afterwards **Undo** takes it back, and **Changes** opens your draft.
+- **Commands to run yourself**, when no setting fixes it. Kild never runs a command that a model wrote, so read it before you run it. When the model names one of Kild's own checks, that one has its **Run on** button.
+
+Kild remembers the answer for you: opening the deployment again asks nobody and costs nothing. After you ran a check or pasted an output, choose **Ask again**. The model reads those too.
+
+**What the model reads**: the failure and what Kild knows about it, the end of the deployment's log, the settings and variables of the service, the tags its image has, and what the commands on the card printed. Secrets are masked before anything is sent: the values of sealed variables and of variables whose name says so (such as `API_TOKEN`), and passwords, keys and tokens in the forms Kild knows. Kild cannot recognise a secret that your app prints in a changed form, or one it has never seen, so look over a text before you paste it.
+
+**What it may change**: how the service is built and started, its health checks, restarts, limits, replicas and architecture, its plain variables, and the tag of its image. Not another image, not a secret, not a volume or a domain, and no other service. Kild tries every change before you see it, with your own rights and without staging it, and leaves out what does not work.
+
+You need the right to change the service, and a model provider (**Settings → AI → Providers**). Each question counts toward the same monthly limits as the assistant.
+
+<Aside>
+A log can hold text that tries to give a model orders, for example something a visitor sent to your app. Kild marks everything it sends as data, and the model can do nothing but suggest. Still, read a suggestion before you stage it, as you would read one from a stranger.
+</Aside>
+
+## Ask the assistant
+
+**Diagnose with the assistant** opens a chat about this failure. What the commands on the card printed goes along as a file, so run or paste them first.
+
+## Everything with a right click
+
+A right click on a command runs it, pastes, shows or removes its output, and copies either of them. A right click on a suggestion stages it or takes it back, and one on the card asks for fixes, starts a diagnosis and copies all commands at once.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `fixes.checks.enabled` | on | Admins can run checks. Off: every command can only be copied, and its output pasted |
+| `fixes.checks.timeout` | 15 seconds | A check that takes longer is ended |
+| `fixes.checks.max_output_bytes` | 64 KB | How much of an output is kept |
+| `fixes.checks.max_parallel` | 4 | How many checks run at once, over all machines |
+| `fixes.paste.max_bytes` | 64 KB | How much text can be pasted |
+| `assistant.fixes.model` | empty | The model that suggests fixes. Empty: the assistant's own model |
+| `assistant.fixes.timeout` | 90 seconds | How long Kild waits for the model |
+| `assistant.fixes.max_turns` | 3 | How often the model may correct suggestions that do not fit |
+| `assistant.fixes.max_tokens` | 8000 | How much the model may write each time |
+| `assistant.fixes.log_bytes` | 16 KB | How much of the log is sent. 0 leaves it out |
+| `assistant.fixes.output_bytes` | 16 KB | How much of the outputs is sent |
+| `assistant.fixes.keep` | 50 | For how many deployments your suggestions are remembered |
+| `ui.fixes.enabled` | on | Show the card at all |
+| `ui.fixes.confirm_root` | first | Ask before a check runs as root: the first time, always or never |
+| `ui.fixes.poll_interval` | 2 seconds | How often the card looks for suggestions that are still being written |
+
+To keep one machine out, whatever the server says, put this into `/etc/kild/agent.yaml` on that machine and restart its agent:
+
+```yaml
+agent.checks.enabled: false
+```
+
+## From the command line and the API
+
+```sh
+kild fixes checks                              # the checks, and what each one starts
+kild fixes check cpu                           # on the server
+kild fixes check disk-space --node berlin-1    # on a node
+kild fixes check cpu --deployment dep_01h455   # where that deployment failed
+kild fixes check listeners-port --port 8080
+```
+
+The output goes to standard output, so you can pipe it. The line that matters stands below it, on standard error. With `--json` you get both as JSON.
+
+| Request | What it does |
+|---|---|
+| `GET /v1/fixes/checks` | Lists the checks, and says whether they can run on a machine now |
+| `POST /v1/fixes/checks/{id}/run` | Runs one, with `deployment`, or `node`, and `port` where it needs one |
+| `POST /v1/fixes/outputs` | Reads a pasted output |
+| `GET /v1/deployments/{id}/fix-suggestions` | What you were suggested before |
+| `POST /v1/deployments/{id}/fix-suggestions` | Asks the model |
+
+A token needs the right to manage the server to run a check, and the right to change the environment to ask for fixes. All answers are in the [API reference](/reference/api/errors/).
+
+## Troubleshooting
+
+### A command has no Run button
+
+| You see | Why | Fix |
+|---|---|---|
+| Only a copy and a paste button | Kild does not run this command: it changes something, takes long, or holds text from the error. Or you are no admin of this Kild. A right click on the command says which | Run it yourself, and paste what it prints |
+| **Checks are turned off** | `fixes.checks.enabled` is off | Turn it on in Settings, or with `kild config set fixes.checks.enabled true` |
+| **It is not known where this failed** | It ran on several machines, or it failed before Kild wrote the machine down | Run the command on the right machine and paste what it prints, or deploy once more |
+| **… is not reachable** | The machine has lost its connection to the server | Look at it under **Settings → Nodes**. Until it is back, run the command there and paste what it prints |
+| **The machine was removed** | It is no node of this Kild any more, or has another name | Deploy again and look at the new failure |
+| **No kild agent runs here** | The agent runs the checks, and this Kild has none: `deploy.agent` is off, or the server runs on Windows or macOS for development | Run the command yourself and paste what it prints |
+
+### A check did not run
+
+Hover, focus or tap the message for the whole reason.
+
+| You see | Why | Fix |
+|---|---|---|
+| **… is not installed** | The program is missing on that machine | The message has the command that installs it. Then run the check again |
+| **took too long** beside the output | It took longer than `fixes.checks.timeout`. **View** shows what it printed until then | Run it again, or raise the setting. When it happens each time, something the check reads hangs, such as a disk |
+| **exit code** and a number | The command itself failed | **View** shows what it said |
+| **This check runs already** | Somebody else started it on this machine a moment ago | Wait a few seconds and run it again |
+| **Too many checks at once** | As many run as `fixes.checks.max_parallel` allows | Try again in a moment |
+| **The kild agent of this machine is older** | It does not know this check yet | On a node: `kild nodes update <name>`. On the server: `sudo systemctl restart kild-agent` |
+| **The kild agent does not answer** | The agent is stopped, or starts right now | `systemctl status kild-agent`, then `sudo systemctl start kild-agent` |
+| **The machine does not run this check** | Its owner turned checks off there (`agent.checks.enabled`), or its agent does not run as root | Change that in `/etc/kild/agent.yaml` on the machine and restart the agent, or paste |
+| **The machine went away** | Its connection ended while the check ran | A check changes nothing: run it again once the machine is back |
+| **The machine is not reachable** | It went away just before | As above |
+| **The machine took too long to answer** | It is overloaded, or something hangs there | Try again, or raise `fixes.checks.timeout` |
+| **The check was not run** | Kild notes each run in the audit log first, and could not write there | Kild's own log has the reason: `journalctl -u kild -n 50` |
+| **The check did not run** | Your browser lost its connection to Kild | Run it again |
+| **No such check**, **This check needs a port** | From the command line or the API: the name is wrong, or `--port` is missing | `kild fixes checks` |
+
+### Pasting
+
+| You see | Why | Fix |
+|---|---|---|
+| **Too much text** | It is longer than `fixes.paste.max_bytes` | Paste the part that matters, which is often the end |
+| **Nothing to read** | The text is empty, or held only control characters | Copy the output again |
+
+### Suggest fixes
+
+| You see | Why | Fix |
+|---|---|---|
+| The button is grey, with "You can't change this service" beside it | Suggestions are changes to the service, and you may only look at this project | Ask an admin of the project for the right to change it |
+| **No model provider** | No provider is set up | **Add provider**, or **Settings → AI → Providers** |
+| **The assistant is off here** | `assistant.enabled` is off for this project | Turn it on in **Settings → AI** |
+| **The AI limit is reached** | You, your workspace or the provider used up a monthly limit | The message says which one, who can raise it, and when it starts again |
+| **The model gave no usable answer** | It took too long, was cut off, or its provider refused. The message says which | **Try again**, or choose another model in `assistant.fixes.model` |
+| **The model found no fix it is sure of** | What it read does not show the reason | It says where to look next. Run or paste a command it asks for, then **Ask again** |
+| **What the model suggested does not work here** | Kild tried its suggestions, and each one was refused | The reason stands beside it. **Ask again**, or ask the assistant |
+| **The service has changed since this was suggested** | You or somebody else edited it meanwhile | **Ask again** |
+| **The service was deleted, or its deletion is staged** | There is nothing to change any more | Take the deletion back in **Changes** if you still need the service |
+| **This deployment has not failed** | Only a failed or crashed deployment gets suggestions | Open the one that failed |
+| **The question did not get through** | Your browser lost its connection to Kild | **Try again** |

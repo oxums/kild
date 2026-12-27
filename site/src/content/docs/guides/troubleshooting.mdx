@@ -120,7 +120,7 @@ Each component instance has its own logs: **Components** › the instance › **
 
 ## Common problems
 
-Kild recognises about fifty common failures (disk full, an image for another CPU, a port in use, user namespaces blocked, registry rate limits, a locked database and more): under such an error the dashboard shows **How to fix**, with the cause and the exact commands to copy, and keeps the raw error under *Show the error*. The CLI prints the same fix, and API errors carry it as `hint`. To explain any message yourself, send it to `POST /v1/fixes/explain`; `GET /v1/fixes` lists every pattern.
+Kild recognises about eighty common failures (disk full, an image for another CPU, a port in use, user namespaces blocked, registry rate limits, a locked database and more): under such an error the dashboard shows **How to fix**, with the cause and the exact commands to copy, and keeps the raw error under *Show the error*. Admins can run those that only look at the machine from there, and on a failed deployment a model can suggest fixes: see [How to fix](/guides/how-to-fix/). The CLI prints the same fix, and API errors carry it as `hint`. To explain any message yourself, send it to `POST /v1/fixes/explain`; `GET /v1/fixes` lists every pattern.
 
 ### The dashboard does not open
 

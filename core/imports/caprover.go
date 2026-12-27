@@ -59,7 +59,7 @@ func fromCaptainDefinition(in CapRoverInput) (*Result, error) {
 	if d.SchemaVersion != 2 {
 		return nil, fmt.Errorf("captain-definition schemaVersion %d is not supported; CapRover's current format is 2 (caprover.com/docs/captain-definition-file.html)", d.SchemaVersion)
 	}
-	a := &app{res: Result{From: "caprover"}}
+	a := &app{res: Result{From: "caprover", Project: in.AppName}}
 	name := firstOf(in.AppName, "app")
 	s := &service{key: name, name: name, port: 80} // CapRover's default container HTTP port
 	switch {
@@ -103,7 +103,7 @@ func fromOneClick(in CapRoverInput) (*Result, error) {
 	if v := fmt.Sprint(f.CaptainVersion); v != "4" {
 		return nil, fmt.Errorf("captainVersion %s is not supported; give a captain-definition (JSON) or a v4 one-click app (YAML)", v)
 	}
-	a := &app{res: Result{From: "caprover"}}
+	a := &app{res: Result{From: "caprover", Project: in.AppName}}
 	appName := slug(firstOf(in.AppName, "app"))
 	values := map[string]string{"$$cap_appname": appName}
 	for _, v := range f.App.Variables {
@@ -139,6 +139,15 @@ func fromOneClick(in CapRoverInput) (*Result, error) {
 			}
 			return m
 		})
+	}
+	// mention is expand for the report, which never has a variable's value: many are passwords.
+	mention := func(s string) string {
+		return expand(capVar.ReplaceAllStringFunc(s, func(m string) string {
+			if _, ok := values[m]; ok && m != "$$cap_appname" {
+				return "<value of " + strings.TrimPrefix(m, "$$") + ">"
+			}
+			return m
+		}))
 	}
 
 	keys := make([]string, 0, len(f.Services))
@@ -197,6 +206,7 @@ func fromOneClick(in CapRoverInput) (*Result, error) {
 					continue
 				}
 				if strings.HasPrefix(src, "/") {
+					src, dst, _ := strings.Cut(mention(fmt.Sprint(v)), ":")
 					a.skip(s.name+": host path "+src, "Kild does not mount host paths. Fix: add a volume at "+dst+" in Settings › Volumes and copy the files into it.")
 					continue
 				}
@@ -237,7 +247,7 @@ func fromOneClick(in CapRoverInput) (*Result, error) {
 		}
 	}
 	if end := strings.TrimSpace(f.App.Instructions.End); end != "" {
-		a.note("CapRover's after-install instructions: %s", truncate(expand(end), 500))
+		a.note("CapRover's after-install instructions: %s", truncate(mention(end), 500))
 	}
 	return a.finish()
 }

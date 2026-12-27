@@ -63,6 +63,7 @@ func FromHeroku(in HerokuInput) (*Result, error) {
 			return nil, fmt.Errorf("app.json is not valid JSON: %w", err)
 		}
 	}
+	a.res.Project = m.Name
 	repo := gitURL(firstOf(in.Repository, m.Repository), in.Branch, "")
 	if strings.HasPrefix(repo, "https://github.com/") && strings.Count(strings.TrimPrefix(repo, "https://github.com/"), "/") != 1 {
 		repo = "" // app.json's repository may be a website, not a repo

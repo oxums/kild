@@ -186,6 +186,10 @@ component = "y"
 	if want := []string{"api.example:443", "a.example:443", "a.example:444", "a.example:445", "10.0.0.0/8:80"}; !slices.Equal(f.Net, want) {
 		t.Errorf("net %v, want %v", f.Net, want)
 	}
+	// The notes and what is lost go into a file the user keeps: a variable's value has no place there.
+	if n := strings.Join(f.Notes, " "); !strings.Contains(n, "https://{{ greeting }} is allowed") || strings.Contains(n+fmt.Sprint(p.Lost), "api.example") {
+		t.Errorf("a value in %v %v", n, p.Lost)
+	}
 	for _, part := range []string{"my_store", "b.example", "m.example"} {
 		if lost(p, part) == nil {
 			t.Errorf("%s is not listed: %+v", part, p.Lost)

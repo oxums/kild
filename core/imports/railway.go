@@ -302,7 +302,7 @@ var railwayRef = regexp.MustCompile(`\$\{\{\s*([^}]*?)\s*\}\}`)
 
 // FromRailway maps a Railway project to a Kild template.
 func FromRailway(p *RailwayProject) (*Result, error) {
-	a := &app{res: Result{From: "railway"}}
+	a := &app{res: Result{From: "railway", Project: p.Name}}
 	keyOf := map[string]string{} // Railway name → service key (templates reference services by key)
 	sawRailwayVars := false
 	vols := map[string]bool{}

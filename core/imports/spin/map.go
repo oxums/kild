@@ -536,7 +536,7 @@ func (a *App) outbound(f *Function, c *Component, o Options, bound map[string]bo
 			continue
 		}
 		if missing != "" {
-			lost(item, "it depends on the variable "+Clean(missing)+", which has no value yet", "fill the variable in here, or "+addHost)
+			lost(item, "it depends on the variable "+Clean(missing)+", which has no value yet", "fill the variable in when you import, or "+addHost)
 			continue
 		}
 		if !ok {
@@ -562,7 +562,7 @@ func (a *App) outbound(f *Function, c *Component, o Options, bound map[string]bo
 			continue
 		}
 		if dynamic {
-			f.Notes = append(f.Notes, fmt.Sprintf("%s is allowed as %s: change it in Permissions when the variable changes.", Clean(raw), Clean(host)))
+			f.Notes = append(f.Notes, fmt.Sprintf("%s is allowed with the value its variable has now: change it in Permissions when the variable changes.", Clean(raw)))
 		}
 		from, to, isRange := strings.Cut(port, "..")
 		lo, err1 := strconv.Atoi(from)

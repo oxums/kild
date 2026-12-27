@@ -26,6 +26,7 @@ type Unmapped struct {
 // Result is an import: a template to render and stage, and its report.
 type Result struct {
 	From     string                    `json:"from" enum:"railway,heroku,caprover"`
+	Project  string                    `json:"project,omitempty" doc:"The project's name on the other platform, when it has one."`
 	Source   string                    `json:"source" doc:"The Kild template (Compose + x-kild). Edit it before staging if you like."`
 	EnvFiles map[string]string         `json:"envFiles,omitempty"`
 	Config   map[string]map[string]any `json:"config,omitempty" doc:"Service settings Compose has no field for (health check path, pre-deploy command, cron schedule), by service key; merged into the plan."`

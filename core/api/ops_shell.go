@@ -232,6 +232,9 @@ func (s *Server) serveShell(w http.ResponseWriter, r *http.Request) {
 		return s.access.terms.Start(ctx, terminal.StartParams{Owner: p.User.ID, OwnerName: p.User.Name, EnvID: e.ID, ProjectID: pr.ID, ResourceID: id,
 			ResName: res.Name, Workload: wl, Chain: accessChain(e, pr), Cols: params.Cols, Rows: params.Rows, Source: source, AuditCtx: context.WithoutCancel(ctx)})
 	}
+	if p != nil {
+		params.Owner = p.User.ID
+	}
 	s.access.terms.Serve(w, r, originHosts(s.origins), params, resume, open)
 }
 

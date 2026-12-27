@@ -550,6 +550,9 @@ func (s *Server) serveSandboxTerminal(w http.ResponseWriter, r *http.Request) {
 			ResName: sb.Name, Workload: wl, Chain: accessChain(e, pr), Cols: params.Cols, Rows: params.Rows, Source: "web", AuditCtx: context.WithoutCancel(ctx),
 			Shell: sandbox.SetShell.Get(s.cfg, accessChain(e, pr))})
 	}
+	if p != nil {
+		params.Owner = p.User.ID
+	}
 	s.access.terms.Serve(w, r, originHosts(s.origins), params, resume, open)
 }
 

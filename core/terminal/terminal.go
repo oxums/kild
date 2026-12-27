@@ -72,7 +72,7 @@ var (
 // Session is one shell in one replica.
 type Session struct {
 	ID           string
-	Owner        string // user id
+	Owner        string // user id; "guest:<id>" for a guest (core/termshare). Guarded by mu: a hand-over changes it.
 	OwnerName    string
 	EnvID        string
 	ProjectID    string
@@ -102,11 +102,36 @@ type Session struct {
 	done       chan struct{}
 	exitCode   int32
 	reason     string // why it ended: exited, idle, detached, max_duration, closed, error
+	by         string // who ended it, when a person did
 	filter     oscFilter
+	strict     *guestFilter // guests: an allow list instead of filter
+	until      time.Time    // guests: when the session ends whatever happens
+	untilTimer *time.Timer
+	hooks      *GuestHooks
+}
+
+// GuestHooks tie a guest's session to the share it came from (core/termshare).
+// They are called outside the session's locks.
+type GuestHooks struct {
+	// Changed: a client attached or left.
+	Changed func()
+	// Ended is called once: the shell is gone, or somebody took it over ("claimed").
+	Ended func(reason, by string, code int32)
+	// Explain may replace the reason of a shell that ended by itself, before anybody hears it.
+	Explain func(reason string, code int32) string
+	// Describe says a reason in words, for the guest.
+	Describe func(reason, by string) (title, detail string)
+	// Warn is how long before the end the guest is warned.
+	Warn time.Duration
 }
 
 type attachment struct {
-	kick chan string // the reason this attachment was replaced
+	kick chan kicked
+}
+
+// kicked is why a client lost its session to another one.
+type kicked struct {
+	reason, by, title, detail string
 }
 
 // Manager keeps the open sessions.
@@ -168,6 +193,8 @@ type StartParams struct {
 	Source                                string
 	AuditCtx                              context.Context // kept for the "closed" entry; nil: background
 	Shell                                 string          // run this instead of terminal.shell or the detected one (sandbox.shell); "": auto
+	Until                                 time.Time       // guests: the end of the session
+	Guest                                 *GuestHooks     // set for guests: strict output filter, no entry in the owner's list
 }
 
 // Start opens a shell in the workload's replica.
@@ -184,7 +211,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (*Session, error) {
 	m.mu.Lock()
 	n := 0
 	for _, s := range m.sessions {
-		if s.Owner == p.Owner {
+		if s.ownedBy(p.Owner) {
 			n++
 		}
 	}
@@ -211,10 +238,20 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (*Session, error) {
 	if s.AuditCtx == nil {
 		s.AuditCtx = context.Background()
 	}
+	if p.Guest != nil {
+		s.hooks, s.strict, s.until = p.Guest, &guestFilter{}, p.Until
+		if !p.Until.IsZero() {
+			s.mu.Lock()
+			s.untilTimer = time.AfterFunc(time.Until(p.Until), s.timeUp)
+			s.mu.Unlock()
+		}
+	}
 	m.mu.Lock()
 	m.sessions[s.ID] = s
 	m.mu.Unlock()
-	m.audit(s, "opened", shell)
+	if p.Guest == nil { // a share writes its own entries
+		m.audit(s, "opened", shell)
+	}
 	go s.pump(msgs)
 	return s, nil
 }
@@ -374,7 +411,7 @@ func (m *Manager) Get(id, owner string) (*Session, error) {
 	m.mu.Lock()
 	s := m.sessions[id]
 	m.mu.Unlock()
-	if s == nil || s.Owner != owner {
+	if s == nil || !s.ownedBy(owner) {
 		return nil, problem(404, "session_ended", "That session has ended",
 			"It exited, timed out or was closed (sessions are kept terminal.reconnect_grace after the last client leaves). Open a new one.")
 	}
@@ -387,7 +424,7 @@ func (m *Manager) List(owner string) []*Session {
 	defer m.mu.Unlock()
 	var out []*Session
 	for _, s := range m.sessions {
-		if owner == "" || s.Owner == owner {
+		if owner == "" || s.ownedBy(owner) {
 			out = append(out, s)
 		}
 	}
@@ -409,6 +446,12 @@ func (m *Manager) reap() {
 			}
 		}
 	}
+}
+
+func (s *Session) ownedBy(owner string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.Owner == owner
 }
 
 func (s *Session) expired(now time.Time) string {
@@ -458,7 +501,10 @@ func (s *Session) reasonSet() bool {
 }
 
 func (s *Session) write(p []byte) {
-	if setFilterOSC.Get(s.m.cfg, config.Instance) {
+	switch {
+	case s.strict != nil: // whatever terminal.filter_osc says: a guest wrote this, and the owner may read it
+		p = s.strict.Write(p)
+	case setFilterOSC.Get(s.m.cfg, config.Instance):
 		p = s.filter.Write(p)
 	}
 	if len(p) == 0 {
@@ -479,6 +525,12 @@ func (s *Session) write(p []byte) {
 // finish records the end once and removes the session.
 func (s *Session) finish(reason string, code int32) {
 	s.mu.Lock()
+	hooks, open := s.hooks, s.reason == ""
+	s.mu.Unlock()
+	if hooks != nil && open {
+		reason = hooks.Explain(reason, code)
+	}
+	s.mu.Lock()
 	select {
 	case <-s.done:
 		s.mu.Unlock()
@@ -492,20 +544,31 @@ func (s *Session) finish(reason string, code int32) {
 	close(s.done)
 	close(s.notify)
 	s.notify = make(chan struct{})
-	why := s.reason
+	why, by := s.reason, s.by
+	hooks = s.hooks // a hand-over takes them
+	if s.untilTimer != nil {
+		s.untilTimer.Stop()
+	}
 	s.mu.Unlock()
 	s.cancel()
 	s.m.mu.Lock()
 	delete(s.m.sessions, s.ID)
 	s.m.mu.Unlock()
+	if hooks != nil {
+		hooks.Ended(why, by, code)
+		return
+	}
 	s.m.audit(s, "closed", why)
 }
 
 // End stops the shell (the backend kills it) for reason.
-func (s *Session) End(reason string) {
+func (s *Session) End(reason string) { s.EndBy(reason, "") }
+
+// EndBy is End by a person, whose name the client is told.
+func (s *Session) EndBy(reason, by string) {
 	s.mu.Lock()
 	if s.reason == "" {
-		s.reason = reason
+		s.reason, s.by = reason, by
 	}
 	s.mu.Unlock()
 	s.sendMu.Lock()
@@ -519,6 +582,19 @@ func (s *Session) End(reason string) {
 			s.finish(reason, -1)
 		}
 	}()
+}
+
+// timeUp ends a guest's session at its limit, unless somebody took it over just now.
+func (s *Session) timeUp() {
+	s.mu.Lock()
+	ok := s.hooks != nil && s.reason == ""
+	if ok {
+		s.reason = "time_up"
+	}
+	s.mu.Unlock()
+	if ok {
+		s.End("time_up")
+	}
 }
 
 // Input sends keystrokes to the shell.
@@ -572,23 +648,87 @@ func (s *Session) Read(offset int64, max int) ([]byte, int64, bool, <-chan struc
 	return append([]byte(nil), data...), offset + int64(len(data)), truncated, s.notify
 }
 
-// attach makes a the attached client, kicking the previous one.
-func (s *Session) attach() *attachment {
-	a := &attachment{kick: make(chan string, 1)}
+// errTakenOver answers a client whose session changed hands between finding it and attaching.
+var errTakenOver = problem(404, "session_ended", "That session has ended", "Somebody took it over. Open a new one.")
+
+// attach makes a client of owner the attached one, kicking the previous one.
+func (s *Session) attach(owner string) (*attachment, error) {
+	a := &attachment{kick: make(chan kicked, 1)}
 	s.mu.Lock()
+	if s.Owner != owner {
+		s.mu.Unlock()
+		return nil, errTakenOver
+	}
 	if s.attached != nil {
-		s.attached.kick <- "opened in another tab or window"
+		s.attached.kick <- kicked{reason: "opened in another tab or window"}
 	}
 	s.attached = a
+	hooks := s.hooks
 	s.mu.Unlock()
-	return a
+	if hooks != nil {
+		hooks.Changed()
+	}
+	return a, nil
 }
 
 func (s *Session) detach(a *attachment) {
 	s.mu.Lock()
-	if s.attached == a {
+	mine := s.attached == a
+	if mine {
 		s.attached = nil
 		s.detachedAt = time.Now()
 	}
+	hooks := s.hooks
 	s.mu.Unlock()
+	if mine && hooks != nil {
+		hooks.Changed()
+	}
+}
+
+// holds reports whether a is still the attached client: a kicked one may not type any more.
+func (s *Session) holds(a *attachment) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attached == a
+}
+
+// Activity is whether a client is attached and when somebody last typed.
+func (s *Session) Activity() (attached bool, lastInput time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.attached != nil, s.lastInput
+}
+
+// HandOver gives a guest's session to owner for good: the guest is told and
+// disconnected, the time limit is lifted, and what is kept of the output is
+// cleaned of everything that would make a terminal answer. False: it has ended,
+// or was no guest's any more.
+func (s *Session) HandOver(owner, name string) bool {
+	s.mu.Lock()
+	if s.hooks == nil || s.reason != "" {
+		s.mu.Unlock()
+		return false
+	}
+	hooks := s.hooks
+	s.Owner, s.OwnerName, s.hooks, s.until = owner, name, nil, time.Time{}
+	if s.untilTimer != nil {
+		s.untilTimer.Stop()
+	}
+	s.buf = replayFilter(s.buf)
+	s.end = int64(len(s.buf)) // the new owner starts at 0
+	if s.attached != nil {
+		title, detail := hooks.Describe("claimed", name)
+		s.attached.kick <- kicked{"claimed", name, title, detail}
+		s.attached = nil
+	}
+	s.lastInput = time.Now()
+	s.detachedAt = s.lastInput
+	s.mu.Unlock()
+	hooks.Ended("claimed", name, -1)
+	return true
+}
+
+// MaxDuration is terminal.max_duration of a scope (0: no limit).
+func MaxDuration(cfg *config.Resolver, chain config.Chain) time.Duration {
+	return setMaxDuration.Get(cfg, chain)
 }

@@ -76,5 +76,6 @@ describe("pause and resume", () => {
     const landed = "Paused: built but not started, because the service is paused. Resume it to start this deployment.";
     expect(pausedNote(landed)).toBe(landed);
     expect(pausedNote(undefined)).toMatch(/^Paused\. /);
+    expect(pausedNote("Stopped by Ada", true)).toBe("Stopped by Ada. It stays off, also after a new deployment, until you start it.");
   });
 });

@@ -9,8 +9,10 @@ import { queryClient } from "@/app/queryClient";
 import type { MenuEntry } from "@/ui/menu-types";
 import { isCron, pauseModeOf } from "./logic";
 
+const find = (envId: string, id: string) => queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources.find((x) => x.id === id);
+
 export function runtimeMenu(envId: string, id: string): MenuEntry[] {
-  const r = queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources.find((x) => x.id === id);
+  const r = find(envId, id);
   if (r?.kind === "function") return [pauseItem(envId, r)];
   if (r?.kind !== "service") return [];
   const t = { targets: [id] };
@@ -28,10 +30,11 @@ export function pauseItem(envId: string, r: Resource): MenuEntry {
   return r.status?.state === "paused" ? actionItem("service.resume", c, "Resume") : actionItem("service.pause", c, "Pause");
 }
 
-/** A deployment card's Pause or Resume: only on the deployment that serves (or is paused). */
+/** A deployment card's Pause or Resume (a machine's Stop or Start): only on the deployment that serves (or is paused). */
 export function pauseMenu(envId: string, d: Deployment): MenuEntry[] {
   const mode = pauseModeOf(d.state);
   if (!mode) return [];
   const c = { envId, targets: [d.resourceId] };
+  if (find(envId, d.resourceId)?.kind === "vm") return [actionItem(mode === "resume" ? "vm.start" : "vm.stop", c)];
   return [mode === "resume" ? actionItem("service.resume", c, "Resume") : actionItem("service.pause", c, "Pause")];
 }

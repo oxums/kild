@@ -137,7 +137,7 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
       <ul className="flex flex-col gap-3">
         <AnimatePresence initial={false}>
           {active.map((d) => (
-            <Card key={d.id} d={d} envId={envId} />
+            <Card key={d.id} d={d} envId={envId} machine={resource.kind === "vm"} />
           ))}
         </AnimatePresence>
       </ul>
@@ -170,7 +170,7 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
                 <ul className="flex flex-col gap-3 pt-0.5 pb-1">
                   <AnimatePresence initial={false}>
                     {shown.map((d) => (
-                      <Card key={d.id} d={d} envId={envId} />
+                      <Card key={d.id} d={d} envId={envId} machine={resource.kind === "vm"} />
                     ))}
                   </AnimatePresence>
                 </ul>
@@ -188,7 +188,7 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
   );
 }
 
-function Card({ d, envId }: { d: Deployment; envId: string }) {
+function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: boolean }) {
   const tone = stateTone(d.state);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -224,7 +224,7 @@ function Card({ d, envId }: { d: Deployment; envId: string }) {
       onClick={(e) => !(e.target as HTMLElement).closest("button") && open()}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open()}
       tabIndex={0}
-      aria-label={`${d.title}, ${stateLabel(d.state)}`}
+      aria-label={`${d.title}, ${machine && d.state === "paused" ? "Off" : stateLabel(d.state)}`}
       style={{ "--tone": toneVar[tone] } as CSSProperties}
       className={cn(
         "group relative isolate flex min-h-[62px] cursor-default items-center gap-3 overflow-hidden rounded-[14px] px-4 py-2.5 outline-none",

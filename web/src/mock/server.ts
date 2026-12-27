@@ -827,8 +827,9 @@ export class MockServer implements MockHub {
     const paused = this.state.deployments.find((o) => o !== d && o.resourceId === d.resourceId && o.state === "paused");
     if (!paused) return false;
     this.setDeployment(paused, "removed", "Replaced by a newer deployment");
-    this.pushLogs(d.resourceId, [{ stream: "system", text: "The service is paused: built, not started. Resume it to start this deployment.", deploymentId: d.id }]);
-    this.setDeployment(d, "paused", "Paused: built but not started, because the service is paused. Resume it to start this deployment.");
+    const message = this.headResource(d.resourceId)?.kind === "vm" ? "The machine is off, so it was not started. Start it to use these settings." : "Paused: built but not started, because the service is paused. Resume it to start this deployment.";
+    this.pushLogs(d.resourceId, [{ stream: "system", text: message, deploymentId: d.id }]);
+    this.setDeployment(d, "paused", message);
     return true;
   }
 

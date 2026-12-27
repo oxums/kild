@@ -100,10 +100,10 @@ export function vmSeeds(svc: Svc, iso: (ago: number) => string): Resource[] {
 }
 
 export function vmDeployments(dep: (d: Partial<Deployment> & Pick<Deployment, "id" | "environmentId" | "resourceId" | "state" | "title">, ago: number) => Deployment, iso: (ago: number) => string): Deployment[] {
-  const one = (id: string, state: Deployment["state"], title: string, ago: number) => dep({ id: `dep_${id.slice(4)}_1`, environmentId: "env_prod", resourceId: id, state, title, finishedAt: iso(ago) }, ago);
+  const one = (id: string, state: Deployment["state"], title: string, ago: number, message?: string) => dep({ id: `dep_${id.slice(4)}_1`, environmentId: "env_prod", resourceId: id, state, title, message, finishedAt: iso(ago) }, ago);
   return [
     one("res_vm_build", "active", "More memory for the builds", 3 * day),
-    one("res_vm_old", "paused", "Add Ubuntu 24.04", 9 * day),
+    one("res_vm_old", "paused", "Add Ubuntu 24.04", 9 * day, "Stopped by Ada Lovelace"),
     one("res_vm_runner", "active", "Add a runner", 26 * min),
     one("res_vm_lab", "active", "Add Arch Linux", 9 * hour),
   ];

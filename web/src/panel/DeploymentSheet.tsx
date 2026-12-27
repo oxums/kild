@@ -107,7 +107,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
         <Row k="Status">
           <span className="flex min-w-0 items-center gap-2">
-            <StatusLine state={d.state} className="shrink-0" />
+            <StatusLine state={d.state} label={d.state === "paused" && resource?.kind === "vm" ? "Off" : undefined} className="shrink-0" />
             {!why ? (
               <span className="truncate font-mono text-2xs text-fg-subtle">
                 <StatusText d={d} detail />
@@ -137,7 +137,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           // Who paused it, and the one surprise: a new deploy builds but doesn't start either.
           <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-paused/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
             <Pause aria-hidden size={14} fill="currentColor" className="mt-0.5 shrink-0 text-paused" />
-            <p className="min-w-0 text-fg-muted select-text">{pausedNote(d.message)}</p>
+            <p className="min-w-0 text-fg-muted select-text">{pausedNote(d.message, resource?.kind === "vm")}</p>
           </div>
         )}
         {resource?.kind === "static" && <PreviewRow siteId={d.resourceId} deploymentId={d.id} />}
@@ -259,7 +259,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             { value: "build", label: builds(d) ? "Build logs" : "Deploy logs" },
             { value: "runtime", label: "Runtime logs" },
             { value: "diff", label: "Diff" },
-            { value: "security", label: securityLabel(scan) },
+            // A machine has no image that could be scanned (core/scan).
+            ...(resource?.kind === "vm" ? [] : [{ value: "security" as const, label: securityLabel(scan) }]),
           ]}
         />
         <NewBadge open={found.open} />

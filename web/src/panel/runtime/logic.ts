@@ -64,6 +64,7 @@ export function cannotPause(r: Resource | undefined): string | false {
 
 export function cannotResume(r: Resource | undefined): string | false {
   if (!r) return "Select a service first";
+  if (!pausable(r)) return "Only services and functions can be paused";
   if (r.status?.state !== "paused") return "It isn't paused";
   if (isResuming(r)) return "Already resuming";
   return false;
@@ -89,8 +90,9 @@ export function pauseButtonOf(d: { state: DeploymentState }, r: Resource | undef
   return { mode: "pause", disabled: "Only the live deployment can be paused" };
 }
 
-/** The sheet's paused callout: the server's "Paused by …" (or why a deploy landed paused), and that new deploys stay paused. */
-export function pausedNote(message?: string): string {
-  const m = message?.trim().replace(/\.?$/, ".") || "Paused.";
-  return /resume it/i.test(m) ? m : `${m} It serves a “Paused” page, and new deploys stay paused until you resume.`;
+/** The sheet's paused callout: the server's "Paused by …" (or why a deploy landed paused), and that new deploys stay paused. A machine is off instead. */
+export function pausedNote(message?: string, machine = false): string {
+  const m = message?.trim().replace(/\.?$/, ".") || (machine ? "The machine is off." : "Paused.");
+  if (/resume it|start it/i.test(m)) return m;
+  return machine ? `${m} It stays off, also after a new deployment, until you start it.` : `${m} It serves a “Paused” page, and new deploys stay paused until you resume.`;
 }

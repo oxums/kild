@@ -29,7 +29,7 @@ import {
   SquareTerminal,
   Trash2,
 } from "lucide-react";
-import { registerActions, type Action, type ActionCtx } from "@/actions/registry";
+import { actionCtx, getAction, registerActions, type Action, type ActionCtx } from "@/actions/registry";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { Deployment, EnvironmentView, Variable } from "@/api/types";
@@ -54,6 +54,12 @@ function resource(c?: ActionCtx) {
   const id = c?.subject?.resourceId ?? p?.resourceId;
   if (!envId || !id) return undefined;
   return queryClient.getQueryData<EnvironmentView>(qk.env(envId))?.resources.find((r) => r.id === id);
+}
+
+/** A machine's own Restart, for its deployment: it asks when the system inside ignores it. */
+function vmRestart(c: ActionCtx) {
+  const r = resource(c);
+  return r?.kind === "vm" ? { action: getAction("vm.restart")!, ctx: actionCtx({ envId: r.environmentId, targets: [r.id] }) } : undefined;
 }
 
 function deployment(c: ActionCtx): Deployment | undefined {
@@ -337,8 +343,17 @@ registerActions([
     group: "Deployment",
     icon: RotateCcw,
     when: (c) => !!c.subject?.deploymentId,
-    disabled: (c) => (deployment(c)?.state === "active" ? false : "Only the live deployment can be restarted"),
+    disabled: (c) => {
+      if (deployment(c)?.state !== "active") return "Only the live deployment can be restarted";
+      const vm = vmRestart(c);
+      return vm?.action.disabled?.(vm.ctx) || false;
+    },
     run: async (c) => {
+      const vm = vmRestart(c);
+      if (vm) {
+        await vm.action.run(vm.ctx); // not runAction, which says nothing when the button was drawn too long ago
+        return;
+      }
       try {
         await api.restart(c.subject!.resourceId!);
         toast({ title: "Restarting", description: "The same image and config start again; no rebuild.", tone: "success" });

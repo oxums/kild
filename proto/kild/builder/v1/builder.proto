@@ -161,6 +161,16 @@ message BuildRequest {
   string image_ref = 9; // where to push: "registry.local/p/s:build-id"
   map<string, string> options = 10; // as DetectRequest.options
   Isolation isolation = 11; // build with this daemon and not with the builder's own (D359)
+  // Logins for the registries base images come from, one per host. Never sent
+  // for the code of a fork. A builder keeps them for this build only and
+  // never logs them.
+  repeated RegistryLogin registry_logins = 12;
+}
+
+message RegistryLogin {
+  string server = 1; // "ghcr.io", "docker.io", "registry.example.com:5000"
+  string username = 2; // empty: password is an identity (refresh) token
+  string password = 3; // or a token
 }
 
 // Isolation is a BuildKit daemon that serves one build alone, in a microVM the

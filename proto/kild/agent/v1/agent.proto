@@ -44,6 +44,10 @@ service AgentService {
   // Runs a host-side component's own TestConfig on a config that is not saved, as
   // the server does for the components that it runs itself.
   rpc TestComponent(TestComponentRequest) returns (TestComponentResponse);
+  // The registry logins somebody once pasted into an instance's registryAuth
+  // setting, for the core to move them to its own logins (core/reglogin). No
+  // other secret of an instance is ever read back.
+  rpc GetRegistryAuth(GetRegistryAuthRequest) returns (GetRegistryAuthResponse);
   // Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
   rpc DeleteComponent(DeleteComponentRequest) returns (DeleteComponentResponse);
   // Whether this host has the programs its host-side components declare (D114): host facts, and per
@@ -184,6 +188,14 @@ message ComponentInstance {
   string kind = 6;
   bytes config = 7; // JSON instance config, secrets redacted (empty from agents older than this field)
   repeated string secrets_set = 8; // JSON pointers of the secrets that have a value
+}
+
+message GetRegistryAuthRequest {
+  string name = 1; // the instance
+}
+
+message GetRegistryAuthResponse {
+  string docker_config = 1; // Docker config JSON; empty: nothing is set
 }
 
 message ListComponentsRequest {}

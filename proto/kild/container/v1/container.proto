@@ -498,8 +498,20 @@ message PullLayer {
   uint64 total = 4; // the layer's (compressed) size; 0: not known yet
 }
 
+// ImageAuth is the login for a workload's image, looked up by the core for this
+// one call (core/reglogin). It is for `server` alone: a backend never sends it
+// to another host, keeps it in memory only, and uses its own registryAuth
+// setting when it is unset. It is no part of the spec, so it is neither in
+// the spec's hash nor in what List answers.
+message ImageAuth {
+  string server = 1; // the registry host of the image: "ghcr.io", "docker.io", "registry.example.com:5000"
+  string username = 2; // empty: password is an identity (refresh) token
+  string password = 3; // or a token
+}
+
 message ValidateRequest {
   WorkloadSpec spec = 1;
+  ImageAuth image_auth = 2; // for backends that read the image from its registry to answer
 }
 
 message ValidateResponse {
@@ -511,6 +523,7 @@ message ApplyRequest {
   // Start the image that is here, whatever the backend's pull policy says, and
   // pull only one that is missing: a sleeping service wakes (D373).
   bool prefer_local_image = 2;
+  ImageAuth image_auth = 3;
 }
 
 message ApplyResponse {

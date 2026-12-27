@@ -36,6 +36,13 @@ service SourceService {
   // sandbox the change was made in. Providers without
   // Capabilities.propose_changes answer UNIMPLEMENTED.
   rpc ProposeChange(ProposeChangeRequest) returns (ProposeChangeResponse);
+  // A short-lived login for the forge's container registry, for the packages
+  // of one owner (core/reglogin). Whether the registry takes it is for the
+  // caller to find out: GitHub's does not yet take an App's token. Providers
+  // without one answer UNIMPLEMENTED, an App that is not installed for the
+  // owner NOT_FOUND, and one that lacks the permission FAILED_PRECONDITION
+  // with the fix.
+  rpc IssueRegistryCredentials(IssueRegistryCredentialsRequest) returns (IssueRegistryCredentialsResponse);
 }
 
 message Capabilities {
@@ -201,6 +208,17 @@ message IssueCloneCredentialsResponse {
   // clone_url is then ssh://user@host/path.
   string ssh_private_key = 5;
   string ssh_known_hosts = 6;
+}
+
+message IssueRegistryCredentialsRequest {
+  string host = 1; // "ghcr.io"
+  string owner = 2; // the first part of the image's path
+}
+
+message IssueRegistryCredentialsResponse {
+  string username = 1;
+  string password = 2;
+  int64 expires_at_ms = 3;
 }
 
 enum CIState {

@@ -227,7 +227,7 @@ func addShareTerminal(shell *cobra.Command) {
 				if t.Blocked != "" {
 					line += stdout.dot() + "lets nobody in: " + blockedWhy[t.Blocked]
 				}
-				stdout.step(t.ResourceName, glyph, line+stdout.dot()+t.ID)
+				stdout.step(t.ResourceName, glyph, plainText(line)+stdout.dot()+t.ID)
 			}
 			return nil
 		}}
@@ -361,7 +361,7 @@ func termGuestLine(g cliTermGuest, now time.Time) string {
 	default:
 		s += "active" + stdout.dot() + shortFor(g.EndsAt.Sub(now)) + " left"
 	}
-	return s + stdout.dot() + g.ID
+	return plainText(s) + stdout.dot() + g.ID // a guest picks their own name
 }
 
 // shortFor writes a duration in its two largest units: 45 s, 12 min, 1 h 30 min.
@@ -474,7 +474,7 @@ func joinTerminal(ctx context.Context, link string, reconnects int) (int32, erro
 		return 0, &cliError{What: "This link is for members of another workspace", Why: "You are signed in to " + c.base.Host + ", but not as somebody of that workspace. The link was not used up.",
 			Fix: "Sign in with another account, or ask who sent it to add you or to make a link for everyone.", Code: "not_member"}
 	}
-	stderr.step("join", gOK, inv.Maker+" lets you into a terminal of "+inv.Service+stderr.dot()+"up to "+shortFor(time.Duration(inv.SessionSeconds)*time.Second)+stderr.dot()+"exit or ~. leaves")
+	stderr.step("join", gOK, plainText(inv.Maker+" lets you into a terminal of "+inv.Service)+stderr.dot()+"up to "+shortFor(time.Duration(inv.SessionSeconds)*time.Second)+stderr.dot()+"exit or ~. leaves")
 	body := map[string]any{"token": token, "attempt": attempt, "client": "cli"}
 	var out struct{ SessionToken string }
 	err = c.do(ctx, http.MethodPost, "/v1/terminal-guest/join", nil, body, &out)

@@ -40,7 +40,7 @@ type shellMsg struct {
 	ErrCode   string `json:"errorCode"`
 	Title     string `json:"title"`
 	Detail    string `json:"detail"`
-	EndsMs    int64  `json:"endsMs"` // guests (cli_join.go)
+	EndsMs    int64  `json:"endsMs"` // guests (cli_termshare.go)
 	WarnMs    int64  `json:"warnMs"`
 }
 
@@ -406,6 +406,7 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-
 			if json.Unmarshal(b, &m) != nil {
 				continue
 			}
+			m.Title, m.Detail = plainText(m.Title), plainText(m.Detail) // names of people and services are in them
 			switch m.Type {
 			case "session":
 				if m.ID == "" {
@@ -414,11 +415,9 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-
 				*session, *offset = m.ID, m.Offset
 				if m.EndsMs > 0 && m.WarnMs > 0 && warn == nil {
 					ends := time.UnixMilli(m.EndsMs)
-					if left := time.Until(ends) - time.Duration(m.WarnMs)*time.Millisecond; left > 0 {
-						warn = time.AfterFunc(left, func() {
-							_, _ = fmt.Fprintf(os.Stderr, "%s[kild] this session ends in %s, and the shell with it: save your work%s", nl, shortFor(time.Until(ends)), nl)
-						})
-					}
+					warn = time.AfterFunc(time.Until(ends)-time.Duration(m.WarnMs)*time.Millisecond, func() { // at once when it is shorter than that
+						_, _ = fmt.Fprintf(os.Stderr, "%s[kild] this session ends in %s, and the shell with it: save your work%s", nl, shortFor(time.Until(ends)), nl)
+					})
 				}
 				if m.Truncated {
 					_, _ = fmt.Fprintf(os.Stderr, "[kild] older output was dropped while you were away%s", nl)

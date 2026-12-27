@@ -3,11 +3,15 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 )
@@ -87,17 +91,33 @@ func TestJoinTerminal(t *testing.T) {
 			_ = conn.Close(websocket.StatusGoingAway, "")
 			return
 		}
-		say(`{"type":"session","offset":5,"resumed":true}`)
-		say(`{"type":"exit","code":3,"reason":"exited","title":"The shell has ended","detail":"Bye."}`)
+		say(fmt.Sprintf(`{"type":"session","offset":5,"resumed":true,"endsMs":%d,"warnMs":300000}`, time.Now().Add(2*time.Minute+30*time.Second).UnixMilli()))
+		time.Sleep(100 * time.Millisecond)
+		say(`{"type":"exit","code":3,"reason":"exited","title":"Ada\u001b]0;x\u0007 ended this session","detail":"Bye."}`)
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 	in, _, _ := os.Pipe()
-	stdin := os.Stdin
-	os.Stdin = in
-	defer func() { os.Stdin = stdin; _ = in.Close() }()
+	told, errOut, _ := os.Pipe()
+	stdin, stderr := os.Stdin, os.Stderr
+	os.Stdin, os.Stderr = in, errOut
+	defer func() { os.Stdin, os.Stderr = stdin, stderr; _ = in.Close() }()
 	code, err := joinTerminal(context.Background(), srv.URL+"/join#kild_tsh_abc", 3)
 	if err != nil || code != 3 || dials.Load() != 2 {
 		t.Fatalf("code %d, %v, %d dials", code, err, dials.Load())
+	}
+	_ = errOut.Close()
+	b, _ := io.ReadAll(told)
+	if s := string(b); !strings.Contains(s, "this session ends in 2 min") || !strings.Contains(s, "[kild] Ada ended this session. Bye.") {
+		t.Fatalf("%q", s)
+	}
+}
+
+// A guest picks their own name: it must not steer the terminal of who lists the guests.
+func TestGuestLine(t *testing.T) {
+	now := time.Now()
+	g := cliTermGuest{ID: "tgs_1", Name: "Eve\x1b]52;c;eA==\x07\u202e", Address: "192.0.2.1", Client: "web", Connected: true, EndsAt: now.Add(90 * time.Minute)}
+	if s, want := termGuestLine(g, now), "Eve (192.0.2.1, browser)"+stdout.dot()+"active"+stdout.dot()+"1 h 30 min left"+stdout.dot()+"tgs_1"; s != want {
+		t.Fatalf("%q, want %q", s, want)
 	}
 }

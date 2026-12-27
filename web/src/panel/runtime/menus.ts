@@ -1,7 +1,5 @@
-// The service node's runtime entries: Run now (disabled with the reason on an
-// always-on service, so the feature is discoverable), Cron runs for scheduled
-// services, Sleep now or Wake now, and Pause or Resume, whichever applies.
-// Functions get Pause or Resume only.
+// The service node's runtime entry, one by its state: Run now on a schedule
+// (with Cron runs), Wake now while it sleeps, Resume while paused, else Pause.
 import { actionItem } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { Deployment, EnvironmentView, Resource } from "@/api/types";
@@ -13,15 +11,10 @@ const find = (envId: string, id: string) => queryClient.getQueryData<Environment
 
 export function runtimeMenu(envId: string, id: string): MenuEntry[] {
   const r = find(envId, id);
-  if (r?.kind === "function") return [pauseItem(envId, r)];
-  if (r?.kind !== "service") return [];
+  if (r?.kind !== "service" && r?.kind !== "function") return [];
   const t = { targets: [id] };
-  return [
-    actionItem("service.runCron", t, "Run now"),
-    ...(isCron(r) ? [actionItem("service.cronRuns", t, "Cron runs")] : []),
-    r.status?.state === "sleeping" ? actionItem("service.wake", t, "Wake now") : actionItem("service.sleep", t, "Sleep now"),
-    ...(isCron(r) ? [] : [pauseItem(envId, r)]),
-  ];
+  if (isCron(r)) return [actionItem("service.runCron", t, "Run now"), actionItem("service.cronRuns", t, "Cron runs")];
+  return [r.status?.state === "sleeping" ? actionItem("service.wake", t, "Wake now") : pauseItem(envId, r)];
 }
 
 /** Pause, or Resume while paused (disabled with the reason when neither applies). */

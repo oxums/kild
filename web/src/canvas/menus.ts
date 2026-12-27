@@ -9,9 +9,7 @@ import { backupMenu } from "@/backups/menus";
 import { cacheMenu } from "@/cache/menus";
 import { bucketMenu } from "@/buckets/menus";
 import { queueMenu } from "@/queues/menus";
-import { connectQueueMenu } from "@/queues/connect";
 import { kvMenu } from "@/kv/menus";
-import { connectKVMenu } from "@/kv/connect";
 import { vmMenu } from "@/vm/menus";
 import type { Icon, WireRef } from "@/api/types";
 import { bytes } from "@/lib/format";
@@ -30,13 +28,11 @@ import { heldByGroup, isPart } from "@/data/ha/parts";
 import { dataMenu } from "@/data/menus";
 import { runtimeMenu } from "@/panel/runtime/menus";
 import { releaseMenu } from "@/release/menu";
-import { backendMenu } from "@/panel/backend-menu";
-import { nodeConnectMenu } from "@/templates/actions";
+import { connectMenu } from "@/templates/actions";
 import { functionEditorMenu } from "@/functions/editor-actions";
 import { obsMenu } from "@/monitors/menus";
 import { maintenanceMenu } from "@/router/menus";
 import { accessMenu } from "@/access/actions";
-import { showSuperuser } from "@/superuser/logic";
 import { moveMenu } from "@/nodes/move-ops";
 
 const sep: MenuEntry = { kind: "separator" };
@@ -155,7 +151,6 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     ...(url.any ? [url.open, sep] : []),
     ...functionEditorMenu(envId, id),
     ...dataMenu(envId, id),
-    ...(showSuperuser(ops.resourceOf(envId, id)) ? [actionItem("service.superuser", t)] : []),
     actionItem("service.rename", t),
     iconMenu(envId, id),
     colourMenu(envId, id),
@@ -171,13 +166,11 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     sep,
     actionItem("service.redeploy", t),
     actionItem("service.restart", t),
-    actionItem("service.upload", t),
     ...runtimeMenu(envId, id),
     ...releaseMenu(envId, id),
-    ...backendMenu(envId, id),
     ...(part?.ha ? [] : moveMenu(envId, [id, ...(part?.volumes ?? []).map((v) => v.id)])), // a group chooses its machines itself
     sep,
-    ...[nodeConnectMenu(envId, id), connectQueueMenu(envId, id), connectKVMenu(envId, id)].filter((m): m is MenuEntry => !!m),
+    ...(part?.kind === "database" ? [connectMenu(envId, id)] : []),
     ...obsMenu(id),
     sep,
     actionItem("service.duplicate", t),

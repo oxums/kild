@@ -30,7 +30,7 @@ Turning it off disconnects its clients, closes the outside address and removes t
 
 ## Connect a service
 
-Right-click the service, pick **Connect to key-value** or **Connect to queue**, and choose the Redis or SQS entry of the store or queue. It stages references, which draw a wire, and never replaces a variable the service has. Deploy the service to use them. You can also write them yourself:
+Right-click the store or queue, pick **Connect a service**, and choose the Redis or SQS entry of the service. It stages references, which draw a wire, and never replaces a variable the service has. Deploy the service to use them. You can also write them yourself:
 
 ```
 REDIS_URL=${{ sessions.REDIS_URL }}

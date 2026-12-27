@@ -21,7 +21,7 @@ A queue offers three values that services reference like any variable:
 | `QUEUE_TOKEN` | A token that may publish and consume |
 | `QUEUE_PUBLISH_TOKEN` | A token that may only publish |
 
-Right-click a service, function or cron job and pick **Connect to queue**: it stages these two variables for a queue named `orders` (or set them yourself in the service's Variables, for instance to give it only the publish token):
+Right-click the queue, pick **Connect a service** and choose a service, function or cron job. It stages these two variables for a queue named `orders` (or set them yourself in the service's Variables, for instance to give it only the publish token):
 
 ```
 ORDERS_QUEUE_URL=${{ orders.QUEUE_URL }}

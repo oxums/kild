@@ -1,4 +1,4 @@
-// "Connect to queue": a service or function card's submenu listing the
+// "Connect to queue": a submenu of a function's Connections, listing the
 // environment's queues; picking one stages <NAME>_QUEUE_URL and
 // <NAME>_QUEUE_TOKEN as references (D42: the reference draws the wire). The
 // queue's card has the same list the other way round ("Connect a service").

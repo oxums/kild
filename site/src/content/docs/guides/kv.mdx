@@ -23,7 +23,7 @@ A store offers three values that services reference like any variable:
 | `KV_TOKEN` | A token that may read and write |
 | `KV_READ_TOKEN` | A token that may only read |
 
-Right-click a service, function or cron job and pick **Connect to key-value**: for a store named `sessions` it stages:
+Right-click the store, pick **Connect a service** and choose a service, function or cron job. For a store named `sessions` it stages:
 
 ```
 SESSIONS_KV_URL=${{ sessions.KV_URL }}

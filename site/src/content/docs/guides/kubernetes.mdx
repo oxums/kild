@@ -98,7 +98,7 @@ Through the API: `POST /v1/components` with `{"component": "c/kubernetes", "name
 
 ## Use it
 
-Open **Settings › Deploy** in a service's panel, set **Container backend** to **Kubernetes** and deploy. Or right-click its card and choose **Container backend**. Kild says before the change what will not work there.
+Open **Settings › Deploy** in a service's panel, set **Container backend** to **Kubernetes** and deploy. Kild says before the change what will not work there.
 
 To run a whole environment in the cluster, set `deploy.instance.c` and `deploy.instance.v` for it to the ids of the two components.
 
@@ -110,7 +110,7 @@ A service that has volumes starts on empty ones when it moves. Make a backup fir
 
 ### Look at it with kubectl
 
-Right-click the card and choose **Container backend › Open in kubectl**, or press the copy button under **Container backend** in **Settings › Deploy**. This copies the command that opens a shell in the running service, with its namespace and name. It uses your own rights in the cluster, not Kild's.
+Press the copy button under **Container backend** in **Settings › Deploy**. This copies the command that opens a shell in the running service, with its namespace and name. It uses your own rights in the cluster, not Kild's.
 
 To see everything Kild made: `kubectl get jobs,pods,services,pvc -A -l app.kubernetes.io/managed-by=kild`.
 

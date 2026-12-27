@@ -73,9 +73,6 @@ export function ProjectEnvSelector() {
   ]);
   // Environment actions (src/envs/actions.ts).
   const envMenu = useContextMenu(() => [
-    actionItem("env.next"),
-    actionItem("env.prev"),
-    { kind: "separator" },
     actionItem("env.new"),
     actionItem("env.duplicate"),
     actionItem("env.sync"),

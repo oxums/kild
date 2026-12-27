@@ -1,4 +1,4 @@
-// "Connect to key-value": a service, function or cron card's submenu listing
+// "Connect to key-value": a submenu of a function's Connections, listing
 // the environment's key-value stores; picking one stages <NAME>_KV_URL and
 // <NAME>_KV_TOKEN as references (D42: the reference draws the wire). The
 // store's card has the same list the other way round ("Connect a service").

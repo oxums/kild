@@ -67,12 +67,12 @@ export const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n ==
 /** The address without its scheme, for rows. */
 export const shortUrl = (a: Pick<TcpAddressView, "url">) => a.url.replace(/^https?:\/\//, "");
 
-/** A row's second line: what it does now, else when it was last used. */
+/** A row's second line: who is on it now, else when it was last used. */
 export function usageLine(a: TcpAddressView, now = Date.now()): string {
   const total = a.bytesIn + a.bytesOut;
   return [
     a.disabled ? "Off" : a.open ? `${a.open} connected` : null,
-    a.lastUsedAt ? `used ${ago(a.lastUsedAt, now)}${a.lastUsedBy ? ` by ${a.lastUsedBy}` : ""}` : "never used",
+    a.open && !a.disabled ? null : a.lastUsedAt ? `used ${ago(a.lastUsedAt, now)}${a.lastUsedBy ? ` by ${a.lastUsedBy}` : ""}` : "never used",
     total ? bytes(total) : null,
   ]
     .filter(Boolean)

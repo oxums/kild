@@ -68,7 +68,8 @@ describe("a row's words", () => {
   const a = { url: "https://x.example.com", disabled: false, open: 0, bytesIn: 0, bytesOut: 0 } as TcpAddressView;
   it("say what it does now and who used it last", () => {
     expect(usageLine(a, now)).toBe("Never used");
-    expect(usageLine({ ...a, open: 2, lastUsedAt: "2026-01-10T11:00:00Z", lastUsedBy: "ada@example.com", bytesIn: 10 }, now)).toMatch(/^2 connected · used .+ by ada@example\.com · /);
+    expect(usageLine({ ...a, open: 2, lastUsedAt: "2026-01-10T11:00:00Z", lastUsedBy: "ada@example.com", bytesIn: 10 }, now)).toMatch(/^2 connected · 10/);
+    expect(usageLine({ ...a, lastUsedAt: "2026-01-10T11:00:00Z", lastUsedBy: "ada@example.com" }, now)).toMatch(/^Used .+ by ada@example\.com$/);
     expect(usageLine({ ...a, disabled: true, open: 0 }, now)).toBe("Off · never used");
   });
   it("count the connections a revoke closes", () => {

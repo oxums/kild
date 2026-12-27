@@ -6,11 +6,13 @@
 // the sign-in opens in the browser), PlanetScale's connection passwords (named
 // after who they are for, each deleted on its own), Railway's TCP proxy (it
 // lives on the port's row in Networking), MDN on getHighEntropyValues (the
-// architecture is a hint only some browsers give).
+// architecture is a hint only some browsers give), Apple's HIG on popovers ("a
+// small amount of information") and progressive disclosure (NN/g): each line is
+// a few words, and the sentence behind it is its tooltip (Say).
 import { Popover } from "@base-ui/react/popover";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Cable, ChevronDown, ChevronRight, Download, Ellipsis, Link2, LockKeyhole, Terminal, Trash2, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Cable, ChevronDown, ChevronRight, Download, Ellipsis, Link2, LockKeyhole, Terminal, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { accessApi, accessKey, useAccessLive, useDefaultsLive } from "@/access/api";
@@ -24,7 +26,6 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
 import { errorText } from "@/panel/ops";
 import { usePanel } from "@/panel/panel-store";
-import { SettingText } from "@/settings/SettingLink";
 import { Button, buttonVariants, IconButton } from "@/ui/button";
 import { openContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
@@ -45,6 +46,18 @@ const popupClass = cn(
 );
 const card = "rounded-sm bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]";
 const link = "k-ring rounded-xs text-fg underline decoration-line-strong underline-offset-2 outline-none transition-colors duration-150 hover:decoration-fg";
+
+/** A few words; the whole sentence on hover, and for screen readers. */
+function Say({ children, more, className }: { children: ReactNode; more: string; className?: string }) {
+  return (
+    <Tip content={more}>
+      <span className={cn("min-w-0 truncate", className)}>
+        {children}
+        <span className="sr-only">. {more}</span>
+      </span>
+    </Tip>
+  );
+}
 
 interface Closing {
   closed: boolean;
@@ -163,36 +176,38 @@ function Body({ envId, resourceId, publicPort, query, blocked, closing, createRe
 
   return (
     <>
-      <div>
-        <Popover.Title className="font-display text-sm text-fg">
+      <div className="flex min-h-6 items-center gap-2">
+        <Popover.Title className="min-w-0 flex-1 truncate font-display text-sm text-fg">
           {publicPort ? (
             <>
-              HTTP addresses for port <span className="tabular">{publicPort}</span>
+              HTTP addresses{" "}
+              <span className="ml-0.5 text-fg-subtle tabular">
+                <span className="sr-only">for </span>port {publicPort}
+              </span>
             </>
           ) : (
             "HTTP addresses of removed ports"
           )}
         </Popover.Title>
-        <Popover.Description className="mt-0.5 text-pretty text-fg-muted">
-          {publicPort ? "Carries this port over HTTPS, for networks where only HTTPS gets out. People open it on their own machine with kild-tcp." : `${name} no longer lists these ports. Revoke the addresses you don't need.`}
+        <Popover.Description className="sr-only">
+          {publicPort ? "Carries this port over HTTPS, for networks where only HTTPS gets out. People open it on their own machine with Kild TCP." : `${name} no longer lists these ports. Revoke the addresses you don't need.`}
         </Popover.Description>
+        <AccessChip
+          name={name}
+          // Before the first address only "public" is certain: the policy may be there and not enforced.
+          signIn={list[0]?.signIn ?? (access && !access.policy.protected ? false : undefined)}
+          own={r?.kind !== "function"}
+          projectId={projectId}
+          close={close}
+        />
       </div>
-
-      <AccessLine
-        name={name}
-        // Before the first address only "public" is certain: the policy may be there and not enforced.
-        signIn={list[0]?.signIn ?? (access && !access.policy.protected ? false : undefined)}
-        own={r?.kind !== "function"}
-        projectId={projectId}
-        close={close}
-      />
 
       {refusing && (
         <p className="flex items-start gap-1.5 text-2xs leading-4 text-pretty text-warning">
           <TriangleAlert size={12} className="mt-0.5 shrink-0" aria-hidden />
           {publicPort
-            ? `${name} doesn't have port ${publicPort} in what is applied, so connections are refused. Deploy the change that adds it, or revoke the ${list.length === 1 ? "address" : "addresses"}.`
-            : "Connections to a removed port are refused. Add the port again and deploy, or revoke its addresses."}
+            ? `Connections are refused: port ${publicPort} isn't deployed. Deploy the change that adds it, or revoke the ${list.length === 1 ? "address" : "addresses"}.`
+            : "Connections are refused: these ports are gone. Add them again and deploy, or revoke the addresses."}
         </p>
       )}
 
@@ -237,33 +252,40 @@ function Body({ envId, resourceId, publicPort, query, blocked, closing, createRe
       )}
 
       {publicPort && <Create envId={envId} resourceId={resourceId} publicPort={publicPort} first={!list.length} blocked={blocked || readOnly} buttonRef={createRef} onMade={setShown} />}
-      <AnimatePresence initial={false}>
-        {closing && (list.length > 0 || closing.closed) && (
-          <motion.div key="port" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="shrink-0 overflow-hidden">
-            <PortItself c={closing} none={!list.length} hold={hold} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-      {publicPort && <ClientDownload />}
+      <div className="flex shrink-0 flex-col border-t border-line pt-2 empty:hidden">
+        <AnimatePresence initial={false}>
+          {closing && (list.length > 0 || closing.closed) && (
+            <motion.div key="port" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
+              <PortItself c={closing} none={!list.length} hold={hold} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {publicPort && <ClientDownload />}
+      </div>
     </>
   );
 }
 
 /** The offer to close the port the addresses carry: it stays open beside them until somebody closes it. */
 function PortItself({ c, none, hold }: { c: Closing; none: boolean; hold: BodyProps["hold"] }) {
+  const [words, more] = c.staged
+    ? c.closed
+      ? ["Port closes on deploy", "The public port closes when you deploy the change. After that only these addresses reach it."]
+      : ["Port opens on deploy", "The public port opens again when you deploy the change."]
+    : c.closed
+      ? none
+        ? ["Port closed, no address", "The public port is closed and there is no address: nobody outside reaches it."]
+        : ["Port closed", "The public port is closed. Only these addresses reach it."]
+      : [null, "People can still connect to it directly, without the access policy."];
   return (
-    <div className="flex items-center gap-2 rounded-sm bg-tint/[0.04] px-2.5 py-2 leading-4 text-fg-muted">
-      <p className="min-w-0 flex-1 text-pretty">
-        {c.staged ? (
-          c.closed ? "The public port closes when you deploy the change. After that only these addresses reach it." : "The public port opens again when you deploy the change."
-        ) : c.closed ? (
-          none ? "The public port is closed and there is no address: nobody outside reaches it." : "The public port is closed. Only these addresses reach it."
-        ) : (
+    <div className="flex h-9 items-center gap-2 text-fg-muted">
+      <Say more={more!} className="flex-1">
+        {words ?? (
           <>
-            <span className="font-mono break-all text-fg">{c.at}</span> is still open: people can connect to it directly, without the access policy.
+            <span className="font-mono text-2xs text-fg">{c.at}</span> is still open
           </>
         )}
-      </p>
+      </Say>
       <Tip content={c.readOnly} disabled={!c.readOnly}>
         <span className="flex shrink-0">
           <Button size="xs" disabled={!!c.readOnly} onClick={() => void hold(() => c.set(!c.closed))}>
@@ -276,46 +298,41 @@ function PortItself({ c, none, hold }: { c: Closing; none: boolean; hold: BodyPr
 }
 
 /** Who gets in, and the way to change it. Functions have no Access section: they follow the default policies. */
-function AccessLine({ name, signIn, own, projectId, close }: { name: string; signIn?: boolean; own: boolean; projectId?: string; close(): void }) {
+function AccessChip({ name, signIn, own, projectId, close }: { name: string; signIn?: boolean; own: boolean; projectId?: string; close(): void }) {
   const navigate = useNavigate();
-  const open = signIn === false;
   const panel = usePanel();
+  const open = signIn === false;
+  const go = own
+    ? panel && (() => panel.setTab("access"))
+    : () => void navigate({ to: "/settings", search: { section: "Access", scope: projectId ? `project:${projectId}` : undefined } });
+  const more = open
+    ? `Anyone with the address reaches this port: ${name} asks nobody to sign in. ${own ? "Protect it in Access" : "Set a default policy"}.`
+    : signIn
+      ? `The people ${name}'s access policy names get in, after signing in through the browser.`
+      : `${name}'s access policy decides who gets in.`;
+  const Icon = open ? TriangleAlert : LockKeyhole;
   return (
-    <div className={cn("flex min-h-12 items-start gap-2 rounded-sm px-2.5 py-2 leading-4 transition-colors duration-200", open ? "bg-warning/10 text-warning" : "bg-tint/[0.04] text-fg-muted")}>
-      {open ? <TriangleAlert size={13} className="mt-px shrink-0" aria-hidden /> : <LockKeyhole size={13} className="mt-px shrink-0" aria-hidden />}
-      <p className="min-w-0 text-pretty">
-        {open
-          ? `Anyone with the address reaches this port: ${name} asks nobody to sign in. `
-          : signIn
-            ? `The people ${name}'s access policy names get in, after signing in through the browser. `
-            : `${name}'s access policy decides who gets in. `}
-        {own ? (
-          panel && (
-            <button
-              type="button"
-              className={link}
-              onClick={() => {
-                close();
-                panel.setTab("access");
-              }}
-            >
-              {open ? "Protect it in Access" : "Open Access"}
-            </button>
-          )
-        ) : (
-          <button
-            type="button"
-            className={link}
-            onClick={() => {
-              close();
-              void navigate({ to: "/settings", search: { section: "Access", scope: projectId ? `project:${projectId}` : undefined } });
-            }}
-          >
-            {open ? "Set a default policy" : "Open the default policies"}
-          </button>
+    <Tip content={more}>
+      <button
+        type="button"
+        aria-disabled={!go || undefined}
+        onClick={() => {
+          if (!go) return;
+          close();
+          go();
+        }}
+        className={cn(
+          "k-ring inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-2xs font-medium outline-none transition-[color,background-color,scale] duration-150 ease-out",
+          open ? "bg-warning/12 text-warning" : "bg-tint/[0.06] text-fg-muted",
+          go && (open ? "hover:bg-warning/20 active:scale-[0.97]" : "hover:bg-tint/[0.1] hover:text-fg active:scale-[0.97]"),
         )}
-      </p>
-    </div>
+      >
+        <Icon size={11} aria-hidden />
+        {open ? "Open to anyone" : signIn ? "Sign-in required" : "Access policy"}
+        <span className="sr-only">. {more}</span>
+        {go && <ChevronRight size={11} aria-hidden className="-mr-0.5 opacity-60" />}
+      </button>
+    </Tip>
   );
 }
 
@@ -350,10 +367,10 @@ function Row({
         <button type="button" aria-expanded={shown} aria-controls={id} onClick={() => onShow(!shown)} className="k-ring flex min-w-0 flex-1 items-center gap-1.5 rounded-xs p-1 text-left outline-none">
           <ChevronRight size={12} aria-hidden className={cn("shrink-0 text-fg-subtle transition-transform duration-200 ease-out", shown && "rotate-90")} />
           <span className={cn("flex min-w-0 flex-col transition-opacity duration-150", a.disabled && "opacity-60")}>
-            <span className={cn("truncate text-fg", !a.note && "font-mono")} title={title}>
+            <span className={cn("truncate text-fg", !a.note && "font-mono")} title={`${a.url}\n${a.form === "host" ? "Has a name of its own" : "On Kild's own address"}${a.why ? `: ${a.why}` : ", as tcp_http.form says"}.`}>
               {title}
             </span>
-            <span className={cn("truncate text-2xs tabular", a.open && !a.disabled ? "text-live" : "text-fg-subtle")}>
+            <span title={`Made ${ago(a.createdAt)} · ${plural(a.connections, "connection")} · ${bytes(a.bytesIn)} in · ${bytes(a.bytesOut)} out`} className={cn("truncate text-2xs tabular", a.open && !a.disabled ? "text-live" : "text-fg-subtle")}>
               {showPort && `Port ${a.publicPort} · `}
               {usageLine(a)}
             </span>
@@ -371,31 +388,17 @@ function Row({
         {shown && (
           <motion.div id={id} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
             <div className="flex flex-col gap-1.5 px-2.5 pt-0.5 pb-2.5">
-              <CopyLine icon={Link2} text={a.url} what="address" />
+              {/* Without a note the row's title is the address already. */}
+              {a.note && <CopyLine icon={Link2} text={a.url} what="address" />}
               <CopyLine icon={Terminal} text={a.command} what="command" />
-              <p className="text-2xs leading-4 text-pretty text-fg-subtle">
-                {a.form === "host" ? "Has a name of its own" : "On Kild's own address"}
-                {a.why ? (
-                  <>
-                    : <SettingText text={a.why} />
-                  </>
-                ) : (
-                  <>
-                    , as <SettingText text="tcp_http.form" /> says
-                  </>
-                )}
-                .
-              </p>
-              <p className="text-2xs text-fg-subtle tabular">
-                Made {ago(a.createdAt)} · {plural(a.connections, "connection")} so far · {bytes(a.bytesIn)} in · {bytes(a.bytesOut)} out
-              </p>
               {a.open > 0 && <Clients a={a} />}
-              <div className="flex items-center gap-1.5 pt-0.5">
-                <NoteField a={a} readOnly={readOnly} focus={noting} onDone={() => onNoting(false)} />
-                <Button size="sm" variant="ghost" icon={Trash2} disabled={!!readOnly} onClick={revoke} className="hover:not-disabled:text-danger">
-                  Revoke…
-                </Button>
-              </div>
+              <AnimatePresence initial={false}>
+                {noting && (
+                  <motion.div key="note" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="-m-1 overflow-hidden p-1">
+                    <NoteField a={a} onDone={() => onNoting(false)} />
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           </motion.div>
         )}
@@ -440,38 +443,34 @@ function Clients({ a }: { a: TcpAddressView }) {
   );
 }
 
-/** Saves on Enter and when it loses focus; Escape puts the old note back. */
-function NoteField({ a, readOnly, focus, onDone }: { a: TcpAddressView; readOnly: string | false; focus: boolean; onDone(): void }) {
+/** Open while the note is edited. Saves on Enter and when it loses focus; Escape leaves the old note. */
+function NoteField({ a, onDone }: { a: TcpAddressView; onDone(): void }) {
   const ref = useRef<HTMLInputElement>(null);
-  const [draft, setDraft] = useState<string | null>(null); // null: not being edited, so a teammate's change shows
+  const [draft, setDraft] = useState(a.note ?? "");
+  const dropped = useRef(false);
   useEffect(() => {
-    if (focus) ref.current?.focus();
-  }, [focus]);
-  const done = () => {
-    setDraft(null);
-    onDone();
-  };
+    ref.current?.focus();
+    ref.current?.select();
+  }, []);
   return (
     <Input
       ref={ref}
       aria-label="Note"
       placeholder="Who it is for"
       maxLength={200}
-      disabled={!!readOnly}
-      value={draft ?? a.note ?? ""}
+      value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
-        if (draft !== null && draft.trim() !== (a.note ?? "")) void saveNote(a, draft);
-        done();
+        if (!dropped.current && draft.trim() !== (a.note ?? "")) void saveNote(a, draft);
+        onDone();
       }}
       onKeyDown={(e) => {
-        if (e.key === "Enter") e.currentTarget.blur();
-        else if (e.key === "Escape" && draft !== null) {
-          e.stopPropagation(); // the first Escape undoes the edit, the next one closes the popover
-          done();
-        }
+        if (e.key !== "Enter" && e.key !== "Escape") return;
+        e.stopPropagation(); // Escape leaves the field, the next one closes the popover
+        dropped.current = e.key === "Escape";
+        e.currentTarget.blur();
       }}
-      className="h-7 flex-1"
+      className="h-7"
     />
   );
 }
@@ -497,7 +496,7 @@ function Create({ envId, resourceId, publicPort, first, blocked, buttonRef, onMa
       <div className="flex gap-1.5">
         <Input
           aria-label="Who the new address is for"
-          placeholder="Who it is for (optional)"
+          placeholder="Who it is for"
           maxLength={200}
           disabled={!!blocked}
           value={note}
@@ -506,7 +505,7 @@ function Create({ envId, resourceId, publicPort, first, blocked, buttonRef, onMa
           className="h-7 flex-1"
         />
         <Button ref={buttonRef} size="sm" variant={first ? "primary" : "secondary"} disabled={!!blocked} onClick={make}>
-          <SwapLabel active={first ? "first" : "more"} items={{ first: "Make an HTTP address", more: "Make another" }} />
+          <SwapLabel active={first ? "first" : "more"} items={{ first: "Make address", more: "Make another" }} />
         </Button>
       </div>
       {blocked && <p className="text-2xs text-pretty text-fg-subtle">{blocked}</p>}
@@ -521,27 +520,29 @@ function ClientDownload() {
   const items = q.data?.items ?? [];
   const mine = items.find((i) => i.os === platform?.os && i.arch === platform.arch);
   return (
-    <div className="flex min-h-10 items-center gap-1.5 border-t border-line pt-3">
+    <div className="flex min-h-9 items-center gap-1.5 text-fg-muted">
       {q.isPending ? (
         <Skeleton className="h-7 w-full rounded-sm" />
       ) : q.isError ? (
         <p role="alert" className="text-pretty text-danger">
-          Couldn't load the kild-tcp downloads: {errorText(q.error)}
+          Couldn't load the Kild TCP downloads: {errorText(q.error)}
         </p>
       ) : !items.length ? (
-        <p className="text-pretty text-fg-muted">
-          This is a development build of Kild, which has no kild-tcp of its own.{" "}
+        <p className="text-pretty">
+          This development build of Kild has no Kild TCP.{" "}
           {q.data.page ? (
             <a href={q.data.page} target="_blank" rel="noreferrer" className={link}>
-              Get one from the releases page
+              Get it from the releases
             </a>
           ) : (
-            "Install a release of Kild to download it here, or build tools/kild-tcp from the source."
+            "Build it from tools/kild-tcp."
           )}
         </p>
       ) : (
         <>
-          <span className="min-w-0 flex-1 text-pretty text-fg-muted">{mine ? "They need kild-tcp:" : platform?.os === "darwin" ? "kild-tcp has no build for Intel Macs. For other systems:" : "kild-tcp runs on Windows, macOS and Linux:"}</span>
+          <Say more="People open these addresses with it, on their own computer. It runs on Windows, macOS (Apple silicon) and Linux." className="flex-1">
+            {!mine && platform?.os === "darwin" ? "No Kild TCP for Intel Macs" : "Kild TCP"}
+          </Say>
           {mine && (
             <a href={mine.url} target="_blank" rel="noreferrer" className={buttonVariants({ size: "sm" })}>
               <Download aria-hidden /> {platformLabel(mine)}
@@ -550,7 +551,7 @@ function ClientDownload() {
           <DropdownMenu
             align="end"
             entries={[
-              { kind: "label", label: `kild-tcp ${q.data.version ?? ""}` },
+              { kind: "label", label: `Kild TCP ${q.data.version ?? ""}` },
               ...items.map((i) => ({ kind: "item" as const, label: platformLabel(i), icon: Download, checked: i === mine, onSelect: () => openUrl(i.url) })),
             ]}
             trigger={mine ? <IconButton size="icon-sm" label="Other platforms" icon={ChevronDown} /> : <Button size="sm" icon={Download} iconRight={ChevronDown}>Download</Button>}

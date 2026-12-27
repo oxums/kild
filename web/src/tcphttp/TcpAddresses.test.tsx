@@ -145,6 +145,13 @@ const menu = async (on: Element) => {
   return [...document.querySelectorAll<HTMLElement>("[data-k-menu] [role^=menuitem]")];
 };
 
+/** An action of the first address's More menu. */
+const more = async (name: string) => {
+  await click((await menu(popup().querySelector("li > div")!)).find((m) => m.textContent === name)!);
+  await act(async () => new Promise((r) => setTimeout(r, 300))); // the chosen row blinks before it runs
+  await settle();
+};
+
 describe("the button on a port's row", () => {
   it("is on TCP ports only", async () => {
     await show([TCP, { kind: "udp", host: "h", port: 53, publicPort: 23001 }, { kind: "custom", host: "a.example.com" }]);
@@ -186,7 +193,7 @@ describe("the button on a port's row", () => {
     expect(popup().textContent).toContain("Port 9");
     expect(popup().textContent).toContain("refused");
     expect(all("[role=dialog] button", "Make")).toHaveLength(0);
-    await click(button("Revoke…", "[role=dialog]"));
+    await more("Revoke…");
     expect(api.revoke).toHaveBeenCalledWith("a");
   });
 });
@@ -194,11 +201,11 @@ describe("the button on a port's row", () => {
 describe("making an address", () => {
   it("takes one click, copies it and shows the command", async () => {
     await openWith();
-    await click(button("Make an HTTP address", "[role=dialog]"));
+    await click(button("Make address", "[role=dialog]"));
     expect(api.create).toHaveBeenCalledWith("res_1", { publicPort: 23000, note: undefined });
     expect(writeText).toHaveBeenCalledWith("https://new.example.com");
     expect(popup().textContent).toContain("kild-tcp https://new.example.com");
-    expect(popup().textContent).toContain("a wildcard covers");
+    expect(popup().querySelector('[title*="a wildcard covers"]')).toBeTruthy();
     expect(all("li button", "1 HTTP address")).toHaveLength(1);
   });
 
@@ -216,7 +223,7 @@ describe("making an address", () => {
     await openWith();
     const note = popup().querySelector<HTMLInputElement>('input[aria-label^="Who"]')!;
     await type(note, "Grace");
-    await click(button("Make an HTTP address", "[role=dialog]"));
+    await click(button("Make address", "[role=dialog]"));
     expect(popup().querySelector("[role=alert]")!.textContent).toContain("TCP over HTTP is switched off");
     expect(note.value).toBe("Grace");
   });
@@ -225,7 +232,8 @@ describe("making an address", () => {
     canDeploy = false;
     await openWith(address("a"));
     expect((button("Make another", "[role=dialog]") as HTMLButtonElement).disabled).toBe(true);
-    expect((button("Revoke…", "[role=dialog]") as HTMLButtonElement).disabled).toBe(true);
+    expect((await menu(popup().querySelector("li > div")!)).find((m) => m.textContent!.startsWith("Revoke…"))!.getAttribute("aria-disabled")).toBe("true");
+    await act(async () => closeContextMenu());
     expect(popup().textContent).toContain("You need deploy rights");
     await click(popup().querySelector<HTMLElement>("[role=switch]")!);
     expect(api.update).not.toHaveBeenCalled();
@@ -259,10 +267,10 @@ describe("an address", () => {
     await openWith(address("a", { open: 0 }));
     list[0]!.open = 3; // the list on screen is older than this
     vi.mocked(confirm).mockResolvedValueOnce(false);
-    await click(button("Revoke…", "[role=dialog]"));
+    await more("Revoke…");
     expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ danger: true, body: expect.stringContaining("3 open connections close at once") }));
     expect(api.revoke).not.toHaveBeenCalled();
-    await click(button("Revoke…", "[role=dialog]"));
+    await more("Revoke…");
     expect(api.revoke).toHaveBeenCalledWith("a");
     expect(all("li button", "Make an HTTP address")).toHaveLength(1);
   });
@@ -281,15 +289,19 @@ describe("an address", () => {
       await act(async () => void note().dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
       await settle();
     };
-    note().focus();
+    expect(note()).toBeNull();
+    await more("Edit note");
     await type(note(), "wrong");
     await key("Escape");
-    expect(note().value).toBe("old");
+    expect(note()).toBeNull();
+    expect(popup()).not.toBeNull();
     expect(api.update).not.toHaveBeenCalled();
+    await more("Edit note");
+    expect(note().value).toBe("old");
     await type(note(), "new");
     await key("Enter");
     expect(api.update).toHaveBeenCalledExactlyOnceWith("a", { note: "new" });
-    expect(note().value).toBe("new");
+    expect(popup().textContent).toContain("new");
   });
 
   it("lists who is connected", async () => {
@@ -326,7 +338,7 @@ describe("the public port beside the addresses", () => {
   it("is offered to be closed once there is an address, and closes only after a yes", async () => {
     await openWith();
     expect(popup().textContent).not.toContain("still open");
-    await click(button("Make an HTTP address", "[role=dialog]"));
+    await click(button("Make address", "[role=dialog]"));
     expect(popup().textContent).toContain("h:23000 is still open");
     vi.mocked(confirm).mockResolvedValueOnce(false);
     await click(button("Close the port…", "[role=dialog]"));
@@ -354,7 +366,7 @@ describe("the way to the policy", () => {
     const setTab = vi.fn();
     setPanel({ envId: "env_1", resourceId: "res_1", setTab, close: vi.fn() });
     await openWith(address("a", { signIn: false }));
-    await click(button("Protect it in Access", "[role=dialog]"));
+    await click(button("Open to anyone", "[role=dialog]"));
     expect(setTab).toHaveBeenCalledWith("access");
     setPanel(null);
   });

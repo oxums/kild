@@ -27,6 +27,26 @@ type Service struct {
 	SleepWhenIdle bool
 	Web           bool   // has an HTTP domain
 	SelfSizing    string // why the runtime sizes itself to the limit ("" when it does not)
+	MemoryRange   Range  // what the memoryLimit and cpuLimit fields accept
+	CPURange      Range
+}
+
+// Range is what a config field accepts, from its schema (zero: anything).
+type Range struct{ Min, Max, Step float64 }
+
+// fit makes a rounding step and a floor from the settings ones whose
+// multiples the field accepts too.
+func (r Range) fit(step, floor float64) (float64, float64) {
+	step = math.Max(r.Step, roundUp(step, r.Step))
+	return step, roundUp(math.Max(floor, r.Min), step)
+}
+
+// cap is v, or the field's maximum.
+func (r Range) cap(v float64) float64 {
+	if r.Max > 0 {
+		return math.Min(v, r.Max)
+	}
+	return v
 }
 
 // Usage is one service's metrics over the window.
@@ -119,6 +139,9 @@ func SplitID(id string) (env, res, dim string, ok bool) {
 
 // Suggest is every suggestion for one service, or a note saying why there is none.
 func Suggest(p Params, env string, s Service, u Usage) ([]Suggestion, *Note) {
+	// The settings say how suggestions round; the field has the last word.
+	p.MemStep, p.MemMin = s.MemoryRange.fit(p.MemStep, p.MemMin)
+	p.CPUStep, p.CPUMin = s.CPURange.fit(p.CPUStep, p.CPUMin)
 	cron := s.Kind == "cron"
 	steps := max(1, int(p.Window/p.Step))
 	cov, days := coverage(p, u.Memory, steps)
@@ -145,7 +168,10 @@ func Suggest(p Params, env string, s Service, u Usage) ([]Suggestion, *Note) {
 	switch {
 	case oomN > 0 && s.MemoryLimit > 0:
 		bump := math.Max(p.OOMMinRaise, s.MemoryLimit*p.OOMRaise)
-		next := roundUp(math.Max(s.MemoryLimit+bump, peak*(1+p.MemMargin)), p.MemStep)
+		next := s.MemoryRange.cap(roundUp(math.Max(s.MemoryLimit+bump, peak*(1+p.MemMargin)), p.MemStep))
+		if next <= s.MemoryLimit { // already the most the field takes
+			break
+		}
 		sg := mk(DimMemory, Raise, "memoryLimit", s.MemoryLimit, next)
 		sg.OOM, sg.Confidence = true, High
 		sg.Why = []string{
@@ -156,21 +182,27 @@ func Suggest(p Params, env string, s Service, u Usage) ([]Suggestion, *Note) {
 		out = append(out, memEvidence(sg, peak, pct, p, chart, oomN, lastOOM))
 	case !enough:
 	case s.MemoryLimit <= 0:
-		next := math.Max(p.MemMin, roundUp(peak*(1+p.MemMargin), p.MemStep))
+		next := s.MemoryRange.cap(math.Max(p.MemMin, roundUp(peak*(1+p.MemMargin), p.MemStep)))
+		if next < peak {
+			break
+		}
 		sg := mk(DimMemory, New, "memoryLimit", 0, next)
 		sg.Why = append(memWhy(p, peak, pct, s.Name), "It has no memory limit today, so one runaway process can take the whole node's memory. This would be its first limit.")
 		sg.Summary = fmt.Sprintf("%s: set a memory limit of %s (new), peak %s in %s", s.Name, bytes(next), bytes(peak), daysText(p.Window))
 		out = append(out, memEvidence(sg, peak, pct, p, chart, 0, 0))
 	default:
-		target := math.Max(p.MemMin, roundUp(math.Max(peak, pct)*(1+p.MemMargin), p.MemStep))
+		target := s.MemoryRange.cap(math.Max(p.MemMin, roundUp(math.Max(peak, pct)*(1+p.MemMargin), p.MemStep)))
 		switch {
 		case peak >= s.MemoryLimit*p.Pressure:
-			next := math.Max(target, roundUp(s.MemoryLimit+p.MemStep, p.MemStep))
+			next := s.MemoryRange.cap(math.Max(target, roundUp(s.MemoryLimit+p.MemStep, p.MemStep)))
+			if next <= s.MemoryLimit {
+				break
+			}
 			sg := mk(DimMemory, Raise, "memoryLimit", s.MemoryLimit, next)
 			sg.Why = append(memWhy(p, peak, pct, s.Name), fmt.Sprintf("The peak reached %.0f%% of the limit (insight.pressure %.0f%%): little room before an out-of-memory kill.", peak/s.MemoryLimit*100, p.Pressure*100))
 			sg.Summary = fmt.Sprintf("%s: memory limit %s to %s, peak %s in %s", s.Name, bytes(s.MemoryLimit), bytes(next), bytes(peak), daysText(p.Window))
 			out = append(out, memEvidence(sg, peak, pct, p, chart, 0, 0))
-		case target <= s.MemoryLimit*(1-p.Hysteresis):
+		case target >= peak && target <= s.MemoryLimit*(1-p.Hysteresis):
 			sg := mk(DimMemory, Lower, "memoryLimit", s.MemoryLimit, target)
 			sg.Why = append(memWhy(p, peak, pct, s.Name), fmt.Sprintf("That is %.0f%% below the limit, more than the change threshold (insight.hysteresis %.0f%%).", (1-target/s.MemoryLimit)*100, p.Hysteresis*100))
 			if s.Kind == "database" {
@@ -207,17 +239,20 @@ func Suggest(p Params, env string, s Service, u Usage) ([]Suggestion, *Note) {
 	cv := values(cpuSteps)
 	if s.CPULimit > 0 && len(cv) > 0 {
 		cpeak, cp := maxOf(cv), percentile(cv, p.CPUPercentile)
-		target := math.Max(p.CPUMin, roundUp(math.Max(cp*(1+p.CPUMargin), cpeak), p.CPUStep))
+		target := s.CPURange.cap(math.Max(p.CPUMin, roundUp(math.Max(cp*(1+p.CPUMargin), cpeak), p.CPUStep)))
 		why := fmt.Sprintf("p%.0f of the busiest replica is %s, the peak %s; plus %.0f%% margin (insight.cpu.margin) and never under the peak, rounded to %s vCPU.", p.CPUPercentile, cores(cp), cores(cpeak), p.CPUMargin*100, trim(p.CPUStep))
 		var sg *Suggestion
 		switch {
 		case cp >= s.CPULimit*p.Pressure:
-			next := math.Max(target, roundUp(s.CPULimit+p.CPUStep, p.CPUStep))
+			next := s.CPURange.cap(math.Max(target, roundUp(s.CPULimit+p.CPUStep, p.CPUStep)))
+			if next <= s.CPULimit {
+				break
+			}
 			x := mk(DimCPU, Raise, "cpuLimit", s.CPULimit, next)
 			x.Why = []string{why, fmt.Sprintf("p%.0f reached %.0f%% of the limit (insight.pressure %.0f%%): it is being throttled.", p.CPUPercentile, cp/s.CPULimit*100, p.Pressure*100)}
 			x.Summary = fmt.Sprintf("%s: CPU limit %s to %s, p%.0f %s in %s", s.Name, cores(s.CPULimit), cores(next), p.CPUPercentile, cores(cp), daysText(p.Window))
 			sg = &x
-		case target <= s.CPULimit*(1-p.Hysteresis):
+		case target >= cpeak && target <= s.CPULimit*(1-p.Hysteresis):
 			x := mk(DimCPU, Lower, "cpuLimit", s.CPULimit, target)
 			x.Why = []string{why, fmt.Sprintf("That is %.0f%% below the limit (insight.hysteresis %.0f%%).", (1-target/s.CPULimit)*100, p.Hysteresis*100)}
 			x.Summary = fmt.Sprintf("%s: CPU limit %s to %s, p%.0f %s in %s", s.Name, cores(s.CPULimit), cores(target), p.CPUPercentile, cores(cp), daysText(p.Window))

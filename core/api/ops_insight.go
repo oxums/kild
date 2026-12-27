@@ -216,7 +216,8 @@ func insightServices(doc *domain.Document) []insight.Service {
 		_ = json.Unmarshal(r.Spec, &spec) // a malformed spec reads as defaults, as everywhere
 		c := spec.Config
 		sv := insight.Service{ID: id, Name: r.Name, Kind: string(r.Kind), MemoryLimit: c.MemoryLimit, CPULimit: c.CPULimit,
-			Replicas: max(1, int(c.Replicas)), SleepWhenIdle: c.SleepWhenIdle, SelfSizing: selfSizing(r, c.MemoryKillThreshold, c.MemorySizeRuntimes)}
+			Replicas: max(1, int(c.Replicas)), SleepWhenIdle: c.SleepWhenIdle, SelfSizing: selfSizing(r, c.MemoryKillThreshold, c.MemorySizeRuntimes),
+			MemoryRange: configRange(r.Kind, "memoryLimit"), CPURange: configRange(r.Kind, "cpuLimit")}
 		if len(deploy.PlacementOf(r).Regions) > 0 {
 			sv.Replicas = 1 // counted per region (D356): "one fewer" would not say where
 		}
@@ -341,6 +342,9 @@ func (s *Server) loadInsight(ctx context.Context, envID string) (*insight.Result
 	if err := json.Unmarshal(r.Data, &res); err != nil {
 		return nil, err
 	}
+	if res.Rules != insight.Rules { // from before an update: only its staged marks still count
+		res.Suggestions, res.ComputedAt = nil, 0
+	}
 	return &res, nil
 }
 
@@ -389,7 +393,7 @@ func (s *Server) suggestionsFor(ctx context.Context, e *domain.Environment, pr *
 		case errors.Is(cerr, errNoStore):
 			return nil, problem(http.StatusServiceUnavailable, "no_telemetry", "No metrics store is running",
 				"Suggestions are computed from stored metrics. Start a telemetry store in Settings › Components (o/victoria; o/fake in development), wait for a few days of metrics, then open this again.")
-		case res == nil:
+		case res == nil || res.ComputedAt == 0:
 			return nil, problem(http.StatusServiceUnavailable, "insight_failed", "Suggestions could not be computed", cerr.Error())
 		default:
 			s.log.Info("insight: showing kept suggestions", "environment", e.ID, "err", cerr)

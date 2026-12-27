@@ -8,6 +8,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/insight"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/superuser"
 	"github.com/lu2000luk/kild/sdk/go/schema"
@@ -262,6 +263,33 @@ func configSchemaFor(k domain.ResourceKind) json.RawMessage {
 		return kvSchema // ops_kv.go (D271)
 	}
 	return serviceSchema
+}
+
+// configRange is what a number field of a kind's config accepts.
+func configRange(k domain.ResourceKind, key string) insight.Range {
+	sc, err := schema.Compile(configSchemaFor(k))
+	if err != nil {
+		return insight.Range{}
+	}
+	f := schemaAt(sc.Doc(), "/"+key)
+	num := func(name string) float64 { v, _ := f[name].(float64); return v }
+	r := insight.Range{Min: num("minimum"), Max: num("maximum"), Step: num("multipleOf")}
+	if r.Step == 0 && f["type"] == "integer" {
+		r.Step = 1
+	}
+	return r
+}
+
+// schemaAt is the schema of the field a JSON pointer names (nil: unknown).
+func schemaAt(doc map[string]any, ptr string) map[string]any {
+	for _, part := range strings.Split(ptr, "/")[1:] {
+		if props, ok := doc["properties"].(map[string]any); ok {
+			doc, _ = props[part].(map[string]any)
+		} else {
+			doc, _ = doc["items"].(map[string]any)
+		}
+	}
+	return doc
 }
 
 // checkConfig validates the keys a create or update sets (null resets are

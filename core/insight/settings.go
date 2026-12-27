@@ -34,10 +34,10 @@ var (
 		config.Desc("Memory percentile", "The usage percentile shown next to the peak. The suggestion never goes below the peak plus the margin."))
 	SetMemMargin = config.NewInt("insight.memory.margin", 15, scoped, config.GroupOf(group), config.UnitOf("%"), config.Range(0, 200),
 		config.Desc("Memory margin", "Headroom added over the observed peak before rounding."))
-	SetMemStep = config.NewInt("insight.memory.step", 64<<20, scoped, config.GroupOf(group), config.UnitOf("B"), config.Range(1<<20, 1<<34), config.IsAdvanced(),
-		config.Desc("Memory rounding", "Suggested memory limits are rounded up to a multiple of this."))
+	SetMemStep = config.NewInt("insight.memory.step", 128<<20, scoped, config.GroupOf(group), config.UnitOf("B"), config.Range(1<<20, 1<<34), config.IsAdvanced(),
+		config.Desc("Memory rounding", "Suggested memory limits are rounded up to a multiple of this, within what the memory limit accepts."))
 	SetMemMin = config.NewInt("insight.memory.min", 32<<20, scoped, config.GroupOf(group), config.UnitOf("B"), config.Range(1<<20, 1<<34), config.IsAdvanced(),
-		config.Desc("Smallest memory limit", "No suggestion goes below this memory limit."))
+		config.Desc("Smallest memory limit", "No suggestion goes below this memory limit, nor below the smallest one the service accepts (64 MiB)."))
 	SetHysteresis = config.NewInt("insight.hysteresis", 20, scoped, config.GroupOf(group), config.UnitOf("%"), config.Range(1, 90),
 		config.Desc("Change threshold", "A lower limit is suggested only when it is at least this much below the current one, so suggestions do not flap."))
 	SetPressure = config.NewInt("insight.pressure", 90, scoped, config.GroupOf(group), config.UnitOf("%"), config.Range(50, 100), config.IsAdvanced(),
@@ -50,10 +50,10 @@ var (
 		config.Desc("CPU percentile", "CPU suggestions follow this percentile of use, plus the margin, and never go below the observed peak."))
 	SetCPUMargin = config.NewInt("insight.cpu.margin", 15, scoped, config.GroupOf(group), config.UnitOf("%"), config.Range(0, 200), config.IsAdvanced(),
 		config.Desc("CPU margin", "Headroom added over the CPU percentile before rounding."))
-	SetCPUStep = config.NewFloat("insight.cpu.step", 0.05, scoped, config.GroupOf(group), config.UnitOf("vCPU"), config.Range(0.01, 4), config.IsAdvanced(),
-		config.Desc("CPU rounding", "Suggested CPU limits are rounded up to a multiple of this."))
-	SetCPUMin = config.NewFloat("insight.cpu.min", 0.05, scoped, config.GroupOf(group), config.UnitOf("vCPU"), config.Range(0.01, 64), config.IsAdvanced(),
-		config.Desc("Smallest CPU limit", "No suggestion goes below this CPU limit."))
+	SetCPUStep = config.NewFloat("insight.cpu.step", 0.25, scoped, config.GroupOf(group), config.UnitOf("vCPU"), config.Range(0.01, 4), config.IsAdvanced(),
+		config.Desc("CPU rounding", "Suggested CPU limits are rounded up to a multiple of this, and to a step the CPU limit accepts (0.25)."))
+	SetCPUMin = config.NewFloat("insight.cpu.min", 0.25, scoped, config.GroupOf(group), config.UnitOf("vCPU"), config.Range(0.01, 64), config.IsAdvanced(),
+		config.Desc("Smallest CPU limit", "No suggestion goes below this CPU limit, nor below the smallest one the service accepts (0.25)."))
 	SetIdleDays = config.NewInt("insight.idle.days", 7, scoped, config.GroupOf(group), config.UnitOf("days"), config.Range(1, 90),
 		config.Desc("Idle for", "A web service with no requests for this many days gets a sleep-when-idle suggestion (never a database)."))
 	SetIdleCPU = config.NewFloat("insight.idle.cpu", 0.02, scoped, config.GroupOf(group), config.UnitOf("vCPU"), config.Range(0, 4), config.IsAdvanced(),

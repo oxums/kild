@@ -151,6 +151,57 @@ func TestStagedUntouched(t *testing.T) {
 	}
 }
 
+// A CPU suggestion can be staged, and one kept from before the values fitted
+// the field does not come back.
+func TestSuggestionAccepted(t *testing.T) {
+	h := newHarness(t)
+	h.fakes()
+	m := &fakeMetrics{peak: map[string]float64{}}
+	defer api.SetInsightMetrics(m)()
+	owner := h.setupOwner()
+	env := owner.project("accepted").Environment.ID
+	owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{
+		"name": "api", "kind": "service", "config": map[string]any{"cpuLimit": 2}}}, nil)
+	owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	id := resourcesOrDraft(owner, env)["api"]
+	m.set(id, 300<<20)
+	var list suggestionList
+	cpu := func() float64 {
+		owner.ok("GET", "/v1/environments/"+env+"/suggestions", nil, &list)
+		for _, sg := range list.Suggestions {
+			if sg.Dimension == "cpu" {
+				return sg.Suggested
+			}
+		}
+		return 0
+	}
+	if v := cpu(); v != 0.25 {
+		t.Fatalf("suggested %v vCPU", v)
+	}
+	ctx := context.Background()
+	rec, err := h.st.GetRecord(ctx, "insight.suggestion", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old map[string]any
+	if err := json.Unmarshal(rec.Data, &old); err != nil {
+		t.Fatal(err)
+	}
+	delete(old, "rules")
+	for _, sg := range old["suggestions"].([]any) {
+		sg.(map[string]any)["suggested"] = 0.05
+	}
+	rec.Data, _ = json.Marshal(old)
+	if err := h.st.PutRecord(ctx, rec); err != nil {
+		t.Fatal(err)
+	}
+	owner.fails(404, "not_found", "POST", "/v1/suggestions/"+env+"~"+id+"~cpu/stage", nil)
+	if v := cpu(); v != 0.25 {
+		t.Fatalf("an old suggestion came back: %v vCPU", v)
+	}
+	owner.ok("POST", "/v1/suggestions/"+env+"~"+id+"~cpu/stage", nil, nil)
+}
+
 // Edge case 6: a raise above the project's quota is shown with the quota named.
 func TestQuotaConflict(t *testing.T) {
 	h := newHarness(t)

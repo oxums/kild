@@ -3,6 +3,7 @@ package insight
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,8 +102,8 @@ func TestNoLimit(t *testing.T) {
 	if m == nil || m.Direction != New || m.Current != 0 {
 		t.Fatalf("%+v", sgs)
 	}
-	if m.Suggested < m.Evidence.Peak*1.15 || int64(m.Suggested)%(64*mib) != 0 {
-		t.Fatalf("new limit %v under peak %v plus margin, or not on a 64 MiB step", m.Suggested, m.Evidence.Peak)
+	if m.Suggested < m.Evidence.Peak*1.15 || int64(m.Suggested)%(128*mib) != 0 {
+		t.Fatalf("new limit %v under peak %v plus margin, or not on a 128 MiB step", m.Suggested, m.Evidence.Peak)
 	}
 	if !strings.Contains(m.Summary, "(new)") {
 		t.Fatal(m.Summary)
@@ -268,6 +269,35 @@ func TestCPU(t *testing.T) {
 	sgs, _ = Suggest(f.params(), "env_1", s, f.usage())
 	if c := find(sgs, DimCPU); c == nil || c.Direction != Raise || c.Suggested <= 0.06 {
 		t.Fatalf("%+v", c)
+	}
+}
+
+// A suggestion is a value its field accepts, whatever the rounding settings
+// say, never under the peak, and none when that leaves nothing to change.
+func TestFitsTheField(t *testing.T) {
+	f := load(t, "steady")
+	p := f.params()
+	p.CPUStep, p.CPUMin, p.MemStep, p.MemMin = 0.05, 0.05, 1<<20, 1<<20
+	s := svc("service", 2048*mib)
+	s.CPULimit, s.CPURange, s.MemoryRange = 2, Range{Min: 0.25, Max: 32, Step: 0.25}, Range{Min: 512 * mib, Max: 16384 * mib, Step: 1}
+	sgs, _ := Suggest(p, "env_1", s, f.usage())
+	if c := find(sgs, DimCPU); c == nil || c.Suggested < c.Evidence.Peak || c.Suggested < 0.25 || math.Mod(c.Suggested, 0.25) != 0 {
+		t.Fatalf("CPU: %+v", c)
+	}
+	if m := find(sgs, DimMemory); m == nil || m.Suggested != 512*mib {
+		t.Fatalf("memory under the field's minimum: %+v", m)
+	}
+	s.CPULimit, s.MemoryLimit = 0.25, 512*mib
+	sgs, _ = Suggest(p, "env_1", s, f.usage())
+	if len(sgs) != 0 {
+		t.Fatalf("nothing is left to lower: %+v", sgs)
+	}
+	s.MemoryLimit, s.MemoryRange.Max, s.MemoryRange.Min = 320*mib, 320*mib, 64*mib // at the maximum and full
+	u := f.usage()
+	u.OOMs = []int64{f.Now - 1000}
+	sgs, _ = Suggest(p, "env_1", s, u)
+	if m := find(sgs, DimMemory); m != nil {
+		t.Fatalf("a raise over the field's maximum: %+v", m)
 	}
 }
 

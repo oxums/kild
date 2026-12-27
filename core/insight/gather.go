@@ -147,9 +147,14 @@ func Hidden(sg Suggestion, d *Dismissal, now time.Time) bool {
 	return d.Until == 0 || now.UnixMilli() < d.Until
 }
 
+// Rules is raised when Suggest's values change meaning: kept suggestions of
+// other rules are not shown again. 2: values fit the config field.
+const Rules = 2
+
 // Result is one environment's computation, kept in an insight.suggestion record.
 type Result struct {
 	EnvironmentID string             `json:"environmentId"`
+	Rules         int                `json:"rules"` // the Rules it was computed with
 	ComputedAt    int64              `json:"computedAt"`
 	Suggestions   []Suggestion       `json:"suggestions"`
 	Notes         []Note             `json:"notes"`
@@ -160,7 +165,7 @@ type Result struct {
 // Compute is Suggest for every service of an environment, with the staged
 // marks of the previous result carried over (a staged change is never touched).
 func Compute(p Params, env string, services []Service, usage map[string]*Usage, prev *Result) *Result {
-	r := &Result{EnvironmentID: env, ComputedAt: p.Now.UnixMilli(), Suggestions: []Suggestion{}, Notes: []Note{}, Staged: map[string]*Staged{}}
+	r := &Result{EnvironmentID: env, Rules: Rules, ComputedAt: p.Now.UnixMilli(), Suggestions: []Suggestion{}, Notes: []Note{}, Staged: map[string]*Staged{}}
 	sort.Slice(services, func(i, j int) bool { return services[i].Name < services[j].Name })
 	for _, s := range services {
 		u := usage[s.ID]

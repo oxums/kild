@@ -784,7 +784,7 @@ Each brief is ready to paste to a builder together with `CLAUDE.md`, the rules f
 
 **API and data.** `GET /v1/environments/{id}/suggestions`, `POST /v1/suggestions/{id}/{stage|dismiss}`, `GET /v1/capacity`, `POST /v1/capacity/fit`, `GET /v1/capacity/forecast`. Records `insight.suggestion`, `insight.dismissal`.
 
-**Settings.** `insight.window` 7 d; `insight.coverage.min` 80%; `insight.memory.percentile` 99; `insight.memory.margin` 15%; `insight.memory.step` 64 MiB; `insight.memory.min` 32 MiB; `insight.hysteresis` 20%; `insight.oom.raise` 25%; `insight.cpu.percentile` 95; `insight.idle.days` 7; `insight.forecast.window` 14 d; `insight.forecast.min_days` 3.
+**Settings.** `insight.window` 7 d; `insight.coverage.min` 80%; `insight.memory.percentile` 99; `insight.memory.margin` 15%; `insight.memory.step` 128 MiB; `insight.memory.min` 32 MiB; `insight.hysteresis` 20%; `insight.oom.raise` 25%; `insight.cpu.percentile` 95; `insight.idle.days` 7; `insight.forecast.window` 14 d; `insight.forecast.min_days` 3.
 
 **Edge cases.**
 1. A service younger than the window or with gaps in its metrics: "not enough data". Pins `TestCoverage`.

@@ -8,7 +8,7 @@
 import { ChevronRight, Eye, EyeOff, KeyRound, Plus, PlugZap, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { createContext, use, useEffect, useId, useRef, useState, type ReactNode } from "react";
-import type { JsonSchema, RouteError, RoutePort, SchemaGroupMeta } from "@/api/types";
+import type { AppliedDomain, JsonSchema, RouteError, RoutePort, SchemaGroupMeta } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { errorText } from "@/panel/ops";
@@ -91,6 +91,8 @@ export interface FormContext {
   routeErrors?: RouteError[];
   /** Its public TCP/UDP ports' states (D98), shown on the port rows. */
   routePorts?: RoutePort[];
+  /** The web domains it has without the staged edits, so that a row can tell which are not deployed. */
+  applied?: AppliedDomain[];
   /** The resource, for actions such as Test connection. */
   resourceId?: string;
   /** "function": its web domains go to the function's handler, not a port. */
@@ -353,7 +355,7 @@ function SchemaField({
     return (
       <div className="flex flex-col gap-1.5 pb-3">
         <span className="text-xs font-medium text-fg-muted">{label}</span>
-        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} streams={context?.streams} envId={context?.envId} disabled={readOnly} />
+        <Domains value={value} onChange={onChange} serviceName={context?.name ?? "app"} servicePort={context?.httpPort} routeErrors={context?.routeErrors} routePorts={context?.routePorts} applied={context?.applied} resourceId={context?.resourceId} target={context?.target} runner={context?.runner} isolate={context?.isolate} streams={context?.streams} envId={context?.envId} disabled={readOnly} />
       </div>
     );
 

@@ -328,6 +328,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             httpPort: resource.httpPort,
             routeErrors: resource.routeErrors,
             routePorts: resource.routePorts,
+            applied: resource.appliedDomains ?? [],
             resourceId: resource.id,
             envId,
             ...(fn ? { target: "function" as const, runner: runner?.component, isolate, streams: runner?.streams } : {}),

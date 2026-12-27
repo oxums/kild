@@ -6,7 +6,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setApi, type KildApi } from "@/api/api";
-import type { PublicDomain, RouteError, RoutePort } from "@/api/types";
+import type { AppliedDomain, PublicDomain, RouteError, RoutePort } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { setPublishingApi, type PublishingApi } from "@/publishing/api";
 import { setTcpHttpApi, type TcpHttpApi } from "@/tcphttp/api";
@@ -51,11 +51,11 @@ afterEach(() => {
 const settle = async () => {
   for (let i = 0; i < 6; i++) await act(async () => new Promise((r) => setTimeout(r, 0)));
 };
-const show = async (value: PublicDomain[], ports?: RoutePort[], errors?: RouteError[]) => {
+const show = async (value: PublicDomain[], ports?: RoutePort[], errors?: RouteError[], applied?: AppliedDomain[]) => {
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
-        <Domains value={value} onChange={() => {}} serviceName="mc" servicePort={8080} envId="env_1" resourceId="res_1" routePorts={ports} routeErrors={errors} />
+        <Domains value={value} onChange={() => {}} serviceName="mc" servicePort={8080} envId="env_1" resourceId="res_1" routePorts={ports} routeErrors={errors} applied={applied} />
         <ContextMenuHost />
       </QueryClientProvider>,
     ),
@@ -108,9 +108,13 @@ describe("the state of a port", () => {
     [true, "listening", "Closes on deploy"],
     [true, "closed", "Only over HTTPS"],
     [false, "closed", "Opens on deploy"],
+    [true, "proxied", "Closes on deploy"],
   ] as const)("closed %s while it is %s reads “%s”", async (closed, state, word) => {
-    await show([{ ...TCP, ...(closed && { closed }) }], [port(state)]);
+    const li = await show([{ ...TCP, ...(closed && { closed }) }], [port(state)]);
     expect(button(word)).toBeTruthy();
+    expect(li.querySelector("p")).toBeNull();
+    expect(await menu()).not.toContain("Copy error details");
+    expect(document.querySelector("[data-k-menu]")!.textContent).toMatch(new RegExp(`^${word}`));
   });
 
   it("says in full why a port can't open", async () => {
@@ -118,6 +122,15 @@ describe("the state of a port", () => {
     expect(button("Not open")).toBeTruthy();
     expect(li.querySelector("p")!.textContent).toBe("TCP port 16869 is in use by nginx. Stop it: sudo systemctl stop nginx.");
   });
+});
+
+it("tells a web address that is only staged from one that is deployed", async () => {
+  const web = [{ kind: "generated" as const, host: "mc.apps.example.com" }];
+  let li = await show(web, [], [], web);
+  expect(li.textContent).not.toContain("Not deployed");
+  li = await show(web, [], [], []);
+  expect(li.textContent).toContain("Not deployed");
+  expect(li.querySelector('[aria-label="Serving"]')).toBeNull();
 });
 
 it("says in full why nobody can connect by a port's name", async () => {
@@ -140,6 +153,14 @@ it("says while adding or editing a port that its name would lead into a tunnel",
   await show([TCP], [port("listening")]); // the server looked: a record of its own leads here
   await edit();
   expect(el.textContent).not.toContain(note);
+  await click(button("Cancel")!);
+  await show([{ ...TCP, closed: true }], []); // nobody connects to a closed port by its name
+  await edit();
+  expect(el.textContent).not.toContain(note);
+  await click(button("Cancel")!);
+  await show([TCP], [port("closed")]); // it opens on deploy, and nobody has looked where its name leads
+  await edit();
+  expect(el.textContent).toContain(note);
 });
 
 describe("a web domain", () => {

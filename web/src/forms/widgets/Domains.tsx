@@ -43,7 +43,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { DnsCheck, DomainAvailability } from "@/api/api";
-import type { PortTest, PublicDomain, RouteError, RoutePort } from "@/api/types";
+import type { AppliedDomain, PortTest, PublicDomain, RouteError, RoutePort } from "@/api/types";
 import { errorText } from "@/panel/ops";
 import { CopyButton, copyText } from "@/panel/CopyButton";
 import { cn } from "@/lib/cn";
@@ -142,8 +142,14 @@ export const withClosed = (d: PublicDomain, on: boolean): PublicDomain => {
 const closesLater = (d: PublicDomain, port: RoutePort | undefined) => !!port && (port.state === "closed") !== !!d.closed;
 /** A port state in a few words, for the row. */
 const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", starting: "Starting", refusing: "Not answering", proxied: "Not reachable", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
+/** The states that say something is wrong; the others are as they should be, or pass by themselves. */
+const BROKEN: PortTest["state"][] = ["no_replica", "refusing", "proxied", "error"];
+/** What a port is called in its row and menu: what the next deploy does to it, or how it is. */
+const portWord = (d: PublicDomain, port: RoutePort | undefined) => (closesLater(d, port) ? (d.closed ? "Closes on deploy" : "Opens on deploy") : STATE_WORD[port?.state ?? "not_running"]);
 /** Not served by a running deployment: why, and what to do. */
 const NOT_RUNNING = "Not open: no running deployment has this port. Deploy the change to open it; if it is deployed, the service is building, failed or stopped (see its Deployments). Test connection says which.";
+/** A web domain that is only staged. */
+const NOT_SERVED = "Not served yet: deploy the change to open this address.";
 const PROXY_TIP =
   "PROXY protocol v2: each connection starts with a header carrying the player's real address, so the app sees it instead of the router's. Only for apps that expect it (Velocity, BungeeCord, nginx proxy_protocol, HAProxy accept-proxy): others reject the connection.";
 /** What the router says it can't serve of this entry (D78), if anything. A function's web domains have no port: their errors come with port 0 (a process-tier function's may still carry its PORT). */
@@ -192,6 +198,7 @@ export function Domains({
   servicePort,
   routeErrors,
   routePorts,
+  applied,
   resourceId,
   target,
   runner,
@@ -219,6 +226,8 @@ export function Domains({
   routeErrors?: RouteError[];
   /** Its TCP/UDP ports' states (D98): shown on the port rows. */
   routePorts?: RoutePort[];
+  /** The web domains it has without the staged edits (undefined: unknown, and nothing is said about it). */
+  applied?: AppliedDomain[];
   /** The resource, for Test connection (undefined: no test). */
   resourceId?: string;
   disabled?: boolean;
@@ -245,6 +254,7 @@ export function Domains({
 
   const web = list.filter((d) => !isPort(d));
   const custom = list.filter((d) => d.kind === "custom");
+  const staged = (d: PublicDomain) => !!applied && !!d.host && (d.kind === "generated" || d.kind === "custom") && !applied.some((a) => a.host === d.host);
   // TCP and UDP ports share ui.forms.domains.max_tcp.
   const tcp = list.filter(isPort);
   const gens = list.filter((d) => d.kind === "generated");
@@ -360,9 +370,9 @@ export function Domains({
     // What is wrong, if anything, first: Test connection and the details below it say why and how to fix it.
     const seen = portStateOf(d, routePorts);
     const problem = routeErrorOf(d, routeErrors, servicePort, fn);
-    const bad = problem ? (isPort(d) ? "Not open" : "Not served") : seen && seen.state !== "listening" ? STATE_WORD[seen.state] : undefined;
-    const why = problem ?? seen?.message;
-    const details: MenuEntry[] = bad && why ? [{ kind: "item", label: "Copy error details", icon: ClipboardList, onSelect: () => void copyText(why, "error details") }] : [];
+    const state = problem ? (isPort(d) ? "Not open" : "Not served") : staged(d) ? "Not deployed" : seen && (seen.state !== "listening" || d.closed) ? portWord(d, seen) : undefined;
+    const why = problem ?? (seen && BROKEN.includes(seen.state) && !d.closed ? seen.message : undefined);
+    const details: MenuEntry[] = why ? [{ kind: "item", label: "Copy error details", icon: ClipboardList, onSelect: () => void copyText(why, "error details") }] : [];
     const records: MenuEntry[] =
       d.kind === "custom" && d.host && !wildcardCover(pubs.publishers, d.host)
         ? [{ kind: "item", label: "DNS records", icon: ListTree, checked: dnsFor === d.host, disabled: qc.getQueryData<DnsCheck>(qk.domainDns(d.host, cname))?.ready ? "The record is in place: there is nothing to add" : false, onSelect: () => setDnsFor(dnsFor === d.host ? null : d.host) }]
@@ -387,7 +397,7 @@ export function Domains({
           ...overHttp,
           ...proxy,
         ]
-      : [{ kind: "item", label: "Open", icon: ExternalLink, disabled: url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") }, ...details, ...records, ...trust];
+      : [{ kind: "item", label: "Open", icon: ExternalLink, disabled: staged(d) ? NOT_SERVED : url ? false : `A ${portName(d)} has no web page`, onSelect: () => window.open(url, "_blank", "noreferrer") }, ...details, ...records, ...trust];
     const cur = d.kind === "generated" && d.host ? publisherOfEntry(pubs.publishers, d.host, d.via) : undefined;
     const via: MenuEntry[] =
       d.kind === "generated" && d.host
@@ -402,7 +412,7 @@ export function Domains({
           ]
         : [];
     return [
-      ...(bad ? [{ kind: "label" as const, label: bad }] : []),
+      ...(state ? [{ kind: "label" as const, label: state }] : []),
       { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
       ...second,
       ...via,
@@ -458,6 +468,7 @@ export function Domains({
                   ca={ca}
                   problem={routeErrorOf(d, routeErrors, servicePort, fn)}
                   port={portStateOf(d, routePorts)}
+                  staged={staged(d)}
                   // store-read-ok: closing reads the store only in the click that asks first
                   http={d.kind === "tcp" && <TcpAddresses {...httpOf(d)} envId={envId} resourceId={resourceId} publicPort={d.publicPort} closing={d.publicPort ? closing(d) : undefined} open={!!d.publicPort && httpOpen === d.publicPort} onOpenChange={(o) => setHttpOpen(o ? d.publicPort! : null)} />}
                   resourceId={resourceId}
@@ -593,7 +604,7 @@ export function Domains({
             </Button>
           </>
         )}
-        <Button size="sm" icon={Waypoints} disabled={disabled || full} aria-expanded={adding === "tunnel"} title="Publish a name through Cloudflare Tunnel or Tailscale, with no port open on this host (D88)" onClick={() => setAdding((a) => (a === "tunnel" ? null : "tunnel"))}>
+        <Button size="sm" icon={Waypoints} disabled={disabled || full} aria-expanded={adding === "tunnel"} title="Publish a name through Cloudflare Tunnel or Tailscale, with no port open on this host" onClick={() => setAdding((a) => (a === "tunnel" ? null : "tunnel"))}>
           Through a tunnel
         </Button>
       </div>
@@ -639,6 +650,7 @@ function DomainRow({
   ca,
   problem,
   port,
+  staged,
   http,
   resourceId,
   testOpen,
@@ -683,6 +695,8 @@ function DomainRow({
   problem?: string;
   /** TCP/UDP: the port's state from the server (D98); undefined: no running deployment has it. */
   port?: RoutePort;
+  /** A web domain that no deployment has yet. */
+  staged?: boolean;
   /** TCP: its HTTP addresses' button, at the end of the second line or, in a narrow row, under it. */
   http?: React.ReactNode;
   resourceId?: string;
@@ -724,9 +738,9 @@ function DomainRow({
   });
   const pending = !d.host;
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.
-  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" || port.state === "proxied" ? "problem" : "wait";
+  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" || (port.state === "proxied" && !d.closed) ? "problem" : "wait";
   const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
-  const tone: RowTone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" ? "idle" : "ok";
+  const tone: RowTone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" || staged ? "idle" : "ok";
   const status = problem
     ? problem
     : pending
@@ -738,7 +752,9 @@ function DomainRow({
         ? "The server picks a free public port from its pool when you save, and keeps it."
         : (port?.message ?? NOT_RUNNING)
       : !waiting
-        ? cover
+        ? staged
+          ? NOT_SERVED
+          : cover
           ? `Serving: *.${cover.base} (${cover.name}) already answers it, so it needs no DNS record`
           : "Serving"
         : check.data
@@ -746,7 +762,7 @@ function DomainRow({
           : check.error
             ? `Couldn't check DNS: ${errorText(check.error)}`
             : "Checking whether its DNS record is in place.";
-  const word = problem ? (isP ? "Not open" : "Not served") : portTone === "problem" ? STATE_WORD[port!.state] : pending ? "No address yet" : isP ? (portTone ? closesLater(d, port) ? (d.closed ? "Closes on deploy" : "Opens on deploy") : STATE_WORD[port?.state ?? "not_running"] : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : undefined;
+  const word = problem ? (isP ? "Not open" : "Not served") : portTone === "problem" ? portWord(d, port) : pending ? "No address yet" : isP ? (portTone ? portWord(d, port) : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : staged ? "Not deployed" : undefined;
   // In full under the line: what is broken, and what a click here can't fix.
   const reason = problem ?? (portTone === "problem" ? port?.message : pending && !onFill ? status : undefined);
   const runTest = () => (testOpen ? test.refetch() : onTestOpen?.(true));
@@ -767,7 +783,8 @@ function DomainRow({
           defPort={d.port ?? 0}
           servicePort={servicePort}
           fn={fn}
-          publishers={port && port.state !== "proxied" ? undefined : publishers} // DNS said that a port's name leads past the tunnel
+          // DNS said that a port's name leads past the tunnel. Nobody asks for a closed one, which people don't connect to by its name.
+          publishers={d.closed || (port && port.state !== "proxied" && port.state !== "closed") ? undefined : publishers}
           where={where}
           taken={taken}
           onCancel={() => onDone()}
@@ -864,7 +881,7 @@ function DomainRow({
             </Tip>
           </span>
         )}
-        {word && <RowState word={word} tone={tone} className={d.proxyProtocol ? "@max-[24rem]:basis-full" : undefined /* a narrow row has no room for it beside PROXY v2, whatever the word */} tip={canTest ? `${status}${port?.active ? ` ${port.active} connected now.` : ""} Click to test it.` : status} open={canTest ? !!testOpen : undefined} onClick={canTest ? () => onTestOpen?.(!testOpen) : undefined} />}
+        {word && <RowState word={word} tone={tone} className={d.proxyProtocol ? "@max-[20rem]:basis-full" : undefined /* narrower, the longest word has no room beside PROXY v2: then all go below, so that a new state moves nothing */} tip={canTest ? `${status}${port?.active ? ` ${port.active} connected now.` : ""} Click to test it.` : status} open={canTest ? !!testOpen : undefined} onClick={canTest ? () => onTestOpen?.(!testOpen) : undefined} />}
         {!problem && port && port.active > 0 && <span className={cn(metaPart, whenWide, "tabular")}>{port.active} connected</span>}
         {waiting && !pending && !isP && (
           <span className={metaPart}>

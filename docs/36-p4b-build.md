@@ -126,6 +126,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 2 | `workflows` (D380) | The engine, versions that stay, the TypeScript SDK, runs on screen | `kubernetes` merged |
 | 2 | `gpu` (D381) | Inventory, placement, quota, metrics; `c/container`, `c/docker`, `c/gvisor`; model server templates | `kubernetes` and `incus` merged |
 | 2 | `buildnodes` (D391) | One machine builds for another, also for another processor; the image gets there by itself; a button for emulation | nothing; `answers` merged, because both change `core/api/ops_nodes.go` |
+| 2 | `kql` (D392) | The query language is called kQL and can stack, overlay and compare graphs | nothing |
 | 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
@@ -160,7 +161,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -892,6 +893,27 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 - .NET does not support being run in QEMU [dotnet-qemu]. Reports of Go and Node crashing under it exist [qemu-go], so a crash gets an explanation of its own.
 - An upload puts layers first and the manifest last, and may ask to take layers from another repository [oci-push]. The right per build has to refuse the second.
 
+#### `kql`: Kild's query language is kQL, and one query can hold several graphs (D392)
+
+**State.** Asked for by the owner on 2026-12-27 and started the same day. They wanted memory and processor in one view, and the AI prompt had to say that it cannot be done.
+
+**Name.** The language is officially **kQL**, a superset of RailQL: every RailQL query over the sources Kild has is a kQL query and means the same. The name goes to the screens, the reference, the API's descriptions, the CLI, MCP and the prompts. Code blocks marked `kql` and `railql` both work.
+
+**Syntax.** `;`, `&` and `as` are not used in RailQL's language reference (read on 2026-12-27) and not in Kild's parser.
+
+| Written | Shows |
+|---|---|
+| `A ; B` | B's graph under A's, on one time axis. Each has its own unit and scale |
+| `A & B` | Both in one graph, when their units are of one kind. If they are not, two graphs, with a warning that says why |
+| `A as "Memory"` | The name of the graph or of its line in the legend |
+| `A \| compare 1d` | The same query a day earlier as a dashed line in the same graph. Several are allowed: `compare 1d, 7d` |
+
+`&` binds stronger than `;`. Line breaks mean nothing, as today. The owner's question is `metric <cpu> ; metric <memory>`.
+
+**Why no second axis.** With two scales in one picture the point where lines cross means nothing and is read as something; graphs under each other are what Datawrapper advises instead [dualaxis]. Different units therefore never share a graph. An "indexed" view (every line starts at 100) is the way to put them into one, as a choice of the view and not of the language.
+
+**Seams.** One new layer above `core/telemetry/ql`'s single query: split, check and run each part (at the same time, within the limits of one query), and join the answer. The answer of a query without the new symbols stays byte for byte as it is. Places that need one number (monitors, alerts, log metrics, a dashboard's number panel) refuse several graphs with a sentence that says what to do.
+
 ### Wave 3
 
 #### `workflows2`: more languages, more ways to start, fairness (D382)
@@ -1174,6 +1196,7 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [dokploy-bs] | Opened 2026-12-27 | Build servers need a registry; applications only: docs.dokploy.com/docs/core/remote-servers/build-server |
 | [dotnet-qemu] | Opened 2026-12-27 | ".NET doesn't support being run in QEMU": github.com/dotnet/dotnet-docker, samples/build-for-a-platform.md |
 | [oci-push] | Opened 2026-12-27 | Order of an upload, and taking layers from another repository: github.com/opencontainers/distribution-spec, spec.md |
+| [dualaxis] | Opened 2026-12-27 | Why two scales in one chart mislead, and what to do instead: datawrapper.de/blog/dualaxis. RailQL's language reference (docs.railway.com/observability/railql/language-reference), Datadog's and Grafana's pages about several queries were read the same day |
 | [qemu-go] | Search | Go crashing under QEMU: golang/go issues 46818 and 53348; no measured study of the slowdown was found, so the screen shows Kild's own times |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.

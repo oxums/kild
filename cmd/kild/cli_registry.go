@@ -77,7 +77,7 @@ func registryPlace(cmd *cobra.Command) (*registryScope, error) {
 			return nil, err
 		}
 		pr, err := s.project(p)
-		return &registryScope{s, "project", pr.ID, "project " + pr.Name, " --project " + pr.Name}, err
+		return &registryScope{s, "project", pr.ID, "project " + pr.Name, " --project " + quoteArg(pr.Name)}, err
 	case w != "":
 		var l struct {
 			Items []struct{ ID, Name string } `json:"items"`
@@ -86,7 +86,7 @@ func registryPlace(cmd *cobra.Command) (*registryScope, error) {
 			return nil, err
 		}
 		ws, err := match("workspace", w, l.Items, func(w struct{ ID, Name string }) string { return w.ID }, func(w struct{ ID, Name string }) string { return w.Name })
-		return &registryScope{s, "workspace", ws.ID, "workspace " + ws.Name, " --workspace " + ws.Name}, err
+		return &registryScope{s, "workspace", ws.ID, "workspace " + ws.Name, " --workspace " + quoteArg(ws.Name)}, err
 	}
 	return &registryScope{s, "instance", "", "every project on this Kild", ""}, nil
 }

@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { projectsQuery, useEnvironmentView } from "@/api/queries";
 import { egressRoute } from "@/app/router";
 import { setAppContext, useAppContext } from "@/app/context";
+import { AutoHeight } from "@/dns/parts";
 import { StringList } from "@/forms/widgets/StringList";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
@@ -99,36 +100,40 @@ function Reach({ v }: { v: EgressView }) {
           transition={spring}
           className="overflow-hidden"
         >
-          <ul className="flex flex-col gap-2 rounded-[14px] bg-surface-2 p-4 shadow-[inset_0_0_0_1px_var(--color-line)]">
-            {rows.map((p) =>
-              p ? (
-                // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu only copies the text
-                <li
-                  key={p.node}
-                  className="flex items-start gap-3 text-xs"
-                  onContextMenu={(e) =>
-                    openContextMenu(e, [
-                      { kind: "item", label: "Copy the reason", icon: Copy, onSelect: () => void copy(`${p.name}: ${p.why}`, "Reason") },
-                      { kind: "item", label: "Copy node id", icon: Copy, onSelect: () => void copy(p.node, "Node id") },
-                    ])
-                  }
-                >
-                  <TriangleAlert size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden />
-                  <span className="min-w-0">
-                    <span className="font-medium">
-                      {p.name} doesn't have this policy yet, for {p.services.length === 1 ? "one service" : `${p.services.length} services`}
-                    </span>
-                    <span className="block text-fg-muted">{p.why}</span>
-                  </span>
-                </li>
-              ) : (
-                <li key="applying" className="flex items-center gap-3 text-xs text-fg-muted">
-                  <SpinnerFill size={14} />
-                  On its way to the running services…
-                </li>
-              ),
-            )}
-          </ul>
+          <div className="rounded-[14px] bg-surface-2 p-4 shadow-[inset_0_0_0_1px_var(--color-line)]">
+            <AutoHeight>
+              <ul className="flex flex-col gap-2">
+                {rows.map((p) =>
+                  p ? (
+                    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu only copies the text
+                    <li
+                      key={p.node}
+                      className="flex items-start gap-3 text-xs"
+                      onContextMenu={(e) =>
+                        openContextMenu(e, [
+                          { kind: "item", label: "Copy the reason", icon: Copy, onSelect: () => void copy(`${p.name}: ${p.why}`, "Reason") },
+                          { kind: "item", label: "Copy node id", icon: Copy, onSelect: () => void copy(p.node, "Node id") },
+                        ])
+                      }
+                    >
+                      <TriangleAlert size={14} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+                      <span className="min-w-0">
+                        <span className="font-medium">
+                          {p.name} doesn't have this policy yet, for {p.services.length === 1 ? "one service" : `${p.services.length} services`}
+                        </span>
+                        <span className="block text-fg-muted">{p.why}</span>
+                      </span>
+                    </li>
+                  ) : (
+                    <li key="applying" className="flex items-center gap-3 text-xs text-fg-muted">
+                      <SpinnerFill size={14} />
+                      On its way to the running services…
+                    </li>
+                  ),
+                )}
+              </ul>
+            </AutoHeight>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>
@@ -163,7 +168,7 @@ function Policy({ v, save }: { v: EgressView; save(u: EgressUpdate, s: string): 
       m === "allowlist" &&
       !(await confirm({
         title: "Only allow listed destinations?",
-        body: `Within seconds, running services can't connect to anything that is not on the list, and connections they have open to it are closed${allow.length ? "" : ", and the list is empty: nothing gets out"}. Connections to a listed name break once and work again as soon as the program looks the name up anew. Sandboxes and dev boxes get it with their next start. DNS keeps working; services can still reach each other.`,
+        body: `Within seconds, running services can't connect to anything that is not on the list, and connections they have open to it are closed. ${allow.length ? "Connections to a listed name break once and work again as soon as the program looks the name up anew." : "The list is empty, so nothing gets out."} Sandboxes and dev boxes get it with their next start. DNS keeps working; services can still reach each other.`,
         confirmLabel: "Allow listed only",
         danger: true,
       }))

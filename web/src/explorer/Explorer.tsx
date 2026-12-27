@@ -10,9 +10,9 @@
 // them adds one or compares with an earlier time, and dragging over any of
 // them zooms all.
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowDown, ArrowUp, BellPlus, Bookmark, ChevronDown, Copy, Download, Ellipsis, History, LayoutDashboard, LineChart, Link2, Maximize2, Play, Plus, Radio, Shapes, SquarePen, Trash2, Workflow, X, ZoomOut } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, BellPlus, Bookmark, ChevronDown, CircleAlert, Copy, Download, Ellipsis, History, LayoutDashboard, LineChart, Link2, Maximize2, Play, Plus, Radio, Shapes, SquarePen, Trash2, Workflow, X, ZoomOut } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { MonitorEditor } from "@/monitors/Editor";
@@ -28,14 +28,15 @@ import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
-import { queryApi, QueryError, type Diagnostic, type QueryResult } from "./api";
+import { Truncated } from "@/ui/tooltip";
+import { problemText, QueryError, type Diagnostic, type QueryResult } from "./api";
 import { AddToDashboard } from "./AddToDashboard";
 import { CreateMetric, LogMetricsDialog } from "./LogMetrics";
 import { LINE_KEYS, parseLines, type LineKey } from "./heat";
 import { durationMs, fmtEarlier, fmtStep, forService, graphTexts, joinGraphs, parseChips, readCompare, serviceOf, setCompare, splitParts, type Chip } from "./lang";
 import { canJoin, graphsIn, graphsOf, isJoined, keepViews, titleOf as graphTitle, vizList, vizParam } from "./graphs";
 import { Graphs } from "./GraphStack";
-import { isQRange, qk, QRANGES, useQlSchema, useQueryCheck, useQueryRun, type QRange, type Span } from "./queries";
+import { checkQuery, isQRange, QRANGES, useQlSchema, useQueryCheck, useQueryRun, type QRange, type Span } from "./queries";
 import { QueryBar } from "./QueryBar";
 import { SaveDialog, SavedRow, type SavedActions } from "./SavedQueries";
 import { importItems, LOCAL_SAVED, localChips, refreshSaved, savedApi, takeOffer, useSavedQueries, type SavedQueryView } from "./saved";
@@ -128,10 +129,13 @@ export function Explorer({
   const names = Object.fromEntries(resources.map((r) => [r.id, r.name]));
   const { data: schema } = useQlSchema();
   const check = useQueryCheck(projectId, envId, draft);
+  const problemId = useId();
   const res = useQueryRun({ projectId, envId, query: ran, range, span, live: live && !span });
   const r: QueryResult | undefined = res.data;
   const runErr = res.error instanceof QueryError ? res.error : null;
-  const diagnostics: Diagnostic[] = draft === ran && runErr ? runErr.diagnostics : (check.data ?? []);
+  const diagnostics: Diagnostic[] = draft === ran && runErr ? runErr.diagnostics : check;
+  // what keeps the typed query from running; one that ran and failed says so in the chart's place
+  const problem = draft.trim() === ran.trim() ? undefined : diagnostics.find((d) => d.severity === "error");
   const graphs = r ? graphsOf(r) : [];
   const vizs = vizList(graphs, search.viz);
   const several = graphs.length > 1;
@@ -171,9 +175,9 @@ export function Explorer({
     let pending = true;
     const t = setTimeout(() => {
       // the check the editor made while typing answers from the cache
-      qc.fetchQuery({ queryKey: [...qk.check, projectId, envId, draft], queryFn: () => queryApi.validate(projectId, draft, envId), staleTime: 60_000 }).then(
-        (ds) => {
-          if (pending && !ds.some((d) => d.severity === "error")) void runLatest.current(q, { auto: true });
+      qc.fetchQuery(checkQuery(projectId, envId, draft)).then(
+        ({ diags }) => {
+          if (pending && !diags.some((d) => d.severity === "error")) void runLatest.current(q, { auto: true });
         },
         () => undefined, // the check could not be made: Enter and Run still run it
       );
@@ -395,6 +399,7 @@ export function Explorer({
           projectId={projectId}
           envId={envId}
           viz={vizNow}
+          describedBy={problem && problemId}
           onWritten={(a) => void run(a.query, a.viz ? { viz: a.viz } : {})}
         />
         <Segmented size="sm" aria-label="Range" value={range} onChange={(v) => onSearch({ range: v, from: undefined, to: undefined })} items={QRANGES.map((v) => ({ value: v, label: v }))} className="mt-1" />
@@ -432,37 +437,50 @@ export function Explorer({
       )}
 
       <div className="flex min-h-7 flex-wrap items-center gap-x-3 gap-y-1">
-        <p className="flex items-center gap-1.5 font-mono text-2xs text-fg-subtle tabular-nums">
-          {r ? (
-            <>
-              {several && (
-                <>
-                  <span>{graphs.length} graphs</span>
-                  <span aria-hidden>·</span>
-                </>
-              )}
-              {!several && <span>
-                {series} {r.kind === "rows" ? (series === 1 ? "row" : "rows") : "series"}
-              </span>}
-              {!several && <span aria-hidden>·</span>}
-              <span>{fmtStep(r.stepMs)} step</span>
-              {unit && !several && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span>unit {unit}</span>
-                </>
-              )}
-              {r.plan.source === "preaggregated" && (
-                <>
-                  <span aria-hidden>·</span>
-                  <span title={r.plan.note}>from request metrics</span>
-                </>
-              )}
-            </>
-          ) : (
-            <span>{res.isFetching ? "Running…" : " "}</span>
-          )}
-        </p>
+        {problem ? (
+          // it takes the room that is left, so a long one never breaks the row
+          <motion.div id={problemId} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={spring} className="flex min-w-40 grow-[999] basis-0 items-center gap-1.5 text-2xs text-danger">
+            <CircleAlert size={12} className="shrink-0" aria-hidden />
+            <Truncated className="first-letter:uppercase">{problemText(problem)}</Truncated>
+            {problem.fixes?.[0] && (
+              <Button size="xs" className="shrink-0" title={problem.fixes[0].query} onClick={() => void run(problem.fixes![0]!.query)}>
+                {problem.fixes[0].label}
+              </Button>
+            )}
+          </motion.div>
+        ) : (
+          <p className="flex items-center gap-1.5 font-mono text-2xs text-fg-subtle tabular-nums">
+            {r ? (
+              <>
+                {several && (
+                  <>
+                    <span>{graphs.length} graphs</span>
+                    <span aria-hidden>·</span>
+                  </>
+                )}
+                {!several && <span>
+                  {series} {r.kind === "rows" ? (series === 1 ? "row" : "rows") : "series"}
+                </span>}
+                {!several && <span aria-hidden>·</span>}
+                <span>{fmtStep(r.stepMs)} step</span>
+                {unit && !several && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span>unit {unit}</span>
+                  </>
+                )}
+                {r.plan.source === "preaggregated" && (
+                  <>
+                    <span aria-hidden>·</span>
+                    <span title={r.plan.note}>from request metrics</span>
+                  </>
+                )}
+              </>
+            ) : (
+              <span>{res.isFetching ? "Running…" : " "}</span>
+            )}
+          </p>
+        )}
         <AnimatePresence initial={false}>
           {span && (
             <motion.button

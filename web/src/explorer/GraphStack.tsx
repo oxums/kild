@@ -15,7 +15,7 @@ import { useObsSetting } from "@/traces/settings";
 import { Button } from "@/ui/button";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
-import type { Diagnostic, QueryResult, ResultGraph } from "./api";
+import { problemText, type Diagnostic, type QueryResult, type ResultGraph } from "./api";
 import { follow, graphsOf, isJoined, joined, timeSpan, titleOf, vizList } from "./graphs";
 import type { LineKey } from "./heat";
 import { readCompare } from "./lang";
@@ -151,8 +151,6 @@ export function Graphs({
     </div>
   );
 }
-
-const problemText = (d: Diagnostic) => [d.message, d.fix].filter(Boolean).join(". ");
 
 /** A graph that could not be read: why and what to do, in its place. */
 function Failed({ diags, lead, trail, onFix }: { diags: Diagnostic[]; lead: ReactNode; trail?: ReactNode; onFix?(q: string): void }) {

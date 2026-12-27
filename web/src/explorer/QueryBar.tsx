@@ -75,6 +75,7 @@ export function QueryBar({
   envId,
   viz,
   onWritten,
+  describedBy,
   placeholder = "http rollup count by http_status_class | rate",
   autoFocus,
 }: {
@@ -94,6 +95,8 @@ export function QueryBar({
   viz?: string;
   /** The spark button put a query into the bar: run it, switch the view. */
   onWritten?(a: QueryAnswer): void;
+  /** The id of the text that says what is wrong. */
+  describedBy?: string;
   placeholder?: string;
   autoFocus?: boolean;
 }) {
@@ -110,6 +113,7 @@ export function QueryBar({
   const [moved, setMoved] = useState(false); // the arrows chose the active item
   const listId = useId();
   const [hist, setHist] = useState(-1);
+  const typed = useRef(""); // what was in the bar before Up: Down past the newest brings it back
   const [pos, setPos] = useState({ left: 0, bottom: LINE + PAD });
   const [box, setBox] = useState<{ h: number; w: number }>();
   const [spark, setSpark] = useState(false);
@@ -348,8 +352,9 @@ export function QueryBar({
       if (e.key === "ArrowUp" && at !== 0 && hist < 0) return;
       if (e.key === "ArrowDown" && hist < 0) return;
       e.preventDefault();
+      if (hist < 0) typed.current = value;
       setHist(next);
-      const q = next < 0 ? "" : (history[next] ?? "");
+      const q = next < 0 ? typed.current : (history[next] ?? "");
       onChange(q);
       setCaret(q.length);
     }
@@ -400,6 +405,7 @@ export function QueryBar({
   ];
 
   const errs = diagnostics.filter((d) => d.end > d.start);
+  const wrong = diagnostics.some((d) => d.severity === "error");
   const popW = LIST_W + (showDocs ? DOCS_W : 0);
   const boxH = box?.h ?? LINE + PAD;
   return (
@@ -413,7 +419,7 @@ export function QueryBar({
           "relative min-w-0 flex-1 overflow-hidden rounded-md bg-surface-2 font-mono text-[13px] leading-5 shadow-[0_0_0_1px_var(--color-line)]",
           "transition-[box-shadow,background-color] duration-[calc(140ms*var(--k-dur,1))] ease-out focus-within:bg-surface-3",
           "focus-within:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_70%,transparent),0_0_0_3px_color-mix(in_oklab,var(--color-accent)_22%,transparent)]",
-          diagnostics.some((d) => d.severity === "error") && "shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_60%,transparent)]",
+          wrong && "shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_60%,transparent)]",
         )}
       >
         <div ref={scroller} className="h-full overflow-x-hidden overflow-y-auto overscroll-contain [scrollbar-width:thin]">
@@ -429,6 +435,8 @@ export function QueryBar({
             <textarea
               ref={ta}
               aria-label="Query"
+              aria-invalid={wrong || undefined}
+              aria-describedby={describedBy}
               spellCheck={false}
               autoCapitalize="off"
               autoComplete="off"

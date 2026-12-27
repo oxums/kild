@@ -832,9 +832,9 @@ curl -H "Authorization: Bearer $KILD_TOKEN" https://kild.example.com/v1/telemetr
 
 The query bar and chart sit at the top of the **Metrics** page (`ui.query.explorer`). It runs `ui.query.default` when the address names no query, over `ui.query.default_range`.
 
-- Problems are underlined after you pause typing (`ui.query.check_delay`), with their fixes one click away.
+- Problems are underlined after you pause typing (`ui.query.check_delay`), and the line above the chart says what is wrong, with the fix one click away. The chart keeps showing the last query that ran.
 - The query runs by itself once you stop typing for `ui.query.autorun_delay` (1 s), when it has no errors and differs from the one on the chart. Enter and **Run** run it at once; 0 turns the automatic run off.
-- Chips under the bar run suggested queries (`ui.query.chips`, as `Title: query` separated by semicolons), then your saved ones. Arrow up walks your recent queries (`ui.query.history_max`).
+- Chips under the bar run suggested queries (`ui.query.chips`, as `Title: query` separated by semicolons), then your saved ones. Arrow up walks your recent queries (`ui.query.history_max`), and arrow down comes back to what you were typing.
 - A histogram draws as a heatmap with percentile lines over it (`ui.query.percentile_lines`, toggled above the chart), or as a histogram of the whole range.
 - Live mode runs the query again about once per step, never more often than `ui.query.live_min_interval` (5 s).
 - **Drag over a graph** to zoom into that time (`ui.query.zoom_min_drag`, `ui.query.zoom_min_range`): every graph follows, and the address keeps it. The time beside the status line, or a double-click, brings the whole range back. A zoomed query is not live.

@@ -9,6 +9,7 @@ import { setAssistantApi, type AssistantApi } from "@/assistant/api";
 import { TooltipProvider } from "@/ui/tooltip";
 import { setQueryApi, type QueryAnswer, type QueryApi, type QueryWriteInput } from "./api";
 import { QueryBar } from "./QueryBar";
+import { QueryField } from "./QueryField";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -22,12 +23,13 @@ afterEach(() => {
 
 const tick = (ms = 0) => act(() => new Promise((r) => setTimeout(r, ms)));
 
-async function mount(props: { initial?: string; projectId?: string; onRun?: (q?: string) => void; onWritten?: (a: QueryAnswer) => void } = {}) {
+async function mount(props: { initial?: string; projectId?: string; history?: string[]; field?: boolean; onRun?: (q?: string) => void; onWritten?: (a: QueryAnswer) => void } = {}) {
   let last = props.initial ?? "";
   function Harness() {
     const [v, setV] = useState(last);
     last = v;
-    return <QueryBar value={v} onChange={setV} onRun={props.onRun ?? (() => undefined)} diagnostics={[]} projectId={props.projectId} viz="line" onWritten={props.onWritten} />;
+    if (props.field) return <QueryField projectId="prj_1" value={v} onChange={setV} />;
+    return <QueryBar value={v} onChange={setV} onRun={props.onRun ?? (() => undefined)} diagnostics={[]} projectId={props.projectId} history={props.history} viz="line" onWritten={props.onWritten} />;
   }
   const el = document.createElement("div");
   document.body.append(el);
@@ -103,6 +105,34 @@ describe("QueryBar", () => {
     await b.key("}");
     expect(b.value()).toBe("http{}");
     expect(b.ta.selectionStart).toBe(6);
+  });
+
+  it("walks the history from the start of the text, and back to what was typed", async () => {
+    const b = await mount({ history: ["logs", "http"] });
+    await b.type("metric cp");
+    await act(async () => b.ta.setSelectionRange(0, 0));
+    await b.key("Home"); // React hears of the moved caret with the next key
+    await b.key("Escape");
+    await b.key("ArrowUp");
+    await b.key("ArrowUp");
+    expect(b.value()).toBe("http");
+    await b.key("ArrowDown");
+    expect(b.value()).toBe("logs");
+    await b.key("ArrowDown");
+    expect(b.value()).toBe("metric cp");
+  });
+
+  it("says what is wrong under a form's field, ties it to the field, and drops it with the text", async () => {
+    setQueryApi({ schema: async () => ({}), validate: async () => [{ code: "E_SYNTAX", severity: "error", message: "unknown source htp", fix: "Start with http", start: 0, end: 3 }] } as unknown as QueryApi);
+    const b = await mount({ field: true, initial: "htp" });
+    await tick(50);
+    expect(b.ta.getAttribute("aria-invalid")).toBe("true");
+    const said = () => document.getElementById(b.ta.getAttribute("aria-describedby") ?? "");
+    expect(said()!.textContent).toBe("unknown source htp. Start with http");
+    await b.type("");
+    expect(said()).toBeNull();
+    expect(b.ta.hasAttribute("aria-invalid")).toBe(false);
+    expect(b.el.textContent).not.toContain("unknown source");
   });
 
   it("has no spark button without a project", async () => {

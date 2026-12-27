@@ -1,9 +1,9 @@
 // Query hooks: the schema (once), a run that refreshes once per step while
 // live, and checking while typing.
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { keepPreviousData, queryOptions, useQuery } from "@tanstack/react-query";
+import { useEffect, useMemo, useState } from "react";
 import { useSetting } from "@/settings/store";
-import { queryApi } from "./api";
+import { queryApi, type Diagnostic } from "./api";
 
 export const qk = {
   schema: ["query", "schema"] as const,
@@ -52,19 +52,36 @@ export function useQueryRun({ projectId, envId, query, range, span, whole, live,
   return q;
 }
 
+/** A text's problems, and the text they are about. */
+export const checkQuery = (projectId: string, envId: string | undefined, text: string) =>
+  queryOptions({ queryKey: [...qk.check, projectId, envId ?? "", text], queryFn: async () => ({ text, diags: await queryApi.validate(projectId, text, envId) }), staleTime: 60_000 });
+
+/**
+ * The problems of a text as they stand in what it became since: each stays
+ * under its own words, and is gone once those are edited. A fix holds the
+ * whole old text, so it is only for that one.
+ */
+export function placeAgain(diags: Diagnostic[], was: string, now: string): Diagnostic[] {
+  if (was === now) return diags;
+  const most = Math.min(was.length, now.length);
+  let head = 0;
+  while (head < most && was[head] === now[head]) head++;
+  let tail = 0;
+  while (tail < most - head && was.at(-1 - tail) === now.at(-1 - tail)) tail++;
+  const by = now.length - was.length;
+  return diags.flatMap((d) => (d.end <= head ? [{ ...d, fixes: undefined }] : d.start >= was.length - tail ? [{ ...d, start: d.start + by, end: d.end + by, fixes: undefined }] : []));
+}
+
+const NONE: Diagnostic[] = [];
+
 /** The query's problems, checked once typing pauses (ui.query.check_delay). */
-export function useQueryCheck(projectId: string, envId: string | undefined, query: string) {
+export function useQueryCheck(projectId: string, envId: string | undefined, query: string): Diagnostic[] {
   const delay = useSetting("ui.query.check_delay");
   const [settled, setSettled] = useState(query);
   useEffect(() => {
     const t = setTimeout(() => setSettled(query), delay);
     return () => clearTimeout(t);
   }, [query, delay]);
-  return useQuery({
-    queryKey: [...qk.check, projectId, envId ?? "", settled],
-    queryFn: () => queryApi.validate(projectId, settled, envId),
-    enabled: settled.trim() !== "",
-    placeholderData: keepPreviousData,
-    staleTime: 60_000,
-  });
+  const { data } = useQuery({ ...checkQuery(projectId, envId, settled), enabled: settled.trim() !== "", placeholderData: keepPreviousData });
+  return useMemo(() => (data && query.trim() ? placeAgain(data.diags, data.text, query) : NONE), [data, query]);
 }

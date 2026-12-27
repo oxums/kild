@@ -48,6 +48,9 @@ export interface ResultGraph {
   result?: QueryResult;
 }
 
+/** A problem in one line: what is wrong and what to do. */
+export const problemText = (d: Diagnostic) => [d.message, d.fix].filter(Boolean).join(". ");
+
 /** The query cannot run: its diagnostics say where, why and how to fix it. */
 export class QueryError extends Error {
   readonly diagnostics: Diagnostic[];

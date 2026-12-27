@@ -147,8 +147,8 @@ func Spec() *chat.Spec {
 		// Fast mode (developers.openai.com/api/docs/guides/priority-processing);
 		// "priority" and "fast" mean the same, the older name is known to more
 		// models and to compatible servers.
-		Fast: func(_ *chat.Config, b map[string]any) { b["service_tier"] = "priority" },
-		Migrate:     Migrate,
+		Fast:    func(_ *chat.Config, b map[string]any) { b["service_tier"] = "priority" },
+		Migrate: Migrate,
 	}
 }
 

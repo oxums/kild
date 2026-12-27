@@ -22,7 +22,7 @@ import type { Change } from "../screen-controls";
 import type { SettingDef } from "../types";
 import type { AIModel } from "./api";
 import { InstanceLogo } from "@/components/InstanceLogo";
-import { PREFIX, useAiProviders, useOf, useSelectedProvider, useStringSetting } from "./hooks";
+import { PREFIX, useAiProviders, familyOf, useSelectedProvider, useStringSetting } from "./hooks";
 import { contextLabel, defaultProvider, effortOptions, matchModel, modelEffortLevels, pickProvider, providerOptions, selectedModel, sortModels } from "./logic";
 
 interface Props {
@@ -49,7 +49,7 @@ function ProviderControl({ def, value, onChange, scope, wide }: Props) {
   const v = typeof value === "string" ? value : "";
   if (!q.data) return q.isPending ? <Loading /> : <span className="text-xs text-fg-subtle">Providers didn't load</span>;
   const items = q.data.items;
-  const inherit = useOf(def.key) !== "assistant" ? { label: "Same as assistant", provider: pickProvider(items, assistant) } : { label: "Default", provider: defaultProvider(items) };
+  const inherit = familyOf(def.key) !== "assistant" ? { label: "Same as assistant", provider: pickProvider(items, assistant) } : { label: "Default", provider: defaultProvider(items) };
   const opts = providerOptions(items, v, inherit);
   return (
     <Select
@@ -72,7 +72,7 @@ function ProviderControl({ def, value, onChange, scope, wide }: Props) {
 function ModelControl({ def, value, onChange, id, scope, wide }: Props) {
   const q = useAiProviders(scope);
   const density = useSetting("ui.menu.density");
-  const use = useOf(def.key);
+  const use = familyOf(def.key);
   const provider = useSelectedProvider(q.data?.items, use);
   const assistantModel = useStringSetting("ai.model");
   const assistantProvider = useSelectedProvider(q.data?.items, "assistant");
@@ -197,7 +197,7 @@ function ModelRow({ m, id }: { m?: AIModel; id: string }) {
 
 function EffortControl({ def, value, onChange, scope }: Props) {
   const q = useAiProviders(scope);
-  const use = useOf(def.key);
+  const use = familyOf(def.key);
   const provider = useSelectedProvider(q.data?.items, use);
   const assistantProvider = useSelectedProvider(q.data?.items, "assistant");
   const assistantModel = useStringSetting("ai.model");

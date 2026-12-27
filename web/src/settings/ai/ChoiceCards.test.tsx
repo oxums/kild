@@ -73,6 +73,21 @@ describe("Settings › AI choice cards", () => {
     expect(level("Default")?.getAttribute("aria-checked")).toBe("true");
   });
 
+  it("the query writer follows the assistant though it thinks less, and Fast turns off", async () => {
+    const def = (k: string, kind: string, d: unknown, widget?: string) => ({ ...effortDef, key: `assistant.query.${k}`, kind, default: d, title: `Query writer: ${k}`, widget }) as SettingDef;
+    mergeDefs([def("instance", "string", "", "ai-provider"), def("model", "string", "", "ai-model"), def("effort", "string", "low", "ai-effort"), def("fast", "bool", true)]);
+    await show();
+    const sw = (name: string) => el.querySelector<HTMLElement>(`[role=switch][aria-label="${name}"]`)!;
+    const same = sw("The query writer uses the assistant's provider and model");
+    expect(same.getAttribute("aria-checked")).toBe("true");
+    act(() => sw("Query writer: fast").click());
+    await settle();
+    expect(saved).toEqual([["assistant.query.fast", false, { scope: "instance" }]]);
+    expect(same.getAttribute("aria-checked")).toBe("true");
+    act(() => same.click());
+    expect(el.querySelector('[aria-label="Query writer: effort"] [role=radio][aria-label="Low"]')?.getAttribute("aria-checked")).toBe("true");
+  });
+
   it("shows a clicked effort level at once and keeps it after the save", async () => {
     mergeDefs([effortDef]);
     await show();

@@ -113,6 +113,7 @@ function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data:
     ...(follows
       ? ([
           { kind: "item", label: "Same as assistant", icon: Bot, checked: !open, onSelect: () => setSame(open) },
+          ...(use === "query" ? [fastEntry(scope)] : []),
           { kind: "separator" },
         ] satisfies MenuEntry[])
       : []),
@@ -198,6 +199,11 @@ function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data:
   );
 }
 
+function fastEntry(scope?: string): MenuEntry {
+  const { r, at, value } = placeOf(FAST, scope);
+  return { kind: "item", label: "Fast", icon: Zap, checked: value === true, disabled: r?.locked ? `Locked: ${r.locked}` : at ? false : "Not loaded yet", onSelect: () => at && void writeSetting(FAST, value !== true, r, at) };
+}
+
 /** The query writer's fast tier: on or off, in the card's head so it is there however the model is chosen. */
 function FastSwitch({ scope, marked }: { scope?: string; marked: boolean }) {
   const r = useResolvedSetting(FAST);
@@ -211,7 +217,7 @@ function FastSwitch({ scope, marked }: { scope?: string; marked: boolean }) {
         data-setting={FAST}
         htmlFor={id}
         className={cn(
-          "mr-2 flex cursor-pointer items-center gap-2 rounded-sm px-1.5 text-xs text-fg-muted transition-[background-color,box-shadow] duration-300 select-none",
+          "mr-2 flex cursor-pointer items-center gap-2 rounded-sm px-1.5 py-0.5 text-xs text-fg-muted transition-[background-color,box-shadow] duration-300 select-none",
           marked && "bg-accent/[0.06] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent),transparent_65%)]",
         )}
       >

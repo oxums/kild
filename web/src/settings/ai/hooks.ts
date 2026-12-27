@@ -40,7 +40,7 @@ export function useNumberSetting(key: string, fallback: number): number {
 export type Use = "assistant" | "coding" | "query";
 /** Each use's settings: <prefix>instance, <prefix>model and <prefix>effort. */
 export const PREFIX: Record<Use, string> = { assistant: "ai.", coding: "ai.coding.", query: "assistant.query." };
-export const useOf = (key: string): Use => (key.startsWith(PREFIX.coding) ? "coding" : key.startsWith(PREFIX.query) ? "query" : "assistant");
+export const familyOf = (key: string): Use => (key.startsWith(PREFIX.coding) ? "coding" : key.startsWith(PREFIX.query) ? "query" : "assistant");
 
 /** The provider a use asks at this scope, as the settings resolve now. */
 export function useSelectedProvider(items: readonly AIProvider[] | undefined, use: Use): AIProvider | undefined {

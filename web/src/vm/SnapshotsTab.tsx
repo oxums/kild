@@ -19,7 +19,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import type { VmSnapshotView } from "./api";
-import { cannot, CLEAN, snapshotTitle } from "./logic";
+import { awayWhy, cannot, CLEAN, snapshotTitle } from "./logic";
 import { snapshotMenu } from "./menus";
 import { openVM, restoreSnapshot, snapshotWhen, takeSnapshot } from "./ops";
 import { Quiet } from "./parts";
@@ -44,6 +44,7 @@ export function SnapshotsTab({ envId, id }: { envId: string; id: string }) {
         ))}
       </div>
     );
+  if (m.state === "unknown" && !m.hung && !list.length) return <ProblemCard problem={{ code: "away", what: "Couldn't read the snapshots", why: `Those that were taken are on the machine's disk as before. ${awayWhy(v)}`, fix: "" }} actions={<Button size="sm" onClick={() => q.refetch()}>Try again</Button>} />;
   if (q.isError && !v) return <ProblemCard problem={{ code: "load", what: "Couldn't read the snapshots", why: q.error.message, fix: (q.error as { detail?: string }).detail || "Check the connection and try again." }} actions={<Button size="sm" onClick={() => q.refetch()}>Try again</Button>} />;
 
   return (

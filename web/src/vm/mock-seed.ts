@@ -1,11 +1,11 @@
 // Machines of the in-browser backend (?mock=1): one of each state a person may
 // meet. mock/data.ts puts them on the canvas, mock/vm.ts gives them a life.
-// `?mockVM=off|empty|error|loading|many` shows the rarer answers.
+// `?mockVM=off|empty|error|loading|many|away|hung` shows the rarer answers.
 import type { Deployment, Resource } from "@/api/types";
 import type { VmImageView, VmSnapshotView, VmView } from "./api";
 import { GIB, MIB, vmIcon } from "./logic";
 
-export type VMScene = "" | "off" | "empty" | "error" | "loading" | "many";
+export type VMScene = "" | "off" | "empty" | "error" | "loading" | "many" | "away" | "hung";
 /** Read as the mock loads: the first navigation drops the parameter, the tab keeps the scene. */
 const scene = ((): VMScene => {
   try {

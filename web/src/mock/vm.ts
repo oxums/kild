@@ -65,6 +65,7 @@ function boxOf(r: Resource): Box {
 /** Where its deployment and what happened since put it; a new machine gets its address and agent a moment after it booted. */
 function viewOf(r: Resource): VmView {
   const b = boxOf(r);
+  if (r.status && vmScene() === "away") return { id: r.id, state: "unknown", hostname: b.hostname, agent: false, diskBytes: 0, diskUsedBytes: 0, snapshots: [], message: AWAY };
   const st = r.status?.state;
   const now = Date.now();
   const on = st === "active" || st === "crashed";
@@ -81,12 +82,13 @@ function viewOf(r: Resource): VmView {
   }
   const state: VmView["state"] = !r.status ? "none" : st === "paused" ? "stopped" : st === "failed" ? "failed" : st === "crashed" ? "failed" : r.status.restarting ? "starting" : on ? "running" : "creating";
   const running = state === "running" || state === "starting";
+  const hung = running && vmScene() === "hung";
   return {
     id: r.id,
-    state,
+    state: hung ? "unknown" : state,
     name: `kild-${r.id}`,
     image: r.source?.image,
-    message: b.trouble ?? r.status?.message,
+    message: hung ? `Incus cannot say how this machine is. Ask it: sudo incus info --project kild --show-log kild-${r.id}` : (b.trouble ?? r.status?.message),
     address: running ? b.address : undefined,
     hostname: b.hostname,
     agent: running && b.agent,
@@ -98,6 +100,10 @@ function viewOf(r: Resource): VmView {
     note: b.note,
   };
 }
+
+/** Incus is off: the server knows nothing but that (vmViewOf). */
+const AWAY =
+  "What runs this machine does not answer: Incus does not answer on /var/lib/incus/unix.socket (connect: connection refused). Machines that run go on running meanwhile. Look at it with `sudo systemctl status incus`, and start it with `sudo systemctl start incus`";
 
 const say = (r: Resource) => srv().publish(`env.${r.environmentId}`, "vm.updated", r.id, { case: undefined });
 const off = (id: string) => watchers.get(id)?.forEach((f) => f());

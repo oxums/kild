@@ -4,7 +4,7 @@ import type { EnvironmentView, Resource } from "@/api/types";
 import type { VmImageView } from "./api";
 import { stopsOf } from "./config";
 import { machinesKept } from "./kept";
-import { byVersion, cannot, cloudInitError, groupSystems, keyError, machineOf, sameKey, snapshotTitle, stopIndex, systemName, troubleOf, usual } from "./logic";
+import { awayWhy, byVersion, cannot, cloudInitError, groupSystems, isMade, keyError, machineOf, sameKey, snapshotTitle, stopIndex, systemName, troubleOf, usual } from "./logic";
 import { noWayIn, vmDraftOf, vmPlan } from "./plan";
 
 const image = (alias: string, release = ""): VmImageView => ({ alias, os: "", release, variant: alias.endsWith("/cloud") ? "cloud" : "default", cloudInit: alias.endsWith("/cloud"), sizeBytes: 1 });
@@ -58,6 +58,16 @@ describe("a machine's state", () => {
     expect(cannot("forceOff", machineOf(status("active"), undefined, "stop"), "stop")).toBe(false);
     expect(cannot("snapshot", m("paused"))).toBe(false);
     expect(cannot("snapshot", m("active"), "snapshot")).toMatch(/being taken/);
+    // Without an answer it is neither off nor failed.
+    for (const a of ["start", "stop", "restart", "forceOff", "snapshot"] as const) expect(cannot(a, machineOf(status("active"), { state: "unknown" }))).toMatch(/does not answer/);
+    const hung = machineOf(status("active"), { state: "unknown", name: "kild-1" });
+    expect([cannot("stop", hung), cannot("forceOff", hung)]).toEqual(["It does not answer: force it off, then start it", false]);
+    expect(awayWhy({ message: "What runs this machine does not answer: Incus hangs. Restart it" })).toBe("Incus hangs. Restart it");
+  });
+
+  it("is made for good once it has a disk", () => {
+    expect([isMade(status("active")), isMade(status("failed"), { state: "stopped" }), isMade(status("crashed"), { state: "failed" })]).toEqual([true, true, true]);
+    expect([isMade(undefined), isMade(status("deploying"), { state: "creating" }), isMade(status("failed"), { state: "none" }), isMade(status("failed"), { state: "failed" })]).toEqual([false, false, false, false]);
   });
 });
 

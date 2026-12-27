@@ -24,8 +24,8 @@ import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerAtom, SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
-import { GUIDE, systemName, type Machine } from "./logic";
-import { consoleCommand, start } from "./ops";
+import { awayWhy, GUIDE, systemName, type Machine } from "./logic";
+import { consoleCommand, forceOff, start } from "./ops";
 import { Quiet } from "./parts";
 import { rereadVM, useMachine } from "./queries";
 
@@ -240,7 +240,7 @@ function Live({ envId, id, boot, name, busy }: { envId: string; id: string; boot
 
 /** What there is instead of a console, and the way to one. */
 function Away({ envId, id, m, show }: { envId: string; id: string; m: Machine; show: boolean }) {
-  const { r, q } = useMachine(envId, id);
+  const { r, q, v } = useMachine(envId, id);
   const pull = usePull(r?.status?.state === "deploying" ? r.status.deploymentId : undefined);
   let body: ReactNode;
   if (m.state === "none")
@@ -277,10 +277,15 @@ function Away({ envId, id, m, show }: { envId: string; id: string; m: Machine; s
     );
   else if (m.state === "unknown")
     body = (
-      <Card title="What runs it does not answer" text="The machine may be running all the same. Open Settings › Components and press Test connection on Virtual machines: it says what is wrong and how to fix it.">
+      <Card title={m.hung ? "The machine does not answer" : "What runs it does not answer"} text={m.hung ? `${v?.message?.replace(/\.?$/, ". ") ?? ""}If its process hangs, force it off, which is like pulling the plug, and start it again.` : `The machine may be running all the same. ${awayWhy(v)}`}>
         <Button size="sm" icon={RotateCcw} onClick={() => q.refetch()}>
           Try again
         </Button>
+        {m.hung && (
+          <Button size="sm" icon={PlugZap} onClick={() => void forceOff(envId, id)}>
+            Force off…
+          </Button>
+        )}
       </Card>
     );
   else

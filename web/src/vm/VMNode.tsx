@@ -116,7 +116,7 @@ export function VMNode({ id }: { id: string }) {
             "Deploy to make it"
           ) : null}
         </div>
-        <div id={`k-status-${id}`} className="absolute right-16 bottom-3 left-3.5" title={m.state === "failed" || m.state === "crashed" ? r.status?.message : undefined}>
+        <div id={`k-status-${id}`} className="absolute right-16 bottom-3 left-3.5" title={m.state === "failed" || m.state === "crashed" ? r.status?.message : m.state === "unknown" ? v?.message : undefined}>
           <MachineLine m={m} label={pulling} />
         </div>
         <div className="absolute top-3.5 right-3.5 bottom-3.5 w-9">

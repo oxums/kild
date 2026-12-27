@@ -104,6 +104,8 @@ export interface Machine {
   busy: boolean;
   /** The system is on, or booting: its console answers. */
   on: boolean;
+  /** No answer of the machine alone: what runs it is there, and can cut its power. */
+  hung: boolean;
 }
 
 const LABEL: Record<MachineState, string> = {
@@ -141,13 +143,14 @@ export function troubleOf(v: Pick<VmView, "state" | "message"> | undefined, stat
  * leads; the machine's own view says more where a deployment cannot: shutting
  * down, no answer. What was just asked for leads both.
  */
-export function machineOf(status: Resource["status"] | undefined, view?: Pick<VmView, "state">, pending?: Pending): Machine {
+export function machineOf(status: Resource["status"] | undefined, view?: Pick<VmView, "state"> & { name?: string }, pending?: Pending): Machine {
   const of = (state: MachineState): Machine => ({
     state,
     label: LABEL[state],
     tone: TONE[state],
     busy: state === "creating" || state === "starting" || state === "restarting" || state === "stopping",
     on: state === "running" || state === "starting" || state === "restarting" || state === "stopping",
+    hung: state === "unknown" && !!view?.name,
   });
   if (!status) return of("none");
   if (pending === "start") return of("starting");
@@ -181,13 +184,27 @@ export function cannot(action: PowerAction, m: Machine, pending?: Pending): stri
   if (m.state === "none") return "Deploy it first: that makes the machine and starts it";
   if (pending === "snapshot") return "A snapshot is being taken";
   if (m.state === "creating") return "It is still being made";
+  if (m.state === "unknown") return !m.hung ? "What runs it does not answer: see Settings › Components" : action === "forceOff" ? false : "It does not answer: force it off, then start it";
   // The power can be cut while the system takes its time to shut down.
   if (action === "forceOff") return m.on ? false : "It is off already";
   if (m.busy) return `Wait: ${m.label.replace("…", "").toLowerCase()}`;
   if (action === "start") return m.state === "running" ? "It runs already" : m.state === "failed" || m.state === "crashed" ? "Its last deployment failed: deploy it again, which starts it with its disk as it is" : false;
   if (action === "snapshot") return m.state === "running" || m.state === "off" ? false : "Its last deployment failed: deploy it again first";
-  return m.state === "running" ? false : m.state === "unknown" ? "What runs it does not answer: see Settings › Components" : "It is off";
+  return m.state === "running" ? false : "It is off";
 }
+
+/**
+ * Its disk exists, so what is read once cannot change any more (checkVMStage in
+ * core/api/ops_vms.go). One that could not be made takes corrections. Deployed
+ * and not read yet counts as made: else the picker shows first and folds up
+ * under the pointer.
+ */
+export const isMade = (status: Resource["status"] | undefined, view?: Pick<VmView, "state">) =>
+  !!status && view?.state !== "none" && view?.state !== "creating" && !(view?.state === "failed" && status.state === "failed");
+
+/** Why there is no answer and what to do, in the server's words (vmViewOf in core/api/ops_vms.go), without what the title says. */
+export const awayWhy = (v: Pick<VmView, "message"> | undefined) =>
+  v?.message?.replace(/^What runs this machine does not answer: /, "") || "Open Settings › Components and press Test connection on Virtual machines: it says what is wrong and how to fix it.";
 
 // ---------------------------------------------------------------- the form
 

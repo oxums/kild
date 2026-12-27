@@ -386,6 +386,7 @@ type spy struct {
 	onBuild func(*builderv1.BuildRequest)   // called before each Build reaches the builder
 	onSpec  func(*containerv1.WorkloadSpec) // called with each Apply's spec
 	onApply func() error                    // a refusal of the backend, before each Apply reaches it
+	limits  *builderv1.Capabilities         // what the builder says it can, instead of its own answer
 	vmLists atomic.Int64                    // how often the engine looked at the virtual machines
 }
 

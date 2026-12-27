@@ -155,6 +155,9 @@ type Options struct {
 	Fleet *Fleet
 	// Isolator builds in microVMs (builder.isolation, D359).
 	Isolator *build.Isolator
+	// Limiter holds builds to builder.limits.* (D393). nil: it cannot, and a
+	// build with a limit fails and says so.
+	Limiter *build.Limiter
 	// Untrusted, when set, says whether an environment runs code nobody on the
 	// team wrote (a fork's preview). Its error keeps the build from running.
 	Untrusted func(ctx context.Context, ops store.Ops, envID string) (bool, error)
@@ -195,6 +198,7 @@ type Engine struct {
 	fleet       *Fleet       // other machines (place_fleet.go); nil: none
 	pl          placeState   // what was placed lately (place.go)
 	isolator    *build.Isolator
+	limiter     *build.Limiter
 	untrusted   func(ctx context.Context, ops store.Ops, envID string) (bool, error)
 	placeNotify func(ctx context.Context, d *domain.Deployment, projectID, title, body string, bad bool)
 	routers     NodeRouters // routers on other machines (place_routes.go); nil: none
@@ -218,7 +222,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, untrusted: o.Untrusted,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the

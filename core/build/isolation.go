@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -54,13 +55,13 @@ var (
 	setImage = config.NewString("builder.microvm.image", "docker.io/moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c", buildGroup, config.IsAdvanced(),
 		config.Desc("BuildKit image for microVMs", "What a build's microVM starts from. Keep it on the version the builders use, and pinned by its digest."))
 	setMemory = config.NewInt("builder.microvm.memory", 4<<30, buildScopes, buildGroup, config.UnitOf("bytes"), config.Range(512<<20, 1<<40),
-		config.Desc("Memory of a build's microVM", "What BuildKit and all steps of one build have together. A build that needs more fails and says so. No build gets more than builder.microvm.max_memory, which is the whole server's."))
+		config.Desc("Memory of a build's microVM", "What BuildKit and all steps of one build in a microVM have together, where builder.limits.memory is not set. With that one set, it counts for builds in microVMs too and this one does not. A build that needs more fails and says so. No build gets more than builder.microvm.max_memory, which is the whole server's."))
 	setMaxMemory = config.NewInt("builder.microvm.max_memory", 60, buildGroup, config.UnitOf("%"), config.Range(1, 100),
-		config.Desc("Memory for builds in microVMs", "The most of this machine's memory the microVMs of all builds may have together, counted at their full size. A build that does not fit waits for others to end, and one that asks for more than this for itself (builder.microvm.memory) fails and says so."))
+		config.Desc("Memory for builds in microVMs", "The most of this machine's memory the microVMs of all builds may have together, counted at their full size. A build that does not fit waits for others to end, and one that asks for more than this for itself (builder.limits.memory, or builder.microvm.memory without it) fails and says so."))
 	setMaxUpload = config.NewInt("builder.microvm.max_upload", 20<<30, buildGroup, config.IsAdvanced(), config.UnitOf("bytes"), config.Range(0, 1<<50), config.ZeroMeans("No limit"),
 		config.Desc("What a build in a microVM may push", "The most one build may send to Kild's registry: its image and its build cache. Every step of a build can reach the registry, so without a limit one build could fill this machine's disk. 0: no limit."))
 	setCPU = config.NewFloat("builder.microvm.cpu", 2, buildScopes, buildGroup, config.UnitOf("vCPU"), config.Range(0.25, 256), config.StepOf(0.25),
-		config.Desc("CPU of a build's microVM", "How many vCPUs one build has."))
+		config.Desc("CPU of a build's microVM", "How many vCPUs one build in a microVM has, where builder.limits.cpu is not set. With that one set, it counts for builds in microVMs too and this one does not."))
 	setPids = config.NewInt("builder.microvm.pids", 16384, buildScopes, buildGroup, config.IsAdvanced(), config.Range(256, 4_000_000),
 		config.Desc("Processes in a build's microVM", "The most processes and threads one build may have at a time."))
 	setStart = config.NewDuration("builder.microvm.start_timeout", 5*time.Minute, buildGroup, config.IsAdvanced(), config.UnitOf("ms"), config.Range(1000, 3_600_000),
@@ -208,7 +209,7 @@ type Isolated struct {
 	c      containerv1connect.ContainerServiceClient
 	net    networkv1connect.NetworkServiceClient
 	handle string
-	memory uint64
+	limits Limits
 	reg    *registryGate
 	sock   net.Listener
 	ctx    context.Context // ends with the VM: every connection to it hangs on it
@@ -247,11 +248,11 @@ func (i *Isolator) Start(ctx context.Context, b IsolatedBuild) (_ *Isolated, err
 	if err != nil {
 		return nil, said("reach the MicroVMs component "+id, err)
 	}
-	memory, err := i.memoryFor(b.Chain)
+	limits, err := i.LimitsFor(b.Chain)
 	if err != nil {
 		return nil, err
 	}
-	v := &Isolated{ID: domain.NewID(vmPrefix), i: i, b: b, c: c, memory: memory}
+	v := &Isolated{ID: domain.NewID(vmPrefix), i: i, b: b, c: c, limits: limits}
 	// Its own context: a cancelled build still has to be put away in order.
 	v.ctx, v.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	stop := context.AfterFunc(ctx, v.cancel) // while it starts
@@ -284,34 +285,46 @@ func (i *Isolator) Start(ctx context.Context, b IsolatedBuild) (_ *Isolated, err
 	}
 	go v.serveSocket()
 	b.Log(fmt.Sprintf("Building in a microVM (%g vCPUs, %s), ready in %.1f s", float64(spec.Resources.CpuMillis)/1000, size(spec.Resources.MemoryBytes), time.Since(began).Seconds()))
+	for _, n := range limits.Notes {
+		b.Log("Note: " + n)
+	}
 	return v, nil
 }
 
-// maxMemory is what the VMs of all builds may have together, 0 when nobody
+// MaxMemory is what the VMs of all builds may have together, 0 when nobody
 // knows what this machine has.
-func (i *Isolator) maxMemory() uint64 {
+func (i *Isolator) MaxMemory() uint64 {
 	if i.Memory == nil {
 		return 0
 	}
 	return i.Memory() * uint64(setMaxMemory.Get(i.Config, config.Instance)) / 100 &^ (1<<20 - 1) //nolint:gosec // 1 to 100
 }
 
-// memoryFor is the memory of a build's VM. A project sets it, and the server
+// LimitsFor is the size of a build's VM. A project sets it, and the server
 // says how much there is to have.
-func (i *Isolator) memoryFor(chain config.Chain) (uint64, error) {
-	want, limit := uint64(setMemory.Get(i.Config, chain)), i.maxMemory() //nolint:gosec // bounded by config
-	if limit == 0 || want <= limit {
-		return want, nil
+func (i *Isolator) LimitsFor(chain config.Chain) (Limits, error) {
+	m := Machine{CPUMillis: uint32(runtime.NumCPU() * 1000)} //nolint:gosec // a machine's processors
+	if i.Memory != nil {
+		m.MemoryBytes = i.Memory()
 	}
-	if i.Config.Resolve(setMemory.Key, chain).Source == config.FromDefault { // nobody asked for that much, and this is a small machine
-		return limit, nil
+	l, err := LimitsFor(i.Config, chain, m, true)
+	if err != nil {
+		return l, err
+	}
+	want, limit := l.Memory.Value, i.MaxMemory()
+	if limit == 0 || want <= limit {
+		return l, nil
+	}
+	if !l.Memory.set { // nobody asked for that much, and this is a small machine
+		l.Memory.Value = limit
+		return l, nil
 	}
 	pct, more := setMaxMemory.Get(i.Config, config.Instance), ""
 	if need := want*100/i.Memory() + 1; need <= 100 {
 		more = fmt.Sprintf(", or let builds have more: kild config set %s %d", setMaxMemory.Key, need)
 	}
-	return 0, refuse("the build asks for a microVM with %s (%s), and the microVMs of all builds may have %s together, %d%% of this machine's memory (%s). Ask for less where the project sets it, for example kild config set %s %d%s",
-		size(want), setMemory.Key, size(limit), pct, setMaxMemory.Key, setMemory.Key, limit, more)
+	return Limits{}, refuse("the build asks for a microVM with %s (%s), and the microVMs of all builds may have %s together, %d%% of this machine's memory (%s). Ask for less where the project sets it, for example %s%s",
+		size(want), l.Memory.Key, size(limit), pct, setMaxMemory.Key, l.Memory.command(limit), more)
 }
 
 // room waits until v's memory fits beside the VMs of the other builds, first
@@ -321,18 +334,18 @@ func (i *Isolator) room(ctx context.Context, v *Isolated) error {
 	i.queue = append(i.queue, v.ID)
 	i.mu.Unlock()
 	for tries := 1; ; tries++ {
-		limit := i.maxMemory()
+		limit := i.MaxMemory()
 		i.mu.Lock()
 		var used uint64
 		for _, m := range i.owned {
 			used += m
 		}
-		mine := i.queue[0] == v.ID && (limit == 0 || used == 0 || used+v.memory <= limit)
+		mine := i.queue[0] == v.ID && (limit == 0 || used == 0 || used+v.limits.Memory.Value <= limit)
 		if mine {
 			if i.owned == nil {
 				i.owned = map[string]uint64{}
 			}
-			i.owned[v.ID] = v.memory
+			i.owned[v.ID] = v.limits.Memory.Value
 		}
 		if mine || ctx.Err() != nil {
 			i.queue = slices.DeleteFunc(i.queue, func(id string) bool { return id == v.ID })
@@ -342,7 +355,7 @@ func (i *Isolator) room(ctx context.Context, v *Isolated) error {
 			return ctx.Err()
 		}
 		if tries == 3 { // not for builds that only started at the same moment
-			v.b.Log(fmt.Sprintf("Waiting for other builds: their microVMs have %s of the %s that builds may have together (%s), and this one needs %s", size(used), size(limit), setMaxMemory.Key, size(v.memory)))
+			v.b.Log(fmt.Sprintf("Waiting for other builds: their microVMs have %s of the %s that builds may have together (%s), and this one needs %s", size(used), size(limit), setMaxMemory.Key, size(v.limits.Memory.Value)))
 		}
 		nap(ctx, vmPoll)
 	}
@@ -520,8 +533,8 @@ func (v *Isolated) spec(registryHost string, join *containerv1.NetworkJoin) *con
 		Process: &containerv1.Process{User: "0:0", Entrypoint: []string{"buildkitd"}, Command: []string{"--addr", "unix://" + vmSocket, "--config", vmTOML, "--root", vmRoot,
 			"--containerd-worker=false", "--oci-worker=true", "--oci-worker-gc=false"}}, // nothing outlives the build, so there is nothing to collect
 		Env: env, Files: files,
-		Resources: &containerv1.Resources{CpuMillis: uint32(setCPU.Get(cfg, chain) * 1000), MemoryBytes: v.memory, Pids: uint32(setPids.Get(cfg, chain))}, //nolint:gosec // bounded by config
-		Stop:      &containerv1.StopPolicy{Signal: "SIGKILL"},                                                                                             // nothing in it is kept
+		Resources: &containerv1.Resources{CpuMillis: uint32(v.limits.CPU.Value), MemoryBytes: v.limits.Memory.Value, Pids: uint32(setPids.Get(cfg, chain))}, //nolint:gosec // bounded by config
+		Stop:      &containerv1.StopPolicy{Signal: "SIGKILL"},                                                                                               // nothing in it is kept
 		Labels:    map[string]string{LabelBuild: v.b.Deployment, "kild.environment": v.b.Environment},
 		Network:   join,
 		Nested:    &containerv1.Nested{Scratch: []string{vmRoot}}, // on the VM's own disk, whose size is c/microvm's writableDiskGiB
@@ -822,7 +835,10 @@ func (v *Isolated) last(ctx context.Context, w *containerv1.Workload) string {
 func (v *Isolated) Explain(ctx context.Context, err error) error {
 	ctx, cancel := context.WithTimeout(ctx, setStop.Get(v.i.Config, config.Instance))
 	defer cancel()
-	s := vmSigns{memory: v.memory, max: v.i.maxMemory()}
+	s := vmSigns{memory: v.limits.Memory, max: v.i.MaxMemory()}
+	if b := uint64(setLimitMaxMemory.Get(v.i.Config, config.Instance)); b > 0 { //nolint:gosec // bounded by config
+		s.most = b
+	}
 	if v.reg.full.Load() {
 		s.sent = uint64(v.reg.Max) //nolint:gosec // not negative
 	}
@@ -852,7 +868,8 @@ type vmSigns struct {
 	oom     bool // the kernel in it ended a process because memory was full (its cgroup's oom_kill)
 	gone    bool
 	message string // how it ended
-	memory  uint64 // what it had
+	memory  Limit  // what it had
+	most    uint64 // what the server gives one build at most, 0: no such bound
 	max     uint64 // what all builds may have together, 0: not known
 	sent    uint64 // the most it could send to the registry, when it wanted to send more
 }
@@ -864,15 +881,18 @@ func (s vmSigns) explain(failed string) string {
 	// BuildKit looks at the same counter of a step's own cgroup and then says
 	// this instead of the exit code. An exit code of 137 alone proves nothing.
 	case s.oom, strings.Contains(failed, "did not complete successfully: cannot allocate memory"):
-		more := s.memory * 2
-		if s.max > 0 {
-			more = min(more, s.max)
-		}
-		how := fmt.Sprintf("Raise it, for example to %s with kild config set builder.microvm.memory %d,", size(more), more)
-		if more <= s.memory {
+		next := s.memory.more(s.max)
+		how := fmt.Sprintf("Raise it, for example to %s with %s,", size(next), s.memory.command(next))
+		if next == 0 {
 			how = "That is all the microVMs of builds may have together (builder.microvm.max_memory), so raise that one first if this machine has memory to spare,"
+		} else if s.most > 0 && s.memory.Key != setLimitMaxMemory.Key && next > s.most {
+			if next = s.most; next > s.memory.Value {
+				how = fmt.Sprintf("Raise it, for example to %s with %s,", size(next), s.memory.command(next))
+			} else {
+				how = "That is the most this server gives a build (builder.limits.max_memory), which an administrator can raise,"
+			}
 		}
-		return fmt.Sprintf("The build's microVM ran out of memory, and its kernel ended a process to free some. It has %s (builder.microvm.memory). %s or make the build use less, such as with fewer parallel jobs", size(s.memory), how)
+		return fmt.Sprintf("The build's microVM ran out of memory, and its kernel ended a process to free some. It has %s (%s). %s or make the build use less, such as with fewer parallel jobs", size(s.memory.Value), s.memory.where(), how)
 	case strings.Contains(failed, "no space left on device"):
 		return `The disk of the build's microVM is full. Raise "Writable disk" (writableDiskGiB) of the MicroVMs component in Settings, Components, or make the build write less`
 	case s.gone:

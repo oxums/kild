@@ -691,7 +691,13 @@ func TestIsolatedMemory(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			got, err := i.memoryFor(project)
+			if name == "small machine" { // a bound above that changes nothing: nobody asked for a size
+				if err := i.Config.Set(config.Ref{Scope: config.ScopeInstance}, setLimitMaxMemory.Key, 3<<30, "test"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l, err := i.LimitsFor(project)
+			got := l.Memory.Value
 			if got>>21 != c.want>>21 || (err != nil) != (c.err != nil) {
 				t.Fatalf("%d %v, want %d", got, err, c.want)
 			}
@@ -942,7 +948,7 @@ func TestBuildMicrovmOom(t *testing.T) {
 		{vmSigns{gone: true, message: "the VM ended by itself"}, "connection lost", ended + " (the VM ended by itself)"},
 		{vmSigns{sent: 20 << 30}, "unexpected status 413", full},
 	} {
-		c.signs.memory = 4 << 30
+		c.signs.memory = Limit{Value: 4 << 30, Key: setMemory.Key}
 		got := c.signs.explain(c.failed)
 		if !strings.Contains(got, c.want) || c.want == "" && got != "" {
 			t.Errorf("%+v %q: %q", c.signs, c.failed, got)
@@ -953,7 +959,7 @@ func TestBuildMicrovmOom(t *testing.T) {
 	}
 
 	for limit, want := range map[uint64]string{6 << 30: "to 6 GiB with kild config set builder.microvm.memory 6442450944", 4 << 30: "all the microVMs of builds may have together (builder.microvm.max_memory)"} {
-		if got := (vmSigns{oom: true, memory: 4 << 30, max: limit}).explain(""); !strings.Contains(got, want) {
+		if got := (vmSigns{oom: true, memory: Limit{Value: 4 << 30, Key: setMemory.Key}, max: limit}).explain(""); !strings.Contains(got, want) {
 			t.Errorf("with a limit of %d: %s", limit, got)
 		}
 	}

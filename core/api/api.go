@@ -38,6 +38,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/automations"
 	"github.com/lu2000luk/kild/core/backup"
+	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/chatops"
 	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/component"
@@ -127,8 +128,10 @@ type Server struct {
 	dataDir string
 	keyMu   sync.Mutex // one rotation at a time
 
-	deploy *deploy.Engine // the deploy engine (core/deploy)
-	builds *buildState    // source events, webhooks, uploads (ops_build.go)
+	limiter  *build.Limiter  // builder.limits.* (build_limits.go, D393)
+	isolator *build.Isolator // builder.isolation (build_isolation.go, D359); nil without a data directory
+	deploy   *deploy.Engine  // the deploy engine (core/deploy)
+	builds   *buildState     // source events, webhooks, uploads (ops_build.go)
 
 	compIndex *index.Service // the component index (ops_index.go, D362); nil without a host
 
@@ -252,6 +255,7 @@ func New(o Options) (*Server, error) {
 	s.nodes = s.newNodes()
 	s.mesh = s.newMesh()
 	s.fleet = s.newFleet()
+	s.limiter = s.newLimiter()
 	s.deploy = s.newEngine()
 	s.routers = newNodeRouters(s)
 	s.deploy.SetNodeRouters(s.routers)

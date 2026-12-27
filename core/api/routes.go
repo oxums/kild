@@ -40,6 +40,7 @@ func (s *Server) register() {
 	s.registerInspector()      // the webhook inspector, in analytics' project data files (ops_inspector.go, D210)
 	s.registerLogs()
 	s.registerConfig()
+	s.registerBuildLimits()
 	s.registerComponents()
 	s.registerDomains()
 	s.registerDoctor()

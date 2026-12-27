@@ -294,7 +294,7 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 	}
 	var result *builderv1.BuildResult
 	in := build.IsolatedBuild{Deployment: req.BuildId, Project: b.Env.ProjectID, Environment: b.Env.ID, Log: b.Log}
-	if err := s.deploy.Isolate(ctx, in, id, bc, req, func() (err error) { result, err = devboxBuilt(ctx, bc, req, b.Log); return err }); err != nil {
+	if err := s.deploy.Isolate(ctx, in, id, bc, req, func() (err error) { result, err = s.devboxBuilt(ctx, bc, req, b.Log); return err }); err != nil {
 		return "", err
 	}
 	if result.GetImageRef() == "" {
@@ -308,7 +308,7 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 }
 
 // devboxBuilt runs the build and passes on what it says.
-func devboxBuilt(ctx context.Context, bc builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, log func(string)) (result *builderv1.BuildResult, err error) {
+func (s *Server) devboxBuilt(ctx context.Context, bc builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, log func(string)) (result *builderv1.BuildResult, err error) {
 	stream, err := bc.Build(ctx, connect.NewRequest(req))
 	if err != nil {
 		return nil, err
@@ -328,6 +328,10 @@ func devboxBuilt(ctx context.Context, bc builderv1connect.BuilderServiceClient, 
 			}
 		case *builderv1.BuildResponse_Result:
 			result = ev.Result
+		case *builderv1.BuildResponse_Hold:
+			if err := s.deploy.Hold(ctx, req, ev.Hold); err != nil {
+				return nil, err
+			}
 		}
 	}
 	return result, stream.Err()

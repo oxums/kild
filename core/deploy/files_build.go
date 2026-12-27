@@ -59,20 +59,26 @@ func (e *Engine) BuildFiles(ctx context.Context, b FilesBuild, on func(*builderv
 		Resources: &builderv1.BuildResources{TimeoutMs: uint32(min(b.Timeout.Milliseconds(), 1<<31))}} //nolint:gosec // bounded
 	var result *builderv1.BuildResult
 	run := func() error {
-		return follow(ctx, c, req, func(ev *builderv1.BuildResponse) {
+		return follow(ctx, c, req, func(ev *builderv1.BuildResponse) error {
 			if r := ev.GetResult(); r != nil {
 				result = r
 			}
+			if h := ev.GetHold(); h != nil {
+				return e.Hold(ctx, req, h)
+			}
 			on(ev)
+			return nil
 		})
 	}
+	in := build.IsolatedBuild{Deployment: b.ID, Project: b.Project, Environment: b.Environment, Reads: b.Reads, Log: func(l string) {
+		on(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: l}}})
+	}}
 	err = retryUnavailable(ctx, e.retry(&Snapshot{}), func() error {
-		if b.Project == "" {
-			return run()
+		if b.Project == "" { // Kild's own code needs no microVM, and takes the server's limits like every build
+			in.Chain = config.Instance
+			return e.limited(ctx, in, id, c, req, run)
 		}
-		return e.Isolate(ctx, build.IsolatedBuild{Deployment: b.ID, Project: b.Project, Environment: b.Environment, Reads: b.Reads, Log: func(l string) {
-			on(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: l}}})
-		}}, id, c, req, run)
+		return e.Isolate(ctx, in, id, c, req, run)
 	})
 	switch {
 	case ctx.Err() != nil:
@@ -86,14 +92,16 @@ func (e *Engine) BuildFiles(ctx context.Context, b FilesBuild, on func(*builderv
 	return registry.RefHost(e.cfg) + "/" + b.Repo + "@" + result.Digest, nil
 }
 
-func follow(ctx context.Context, c builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, on func(*builderv1.BuildResponse)) error {
+func follow(ctx context.Context, c builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, on func(*builderv1.BuildResponse) error) error {
 	st, err := c.Build(ctx, connect.NewRequest(req))
 	if err != nil {
 		return err
 	}
 	defer func() { _ = st.Close() }()
 	for st.Receive() {
-		on(st.Msg())
+		if err := on(st.Msg()); err != nil {
+			return err
+		}
 	}
 	return st.Err()
 }
@@ -104,7 +112,7 @@ func stopBuild(ctx context.Context, c builderv1connect.BuilderServiceClient, id 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), wait)
 	defer cancel()
 	if res, err := c.Cancel(ctx, connect.NewRequest(&builderv1.CancelRequest{BuildId: id})); err == nil && res.Msg.Cancelled {
-		_ = follow(ctx, c, &builderv1.BuildRequest{BuildId: id}, func(*builderv1.BuildResponse) {}) // attaches to it: its end is all that is wanted
+		_ = follow(ctx, c, &builderv1.BuildRequest{BuildId: id}, func(*builderv1.BuildResponse) error { return nil }) // attaches to it: its end is all that is wanted
 	}
 }
 

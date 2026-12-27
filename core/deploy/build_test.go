@@ -17,6 +17,7 @@ import (
 
 	"connectrpc.com/connect"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -58,12 +59,21 @@ type spyBuilder struct {
 
 func (b *spyBuilder) Build(ctx context.Context, req *connect.Request[builderv1.BuildRequest]) (*connect.ServerStreamForClient[builderv1.BuildResponse], error) {
 	b.s.mu.Lock()
-	b.s.builds = append(b.s.builds, req.Msg)
+	b.s.builds = append(b.s.builds, proto.CloneOf(req.Msg)) // the engine changes it for the next try
 	b.s.mu.Unlock()
 	if b.s.onBuild != nil {
 		b.s.onBuild(req.Msg)
 	}
 	return b.BuilderServiceClient.Build(ctx, req)
+}
+
+func (b *spyBuilder) GetCapabilities(ctx context.Context, req *connect.Request[builderv1.GetCapabilitiesRequest]) (*connect.Response[builderv1.GetCapabilitiesResponse], error) {
+	b.s.mu.Lock()
+	defer b.s.mu.Unlock()
+	if b.s.limits != nil {
+		return connect.NewResponse(&builderv1.GetCapabilitiesResponse{Capabilities: b.s.limits}), nil
+	}
+	return b.BuilderServiceClient.GetCapabilities(ctx, req)
 }
 
 type spyCache struct {

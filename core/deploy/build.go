@@ -164,6 +164,10 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 				}
 			case *builderv1.BuildResponse_Result:
 				result = ev.Result
+			case *builderv1.BuildResponse_Hold:
+				if err := e.Hold(ctx, req, ev.Hold); err != nil {
+					return err
+				}
 			}
 		}
 		return stream.Err()
@@ -236,8 +240,8 @@ func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder st
 	if err := build.CheckIsolation(ctx, e.cfg, in.Chain, e.st.ListOverrides); err != nil {
 		return err
 	}
-	if _, vm := build.IsolationFor(e.cfg, in.Chain, true); !vm {
-		return run() // not even for the code of a fork
+	if _, vm := build.IsolationFor(e.cfg, in.Chain, true); !vm { // not even for the code of a fork
+		return e.limited(ctx, in, builder, b, req, run)
 	}
 	if e.untrusted != nil && in.Environment != "" {
 		var err error
@@ -246,19 +250,9 @@ func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder st
 		}
 	}
 	setting, vm := build.IsolationFor(e.cfg, in.Chain, in.Untrusted)
-	if !vm {
-		return run()
-	}
-	component := builder
-	for _, s := range e.comps.List() {
-		if s.ID == builder {
-			component = s.Component
-		}
-	}
-	for _, ci := range ciBuilders {
-		if ci.component == component {
-			return run() // it builds on the forge's machines, and nothing of the code runs here
-		}
+	component, forge := e.builds(builder)
+	if !vm || forge != "" { // on the forge's machines nothing of the code runs here
+		return e.limited(ctx, in, builder, b, req, run)
 	}
 	res, err := b.GetCapabilities(ctx, connect.NewRequest(&builderv1.GetCapabilitiesRequest{}))
 	if err != nil {

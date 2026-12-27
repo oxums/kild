@@ -531,7 +531,7 @@ export function SettingsScreen({
     let cur = shown[0] ?? "";
     for (const g of shown) {
       const s = el.querySelector<HTMLElement>(`[data-group="${g}"]`);
-      if (s && s.offsetTop - el.offsetTop - 80 <= el.scrollTop) cur = g;
+      if (s && s.offsetTop - 80 <= el.scrollTop) cur = g;
     }
     if (cur !== active) setActive(cur);
   };
@@ -539,7 +539,7 @@ export function SettingsScreen({
     unhold.current?.();
     const el = scroller.current;
     const s = el?.querySelector<HTMLElement>(`[data-group="${g}"]`);
-    if (el && s) el.scrollTo({ top: s.offsetTop - el.offsetTop - 16, behavior: "smooth" });
+    if (el && s) el.scrollTo({ top: s.offsetTop - 16, behavior: "smooth" });
     setActive(g);
   };
   // A reload lands on the row that was at the top, not on the old offset: the router restores the
@@ -742,7 +742,8 @@ export function SettingsScreen({
         )}
       </nav>
 
-      <div ref={scroller} onScroll={onScroll} className="min-w-0 flex-1 overflow-y-auto pb-24" style={{ scrollbarGutter: "stable" }}>
+      {/* relative: the hidden texts for screen readers (absolute) stay in here, or the page itself gets as tall as all settings. */}
+      <div ref={scroller} onScroll={onScroll} className="relative min-w-0 flex-1 overflow-y-auto pb-24" style={{ scrollbarGutter: "stable" }}>
         <div className="mb-5 flex items-baseline justify-between gap-3">
           <h1 className="font-display text-2xl font-semibold">Settings</h1>
           {scopeRef && <ScopeChip scope={scopeRef} onClear={() => onScopeChange(undefined)} />}

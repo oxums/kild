@@ -318,9 +318,13 @@ func TestVmKeepsItsSystem(t *testing.T) {
 }
 
 // A sleeping environment leaves its machines on, and says so when asked for one.
+// Nor does a host that is short of memory ask one, which would keep it from everything else.
 func TestVmDoesNotSleep(t *testing.T) {
-	w := newVMWorld(t, "debian/13/cloud", nil)
+	w := newVMWorld(t, "debian/13/cloud", map[string]any{"memory.priority.default": "low"})
 	w.up("first")
+	if order, err := w.eng.PressureOrder(w.ctx); err != nil || len(order) != 0 {
+		t.Errorf("short of memory: %v %v", order, err)
+	}
 	if _, err := w.eng.SleepResource(w.ctx, w.env.ID, w.resID); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("sleep: %v", err)
 	}

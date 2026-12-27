@@ -134,8 +134,8 @@ func (e *Engine) pressureCandidates(ctx context.Context) ([]pressureCandidate, e
 		}
 		for _, d := range list.Items {
 			snap := ReadSnapshot(d)
-			if snap.Resource == nil || snap.Foreign || specOf(snap.Resource).Config.CronSchedule != "" || !e.hasServerReplica(d.ID) {
-				continue
+			if snap.Resource == nil || snap.Foreign || isVM(&snap) || specOf(snap.Resource).Config.CronSchedule != "" || !e.hasServerReplica(d.ID) {
+				continue // a machine does not sleep: it would stay the first in line, and nothing else be stopped
 			}
 			c := pressureCandidate{d: d, snap: snap, plan: e.planMemory(ctx, &snap, d.EnvironmentID), preview: e.isPreview(ctx, d.EnvironmentID)}
 			if c.plan.Priority == PriorityCritical {

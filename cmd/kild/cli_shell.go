@@ -40,6 +40,8 @@ type shellMsg struct {
 	ErrCode   string `json:"errorCode"`
 	Title     string `json:"title"`
 	Detail    string `json:"detail"`
+	EndsMs    int64  `json:"endsMs"` // guests (cli_join.go)
+	WarnMs    int64  `json:"warnMs"`
 }
 
 type apiSSHKey struct {
@@ -92,18 +94,12 @@ func init() {
 			if err != nil {
 				return err
 			}
-			code, err := runShell(cmd.Context(), s, replica, reconnects)
-			if err != nil {
-				return err
-			}
-			if code != 0 {
-				os.Exit(int(code)) // the remote shell's status, like ssh
-			}
-			return nil
+			return exitWith(runShell(cmd.Context(), s, replica, "", reconnects))
 		},
 	}
 	shell.Flags().IntVar(&replica, "replica", -1, "replica index (default: the first running one)")
 	shell.Flags().IntVar(&reconnects, "reconnects", 10, "how many times to reconnect after the connection drops")
+	addShareTerminal(shell) // cli_termshare.go
 	root.AddCommand(cli(clientFlags(shell)))
 
 	var printOnly bool
@@ -267,8 +263,34 @@ func shellURL(c *apiClient, s *service, q url.Values) string {
 	return u.String()
 }
 
+// exitWith ends kild with the remote shell's status, like ssh.
+func exitWith(code int32, err error) error {
+	if err == nil && code != 0 {
+		os.Exit(int(code))
+	}
+	return err
+}
+
 // runShell runs one session until the remote shell exits; it answers its exit code.
-func runShell(ctx context.Context, s *service, replica, reconnects int) (int32, error) {
+// session resumes one ("": a new one).
+func runShell(ctx context.Context, s *service, replica int, session string, reconnects int) (int32, error) {
+	return runTerminal(ctx, s.c, session, reconnects, func(ctx context.Context, session string, offset int64, cols, rows int) (*websocket.Conn, *http.Response, error) {
+		q := url.Values{"cols": {strconv.Itoa(cols)}, "rows": {strconv.Itoa(rows)}, "source": {"cli"}}
+		if replica >= 0 {
+			q.Set("replica", strconv.Itoa(replica))
+		}
+		if session != "" {
+			q.Set("session", session)
+			q.Set("offset", strconv.FormatInt(offset, 10))
+		}
+		return websocket.Dial(ctx, shellURL(s.c, s, q), &websocket.DialOptions{HTTPClient: s.c.hc,
+			HTTPHeader: http.Header{"Authorization": {"Bearer " + s.c.token}, "User-Agent": {userAgent()}}})
+	})
+}
+
+// runTerminal connects this terminal to a remote one, again after each drop.
+func runTerminal(ctx context.Context, c *apiClient, session string, reconnects int,
+	dial func(ctx context.Context, session string, offset int64, cols, rows int) (*websocket.Conn, *http.Response, error)) (int32, error) {
 	in, out := os.Stdin, os.Stdout
 	tty := term.IsTerminal(in.Fd()) && term.IsTerminal(out.Fd())
 	cols, rows := 80, 24
@@ -301,32 +323,23 @@ func runShell(ctx context.Context, s *service, replica, reconnects int) (int32, 
 		}
 	}()
 
-	var session string
 	var offset int64
+	resuming := session != ""
 	for attempt := 0; ; attempt++ {
 		if tty {
 			if w, h, err := term.GetSize(out.Fd()); err == nil {
 				cols, rows = w, h
 			}
 		}
-		q := url.Values{"cols": {strconv.Itoa(cols)}, "rows": {strconv.Itoa(rows)}, "source": {"cli"}}
-		if replica >= 0 {
-			q.Set("replica", strconv.Itoa(replica))
-		}
-		if session != "" {
-			q.Set("session", session)
-			q.Set("offset", strconv.FormatInt(offset, 10))
-		}
-		dctx, cancel := context.WithTimeout(ctx, s.c.timeout)
-		conn, res, err := websocket.Dial(dctx, shellURL(s.c, s, q), &websocket.DialOptions{HTTPClient: s.c.hc,
-			HTTPHeader: http.Header{"Authorization": {"Bearer " + s.c.token}, "User-Agent": {userAgent()}}})
+		dctx, cancel := context.WithTimeout(ctx, c.timeout)
+		conn, res, err := dial(dctx, session, offset, cols, rows)
 		cancel()
 		if err != nil {
 			if res != nil && res.StatusCode >= 400 {
-				return 0, s.c.problemErr(res)
+				return 0, c.problemErr(res)
 			}
-			if session == "" || attempt >= reconnects || ctx.Err() != nil {
-				return 0, s.c.transportErr(err)
+			if session == "" || resuming || attempt >= reconnects || ctx.Err() != nil {
+				return 0, c.transportErr(err)
 			}
 			_, _ = fmt.Fprintf(os.Stderr, "%s[kild] connection lost; reconnecting (%d/%d)…%s", nl, attempt+1, reconnects, nl)
 			select {
@@ -336,6 +349,7 @@ func runShell(ctx context.Context, s *service, replica, reconnects int) (int32, 
 			}
 			continue
 		}
+		resuming = false
 		conn.SetReadLimit(4 << 20)
 		code, done, err := pumpShell(ctx, conn, out, keys, &session, &offset, cols, rows, tty, nl)
 		_ = conn.CloseNow()
@@ -362,6 +376,12 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-
 	}
 	res := make(chan result, 2)
 	go func() {
+		var warn *time.Timer
+		defer func() {
+			if warn != nil {
+				warn.Stop()
+			}
+		}()
 		for {
 			typ, b, err := conn.Read(ctx)
 			if err != nil {
@@ -388,7 +408,18 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-
 			}
 			switch m.Type {
 			case "session":
+				if m.ID == "" {
+					m.ID = "guest" // a guest's token names the session, not an id
+				}
 				*session, *offset = m.ID, m.Offset
+				if m.EndsMs > 0 && m.WarnMs > 0 && warn == nil {
+					ends := time.UnixMilli(m.EndsMs)
+					if left := time.Until(ends) - time.Duration(m.WarnMs)*time.Millisecond; left > 0 {
+						warn = time.AfterFunc(left, func() {
+							_, _ = fmt.Fprintf(os.Stderr, "%s[kild] this session ends in %s, and the shell with it: save your work%s", nl, shortFor(time.Until(ends)), nl)
+						})
+					}
+				}
 				if m.Truncated {
 					_, _ = fmt.Fprintf(os.Stderr, "[kild] older output was dropped while you were away%s", nl)
 				}
@@ -397,7 +428,9 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-
 				if m.Code != nil {
 					code = *m.Code
 				}
-				if code < 0 || (m.Reason != "" && m.Reason != "exited") {
+				if m.Title != "" { // a guest is told in words
+					_, _ = fmt.Fprintf(os.Stderr, "%s[kild] %s. %s%s", nl, m.Title, m.Detail, nl)
+				} else if code < 0 || (m.Reason != "" && m.Reason != "exited") {
 					_, _ = fmt.Fprintf(os.Stderr, "%s[kild] the shell ended: %s%s", nl, m.Reason, nl)
 				}
 				if code < 0 {
@@ -406,7 +439,11 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-
 				res <- result{code: code, done: true}
 				return
 			case "detached":
-				res <- result{done: true, err: &cliError{What: "Session taken over", Why: m.Reason, Code: "detached"}}
+				e := &cliError{What: "Session taken over", Why: m.Reason, Code: "detached"}
+				if m.Title != "" {
+					e.What, e.Why = m.Title, m.Detail
+				}
+				res <- result{done: true, err: e}
 				return
 			case "error":
 				res <- result{done: true, err: &cliError{What: m.Title, Why: m.Detail, Code: m.ErrCode}}

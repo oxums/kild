@@ -703,7 +703,7 @@ service's variables.`,
 			if err != nil {
 				return err
 			}
-			code, err := runShell(cmd.Context(), &service{c: s.c, id: v.Devbox.SandboxID, name: v.Devbox.Name}, -1, 10)
+			code, err := runShell(cmd.Context(), &service{c: s.c, id: v.Devbox.SandboxID, name: v.Devbox.Name}, -1, "", 10)
 			if err != nil {
 				return err
 			}

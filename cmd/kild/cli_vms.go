@@ -285,7 +285,7 @@ machine) or in the project file (kind: vm); kild up deploys it.`,
 			if err != nil {
 				return err
 			}
-			_, err = runShell(cmd.Context(), &service{c: r.c, id: r.id, name: r.name}, -1, reconnects)
+			_, err = runShell(cmd.Context(), &service{c: r.c, id: r.id, name: r.name}, -1, "", reconnects)
 			return err
 		}}
 	console.Flags().IntVar(&reconnects, "reconnects", 10, "how many times to reconnect after the connection drops")

@@ -124,7 +124,7 @@ func runBox(cmd *cobra.Command, image, envArg string, rm bool) error {
 	}
 	sp.end(gOK, "Sandbox "+sb.ID+stderr.paint(rDim, stderr.dot()+sb.Image+stderr.dot()+envName))
 
-	code, err := runShell(ctx, &service{c: c, id: sb.ID, name: sb.ID}, -1, 10)
+	code, err := runShell(ctx, &service{c: c, id: sb.ID, name: sb.ID}, -1, "", 10)
 	if rm {
 		if derr := c.do(context.WithoutCancel(ctx), http.MethodDelete, "/v1/sandboxes/"+url.PathEscape(sb.ID), nil, nil, nil); derr != nil {
 			stderr.step("box", gWarn, "Couldn't delete "+sb.ID+": "+derr.Error())

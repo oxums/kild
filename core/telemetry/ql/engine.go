@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -214,14 +215,23 @@ func (rn *runner) eval(ctx context.Context, n cnode) (*value, error) {
 		x := n.v
 		return &value{kind: "number", unit: n.t.unit, scalar: &x}, nil
 	case *leaf:
-		return rn.leaf(ctx, n, nil)
+		v, err := rn.leaf(ctx, n, nil)
+		if err == nil {
+			rn.zeroFill(n, v)
+		}
+		return v, err
 	case *stagedNode:
 		var v *value
 		var err error
 		stages, types := n.stages, n.types
+		// count_series counts the series that have something at each step, so its counts keep their gaps
+		fill := !slices.ContainsFunc(stages, func(st *Stage) bool { return st.Name == "count_series" })
 		if l, ok := n.x.(*leaf); ok && len(stages) > 0 {
 			// rollup histogram(F) | p95 reads the percentile from every event (exact) when it can
 			v, err = rn.leaf(ctx, l, stages[0])
+			if err == nil && fill {
+				rn.zeroFill(l, v)
+			}
 			if err == nil && v.consumed {
 				v.consumed = false
 				stages, types = stages[1:], types[1:]
@@ -238,6 +248,9 @@ func (rn *runner) eval(ctx context.Context, n cnode) (*value, error) {
 				out = types[i+1]
 			}
 			applyStage(v, st, out, rn.g)
+			if fill && types[i].kind == KindHistogram && out.kind == KindCounter { // the events of a histogram, whose one leaf is below
+				walk(n, func(l *leaf) { rn.zeroFill(l, v) })
+			}
 		}
 		return v, nil
 	case *binNode:

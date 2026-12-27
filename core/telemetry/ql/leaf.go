@@ -57,6 +57,34 @@ func (rn *runner) window(l *leaf) (int64, int) {
 	return int64(k) * step, max(k, 1)
 }
 
+// zeroFill makes a count 0 where nothing was counted, as RailQL does
+// (docs.railway.com/observability/railql/errors-and-limits): in the missing
+// steps of a series, and as the whole line of an ungrouped count without any
+// event. Steps before the oldest data kept and after now stay empty.
+func (rn *runner) zeroFill(l *leaf, v *value) {
+	if v.kind != KindCounter {
+		return
+	}
+	kept := rn.o.MetricsRetention
+	if l.src != nil {
+		if p, _ := rn.preaggPlan(l); p == nil {
+			kept = rn.o.LogsRetention
+		}
+		if len(v.s) == 0 && len(l.by) == 0 {
+			v.s = []*series{newSeries(map[string]string{}, rn.g.n)}
+		}
+	}
+	now := rn.o.now().UnixMilli()
+	for _, s := range v.s {
+		for i, x := range s.v {
+			t := rn.g.t(i) - l.offsetMs
+			if math.IsNaN(x) && t <= now && (kept <= 0 || t+rn.g.step > now-kept.Milliseconds()) {
+				s.v[i] = 0
+			}
+		}
+	}
+}
+
 func fmtMs(ms int64) string {
 	switch {
 	case ms%86_400_000 == 0:
@@ -121,7 +149,7 @@ func (rn *runner) events(ctx context.Context, l *leaf, next *Stage) (*value, err
 	v := &value{kind: l.t.kind, unit: l.t.unit, labels: l.t.labels, windowMs: w, consumed: consumed}
 	if consumed {
 		v.kind = KindGauge
-		if fn == "count" {
+		if fn == "count" || fn == "sum" {
 			v.kind = KindCounter
 		}
 	}

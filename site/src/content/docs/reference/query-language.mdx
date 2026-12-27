@@ -300,6 +300,18 @@ A window is always whole steps. One shorter than the step, or not a multiple of 
 
 `over` belongs to the rollup, before the first `|` (`E_WINDOW_ON_STAGE`).
 
+### Steps with nothing
+
+| What | In a step where nothing happened |
+|---|---|
+| A count or a sum | 0, and without `by` a line at 0 even when nothing matched in the whole range |
+| A level, an average, a percentile | No value |
+| A division by 0 | No value |
+
+So the share of failed requests is 0% while nothing fails, and has no value while there are no requests at all. With `by service`, a service without a single failed request has no failed line, and so no share: filter on that service and leave out `by` to see its 0%. Steps before the oldest data kept, or later than now, always stay empty.
+
+Charts draw missing values at 0 too, except durations. Turn that off with [`ui.metrics.zero_fill`](/reference/settings/ui/#uimetricszero_fill) to see the gaps.
+
 ### `offset` (Kild)
 
 `offset 1d` reads the same query a day earlier, aligned with now, so you can divide by it:
@@ -320,13 +332,13 @@ Stages run left to right on series. Rows cannot take stages: roll them up first 
 | `p50` `p75` `p90` `p95` `p99` | histogram | That percentile |
 | `quantile(0.999)` | histogram | Any percentile; `quantile(99.9)` reads as a percentile too |
 | `count` | histogram | Events per step |
-| `count_series` | series | How many series have data per step |
+| `count_series` | series | How many series have data per step (a count has some where it counted something) |
 | `rate` | counter | Per second; `rate per 1min`, `rate per 1h` for other periods |
 | `cumsum` | counter | Running total from the start of the range |
 | `to unit` | any | Convert: `to s`, `to GiB`, `to %` |
 | `+ n`, `- n`, `* n`, `/ n` | series | Arithmetic with a number, which may carry a unit: `\| + 5ms` |
 | `top N`, `bottom N` | series | **Kild**: keep the N largest or smallest series |
-| `fill n` | series | **Kild**: fill steps with no data with a number |
+| `fill n` | series | **Kild**: fill steps with no value with a number (counts are 0 there by themselves) |
 
 Rules worth knowing:
 
@@ -619,11 +631,11 @@ metric deployment_revision | max by service
 metric kild_info rollup last by version
 ```
 
-Busiest five services, and steps with no requests as zero:
+Busiest five services, and memory that is 0 instead of a gap while a service is stopped:
 
 ```text
 http rollup count by service | top 5
-http rollup count | fill 0
+metric memory | sum by service | fill 0
 ```
 
 Traffic compared to the same time yesterday (1 is the same, 2 is double):
@@ -905,7 +917,7 @@ The assistant can read the schema (`get-telemetry-query-schema`), check queries 
 
 **An alert says it watches one number.** Make one alert for each graph: right-click the graph, **Create alert**.
 
-**There is no dashed line after `compare`.** The earlier time is older than the data kept, or nothing ran then. When the data is gone a warning over the chart says so: compare with a nearer time, or keep data longer in the store's settings. When nothing ran then there is no warning, for there is nothing to repair.
+**There is no dashed line after `compare`.** The earlier time is older than the data kept, or nothing was measured then. When the data is gone a warning over the chart says so: compare with a nearer time, or keep data longer in the store's settings. When nothing ran then there is no warning, for there is nothing to repair. A count has a dashed line at 0 instead.
 
 ## What kQL adds to RailQL
 

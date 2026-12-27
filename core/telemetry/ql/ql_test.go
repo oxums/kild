@@ -836,3 +836,87 @@ func TestSpansStayInScope(t *testing.T) {
 		t.Errorf("the environment sees %q", got)
 	}
 }
+
+// A count is 0 where nothing was counted, as Railway's page "Errors and limits"
+// has it: 5 of 100 is 5%, 0 of 100 is 0%, 0 of 0 is missing.
+func TestCountsAreZero(t *testing.T) {
+	points := func(service string, vs ...float64) *telemetryv1.Series { // one point a minute; -1: none
+		s := &telemetryv1.Series{Name: "v", Labels: map[string]string{}}
+		if service != "" {
+			s.Labels["service"] = service
+		}
+		for i, v := range vs {
+			if v >= 0 {
+				s.Points = append(s.Points, &telemetryv1.Point{TimeMs: now.Add(time.Duration(i-len(vs)) * time.Minute).UnixMilli(), Value: v})
+			}
+		}
+		return s
+	}
+	f := &fakeStore{
+		onStats: func(r *telemetryv1.LogStatsRequest) []*telemetryv1.Series {
+			switch {
+			case len(r.By) > 0:
+				return []*telemetryv1.Series{points("burst", 9, -1, -1, -1), points("steady", 4, 4, 4, 4)}
+			case strings.Contains(r.Query, "status>=500"):
+				return []*telemetryv1.Series{points("", 5, -1, -1, -1)}
+			case strings.Contains(r.Query, "nothing"):
+				return nil
+			}
+			return []*telemetryv1.Series{points("", 100, 100, -1, 100)}
+		},
+		onMet: func(*telemetryv1.QueryMetricsRequest) []*telemetryv1.Series { // its point at T covers the step before
+			s := points("", 7, -1, -1, 7)
+			for _, p := range s.Points {
+				p.TimeMs += time.Minute.Milliseconds()
+			}
+			return []*telemetryv1.Series{s}
+		},
+	}
+	gap := math.NaN()
+	const all, failed = "(http rollup count)", "(http{http_status>=500} rollup count)"
+	for q, want := range map[string][]float64{
+		"http{http_status>=500} rollup count":                       {5, 0, 0, 0},
+		"http{http_status>=500} rollup count | rate per 1min":       {5, 0, 0, 0},
+		"http{http_status>=500} rollup count over 2min":             {5, 5, 0, 0},
+		"http{http_status>=500} rollup sum(tx_bytes)":               {5, 0, 0, 0},
+		"(" + failed + " / " + all + ") | to %":                     {5, 0, gap, 0},
+		failed + " + " + all:                                        {105, 100, 0, 100},
+		"http{path=/nothing} rollup count":                          {0, 0, 0, 0},
+		"((http{path=/nothing} rollup count) / " + all + ") | to %": {0, 0, gap, 0},
+		"http{http_status>=500} rollup avg(total_duration)":         {5, gap, gap, gap},
+		"http{path=/nothing} rollup avg(total_duration)":            nil,
+		"http rollup count by service | top 1":                      {4, 4, 4, 4},
+		"http rollup count by service | count_series":               {2, 1, 1, 1},
+		"metric invocations_total":                                  {7, 0, 0, 7},
+		"metric memory":                                             {7, gap, gap, 7},
+	} {
+		res, err := Run(context.Background(), f, opts(), Request{Query: q, Start: now.Add(-4 * time.Minute), End: now, Step: time.Minute})
+		if err != nil {
+			t.Errorf("%s: %v", q, err)
+			continue
+		}
+		var got []float64
+		if len(res.Series) > 0 {
+			got = []float64{gap, gap, gap, gap}
+			for _, p := range res.Series[0].Points {
+				got[int((int64(p[0])-res.StartMs)/time.Minute.Milliseconds())] = p[1]
+			}
+		}
+		if !slices.EqualFunc(got, want, func(a, b float64) bool { return a == b || a != a && b != b }) {
+			t.Errorf("%s: %v, want %v", q, got, want)
+		}
+	}
+
+	// nobody knows what was before the oldest log kept, nor what comes after now
+	o := opts()
+	o.LogsRetention, o.MetricsRetention = 2*time.Minute, time.Hour
+	for q, want := range map[string]int{"http rollup count": 2, "http rollup count offset 1min": 2, "metric invocations_total": 4} {
+		res, err := Run(context.Background(), &fakeStore{onMet: f.onMet}, o, Request{Query: q, Start: now.Add(-4 * time.Minute), End: now.Add(time.Hour), Step: time.Minute})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := len(res.Series[0].Points); n != want+1 { // and the step that has just begun
+			t.Errorf("%s has %d points, want %d", q, n, want+1)
+		}
+	}
+}

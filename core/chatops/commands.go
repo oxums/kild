@@ -228,6 +228,7 @@ type target struct {
 	env     *domain.Environment
 	resID   string
 	resName string
+	machine bool // it is a virtual machine
 }
 
 // channelProjects are the projects the channel is subscribed for.
@@ -526,7 +527,7 @@ func (s *Service) targetOf(ctx context.Context, envID, resID string) *target {
 	t := &target{project: p, env: e, resID: resID, resName: resID}
 	if heads, err := s.Store.HeadDocuments(ctx, []string{e.ID}); err == nil && heads[e.ID] != nil && heads[e.ID].Document != nil {
 		if r := heads[e.ID].Document.Resources[resID]; r != nil {
-			t.resName = r.Name
+			t.resName, t.machine = r.Name, r.Kind == domain.KindVM
 		}
 	}
 	return t

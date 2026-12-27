@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -244,9 +245,28 @@ func TestVmShutdownFromInside(t *testing.T) {
 	if !strings.HasPrefix(d.Message, "Shut down from inside") {
 		t.Errorf("message %q", d.Message)
 	}
+	w.vm("fake/shuts-down", 4, 20, nil) // a deployment meanwhile does not turn it on
+	d = w.waitState(w.deploy("v2").ID, domain.DeployPaused, 15*time.Second)
+	if m := w.machine(); !strings.HasPrefix(d.Message, "The machine is off") || m.State != containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
+		t.Errorf("a deployment of a machine that is off: %q, machine %s", d.Message, m.State)
+	}
 	_, err := w.engine().ResumeResource(w.ctx, w.env.ID, w.resID, nil)
 	must(t, err)
 	w.waitState(d.ID, domain.DeployActive, 10*time.Second)
+	if m := w.machine(); m.Spec.Resources.CpuMillis != 4000 {
+		t.Errorf("it was started with %d mCPU, want the new 4000", m.Spec.Resources.CpuMillis)
+	}
+	feed, err := activity.List(w.ctx, w.st, w.proj.ID, "", 0, 100)
+	must(t, err)
+	var said []string
+	for _, it := range feed {
+		if it.Kind == activity.DeployPaused || it.Kind == activity.DeployResumed {
+			said = append(said, it.Text)
+		}
+	}
+	if got := strings.Join(said, ", "); got != "Started box, box is off, box is off" {
+		t.Errorf("the activity feed says, newest first: %s", got)
+	}
 }
 
 // TestVmProcessDies: one that goes off by itself is started again, but not for ever.

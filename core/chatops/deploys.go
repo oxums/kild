@@ -107,6 +107,9 @@ func (s *Service) deploymentMessage(ctx context.Context, t *target, d *domain.De
 	if !ok {
 		w.word, w.severity = string(d.State), "info"
 	}
+	if t.machine && d.State == domain.DeployPaused {
+		w.word = "off"
+	}
 	m := &chatv1.Message{Title: fmt.Sprintf("%s › %s: %s", t.resName, t.env.Name, w.word), Severity: w.severity, Text: d.Message,
 		Link: s.link("/p/" + t.project.ID + "/e/" + t.env.ID), LinkLabel: "Open in Kild", Footer: d.ID}
 	m.Fields = append(m.Fields, &chatv1.Field{Name: "Project", Value: t.project.Name}, &chatv1.Field{Name: "Revision", Value: "#" + strconv.FormatInt(d.Revision, 10)})

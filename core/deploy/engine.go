@@ -670,6 +670,9 @@ func (e *Engine) transitionTx(ctx context.Context, tx store.Tx, d *domain.Deploy
 	if a, ok := outcome(out, &snap); ok {
 		if d.State == domain.DeployPaused && to == domain.DeployActive {
 			a.Kind, a.Text, a.ActorID = activity.DeployResumed, "Resumed "+resName(&snap), ""
+			if isVM(&snap) {
+				a.Text = "Started " + resName(&snap)
+			}
 		}
 		evs = append(evs, activity.Event(ctx, snap.ProjectID, a))
 	}
@@ -696,6 +699,9 @@ func outcome(d *domain.Deployment, snap *Snapshot) (activity.Entry, bool) {
 		a.Kind, a.Text, a.Message, a.ActorID = activity.DeployCancelled, fmt.Sprintf("Deploy of %s cancelled", name), d.Message, ""
 	case domain.DeployPaused:
 		a.Kind, a.Text, a.Message, a.ActorID = activity.DeployPaused, "Paused "+name, d.Message, ""
+		if isVM(snap) {
+			a.Text = name + " is off"
+		}
 	default:
 		return a, false
 	}

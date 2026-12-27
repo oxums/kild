@@ -27,6 +27,9 @@ var setResumeTimeout = config.NewDuration("deploy.pause.resume_timeout", 2*time.
 // MsgPausedNew is the message of a deployment held because its service is paused.
 const MsgPausedNew = "Paused: built but not started, because the service is paused. Resume it to start this deployment."
 
+// msgOffNew is that of a virtual machine, which is off instead.
+const msgOffNew = "The machine is off, so it was not started. Start it to use these settings."
+
 // stepUnstarted marks a paused deployment that never ran (its pre-deploy
 // command runs on resume); a paused one that ran goes in as stepPreDeployed.
 const stepUnstarted = "unstarted"
@@ -55,8 +58,12 @@ func (e *Engine) holdIfPaused(ctx context.Context, d *domain.Deployment, snap *S
 	if err != nil || old == nil {
 		return false, err
 	}
+	msg := MsgPausedNew
+	if isVM(snap) {
+		msg = msgOffNew
+	}
 	err = e.st.Tx(ctx, func(tx store.Tx) error {
-		if _, err := e.transitionTx(ctx, tx, d, domain.DeployPaused, stepUnstarted, MsgPausedNew); err != nil {
+		if _, err := e.transitionTx(ctx, tx, d, domain.DeployPaused, stepUnstarted, msg); err != nil {
 			return err
 		}
 		return e.retire(ctx, tx, old, 0, "Replaced by "+d.ID+" (paused)")
@@ -64,7 +71,7 @@ func (e *Engine) holdIfPaused(ctx context.Context, d *domain.Deployment, snap *S
 	if err != nil {
 		return false, err
 	}
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step(MsgPausedNew))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(msg))
 	e.routes.request()
 	return true, nil
 }

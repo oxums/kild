@@ -133,12 +133,15 @@ func (e *Engine) validate(ctx context.Context, c containerv1connect.ContainerSer
 	if err != nil {
 		return "" // Apply reports it
 	}
-	var msgs []string
+	var msgs, plain []string
 	for _, d := range res.Msg.GetDiagnostics().GetErrors() {
-		msgs = append(msgs, strings.TrimSpace(d.Path+": "+d.Message))
+		msgs, plain = append(msgs, strings.TrimSpace(d.Path+": "+d.Message)), append(plain, d.Message)
 	}
 	if len(msgs) == 0 {
 		return ""
+	}
+	if spec.Vm != nil { // its messages are for people, and the paths are the contract's
+		return "The machine cannot start with these settings: " + strings.Join(plain, "; ") + ". Deploy again after that."
 	}
 	return "The container backend cannot run this service: " + strings.Join(msgs, "; ") + ". Change the setting named above and deploy again."
 }

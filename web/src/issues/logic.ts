@@ -1,6 +1,5 @@
 // The pure parts of the errors page: its address, what a row says, folding a
 // stack trace, copying as text, and the way back from a change.
-import type { DeploymentState } from "@/api/types";
 import type { FixHint } from "@/fixes/logic";
 import { ago } from "@/lib/format";
 import type { IssueQuery } from "./api";
@@ -72,15 +71,6 @@ export const since = (iso: string, now: number) => {
   if (s < 86_400) return say(Math.round(s / 3600), "hour");
   return say(Math.round(s / 86_400), "day");
 };
-
-/** What is true when a deployment brought no new error. live: it was up once. ok: that is good news. */
-export function nothingNew(state: DeploymentState, live: boolean, went: string): { text: string; ok: boolean } {
-  if (state === "queued" || state === "waiting" || state === "building") return { text: "Nothing of it runs yet.", ok: false };
-  if (state === "deploying") return { text: "It is still starting. No new errors so far.", ok: false };
-  if (state === "failed") return { text: live ? "No new errors before it failed." : "It failed before it went live, without a new error.", ok: false };
-  if (state === "crashed") return { text: live ? "No new errors before it crashed." : "It crashed while starting, without a new error. Its logs may say why.", ok: false };
-  return { text: live ? `No new errors since this went live ${went} ago.` : "No new errors so far.", ok: true };
-}
 
 /** The deployment a resolved error still occurs in: an older one that is not gone yet. */
 export const stillIn = (i: IssueView): IssueDeployment | undefined => (i.status === "resolved" && i.resolvedAt && Date.parse(i.lastSeen) > Date.parse(i.resolvedAt) ? i.lastIn : undefined);

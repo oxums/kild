@@ -6,6 +6,7 @@ import { registerActions, type ActionCtx } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { Deployment } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { closeDeployment } from "@/panel/panel-store";
 import { askAssistant, getAssistant, newConversation, openAssistant, toggleAssistant } from "./store";
 
 const failedStates = new Set(["failed", "crashed"]);
@@ -57,6 +58,7 @@ registerActions([
     run: (c) => {
       const d = deploymentOf(c);
       const id = c.subject!.deploymentId!;
+      closeDeployment(); // the sheet would cover the assistant at work
       const what = `deployment ${id}${d ? ` "${d.title}"` : ""} of resource ${c.subject!.resourceId} (${d?.state ?? "failed"})`;
       askAssistant(`Why did this deployment fail? Diagnose it from its build and runtime logs and tell me how to fix it.`, what, {
         environmentId: c.subject?.envId || c.envId || undefined,

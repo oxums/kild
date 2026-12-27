@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { asText, barsOf, cameBack, foldFrames, hold, ignoredFor, marksOf, mergeInto, noLogs, noMerge, nothingNew, parseSearch, patched, queryOf, stillIn, undoOf } from "./logic";
+import { asText, barsOf, cameBack, foldFrames, hold, ignoredFor, marksOf, mergeInto, noLogs, noMerge, parseSearch, patched, queryOf, stillIn, undoOf } from "./logic";
 import type { IssueDeployment, IssueFrame, IssueView } from "./types";
 
 const dep = (id: string, createdAt = "2026-12-20T10:00:00Z"): IssueDeployment => ({ id, title: `Deploy ${id}`, commitSha: `${id}000000000`, state: "active", createdAt, count: 0 });
@@ -65,16 +65,6 @@ describe("what a status says", () => {
     expect(ignoredFor(issue({ status: "ignored", ignoreLeft: 87 }), now)).toBe("until 87 more");
     expect(ignoredFor(issue({ status: "ignored", ignoreUntil: "2026-12-22T13:00:00Z" }), now)).toBe("for 3 hours more");
   });
-});
-
-it("says of a deployment without new errors only what is true of it", () => {
-  const say = (s: Parameters<typeof nothingNew>[0], live: boolean) => nothingNew(s, live, "2 hours").text;
-  expect(say("building", false)).toBe("Nothing of it runs yet.");
-  expect(say("deploying", false)).toContain("still starting");
-  expect(say("active", true)).toBe("No new errors since this went live 2 hours ago.");
-  expect(say("crashed", false)).toContain("crashed while starting");
-  expect(say("crashed", true)).toBe("No new errors before it crashed.");
-  expect(say("failed", false)).toContain("before it went live");
 });
 
 describe("changing and changing back", () => {

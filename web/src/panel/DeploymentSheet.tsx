@@ -47,7 +47,7 @@ import { pausedNote } from "./runtime/logic";
 import { PauseButton } from "./runtime/PauseButton";
 import { useDeploymentPlaces } from "@/nodes/placement-queries";
 import { DeploymentReplicas } from "@/nodes/Replicas";
-import { NewBadge, NewInDeployment, useNewErrors } from "@/issues/NewInDeployment";
+import { NewBadge, useNewErrors } from "@/issues/NewBadge";
 
 export function DeploymentSheet() {
   const open = useDeploymentSheet();
@@ -136,6 +136,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </p>
           </div>
         )}
+        {why && runnerFix && <RunnerFix {...runnerFix} />}
+        {memoryFix && (projectId ? <LimitFix found={memoryFix} projectId={projectId} environmentId={d.environmentId} onRedeploy={act("deployment.redeploy")} /> : <div className="col-span-2 min-h-7" />)}
+        {why && !runnerFix && !hintVolume && <FixHint message={why} raw={false} className="col-span-2" />}
         {why && d.state !== "sleeping" && (
           <div className="col-span-2 -mt-1">
             <Button size="xs" variant="ghost" icon={Stethoscope} onClick={act("deployment.diagnose")}>
@@ -143,9 +146,6 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </Button>
           </div>
         )}
-        {why && runnerFix && <RunnerFix {...runnerFix} />}
-        {memoryFix && (projectId ? <LimitFix found={memoryFix} projectId={projectId} environmentId={d.environmentId} onRedeploy={act("deployment.redeploy")} /> : <div className="col-span-2 min-h-7" />)}
-        {why && !runnerFix && !hintVolume && <FixHint message={why} raw={false} className="col-span-2" />}
         {wantsLogin && (
           <div className="col-span-2 -mt-1">
             <LoginButton {...wantsLogin} projectId={projectId} deploy={{ resourceId: d.resourceId, name: resource?.name ?? "it" }} />
@@ -266,7 +266,6 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
       <DeploymentReplicas envId={d.environmentId} deploymentId={d.id} />
       <RolloutBar envId={d.environmentId} deploymentId={d.id} />
       <CiCard d={d} />
-      <NewInDeployment d={d} found={found} />
 
       <div className="relative flex flex-col gap-2">
         <Tabs
@@ -281,7 +280,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             ...(resource?.kind === "vm" ? [] : [{ value: "security" as const, label: securityLabel(scan) }]),
           ]}
         />
-        <NewBadge open={found.open} />
+        <NewBadge d={d} {...found} />
         {tab === "security" ? (
           <SecurityTab d={d} />
         ) : tab === "diff" ? (

@@ -22,6 +22,9 @@ Built so far: `riscv` (D378) on 2026-12-23. Its CI jobs `riscv.yml` and `victori
 | Q7 | **Old versions of workflows.** A run that sleeps for a week has to finish on the code it started with, so that version has to be kept. How long? | Asleep, using disk but no memory, for up to 7 days and 3 versions. After that the run stops with "this version is gone: move it to the new one, or cancel it". Services with a volume cannot keep two versions, so there runs always move to the new code | Disk, and what "durable" promises | `workflows` |
 | Q8 | **Errors on from the start?** Second-wave features are off until turned on. Grouping errors needs no setup, sends nothing anywhere and only reads log lines Kild already stores | On, with one switch for the instance and one per project. Alerts go only to channels someone subscribed | An exception to your own rule | `issues` (it can ship either way) |
 | Q9 | **What CouchDB is for.** Written the way docs/08 describes, it would be a second Kild with weaker guarantees: 279 places in the code count on "all or nothing". The plan keeps every guarantee by letting CouchDB hold the data while the server works on a local copy it can rebuild at any time. Still one server at a time. Is that what you want from it? | Yes, built last. If you wanted CouchDB so that several servers share one database, this does not do that and Postgres is the answer | Whether the feature is worth its upkeep | `couchdb` |
+| Q10 | **Which machines build after the update.** | Nothing changes by itself: every machine that is already joined starts as Services only and the server goes on building. A card on the Nodes page offers the choice, and joining a new machine asks, with Services and builds chosen | A machine that builds sees the source and the build secrets | `buildnodes` |
+| Q11 | **When no machine that may build is there.** | Wait 10 minutes, then fail with a button to build elsewhere. Never build on a machine set to Services only | It is a deployment that does not happen against a slower production | `buildnodes` |
+| Q12 | **The emulation button installs Kild's own copy of QEMU** instead of the system's package. | Yes: the same on every distribution, checked by checksum, and it can be removed without a trace. The command for the system's package is shown where the button cannot work | It runs with root rights on the machine | `buildnodes` |
 
 ### The owner's answers (2026-12-23)
 
@@ -119,6 +122,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 2 | `timetravel` (D379) | Scheduled points; everything goes back to one, as a copy or in place, with undo | nothing in P4b; `kubernetes` merged |
 | 2 | `workflows` (D380) | The engine, versions that stay, the TypeScript SDK, runs on screen | `kubernetes` merged |
 | 2 | `gpu` (D381) | Inventory, placement, quota, metrics; `c/container`, `c/docker`, `c/gvisor`; model server templates | `kubernetes` and `incus` merged |
+| 2 | `buildnodes` (D391) | One machine builds for another, also for another processor; the image gets there by itself; a button for emulation | nothing; `answers` merged, because both change `core/api/ops_nodes.go` |
 | 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
@@ -153,7 +157,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -781,6 +785,96 @@ CLI: `kild workflows list|runs|show|start|send|cancel|pause|retry`; `kild workfl
 
 **Depends on** `incus` (it changes the same contract file) and `kubernetes` (placement) being merged.
 
+#### `buildnodes`: one machine builds for another (D391)
+
+**State.** Planned on 2026-12-27, not started. The owner asked for it: node 1 is ARM and runs production, node 2 is x64; the build should happen on node 2, and the finished image should get to node 1 by itself. The same between machines of one kind, so that a build never slows production down.
+
+**Scope.** Every build of Kild (services, previews, functions, dev boxes, sandbox templates) can run on any machine of the instance that is allowed to build. Kild picks the machine, builds for the processor the result will run on, brings the image to where it runs, and switches only then. When no machine of that processor may build, another one builds under emulation. A button prepares a machine for *running* other processors' images. Out: machines that are not part of the instance (rented build services), one image for several processors at once, building on somebody's laptop.
+
+**What exists, checked in the code at `b1ef7e26`.**
+
+| Part | State |
+|---|---|
+| Building for another processor | Works on the server, when an admin has added it to the builder's `platforms` and installed QEMU by hand |
+| Emulators for builds | The BuildKit release that Kild already downloads and checks holds `buildkit-qemu-aarch64`, `-riscv64` and four more (listed from the pinned archive, 8 to 12 MB each). `plugins/builder/internal/bk/helpers.go` keeps three files of it and drops these. **So a build for another processor needs nothing installed on the machine**, only these files in the daemon's `PATH`. The arm64 and riscv64 archives hold `buildkit-qemu-x86_64` as well (listed on 2026-12-27) |
+| QEMU for running | `hostreq.Qemu` has the commands per distribution. The button is refused because they need root, and on nodes only the command is shown |
+| Building on a node | Does not exist. The agent runs container, volume and network components, no builders |
+| Image from server to node | Exists: the node pulls it from the server's registry over the private network with a login of its own (D353), and only what was placed there. The registry's port for nodes accepts no uploads at all, on purpose |
+| Caches | Already kept apart by processor (`cacheFor` in `core/deploy/build.go`) |
+
+**Design.**
+
+- **What a machine is for.** Each machine, the server included, has one choice on its page, in its context menu, and when it is joined: **Services and builds**, **Services only**, **Builds only**. It is not the same as closing a node for new work, which is for maintenance and ends again.
+- **Build on**, in a service's build settings, inherited from environment, project and workspace: **Automatic**, **Where it runs**, or a machine by name. Under it one line says what would happen now: "Builds on node-2 for ARM, emulated. Slower than on an ARM machine." Once the service was built both ways, it shows the two measured times instead.
+- **While it builds**, the deployment names the machine and its processor in the steps it already has: Building on node-2 (for ARM, emulated), Sending to node-1 with `84 of 210 MB`, Starting. Numbers are tabular and rows keep their height.
+- **Why here?** opens the same list as for replicas (D356): every machine with the reason why it was picked or not.
+- **Preparing a machine to run other processors' images.** On the machine's page: "Runs: ARM. Can also run x64 with emulation" and **Turn on**. Where Kild cannot do it, the button's place shows the exact command for that system with Copy, and Check again. The same offer appears where the need appears: at a service whose image exists only for another processor. **Turn off** names the services that would stop working and asks.
+- A person with one machine sees none of this except the emulation button.
+
+**How the machine is chosen.** One pure function next to `placement.Decide`, tested by a table. A machine is left out, each time with a sentence, when it is away, closed, set to Services only, too old, lacks the builder or the emulator, or has less free disk or memory than a build needs. Of the rest, the first that fits wins:
+
+1. the machine named in **Build on**
+2. Builds only, same processor
+3. Services and builds, same processor, not running this service
+4. Services and builds, same processor, running this service
+5. Builds only, emulated
+6. Services and builds, emulated
+
+Within a step: fewest builds running, then the one that built this service last (its cache is warm), then the most free memory. A machine set to **Services only** is never used, not even when nothing else is left.
+
+**Engineering.**
+
+- **Builders on nodes.** The agent offers `b/dockerfile`, `b/railpack` and `b/nixpacks` through the way it offers container backends today (`/components/<name>/`, `component.Conn`), so `core/deploy/build.go` keeps one path and gets a different client. `b/gh`, `b/gl` and `b/fj` build elsewhere already and stay. They run as a user without rights (rootless BuildKit), never as the agent's root. The agent starts them on the first build and stops them after `build.nodes.idle_timeout`.
+- **Source.** Git: the node clones by itself with the short-lived credentials that the request carries today. If it has no way out, or the address is only reachable from the server, the server packs the commit and hands it over. Uploads and a function's files are `file://` today; they become an address at the server on the private network, valid for this build.
+- **Secrets** of a build travel only inside the connection between server and agent, are held in memory, and are never part of the image or a log. The confirmation for letting a machine build says that it will see the source and the build secrets of what it builds.
+- **Upload.** The registry's port for nodes gets one way to write: a right per build, made when it starts and gone when it ends, for exactly one repository and one tag, with a size limit. It cannot overwrite a tag that exists, cannot delete, cannot list, and cannot take layers from another repository. The server reads the digest from its own registry and deploys that, never what the node says it built. It also checks that the image is for the processor that was asked for.
+- **Getting there.** The destination pulls from the server as today, before the old version stops. Only missing layers travel. The registry stays the one place images live, so going back and moving to a third machine need no build machine. Straight from machine to machine was left out: it saves one hop and costs a trust between nodes that D353 rules out.
+- **Same machine builds and runs**: the image still goes to the server, because going back depends on it.
+- **Emulated builds.** Keep the `buildkit-qemu-*` files, put them in the daemon's `PATH`, and let a builder report every processor it has an emulator for, so `platforms` only narrows. Dockerfiles that use `--platform=$BUILDPLATFORM` cross-compile and are not slowed down; the guide has a recipe for Go, Rust and Node. .NET says it does not support QEMU: a .NET project is told so before the build starts, with that recipe. When an emulated step ends with a crash of the emulator (exit codes 132, 133, 134, 139), the message says that it was probably not their code and offers the same build on a machine of the right processor.
+- **The emulation button.** The agent runs as root, but still runs no command that somebody sent it. It gets one new call that takes a processor name from a fixed list and nothing else: download the pinned static QEMU (the release archives of `tonistiigi/binfmt`, which carry provenance), check its checksum, put it in Kild's own folder, register it with the kernel (`binfmt_misc`, flag `F`, so that containers find it), start one tiny program of that processor as proof. No package manager, the same on every distribution. The kernel forgets the registration at a reboot, so the agent repeats it at its start. A handler that somebody else registered is used and never changed or removed. Turning it off removes only Kild's.
+- **Not possible** (no root agent, inside LXC or another container, `binfmt_misc` missing or read-only, kernel older than 4.8): the refusal says which, and shows the command for that system.
+- **Isolation.** A build that has to run in a microVM (D359), such as a preview from a fork, goes only to a machine that can do that. Otherwise it stays on the server, as today.
+- **Caches.** Each machine keeps BuildKit's own. The shared cache of the instance is offered to nodes through the same right per build, limited to the scope the build has today.
+- **Limits.** Builds at once per machine; processor and memory of all builds together, so that services on the same machine keep room; both cascade.
+- **Old nodes.** An agent that does not know builders is left out with "needs an update", and an old server never asks for one.
+
+**Edge cases that need a test.**
+
+| Case | What happens |
+|---|---|
+| The build machine goes away in the middle | The build fails over once to the next machine and says so; the half upload is removed. A second loss fails the deployment |
+| It comes back and finishes the old build | Its right to upload is gone, so nothing is overwritten |
+| No machine may build | The deployment waits with the reason for `build.nodes.wait`, then fails and offers **Build on another machine** |
+| The destination is away when the image is ready | The image stays; the deployment waits as for any replica |
+| Disk full on the build machine, the server or the destination | Says which of the three, how much is missing, and what to clean |
+| The base image has no version for this processor | Before the build, with the name of the image and the processors it has |
+| A machine is set to Services only or removed during a build | The running build ends normally; removing asks and names it |
+| Two services, one commit | Two builds as today, each with its own right |
+| A node uploads something else, another tag, a second time, or after the end | Refused and written to the audit log |
+| An image for the wrong processor | Refused before anything is switched |
+| Handler registered by Docker or a package, or QEMU of a wrong version | Used as it is; the version is shown; Turn off is not offered |
+| Reboot | Emulation is back before the first service starts |
+| Cancel | Reaches the machine, ends its processes, frees the place |
+| The server restarts during a build | The deployment ends as interrupted, as today, and the node stops the orphan |
+
+**Interfaces.** `GET` and `PATCH /v1/nodes/{id}` with `role`; `POST` and `DELETE /v1/nodes/{id}/emulation/{arch}` (`node:update`); `GET /v1/services/{id}/build-machine` answers "where would it build". CLI: `kild nodes role node-1 services`, `kild nodes emulation node-1 add amd64`, `kild deploy --build-on node-2`. The project file has `build.on`. MCP reads all of it, and changes a role only with approval.
+
+**Settings.** `build.node` (Automatic), `build.nodes.wait` (10 minutes), `build.nodes.concurrency` (1 per machine), `build.nodes.cpu_percent` and `build.nodes.memory_percent` (50 where services run, 90 for Builds only), `build.nodes.min_free_disk` (5 GB), `build.nodes.idle_timeout` (10 minutes), `build.nodes.upload_max` (10 GB), `build.nodes.emulate` (on), `node.emulation.mirror`.
+
+**Proof in CI.** `two-nodes`: a build on the node, deployed on the server, and the other way round, with the node killed in the middle. `linux-root`: the emulation button on x64 and on ARM runners, a reboot played by clearing the handlers, a foreign handler left alone. An emulated build of a small Go, Node and Python app for ARM on x64 and for x64 on ARM. Hostile uploads against the registry with Go tests. Not provable there: speed on real hardware and builds over a slow line; the guide says so.
+
+**Order of work**, each part useful alone: (1) emulators for builds, so that the server builds for every processor without setup; (2) the emulation button; (3) builders on nodes, the right to upload, sending; (4) choosing, roles, "Why here?" and the settings. About one builder at `high` for 1, 2 and 4 and `max` for the upload right in 3, then a fresh review at `max`.
+
+**Guide.** `guides/build-machines.mdx`: pick what a machine is for, the ARM and x64 example of the owner step by step, what is slower and why, making a Dockerfile cross-compile, what a build machine gets to see, Troubleshooting with every message.
+
+**Research behind it.**
+
+- Docker names three ways to build for another processor: emulation, machines of that processor, cross-compiling. It calls emulation the easiest and "much slower" for compiling, and says official BuildKit releases bundle QEMU [docker-mp] [bk-mp]. That gives the order above.
+- Coolify and Dokploy have build servers. Both need an outside registry, which Kild has built in. Coolify asks for the same processor on both sides, and builds on the destination only when the team allowed it [coolify-bs] [dokploy-bs]. That is why **Services only** is never overruled here.
+- The kernel's `F` flag opens the emulator when it is registered, so it is found inside a container [binfmt].
+- .NET does not support being run in QEMU [dotnet-qemu]. Reports of Go and Node crashing under it exist [qemu-go], so a crash gets an explanation of its own.
+- An upload puts layers first and the manifest last, and may ask to take layers from another repository [oci-push]. The right per build has to refuse the second.
+
 ### Wave 3
 
 #### `workflows2`: more languages, more ways to start, fairness (D382)
@@ -1056,6 +1150,14 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [couch-compact] | Opened | docs.couchdb.org/en/stable/maintenance/compaction.html |
 | [couch-conflicts] | Opened | docs.couchdb.org/en/stable/replication/conflicts.html |
 | [kivik] | Opened | github.com/go-kivik/kivik, README |
+| [docker-mp] | Opened 2026-12-27 | Three ways to build for another processor, bundled QEMU, kernel 4.8: docs.docker.com/build/building/multi-platform |
+| [bk-mp] | Opened 2026-12-27 | Which emulator files BuildKit's releases hold and when they are used: github.com/moby/buildkit, docs/multi-platform.md. The archives of v0.35.2 were listed |
+| [binfmt] | Opened 2026-12-27 | Flags and how to register and remove: docs.kernel.org/admin-guide/binfmt-misc.html; github.com/tonistiigi/binfmt |
+| [coolify-bs] | Opened 2026-12-27 | Build servers: same processor, a registry, fallback only when allowed: coolify.io/docs/core/infrastructure/servers/build-servers |
+| [dokploy-bs] | Opened 2026-12-27 | Build servers need a registry; applications only: docs.dokploy.com/docs/core/remote-servers/build-server |
+| [dotnet-qemu] | Opened 2026-12-27 | ".NET doesn't support being run in QEMU": github.com/dotnet/dotnet-docker, samples/build-for-a-platform.md |
+| [oci-push] | Opened 2026-12-27 | Order of an upload, and taking layers from another repository: github.com/opencontainers/distribution-spec, spec.md |
+| [qemu-go] | Search | Go crashing under QEMU: golang/go issues 46818 and 53348; no measured study of the slowdown was found, so the screen shows Kild's own times |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
@@ -1075,6 +1177,8 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F8 | btrfs has no snapshot of several subvolumes at one moment, so a point over several volumes has a spread | `timetravel` | Its manual names no such thing; the CI job compares the numbers its writer put into two volumes with the spread that was promised |
 | F9 | An image that a sleeping workflow needs survives the registry's cleanup | `workflows` | `TestHeldImageKept` |
 | F10 | The Python and Go SDKs of Sentry still send to `/api/<number>/envelope/` with the DSN's path | `issues2` | Recorded from their current releases |
+| F11 | BuildKit started without root finds `buildkit-qemu-*` in its `PATH` and runs `RUN` steps of another processor with it, without a handler in the kernel | `buildnodes` | The first test of the package, on an x64 and an ARM runner. If not, builds need the emulation button too |
+| F12 | The agent may write to `binfmt_misc` under the rights its systemd unit leaves it | `buildnodes` | The emulation test in `linux-root` with the real unit |
 
 ## Exit (lead, after each wave and after all)
 
@@ -1087,7 +1191,7 @@ After each wave:
 
 After all three:
 
-- The parity rows of all twelve packages pass, and the settings, commands and API references list what is new.
+- The parity rows of all thirteen packages pass, and the settings, commands and API references list what is new.
 - An upgrade from the last release of P4 with all features off: no page changes except "Errors", no new job runs, and the start takes as long as before.
 - Each feature turned on and off again leaves nothing behind but its data, and the guide says how to delete that.
 - The table "Never run on real hardware" is in the public documentation, word for word, and each line that somebody has proven since is struck with a link.

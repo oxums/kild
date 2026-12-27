@@ -1,10 +1,11 @@
 // The in-browser backend: `?mock=1` or an unreachable server in dev.
 // Dev hooks on window.__kildMock: drop(), resync(), goodbye(reason), crash(id?),
-// reset(), server, pitr(scene), upgrade(refusal).
+// reset(), server, pitr(scene), upgrade(refusal), fixes(scene).
 import type { KildApi } from "@/api/api";
 import type { LiveSocket } from "@/live/socket";
 import { getSetting } from "@/settings/store";
 import { seedAiComponents } from "@/settings/ai/mock";
+import type { FixScene } from "@/fixes/mock";
 import { createMockApi } from "./api";
 import { MockServer, STORAGE_KEY } from "./server";
 import { MockSocket } from "./socket";
@@ -25,6 +26,8 @@ export interface MockHooks {
   pitr?(scene: string, envId?: string, resourceId?: string): void;
   /** Refuses upgrades: "ha" for a database with several servers, "forbidden" for a person without the rights, nothing to stop. After the upgrade sheet was opened. */
   upgrade?(refusal?: "ha" | "forbidden", resourceId?: string): void;
+  /** What can go wrong under "How to fix": no_agent, unreachable, slow, went_away, missing, none, no_provider, no_answer; nothing to stop (src/fixes/mock.ts). After a card was opened. */
+  fixes?(scene?: FixScene): void;
 }
 
 declare global {

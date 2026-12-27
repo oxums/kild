@@ -100,7 +100,7 @@ export function ComponentPage({ id }: { id: string }) {
               </div>
             </section>
           )}
-          {!data.instance.fix && BRANCH.includes(data.instance.state) && <FixHint message={data.instance.lastError || data.instance.stateMessage} />}
+          {!data.instance.fix && BRANCH.includes(data.instance.state) && <FixHint message={data.instance.lastError || data.instance.stateMessage} at={{ node: data.instance.node ?? "server" }} name={data.instance.nodeName} />}
           {data.instance.requirements && !!data.instance.requirements.missing && BRANCH.includes(data.instance.state) && <RequirementsPanel report={data.instance.requirements} />}
           <div className="grid grid-cols-[minmax(0,1fr)_280px] gap-6">
             <Timeline transitions={data.transitions} agent={data.instance.agent} />

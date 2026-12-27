@@ -4,6 +4,7 @@
 // Kild's tokens through its CSS variables; every option is a ui.diff.* setting.
 import { MultiFileDiff, type FileContents } from "@pierre/diffs/react";
 import { useSetting } from "@/settings/store";
+import { useTheme } from "@/theme/theme";
 
 export interface DiffViewProps {
   /** Old and new text; null for the side that doesn't exist (create, delete). */
@@ -25,6 +26,7 @@ export default function DiffView({ before, after, name, onReady }: DiffViewProps
   const theme = useSetting("ui.diff.theme");
   const fontSize = useSetting("ui.diff.font_size");
   const lineHeight = useSetting("ui.diff.line_height");
+  const light = useTheme() === "light";
 
   const file = (contents: string): FileContents => ({ name, contents: contents ? `${contents}\n` : "", lang: highlight ? "yaml" : "text" });
   const files =
@@ -35,8 +37,8 @@ export default function DiffView({ before, after, name, onReady }: DiffViewProps
       {...files}
       disableWorkerPool
       options={{
-        theme,
-        themeType: "dark",
+        theme: { dark: theme, light: theme.replace("-dark", "-light") }, // every theme of the setting has a light twin
+        themeType: light ? "light" : "dark",
         diffStyle: layout === "split" ? "split" : "unified",
         diffIndicators: indicators,
         lineDiffType: inline,
@@ -56,10 +58,12 @@ export default function DiffView({ before, after, name, onReady }: DiffViewProps
 // inherit into the library's shadow root; the unsafe layer wins over the theme's own colours.
 const css = (size: number, line: number) => `:host{
   --diffs-dark-bg: var(--color-surface);
+  --diffs-light-bg: var(--color-surface);
   --diffs-dark: var(--color-fg);
-  --diffs-addition-color: var(--color-live);
-  --diffs-deletion-color: var(--color-danger);
-  --diffs-modified-color: var(--color-accent);
+  --diffs-light: var(--color-fg);
+  --diffs-addition-color-override: var(--color-live);
+  --diffs-deletion-color-override: var(--color-danger);
+  --diffs-modified-color-override: var(--color-accent);
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-sans);
   --diffs-font-size: ${size}px;

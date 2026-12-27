@@ -20,3 +20,10 @@ export function onAddRequest(f: () => void): () => void {
   window.addEventListener(EVENT, h);
   return () => window.removeEventListener(EVENT, h);
 }
+
+/** Settings, AI from anywhere; with add, its "Add provider" dialog. */
+export function openAiSettings(add: boolean) {
+  if (add) requestAddProvider();
+  // loaded when asked for: the router imports every page
+  void import("@/app/router").then(({ router }) => router.navigate({ to: "/settings", search: { section: "AI" } }));
+}

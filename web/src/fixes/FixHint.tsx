@@ -1,6 +1,7 @@
 // "How to fix" under an error Kild recognises (D146): what it is, why it
-// happens, the steps with their commands ready to copy, and the raw error one
-// click away. The hint comes from the bundled catalog in the same frame as the
+// happens, the steps with their commands ready to copy (and, where the machine
+// is known, to run or to paste the output of: ./Command, D399), and the raw
+// error one click away. The hint comes from the bundled catalog in the same frame as the
 // error, so nothing jumps in later; it springs in once, and the raw error
 // unfolds with a spring on demand (user-triggered, so not a layout shift).
 //
@@ -11,29 +12,43 @@
 // command alone (screens/doctor-parts CommandLine).
 import { ArrowUpRight, ChevronRight, Copy, Wrench } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
-import { CommandLine } from "@/screens/doctor-parts";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { useContextMenu } from "@/ui/context-menu";
-import { useFixHint } from "./api";
-import { allCommands, isLabel, stepGroups, type FixHint as Hint } from "./logic";
+import type { MenuEntry } from "@/ui/menu-types";
+import { useFixHint, type FixPlace } from "./api";
+import { Command } from "./Command";
+import { allCommands, isLabel, stepGroups, type FixHint as Hint, type FixStep } from "./logic";
+import { useStopWithCard } from "./runs";
 
-/** The hint for `message`, or nothing when it is not a known failure (or explains itself). */
-export function FixHint({ message, raw = true, className }: { message: string | null | undefined; raw?: boolean; className?: string }) {
-  const hint = useFixHint(message);
-  if (!hint) return null;
-  return <FixCard hint={hint} raw={raw ? (message ?? "") : ""} className={className} />;
+/** `at`: the machine the failure happened on, for the commands' Run and Paste; without it they can only be copied. `name`: what it is called. */
+interface Where {
+  at?: FixPlace;
+  name?: string;
 }
 
-export function FixCard({ hint, raw, className }: { hint: Hint; raw?: string; className?: string }) {
+/** The hint for `message`, or nothing when it is not a known failure (or explains itself). */
+export function FixHint({ message, raw = true, ...rest }: Where & { message: string | null | undefined; raw?: boolean; className?: string }) {
+  const hint = useFixHint(message);
+  if (!hint) return null;
+  return <FixCard hint={hint} raw={raw ? (message ?? "") : ""} {...rest} />;
+}
+
+/** The card's look, also for one that only has suggestions. */
+export const fixCardClass = "flex flex-col gap-2 rounded-lg bg-surface-2/70 p-3 text-left shadow-[inset_0_0_0_1px_var(--color-line)]";
+
+/** `more`: actions of what `children` add below the steps. */
+export function FixCard({ hint, raw, className, at, name, children, more }: Where & { hint: Hint; raw?: string; className?: string; children?: ReactNode; more?: () => MenuEntry[] }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const commands = allCommands(hint);
+  useStopWithCard(at);
   const menu = useContextMenu(() => [
+    ...(more ? [...more(), { kind: "separator" } as const] : []),
     { kind: "item", label: "Copy all commands", icon: Copy, disabled: !commands && "This fix has no commands", onSelect: () => void copy(commands, "the commands") },
     { kind: "item", label: "Copy the error", disabled: !raw && "No error text here", onSelect: () => void copy(raw ?? "", "the error") },
     { kind: "item", label: "Copy fix id", onSelect: () => void copy(hint.code, "the fix id") },
@@ -47,7 +62,7 @@ export function FixCard({ hint, raw, className }: { hint: Hint; raw?: string; cl
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={spring}
       onContextMenu={menu}
-      className={cn("flex flex-col gap-2 rounded-lg bg-surface-2/70 p-3 text-left shadow-[inset_0_0_0_1px_var(--color-line)]", className)}
+      className={cn(fixCardClass, className)}
     >
       <div className="flex items-center gap-2">
         <span aria-hidden className="grid size-5 shrink-0 place-items-center rounded-full bg-accent/12 text-accent">
@@ -70,25 +85,33 @@ export function FixCard({ hint, raw, className }: { hint: Hint; raw?: string; cl
       <p className="text-xs text-pretty text-fg-muted select-text">
         <SettingText text={hint.why} />
       </p>
-      <ul className="flex flex-col gap-2">
-        {stepGroups(hint.steps).map((g, i) => (
-          <li key={i} className="flex flex-col gap-1">
-            {g.text &&
-              (isLabel(g.text) && g.commands.length ? (
-                <span className="text-2xs text-fg-subtle">{g.text}</span>
-              ) : (
-                <p className="text-xs text-pretty text-fg select-text">
-                  <SettingText text={g.text} />
-                </p>
-              ))}
-            {g.commands.map((c) => (
-              <CommandLine key={c} command={c} />
-            ))}
-          </li>
-        ))}
-      </ul>
+      <Steps steps={hint.steps} at={at} name={name} />
       {raw && <RawError text={raw} />}
+      {children}
     </motion.section>
+  );
+}
+
+/** What to do, in order, each with its commands. */
+export function Steps({ steps, at, name }: Where & { steps: readonly FixStep[] }) {
+  return (
+    <ul className="flex flex-col gap-2">
+      {stepGroups(steps).map((g, i) => (
+        <li key={i} className="flex flex-col gap-1">
+          {g.text &&
+            (isLabel(g.text) && g.commands.length ? (
+              <span className="text-2xs text-fg-subtle">{g.text}</span>
+            ) : (
+              <p className="text-xs text-pretty text-fg select-text">
+                <SettingText text={g.text} />
+              </p>
+            ))}
+          {g.commands.map((c) => (
+            <Command key={c.command} c={c} at={at} name={name} />
+          ))}
+        </li>
+      ))}
+    </ul>
   );
 }
 

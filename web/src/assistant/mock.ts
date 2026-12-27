@@ -133,6 +133,8 @@ export function mockAssistant(): AssistantApi {
             },
             ..."I can't apply changes myself. Postgres is staged in your draft: review it in **Changes** and apply it when you're ready.".split(/(?<= )/).map((t): StreamLine => ({ type: "text", text: t, at })),
           ]
+        : /deployment fail/i.test(body.text) && atts.length
+        ? words("The program was built for **x86-64-v3**, and the attached `lscpu` output shows an x86-64-v2 processor without AVX2. It stops at its first AVX2 instruction, which is exit code 132. Use a tag built for older processors, or give the virtual machine the real processor.")
         : "Hello! You said: "
             .concat(body.text, atts.length ? ` (and attached ${atts.map((a) => a.name).join(", ")})` : "")
             .split(/(?<= )/)

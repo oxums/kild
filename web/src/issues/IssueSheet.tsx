@@ -190,7 +190,7 @@ function Body({ i, ui, now, onLeave }: { i: IssueDetail; ui: IssueUi; now: numbe
           )}
         </Row>
       </dl>
-      {i.hint && <FixCard hint={hintOf(i.hint)} />}
+      {i.hint && <FixCard hint={hintOf(i.hint)} at={i.lastIn ? { deployment: i.lastIn.id } : undefined} />}
       {i.latest?.mixed && <Mixed />}
       {i.latest ? <Trace trace={i.trace} text={i.latest.text} /> : <Note>The text of its occurrences is not kept any more. They are still counted.</Note>}
       <Chart chart={i.chart} deployments={i.deployments} />

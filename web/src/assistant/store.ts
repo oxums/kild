@@ -5,6 +5,7 @@ import { useSyncExternalStore } from "react";
 import { queryClient } from "@/app/queryClient";
 import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
+import { toast } from "@/ui/toast";
 import { assistantApi, type Attachment, type ConversationView, type StreamLine } from "./api";
 import { filesOf, kindOf, shrinkImage, type Draft } from "./attachments";
 import { applyLine, itemsOf, pageOf, type ItemUI } from "./logic";
@@ -149,11 +150,22 @@ export const setLookingAt = (lookingAt?: string) => set({ lookingAt });
 /**
  * Opens a new conversation about one thing and sends the question at once
  * (Diagnose on a failed deployment, D162): a click there is the request.
+ * `file` goes along with it: what a machine printed is data for the model,
+ * which a message of the person's is not.
  */
-export function askAssistant(text: string, lookingAt: string, where: { environmentId?: string; projectId?: string }) {
+export async function askAssistant(text: string, lookingAt: string, where: { environmentId?: string; projectId?: string }, file?: File) {
   newConversation();
   set({ lookingAt });
-  void send(text, where, []);
+  let sent: Attachment[] = [];
+  if (file) {
+    try {
+      sent = [await assistantApi.upload(file, () => {}, new AbortController().signal)];
+    } catch (e) {
+      toast({ title: "Asked without the outputs", description: `They could not be attached: ${errText(e)}`, tone: "danger" });
+    }
+    if (st.lookingAt !== lookingAt || st.items.length) return; // another chat was opened meanwhile
+  }
+  void send(text, where, sent);
 }
 
 export async function loadConversation(id: string) {

@@ -4,10 +4,17 @@
 // the live catalog from GET /v1/fixes replaces it once loaded (it also has
 // patterns plugins registered). Patterns use the syntax RE2 and JavaScript
 // share and always match case-insensitively, exactly as on the server.
+import type { ResourcePatch } from "@/api/api";
+import type { StagedChange } from "@/api/types";
 import { messageParts } from "@/sandboxes/logic";
 import bundled from "./catalog.gen.json";
 
-export type FixStep = { text?: string; command?: string };
+/** Every message of the card, what it means and what to do. */
+export const FIX_HELP = "../site/src/content/docs/guides/how-to-fix.mdx#troubleshooting";
+
+/** `check`: Kild can run the command itself, as root when `root` is set; its `port` is a number or absent. `manual`: why it can't. */
+export type FixStep = { text?: string; command?: string; check?: string; root?: boolean; port?: string; manual?: string };
+export type FixCommand = Omit<FixStep, "text"> & { command: string };
 export type FixHint = { code: string; title: string; why: string; steps: FixStep[]; docs?: string };
 export type FixPattern = FixHint & { match: string };
 export type Compiled = { p: FixPattern; re: RegExp }[];
@@ -25,6 +32,9 @@ export function compile(ps: readonly FixPattern[]): Compiled {
 
 export const builtin: Compiled = compile(bundled as FixPattern[]);
 
+/** Checks take a port from the error's text, which is not to be trusted: 1 to 65535 and nothing else (core/fixes validPort). */
+export const validPort = (s: string) => /^[1-9]\d{0,4}$/.test(s) && Number(s) <= 65535;
+
 /** The hint for the first pattern matching text, with {1}…{9} filled from its groups; null when none. */
 export function explain(text: string | null | undefined, list: Compiled = builtin): FixHint | null {
   if (!text) return null;
@@ -36,7 +46,14 @@ export function explain(text: string | null | undefined, list: Compiled = builti
       code: p.code,
       title: fill(p.title),
       why: fill(p.why),
-      steps: (p.steps ?? []).map((s) => ({ ...(s.text ? { text: fill(s.text) } : {}), ...(s.command ? { command: fill(s.command) } : {}) })),
+      steps: (p.steps ?? []).map(({ text, command, port, ...s }) => {
+        const step: FixStep = { ...(text && { text: fill(text) }), ...(command && { command: fill(command) }), ...s };
+        if (!port) return step;
+        const at = fill(port);
+        if (validPort(at)) return { ...step, port: at };
+        const { check: _, root: __, ...plain } = step;
+        return plain;
+      }),
       ...(p.docs ? { docs: p.docs } : {}),
     };
   }
@@ -59,15 +76,51 @@ export function allCommands(h: FixHint): string {
 }
 
 /** Steps as numbered items: a step with only a command belongs to the item before it. */
-export function stepGroups(steps: readonly FixStep[]): { text?: string; commands: string[] }[] {
-  const out: { text?: string; commands: string[] }[] = [];
-  for (const s of steps) {
+export function stepGroups(steps: readonly FixStep[]): { text?: string; commands: FixCommand[] }[] {
+  const out: { text?: string; commands: FixCommand[] }[] = [];
+  for (const { text, ...s } of steps) {
     const last = out[out.length - 1];
-    if (!s.text && s.command && last) last.commands.push(s.command);
-    else out.push({ ...(s.text ? { text: s.text } : {}), commands: s.command ? [s.command] : [] });
+    const own = s.command ? [s as FixCommand] : [];
+    if (!text && own.length && last) last.commands.push(...own);
+    else out.push({ ...(text ? { text } : {}), commands: own });
   }
   return out;
 }
 
 /** A short step text such as "Debian / Ubuntu" names who its command is for: shown as a caption, not a sentence. */
 export const isLabel = (text: string) => text.length <= 24 && !/[.:,]/.test(text);
+
+/** What a suggestion without a change asks for, in a few words. */
+export function stepWords(steps: readonly FixStep[]): string {
+  const n = steps.filter((s) => s.command).length;
+  const runs = steps.filter((s) => s.command && s.check).length;
+  if (!n) return "Something to do by hand";
+  if (!runs) return n === 1 ? "One command to run yourself" : `${n} commands to run yourself`;
+  if (runs < n) return `${n} commands, and Kild can run ${runs === 1 ? "one" : runs} of them`;
+  return n === 1 ? "A check that Kild can run" : `${n} checks that Kild can run`;
+}
+
+/**
+ * The patch that takes a staged suggestion back: each field as it was in the
+ * draft before, which may be an edit of its own. Discarding the change would
+ * bring back what is live instead.
+ */
+export function undoPatch(changes: readonly Pick<StagedChange, "path" | "before">[]): ResourcePatch {
+  const out: ResourcePatch = {};
+  for (const { path, before } of changes) {
+    const at = path.indexOf(".");
+    const key = path.slice(at + 1);
+    if (path === "source") out.source = before as ResourcePatch["source"];
+    else if (path.startsWith("config.")) (out.config ??= {})[key] = before ?? null;
+    else if (path.startsWith("variables.")) (out.variables ??= {})[key] = (before as string | undefined) ?? null;
+  }
+  return out;
+}
+
+/** What a suggested change touches, in a few words: "Changes the image and 2 settings". */
+export function changeWords(changes: readonly Pick<StagedChange, "path">[]): string {
+  const n = (start: string) => changes.filter((c) => c.path.startsWith(start)).length;
+  const many = (count: number, one: string) => (count === 1 ? `a ${one}` : `${count} ${one}s`);
+  const parts = [n("source") && "the image", n("config.") && many(n("config."), "setting"), n("variables.") && many(n("variables."), "variable")].filter((x): x is string => !!x);
+  return parts.length ? `Changes ${parts.join(parts.length > 2 ? ", " : " and ").replace(/, ([^,]*)$/, " and $1")}` : "Changes nothing any more";
+}

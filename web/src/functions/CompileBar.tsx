@@ -8,14 +8,14 @@
 // problems as a list that jumps to the code (VS Code's Problems view).
 import { ArrowRight, ChevronRight, CircleAlert, CircleCheck, Copy, CornerDownRight, Ellipsis, ExternalLink, FileText, Hammer, ScrollText, TriangleAlert, Upload, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNow } from "@/backups/parts";
 import { DocsLink, Reveal, useDocsHref } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
+import { useLate } from "@/lib/late";
 import { copy } from "@/panel/ops";
 import { settingNode } from "@/settings/SettingLink";
-import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { DropdownMenu } from "@/ui/dropdown";
@@ -33,20 +33,6 @@ export interface CompileActions {
   /** Why it can't deploy now. */
   noDeploy?: string;
   jump(d: Diagnostic): void;
-}
-
-/** True once something runs for longer than ui.feedback.spinner_delay: a quick compile never flickers. */
-function useLate(run: CompileRun | undefined): boolean {
-  const delay = useSetting("ui.feedback.spinner_delay");
-  const on = !!run;
-  const [late, setLate] = useState(false);
-  if (!on && late) setLate(false);
-  useEffect(() => {
-    if (!on) return;
-    const t = setTimeout(() => setLate(true), delay);
-    return () => clearTimeout(t);
-  }, [on, delay]);
-  return on && late;
 }
 
 /** Seconds since start, in the width of the longest it has been. Not read out: it would never stop. */
@@ -87,7 +73,7 @@ const HELP = "../site/src/content/docs/guides/webassembly-functions.mdx#troubles
 const TONE: Record<ResultTone, string> = { ok: "text-fg-muted", warning: "text-warning", error: "text-danger", quiet: "text-fg-subtle" };
 
 export function CompileBar({ id, state, keys, actions }: { id: string; state: CompileState | undefined; keys: string; actions: CompileActions }) {
-  const late = useLate(state?.run);
+  const late = useLate(!!state?.run);
   const help = useDocsHref(HELP);
   const [open, setOpen] = useState(false);
   const [output, setOutput] = useState(false);

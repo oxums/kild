@@ -14,19 +14,13 @@ import { assistantApi } from "@/assistant/api";
 import { qks } from "@/assistant/store";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
-import { requestAddProvider } from "@/settings/ai/add-request";
+import { openAiSettings } from "@/settings/ai/add-request";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
 import { Kbd } from "@/ui/kbd";
 import { Spinner } from "@/ui/spinners";
 import { queryApi, type QueryAnswer } from "./api";
-
-const openAiSettings = (add: boolean) => {
-  if (add) requestAddProvider();
-  // loaded when asked for: the router imports every page, this file among them
-  void import("@/app/router").then(({ router }) => router.navigate({ to: "/settings", search: { section: "AI" } }));
-};
 
 export function SparkPrompt({
   projectId,

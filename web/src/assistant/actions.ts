@@ -6,6 +6,8 @@ import { registerActions, type ActionCtx } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { Deployment } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { hintFor } from "@/fixes/logic";
+import { reportOf } from "@/fixes/runs";
 import { closeDeployment } from "@/panel/panel-store";
 import { askAssistant, getAssistant, newConversation, openAssistant, toggleAssistant } from "./store";
 
@@ -58,12 +60,15 @@ registerActions([
     run: (c) => {
       const d = deploymentOf(c);
       const id = c.subject!.deploymentId!;
+      const report = reportOf({ deployment: id }, hintFor(d?.message)); // what was run or pasted under "How to fix" (D399)
       closeDeployment(); // the sheet would cover the assistant at work
       const what = `deployment ${id}${d ? ` "${d.title}"` : ""} of resource ${c.subject!.resourceId} (${d?.state ?? "failed"})`;
-      askAssistant(`Why did this deployment fail? Diagnose it from its build and runtime logs and tell me how to fix it.`, what, {
-        environmentId: c.subject?.envId || c.envId || undefined,
-        projectId: c.projectId || undefined,
-      });
+      void askAssistant(
+        `Why did this deployment fail? Diagnose it from its build and runtime logs${report ? ", and from what the attached commands printed on its machine," : ""} and tell me how to fix it.`,
+        what,
+        { environmentId: c.subject?.envId || c.envId || undefined, projectId: c.projectId || undefined },
+        report,
+      );
     },
   },
 ]);

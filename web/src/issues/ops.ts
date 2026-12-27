@@ -4,6 +4,7 @@
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { askAssistant } from "@/assistant/store";
+import { reportOf } from "@/fixes/runs";
 import { EMPTY_FILTER, encodeFilter, type LogFilter } from "@/logs/filter";
 import { setLogFilter } from "@/logs/store";
 import { copy } from "@/panel/ops";
@@ -192,11 +193,16 @@ export async function showLatest(projectId: string, i: IssueView, leave?: () => 
  * reads the trace with get-issue, whose answer it is told to take as data, so
  * nothing a stranger made the app print becomes part of the question.
  */
-export const lookInto = (projectId: string, i: IssueView) =>
-  askAssistant("Look into this error: read it with get-issue and the logs around its newest occurrence, find the cause, and tell me how to fix it.", `error ${i.id} of service ${i.serviceId} in environment ${i.environmentId}${i.lastIn ? `, last seen in deployment ${i.lastIn.id} (${shaOf(i.lastIn)})` : ""}`, {
-    environmentId: i.environmentId,
-    projectId,
-  });
+export function lookInto(projectId: string, i: IssueView) {
+  const report = i.lastIn && reportOf({ deployment: i.lastIn.id }, null); // what was run or pasted under "How to fix" (D399), as a file: data too
+  const also = report ? " Use what the attached commands printed on its machine, too." : "";
+  void askAssistant(
+    `Look into this error: read it with get-issue and the logs around its newest occurrence, find the cause, and tell me how to fix it.${also}`,
+    `error ${i.id} of service ${i.serviceId} in environment ${i.environmentId}${i.lastIn ? `, last seen in deployment ${i.lastIn.id} (${shaOf(i.lastIn)})` : ""}`,
+    { environmentId: i.environmentId, projectId },
+    report,
+  );
+}
 
 /** Turns on the setting that keeps errors from being found. envId: only there. */
 export async function turnOn(projectId: string, offBy: IssueHealth["offBy"], envId?: string): Promise<void> {

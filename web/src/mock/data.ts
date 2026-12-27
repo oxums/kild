@@ -77,6 +77,18 @@ const min = 60_000;
 const hour = 60 * min;
 const day = 24 * hour;
 
+const ILLEGAL = "Replica 1 exited with code 132 again after 3 restarts in a row, so the restart policy gave up (restartMaxRetries). Check the logs, fix the cause and redeploy.";
+
+/** Lines of deployments that ended before the page was opened, by service. */
+export const seedLogs: Record<string, { stream: string; text: string; deploymentId: string }[]> = {
+  res_pumpkin: [
+    "INFO  pumpkin: starting server 1.21 on 0.0.0.0:25565",
+    "INFO  pumpkin::world: loading 441 chunks",
+    "INFO  pumpkin::simd: using the AVX2 fast path",
+    "Illegal instruction (core dumped)",
+  ].map((text, i) => ({ stream: i < 3 ? "stdout" : "stderr", text, deploymentId: "dep_pumpkin_1" })),
+};
+
 const mockDomains = (name: string, host: string) => [
   { kind: "generated", host: `${slugLabel(name)}-k3f9.kild.localhost` },
   { kind: "custom", host },
@@ -211,6 +223,12 @@ export function seed(now = Date.now()): MockState {
           { kind: "udp", port: 16871, state: "proxied", message: PORT_PROXIED, endpoints: 1, connections: 0, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
         status: { state: "active", deploymentId: "dep_voice_1", message: `Not answering: ${SILENT}`, since: iso(20 * min) },
       }),
+      // Built for newer processors than this machine's: "How to fix" looks into it (src/fixes/mock.ts, D399).
+      svc({
+        id: "res_pumpkin", environmentId: "env_sq", kind: "service", name: "Pumpkin", icon: { kind: "emoji", value: "🎃" },
+        source: { image: "ghcr.io/example/pumpkin:1.21" }, internalHost: "pumpkin.internal", position: { x: 0, y: 440 },
+        status: { state: "crashed", deploymentId: "dep_pumpkin_1", message: ILLEGAL, since: iso(12 * min) },
+      }),
     ],
   };
 
@@ -256,6 +274,7 @@ export function seed(now = Date.now()): MockState {
     dep({ id: "dep_worker_2", environmentId: "env_staging", resourceId: "res_worker", state: "crashed", message: "Exited with code 137 (out of memory)", title: "feat: Parallel jobs", finishedAt: iso(25 * min) }, 31 * min, 38),
     dep({ id: "dep_worker_1", environmentId: "env_staging", resourceId: "res_worker", state: "removed", title: "feat: Queue consumer", finishedAt: iso(31 * min) }, 2 * day, 35),
     dep({ id: "dep_bot_1", environmentId: "env_sq", resourceId: "res_bot", state: "active", title: "Initial commit", finishedAt: iso(2 * day) }, 2 * day, 22),
+    dep({ id: "dep_pumpkin_1", environmentId: "env_sq", resourceId: "res_pumpkin", state: "crashed", revision: 1, attempt: 3, commitSha: undefined, message: ILLEGAL, title: "Deploy ghcr.io/example/pumpkin:1.21", imageDigest: "sha256:9be2…41c7", architecture: "amd64", finishedAt: iso(12 * min) }, 13 * min),
     dep({ id: "dep_digest_1", environmentId: "env_sq", resourceId: "res_digest", state: "active", title: "feat: Daily digest job", finishedAt: iso(day) }, day, 18),
     ...vmDeployments(dep, iso),
     dep({ id: "dep_bot_0", environmentId: "env_sq", resourceId: "res_bot", state: "failed", revision: 1, title: "feat: Bundle the emoji set", finishedAt: iso(3 * day),
@@ -311,6 +330,7 @@ export function seed(now = Date.now()): MockState {
     res_api: [v("DATABASE_URL", "postgres://kild:${{ Postgres.POSTGRES_PASSWORD }}@${{ Postgres.KILD_PRIVATE_DOMAIN }}:5432/app"), v("JWT_SECRET", undefined, { sealed: true }), v("LOG_LEVEL", "debug"), ...platform(api!)],
     res_worker: [v("DATABASE_URL", "postgres://kild:${{ Postgres.POSTGRES_PASSWORD }}@${{ Postgres.KILD_PRIVATE_DOMAIN }}:5432/app"), v("API_URL", "http://api.internal:8080"), v("CONCURRENCY", "32"), ...platform(worker!)],
     res_bot: [v("DISCORD_TOKEN", undefined, { sealed: true }), ...platform(resources.env_sq![0]!)],
+    res_pumpkin: [v("RCON_PASSWORD", undefined, { sealed: true }), v("VIEW_DISTANCE", "12"), ...platform(resources.env_sq![2]!)],
   };
 
   const comp = (c: Omit<ComponentInstance, "restarts" | "updatedAt" | "state" | "enabled"> & Partial<ComponentInstance>): ComponentInstance => ({

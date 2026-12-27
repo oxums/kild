@@ -33,7 +33,7 @@ import { Tip } from "@/ui/tooltip";
 import { closeDeployment, openDeployment, useDeploymentSheet, useSheetHost, type LogTab, type SheetTab } from "./panel-store";
 import { useProjectOf } from "@/images/platforms";
 import { LoginButton, loginFailure } from "@/registries/LoginOffer";
-import { FixHint } from "@/fixes/FixHint";
+import { DeploymentFix } from "@/fixes/Suggestions";
 import { DeploymentDiff } from "./DeploymentDiff";
 import { fixPermissions, permHintVolume } from "./volume-perms";
 import { wakeFailure } from "@/lib/wake";
@@ -143,7 +143,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         )}
         {why && runnerFix && <RunnerFix {...runnerFix} />}
         {memoryFix && (projectId ? <LimitFix found={memoryFix} projectId={projectId} environmentId={d.environmentId} onRedeploy={act("deployment.redeploy")} /> : <div className="col-span-2 min-h-7" />)}
-        {why && !runnerFix && !hintVolume && <FixHint message={why} raw={false} className="col-span-2" />}
+        {why && !runnerFix && !hintVolume && <DeploymentFix d={d} className="col-span-2" />}
         {why && d.state !== "sleeping" && (
           <div className="col-span-2 -mt-1">
             <Button size="xs" variant="ghost" icon={Stethoscope} onClick={act("deployment.diagnose")}>

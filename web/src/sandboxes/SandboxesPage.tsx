@@ -405,7 +405,7 @@ export function Waiting({ s }: { s: Sandbox }) {
     );
   const title = s.state === "failed" ? "It failed" : "It stopped";
   const parts = messageParts(s.message ?? "");
-  if (!parts.some((p) => p.command)) return <Failed title={title} message={s.message} />;
+  if (!parts.some((p) => p.command)) return <Failed s={s} title={title} />;
   // A message with a command to run: read left to right, each command on its own line with a copy button.
   return (
     <div className="h-full overflow-y-auto">
@@ -426,14 +426,14 @@ export function Waiting({ s }: { s: Sandbox }) {
 }
 
 /** A failure that quotes no fix of its own: the catalog's "How to fix" (D146) when it knows the error, else the message. */
-function Failed({ title, message }: { title: string; message?: string | null }) {
-  const hint = useFixHint(message);
-  if (!hint) return <EmptyState icon={Boxes} title={title} body={message || "Delete it and create another."} />;
+function Failed({ s, title }: { s: Sandbox; title: string }) {
+  const hint = useFixHint(s.message);
+  if (!hint) return <EmptyState icon={Boxes} title={title} body={s.message || "Delete it and create another."} />;
   return (
     <div className="h-full overflow-y-auto">
       <div className="mx-auto flex min-h-full max-w-xl flex-col justify-center gap-3 px-6 py-6">
         <div className="k-rise font-display text-[15px] text-fg">{title}</div>
-        <FixCard hint={hint} raw={message ?? ""} />
+        <FixCard hint={hint} raw={s.message ?? ""} at={{ node: s.node ?? "server" }} name={s.nodeName} />
       </div>
     </div>
   );

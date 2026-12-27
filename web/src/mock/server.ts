@@ -27,7 +27,7 @@ import { jsonBytes } from "@/live/frames";
 import { splitMarker } from "@/logs/markers";
 import { getSetting } from "@/settings/store";
 import { platformValues, variableRefKeys } from "./catalog";
-import { authorOf, schemaOf, seed, type MockState } from "./data";
+import { authorOf, schemaOf, seed, seedLogs, type MockState } from "./data";
 import { newGen, step, type GenState, type Sample } from "./metrics";
 import { bucketSample } from "./bucketMetrics";
 import type { MockHub, MockSocket } from "./socket";
@@ -90,6 +90,7 @@ export class MockServer implements MockHub {
   start(): void {
     if (this.started) return;
     this.started = true;
+    for (const [rid, lines] of Object.entries(seedLogs)) this.pushLogs(rid, lines);
     for (const d of this.state.deployments) if (INFLIGHT.includes(d.state) && d.state !== "waiting") this.drive(d.id);
     this.bootComponents();
     this.tickLoop();

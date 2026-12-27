@@ -77,7 +77,7 @@ Every surface has a **custom, compact context menu** (D32). The browser's menu i
 
 | Surface | Entries (at least) |
 |---|---|
-| Empty canvas | Add service, Add database, Add volume, From template, Paste, Select all, Auto-layout, Zoom to fit, Reset view, Add note (P2b), Export architecture (P2b) |
+| Empty canvas | Add service (its picker has everything else that can be added), Paste, Select all, Auto-layout, Zoom to fit, Reset view, Add note (P2b), Export architecture (P2b) |
 | Service node | Open URL first when there is an applied domain (a submenu with one row per domain when there are several, O opens the first; D75), Open, Rename, Change icon, Copy (URL, a submenu with several domains; internal hostname, id), Redeploy, Restart, Rollback, Deployments, Variables, Metrics, Shell (P2), Duplicate, Copy to environment, Attach volume…, Mount file… (P2), Settings, Delete |
 | Several nodes | Redeploy all, Restart all, Group, Copy, Copy to environment, Delete |
 | Wire | Show references (opens the Variables tab filtered to them), Show traffic |

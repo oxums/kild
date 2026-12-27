@@ -44,14 +44,6 @@ const sep: MenuEntry = { kind: "separator" };
 export function paneMenu(): MenuEntry[] {
   return [
     actionItem("canvas.add", undefined, "Add service…"),
-    actionItem("canvas.addDatabase"),
-    actionItem("canvas.addFolder"),
-    actionItem("canvas.addVolume"),
-    actionItem("canvas.addBucket"),
-    actionItem("canvas.addQueue"),
-    actionItem("canvas.addKV"),
-    actionItem("canvas.addVM"),
-    actionItem("canvas.fromTemplate"),
     sep,
     actionItem("canvas.paste"),
     actionItem("canvas.selectAll"),
@@ -67,13 +59,6 @@ export function paneMenu(): MenuEntry[] {
     actionItem("canvas.addGroup"),
     actionItem("canvas.export"),
     actionItem("env.saveTemplate"),
-    sep,
-    actionItem("nav.webhooks", undefined, "Project webhooks"),
-    actionItem("nav.automations", undefined, "Project automations"),
-    actionItem("nav.errors", undefined, "Project errors"),
-    actionItem("nav.traces", undefined, "Project traces"),
-    actionItem("nav.dashboards", undefined, "Project dashboards"),
-    actionItem("nav.monitors", undefined, "Project monitors"),
   ];
 }
 

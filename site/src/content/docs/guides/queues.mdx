@@ -9,7 +9,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 A queue is a resource on the canvas, like a database. Services publish messages to it over HTTP, and its messages reach a consumer in one of three ways: Kild **pushes** them to a service or function, a function's **queue trigger** receives them, or your own code **pulls** them.
 
-Add one from the canvas: **Add queue** in its right-click menu, or pick **Queue** in the add picker. It needs nothing else: its messages are kept by Kild itself, in one file per queue in the project's data directory. To keep them in Redis instead, install `q/redis` and bind the queue (or the whole environment) to it in the queue's Settings, or set `queue.instance` for every queue.
+Press `A` on the canvas and pick **Queue**. It needs nothing else: its messages are kept by Kild itself, in one file per queue in the project's data directory. To keep them in Redis instead, install `q/redis` and bind the queue (or the whole environment) to it in the queue's Settings, or set `queue.instance` for every queue.
 
 ## Publish from a service
 

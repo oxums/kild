@@ -9,7 +9,7 @@ import { Aside } from '@astrojs/starlight/components';
 
 A key-value store is a resource on the canvas, like a queue. Services read and write keys over HTTP with a token Kild gives them. Use one for sessions, caches, feature switches, rate-limit counters or small per-user state.
 
-Add one from the canvas: **Add key-value store** in its right-click menu, or pick **Key-value store** in the add picker. It needs nothing else: its keys are kept by Kild itself, in one file per store in the project's data directory. To keep them in Redis instead, install `kv/redis` and bind the store (or the whole environment) to it in the store's Settings, or set `kv.instance` for every store.
+Press `A` on the canvas and pick **Key-value store**. It needs nothing else: its keys are kept by Kild itself, in one file per store in the project's data directory. To keep them in Redis instead, install `kv/redis` and bind the store (or the whole environment) to it in the store's Settings, or set `kv.instance` for every store.
 
 A preview environment gets its own, empty store: it never sees the keys of the environment it came from.
 

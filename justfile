@@ -177,7 +177,7 @@ test-riscv64 part *args:
     bash scripts/test-riscv64.sh {{ part }} {{ args }}
 
 # On Linux, asks for sudo; Go still runs as you. KILD_TEST_ROOT_* in scripts/test-root.sh sets paths, sizes and time limits.
-# Run the Go tests that need root (containerd, nftables, btrfs, ZFS, quotas): `just test-root` or `just test-root btrfs zfs`
+# Run the Go tests that need root (containerd, nftables, btrfs, ZFS, quotas, limits of builds): `just test-root` or `just test-root btrfs zfs`
 [group('test')]
 test-root *groups:
     @[ "$(uname -s)" = Linux ] || exec sh scripts/test-root.sh # says why not, and stops here

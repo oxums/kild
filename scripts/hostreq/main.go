@@ -17,7 +17,7 @@ func main() {
 	crun := hostreq.OCIRuntime
 	crun.Binaries = []string{"crun"} // runc is enough for Kild, but crun is what it prefers, so it is what gets tested
 	missing := false
-	for _, r := range []require.Requirement{hostreq.Containerd, crun, hostreq.IPRoute, hostreq.NFTables, hostreq.WireGuard, hostreq.Btrfs, hostreq.ZFS} {
+	for _, r := range []require.Requirement{hostreq.Containerd, crun, hostreq.IPRoute, hostreq.NFTables, hostreq.WireGuard, hostreq.Btrfs, hostreq.ZFS, hostreq.UIDMap} {
 		s := require.Explain(r, require.LocalFacts(), require.Detect(context.Background(), r, exec.LookPath, nil))
 		switch {
 		case s.Met:

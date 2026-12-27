@@ -6,7 +6,7 @@
 # and WireGuard, btrfs, ZFS, project quotas and cgroups. CI (job linux-root) and a developer run the same:
 #
 #   just test-root               everything
-#   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs
+#   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs builds
 #   just test-kvm                the groups microvm-*, which are not in "everything": they build a kernel first
 #
 # What is missing is installed with the commands Kild shows its users (plugins/hostreq, printed by
@@ -50,12 +50,12 @@ case $DIR in
 /*/*) ;;
 *) die "KILD_TEST_ROOT_DIR is '$DIR', and this script deletes that directory: name an absolute path below another directory, e.g. /var/lib/kild-test-root" ;;
 esac
-[ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs
+[ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs builds
 for g in "$@"; do
 	case $g in
-	container | net | mesh | btrfs | zfs | quota | obs) ;;
+	container | net | mesh | btrfs | zfs | quota | obs | builds) ;;
 	microvm-host | microvm-start | microvm-suite | microvm-failures | microvm-state | microvm-snapshots | microvm-builds) ;;
-	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs, and microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
+	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs builds, and microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
 	esac
 done
 if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
@@ -79,7 +79,7 @@ pool_is_ours() { zpool list -vHP "$POOL" 2>/dev/null | grep -qF "$DIR/"; }
 
 cleanup() {
 	cd /
-	for cg in /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-microvm-test /sys/fs/cgroup/kild-obs-demo; do
+	for cg in /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-microvm-test /sys/fs/cgroup/kild-obs-demo /sys/fs/cgroup/kild-builds/livetest*; do
 		[ ! -e "$cg/cgroup.kill" ] || echo 1 >"$cg/cgroup.kill" # containers first: they hold mounts
 	done
 	pkill -TERM -f "$PROCS"
@@ -89,9 +89,11 @@ cleanup() {
 		i=$((i + 1))
 	done
 	pkill -KILL -f "$PROCS" && sleep 0.5
-	find /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-microvm-test /sys/fs/cgroup/kild-obs-demo -depth -type d -exec rmdir {} \; 2>/dev/null
+	find /sys/fs/cgroup/kild-runtime-test /sys/fs/cgroup/kild-microvm-test /sys/fs/cgroup/kild-obs-demo /sys/fs/cgroup/kild-builds/livetest* -depth -type d -exec rmdir {} \; 2>/dev/null
 	sh "$ROOT/plugins/network/bridge/hosttest/cleanup.sh" kild-net- >/dev/null 2>&1
 	sh "$ROOT/plugins/network/bridge/hosttest/cleanup.sh" kild-tm >/dev/null 2>&1
+	[ ! -e "$DIR/userns" ] || sysctl -qw kernel.apparmor_restrict_unprivileged_userns=1
+	rm -rf /var/tmp/kild-bl*
 	if pool_is_ours; then zpool destroy -f "$POOL"; fi
 	mounts | while read -r m; do umount "$m" 2>/dev/null || umount -l "$m"; done
 	losetup -nlO NAME,BACK-FILE 2>/dev/null | awk -v f="$FILES" '$2 ~ f {print $1}' | while read -r l; do losetup -d "$l"; done
@@ -310,6 +312,23 @@ group_obs() {
 	build "$DIR/bin/api.test" core/api || return
 	run core/api TestObservabilityDemo env KILD_OBS_DEMO=1 KILD_OBS_DEMO_BIN="$DIR/victoria" \
 		"$DIR/bin/api.test" -test.v -test.run '^TestObservabilityDemo$' -test.timeout "$TIMEOUT"
+}
+
+# Builds under limits (builder.limits.*, D393) with a real BuildKit, as root and as the user who called sudo: one
+# over its memory is ended and says so, and one with busy processes keeps to its CPU.
+group_builds() {
+	pkg=plugins/builder/dockerfile
+	if [ ! -e /sys/fs/cgroup/cgroup.controllers ]; then
+		result skip "$pkg" "this machine has no cgroup v2"
+		return
+	fi
+	build "$DIR/bin/builds.test" "$pkg" || return
+	tests=TestLimitedBuildRootful
+	[ "$BUILDER" = root ] || tests="$tests TestLimitedBuildRootless" # nobody else to build as
+	# Ubuntu keeps user namespaces from programs without an AppArmor profile, which rootless BuildKit is.
+	userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)
+	[ "$userns" != 1 ] || { : >"$DIR/userns" && sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0; } # cleanup turns it on again
+	run "$pkg" "$tests" env KILD_TEST_BUILD_LIMITS="$BUILDER" "$DIR/bin/builds.test" -test.v -test.run "^($(echo "$tests" | tr ' ' '|'))\$" -test.timeout "$TIMEOUT"
 }
 
 # Virtual machines (D357), in parts that CI runs side by side (.github/workflows/kvm.yml).

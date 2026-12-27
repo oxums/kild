@@ -8,6 +8,7 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Copy, Link2, RotateCcw, SlidersHorizontal } from "lucide-react";
 import { type ReactNode, useEffect } from "react";
+import { writeClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
@@ -23,7 +24,7 @@ import type { SettingDef } from "./types";
 // Not panel/ops' copy: toasts render SettingText, and this file stays free of the panel's imports.
 async function copy(text: string, what: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeClipboard(text);
     toast({ title: `Copied ${what}`, tone: "success", duration: 1600 });
   } catch {
     toast({ title: `Couldn't copy ${what}`, description: "The browser blocked clipboard access. Select the text and copy it instead.", tone: "danger" });

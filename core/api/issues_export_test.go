@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/functions"
+	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
 )
 
@@ -26,6 +27,17 @@ func (s *Server) CollectedSince(labels map[string]string, stream string, created
 // PrintFunctionLog is what one run of a function printed.
 func (s *Server) PrintFunctionLog(resourceID, deploymentID string, lines ...functions.LogLine) {
 	s.functionLogLines(resourceID, deploymentID, "stderr", lines)
+}
+
+// Move runs a deployment's version again, as for a machine that is drained.
+func (s *Server) Move(ctx context.Context, id string) error {
+	return s.st.Tx(ctx, func(tx store.Tx) error {
+		d, err := tx.GetDeployment(ctx, id)
+		if err == nil {
+			_, err = s.deploy.Redeploy(ctx, tx, d, "Moved")
+		}
+		return err
+	})
 }
 
 // RedactLine is a log line as it is kept.

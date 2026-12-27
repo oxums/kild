@@ -291,7 +291,7 @@ func TestMaskingOfWhatRuns(t *testing.T) {
 	masked("rolled back", "first-key", "eu-first-token", "second-key")
 }
 
-// TestResolvedInNext: an older version that is deployed again is not the next one.
+// TestResolvedInNext: an older version that is deployed again is not the next one, and the same one on another machine neither.
 func TestResolvedInNext(t *testing.T) {
 	h := newHarness(t)
 	h.set("issues.flush.interval", 200)
@@ -303,11 +303,14 @@ func TestResolvedInNext(t *testing.T) {
 	running := func() string {
 		return c.owner.waitStatus(c.p.Environment.ID, c.res, func(s statusOut) bool { return s.State == "active" && s.DeploymentID != c.deployment }).DeploymentID
 	}
-	again := func(path string) string {
-		c.owner.ok("POST", path, nil, nil)
+	fails := func() string {
 		c.deployment = running()
 		h.api.PrintLog(c.res, c.deployment, "stderr", true, "ERROR: out of stock")
 		return c.deployment
+	}
+	again := func(path string) string {
+		c.owner.ok("POST", path, nil, nil)
+		return fails()
 	}
 	first := running()
 	c.deployment = first
@@ -319,8 +322,15 @@ func TestResolvedInNext(t *testing.T) {
 	if pg := c.wait("not counted", "?status=all", func(pg issuePage) bool { return len(pg.Items) == 1 && pg.Items[0].Count == 3 }); pg.Items[0].Status != "resolved" {
 		t.Errorf("back with an older version: %+v", pg.Items[0])
 	}
+	if err := h.api.Move(context.Background(), c.deployment); err != nil {
+		t.Fatal(err)
+	}
+	fails()
+	if pg := c.wait("not counted", "?status=all", func(pg issuePage) bool { return len(pg.Items) == 1 && pg.Items[0].Count == 4 }); pg.Items[0].Status != "resolved" {
+		t.Errorf("back with the same version on another machine: %+v", pg.Items[0])
+	}
 	again("/v1/resources/" + c.res + "/redeploy")
-	c.wait("not back with the next version", "", func(pg issuePage) bool { return len(pg.Items) == 1 && pg.Items[0].Count == 4 })
+	c.wait("not back with the next version", "", func(pg issuePage) bool { return len(pg.Items) == 1 && pg.Items[0].Count == 5 })
 }
 
 // split tells an error's occurrences apart until nothing is left to tell them by.

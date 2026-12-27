@@ -308,6 +308,14 @@ func TestRollbackSkipsBuild(t *testing.T) {
 	if img := deploy.ReadSnapshot(rb).Image; img != v1.ImageDigest || rb.RollbackOf != v1.ID {
 		t.Fatalf("rollback image %q of %q, want %q of %s", img, rb.RollbackOf, v1.ImageDigest, v1.ID)
 	}
+	// A secret rotation starts what runs again: it names it, so that nobody takes it for a new version.
+	_ = w.st.Tx(w.ctx, func(tx store.Tx) error {
+		rot, err := w.engine().Create(w.ctx, tx, deploy.Request{Project: w.proj, Env: w.env, Doc: w.doc, Revision: 1, Resource: w.resID, Trigger: deploy.TriggerRotation, Reuse: v1})
+		if err != nil || deploy.ReadSnapshot(rot).SameAs != v1.ID {
+			t.Errorf("a rotation's deployment: %+v %v", rot, err)
+		}
+		return errors.New("undone, it need not run")
+	})
 	w.converged(rb, v1, v2)
 }
 

@@ -53,7 +53,7 @@ When the grouping does not fit:
 - *In the running deployment* (the default): any deployment you make later that still has the error opens it again.
 - *In the next one*: the fix is not deployed yet. What you have now may go on printing it, also a version that is starting right now. The deployment after that must not.
 
-Old replicas often print the old error while a new version rolls out. That does not open it again, and neither does a rollback to an older deployment: the entry then says "still in" that deployment.
+Old replicas often print the old error while a new version rolls out. That does not open it again, and neither does a rollback to an older deployment, nor the same version started again by Kild, on another server or after a secret rotation: the entry then says "still in" that deployment.
 
 **Ignore** what you do not want to see: forever, for some time, or until it happened a number of times more.
 

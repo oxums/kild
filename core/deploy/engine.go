@@ -356,6 +356,9 @@ func (e *Engine) Create(ctx context.Context, tx store.Tx, req Request) (*domain.
 		if img := firstOf(req.Reuse.ImageDigest, old.Image); img != "" {
 			snap.Image, snap.CommitSha, snap.Git, snap.Repo, snap.RepoURL = img, old.CommitSha, old.Git, old.Repo, old.RepoURL
 			reused, digest = true, req.Reuse.ImageDigest // kept on the row so image retention protects it (ProtectedImages)
+			if req.Trigger == TriggerRotation {
+				snap.SameAs = req.Reuse.ID
+			}
 		}
 		staticReuse(snap, req.Reuse) // a static site's settings change serves the same files (static_seam.go)
 	}

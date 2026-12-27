@@ -9,6 +9,7 @@ package api
 // names what changed, so it tells nothing to somebody who may not read it.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,6 +26,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/issues"
@@ -212,10 +214,11 @@ func (s *Server) issueDeployments(ctx context.Context, ids []string) (map[string
 // madeAt is when what a deployment runs was first deployed.
 func (s *Server) madeAt(ctx context.Context, d *domain.Deployment) (time.Time, error) {
 	for range 20 { // a rollback of a rollback…
-		if d.RollbackOf == "" {
+		id := cmp.Or(d.RollbackOf, deploy.ReadSnapshot(d).SameAs)
+		if id == "" {
 			break
 		}
-		of, err := s.st.GetDeployment(ctx, d.RollbackOf)
+		of, err := s.st.GetDeployment(ctx, id)
 		if errors.Is(err, store.ErrNotFound) {
 			break
 		}

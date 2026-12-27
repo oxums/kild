@@ -389,7 +389,7 @@ func (e *Engine) Redeploy(ctx context.Context, tx store.Tx, d *domain.Deployment
 		return nil, fmt.Errorf("%w: deployment %s has no snapshot to run again", store.ErrInvalid, d.ID)
 	}
 	snap.Image = firstOf(d.ImageDigest, snap.Image)
-	snap.Title, snap.Error, snap.Trigger = title, "", TriggerPlacement
+	snap.Title, snap.Error, snap.Trigger, snap.SameAs = title, "", TriggerPlacement, d.ID
 	return e.insert(ctx, tx, d.EnvironmentID, d.ResourceID, domain.NewID(domain.PrefixDeployment), d.Revision, &snap, "", d.ImageDigest)
 }
 

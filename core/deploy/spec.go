@@ -53,6 +53,9 @@ type Snapshot struct {
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and
 	// freeze windows can apply to some triggers only (core/gates).
 	Trigger string `json:"trigger,omitempty"`
+	// SameAs is the deployment whose version this one runs again without anybody
+	// having asked for a new one: on another machine, or after a secret rotation.
+	SameAs string `json:"sameAs,omitempty"`
 	// TriggeredByName is the name of the user who started it, as it was then
 	// (the deployment's triggeredBy is the id): views show it without a lookup.
 	TriggeredByName string `json:"triggeredByName,omitempty"`

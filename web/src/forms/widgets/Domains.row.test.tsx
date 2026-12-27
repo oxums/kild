@@ -90,13 +90,25 @@ describe("the state of a port", () => {
     expect(b.getAttribute("aria-expanded")).toBe("false");
   });
 
-  it("not in a running deployment, or not saved", async () => {
+  it("not in a running deployment", async () => {
     await show([TCP], []);
     expect(button("Not deployed")).toBeTruthy();
+  });
+
+  it("not saved", async () => {
     const li = await show([{ kind: "tcp", host: "tcp.example.com", port: 1 }], []);
     expect(li.textContent).toContain("Not saved yet");
     expect(button("Not saved yet")).toBeUndefined(); // nothing to test
     expect(button("Copy address")).toBeUndefined(); // no address to copy
+  });
+
+  it.each([
+    [true, "listening", "Closes on deploy"],
+    [true, "closed", "Only over HTTPS"],
+    [false, "closed", "Opens on deploy"],
+  ] as const)("closed %s while it is %s reads “%s”", async (closed, state, word) => {
+    await show([{ ...TCP, ...(closed && { closed }) }], [port(state)]);
+    expect(button(word)).toBeTruthy();
   });
 
   it("says in full why a port can't open", async () => {

@@ -533,7 +533,7 @@ func TestManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 	if m.Name != "Kild acme" || m.Hook["url"] != "https://hooks.acme.test/webhooks/g/github" || m.Perms["statuses"] != "write" || m.Perms["contents"] != "write" ||
-		m.Perms["actions"] != "read" || len(m.Perms) != 7 || m.Perms["email_addresses"] != "" || strings.Join(m.Events, ",") != "push,pull_request,check_suite,check_run,status,workflow_run" || !m.SetupUpdate ||
+		m.Perms["actions"] != "read" || len(m.Perms) != 8 || m.Perms["packages"] != "read" || m.Perms["email_addresses"] != "" || strings.Join(m.Events, ",") != "push,pull_request,check_suite,check_run,status,workflow_run" || !m.SetupUpdate ||
 		len(m.Callbacks) != 2 || m.Callbacks[1] != "https://tunnel.acme.test/v1/sso/github/callback" {
 		t.Fatalf("manifest %s", b)
 	}
@@ -690,5 +690,43 @@ func TestApprovalChecksAccess(t *testing.T) {
 	f.mu.Unlock()
 	if a = access(); a.Error == "" || a.AppGranted {
 		t.Errorf("rate limited: %v, want an error and no grants", a)
+	}
+}
+
+// The App's login for ghcr.io: only for that host, only where the App is
+// installed and may read packages, and for nothing but packages.
+func TestIssueRegistryCredentials(t *testing.T) {
+	f := newFakeGH(t)
+	ask := func(s *source, host, owner string) (*sourcev1.IssueRegistryCredentialsResponse, connect.Code) {
+		r, err := s.IssueRegistryCredentials(t.Context(), connect.NewRequest(&sourcev1.IssueRegistryCredentialsRequest{Host: host, Owner: owner}))
+		if err != nil {
+			return nil, connect.CodeOf(err)
+		}
+		return r.Msg, 0
+	}
+	if _, c := ask(newTestSource(t, f, nil), "ghcr.io", "acme"); c != connect.CodeUnimplemented {
+		t.Errorf("an App of another GitHub: %v", c)
+	}
+	s := newTestSource(t, f, map[string]any{"webUrl": "https://github.com"})
+	if _, c := ask(s, "ghcr.io.evil.example", "acme"); c != connect.CodeUnimplemented {
+		t.Errorf("a look-alike host: %v", c)
+	}
+	for owner, want := range map[string]connect.Code{"acme": connect.CodeFailedPrecondition, "stranger": connect.CodeNotFound} { // no permission, not installed
+		if _, c := ask(s, "ghcr.io", owner); c != want {
+			t.Errorf("%s: %v", owner, c)
+		}
+	}
+	if f.mints != 0 {
+		t.Errorf("%d tokens were made for nothing", f.mints)
+	}
+	f.mu.Lock()
+	f.instPerms[1]["packages"] = "read"
+	f.mu.Unlock()
+	s.st().forgetInstallations()
+	if m, c := ask(s, "ghcr.io", "ACME"); c != 0 || m.Username != "x-access-token" || m.Password == "" || m.ExpiresAtMs <= time.Now().UnixMilli() {
+		t.Errorf("%v %v", m, c)
+	}
+	if manifestPermissions["packages"] != "read" {
+		t.Error("a new App does not ask for packages: read")
 	}
 }

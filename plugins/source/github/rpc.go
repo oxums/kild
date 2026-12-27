@@ -219,6 +219,36 @@ func (s *source) IssueCloneCredentials(ctx context.Context, req *connect.Request
 		Password: t.Token, ExpiresAtMs: t.ExpiresAt.UnixMilli()}), nil
 }
 
+// IssueRegistryCredentials is an installation token that may read the packages
+// of one owner. GitHub's registry signs it in and then answers "denied" to a
+// pull (https://github.com/orgs/community/discussions/171423, seen in December
+// 2026), so the core tries it before it uses it.
+func (s *source) IssueRegistryCredentials(ctx context.Context, req *connect.Request[sourcev1.IssueRegistryCredentialsRequest]) (*connect.Response[sourcev1.IssueRegistryCredentialsResponse], error) {
+	st := s.st()
+	// The token goes to the registry of the forge it is from, and to no other.
+	if req.Msg.Host != "ghcr.io" || st.cfg.WebURL != "https://github.com" {
+		return nil, connect.NewError(connect.CodeUnimplemented, fmt.Errorf("the GitHub App of %s has no login for %s", st.cfg.WebURL, req.Msg.Host))
+	}
+	insts, err := st.installations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	i := slices.IndexFunc(insts, func(in ghInstallation) bool { return strings.EqualFold(in.Account.Login, req.Msg.Owner) })
+	if i < 0 || insts[i].SuspendedAt != nil {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("the GitHub App is not installed for %s (or is suspended there), so it cannot read its images. Install it at %s", req.Msg.Owner, installURL(st.cfg)))
+	}
+	if insts[i].Permissions["packages"] == "" {
+		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
+			"the GitHub App may not read the packages of %s: it was made before Kild asked for that. Everything else goes on working. To allow it, open the App's settings on GitHub, set Repository permissions, Packages to \"Read-only\" and save, then accept the change where the App is installed",
+			insts[i].Account.Login))
+	}
+	t, err := st.mint(ctx, insts[i].ID, map[string]any{"permissions": map[string]string{"packages": "read"}})
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&sourcev1.IssueRegistryCredentialsResponse{Username: "x-access-token", Password: t.Token, ExpiresAtMs: t.ExpiresAt.UnixMilli()}), nil
+}
+
 type ghCheckRun struct {
 	Name       string `json:"name"`
 	Status     string `json:"status"`

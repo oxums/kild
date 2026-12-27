@@ -36,7 +36,8 @@ type ManifestOptions struct {
 var manifestPermissions = map[string]string{
 	"contents": "write", "metadata": "read", "pull_requests": "write", "statuses": "write", // contents write: coding tasks commit their branch (propose.go); clones still mint read-only tokens
 	"deployments": "write", "checks": "write", // write: approval check runs (approvals.go)
-	"actions": "read",
+	"actions":  "read",
+	"packages": "read", // images on ghcr.io, for the day GitHub's registry takes an App's token (rpc.go IssueRegistryCredentials)
 	// No email_addresses: it is an account permission, and GitHub refuses a manifest whose default_permissions
 	// holds one ("Default permission records resource is not included in the list"). SSO falls back to the
 	// public profile email (core/sso/github.go); an admin can add Email addresses in the App's settings.

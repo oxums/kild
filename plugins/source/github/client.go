@@ -155,7 +155,8 @@ type ghInstallation struct {
 	Account struct {
 		Login string `json:"login"`
 	} `json:"account"`
-	SuspendedAt *time.Time `json:"suspended_at"`
+	SuspendedAt *time.Time        `json:"suspended_at"`
+	Permissions map[string]string `json:"permissions"`
 }
 
 func (st *state) installations(ctx context.Context) ([]ghInstallation, error) {

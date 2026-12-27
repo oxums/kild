@@ -598,6 +598,20 @@ How long one Ingest call to the telemetry store may take.
 
 ## telemetry.query
 
+### `telemetry.query.max_graphs`
+
+**Graphs per query** · _advanced_
+
+Most graphs one query may draw (metric cpu ; metric memory draws two). They share the other limits of a query: sources, rows, series and time.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `6` |
+| Range | 1 – 64 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_MAX_GRAPHS` |
+
 ### `telemetry.query.max_length`
 
 **Query length** · _advanced_
@@ -644,7 +658,7 @@ Most lines one dashboard query returns; the rest are summed into "other".
 
 **Sources per query** · _advanced_
 
-Most sources one query may combine with arithmetic; each is a store query.
+Most sources one query may read, over all of its graphs; each is a store query, and so is each time | compare names.
 
 | | |
 |---|---|
@@ -683,6 +697,20 @@ Shortest time between points of a log or request query.
 | Range | 1000 – 3600000 |
 | Scopes | instance |
 | Environment | `KILD_TELEMETRY_QUERY_MIN_STEP` |
+
+### `telemetry.query.parallel`
+
+**Reads at the same time** · _advanced_
+
+How many store queries one query with several graphs runs at the same time; the rest wait their turn.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `3` |
+| Range | 1 – 32 |
+| Scopes | instance |
+| Environment | `KILD_TELEMETRY_QUERY_PARALLEL` |
 
 ### `telemetry.query.points`
 

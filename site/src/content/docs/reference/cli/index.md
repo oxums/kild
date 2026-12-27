@@ -393,6 +393,11 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild publish kild`](/reference/cli/kild-publish-kild/) | Show or set where Kild itself is served through a tunnel (admins) |
 | [`kild pull`](/reference/cli/kild-pull/) | Write the live environments to the project file |
 | [`kild redeploy`](/reference/cli/kild-redeploy/) | Deploy the service's current revision again and follow it |
+| [`kild registry`](/reference/cli/kild-registry/) | Logins for container registries (private images) |
+| [`kild registry add`](/reference/cli/kild-registry-add/) | Add a login, or replace the one there is (the token is asked for, or --stdin) |
+| [`kild registry check`](/reference/cli/kild-registry-check/) | Ask a registry whether it takes the login, or whether an image can be read |
+| [`kild registry ls`](/reference/cli/kild-registry-ls/) | The registry logins, with who uses them |
+| [`kild registry rm`](/reference/cli/kild-registry-rm/) | Remove a login |
 | [`kild reject`](/reference/cli/kild-reject/) | Reject a change request or a waiting deploy |
 | [`kild release`](/reference/cli/kild-release/) | Blue-green and canary releases: status, promote, pause, abort, switch |
 | [`kild release abort`](/reference/cli/kild-release-abort/) | Take the new version out: its share goes to 0, then it stops |

@@ -77,7 +77,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Issues](/reference/api/issues/) | 9 |
 | [Key-value stores](/reference/api/key-value-stores/) | 11 |
 | [Live](/reference/api/live/) | 3 |
-| [MCP](/reference/api/mcp/) | 1 |
+| [MCP](/reference/api/mcp/) | 2 |
 | [Memory](/reference/api/memory/) | 1 |
 | [Meta](/reference/api/meta/) | 1 |
 | [Monitors](/reference/api/monitors/) | 13 |
@@ -90,6 +90,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Projects](/reference/api/projects/) | 6 |
 | [Queues](/reference/api/queues/) | 14 |
 | [Registry cache](/reference/api/registry-cache/) | 5 |
+| [Registry logins](/reference/api/registry-logins/) | 10 |
 | [Releases](/reference/api/releases/) | 4 |
 | [Resources](/reference/api/resources/) | 2 |
 | [Right-sizing and capacity](/reference/api/right-sizing-and-capacity/) | 7 |
@@ -98,7 +99,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Saved queries](/reference/api/saved-queries/) | 13 |
 | [Secret rotation](/reference/api/secret-rotation/) | 8 |
 | [Security](/reference/api/security/) | 4 |
-| [Settings](/reference/api/settings/) | 4 |
+| [Settings](/reference/api/settings/) | 5 |
 | [Setup](/reference/api/setup/) | 2 |
 | [Share links](/reference/api/share-links/) | 4 |
 | [Shell](/reference/api/shell/) | 7 |
@@ -123,4 +124,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-871 operations in all.
+883 operations in all.

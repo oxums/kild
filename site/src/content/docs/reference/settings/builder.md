@@ -37,11 +37,115 @@ The same for code nobody on the team wrote: previews of pull requests from forks
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BUILDER_ISOLATION_UNTRUSTED` |
 
+### `builder.limits.cpu`
+
+**CPU of one build** · _visible to the dashboard_
+
+The most processor time one build may use, all its steps together. It counts for builds in microVMs (builder.isolation) too, instead of builder.microvm.cpu. It does not count for GitHub Actions, GitLab CI and Forgejo, which build on their own machines. A build with a limit keeps its own BuildKit cache, so the first one after setting it is slower. No project gets more than builder.limits.max_cpu.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0` |
+| Unit | vCPU |
+| Range | 0 – 256 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_BUILDER_LIMITS_CPU` |
+
+### `builder.limits.max_cpu`
+
+**Most CPU a project may give a build** · _visible to the dashboard_
+
+The upper bound of builder.limits.cpu on this server. No workspace, project or environment gets past it, and a build without a limit of its own gets this one.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `0` |
+| Unit | vCPU |
+| Range | 0 – 256 |
+| Scopes | instance |
+| Environment | `KILD_BUILDER_LIMITS_MAX_CPU` |
+
+### `builder.limits.max_memory`
+
+**Most memory a project may give a build** · _visible to the dashboard_
+
+The upper bound of builder.limits.memory on this server. No workspace, project or environment gets past it, and a build without a limit of its own gets this one.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | bytes |
+| Range | 0 – 1099511627776 |
+| Scopes | instance |
+| Environment | `KILD_BUILDER_LIMITS_MAX_MEMORY` |
+
+### `builder.limits.memory`
+
+**Memory of one build** · _visible to the dashboard_
+
+The most memory one build may use, all its steps together. A build that needs more is ended and says so, instead of making everything on this machine slow. It counts for builds in microVMs (builder.isolation) too, instead of builder.microvm.memory. It does not count for GitHub Actions, GitLab CI and Forgejo, which build on their own machines. No project gets more than builder.limits.max_memory.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | bytes |
+| Range | 0 – 1099511627776 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_BUILDER_LIMITS_MEMORY` |
+
+### `builder.limits.pids`
+
+**Processes of a build with limits** · _advanced_
+
+The most processes and threads a build may have at a time when it has a limit for CPU or memory. In a microVM builder.microvm.pids counts instead.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `16384` |
+| Range | 256 – 4000000 |
+| Scopes | instance |
+| Environment | `KILD_BUILDER_LIMITS_PIDS` |
+
+### `builder.limits.sample_interval`
+
+**Measuring a build with limits** · _advanced_
+
+How often Kild looks at the memory of a build with limits. The most it saw is the last line of the build's log.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_BUILDER_LIMITS_SAMPLE_INTERVAL` |
+
+### `builder.limits.stop_timeout`
+
+**Starting and ending a build with limits** · _advanced_
+
+How long Kild waits for a build to be put under its limits, and at its end for what is left of it to be gone. What is still there is ended before the next one.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_BUILDER_LIMITS_STOP_TIMEOUT` |
+
 ### `builder.microvm.cpu`
 
 **CPU of a build's microVM**
 
-How many vCPUs one build has.
+How many vCPUs one build in a microVM has, where builder.limits.cpu is not set. With that one set, it counts for builds in microVMs too and this one does not.
 
 | | |
 |---|---|
@@ -69,7 +173,7 @@ What a build's microVM starts from. Keep it on the version the builders use, and
 
 **Memory for builds in microVMs**
 
-The most of this machine's memory the microVMs of all builds may have together, counted at their full size. A build that does not fit waits for others to end, and one that asks for more than this for itself (builder.microvm.memory) fails and says so.
+The most of this machine's memory the microVMs of all builds may have together, counted at their full size. A build that does not fit waits for others to end, and one that asks for more than this for itself (builder.limits.memory, or builder.microvm.memory without it) fails and says so.
 
 | | |
 |---|---|
@@ -99,7 +203,7 @@ The most one build may send to Kild's registry: its image and its build cache. E
 
 **Memory of a build's microVM**
 
-What BuildKit and all steps of one build have together. A build that needs more fails and says so. No build gets more than builder.microvm.max_memory, which is the whole server's.
+What BuildKit and all steps of one build in a microVM have together, where builder.limits.memory is not set. With that one set, it counts for builds in microVMs too and this one does not. A build that needs more fails and says so. No build gets more than builder.microvm.max_memory, which is the whole server's.
 
 | | |
 |---|---|

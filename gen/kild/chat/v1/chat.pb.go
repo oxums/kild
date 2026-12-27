@@ -62,8 +62,15 @@ type Capabilities struct {
 	Scopes string `protobuf:"bytes,7,opt,name=scopes,proto3" json:"scopes,omitempty"`
 	// Where the interactions URL goes on the platform's side, for setup.
 	InteractionsSetting string `protobuf:"bytes,8,opt,name=interactions_setting,json=interactionsSetting,proto3" json:"interactions_setting,omitempty"`
-	unknownFields       protoimpl.UnknownFields
-	sizeCache           protoimpl.SizeCache
+	// What people type before a command's name, for help and errors: "/" on
+	// Discord, "/kild-" on Slack.
+	CommandPrefix string `protobuf:"bytes,9,opt,name=command_prefix,json=commandPrefix,proto3" json:"command_prefix,omitempty"`
+	// Platforms whose commands are set up by hand from a file (Slack): that file,
+	// with every command, its description and the interactions URL, to paste there.
+	// Only when the request carried the URL.
+	AppManifest   string `protobuf:"bytes,10,opt,name=app_manifest,json=appManifest,proto3" json:"app_manifest,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Capabilities) Reset() {
@@ -152,10 +159,25 @@ func (x *Capabilities) GetInteractionsSetting() string {
 	return ""
 }
 
+func (x *Capabilities) GetCommandPrefix() string {
+	if x != nil {
+		return x.CommandPrefix
+	}
+	return ""
+}
+
+func (x *Capabilities) GetAppManifest() string {
+	if x != nil {
+		return x.AppManifest
+	}
+	return ""
+}
+
 type GetCapabilitiesRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	InteractionsUrl string                 `protobuf:"bytes,1,opt,name=interactions_url,json=interactionsUrl,proto3" json:"interactions_url,omitempty"` // for app_manifest
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *GetCapabilitiesRequest) Reset() {
@@ -186,6 +208,13 @@ func (x *GetCapabilitiesRequest) ProtoReflect() protoreflect.Message {
 // Deprecated: Use GetCapabilitiesRequest.ProtoReflect.Descriptor instead.
 func (*GetCapabilitiesRequest) Descriptor() ([]byte, []int) {
 	return file_kild_chat_v1_chat_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *GetCapabilitiesRequest) GetInteractionsUrl() string {
+	if x != nil {
+		return x.InteractionsUrl
+	}
+	return ""
 }
 
 type GetCapabilitiesResponse struct {
@@ -353,7 +382,7 @@ type IngestRequest struct {
 	Body      []byte                 `protobuf:"bytes,3,opt,name=body,proto3" json:"body,omitempty"`
 	NowUnixMs int64                  `protobuf:"varint,4,opt,name=now_unix_ms,json=nowUnixMs,proto3" json:"now_unix_ms,omitempty"` // the core's clock, for the timestamp window
 	WindowMs  int64                  `protobuf:"varint,5,opt,name=window_ms,json=windowMs,proto3" json:"window_ms,omitempty"`      // how old a signed timestamp may be (chat.signature.window)
-	// First words of /kild commands whose answer only the caller sees (the
+	// Names of the commands whose answer only the caller sees (the
 	// platform must know when it acknowledges: Discord's deferred response
 	// is ephemeral or not from the start).
 	PrivateCommands []string `protobuf:"bytes,6,rep,name=private_commands,json=privateCommands,proto3" json:"private_commands,omitempty"`
@@ -442,6 +471,8 @@ type IngestResponse struct {
 	// the counter (never shown to the caller). status is then 401.
 	Refused string `protobuf:"bytes,4,opt,name=refused,proto3" json:"refused,omitempty"`
 	// The interaction for the core to run; absent for PINGs and handshakes.
+	// For a "suggest" the body already is a valid answer with no suggestions;
+	// the core sends that of Choices instead when it has some in time.
 	Interaction   *Interaction `protobuf:"bytes,5,opt,name=interaction,proto3" json:"interaction,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -515,21 +546,28 @@ func (x *IngestResponse) GetInteraction() *Interaction {
 type Interaction struct {
 	state              protoimpl.MessageState `protogen:"open.v1"`
 	Id                 string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`     // the platform's id, unique per interaction (deduplication)
-	Kind               string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"` // "command" or "button"
+	Kind               string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"` // "command", "button" or "suggest" (someone is filling in a command)
 	UserId             string                 `protobuf:"bytes,3,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
 	UserName           string                 `protobuf:"bytes,4,opt,name=user_name,json=userName,proto3" json:"user_name,omitempty"`
 	TeamId             string                 `protobuf:"bytes,5,opt,name=team_id,json=teamId,proto3" json:"team_id,omitempty"` // Discord guild, Slack workspace
 	TeamName           string                 `protobuf:"bytes,6,opt,name=team_name,json=teamName,proto3" json:"team_name,omitempty"`
 	ChannelId          string                 `protobuf:"bytes,7,opt,name=channel_id,json=channelId,proto3" json:"channel_id,omitempty"`
 	ChannelName        string                 `protobuf:"bytes,8,opt,name=channel_name,json=channelName,proto3" json:"channel_name,omitempty"`
-	Text               string                 `protobuf:"bytes,9,opt,name=text,proto3" json:"text,omitempty"`                                // command: what follows /kild
+	Text               string                 `protobuf:"bytes,9,opt,name=text,proto3" json:"text,omitempty"`                                // command, suggest: the command's name, then its arguments as typed when the platform has no fields
 	ActionId           string                 `protobuf:"bytes,10,opt,name=action_id,json=actionId,proto3" json:"action_id,omitempty"`       // button: its action id
 	MessageId          string                 `protobuf:"bytes,11,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`    // button: the message it sits on
 	ReplyToken         string                 `protobuf:"bytes,12,opt,name=reply_token,json=replyToken,proto3" json:"reply_token,omitempty"` // opaque; for Respond
 	ReplyExpiresUnixMs int64                  `protobuf:"varint,13,opt,name=reply_expires_unix_ms,json=replyExpiresUnixMs,proto3" json:"reply_expires_unix_ms,omitempty"`
 	Private            bool                   `protobuf:"varint,14,opt,name=private,proto3" json:"private,omitempty"` // the acknowledgement was private (only the caller sees the answer)
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// command, suggest: the filled-in options by name, on platforms whose
+	// commands have them: service, environment, lines, request, reason, question.
+	Fields map[string]string `protobuf:"bytes,15,rep,name=fields,proto3" json:"fields,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Focus  string            `protobuf:"bytes,16,opt,name=focus,proto3" json:"focus,omitempty"` // suggest: the name of the field being typed; fields has what is typed so far
+	// command: what this person typed before the command's name when it is not
+	// Capabilities.command_prefix ("/kild " for Slack's older shared command).
+	CommandPrefix string `protobuf:"bytes,17,opt,name=command_prefix,json=commandPrefix,proto3" json:"command_prefix,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Interaction) Reset() {
@@ -658,6 +696,27 @@ func (x *Interaction) GetPrivate() bool {
 		return x.Private
 	}
 	return false
+}
+
+func (x *Interaction) GetFields() map[string]string {
+	if x != nil {
+		return x.Fields
+	}
+	return nil
+}
+
+func (x *Interaction) GetFocus() string {
+	if x != nil {
+		return x.Focus
+	}
+	return ""
+}
+
+func (x *Interaction) GetCommandPrefix() string {
+	if x != nil {
+		return x.CommandPrefix
+	}
+	return ""
 }
 
 type Message struct {
@@ -1178,11 +1237,160 @@ func (*RespondResponse) Descriptor() ([]byte, []int) {
 	return file_kild_chat_v1_chat_proto_rawDescGZIP(), []int{16}
 }
 
+type ChoicesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Best first; the component keeps as many as the platform shows.
+	Choices       []*Choice `protobuf:"bytes,1,rep,name=choices,proto3" json:"choices,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChoicesRequest) Reset() {
+	*x = ChoicesRequest{}
+	mi := &file_kild_chat_v1_chat_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChoicesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChoicesRequest) ProtoMessage() {}
+
+func (x *ChoicesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_chat_v1_chat_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChoicesRequest.ProtoReflect.Descriptor instead.
+func (*ChoicesRequest) Descriptor() ([]byte, []int) {
+	return file_kild_chat_v1_chat_proto_rawDescGZIP(), []int{17}
+}
+
+func (x *ChoicesRequest) GetChoices() []*Choice {
+	if x != nil {
+		return x.Choices
+	}
+	return nil
+}
+
+type Choice struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`   // what people see
+	Value         string                 `protobuf:"bytes,2,opt,name=value,proto3" json:"value,omitempty"` // what the command gets
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Choice) Reset() {
+	*x = Choice{}
+	mi := &file_kild_chat_v1_chat_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Choice) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Choice) ProtoMessage() {}
+
+func (x *Choice) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_chat_v1_chat_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Choice.ProtoReflect.Descriptor instead.
+func (*Choice) Descriptor() ([]byte, []int) {
+	return file_kild_chat_v1_chat_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *Choice) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *Choice) GetValue() string {
+	if x != nil {
+		return x.Value
+	}
+	return ""
+}
+
+type ChoicesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ContentType   string                 `protobuf:"bytes,1,opt,name=content_type,json=contentType,proto3" json:"content_type,omitempty"`
+	Body          []byte                 `protobuf:"bytes,2,opt,name=body,proto3" json:"body,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ChoicesResponse) Reset() {
+	*x = ChoicesResponse{}
+	mi := &file_kild_chat_v1_chat_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ChoicesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ChoicesResponse) ProtoMessage() {}
+
+func (x *ChoicesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_chat_v1_chat_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ChoicesResponse.ProtoReflect.Descriptor instead.
+func (*ChoicesResponse) Descriptor() ([]byte, []int) {
+	return file_kild_chat_v1_chat_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ChoicesResponse) GetContentType() string {
+	if x != nil {
+		return x.ContentType
+	}
+	return ""
+}
+
+func (x *ChoicesResponse) GetBody() []byte {
+	if x != nil {
+		return x.Body
+	}
+	return nil
+}
+
 var File_kild_chat_v1_chat_proto protoreflect.FileDescriptor
 
 const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\n" +
-	"\x17kild/chat/v1/chat.proto\x12\fkild.chat.v1\"\x96\x02\n" +
+	"\x17kild/chat/v1/chat.proto\x12\fkild.chat.v1\"\xe0\x02\n" +
 	"\fCapabilities\x12\x1a\n" +
 	"\bplatform\x18\x01 \x01(\tR\bplatform\x12\x19\n" +
 	"\bmax_text\x18\x02 \x01(\rR\amaxText\x12\x1d\n" +
@@ -1194,8 +1402,12 @@ const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\freply_ttl_ms\x18\x06 \x01(\x03R\n" +
 	"replyTtlMs\x12\x16\n" +
 	"\x06scopes\x18\a \x01(\tR\x06scopes\x121\n" +
-	"\x14interactions_setting\x18\b \x01(\tR\x13interactionsSetting\"\x18\n" +
-	"\x16GetCapabilitiesRequest\"Y\n" +
+	"\x14interactions_setting\x18\b \x01(\tR\x13interactionsSetting\x12%\n" +
+	"\x0ecommand_prefix\x18\t \x01(\tR\rcommandPrefix\x12!\n" +
+	"\fapp_manifest\x18\n" +
+	" \x01(\tR\vappManifest\"C\n" +
+	"\x16GetCapabilitiesRequest\x12)\n" +
+	"\x10interactions_url\x18\x01 \x01(\tR\x0finteractionsUrl\"Y\n" +
 	"\x17GetCapabilitiesResponse\x12>\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1a.kild.chat.v1.CapabilitiesR\fcapabilities\"<\n" +
 	"\x0fValidateRequest\x12)\n" +
@@ -1220,7 +1432,7 @@ const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\fcontent_type\x18\x02 \x01(\tR\vcontentType\x12\x12\n" +
 	"\x04body\x18\x03 \x01(\fR\x04body\x12\x18\n" +
 	"\arefused\x18\x04 \x01(\tR\arefused\x12;\n" +
-	"\vinteraction\x18\x05 \x01(\v2\x19.kild.chat.v1.InteractionR\vinteraction\"\x9d\x03\n" +
+	"\vinteraction\x18\x05 \x01(\v2\x19.kild.chat.v1.InteractionR\vinteraction\"\xd4\x04\n" +
 	"\vInteraction\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x17\n" +
@@ -1239,7 +1451,13 @@ const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\vreply_token\x18\f \x01(\tR\n" +
 	"replyToken\x121\n" +
 	"\x15reply_expires_unix_ms\x18\r \x01(\x03R\x12replyExpiresUnixMs\x12\x18\n" +
-	"\aprivate\x18\x0e \x01(\bR\aprivate\"\x8b\x02\n" +
+	"\aprivate\x18\x0e \x01(\bR\aprivate\x12=\n" +
+	"\x06fields\x18\x0f \x03(\v2%.kild.chat.v1.Interaction.FieldsEntryR\x06fields\x12\x14\n" +
+	"\x05focus\x18\x10 \x01(\tR\x05focus\x12%\n" +
+	"\x0ecommand_prefix\x18\x11 \x01(\tR\rcommandPrefix\x1a9\n" +
+	"\vFieldsEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8b\x02\n" +
 	"\aMessage\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
@@ -1278,14 +1496,23 @@ const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\amessage\x18\x02 \x01(\v2\x15.kild.chat.v1.MessageR\amessage\x12\x18\n" +
 	"\aprivate\x18\x03 \x01(\bR\aprivate\x12\x18\n" +
 	"\areplace\x18\x04 \x01(\bR\areplace\"\x11\n" +
-	"\x0fRespondResponse2\xc9\x03\n" +
+	"\x0fRespondResponse\"@\n" +
+	"\x0eChoicesRequest\x12.\n" +
+	"\achoices\x18\x01 \x03(\v2\x14.kild.chat.v1.ChoiceR\achoices\"2\n" +
+	"\x06Choice\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"H\n" +
+	"\x0fChoicesResponse\x12!\n" +
+	"\fcontent_type\x18\x01 \x01(\tR\vcontentType\x12\x12\n" +
+	"\x04body\x18\x02 \x01(\fR\x04body2\x91\x04\n" +
 	"\vChatService\x12^\n" +
 	"\x0fGetCapabilities\x12$.kild.chat.v1.GetCapabilitiesRequest\x1a%.kild.chat.v1.GetCapabilitiesResponse\x12I\n" +
 	"\bValidate\x12\x1d.kild.chat.v1.ValidateRequest\x1a\x1e.kild.chat.v1.ValidateResponse\x12C\n" +
 	"\x06Ingest\x12\x1b.kild.chat.v1.IngestRequest\x1a\x1c.kild.chat.v1.IngestResponse\x12=\n" +
 	"\x04Send\x12\x19.kild.chat.v1.SendRequest\x1a\x1a.kild.chat.v1.SendResponse\x12C\n" +
 	"\x06Update\x12\x1b.kild.chat.v1.UpdateRequest\x1a\x1c.kild.chat.v1.UpdateResponse\x12F\n" +
-	"\aRespond\x12\x1c.kild.chat.v1.RespondRequest\x1a\x1d.kild.chat.v1.RespondResponseB3Z1github.com/lu2000luk/kild/gen/kild/chat/v1;chatv1b\x06proto3"
+	"\aRespond\x12\x1c.kild.chat.v1.RespondRequest\x1a\x1d.kild.chat.v1.RespondResponse\x12F\n" +
+	"\aChoices\x12\x1c.kild.chat.v1.ChoicesRequest\x1a\x1d.kild.chat.v1.ChoicesResponseB3Z1github.com/lu2000luk/kild/gen/kild/chat/v1;chatv1b\x06proto3"
 
 var (
 	file_kild_chat_v1_chat_proto_rawDescOnce sync.Once
@@ -1299,7 +1526,7 @@ func file_kild_chat_v1_chat_proto_rawDescGZIP() []byte {
 	return file_kild_chat_v1_chat_proto_rawDescData
 }
 
-var file_kild_chat_v1_chat_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_kild_chat_v1_chat_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
 var file_kild_chat_v1_chat_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.chat.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.chat.v1.GetCapabilitiesRequest
@@ -1318,34 +1545,42 @@ var file_kild_chat_v1_chat_proto_goTypes = []any{
 	(*UpdateResponse)(nil),          // 14: kild.chat.v1.UpdateResponse
 	(*RespondRequest)(nil),          // 15: kild.chat.v1.RespondRequest
 	(*RespondResponse)(nil),         // 16: kild.chat.v1.RespondResponse
-	nil,                             // 17: kild.chat.v1.IngestRequest.HeadersEntry
+	(*ChoicesRequest)(nil),          // 17: kild.chat.v1.ChoicesRequest
+	(*Choice)(nil),                  // 18: kild.chat.v1.Choice
+	(*ChoicesResponse)(nil),         // 19: kild.chat.v1.ChoicesResponse
+	nil,                             // 20: kild.chat.v1.IngestRequest.HeadersEntry
+	nil,                             // 21: kild.chat.v1.Interaction.FieldsEntry
 }
 var file_kild_chat_v1_chat_proto_depIdxs = []int32{
 	0,  // 0: kild.chat.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.chat.v1.Capabilities
-	17, // 1: kild.chat.v1.IngestRequest.headers:type_name -> kild.chat.v1.IngestRequest.HeadersEntry
+	20, // 1: kild.chat.v1.IngestRequest.headers:type_name -> kild.chat.v1.IngestRequest.HeadersEntry
 	7,  // 2: kild.chat.v1.IngestResponse.interaction:type_name -> kild.chat.v1.Interaction
-	9,  // 3: kild.chat.v1.Message.fields:type_name -> kild.chat.v1.Field
-	10, // 4: kild.chat.v1.Message.buttons:type_name -> kild.chat.v1.Button
-	8,  // 5: kild.chat.v1.SendRequest.message:type_name -> kild.chat.v1.Message
-	8,  // 6: kild.chat.v1.UpdateRequest.message:type_name -> kild.chat.v1.Message
-	8,  // 7: kild.chat.v1.RespondRequest.message:type_name -> kild.chat.v1.Message
-	1,  // 8: kild.chat.v1.ChatService.GetCapabilities:input_type -> kild.chat.v1.GetCapabilitiesRequest
-	3,  // 9: kild.chat.v1.ChatService.Validate:input_type -> kild.chat.v1.ValidateRequest
-	5,  // 10: kild.chat.v1.ChatService.Ingest:input_type -> kild.chat.v1.IngestRequest
-	11, // 11: kild.chat.v1.ChatService.Send:input_type -> kild.chat.v1.SendRequest
-	13, // 12: kild.chat.v1.ChatService.Update:input_type -> kild.chat.v1.UpdateRequest
-	15, // 13: kild.chat.v1.ChatService.Respond:input_type -> kild.chat.v1.RespondRequest
-	2,  // 14: kild.chat.v1.ChatService.GetCapabilities:output_type -> kild.chat.v1.GetCapabilitiesResponse
-	4,  // 15: kild.chat.v1.ChatService.Validate:output_type -> kild.chat.v1.ValidateResponse
-	6,  // 16: kild.chat.v1.ChatService.Ingest:output_type -> kild.chat.v1.IngestResponse
-	12, // 17: kild.chat.v1.ChatService.Send:output_type -> kild.chat.v1.SendResponse
-	14, // 18: kild.chat.v1.ChatService.Update:output_type -> kild.chat.v1.UpdateResponse
-	16, // 19: kild.chat.v1.ChatService.Respond:output_type -> kild.chat.v1.RespondResponse
-	14, // [14:20] is the sub-list for method output_type
-	8,  // [8:14] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	21, // 3: kild.chat.v1.Interaction.fields:type_name -> kild.chat.v1.Interaction.FieldsEntry
+	9,  // 4: kild.chat.v1.Message.fields:type_name -> kild.chat.v1.Field
+	10, // 5: kild.chat.v1.Message.buttons:type_name -> kild.chat.v1.Button
+	8,  // 6: kild.chat.v1.SendRequest.message:type_name -> kild.chat.v1.Message
+	8,  // 7: kild.chat.v1.UpdateRequest.message:type_name -> kild.chat.v1.Message
+	8,  // 8: kild.chat.v1.RespondRequest.message:type_name -> kild.chat.v1.Message
+	18, // 9: kild.chat.v1.ChoicesRequest.choices:type_name -> kild.chat.v1.Choice
+	1,  // 10: kild.chat.v1.ChatService.GetCapabilities:input_type -> kild.chat.v1.GetCapabilitiesRequest
+	3,  // 11: kild.chat.v1.ChatService.Validate:input_type -> kild.chat.v1.ValidateRequest
+	5,  // 12: kild.chat.v1.ChatService.Ingest:input_type -> kild.chat.v1.IngestRequest
+	11, // 13: kild.chat.v1.ChatService.Send:input_type -> kild.chat.v1.SendRequest
+	13, // 14: kild.chat.v1.ChatService.Update:input_type -> kild.chat.v1.UpdateRequest
+	15, // 15: kild.chat.v1.ChatService.Respond:input_type -> kild.chat.v1.RespondRequest
+	17, // 16: kild.chat.v1.ChatService.Choices:input_type -> kild.chat.v1.ChoicesRequest
+	2,  // 17: kild.chat.v1.ChatService.GetCapabilities:output_type -> kild.chat.v1.GetCapabilitiesResponse
+	4,  // 18: kild.chat.v1.ChatService.Validate:output_type -> kild.chat.v1.ValidateResponse
+	6,  // 19: kild.chat.v1.ChatService.Ingest:output_type -> kild.chat.v1.IngestResponse
+	12, // 20: kild.chat.v1.ChatService.Send:output_type -> kild.chat.v1.SendResponse
+	14, // 21: kild.chat.v1.ChatService.Update:output_type -> kild.chat.v1.UpdateResponse
+	16, // 22: kild.chat.v1.ChatService.Respond:output_type -> kild.chat.v1.RespondResponse
+	19, // 23: kild.chat.v1.ChatService.Choices:output_type -> kild.chat.v1.ChoicesResponse
+	17, // [17:24] is the sub-list for method output_type
+	10, // [10:17] is the sub-list for method input_type
+	10, // [10:10] is the sub-list for extension type_name
+	10, // [10:10] is the sub-list for extension extendee
+	0,  // [0:10] is the sub-list for field type_name
 }
 
 func init() { file_kild_chat_v1_chat_proto_init() }
@@ -1359,7 +1594,7 @@ func file_kild_chat_v1_chat_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_chat_v1_chat_proto_rawDesc), len(file_kild_chat_v1_chat_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   22,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

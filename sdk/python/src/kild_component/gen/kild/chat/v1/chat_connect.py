@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import chat_pb
-from .chat_pb import GetCapabilitiesRequest, GetCapabilitiesResponse, IngestRequest, IngestResponse, RespondRequest, RespondResponse, SendRequest, SendResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse
+from .chat_pb import ChoicesRequest, ChoicesResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, IngestRequest, IngestResponse, RespondRequest, RespondResponse, SendRequest, SendResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Mapping
@@ -35,7 +35,7 @@ class ChatService(Protocol):
         """
         Asks the platform now whether the bot's credentials work. A failure is
         ok false with the reason and the fix, not an error. Discord also
-        registers the /kild command here (a bulk overwrite, idempotent).
+        registers its commands here (a bulk overwrite, idempotent).
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
@@ -64,6 +64,14 @@ class ChatService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    async def choices(self, request: ChoicesRequest, ctx: RequestContext[ChoicesRequest, ChoicesResponse], /) -> ChoicesResponse:
+        """
+        Writes the platform's answer to a "suggest" interaction: the values
+        offered while someone fills in a command. CodeUnimplemented on platforms
+        without suggestions (they never return that kind).
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -77,7 +85,7 @@ class ChatServiceSync(Protocol):
         """
         Asks the platform now whether the bot's credentials work. A failure is
         ok false with the reason and the fix, not an error. Discord also
-        registers the /kild command here (a bulk overwrite, idempotent).
+        registers its commands here (a bulk overwrite, idempotent).
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
@@ -103,6 +111,14 @@ class ChatServiceSync(Protocol):
     def respond(self, request: RespondRequest, ctx: RequestContext[RespondRequest, RespondResponse], /) -> RespondResponse:
         """
         Answers an interaction through its reply token.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def choices(self, request: ChoicesRequest, ctx: RequestContext[ChoicesRequest, ChoicesResponse], /) -> ChoicesResponse:
+        """
+        Writes the platform's answer to a "suggest" interaction: the values
+        offered while someone fills in a command. CodeUnimplemented on platforms
+        without suggestions (they never return that kind).
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

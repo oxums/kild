@@ -630,6 +630,57 @@ export declare type IssueCloneCredentialsResponse = Message<"kild.source.v1.Issu
 export declare const IssueCloneCredentialsResponseSchema: GenMessage<IssueCloneCredentialsResponse>;
 
 /**
+ * @generated from message kild.source.v1.IssueRegistryCredentialsRequest
+ */
+export declare type IssueRegistryCredentialsRequest = Message<"kild.source.v1.IssueRegistryCredentialsRequest"> & {
+  /**
+   * "ghcr.io"
+   *
+   * @generated from field: string host = 1;
+   */
+  host: string;
+
+  /**
+   * the first part of the image's path
+   *
+   * @generated from field: string owner = 2;
+   */
+  owner: string;
+};
+
+/**
+ * Describes the message kild.source.v1.IssueRegistryCredentialsRequest.
+ * Use `create(IssueRegistryCredentialsRequestSchema)` to create a new message.
+ */
+export declare const IssueRegistryCredentialsRequestSchema: GenMessage<IssueRegistryCredentialsRequest>;
+
+/**
+ * @generated from message kild.source.v1.IssueRegistryCredentialsResponse
+ */
+export declare type IssueRegistryCredentialsResponse = Message<"kild.source.v1.IssueRegistryCredentialsResponse"> & {
+  /**
+   * @generated from field: string username = 1;
+   */
+  username: string;
+
+  /**
+   * @generated from field: string password = 2;
+   */
+  password: string;
+
+  /**
+   * @generated from field: int64 expires_at_ms = 3;
+   */
+  expiresAtMs: bigint;
+};
+
+/**
+ * Describes the message kild.source.v1.IssueRegistryCredentialsResponse.
+ * Use `create(IssueRegistryCredentialsResponseSchema)` to create a new message.
+ */
+export declare const IssueRegistryCredentialsResponseSchema: GenMessage<IssueRegistryCredentialsResponse>;
+
+/**
  * @generated from message kild.source.v1.Check
  */
 export declare type Check = Message<"kild.source.v1.Check"> & {
@@ -1242,6 +1293,21 @@ export declare const SourceService: GenService<{
     methodKind: "unary";
     input: typeof ProposeChangeRequestSchema;
     output: typeof ProposeChangeResponseSchema;
+  },
+  /**
+   * A short-lived login for the forge's container registry, for the packages
+   * of one owner (core/reglogin). Whether the registry takes it is for the
+   * caller to find out: GitHub's does not yet take an App's token. Providers
+   * without one answer UNIMPLEMENTED, an App that is not installed for the
+   * owner NOT_FOUND, and one that lacks the permission FAILED_PRECONDITION
+   * with the fix.
+   *
+   * @generated from rpc kild.source.v1.SourceService.IssueRegistryCredentials
+   */
+  issueRegistryCredentials: {
+    methodKind: "unary";
+    input: typeof IssueRegistryCredentialsRequestSchema;
+    output: typeof IssueRegistryCredentialsResponseSchema;
   },
 }>;
 

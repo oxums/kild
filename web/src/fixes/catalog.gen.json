@@ -522,6 +522,56 @@
     "match": "exit (code|status):? 127\\b|: command not found|\\bsh: (\\d+: )?[^\\n]*: not found"
   },
   {
+    "code": "build_out_of_memory",
+    "title": "The build needed more memory than it may have",
+    "why": "All steps of a build have one limit together. When they reach it, the kernel ends the process that uses the most, instead of making everything else on this machine slow.",
+    "steps": [
+      {
+        "text": "Raise the limit for the project: the message has the command, and Settings › Builds has the slider"
+      },
+      {
+        "text": "Or make the build use less: fewer parallel jobs (make -j2, GOMAXPROCS=2, cargo build -j 2) or a smaller heap (NODE_OPTIONS=--max-old-space-size=1024)"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-limits.mdx#the-build-ran-out-of-memory",
+    "match": "The build(?:'s microVM)? ran out of memory"
+  },
+  {
+    "code": "build_machine_out_of_memory",
+    "title": "The server ran out of memory during a build",
+    "why": "The build was within its limit, or had none, but all programs on this machine together needed more than there is. The kernel ended one of the build's.",
+    "steps": [
+      {
+        "text": "See what uses the memory",
+        "command": "free -h \u0026\u0026 ps -eo pid,comm,rss --sort=-rss | head -n 15"
+      },
+      {
+        "text": "Let fewer builds run at the same time: Parallel builds of the builder in Settings › Components"
+      },
+      {
+        "text": "Give builds a limit below what is free, so that a build ends before the machine is full: Settings › Builds"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-limits.mdx#this-machine-ran-out-of-memory",
+    "match": "This machine ran out of memory, and the kernel ended one of the build's processes"
+  },
+  {
+    "code": "build_limit_not_held",
+    "title": "This server cannot hold a build to its limit",
+    "why": "A limit needs a cgroup of the build's own, which the kild agent makes, and a BuildKit that Kild starts itself. Without them Kild does not build at all, because a limit that does nothing is worse than none.",
+    "steps": [
+      {
+        "text": "Fix what the message names. Is the agent running and as new as the server?",
+        "command": "kild doctor"
+      },
+      {
+        "text": "Or build without a limit: the message ends with the command"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-limits.mdx#nothing-here-can-hold-it-to-that",
+    "match": "nothing here can hold it to that, so nothing was built|not put (?:this build )?under its limits within|the agent only limits builds of a server"
+  },
+  {
     "code": "oom_killed",
     "title": "The workload ran out of memory",
     "why": "It used more memory than its limit and the kernel killed it (exit code 137). A leak, a cache with no bound, or a limit too small for the work.",
@@ -685,7 +735,8 @@
     "why": "Docker Hub limits pulls without a login (per address, over 6 hours); other registries limit too.",
     "steps": [
       {
-        "text": "Add a login for the registry in the container backend's Registry logins (a free Docker Hub account raises the limit)"
+        "text": "Add a login for the registry in Settings › Registries (a free Docker Hub account raises the limit)",
+        "command": "kild registry add docker.io"
       },
       {
         "text": "Or pull through Kild's pull-through cache (Settings › Cache), or wait and deploy again"
@@ -726,10 +777,16 @@
         "text": "Check the image name and tag for typos"
       },
       {
-        "text": "Add a login (a read-only token is enough) in the container backend's Registry logins, then deploy again"
+        "text": "Add a login in Settings › Registries (a read-only token is enough), then deploy again",
+        "command": "kild registry add \u003chost\u003e"
+      },
+      {
+        "text": "There is a login already? See what the registry says about it",
+        "command": "kild registry check \u003chost\u003e"
       }
     ],
-    "match": "pull access denied|requested access to the resource is denied|insufficient_scope|(pull|fetch|resolv|registry|manifest|token)[^\\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)"
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/private-registries.mdx",
+    "match": "pull access denied|no basic auth credentials|the registry refused access to|requested access to the resource is denied|insufficient_scope|(from registry|/v2/)[^\\n]*: denied|(pull|fetch|resolv|registry|manifest|token)[^\\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)"
   },
   {
     "code": "image_not_found",

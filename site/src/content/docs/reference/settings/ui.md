@@ -155,6 +155,21 @@ How thick a donut panel's ring is, as a share of its radius.
 | Scopes | instance, user |
 | Environment | `KILD_UI_DASHBOARDS_DONUT_THICKNESS` |
 
+### `ui.dashboards.graph_min_height`
+
+**Smallest graph in a panel** · _advanced, visible to the dashboard_
+
+A panel's height is shared by the graphs of its query. When each would get less than this, the panel scrolls instead.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `96` |
+| Unit | px |
+| Range | 48 – 400 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_DASHBOARDS_GRAPH_MIN_HEIGHT` |
+
 ### `ui.dashboards.list_limit`
 
 **Rows in list panels** · _visible to the dashboard_
@@ -4797,7 +4812,7 @@ Random characters after the service name in a generated domain.
 
 **TCP/UDP address host** · _visible to the dashboard_
 
-The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic: tcp.&lt;domain base> (udp.&lt;domain base>); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20).
+The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic: tcp.&lt;domain base> (udp.&lt;domain base>); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20). A name behind Cloudflare's proxy (the orange cloud) or a tunnel does not work: those carry websites only.
 
 | | |
 |---|---|
@@ -6829,6 +6844,19 @@ After an image pull succeeds, its card under the deploy logs stays this long bef
 
 ## ui.query
 
+### `ui.query.add_graphs`
+
+**Graphs to add** · _advanced, visible to the dashboard_
+
+What the plus under the explorer's graphs offers, as Title: query, separated by semicolons. A graph about one service adds the others for the same service.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"CPU: metric cpu | sum by service; Memory: metric memory | sum by service; Network in: metric net_rx_bps | sum by service; Network out: metric net_tx_bps | sum by service; Requests: http rollup count | rate; p95 latency: http rollup histogram(total_duration) | p95; Errors: logs{level\u003e=error} rollup count"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_ADD_GRAPHS` |
+
 ### `ui.query.ai_note_duration`
 
 **AI change note** · _advanced, visible to the dashboard_
@@ -6904,14 +6932,42 @@ Pause in typing before the query is checked and errors are underlined.
 
 **Suggested queries** · _advanced, visible to the dashboard_
 
-The chips under the query bar, as Title: query, separated by semicolons. Saved queries are added after them.
+The chips under the query bar, as Title: query, separated by semicolons. A query may hold several graphs (metric cpu ; metric memory). Saved queries are added after them.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"p95 latency: http rollup histogram(total_duration) | p95; p95 by service: http rollup histogram(total_duration) by service | p95; p95 of 5xx: http{http_status\u003e=500} rollup histogram(total_duration) | p95; 5xx share: ((http{http_status\u003e=500} rollup count) / (http rollup count)) | to %; Errors by service: logs{level\u003e=error} rollup count by service"` |
+| Default | `"p95 latency: http rollup histogram(total_duration) | p95; CPU and memory: metric cpu | sum by service ; metric memory | sum by service; p95 by service: http rollup histogram(total_duration) by service | p95; p95 of 5xx: http{http_status\u003e=500} rollup histogram(total_duration) | p95; 5xx share: ((http{http_status\u003e=500} rollup count) / (http rollup count)) | to %; Errors by service: logs{level\u003e=error} rollup count by service"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_CHIPS` |
+
+### `ui.query.compare_opacity`
+
+**Strength of compared lines** · _advanced, visible to the dashboard_
+
+How strong the dashed lines from earlier are drawn, next to today's.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `65` |
+| Unit | % |
+| Range | 10 – 100 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_COMPARE_OPACITY` |
+
+### `ui.query.compare_with`
+
+**Compare with** · _advanced, visible to the dashboard_
+
+The earlier times the Compare with menu offers, comma-separated (1h, 1d, 7d). The query bar takes any other.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"1h, 1d, 7d"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_COMPARE_WITH` |
 
 ### `ui.query.default`
 
@@ -6963,6 +7019,21 @@ Show the rest of the first suggestion in grey after the caret; Tab takes it.
 | Default | `true` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_GHOST_TEXT` |
+
+### `ui.query.graph_height`
+
+**Height of each graph** · _visible to the dashboard_
+
+How tall one graph is when a query has several under each other. A query with one graph takes the explorer chart height.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `170` |
+| Unit | px |
+| Range | 80 – 800 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_GRAPH_HEIGHT` |
 
 ### `ui.query.history_max`
 
@@ -7101,6 +7172,36 @@ After field= the query bar suggests the values seen most in the last hour (paths
 | Range | 0 – 200 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_VALUE_SUGGESTIONS` |
+
+### `ui.query.zoom_min_drag`
+
+**Zoom from a drag of** · _advanced, visible to the dashboard_
+
+How far you drag over a graph before it zooms. A shorter drag is a click with a shaky hand.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Unit | px |
+| Range | 1 – 100 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_ZOOM_MIN_DRAG` |
+
+### `ui.query.zoom_min_range`
+
+**Shortest zoom** · _advanced, visible to the dashboard_
+
+A drag over less time than this does not zoom: the graph would hold a point or none.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 1 – 3600000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_QUERY_ZOOM_MIN_RANGE` |
 
 ## ui.queues
 
@@ -8530,17 +8631,31 @@ Delay between rows as the token list and trust rules appear. 0 shows them at onc
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_LIST_STAGGER` |
 
+### `ui.tokens.mcp_access`
+
+**What an agent may do** · _visible to the dashboard_
+
+The choice Connect an AI agent starts with. read: only look. stage: prepare changes in your draft, which you apply. all: everything you may do.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"stage"` |
+| Options | `read`, `stage`, `all` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TOKENS_MCP_ACCESS` |
+
 ### `ui.tokens.mcp_client`
 
 **Agent shown first** · _visible to the dashboard_
 
-The MCP client whose configuration Connect an agent shows until you pick another.
+The agent that is open on Connect an AI agent until you pick another one in this browser.
 
 | | |
 |---|---|
 | Type | `enum` |
 | Default | `"claude-code"` |
-| Options | `claude-code`, `claude-desktop`, `cursor`, `vscode`, `codex` |
+| Options | `claude-code`, `codex`, `cursor`, `vscode`, `gemini`, `claude-desktop`, `opencode`, `windsurf`, `zed`, `cline`, `junie`, `warp`, `goose`, `other` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_MCP_CLIENT` |
 
@@ -8548,12 +8663,12 @@ The MCP client whose configuration Connect an agent shows until you pick another
 
 **Token variable** · _advanced, visible to the dashboard_
 
-The environment variable Connect an agent's snippets read the token from.
+The environment variable Connect an AI agent keeps the token in, so that commands and files only name it. Not KILD_TOKEN: the kild CLI reads that one and would act with the agent's token.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"KILD_TOKEN"` |
+| Default | `"KILD_MCP_TOKEN"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_MCP_ENV_VAR` |
 
@@ -8561,7 +8676,7 @@ The environment variable Connect an agent's snippets read the token from.
 
 **MCP server name** · _advanced, visible to the dashboard_
 
-The name Connect an agent gives Kild in the agent's configuration (use one per instance if you connect several).
+The name Connect an AI agent gives Kild in the agent's configuration (use one per instance if you connect several).
 
 | | |
 |---|---|
@@ -8569,6 +8684,20 @@ The name Connect an agent gives Kild in the agent's configuration (use one per i
 | Default | `"kild"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_TOKENS_MCP_NAME` |
+
+### `ui.tokens.mcp_secret`
+
+**How agents get the token** · _visible to the dashboard_
+
+What Connect an AI agent offers first. ask: the command asks for the token, so it is never in the shell's history. env: commands and files name an environment variable. inline: the token is in what you copy. An agent that can't do the chosen one gets the next that works.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"ask"` |
+| Options | `ask`, `env`, `inline` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TOKENS_MCP_SECRET` |
 
 ### `ui.tokens.show_federated`
 

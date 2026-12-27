@@ -106,7 +106,7 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
@@ -156,7 +156,7 @@ Validates (the query must parse, the URL must be http or https) and starts evalu
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
@@ -243,7 +243,7 @@ Operation id `get-monitor` · token or session
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
@@ -310,7 +310,7 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
@@ -360,7 +360,7 @@ Replaces its settings. Changing the kind, query or URL resets the alert state; o
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |
@@ -650,7 +650,7 @@ Evaluates an unsaved monitor once and says what it saw and whether it would fire
 | `intervalSeconds` | `integer (int64)` |  | How often to evaluate. 0: monitors.default_interval. |
 | `keepFiringForSeconds` | `integer (int64)` |  | Once firing, keep firing this long after the condition clears (stops flapping). |
 | `keyword` | `string` |  | uptime: text the response body must contain. |
-| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
+| `kind` | `"metric" \| "logs" \| "absence" \| "uptime" \| "cron" \| "query"` | yes | query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron). |
 | `method` | `"GET" \| "HEAD" \| "POST"` |  | uptime: default GET. |
 | `name` | `string` | yes |  |
 | `notify` | `boolean` |  | Default true. Send notifications on firing and resolving (the activity feed always records them). |

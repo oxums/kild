@@ -94,6 +94,23 @@ export declare type Capabilities = Message$1<"kild.chat.v1.Capabilities"> & {
    * @generated from field: string interactions_setting = 8;
    */
   interactionsSetting: string;
+
+  /**
+   * What people type before a command's name, for help and errors: "/" on
+   * Discord, "/kild-" on Slack.
+   *
+   * @generated from field: string command_prefix = 9;
+   */
+  commandPrefix: string;
+
+  /**
+   * Platforms whose commands are set up by hand from a file (Slack): that file,
+   * with every command, its description and the interactions URL, to paste there.
+   * Only when the request carried the URL.
+   *
+   * @generated from field: string app_manifest = 10;
+   */
+  appManifest: string;
 };
 
 /**
@@ -106,6 +123,12 @@ export declare const CapabilitiesSchema: GenMessage<Capabilities>;
  * @generated from message kild.chat.v1.GetCapabilitiesRequest
  */
 export declare type GetCapabilitiesRequest = Message$1<"kild.chat.v1.GetCapabilitiesRequest"> & {
+  /**
+   * for app_manifest
+   *
+   * @generated from field: string interactions_url = 1;
+   */
+  interactionsUrl: string;
 };
 
 /**
@@ -220,7 +243,7 @@ export declare type IngestRequest = Message$1<"kild.chat.v1.IngestRequest"> & {
   windowMs: bigint;
 
   /**
-   * First words of /kild commands whose answer only the caller sees (the
+   * Names of the commands whose answer only the caller sees (the
    * platform must know when it acknowledges: Discord's deferred response
    * is ephemeral or not from the start).
    *
@@ -264,6 +287,8 @@ export declare type IngestResponse = Message$1<"kild.chat.v1.IngestResponse"> & 
 
   /**
    * The interaction for the core to run; absent for PINGs and handshakes.
+   * For a "suggest" the body already is a valid answer with no suggestions;
+   * the core sends that of Choices instead when it has some in time.
    *
    * @generated from field: kild.chat.v1.Interaction interaction = 5;
    */
@@ -288,7 +313,7 @@ export declare type Interaction = Message$1<"kild.chat.v1.Interaction"> & {
   id: string;
 
   /**
-   * "command" or "button"
+   * "command", "button" or "suggest" (someone is filling in a command)
    *
    * @generated from field: string kind = 2;
    */
@@ -327,7 +352,7 @@ export declare type Interaction = Message$1<"kild.chat.v1.Interaction"> & {
   channelName: string;
 
   /**
-   * command: what follows /kild
+   * command, suggest: the command's name, then its arguments as typed when the platform has no fields
    *
    * @generated from field: string text = 9;
    */
@@ -365,6 +390,29 @@ export declare type Interaction = Message$1<"kild.chat.v1.Interaction"> & {
    * @generated from field: bool private = 14;
    */
   private: boolean;
+
+  /**
+   * command, suggest: the filled-in options by name, on platforms whose
+   * commands have them: service, environment, lines, request, reason, question.
+   *
+   * @generated from field: map<string, string> fields = 15;
+   */
+  fields: { [key: string]: string };
+
+  /**
+   * suggest: the name of the field being typed; fields has what is typed so far
+   *
+   * @generated from field: string focus = 16;
+   */
+  focus: string;
+
+  /**
+   * command: what this person typed before the command's name when it is not
+   * Capabilities.command_prefix ("/kild " for Slack's older shared command).
+   *
+   * @generated from field: string command_prefix = 17;
+   */
+  commandPrefix: string;
 };
 
 /**
@@ -611,6 +659,70 @@ export declare type RespondResponse = Message$1<"kild.chat.v1.RespondResponse"> 
 export declare const RespondResponseSchema: GenMessage<RespondResponse>;
 
 /**
+ * @generated from message kild.chat.v1.ChoicesRequest
+ */
+export declare type ChoicesRequest = Message$1<"kild.chat.v1.ChoicesRequest"> & {
+  /**
+   * Best first; the component keeps as many as the platform shows.
+   *
+   * @generated from field: repeated kild.chat.v1.Choice choices = 1;
+   */
+  choices: Choice[];
+};
+
+/**
+ * Describes the message kild.chat.v1.ChoicesRequest.
+ * Use `create(ChoicesRequestSchema)` to create a new message.
+ */
+export declare const ChoicesRequestSchema: GenMessage<ChoicesRequest>;
+
+/**
+ * @generated from message kild.chat.v1.Choice
+ */
+export declare type Choice = Message$1<"kild.chat.v1.Choice"> & {
+  /**
+   * what people see
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+
+  /**
+   * what the command gets
+   *
+   * @generated from field: string value = 2;
+   */
+  value: string;
+};
+
+/**
+ * Describes the message kild.chat.v1.Choice.
+ * Use `create(ChoiceSchema)` to create a new message.
+ */
+export declare const ChoiceSchema: GenMessage<Choice>;
+
+/**
+ * @generated from message kild.chat.v1.ChoicesResponse
+ */
+export declare type ChoicesResponse = Message$1<"kild.chat.v1.ChoicesResponse"> & {
+  /**
+   * @generated from field: string content_type = 1;
+   */
+  contentType: string;
+
+  /**
+   * @generated from field: bytes body = 2;
+   */
+  body: Uint8Array;
+};
+
+/**
+ * Describes the message kild.chat.v1.ChoicesResponse.
+ * Use `create(ChoicesResponseSchema)` to create a new message.
+ */
+export declare const ChoicesResponseSchema: GenMessage<ChoicesResponse>;
+
+/**
  * @generated from service kild.chat.v1.ChatService
  */
 export declare const ChatService: GenService<{
@@ -625,7 +737,7 @@ export declare const ChatService: GenService<{
   /**
    * Asks the platform now whether the bot's credentials work. A failure is
    * ok false with the reason and the fix, not an error. Discord also
-   * registers the /kild command here (a bulk overwrite, idempotent).
+   * registers its commands here (a bulk overwrite, idempotent).
    *
    * @generated from rpc kild.chat.v1.ChatService.Validate
    */
@@ -674,6 +786,18 @@ export declare const ChatService: GenService<{
     methodKind: "unary";
     input: typeof RespondRequestSchema;
     output: typeof RespondResponseSchema;
+  },
+  /**
+   * Writes the platform's answer to a "suggest" interaction: the values
+   * offered while someone fills in a command. CodeUnimplemented on platforms
+   * without suggestions (they never return that kind).
+   *
+   * @generated from rpc kild.chat.v1.ChatService.Choices
+   */
+  choices: {
+    methodKind: "unary";
+    input: typeof ChoicesRequestSchema;
+    output: typeof ChoicesResponseSchema;
   },
 }>;
 

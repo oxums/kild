@@ -501,6 +501,14 @@ export type AddInBody = {
     seconds: number;
 };
 
+export type AddOutBody = {
+    /**
+     * With a Docker config as the token.
+     */
+    imported?: Imported;
+    login?: Login;
+};
+
 export type AddressChoice = {
     label: string;
     /**
@@ -2037,6 +2045,50 @@ export type BucketView = {
     usage?: BucketUsageView;
 };
 
+export type BuildLimit = {
+    /**
+     * What is asked for, when the build gets something else.
+     */
+    asked?: number;
+    /**
+     * What this machine has. Left out: not known.
+     */
+    machine?: number;
+    /**
+     * The most a build gets on this server: builder.limits.max_*, or for a microVM builder.microvm.max_memory when that is less. Left out: no bound.
+     */
+    most?: number;
+    /**
+     * Where it is set. Left out: for the whole server.
+     */
+    ref?: Ref;
+    /**
+     * The setting that counts: builder.limits.*, or builder.microvm.* for a microVM without a limit.
+     */
+    setting?: string;
+    /**
+     * vCPUs, or bytes. 0: no limit.
+     */
+    value: number;
+};
+
+export type BuildLimitsView = {
+    cpu: BuildLimit;
+    memory: BuildLimit;
+    /**
+     * Builds here run in microVMs (builder.isolation).
+     */
+    microvm: boolean;
+    /**
+     * What was asked for and is not given, as the build's log says it.
+     */
+    notes: Array<string>;
+    /**
+     * Why this server cannot hold a build to a limit, and the way out. A build with a limit fails then.
+     */
+    problem?: string;
+};
+
 export type BuildingPage = {
     /**
      * router.pages.accent: {{accent}} in pages.
@@ -3147,6 +3199,14 @@ export type ChatIdentity = {
 
 export type ChatInstance = {
     /**
+     * Slack: the app manifest with every command, its description and the interactions URL, to paste into the app (App Manifest).
+     */
+    appManifest?: string;
+    /**
+     * What people type before a command's name there: / on Discord, /kild- on Slack. Empty while it does not answer.
+     */
+    commandPrefix: string;
+    /**
      * chat/discord, chat/slack or chat/fake.
      */
     component: string;
@@ -3184,6 +3244,10 @@ export type ChatInstance = {
 export type ChatLinkView = {
     chatUserId: string;
     chatUserName: string;
+    /**
+     * What people type before a command's name there: / on Discord, /kild- on Slack.
+     */
+    commandPrefix: string;
     expiresAt: string;
     instance: string;
     platform: 'discord' | 'slack' | 'fake';
@@ -4137,6 +4201,26 @@ export type ConnectGateway = {
      * The SSH user: the workload connections are dialled from (any running one in the environment).
      */
     user: string;
+};
+
+export type ConnectGitHubInBody = {
+    /**
+     * A connected account to sign in again: it stays where it is.
+     */
+    id?: string;
+    /**
+     * An image it is for.
+     */
+    image?: string;
+    /**
+     * Only for images under this path.
+     */
+    path?: string;
+    /**
+     * Where to keep the login. Default: instance.
+     */
+    scope?: 'instance' | 'workspace' | 'project';
+    scopeId?: string;
 };
 
 export type ConnectInBody = {
@@ -6104,6 +6188,17 @@ export type DuplicateResult = {
     revision?: number;
 };
 
+export type EditRegistryLoginInBody = {
+    image?: string;
+    path?: string;
+    skipCheck?: boolean;
+    /**
+     * Left out: the token stays.
+     */
+    token?: string;
+    username?: string;
+};
+
 export type Effective = {
     /**
      * Project (or environment) entries followed by the service's own; under a project allow-list, only the service's entries inside it (or the project's when it has none).
@@ -7055,6 +7150,33 @@ export type FlagView = {
     source: string;
     stage: 'experimental' | 'beta' | 'stable';
     title: string;
+};
+
+export type Flow = {
+    /**
+     * Why it failed.
+     */
+    code?: 'access_denied' | 'expired_token' | 'device_flow_disabled' | 'registry_refused' | 'unreachable' | 'login_exists' | 'quota' | 'not_found' | 'failed';
+    expiresAt: string;
+    id: string;
+    /**
+     * Ask for this flow no more often than that; GitHub may make it longer.
+     */
+    intervalMs: number;
+    /**
+     * The connected account.
+     */
+    login?: Login;
+    /**
+     * What to do now.
+     */
+    message?: string;
+    state: 'waiting' | 'connected' | 'failed';
+    /**
+     * What to type on GitHub's page.
+     */
+    userCode: string;
+    verificationUrl: string;
 };
 
 export type FneditorStatus = {
@@ -8322,6 +8444,29 @@ export type GrantsInBody = {
     subjects: Array<Subject> | null;
 };
 
+export type Graph = {
+    /**
+     * Why this graph, or a line of it, could not be read. The other graphs are not affected.
+     */
+    errors?: Array<Diagnostic> | null;
+    /**
+     * What as called it.
+     */
+    name?: string;
+    /**
+     * Which queries of the text it draws, counted from 0 over every ; and &.
+     */
+    parts: Array<number>;
+    /**
+     * The text of this graph alone: it runs by itself.
+     */
+    query: string;
+    /**
+     * What to draw: the answer this graph's query gives by itself. Absent when nothing of it could be read.
+     */
+    result?: QlResult;
+};
+
 export type GroupMapping = {
     /**
      * Group name as the provider sends it (OIDC groups claim; GitHub "org" or "org/team-slug").
@@ -9531,12 +9676,24 @@ export type ImageChoice = {
     title: string;
 };
 
+export type ImageNeeded = {
+    environmentId: string;
+    name: string;
+    projectId: string;
+    resourceId: string;
+    state: string;
+};
+
 export type ImagePlatforms = {
     digest?: string;
     /**
      * False when nobody could look it up (a private image without a login, no network, a rate limit). That says nothing about the image.
      */
     known: boolean;
+    /**
+     * The registry that wants a login, when that is why: offer to add one for it (GET /v1/registry-logins?image=).
+     */
+    loginHost?: string;
     /**
      * Asked with architecture, and the image has no build for it: the sentence to show, with what to use instead.
      */
@@ -9613,7 +9770,7 @@ export type ImportInput = {
 
 export type ImportPreview = {
     plan: TemplatePlan;
-    result: Result;
+    result: ImportsResult;
 };
 
 export type ImportReport = {
@@ -9658,6 +9815,49 @@ export type ImportStageInput = {
     source: string;
 };
 
+export type Imported = {
+    added: Array<Login>;
+    /**
+     * Hosts that have a login here already, which stayed as it is.
+     */
+    kept: Array<string>;
+    /**
+     * Hosts whose login could not be taken, each with the reason.
+     */
+    skipped: Array<string>;
+};
+
+export type ImportsResult = {
+    /**
+     * Service settings Compose has no field for (health check path, pre-deploy command, cron schedule), by service key; merged into the plan.
+     */
+    config?: {
+        [key: string]: {
+            [key: string]: unknown;
+        };
+    };
+    envFiles?: {
+        [key: string]: string;
+    };
+    from: 'railway' | 'heroku' | 'caprover';
+    /**
+     * What was mapped with a caveat.
+     */
+    notes: Array<string> | null;
+    /**
+     * The project's name on the other platform, when it has one.
+     */
+    project?: string;
+    /**
+     * The Kild template (Compose + x-kild). Edit it before staging if you like.
+     */
+    source: string;
+    /**
+     * What could not be mapped, why, and the fix.
+     */
+    unmapped: Array<Unmapped> | null;
+};
+
 export type InBody = {
     /**
      * A palette name (blue, green, orange, purple, red, teal, yellow, pink); empty for automatic.
@@ -9668,15 +9868,15 @@ export type InBody = {
      */
     dashboard?: string;
     /**
-     * Height in grid rows. Default 4 for heatmaps, logs and traces, else 3.
+     * Height in grid rows. Default 4 for heatmaps, logs and traces, else 3, and 2 more for each further graph of the query.
      */
     h?: number;
     /**
      * How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line.
      */
-    kind?: 'line' | 'area' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
+    kind?: 'line' | 'area' | 'bar' | 'stacked' | 'step' | 'indexed' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
     /**
-     * A telemetry query (the query language; check it with validate-telemetry-query first).
+     * A telemetry query in kQL (check it with validate-telemetry-query first). CPU and memory in one panel: metric cpu ; metric memory.
      */
     query: string;
     /**
@@ -9691,6 +9891,10 @@ export type InBody = {
      * How values are formatted.
      */
     unit?: 'none' | 'percent' | 'bytes' | 'bps' | 'ms' | 's' | 'cores' | 'count';
+    /**
+     * For a query with several graphs: how each is shown, in their order. An empty or missing one takes kind, or what fits its result.
+     */
+    views?: Array<'line' | 'area' | 'bar' | 'stacked' | 'step' | 'indexed' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram' | ''>;
     /**
      * Width in grid columns (of 12). Default 12 for heatmaps, logs and traces, else 6.
      */
@@ -11917,6 +12121,45 @@ export type LogShareResult = {
     url?: string;
 };
 
+export type Login = {
+    /**
+     * What the registry said the last time it was asked.
+     */
+    check?: Result;
+    createdAt: string;
+    /**
+     * A connected account whose sign-in ended, and why: connect it again.
+     */
+    ended?: string;
+    /**
+     * The token's prefix and last four characters (ghp_…a1b2), to tell tokens apart. Left out for people who may not change this login.
+     */
+    hint?: string;
+    /**
+     * The registry, like ghcr.io or registry.example.com:5000.
+     */
+    host: string;
+    id: string;
+    /**
+     * token: sent as it is. github: a connected GitHub account, renewed by itself. aws: an access key; Kild makes 12-hour logins from it.
+     */
+    kind: 'token' | 'github' | 'aws';
+    /**
+     * Only for images under this path, like acme/private. Empty: every image of the host.
+     */
+    path?: string;
+    scope: 'instance' | 'workspace' | 'project';
+    scopeId?: string;
+    /**
+     * When the token was last set.
+     */
+    updatedAt: string;
+    /**
+     * Left out for people who may not change this login.
+     */
+    username?: string;
+};
+
 export type LoginInBody = {
     email: string;
     password: string;
@@ -11960,6 +12203,36 @@ export type LoopEvent = {
     toolId?: string;
     type: 'text' | 'tool_call' | 'tool_output' | 'tool_result' | 'turn' | 'error' | 'done' | 'user';
     usage?: TokenUsage;
+};
+
+export type McpInfo = {
+    /**
+     * mcp.enabled: off, /mcp answers 404.
+     */
+    enabled: boolean;
+    /**
+     * The tool set: as asked, else mcp.tools.mode.
+     */
+    mode: 'curated' | 'operations';
+    /**
+     * API operations a connection can call at all: as tools of their own, or in curated mode through search-operations and call-operation.
+     */
+    operations: number;
+    /**
+     * server.public_url; empty: use the address you reach Kild at. The endpoint is this plus /mcp.
+     */
+    publicUrl: string;
+    /**
+     * The tools a connection lists, in order.
+     */
+    tools: Array<McpToolInfo>;
+};
+
+export type McpToolInfo = {
+    destructive: boolean;
+    name: string;
+    readOnly: boolean;
+    title: string;
 };
 
 export type MaintInBody = {
@@ -12417,7 +12690,7 @@ export type Monitor = {
      */
     keyword?: string;
     /**
-     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
+     * query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
     kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron' | 'query';
     /**
@@ -12630,6 +12903,18 @@ export type MoveVolume = {
     wrote?: boolean;
 };
 
+export type MovedOutBody = {
+    added: Array<Login>;
+    /**
+     * Registries that had the same login in the list already.
+     */
+    kept: Array<string>;
+    /**
+     * Settings that stayed as they are, each with the reason.
+     */
+    left: Array<OldRegistryLogins>;
+};
+
 export type MsgInBody = {
     text: string;
 };
@@ -12790,6 +13075,10 @@ export type NodeImage = {
      */
     namespace?: string;
     /**
+     * Services that nothing runs of now and that start from it again: sleeping, paused, starting or crashed ones. Pruning keeps it.
+     */
+    neededBy?: Array<ImageNeeded> | null;
+    /**
      * Normalised reference, e.g. docker.io/library/nginx:alpine.
      */
     ref: string;
@@ -12815,7 +13104,7 @@ export type NodeImages = {
     stale?: boolean;
     totalBytes: number;
     /**
-     * Images no workload uses.
+     * Images no workload uses and no service needs: what pruning removes.
      */
     unused: number;
     unusedBytes: number;
@@ -13162,6 +13451,23 @@ export type Occurrence = {
     until: string;
 };
 
+export type OldOutBody = {
+    items: Array<OldRegistryLogins>;
+};
+
+export type OldRegistryLogins = {
+    hosts: Array<string>;
+    /**
+     * The component instance, or registry.mirror.logins.
+     */
+    id: string;
+    /**
+     * Why it cannot be moved.
+     */
+    problem?: string;
+    title: string;
+};
+
 export type OpenedPr = {
     baseCommit?: string;
     commit: string;
@@ -13384,7 +13690,7 @@ export type Pages = {
      */
     upstreamError?: string;
     /**
-     * Waking from sleep took too long (503).
+     * The service slept and is starting again (503).
      */
     waking?: string;
 };
@@ -13411,16 +13717,16 @@ export type Panel = {
      */
     id: string;
     /**
-     * line, area, bar, stacked (stacked area) and step chart a series over time; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup).
+     * line, area, bar, stacked (stacked area) and step chart a series over time; indexed starts every line at 100 to compare their form, and draws the lines of all graphs of a query as one; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup).
      */
-    kind: 'line' | 'area' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
+    kind: 'line' | 'area' | 'bar' | 'stacked' | 'step' | 'indexed' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram';
     query: string;
     /**
      * signal query: a saved query to follow by id. Its current text replaces query on every save, and editing the saved query updates this panel.
      */
     savedQuery?: string;
     /**
-     * metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155).
+     * metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query in kQL; it may hold several graphs, which share the panel's height.
      */
     signal: 'metrics' | 'logs' | 'traces' | 'query';
     title: string;
@@ -13428,6 +13734,10 @@ export type Panel = {
      * How values are formatted.
      */
     unit?: 'none' | 'percent' | 'bytes' | 'bps' | 'ms' | 's' | 'cores' | 'count';
+    /**
+     * signal query with several graphs: how each is shown, in their order. An empty or missing one takes kind, or what fits its result.
+     */
+    views?: Array<'line' | 'area' | 'bar' | 'stacked' | 'step' | 'indexed' | 'pie' | 'table' | 'stat' | 'logs' | 'traces' | 'heatmap' | 'histogram' | ''>;
     w: number;
     x: number;
     y: number;
@@ -14149,7 +14459,7 @@ export type PortTest = {
     /**
      * The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port.
      */
-    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'closed' | 'error' | 'not_running';
+    state: 'listening' | 'no_replica' | 'asleep' | 'starting' | 'refusing' | 'proxied' | 'closed' | 'error' | 'not_running';
     status?: RoutePort;
 };
 
@@ -14235,6 +14545,31 @@ export type PrebuildTarget = {
      * Source provider instance (g*). Default: the default one.
      */
     source?: string;
+};
+
+export type Preset = {
+    /**
+     * Its host; empty when everybody has their own (HostHint shows how it looks).
+     */
+    host?: string;
+    hostHint?: string;
+    id: string;
+    /**
+     * What is needed, in one line.
+     */
+    need: string;
+    title: string;
+    tokenLabel: string;
+    /**
+     * The page that makes the token, with the right boxes ticked where the registry allows that.
+     */
+    tokenUrl?: string;
+    /**
+     * The user name when it is always the same.
+     */
+    user?: string;
+    userHint?: string;
+    userLabel: string;
 };
 
 export type PresetsOutBody = {
@@ -15211,7 +15546,7 @@ export type PullState = {
     /**
      * Phase failed: the kind of failure.
      */
-    reason?: 'auth' | 'not_found' | 'platform' | 'rate_limit' | 'no_space' | 'network' | 'tls' | 'other';
+    reason?: 'auth' | 'not_found' | 'platform' | 'rate_limit' | 'no_space' | 'stalled' | 'network' | 'tls' | 'other';
     resourceId: string;
     startedAt: string;
     /**
@@ -15355,6 +15690,10 @@ export type QlResult = {
     buckets?: Array<BucketOut> | null;
     endMs: number;
     /**
+     * The graphs of a query with several (;), a name (as) or a comparison (compare), top to bottom, all on the same time axis. Absent for every other query. The fields beside it repeat the first graph that could be read.
+     */
+    graphs?: Array<Graph> | null;
+    /**
      * Histogram results: counts per point and bucket, per label set.
      */
     heat?: Array<HeatOut> | null;
@@ -15430,7 +15769,7 @@ export type QueryAnswer = {
      */
     explanation: string;
     /**
-     * What the query returns: rows, traces, spans, counter, updown, gauge or histogram.
+     * What the query returns: rows, traces, spans, counter, updown, gauge or histogram; for several graphs one each, separated by commas.
      */
     kind?: string;
     model?: string;
@@ -15440,9 +15779,9 @@ export type QueryAnswer = {
     query: string;
     usage?: TokenUsage;
     /**
-     * The view to draw it in, when the request asked for one.
+     * The view to draw it in, when the request asked for one: line, bar, stacked, step, indexed, pie, table, number, heatmap, histogram or rows. For a query with several graphs one each, separated by commas.
      */
-    viz?: 'line' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
+    viz?: string;
 };
 
 export type QueryInBody = {
@@ -15470,7 +15809,7 @@ export type QueryInput = {
      */
     environment?: string;
     /**
-     * A query: source{filter} rollup fn(field) by label over window | stage. Reference: GET /v1/telemetry/query/schema, or the Query language page of the docs.
+     * A kQL query: source{filter} rollup fn(field) by label over window | stage. Several graphs in one query: A ; B. Reference: GET /v1/telemetry/query/schema, or the kQL page of the docs.
      */
     query: string;
     /**
@@ -15543,9 +15882,9 @@ export type QueryWriteInput = {
      */
     request: string;
     /**
-     * The view the current query is drawn in.
+     * The view the current query is drawn in: line, bar, stacked, step, indexed, pie, table, number, heatmap, histogram or rows. For a query with several graphs one each, in their order: line,heatmap.
      */
-    viz?: 'line' | 'bar' | 'stacked' | 'step' | 'pie' | 'table' | 'number' | 'heatmap' | 'histogram' | 'rows' | '';
+    viz?: string;
 };
 
 export type QueueConnection = {
@@ -16004,6 +16343,156 @@ export type Refused = {
     count: number;
     last: string;
     name: string;
+};
+
+export type RegistryLoginFor = {
+    /**
+     * Its registry.
+     */
+    host: string;
+    image: string;
+    /**
+     * The login it gets. None: it is asked for as nobody (or with the old settings of the container backend).
+     */
+    loginId?: string;
+    /**
+     * Kild's own registry: it needs no login.
+     */
+    own?: boolean;
+    /**
+     * Its repository on that registry.
+     */
+    path: string;
+    /**
+     * Why that login cannot be used, when it is known.
+     */
+    problem?: string;
+};
+
+export type RegistryLoginIn = {
+    /**
+     * The registry. An image or an address is understood too. Not needed with a Docker config.
+     */
+    host?: string;
+    /**
+     * An image the login is for: the check looks whether it can be read.
+     */
+    image?: string;
+    /**
+     * Only for images under this path.
+     */
+    path?: string;
+    /**
+     * Where to keep it. Default: instance.
+     */
+    scope?: 'instance' | 'workspace' | 'project';
+    /**
+     * The workspace's or project's id.
+     */
+    scopeId?: string;
+    /**
+     * Keep it although the registry was not asked.
+     */
+    skipCheck?: boolean;
+    /**
+     * The token, or a whole Docker config.json: then every login in it is added.
+     */
+    token: string;
+    username?: string;
+};
+
+export type RegistryLoginPlace = {
+    /**
+     * You may add and change logins here.
+     */
+    manage: boolean;
+    name: string;
+    scope: 'instance' | 'workspace' | 'project';
+    scopeId?: string;
+};
+
+export type RegistryLoginUse = {
+    environmentId: string;
+    environmentName: string;
+    image: string;
+    name: string;
+    projectId: string;
+    projectName: string;
+    resourceId: string;
+};
+
+export type RegistryLoginView = {
+    /**
+     * What the registry said the last time it was asked.
+     */
+    check?: Result;
+    createdAt: string;
+    /**
+     * A connected account whose sign-in ended, and why: connect it again.
+     */
+    ended?: string;
+    /**
+     * The token's prefix and last four characters (ghp_…a1b2), to tell tokens apart. Left out for people who may not change this login.
+     */
+    hint?: string;
+    /**
+     * The registry, like ghcr.io or registry.example.com:5000.
+     */
+    host: string;
+    id: string;
+    /**
+     * token: sent as it is. github: a connected GitHub account, renewed by itself. aws: an access key; Kild makes 12-hour logins from it.
+     */
+    kind: 'token' | 'github' | 'aws';
+    /**
+     * Only for images under this path, like acme/private. Empty: every image of the host.
+     */
+    path?: string;
+    /**
+     * The name of the place it is kept in.
+     */
+    place: string;
+    scope: 'instance' | 'workspace' | 'project';
+    scopeId?: string;
+    /**
+     * When the token was last set.
+     */
+    updatedAt: string;
+    /**
+     * Left out for people who may not change this login.
+     */
+    username?: string;
+    /**
+     * Services and databases of yours whose image it is used for (with uses=true). Builds, sandboxes and functions use it too and are not listed.
+     */
+    uses: Array<RegistryLoginUse>;
+};
+
+export type RegistryLoginsView = {
+    /**
+     * What is known of using Kild's GitHub App for ghcr.io.
+     */
+    appNote?: string;
+    /**
+     * With image.
+     */
+    for?: RegistryLoginFor;
+    /**
+     * Connect GitHub is set up (registry.github.client_id).
+     */
+    github: boolean;
+    /**
+     * Nearest place first.
+     */
+    items: Array<RegistryLoginView>;
+    /**
+     * Nearest first.
+     */
+    places: Array<RegistryLoginPlace>;
+    /**
+     * Registries Kild knows, with what each needs. The last is any other.
+     */
+    presets: Array<Preset>;
 };
 
 export type RejectInBody = {
@@ -16561,7 +17050,7 @@ export type ResourceView = {
      */
     routeErrors?: Array<RouteError> | null;
     /**
-     * States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, the app refusing, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events.
+     * States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, starting (the app does not listen yet), the app not answering, a name that leads to Cloudflare's proxy or a tunnel, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events.
      */
     routePorts?: Array<RoutePort> | null;
     /**
@@ -16699,34 +17188,18 @@ export type RestoreStep = {
 };
 
 export type Result = {
+    at: string;
+    code: 'ok' | 'no_login_needed' | 'wrong_token' | 'missing_scope' | 'image_not_found' | 'no_access' | 'rate_limited' | 'unreachable' | 'ended';
     /**
-     * Service settings Compose has no field for (health check path, pre-deploy command, cron schedule), by service key; merged into the plan.
+     * The image that was asked for; without one only the login was.
      */
-    config?: {
-        [key: string]: {
-            [key: string]: unknown;
-        };
-    };
-    envFiles?: {
-        [key: string]: string;
-    };
-    from: 'railway' | 'heroku' | 'caprover';
+    image?: string;
     /**
-     * What was mapped with a caveat.
+     * What happened and what to do about it.
      */
-    notes: Array<string> | null;
-    /**
-     * The project's name on the other platform, when it has one.
-     */
-    project?: string;
-    /**
-     * The Kild template (Compose + x-kild). Edit it before staging if you like.
-     */
-    source: string;
-    /**
-     * What could not be mapped, why, and the fix.
-     */
-    unmapped: Array<Unmapped> | null;
+    message: string;
+    ok: boolean;
+    title: string;
 };
 
 export type ResumeSandboxInBody = {
@@ -17243,9 +17716,9 @@ export type RoutePort = {
      */
     router: string;
     /**
-     * listening: open, the app answered or nothing tried yet; closed: closed on purpose, only the service's HTTP addresses reach it; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); refusing: open, but the app refused the last connection; error: not open, or the router can't be reached.
+     * listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); starting: open, the service started and its app does not listen yet (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached.
      */
-    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'closed' | 'error';
+    state: 'listening' | 'no_replica' | 'asleep' | 'starting' | 'refusing' | 'proxied' | 'closed' | 'error';
 };
 
 export type RouterError = {
@@ -18078,7 +18551,7 @@ export type SavedQuery = {
      */
     projectId: string;
     /**
-     * A query in the query language (D155).
+     * A query in kQL, Kild's query language. It may hold several graphs (metric cpu ; metric memory).
      */
     query: string;
     /**
@@ -18181,7 +18654,7 @@ export type SavedQueryView = {
      */
     projectId: string;
     /**
-     * A query in the query language (D155).
+     * A query in kQL, Kild's query language. It may hold several graphs (metric cpu ; metric memory).
      */
     query: string;
     /**
@@ -18509,6 +18982,10 @@ export type SchemaIssue = {
 
 export type SchemaView = {
     codes: Array<CodeInfo> | null;
+    /**
+     * What kQL writes between and after whole queries: ; and & for several graphs, as and compare.
+     */
+    combine: Array<StageDoc> | null;
     examples: Array<Example> | null;
     metrics: Array<Metric> | null;
     rollups: Array<string> | null;
@@ -18617,9 +19094,21 @@ export type Series = {
 };
 
 export type SeriesOut = {
+    /**
+     * Set by compare: the same line this many milliseconds earlier, moved onto the graph's time.
+     */
+    compareMs?: number;
     labels: {
         [key: string]: string;
     };
+    /**
+     * The query it comes from, by its name (as) or its metric, when a graph draws several or gives a name.
+     */
+    name?: string;
+    /**
+     * Which query of the text it comes from, counted from 0 over every ; and &.
+     */
+    part?: number;
     points: Array<[
         number,
         number
@@ -19788,6 +20277,9 @@ export type StatusView = {
      */
     failedDeploymentId?: string;
     lastDeployFailed: boolean;
+    /**
+     * What it does now. An active one that publishes a TCP port and whose app does not listen yet says "Starting: …", and "Not answering: …" with what to check once that takes longer than its health check timeout, or when the app stopped listening.
+     */
     message?: string;
     restarting: boolean;
     since: string;
@@ -21803,6 +22295,10 @@ export type TreeResource = {
     hostname: string;
     id: string;
     kind: string;
+    /**
+     * What that deployment does now. An active one whose app takes no connections says "Starting: …" or "Not answering: …".
+     */
+    message?: string;
     name: string;
     /**
      * Its newest deployment's state; absent when it was never deployed.
@@ -24119,7 +24615,7 @@ export type MonitorWritable = {
      */
     keyword?: string;
     /**
-     * query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
+     * query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron).
      */
     kind: 'metric' | 'logs' | 'absence' | 'uptime' | 'cron' | 'query';
     /**
@@ -24277,7 +24773,7 @@ export type SavedQueryWritable = {
      */
     projectId: string;
     /**
-     * A query in the query language (D155).
+     * A query in kQL, Kild's query language. It may hold several graphs (metric cpu ; metric memory).
      */
     query: string;
     /**
@@ -24327,7 +24823,7 @@ export type SavedQueryViewWritable = {
      */
     projectId: string;
     /**
-     * A query in the query language (D155).
+     * A query in kQL, Kild's query language. It may hold several graphs (metric cpu ; metric memory).
      */
     query: string;
     /**
@@ -24508,6 +25004,7 @@ export type McpData = {
         groups?: string;
         read_only?: boolean;
         project?: string;
+        options?: string;
     };
     url: '/mcp';
 };
@@ -24541,6 +25038,10 @@ export type OpenTcpAddressResponses = {
      */
     200: {
         /**
+         * Why, and what helps.
+         */
+        detail?: string;
+        /**
          * Where to start a sign-in, relative to the origin (RFC 8628 device authorization); absent when there is none to start.
          */
         device?: string;
@@ -24561,6 +25062,14 @@ export type OpenTcpAddressResponses = {
          * The service's access policy asks clients to sign in.
          */
         signIn: boolean;
+        /**
+         * How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token.
+         */
+        state?: string;
+        /**
+         * The state in one sentence, when a connection would fail now.
+         */
+        title?: string;
         /**
          * Where to ask for its result, relative to the origin.
          */
@@ -26936,6 +27445,44 @@ export type DetectBuildPlanResponses = {
 };
 
 export type DetectBuildPlanResponse = DetectBuildPlanResponses[keyof DetectBuildPlanResponses];
+
+export type GetBuildLimitsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Include this workspace's settings.
+         */
+        workspaceId?: string;
+        /**
+         * Include this project's settings, and its workspace's.
+         */
+        projectId?: string;
+        /**
+         * Include this environment's settings.
+         */
+        environmentId?: string;
+    };
+    url: '/v1/build/limits';
+};
+
+export type GetBuildLimitsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetBuildLimitsError = GetBuildLimitsErrors[keyof GetBuildLimitsErrors];
+
+export type GetBuildLimitsResponses = {
+    /**
+     * OK
+     */
+    200: BuildLimitsView;
+};
+
+export type GetBuildLimitsResponse = GetBuildLimitsResponses[keyof GetBuildLimitsResponses];
 
 export type RemoveNodeImageData = {
     body?: never;
@@ -35997,6 +36544,10 @@ export type GetImagePlatformsData = {
          * The one it has to run on: missing then says what to do when the image has no build for it.
          */
         architecture?: 'amd64' | 'arm64' | 'riscv64';
+        /**
+         * The project it is for: a private image is read with that project's registry logins.
+         */
+        projectId?: string;
     };
     url: '/v1/images/platforms';
 };
@@ -37234,6 +37785,40 @@ export type LogShareProvidersResponses = {
 };
 
 export type LogShareProvidersResponse = LogShareProvidersResponses[keyof LogShareProvidersResponses];
+
+export type GetMcpInfoData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The tool set, as ?tools= on /mcp; default mcp.tools.mode.
+         */
+        tools?: 'curated' | 'operations';
+        /**
+         * As ?read_only=true on /mcp: only tools that read.
+         */
+        readOnly?: boolean;
+    };
+    url: '/v1/mcp';
+};
+
+export type GetMcpInfoErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetMcpInfoError = GetMcpInfoErrors[keyof GetMcpInfoErrors];
+
+export type GetMcpInfoResponses = {
+    /**
+     * OK
+     */
+    200: McpInfo;
+};
+
+export type GetMcpInfoResponse = GetMcpInfoResponses[keyof GetMcpInfoResponses];
 
 export type GetMeData = {
     body?: never;
@@ -43526,6 +44111,292 @@ export type RotateQueueResourceTokensResponses = {
 };
 
 export type RotateQueueResourceTokensResponse = RotateQueueResourceTokensResponses[keyof RotateQueueResourceTokensResponses];
+
+export type ListRegistryLoginsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The logins that count for this project: its own, its workspace's and the instance's.
+         */
+        projectId?: string;
+        /**
+         * The logins that count for this workspace.
+         */
+        workspaceId?: string;
+        /**
+         * Also say which login this image gets.
+         */
+        image?: string;
+        /**
+         * Also list which services use each login.
+         */
+        uses?: boolean;
+    };
+    url: '/v1/registry-logins';
+};
+
+export type ListRegistryLoginsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListRegistryLoginsError = ListRegistryLoginsErrors[keyof ListRegistryLoginsErrors];
+
+export type ListRegistryLoginsResponses = {
+    /**
+     * OK
+     */
+    200: RegistryLoginsView;
+};
+
+export type ListRegistryLoginsResponse = ListRegistryLoginsResponses[keyof ListRegistryLoginsResponses];
+
+export type AddRegistryLoginData = {
+    body: RegistryLoginIn;
+    path?: never;
+    query?: never;
+    url: '/v1/registry-logins';
+};
+
+export type AddRegistryLoginErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AddRegistryLoginError = AddRegistryLoginErrors[keyof AddRegistryLoginErrors];
+
+export type AddRegistryLoginResponses = {
+    /**
+     * Created
+     */
+    201: AddOutBody;
+};
+
+export type AddRegistryLoginResponse = AddRegistryLoginResponses[keyof AddRegistryLoginResponses];
+
+export type CheckRegistryLoginData = {
+    body: RegistryLoginIn;
+    path?: never;
+    query?: never;
+    url: '/v1/registry-logins/check';
+};
+
+export type CheckRegistryLoginErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckRegistryLoginError = CheckRegistryLoginErrors[keyof CheckRegistryLoginErrors];
+
+export type CheckRegistryLoginResponses = {
+    /**
+     * OK
+     */
+    200: Result;
+};
+
+export type CheckRegistryLoginResponse = CheckRegistryLoginResponses[keyof CheckRegistryLoginResponses];
+
+export type ConnectRegistryGithubData = {
+    body: ConnectGitHubInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/registry-logins/github';
+};
+
+export type ConnectRegistryGithubErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ConnectRegistryGithubError = ConnectRegistryGithubErrors[keyof ConnectRegistryGithubErrors];
+
+export type ConnectRegistryGithubResponses = {
+    /**
+     * OK
+     */
+    200: Flow;
+};
+
+export type ConnectRegistryGithubResponse = ConnectRegistryGithubResponses[keyof ConnectRegistryGithubResponses];
+
+export type GetRegistryGithubData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/registry-logins/github/{id}';
+};
+
+export type GetRegistryGithubErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetRegistryGithubError = GetRegistryGithubErrors[keyof GetRegistryGithubErrors];
+
+export type GetRegistryGithubResponses = {
+    /**
+     * OK
+     */
+    200: Flow;
+};
+
+export type GetRegistryGithubResponse = GetRegistryGithubResponses[keyof GetRegistryGithubResponses];
+
+export type ListOldRegistryLoginsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/registry-logins/old';
+};
+
+export type ListOldRegistryLoginsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListOldRegistryLoginsError = ListOldRegistryLoginsErrors[keyof ListOldRegistryLoginsErrors];
+
+export type ListOldRegistryLoginsResponses = {
+    /**
+     * OK
+     */
+    200: OldOutBody;
+};
+
+export type ListOldRegistryLoginsResponse = ListOldRegistryLoginsResponses[keyof ListOldRegistryLoginsResponses];
+
+export type MoveOldRegistryLoginsData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/registry-logins/old/move';
+};
+
+export type MoveOldRegistryLoginsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MoveOldRegistryLoginsError = MoveOldRegistryLoginsErrors[keyof MoveOldRegistryLoginsErrors];
+
+export type MoveOldRegistryLoginsResponses = {
+    /**
+     * OK
+     */
+    200: MovedOutBody;
+};
+
+export type MoveOldRegistryLoginsResponse = MoveOldRegistryLoginsResponses[keyof MoveOldRegistryLoginsResponses];
+
+export type RemoveRegistryLoginData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/registry-logins/{id}';
+};
+
+export type RemoveRegistryLoginErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RemoveRegistryLoginError = RemoveRegistryLoginErrors[keyof RemoveRegistryLoginErrors];
+
+export type RemoveRegistryLoginResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RemoveRegistryLoginResponse = RemoveRegistryLoginResponses[keyof RemoveRegistryLoginResponses];
+
+export type EditRegistryLoginData = {
+    body: EditRegistryLoginInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/registry-logins/{id}';
+};
+
+export type EditRegistryLoginErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type EditRegistryLoginError = EditRegistryLoginErrors[keyof EditRegistryLoginErrors];
+
+export type EditRegistryLoginResponses = {
+    /**
+     * OK
+     */
+    200: Login;
+};
+
+export type EditRegistryLoginResponse = EditRegistryLoginResponses[keyof EditRegistryLoginResponses];
+
+export type CheckSavedRegistryLoginData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Also look whether it can read this image.
+         */
+        image?: string;
+    };
+    url: '/v1/registry-logins/{id}/check';
+};
+
+export type CheckSavedRegistryLoginErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CheckSavedRegistryLoginError = CheckSavedRegistryLoginErrors[keyof CheckSavedRegistryLoginErrors];
+
+export type CheckSavedRegistryLoginResponses = {
+    /**
+     * OK
+     */
+    200: Result;
+};
+
+export type CheckSavedRegistryLoginResponse = CheckSavedRegistryLoginResponses[keyof CheckSavedRegistryLoginResponses];
 
 export type GetServiceAccessData = {
     body?: never;

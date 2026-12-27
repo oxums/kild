@@ -29,16 +29,22 @@ const (
 )
 
 type Capabilities struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Languages     []string               `protobuf:"bytes,1,rep,name=languages,proto3" json:"languages,omitempty"`
-	Platforms     []string               `protobuf:"bytes,2,rep,name=platforms,proto3" json:"platforms,omitempty"` // "linux/amd64"
-	CacheImport   bool                   `protobuf:"varint,3,opt,name=cache_import,json=cacheImport,proto3" json:"cache_import,omitempty"`
-	CacheExport   bool                   `protobuf:"varint,4,opt,name=cache_export,json=cacheExport,proto3" json:"cache_export,omitempty"`
-	Secrets       bool                   `protobuf:"varint,5,opt,name=secrets,proto3" json:"secrets,omitempty"`
-	Sbom          bool                   `protobuf:"varint,6,opt,name=sbom,proto3" json:"sbom,omitempty"`
-	Provenance    bool                   `protobuf:"varint,7,opt,name=provenance,proto3" json:"provenance,omitempty"`
-	Detect        bool                   `protobuf:"varint,8,opt,name=detect,proto3" json:"detect,omitempty"`
-	Isolation     bool                   `protobuf:"varint,9,opt,name=isolation,proto3" json:"isolation,omitempty"` // takes BuildRequest.isolation (D359)
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	Languages   []string               `protobuf:"bytes,1,rep,name=languages,proto3" json:"languages,omitempty"`
+	Platforms   []string               `protobuf:"bytes,2,rep,name=platforms,proto3" json:"platforms,omitempty"` // "linux/amd64"
+	CacheImport bool                   `protobuf:"varint,3,opt,name=cache_import,json=cacheImport,proto3" json:"cache_import,omitempty"`
+	CacheExport bool                   `protobuf:"varint,4,opt,name=cache_export,json=cacheExport,proto3" json:"cache_export,omitempty"`
+	Secrets     bool                   `protobuf:"varint,5,opt,name=secrets,proto3" json:"secrets,omitempty"`
+	Sbom        bool                   `protobuf:"varint,6,opt,name=sbom,proto3" json:"sbom,omitempty"`
+	Provenance  bool                   `protobuf:"varint,7,opt,name=provenance,proto3" json:"provenance,omitempty"`
+	Detect      bool                   `protobuf:"varint,8,opt,name=detect,proto3" json:"detect,omitempty"`
+	Isolation   bool                   `protobuf:"varint,9,opt,name=isolation,proto3" json:"isolation,omitempty"` // takes BuildRequest.isolation (D359)
+	// Holds a build to BuildResources.cpu_millis and memory_bytes (D393): it
+	// takes part in Hold below. A builder that does not say so never gets them.
+	Limits bool `protobuf:"varint,10,opt,name=limits,proto3" json:"limits,omitempty"`
+	// limits is false although the builder knows them: why, and the way out
+	// ("buildkitAddress is set, ..."). For people.
+	LimitsProblem string `protobuf:"bytes,11,opt,name=limits_problem,json=limitsProblem,proto3" json:"limits_problem,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -134,6 +140,20 @@ func (x *Capabilities) GetIsolation() bool {
 		return x.Isolation
 	}
 	return false
+}
+
+func (x *Capabilities) GetLimits() bool {
+	if x != nil {
+		return x.Limits
+	}
+	return false
+}
+
+func (x *Capabilities) GetLimitsProblem() string {
+	if x != nil {
+		return x.LimitsProblem
+	}
+	return ""
 }
 
 type GetCapabilitiesRequest struct {
@@ -729,11 +749,16 @@ func (x *SecretMount) GetValue() string {
 	return ""
 }
 
+// BuildResources is what one build may have, all its steps together.
 type BuildResources struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	CpuMillis     uint32                 `protobuf:"varint,1,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`
-	MemoryBytes   uint64                 `protobuf:"varint,2,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
-	TimeoutMs     uint32                 `protobuf:"varint,3,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	CpuMillis   uint32                 `protobuf:"varint,1,opt,name=cpu_millis,json=cpuMillis,proto3" json:"cpu_millis,omitempty"`       // 0: no limit
+	MemoryBytes uint64                 `protobuf:"varint,2,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"` // 0: no limit
+	TimeoutMs   uint32                 `protobuf:"varint,3,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"`
+	// The cgroup that holds the build to the two above, from the root of the
+	// hierarchy ("/kild-builds/dep_1"). Set with either of them. The core makes
+	// it: see Hold.
+	Cgroup        string `protobuf:"bytes,4,opt,name=cgroup,proto3" json:"cgroup,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -787,6 +812,13 @@ func (x *BuildResources) GetTimeoutMs() uint32 {
 		return x.TimeoutMs
 	}
 	return 0
+}
+
+func (x *BuildResources) GetCgroup() string {
+	if x != nil {
+		return x.Cgroup
+	}
+	return ""
 }
 
 type ValidateRequest struct {
@@ -985,20 +1017,24 @@ func (x *DetectResponse) GetPlan() *Plan {
 }
 
 type BuildRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	BuildId       string                 `protobuf:"bytes,1,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
-	Source        *Source                `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
-	Plan          *Plan                  `protobuf:"bytes,3,opt,name=plan,proto3" json:"plan,omitempty"` // the (possibly edited) plan; empty: detect
-	BuildArgs     map[string]string      `protobuf:"bytes,4,rep,name=build_args,json=buildArgs,proto3" json:"build_args,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Secrets       []*SecretMount         `protobuf:"bytes,5,rep,name=secrets,proto3" json:"secrets,omitempty"` // always secret mounts, never build args
-	Cache         *v11.CacheDescriptors  `protobuf:"bytes,6,opt,name=cache,proto3" json:"cache,omitempty"`
-	Platforms     []string               `protobuf:"bytes,7,rep,name=platforms,proto3" json:"platforms,omitempty"`
-	Resources     *BuildResources        `protobuf:"bytes,8,opt,name=resources,proto3" json:"resources,omitempty"`
-	ImageRef      string                 `protobuf:"bytes,9,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`                                                          // where to push: "registry.local/p/s:build-id"
-	Options       map[string]string      `protobuf:"bytes,10,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // as DetectRequest.options
-	Isolation     *Isolation             `protobuf:"bytes,11,opt,name=isolation,proto3" json:"isolation,omitempty"`                                                                       // build with this daemon and not with the builder's own (D359)
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	BuildId   string                 `protobuf:"bytes,1,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
+	Source    *Source                `protobuf:"bytes,2,opt,name=source,proto3" json:"source,omitempty"`
+	Plan      *Plan                  `protobuf:"bytes,3,opt,name=plan,proto3" json:"plan,omitempty"` // the (possibly edited) plan; empty: detect
+	BuildArgs map[string]string      `protobuf:"bytes,4,rep,name=build_args,json=buildArgs,proto3" json:"build_args,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Secrets   []*SecretMount         `protobuf:"bytes,5,rep,name=secrets,proto3" json:"secrets,omitempty"` // always secret mounts, never build args
+	Cache     *v11.CacheDescriptors  `protobuf:"bytes,6,opt,name=cache,proto3" json:"cache,omitempty"`
+	Platforms []string               `protobuf:"bytes,7,rep,name=platforms,proto3" json:"platforms,omitempty"`
+	Resources *BuildResources        `protobuf:"bytes,8,opt,name=resources,proto3" json:"resources,omitempty"`
+	ImageRef  string                 `protobuf:"bytes,9,opt,name=image_ref,json=imageRef,proto3" json:"image_ref,omitempty"`                                                          // where to push: "registry.local/p/s:build-id"
+	Options   map[string]string      `protobuf:"bytes,10,rep,name=options,proto3" json:"options,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // as DetectRequest.options
+	Isolation *Isolation             `protobuf:"bytes,11,opt,name=isolation,proto3" json:"isolation,omitempty"`                                                                       // build with this daemon and not with the builder's own (D359)
+	// Logins for the registries base images come from, one per host. Never sent
+	// for the code of a fork. A builder keeps them for this build only and
+	// never logs them.
+	RegistryLogins []*RegistryLogin `protobuf:"bytes,12,rep,name=registry_logins,json=registryLogins,proto3" json:"registry_logins,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *BuildRequest) Reset() {
@@ -1108,6 +1144,73 @@ func (x *BuildRequest) GetIsolation() *Isolation {
 	return nil
 }
 
+func (x *BuildRequest) GetRegistryLogins() []*RegistryLogin {
+	if x != nil {
+		return x.RegistryLogins
+	}
+	return nil
+}
+
+type RegistryLogin struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Server        string                 `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`     // "ghcr.io", "docker.io", "registry.example.com:5000"
+	Username      string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"` // empty: password is an identity (refresh) token
+	Password      string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"` // or a token
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegistryLogin) Reset() {
+	*x = RegistryLogin{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegistryLogin) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegistryLogin) ProtoMessage() {}
+
+func (x *RegistryLogin) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegistryLogin.ProtoReflect.Descriptor instead.
+func (*RegistryLogin) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *RegistryLogin) GetServer() string {
+	if x != nil {
+		return x.Server
+	}
+	return ""
+}
+
+func (x *RegistryLogin) GetUsername() string {
+	if x != nil {
+		return x.Username
+	}
+	return ""
+}
+
+func (x *RegistryLogin) GetPassword() string {
+	if x != nil {
+		return x.Password
+	}
+	return ""
+}
+
 // Isolation is a BuildKit daemon that serves one build alone, in a microVM the
 // core started for it and ends after it. A builder that does not say
 // Capabilities.isolation never gets one.
@@ -1124,7 +1227,7 @@ type Isolation struct {
 
 func (x *Isolation) Reset() {
 	*x = Isolation{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1136,7 +1239,7 @@ func (x *Isolation) String() string {
 func (*Isolation) ProtoMessage() {}
 
 func (x *Isolation) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1149,7 +1252,7 @@ func (x *Isolation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Isolation.ProtoReflect.Descriptor instead.
 func (*Isolation) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{15}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *Isolation) GetAddress() string {
@@ -1183,7 +1286,7 @@ type StepStarted struct {
 
 func (x *StepStarted) Reset() {
 	*x = StepStarted{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1195,7 +1298,7 @@ func (x *StepStarted) String() string {
 func (*StepStarted) ProtoMessage() {}
 
 func (x *StepStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1208,7 +1311,7 @@ func (x *StepStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepStarted.ProtoReflect.Descriptor instead.
 func (*StepStarted) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{16}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *StepStarted) GetStepId() string {
@@ -1237,7 +1340,7 @@ type StepFinished struct {
 
 func (x *StepFinished) Reset() {
 	*x = StepFinished{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1249,7 +1352,7 @@ func (x *StepFinished) String() string {
 func (*StepFinished) ProtoMessage() {}
 
 func (x *StepFinished) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1262,7 +1365,7 @@ func (x *StepFinished) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepFinished.ProtoReflect.Descriptor instead.
 func (*StepFinished) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{17}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *StepFinished) GetStepId() string {
@@ -1306,7 +1409,7 @@ type StepProgress struct {
 
 func (x *StepProgress) Reset() {
 	*x = StepProgress{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1318,7 +1421,7 @@ func (x *StepProgress) String() string {
 func (*StepProgress) ProtoMessage() {}
 
 func (x *StepProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1331,7 +1434,7 @@ func (x *StepProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepProgress.ProtoReflect.Descriptor instead.
 func (*StepProgress) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{18}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *StepProgress) GetStepId() string {
@@ -1366,7 +1469,7 @@ type BuildLog struct {
 
 func (x *BuildLog) Reset() {
 	*x = BuildLog{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1378,7 +1481,7 @@ func (x *BuildLog) String() string {
 func (*BuildLog) ProtoMessage() {}
 
 func (x *BuildLog) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1391,7 +1494,7 @@ func (x *BuildLog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildLog.ProtoReflect.Descriptor instead.
 func (*BuildLog) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{19}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *BuildLog) GetStepId() string {
@@ -1446,7 +1549,7 @@ type BuildResult struct {
 
 func (x *BuildResult) Reset() {
 	*x = BuildResult{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1458,7 +1561,7 @@ func (x *BuildResult) String() string {
 func (*BuildResult) ProtoMessage() {}
 
 func (x *BuildResult) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1471,7 +1574,7 @@ func (x *BuildResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildResult.ProtoReflect.Descriptor instead.
 func (*BuildResult) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{20}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *BuildResult) GetImageRef() string {
@@ -1582,7 +1685,7 @@ type BaseImage struct {
 
 func (x *BaseImage) Reset() {
 	*x = BaseImage{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1594,7 +1697,7 @@ func (x *BaseImage) String() string {
 func (*BaseImage) ProtoMessage() {}
 
 func (x *BaseImage) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1607,7 +1710,7 @@ func (x *BaseImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BaseImage.ProtoReflect.Descriptor instead.
 func (*BaseImage) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{21}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BaseImage) GetRef() string {
@@ -1624,6 +1727,55 @@ func (x *BaseImage) GetDigest() string {
 	return ""
 }
 
+// Hold asks the core to put a process of the builder into
+// BuildResources.cgroup, in a cgroup "daemon" below it: moving a process there
+// takes root, which a builder does not have. Everything the build runs is a
+// child of that process and stays in there. The builder looks at the process's
+// own cgroup until it is there with its limits, and builds nothing before.
+type Hold struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Pid           uint32                 `protobuf:"varint,1,opt,name=pid,proto3" json:"pid,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *Hold) Reset() {
+	*x = Hold{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *Hold) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*Hold) ProtoMessage() {}
+
+func (x *Hold) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use Hold.ProtoReflect.Descriptor instead.
+func (*Hold) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *Hold) GetPid() uint32 {
+	if x != nil {
+		return x.Pid
+	}
+	return 0
+}
+
 type BuildResponse struct {
 	state  protoimpl.MessageState `protogen:"open.v1"`
 	TimeMs int64                  `protobuf:"varint,1,opt,name=time_ms,json=timeMs,proto3" json:"time_ms,omitempty"`
@@ -1634,6 +1786,7 @@ type BuildResponse struct {
 	//	*BuildResponse_StepFinished
 	//	*BuildResponse_Result
 	//	*BuildResponse_Progress
+	//	*BuildResponse_Hold
 	Event         isBuildResponse_Event `protobuf_oneof:"event"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1641,7 +1794,7 @@ type BuildResponse struct {
 
 func (x *BuildResponse) Reset() {
 	*x = BuildResponse{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1653,7 +1806,7 @@ func (x *BuildResponse) String() string {
 func (*BuildResponse) ProtoMessage() {}
 
 func (x *BuildResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1666,7 +1819,7 @@ func (x *BuildResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildResponse.ProtoReflect.Descriptor instead.
 func (*BuildResponse) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{22}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *BuildResponse) GetTimeMs() int64 {
@@ -1728,6 +1881,15 @@ func (x *BuildResponse) GetProgress() *StepProgress {
 	return nil
 }
 
+func (x *BuildResponse) GetHold() *Hold {
+	if x != nil {
+		if x, ok := x.Event.(*BuildResponse_Hold); ok {
+			return x.Hold
+		}
+	}
+	return nil
+}
+
 type isBuildResponse_Event interface {
 	isBuildResponse_Event()
 }
@@ -1752,6 +1914,10 @@ type BuildResponse_Progress struct {
 	Progress *StepProgress `protobuf:"bytes,6,opt,name=progress,proto3,oneof"`
 }
 
+type BuildResponse_Hold struct {
+	Hold *Hold `protobuf:"bytes,7,opt,name=hold,proto3,oneof"` // only when the request has a cgroup
+}
+
 func (*BuildResponse_StepStarted) isBuildResponse_Event() {}
 
 func (*BuildResponse_Log) isBuildResponse_Event() {}
@@ -1762,6 +1928,8 @@ func (*BuildResponse_Result) isBuildResponse_Event() {}
 
 func (*BuildResponse_Progress) isBuildResponse_Event() {}
 
+func (*BuildResponse_Hold) isBuildResponse_Event() {}
+
 type CancelRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	BuildId       string                 `protobuf:"bytes,1,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
@@ -1771,7 +1939,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1783,7 +1951,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1796,7 +1964,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{23}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CancelRequest) GetBuildId() string {
@@ -1815,7 +1983,7 @@ type CancelResponse struct {
 
 func (x *CancelResponse) Reset() {
 	*x = CancelResponse{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1827,7 +1995,7 @@ func (x *CancelResponse) String() string {
 func (*CancelResponse) ProtoMessage() {}
 
 func (x *CancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1840,7 +2008,7 @@ func (x *CancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelResponse.ProtoReflect.Descriptor instead.
 func (*CancelResponse) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{24}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *CancelResponse) GetCancelled() bool {
@@ -1854,7 +2022,7 @@ var File_kild_builder_v1_builder_proto protoreflect.FileDescriptor
 
 const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto\"\x94\x02\n" +
+	"\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto\"\xd3\x02\n" +
 	"\fCapabilities\x12\x1c\n" +
 	"\tlanguages\x18\x01 \x03(\tR\tlanguages\x12\x1c\n" +
 	"\tplatforms\x18\x02 \x03(\tR\tplatforms\x12!\n" +
@@ -1866,7 +2034,10 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"provenance\x18\a \x01(\bR\n" +
 	"provenance\x12\x16\n" +
 	"\x06detect\x18\b \x01(\bR\x06detect\x12\x1c\n" +
-	"\tisolation\x18\t \x01(\bR\tisolation\"\x18\n" +
+	"\tisolation\x18\t \x01(\bR\tisolation\x12\x16\n" +
+	"\x06limits\x18\n" +
+	" \x01(\bR\x06limits\x12%\n" +
+	"\x0elimits_problem\x18\v \x01(\tR\rlimitsProblem\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.builder.v1.CapabilitiesR\fcapabilities\"\xcf\x01\n" +
@@ -1913,13 +2084,14 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\vSecretMount\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n" +
 	"\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n" +
-	"\x05value\x18\x03 \x01(\tR\x05value\"q\n" +
+	"\x05value\x18\x03 \x01(\tR\x05value\"\x89\x01\n" +
 	"\x0eBuildResources\x12\x1d\n" +
 	"\n" +
 	"cpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n" +
 	"\fmemory_bytes\x18\x02 \x01(\x04R\vmemoryBytes\x12\x1d\n" +
 	"\n" +
-	"timeout_ms\x18\x03 \x01(\rR\ttimeoutMs\"J\n" +
+	"timeout_ms\x18\x03 \x01(\rR\ttimeoutMs\x12\x16\n" +
+	"\x06cgroup\x18\x04 \x01(\tR\x06cgroup\"J\n" +
 	"\x0fValidateRequest\x127\n" +
 	"\arequest\x18\x01 \x01(\v2\x1d.kild.builder.v1.BuildRequestR\arequest\"T\n" +
 	"\x10ValidateResponse\x12@\n" +
@@ -1932,7 +2104,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
 	"\x0eDetectResponse\x12\x18\n" +
 	"\amatched\x18\x01 \x01(\bR\amatched\x12)\n" +
-	"\x04plan\x18\x02 \x01(\v2\x15.kild.builder.v1.PlanR\x04plan\"\xba\x05\n" +
+	"\x04plan\x18\x02 \x01(\v2\x15.kild.builder.v1.PlanR\x04plan\"\x83\x06\n" +
 	"\fBuildRequest\x12\x19\n" +
 	"\bbuild_id\x18\x01 \x01(\tR\abuildId\x12/\n" +
 	"\x06source\x18\x02 \x01(\v2\x17.kild.builder.v1.SourceR\x06source\x12)\n" +
@@ -1946,13 +2118,18 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\timage_ref\x18\t \x01(\tR\bimageRef\x12D\n" +
 	"\aoptions\x18\n" +
 	" \x03(\v2*.kild.builder.v1.BuildRequest.OptionsEntryR\aoptions\x128\n" +
-	"\tisolation\x18\v \x01(\v2\x1a.kild.builder.v1.IsolationR\tisolation\x1a<\n" +
+	"\tisolation\x18\v \x01(\v2\x1a.kild.builder.v1.IsolationR\tisolation\x12G\n" +
+	"\x0fregistry_logins\x18\f \x03(\v2\x1e.kild.builder.v1.RegistryLoginR\x0eregistryLogins\x1a<\n" +
 	"\x0eBuildArgsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"X\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"_\n" +
+	"\rRegistryLogin\x12\x16\n" +
+	"\x06server\x18\x01 \x01(\tR\x06server\x12\x1a\n" +
+	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
+	"\bpassword\x18\x03 \x01(\tR\bpassword\"X\n" +
 	"\tIsolation\x12\x18\n" +
 	"\aaddress\x18\x01 \x01(\tR\aaddress\x12\x1d\n" +
 	"\n" +
@@ -1999,14 +2176,17 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"baseImages\"5\n" +
 	"\tBaseImage\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n" +
-	"\x06digest\x18\x02 \x01(\tR\x06digest\"\xde\x02\n" +
+	"\x06digest\x18\x02 \x01(\tR\x06digest\"\x18\n" +
+	"\x04Hold\x12\x10\n" +
+	"\x03pid\x18\x01 \x01(\rR\x03pid\"\x8b\x03\n" +
 	"\rBuildResponse\x12\x17\n" +
 	"\atime_ms\x18\x01 \x01(\x03R\x06timeMs\x12A\n" +
 	"\fstep_started\x18\x02 \x01(\v2\x1c.kild.builder.v1.StepStartedH\x00R\vstepStarted\x12-\n" +
 	"\x03log\x18\x03 \x01(\v2\x19.kild.builder.v1.BuildLogH\x00R\x03log\x12D\n" +
 	"\rstep_finished\x18\x04 \x01(\v2\x1d.kild.builder.v1.StepFinishedH\x00R\fstepFinished\x126\n" +
 	"\x06result\x18\x05 \x01(\v2\x1c.kild.builder.v1.BuildResultH\x00R\x06result\x12;\n" +
-	"\bprogress\x18\x06 \x01(\v2\x1d.kild.builder.v1.StepProgressH\x00R\bprogressB\a\n" +
+	"\bprogress\x18\x06 \x01(\v2\x1d.kild.builder.v1.StepProgressH\x00R\bprogress\x12+\n" +
+	"\x04hold\x18\a \x01(\v2\x15.kild.builder.v1.HoldH\x00R\x04holdB\a\n" +
 	"\x05event\"*\n" +
 	"\rCancelRequest\x12\x19\n" +
 	"\bbuild_id\x18\x01 \x01(\tR\abuildId\".\n" +
@@ -2031,7 +2211,7 @@ func file_kild_builder_v1_builder_proto_rawDescGZIP() []byte {
 	return file_kild_builder_v1_builder_proto_rawDescData
 }
 
-var file_kild_builder_v1_builder_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_kild_builder_v1_builder_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
 var file_kild_builder_v1_builder_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.builder.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.builder.v1.GetCapabilitiesRequest
@@ -2048,64 +2228,68 @@ var file_kild_builder_v1_builder_proto_goTypes = []any{
 	(*DetectRequest)(nil),           // 12: kild.builder.v1.DetectRequest
 	(*DetectResponse)(nil),          // 13: kild.builder.v1.DetectResponse
 	(*BuildRequest)(nil),            // 14: kild.builder.v1.BuildRequest
-	(*Isolation)(nil),               // 15: kild.builder.v1.Isolation
-	(*StepStarted)(nil),             // 16: kild.builder.v1.StepStarted
-	(*StepFinished)(nil),            // 17: kild.builder.v1.StepFinished
-	(*StepProgress)(nil),            // 18: kild.builder.v1.StepProgress
-	(*BuildLog)(nil),                // 19: kild.builder.v1.BuildLog
-	(*BuildResult)(nil),             // 20: kild.builder.v1.BuildResult
-	(*BaseImage)(nil),               // 21: kild.builder.v1.BaseImage
-	(*BuildResponse)(nil),           // 22: kild.builder.v1.BuildResponse
-	(*CancelRequest)(nil),           // 23: kild.builder.v1.CancelRequest
-	(*CancelResponse)(nil),          // 24: kild.builder.v1.CancelResponse
-	nil,                             // 25: kild.builder.v1.Plan.OptionsEntry
-	nil,                             // 26: kild.builder.v1.DetectRequest.OptionsEntry
-	nil,                             // 27: kild.builder.v1.BuildRequest.BuildArgsEntry
-	nil,                             // 28: kild.builder.v1.BuildRequest.OptionsEntry
-	(*v1.Diagnostics)(nil),          // 29: kild.component.v1.Diagnostics
-	(*v11.CacheDescriptors)(nil),    // 30: kild.buildcache.v1.CacheDescriptors
+	(*RegistryLogin)(nil),           // 15: kild.builder.v1.RegistryLogin
+	(*Isolation)(nil),               // 16: kild.builder.v1.Isolation
+	(*StepStarted)(nil),             // 17: kild.builder.v1.StepStarted
+	(*StepFinished)(nil),            // 18: kild.builder.v1.StepFinished
+	(*StepProgress)(nil),            // 19: kild.builder.v1.StepProgress
+	(*BuildLog)(nil),                // 20: kild.builder.v1.BuildLog
+	(*BuildResult)(nil),             // 21: kild.builder.v1.BuildResult
+	(*BaseImage)(nil),               // 22: kild.builder.v1.BaseImage
+	(*Hold)(nil),                    // 23: kild.builder.v1.Hold
+	(*BuildResponse)(nil),           // 24: kild.builder.v1.BuildResponse
+	(*CancelRequest)(nil),           // 25: kild.builder.v1.CancelRequest
+	(*CancelResponse)(nil),          // 26: kild.builder.v1.CancelResponse
+	nil,                             // 27: kild.builder.v1.Plan.OptionsEntry
+	nil,                             // 28: kild.builder.v1.DetectRequest.OptionsEntry
+	nil,                             // 29: kild.builder.v1.BuildRequest.BuildArgsEntry
+	nil,                             // 30: kild.builder.v1.BuildRequest.OptionsEntry
+	(*v1.Diagnostics)(nil),          // 31: kild.component.v1.Diagnostics
+	(*v11.CacheDescriptors)(nil),    // 32: kild.buildcache.v1.CacheDescriptors
 }
 var file_kild_builder_v1_builder_proto_depIdxs = []int32{
 	0,  // 0: kild.builder.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.builder.v1.Capabilities
 	3,  // 1: kild.builder.v1.Source.git:type_name -> kild.builder.v1.GitSource
 	4,  // 2: kild.builder.v1.Source.archive:type_name -> kild.builder.v1.ArchiveSource
 	6,  // 3: kild.builder.v1.Plan.steps:type_name -> kild.builder.v1.Step
-	25, // 4: kild.builder.v1.Plan.options:type_name -> kild.builder.v1.Plan.OptionsEntry
+	27, // 4: kild.builder.v1.Plan.options:type_name -> kild.builder.v1.Plan.OptionsEntry
 	14, // 5: kild.builder.v1.ValidateRequest.request:type_name -> kild.builder.v1.BuildRequest
-	29, // 6: kild.builder.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	31, // 6: kild.builder.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	5,  // 7: kild.builder.v1.DetectRequest.source:type_name -> kild.builder.v1.Source
-	26, // 8: kild.builder.v1.DetectRequest.options:type_name -> kild.builder.v1.DetectRequest.OptionsEntry
+	28, // 8: kild.builder.v1.DetectRequest.options:type_name -> kild.builder.v1.DetectRequest.OptionsEntry
 	7,  // 9: kild.builder.v1.DetectResponse.plan:type_name -> kild.builder.v1.Plan
 	5,  // 10: kild.builder.v1.BuildRequest.source:type_name -> kild.builder.v1.Source
 	7,  // 11: kild.builder.v1.BuildRequest.plan:type_name -> kild.builder.v1.Plan
-	27, // 12: kild.builder.v1.BuildRequest.build_args:type_name -> kild.builder.v1.BuildRequest.BuildArgsEntry
+	29, // 12: kild.builder.v1.BuildRequest.build_args:type_name -> kild.builder.v1.BuildRequest.BuildArgsEntry
 	8,  // 13: kild.builder.v1.BuildRequest.secrets:type_name -> kild.builder.v1.SecretMount
-	30, // 14: kild.builder.v1.BuildRequest.cache:type_name -> kild.buildcache.v1.CacheDescriptors
+	32, // 14: kild.builder.v1.BuildRequest.cache:type_name -> kild.buildcache.v1.CacheDescriptors
 	9,  // 15: kild.builder.v1.BuildRequest.resources:type_name -> kild.builder.v1.BuildResources
-	28, // 16: kild.builder.v1.BuildRequest.options:type_name -> kild.builder.v1.BuildRequest.OptionsEntry
-	15, // 17: kild.builder.v1.BuildRequest.isolation:type_name -> kild.builder.v1.Isolation
-	7,  // 18: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
-	21, // 19: kild.builder.v1.BuildResult.base_images:type_name -> kild.builder.v1.BaseImage
-	16, // 20: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
-	19, // 21: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
-	17, // 22: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
-	20, // 23: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
-	18, // 24: kild.builder.v1.BuildResponse.progress:type_name -> kild.builder.v1.StepProgress
-	1,  // 25: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
-	10, // 26: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
-	12, // 27: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
-	14, // 28: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
-	23, // 29: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
-	2,  // 30: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
-	11, // 31: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
-	13, // 32: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
-	22, // 33: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
-	24, // 34: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
-	30, // [30:35] is the sub-list for method output_type
-	25, // [25:30] is the sub-list for method input_type
-	25, // [25:25] is the sub-list for extension type_name
-	25, // [25:25] is the sub-list for extension extendee
-	0,  // [0:25] is the sub-list for field type_name
+	30, // 16: kild.builder.v1.BuildRequest.options:type_name -> kild.builder.v1.BuildRequest.OptionsEntry
+	16, // 17: kild.builder.v1.BuildRequest.isolation:type_name -> kild.builder.v1.Isolation
+	15, // 18: kild.builder.v1.BuildRequest.registry_logins:type_name -> kild.builder.v1.RegistryLogin
+	7,  // 19: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
+	22, // 20: kild.builder.v1.BuildResult.base_images:type_name -> kild.builder.v1.BaseImage
+	17, // 21: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
+	20, // 22: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
+	18, // 23: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
+	21, // 24: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
+	19, // 25: kild.builder.v1.BuildResponse.progress:type_name -> kild.builder.v1.StepProgress
+	23, // 26: kild.builder.v1.BuildResponse.hold:type_name -> kild.builder.v1.Hold
+	1,  // 27: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
+	10, // 28: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
+	12, // 29: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
+	14, // 30: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
+	25, // 31: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
+	2,  // 32: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
+	11, // 33: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
+	13, // 34: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
+	24, // 35: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
+	26, // 36: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
+	32, // [32:37] is the sub-list for method output_type
+	27, // [27:32] is the sub-list for method input_type
+	27, // [27:27] is the sub-list for extension type_name
+	27, // [27:27] is the sub-list for extension extendee
+	0,  // [0:27] is the sub-list for field type_name
 }
 
 func init() { file_kild_builder_v1_builder_proto_init() }
@@ -2117,12 +2301,13 @@ func file_kild_builder_v1_builder_proto_init() {
 		(*Source_Git)(nil),
 		(*Source_Archive)(nil),
 	}
-	file_kild_builder_v1_builder_proto_msgTypes[22].OneofWrappers = []any{
+	file_kild_builder_v1_builder_proto_msgTypes[24].OneofWrappers = []any{
 		(*BuildResponse_StepStarted)(nil),
 		(*BuildResponse_Log)(nil),
 		(*BuildResponse_StepFinished)(nil),
 		(*BuildResponse_Result)(nil),
 		(*BuildResponse_Progress)(nil),
+		(*BuildResponse_Hold)(nil),
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
@@ -2130,7 +2315,7 @@ func file_kild_builder_v1_builder_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_builder_v1_builder_proto_rawDesc), len(file_kild_builder_v1_builder_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   29,
+			NumMessages:   31,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

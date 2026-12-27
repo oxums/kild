@@ -18,7 +18,7 @@ if TYPE_CHECKING:
     from protobuf import DescFile
 
 
-_CapabilitiesFields: TypeAlias = Literal["platform", "max_text", "max_fields", "max_buttons", "max_action_id", "reply_ttl_ms", "scopes", "interactions_setting"]
+_CapabilitiesFields: TypeAlias = Literal["platform", "max_text", "max_fields", "max_buttons", "max_action_id", "reply_ttl_ms", "scopes", "interactions_setting", "command_prefix", "app_manifest"]
 
 class Capabilities(Message_[_CapabilitiesFields]):
     """
@@ -73,9 +73,24 @@ class Capabilities(Message_[_CapabilitiesFields]):
             ```proto
             string interactions_setting = 8;
             ```
+        command_prefix:
+            What people type before a command's name, for help and errors: "/" on
+            Discord, "/kild-" on Slack.
+
+            ```proto
+            string command_prefix = 9;
+            ```
+        app_manifest:
+            Platforms whose commands are set up by hand from a file (Slack): that file,
+            with every command, its description and the interactions URL, to paste there.
+            Only when the request carried the URL.
+
+            ```proto
+            string app_manifest = 10;
+            ```
     """
 
-    __slots__ = ("platform", "max_text", "max_fields", "max_buttons", "max_action_id", "reply_ttl_ms", "scopes", "interactions_setting")
+    __slots__ = ("platform", "max_text", "max_fields", "max_buttons", "max_action_id", "reply_ttl_ms", "scopes", "interactions_setting", "command_prefix", "app_manifest")
 
     if TYPE_CHECKING:
 
@@ -90,6 +105,8 @@ class Capabilities(Message_[_CapabilitiesFields]):
             reply_ttl_ms: int = 0,
             scopes: str = "",
             interactions_setting: str = "",
+            command_prefix: str = "",
+            app_manifest: str = "",
         ) -> None:
             pass
 
@@ -101,24 +118,38 @@ class Capabilities(Message_[_CapabilitiesFields]):
         reply_ttl_ms: int
         scopes: str
         interactions_setting: str
+        command_prefix: str
+        app_manifest: str
 
-_GetCapabilitiesRequestFields: TypeAlias = NoReturn
+_GetCapabilitiesRequestFields: TypeAlias = Literal["interactions_url"]
 
 class GetCapabilitiesRequest(Message_[_GetCapabilitiesRequestFields]):
     """
     ```proto
     message kild.chat.v1.GetCapabilitiesRequest
     ```
+
+    Attributes:
+        interactions_url:
+            for app_manifest
+
+            ```proto
+            string interactions_url = 1;
+            ```
     """
 
-    __slots__ = ()
+    __slots__ = ("interactions_url",)
 
     if TYPE_CHECKING:
 
         def __init__(
             self,
+            *,
+            interactions_url: str = "",
         ) -> None:
             pass
+
+        interactions_url: str
 
 _GetCapabilitiesResponseFields: TypeAlias = Literal["capabilities"]
 
@@ -265,7 +296,7 @@ class IngestRequest(Message_[_IngestRequestFields]):
             int64 window_ms = 5;
             ```
         private_commands:
-            First words of /kild commands whose answer only the caller sees (the
+            Names of the commands whose answer only the caller sees (the
             platform must know when it acknowledges: Discord's deferred response
             is ephemeral or not from the start).
 
@@ -327,6 +358,8 @@ class IngestResponse(Message_[_IngestResponseFields]):
             ```
         interaction:
             The interaction for the core to run; absent for PINGs and handshakes.
+            For a "suggest" the body already is a valid answer with no suggestions;
+            the core sends that of Choices instead when it has some in time.
 
             ```proto
             optional kild.chat.v1.Interaction interaction = 5;
@@ -354,7 +387,7 @@ class IngestResponse(Message_[_IngestResponseFields]):
         refused: str
         interaction: Interaction | None
 
-_InteractionFields: TypeAlias = Literal["id", "kind", "user_id", "user_name", "team_id", "team_name", "channel_id", "channel_name", "text", "action_id", "message_id", "reply_token", "reply_expires_unix_ms", "private"]
+_InteractionFields: TypeAlias = Literal["id", "kind", "user_id", "user_name", "team_id", "team_name", "channel_id", "channel_name", "text", "action_id", "message_id", "reply_token", "reply_expires_unix_ms", "private", "fields", "focus", "command_prefix"]
 
 class Interaction(Message_[_InteractionFields]):
     """
@@ -370,7 +403,7 @@ class Interaction(Message_[_InteractionFields]):
             string id = 1;
             ```
         kind:
-            "command" or "button"
+            "command", "button" or "suggest" (someone is filling in a command)
 
             ```proto
             string kind = 2;
@@ -402,7 +435,7 @@ class Interaction(Message_[_InteractionFields]):
             string channel_name = 8;
             ```
         text:
-            command: what follows /kild
+            command, suggest: the command's name, then its arguments as typed when the platform has no fields
 
             ```proto
             string text = 9;
@@ -435,9 +468,29 @@ class Interaction(Message_[_InteractionFields]):
             ```proto
             bool private = 14;
             ```
+        fields:
+            command, suggest: the filled-in options by name, on platforms whose
+            commands have them: service, environment, lines, request, reason, question.
+
+            ```proto
+            map<string, string> fields = 15;
+            ```
+        focus:
+            suggest: the name of the field being typed; fields has what is typed so far
+
+            ```proto
+            string focus = 16;
+            ```
+        command_prefix:
+            command: what this person typed before the command's name when it is not
+            Capabilities.command_prefix ("/kild " for Slack's older shared command).
+
+            ```proto
+            string command_prefix = 17;
+            ```
     """
 
-    __slots__ = ("id", "kind", "user_id", "user_name", "team_id", "team_name", "channel_id", "channel_name", "text", "action_id", "message_id", "reply_token", "reply_expires_unix_ms", "private")
+    __slots__ = ("id", "kind", "user_id", "user_name", "team_id", "team_name", "channel_id", "channel_name", "text", "action_id", "message_id", "reply_token", "reply_expires_unix_ms", "private", "fields", "focus", "command_prefix")
 
     if TYPE_CHECKING:
 
@@ -458,6 +511,9 @@ class Interaction(Message_[_InteractionFields]):
             reply_token: str = "",
             reply_expires_unix_ms: int = 0,
             private: bool = False,
+            fields: dict[str, str] | None = None,
+            focus: str = "",
+            command_prefix: str = "",
         ) -> None:
             pass
 
@@ -475,6 +531,9 @@ class Interaction(Message_[_InteractionFields]):
         reply_token: str
         reply_expires_unix_ms: int
         private: bool
+        fields: dict[str, str]
+        focus: str
+        command_prefix: str
 
 _MessageFields: TypeAlias = Literal["title", "text", "severity", "fields", "buttons", "link", "link_label", "footer", "code"]
 
@@ -826,9 +885,111 @@ class RespondResponse(Message_[_RespondResponseFields]):
         ) -> None:
             pass
 
+_ChoicesRequestFields: TypeAlias = Literal["choices"]
+
+class ChoicesRequest(Message_[_ChoicesRequestFields]):
+    """
+    ```proto
+    message kild.chat.v1.ChoicesRequest
+    ```
+
+    Attributes:
+        choices:
+            Best first; the component keeps as many as the platform shows.
+
+            ```proto
+            repeated kild.chat.v1.Choice choices = 1;
+            ```
+    """
+
+    __slots__ = ("choices",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            choices: list[Choice] | None = None,
+        ) -> None:
+            pass
+
+        choices: list[Choice]
+
+_ChoiceFields: TypeAlias = Literal["name", "value"]
+
+class Choice(Message_[_ChoiceFields]):
+    """
+    ```proto
+    message kild.chat.v1.Choice
+    ```
+
+    Attributes:
+        name:
+            what people see
+
+            ```proto
+            string name = 1;
+            ```
+        value:
+            what the command gets
+
+            ```proto
+            string value = 2;
+            ```
+    """
+
+    __slots__ = ("name", "value")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            name: str = "",
+            value: str = "",
+        ) -> None:
+            pass
+
+        name: str
+        value: str
+
+_ChoicesResponseFields: TypeAlias = Literal["content_type", "body"]
+
+class ChoicesResponse(Message_[_ChoicesResponseFields]):
+    """
+    ```proto
+    message kild.chat.v1.ChoicesResponse
+    ```
+
+    Attributes:
+        content_type:
+            ```proto
+            string content_type = 1;
+            ```
+        body:
+            ```proto
+            bytes body = 2;
+            ```
+    """
+
+    __slots__ = ("content_type", "body")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            content_type: str = "",
+            body: bytes = b"",
+        ) -> None:
+            pass
+
+        content_type: str
+        body: bytes
+
 
 _DESC = file_desc(
-    b'\n\x17kild/chat/v1/chat.proto\x12\x0ckild.chat.v1"\x96\x02\n\x0cCapabilities\x12\x1a\n\x08platform\x18\x01 \x01(\tR\x08platform\x12\x19\n\x08max_text\x18\x02 \x01(\rR\x07maxText\x12\x1d\n\nmax_fields\x18\x03 \x01(\rR\tmaxFields\x12\x1f\n\x0bmax_buttons\x18\x04 \x01(\rR\nmaxButtons\x12"\n\rmax_action_id\x18\x05 \x01(\rR\x0bmaxActionId\x12 \n\x0creply_ttl_ms\x18\x06 \x01(\x03R\nreplyTtlMs\x12\x16\n\x06scopes\x18\x07 \x01(\tR\x06scopes\x121\n\x14interactions_setting\x18\x08 \x01(\tR\x13interactionsSetting"\x18\n\x16GetCapabilitiesRequest"Y\n\x17GetCapabilitiesResponse\x12>\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1a.kild.chat.v1.CapabilitiesR\x0ccapabilities"<\n\x0fValidateRequest\x12)\n\x10interactions_url\x18\x01 \x01(\tR\x0finteractionsUrl"t\n\x10ValidateResponse\x12\x0e\n\x02ok\x18\x01 \x01(\x08R\x02ok\x12\x18\n\x07message\x18\x02 \x01(\tR\x07message\x12\x19\n\x08bot_name\x18\x03 \x01(\tR\x07botName\x12\x1b\n\tteam_name\x18\x04 \x01(\tR\x08teamName"\xa3\x02\n\rIngestRequest\x12\x16\n\x06method\x18\x01 \x01(\tR\x06method\x12B\n\x07headers\x18\x02 \x03(\x0b2(.kild.chat.v1.IngestRequest.HeadersEntryR\x07headers\x12\x12\n\x04body\x18\x03 \x01(\x0cR\x04body\x12\x1e\n\x0bnow_unix_ms\x18\x04 \x01(\x03R\tnowUnixMs\x12\x1b\n\twindow_ms\x18\x05 \x01(\x03R\x08windowMs\x12)\n\x10private_commands\x18\x06 \x03(\tR\x0fprivateCommands\x1a:\n\x0cHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xb6\x01\n\x0eIngestResponse\x12\x16\n\x06status\x18\x01 \x01(\rR\x06status\x12!\n\x0ccontent_type\x18\x02 \x01(\tR\x0bcontentType\x12\x12\n\x04body\x18\x03 \x01(\x0cR\x04body\x12\x18\n\x07refused\x18\x04 \x01(\tR\x07refused\x12;\n\x0binteraction\x18\x05 \x01(\x0b2\x19.kild.chat.v1.InteractionR\x0binteraction"\x9d\x03\n\x0bInteraction\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n\x04kind\x18\x02 \x01(\tR\x04kind\x12\x17\n\x07user_id\x18\x03 \x01(\tR\x06userId\x12\x1b\n\tuser_name\x18\x04 \x01(\tR\x08userName\x12\x17\n\x07team_id\x18\x05 \x01(\tR\x06teamId\x12\x1b\n\tteam_name\x18\x06 \x01(\tR\x08teamName\x12\x1d\n\nchannel_id\x18\x07 \x01(\tR\tchannelId\x12!\n\x0cchannel_name\x18\x08 \x01(\tR\x0bchannelName\x12\x12\n\x04text\x18\t \x01(\tR\x04text\x12\x1b\n\taction_id\x18\n \x01(\tR\x08actionId\x12\x1d\n\nmessage_id\x18\x0b \x01(\tR\tmessageId\x12\x1f\n\x0breply_token\x18\x0c \x01(\tR\nreplyToken\x121\n\x15reply_expires_unix_ms\x18\r \x01(\x03R\x12replyExpiresUnixMs\x12\x18\n\x07private\x18\x0e \x01(\x08R\x07private"\x8b\x02\n\x07Message\x12\x14\n\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n\x08severity\x18\x03 \x01(\tR\x08severity\x12+\n\x06fields\x18\x04 \x03(\x0b2\x13.kild.chat.v1.FieldR\x06fields\x12.\n\x07buttons\x18\x05 \x03(\x0b2\x14.kild.chat.v1.ButtonR\x07buttons\x12\x12\n\x04link\x18\x06 \x01(\tR\x04link\x12\x1d\n\nlink_label\x18\x07 \x01(\tR\tlinkLabel\x12\x16\n\x06footer\x18\x08 \x01(\tR\x06footer\x12\x12\n\x04code\x18\t \x01(\x08R\x04code"1\n\x05Field\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value"Q\n\x06Button\x12\x1b\n\taction_id\x18\x01 \x01(\tR\x08actionId\x12\x14\n\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n\x05style\x18\x03 \x01(\tR\x05style"]\n\x0bSendRequest\x12\x1d\n\nchannel_id\x18\x01 \x01(\tR\tchannelId\x12/\n\x07message\x18\x02 \x01(\x0b2\x15.kild.chat.v1.MessageR\x07message"-\n\x0cSendResponse\x12\x1d\n\nmessage_id\x18\x01 \x01(\tR\tmessageId"~\n\rUpdateRequest\x12\x1d\n\nchannel_id\x18\x01 \x01(\tR\tchannelId\x12\x1d\n\nmessage_id\x18\x02 \x01(\tR\tmessageId\x12/\n\x07message\x18\x03 \x01(\x0b2\x15.kild.chat.v1.MessageR\x07message"\x10\n\x0eUpdateResponse"\x96\x01\n\x0eRespondRequest\x12\x1f\n\x0breply_token\x18\x01 \x01(\tR\nreplyToken\x12/\n\x07message\x18\x02 \x01(\x0b2\x15.kild.chat.v1.MessageR\x07message\x12\x18\n\x07private\x18\x03 \x01(\x08R\x07private\x12\x18\n\x07replace\x18\x04 \x01(\x08R\x07replace"\x11\n\x0fRespondResponse2\xc9\x03\n\x0bChatService\x12^\n\x0fGetCapabilities\x12$.kild.chat.v1.GetCapabilitiesRequest\x1a%.kild.chat.v1.GetCapabilitiesResponse\x12I\n\x08Validate\x12\x1d.kild.chat.v1.ValidateRequest\x1a\x1e.kild.chat.v1.ValidateResponse\x12C\n\x06Ingest\x12\x1b.kild.chat.v1.IngestRequest\x1a\x1c.kild.chat.v1.IngestResponse\x12=\n\x04Send\x12\x19.kild.chat.v1.SendRequest\x1a\x1a.kild.chat.v1.SendResponse\x12C\n\x06Update\x12\x1b.kild.chat.v1.UpdateRequest\x1a\x1c.kild.chat.v1.UpdateResponse\x12F\n\x07Respond\x12\x1c.kild.chat.v1.RespondRequest\x1a\x1d.kild.chat.v1.RespondResponseB3Z1github.com/lu2000luk/kild/gen/kild/chat/v1;chatv1b\x06proto3',
+    b'\n\x17kild/chat/v1/chat.proto\x12\x0ckild.chat.v1"\xe0\x02\n\x0cCapabilities\x12\x1a\n\x08platform\x18\x01 \x01(\tR\x08platform\x12\x19\n\x08max_text\x18\x02 \x01(\rR\x07maxText\x12\x1d\n\nmax_fields\x18\x03 \x01(\rR\tmaxFields\x12\x1f\n\x0bmax_buttons\x18\x04 \x01(\rR\nmaxButtons\x12"\n\rmax_action_id\x18\x05 \x01(\rR\x0bmaxActionId\x12 \n\x0creply_ttl_ms\x18\x06 \x01(\x03R\nreplyTtlMs\x12\x16\n\x06scopes\x18\x07 \x01(\tR\x06scopes\x121\n\x14interactions_setting\x18\x08 \x01(\tR\x13interactionsSetting\x12%\n\x0ecommand_prefix\x18\t \x01(\tR\rcommandPrefix\x12!\n\x0capp_manifest\x18\n \x01(\tR\x0bappManifest"C\n\x16GetCapabilitiesRequest\x12)\n\x10interactions_url\x18\x01 \x01(\tR\x0finteractionsUrl"Y\n\x17GetCapabilitiesResponse\x12>\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1a.kild.chat.v1.CapabilitiesR\x0ccapabilities"<\n\x0fValidateRequest\x12)\n\x10interactions_url\x18\x01 \x01(\tR\x0finteractionsUrl"t\n\x10ValidateResponse\x12\x0e\n\x02ok\x18\x01 \x01(\x08R\x02ok\x12\x18\n\x07message\x18\x02 \x01(\tR\x07message\x12\x19\n\x08bot_name\x18\x03 \x01(\tR\x07botName\x12\x1b\n\tteam_name\x18\x04 \x01(\tR\x08teamName"\xa3\x02\n\rIngestRequest\x12\x16\n\x06method\x18\x01 \x01(\tR\x06method\x12B\n\x07headers\x18\x02 \x03(\x0b2(.kild.chat.v1.IngestRequest.HeadersEntryR\x07headers\x12\x12\n\x04body\x18\x03 \x01(\x0cR\x04body\x12\x1e\n\x0bnow_unix_ms\x18\x04 \x01(\x03R\tnowUnixMs\x12\x1b\n\twindow_ms\x18\x05 \x01(\x03R\x08windowMs\x12)\n\x10private_commands\x18\x06 \x03(\tR\x0fprivateCommands\x1a:\n\x0cHeadersEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xb6\x01\n\x0eIngestResponse\x12\x16\n\x06status\x18\x01 \x01(\rR\x06status\x12!\n\x0ccontent_type\x18\x02 \x01(\tR\x0bcontentType\x12\x12\n\x04body\x18\x03 \x01(\x0cR\x04body\x12\x18\n\x07refused\x18\x04 \x01(\tR\x07refused\x12;\n\x0binteraction\x18\x05 \x01(\x0b2\x19.kild.chat.v1.InteractionR\x0binteraction"\xd4\x04\n\x0bInteraction\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n\x04kind\x18\x02 \x01(\tR\x04kind\x12\x17\n\x07user_id\x18\x03 \x01(\tR\x06userId\x12\x1b\n\tuser_name\x18\x04 \x01(\tR\x08userName\x12\x17\n\x07team_id\x18\x05 \x01(\tR\x06teamId\x12\x1b\n\tteam_name\x18\x06 \x01(\tR\x08teamName\x12\x1d\n\nchannel_id\x18\x07 \x01(\tR\tchannelId\x12!\n\x0cchannel_name\x18\x08 \x01(\tR\x0bchannelName\x12\x12\n\x04text\x18\t \x01(\tR\x04text\x12\x1b\n\taction_id\x18\n \x01(\tR\x08actionId\x12\x1d\n\nmessage_id\x18\x0b \x01(\tR\tmessageId\x12\x1f\n\x0breply_token\x18\x0c \x01(\tR\nreplyToken\x121\n\x15reply_expires_unix_ms\x18\r \x01(\x03R\x12replyExpiresUnixMs\x12\x18\n\x07private\x18\x0e \x01(\x08R\x07private\x12=\n\x06fields\x18\x0f \x03(\x0b2%.kild.chat.v1.Interaction.FieldsEntryR\x06fields\x12\x14\n\x05focus\x18\x10 \x01(\tR\x05focus\x12%\n\x0ecommand_prefix\x18\x11 \x01(\tR\rcommandPrefix\x1a9\n\x0bFieldsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\x8b\x02\n\x07Message\x12\x14\n\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n\x08severity\x18\x03 \x01(\tR\x08severity\x12+\n\x06fields\x18\x04 \x03(\x0b2\x13.kild.chat.v1.FieldR\x06fields\x12.\n\x07buttons\x18\x05 \x03(\x0b2\x14.kild.chat.v1.ButtonR\x07buttons\x12\x12\n\x04link\x18\x06 \x01(\tR\x04link\x12\x1d\n\nlink_label\x18\x07 \x01(\tR\tlinkLabel\x12\x16\n\x06footer\x18\x08 \x01(\tR\x06footer\x12\x12\n\x04code\x18\t \x01(\x08R\x04code"1\n\x05Field\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value"Q\n\x06Button\x12\x1b\n\taction_id\x18\x01 \x01(\tR\x08actionId\x12\x14\n\x05label\x18\x02 \x01(\tR\x05label\x12\x14\n\x05style\x18\x03 \x01(\tR\x05style"]\n\x0bSendRequest\x12\x1d\n\nchannel_id\x18\x01 \x01(\tR\tchannelId\x12/\n\x07message\x18\x02 \x01(\x0b2\x15.kild.chat.v1.MessageR\x07message"-\n\x0cSendResponse\x12\x1d\n\nmessage_id\x18\x01 \x01(\tR\tmessageId"~\n\rUpdateRequest\x12\x1d\n\nchannel_id\x18\x01 \x01(\tR\tchannelId\x12\x1d\n\nmessage_id\x18\x02 \x01(\tR\tmessageId\x12/\n\x07message\x18\x03 \x01(\x0b2\x15.kild.chat.v1.MessageR\x07message"\x10\n\x0eUpdateResponse"\x96\x01\n\x0eRespondRequest\x12\x1f\n\x0breply_token\x18\x01 \x01(\tR\nreplyToken\x12/\n\x07message\x18\x02 \x01(\x0b2\x15.kild.chat.v1.MessageR\x07message\x12\x18\n\x07private\x18\x03 \x01(\x08R\x07private\x12\x18\n\x07replace\x18\x04 \x01(\x08R\x07replace"\x11\n\x0fRespondResponse"@\n\x0eChoicesRequest\x12.\n\x07choices\x18\x01 \x03(\x0b2\x14.kild.chat.v1.ChoiceR\x07choices"2\n\x06Choice\x12\x12\n\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value"H\n\x0fChoicesResponse\x12!\n\x0ccontent_type\x18\x01 \x01(\tR\x0bcontentType\x12\x12\n\x04body\x18\x02 \x01(\x0cR\x04body2\x91\x04\n\x0bChatService\x12^\n\x0fGetCapabilities\x12$.kild.chat.v1.GetCapabilitiesRequest\x1a%.kild.chat.v1.GetCapabilitiesResponse\x12I\n\x08Validate\x12\x1d.kild.chat.v1.ValidateRequest\x1a\x1e.kild.chat.v1.ValidateResponse\x12C\n\x06Ingest\x12\x1b.kild.chat.v1.IngestRequest\x1a\x1c.kild.chat.v1.IngestResponse\x12=\n\x04Send\x12\x19.kild.chat.v1.SendRequest\x1a\x1a.kild.chat.v1.SendResponse\x12C\n\x06Update\x12\x1b.kild.chat.v1.UpdateRequest\x1a\x1c.kild.chat.v1.UpdateResponse\x12F\n\x07Respond\x12\x1c.kild.chat.v1.RespondRequest\x1a\x1d.kild.chat.v1.RespondResponse\x12F\n\x07Choices\x12\x1c.kild.chat.v1.ChoicesRequest\x1a\x1d.kild.chat.v1.ChoicesResponseB3Z1github.com/lu2000luk/kild/gen/kild/chat/v1;chatv1b\x06proto3',
     [],
     {
         "Capabilities": Capabilities,
@@ -848,6 +1009,9 @@ _DESC = file_desc(
         "UpdateResponse": UpdateResponse,
         "RespondRequest": RespondRequest,
         "RespondResponse": RespondResponse,
+        "ChoicesRequest": ChoicesRequest,
+        "Choice": Choice,
+        "ChoicesResponse": ChoicesResponse,
     },
 )
 

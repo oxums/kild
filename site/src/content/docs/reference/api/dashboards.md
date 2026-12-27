@@ -291,12 +291,13 @@ Puts a telemetry query on a custom dashboard, under its last row, picking the da
 |---|---|---|---|
 | `color` | `string` |  | A palette name (blue, green, orange, purple, red, teal, yellow, pink); empty for automatic. |
 | `dashboard` | `string` |  | A custom dashboard's id, or its name (case ignored). When no dashboard you may see has it, a new one is made with this name (empty: "Queries"). |
-| `h` | `integer (int64)` |  | Height in grid rows. Default 4 for heatmaps, logs and traces, else 3. |
-| `kind` | `"line" \| "area" \| "bar" \| "stacked" \| "step" \| "pie" \| "table" \| "stat" \| "logs" \| "traces" \| "heatmap" \| "histogram"` |  | How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line. |
-| `query` | `string` | yes | A telemetry query (the query language; check it with validate-telemetry-query first). |
+| `h` | `integer (int64)` |  | Height in grid rows. Default 4 for heatmaps, logs and traces, else 3, and 2 more for each further graph of the query. |
+| `kind` | `"line" \| "area" \| "bar" \| "stacked" \| "step" \| "indexed" \| "pie" \| "table" \| "stat" \| "logs" \| "traces" \| "heatmap" \| "histogram"` |  | How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line. |
+| `query` | `string` | yes | A telemetry query in kQL (check it with validate-telemetry-query first). CPU and memory in one panel: metric cpu ; metric memory. |
 | `shared` | `boolean` |  | Only when a new dashboard is made: share it with the project (needs edit permission). Otherwise it is private to you. |
 | `title` | `string` | yes | The panel's title. |
 | `unit` | `"none" \| "percent" \| "bytes" \| "bps" \| "ms" \| "s" \| "cores" \| "count"` |  | How values are formatted. |
+| `views` | `"line" \| "area" \| "bar" \| "stacked" \| "step" \| "indexed" \| "pie" \| "table" \| "stat" \| "logs" \| "traces" \| "heatmap" \| "histogram" \| ""[]` |  | For a query with several graphs: how each is shown, in their order. An empty or missing one takes kind, or what fits its result. |
 | `w` | `integer (int64)` |  | Width in grid columns (of 12). Default 12 for heatmaps, logs and traces, else 6. |
 
 ### Responses

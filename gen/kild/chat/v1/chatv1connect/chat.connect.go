@@ -73,6 +73,8 @@ const (
 	ChatServiceUpdateProcedure = "/kild.chat.v1.ChatService/Update"
 	// ChatServiceRespondProcedure is the fully-qualified name of the ChatService's Respond RPC.
 	ChatServiceRespondProcedure = "/kild.chat.v1.ChatService/Respond"
+	// ChatServiceChoicesProcedure is the fully-qualified name of the ChatService's Choices RPC.
+	ChatServiceChoicesProcedure = "/kild.chat.v1.ChatService/Choices"
 )
 
 // ChatServiceClient is a client for the kild.chat.v1.ChatService service.
@@ -80,7 +82,7 @@ type ChatServiceClient interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
 	// Asks the platform now whether the bot's credentials work. A failure is
 	// ok false with the reason and the fix, not an error. Discord also
-	// registers the /kild command here (a bulk overwrite, idempotent).
+	// registers its commands here (a bulk overwrite, idempotent).
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	// One interactions request, untouched. Never an error for a bad request:
 	// status 401 with refused set (nothing parsed), or the platform's answer.
@@ -91,6 +93,10 @@ type ChatServiceClient interface {
 	Update(context.Context, *connect.Request[v1.UpdateRequest]) (*connect.Response[v1.UpdateResponse], error)
 	// Answers an interaction through its reply token.
 	Respond(context.Context, *connect.Request[v1.RespondRequest]) (*connect.Response[v1.RespondResponse], error)
+	// Writes the platform's answer to a "suggest" interaction: the values
+	// offered while someone fills in a command. CodeUnimplemented on platforms
+	// without suggestions (they never return that kind).
+	Choices(context.Context, *connect.Request[v1.ChoicesRequest]) (*connect.Response[v1.ChoicesResponse], error)
 }
 
 // NewChatServiceClient constructs a client for the kild.chat.v1.ChatService service. By default, it
@@ -140,6 +146,12 @@ func NewChatServiceClient(httpClient connect.HTTPClient, baseURL string, opts ..
 			connect.WithSchema(chatServiceMethods.ByName("Respond")),
 			connect.WithClientOptions(opts...),
 		),
+		choices: connect.NewClient[v1.ChoicesRequest, v1.ChoicesResponse](
+			httpClient,
+			baseURL+ChatServiceChoicesProcedure,
+			connect.WithSchema(chatServiceMethods.ByName("Choices")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -151,6 +163,7 @@ type chatServiceClient struct {
 	send            *connect.Client[v1.SendRequest, v1.SendResponse]
 	update          *connect.Client[v1.UpdateRequest, v1.UpdateResponse]
 	respond         *connect.Client[v1.RespondRequest, v1.RespondResponse]
+	choices         *connect.Client[v1.ChoicesRequest, v1.ChoicesResponse]
 }
 
 // GetCapabilities calls kild.chat.v1.ChatService.GetCapabilities.
@@ -183,12 +196,17 @@ func (c *chatServiceClient) Respond(ctx context.Context, req *connect.Request[v1
 	return c.respond.CallUnary(ctx, req)
 }
 
+// Choices calls kild.chat.v1.ChatService.Choices.
+func (c *chatServiceClient) Choices(ctx context.Context, req *connect.Request[v1.ChoicesRequest]) (*connect.Response[v1.ChoicesResponse], error) {
+	return c.choices.CallUnary(ctx, req)
+}
+
 // ChatServiceHandler is an implementation of the kild.chat.v1.ChatService service.
 type ChatServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
 	// Asks the platform now whether the bot's credentials work. A failure is
 	// ok false with the reason and the fix, not an error. Discord also
-	// registers the /kild command here (a bulk overwrite, idempotent).
+	// registers its commands here (a bulk overwrite, idempotent).
 	Validate(context.Context, *connect.Request[v1.ValidateRequest]) (*connect.Response[v1.ValidateResponse], error)
 	// One interactions request, untouched. Never an error for a bad request:
 	// status 401 with refused set (nothing parsed), or the platform's answer.
@@ -199,6 +217,10 @@ type ChatServiceHandler interface {
 	Update(context.Context, *connect.Request[v1.UpdateRequest]) (*connect.Response[v1.UpdateResponse], error)
 	// Answers an interaction through its reply token.
 	Respond(context.Context, *connect.Request[v1.RespondRequest]) (*connect.Response[v1.RespondResponse], error)
+	// Writes the platform's answer to a "suggest" interaction: the values
+	// offered while someone fills in a command. CodeUnimplemented on platforms
+	// without suggestions (they never return that kind).
+	Choices(context.Context, *connect.Request[v1.ChoicesRequest]) (*connect.Response[v1.ChoicesResponse], error)
 }
 
 // NewChatServiceHandler builds an HTTP handler from the service implementation. It returns the path
@@ -244,6 +266,12 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 		connect.WithSchema(chatServiceMethods.ByName("Respond")),
 		connect.WithHandlerOptions(opts...),
 	)
+	chatServiceChoicesHandler := connect.NewUnaryHandler(
+		ChatServiceChoicesProcedure,
+		svc.Choices,
+		connect.WithSchema(chatServiceMethods.ByName("Choices")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.chat.v1.ChatService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ChatServiceGetCapabilitiesProcedure:
@@ -258,6 +286,8 @@ func NewChatServiceHandler(svc ChatServiceHandler, opts ...connect.HandlerOption
 			chatServiceUpdateHandler.ServeHTTP(w, r)
 		case ChatServiceRespondProcedure:
 			chatServiceRespondHandler.ServeHTTP(w, r)
+		case ChatServiceChoicesProcedure:
+			chatServiceChoicesHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -289,4 +319,8 @@ func (UnimplementedChatServiceHandler) Update(context.Context, *connect.Request[
 
 func (UnimplementedChatServiceHandler) Respond(context.Context, *connect.Request[v1.RespondRequest]) (*connect.Response[v1.RespondResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.chat.v1.ChatService.Respond is not implemented"))
+}
+
+func (UnimplementedChatServiceHandler) Choices(context.Context, *connect.Request[v1.ChoicesRequest]) (*connect.Response[v1.ChoicesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.chat.v1.ChatService.Choices is not implemented"))
 }

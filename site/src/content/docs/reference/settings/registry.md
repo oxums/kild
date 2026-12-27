@@ -159,6 +159,163 @@ Host and port of the built-in registry. Keep it on loopback: other nodes pull th
 | Scopes | instance |
 | Environment | `KILD_REGISTRY_LISTEN` |
 
+## registry.login
+
+### `registry.github.api_url`
+
+**GitHub API address** · _advanced_
+
+Where Kild asks whose a GitHub token is and what it may do.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"https://api.github.com"` |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_GITHUB_API_URL` |
+
+### `registry.github.app_retry_after`
+
+**Try the GitHub App again after** · _advanced_
+
+How long Kild remembers that GitHub's registry refused its App for an image before it tries again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 60000 – 7776000000 |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_GITHUB_APP_RETRY_AFTER` |
+
+### `registry.github.client_id`
+
+**GitHub sign-in app for the registry**
+
+The client ID of the OAuth app that Connect GitHub uses in Settings, Registries. The default is Kild's own; it is public and no secret. For your own app, register one on GitHub with Enable Device Flow on. Empty: no Connect GitHub button, only tokens.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"Ov23li3T3A3jsh7FV9dx"` |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_GITHUB_CLIENT_ID` |
+
+### `registry.github.url`
+
+**GitHub address** · _advanced_
+
+Where Connect GitHub signs in.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"https://github.com"` |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_GITHUB_URL` |
+
+### `registry.github.use_app`
+
+**Try Kild's GitHub App for images on ghcr.io**
+
+For an image on ghcr.io without a login, Kild tries its GitHub App first when the project may use it. GitHub's registry does not take that yet; then Kild goes on without it.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_GITHUB_USE_APP` |
+
+### `registry.login.check_parallel`
+
+**Registries asked at once** · _advanced_
+
+How many registries Kild asks at the same time when a whole Docker config is imported.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8` |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_LOGIN_CHECK_PARALLEL` |
+
+### `registry.login.check_timeout`
+
+**Login check timeout** · _advanced_
+
+How long a registry, GitHub or AWS may take to answer when Kild checks a login or gets a new short-lived one.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 120000 |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_LOGIN_CHECK_TIMEOUT` |
+
+### `registry.login.max`
+
+**Registry logins in one place** · _advanced_
+
+How many logins the instance, one workspace or one project may keep.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_LOGIN_MAX` |
+
+### `registry.login.recheck`
+
+**Trust a connected GitHub account for** · _advanced_
+
+Before a pull, Kild asks GitHub's registry whether it still takes the login of a connected account, at most this often. One that was revoked is renewed once, and otherwise shown as ended.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_LOGIN_RECHECK` |
+
+### `registry.login.renew_before`
+
+**Renew short-lived logins early** · _advanced_
+
+A login that ends (GitHub's after 8 hours, AWS's after 12) is renewed before a pull when less than this is left of it, so that a long pull does not outlive it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 60000 – 14400000 |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_LOGIN_RENEW_BEFORE` |
+
+### `registry.login.retry_after`
+
+**Ask a silent GitHub or AWS again after** · _advanced_
+
+When GitHub does not answer while Kild renews or checks a connected account, or AWS while Kild makes a login from an access key, pulls do not wait for it again before this time is over.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_REGISTRY_LOGIN_RETRY_AFTER` |
+
 ## registry.manifest
 
 ### `registry.manifest.max_size`
@@ -208,7 +365,7 @@ Serve images of public registries (registry.mirror.upstreams) from the embedded 
 
 **Pull-through logins** · _secret_
 
-Credentials for upstreams, as Docker config JSON ({"auths":{"docker.io":{"username":"me","password":"&lt;token>"}}}). A Docker Hub login raises the pull limit; private upstream images are then cached for everyone who can pull from this registry.
+Credentials for upstreams, as Docker config JSON ({"auths":{"docker.io":{"username":"me","password":"&lt;token>"}}}). The old place for them: Settings, Registries is easier, checks each login and wins over this setting. A Docker Hub login raises the pull limit; private upstream images are then cached for everyone who can pull from this registry.
 
 | | |
 |---|---|

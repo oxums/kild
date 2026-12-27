@@ -44,14 +44,16 @@ Set on the component instance (Settings › Components).
 | `filesChunkKiB` | integer | `64` | Read chunk size (unit KiB; range 4 – 4096; advanced) |
 | `filesMaxWriteMiB` | integer | `1024` | Largest file written: Uploads are staged in a temporary file on Kild's host before the archive API takes them. (unit MiB; range 1 – 1048576; advanced) |
 | `healthDefaults` | object | none | Health check defaults |
+| `healthDefaults.firstMs` | integer | `500` | First checks: How often the daemon checks a service while it starts, so that a quick start is seen at once. Needs Docker 25 or newer; older daemons and Podman wait a whole interval. (unit ms; range 10 – 3600000) |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
 | `healthDefaults.timeoutMs` | integer | `5000` | Timeout (unit ms; range 100 – 600000) |
-| `pullPolicy` | string | `"missing"` | Pull images: missing: only when the daemon does not have the image. Images pinned by digest are never pulled twice. (one of `missing`, `always`) |
+| `pullPolicy` | string | `"missing"` | Pull images: missing: only when the daemon does not have the image. always: every start asks the registry, except when a sleeping service wakes. Images pinned by digest are never pulled twice. (one of `missing`, `always`) |
 | `pullProgressMs` | integer | `500` | Pull progress interval: How often a pull's per-layer progress is handed to Kild (the deployment's pull card). (unit ms; range 50 – 60000; advanced) |
-| `registryAuth` | string | _secret_ | Registry logins: A Docker config.json: run docker login &lt;host> and paste ~/.docker/config.json, or write {"auths":{"ghcr.io":{"username":"me","password":"&lt;token>"}}}. Encrypted at rest. Plain-HTTP registries must be listed in the daemon's own config (daemon.json insecure-registries, or Podman's registries.conf). |
+| `registryAuth` | string | _secret_ | Registry logins: The old place for logins, as a Docker config.json. Settings, Registries is easier: it checks each login, and works for workspaces and projects too. A login there wins over one here. Encrypted at rest. Plain-HTTP registries must be listed in the daemon's own config (daemon.json insecure-registries, or Podman's registries.conf). |
 | `emulatedArchitectures` | array | `[]` | Emulated architectures: Architectures the daemon can run under emulation. Detected from binfmt_misc for local sockets; list them here for remote daemons. Install with: docker run --privileged --rm tonistiigi/binfmt --install arm64,riscv64 (advanced) |
+| `pullStallMs` | integer | `120000` | Stalled pull limit: A pull that receives nothing for this long is ended and reported as stalled, instead of waiting for a registry that no longer answers. (unit ms; range 1000 – 3600000; advanced) |
 | `restartPolicy` | string | `"no"` | Daemon restart policy: no: Kild decides restarts. unless-stopped: the daemon also restarts workloads after a host reboot, before Kild is up. (one of `no`, `unless-stopped`; advanced) |
 | `noFile` | integer | `1048576` | Open files limit (range 1024 – 1073741816; advanced) |
 | `defaultPids` | integer | `4096` | Default process limit: Used when a spec sets none. (range 16 – 4194304) |

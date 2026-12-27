@@ -69,6 +69,22 @@ export declare type Capabilities = Message<"kild.builder.v1.Capabilities"> & {
    * @generated from field: bool isolation = 9;
    */
   isolation: boolean;
+
+  /**
+   * Holds a build to BuildResources.cpu_millis and memory_bytes (D393): it
+   * takes part in Hold below. A builder that does not say so never gets them.
+   *
+   * @generated from field: bool limits = 10;
+   */
+  limits: boolean;
+
+  /**
+   * limits is false although the builder knows them: why, and the way out
+   * ("buildkitAddress is set, ..."). For people.
+   *
+   * @generated from field: string limits_problem = 11;
+   */
+  limitsProblem: string;
 };
 
 /**
@@ -369,15 +385,21 @@ export declare type SecretMount = Message<"kild.builder.v1.SecretMount"> & {
 export declare const SecretMountSchema: GenMessage<SecretMount>;
 
 /**
+ * BuildResources is what one build may have, all its steps together.
+ *
  * @generated from message kild.builder.v1.BuildResources
  */
 export declare type BuildResources = Message<"kild.builder.v1.BuildResources"> & {
   /**
+   * 0: no limit
+   *
    * @generated from field: uint32 cpu_millis = 1;
    */
   cpuMillis: number;
 
   /**
+   * 0: no limit
+   *
    * @generated from field: uint64 memory_bytes = 2;
    */
   memoryBytes: bigint;
@@ -386,6 +408,15 @@ export declare type BuildResources = Message<"kild.builder.v1.BuildResources"> &
    * @generated from field: uint32 timeout_ms = 3;
    */
   timeoutMs: number;
+
+  /**
+   * The cgroup that holds the build to the two above, from the root of the
+   * hierarchy ("/kild-builds/dep_1"). Set with either of them. The core makes
+   * it: see Hold.
+   *
+   * @generated from field: string cgroup = 4;
+   */
+  cgroup: string;
 };
 
 /**
@@ -542,6 +573,15 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
    * @generated from field: kild.builder.v1.Isolation isolation = 11;
    */
   isolation?: Isolation | undefined;
+
+  /**
+   * Logins for the registries base images come from, one per host. Never sent
+   * for the code of a fork. A builder keeps them for this build only and
+   * never logs them.
+   *
+   * @generated from field: repeated kild.builder.v1.RegistryLogin registry_logins = 12;
+   */
+  registryLogins: RegistryLogin[];
 };
 
 /**
@@ -549,6 +589,38 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
  * Use `create(BuildRequestSchema)` to create a new message.
  */
 export declare const BuildRequestSchema: GenMessage<BuildRequest>;
+
+/**
+ * @generated from message kild.builder.v1.RegistryLogin
+ */
+export declare type RegistryLogin = Message<"kild.builder.v1.RegistryLogin"> & {
+  /**
+   * "ghcr.io", "docker.io", "registry.example.com:5000"
+   *
+   * @generated from field: string server = 1;
+   */
+  server: string;
+
+  /**
+   * empty: password is an identity (refresh) token
+   *
+   * @generated from field: string username = 2;
+   */
+  username: string;
+
+  /**
+   * or a token
+   *
+   * @generated from field: string password = 3;
+   */
+  password: string;
+};
+
+/**
+ * Describes the message kild.builder.v1.RegistryLogin.
+ * Use `create(RegistryLoginSchema)` to create a new message.
+ */
+export declare const RegistryLoginSchema: GenMessage<RegistryLogin>;
 
 /**
  * Isolation is a BuildKit daemon that serves one build alone, in a microVM the
@@ -817,6 +889,28 @@ export declare type BaseImage = Message<"kild.builder.v1.BaseImage"> & {
 export declare const BaseImageSchema: GenMessage<BaseImage>;
 
 /**
+ * Hold asks the core to put a process of the builder into
+ * BuildResources.cgroup, in a cgroup "daemon" below it: moving a process there
+ * takes root, which a builder does not have. Everything the build runs is a
+ * child of that process and stays in there. The builder looks at the process's
+ * own cgroup until it is there with its limits, and builds nothing before.
+ *
+ * @generated from message kild.builder.v1.Hold
+ */
+export declare type Hold = Message<"kild.builder.v1.Hold"> & {
+  /**
+   * @generated from field: uint32 pid = 1;
+   */
+  pid: number;
+};
+
+/**
+ * Describes the message kild.builder.v1.Hold.
+ * Use `create(HoldSchema)` to create a new message.
+ */
+export declare const HoldSchema: GenMessage<Hold>;
+
+/**
  * @generated from message kild.builder.v1.BuildResponse
  */
 export declare type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
@@ -858,6 +952,14 @@ export declare type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
      */
     value: StepProgress;
     case: "progress";
+  } | {
+    /**
+     * only when the request has a cgroup
+     *
+     * @generated from field: kild.builder.v1.Hold hold = 7;
+     */
+    value: Hold;
+    case: "hold";
   } | { case: undefined; value?: undefined };
 };
 

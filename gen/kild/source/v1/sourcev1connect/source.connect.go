@@ -68,6 +68,9 @@ const (
 	// SourceServiceProposeChangeProcedure is the fully-qualified name of the SourceService's
 	// ProposeChange RPC.
 	SourceServiceProposeChangeProcedure = "/kild.source.v1.SourceService/ProposeChange"
+	// SourceServiceIssueRegistryCredentialsProcedure is the fully-qualified name of the SourceService's
+	// IssueRegistryCredentials RPC.
+	SourceServiceIssueRegistryCredentialsProcedure = "/kild.source.v1.SourceService/IssueRegistryCredentials"
 )
 
 // SourceServiceClient is a client for the kild.source.v1.SourceService service.
@@ -95,6 +98,13 @@ type SourceServiceClient interface {
 	// sandbox the change was made in. Providers without
 	// Capabilities.propose_changes answer UNIMPLEMENTED.
 	ProposeChange(context.Context, *connect.Request[v1.ProposeChangeRequest]) (*connect.Response[v1.ProposeChangeResponse], error)
+	// A short-lived login for the forge's container registry, for the packages
+	// of one owner (core/reglogin). Whether the registry takes it is for the
+	// caller to find out: GitHub's does not yet take an App's token. Providers
+	// without one answer UNIMPLEMENTED, an App that is not installed for the
+	// owner NOT_FOUND, and one that lacks the permission FAILED_PRECONDITION
+	// with the fix.
+	IssueRegistryCredentials(context.Context, *connect.Request[v1.IssueRegistryCredentialsRequest]) (*connect.Response[v1.IssueRegistryCredentialsResponse], error)
 }
 
 // NewSourceServiceClient constructs a client for the kild.source.v1.SourceService service. By
@@ -168,21 +178,28 @@ func NewSourceServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(sourceServiceMethods.ByName("ProposeChange")),
 			connect.WithClientOptions(opts...),
 		),
+		issueRegistryCredentials: connect.NewClient[v1.IssueRegistryCredentialsRequest, v1.IssueRegistryCredentialsResponse](
+			httpClient,
+			baseURL+SourceServiceIssueRegistryCredentialsProcedure,
+			connect.WithSchema(sourceServiceMethods.ByName("IssueRegistryCredentials")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
 // sourceServiceClient implements SourceServiceClient.
 type sourceServiceClient struct {
-	getCapabilities       *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
-	validate              *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
-	listRepositories      *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
-	parseWebhook          *connect.Client[v1.ParseWebhookRequest, v1.ParseWebhookResponse]
-	listChangedFiles      *connect.Client[v1.ListChangedFilesRequest, v1.ListChangedFilesResponse]
-	issueCloneCredentials *connect.Client[v1.IssueCloneCredentialsRequest, v1.IssueCloneCredentialsResponse]
-	getCIState            *connect.Client[v1.GetCIStateRequest, v1.GetCIStateResponse]
-	reportStatus          *connect.Client[v1.ReportStatusRequest, v1.ReportStatusResponse]
-	poll                  *connect.Client[v1.PollRequest, v1.PollResponse]
-	proposeChange         *connect.Client[v1.ProposeChangeRequest, v1.ProposeChangeResponse]
+	getCapabilities          *connect.Client[v1.GetCapabilitiesRequest, v1.GetCapabilitiesResponse]
+	validate                 *connect.Client[v1.ValidateRequest, v1.ValidateResponse]
+	listRepositories         *connect.Client[v1.ListRepositoriesRequest, v1.ListRepositoriesResponse]
+	parseWebhook             *connect.Client[v1.ParseWebhookRequest, v1.ParseWebhookResponse]
+	listChangedFiles         *connect.Client[v1.ListChangedFilesRequest, v1.ListChangedFilesResponse]
+	issueCloneCredentials    *connect.Client[v1.IssueCloneCredentialsRequest, v1.IssueCloneCredentialsResponse]
+	getCIState               *connect.Client[v1.GetCIStateRequest, v1.GetCIStateResponse]
+	reportStatus             *connect.Client[v1.ReportStatusRequest, v1.ReportStatusResponse]
+	poll                     *connect.Client[v1.PollRequest, v1.PollResponse]
+	proposeChange            *connect.Client[v1.ProposeChangeRequest, v1.ProposeChangeResponse]
+	issueRegistryCredentials *connect.Client[v1.IssueRegistryCredentialsRequest, v1.IssueRegistryCredentialsResponse]
 }
 
 // GetCapabilities calls kild.source.v1.SourceService.GetCapabilities.
@@ -235,6 +252,11 @@ func (c *sourceServiceClient) ProposeChange(ctx context.Context, req *connect.Re
 	return c.proposeChange.CallUnary(ctx, req)
 }
 
+// IssueRegistryCredentials calls kild.source.v1.SourceService.IssueRegistryCredentials.
+func (c *sourceServiceClient) IssueRegistryCredentials(ctx context.Context, req *connect.Request[v1.IssueRegistryCredentialsRequest]) (*connect.Response[v1.IssueRegistryCredentialsResponse], error) {
+	return c.issueRegistryCredentials.CallUnary(ctx, req)
+}
+
 // SourceServiceHandler is an implementation of the kild.source.v1.SourceService service.
 type SourceServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -260,6 +282,13 @@ type SourceServiceHandler interface {
 	// sandbox the change was made in. Providers without
 	// Capabilities.propose_changes answer UNIMPLEMENTED.
 	ProposeChange(context.Context, *connect.Request[v1.ProposeChangeRequest]) (*connect.Response[v1.ProposeChangeResponse], error)
+	// A short-lived login for the forge's container registry, for the packages
+	// of one owner (core/reglogin). Whether the registry takes it is for the
+	// caller to find out: GitHub's does not yet take an App's token. Providers
+	// without one answer UNIMPLEMENTED, an App that is not installed for the
+	// owner NOT_FOUND, and one that lacks the permission FAILED_PRECONDITION
+	// with the fix.
+	IssueRegistryCredentials(context.Context, *connect.Request[v1.IssueRegistryCredentialsRequest]) (*connect.Response[v1.IssueRegistryCredentialsResponse], error)
 }
 
 // NewSourceServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -329,6 +358,12 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(sourceServiceMethods.ByName("ProposeChange")),
 		connect.WithHandlerOptions(opts...),
 	)
+	sourceServiceIssueRegistryCredentialsHandler := connect.NewUnaryHandler(
+		SourceServiceIssueRegistryCredentialsProcedure,
+		svc.IssueRegistryCredentials,
+		connect.WithSchema(sourceServiceMethods.ByName("IssueRegistryCredentials")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.source.v1.SourceService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case SourceServiceGetCapabilitiesProcedure:
@@ -351,6 +386,8 @@ func NewSourceServiceHandler(svc SourceServiceHandler, opts ...connect.HandlerOp
 			sourceServicePollHandler.ServeHTTP(w, r)
 		case SourceServiceProposeChangeProcedure:
 			sourceServiceProposeChangeHandler.ServeHTTP(w, r)
+		case SourceServiceIssueRegistryCredentialsProcedure:
+			sourceServiceIssueRegistryCredentialsHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -398,4 +435,8 @@ func (UnimplementedSourceServiceHandler) Poll(context.Context, *connect.Request[
 
 func (UnimplementedSourceServiceHandler) ProposeChange(context.Context, *connect.Request[v1.ProposeChangeRequest]) (*connect.Response[v1.ProposeChangeResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.ProposeChange is not implemented"))
+}
+
+func (UnimplementedSourceServiceHandler) IssueRegistryCredentials(context.Context, *connect.Request[v1.IssueRegistryCredentialsRequest]) (*connect.Response[v1.IssueRegistryCredentialsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.source.v1.SourceService.IssueRegistryCredentials is not implemented"))
 }

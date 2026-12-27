@@ -128,6 +128,30 @@
     "code": "oom_killed"
   },
   {
+    "text": "process \"/bin/sh -c npm run build\" did not complete successfully: exit code: 137. The build ran out of memory, and the kernel ended one of its processes. It may have 1 GiB (builder.limits.memory, set for the project prj_a)",
+    "code": "build_out_of_memory"
+  },
+  {
+    "text": "exit code: 137. The build's microVM ran out of memory, and its kernel ended a process to free some. It has 4 GiB (builder.microvm.memory)",
+    "code": "build_out_of_memory"
+  },
+  {
+    "text": "exit code: 137. This machine ran out of memory, and the kernel ended one of the build's processes to free some. No limit of the build was the reason.",
+    "code": "build_machine_out_of_memory"
+  },
+  {
+    "text": "the kild agent did not put this build under its limits within 15s (builder.limits.stop_timeout), so nothing was built. See what it does: kild doctor",
+    "code": "build_limit_not_held"
+  },
+  {
+    "text": "this build may have at most 1 GiB of memory (builder.limits.memory), and nothing here can hold it to that, so nothing was built: the builder runs on another machine",
+    "code": "build_limit_not_held"
+  },
+  {
+    "text": "this build was not put under its limits within 30s (daemonStartSeconds), so nothing was built. Is the kild agent running? kild doctor says",
+    "code": "build_limit_not_held"
+  },
+  {
     "text": "fork: retry: Resource temporarily unavailable",
     "code": "pids_limit"
   },
@@ -181,6 +205,18 @@
   },
   {
     "text": "Error response from daemon: pull access denied for kild/private, repository does not exist or may require 'docker login': denied: requested access to the resource is denied",
+    "code": "registry_unauthorized"
+  },
+  {
+    "text": "the registry refused access to ghcr.io/acme/api:1.2. Add a login for ghcr.io in Settings → Registries, and check that it can read this repository: denied",
+    "code": "registry_unauthorized"
+  },
+  {
+    "text": "Error response from daemon: Head \"https://ghcr.io/v2/acme/api/manifests/1.2\": denied",
+    "code": "registry_unauthorized"
+  },
+  {
+    "text": "Head \"https://123456789012.dkr.ecr.eu-central-1.amazonaws.com/v2/app/manifests/1\": no basic auth credentials",
     "code": "registry_unauthorized"
   },
   {

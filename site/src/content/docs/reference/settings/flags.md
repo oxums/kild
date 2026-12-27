@@ -26,7 +26,7 @@ Sign-in in front of services (password, emailed codes, Kild accounts, single sig
 
 **Chat operations** · _visible to the dashboard_
 
-Run Kild from Discord and Slack: /kild status, deploy, rollback, logs, approve and ask, as the Kild user each chat user linked, and announce deployments and notifications in chat channels.
+Run Kild from Discord and Slack with commands for status, deploy, rollback, logs, approve, ask and more, as the Kild user each chat user linked, and announce deployments and notifications in chat channels.
 
 | | |
 |---|---|

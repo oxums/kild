@@ -208,7 +208,7 @@ How often a deployment step retries a component that answers "unavailable" (rest
 
 **Output quoted in a crash message**
 
-How many characters of a replica's last output the deployment's crash message quotes. 0: none.
+How many characters of a replica's last output the deployment's crash message quotes, and its message when nothing listens on its port. 0: none.
 
 | | |
 |---|---|
@@ -374,6 +374,21 @@ Fake container backend only: how long a cron run or pre-deploy command takes. A 
 
 ## deploy.health
 
+### `deploy.health.poll_first`
+
+**First status polls** · _advanced_
+
+Right after something changed on a starting deployment its state is read this often; the reads then get rarer, up to deploy.health.poll_interval. It is what makes a fast start, and a wake, look fast.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `50` |
+| Unit | ms |
+| Range | 10 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_HEALTH_POLL_FIRST` |
+
 ### `deploy.health.poll_interval`
 
 **Deploy status poll interval** · _advanced_
@@ -423,7 +438,7 @@ How long one health check call may take before it counts as failed.
 
 **Default health check timeout**
 
-How long a new deployment may take to become healthy when its healthcheckTimeout is not set.
+How long a new deployment may take to become healthy when its healthcheckTimeout is not set. A service without a health check shows as Starting for this long while nothing listens on the port it publishes, then as Not answering with what to check.
 
 | | |
 |---|---|
@@ -840,6 +855,36 @@ A service with Sleep when idle on stops after this long without traffic, unless 
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_DEPLOY_SLEEP_IDLE_TIMEOUT` |
 
+### `deploy.sleep.listen_wait`
+
+**Wait for the port** · _advanced_
+
+A woken service without a health check gets its requests once it listens on its port, or after this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_SLEEP_LISTEN_WAIT` |
+
+### `deploy.sleep.machine_wait`
+
+**Wait for a machine** · _advanced_
+
+How long waking a service waits for a machine that can run it (one with room, or the one its volume is on) before it gives up; the next request tries again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_SLEEP_MACHINE_WAIT` |
+
 ### `deploy.sleep.max_held`
 
 **Requests held while waking** · _advanced_
@@ -854,11 +899,41 @@ Per port of a sleeping service; more get 503 at once.
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_SLEEP_MAX_HELD` |
 
+### `deploy.sleep.page_after`
+
+**Starting page after**
+
+A browser that opens a sleeping service waits this long for it. Then it gets a page that says what the start waits for and loads again by itself (every router.pages.deploying_retry seconds) until the service answers. API calls, forms and assets are held for deploy.sleep.wake_timeout instead.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_SLEEP_PAGE_AFTER` |
+
+### `deploy.sleep.retry_after`
+
+**Try again after** · _advanced_
+
+After a wake failed, requests get its reason for this long instead of starting it over and over. Wake now in the dashboard does not wait.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 10000 – 3600000 |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_DEPLOY_SLEEP_RETRY_AFTER` |
+
 ### `deploy.sleep.wake_timeout`
 
 **Wake wait**
 
-How long a request is held while its sleeping service starts. Past it the client gets 503 with Retry-After.
+How long a request is held while its sleeping service starts. Past it the client gets 503 with Retry-After, and the service goes on starting. A browser gets the Starting page sooner (deploy.sleep.page_after).
 
 | | |
 |---|---|

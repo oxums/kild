@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import source_pb
-from .source_pb import GetCIStateRequest, GetCIStateResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, IssueCloneCredentialsRequest, IssueCloneCredentialsResponse, ListChangedFilesRequest, ListChangedFilesResponse, ListRepositoriesRequest, ListRepositoriesResponse, ParseWebhookRequest, ParseWebhookResponse, PollRequest, PollResponse, ProposeChangeRequest, ProposeChangeResponse, ReportStatusRequest, ReportStatusResponse, ValidateRequest, ValidateResponse
+from .source_pb import GetCIStateRequest, GetCIStateResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, IssueCloneCredentialsRequest, IssueCloneCredentialsResponse, IssueRegistryCredentialsRequest, IssueRegistryCredentialsResponse, ListChangedFilesRequest, ListChangedFilesResponse, ListRepositoriesRequest, ListRepositoriesResponse, ParseWebhookRequest, ParseWebhookResponse, PollRequest, PollResponse, ProposeChangeRequest, ProposeChangeResponse, ReportStatusRequest, ReportStatusResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, Iterable, Mapping
@@ -79,6 +79,17 @@ class SourceService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    async def issue_registry_credentials(self, request: IssueRegistryCredentialsRequest, ctx: RequestContext[IssueRegistryCredentialsRequest, IssueRegistryCredentialsResponse], /) -> IssueRegistryCredentialsResponse:
+        """
+        A short-lived login for the forge's container registry, for the packages
+        of one owner (core/reglogin). Whether the registry takes it is for the
+        caller to find out: GitHub's does not yet take an App's token. Providers
+        without one answer UNIMPLEMENTED, an App that is not installed for the
+        owner NOT_FOUND, and one that lacks the permission FAILED_PRECONDITION
+        with the fix.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -133,6 +144,17 @@ class SourceServiceSync(Protocol):
         provider's own credentials, so no write credential ever reaches the
         sandbox the change was made in. Providers without
         Capabilities.propose_changes answer UNIMPLEMENTED.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def issue_registry_credentials(self, request: IssueRegistryCredentialsRequest, ctx: RequestContext[IssueRegistryCredentialsRequest, IssueRegistryCredentialsResponse], /) -> IssueRegistryCredentialsResponse:
+        """
+        A short-lived login for the forge's container registry, for the packages
+        of one owner (core/reglogin). Whether the registry takes it is for the
+        caller to find out: GitHub's does not yet take an App's token. Providers
+        without one answer UNIMPLEMENTED, an App that is not installed for the
+        owner NOT_FOUND, and one that lacks the permission FAILED_PRECONDITION
+        with the fix.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

@@ -1412,6 +1412,44 @@ export declare type PullLayer = Message<"kild.container.v1.PullLayer"> & {
 export declare const PullLayerSchema: GenMessage<PullLayer>;
 
 /**
+ * ImageAuth is the login for a workload's image, looked up by the core for this
+ * one call (core/reglogin). It is for `server` alone: a backend never sends it
+ * to another host, keeps it in memory only, and uses its own registryAuth
+ * setting when it is unset. It is no part of the spec, so it is neither in
+ * the spec's hash nor in what List answers.
+ *
+ * @generated from message kild.container.v1.ImageAuth
+ */
+export declare type ImageAuth = Message<"kild.container.v1.ImageAuth"> & {
+  /**
+   * the registry host of the image: "ghcr.io", "docker.io", "registry.example.com:5000"
+   *
+   * @generated from field: string server = 1;
+   */
+  server: string;
+
+  /**
+   * empty: password is an identity (refresh) token
+   *
+   * @generated from field: string username = 2;
+   */
+  username: string;
+
+  /**
+   * or a token
+   *
+   * @generated from field: string password = 3;
+   */
+  password: string;
+};
+
+/**
+ * Describes the message kild.container.v1.ImageAuth.
+ * Use `create(ImageAuthSchema)` to create a new message.
+ */
+export declare const ImageAuthSchema: GenMessage<ImageAuth>;
+
+/**
  * @generated from message kild.container.v1.ValidateRequest
  */
 export declare type ValidateRequest = Message<"kild.container.v1.ValidateRequest"> & {
@@ -1419,6 +1457,13 @@ export declare type ValidateRequest = Message<"kild.container.v1.ValidateRequest
    * @generated from field: kild.container.v1.WorkloadSpec spec = 1;
    */
   spec?: WorkloadSpec | undefined;
+
+  /**
+   * for backends that read the image from its registry to answer
+   *
+   * @generated from field: kild.container.v1.ImageAuth image_auth = 2;
+   */
+  imageAuth?: ImageAuth | undefined;
 };
 
 /**
@@ -1451,6 +1496,19 @@ export declare type ApplyRequest = Message<"kild.container.v1.ApplyRequest"> & {
    * @generated from field: kild.container.v1.WorkloadSpec spec = 1;
    */
   spec?: WorkloadSpec | undefined;
+
+  /**
+   * Start the image that is here, whatever the backend's pull policy says, and
+   * pull only one that is missing: a sleeping service wakes (D373).
+   *
+   * @generated from field: bool prefer_local_image = 2;
+   */
+  preferLocalImage: boolean;
+
+  /**
+   * @generated from field: kild.container.v1.ImageAuth image_auth = 3;
+   */
+  imageAuth?: ImageAuth | undefined;
 };
 
 /**

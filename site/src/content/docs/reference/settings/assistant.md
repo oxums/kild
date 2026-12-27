@@ -393,12 +393,12 @@ Facts about this project the assistant should always know, one per line ("stagin
 
 **Query writer reference size** · _advanced_
 
-How much of the Query language page is sent with each spark request (providers with prompt caching bill it once). 0 leaves it out: the model then works from the schema and docs search alone.
+How much of the kQL reference page is sent with each spark request (providers with prompt caching bill it once). 0 leaves it out: the model then works from the schema and docs search alone.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `49152` |
+| Default | `73728` |
 | Unit | bytes |
 | Range | 0 – 1048576 |
 | Scopes | instance, workspace, project |
@@ -474,6 +474,21 @@ How long the query bar's spark button waits for the model to write a query befor
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ASSISTANT_QUERY_TIMEOUT` |
 
+### `assistant.stop.wait`
+
+**Wait for a stopped answer** · _advanced_
+
+A message sent right after Stop waits this long for the stopped answer to be put away (a tool it was running may need a moment). 0 refuses it at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 0 – 300000 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_STOP_WAIT` |
+
 ### `assistant.tools`
 
 **Assistant tools** · _advanced_
@@ -483,7 +498,7 @@ API operations (operation ids, comma-separated) the assistant may call. Whatever
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema,list-dashboards,add-dashboard-panel,explain-error,list-fixes,search-docs,get-docs-page,restart-resource,redeploy-resource,rollback-deployment,wake-resource,sleep-resource,list-sandboxes,exec-sandbox,exec-resource,list-coding-tasks,get-coding-task,create-coding-task,get-router-format,try-router-rules,router-rule-hits,get-rollout,act-rollout"` |
+| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema,list-dashboards,add-dashboard-panel,explain-error,list-fixes,search-docs,get-docs-page,restart-resource,redeploy-resource,rollback-deployment,wake-resource,sleep-resource,list-sandboxes,exec-sandbox,exec-resource,list-coding-tasks,get-coding-task,create-coding-task,get-router-format,try-router-rules,router-rule-hits,get-rollout,act-rollout,list-registry-logins"` |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_TOOLS` |
 

@@ -24,6 +24,19 @@ Unused images younger than this are kept by prune, so a quick rollback never re-
 | Scopes | instance |
 | Environment | `KILD_IMAGE_GC_MIN_AGE` |
 
+### `image.gc.needed_when_full`
+
+**Image GC: also needed images when the disk is full**
+
+Prune keeps the images of sleeping, paused and starting services. When the disk is still below the free space floor for pulls after everything else went, it removes those too, oldest first, until there is room; such a service pulls its image again when it wakes. Off: they always stay.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_IMAGE_GC_NEEDED_WHEN_FULL` |
+
 ## image.pull
 
 ### `image.pull.concurrency`

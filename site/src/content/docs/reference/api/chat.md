@@ -40,7 +40,7 @@ POST /v1/chat/{instance}/interactions
 
 Operation id `chat-interactions` · **no authentication**
 
-Public: Discord's Interactions Endpoint URL and Slack's Request URL for slash commands and interactivity. The chat/* component checks the platform's signature (Discord Ed25519, Slack HMAC with a five-minute window, chat.signature.window) before anything is parsed and answers at once: a PING, Slack's URL verification, or a deferred acknowledgement; the command then runs as the linked Kild user and answers through the reply token. Refused requests get 401 and are counted. Bodies over chat.ingest.max_bytes get 413.
+Public: Discord's Interactions Endpoint URL and Slack's Request URL for slash commands and interactivity. The chat/* component checks the platform's signature (Discord Ed25519, Slack HMAC with a five-minute window, chat.signature.window) before anything is parsed and answers at once: a PING, Slack's URL verification, suggestions for a Discord command being filled in (what the linked user can see, within chat.suggest.wait), or a deferred acknowledgement; the command then runs as the linked Kild user and answers through the reply token. Refused requests get 401 and are counted. Bodies over chat.ingest.max_bytes get 413.
 
 ### Parameters
 
@@ -66,7 +66,7 @@ POST /v1/chat/instances/{id}/test
 
 Operation id `test-chat-instance` · token or session
 
-Asks the platform whether the bot's credentials work (Discord also registers the /kild command). With channel, posts a test message there. Admins only.
+Asks the platform whether the bot's credentials work (Discord also registers its commands, such as /status and /deploy). With channel, posts a test message there. Admins only.
 
 ### Parameters
 
@@ -98,7 +98,7 @@ Asks the platform whether the bot's credentials work (Discord also registers the
 | `ok` | `boolean` | yes |  |
 | `teamName` | `string` |  |  |
 
-## Show a waiting /kild link
+## Show a waiting chat link
 
 ```http
 GET /v1/chat/link
@@ -124,6 +124,7 @@ For the confirmation page: which chat account asks, from which server or workspa
 |---|---|---|---|
 | `chatUserId` | `string` | yes |  |
 | `chatUserName` | `string` | yes |  |
+| `commandPrefix` | `string` | yes | What people type before a command's name there: / on Discord, /kild- on Slack. |
 | `expiresAt` | `string (date-time)` | yes |  |
 | `instance` | `string` | yes |  |
 | `platform` | `"discord" \| "slack" \| "fake"` | yes |  |
@@ -137,7 +138,7 @@ POST /v1/chat/link/confirm
 
 Operation id `confirm-chat-link` · token or session
 
-Binds the chat account of a /kild link to the signed-in user, once: the link is used up. A chat account already linked to someone else is refused until it runs /kild unlink. Signed-in browser sessions only (an API token cannot link). Audited.
+Binds the chat account that ran the link command to the signed-in user, once: the link is used up. A chat account already linked to someone else is refused until it runs the unlink command. Signed-in browser sessions only (an API token cannot link). Audited.
 
 ### Request body
 

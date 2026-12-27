@@ -88,7 +88,7 @@ Interaction requests bigger than this are refused before anything reads them.
 
 **Link lifetime**
 
-How long the one-time link /kild link sends works.
+How long the one-time link of the link command (/link on Discord, /kild-link on Slack) works.
 
 | | |
 |---|---|
@@ -103,7 +103,7 @@ How long the one-time link /kild link sends works.
 
 **Log excerpt lines**
 
-The most log lines /kild logs and View logs show; the message links to the full logs.
+The most log lines the logs command and View logs show; the message links to the full logs.
 
 | | |
 |---|---|
@@ -117,7 +117,7 @@ The most log lines /kild logs and View logs show; the message links to the full 
 
 **Log excerpts are private**
 
-Only the person who ran /kild logs sees the excerpt. Off: the whole channel sees it (secrets are always masked).
+Only the person who ran the logs command sees the excerpt. Off: the whole channel sees it (secrets are always masked).
 
 | | |
 |---|---|
@@ -196,4 +196,19 @@ How far a signed request's timestamp may be from this server's clock; older requ
 | Range | 30000 – 900000 |
 | Scopes | instance |
 | Environment | `KILD_CHAT_SIGNATURE_WINDOW` |
+
+### `chat.suggest.wait`
+
+**Suggestion wait** · _advanced_
+
+How long Kild may look for suggestions while someone fills in a Discord command; after it none are shown, and typing a name still works. Discord itself waits three seconds.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 100 – 2800 |
+| Scopes | instance |
+| Environment | `KILD_CHAT_SUGGEST_WAIT` |
 

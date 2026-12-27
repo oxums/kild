@@ -9,6 +9,34 @@ sidebar:
 
 ## Networking
 
+### `net.ports.cloudflare_ranges`
+
+**Cloudflare's addresses** · _advanced_
+
+The address ranges of Cloudflare's proxy, separated by commas or spaces: a port whose name leads there cannot be reached. The list is at https://www.cloudflare.com/ips; it rarely changes.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"173.245.48.0/20, 103.21.244.0/22, 103.22.200.0/22, 103.31.4.0/22, 141.101.64.0/18, 108.162.192.0/18, 190.93.240.0/20, 188.114.96.0/20, 197.234.240.0/22, 198.41.128.0/17, 162.158.0.0/15, 104.16.0.0/13, 104.24.0.0/14, 172.64.0.0/13, 131.0.72.0/22, 2400:cb00::/32, 2606:4700::/32, 2803:f800::/32, 2405:b500::/32, 2405:8100::/32, 2a06:98c0::/29, 2c0f:f248::/32"` |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_CLOUDFLARE_RANGES` |
+
+### `net.ports.name_check`
+
+**Check the names of public ports** · _advanced_
+
+How often Kild looks up in DNS where the names of public TCP and UDP ports lead. A name that goes through Cloudflare's proxy or a tunnel carries websites only, so its port says that nobody can connect by it. 0: never, for example when Cloudflare Spectrum carries your TCP ports.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_NET_PORTS_NAME_CHECK` |
+
 ### `net.publish.capabilities_timeout`
 
 **Tunnel name lookup timeout** · _advanced_

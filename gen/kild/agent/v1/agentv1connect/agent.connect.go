@@ -59,6 +59,8 @@ const (
 	// AgentServicePruneImagesProcedure is the fully-qualified name of the AgentService's PruneImages
 	// RPC.
 	AgentServicePruneImagesProcedure = "/kild.agent.v1.AgentService/PruneImages"
+	// AgentServiceKeepImagesProcedure is the fully-qualified name of the AgentService's KeepImages RPC.
+	AgentServiceKeepImagesProcedure = "/kild.agent.v1.AgentService/KeepImages"
 	// AgentServiceListComponentsProcedure is the fully-qualified name of the AgentService's
 	// ListComponents RPC.
 	AgentServiceListComponentsProcedure = "/kild.agent.v1.AgentService/ListComponents"
@@ -68,12 +70,19 @@ const (
 	// AgentServiceTestComponentProcedure is the fully-qualified name of the AgentService's
 	// TestComponent RPC.
 	AgentServiceTestComponentProcedure = "/kild.agent.v1.AgentService/TestComponent"
+	// AgentServiceGetRegistryAuthProcedure is the fully-qualified name of the AgentService's
+	// GetRegistryAuth RPC.
+	AgentServiceGetRegistryAuthProcedure = "/kild.agent.v1.AgentService/GetRegistryAuth"
 	// AgentServiceDeleteComponentProcedure is the fully-qualified name of the AgentService's
 	// DeleteComponent RPC.
 	AgentServiceDeleteComponentProcedure = "/kild.agent.v1.AgentService/DeleteComponent"
 	// AgentServiceCheckRequirementsProcedure is the fully-qualified name of the AgentService's
 	// CheckRequirements RPC.
 	AgentServiceCheckRequirementsProcedure = "/kild.agent.v1.AgentService/CheckRequirements"
+	// AgentServiceLimitBuildProcedure is the fully-qualified name of the AgentService's LimitBuild RPC.
+	AgentServiceLimitBuildProcedure = "/kild.agent.v1.AgentService/LimitBuild"
+	// AgentServiceEndBuildProcedure is the fully-qualified name of the AgentService's EndBuild RPC.
+	AgentServiceEndBuildProcedure = "/kild.agent.v1.AgentService/EndBuild"
 )
 
 // AgentServiceClient is a client for the kild.agent.v1.AgentService service.
@@ -89,6 +98,9 @@ type AgentServiceClient interface {
 	RemoveImage(context.Context, *connect.Request[v1.RemoveImageRequest]) (*connect.Response[v1.RemoveImageResponse], error)
 	// Deletes images no workload uses, not listed in keep, older than min_age, in every namespace ListImages lists.
 	PruneImages(context.Context, *connect.Request[v1.PruneImagesRequest]) (*connect.Response[v1.PruneImagesResponse], error)
+	// KeepImages replaces the list of images that no prune takes although no
+	// workload runs from them: those of sleeping, paused and starting services (D373).
+	KeepImages(context.Context, *connect.Request[v1.KeepImagesRequest]) (*connect.Response[v1.KeepImagesResponse], error)
 	// ---- host-side components ----
 	ListComponents(context.Context, *connect.Request[v1.ListComponentsRequest]) (*connect.Response[v1.ListComponentsResponse], error)
 	// Create or reconfigure a host-side component instance by name.
@@ -96,12 +108,23 @@ type AgentServiceClient interface {
 	// Runs a host-side component's own TestConfig on a config that is not saved, as
 	// the server does for the components that it runs itself.
 	TestComponent(context.Context, *connect.Request[v1.TestComponentRequest]) (*connect.Response[v1.TestComponentResponse], error)
+	// The registry logins somebody once pasted into an instance's registryAuth
+	// setting, for the core to move them to its own logins (core/reglogin). No
+	// other secret of an instance is ever read back.
+	GetRegistryAuth(context.Context, *connect.Request[v1.GetRegistryAuthRequest]) (*connect.Response[v1.GetRegistryAuthResponse], error)
 	// Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
 	DeleteComponent(context.Context, *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error)
 	// Whether this host has the programs its host-side components declare (D114): host facts, and per
 	// component each requirement found or not. Only components the agent runs, from their own declarations;
 	// it looks programs up and runs a declared version check, never a command the caller sent.
 	CheckRequirements(context.Context, *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error)
+	// ---- limits for builds (D393) ----
+	// Builds run as the server's user, which may not make cgroups. LimitBuild
+	// makes /kild-builds/<id> with the limits and moves the process there; ends
+	// what is left of builds that are not in live.
+	LimitBuild(context.Context, *connect.Request[v1.LimitBuildRequest]) (*connect.Response[v1.LimitBuildResponse], error)
+	// Ends every process of the build and removes its cgroup. Fine to repeat.
+	EndBuild(context.Context, *connect.Request[v1.EndBuildRequest]) (*connect.Response[v1.EndBuildResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the kild.agent.v1.AgentService service. By default,
@@ -145,6 +168,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("PruneImages")),
 			connect.WithClientOptions(opts...),
 		),
+		keepImages: connect.NewClient[v1.KeepImagesRequest, v1.KeepImagesResponse](
+			httpClient,
+			baseURL+AgentServiceKeepImagesProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("KeepImages")),
+			connect.WithClientOptions(opts...),
+		),
 		listComponents: connect.NewClient[v1.ListComponentsRequest, v1.ListComponentsResponse](
 			httpClient,
 			baseURL+AgentServiceListComponentsProcedure,
@@ -163,6 +192,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("TestComponent")),
 			connect.WithClientOptions(opts...),
 		),
+		getRegistryAuth: connect.NewClient[v1.GetRegistryAuthRequest, v1.GetRegistryAuthResponse](
+			httpClient,
+			baseURL+AgentServiceGetRegistryAuthProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetRegistryAuth")),
+			connect.WithClientOptions(opts...),
+		),
 		deleteComponent: connect.NewClient[v1.DeleteComponentRequest, v1.DeleteComponentResponse](
 			httpClient,
 			baseURL+AgentServiceDeleteComponentProcedure,
@@ -175,6 +210,18 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("CheckRequirements")),
 			connect.WithClientOptions(opts...),
 		),
+		limitBuild: connect.NewClient[v1.LimitBuildRequest, v1.LimitBuildResponse](
+			httpClient,
+			baseURL+AgentServiceLimitBuildProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("LimitBuild")),
+			connect.WithClientOptions(opts...),
+		),
+		endBuild: connect.NewClient[v1.EndBuildRequest, v1.EndBuildResponse](
+			httpClient,
+			baseURL+AgentServiceEndBuildProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("EndBuild")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -185,11 +232,15 @@ type agentServiceClient struct {
 	listImages        *connect.Client[v1.ListImagesRequest, v1.ListImagesResponse]
 	removeImage       *connect.Client[v1.RemoveImageRequest, v1.RemoveImageResponse]
 	pruneImages       *connect.Client[v1.PruneImagesRequest, v1.PruneImagesResponse]
+	keepImages        *connect.Client[v1.KeepImagesRequest, v1.KeepImagesResponse]
 	listComponents    *connect.Client[v1.ListComponentsRequest, v1.ListComponentsResponse]
 	putComponent      *connect.Client[v1.PutComponentRequest, v1.PutComponentResponse]
 	testComponent     *connect.Client[v1.TestComponentRequest, v1.TestComponentResponse]
+	getRegistryAuth   *connect.Client[v1.GetRegistryAuthRequest, v1.GetRegistryAuthResponse]
 	deleteComponent   *connect.Client[v1.DeleteComponentRequest, v1.DeleteComponentResponse]
 	checkRequirements *connect.Client[v1.CheckRequirementsRequest, v1.CheckRequirementsResponse]
+	limitBuild        *connect.Client[v1.LimitBuildRequest, v1.LimitBuildResponse]
+	endBuild          *connect.Client[v1.EndBuildRequest, v1.EndBuildResponse]
 }
 
 // GetInfo calls kild.agent.v1.AgentService.GetInfo.
@@ -217,6 +268,11 @@ func (c *agentServiceClient) PruneImages(ctx context.Context, req *connect.Reque
 	return c.pruneImages.CallUnary(ctx, req)
 }
 
+// KeepImages calls kild.agent.v1.AgentService.KeepImages.
+func (c *agentServiceClient) KeepImages(ctx context.Context, req *connect.Request[v1.KeepImagesRequest]) (*connect.Response[v1.KeepImagesResponse], error) {
+	return c.keepImages.CallUnary(ctx, req)
+}
+
 // ListComponents calls kild.agent.v1.AgentService.ListComponents.
 func (c *agentServiceClient) ListComponents(ctx context.Context, req *connect.Request[v1.ListComponentsRequest]) (*connect.Response[v1.ListComponentsResponse], error) {
 	return c.listComponents.CallUnary(ctx, req)
@@ -232,6 +288,11 @@ func (c *agentServiceClient) TestComponent(ctx context.Context, req *connect.Req
 	return c.testComponent.CallUnary(ctx, req)
 }
 
+// GetRegistryAuth calls kild.agent.v1.AgentService.GetRegistryAuth.
+func (c *agentServiceClient) GetRegistryAuth(ctx context.Context, req *connect.Request[v1.GetRegistryAuthRequest]) (*connect.Response[v1.GetRegistryAuthResponse], error) {
+	return c.getRegistryAuth.CallUnary(ctx, req)
+}
+
 // DeleteComponent calls kild.agent.v1.AgentService.DeleteComponent.
 func (c *agentServiceClient) DeleteComponent(ctx context.Context, req *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error) {
 	return c.deleteComponent.CallUnary(ctx, req)
@@ -240,6 +301,16 @@ func (c *agentServiceClient) DeleteComponent(ctx context.Context, req *connect.R
 // CheckRequirements calls kild.agent.v1.AgentService.CheckRequirements.
 func (c *agentServiceClient) CheckRequirements(ctx context.Context, req *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error) {
 	return c.checkRequirements.CallUnary(ctx, req)
+}
+
+// LimitBuild calls kild.agent.v1.AgentService.LimitBuild.
+func (c *agentServiceClient) LimitBuild(ctx context.Context, req *connect.Request[v1.LimitBuildRequest]) (*connect.Response[v1.LimitBuildResponse], error) {
+	return c.limitBuild.CallUnary(ctx, req)
+}
+
+// EndBuild calls kild.agent.v1.AgentService.EndBuild.
+func (c *agentServiceClient) EndBuild(ctx context.Context, req *connect.Request[v1.EndBuildRequest]) (*connect.Response[v1.EndBuildResponse], error) {
+	return c.endBuild.CallUnary(ctx, req)
 }
 
 // AgentServiceHandler is an implementation of the kild.agent.v1.AgentService service.
@@ -255,6 +326,9 @@ type AgentServiceHandler interface {
 	RemoveImage(context.Context, *connect.Request[v1.RemoveImageRequest]) (*connect.Response[v1.RemoveImageResponse], error)
 	// Deletes images no workload uses, not listed in keep, older than min_age, in every namespace ListImages lists.
 	PruneImages(context.Context, *connect.Request[v1.PruneImagesRequest]) (*connect.Response[v1.PruneImagesResponse], error)
+	// KeepImages replaces the list of images that no prune takes although no
+	// workload runs from them: those of sleeping, paused and starting services (D373).
+	KeepImages(context.Context, *connect.Request[v1.KeepImagesRequest]) (*connect.Response[v1.KeepImagesResponse], error)
 	// ---- host-side components ----
 	ListComponents(context.Context, *connect.Request[v1.ListComponentsRequest]) (*connect.Response[v1.ListComponentsResponse], error)
 	// Create or reconfigure a host-side component instance by name.
@@ -262,12 +336,23 @@ type AgentServiceHandler interface {
 	// Runs a host-side component's own TestConfig on a config that is not saved, as
 	// the server does for the components that it runs itself.
 	TestComponent(context.Context, *connect.Request[v1.TestComponentRequest]) (*connect.Response[v1.TestComponentResponse], error)
+	// The registry logins somebody once pasted into an instance's registryAuth
+	// setting, for the core to move them to its own logins (core/reglogin). No
+	// other secret of an instance is ever read back.
+	GetRegistryAuth(context.Context, *connect.Request[v1.GetRegistryAuthRequest]) (*connect.Response[v1.GetRegistryAuthResponse], error)
 	// Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
 	DeleteComponent(context.Context, *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error)
 	// Whether this host has the programs its host-side components declare (D114): host facts, and per
 	// component each requirement found or not. Only components the agent runs, from their own declarations;
 	// it looks programs up and runs a declared version check, never a command the caller sent.
 	CheckRequirements(context.Context, *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error)
+	// ---- limits for builds (D393) ----
+	// Builds run as the server's user, which may not make cgroups. LimitBuild
+	// makes /kild-builds/<id> with the limits and moves the process there; ends
+	// what is left of builds that are not in live.
+	LimitBuild(context.Context, *connect.Request[v1.LimitBuildRequest]) (*connect.Response[v1.LimitBuildResponse], error)
+	// Ends every process of the build and removes its cgroup. Fine to repeat.
+	EndBuild(context.Context, *connect.Request[v1.EndBuildRequest]) (*connect.Response[v1.EndBuildResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -307,6 +392,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("PruneImages")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceKeepImagesHandler := connect.NewUnaryHandler(
+		AgentServiceKeepImagesProcedure,
+		svc.KeepImages,
+		connect.WithSchema(agentServiceMethods.ByName("KeepImages")),
+		connect.WithHandlerOptions(opts...),
+	)
 	agentServiceListComponentsHandler := connect.NewUnaryHandler(
 		AgentServiceListComponentsProcedure,
 		svc.ListComponents,
@@ -325,6 +416,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("TestComponent")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetRegistryAuthHandler := connect.NewUnaryHandler(
+		AgentServiceGetRegistryAuthProcedure,
+		svc.GetRegistryAuth,
+		connect.WithSchema(agentServiceMethods.ByName("GetRegistryAuth")),
+		connect.WithHandlerOptions(opts...),
+	)
 	agentServiceDeleteComponentHandler := connect.NewUnaryHandler(
 		AgentServiceDeleteComponentProcedure,
 		svc.DeleteComponent,
@@ -335,6 +432,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		AgentServiceCheckRequirementsProcedure,
 		svc.CheckRequirements,
 		connect.WithSchema(agentServiceMethods.ByName("CheckRequirements")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceLimitBuildHandler := connect.NewUnaryHandler(
+		AgentServiceLimitBuildProcedure,
+		svc.LimitBuild,
+		connect.WithSchema(agentServiceMethods.ByName("LimitBuild")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceEndBuildHandler := connect.NewUnaryHandler(
+		AgentServiceEndBuildProcedure,
+		svc.EndBuild,
+		connect.WithSchema(agentServiceMethods.ByName("EndBuild")),
 		connect.WithHandlerOptions(opts...),
 	)
 	return "/kild.agent.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -349,16 +458,24 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceRemoveImageHandler.ServeHTTP(w, r)
 		case AgentServicePruneImagesProcedure:
 			agentServicePruneImagesHandler.ServeHTTP(w, r)
+		case AgentServiceKeepImagesProcedure:
+			agentServiceKeepImagesHandler.ServeHTTP(w, r)
 		case AgentServiceListComponentsProcedure:
 			agentServiceListComponentsHandler.ServeHTTP(w, r)
 		case AgentServicePutComponentProcedure:
 			agentServicePutComponentHandler.ServeHTTP(w, r)
 		case AgentServiceTestComponentProcedure:
 			agentServiceTestComponentHandler.ServeHTTP(w, r)
+		case AgentServiceGetRegistryAuthProcedure:
+			agentServiceGetRegistryAuthHandler.ServeHTTP(w, r)
 		case AgentServiceDeleteComponentProcedure:
 			agentServiceDeleteComponentHandler.ServeHTTP(w, r)
 		case AgentServiceCheckRequirementsProcedure:
 			agentServiceCheckRequirementsHandler.ServeHTTP(w, r)
+		case AgentServiceLimitBuildProcedure:
+			agentServiceLimitBuildHandler.ServeHTTP(w, r)
+		case AgentServiceEndBuildProcedure:
+			agentServiceEndBuildHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -388,6 +505,10 @@ func (UnimplementedAgentServiceHandler) PruneImages(context.Context, *connect.Re
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.PruneImages is not implemented"))
 }
 
+func (UnimplementedAgentServiceHandler) KeepImages(context.Context, *connect.Request[v1.KeepImagesRequest]) (*connect.Response[v1.KeepImagesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.KeepImages is not implemented"))
+}
+
 func (UnimplementedAgentServiceHandler) ListComponents(context.Context, *connect.Request[v1.ListComponentsRequest]) (*connect.Response[v1.ListComponentsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.ListComponents is not implemented"))
 }
@@ -400,10 +521,22 @@ func (UnimplementedAgentServiceHandler) TestComponent(context.Context, *connect.
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.TestComponent is not implemented"))
 }
 
+func (UnimplementedAgentServiceHandler) GetRegistryAuth(context.Context, *connect.Request[v1.GetRegistryAuthRequest]) (*connect.Response[v1.GetRegistryAuthResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.GetRegistryAuth is not implemented"))
+}
+
 func (UnimplementedAgentServiceHandler) DeleteComponent(context.Context, *connect.Request[v1.DeleteComponentRequest]) (*connect.Response[v1.DeleteComponentResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.DeleteComponent is not implemented"))
 }
 
 func (UnimplementedAgentServiceHandler) CheckRequirements(context.Context, *connect.Request[v1.CheckRequirementsRequest]) (*connect.Response[v1.CheckRequirementsResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.CheckRequirements is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) LimitBuild(context.Context, *connect.Request[v1.LimitBuildRequest]) (*connect.Response[v1.LimitBuildResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.LimitBuild is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) EndBuild(context.Context, *connect.Request[v1.EndBuildRequest]) (*connect.Response[v1.EndBuildResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.EndBuild is not implemented"))
 }

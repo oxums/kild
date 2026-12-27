@@ -229,6 +229,7 @@ export interface SettingValues {
   "ui.danger.skip_confirm": boolean;
   "ui.dashboards.donut_slices": number;
   "ui.dashboards.donut_thickness": number;
+  "ui.dashboards.graph_min_height": number;
   "ui.dashboards.list_limit": number;
   "ui.dashboards.palette": string;
   "ui.dashboards.refresh_presets": string;
@@ -467,16 +468,20 @@ export interface SettingValues {
   "ui.pull.bar_glide": number;
   "ui.pull.layers_open": boolean;
   "ui.pull.linger": number;
+  "ui.query.add_graphs": string;
   "ui.query.ai_note_duration": number;
   "ui.query.ai_suggestions": string;
   "ui.query.autorun_delay": number;
   "ui.query.chart_height": number;
   "ui.query.check_delay": number;
   "ui.query.chips": string;
+  "ui.query.compare_opacity": number;
+  "ui.query.compare_with": string;
   "ui.query.default": string;
   "ui.query.default_range": "15m" | "1h" | "6h" | "24h" | "7d" | "30d";
   "ui.query.explorer": boolean;
   "ui.query.ghost_text": boolean;
+  "ui.query.graph_height": number;
   "ui.query.history_max": number;
   "ui.query.live_min_interval": number;
   "ui.query.max_lines": number;
@@ -487,6 +492,8 @@ export interface SettingValues {
   "ui.query.suggestion_docs": boolean;
   "ui.query.suggestions_max": number;
   "ui.query.value_suggestions": number;
+  "ui.query.zoom_min_drag": number;
+  "ui.query.zoom_min_range": number;
   "ui.queues.age_warn": number;
   "ui.queues.chart_height": number;
   "ui.queues.hex_max_bytes": number;
@@ -604,9 +611,11 @@ export interface SettingValues {
   "ui.tokens.expiry_warn_days": number;
   "ui.tokens.grace_presets": string;
   "ui.tokens.list_stagger": number;
-  "ui.tokens.mcp_client": "claude-code" | "claude-desktop" | "cursor" | "vscode" | "codex";
+  "ui.tokens.mcp_access": "read" | "stage" | "all";
+  "ui.tokens.mcp_client": "claude-code" | "codex" | "cursor" | "vscode" | "gemini" | "claude-desktop" | "opencode" | "windsurf" | "zed" | "cline" | "junie" | "warp" | "goose" | "other";
   "ui.tokens.mcp_env_var": string;
   "ui.tokens.mcp_name": string;
+  "ui.tokens.mcp_secret": "ask" | "env" | "inline";
   "ui.tokens.show_federated": boolean;
   "ui.tokens.tick": number;
   "ui.tokens.ttl_presets": string;
@@ -3953,6 +3962,22 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.dashboards.graph_min_height",
+    "kind": "int",
+    "default": 96,
+    "title": "Smallest graph in a panel",
+    "description": "A panel's height is shared by the graphs of its query. When each would get less than this, the panel scrolls instead.",
+    "group": "dashboards",
+    "scopes": [
+      "user"
+    ],
+    "min": 48,
+    "max": 400,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.dashboards.list_limit",
     "kind": "int",
     "default": 30,
@@ -5307,7 +5332,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "string",
     "default": "",
     "title": "TCP/UDP address host",
-    "description": "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic: tcp.\u003cdomain base\u003e (udp.\u003cdomain base\u003e); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20).",
+    "description": "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. Empty: automatic: tcp.\u003cdomain base\u003e (udp.\u003cdomain base\u003e); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20). A name behind Cloudflare's proxy (the orange cloud) or a tunnel does not work: those carry websites only.",
     "group": "ui.forms",
     "scopes": [
       "workspace",
@@ -7526,6 +7551,19 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.query.add_graphs",
+    "kind": "string",
+    "default": "CPU: metric cpu | sum by service; Memory: metric memory | sum by service; Network in: metric net_rx_bps | sum by service; Network out: metric net_tx_bps | sum by service; Requests: http rollup count | rate; p95 latency: http rollup histogram(total_duration) | p95; Errors: logs{level\u003e=error} rollup count",
+    "title": "Graphs to add",
+    "description": "What the plus under the explorer's graphs offers, as Title: query, separated by semicolons. A graph about one service adds the others for the same service.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.query.ai_note_duration",
     "kind": "duration",
     "default": 15000,
@@ -7604,9 +7642,38 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.query.chips",
     "kind": "string",
-    "default": "p95 latency: http rollup histogram(total_duration) | p95; p95 by service: http rollup histogram(total_duration) by service | p95; p95 of 5xx: http{http_status\u003e=500} rollup histogram(total_duration) | p95; 5xx share: ((http{http_status\u003e=500} rollup count) / (http rollup count)) | to %; Errors by service: logs{level\u003e=error} rollup count by service",
+    "default": "p95 latency: http rollup histogram(total_duration) | p95; CPU and memory: metric cpu | sum by service ; metric memory | sum by service; p95 by service: http rollup histogram(total_duration) by service | p95; p95 of 5xx: http{http_status\u003e=500} rollup histogram(total_duration) | p95; 5xx share: ((http{http_status\u003e=500} rollup count) / (http rollup count)) | to %; Errors by service: logs{level\u003e=error} rollup count by service",
     "title": "Suggested queries",
-    "description": "The chips under the query bar, as Title: query, separated by semicolons. Saved queries are added after them.",
+    "description": "The chips under the query bar, as Title: query, separated by semicolons. A query may hold several graphs (metric cpu ; metric memory). Saved queries are added after them.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.compare_opacity",
+    "kind": "int",
+    "default": 65,
+    "title": "Strength of compared lines",
+    "description": "How strong the dashed lines from earlier are drawn, next to today's.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 10,
+    "max": 100,
+    "unit": "%",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.compare_with",
+    "kind": "string",
+    "default": "1h, 1d, 7d",
+    "title": "Compare with",
+    "description": "The earlier times the Compare with menu offers, comma-separated (1h, 1d, 7d). The query bar takes any other.",
     "group": "ui.query",
     "scopes": [
       "user"
@@ -7667,6 +7734,21 @@ export const settingDefs: readonly SettingDef[] = [
     "scopes": [
       "user"
     ],
+    "client": true
+  },
+  {
+    "key": "ui.query.graph_height",
+    "kind": "int",
+    "default": 170,
+    "title": "Height of each graph",
+    "description": "How tall one graph is when a query has several under each other. A query with one graph takes the explorer chart height.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 80,
+    "max": 800,
+    "unit": "px",
     "client": true
   },
   {
@@ -7811,6 +7893,38 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true,
     "advanced": true,
     "zero": "Off: only fixed values"
+  },
+  {
+    "key": "ui.query.zoom_min_drag",
+    "kind": "int",
+    "default": 8,
+    "title": "Zoom from a drag of",
+    "description": "How far you drag over a graph before it zooms. A shorter drag is a click with a shaky hand.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 100,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.query.zoom_min_range",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Shortest zoom",
+    "description": "A drag over less time than this does not zoom: the graph would hold a point or none.",
+    "group": "ui.query",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 3600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.queues.age_warn",
@@ -9584,30 +9698,56 @@ export const settingDefs: readonly SettingDef[] = [
     "advanced": true
   },
   {
+    "key": "ui.tokens.mcp_access",
+    "kind": "enum",
+    "default": "stage",
+    "title": "What an agent may do",
+    "description": "The choice Connect an AI agent starts with. read: only look. stage: prepare changes in your draft, which you apply. all: everything you may do.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "read",
+      "stage",
+      "all"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.tokens.mcp_client",
     "kind": "enum",
     "default": "claude-code",
     "title": "Agent shown first",
-    "description": "The MCP client whose configuration Connect an agent shows until you pick another.",
+    "description": "The agent that is open on Connect an AI agent until you pick another one in this browser.",
     "group": "ui.tokens",
     "scopes": [
       "user"
     ],
     "options": [
       "claude-code",
-      "claude-desktop",
+      "codex",
       "cursor",
       "vscode",
-      "codex"
+      "gemini",
+      "claude-desktop",
+      "opencode",
+      "windsurf",
+      "zed",
+      "cline",
+      "junie",
+      "warp",
+      "goose",
+      "other"
     ],
     "client": true
   },
   {
     "key": "ui.tokens.mcp_env_var",
     "kind": "string",
-    "default": "KILD_TOKEN",
+    "default": "KILD_MCP_TOKEN",
     "title": "Token variable",
-    "description": "The environment variable Connect an agent's snippets read the token from.",
+    "description": "The environment variable Connect an AI agent keeps the token in, so that commands and files only name it. Not KILD_TOKEN: the kild CLI reads that one and would act with the agent's token.",
     "group": "ui.tokens",
     "scopes": [
       "user"
@@ -9620,13 +9760,30 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "string",
     "default": "kild",
     "title": "MCP server name",
-    "description": "The name Connect an agent gives Kild in the agent's configuration (use one per instance if you connect several).",
+    "description": "The name Connect an AI agent gives Kild in the agent's configuration (use one per instance if you connect several).",
     "group": "ui.tokens",
     "scopes": [
       "user"
     ],
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.tokens.mcp_secret",
+    "kind": "enum",
+    "default": "ask",
+    "title": "How agents get the token",
+    "description": "What Connect an AI agent offers first. ask: the command asks for the token, so it is never in the shell's history. env: commands and files name an environment variable. inline: the token is in what you copy. An agent that can't do the chosen one gets the next that works.",
+    "group": "ui.tokens",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "ask",
+      "env",
+      "inline"
+    ],
+    "client": true
   },
   {
     "key": "ui.tokens.show_federated",

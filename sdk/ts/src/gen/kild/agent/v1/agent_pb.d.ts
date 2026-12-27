@@ -27,6 +27,99 @@ import type { TestConfigResponse } from "../../component/v1/component_pb.js";
 export declare const file_kild_agent_v1_agent: GenFile;
 
 /**
+ * @generated from message kild.agent.v1.LimitBuildRequest
+ */
+export declare type LimitBuildRequest = Message<"kild.agent.v1.LimitBuildRequest"> & {
+  /**
+   * letters, digits, ".", "_" and "-"
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * never a process of root
+   *
+   * @generated from field: uint32 pid = 2;
+   */
+  pid: number;
+
+  /**
+   * 0: no limit
+   *
+   * @generated from field: uint32 cpu_millis = 3;
+   */
+  cpuMillis: number;
+
+  /**
+   * 0: no limit; with one the build gets no swap
+   *
+   * @generated from field: uint64 memory_bytes = 4;
+   */
+  memoryBytes: bigint;
+
+  /**
+   * 0: no limit
+   *
+   * @generated from field: uint32 pids = 5;
+   */
+  pids: number;
+
+  /**
+   * the ids of all builds the server has running
+   *
+   * @generated from field: repeated string live = 6;
+   */
+  live: string[];
+};
+
+/**
+ * Describes the message kild.agent.v1.LimitBuildRequest.
+ * Use `create(LimitBuildRequestSchema)` to create a new message.
+ */
+export declare const LimitBuildRequestSchema: GenMessage<LimitBuildRequest>;
+
+/**
+ * @generated from message kild.agent.v1.LimitBuildResponse
+ */
+export declare type LimitBuildResponse = Message<"kild.agent.v1.LimitBuildResponse"> & {
+};
+
+/**
+ * Describes the message kild.agent.v1.LimitBuildResponse.
+ * Use `create(LimitBuildResponseSchema)` to create a new message.
+ */
+export declare const LimitBuildResponseSchema: GenMessage<LimitBuildResponse>;
+
+/**
+ * @generated from message kild.agent.v1.EndBuildRequest
+ */
+export declare type EndBuildRequest = Message<"kild.agent.v1.EndBuildRequest"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.EndBuildRequest.
+ * Use `create(EndBuildRequestSchema)` to create a new message.
+ */
+export declare const EndBuildRequestSchema: GenMessage<EndBuildRequest>;
+
+/**
+ * @generated from message kild.agent.v1.EndBuildResponse
+ */
+export declare type EndBuildResponse = Message<"kild.agent.v1.EndBuildResponse"> & {
+};
+
+/**
+ * Describes the message kild.agent.v1.EndBuildResponse.
+ * Use `create(EndBuildResponseSchema)` to create a new message.
+ */
+export declare const EndBuildResponseSchema: GenMessage<EndBuildResponse>;
+
+/**
  * @generated from message kild.agent.v1.Check
  */
 export declare type Check = Message<"kild.agent.v1.Check"> & {
@@ -457,6 +550,13 @@ export declare type PruneImagesResponse = Message<"kild.agent.v1.PruneImagesResp
    * @generated from field: repeated kild.agent.v1.Image in_use = 3;
    */
   inUse: Image[];
+
+  /**
+   * kept because a service that does not run now starts from them (KeepImages)
+   *
+   * @generated from field: repeated string needed = 4;
+   */
+  needed: string[];
 };
 
 /**
@@ -464,6 +564,36 @@ export declare type PruneImagesResponse = Message<"kild.agent.v1.PruneImagesResp
  * Use `create(PruneImagesResponseSchema)` to create a new message.
  */
 export declare const PruneImagesResponseSchema: GenMessage<PruneImagesResponse>;
+
+/**
+ * @generated from message kild.agent.v1.KeepImagesRequest
+ */
+export declare type KeepImagesRequest = Message<"kild.agent.v1.KeepImagesRequest"> & {
+  /**
+   * references or digests; the agent remembers them across restarts
+   *
+   * @generated from field: repeated string refs = 1;
+   */
+  refs: string[];
+};
+
+/**
+ * Describes the message kild.agent.v1.KeepImagesRequest.
+ * Use `create(KeepImagesRequestSchema)` to create a new message.
+ */
+export declare const KeepImagesRequestSchema: GenMessage<KeepImagesRequest>;
+
+/**
+ * @generated from message kild.agent.v1.KeepImagesResponse
+ */
+export declare type KeepImagesResponse = Message<"kild.agent.v1.KeepImagesResponse"> & {
+};
+
+/**
+ * Describes the message kild.agent.v1.KeepImagesResponse.
+ * Use `create(KeepImagesResponseSchema)` to create a new message.
+ */
+export declare const KeepImagesResponseSchema: GenMessage<KeepImagesResponse>;
 
 /**
  * @generated from message kild.agent.v1.ComponentInstance
@@ -525,6 +655,42 @@ export declare type ComponentInstance = Message<"kild.agent.v1.ComponentInstance
  * Use `create(ComponentInstanceSchema)` to create a new message.
  */
 export declare const ComponentInstanceSchema: GenMessage<ComponentInstance>;
+
+/**
+ * @generated from message kild.agent.v1.GetRegistryAuthRequest
+ */
+export declare type GetRegistryAuthRequest = Message<"kild.agent.v1.GetRegistryAuthRequest"> & {
+  /**
+   * the instance
+   *
+   * @generated from field: string name = 1;
+   */
+  name: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.GetRegistryAuthRequest.
+ * Use `create(GetRegistryAuthRequestSchema)` to create a new message.
+ */
+export declare const GetRegistryAuthRequestSchema: GenMessage<GetRegistryAuthRequest>;
+
+/**
+ * @generated from message kild.agent.v1.GetRegistryAuthResponse
+ */
+export declare type GetRegistryAuthResponse = Message<"kild.agent.v1.GetRegistryAuthResponse"> & {
+  /**
+   * Docker config JSON; empty: nothing is set
+   *
+   * @generated from field: string docker_config = 1;
+   */
+  dockerConfig: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.GetRegistryAuthResponse.
+ * Use `create(GetRegistryAuthResponseSchema)` to create a new message.
+ */
+export declare const GetRegistryAuthResponseSchema: GenMessage<GetRegistryAuthResponse>;
 
 /**
  * @generated from message kild.agent.v1.ListComponentsRequest
@@ -910,6 +1076,17 @@ export declare const AgentService: GenService<{
     output: typeof PruneImagesResponseSchema;
   },
   /**
+   * KeepImages replaces the list of images that no prune takes although no
+   * workload runs from them: those of sleeping, paused and starting services (D373).
+   *
+   * @generated from rpc kild.agent.v1.AgentService.KeepImages
+   */
+  keepImages: {
+    methodKind: "unary";
+    input: typeof KeepImagesRequestSchema;
+    output: typeof KeepImagesResponseSchema;
+  },
+  /**
    * ---- host-side components ----
    *
    * @generated from rpc kild.agent.v1.AgentService.ListComponents
@@ -941,6 +1118,18 @@ export declare const AgentService: GenService<{
     output: typeof TestComponentResponseSchema;
   },
   /**
+   * The registry logins somebody once pasted into an instance's registryAuth
+   * setting, for the core to move them to its own logins (core/reglogin). No
+   * other secret of an instance is ever read back.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.GetRegistryAuth
+   */
+  getRegistryAuth: {
+    methodKind: "unary";
+    input: typeof GetRegistryAuthRequestSchema;
+    output: typeof GetRegistryAuthResponseSchema;
+  },
+  /**
    * Stop and delete one; refuses the default instances (container, dir, bridge) with FailedPrecondition.
    *
    * @generated from rpc kild.agent.v1.AgentService.DeleteComponent
@@ -961,6 +1150,29 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof CheckRequirementsRequestSchema;
     output: typeof CheckRequirementsResponseSchema;
+  },
+  /**
+   * ---- limits for builds (D393) ----
+   * Builds run as the server's user, which may not make cgroups. LimitBuild
+   * makes /kild-builds/<id> with the limits and moves the process there; ends
+   * what is left of builds that are not in live.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.LimitBuild
+   */
+  limitBuild: {
+    methodKind: "unary";
+    input: typeof LimitBuildRequestSchema;
+    output: typeof LimitBuildResponseSchema;
+  },
+  /**
+   * Ends every process of the build and removes its cgroup. Fine to repeat.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.EndBuild
+   */
+  endBuild: {
+    methodKind: "unary";
+    input: typeof EndBuildRequestSchema;
+    output: typeof EndBuildResponseSchema;
   },
 }>;
 

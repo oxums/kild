@@ -36,7 +36,7 @@ Set on the component instance (Settings › Components).
 | `mirrors` | boolean | `true` | Pull through Kild's cache: The daemon Kild starts pulls base images through the registry's pull-through cache (registry.mirror.*), and from the upstream when the cache cannot answer. A change restarts the daemon once no build runs. |
 | `mirrorPrefix` | string | `"mirror"` | Cache path: registry.mirror.prefix of the registry: images are pulled from &lt;registry>/&lt;prefix>/&lt;upstream>/&lt;name>. (advanced) |
 | `mirrorUpstreams` | array | `[]` | Cached upstreams: Registries pulled through the cache (docker.io, ghcr.io…). Empty: the registry's default list (registry.mirror.upstreams). (advanced) |
-| `maxParallel` | integer | `2` | Parallel builds: Builds beyond this wait for a slot. (range 1 – 64) |
+| `maxParallel` | integer | `2` | Parallel builds: Builds beyond this wait for a slot. How much CPU and memory one build may use is builder.limits.cpu and builder.limits.memory in Settings, for the server or a project. (range 1 – 64) |
 | `buildTimeoutSeconds` | integer | `3600` | Build timeout: Default when a build request sets none. (unit s; range 30 – 86400) |
 | `gitTimeoutSeconds` | integer | `300` | Clone timeout (unit s; range 10 – 7200) |
 | `maxSourceMB` | integer | `2048` | Largest source: Archives and checkouts larger than this are refused. (unit MB; range 1 – 1048576) |

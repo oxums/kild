@@ -54,6 +54,7 @@ Which operating systems and CPU architectures an image has builds for, read from
 |---|---|---|---|---|
 | `ref` | query | `string` | yes |  |
 | `architecture` | query | `"amd64" \| "arm64" \| "riscv64"` |  | The one it has to run on: missing then says what to do when the image has no build for it. |
+| `projectId` | query | `string` |  | The project it is for: a private image is read with that project's registry logins. |
 
 ### Responses
 
@@ -65,6 +66,7 @@ Which operating systems and CPU architectures an image has builds for, read from
 |---|---|---|---|
 | `digest` | `string` |  |  |
 | `known` | `boolean` | yes | False when nobody could look it up (a private image without a login, no network, a rate limit). That says nothing about the image. |
+| `loginHost` | `string` |  | The registry that wants a login, when that is why: offer to add one for it (GET /v1/registry-logins?image=). |
 | `missing` | `string` |  | Asked with architecture, and the image has no build for it: the sentence to show, with what to use instead. |
 | `platforms` | `string[]` | yes |  |
 | `reason` | `string` |  | Why it is not known. |

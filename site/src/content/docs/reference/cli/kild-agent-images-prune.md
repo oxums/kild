@@ -9,7 +9,7 @@ sidebar:
 
 Remove images no workload uses (older than image.gc.min_age)
 
-Removes the images no service or sandbox uses, older than image.gc.min_age, in the agent's containerd namespace and in those of its c/container, c/gvisor and c/microvm instances (where sandboxes' and microVMs' images live). Images a workload uses are kept and listed with who uses them.
+Removes the images no service or sandbox uses, older than image.gc.min_age, in the agent's containerd namespace and in those of its c/container, c/gvisor and c/microvm instances (where sandboxes' and microVMs' images live). Images a workload uses are kept and listed with who uses them. So are those of sleeping, paused and starting services, unless the disk is below image.pull.min_free_gib and image.gc.needed_when_full is on: then they go last.
 
 ## Usage
 

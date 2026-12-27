@@ -35,6 +35,7 @@ Set on the component instance (Settings › Components).
 | `bootCheckCacheSeconds` | integer | `600` | Boot check result kept for: A failed start reuses a boot check result this recent instead of running it again; the Doctor reuses one that passed. 0: always run it. (unit s; range 0 – 86400; advanced) |
 | `bootCheckMemoryMiB` | integer | `1024` | Boot check memory limit: The memory limit of the boot check's last step (its process limit is the default process limit). Set it to what your smallest sandbox or service gets. (unit MiB; range 64 – 1048576; advanced) |
 | `healthDefaults` | object | none | Health check defaults |
+| `healthDefaults.firstMs` | integer | `100` | First checks: While a service starts it is asked this soon, then less and less often up to the interval, so that a quick start is seen at once. Failures in between do not count. (unit ms; range 10 – 3600000) |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
@@ -44,10 +45,11 @@ Set on the component instance (Settings › Components).
 | `pullProgressMs` | integer | `500` | Pull progress interval: How often a pull's per-layer progress is read from the content store and handed to Kild (the deployment's pull card). (unit ms; range 50 – 60000; advanced) |
 | `prepareProgressMs` | integer | `10000` | File copy progress interval: How often the deploy log reports a slow copy of an image's files for a user namespace (0: never). (unit ms; range 0 – 600000; advanced) |
 | `certsDir` | string | `"/etc/containerd/certs.d"` | Registry hosts directory: containerd hosts.toml and CA files per registry. (advanced) |
-| `registries` | array | `[]` | Registries: Hosts that need plain HTTP. Logins go in Registry logins below. |
+| `pullStallMs` | integer | `120000` | Stalled pull limit: A pull that receives nothing for this long is ended and reported as stalled, instead of waiting for a registry that no longer answers. (unit ms; range 1000 – 3600000; advanced) |
+| `registries` | array | `[]` | Registries: Hosts that need plain HTTP. Logins are in Settings, Registries. |
 | `registries[].host` | string | `""` | Host |
 | `registries[].insecure` | boolean | `false` | Plain HTTP |
-| `registryAuth` | string | _secret_ | Registry logins: A Docker config.json: run docker login &lt;host> and paste ~/.docker/config.json, or write {"auths":{"ghcr.io":{"username":"me","password":"&lt;token>"}}}. Encrypted at rest. |
+| `registryAuth` | string | _secret_ | Registry logins: The old place for logins, as a Docker config.json. Settings, Registries is easier: it checks each login, and works for workspaces and projects too. A login there wins over one here. Encrypted at rest. |
 | `noFile` | integer | `1048576` | Open files limit (range 1024 – 1073741816; advanced) |
 | `defaultPids` | integer | `4096` | Default process limit: Used when a spec sets none. (range 16 – 4194304) |
 | `shmSizeMiB` | integer | `64` | /dev/shm size (unit MiB; range 1 – 65536; advanced) |

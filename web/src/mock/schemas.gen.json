@@ -1495,7 +1495,7 @@
         "x-kild-impact": "restart",
         "x-ui": {
           "group": "Deploy",
-          "help": "Give up on a deployment that isn't healthy by then.",
+          "help": "Give up on a deployment that isn't healthy by then. Without a health check: how long the service shows as Starting while nothing listens on its public port, before it says Not answering and what to check.",
           "order": 3,
           "unit": "s"
         }

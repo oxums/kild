@@ -465,7 +465,7 @@ POST /v1/resources/{id}/wake
 
 Operation id `wake-resource` · token or session
 
-Starts its replicas from the same deployment and answers once it serves (up to deploy.sleep.wake_timeout).
+Starts its replicas from the same deployment and answers once it serves. After deploy.sleep.wake_timeout it answers 504 still_waking, and the wake goes on.
 
 ### Parameters
 

@@ -28,9 +28,9 @@ The components built into the `kild` binary, generated from each component's own
 | [`b/gl`](/reference/components/b-gl/) | builder | Deploys what a GitLab CI job built: waits for the pipeline, takes the job's artifacts and wraps the executable in an image. Failed pipelines skip the deployment. |
 | [`b/nixpacks`](/reference/components/b-nixpacks/) | builder | Builds with Nixpacks for projects that use a nixpacks.toml. Legacy: Railpack is its successor. |
 | [`b/railpack`](/reference/components/b-railpack/) | builder | Zero-config builds: detects the language and framework and builds an image without a Dockerfile. |
-| [`chat/discord`](/reference/components/chat-discord/) | chat | Run Kild from Discord with /kild, and get deploys, approvals and alerts in your channels. |
+| [`chat/discord`](/reference/components/chat-discord/) | chat | Run Kild from Discord with /status, /deploy, /logs and more, and get deploys, approvals and alerts in your channels. |
 | [`chat/fake`](/reference/components/chat-fake/) | chat | A chat platform kept in memory. For dev mode, UI work and tests; never talks to Discord or Slack. |
-| [`chat/slack`](/reference/components/chat-slack/) | chat | Run Kild from Slack with /kild, and get deploys, approvals and alerts in your channels. |
+| [`chat/slack`](/reference/components/chat-slack/) | chat | Run Kild from Slack with /kild-status, /kild-deploy, /kild-logs and more, and get deploys, approvals and alerts in your channels. |
 | [`c/container`](/reference/components/c-container/) | container | Runs workloads as hardened containers with containerd and crun. The default backend. |
 | [`c/docker`](/reference/components/c-docker/) | container | Runs workloads on an existing Docker or Podman daemon over its API socket. Optional; c/container stays the default. |
 | [`c/fake`](/reference/components/c-fake/) | container | Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests. |

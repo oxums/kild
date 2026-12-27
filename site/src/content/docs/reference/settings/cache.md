@@ -9,6 +9,21 @@ sidebar:
 
 ## cache.images
 
+### `cache.images.keep_every`
+
+**Tell machines which images to keep** · _advanced_
+
+How often every machine hears which images sleeping, paused and starting services need, so that no prune there removes them. Only sent when the list changed.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_CACHE_IMAGES_KEEP_EVERY` |
+
 ### `cache.images.prune_min_age`
 
 **Keep fresh images**

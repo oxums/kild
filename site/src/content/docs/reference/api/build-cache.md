@@ -57,7 +57,7 @@ Every image in the node's image store, largest first, with whether a workload us
 | `inUseBytes` | `integer (int64)` | yes |  |
 | `stale` | `boolean` |  | The node did not answer in time, so this is its last answer. |
 | `totalBytes` | `integer (int64)` | yes |  |
-| `unused` | `integer (int64)` | yes | Images no workload uses. |
+| `unused` | `integer (int64)` | yes | Images no workload uses and no service needs: what pruning removes. |
 | `unusedBytes` | `integer (int64)` | yes |  |
 
 ## Remove every image no workload uses
@@ -68,7 +68,7 @@ POST /v1/cache/images/prune
 
 Operation id `prune-node-images` · token or session
 
-Keeps images a service or sandbox uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. It lists what goes first, then removes the images one by one: each step is sent as an images.prune event (ImagePruneProgress) on the instance topic, to admins. One prune runs at a time on each machine (409 prune_running); it carries on if the request is closed.
+Keeps images a service or sandbox uses, those a sleeping, paused or starting service needs, and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. When the machine's disk is still too full to pull anything after that, needed images go too, oldest first (its image.gc.needed_when_full). It lists what goes first, then removes the images one by one: each step is sent as an images.prune event (ImagePruneProgress) on the instance topic, to admins. One prune runs at a time on each machine (409 prune_running); it carries on if the request is closed.
 
 ### Parameters
 

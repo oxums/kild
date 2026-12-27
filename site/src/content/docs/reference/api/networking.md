@@ -550,7 +550,7 @@ GET /v1/resources/{id}/ports
 
 Operation id `list-resource-ports` · token or session
 
-Listening, no running replica, asleep (UDP), the app refusing connections, or an error, with what the router saw. Live: routes.status events on the environment's topic.
+Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, or an error, with what the router saw. Live: routes.status events on the environment's topic.
 
 ### Parameters
 
@@ -601,6 +601,6 @@ Syncs the routes, then connects to the public port on this host (127.0.0.1 and :
 | `kind` | `"tcp" \| "udp"` | yes |  |
 | `message` | `string` | yes | What is happening, why, and how to fix it. |
 | `port` | `integer (int64)` | yes |  |
-| `state` | `"listening" \| "no_replica" \| "asleep" \| "refusing" \| "closed" \| "error" \| "not_running"` | yes | The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port. |
+| `state` | `"listening" \| "no_replica" \| "asleep" \| "starting" \| "refusing" \| "proxied" \| "closed" \| "error" \| "not_running"` | yes | The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port. |
 | `status` | `RoutePort` |  |  |
 

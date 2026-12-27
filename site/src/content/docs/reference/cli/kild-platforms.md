@@ -29,6 +29,7 @@ kild platforms <image> [flags]
 | Flag | Type | Default | Description |
 |---|---|---|---|
 | `--arch` | `string` | none | the architecture it has to run on: amd64, arm64 or riscv64 |
+| `--project` | `string` | none | read a private image with this project's registry logins |
 
 ## Global flags
 

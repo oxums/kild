@@ -35,6 +35,7 @@ Set on the component instance (Settings › Components).
 | `consoleVerbose` | boolean | `false` | Everything on the console: VMs' kernels and Firecracker write all they have to say to the console, not only errors. Starts take longer. (advanced) |
 | `bootCheck` | boolean | `true` | Start a test VM: When the component starts, it starts an empty VM the way every service gets one, and deletes it. The Doctor shows the result. |
 | `healthDefaults` | object | none | Health check defaults |
+| `healthDefaults.firstMs` | integer | `100` | First checks: While a service starts it is asked this soon, then less and less often up to the interval, so that a quick start is seen at once. Failures in between do not count. (unit ms; range 10 – 3600000) |
 | `healthDefaults.intervalMs` | integer | `10000` | Interval (unit ms; range 100 – 3600000) |
 | `healthDefaults.retries` | integer | `3` | Failures before unhealthy (range 1 – 100) |
 | `healthDefaults.startPeriodMs` | integer | `0` | Start period (unit ms; range 0 – 3600000) |
@@ -55,10 +56,11 @@ Set on the component instance (Settings › Components).
 | `pullConcurrency` | integer | `3` | Parallel layer downloads (range 1 – 32; advanced) |
 | `pullProgressMs` | integer | `500` | Pull progress interval: How often a pull's per-layer progress is read from the content store and handed to Kild (the deployment's pull card). (unit ms; range 50 – 60000; advanced) |
 | `certsDir` | string | `"/etc/containerd/certs.d"` | Registry hosts directory: containerd hosts.toml and CA files per registry. (advanced) |
-| `registries` | array | `[]` | Registries: Hosts that need plain HTTP. Logins go in Registry logins below. |
+| `pullStallMs` | integer | `120000` | Stalled pull limit: A pull that receives nothing for this long is ended and reported as stalled, instead of waiting for a registry that no longer answers. (unit ms; range 1000 – 3600000; advanced) |
+| `registries` | array | `[]` | Registries: Hosts that need plain HTTP. Logins are in Settings, Registries. |
 | `registries[].host` | string | `""` | Host |
 | `registries[].insecure` | boolean | `false` | Plain HTTP |
-| `registryAuth` | string | _secret_ | Registry logins: A Docker config.json: run docker login &lt;host> and paste ~/.docker/config.json, or write {"auths":{"ghcr.io":{"username":"me","password":"&lt;token>"}}}. Encrypted at rest. |
+| `registryAuth` | string | _secret_ | Registry logins: The old place for logins, as a Docker config.json. Settings, Registries is easier: it checks each login, and works for workspaces and projects too. A login there wins over one here. Encrypted at rest. |
 | `noFile` | integer | `1048576` | Open files limit (range 1024 – 1073741816; advanced) |
 | `defaultPids` | integer | `4096` | Default process limit: Used when a service sets none. It counts inside the VM. (range 16 – 4194304) |
 | `shmSizeMiB` | integer | `64` | /dev/shm size (unit MiB; range 1 – 65536; advanced) |

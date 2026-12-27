@@ -47,7 +47,7 @@ Returns the Kild template it becomes, what staging it would add, and a report of
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `plan` | `TemplatePlan` | yes |  |
-| `result` | `Result` | yes |  |
+| `result` | `ImportsResult` | yes |  |
 
 ## Stage an import in your draft
 

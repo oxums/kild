@@ -133,7 +133,7 @@ POST /v1/projects/{id}/telemetry/query
 
 Operation id `query-telemetry` · token or session
 
-Runs a query in Kild's query language (RailQL-compatible: Railway queries over http, logs, build_logs, spans, traces and metrics paste in and work) over the project's telemetry. Examples: `http rollup count by http_status_class | rate`, `http{service=api} rollup histogram(total_duration) | p95`, `((http{http_status>=500} rollup count) / (http rollup count)) | to %`, `logs{level=error} rollup count by service`, `metric memory | sum by service`. The result is series, a histogram (buckets, a heatmap and a summary row), or rows, with the plan (the store queries it ran, LogsQL or MetricsQL, step, series, time). A query that cannot run answers 422 with diagnostics: what is wrong, why, how to fix it, and corrected queries. For live charts run it again about once per step.
+Runs a query in kQL, Kild's query language (a superset of RailQL: Railway queries over http, logs, build_logs, spans, traces and metrics paste in and work) over the project's telemetry. Examples: `http rollup count by http_status_class | rate`, `http{service=api} rollup histogram(total_duration) | p95`, `((http{http_status>=500} rollup count) / (http rollup count)) | to %`, `logs{level=error} rollup count by service`, `metric memory | sum by service`. One query can hold several graphs: `metric cpu ; metric memory` puts them under each other on one time axis (different units need this), `metric memory & metric memory_limit` puts both lines in one graph, `as "Memory"` names one, and `| compare 1d, 7d` adds the same line from a day and a week earlier. Such a query answers with graphs, one entry each with its own result or its errors; the fields beside it repeat the first graph. They share the limits of one query. The result is series, a histogram (buckets, a heatmap and a summary row), or rows, with the plan (the store queries it ran, LogsQL or MetricsQL, step, series, time). A query that cannot run answers 422 with diagnostics: what is wrong, why, how to fix it, and corrected queries. For live charts run it again about once per step.
 
 ### Parameters
 
@@ -151,7 +151,7 @@ Runs a query in Kild's query language (RailQL-compatible: Railway queries over h
 |---|---|---|---|
 | `end` | `integer (int64)` |  | Milliseconds since the epoch. Default: now. |
 | `environment` | `string` |  | Only this environment. Default: every environment of the project. |
-| `query` | `string` | yes | A query: source{filter} rollup fn(field) by label over window \| stage. Reference: GET /v1/telemetry/query/schema, or the Query language page of the docs. |
+| `query` | `string` | yes | A kQL query: source{filter} rollup fn(field) by label over window \| stage. Several graphs in one query: A ; B. Reference: GET /v1/telemetry/query/schema, or the kQL page of the docs. |
 | `rows` | `integer (int64)` |  | Events to list for a query without a rollup. Default and most: telemetry.query.max_rows. |
 | `source` | `"auto" \| "raw" \| "preaggregated" \| ""` |  | Where http rollups read from: auto (default) picks request metrics for ranges past log retention or longer than telemetry.query.preaggregated_after; raw always reads access logs. |
 | `start` | `integer (int64)` |  | Milliseconds since the epoch. Default: an hour before end. |
@@ -168,6 +168,7 @@ Runs a query in Kild's query language (RailQL-compatible: Railway queries over h
 |---|---|---|---|
 | `buckets` | `BucketOut[]` |  | Histogram results: the bucket bounds, low to high. |
 | `endMs` | `integer (int64)` | yes |  |
+| `graphs` | `Graph[]` |  | The graphs of a query with several (;), a name (as) or a comparison (compare), top to bottom, all on the same time axis. Absent for every other query. The fields beside it repeat the first graph that could be read. |
 | `heat` | `HeatOut[]` |  | Histogram results: counts per point and bucket, per label set. |
 | `incompleteFromMs` | `integer (int64)` |  |  |
 | `kind` | `"rows" \| "traces" \| "spans" \| "counter" \| "updown" \| "gauge" \| "histogram"` | yes | What came back: event rows, trace or span rows, numeric series of an OpenTelemetry kind, or histograms (a heatmap). |
@@ -230,7 +231,7 @@ POST /v1/projects/{id}/telemetry/query/write
 
 Operation id `write-telemetry-query` · token or session
 
-Asks the model once for a query in Kild's query language: what the query bar's spark button does. Send the request in plain words and the query now in the bar, so "make it a heatmap" or "only 5xx" changes that query. The model gets the Query language reference (assistant.query.docs_bytes), the schema, and tools that check a query, test-run it over the last hour of this project, and search the docs. The answer is a query that passed the check, the view to draw it in when the request asked for one, and a one-line explanation; or no query and the reason, when the request cannot be one. No conversation is stored. It needs the assistant (assistant.enabled) and a model provider (Settings → AI → Providers), counts toward the workspace's token limit, and takes assistant.query.model (empty: ai.model), assistant.query.timeout and assistant.query.max_turns.
+Asks the model once for a query in kQL, Kild's query language: what the query bar's spark button does. Send the request in plain words and the query now in the bar, so "make it a heatmap" or "only 5xx" changes that query. The model gets the kQL reference (assistant.query.docs_bytes), the schema, and tools that check a query, test-run it over the last hour of this project, and search the docs. The answer is a query that passed the check, the view to draw it in when the request asked for one, and a one-line explanation; or no query and the reason, when the request cannot be one. No conversation is stored. It needs the assistant (assistant.enabled) and a model provider (Settings → AI → Providers), counts toward the workspace's token limit, and takes assistant.query.model (empty: ai.model), assistant.query.timeout and assistant.query.max_turns.
 
 ### Parameters
 
@@ -249,7 +250,7 @@ Asks the model once for a query in Kild's query language: what the query bar's s
 | `environment` | `string` |  | Only this environment (its settings apply). Default: every environment of the project. |
 | `query` | `string` |  | The query now in the bar, so a request can refer to it. Empty: write one from scratch. |
 | `request` | `string` | yes | What the query should show, or how to change the current one, in plain words: "p95 latency by service", "make it a heatmap", "only 5xx". Longest: assistant.query.max_request_length. |
-| `viz` | `"line" \| "bar" \| "stacked" \| "step" \| "pie" \| "table" \| "number" \| "heatmap" \| "histogram" \| "rows" \| ""` |  | The view the current query is drawn in. |
+| `viz` | `string` |  | The view the current query is drawn in: line, bar, stacked, step, indexed, pie, table, number, heatmap, histogram or rows. For a query with several graphs one each, in their order: line,heatmap. |
 
 ### Responses
 
@@ -260,11 +261,11 @@ Asks the model once for a query in Kild's query language: what the query bar's s
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `explanation` | `string` | yes | One line: what the query shows or what changed; or why there is no query. |
-| `kind` | `string` |  | What the query returns: rows, traces, spans, counter, updown, gauge or histogram. |
+| `kind` | `string` |  | What the query returns: rows, traces, spans, counter, updown, gauge or histogram; for several graphs one each, separated by commas. |
 | `model` | `string` |  |  |
 | `query` | `string` | yes | The checked query; empty when the request could not become one (explanation says why). |
 | `usage` | `TokenUsage` |  |  |
-| `viz` | `"line" \| "bar" \| "stacked" \| "step" \| "pie" \| "table" \| "number" \| "heatmap" \| "histogram" \| "rows" \| ""` |  | The view to draw it in, when the request asked for one. |
+| `viz` | `string` |  | The view to draw it in, when the request asked for one: line, bar, stacked, step, indexed, pie, table, number, heatmap, histogram or rows. For a query with several graphs one each, separated by commas. |
 
 ## Search traces
 
@@ -512,7 +513,7 @@ The OTEL_* variables (with the service's ingest token) that make an OpenTelemetr
 | `endpoint` | `string` | yes | OTLP/HTTP base address reachable from outside (telemetry.otlp.public_endpoint). |
 | `env` | `object` | yes | The OTEL_* variables to send telemetry as this service, e.g. from your machine. |
 
-## Describe the query language
+## Describe kQL, the query language
 
 ```http
 GET /v1/telemetry/query/schema
@@ -520,7 +521,7 @@ GET /v1/telemetry/query/schema
 
 Operation id `get-telemetry-query-schema` · token or session
 
-Sources with their fields, built-in metrics, rollups, stages, units, every error and warning code, and example queries: what autocomplete and the help panel show.
+Sources with their fields, built-in metrics, rollups, stages, how several graphs combine, units, every error and warning code, and example queries: what autocomplete and the help panel show.
 
 ### Responses
 
@@ -531,6 +532,7 @@ Sources with their fields, built-in metrics, rollups, stages, units, every error
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `codes` | `CodeInfo[]` | yes |  |
+| `combine` | `StageDoc[]` | yes | What kQL writes between and after whole queries: ; and & for several graphs, as and compare. |
 | `examples` | `Example[]` | yes |  |
 | `metrics` | `Metric[]` | yes |  |
 | `rollups` | `string[]` | yes |  |

@@ -59,6 +59,9 @@ var (
 	setCheck = config.NewDuration("terminal.share.check_interval", 10*time.Second,
 		config.Desc("Access check interval", "How often running guest sessions are checked again: whether the link's maker and the guest still have access, and whether shells and sharing are still on."),
 		config.UnitOf("ms"), config.Range(100, 3_600_000), config.GroupOf(group), config.IsAdvanced())
+	setPresence = config.NewDuration("terminal.share.presence_interval", time.Second,
+		config.Desc("Guest presence updates", "Open lists of shared terminals hear at most this often that the same guest connected or disconnected."),
+		config.UnitOf("ms"), config.Range(0, 60_000), config.GroupOf(group), config.IsAdvanced())
 	setIdleAfter = config.NewDuration("terminal.share.idle_after", time.Minute,
 		config.Desc("Shown as idle after", "A guest who typed nothing for this long is shown as idle."),
 		config.UnitOf("ms"), config.Range(1000, dayMs), config.GroupOf(group), config.IsAdvanced())

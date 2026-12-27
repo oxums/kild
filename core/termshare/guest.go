@@ -304,7 +304,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (_ *Termina
 	ses, err := s.o.Terminals.Start(ctx, terminal.StartParams{Owner: owner(g.ID), OwnerName: g.Name, EnvID: g.EnvironmentID, ProjectID: g.ProjectID, ResourceID: g.ResourceID, ResName: t.Name,
 		Workload: wl, Chain: t.Chain, Cols: in.Cols, Rows: in.Rows, Source: v.Client, AuditCtx: l.ctx, Shell: shell, Until: ends,
 		Guest: &terminal.GuestHooks{
-			Changed:  func() { s.o.Changed(l.ctx, g.EnvironmentID, g.ID) },
+			Changed:  func() { s.presence(l) },
 			Ended:    func(ctx context.Context, why, by string, _ int32) { <-ready; s.ended(ctx, l, why, by) },
 			Explain:  func(why string, code int32) string { return s.explain(l, why, code) },
 			Describe: func(why, by string) (string, string) { return Describe(why, by, g) },
@@ -330,6 +330,23 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (_ *Termina
 		ses.EndGuest(ctx, "revoked", sh.RevokedBy)
 	}
 	return &TerminalJoined{SessionToken: token, Service: g.ResourceName, Maker: g.MakerName, Replica: g.Replica, EndsAt: g.EndsAt}, nil
+}
+
+// presence tells the lists that a guest came or went. Every open list loads again then, so a guest who
+// does nothing but reconnect is told about once per terminal.share.presence_interval.
+func (s *Service) presence(l *live) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if l.telling {
+		return
+	}
+	l.telling = true
+	time.AfterFunc(max(0, setPresence.Get(s.o.Config, config.Instance)-s.o.Now().Sub(l.told)), func() {
+		s.mu.Lock()
+		l.telling, l.told = false, s.o.Now()
+		s.mu.Unlock()
+		s.o.Changed(l.ctx, l.g.EnvironmentID, l.g.ID)
+	})
 }
 
 func owner(guestID string) string { return "guest:" + guestID }

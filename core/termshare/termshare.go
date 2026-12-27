@@ -175,6 +175,8 @@ type live struct {
 	guest   *auth.Principal // workspace shares: checked again and again
 	attempt string
 	idle    bool
+	telling bool      // presence is about to tell the lists
+	told    time.Time // when it last did
 	release func()
 }
 

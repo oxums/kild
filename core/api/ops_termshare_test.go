@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/termshare"
+	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
 
 // Shared terminals (D402): each threat of docs/37-share-terminal.md has its test here.
@@ -721,4 +722,37 @@ func TestStrangersLockNobodyOut(t *testing.T) {
 	readUntil(t, s.enter(j.SessionToken), ":/app# ")
 	s.h.client().ok("POST", "/v1/terminal-guest/look", map[string]any{"token": made.Token}, nil)
 	s.join(s.h.client(), made.Token)
+}
+
+// TestGuestsDoNotFloodTheLists: every open dashboard reads the list again when a guest comes or goes,
+// so a guest who does nothing but reconnect must not set the pace.
+func TestGuestsDoNotFloodTheLists(t *testing.T) {
+	s := sharedHarness(t)
+	made := s.share(s.owner, map[string]any{"audience": "everyone"})
+	j := s.join(s.h.client(), made.Token)
+	live := s.owner.dial()
+	live.subscribe("env." + s.p.Environment.ID)
+	for range 20 {
+		conn := s.enter(j.SessionToken)
+		readUntil(t, conn, ":/app# ")
+		_ = conn.CloseNow()
+	}
+	eventually(t, "the guest gone", func() bool { return !s.list("").Sessions[0].Connected })
+	time.Sleep(1500 * time.Millisecond) // whatever is still on its way
+	live.send(&livev1.ClientFrame{Ref: 8, Msg: &livev1.ClientFrame_Subscribe{Subscribe: &livev1.Subscribe{Topics: []string{"env." + s.p.Environment.ID}}}})
+	n := 0
+	for {
+		f := live.read()
+		for _, ev := range f.GetBatch().GetEvents() {
+			if ev.Kind == "terminal_share.updated" {
+				n++
+			}
+		}
+		if a := f.GetAck(); a != nil && a.Ref == 8 {
+			break
+		}
+	}
+	if n == 0 || n > 6 {
+		t.Fatalf("%d updates for one guest in a few seconds", n)
+	}
 }

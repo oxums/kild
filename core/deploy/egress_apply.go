@@ -41,11 +41,24 @@ type EgressPending struct {
 	Why      string   `json:"why" doc:"What it waits for."`
 }
 
-// NoWayThere is EgressPolicy's error for a machine that a project's way out can never be used from.
-type NoWayThere struct{ Err error }
+// NoWayOut is EgressPolicy's error when the way a project's traffic must take cannot be had.
+type NoWayOut struct {
+	Err   error
+	Never bool // not from this machine, whatever happens: trying again soon changes nothing
+}
 
-func (e NoWayThere) Error() string { return e.Err.Error() }
-func (e NoWayThere) Unwrap() error { return e.Err }
+func (e NoWayOut) Error() string { return e.Err.Error() }
+func (e NoWayOut) Unwrap() error { return e.Err }
+
+// shutOut is what a running replica gets meanwhile, as functions do (core/functions, shutEgress): it would go on
+// leaving from its machine's own address, which is what the new setting forbids. One that has a tunnel keeps it.
+var shutOut = &networkv1.EgressPolicy{Allowlist: true}
+
+// egressLeft is a replica without its policy, and why.
+type egressLeft struct {
+	egressAt
+	err error
+}
 
 type egressApply struct {
 	mu      sync.Mutex
@@ -222,12 +235,20 @@ func (e *Engine) applyEgress(ctx context.Context, active map[string]*domain.Depl
 					return
 				}
 			}
-			left, err := e.applyEgressAt(ctx, p.node, p.instance, at)
-			if errors.As(err, new(NoWayThere)) { // trying again soon changes nothing: whoever looks at the project reads it
-				wait(p.node, left, sentence(why(err)))
-			} else if err != nil && ctx.Err() == nil {
-				e.log.Warn("a changed egress policy did not reach running services (tried again soon)", "node", nodeName(p.node), "services", len(left), "err", err)
-				wait(p.node, left, sentence(why(err)))
+			left := e.applyEgressAt(ctx, p.node, p.instance, at)
+			var again error
+			for _, x := range left {
+				said, no := sentence(why(x.err)), NoWayOut{}
+				if errors.As(x.err, &no) {
+					said += ". Until then Kild blocks what would leave from this machine's own address"
+				}
+				wait(p.node, []egressAt{x.egressAt}, said)
+				if again == nil && !no.Never {
+					again = x.err
+				}
+			}
+			if again != nil && ctx.Err() == nil {
+				e.log.Warn("a changed egress policy did not reach running services (tried again soon)", "node", nodeName(p.node), "services", len(left), "err", again)
 				mu.Lock()
 				failed = true
 				mu.Unlock()
@@ -248,66 +269,74 @@ func (e *Engine) applyEgress(ctx context.Context, active map[string]*domain.Depl
 	e.egress.mu.Unlock()
 }
 
-// applyEgressAt brings one network's workloads up to date and returns those that are not.
-func (e *Engine) applyEgressAt(ctx context.Context, node, instance string, at []egressAt) ([]egressAt, error) {
+// applyEgressAt brings one network's workloads up to date and returns those that are not, each with its own reason:
+// they are of several projects, whose people must not read each other's.
+func (e *Engine) applyEgressAt(ctx context.Context, node, instance string, at []egressAt) (left []egressLeft) {
+	stay := func(at []egressAt, err error) []egressLeft {
+		for _, x := range at {
+			left = append(left, egressLeft{x, err})
+		}
+		return left
+	}
 	n, err := e.comps.Network(instance)
 	if err != nil {
-		return at, err
+		return stay(at, err)
 	}
 	actx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
 	res, err := n.ListAttachments(actx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
 	if err != nil {
-		return at, err
+		return stay(at, err)
 	}
 	has := map[string]*networkv1.Attachment{}
 	for _, a := range res.Msg.Attachments {
 		has[a.WorkloadId] = a
 	}
 	ask := egressAsk{}
-	var left []egressAt
-	var errs []error
-	for _, x := range at {
+	for i, x := range at {
 		a := has[x.wid]
 		if a == nil || e.Restarting(x.d.ResourceID) {
 			continue // starting, asleep or gone: it is attached with the policy of that moment
 		}
 		is := egressKey(a.Egress)
 		e.egress.note(x.wid, is)
-		want, err := ask.want(ctx, e, node, x)
-		if err != nil {
-			left, errs = append(left, x), append(errs, err)
-			continue
+		want, noWay := ask.want(ctx, e, node, x)
+		shut := errors.As(noWay, new(NoWayOut)) && a.Egress.GetPath() == nil
+		if shut {
+			want = egressKey(shutOut)
 		}
-		if is == want {
-			continue
-		}
-		if err = e.attachAgain(ctx, x); errors.Is(err, store.ErrConflict) {
-			continue
-		}
-		if err != nil {
-			left, errs = append(left, x), append(errs, fmt.Errorf("%s: %w", x.snap.Resource.Name, err))
-			if connect.CodeOf(err) == connect.CodeUnavailable || errors.Is(err, context.DeadlineExceeded) {
-				return append(left, at[slices.IndexFunc(at, func(y egressAt) bool { return y.wid == x.wid })+1:]...), err // the machine itself: not one after the other
+		if is != want && (noWay == nil || shut) {
+			err := e.attachAgain(ctx, x, shut)
+			if errors.Is(err, store.ErrConflict) {
+				continue
 			}
-			continue
+			if err != nil {
+				stay(at[i:i+1], fmt.Errorf("%s: %w", x.snap.Resource.Name, err))
+				if connect.CodeOf(err) == connect.CodeUnavailable || errors.Is(err, context.DeadlineExceeded) {
+					return stay(at[i+1:], err) // the machine itself: not one after the other
+				}
+				continue
+			}
+			who := fmt.Sprintf("Replica %d", x.i+1)
+			if isVM(x.snap) {
+				who = "The virtual machine"
+			}
+			said := who + " has the project's new Internet access policy"
+			if shut {
+				said = fmt.Sprintf("%s connects to nothing outside its environment until its project's way out works, so that nothing leaves from this machine's own address: %s. Kild keeps trying", who, sentence(why(noWay)))
+			}
+			e.logs(x.d.ResourceID, x.d.ID, "system", said)
 		}
-		who := fmt.Sprintf("Replica %d", x.i+1)
-		if isVM(x.snap) {
-			who = "The machine"
+		if noWay != nil {
+			stay(at[i:i+1], noWay)
 		}
-		e.logs(x.d.ResourceID, x.d.ID, "system", who+" has the project's new Internet access policy")
 	}
-	if len(errs) == 0 {
-		return nil, nil
-	}
-	i := slices.IndexFunc(errs, func(err error) bool { return !errors.As(err, new(NoWayThere)) }) // one worth trying again comes first
-	return left, errs[max(i, 0)]
+	return left
 }
 
-// attachAgain gives a running replica its policy of now. store.ErrConflict: its deployment was replaced, stopped
-// or went to sleep meanwhile, and must not get its place in the network back.
-func (e *Engine) attachAgain(ctx context.Context, x egressAt) error {
+// attachAgain gives a running replica its policy of now, or shut. store.ErrConflict: its deployment was replaced,
+// stopped or went to sleep meanwhile, and must not get its place in the network back.
+func (e *Engine) attachAgain(ctx context.Context, x egressAt, shut bool) error {
 	ctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
 	l := e.sleep.lock(x.d.ID)
@@ -324,6 +353,6 @@ func (e *Engine) attachAgain(ctx context.Context, x egressAt) error {
 	if err != nil {
 		return err
 	}
-	_, _, err = e.attachAs(ctx, d, x.snap, x.wid, aliasesFor(x.snap, x.i, !e.lb.isOut(x.wid)))
+	_, _, err = e.attachAs(ctx, d, x.snap, x.wid, aliasesFor(x.snap, x.i, !e.lb.isOut(x.wid)), shut)
 	return err
 }

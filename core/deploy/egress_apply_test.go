@@ -2,6 +2,7 @@ package deploy_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strings"
@@ -13,11 +14,13 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 )
 
-// ranges is what a machine lets its attached services reach, asked at the machine itself.
+// ranges is what a machine lets each of its attached services reach, asked at the machine itself: address
+// ranges, "open", "nothing", or "via" a tunnel.
 func (c *cluster) ranges(name string) string {
 	c.t.Helper()
 	conn, err := c.of(name).host.Conn("bridge")
@@ -26,7 +29,16 @@ func (c *cluster) ranges(name string) string {
 	must(c.t, err)
 	var out []string
 	for _, a := range res.Msg.Attachments {
-		out = append(out, strings.Join(a.GetEgress().GetAllowCidrs(), "+"))
+		switch p := a.GetEgress(); {
+		case p.GetPath() != nil:
+			out = append(out, "via "+p.GetPath().GetId())
+		case !p.GetAllowlist():
+			out = append(out, "open")
+		case len(p.GetAllowCidrs()) == 0:
+			out = append(out, "nothing")
+		default:
+			out = append(out, strings.Join(p.GetAllowCidrs(), "+"))
+		}
 	}
 	slices.Sort(out)
 	return strings.Join(out, " ")
@@ -49,7 +61,7 @@ func TestEgressChangeReachesRunningServices(t *testing.T) {
 		defer c.mmu.Unlock()
 		asked++
 		if only != "" && deploy.NodeOf(ctx) != "" {
-			return nil, deploy.NoWayThere{Err: errors.New(only)}
+			return nil, deploy.NoWayOut{Never: true, Err: errors.New(only)}
 		}
 		if allow == "" {
 			return nil, nil
@@ -101,7 +113,7 @@ func TestEgressChangeReachesRunningServices(t *testing.T) {
 	c.until("it gets it when it is back", 10*time.Second, all("192.0.2.0/24"))
 	c.until("and is not named any more", 5*time.Second, func() bool { p, _ := c.eng.EgressPending(prj); return len(p) == 0 })
 
-	// A way out that nodes cannot use: they keep what they have and are named, the server goes on.
+	// A way out that nodes cannot use: nothing may leave from their own addresses, and they are named. The server goes on.
 	c.mmu.Lock()
 	only = "the proxy is on the server"
 	c.mmu.Unlock()
@@ -109,20 +121,92 @@ func TestEgressChangeReachesRunningServices(t *testing.T) {
 	c.until("the server has it", 10*time.Second, func() bool { return c.ranges("server") == "203.0.113.0/24" })
 	c.until("the nodes are named, and nothing is on its way", 5*time.Second, func() bool {
 		p, on := c.eng.EgressPending(prj)
-		return !on && len(p) == 2 && strings.Contains(p[0].Why, "proxy is on the server")
+		return !on && len(p) == 2 && strings.Contains(p[0].Why, "proxy is on the server") && strings.Contains(p[0].Why, "Kild blocks")
 	})
-	if c.ranges("fra") != "192.0.2.0/24" || c.ranges("nyc") != "192.0.2.0/24" {
-		t.Fatalf("a node got a policy it cannot have: %s, %s", c.ranges("fra"), c.ranges("nyc"))
+	if c.ranges("fra") != "nothing" || c.ranges("nyc") != "nothing" {
+		t.Fatalf("a node still lets out what may only leave another way: %s, %s", c.ranges("fra"), c.ranges("nyc"))
 	}
 	c.mmu.Lock()
 	only = ""
 	c.mmu.Unlock()
 
 	change("")
-	c.until("an open policy", 10*time.Second, all(""))
+	c.until("an open policy", 10*time.Second, all("open"))
 	c.mmu.Lock()
 	defer c.mmu.Unlock()
 	if asked > 60 {
 		t.Errorf("the policy was worked out %d times", asked)
+	}
+}
+
+// While a project's new way out does not work, its running services reach nothing outside, instead of going on from
+// the machine's own address. One that has a tunnel keeps it. And every project reads its own reason, also when they
+// share a machine. Not parallel, as above.
+func TestEgressWayOutFails(t *testing.T) {
+	c := newCluster(t)
+	must(t, c.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "egress.apply.interval", 3_600_000, ""))
+	must(t, c.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "deploy.supervise.interval", 100, ""))
+	c.service(map[string]any{"replicas": 1}, false)
+	old := deploy.EgressPolicy
+	t.Cleanup(func() { c.kill(); deploy.EgressPolicy = old })
+	const tunnel = "a tunnel"
+	ways := map[string]string{} // by project; anything else is why there is none
+	deploy.EgressPolicy = func(_ context.Context, project, _ string, _ *domain.Resource) (*networkv1.EgressPolicy, error) {
+		c.mmu.Lock()
+		defer c.mmu.Unlock()
+		switch way := ways[project]; way {
+		case "":
+			return nil, nil
+		case tunnel:
+			return &networkv1.EgressPolicy{Path: &networkv1.EgressPath{Id: "gw", Wireguard: &networkv1.WireGuardPath{PrivateKey: "k", PeerPublicKey: "k", Endpoint: "gw.example.com:51820", Address: "10.73.0.2/32"}}}, nil
+		default:
+			return nil, deploy.NoWayOut{Err: errors.New(way)}
+		}
+	}
+	other := &domain.Project{WorkspaceID: c.proj.WorkspaceID, Name: "blog"}
+	must(t, c.st.CreateProject(c.ctx, other))
+	doc, res := domain.NewDocument(), domain.NewID("res")
+	doc.Resources[res] = &domain.Resource{Kind: domain.KindService, Name: "blog", Hostname: "blog", Icon: domain.Icon{Kind: domain.IconLucide, Value: "server"},
+		Spec: json.RawMessage(`{"source":{"image":"web:1"},"config":{"healthcheckPath":"/health"}}`)}
+	env := &domain.Environment{ProjectID: other.ID, Name: "production"}
+	must(t, c.st.CreateEnvironment(c.ctx, env, doc))
+	set := func(shop, blog string) {
+		c.mmu.Lock()
+		ways[c.proj.ID], ways[other.ID] = shop, blog
+		c.mmu.Unlock()
+		c.eng.EgressChanged()
+	}
+	why := func(project string) string {
+		p, _ := c.eng.EgressPending(project)
+		if len(p) != 1 {
+			return ""
+		}
+		return p[0].Why
+	}
+	c.boot(nil)
+	c.waitState(c.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	var d *domain.Deployment
+	must(t, c.st.Tx(c.ctx, func(tx store.Tx) (err error) {
+		d, err = c.engine().Create(c.ctx, tx, deploy.Request{Project: other, Env: env, Doc: doc, Revision: 1, Resource: res, Title: "v1"})
+		return err
+	}))
+	c.waitState(d.ID, domain.DeployActive, 15*time.Second)
+	c.until("both leave from the machine", 5*time.Second, func() bool { return c.ranges("server") == "open open" })
+
+	set("the shop's gateway is down", "the blog's gateway is down")
+	c.until("both reach nothing", 10*time.Second, func() bool { return c.ranges("server") == "nothing nothing" })
+	c.until("each project reads its own reason", 5*time.Second, func() bool {
+		a, b := why(c.proj.ID), why(other.ID)
+		return strings.HasPrefix(a, "The shop's gateway is down.") && !strings.Contains(a, "blog") && strings.HasPrefix(b, "The blog's gateway is down.") && !strings.Contains(b, "shop")
+	})
+
+	set(tunnel, "")
+	c.until("the way out works", 10*time.Second, func() bool { return c.ranges("server") == "open via gw" })
+	c.until("nobody waits", 5*time.Second, func() bool { return why(c.proj.ID) == "" && why(other.ID) == "" })
+
+	set("the shop's gateway is down again", "")
+	c.until("it is said", 10*time.Second, func() bool { return strings.Contains(why(c.proj.ID), "down again") })
+	if got := c.ranges("server"); got != "open via gw" {
+		t.Fatalf("it has a tunnel and lost it: %s", got)
 	}
 }

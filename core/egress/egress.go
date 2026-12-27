@@ -238,11 +238,11 @@ func (s *Service) Policy(ctx context.Context, projectID, envID string, r *domain
 		if err != nil {
 			// Fail closed: a project bound to a gateway must never leak out
 			// through the host's own address.
-			return nil, err
+			return nil, deploy.NoWayOut{Err: err}
 		}
 		if node := deploy.NodeOf(ctx); node != "" && res.GetPath().GetWireguard() == nil {
 			// On the node that port is nobody's, or another program's.
-			return nil, deploy.NoWayThere{Err: fmt.Errorf("egress instance %s sends project %s's traffic through a proxy on the server's own machine, which node %s cannot reach, and it is never sent out another way instead. "+
+			return nil, deploy.NoWayOut{Never: true, Err: fmt.Errorf("egress instance %s sends project %s's traffic through a proxy on the server's own machine, which node %s cannot reach, and it is never sent out another way instead. "+
 				"Run this on the server's own machine (node \"server\"; for new sandboxes the setting sandbox.node), or pick a WireGuard gateway (e/gateway) in Project → Egress: it works on every node", eff.Instance, projectID, node)}
 		}
 		pol.Path = res.GetPath()

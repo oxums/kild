@@ -153,11 +153,12 @@ func (e *Engine) attach(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if replica >= 0 {
 		e.lb.forget(wid) // a (re)started replica is judged afresh
 	}
-	return e.attachAs(ctx, d, snap, wid, aliasesFor(snap, replica, true))
+	return e.attachAs(ctx, d, snap, wid, aliasesFor(snap, replica, true), false)
 }
 
-// attachAs is attach with explicit aliases (Attach is idempotent per workload and updates them).
-func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snapshot, wid string, aliases []string) (*containerv1.NetworkJoin, string, error) {
+// attachAs is attach with explicit aliases (Attach is idempotent per workload and updates them). shut: with shutOut
+// instead of the project's policy.
+func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snapshot, wid string, aliases []string, shut bool) (*containerv1.NetworkJoin, string, error) {
 	if snap.Foreign && len(aliases) > 0 {
 		return &containerv1.NetworkJoin{Hostname: snap.Hostname}, "", nil // the cluster's DNS answers for the name (foreign.go)
 	}
@@ -176,7 +177,9 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 	}
 	cfg := specOf(snap.Resource).Config
 	var egress *networkv1.EgressPolicy
-	if EgressPolicy != nil { // seam: allow-lists and egress paths (core/egress, D89)
+	if shut {
+		egress = shutOut
+	} else if EgressPolicy != nil { // seam: allow-lists and egress paths (core/egress, D89)
 		if egress, err = EgressPolicy(ctx, snap.ProjectID, d.EnvironmentID, snap.Resource); err != nil {
 			return nil, "", err
 		}

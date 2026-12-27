@@ -140,7 +140,7 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 			continue
 		}
 		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {
-			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !out)); err != nil {
+			if _, _, err := e.attachAs(ctx, d, snap, wid, aliasesFor(snap, i, !out), false); err != nil {
 				e.log.Warn("update replica aliases", "workload", wid, "err", err)
 				e.lb.owe(wid) // retried next pass
 			}

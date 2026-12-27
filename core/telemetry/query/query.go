@@ -67,6 +67,10 @@ func Parse(q string) (*Filter, error) {
 	return f, nil
 }
 
+// maxDepth is how many parentheses may stand inside each other. The parser
+// calls itself for each, and Go ends the whole server when a stack is full.
+const maxDepth = 1000
+
 type parser struct {
 	q string
 	i int
@@ -145,6 +149,9 @@ func (p *parser) term(depth int) (Term, error) {
 		p.i++
 	}
 	if p.q[p.i] == '(' {
+		if depth == maxDepth {
+			return Term{}, &SyntaxError{start, "too many parentheses inside each other"}
+		}
 		p.i++
 		sub, err := p.conj(depth + 1)
 		if err != nil {

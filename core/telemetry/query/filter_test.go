@@ -60,18 +60,19 @@ func TestFilterGrammar(t *testing.T) {
 
 func TestFilterErrors(t *testing.T) {
 	for q, want := range map[string]string{
-		`a=1 b=2 OR c=3`:   "mixed",
-		`a=1 AND b=2 OR c`: "mixed",
-		`(a=1`:             "unclosed",
-		`()`:               "empty",
-		`OR a=1`:           "OR needs",
-		`a=1 OR`:           "OR needs",
-		`@status>abc`:      "compares numbers",
-		`level>=loud`:      "unknown level",
-		`@x=*y`:            "",
-		`@x=*foo`:          "",
-		`@code=*z`:         "",
-		`a!=*b`:            "",
+		`a=1 b=2 OR c=3`:               "mixed",
+		`a=1 AND b=2 OR c`:             "mixed",
+		`(a=1`:                         "unclosed",
+		`()`:                           "empty",
+		`OR a=1`:                       "OR needs",
+		`a=1 OR`:                       "OR needs",
+		`@status>abc`:                  "compares numbers",
+		`level>=loud`:                  "unknown level",
+		`@x=*y`:                        "",
+		`@x=*foo`:                      "",
+		`@code=*z`:                     "",
+		`a!=*b`:                        "",
+		strings.Repeat("(", 1_000_000): "inside each other",
 	} {
 		_, err := Parse(q)
 		if want == "" {

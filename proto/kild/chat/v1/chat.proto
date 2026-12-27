@@ -34,7 +34,7 @@ service ChatService {
   rpc GetCapabilities(GetCapabilitiesRequest) returns (GetCapabilitiesResponse);
   // Asks the platform now whether the bot's credentials work. A failure is
   // ok false with the reason and the fix, not an error. Discord also
-  // registers the /kild command here (a bulk overwrite, idempotent).
+  // registers its commands here (a bulk overwrite, idempotent).
   rpc Validate(ValidateRequest) returns (ValidateResponse);
   // One interactions request, untouched. Never an error for a bad request:
   // status 401 with refused set (nothing parsed), or the platform's answer.
@@ -45,6 +45,10 @@ service ChatService {
   rpc Update(UpdateRequest) returns (UpdateResponse);
   // Answers an interaction through its reply token.
   rpc Respond(RespondRequest) returns (RespondResponse);
+  // Writes the platform's answer to a "suggest" interaction: the values
+  // offered while someone fills in a command. CodeUnimplemented on platforms
+  // without suggestions (they never return that kind).
+  rpc Choices(ChoicesRequest) returns (ChoicesResponse);
 }
 
 message Capabilities {
@@ -60,6 +64,9 @@ message Capabilities {
   string scopes = 7;
   // Where the interactions URL goes on the platform's side, for setup.
   string interactions_setting = 8;
+  // What people type before a command's name, for help and errors: "/" where
+  // each command is its own (Discord), "/kild " where all share one (Slack).
+  string command_prefix = 9;
 }
 
 message GetCapabilitiesRequest {}
@@ -87,7 +94,7 @@ message IngestRequest {
   bytes body = 3;
   int64 now_unix_ms = 4; // the core's clock, for the timestamp window
   int64 window_ms = 5; // how old a signed timestamp may be (chat.signature.window)
-  // First words of /kild commands whose answer only the caller sees (the
+  // Names of the commands whose answer only the caller sees (the
   // platform must know when it acknowledges: Discord's deferred response
   // is ephemeral or not from the start).
   repeated string private_commands = 6;
@@ -101,24 +108,30 @@ message IngestResponse {
   // the counter (never shown to the caller). status is then 401.
   string refused = 4;
   // The interaction for the core to run; absent for PINGs and handshakes.
+  // For a "suggest" the body already is a valid answer with no suggestions;
+  // the core sends that of Choices instead when it has some in time.
   Interaction interaction = 5;
 }
 
 message Interaction {
   string id = 1; // the platform's id, unique per interaction (deduplication)
-  string kind = 2; // "command" or "button"
+  string kind = 2; // "command", "button" or "suggest" (someone is filling in a command)
   string user_id = 3;
   string user_name = 4;
   string team_id = 5; // Discord guild, Slack workspace
   string team_name = 6;
   string channel_id = 7;
   string channel_name = 8;
-  string text = 9; // command: what follows /kild
+  string text = 9; // command, suggest: the command's name, then its arguments as typed when the platform has no fields
   string action_id = 10; // button: its action id
   string message_id = 11; // button: the message it sits on
   string reply_token = 12; // opaque; for Respond
   int64 reply_expires_unix_ms = 13;
   bool private = 14; // the acknowledgement was private (only the caller sees the answer)
+  // command, suggest: the filled-in options by name, on platforms whose
+  // commands have them: service, environment, lines, request, reason, question.
+  map<string, string> fields = 15;
+  string focus = 16; // suggest: the name of the field being typed; fields has what is typed so far
 }
 
 message Message {
@@ -171,3 +184,18 @@ message RespondRequest {
 }
 
 message RespondResponse {}
+
+message ChoicesRequest {
+  // Best first; the component keeps as many as the platform shows.
+  repeated Choice choices = 1;
+}
+
+message Choice {
+  string name = 1; // what people see
+  string value = 2; // what the command gets
+}
+
+message ChoicesResponse {
+  string content_type = 1;
+  bytes body = 2;
+}

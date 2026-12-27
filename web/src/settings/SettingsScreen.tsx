@@ -142,7 +142,6 @@ interface PreviewContext {
 
 const GROUPS: Record<string, GroupMeta> = {
   "ui.components": { title: "Components", icon: Box, blurb: "What Kild is built from, one of each type here. The Components page has them all; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
-  "component.index": { title: "Component indexes", icon: PackageSearch, blurb: "Signed lists of components others publish. Browse installs from them.", preview: () => <IndexesCard />, covers: [INDEXES_KEY] },
   update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard />, covers: ["update.channel"] },
   "ui.theme": {
     title: "Appearance",
@@ -173,6 +172,7 @@ const GROUPS: Record<string, GroupMeta> = {
     covers: PUBLISH_KEYS,
   },
   "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
+  "component.index": { title: "Component indexes", icon: PackageSearch, blurb: "Signed lists of components others publish. Browse installs from them.", preview: () => <IndexesCard />, covers: [INDEXES_KEY] },
   "ui.motion": { title: "Motion", icon: Sparkles, blurb: "How things move. Springs are Apple-style: a duration and a bounce.", preview: () => <MotionPreview /> },
   "ui.layout": { title: "Layout", icon: LayoutPanelLeft, blurb: "Size and shape of the interface." },
   "ui.export": { title: "Architecture export", icon: Share2, blurb: "Defaults of the Export architecture dialog (⇧⌘E on the canvas). The dialog remembers your last choices here." },

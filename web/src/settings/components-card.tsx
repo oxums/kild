@@ -62,12 +62,16 @@ export function ComponentsSettingsCard() {
       {onePerKind(data, max).map((c) => (
         <InstanceRow key={c.id} c={c} />
       ))}
-      <div className="mt-1 flex items-center gap-1.5 border-t border-line px-4 pt-2 pb-1">
-        <Button size="sm" icon={Boxes} onClick={() => void navigate({ to: "/components" })}>
-          All {data.length} components
-        </Button>
-        {failing > 0 && <span className="k-rise text-xs text-danger">{failing === 1 ? "1 needs attention" : `${failing} need attention`}</span>}
-        <span className="flex-1" />
+      <div className="mx-2 mt-0.5 flex items-center gap-1">
+        <button
+          type="button"
+          onClick={() => void navigate({ to: "/components" })}
+          className="group/all flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-xs text-fg-subtle transition-[color,background-color] duration-150 hover:bg-tint/[0.04] hover:text-fg k-ring"
+        >
+          <Boxes size={13} /> All components, lifecycles and defaults
+          {failing > 0 && <span className="k-rise text-danger">{failing === 1 ? "1 needs attention" : `${failing} need attention`}</span>}
+          <ChevronRight size={13} className="ml-auto transition-transform duration-150 group-hover/all:translate-x-0.5" />
+        </button>
         {add}
       </div>
     </div>

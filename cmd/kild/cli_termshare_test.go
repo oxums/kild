@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -115,6 +116,15 @@ func TestJoinTerminal(t *testing.T) {
 	b, _ := io.ReadAll(told)
 	if s := string(b); !strings.Contains(s, "this session ends in 2 min") || !strings.Contains(s, "[kild] Ada ended this session. Bye.") {
 		t.Fatalf("%q", s)
+	}
+}
+
+func TestPingEvery(t *testing.T) {
+	for v, want := range map[string]time.Duration{"10s": 10 * time.Second, "25": 25 * time.Second, "0": math.MaxInt64} {
+		t.Setenv("KILD_CLI_TERMINAL_PING_INTERVAL", v)
+		if d := pingEvery(); d != want {
+			t.Errorf("%q: %s, want %s", v, d, want)
+		}
 	}
 }
 

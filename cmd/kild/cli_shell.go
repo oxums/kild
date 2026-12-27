@@ -500,11 +500,7 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys 
 		atLineStart, tilde := true, false
 		resize := time.NewTicker(500 * time.Millisecond) // shortcut: polls the size (no SIGWINCH on Windows), fine for a human resizing
 		defer resize.Stop()
-		every, err := time.ParseDuration(cliSetting("cli.terminal.ping_interval", "25s"))
-		if err != nil || every <= 0 {
-			every = math.MaxInt64 // 0: never
-		}
-		ping := time.NewTicker(every) // proxies drop a quiet connection: nginx after 60 s, Cloudflare after 100
+		ping := time.NewTicker(pingEvery()) // proxies drop a quiet connection: nginx after 60 s, Cloudflare after 100
 		defer ping.Stop()
 		for {
 			select {
@@ -556,6 +552,17 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys 
 	}()
 	r := <-res
 	return r.code, r.done, r.err
+}
+
+func pingEvery() time.Duration {
+	d, err := time.ParseDuration(cliSetting("cli.terminal.ping_interval", "25s"))
+	if err != nil {
+		return 25 * time.Second
+	}
+	if d <= 0 {
+		return math.MaxInt64 // 0: never
+	}
+	return d
 }
 
 // ---- kild ssh ----

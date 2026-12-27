@@ -26,7 +26,7 @@ The message of a failed check says which of these went wrong: for a DNS check it
 
 A check that fails is tried again before it counts as down (`monitors.uptime.retries`, default 1, `monitors.uptime.retry_delay` apart), so one dropped packet does not alert. **Fire after** and **Keep firing for** in the editor add more hysteresis on top. Monitors start at a fixed offset of up to `monitors.jitter`, so a restart does not run every check at the same moment.
 
-Checks refuse loopback and link-local addresses (`127.0.0.1`, `169.254.169.254`) unless `monitors.uptime.allow_local` is on.
+Checks refuse loopback and link-local addresses (`127.0.0.1`, `169.254.169.254`), and the other addresses where a cloud gives a machine its secrets (`168.63.129.16` on Azure), unless `monitors.uptime.allow_local` is on.
 
 | Setting | Default | What it does |
 |---|---|---|

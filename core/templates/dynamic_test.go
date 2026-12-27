@@ -429,6 +429,9 @@ func TestSources(t *testing.T) {
 	if o, _ = f.OptionsFor(ctx, in(templates.Source{URL: srv.URL + "/fabric?x=1", Value: "version"}), nil, strict); !o.Fallback || !strings.Contains(o.Reason, "allow_private") {
 		t.Errorf("127.0.0.1 must be refused at connect time: %+v", o)
 	}
+	if o, _ = f.OptionsFor(ctx, in(templates.Source{URL: "http://[64:ff9b::a00:5%25eth0]/fabric"}), nil, strict); !o.Fallback || !strings.Contains(o.Reason, "allow_private") {
+		t.Errorf("10.0.0.5 through NAT64, with a zone: %+v", o)
+	}
 	strict.AllowHTTP = false
 	if o, _ = f.OptionsFor(ctx, in(templates.Source{URL: srv.URL + "/fabric?x=2", Value: "version"}), nil, strict); !o.Fallback || !strings.Contains(o.Reason, "https") {
 		t.Errorf("plain http must be refused: %+v", o)

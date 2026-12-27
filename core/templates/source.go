@@ -243,7 +243,7 @@ func hostAllowed(host string, allowed []string) bool {
 // loopback, private (RFC 1918, fc00::/7), link-local (cloud metadata lives at
 // 169.254.169.254), unspecified, multicast, CGNAT and other special ranges.
 func blockedAddr(a netip.Addr) bool {
-	a = a.Unmap()
+	a = a.Unmap().WithZone("") // no prefix contains an address with a zone
 	if a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsLinkLocalMulticast() || a.IsInterfaceLocalMulticast() ||
 		a.IsMulticast() || a.IsUnspecified() {
 		return true

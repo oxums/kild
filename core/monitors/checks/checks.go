@@ -4,9 +4,9 @@
 // the very same code. Standard library only: the slim build links it.
 //
 // Every connection goes through one guarded dialer that refuses loopback,
-// link-local, unspecified and multicast addresses at connect time (after
-// DNS), unless Options.AllowLocal, so a project member cannot point a check
-// at this server or a cloud metadata service.
+// link-local, unspecified and multicast addresses and the clouds' own at
+// connect time (after DNS), unless Options.AllowLocal, so a project member
+// cannot point a check at this server or a cloud metadata service.
 //
 // A failed attempt is retried Spec.Retries times, Spec.RetryDelay apart,
 // before the result says down (Uptime Kuma's retries, Better Stack's
@@ -235,14 +235,20 @@ func (e localError) Error() string {
 }
 func (e localError) Is(t error) bool { return t == ErrLocal }
 
-// Dialer refuses loopback and link-local destinations unless allowLocal,
-// checked at connect time so DNS cannot point a name at them afterwards.
-// hint names the switch that allows them.
+// cloudHosts give a machine its secrets at an address that looks public or private: Azure's host
+// service, Alibaba's metadata, and AWS's, Google's and Oracle's over IPv6. The others are link-local.
+var cloudHosts = map[string]bool{"168.63.129.16": true, "100.100.100.200": true, "fd00:ec2::254": true, "fd20:ce::254": true, "fd00:c1::a9fe:a9fe": true}
+
+// Dialer refuses loopback, link-local and cloudHosts destinations unless
+// allowLocal, checked at connect time so DNS cannot point a name at them
+// afterwards. hint names the switch that allows them.
 func Dialer(timeout time.Duration, allowLocal bool, hint string) *net.Dialer {
 	return &net.Dialer{Timeout: timeout, Control: func(_, address string, _ syscall.RawConn) error {
-		host, _, _ := net.SplitHostPort(address)
+		host, port, _ := net.SplitHostPort(address)
+		host, _, _ = strings.Cut(host, "%") // fe80::1%eth0: ParseIP knows no zones
 		ip := net.ParseIP(host)
-		if !allowLocal && ip != nil && (ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast()) {
+		if !allowLocal && ip != nil && (ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsUnspecified() || ip.IsMulticast() ||
+			cloudHosts[ip.String()] && port != "53") { // Azure's name server has the same address, and names are no secret
 			return localError{ip, hint}
 		}
 		return nil

@@ -8,6 +8,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -100,6 +101,13 @@ func TestLocalRefused(t *testing.T) {
 	}
 	if r := Run(context.Background(), Spec{Type: TCP, Host: host, Port: port}, local); !r.Up {
 		t.Errorf("allowed: %+v", r)
+	}
+	guard := Dialer(time.Second, false, "allow_local").Control
+	for addr, want := range map[string]bool{"168.63.129.16:80": true, "168.63.129.16:32526": true, "[fd00:ec2::254]:80": true, "[fe80::1%eth0]:80": true, "[fe80::1]:80": true,
+		"168.63.129.16:53": false, "10.0.0.5:80": false, "[fd00::5]:80": false, "93.184.215.14:443": false} {
+		if got := errors.Is(guard("tcp", addr, nil), ErrLocal); got != want {
+			t.Errorf("%s refused: %v", addr, got)
+		}
 	}
 }
 

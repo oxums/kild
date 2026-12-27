@@ -154,7 +154,7 @@ func (s *Service) survey(ctx context.Context) (*Pass, error) {
 	for _, w := range wants {
 		s.plan(ctx, zones, w, v4, v6, ms)
 		// Without the server's own address the records would name the nodes alone.
-		if lookup != nil && len(ms) > 0 && len(w.Records) > 0 && (w.Records[0].Type == "A" || w.Records[0].Type == "AAAA") {
+		if lookup != nil && len(w.Records) > 0 && (w.direct || len(ms) > 0 && (w.Records[0].Type == "A" || w.Records[0].Type == "AAAA")) {
 			w.held = fmt.Errorf("the address records stay as they are: this server's own public address is not known right now, because looking up %s (server.public_url) failed: %w; Kild tries again on its own, or set the address so no lookup is needed: kild config set dns.address.ipv4 <your public IPv4>", config.PublicHost(s.Config), lookup)
 		}
 	}

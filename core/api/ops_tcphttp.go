@@ -194,7 +194,7 @@ func (s *Server) tcpState(ctx context.Context, m deploy.RouteMeta, port int) str
 		return tcphttp.StateStarting
 	}
 	snap := deploy.ReadSnapshot(d)
-	switch s.deploy.PortState(d.ID, tcphttp.PortOf(snap.Resource, port)) {
+	switch s.deploy.PortState(m.ResourceID, d.ID, port, tcphttp.PortOf(snap.Resource, port)) {
 	case deploy.PortStarting:
 		return tcphttp.StateStarting
 	case deploy.PortRefusing:

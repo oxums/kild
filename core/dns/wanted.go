@@ -114,6 +114,7 @@ type Want struct {
 	Message string    `json:"message,omitempty"`
 	held    error     // why the records stay as they are this pass
 	port    bool      // also the name of a public TCP or UDP port: never proxied
+	direct  bool      // so its records hold this server's address: a name it could point at goes through the proxy itself
 }
 
 // Rec is a record in JSON form.
@@ -454,7 +455,9 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 		return
 	}
 	ttl := uint32(SetTTL.Get(s.Config, config.Instance))
-	proxied := SetProxied.Get(s.Config, config.Instance) && z.Caps.GetProxied() && !w.port
+	proxied := SetProxied.Get(s.Config, config.Instance) && z.Caps.GetProxied()
+	w.direct = proxied && w.port
+	proxied = proxied && !w.port
 	target := w.Target
 	if target == "" && !w.Auto {
 		target = Canon(config.PublicHost(s.Config))
@@ -463,7 +466,7 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 		ttl = min(ttl, uint32(max(1, placement.SetDNSTTL.Get(s.Config, config.Instance).Seconds())))
 	}
 	switch {
-	case len(ms) > 0 && len(v4)+len(v6) > 0 && !s.followed(target): // a target outside Kild's zone names this server only
+	case (w.direct || len(ms) > 0 && !s.followed(target)) && len(v4)+len(v6) > 0: // a target outside Kild's zone names this server only
 		w.addresses(v4, v6, ttl, proxied)
 	case target != "" && w.Name != "@":
 		w.Records = []Rec{{w.Name, "CNAME", target, ttl, proxied}}

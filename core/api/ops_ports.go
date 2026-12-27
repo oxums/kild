@@ -478,11 +478,14 @@ func dialCheck(ctx context.Context, name, addr string, timeout time.Duration) Po
 // host's loopback, both families) and to each replica behind it.
 func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *domain.Revision, id, kind string, port int) PortTest {
 	out := PortTest{Kind: kind, Port: port, At: time.Now().UTC(), Hints: portHints(kind, port)}
-	sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	if err := s.deploy.SyncRoutes(sctx); err != nil {
+	sync := func() error {
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		return s.deploy.SyncRoutes(ctx)
+	}
+	if err := sync(); err != nil {
 		out.Checks = append(out.Checks, PortCheck{Name: "Route sync", Result: "failed", Detail: err.Error()})
 	}
-	cancel()
 	find := func() (st *deploy.RoutePort) {
 		for _, p := range s.deploy.RoutePorts(id) {
 			if p.Kind == kind && p.Port == port {
@@ -515,9 +518,7 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 		out.Checks = append(out.Checks, nameStep(st.Host(), proxied, err))
 	}
 	if proxied != (st.State == deploy.PortProxied) { // its record changed since the last look
-		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		_ = s.deploy.SyncRoutes(sctx)
-		cancel()
+		_ = sync()
 		st = cmp.Or(find(), st)
 	}
 	out.Status, out.State, out.Message = st, st.State, st.Message

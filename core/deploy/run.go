@@ -652,7 +652,11 @@ func (e *Engine) restartJob(ctx context.Context, job *domain.Job) error {
 	}
 	defer func() {
 		e.markRestarting(d.ResourceID, -1)
-		e.publish(context.WithoutCancel(ctx), d)
+		ctx := context.WithoutCancel(ctx)
+		if cur, err := e.st.GetDeployment(ctx, d.ID); err == nil {
+			d = cur // with what its app said meanwhile (listen.go)
+		}
+		e.publish(ctx, d)
 	}()
 	if d.State != domain.DeployActive {
 		return nil
@@ -721,7 +725,10 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 	if msg = e.firstListen(ctx, d, snap, was); !saysListen(msg) {
 		e.logs(d.ResourceID, d.ID, "system", "Running again")
 	}
-	return e.setMessage(ctx, d.ID, func(*domain.Deployment) string { return msg })
+	if err := e.setMessage(ctx, d.ID, func(*domain.Deployment) string { return msg }); err != nil && ctx.Err() == nil {
+		e.log.Warn("say how a restarted deployment is", "deployment", d.ID, "err", err) // it runs: not a reason to restart it again
+	}
+	return nil
 }
 
 // detachOne removes one attachment (a finished cron run's); best effort: the

@@ -212,7 +212,13 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request, a *Address, v Vis
 	if out.SignIn = raw != nil || !ok; out.SignIn {
 		out.Device, out.Token = v.Base+s.d.Reserved()+"/access/tcp/device", v.Base+s.d.Reserved()+"/access/tcp/token"
 	}
-	if _, err := s.allow(r.Context(), &s.d, s.gate, a, res, credentials(r), v.ClientIP); err == nil { // only who may connect hears how it is
+	if !v.Ruled {
+		err = s.rules(r.Context(), r, a, res, v.ClientIP, true)
+	}
+	if err == nil {
+		_, err = s.allow(r.Context(), &s.d, s.gate, a, res, credentials(r), v.ClientIP)
+	}
+	if err == nil { // only who may connect hears how it is
 		out.State = s.state(r.Context(), a)
 		out.Title, out.Detail = words(out.State, out.Port)
 	}
@@ -300,8 +306,8 @@ func (s *Service) allow(ctx context.Context, d *Deps, g *gate.Gate, a *Address, 
 	return out, nil
 }
 
-// rules runs the service's own rules on an upgrade no router checked.
-func (s *Service) rules(ctx context.Context, r *http.Request, a *Address, res *domain.Resource, ip string) error {
+// rules runs the service's own rules on a request no router checked. peek: its rate limits count nothing.
+func (s *Service) rules(ctx context.Context, r *http.Request, a *Address, res *domain.Resource, ip string, peek bool) error {
 	id := RoutePrefix + a.ID
 	rs, cfg := s.d.Rules(ctx, id, s.meta(a), res)
 	if len(rs) == 0 {
@@ -313,7 +319,7 @@ func (s *Service) rules(ctx context.Context, r *http.Request, a *Address, res *d
 			h[k] = strings.Join(r.Header.Values(k), ",")
 		}
 	}
-	out, err := router.EvaluateGate(rs, router.Request{Method: r.Method, URL: "/", IP: ip, Country: s.gate.Country(cfg, ip), Headers: h}, s.gate.Func(id, cfg, false))
+	out, err := router.EvaluateGate(rs, router.Request{Method: r.Method, URL: "/", IP: ip, Country: s.gate.Country(cfg, ip), Headers: h}, s.gate.Func(id, cfg, peek))
 	if err != nil {
 		return err
 	}
@@ -367,7 +373,7 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, a *Address, v 
 	}
 	res, err := s.resource(ctx, a)
 	if err == nil && !v.Ruled {
-		err = s.rules(ctx, r, a, res, v.ClientIP)
+		err = s.rules(ctx, r, a, res, v.ClientIP, false)
 	}
 	if err != nil {
 		s.refuseErr(w, err)

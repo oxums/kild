@@ -463,7 +463,8 @@ func functionList(cmd *cobra.Command, _ string) error {
 	}
 	var cells [][]string
 	for _, r := range fns {
-		cells = append(cells, []string{stdout.glyph(stateGlyph(r.State)) + " " + r.Name, or(r.State, "not deployed"), stdout.paint(rDim, r.ID)})
+		state, g := shownState(r.State, r.Message)
+		cells = append(cells, []string{stdout.glyph(g) + " " + r.Name, or(state, "not deployed"), stdout.paint(rDim, r.ID)})
 	}
 	table(stdout, []string{"  FUNCTION", "STATE", "ID"}, cells)
 	return nil

@@ -169,13 +169,13 @@ There are two ways out:
 1. **Make an HTTP address** for the port. It goes through Cloudflare like any website, and people connect with kild-tcp. It works at once. TCP only.
 2. **Give the port a name that leads straight to the server.** At Cloudflare, add an **A** record for `tcp.example.com` with this server's IP address and the proxy **off** (DNS only). It wins over `*.example.com`. This shows the server's address to everybody, and the port has to be open to the internet: at home, that means a port forward on your router. For another name for all ports, `kild config set ui.forms.domains.tcp_host game.example.com`.
 
-A connected DNS provider does this for a [custom domain](/guides/dns/) that a TCP or UDP port uses too: its record is never proxied. It does not take `tcp.<base>` out of a proxied wildcard by itself, because that would show the server's address without asking you.
+A connected DNS provider does this for a [custom domain](/guides/dns/) that a TCP or UDP port uses too: its record is never proxied, and holds this server's address when Kild knows it (`dns.address.ipv4`). It does not take `tcp.<base>` out of a proxied wildcard by itself, because that would show the server's address without asking you.
 
 ### Troubleshooting
 
 | You see | Why | Fix |
 |---|---|---|
-| **Not reachable** on a port: *Nobody can connect to …* | Its name leads to Cloudflare's addresses | One of the two ways above. The row turns to **Open** within a minute of the change; **Test connection** looks at once |
+| **Not reachable** on a port: *Nobody can connect to …* | Its name leads to Cloudflare's addresses | One of the two ways above. The row turns to **Open** by itself once the change has reached this server's DNS, which can keep the old answer for some minutes; **Test connection** looks at once |
 | A browser shows **Not a site** at the port's name | The name leads into your tunnel. It is the address of an app or a game, not of a website | The same. The page is only what a browser gets; the app's own connection is dropped at Cloudflare |
 | **Test connection** says *… has a DNS record: failed* | The name does not exist | Add the A record above, or use an HTTP address |
 | **Test connection** says the name could not be looked up | This server's DNS does not answer | `resolvectl status` on the server shows which DNS server it asks |
@@ -240,7 +240,7 @@ kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_che
 | … has no sign-in for kild-tcp | The policy lets in machine tokens or addresses only | Set `KILD_TCP_TOKEN` |
 | Nobody allowed the sign-in in time | The code expired | Start again and press **Allow** sooner |
 | The service is starting | Its process runs, but nothing listens on the port yet, usual while an app loads | Wait: kild-tcp keeps asking and says when it is up |
-| The service is waking up, or is being deployed | It slept, or its first version is on the way | Wait, the same |
+| The service is waking up, or is being deployed | It slept, or nothing serves until a new version runs | Wait, the same |
 | Nothing listens on port … | It runs for longer than its health check timeout, but the app does not listen there, or stopped to | [A service stays "Starting"](/guides/troubleshooting/#a-service-stays-starting-or-says-not-answering) |
 | No replica of the service runs | They are being restarted, or their machine is away | Its page in Kild says which |
 | The service is paused | Somebody paused it | Resume it in Kild |

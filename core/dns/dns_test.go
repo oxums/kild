@@ -519,6 +519,31 @@ func TestProxiedDefault(t *testing.T) {
 			t.Fatal("not proxied again without the port")
 		}
 	}
+	// Where this server is known, by address: the generated domain it would point at is proxied too.
+	f.set("ui.forms.domains.tcp_host", "")
+	f.set("dns.address.ipv4", "203.0.113.7")
+	f.ports = []string{"shop.example.test"}
+	f.domains("shop.example.test", "www.example.test")
+	f.mustPass()
+	if r := one(t, m, "example.test", "shop", "A"); r.Data != "203.0.113.7" || r.Proxied || !one(t, m, "example.test", "www", "CNAME").Proxied {
+		t.Fatalf("the name of a TCP port: %v", r)
+	}
+	// Its address comes from a lookup that fails for a while: the record stays.
+	f.set("dns.address.ipv4", "")
+	f.set("server.public_url", "https://kild.example.net")
+	var fail error
+	f.svc.Resolver = lookup(func() ([]string, error) { return []string{"203.0.113.7"}, fail })
+	f.mustPass()
+	fail = errors.New("i/o timeout")
+	err := f.pass()
+	if r := one(t, m, "example.test", "shop", "A"); err == nil || r.Data != "203.0.113.7" || r.Proxied {
+		t.Fatalf("after a failed lookup: %v, %v", r, err)
+	}
+	f.svc.Resolver = resolver{}
+	f.set("server.public_url", "")
+	f.ports = nil
+	f.domains("shop.example.test")
+	f.mustPass()
 	// A provider without a proxy writes it plain.
 	m.Configure(60, "", false)
 	f.mustPass()

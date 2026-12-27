@@ -632,6 +632,19 @@ func TestServiceStates(t *testing.T) {
 	f.l4.Endpoints = eps
 	f.sync()
 
+	// Nor is it said to a client that the service's rules keep out; and a look counts against no rate limit.
+	f.rules.Store(&[]router.Rule{{ID: "r1", Then: router.Action{Type: "block"}}})
+	if in := read(nil); in.State != "" || in.Title != "" || in.Port != 5432 {
+		t.Errorf("a blocked client learns %+v", in)
+	}
+	f.rules.Store(&[]router.Rule{{ID: "r1", Then: router.Action{Type: "rate_limit", Rate: 1, Per: "hour", Burst: 1}}})
+	for range 3 {
+		if in := read(nil); in.State != StateStarting {
+			t.Errorf("a look was counted: %+v", in)
+		}
+	}
+	f.rules.Store(nil)
+
 	// Behind a sign-in it is said to nobody who is not let in.
 	f.policy(&access.Policy{Protected: true, Methods: access.Methods{Tokens: true}})
 	if in := read(bearer("kat_wrong")); !in.SignIn || in.State != "" || in.Title != "" {

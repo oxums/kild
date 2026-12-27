@@ -14,7 +14,7 @@ use std::pin::Pin;
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{Barrier, Notify, mpsc};
@@ -480,10 +480,13 @@ async fn the_service_starts_crashes_and_comes_back() {
     *state.lock().unwrap() = "asleep";
     until(&t, |s| s.state == State::Listening).await; // the next connection wakes it
 
-    // Kild knows of nothing: only a connection that gets through ends it, as with an older one.
+    // Kild knows of nothing: the failed connection counts, until Kild still says so a while later.
     *state.lock().unwrap() = "running";
     assert!(rest(&mut TcpStream::connect(local).await.unwrap()).await.is_err());
     until(&t, |s| matches!(&s.state, State::Down(f) if f.service.is_none() && f.why == "Nothing listens.")).await;
+    let failed = Instant::now();
+    until(&t, |s| s.state == State::Listening).await; // nobody connected
+    assert!(failed.elapsed() > Duration::from_millis(500), "{:?}", failed.elapsed());
 }
 
 #[tokio::test]

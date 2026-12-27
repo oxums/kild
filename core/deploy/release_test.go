@@ -28,9 +28,17 @@ import (
 // the new version's share in every table it accepted.
 type relSpy struct {
 	*spy
-	fail   atomic.Bool
-	mu     sync.Mutex
-	shares map[string][]int // deployment id → its permille in each accepted table
+	fail    atomic.Bool
+	mu      sync.Mutex
+	shares  map[string][]int // deployment id → its permille in each accepted table
+	backend string           // the container backend's id, for a world with a supervisor
+}
+
+func (s *relSpy) Instances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error) {
+	if s.backend != "" {
+		return supervised{s.spy, s.backend}.Instances(ctx, kind)
+	}
+	return s.spy.Instances(ctx, kind)
 }
 
 func (s *relSpy) Ingress(id string) (ingressv1connect.IngressServiceClient, error) {
@@ -71,6 +79,7 @@ type relWorld struct {
 	rs      *relSpy
 	metrics atomic.Pointer[[2]deploy.Sample] // canary, stable error rates the analyzer reports
 	gate    atomic.Bool                      // a deploy freeze: new deploys wait
+	logs    func(resourceID, deploymentID, stream string, lines ...string)
 }
 
 // newRelWorld boots a world whose service runs v1, ready for a release.
@@ -93,7 +102,7 @@ func (w *relWorld) relBoot() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.runner = jobs.New(w.st, w.cfg)
-	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: w.rs, Version: "test", Logger: slog.New(slog.DiscardHandler)})
+	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: w.rs, Version: "test", Logger: slog.New(slog.DiscardHandler), Logs: w.logs})
 	w.eng.SetReleaseAnalyzer(func(context.Context, *deploy.Rollout, deploy.AnalysisSpec, time.Time, time.Time) (deploy.Sample, deploy.Sample, error) {
 		if m := w.metrics.Load(); m != nil {
 			return m[0], m[1], nil

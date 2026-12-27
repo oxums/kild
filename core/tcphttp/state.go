@@ -14,7 +14,7 @@ const (
 	StateNotListening = "not_listening" // the same for too long, or it stopped listening
 	StateAsleep       = "asleep"        // the next connection wakes it
 	StateWaking       = "waking"
-	StateDeploying    = "deploying" // its first deployment is on the way
+	StateDeploying    = "deploying" // nothing serves, and a deployment is on the way
 	StateNoReplica    = "no_replica"
 	StatePaused       = "paused"
 	StateFailed       = "failed" // the deployment failed and nothing serves
@@ -33,7 +33,7 @@ func words(state string, port int) (title, detail string) {
 	case StateWaking:
 		return "The service is waking up", "It slept because nobody used it, and starts now. It answers by itself once it is up."
 	case StateDeploying:
-		return "The service is being deployed", "Its first version is on the way. It answers by itself once it runs."
+		return "The service is being deployed", "A new version is on the way. It answers by itself once that runs."
 	case StateNoReplica:
 		return "No replica of the service runs", "It is deployed, but none of its replicas runs just now: they are being restarted, or their machine is away. It answers by itself once one runs. Its page in Kild says which it is."
 	case StatePaused:
@@ -41,7 +41,7 @@ func words(state string, port int) (title, detail string) {
 	case StateFailed:
 		return "The deployment failed", "Nothing serves this address. Its owner finds the reason and the fix on the deployment's page in Kild, and can deploy again there."
 	case StateCrashed:
-		return "The service crashed", "It ended by itself and is not started again. Its owner finds its last log lines on the deployment's page in Kild, and can restart it there."
+		return "The service crashed", "It ended by itself and is not started again. Its owner finds its last log lines on the deployment's page in Kild, and can deploy it again there."
 	case StateStopped:
 		return "The service is not running", "It is not deployed, or this port was removed from it. Its owner can check the service in Kild."
 	}

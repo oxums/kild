@@ -19,6 +19,7 @@ type TreeResource struct {
 	Name          string                 `json:"name"`
 	Hostname      string                 `json:"hostname" doc:"Its DNS label (<hostname>.internal)."`
 	State         domain.DeploymentState `json:"state,omitempty" doc:"Its newest deployment's state; absent when it was never deployed."`
+	Message       string                 `json:"message,omitempty" doc:"What that deployment does now. An active one whose app takes no connections says \"Starting: …\" or \"Not answering: …\"."`
 	DeploymentID  string                 `json:"deploymentId,omitempty"`
 }
 
@@ -85,7 +86,7 @@ func treeResources(envIDs []string, heads map[string]*domain.Revision, latest ma
 			}
 			tr := TreeResource{ID: id, EnvironmentID: envID, Kind: r.Kind, Name: r.Name, Hostname: hosts[id]}
 			if d := latest[envID][id]; d != nil {
-				tr.State, tr.DeploymentID = d.State, d.ID
+				tr.State, tr.Message, tr.DeploymentID = d.State, d.Message, d.ID
 			}
 			out = append(out, tr)
 		}

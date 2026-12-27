@@ -50,7 +50,14 @@ func TestPlanPortHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = st.Close() }()
-	s := &Server{cfg: cfg, deploy: deploy.New(deploy.Options{Store: st, Config: cfg, Components: tunnelComps{}})}
+	dns := map[string]string{"tcp.example.com": "104.21.3.4", "udp.example.com": "104.21.3.4", "game.example.com": "104.21.3.4", "tcp.direct.example.org": "203.0.113.7", "own.example.com": "203.0.113.7", "orange.example.org": "104.21.3.4"}
+	asked := map[string]int{}
+	s := &Server{cfg: cfg, deploy: deploy.New(deploy.Options{Store: st, Config: cfg, Components: tunnelComps{}, LookupHost: func(_ context.Context, h string) ([]string, error) {
+		if asked[h]++; dns[h] == "" {
+			return nil, errors.New("i/o timeout")
+		}
+		return []string{dns[h]}, nil
+	}})}
 	chain := config.Chain{{Scope: config.ScopeInstance}}
 	set := func(key string, v any) {
 		if err := cfg.Set(chain[0], key, v, "test"); err != nil {
@@ -67,6 +74,9 @@ func TestPlanPortHosts(t *testing.T) {
 		{"udp", "example.com", "", "udp", "udp.example.com", []string{"UDP port", "ui.forms.domains.tcp_host"}},
 		{"a host for all ports", "example.com", "203.0.113.7", "tcp", "203.0.113.7", nil},
 		{"a host for all ports in the tunnel", "direct.example.org", "game.example.com", "tcp", "game.example.com", []string{"game.example.com"}},
+		{"a record of its own beside the tunnel's wildcard", "example.com", "own.example.com", "tcp", "own.example.com", nil},
+		{"proxied without a tunnel of Kild's", "example.com", "orange.example.org", "tcp", "orange.example.org", []string{"Cloudflare's proxy", "websites only"}},
+		{"DNS does not answer: the tunnel's wildcard counts", "example.com", "new.example.com", "tcp", "new.example.com", []string{"Cloudflare (n/cf)"}},
 		{"only names of browsers", "kild.localhost", "", "tcp", "tcp.kild.localhost", nil},
 		{"no base", "", "", "tcp", "", nil},
 	} {
@@ -92,6 +102,9 @@ func TestPlanPortHosts(t *testing.T) {
 		if c.kind == "udp" && strings.Contains(p.Notes[0], "HTTP address") {
 			t.Errorf("a UDP port has no HTTP address: %q", p.Notes[0])
 		}
+	}
+	if asked["new.example.com"] != 1 {
+		t.Errorf("one plan looked a name up %d times", asked["new.example.com"])
 	}
 }
 

@@ -77,8 +77,13 @@ func TestStateWord(t *testing.T) {
 		domain.DeployRemoved:  "Removed",
 		"building":            "⏳ Building",
 	} {
-		if got := stateWord(s); got != want {
+		if got := stateWord(s, "Running"); got != want {
 			t.Errorf("stateWord(%s) = %q, want %q", s, got, want)
+		}
+	}
+	for msg, want := range map[string]string{"Starting: nothing listens on port 80 yet": "⏳ Starting", "Not answering: nothing listens on port 80": "⚠️ Not answering"} {
+		if got := stateWord(domain.DeployActive, msg); got != want {
+			t.Errorf("stateWord(%q) = %q, want %q", msg, got, want)
 		}
 	}
 }

@@ -127,11 +127,19 @@ it("says in full why nobody can connect by a port's name", async () => {
 
 it("says while adding or editing a port that its name would lead into a tunnel", async () => {
   setPublishingApi({ get: async () => ({ via: "router", sandboxVia: "router", exposureOnly: true, publishers: [{ via: "cf", kind: "cf", name: "Cloudflare", enabled: true, base: "example.com" }] }) } as unknown as PublishingApi);
-  await show([TCP], [port("listening")]);
-  await click(button("More")!);
-  await click([...document.querySelectorAll<HTMLElement>("[data-k-menu] [role^=menuitem]")].find((m) => m.textContent === "Edit…")!);
-  await act(async () => new Promise((r) => setTimeout(r, 200))); // the menu closes first, then edits
-  expect(el.textContent).toContain("tcp.example.com leads into Cloudflare, which carries websites only");
+  const edit = async () => {
+    await click(button("More")!);
+    await click([...document.querySelectorAll<HTMLElement>("[data-k-menu] [role^=menuitem]")].find((m) => m.textContent === "Edit…")!);
+    await act(async () => new Promise((r) => setTimeout(r, 200))); // the menu closes first, then edits
+  };
+  const note = "tcp.example.com leads into Cloudflare, which carries websites only";
+  await show([TCP], []);
+  await edit();
+  expect(el.textContent).toContain(note);
+  await click(button("Cancel")!);
+  await show([TCP], [port("listening")]); // the server looked: a record of its own leads here
+  await edit();
+  expect(el.textContent).not.toContain(note);
 });
 
 describe("a web domain", () => {

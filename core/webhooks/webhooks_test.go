@@ -568,3 +568,14 @@ func TestValidation(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+// A deployment whose app does not listen yet is not announced as live.
+func TestTitleOfAStartingDeployment(t *testing.T) {
+	for msg, want := range map[string]string{"Running": "web is live in production", "Starting: nothing listens on port 80 yet": "web is deployed in production and starts"} {
+		out := event{Type: "deployment.live"}
+		describeDeployment(&out, Ref{Name: "web"}, Ref{Name: "production"}, &domain.Deployment{State: domain.DeployActive, Message: msg})
+		if out.Title != want || out.Body != msg {
+			t.Errorf("%q: %q, %q", msg, out.Title, out.Body)
+		}
+	}
+}

@@ -767,7 +767,7 @@ function DomainRow({
           defPort={d.port ?? 0}
           servicePort={servicePort}
           fn={fn}
-          publishers={publishers}
+          publishers={port && port.state !== "proxied" ? undefined : publishers} // DNS said that a port's name leads past the tunnel
           where={where}
           taken={taken}
           onCancel={() => onDone()}
@@ -915,7 +915,7 @@ function DomainRow({
                 ) : test.error ? (
                   <span className="text-danger">Couldn't run the test: {errorText(test.error)}</span>
                 ) : (
-                  <PortTestResult r={test.data!} />
+                  <PortTestResult r={test.data!} said={reason} />
                 )}
               </output>
               <span className="flex gap-1">
@@ -962,11 +962,12 @@ function DomainRow({
 }
 
 /** A connection test's outcome: the verdict, each check, and how to reach the port from elsewhere. */
-function PortTestResult({ r }: { r: PortTest }) {
+/** said: what the row says already, so it is not said twice. */
+function PortTestResult({ r, said }: { r: PortTest; said?: string }) {
   const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" || r.state === "proxied" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
   return (
     <>
-      <p className={cn("text-xs", tone)}>{r.message}</p>
+      {r.message !== said && <p className={cn("text-xs", tone)}>{r.message}</p>}
       {r.checks.length > 0 && (
         <ul className="flex flex-col gap-0.5">
           {r.checks.map((c) => (
@@ -1124,7 +1125,7 @@ function AddForm({
   const tunnel = raw ? wildcardCover(publishers, raw) : undefined;
   const tunnelNote =
     tunnel && tunnel.kind !== "router"
-      ? `${raw} leads into ${tunnel.name}, which carries websites only, so nobody can connect to the port by that name. ${kind === "tcp" ? "Add it, then make an HTTP address for it (people connect with Kild TCP), or set" : "Set"} another name first: Settings › Networking › TCP/UDP address host.`
+      ? `${raw} leads into ${tunnel.name}, which carries websites only, so nobody can connect to the port by that name unless it has a DNS record of its own (DNS only). ${kind === "tcp" ? "Add it, then make an HTTP address for it (people connect with Kild TCP), or set" : "Set"} another name first: Settings › Networking › TCP/UDP address host.`
       : null;
   const note = err ?? ([hostNote, portNote, tunnelNote].filter(Boolean).join(" ") || null);
   const free = fresh && !!avail.data?.available;

@@ -461,6 +461,13 @@ func (s *Server) collectedLine(lb map[string]string, l telemetry.Line) {
 		m.labels = map[string]string{telemetry.KeyReplica: r}
 	}
 	s.logs.appendAt(lb[telemetry.LabelResource], lb[telemetry.LabelDeployment], l.Stream, l.Time, m, l.Text)
+	if st := l.Attrs["status"]; l.Stream == "http" && (st == "502" || st == "504") { // <resource>:<port>
+		if _, p, _ := strings.Cut(l.Attrs["route_id"], ":"); p != "" {
+			if port, err := strconv.Atoi(p); err == nil {
+				s.deploy.WebFailed(lb[telemetry.LabelDeployment], port)
+			}
+		}
+	}
 }
 
 // collectedSince is when the newest line was printed that the log has of a

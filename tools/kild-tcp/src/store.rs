@@ -63,6 +63,7 @@ pub struct Settings {
     pub connect_timeout: u64,
     pub request_timeout: u64,
     pub retry_for: u64,
+    pub retry_first: u64,
     pub retry_max: u64,
     pub starting_max: u64,
     pub ping_interval: u64,
@@ -78,6 +79,7 @@ impl Default for Settings {
             connect_timeout: 10,
             request_timeout: 15,
             retry_for: 15,
+            retry_first: 1,
             retry_max: 30,
             starting_max: 5,
             ping_interval: 30,
@@ -90,10 +92,11 @@ impl Default for Settings {
 
 impl Settings {
     /// Every key and what it does.
-    pub const KEYS: [(&str, &str); 8] = [
+    pub const KEYS: [(&str, &str); 9] = [
         ("connect_timeout", "How long reaching the address or a proxy may take, each step."),
         ("request_timeout", "How long Kild may take to answer a request."),
         ("retry_for", "How long a local connection waits while Kild can't be reached, before it is closed."),
+        ("retry_first", "The pause before the first look again at such an address, or at one whose connection hears nothing; it then doubles."),
         ("retry_max", "The longest pause between two looks at an address that can't be reached, or whose service is down."),
         ("starting_max", "The longest pause between two looks at a service that is starting or waking up."),
         ("ping_interval", "How often an open connection is checked, so a dead network is noticed."),

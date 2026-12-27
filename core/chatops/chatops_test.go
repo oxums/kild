@@ -799,3 +799,34 @@ func TestClockSkewMessage(t *testing.T) {
 	}
 	w.svc.Wait()
 }
+
+type chatSubs []*notify.NotificationChannel
+
+func (s chatSubs) ChatChannels(context.Context) ([]*notify.NotificationChannel, error) { return s, nil }
+
+// A deployment's message follows its app: starting while nothing listens on its port, live once
+// it does. A change of what an older deployment says posts nothing.
+func TestDeploymentMessageFollowsTheApp(t *testing.T) {
+	w := newWorld(t, nil)
+	w.svc.Subs = chatSubs{{Scope: "project", ScopeID: w.proj.ID, Enabled: true, ChatInstance: inst, ChatChannel: "deploys", ChatDeployments: true}}
+	event := func(kind, id string, st domain.DeploymentState, msg string) {
+		b, _ := json.Marshal(domain.Deployment{ID: id, EnvironmentID: w.prod.ID, ResourceID: w.resID, State: st, Message: msg})
+		w.svc.deploymentChanged(w.ctx, domain.Event{Topic: domain.TopicEnv(w.prod.ID), Kind: kind, Payload: b})
+	}
+	shows := func(word, severity string) {
+		t.Helper()
+		for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+			if p := w.mem.Posted("deploys"); len(p) == 1 && p[0].Message.Title == "web › production: "+word && p[0].Message.Severity == severity {
+				return
+			}
+		}
+		t.Fatalf("no single message says %s (%s): %+v", word, severity, w.mem.Posted("deploys"))
+	}
+	event("deployment.updated", "dep_0", domain.DeployActive, "Restarted: The process exited with code 1 (restart 1)")
+	event("deployment.state", "dep_1", domain.DeployActive, "Starting: nothing listens on port 80 yet")
+	shows("starting", "info")
+	event("deployment.updated", "dep_1", domain.DeployActive, "Not answering: nothing listens on port 80")
+	shows("not answering", "warning")
+	event("deployment.updated", "dep_1", domain.DeployActive, "Running")
+	shows("live", "success")
+}

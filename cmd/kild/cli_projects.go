@@ -824,11 +824,11 @@ func (s *scope) printTree(projectID, envName string) error {
 				if ri == len(e.Resources)-1 {
 					rb = last
 				}
-				state := r.State
+				state, g := shownState(r.State, r.Message)
 				if state == "" {
 					state = "not deployed"
 				}
-				t.printf("%s%s %s%s  %s\n", t.paint(rDim, cont+rb), t.glyph(stateGlyph(r.State)), r.Name, strings.Repeat(" ", w-len(r.Name)),
+				t.printf("%s%s %s%s  %s\n", t.paint(rDim, cont+rb), t.glyph(g), r.Name, strings.Repeat(" ", w-len(r.Name)),
 					t.paint(rDim, r.Kind+t.dot()+state))
 			}
 		}
@@ -855,7 +855,7 @@ func (s *scope) printResources(p apiProject, e apiEnv) error {
 	}
 	var cells [][]string
 	for _, r := range rs {
-		state := r.State
+		state, g := shownState(r.State, r.Message)
 		if state == "" {
 			state = "not deployed"
 		}
@@ -863,7 +863,7 @@ func (s *scope) printResources(p apiProject, e apiEnv) error {
 		if s.link != nil && s.link.ServiceID == r.ID {
 			name += stdout.paint(rAccent, " ●")
 		}
-		cells = append(cells, []string{stdout.glyph(stateGlyph(r.State)) + " " + name, r.Kind, state, r.Hostname + ".internal", stdout.paint(rDim, r.ID)})
+		cells = append(cells, []string{stdout.glyph(g) + " " + name, r.Kind, state, r.Hostname + ".internal", stdout.paint(rDim, r.ID)})
 	}
 	table(stdout, []string{"  NAME", "KIND", "STATE", "INTERNAL HOST", "ID"}, cells)
 	return nil

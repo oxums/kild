@@ -1,7 +1,9 @@
 package front
 
 import (
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -252,5 +254,24 @@ func TestFrontServerTiming(t *testing.T) {
 	}
 	if tr := f.transport; tr.MaxIdleConnsPerHost != 7 || tr.IdleConnTimeout != 3*time.Second || tr.Proxy != nil {
 		t.Errorf("pool %d idle %s, want 7 and 3s with no proxy", tr.MaxIdleConnsPerHost, tr.IdleConnTimeout)
+	}
+}
+
+// An address that is turned away is logged once, also when two take turns, and strangers fill no memory.
+func TestTurnedAwayOnce(t *testing.T) {
+	var out strings.Builder
+	f := New(Cloudflare, t.TempDir(), slog.New(slog.NewTextHandler(&out, nil)))
+	for range 3 {
+		f.turnAway("192.0.2.1")
+		f.turnAway("192.0.2.2")
+	}
+	if n := strings.Count(out.String(), "refused a connection"); n != 2 {
+		t.Errorf("%d lines for two addresses:\n%s", n, out.String())
+	}
+	for i := range 5000 {
+		f.turnAway(fmt.Sprint("192.0.3.", i))
+	}
+	if len(f.refused) > 1000 {
+		t.Errorf("%d addresses kept", len(f.refused))
 	}
 }

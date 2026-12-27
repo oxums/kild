@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -42,14 +43,21 @@ func TestRouterErrorsAndListening(t *testing.T) {
 		}
 	}
 	ahead := now.Add(3 * time.Hour).Truncate(time.Millisecond)
-	if s.doubt("r1", 25565, now.Add(-time.Minute)); !p.settled {
+	if s.doubt(in.deployments, 25565, now.Add(-time.Minute)); !p.settled {
 		t.Error("asked again for a connection that failed before it listened")
 	}
-	if s.doubt("r1", 25565, ahead); p.settled {
-		t.Error("not asked again after a failed connection")
+	// It answered, so its word counts until it is asked: a silent replica beside it fails the router again and again.
+	for range 2 {
+		if got := s.judge(in, at(ahead), now); got.State != PortListening || p.settled {
+			t.Errorf("a failed connection, and the port is %s (asked again: %v)", got.State, !p.settled)
+		}
+	}
+	p.settled = true // no answer that can be judged: the router's word counts again
+	if got := s.judge(in, at(ahead), now).State; got != PortRefusing || !p.settled {
+		t.Errorf("it cannot be asked, and the port is %s", got)
 	}
 	p.settled, p.cleared = true, p.doubt // it answered
-	if s.doubt("r1", 25565, ahead); !p.settled || state(ahead) != PortListening {
+	if s.doubt(in.deployments, 25565, ahead); !p.settled || state(ahead) != PortListening {
 		t.Errorf("the same failed connection is held against it again: %s", state(ahead))
 	}
 	// Beside a deployment that is not asked (the old one, still serving).
@@ -57,6 +65,29 @@ func TestRouterErrorsAndListening(t *testing.T) {
 	in.deployments = []string{"d0", "d1"}
 	if got := state(now); got != PortListening {
 		t.Errorf("the old deployment serves, the port is %s", got)
+	}
+}
+
+// A crash loop of an app that never listened is starting all the time, not Running for a moment after each restart.
+func TestRestartedWhileStarting(t *testing.T) {
+	var s listenState
+	d := &domain.Deployment{ID: "d1", Message: startingText([]int{25565}, "")}
+	const again = msgRestarted + "The process exited with code 1 (restart 2)"
+	if got := s.restarted(d, again); got != again {
+		t.Errorf("nothing is known of it, and it says %q", got)
+	}
+	l := s.of(d, []int{25565}, time.Now())
+	l.ports[25565].refused = true
+	if got := s.restarted(d, again); !strings.HasPrefix(got, msgStarting) || !strings.Contains(got, "restart 2") || l.was != again {
+		t.Errorf("it says %q", got)
+	}
+	l.ports[25565].late, d.Message = true, msgSilent+"…"
+	if got := s.restarted(d, again); got != d.Message {
+		t.Errorf("late, it says %q", got)
+	}
+	d.Message = "Running"
+	if got := s.restarted(d, again); got != again {
+		t.Errorf("one that ran says %q", got)
 	}
 }
 

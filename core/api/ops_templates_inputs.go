@@ -161,6 +161,7 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 	maxWeb, maxPorts := config.UIDomainsMax.Get(s.cfg, chain), config.UIDomainsMaxTCP.Get(s.cfg, chain)
 	maxGen := config.UIDomainsMaxGen.Get(s.cfg, chain)
 	tcpHost := strings.TrimSpace(config.UIDomainsTCPHost.Get(s.cfg, chain))
+	whys := map[string]string{} // host → websitesOnly: one lookup each
 	for i := range p.Resources {
 		r := &p.Resources[i]
 		web, ports := 0, 0
@@ -193,7 +194,10 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 			}
 			if d.Kind != "http" && (tcpHost != "" || base != "") { // an explicit TCP/UDP host needs no domain base
 				d.Host = cmp.Or(tcpHost, d.Kind+"."+base) // as the Domains settings store it; shown and exported through vars.TCPHost (localhost for .localhost bases)
-				if why := s.websitesOnly(chain, d.Host); why != "" && !told {
+				if _, ok := whys[d.Host]; !ok {
+					whys[d.Host] = s.websitesOnly(chain, d.Host)
+				}
+				if why := whys[d.Host]; why != "" && !told {
 					told = true
 					p.Notes = append(p.Notes, fmt.Sprintf("%s gets the address %s for its %s port, but %s. Once it is added, %s", r.Name, d.Host, strings.ToUpper(d.Kind), why, websitesOnlyFix(d.Kind)))
 				}
@@ -223,11 +227,17 @@ func (s *Server) websitesOnly(chain config.Chain, host string) string {
 		return ""
 	}
 	host = vars.TCPHost(host, "", config.PublicHost(s.cfg))
-	pubs, _ := s.deploy.Publishers(context.Background(), chain)
+	ctx, cancel := context.WithTimeout(context.Background(), setPortTestTimeout.Get(s.cfg, config.Instance))
+	defer cancel()
+	proxied, asked, err := s.deploy.CheckPortName(ctx, host)
+	if asked && err == nil && !proxied {
+		return "" // a record of its own leads past a wildcard
+	}
+	pubs, _ := s.deploy.Publishers(ctx, chain)
 	if p, ok := deploy.WildcardCover(pubs, host); ok && p.Kind != deploy.PublishRouter {
 		return fmt.Sprintf("that name leads into %s (%s), which carries websites only", p.Name, p.Component)
 	}
-	if s.deploy.NameProxied(host) {
+	if proxied {
 		return "that name leads to Cloudflare's proxy, which carries websites only"
 	}
 	return ""

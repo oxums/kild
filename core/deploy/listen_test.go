@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -124,7 +125,7 @@ func TestStartingUntilItListens(t *testing.T) {
 	contains(t, w.portIs(16869, deploy.PortStarting).Message, "TCP port 16869", "port 25565", "still starting", "by itself")
 
 	d = w.says(d.ID, "Not answering: ")
-	contains(t, d.Message, "nothing listens on port 25565, 2s after it started", "0.0.0.0", "127.0.0.1", "Settings → Networking", "Health check timeout")
+	contains(t, d.Message, "nothing listens on port 25565, ", "s after it started", "0.0.0.0", "127.0.0.1", "Settings → Networking", "Health check timeout")
 	contains(t, w.portIs(16869, deploy.PortRefusing).Message, "0.0.0.0", "port 25565")
 
 	app.listen("25565")
@@ -138,7 +139,7 @@ func TestStartingUntilItListens(t *testing.T) {
 		t.Errorf("an app that answered was asked %d more times", again-n)
 	}
 	logs := sink.all()
-	for _, once := range []string{"nothing listens on port 25565 yet", "Nothing listens on port 25565, 2s after", "The app listens now"} {
+	for _, once := range []string{"nothing listens on port 25565 yet", "Nothing listens on port 25565, ", "The app listens now"} {
 		if strings.Count(logs, once) != 1 {
 			t.Errorf("%q is %d times in the log:\n%s", once, strings.Count(logs, once), logs)
 		}
@@ -147,7 +148,7 @@ func TestStartingUntilItListens(t *testing.T) {
 	// It stops listening while its process runs: that is not starting.
 	app.stop("25565")
 	w.engine().PortRefused(w.resID, 25565)
-	contains(t, w.says(d.ID, "Not answering: ").Message, "any more", "restart it")
+	contains(t, w.says(d.ID, "Not answering: ").Message, "any more", "restart it", "by itself")
 	contains(t, w.portIs(16869, deploy.PortRefusing).Message, "any more")
 	app.listen("25565")
 	w.says(d.ID, "Running")
@@ -210,8 +211,53 @@ func TestOneOfSeveralPortsListens(t *testing.T) {
 	contains(t, w.portIs(16870, deploy.PortRefusing).Message, "port 8123")
 	w.says(d.ID, "Running")
 	time.Sleep(300 * time.Millisecond)
-	if n := strings.Count(sink.all(), "Nothing listens on port 8123"); n != 1 {
+	if n := strings.Count(sink.all(), "Nothing listens on port 8123"); n != 1 || !strings.Contains(sink.all(), "counts as Running, as another of its ports answers") {
 		t.Errorf("said %d times:\n%s", n, sink.all())
+	}
+}
+
+// A website whose app closes its port: the router's 502 for a visitor has it asked again.
+func TestWebsiteStopsListening(t *testing.T) {
+	app := newApps(t, "8080")
+	w := newWorld(t)
+	w.publish(`"domains":[{"host":"` + host + `","port":8080}]`)
+	w.doc.Resources[w.resID].Variables = map[string]domain.Variable{"PORT": {Value: "8080"}}
+	w.bootWithLog(&logSink{})
+	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	w.says(d.ID, "Running")
+	app.stop("8080")
+	w.engine().WebFailed(d.ID, 8080)
+	contains(t, w.says(d.ID, "Not answering: ").Message, "port 8080 any more")
+	app.listen("8080")
+	w.says(d.ID, "Running")
+}
+
+// Blue-green: a new version that never listens is told of in the log while the old
+// one gets the visitors, and on the card once it gets them.
+func TestReleaseOfASilentVersion(t *testing.T) {
+	app := newApps(t, "8080")
+	w, v1 := newRelWorld(t, map[string]any{"deploy.health.timeout": 1000})
+	sink := &logSink{}
+	w.logs, w.rs.backend = sink.add, w.inst["c"]
+	w.restart()
+	app.stop("8080")
+	w.doc.Resources[w.resID].Spec = []byte(`{"source":{"image":"example/web:2"},"config":{"domains":[{"host":"` + host + `","targetPort":8080}],"release":{"strategy":"blue-green","blueGreen":{"keep":60}}}}`)
+	v2 := w.deploy("v2")
+	w.rollout(v2.ID, 15*time.Second, "waiting for the switch", state(deploy.RolloutWaiting))
+	for end := time.Now().Add(10 * time.Second); !strings.Contains(sink.all(), "Nothing listens on port 8080, ") && time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	contains(t, sink.all(), "nothing listens on port 8080 yet", "Nothing listens on port 8080, ")
+	if d, _ := w.st.GetDeployment(w.ctx, v2.ID); !strings.HasPrefix(d.Message, "Blue-green: ") {
+		t.Errorf("nobody gets it yet, and it says %q", d.Message)
+	}
+	w.act(v2.ID, deploy.ActSwitch)
+	w.says(v2.ID, "Not answering: ")
+	if d, _ := w.st.GetDeployment(w.ctx, v1.ID); deploy.ListenWord(d.State, d.Message) != "" {
+		t.Errorf("the old version says %q", d.Message)
+	}
+	if s := sink.all(); strings.Contains(s, "listens now") || strings.Count(s, "Nothing listens on port 8080, ") != 1 {
+		t.Errorf("the log says:\n%s", s)
 	}
 }
 
@@ -311,6 +357,33 @@ func TestStartingOverARestartOfKild(t *testing.T) {
 	}
 }
 
+// The machine restarts and its container backend starts the app by itself: it is
+// starting since then, however long ago Kild deployed it.
+func TestStartingAfterTheMachineRestarted(t *testing.T) {
+	app := newApps(t, "25565")
+	w := newWorld(t)
+	w.set("deploy.health.timeout", 2000)
+	w.publish(`"domains":[` + game + `]`)
+	w.bootWithLog(&logSink{})
+	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	w.kill()
+	app.stop("25565")
+	time.Sleep(2100 * time.Millisecond)
+	up := time.Now().UnixMilli()
+	w.reports(func(ws []*containerv1.Workload) {
+		for _, x := range ws {
+			x.StartedAtMs = up
+		}
+	})
+	w.bootWithLog(&logSink{})
+	for end := time.Now().Add(10 * time.Second); d.Message == "Running" && time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		d, _ = w.st.GetDeployment(w.ctx, d.ID)
+	}
+	if !strings.HasPrefix(d.Message, "Starting: ") {
+		t.Errorf("it says %q", d.Message)
+	}
+}
+
 // Restart from the menu: the restart's end does not call an app running that loads again.
 func TestStartingAfterRestartButton(t *testing.T) {
 	app := newApps(t, "25565")
@@ -338,6 +411,24 @@ func TestUnreachableIsNotStarting(t *testing.T) {
 		t.Errorf("it says %q", d.Message)
 	}
 	w.portIs(16869, deploy.PortListening) // the router's word
+}
+
+// Refused at first, and then no answer at all: that is not starting for ever.
+func TestSilentAfterARefusal(t *testing.T) {
+	var gone atomic.Bool
+	deploy.SetDialReplica(t, func(context.Context, string, string) (net.Conn, error) {
+		if gone.Load() {
+			return nil, syscall.EHOSTUNREACH
+		}
+		return nil, syscall.ECONNREFUSED
+	})
+	w := newWorld(t)
+	w.set("deploy.health.timeout", 1000)
+	w.publish(`"domains":[` + game + `]`)
+	w.bootWithLog(&logSink{})
+	d := w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
+	gone.Store(true)
+	w.says(d.ID, "Not answering: ")
 }
 
 // A machine that went away says nothing about its replica.

@@ -96,8 +96,8 @@ type Front struct {
 	hosts   map[string]bool
 	raw     map[string]bool // names of public TCP and UDP ports: no websites
 	token   string
-	refused string // the last address turned away, so it is logged once
-	retry   int    // seconds until a page of an outage looks again (0: never)
+	refused map[string]bool // the addresses turned away, so each is logged once
+	retry   int             // seconds until a page of an outage looks again (0: never)
 	// Its own pool to the router: http.DefaultTransport keeps 2 idle
 	// connections per host, and every request here goes to one host.
 	transport *http.Transport
@@ -446,11 +446,16 @@ func (f *Front) page(w http.ResponseWriter, r *http.Request, m router.FrontMessa
 	_, _ = io.WriteString(w, m.PlainText())
 }
 
-// turnAway logs an address that may not connect, once until another one tries.
+// turnAway logs an address that may not connect, once.
 func (f *Front) turnAway(peer string) {
 	f.mu.Lock()
-	again := f.refused == peer
-	f.refused = peer
+	again := f.refused[peer]
+	if !again {
+		if f.refused == nil || len(f.refused) >= 1000 { // shortcut: all are forgotten at once, so strangers fill no memory
+			f.refused = map[string]bool{}
+		}
+		f.refused[peer] = true
+	}
 	f.mu.Unlock()
 	if !again {
 		f.log.Warn("origin front: refused a connection from an address the tunnel's connector does not connect from. If the connector runs there, add the address to originSources in this instance's settings", "address", peer)

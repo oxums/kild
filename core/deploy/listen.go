@@ -14,9 +14,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
 // A process that runs is not an app that answers (D400). A service without a
@@ -34,9 +36,9 @@ import (
 //
 // Only a refused connection says that nobody listens (see listening). A port that
 // took a connection is not asked again until its process starts anew or somebody
-// was refused there: databases log every connection that says nothing. One
-// published port that answers makes the service Running; the others have their
-// own state on their rows.
+// was refused there (the router's failed connections, its 502s, kild-tcp):
+// databases log every connection that says nothing. One published port that
+// answers makes the service Running; the others have their own state on their rows.
 //
 // Not asked: a service with a health check of its own (that answer wins), one that
 // publishes no TCP port (Kild cannot know that it should listen), UDP (nothing
@@ -72,7 +74,7 @@ const (
 	phaseStarting                     // refused since it started
 	phaseOverdue                      // the same, for longer than the health check timeout
 	phaseStopped                      // refused, after it listened
-	phaseListening                    // took a connection
+	phaseListening                    // took a connection, and has not refused one since
 )
 
 type listenState struct {
@@ -104,8 +106,8 @@ type listenPort struct {
 
 func (p *listenPort) phase() listenPhase {
 	switch {
-	case p.settled && !p.okAt.IsZero():
-		return phaseListening
+	case !p.refused && !p.okAt.IsZero():
+		return phaseListening // also while it is asked again: one failed connection is no proof
 	case !p.refused:
 		return phaseUnknown
 	case !p.okAt.IsZero():
@@ -237,17 +239,43 @@ func (s *listenState) port(deps []string, port int) (listenPhase, time.Time) {
 	return phaseUnknown, time.Time{}
 }
 
-// doubt has the ports of a resource that answered asked again: the router could
-// not connect there (at: when, by its clock).
-func (s *listenState) doubt(resID string, port int, at time.Time) {
+// doubt has a port of these deployments that answered asked again: the router
+// could not connect there (at: when, by its clock). It reports whether one that
+// answered is being asked, so that its word counts until then: with a silent
+// replica beside it the router fails again and again.
+func (s *listenState) doubt(deps []string, port int, at time.Time) (asking bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for _, l := range s.deps {
-		p := l.ports[port]
-		if l.resID != resID || p == nil || !p.settled || !at.After(p.okAt) || !at.After(p.doubt) {
+	for _, id := range deps {
+		l := s.deps[id]
+		if l == nil || l.ports[port] == nil {
 			continue
 		}
-		p.settled, p.doubt = false, at
+		p := l.ports[port]
+		if p.settled && at.After(p.okAt) && at.After(p.doubt) {
+			p.settled, p.doubt = false, at
+		}
+		asking = asking || !p.settled && p.phase() == phaseListening
+	}
+	return asking
+}
+
+// judge is the state of a public port: what its router says, and what the app says itself.
+func (s *listenState) judge(in routeInfo, st *ingressv1.RouteStatus, now time.Time) RoutePort {
+	phase, heard := s.port(in.deployments, in.appPort)
+	if ms := st.GetL4().GetLastDialErrorMs(); ms > 0 && time.UnixMilli(ms).After(heard) && s.doubt(in.deployments, in.appPort, time.UnixMilli(ms)) {
+		phase, heard = phaseListening, time.UnixMilli(ms)
+	}
+	return portOf(in, st, now, phase, heard)
+}
+
+// WebFailed tells the engine that a router answered a visitor of a deployment's
+// port itself (502, 504): the supervisor's next pass asks whether it still listens.
+func (e *Engine) WebFailed(depID string, port int) {
+	e.listen.mu.Lock()
+	defer e.listen.mu.Unlock()
+	if l := e.listen.deps[depID]; l != nil && l.ports[port] != nil {
+		l.ports[port].settled = false
 	}
 }
 
@@ -271,10 +299,17 @@ func (e *Engine) PortRefused(resID string, port int) {
 	}
 }
 
-// PortState is what the app of a running deployment says on one of its own ports:
-// PortListening, PortStarting, PortRefusing, or "" when nobody asks it.
-func (e *Engine) PortState(depID string, port int) string {
-	switch phase, _ := e.listen.port([]string{depID}, port); phase {
+// PortState is what the app of a resource says behind a public TCP port, over all
+// deployments the router sends connections to (depID when it has none yet; port:
+// the app's own): PortListening, PortStarting, PortRefusing, or "" when nobody asks it.
+func (e *Engine) PortState(resID, depID string, public, port int) string {
+	deps := []string{depID}
+	for _, p := range e.RoutePorts(resID) {
+		if p.Kind == "tcp" && p.Port == public && len(p.deployments) > 0 {
+			deps = p.deployments
+		}
+	}
+	switch phase, _ := e.listen.port(deps, port); phase {
 	case phaseStarting:
 		return PortStarting
 	case phaseOverdue, phaseStopped:
@@ -294,18 +329,21 @@ func (e *Engine) watchListen(ctx context.Context, c logsClient, d *domain.Deploy
 	}
 	handle := ""
 	started := map[string]int64{}
+	since := d.UpdatedAt // since it runs, or was restarted; later when the container backend started it by itself (the machine was)
 	for _, id := range slices.Sorted(maps.Keys(ws)) {
 		if w := ws[id]; w.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING && !Silent(w) {
 			started[id] = w.StartedAtMs
 			handle = firstOf(handle, w.Handle)
+			if at := time.UnixMilli(w.StartedAtMs); at.After(since) {
+				since = at
+			}
 		}
 	}
 	if len(started) == 0 {
 		return // what ended them is said elsewhere
 	}
 	now := time.Now()
-	since := d.UpdatedAt // since it runs, or was restarted, by this server's clock: its machine's may be hours off
-	if since.After(now) {
+	if since.After(now) { // the clock of its machine may be hours off
 		since = now
 	}
 	e.listen.mu.Lock()
@@ -379,16 +417,17 @@ func (e *Engine) askPorts(ctx context.Context, d *domain.Deployment, snap *Snaps
 		was := p.phase()
 		switch now := time.Now(); {
 		case ok:
-			changed = changed || !p.cleared.Equal(p.doubt) // the router's word is out of date
 			p.settled, p.refused, p.late, p.okAt, p.cleared = true, false, false, now, p.doubt
 		case refused:
 			if !p.refused && !p.okAt.IsZero() {
 				p.since = now
 			}
-			p.refused, p.late = true, p.late || now.Sub(p.since) >= limit
+			p.refused = true
 		case !p.refused:
-			p.settled = true // nothing that can be judged from here
+			p.settled = true                      // nothing that can be judged from here
+			changed = changed || !p.okAt.IsZero() // then the router's word counts again
 		}
+		p.late = p.late || p.refused && time.Since(p.since) >= limit
 		changed = changed || was != p.phase()
 		e.listen.mu.Unlock()
 	}
@@ -408,7 +447,7 @@ func ConnRefused(err error) bool {
 // it goes live with: msg, unless nothing listens yet.
 func (e *Engine) firstListen(ctx context.Context, d *domain.Deployment, snap *Snapshot, msg string) string {
 	ports := listenPorts(snap)
-	if len(ports) == 0 || e.overlap(snap, d.EnvironmentID) > 0 && e.othersServe(ctx, d) {
+	if len(ports) == 0 || e.overlap(snap, d.EnvironmentID) > 0 && e.unseen(ctx, d) {
 		return msg
 	}
 	e.listen.mu.Lock()
@@ -426,33 +465,70 @@ func (e *Engine) firstListen(ctx context.Context, d *domain.Deployment, snap *Sn
 		e.listen.mu.Lock()
 		prefix, silent = l.stage()
 		e.listen.mu.Unlock()
-		if prefix == "" || time.Now().After(end) || !sleep(ctx, 25*time.Millisecond) {
+		if prefix == "" || time.Now().After(end) || !sleep(ctx, setPollFirst.Get(e.cfg, config.Instance)) {
 			break
 		}
 	}
 	e.listen.mu.Lock()
-	defer e.listen.mu.Unlock()
 	l.asking, l.was = false, msg
-	if prefix == "" || ctx.Err() != nil {
+	starting := prefix != "" && ctx.Err() == nil
+	if starting {
+		l.said = msgStarting
+	}
+	e.listen.mu.Unlock()
+	if !starting {
 		return msg
 	}
-	l.said = msgStarting
 	e.logs(d.ResourceID, d.ID, "system", startedText(silent))
 	return startingText(silent, "")
 }
 
 func startedText(ports []int) string {
-	return fmt.Sprintf("Its process runs, but nothing listens on %s yet: it shows as Starting until the app answers", portList(ports))
+	return fmt.Sprintf("Its process runs, but nothing listens on %s yet. This is usual while an app loads", portList(ports))
 }
 
-// othersServe reports whether another deployment of the same resource answers
-// visitors next to d: the old one in its overlap, or both sides of a release.
-func (e *Engine) othersServe(ctx context.Context, d *domain.Deployment) bool {
+// restarted is what a deployment says after its restart policy restarted a replica
+// (msg): one whose app has not listened yet is still starting, not Running for a moment.
+func (s *listenState) restarted(d *domain.Deployment, msg string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l := s.deps[d.ID]
+	if l == nil || !saysListen(d.Message) {
+		return msg
+	}
+	l.was = msg
+	if prefix, ports := l.stage(); prefix == msgStarting {
+		return startingText(ports, msg)
+	}
+	return d.Message
+}
+
+// unseen reports whether no visitor gets d although it runs: the deployment it
+// replaces answers in its overlap, or a release gives all of them to the other version.
+func (e *Engine) unseen(ctx context.Context, d *domain.Deployment) bool {
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
 		States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining}}, store.Page{Limit: 100})
-	return err == nil && slices.ContainsFunc(list.Items, func(o *domain.Deployment) bool {
-		return o.ID != d.ID && (o.State == domain.DeployActive || o.Step == stepOverlap)
-	})
+	if err != nil {
+		return false
+	}
+	for _, o := range list.Items {
+		if o.ID == d.ID || o.State == domain.DeployDraining && o.Step != stepOverlap {
+			continue
+		}
+		if o.State == domain.DeployDraining {
+			return true
+		}
+		r, err := e.GetRollout(ctx, max(d.ID, o.ID)) // a release has the id of its new version
+		if err != nil {
+			return true // no release: o hands over to d just now
+		}
+		share := r.Target
+		if d.ID != r.ID {
+			share = 1000 - share
+		}
+		return share <= 0
+	}
+	return false
 }
 
 // sayListen brings the deployment's message in line with what its ports said, and
@@ -462,34 +538,50 @@ func (e *Engine) sayListen(ctx context.Context, c logsClient, d *domain.Deployme
 	prefix, ports := l.stage()
 	said := l.said
 	stopped, long := false, time.Duration(0)
+	answers, unasked := false, false
 	var alone []int // silent for too long while another port answers
 	for _, n := range slices.Sorted(maps.Keys(l.ports)) {
 		p := l.ports[n]
-		if ph := p.phase(); ph == phaseOverdue || ph == phaseStopped {
+		switch ph := p.phase(); ph {
+		case phaseOverdue, phaseStopped:
 			stopped, long = stopped || ph == phaseStopped, max(long, time.Since(p.since))
 			if prefix == "" && !p.told {
 				p.told = true
 				alone = append(alone, n)
 			}
-		} else if ph == phaseListening {
-			p.told = false
+		case phaseListening:
+			answers, p.told = true, false
+		case phaseUnknown:
+			unasked = unasked || !p.settled
 		}
 	}
 	e.listen.mu.Unlock()
 	if len(alone) > 0 {
-		e.logs(d.ResourceID, d.ID, "stderr", upperFirst(silentText(alone, stopped, long, ""))+" Its other ports answer.")
+		text := upperFirst(silentText(alone, stopped, long, ""))
+		if answers {
+			text += " The service counts as Running, as another of its ports answers."
+		}
+		e.logs(d.ResourceID, d.ID, "stderr", text)
 	}
-	if prefix != "" && e.othersServe(ctx, d) {
-		prefix = "" // visitors are answered: nothing to warn about while both serve
+	if prefix == "" && !answers && unasked {
+		return // it could not be asked just now
 	}
 	if prefix == said && (prefix == "" && !saysListen(d.Message) || prefix != "" && strings.HasPrefix(d.Message, prefix)) {
 		return
 	}
+	shown := prefix
+	if prefix != "" && e.unseen(ctx, d) {
+		if shown = ""; prefix == said && !saysListen(d.Message) {
+			return
+		}
+	}
 	text := ""
 	if prefix == msgSilent {
-		text = msgSilent + silentText(ports, stopped, long, e.quoteOutput(ctx, c, d, snap, handle))
+		text = msgSilent + silentText(ports, stopped, long, e.quoteOutput(ctx, c, d, snap, handle)) + " It turns to Running by itself once it listens."
 	}
+	active := false
 	err := e.setMessage(ctx, d.ID, func(cur *domain.Deployment) string {
+		active = true
 		e.listen.mu.Lock()
 		defer e.listen.mu.Unlock()
 		if !saysListen(cur.Message) {
@@ -500,7 +592,7 @@ func (e *Engine) sayListen(ctx context.Context, c logsClient, d *domain.Deployme
 		if was == "" || cur.Attempt == 0 && strings.HasPrefix(was, msgRestarted) {
 			was = "Running"
 		}
-		switch prefix {
+		switch shown {
 		case "":
 			return was
 		case msgStarting:
@@ -515,12 +607,12 @@ func (e *Engine) sayListen(ctx context.Context, c logsClient, d *domain.Deployme
 		return
 	}
 	switch {
-	case prefix == said:
+	case !active || prefix == said:
 	case prefix == msgStarting && said == "":
 		e.logs(d.ResourceID, d.ID, "system", startedText(ports))
 	case prefix == msgSilent:
 		e.logs(d.ResourceID, d.ID, "stderr", upperFirst(strings.TrimPrefix(text, msgSilent)))
-	case prefix == "":
+	case prefix == "" && answers:
 		e.logs(d.ResourceID, d.ID, "system", "The app listens now: Running")
 	}
 }
@@ -594,10 +686,10 @@ func silentText(ports []int, stopped bool, long time.Duration, quote string) str
 		msg += " Its last output: “" + quote + "”."
 	}
 	if stopped {
-		return msg + " Read its logs from when it stopped, and restart it if it hangs. It turns to Running by itself once it listens again."
+		return msg + " Read its logs from when it stopped, then restart it."
 	}
 	return msg + fmt.Sprintf(" Make the app listen on %s on 0.0.0.0 (all interfaces), not 127.0.0.1, or change the port in Settings → Networking. "+
-		"If it only loads for longer, raise Health check timeout in Settings → Deploy. It turns to Running by itself once it listens.", where)
+		"If it only loads for longer, raise Health check timeout in Settings → Deploy.", where)
 }
 
 // shortDur is a duration in its largest units: 45s, 5m, 1h20m.

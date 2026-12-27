@@ -247,7 +247,7 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 	e.logs(d.ResourceID, d.ID, "system", msg)
 	return e.st.Tx(ctx, func(tx store.Tx) error {
 		cur := *d
-		cur.Attempt, cur.Message = attempt, msg
+		cur.Attempt, cur.Message = attempt, e.listen.restarted(d, msg)
 		if err := tx.UpdateDeploymentProgress(ctx, &cur); err != nil {
 			return err
 		}

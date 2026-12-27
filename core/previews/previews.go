@@ -1074,7 +1074,7 @@ func CommentBody(p *Preview, doc *domain.Document, latest map[string]*domain.Dep
 	for _, id := range ids {
 		state := "Not deployed"
 		if d := latest[id]; d != nil {
-			state = stateWord(d.State)
+			state = stateWord(d.State, d.Message)
 		}
 		link := "—"
 		if u := urls[id]; u != "" {
@@ -1090,7 +1090,13 @@ func CommentBody(p *Preview, doc *domain.Document, latest map[string]*domain.Dep
 	return b.String()
 }
 
-func stateWord(s domain.DeploymentState) string {
+func stateWord(s domain.DeploymentState, msg string) string {
+	switch deploy.ListenWord(s, msg) { // it runs, and nothing listens on its port
+	case "starting":
+		return "⏳ Starting"
+	case "not answering":
+		return "⚠️ Not answering"
+	}
 	switch s {
 	case domain.DeployActive:
 		return "✅ Live"

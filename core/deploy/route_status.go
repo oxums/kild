@@ -68,8 +68,9 @@ type RoutePort struct {
 	Router          string     `json:"router" doc:"The router instance serving it."`
 	CheckedAt       time.Time  `json:"checkedAt"`
 
-	upstreams []string // endpoint addresses, for TestPort
-	host      string   // the name people connect by
+	upstreams   []string // endpoint addresses, for TestPort
+	deployments []string // whose replicas those are
+	host        string   // the name people connect by
 }
 
 // RouteStatusEvent is the payload of the "routes.status" event (subject: the resource).
@@ -157,7 +158,7 @@ func unreachable(router string, t *ingressv1.RouteSnapshot, cause error) []*ingr
 // what the app's port says itself (listen.go), and heard until when the router's
 // failed connections are out of date.
 func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listenPhase, heard time.Time) RoutePort {
-	p := RoutePort{Kind: in.kind, Port: in.port, Router: in.router, CheckedAt: now, ProxyProtocol: in.proxyProto, upstreams: in.upstreams, host: in.host}
+	p := RoutePort{Kind: in.kind, Port: in.port, Router: in.router, CheckedAt: now, ProxyProtocol: in.proxyProto, upstreams: in.upstreams, deployments: in.deployments, host: in.host}
 	at := func(ms int64) *time.Time {
 		if ms <= 0 {
 			return nil
@@ -234,11 +235,7 @@ func (e *Engine) noteRouteErrors(ctx context.Context, infos map[string]routeInfo
 			continue
 		}
 		if in.kind == "tcp" || in.kind == "udp" {
-			phase, heard := e.listen.port(in.deployments, in.appPort)
-			p := portOf(in, st, now, phase, heard)
-			if p.State == PortRefusing && p.LastErrorAt != nil {
-				e.listen.doubt(in.resID, in.appPort, *p.LastErrorAt) // the supervisor's next pass asks it
-			}
+			p := e.listen.judge(in, st, now)
 			if (p.State == PortListening || p.State == PortStarting || p.State == PortRefusing) && e.NameProxied(p.host) {
 				p.sayProxied(p.host == config.PublicHost(e.cfg))
 			}

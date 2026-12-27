@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/store"
@@ -21,7 +22,7 @@ import (
 // onCommit queues deployment events; it never blocks a commit.
 func (s *Service) onCommit(c store.Commit) {
 	for _, e := range c.Events {
-		if e.Kind != "deployment.created" && e.Kind != "deployment.state" {
+		if e.Kind != "deployment.created" && e.Kind != "deployment.state" && e.Kind != "deployment.updated" {
 			continue
 		}
 		select {
@@ -58,6 +59,10 @@ func (s *Service) deploymentChanged(ctx context.Context, ev domain.Event) {
 	if d.State == domain.DeployQueued && ev.Kind == "deployment.state" || d.State == domain.DeployDraining || d.State == domain.DeploySkipped {
 		return // not worth an edit
 	}
+	updated := ev.Kind == "deployment.updated" // the same state, another message: an app that starts to listen, or stops
+	if updated && d.State != domain.DeployActive {
+		return
+	}
 	if s.Subs == nil {
 		return
 	}
@@ -76,11 +81,15 @@ func (s *Service) deploymentChanged(ctx context.Context, ev domain.Event) {
 			len(ch.EnvironmentIDs) > 0 && !slices.Contains(ch.EnvironmentIDs, envID) {
 			continue
 		}
+		at := key(ch.ChatInstance, ch.ChatChannel, d.ID)
+		if updated && s.messageID(ctx, at) == "" {
+			continue // it brings the message up to date, it is no reason to post one
+		}
 		if msg == nil {
 			msg = s.fit(ctx, ch.ChatInstance, s.deploymentMessage(ctx, t, &d))
 		}
 		p := &post{instance: ch.ChatInstance, channel: ch.ChatChannel, collapse: "dep:" + d.ID,
-			upsert: key(ch.ChatInstance, ch.ChatChannel, d.ID), msg: msg}
+			upsert: at, msg: msg}
 		if _, err := s.enqueue(ctx, p, false); err != nil {
 			s.Log.Warn("chat: queueing a deployment message", "channel", ch.ChatChannel, "err", err)
 		}
@@ -109,6 +118,13 @@ func (s *Service) deploymentMessage(ctx context.Context, t *target, d *domain.De
 	}
 	if t.machine && d.State == domain.DeployPaused {
 		w.word = "off"
+	}
+	switch l := deploy.ListenWord(d.State, d.Message); l { // it runs, and nothing listens on its port
+	case "":
+	case "starting":
+		w.word, w.severity = l, "info"
+	default:
+		w.word, w.severity = l, "warning"
 	}
 	m := &chatv1.Message{Title: fmt.Sprintf("%s › %s: %s", t.resName, t.env.Name, w.word), Severity: w.severity, Text: d.Message,
 		Link: s.link("/p/" + t.project.ID + "/e/" + t.env.ID), LinkLabel: "Open in Kild", Footer: d.ID}

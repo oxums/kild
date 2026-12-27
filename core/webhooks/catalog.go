@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
 )
@@ -338,6 +339,9 @@ func describeDeployment(out *event, res, env Ref, d *domain.Deployment) {
 		out.Title = "Starting " + name + " in " + where
 	case "deployment.live":
 		out.Title = name + " is live in " + where
+		if deploy.ListenWord(d.State, d.Message) == "starting" { // nothing listens on its port yet: the body says it
+			out.Title = name + " is deployed in " + where + " and starts"
+		}
 	case "deployment.sleeping":
 		out.Title = name + " is sleeping in " + where
 	case "deployment.failed":

@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
 )
 
 type apiDeployment struct {
@@ -40,15 +42,14 @@ func stateGlyph(state string) glyph {
 // shownState is the state in words and its glyph. A deployment that is active while nothing
 // listens on its port says so in its message (core/deploy/listen.go, D400).
 func shownState(state, message string) (string, glyph) {
-	if state == "active" {
-		switch {
-		case strings.HasPrefix(message, "Starting: "):
-			return "starting", gActive
-		case strings.HasPrefix(message, "Not answering: "):
-			return "not answering", gWarn
-		}
+	switch w := deploy.ListenWord(domain.DeploymentState(state), message); w {
+	case "":
+		return state, stateGlyph(state)
+	case "starting":
+		return w, gActive
+	default:
+		return w, gWarn
 	}
-	return state, stateGlyph(state)
 }
 
 // terminal: the deployment will not change state on its own any more.

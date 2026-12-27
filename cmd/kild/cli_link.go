@@ -412,7 +412,8 @@ func runAttach(cmd *cobra.Command, project, env, svc string) error {
 			func(r apiResource) string {
 				h := r.Kind
 				if r.Status != nil {
-					h += " · " + r.Status.State
+					state, _ := shownState(r.Status.State, r.Status.Message)
+					h += " · " + state
 				}
 				return h
 			})

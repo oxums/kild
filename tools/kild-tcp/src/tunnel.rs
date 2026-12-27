@@ -203,13 +203,15 @@ impl Shared {
     async fn watch(&self, net: &Net) -> std::convert::Infallible {
         let mut status = self.status.subscribe();
         let mut tells = false;
-        let mut wait = Duration::from_secs(1);
+        let first = Settings::secs(self.settings.retry_first);
+        let mut wait = first;
+        let mut waited = false; // this look came by itself, some time after what went wrong
         loop {
             // A token that can't be read is said by known; the address answers without one.
             match net.info((self.token)().ok().flatten().as_ref()).await {
                 Ok(i) => {
                     tells = i.up != Up::Unknown;
-                    self.known(&i);
+                    self.known(&i, waited);
                 }
                 Err(f) => self.fault(f),
             }
@@ -221,12 +223,13 @@ impl Shared {
             let most = pause(&status.borrow_and_update().state).map(Settings::secs);
             if let Some(most) = most {
                 wait = wait.min(most);
-                tokio::select! {
-                    () = sleep(wait) => wait *= 2,
-                    () = self.recheck.notified() => {}
-                }
+                waited = tokio::select! {
+                    () = sleep(wait) => { wait *= 2; true }
+                    () = self.recheck.notified() => false
+                };
             } else {
-                wait = Duration::from_secs(1);
+                waited = false;
+                wait = first;
                 tokio::select! {
                     () = self.recheck.notified() => {}
                     _ = status.wait_for(|s| pause(&s.state).is_some()) => {}
@@ -235,7 +238,7 @@ impl Shared {
         }
     }
 
-    fn known(&self, i: &Info) {
+    fn known(&self, i: &Info, waited: bool) {
         let token = (self.token)();
         let needed = i.sign_in && matches!(&token, Ok(t) if t.as_ref().is_none_or(|t| t.expired));
         self.status.send_if_modified(|s| {
@@ -245,8 +248,8 @@ impl Shared {
                 (Err(f), _) => State::Down(f.clone()),
                 _ if needed => State::SignInNeeded(sign_in(&self.address, "This service lets in only people its access policy names.")),
                 _ if let Up::No(f) = &i.up => State::Down(f.clone()),
-                // A connection found it down, and Kild knows of nothing: the next one finds out.
-                (_, State::Down(f)) if f.kind == Kind::Target && f.service.is_none() => return named,
+                // A connection just found it down, and Kild knows of nothing yet: what it says a while later counts.
+                (_, State::Down(f)) if f.kind == Kind::Target && f.service.is_none() && !(waited && i.up == Up::Yes) => return named,
                 _ => State::Listening,
             };
             let changed = s.state != next;
@@ -300,7 +303,7 @@ impl Shared {
         // Nothing comes back: it may be waking up for this connection.
         let quiet = async {
             let before = self.received.load(Relaxed);
-            sleep(Duration::from_secs(1)).await;
+            sleep(Settings::secs(self.settings.retry_first)).await;
             if self.received.load(Relaxed) == before {
                 self.recheck.notify_one();
             }

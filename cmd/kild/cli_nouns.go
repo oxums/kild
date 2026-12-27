@@ -320,6 +320,7 @@ type treeRes struct {
 	Name          string `json:"name"`
 	Hostname      string `json:"hostname"`
 	State         string `json:"state,omitempty"`
+	Message       string `json:"message,omitempty"`
 	DeploymentID  string `json:"deploymentId,omitempty"`
 }
 

@@ -4,9 +4,9 @@
   "type": 2,
   "data": {
     "id": "1205900000000000001",
-    "name": "kild",
+    "name": "status",
     "type": 1,
-    "options": [{"name": "command", "type": 3, "value": "  status shop  "}]
+    "options": [{"name": "service", "type": 3, "value": "  shop  "}]
   },
   "guild_id": "290926798626357999",
   "channel_id": "645027906669510667",

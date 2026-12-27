@@ -18,7 +18,7 @@ import (
 
 // P3b chat (D209, D259 to D262) through the public API on the dev instance:
 // a chat/fake instance (its echoUrl shows this test what the bot sends) is
-// set up, a chat user links to the owner with /kild link and the one-time
+// set up, a chat user links to the owner with the link command and its one-time
 // link, a channel subscribes to the project, a gated deployment shows up in
 // it as one message with an Approve button, and pressing that button
 // approves the deployment as the linked owner. Discord's and Slack's own
@@ -127,12 +127,12 @@ func TestChatApproveDeploy(t *testing.T) {
 		return false
 	})
 
-	// /kild link answers privately with a one-time link; the owner confirms it.
+	// The link command answers privately with a one-time link; the owner confirms it.
 	user := map[string]any{"id": "u-" + channel, "name": "parity-chat-user"}
 	where := map[string]any{"id": channel, "name": channel}
 	chatSay(t, c, inst.ID, map[string]any{"type": "command", "id": "link-" + channel, "user": user, "channel": where, "text": "link"})
 	var linkEcho chatEcho
-	eventually(t, func() string { return "/kild link was never answered" }, func() bool {
+	eventually(t, func() string { return "the link command was never answered" }, func() bool {
 		var ok bool
 		linkEcho, ok = echoes.find(func(e chatEcho) bool { return e.Kind == "respond" && e.Token == "rt_link-"+channel })
 		return ok

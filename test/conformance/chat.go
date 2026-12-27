@@ -26,7 +26,9 @@ import (
 // "conformanceChannel" (default "ops").
 
 // ChatSigner signs a body for a platform at now. kind is "ping", "command"
-// (text: what follows /kild) or "button" (text: the action id); the
+// (text: the command's name and its arguments), "suggest" (text: a
+// command's name and what is typed so far in its service field) or "button"
+// (text: the action id); the
 // signer builds the platform's body for it and returns it with its headers.
 type ChatSigner func(cfg json.RawMessage, kind, id, text string, now time.Time) (headers map[string]string, body []byte)
 
@@ -144,8 +146,15 @@ func init() {
 			if in.Id == "" || in.Kind != "command" || in.UserId == "" || in.ChannelId == "" || in.ReplyToken == "" || in.ReplyExpiresUnixMs <= now.UnixMilli() {
 				t.Errorf("interaction %v: want an id, kind command, a user, a channel and a reply token that works for a while", in)
 			}
-			if !strings.Contains(in.Text, "status shop") {
-				t.Errorf("text %q: want what followed /kild", in.Text)
+			if len(in.Fields) > 0 { // the platform's commands have options
+				if in.Text != "status" || in.Fields["service"] != "shop" {
+					t.Errorf("text %q, fields %v: want status, and shop as its service", in.Text, in.Fields)
+				}
+			} else if !strings.Contains(in.Text, "status shop") {
+				t.Errorf("text %q: want the command's name and what followed it", in.Text)
+			}
+			if chatCaps(t).CommandPrefix == "" {
+				t.Errorf("no command_prefix: help and errors must say how a command is typed")
 			}
 			if in.Private {
 				t.Errorf("status is not a private command, but the acknowledgement was private")
@@ -153,6 +162,28 @@ func init() {
 			h, b = sign(t.Config(), "command", "conf-2", "logs api", now)
 			if in := chatIngest(t, h, b, now).Interaction; in == nil || !in.Private {
 				t.Errorf("logs is in private_commands: want a private acknowledgement")
+			}
+		}},
+		Scenario{Name: "suggest", Description: "a command being filled in is answered at once with no suggestions and names its focused field; Choices writes the platform's answer", Run: func(t *T) {
+			choices := []*chatv1.Choice{{Name: "shop · acme / production", Value: "prj_1/env_1/res_1"}}
+			out, err := chatClient(t).Choices(t.Context(), connect.NewRequest(&chatv1.ChoicesRequest{Choices: choices}))
+			if connect.CodeOf(err) == connect.CodeUnimplemented {
+				t.Skipf("the platform shows no suggestions")
+			}
+			t.Must(err, "Choices")
+			if out.Msg.ContentType == "" || !strings.Contains(string(out.Msg.Body), "prj_1/env_1/res_1") {
+				t.Errorf("Choices: %s %q; want a body with the choice's value", out.Msg.ContentType, out.Msg.Body)
+			}
+			sign := chatSigner(t)
+			now := time.Now()
+			h, b := sign(t.Config(), "suggest", "conf-5", "deploy sho", now)
+			res := chatIngest(t, h, b, now)
+			in := res.Interaction
+			if res.Status != 200 || len(res.Body) == 0 || in == nil {
+				t.Fatalf("suggest: status %d, body %q, interaction %v; want 200, an empty answer and an interaction", res.Status, res.Body, in)
+			}
+			if in.Kind != "suggest" || in.Text != "deploy" || in.Focus != "service" || in.Fields["service"] != "sho" || in.UserId == "" {
+				t.Errorf("interaction %v: want kind suggest, text deploy, focus service with what is typed, and a user", in)
 			}
 		}},
 		Scenario{Name: "signed-button", Description: "a signed button press becomes an interaction with its action id", Run: func(t *T) {

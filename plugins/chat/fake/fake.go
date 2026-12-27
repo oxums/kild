@@ -152,7 +152,7 @@ func Sign(secret string, ts int64, body []byte) string {
 
 // Request is the JSON body of a fake interaction.
 type Request struct {
-	Type    string `json:"type"` // ping, command, button
+	Type    string `json:"type"` // ping, command, button, suggest
 	ID      string `json:"id,omitempty"`
 	User    Who    `json:"user,omitzero"`
 	Team    Who    `json:"team,omitzero"`
@@ -160,6 +160,10 @@ type Request struct {
 	Text    string `json:"text,omitempty"`
 	Action  string `json:"action,omitempty"`
 	Message string `json:"message,omitempty"`
+	// Fields and Focus: a command's options by name, and the one being typed (suggest).
+	Fields map[string]string `json:"fields,omitempty"`
+	Focus  string            `json:"focus,omitempty"`
+	Prefix string            `json:"prefix,omitempty"` // typed before the command when it is not "/"
 }
 
 // Who is a user, team or channel.
@@ -279,7 +283,7 @@ func (m *Memory) Caps() *chatv1.Capabilities {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return &chatv1.Capabilities{Platform: "fake", MaxText: uint32(m.maxText), MaxFields: 25, MaxButtons: 5, MaxActionId: 100, //nolint:gosec // bounded by the schema
-		ReplyTtlMs: m.replyTTL.Milliseconds(), Scopes: "nothing: it is a fake", InteractionsSetting: "nowhere: sign requests with the fake's signing secret"}
+		ReplyTtlMs: m.replyTTL.Milliseconds(), Scopes: "nothing: it is a fake", CommandPrefix: "/", InteractionsSetting: "nowhere: sign requests with the fake's signing secret"}
 }
 
 func (m *Memory) Validate(context.Context, string) *chatv1.ValidateResponse {
@@ -306,12 +310,19 @@ func (m *Memory) Ingest(_ context.Context, r *chatv1.IngestRequest) *chatv1.Inge
 	switch q.Type {
 	case "ping":
 		return kit.JSON([]byte(`{"type":"pong"}`))
-	case "command", "button":
+	case "command", "button", "suggest":
 	default:
 		return kit.Bad("unknown interaction type " + strconv.Quote(q.Type))
 	}
 	if q.ID == "" {
 		return kit.Bad("an interaction needs an id")
+	}
+	if q.Type == "suggest" {
+		_, empty := m.Choices(nil)
+		res := kit.JSON(empty)
+		res.Interaction = &chatv1.Interaction{Id: q.ID, Kind: "suggest", UserId: q.User.ID, UserName: q.User.Name, TeamId: q.Team.ID, TeamName: q.Team.Name,
+			ChannelId: q.Channel.ID, ChannelName: q.Channel.Name, Text: q.Text, Fields: q.Fields, Focus: q.Focus}
+		return res
 	}
 	private := false
 	if q.Type == "command" {
@@ -331,8 +342,18 @@ func (m *Memory) Ingest(_ context.Context, r *chatv1.IngestRequest) *chatv1.Inge
 	res := kit.JSON(ack)
 	res.Interaction = &chatv1.Interaction{Id: q.ID, Kind: kind, UserId: q.User.ID, UserName: q.User.Name, TeamId: q.Team.ID, TeamName: q.Team.Name,
 		ChannelId: q.Channel.ID, ChannelName: q.Channel.Name, Text: q.Text, ActionId: q.Action, MessageId: q.Message,
-		ReplyToken: token, ReplyExpiresUnixMs: exp.UnixMilli(), Private: private}
+		ReplyToken: token, ReplyExpiresUnixMs: exp.UnixMilli(), Private: private, Fields: q.Fields, CommandPrefix: q.Prefix}
 	return res
+}
+
+// Choices is every suggestion as {"type":"choices","choices":[{"name","value"}]}.
+func (m *Memory) Choices(list []*chatv1.Choice) (string, []byte) {
+	out := make([]map[string]string, len(list))
+	for i, c := range list {
+		out[i] = map[string]string{"name": c.Name, "value": c.Value}
+	}
+	b, _ := json.Marshal(map[string]any{"type": "choices", "choices": out})
+	return "application/json", b
 }
 
 // enter waits the latency; it returns with m.mu held.

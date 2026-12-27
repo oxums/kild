@@ -156,6 +156,8 @@ type ChatInstance struct {
 	Scopes              string `json:"scopes" doc:"What the app needs, in the platform's words."`
 	MaxText             int    `json:"maxText"`
 	Running             bool   `json:"running"`
+	CommandPrefix       string `json:"commandPrefix" doc:"What people type before a command's name there: / on Discord, /kild- on Slack. Empty while it does not answer."`
+	AppManifest         string `json:"appManifest,omitempty" doc:"Slack: the app manifest with every command, its description and the interactions URL, to paste into the app (App Manifest)."`
 	Error               string `json:"error,omitempty" doc:"Why it does not answer, when not running."`
 }
 
@@ -190,12 +192,13 @@ func (s *Server) chatInstances(ctx context.Context) ([]ChatInstance, error) {
 		c, err := chatComps{s}.Chat(in.ID)
 		if err == nil {
 			cctx, cancel := context.WithTimeout(ctx, chatops.SetCallTimeout.Get(s.cfg, config.Instance))
-			res, cerr := c.GetCapabilities(cctx, connect.NewRequest(&chatv1.GetCapabilitiesRequest{}))
+			res, cerr := c.GetCapabilities(cctx, connect.NewRequest(&chatv1.GetCapabilitiesRequest{InteractionsUrl: v.InteractionsURL}))
 			cancel()
 			err = cerr
 			if cerr == nil {
 				cp := res.Msg.Capabilities
 				v.Platform, v.InteractionsSetting, v.Scopes, v.MaxText, v.Running = cp.Platform, cp.InteractionsSetting, cp.Scopes, int(cp.MaxText), true
+				v.CommandPrefix, v.AppManifest = cp.CommandPrefix, cp.AppManifest
 			}
 		}
 		if err != nil {
@@ -260,6 +263,7 @@ func (s *Server) registerChat() {
 		Summary: "Chat platform interactions (Discord, Slack)", Security: public,
 		Description: "Public: Discord's Interactions Endpoint URL and Slack's Request URL for slash commands and interactivity. The chat/* component checks the platform's signature " +
 			"(Discord Ed25519, Slack HMAC with a five-minute window, chat.signature.window) before anything is parsed and answers at once: a PING, Slack's URL verification, " +
+			"suggestions for a Discord command being filled in (what the linked user can see, within chat.suggest.wait), " +
 			"or a deferred acknowledgement; the command then runs as the linked Kild user and answers through the reply token. Refused requests get 401 and are counted. " +
 			"Bodies over chat.ingest.max_bytes get 413.",
 		Parameters: []*huma.Param{{Name: "instance", In: "path", Required: true, Schema: &huma.Schema{Type: "string"}}},
@@ -311,7 +315,7 @@ func (s *Server) registerChat() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "test-chat-instance", Method: http.MethodPost, Path: "/v1/chat/instances/{id}/test", Tags: tags,
 		Summary:     "Check a chat instance's credentials, optionally posting a test message",
-		Description: "Asks the platform whether the bot's credentials work (Discord also registers the /kild command). With channel, posts a test message there. Admins only."},
+		Description: "Asks the platform whether the bot's credentials work (Discord also registers its commands, such as /status and /deploy). With channel, posts a test message there. Admins only."},
 		func(ctx context.Context, in *testIn) (*testOut, error) {
 			if err := s.chatOn(); err != nil {
 				return nil, err
@@ -405,7 +409,7 @@ func (s *Server) registerChat() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-chat-link", Method: http.MethodGet, Path: "/v1/chat/link", Tags: tags,
-		Summary: "Show a waiting /kild link",
+		Summary: "Show a waiting chat link",
 		Description: "For the confirmation page: which chat account asks, from which server or workspace. Binds nothing: confirming does (POST /v1/chat/link/confirm). " +
 			"Signed-in browser sessions only."},
 		func(ctx context.Context, in *struct {
@@ -426,8 +430,8 @@ func (s *Server) registerChat() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "confirm-chat-link", Method: http.MethodPost, Path: "/v1/chat/link/confirm", Tags: tags,
 		Summary: "Link a chat account to you",
-		Description: "Binds the chat account of a /kild link to the signed-in user, once: the link is used up. A chat account already linked to someone else is refused " +
-			"until it runs /kild unlink. Signed-in browser sessions only (an API token cannot link). Audited."},
+		Description: "Binds the chat account that ran the link command to the signed-in user, once: the link is used up. A chat account already linked to someone else is refused " +
+			"until it runs the unlink command. Signed-in browser sessions only (an API token cannot link). Audited."},
 		func(ctx context.Context, in *struct {
 			Body struct {
 				Token string `json:"token" maxLength:"200"`
@@ -509,10 +513,10 @@ func (s *Server) chatSession(ctx context.Context) (*auth.Principal, error) {
 func (s *Server) chatLinkFail(err error) error {
 	switch {
 	case errors.Is(err, chatops.ErrLinkGone):
-		return problem(http.StatusNotFound, "link_gone", "This link expired or was used", "Run /kild link in chat again for a new one-time link.")
+		return problem(http.StatusNotFound, "link_gone", "This link expired or was used", "Run "+chatops.LinkCommand+" in chat again for a new one-time link.")
 	case errors.Is(err, chatops.ErrAlreadyLinked):
 		return problem(http.StatusConflict, "already_linked", "That chat account is linked to someone else",
-			"One chat account links to one Kild account. Its owner runs /kild unlink in chat first (or an admin unlinks it in Settings › Chat).")
+			"One chat account links to one Kild account. Its owner runs the unlink command (/unlink on Discord, /kild-unlink on Slack) in chat first (or an admin unlinks it in Settings › Chat).")
 	}
 	return s.fail(err)
 }

@@ -36,7 +36,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { chatApi, refreshChat, type ChatBroken, type ChatInstance, type ChatTestResult } from "./api";
 import { LinkedAccounts } from "./LinkedAccounts";
-import { channelHint, platformLabel, platformOf, refusedText, setupSteps, stepsDone, type SetupStep } from "./logic";
+import { channelHint, chatCommand, platformLabel, platformOf, refusedText, setupSteps, stepsDone, type SetupStep } from "./logic";
 import { CopyField, failedTest, overviewQuery, PlatformIcon, TestResultNote, useIsAdmin } from "./parts";
 
 const ADD = [
@@ -90,7 +90,7 @@ export function ChatSettingsCard() {
       <p className="flex items-start gap-2 text-xs text-pretty text-fg-subtle">
         <MessagesSquare size={14} className="mt-px shrink-0" aria-hidden />
         <span>
-          An instance admin sets up the Discord or Slack bot. Once it's in your server or workspace, run <Rich text="`/kild link`" /> there to use Kild from chat as yourself.
+          An instance admin sets up the Discord or Slack bot. Once it's in your server or workspace, run <Rich text={chatCommand("link")} /> there to use Kild from chat as yourself.
         </span>
       </p>
     );

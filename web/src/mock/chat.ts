@@ -30,6 +30,7 @@ export function mockChat(now: () => number = Date.now): ChatApi {
       interactionsSetting: "Developer Portal › your application › General Information › Interactions Endpoint URL",
       scopes: "OAuth2 scopes bot and applications.commands; bot permissions View Channel, Send Messages, Embed Links",
       maxText: 2000,
+      commandPrefix: "/",
       running: true,
     },
     {
@@ -40,9 +41,24 @@ export function mockChat(now: () => number = Date.now): ChatApi {
       interactionsUrl: "http://10.0.0.5:8080/v1/chat/cmp_chat_slack/interactions",
       needsPublicUrl: true,
       publicUrlHelp: "http://10.0.0.5:8080 is a private address, so Discord and Slack cannot reach it. Publish Kild on a public name (Settings › Publishing) and set server.public_url to it.",
-      interactionsSetting: "api.slack.com/apps › your app › Interactivity & Shortcuts › Request URL, and Slash Commands › /kild › Request URL",
+      interactionsSetting: "api.slack.com/apps › your app › Interactivity & Shortcuts › Request URL, and the Request URL of every command under Slash Commands (all this URL)",
       scopes: "Bot token scopes commands and chat:write (chat:write.public to post in public channels without inviting the bot)",
       maxText: 3000,
+      commandPrefix: "/kild-",
+      appManifest: JSON.stringify(
+        {
+          display_information: { name: "Kild", description: "Run Kild from Slack" },
+          features: {
+            bot_user: { display_name: "Kild" },
+            slash_commands: [
+              { command: "/kild-status", description: "See what runs and how it is", usage_hint: "[service] [environment]", url: "http://10.0.0.5:8080/v1/chat/cmp_chat_slack/interactions" },
+              { command: "/kild-deploy", description: "Deploy a service's current revision again", usage_hint: "<service> [environment]", url: "http://10.0.0.5:8080/v1/chat/cmp_chat_slack/interactions" },
+            ],
+          },
+        },
+        null,
+        2,
+      ),
       running: true,
     },
     {
@@ -55,6 +71,7 @@ export function mockChat(now: () => number = Date.now): ChatApi {
       interactionsSetting: "",
       scopes: "",
       maxText: 4000,
+      commandPrefix: "",
       running: false,
       error: "The component does not answer: connection refused. Open it in Settings › Components to see its logs.",
     },
@@ -81,7 +98,7 @@ export function mockChat(now: () => number = Date.now): ChatApi {
     { id: `nch_chat_${projectId}_1`, instance: "cmp_chat_discord", channel: "1180000000000000042", channelName: "deploys", events: ["deployment.*"], minSeverity: "info", environmentIds: [], deployments: true, enabled: true },
     { id: `nch_chat_${projectId}_2`, instance: "cmp_chat_discord", channel: BROKEN_CHANNEL, channelName: "alerts", events: ["alert.*"], minSeverity: "warning", environmentIds: [], deployments: false, enabled: true, broken: broken[0]!.error },
   ];
-  const gone = () => new ApiError(404, "This link expired or was used", "Run /kild link in chat again for a new one-time link.", "link_gone");
+  const gone = () => new ApiError(404, "This link expired or was used", "Run the link command (/link on Discord, /kild-link on Slack) in chat again for a new one-time link.", "link_gone");
 
   return {
     async overview() {
@@ -95,7 +112,7 @@ export function mockChat(now: () => number = Date.now): ChatApi {
       if (!i.running) return { ok: false, message: `${i.name} doesn't answer: its component is stopped. Open it in Settings › Components to see its logs and start it.` };
       const botName = i.platform === "slack" ? "kild" : "Kild#4242";
       const teamName = i.platform === "slack" ? "acme-eng" : "Acme";
-      if (!channel) return { ok: true, message: i.platform === "discord" ? "The bot token works, and /kild is registered in 1 server." : "The bot token works.", botName, teamName };
+      if (!channel) return { ok: true, message: i.platform === "discord" ? "Connected as @kild; Kild's 13 commands (/status, /deploy, /logs and more) are registered." : "The bot token works.", botName, teamName };
       if (channel === BROKEN_CHANNEL) return { ok: false, message: `The credentials work, but posting in ${channel} failed: ${broken[0]!.error}`, botName, teamName };
       return { ok: true, message: `Posted a test message in ${channel}.`, botName, teamName, messageId: `msg_${++seq}` };
     },
@@ -111,13 +128,13 @@ export function mockChat(now: () => number = Date.now): ChatApi {
     async viewLink(token) {
       await lag();
       if (token === "gone" || used.has(token)) throw gone();
-      return { platform: token === "slack" ? "slack" : "discord", instance: token === "slack" ? "cmp_chat_slack" : "cmp_chat_discord", chatUserId: "318000000000000077", chatUserName: "sam", teamName: "Acme", expiresAt: new Date(now() + 10 * 60_000).toISOString() };
+      return { platform: token === "slack" ? "slack" : "discord", instance: token === "slack" ? "cmp_chat_slack" : "cmp_chat_discord", chatUserId: "318000000000000077", chatUserName: "sam", teamName: "Acme", commandPrefix: token === "slack" ? "/kild-" : "/", expiresAt: new Date(now() + 10 * 60_000).toISOString() };
     },
     async confirmLink(token) {
       await lag();
       if (token === "gone" || used.has(token)) throw gone();
       if (token === "taken")
-        throw new ApiError(409, "That chat account is linked to someone else", "One chat account links to one Kild account. Its owner runs /kild unlink in chat first (or an admin unlinks it in Settings › Integrations › Chat).", "already_linked");
+        throw new ApiError(409, "That chat account is linked to someone else", "One chat account links to one Kild account. Its owner runs the unlink command (/unlink on Discord, /kild-unlink on Slack) in chat first (or an admin unlinks it in Settings › Chat).", "already_linked");
       used.add(token);
       const platform = token === "slack" ? "slack" : "discord";
       const l: ChatIdentity = { id: `cmp_chat_${platform}|318000000000000077`, instance: `cmp_chat_${platform}`, platform, chatUserId: "318000000000000077", chatUserName: "sam", teamName: "Acme", userId: me, userName: "Demo", createdAt: new Date(now()).toISOString() };

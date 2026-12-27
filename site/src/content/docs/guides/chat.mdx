@@ -1,6 +1,6 @@
 ---
 title: Discord and Slack
-description: "Run Kild from Discord and Slack with /kild: status, deploy, rollback, logs, sleep and wake, approve and reject, and ask the assistant, as your own Kild account. Deployments show up as one message that updates itself, with Approve and Roll back buttons."
+description: "Run Kild from Discord and Slack with a command each for status, deploy, rollback, logs, sleep and wake, approve and reject, and ask the assistant, as your own Kild account. Deployments show up as one message that updates itself, with Approve and Roll back buttons."
 sidebar:
   order: 15
 ---
@@ -19,38 +19,61 @@ Discord and Slack must be able to reach this server: set `server.public_url` to 
 2. Add a chat bot in Kild: **Settings › Chat › Add a chat bot › Discord** (or Components › Add › `chat/discord`). Paste the **Application ID** and **Public Key** (General Information) and the **Bot token** (Bot › Reset Token).
 3. Copy the **interactions URL** Kild shows (`https://kild.example.com/v1/chat/<instance>/interactions`) into **General Information › Interactions Endpoint URL** and save. Discord checks it right away; Kild answers the check.
 4. Invite the bot: OAuth2 › URL Generator with the scopes **bot** and **applications.commands** and the permissions **View Channel**, **Send Messages** and **Embed Links**.
-5. Press **Test** in Settings › Chat. It checks the token and registers the `/kild` command (the name is the instance's **Slash command** setting).
+5. Press **Test** in Settings › Chat. It checks the token and registers the commands (`/status`, `/deploy`, `/logs` and more). Restart Discord (Ctrl+R, or Cmd+R on a Mac) if they do not show when you type `/`. Kild also registers them at every start.
+
+If another bot in the server has a command with the same name, set the instance's **Command prefix**: `kild-` gives `/kild-status`, `/kild-deploy` and so on.
 
 ## Connect Slack
 
 1. At [api.slack.com/apps](https://api.slack.com/apps), create an app from scratch.
 2. Under **OAuth & Permissions**, add the bot token scopes **commands** and **chat:write** (and **chat:write.public** to post in public channels without inviting the bot), then install the app to the workspace.
 3. Add a chat bot in Kild (**Settings › Chat › Add a chat bot › Slack**, or `chat/slack`): paste the **Bot User OAuth Token** (`xoxb-…`) and the **Signing Secret** (Basic Information).
-4. Copy the interactions URL Kild shows into both **Slash Commands › Create New Command** (command `/kild`) and **Interactivity & Shortcuts › Request URL**.
+4. In the setup guide in Settings › Chat, copy the **app manifest**. In your Slack app, open **App Manifest**, replace everything with it and save. It holds every command with its description, the interactions URL and the scopes. Install the app again if Slack asks.
 5. Press **Test** in Settings › Chat.
+
+By hand instead: make each command of the table below under **Slash Commands**, and put the interactions URL into every one and into **Interactivity & Shortcuts › Request URL**.
 
 Bot tokens and signing secrets are sealed like every component secret: no API answer, log line or export shows them.
 
 ## Link your account
 
-Run `/kild link` in a channel the bot is in. Kild answers only to you with a one-time link (it works once, for `chat.link.lifetime`). Open it, sign in, check that the chat account and the Kild account are the ones you expect, and press **Link account**. Opening the link links nothing: only that button does.
+Run `/link` (Slack: `/kild-link`) in a channel the bot is in. Kild answers only to you with a one-time link (it works once, for `chat.link.lifetime`). Open it, sign in, check that the chat account and the Kild account are the ones you expect, and press **Link account**. Opening the link links nothing: only that button does.
 
-One chat account links to one Kild account. `/kild whoami` says which, `/kild unlink` undoes it, and **Settings › Chat › Linked accounts** lists yours (admins can see everyone's and unlink any).
+One chat account links to one Kild account. `/whoami` says which, `/unlink` undoes it (Slack: `/kild-whoami`, `/kild-unlink`), and **Settings › Chat › Linked accounts** lists yours (admins can see everyone's and unlink any).
 
 ## Commands
 
-| Command | What it does |
-|---|---|
-| `/kild status [service or environment]` | What runs and how it is. |
-| `/kild deploy <service> [environment]` | Deploys the current revision again. |
-| `/kild rollback <service> [environment]` | Goes back to the previous deployment that ran. |
-| `/kild logs <service> [environment] [lines]` | The newest log lines, secrets masked, only to you. |
-| `/kild sleep <environment>`, `/kild wake <environment>` | Puts an environment to sleep or wakes it. |
-| `/kild approve <request>`, `/kild reject <request> [reason]` | Decides a waiting change request. |
-| `/kild ask <question>` | Asks the Kild assistant. |
-| `/kild link`, `/kild unlink`, `/kild whoami`, `/kild help` | Your link, and the command list. |
+Every command has a name of its own. On Discord each field has a description, and **service**, **environment** and **request** suggest what your account can see while you type: pick one, or type a name. The projects the channel follows come first.
 
-Name things as `service`, `environment/service` or `project/environment/service`. In a channel that follows a project, that project is assumed.
+| Discord | Fields | What it does |
+|---|---|---|
+| `/status` | `service`, `environment` | What runs and how it is. |
+| `/deploy` | **`service`**, `environment` | Deploys the current revision again. |
+| `/rollback` | **`service`**, `environment` | Goes back to the previous deployment that ran. |
+| `/logs` | **`service`**, `environment`, `lines` | The newest log lines, secrets masked, only to you. |
+| `/sleep`, `/wake` | **`environment`** | Puts an environment to sleep or wakes it. |
+| `/approve` | **`request`** | Approves a waiting change request. |
+| `/reject` | **`request`**, `reason` | Rejects it. |
+| `/ask` | **`question`** | Asks the Kild assistant. |
+| `/link`, `/unlink`, `/whoami` | | Your Kild account. |
+| `/help` | | The command list. |
+
+Fields in bold are required. On Slack the names start with `/kild-`, because Slack has a `/status` of its own, and the fields follow as text (Slack has no typed fields; it shows the hint below while you type):
+
+| Slack | What it does |
+|---|---|
+| `/kild-status [service] [environment]` | What runs and how it is. |
+| `/kild-deploy <service> [environment]` | Deploys the current revision again. |
+| `/kild-rollback <service> [environment]` | Goes back to the previous deployment that ran. |
+| `/kild-logs <service> [environment] [lines]` | The newest log lines, secrets masked, only to you. |
+| `/kild-sleep <environment>`, `/kild-wake <environment>` | Puts an environment to sleep or wakes it. |
+| `/kild-approve <request>`, `/kild-reject <request> [reason]` | Decides a waiting change request. |
+| `/kild-ask <question>` | Asks the Kild assistant. |
+| `/kild-link`, `/kild-unlink`, `/kild-whoami`, `/kild-help` | Your Kild account, and the command list. |
+
+The part before the names is the bot's **Command prefix** setting on both platforms. A Slack app from before still has the single command `/kild`: `/kild status api` keeps working until you paste the new app manifest.
+
+Name things as `service`, `environment/service` or `project/environment/service`. In a channel that follows a project, that project is assumed. When the service and the environment you give do not belong together, nothing happens and the answer says where the service is.
 
 On a protected environment, deploy, rollback and sleep ask again with a **Yes** button that only you can press and that stops working after `chat.confirm.lifetime`. Turn that off with `chat.production.confirm`.
 
@@ -67,7 +90,7 @@ From the API: `GET` and `PUT /v1/projects/{id}/chat/subscriptions`.
 | Setting | Default | What it does |
 |---|---|---|
 | `flags.chat` | on | The whole feature. |
-| `chat.link.lifetime` | 10 min | How long a `/kild link` link works. |
+| `chat.link.lifetime` | 10 min | How long the link of `/link` works. |
 | `chat.confirm.lifetime` | 5 min | How long a confirmation button works. |
 | `chat.production.confirm` | on | Ask again before deploy, rollback and sleep on protected environments. |
 | `chat.logs.private` | on | Log excerpts only to the person who asked. |
@@ -77,11 +100,17 @@ From the API: `GET` and `PUT /v1/projects/{id}/chat/subscriptions`.
 | `chat.dedupe.window` | 1 h | A request the platform sends again in this time runs once. |
 | `chat.signature.window` | 5 min | How old a signed request may be. |
 | `chat.ingest.max_bytes` | 256 KiB | The largest request accepted. |
+| `chat.suggest.wait` | 2 s | How long Kild may look for suggestions on Discord, which itself waits 3 s. |
 | `chat.call.timeout`, `chat.command.timeout` | 15 s, 2 min | One call to Discord or Slack, and one command. |
 
 ## When something goes wrong
 
-- **"Link your Kild account first"**: run `/kild link`.
+- **"Link your Kild account first"**, as an answer or as the only suggestion: run `/link` (Slack: `/kild-link`).
+- **The commands do not show on Discord**: press **Test** in Settings › Chat, which registers them, then restart Discord. Check that the bot was invited with the scope **applications.commands**.
+- **Discord still shows `/kild`**: the app remembers old commands. Restart it. Running the old one changes nothing and says which commands there are now.
+- **No suggestions on Discord**: you see only what your account can see. When Kild takes longer than `chat.suggest.wait`, none show; type the name instead.
+- **Another bot has the same command**: set **Command prefix** in the bot's component settings, then press **Test**.
+- **Slack says "not a valid command"**: paste the app manifest from the setup guide into your app again, and check that **Command prefix** is the one in it.
 - **"Kild has no public address"**: set `server.public_url` (see above).
 - **A command is refused**: the answer says which permission your account lacks; a project owner gives it in Project › Team.
 - **Kild cannot post in a channel**: the bot was removed or lost a permission. Admins get one notification and Settings › Chat lists the channel with the fix; invite the bot back and press **Send test**.

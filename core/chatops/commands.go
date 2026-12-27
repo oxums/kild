@@ -1,6 +1,7 @@
 package chatops
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,24 +50,81 @@ type call struct {
 	s        *Service
 	instance string
 	platform string
+	prefix   string // what is typed before a command's name
+	verb     string // the command being run, for "run this instead" texts
 	in       *chatv1.Interaction
 	ident    *Identity
 	user     *domain.User
 }
 
-const helpText = "/kild status [service or environment]: what runs and how it is\n" +
-	"/kild deploy <service> [environment]: deploy the current revision again\n" +
-	"/kild rollback <service> [environment]: go back to the previous deployment\n" +
-	"/kild logs <service> [environment] [lines]: the newest log lines\n" +
-	"/kild sleep <environment> and /kild wake <environment>\n" +
-	"/kild approve <request id> and /kild reject <request id> [reason]\n" +
-	"/kild ask <question>: ask the Kild assistant\n" +
-	"/kild link, /kild unlink, /kild whoami\n" +
-	"Name things as service, environment/service or project/environment/service. In a channel subscribed to a project, that project is assumed."
+// help lists the commands the way this platform types them (plugins/chat's
+// table has the same names and fields).
+func help(prefix string) string {
+	lines := []string{
+		"status [service or environment]: what runs and how it is",
+		"deploy <service> [environment]: deploy the current revision again",
+		"rollback <service> [environment]: go back to the previous deployment",
+		"logs <service> [environment] [lines]: the newest log lines",
+		"sleep <environment> and " + prefix + "wake <environment>",
+		"approve <request> and " + prefix + "reject <request> [reason]",
+		"ask <question>: ask the Kild assistant",
+		"link, " + prefix + "unlink, " + prefix + "whoami: your Kild account",
+	}
+	return prefix + strings.Join(lines, "\n"+prefix) +
+		"\nName things as service, environment/service or project/environment/service. In a channel subscribed to a project, that project is assumed."
+}
+
+// prefix is what people type before a command's name on the platform.
+func (s *Service) prefix(ctx context.Context, instance string, in *chatv1.Interaction) string {
+	return cmp.Or(in.GetCommandPrefix(), s.caps(ctx, instance).GetCommandPrefix(), "/kild ")
+}
+
+// args are a command's arguments: the platform's fields, or read from the text.
+type args struct{ service, environment, lines, request, reason, question string }
+
+func argsOf(verb, rest string, in *chatv1.Interaction) args {
+	f := in.Fields
+	if len(f) == 0 {
+		return parseArgs(verb, rest)
+	}
+	return args{service: f["service"], environment: f["environment"], lines: f["lines"], request: f["request"], reason: f["reason"], question: f["question"]}
+}
+
+// parseArgs reads the arguments of a command typed as one text.
+func parseArgs(verb, rest string) args {
+	words := strings.Fields(rest)
+	word := func(i int) string {
+		if i < len(words) {
+			return words[i]
+		}
+		return ""
+	}
+	switch verb {
+	case "status", "deploy", "rollback":
+		return args{service: word(0), environment: word(1)}
+	case "logs":
+		a := args{}
+		if n := len(words); n > 0 {
+			if v, err := strconv.Atoi(words[n-1]); err == nil && v > 0 {
+				a.lines, words = words[n-1], words[:n-1]
+			}
+		}
+		a.service, a.environment = word(0), word(1)
+		return a
+	case "sleep", "wake":
+		return args{environment: word(0)}
+	case "approve", "reject":
+		id, reason, _ := strings.Cut(rest, " ")
+		return args{request: id, reason: strings.TrimSpace(reason)}
+	case "ask":
+		return args{question: rest}
+	}
+	return args{}
+}
 
 // handle runs one interaction and returns its answer.
 func (s *Service) handle(ctx context.Context, instance, platform string, in *chatv1.Interaction) *reply {
-	c := &call{s: s, instance: instance, platform: platform, in: in}
+	c := &call{s: s, instance: instance, platform: platform, prefix: s.prefix(ctx, instance, in), in: in}
 	verb, rest := "", ""
 	if in.Kind == "button" {
 		verb, rest, _ = strings.Cut(in.ActionId, ":")
@@ -78,9 +136,11 @@ func (s *Service) handle(ctx context.Context, instance, platform string, in *cha
 			rest = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(in.Text), fields[0]))
 		}
 	}
+	c.verb = verb
+	a := argsOf(verb, rest, in)
 	switch verb {
 	case "", "help":
-		return private(&reply{msg: &chatv1.Message{Title: "Kild commands", Text: helpText, Severity: "info"}})
+		return private(&reply{msg: &chatv1.Message{Title: "Kild commands", Text: help(c.prefix), Severity: "info"}})
 	case "link":
 		m, err := s.startLink(ctx, instance, platform, in)
 		if err != nil {
@@ -96,33 +156,32 @@ func (s *Service) handle(ctx context.Context, instance, platform string, in *cha
 		if err := s.Unlink(store.WithActor(ctx, c.user.ID), c.ident); err != nil {
 			return private(c.failed(err))
 		}
-		return private(say("success", "Unlinked", "This chat account no longer runs Kild commands. /kild link links it again."))
+		return private(say("success", "Unlinked", "This chat account no longer runs Kild commands. "+c.prefix+"link links it again."))
 	case "whoami":
 		return private(say("info", "You are "+c.user.Name, fmt.Sprintf("Kild commands from this %s account run as %s (%s), with exactly what that account may do.", platformName(platform), c.user.Name, c.user.Email)))
 	case "status":
-		return c.status(ctx, rest)
+		return c.status(ctx, a)
 	case "deploy", "rollback", "sleep", "wake":
-		return c.dangerous(ctx, verb, rest, false)
+		return c.dangerous(ctx, verb, a, false)
 	case "logs":
-		return c.logs(ctx, rest, "")
+		return c.logs(ctx, a, "")
 	case "approve", "reject":
-		id, reason, _ := strings.Cut(rest, " ")
-		if id == "" {
-			return say("warning", "Which request?", "Name the change request: /kild "+verb+" crq_…. Open requests are on the deployment's message and under Changes › Requests in the dashboard.")
+		if a.request == "" {
+			return say("warning", "Which request?", "Name the change request: "+c.prefix+verb+" crq_…. Open requests are on the deployment's message and under Changes › Requests in the dashboard.")
 		}
-		return c.decide(ctx, id, verb == "approve", strings.TrimSpace(reason))
+		return c.decide(ctx, a.request, verb == "approve", a.reason)
 	case "ask":
-		return c.ask(ctx, rest)
+		return c.ask(ctx, a.question)
 	case "button.approve", "button.reject":
 		return private(c.decide(ctx, rest, verb == "button.approve", "Rejected from chat"))
 	case "button.rollback":
 		return c.rollbackTo(ctx, rest, false)
 	case "button.logs":
-		return c.logs(ctx, "", rest)
+		return c.logs(ctx, args{}, rest)
 	case "button.confirm", "button.cancel":
 		return c.confirmed(ctx, rest, verb == "button.confirm")
 	}
-	return private(say("warning", "Unknown command", "Kild does not know "+strconv.Quote(verb)+".\n"+helpText))
+	return private(say("warning", "Unknown command", "Kild does not know "+strconv.Quote(verb)+".\n"+help(c.prefix)))
 }
 
 // signIn finds the linked Kild user, or the answer to give instead (edge case 7).
@@ -131,13 +190,13 @@ func (c *call) signIn(ctx context.Context) *reply {
 	switch {
 	case errors.Is(err, ErrUnlinked):
 		return say("info", "Link your Kild account first",
-			fmt.Sprintf("This %s account is not linked to a Kild account, so Kild does not know what you may do. Run /kild link: it answers with a one-time link only you see.", platformName(c.platform)))
+			fmt.Sprintf("This %s account is not linked to a Kild account, so Kild does not know what you may do. Run %slink: it answers with a one-time link only you see.", platformName(c.platform), c.prefix))
 	case err != nil:
 		return c.failed(err)
 	case u.DisabledAt != nil:
 		return say("critical", "Your Kild account is disabled",
-			fmt.Sprintf("The Kild account %s linked to this chat account was disabled on %s, so it can do nothing. Ask an instance admin (%s) to enable it in Settings › Team, or /kild unlink.",
-				u.Email, u.DisabledAt.UTC().Format("2 Jan 2006"), c.s.admins(ctx)))
+			fmt.Sprintf("The Kild account %s linked to this chat account was disabled on %s, so it can do nothing. Ask an instance admin (%s) to enable it in Settings › Team, or run %sunlink.",
+				u.Email, u.DisabledAt.UTC().Format("2 Jan 2006"), c.s.admins(ctx), c.prefix))
 	}
 	c.ident, c.user = id, u
 	return nil
@@ -214,11 +273,25 @@ func (c *call) failed(err error) *reply {
 }
 
 // userError is a mistake in what the user typed.
-type userError struct{ title, text string }
+type userError struct {
+	title, text string
+	missing     bool // the name means nothing here (it may be another kind of thing)
+}
 
 func (e *userError) Error() string { return e.title + ": " + e.text }
 
-func oops(title, format string, a ...any) error { return &userError{title, fmt.Sprintf(format, a...)} }
+func oops(title, format string, a ...any) error {
+	return &userError{title: title, text: fmt.Sprintf(format, a...)}
+}
+
+func missing(title, format string, a ...any) error {
+	return &userError{title: title, text: fmt.Sprintf(format, a...), missing: true}
+}
+
+func isMissing(err error) bool {
+	var ue *userError
+	return errors.As(err, &ue) && ue.missing
+}
 
 // ---- names ----
 
@@ -249,19 +322,24 @@ func (c *call) channelProjects(ctx context.Context) []string {
 	return out
 }
 
-// projects are the projects a name may be in: one named, the channel's, or every one the user sees.
+// projects are the projects a name may be in: the named ones (two workspaces
+// may each have one), the channel's, or every one the user sees.
 func (c *call) projects(ctx context.Context, name string) ([]*domain.Project, error) {
 	l, err := c.s.Store.ListProjects(ctx, store.ProjectFilter{UserID: c.user.ID}, store.Page{Limit: 1000})
 	if err != nil {
 		return nil, err
 	}
 	if name != "" {
+		var out []*domain.Project
 		for _, p := range l.Items {
-			if strings.EqualFold(p.Name, name) || p.ID == name {
-				return []*domain.Project{p}, nil
+			if named(name, p.Name, p.ID) {
+				out = append(out, p)
 			}
 		}
-		return nil, oops("No such project", "You can see no project called %q. /kild status lists what you can see.", name)
+		if len(out) == 0 {
+			return nil, missing("No such project", "You can see no project called %q. %sstatus lists what you can see.", name, c.prefix)
+		}
+		return out, nil
 	}
 	if ids := c.channelProjects(ctx); len(ids) > 0 {
 		var out []*domain.Project
@@ -277,98 +355,202 @@ func (c *call) projects(ctx context.Context, name string) ([]*domain.Project, er
 	return l.Items, nil
 }
 
-// splitSpec reads "a/b/c" or "a b" into project, environment and name parts.
-func splitSpec(args []string, wantResource bool) (project, env, name string) {
-	if len(args) == 0 {
-		return "", "", ""
-	}
-	parts := strings.Split(args[0], "/")
-	switch {
-	case wantResource && len(parts) >= 3:
-		project, env, name = parts[0], parts[1], strings.Join(parts[2:], "/")
-	case wantResource && len(parts) == 2:
-		env, name = parts[0], parts[1]
-	case wantResource:
-		name = parts[0]
-		if len(args) > 1 {
-			env = args[1]
-		}
-	case len(parts) >= 2:
-		project, env = parts[0], parts[1]
-	default:
-		env = parts[0]
-	}
-	return
+// place is where a name says something is; empty parts say nothing.
+type place struct{ project, env string }
+
+// named reports whether what someone typed or picked is this name or id.
+func named(typed, name, id string) bool { return strings.EqualFold(typed, name) || typed == id }
+
+func (w place) has(p *domain.Project, e *domain.Environment) bool {
+	return (w.project == "" || named(w.project, p.Name, p.ID)) && (w.env == "" || named(w.env, e.Name, e.ID))
 }
 
-// resolve finds a service (wantResource) or an environment by name.
-func (c *call) resolve(ctx context.Context, args []string, wantResource bool) (*target, error) {
-	pname, ename, rname := splitSpec(args, wantResource)
-	if wantResource && rname == "" {
-		return nil, oops("Which service?", "Name it: /kild <command> api, or production/api.")
+// splitService reads "name", "environment/name" or "project/environment/name", of names or ids.
+func splitService(s string) (place, string) {
+	switch p := strings.SplitN(s, "/", 3); len(p) {
+	case 3:
+		return place{p[0], p[1]}, p[2]
+	case 2:
+		return place{env: p[0]}, p[1]
 	}
-	if !wantResource && ename == "" {
-		return nil, oops("Which environment?", "Name it: /kild <command> production, or shop/production.")
+	return place{}, s
+}
+
+// splitEnvironment reads "environment" or "project/environment", of names or ids.
+func splitEnvironment(s string) place {
+	if p := strings.Split(s, "/"); len(p) > 1 {
+		return place{p[0], p[1]}
 	}
-	projs, err := c.projects(ctx, pname)
-	if err != nil {
-		return nil, err
-	}
+	return place{env: s}
+}
+
+// environments are those of projs that are in every place given.
+func (c *call) environments(ctx context.Context, projs []*domain.Project, in ...place) (all, match []*domain.Environment, byID map[string]*domain.Project, err error) {
 	ids := make([]string, len(projs))
-	byID := map[string]*domain.Project{}
+	byID = map[string]*domain.Project{}
 	for i, p := range projs {
 		ids[i], byID[p.ID] = p.ID, p
 	}
-	envs, err := c.s.Store.ListEnvironments(ctx, ids...)
-	if err != nil {
-		return nil, err
+	if all, err = c.s.Store.ListEnvironments(ctx, ids...); err != nil {
+		return nil, nil, nil, err
 	}
-	var cands []*domain.Environment
-	for _, e := range envs {
-		if ename == "" || strings.EqualFold(e.Name, ename) || e.ID == ename {
-			cands = append(cands, e)
+	return all, within(all, byID, in...), byID, nil
+}
+
+func within(all []*domain.Environment, byID map[string]*domain.Project, in ...place) []*domain.Environment {
+	var out []*domain.Environment
+	for _, e := range all {
+		if !slices.ContainsFunc(in, func(w place) bool { return !w.has(byID[e.ProjectID], e) }) {
+			out = append(out, e)
 		}
 	}
-	if len(cands) == 0 {
-		return nil, oops("No such environment", "No environment called %q in %s.", ename, projectNames(projs))
+	return out
+}
+
+// heads reads the newest documents of environments in one query.
+func (s *Service) heads(ctx context.Context, es []*domain.Environment) (map[string]*domain.Revision, error) {
+	ids := make([]string, len(es))
+	for i, e := range es {
+		ids[i] = e.ID
 	}
-	if !wantResource {
-		if len(cands) > 1 {
-			return nil, oops("Which one?", "%q is in several projects: %s. Say project/environment.", ename, envNames(cands, byID))
-		}
-		return &target{project: byID[cands[0].ProjectID], env: cands[0]}, nil
-	}
-	envIDs := make([]string, len(cands))
-	for i, e := range cands {
-		envIDs[i] = e.ID
-	}
-	heads, err := c.s.Store.HeadDocuments(ctx, envIDs)
+	return s.Store.HeadDocuments(ctx, ids)
+}
+
+// find lists the services called name in environments.
+func (c *call) find(ctx context.Context, es []*domain.Environment, byID map[string]*domain.Project, name string) ([]*target, error) {
+	heads, err := c.s.heads(ctx, es)
 	if err != nil {
 		return nil, err
 	}
 	var found []*target
-	for _, e := range cands {
+	for _, e := range es {
 		rev := heads[e.ID]
 		if rev == nil || rev.Document == nil {
 			continue
 		}
 		for id, r := range rev.Document.Resources {
-			if strings.EqualFold(r.Name, rname) || strings.EqualFold(r.Hostname, rname) || id == rname {
+			if named(name, r.Name, id) || strings.EqualFold(r.Hostname, name) {
 				found = append(found, &target{project: byID[e.ProjectID], env: e, resID: id, resName: r.Name})
 			}
 		}
 	}
+	return found, nil
+}
+
+// resolve finds a service (wantResource) or an environment by name or id.
+// A service may say where it is itself, and environment says it too: only
+// what is in both places counts, so a command never acts on the other one.
+func (c *call) resolve(ctx context.Context, service, environment string, wantResource bool) (*target, error) {
+	var in place
+	name := ""
+	if wantResource {
+		if in, name = splitService(service); name == "" {
+			return nil, oops("Which service?", "Name it: %s%s api, or production/api.", c.prefix, c.verb)
+		}
+	}
+	at := splitEnvironment(environment)
+	if !wantResource && at.env == "" {
+		return nil, oops("Which environment?", "Name it: %s%s production, or shop/production.", c.prefix, c.verb)
+	}
+	projs, err := c.projects(ctx, cmp.Or(in.project, at.project))
+	if err != nil {
+		return nil, err
+	}
+	all, cands, byID, err := c.environments(ctx, projs, in, at)
+	if err != nil {
+		return nil, err
+	}
+	if !wantResource {
+		switch len(cands) {
+		case 0:
+			return nil, missing("No such environment", "No environment called %q in %s.", at.env, projectNames(projs))
+		case 1:
+			return &target{project: byID[cands[0].ProjectID], env: cands[0]}, nil
+		}
+		return nil, oops("Which one?", "%q is in several projects: %s. Say project/environment.", at.env, envNames(cands, byID))
+	}
+	found, err := c.find(ctx, cands, byID, name)
+	if err != nil {
+		return nil, err
+	}
 	switch len(found) {
 	case 0:
-		return nil, oops("No such service", "No service called %q in %s.", rname, envNames(cands, byID))
+		return nil, c.nowhere(ctx, name, in, at, projs, all, byID)
 	case 1:
 		return found[0], nil
 	}
-	var where []string
-	for _, f := range found {
-		where = append(where, f.project.Name+"/"+f.env.Name+"/"+f.resName)
+	where := targetNames(found)
+	return nil, oops("Which one?", "%q is in several places: %s. Say which, e.g. %s%s %s.", name, strings.Join(where, ", "), c.prefix, c.verb, where[0])
+}
+
+// nowhere explains why no service called name is where a command says.
+func (c *call) nowhere(ctx context.Context, name string, in, at place, projs []*domain.Project, all []*domain.Environment, byID map[string]*domain.Project) error {
+	mine := within(all, byID, in)
+	if in.env != "" && len(mine) == 0 {
+		return missing("No such environment", "No environment called %q in %s.", in.env, projectNames(projs))
 	}
-	return nil, oops("Which one?", "%q is in several places: %s. Say which, e.g. /kild <command> %s.", rname, strings.Join(where, ", "), where[0])
+	if at.env == "" {
+		return missing("No such service", "No service called %q in %s.", name, envNames(mine, byID))
+	}
+	// The environment of its own field may name another project than the service does.
+	atProjs := projs
+	if in.project != "" && at.project != "" {
+		var err error
+		if atProjs, err = c.projects(ctx, at.project); err != nil {
+			return err
+		}
+	}
+	_, theirs, atByID, err := c.environments(ctx, atProjs, at)
+	if err != nil {
+		return err
+	}
+	if len(theirs) == 0 {
+		return missing("No such environment", "No environment called %q in %s.", at.env, projectNames(atProjs))
+	}
+	found, err := c.find(ctx, mine, byID, name)
+	if err != nil {
+		return err
+	}
+	if len(found) > 0 {
+		return oops("Not in that environment", "%s is in %s, not in %s, so nothing was done. Leave the environment out, or name the one it is in.",
+			found[0].resName, strings.Join(targetPlaces(found), ", "), envNames(theirs, atByID))
+	}
+	return missing("No such service", "No service called %q in %s.", name, envNames(theirs, atByID))
+}
+
+// path names a target by its ids: names may change, and may hold spaces.
+func (t *target) path() string {
+	p := t.project.ID + "/" + t.env.ID
+	if t.resID != "" {
+		p += "/" + t.resID
+	}
+	return p
+}
+
+// targetNames are project/environment/service, or ids where two are called the same.
+func targetNames(ts []*target) []string {
+	n := map[string]int{}
+	name := func(t *target) string { return t.project.Name + "/" + t.env.Name + "/" + t.resName }
+	for _, t := range ts {
+		n[name(t)]++
+	}
+	var out []string
+	for _, t := range ts {
+		if n[name(t)] > 1 {
+			out = append(out, t.path())
+		} else {
+			out = append(out, name(t))
+		}
+	}
+	return out
+}
+
+func targetPlaces(ts []*target) []string {
+	var out []string
+	for _, t := range ts {
+		out = append(out, t.project.Name+"/"+t.env.Name)
+	}
+	return out
 }
 
 func projectNames(ps []*domain.Project) string {
@@ -411,16 +593,28 @@ type viewOut struct {
 	} `json:"resources"`
 }
 
-func (c *call) status(ctx context.Context, rest string) *reply {
-	args := strings.Fields(rest)
+// statusOf finds what status is asked about: a service, an environment, or
+// one name that may be either (a service first).
+func (c *call) statusOf(ctx context.Context, a args) (*target, error) {
+	if a.service == "" {
+		return c.resolve(ctx, "", a.environment, false)
+	}
+	t, err := c.resolve(ctx, a.service, a.environment, true)
+	if a.environment != "" || !isMissing(err) {
+		return t, err
+	}
+	if t, err := c.resolve(ctx, "", a.service, false); !isMissing(err) {
+		return t, err
+	}
+	return nil, missing("Nothing called that", "No service or environment called %q that you can see here. %sstatus lists what there is.", a.service, c.prefix)
+}
+
+func (c *call) status(ctx context.Context, a args) *reply {
 	var t *target
-	var err error
-	if len(args) > 0 {
-		// A service first, then an environment.
-		if t, err = c.resolve(ctx, args, true); err != nil {
-			if t, err = c.resolve(ctx, args, false); err != nil {
-				return c.failed(err)
-			}
+	if a.service != "" || a.environment != "" {
+		var err error
+		if t, err = c.statusOf(ctx, a); err != nil {
+			return c.failed(err)
 		}
 	} else {
 		projs, err := c.projects(ctx, "")
@@ -428,7 +622,7 @@ func (c *call) status(ctx context.Context, rest string) *reply {
 			return c.failed(err)
 		}
 		if len(projs) != 1 {
-			return say("info", "Which project?", "You can see "+projectNames(projs)+". Say /kild status <environment> or project/environment, or subscribe this channel to a project in Kild.")
+			return say("info", "Which project?", "You can see "+projectNames(projs)+". Say "+c.prefix+"status <environment> or project/environment, or subscribe this channel to a project in Kild.")
 		}
 		envs, err := c.s.Store.ListEnvironments(ctx, projs[0].ID)
 		if err != nil {
@@ -438,7 +632,7 @@ func (c *call) status(ctx context.Context, rest string) *reply {
 		for _, e := range envs {
 			lines = append(lines, "• "+e.Name)
 		}
-		return say("info", projs[0].Name, "Environments:\n"+strings.Join(lines, "\n")+"\n/kild status <environment> shows its services.")
+		return say("info", projs[0].Name, "Environments:\n"+strings.Join(lines, "\n")+"\n"+c.prefix+"status <environment> shows its services.")
 	}
 	var v viewOut
 	if err := c.api(ctx, http.MethodGet, "/v1/environments/"+t.env.ID+"/view", nil, &v); err != nil {
@@ -482,18 +676,18 @@ type confirmRec struct {
 	Instance  string    `json:"instance"`
 	ChatUser  string    `json:"chatUser"`
 	Verb      string    `json:"verb"`
-	Args      string    `json:"args"`
+	Args      string    `json:"args"` // the target's ids (target.path); names as typed in records from before D398
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-func (c *call) dangerous(ctx context.Context, verb, rest string, confirmed bool) *reply {
-	args := strings.Fields(rest)
-	t, err := c.resolve(ctx, args, verb == "deploy" || verb == "rollback")
+func (c *call) dangerous(ctx context.Context, verb string, a args, confirmed bool) *reply {
+	c.verb = verb
+	t, err := c.resolve(ctx, a.service, a.environment, verb == "deploy" || verb == "rollback")
 	if err != nil {
 		return c.failed(err)
 	}
 	if !confirmed && t.env.Protected && SetProductionConfirm.Get(c.s.Config, config.Instance) {
-		return c.askConfirm(ctx, verb, rest, t)
+		return c.askConfirm(ctx, verb, t)
 	}
 	switch verb {
 	case "deploy":
@@ -541,10 +735,10 @@ func (r *reply) withLink(l string) *reply {
 }
 
 // askConfirm answers with a button that expires (edge case 15): nothing runs until it is pressed.
-func (c *call) askConfirm(ctx context.Context, verb, rest string, t *target) *reply {
+func (c *call) askConfirm(ctx context.Context, verb string, t *target) *reply {
 	nonce := domain.NewID("cfm")
 	life := SetConfirmLifetime.Get(c.s.Config, config.Instance)
-	rec := confirmRec{Instance: c.instance, ChatUser: c.in.UserId, Verb: verb, Args: rest, ExpiresAt: c.s.Now().UTC().Add(life)}
+	rec := confirmRec{Instance: c.instance, ChatUser: c.in.UserId, Verb: verb, Args: t.path(), ExpiresAt: c.s.Now().UTC().Add(life)}
 	if err := c.s.Store.PutRecord(ctx, &store.Record{Kind: KindConfirm, ID: nonce, Data: jsonRaw(rec)}); err != nil {
 		return c.failed(err)
 	}
@@ -577,12 +771,12 @@ func (c *call) confirmed(ctx context.Context, nonce string, yes bool) *reply {
 		return private(c.failed(err))
 	}
 	if !c.s.Now().Before(rec.ExpiresAt) {
-		return private(say("info", "The confirmation expired", "Nothing happened. Run /kild "+rec.Verb+" "+rec.Args+" again."))
+		return private(say("info", "The confirmation expired", "Nothing happened. Run "+c.prefix+rec.Verb+" again."))
 	}
 	if !yes {
 		return private(say("info", "Cancelled", "Nothing happened."))
 	}
-	return c.dangerous(ctx, rec.Verb, rec.Args, true)
+	return c.dangerous(ctx, rec.Verb, parseArgs(rec.Verb, rec.Args), true)
 }
 
 type deployment struct {
@@ -620,7 +814,7 @@ func (c *call) rollbackTo(ctx context.Context, depID string, confirmed bool) *re
 	if !confirmed && SetProductionConfirm.Get(c.s.Config, config.Instance) {
 		if d, err := c.s.Store.GetDeployment(ctx, depID); err == nil {
 			if t := c.s.targetOf(ctx, d.EnvironmentID, d.ResourceID); t != nil && t.env.Protected {
-				return private(c.askConfirm(ctx, "rollback", t.project.Name+"/"+t.env.Name+"/"+t.resName, t))
+				return private(c.askConfirm(ctx, "rollback", t))
 			}
 		}
 	}
@@ -640,18 +834,15 @@ type logLine struct {
 }
 
 // logs shows the newest lines, scrubbed and capped (edge case 16).
-func (c *call) logs(ctx context.Context, rest, resID string) *reply {
+func (c *call) logs(ctx context.Context, a args, resID string) *reply {
 	max := SetLogsMaxLines.Get(c.s.Config, config.Instance)
 	var t *target
 	if resID == "" {
-		args := strings.Fields(rest)
-		if n := len(args); n > 0 {
-			if v, err := strconv.Atoi(args[n-1]); err == nil && v > 0 {
-				max, args = min(v, max), args[:n-1]
-			}
+		if v, err := strconv.Atoi(a.lines); err == nil && v > 0 {
+			max = min(v, max)
 		}
 		var err error
-		if t, err = c.resolve(ctx, args, true); err != nil {
+		if t, err = c.resolve(ctx, a.service, a.environment, true); err != nil {
 			return c.failed(err)
 		}
 		resID = t.resID
@@ -763,7 +954,7 @@ func (c *call) decide(ctx context.Context, id string, approve bool, reason strin
 
 func (c *call) ask(ctx context.Context, q string) *reply {
 	if strings.TrimSpace(q) == "" {
-		return private(say("info", "Ask what?", "/kild ask why did the last deploy of api fail?"))
+		return private(say("info", "Ask what?", c.prefix+"ask why did the last deploy of api fail?"))
 	}
 	body := map[string]string{"text": q, "page": "chat (" + c.platform + ")"}
 	if ids := c.channelProjects(ctx); len(ids) == 1 {

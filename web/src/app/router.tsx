@@ -409,7 +409,7 @@ export const sshAuthorizeRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell-tab/SshAuthorizePage"), "SshAuthorizePage"),
 });
 
-/** `/kild link` from Discord or Slack (public: signs in inline first). ?token= is the one-time link token. */
+/** The link command from Discord or Slack (public: signs in inline first). ?token= is the one-time link token. */
 export const chatLinkRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/chat/link",

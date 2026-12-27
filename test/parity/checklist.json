@@ -1731,7 +1731,7 @@
     },
     {
       "id": "chat.approve-deploy",
-      "title": "Chat: a chat user links to their Kild account with /kild link and a one-time link, a channel subscribes to a project, a gated deployment shows up in it as one message with an Approve button, and pressing it on the fake platform approves the deployment as the linked user",
+      "title": "Chat: a chat user links to their Kild account with the link command and a one-time link, a channel subscribes to a project, a gated deployment shows up in it as one message with an Approve button, and pressing it on the fake platform approves the deployment as the linked user",
       "row": "API and tokens, webhooks",
       "phase": "P3",
       "area": "api",

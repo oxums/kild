@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -17,6 +18,8 @@ func init() {
 		q := fake.Request{Type: kind, ID: id, User: fake.Who{ID: "u1", Name: "ada"}, Team: fake.Who{ID: "t1", Name: "Fake Team"}, Channel: fake.Who{ID: "ops", Name: "ops"}}
 		if kind == "button" {
 			q.Action, q.Message = text, "m1"
+		} else if verb, typed, _ := strings.Cut(text, " "); kind == "suggest" {
+			q.Text, q.Focus, q.Fields = verb, "service", map[string]string{"service": typed}
 		} else {
 			q.Text = text
 		}

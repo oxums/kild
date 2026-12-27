@@ -3,12 +3,16 @@
 // Interactions Endpoint URL; Ingest checks the Ed25519 signature before it
 // parses anything, answers PINGs, and acknowledges commands and button
 // presses with a deferred response. Messages are one embed plus rows of
-// buttons, and never ping anyone.
+// buttons, and never ping anyone. Every command is one of its own with typed
+// options (D398), some with suggestions while someone types.
 //
 // Sources (Discord developer docs, read 2026-12-20):
 //   - https://discord.com/developers/docs/interactions/overview (signature check, PING, 401 on a bad signature)
 //   - https://discord.com/developers/docs/interactions/receiving-and-responding (callback types 1, 5, 6; flags 64; the 15 minute token; @original and follow-ups)
 //   - https://discord.com/developers/docs/interactions/application-commands (bulk overwrite, option type 3, name rules)
+//   - https://docs.discord.com/developers/interactions/application-commands and .../receiving-and-responding, read 2026-12-27
+//     (100 global commands of 25 options, names 1 to 32 and descriptions 1 to 100 characters, required options first, min_value,
+//     autocomplete: type 4 in, type 8 out with at most 25 choices of 100 characters within 3 s; the bulk overwrite drops commands not in it)
 //   - https://discord.com/developers/docs/resources/message (embed limits, allowed_mentions)
 //   - https://discord.com/developers/docs/components/reference (action rows, buttons, custom_id)
 //   - https://discord.com/developers/docs/topics/opcodes-and-status-codes (JSON error codes)
@@ -64,8 +68,10 @@ const (
 	defaultBase   = "https://discord.com/api/v10"
 	userAgent     = "DiscordBot (https://github.com/oxums/kild, 1.0)"
 	setupScopes   = "OAuth2 scopes bot and applications.commands; bot permissions View Channel, Send Messages, Embed Links"
-	commandText   = "Run Kild: status, deploy, rollback, logs, approve and more"
-	optionText    = "What to do, e.g. status, deploy api, logs api"
+	maxPrefix     = 24 // leaves room for the longest command
+	maxChoices    = 25
+	choiceText    = 100 // a choice's name and value
+	noChoices     = `{"type":8,"data":{"choices":[]}}`
 )
 
 // Config is the instance config.
@@ -73,7 +79,7 @@ type Config struct {
 	ApplicationID string `json:"applicationId"`
 	PublicKey     string `json:"publicKey"`
 	BotToken      string `json:"botToken"`
-	CommandName   string `json:"commandName"`
+	CommandPrefix string `json:"commandPrefix"` // configs from before D398 have a commandName: ignored
 	APIBase       string `json:"apiBase"`
 	TimeoutMs     int    `json:"timeoutMs"`
 	ColorInfo     string `json:"colorInfo"`
@@ -94,8 +100,8 @@ var schema = []byte(`{
     "botToken": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Bot token", "x-action": "test",
       "description": "Developer Portal › your application › Bot › Reset Token. Invite the bot with the scopes bot and applications.commands and the permissions View Channel, Send Messages and Embed Links. Stored sealed, never shown again.",
       "x-ui": {"group": "Application", "order": 3, "widget": "password"}},
-    "commandName": {"type": "string", "default": "kild", "title": "Slash command",
-      "description": "The command people type, without the slash. Lower case, up to 32 letters, digits, - or _. Registered when the instance is tested or saved.", "x-ui": {"group": "Command", "order": 4}},
+    "commandPrefix": {"type": "string", "default": "", "maxLength": 25, "title": "Command prefix",
+      "description": "Put before every command's name. Empty: /status, /deploy, /logs and so on. Set it (kild- gives /kild-status) when another bot in your server has commands with the same names. Up to 24 lower-case letters, digits, - or _. Registered when the instance is tested or saved.", "x-ui": {"group": "Commands", "order": 4}},
     "colorInfo": {"type": "string", "default": "#0A84FF", "pattern": "^#[0-9a-fA-F]{6}$", "format": "color", "title": "Info colour",
       "description": "The bar beside an info message.", "x-ui": {"group": "Appearance", "order": 5}},
     "colorSuccess": {"type": "string", "default": "#30D158", "pattern": "^#[0-9a-fA-F]{6}$", "format": "color", "title": "Success colour", "x-ui": {"group": "Appearance", "order": 6}},
@@ -110,7 +116,7 @@ var schema = []byte(`{
 
 func init() {
 	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "Discord", Icon: "svgl:discord",
-		Description: "Run Kild from Discord with /kild, and get deploys, approvals and alerts in your channels.",
+		Description: "Run Kild from Discord with /status, /deploy, /logs and more, and get deploys, approvals and alerts in your channels.",
 		Schema:      schema, New: build}))
 }
 
@@ -121,12 +127,12 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 }
 
 type platform struct {
-	app     string
-	command string
-	key     ed25519.PublicKey
-	bot     *kit.API // Authorization: Bot <token>
-	hook    *kit.API // interaction webhooks: the token is in the path
-	colors  map[string]int
+	app    string
+	prefix string // before every command's name
+	key    ed25519.PublicKey
+	bot    *kit.API // Authorization: Bot <token>
+	hook   *kit.API // interaction webhooks: the token is in the path
+	colors map[string]int
 }
 
 func build(raw json.RawMessage) (kit.Platform, error) {
@@ -146,7 +152,7 @@ func build(raw json.RawMessage) (kit.Platform, error) {
 	if token == "" {
 		return nil, errors.New("no bot token: make one in Developer Portal › your application › Bot › Reset Token and paste it here")
 	}
-	name, err := commandName(c.CommandName)
+	prefix, err := commandPrefix(c.CommandPrefix)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +172,7 @@ func build(raw json.RawMessage) (kit.Platform, error) {
 	}
 	client := &http.Client{Timeout: time.Duration(cmp.Or(c.TimeoutMs, 15000)) * time.Millisecond}
 	ua := func(r *http.Request) { r.Header.Set("User-Agent", userAgent) }
-	return &platform{app: app, command: name, key: ed25519.PublicKey(key), colors: colors,
+	return &platform{app: app, prefix: prefix, key: ed25519.PublicKey(key), colors: colors,
 		bot: &kit.API{Name: "Discord", Base: base, Client: client, Auth: func(r *http.Request) {
 			ua(r)
 			r.Header.Set("Authorization", "Bot "+token)
@@ -174,26 +180,23 @@ func build(raw json.RawMessage) (kit.Platform, error) {
 		hook: &kit.API{Name: "Discord", Base: base, Client: client, Auth: ua}}, nil
 }
 
-// commandName applies Discord's CHAT_INPUT name rule: 1 to 32 lower-case
-// letters, digits, - or _.
-func commandName(s string) (string, error) {
-	name := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s), "/"))
-	if name == "" {
-		name = "kild"
-	}
-	ok := utf8.RuneCountInString(name) <= 32
-	for _, r := range name {
+// commandPrefix applies Discord's CHAT_INPUT name rule (1 to 32 lower-case
+// letters, digits, - or _) to what goes before every command's name.
+func commandPrefix(s string) (string, error) {
+	prefix := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(s), "/"))
+	ok := utf8.RuneCountInString(prefix) <= maxPrefix
+	for _, r := range prefix {
 		ok = ok && (unicode.IsLetter(r) || unicode.IsDigit(r) || r == '-' || r == '_')
 	}
 	if !ok {
-		return "", fmt.Errorf("the slash command %q is not a Discord command name: use up to 32 lower-case letters, digits, - or _, such as kild", s)
+		return "", fmt.Errorf("the command prefix %q cannot start a Discord command's name: use up to %d lower-case letters, digits, - or _, such as kild-, or leave it empty", s, maxPrefix)
 	}
-	return name, nil
+	return prefix, nil
 }
 
 func (p *platform) Caps() *chatv1.Capabilities {
 	return &chatv1.Capabilities{Platform: "discord", MaxText: embedText, MaxFields: 25, MaxButtons: buttonsPerRow * maxRows, MaxActionId: 100,
-		ReplyTtlMs: replyTTL.Milliseconds(), Scopes: setupScopes,
+		ReplyTtlMs: replyTTL.Milliseconds(), Scopes: setupScopes, CommandPrefix: "/" + p.prefix,
 		InteractionsSetting: "Developer Portal › your application › General Information › Interactions Endpoint URL"}
 }
 
@@ -211,9 +214,10 @@ type interaction struct {
 	Data struct {
 		Name    string `json:"name"`
 		Options []struct {
-			Name  string `json:"name"`
-			Type  int    `json:"type"`
-			Value any    `json:"value"`
+			Name    string `json:"name"`
+			Type    int    `json:"type"`
+			Value   any    `json:"value"`
+			Focused bool   `json:"focused"`
 		} `json:"options"`
 		CustomID string `json:"custom_id"`
 	} `json:"data"`
@@ -270,18 +274,32 @@ func (p *platform) Ingest(_ context.Context, r *chatv1.IngestRequest) *chatv1.In
 		ReplyExpiresUnixMs: time.UnixMilli(r.NowUnixMs).Add(replyTTL).UnixMilli()}
 	var ack []byte
 	switch q.Type {
-	case 2:
-		if !strings.EqualFold(q.Data.Name, p.command) {
-			return kit.Bad(fmt.Sprintf("the command /%s is not this instance's /%s: set Slash command in the instance to it", q.Data.Name, p.command))
+	case 2, 4:
+		verb, ok := strings.CutPrefix(strings.ToLower(q.Data.Name), p.prefix)
+		if !ok || !kit.IsCommand(verb) {
+			if q.Type == 4 {
+				return kit.JSON([]byte(noChoices))
+			}
+			return kit.JSON(p.gone(q.Data.Name))
 		}
-		in.Kind = "command"
+		in.Kind, in.Text, in.Fields = "command", verb, map[string]string{}
 		for _, o := range q.Data.Options {
-			if s, ok := o.Value.(string); ok && o.Name == "command" && o.Type == 3 {
-				in.Text = strings.TrimSpace(s)
+			switch v := o.Value.(type) {
+			case string:
+				in.Fields[o.Name] = strings.TrimSpace(v)
+			case float64:
+				in.Fields[o.Name] = strconv.FormatFloat(v, 'f', -1, 64)
+			}
+			if o.Focused {
+				in.Focus = o.Name
 			}
 		}
-		first, _, _ := strings.Cut(in.Text, " ")
-		in.Private = slices.Contains(r.PrivateCommands, strings.ToLower(first))
+		if q.Type == 4 {
+			in.Kind = "suggest"
+			ack = []byte(noChoices)
+			break
+		}
+		in.Private = slices.Contains(r.PrivateCommands, verb)
 		ack = []byte(`{"type":5}`)
 		if in.Private {
 			ack = []byte(`{"type":5,"data":{"flags":64}}`)
@@ -298,6 +316,37 @@ func (p *platform) Ingest(_ context.Context, r *chatv1.IngestRequest) *chatv1.In
 	res := kit.JSON(ack)
 	res.Interaction = in
 	return res
+}
+
+// gone answers a command Kild no longer has, only to the person who ran it:
+// Discord apps keep showing the old /kild until they are restarted.
+func (p *platform) gone(name string) []byte {
+	c := "/" + p.prefix
+	b, _ := json.Marshal(map[string]any{"type": 4, "data": map[string]any{"flags": flagEphemeral, "allowed_mentions": mentions{Parse: []string{}},
+		"content": fmt.Sprintf("/%s is no longer a command. Each of Kild's commands has its own name now: %sstatus, %sdeploy, %slogs and more; %shelp lists them.\n"+
+			"If they do not show when you type /, restart Discord. Still not there? A Kild admin opens Settings › Chat in Kild and presses Test on this bot, which registers them; then restart Discord again.",
+			name, c, c, c, c)}})
+	return b
+}
+
+// Choices is the answer to an autocomplete interaction (type 8).
+func (p *platform) Choices(list []*chatv1.Choice) (string, []byte) {
+	type choice struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}
+	out := []choice{}
+	for _, c := range list {
+		if len(out) == maxChoices {
+			break
+		}
+		if c.Name == "" || c.Value == "" || runes(c.Value) > choiceText {
+			continue // Discord refuses the whole answer for one of these
+		}
+		out = append(out, choice{kit.Clip(c.Name, choiceText), c.Value})
+	}
+	b, _ := json.Marshal(map[string]any{"type": 8, "data": map[string]any{"choices": out}})
+	return "application/json", b
 }
 
 // ---- rendering ----
@@ -508,6 +557,38 @@ func errText(err error) string {
 	return err.Error()
 }
 
+type option struct {
+	Type         int    `json:"type"` // 3 string, 4 integer
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Required     bool   `json:"required"`
+	Autocomplete bool   `json:"autocomplete,omitempty"`
+	MinValue     int    `json:"min_value,omitempty"`
+}
+
+type command struct {
+	Type        int      `json:"type"`
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Options     []option `json:"options"`
+}
+
+// commands is what the bulk overwrite registers.
+func (p *platform) commands() []command {
+	out := make([]command, len(kit.Commands))
+	for i, c := range kit.Commands {
+		out[i] = command{Type: 1, Name: p.prefix + c.Name, Description: c.Description, Options: []option{}}
+		for _, f := range c.Fields {
+			o := option{Type: 3, Name: f.Name, Description: f.Description, Required: f.Required, Autocomplete: f.Suggest}
+			if f.Number {
+				o.Type, o.MinValue = 4, 1
+			}
+			out[i].Options = append(out[i].Options, o)
+		}
+	}
+	return out
+}
+
 func (p *platform) Validate(ctx context.Context, _ string) *chatv1.ValidateResponse {
 	a, err := p.bot.Do(ctx, http.MethodGet, "/users/@me", nil)
 	if err == nil {
@@ -520,8 +601,8 @@ func (p *platform) Validate(ctx context.Context, _ string) *chatv1.ValidateRespo
 	if json.Unmarshal(a.Body, &me) != nil || me.Username == "" {
 		return &chatv1.ValidateResponse{Message: fmt.Sprintf("Discord's answer about the bot was not a user (%q): check the API address under Advanced, or leave it empty", kit.Clip(string(a.Body), 200))}
 	}
-	cmds := []map[string]any{{"name": p.command, "type": 1, "description": commandText,
-		"options": []map[string]any{{"type": 3, "name": "command", "description": optionText, "required": false}}}}
+	cmds := p.commands()
+	names := fmt.Sprintf("Kild's %d commands (/%sstatus, /%sdeploy, /%slogs and more)", len(cmds), p.prefix, p.prefix, p.prefix)
 	a, err = p.bot.Do(ctx, http.MethodPut, "/applications/"+p.app+"/commands", cmds)
 	if err != nil {
 		return &chatv1.ValidateResponse{BotName: me.Username, Message: errText(err)}
@@ -529,11 +610,11 @@ func (p *platform) Validate(ctx context.Context, _ string) *chatv1.ValidateRespo
 	if a.Status == http.StatusForbidden || a.Status == http.StatusNotFound {
 		var e apiError
 		_ = json.Unmarshal(a.Body, &e) // a non-JSON body leaves the message empty
-		return &chatv1.ValidateResponse{BotName: me.Username, Message: fmt.Sprintf("Connected as @%s, but Discord would not register /%s (%s): the application id %s does not belong to this bot token; copy both from the same application in the Developer Portal",
-			me.Username, p.command, cmp.Or(e.Message, http.StatusText(a.Status)), p.app)}
+		return &chatv1.ValidateResponse{BotName: me.Username, Message: fmt.Sprintf("Connected as @%s, but Discord would not register %s (%s): the application id %s does not belong to this bot token; copy both from the same application in the Developer Portal",
+			me.Username, names, cmp.Or(e.Message, http.StatusText(a.Status)), p.app)}
 	}
 	if err := fail(a, "", ""); err != nil {
-		return &chatv1.ValidateResponse{BotName: me.Username, Message: fmt.Sprintf("Connected as @%s, but /%s was not registered: %s", me.Username, p.command, errText(err))}
+		return &chatv1.ValidateResponse{BotName: me.Username, Message: fmt.Sprintf("Connected as @%s, but %s were not registered: %s", me.Username, names, errText(err))}
 	}
-	return &chatv1.ValidateResponse{Ok: true, BotName: me.Username, Message: fmt.Sprintf("Connected as @%s; /%s is registered.", me.Username, p.command)}
+	return &chatv1.ValidateResponse{Ok: true, BotName: me.Username, Message: fmt.Sprintf("Connected as @%s; %s are registered.", me.Username, names)}
 }

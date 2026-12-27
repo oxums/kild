@@ -470,7 +470,7 @@ func TestPermissionChecked(t *testing.T) {
 		return c.handle(u, m, p, b)
 	}
 	w.press("p1", "eve", "approve:crq_1")
-	has(t, "unlinked", text(w.reply("p1").Message), "Link your Kild account first", "/kild link")
+	has(t, "unlinked", text(w.reply("p1").Message), "Link your Kild account first", "/link")
 	if len(w.api.seen("")) != 0 {
 		t.Fatal("an unlinked chat user reached the API")
 	}
@@ -499,7 +499,7 @@ func TestOneLinkPerChatUser(t *testing.T) {
 	}
 	w.cmd("i1", "carl", "link")
 	r := w.reply("i1")
-	has(t, "link again", text(r.Message), "Already linked", "ada", "/kild unlink")
+	has(t, "link again", text(r.Message), "Already linked", "ada", "/unlink")
 	if !r.Private {
 		t.Fatal("link answers are private")
 	}

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,7 +48,13 @@ func init() {
 		case "ping":
 			body = fixture("url_verification.json")
 		case "command":
-			body = slash(func(f url.Values) { f.Set("trigger_id", id); f.Set("text", text); f.Set("response_url", hook) })
+			verb, rest, _ := strings.Cut(text, " ")
+			body = slash(func(f url.Values) {
+				f.Set("command", "/kild-"+verb)
+				f.Set("trigger_id", id)
+				f.Set("text", rest)
+				f.Set("response_url", hook)
+			})
 		default:
 			body = actions(func(q map[string]any) {
 				q["trigger_id"], q["response_url"] = id, hook
@@ -301,10 +308,15 @@ func TestIngestCommandAndButton(t *testing.T) {
 		t.Fatalf("command: status %d, body %q; want 200 in_channel and an interaction", res.Status, res.Body)
 	}
 	want := &chatv1.Interaction{Id: "13345224609.738474920.8088930838d88f008e0", Kind: "command", UserId: "U2147483697", UserName: "Steve",
-		TeamId: "T0001", TeamName: "example", ChannelId: "C2147483705", ChannelName: "test", Text: "status shop",
+		TeamId: "T0001", TeamName: "example", ChannelId: "C2147483705", ChannelName: "test", Text: "status shop", CommandPrefix: "/kild ",
 		ReplyToken: "https://hooks.slack.com/commands/1234/5678", ReplyExpiresUnixMs: now.Add(30 * time.Minute).UnixMilli()}
 	if res.Interaction.String() != want.String() {
 		t.Errorf("command interaction\n got %v\nwant %v", res.Interaction, want)
+	}
+
+	b = slash(func(f url.Values) { f.Set("command", "/kild-deploy"); f.Set("text", " web production ") })
+	if in := ingest(t, c, sign(secret, now.Unix(), b), b, now).Interaction; in == nil || in.Text != "deploy web production" || in.CommandPrefix != "" {
+		t.Errorf("/kild-deploy: %v; want the text deploy web production", in)
 	}
 
 	b = actions(nil)
@@ -329,10 +341,11 @@ func TestIngestCommandAndButton(t *testing.T) {
 func TestPrivateAck(t *testing.T) {
 	c, _ := start(t, newEmulator(), nil)
 	now := time.Now()
-	b := slash(func(f url.Values) { f.Set("text", "Logs api") })
-	res := ingest(t, c, sign(secret, now.Unix(), b), b, now)
-	if string(res.Body) != `{"response_type":"ephemeral"}` || res.Interaction == nil || !res.Interaction.Private {
-		t.Errorf("logs is private: body %q, interaction %v; want an ephemeral ack and private set", res.Body, res.Interaction)
+	for _, b := range [][]byte{slash(func(f url.Values) { f.Set("text", "Logs api") }), slash(func(f url.Values) { f.Set("command", "/kild-logs"); f.Set("text", "api") })} {
+		res := ingest(t, c, sign(secret, now.Unix(), b), b, now)
+		if string(res.Body) != `{"response_type":"ephemeral"}` || res.Interaction == nil || !res.Interaction.Private {
+			t.Errorf("logs is private: body %q, interaction %v; want an ephemeral ack and private set", res.Body, res.Interaction)
+		}
 	}
 }
 
@@ -525,7 +538,7 @@ func TestValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Msg.Ok || res.Msg.Message != "Connected as @kild in Acme." || res.Msg.BotName != "kild" || res.Msg.TeamName != "Acme" {
+	if !res.Msg.Ok || !strings.HasPrefix(res.Msg.Message, "Connected as @kild in Acme. Its commands are /kild-status, ") || res.Msg.BotName != "kild" || res.Msg.TeamName != "Acme" {
 		t.Errorf("validate: %v", res.Msg)
 	}
 	bad, _ := start(t, newEmulator(), map[string]any{"botToken": "xoxb-revoked"})
@@ -538,6 +551,52 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// TestManifest: Slack refuses a manifest whose commands break its limits.
+func TestManifest(t *testing.T) {
+	prefix := strings.Repeat("k", 22) + "-"
+	c, _ := start(t, newEmulator(), map[string]any{"commandPrefix": prefix})
+	const to = "https://kild.example.com/v1/chat/c1/interactions?a=1&b=2"
+	res, err := c.GetCapabilities(context.Background(), connect.NewRequest(&chatv1.GetCapabilitiesRequest{InteractionsUrl: to}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m struct {
+		Features struct {
+			Commands []struct {
+				Command, Description, URL string
+				Hint                      string `json:"usage_hint"`
+			} `json:"slash_commands"`
+		}
+		OAuth    struct{ Scopes struct{ Bot []string } } `json:"oauth_config"`
+		Settings struct {
+			Interactivity struct {
+				On  bool   `json:"is_enabled"`
+				URL string `json:"request_url"`
+			}
+		}
+	}
+	raw := res.Msg.Capabilities.AppManifest
+	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+		t.Fatalf("%v in %s", err, raw)
+	}
+	if len(m.Features.Commands) != 13 || !m.Settings.Interactivity.On || m.Settings.Interactivity.URL != to || !slices.Contains(m.OAuth.Scopes.Bot, "commands") {
+		t.Errorf("manifest: %s", raw)
+	}
+	hints := map[string]string{}
+	for _, c := range m.Features.Commands {
+		if len(c.Command) > 32 || !strings.HasPrefix(c.Command, "/"+prefix) || c.Description == "" || c.URL != to {
+			t.Errorf("command %+v", c)
+		}
+		hints[strings.TrimPrefix(c.Command, "/"+prefix)] = c.Hint
+	}
+	if hints["logs"] != "<service> [environment] [lines]" || hints["link"] != "" {
+		t.Errorf("usage hints %v", hints)
+	}
+	if res, err := c.GetCapabilities(context.Background(), connect.NewRequest(&chatv1.GetCapabilitiesRequest{})); err != nil || res.Msg.Capabilities.AppManifest != "" || res.Msg.Capabilities.CommandPrefix != "/"+prefix {
+		t.Errorf("without a URL there is no manifest: %v, %v", res, err)
+	}
+}
+
 func TestConfigErrors(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	defer srv.Close()
@@ -547,6 +606,7 @@ func TestConfigErrors(t *testing.T) {
 	}{
 		"user token":        {map[string]any{"botToken": "xoxp-123"}, "xoxb-"},
 		"no bot token":      {map[string]any{"botToken": ""}, "OAuth & Permissions"},
+		"bad prefix":        {map[string]any{"commandPrefix": "Kild bot"}, "23"},
 		"no signing secret": {map[string]any{"signingSecret": " "}, "Signing Secret"},
 	} {
 		t.Run(name, func(t *testing.T) {

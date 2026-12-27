@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/api/api";
 import type { ChatInstance, ChatSubscription } from "./api";
-import { blankSub, channelProblem, cleanSub, clock, linkErrorKind, refusedText, setupSteps, stepsDone, subHealth, subKey, subTitle, validateSub, withSub } from "./logic";
+import { blankSub, channelProblem, chatCommand, cleanSub, clock, linkErrorKind, refusedText, setupSteps, stepsDone, subHealth, subKey, subTitle, validateSub, withSub } from "./logic";
 
 const inst = (over: Partial<ChatInstance> = {}): ChatInstance => ({
   id: "cmp_discord",
@@ -13,6 +13,7 @@ const inst = (over: Partial<ChatInstance> = {}): ChatInstance => ({
   interactionsSetting: "Developer Portal › General Information › Interactions Endpoint URL",
   scopes: "bot applications.commands",
   maxText: 2000,
+  commandPrefix: "/",
   running: true,
   ...over,
 });
@@ -38,7 +39,18 @@ describe("setupSteps", () => {
   });
   it("has Slack's own steps and a short fake list", () => {
     expect(setupSteps(inst({ component: "chat/slack", platform: "slack" }), false)[0]!.href).toBe("https://api.slack.com/apps");
+    const slack = setupSteps(inst({ component: "chat/slack", platform: "slack", commandPrefix: "/kild-", appManifest: "{}" }), false);
+    expect(slack.find((x) => x.id === "url")!.copy).toEqual({ label: "App manifest", value: "{}" });
+    expect(slack.find((x) => x.id === "link")!.body).toContain("`/kild-link`");
     expect(setupSteps(inst({ component: "chat/fake", platform: "fake" }), false).map((x) => x.id)).toEqual(["app", "url", "link"]);
+  });
+});
+
+describe("chatCommand", () => {
+  it("names a command as its platform types it, or on both when it isn't known", () => {
+    expect(chatCommand("link", "/k-")).toBe("`/k-link`");
+    expect(chatCommand("link")).toBe("`/link` (Discord) or `/kild-link` (Slack)");
+    expect(setupSteps(inst({ commandPrefix: "/k-" }), false).find((x) => x.id === "install")!.body).toContain("`/k-status`");
   });
 });
 

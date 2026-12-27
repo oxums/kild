@@ -12,6 +12,11 @@ export const platformOf = (component: string) => component.replace(/^chat\//, ""
 /** Where a team lives, in the platform's own word. */
 export const teamWord = (p: string) => (p === "slack" ? "workspace" : "server");
 
+/** A chat command as people type it there; both platforms' while we don't know which. `prefix` comes from the server, as an admin may change it. */
+export function chatCommand(name: string, prefix?: string): string {
+  return prefix ? `\`${prefix}${name}\`` : `\`/${name}\` (Discord) or \`/kild-${name}\` (Slack)`;
+}
+
 // ---------------------------------------------------------------- setup
 
 export type StepState = "done" | "todo" | "blocked";
@@ -39,23 +44,26 @@ export function setupSteps(i: ChatInstance, tested: boolean): SetupStep[] {
   const answering = i.running && !i.error;
   const credsDone: StepState = tested ? "done" : "todo";
   const where = i.interactionsSetting || "the platform's interactions setting";
+  const command = (name: string) => chatCommand(name, i.commandPrefix || (p === "slack" ? "/kild-" : "/"));
   const url: SetupStep = i.interactionsUrl
     ? { id: "url", title: "Paste the interactions URL", body: `In ${where}.`, copy: { label: "Interactions URL", value: i.interactionsUrl }, state: i.needsPublicUrl ? "blocked" : tested ? "done" : "todo", blocked: i.needsPublicUrl ? "Discord and Slack can't reach this address yet." : undefined }
     : { id: "url", title: "Paste the interactions URL", body: `In ${where}.`, state: "blocked", blocked: "There is no URL until server.public_url is set." };
   const scopes: SetupStep = { id: "scopes", title: p === "slack" ? "Add the bot scopes" : "Give the bot its permissions", body: i.scopes ? "Exactly these, nothing more:" : "As the component's documentation lists.", copy: i.scopes ? { label: "Scopes", value: i.scopes } : undefined, state: credsDone };
-  const link: SetupStep = { id: "link", title: "Everyone links their account", body: "Each person runs `/kild link` once; commands then act as their Kild user, with their permissions.", state: answering && tested ? "done" : "todo" };
+  const link: SetupStep = { id: "link", title: "Everyone links their account", body: `Each person runs ${command("link")} once; commands then act as their Kild user, with their permissions.`, state: answering && tested ? "done" : "todo" };
   if (p === "discord")
     return [
       { id: "app", title: "Create a Discord application", body: "New Application, then copy its Application ID and Public key, and under Bot, Reset Token for the Bot token. Paste all three in this component's settings.", href: PORTAL.discord, state: credsDone },
       url,
       scopes,
-      { id: "install", title: "Invite the bot to your server", body: "OAuth2 › URL Generator with those scopes and permissions, open the URL and pick the server. Test registers `/kild` there.", state: credsDone },
+      { id: "install", title: "Invite the bot to your server", body: `OAuth2 › URL Generator with those scopes and permissions, open the URL and pick the server. Then press Test here: it registers ${command("status")}, ${command("deploy")} and the other commands. Restart Discord if they don't show.`, state: credsDone },
       link,
     ];
   if (p === "slack")
     return [
       { id: "app", title: "Create a Slack app", body: "Create New App › From scratch. Copy the Signing secret (Basic Information) and, after installing, the Bot User OAuth Token (xoxb-…) into this component's settings.", href: PORTAL.slack, state: credsDone },
-      url,
+      i.appManifest && i.interactionsUrl
+        ? { ...url, title: "Paste the app manifest", body: `In your app › App Manifest, replace everything with this and save. It has ${command("status")}, ${command("deploy")} and the other commands with their descriptions, the interactions URL and the scopes. Keep your own app name if you like.`, copy: { label: "App manifest", value: i.appManifest } }
+        : url,
       scopes,
       { id: "install", title: "Install the app to your workspace", body: "OAuth & Permissions › Install to Workspace, then `/invite` the bot in each channel it should post in.", state: credsDone },
       link,

@@ -36,6 +36,7 @@ func (s *Service) Ingest(ctx context.Context, instance string, method string, he
 	if !s.on() {
 		return plain(404, "Kild chat operations are turned off (flags.chat).")
 	}
+	started := time.Now()
 	c, err := s.Components.Chat(instance)
 	if err != nil {
 		return plain(404, "No chat instance "+instance+" runs on this Kild.")
@@ -56,6 +57,9 @@ func (s *Service) Ingest(ctx context.Context, instance string, method string, he
 	in := m.Interaction
 	if in == nil || m.Refused != "" {
 		return out
+	}
+	if in.Kind == "suggest" {
+		return s.suggest(ctx, c, instance, in, out, started.Add(SetSuggestWait.Get(s.Config, config.Instance)))
 	}
 	fresh, err := s.claim(ctx, instance, in.Id)
 	if err != nil {

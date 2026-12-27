@@ -35,7 +35,7 @@ type Identity struct {
 	CreatedAt    time.Time `json:"createdAt"`
 }
 
-// linkReq is a waiting /kild link (record chat.linkreq, id the token's sha256).
+// linkReq is a waiting link command (record chat.linkreq, id the token's sha256).
 type linkReq struct {
 	Instance     string    `json:"instance"`
 	Platform     string    `json:"platform"`
@@ -54,11 +54,16 @@ type LinkView struct {
 	ChatUserName string    `json:"chatUserName"`
 	TeamName     string    `json:"teamName,omitempty"`
 	ExpiresAt    time.Time `json:"expiresAt"`
+	// CommandPrefix is how commands are typed on its platform.
+	CommandPrefix string `json:"commandPrefix" doc:"What people type before a command's name there: / on Discord, /kild- on Slack."`
 }
+
+// LinkCommand names the link command where the platform is not known.
+const LinkCommand = "the link command (/link on Discord, /kild-link on Slack)"
 
 // Errors the API maps to problems.
 var (
-	ErrLinkGone      = errors.New("this link expired or was already used: run /kild link in chat again for a new one")
+	ErrLinkGone      = errors.New("this link expired or was already used: run " + LinkCommand + " in chat again for a new one")
 	ErrAlreadyLinked = errors.New("already linked")
 	ErrUnlinked      = errors.New("not linked")
 )
@@ -101,9 +106,10 @@ func (s *Service) Linked(ctx context.Context, instance, chatUser string) (*Ident
 
 // startLink makes a one-time link for a chat user (edge case 8: refused while linked).
 func (s *Service) startLink(ctx context.Context, instance, platform string, in *chatv1.Interaction) (*chatv1.Message, error) {
+	prefix := s.prefix(ctx, instance, in)
 	if id, u, err := s.Linked(ctx, instance, in.UserId); err == nil {
 		return &chatv1.Message{Title: "Already linked", Severity: "warning",
-			Text: fmt.Sprintf("This %s account is linked to the Kild account %s (%s). One chat account links to one Kild account: run /kild unlink first, then /kild link again.", platformName(platform), u.Name, u.Email)}, nil
+			Text: fmt.Sprintf("This %s account is linked to the Kild account %s (%s). One chat account links to one Kild account: run %sunlink first, then %slink again.", platformName(platform), u.Name, u.Email, prefix, prefix)}, nil
 	} else if !errors.Is(err, ErrUnlinked) {
 		return nil, err
 	} else if id != nil { // its Kild user was deleted: drop the dead link
@@ -126,7 +132,7 @@ func (s *Service) startLink(ctx context.Context, instance, platform string, in *
 	}
 	link := base + "/chat/link?token=" + url.QueryEscape(token)
 	return &chatv1.Message{Title: "Link your Kild account", Severity: "info",
-		Text: fmt.Sprintf("Open the link below, sign in to Kild and confirm. It works once, for %s, and only you can see this message.\nAfter that, /kild runs as your Kild account and can do exactly what it may do.", life.Round(time.Second)),
+		Text: fmt.Sprintf("Open the link below, sign in to Kild and confirm. It works once, for %s, and only you can see this message.\nAfter that, Kild's commands run as your Kild account and can do exactly what it may do.", life.Round(time.Second)),
 		Link: link, LinkLabel: "Link my account"}, nil
 }
 
@@ -143,7 +149,8 @@ func (s *Service) ViewLink(ctx context.Context, token string) (*LinkView, error)
 	if err != nil {
 		return nil, err
 	}
-	return &LinkView{Platform: req.Platform, Instance: req.Instance, ChatUserID: req.ChatUserID, ChatUserName: req.ChatUserName, TeamName: req.TeamName, ExpiresAt: req.ExpiresAt}, nil
+	return &LinkView{Platform: req.Platform, Instance: req.Instance, ChatUserID: req.ChatUserID, ChatUserName: req.ChatUserName, TeamName: req.TeamName, ExpiresAt: req.ExpiresAt,
+		CommandPrefix: s.prefix(ctx, req.Instance, nil)}, nil
 }
 
 func (s *Service) linkReq(ctx context.Context, ops store.Ops, token string) (*linkReq, error) {
@@ -181,7 +188,7 @@ func (s *Service) ConfirmLink(ctx context.Context, u *domain.User, token string)
 		if r, err := tx.GetRecord(ctx, KindIdentity, id); err == nil {
 			have, _ := decodeIdentity(r)
 			if have != nil && have.UserID != u.ID {
-				return fmt.Errorf("%w: this chat account is linked to another Kild account; it must run /kild unlink first", ErrAlreadyLinked)
+				return fmt.Errorf("%w: this chat account is linked to another Kild account; it must run the unlink command in chat first", ErrAlreadyLinked)
 			}
 		} else if !errors.Is(err, store.ErrNotFound) {
 			return err

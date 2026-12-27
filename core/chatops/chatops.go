@@ -2,14 +2,18 @@
 // D259 to D262): Kild in Discord and Slack. A platform component verifies
 // and translates; everything that decides lives here.
 //
-//   - Commands (/kild status, deploy, rollback, logs, sleep, wake, approve,
-//     reject, ask, link, unlink, help) run as the Kild user the chat user
+//   - Commands (status, deploy, rollback, logs, sleep, wake, approve, reject,
+//     ask, link, unlink, whoami, help; each one of its own on the platform,
+//     D398) run as the Kild user the chat user
 //     linked (record chat.identity), through the same API handlers a person
 //     calls, so a chat user can do exactly what their account may do, no
 //     more. Approve and Reject buttons check at the press, not at the send.
-//   - A chat user links once: /kild link answers privately with a one-time
+//   - A chat user links once: the link command answers privately with a one-time
 //     link (record chat.linkreq, hashed) to a confirmation page in the
 //     dashboard, in the style of the CLI device approval page (D180).
+//   - While someone fills in a command, Discord asks for suggestions: the
+//     services, environments and open requests their account can see
+//     (suggest.go), answered at once and never remembered.
 //   - Every instance is a notification channel (core/notify type chat): a
 //     project's chat subscriptions are its notify channels of that type, so
 //     event filters, severity, health and Test come from core/notify. A
@@ -65,16 +69,16 @@ var grp = config.GroupOf("Chat")
 
 var (
 	Flag = flags.Define("chat", true, flags.Beta, "Chat operations",
-		"Run Kild from Discord and Slack: /kild status, deploy, rollback, logs, approve and ask, as the Kild user each chat user linked, and announce deployments and notifications in chat channels.")
+		"Run Kild from Discord and Slack with commands for status, deploy, rollback, logs, approve, ask and more, as the Kild user each chat user linked, and announce deployments and notifications in chat channels.")
 
 	SetConfirmLifetime = config.NewDuration("chat.confirm.lifetime", 5*time.Minute, config.UnitOf("ms"), config.Range(10_000, 3_600_000), grp,
 		config.Desc("Confirmation lifetime", "How long the confirm button of a dangerous command (a production rollback, deploy or sleep) works before the command must be run again."))
 	SetLinkLifetime = config.NewDuration("chat.link.lifetime", 10*time.Minute, config.UnitOf("ms"), config.Range(60_000, 24*3_600_000), grp,
-		config.Desc("Link lifetime", "How long the one-time link /kild link sends works."))
+		config.Desc("Link lifetime", "How long the one-time link of the link command (/link on Discord, /kild-link on Slack) works."))
 	SetLogsPrivate = config.NewBool("chat.logs.private", true, grp,
-		config.Desc("Log excerpts are private", "Only the person who ran /kild logs sees the excerpt. Off: the whole channel sees it (secrets are always masked)."))
+		config.Desc("Log excerpts are private", "Only the person who ran the logs command sees the excerpt. Off: the whole channel sees it (secrets are always masked)."))
 	SetLogsMaxLines = config.NewInt("chat.logs.max_lines", 30, config.Range(1, 500), grp,
-		config.Desc("Log excerpt lines", "The most log lines /kild logs and View logs show; the message links to the full logs."))
+		config.Desc("Log excerpt lines", "The most log lines the logs command and View logs show; the message links to the full logs."))
 	SetSendQueue = config.NewInt("chat.send.queue", 100, config.Range(1, 10_000), grp, config.IsAdvanced(),
 		config.Desc("Send queue per channel", "Messages waiting for one chat channel (during a platform rate limit). Edits of one message collapse into the newest; past this, new messages are refused and retried by their notification."))
 	SetDedupeWindow = config.NewDuration("chat.dedupe.window", time.Hour, config.UnitOf("ms"), config.Range(60_000, 7*24*3_600_000), grp, config.IsAdvanced(),
@@ -91,6 +95,8 @@ var (
 		config.Desc("Longest rate-limit wait", "The longest Kild waits between two tries of one message, whatever the platform's Retry-After says."))
 	SetCallTimeout = config.NewDuration("chat.call.timeout", 15*time.Second, config.UnitOf("ms"), config.Range(1000, 120_000), grp, config.IsAdvanced(),
 		config.Desc("Platform call timeout", "How long one call to Discord or Slack may take."))
+	SetSuggestWait = config.NewDuration("chat.suggest.wait", 2*time.Second, config.UnitOf("ms"), config.Range(100, 2800), grp, config.IsAdvanced(),
+		config.Desc("Suggestion wait", "How long Kild may look for suggestions while someone fills in a Discord command; after it none are shown, and typing a name still works. Discord itself waits three seconds."))
 	SetCommandTimeout = config.NewDuration("chat.command.timeout", 2*time.Minute, config.UnitOf("ms"), config.Range(5000, 15*60_000), grp, config.IsAdvanced(),
 		config.Desc("Command timeout", "How long one chat command may run before Kild answers that it took too long (ask the assistant takes the longest)."))
 )

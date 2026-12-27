@@ -8,9 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,15 +43,24 @@ var (
 
 func init() {
 	conformance.RegisterChatSigner("discord", func(_ json.RawMessage, kind, id, text string, now time.Time) (map[string]string, []byte) {
-		q := fixture(kind + ".json")
+		file := kind
+		if kind == "suggest" {
+			file = "command"
+		}
+		q := fixture(file + ".json")
 		if id != "" {
 			q["id"], q["token"] = id, "tok-"+id
 			issued.Store("tok-"+id, true)
 		}
 		if data, ok := q["data"].(map[string]any); ok {
 			switch kind {
-			case "command":
-				data["options"] = []any{map[string]any{"name": "command", "type": 3, "value": text}}
+			case "command", "suggest": // "status shop": the command and its service
+				verb, service, _ := strings.Cut(text, " ")
+				o := map[string]any{"name": "service", "type": 3, "value": service}
+				if kind == "suggest" {
+					q["type"], o["focused"] = 4, true
+				}
+				data["name"], data["options"] = verb, []any{o}
 			case "button":
 				data["custom_id"] = text
 			}
@@ -234,7 +245,7 @@ func TestSignatureRejected(t *testing.T) {
 	}{
 		"missing headers":            {nil, b},
 		"wrong signature":            {sign(other, now.Unix(), b), b},
-		"body changed after signing": {changed, bytes.Replace(b, []byte("status shop"), []byte("deploy shop"), 1)},
+		"body changed after signing": {changed, bytes.Replace(b, []byte("status"), []byte("deploy"), 1)},
 		"bad hex":                    {map[string]string{"x-signature-ed25519": strings.Repeat("zz", 64), "x-signature-timestamp": strconv.FormatInt(now.Unix(), 10)}, b},
 		"short signature":            {map[string]string{"x-signature-ed25519": "abcd", "x-signature-timestamp": strconv.FormatInt(now.Unix(), 10)}, b},
 	}
@@ -278,7 +289,7 @@ func TestIngestCommandAndButton(t *testing.T) {
 		t.Fatalf("command: status %d, body %q; want 200 {\"type\":5} and an interaction", res.Status, res.Body)
 	}
 	want := &chatv1.Interaction{Id: "1205932475563634719", Kind: "command", UserId: "53908232506183680", UserName: "Ada Lovelace",
-		TeamId: "290926798626357999", ChannelId: "645027906669510667", ChannelName: "ops", Text: "status shop",
+		TeamId: "290926798626357999", ChannelId: "645027906669510667", ChannelName: "ops", Text: "status", Fields: map[string]string{"service": "shop"},
 		ReplyToken: "aW50ZXJhY3Rpb246MTIwNTkzMjQ3NTU2MzYzNDcxOTpjb21tYW5k", ReplyExpiresUnixMs: now.Add(15 * time.Minute).UnixMilli()}
 	if in.String() != want.String() {
 		t.Errorf("command interaction\n got %v\nwant %v", in, want)
@@ -294,18 +305,97 @@ func TestIngestCommandAndButton(t *testing.T) {
 		t.Errorf("button interaction %v: want kind button, its custom_id, its message and the username when global_name is null", in)
 	}
 
-	b = body("command.json", func(q map[string]any) { q["data"].(map[string]any)["name"] = "other" })
-	if res := ingest(t, c, sign(priv, now.Unix(), b), b, now); res.Status != 400 || res.Interaction != nil {
-		t.Errorf("another application's command: status %d; want 400 and no interaction", res.Status)
+	b = body("command.json", run("logs", opt("service", 3, "prj_1/env_1/res_1"), opt("environment", 3, "production"), opt("lines", 4, 50)))
+	in = ingest(t, c, sign(priv, now.Unix(), b), b, now).Interaction
+	if want := map[string]string{"service": "prj_1/env_1/res_1", "environment": "production", "lines": "50"}; in == nil || in.Text != "logs" || !maps.Equal(in.Fields, want) {
+		t.Errorf("logs with every option: %v; want fields %v", in, want)
+	}
+}
+
+// opt is a filled-in option, run a command with them.
+func opt(name string, typ int, value any) map[string]any {
+	return map[string]any{"name": name, "type": typ, "value": value}
+}
+
+func run(name string, opts ...any) func(q map[string]any) {
+	return func(q map[string]any) {
+		q["data"] = map[string]any{"id": "1", "type": 1, "name": name, "options": opts}
+	}
+}
+
+// TestOldCommand: Discord apps show the old /kild until they are restarted.
+func TestOldCommand(t *testing.T) {
+	c := start(t, newEmulator(), map[string]any{"commandPrefix": "k-", "commandName": "kild"})
+	now := time.Now()
+	b := body("command.json", run("kild", opt("command", 3, "status shop")))
+	res := ingest(t, c, sign(priv, now.Unix(), b), b, now)
+	var a struct {
+		Type int
+		Data struct {
+			Flags   int
+			Content string
+		}
+	}
+	if err := json.Unmarshal(res.Body, &a); err != nil || res.Status != 200 || res.Interaction != nil || a.Type != 4 || a.Data.Flags != 64 {
+		t.Fatalf("old /kild: status %d, %s, interaction %v; want a private message and nothing run", res.Status, res.Body, res.Interaction)
+	}
+	for _, s := range []string{"/kild is no longer", "/k-status", "Test", "restart Discord"} {
+		if !strings.Contains(a.Data.Content, s) {
+			t.Errorf("want %q in %q", s, a.Data.Content)
+		}
+	}
+	// With the prefix its command runs, and without it is not Kild's.
+	b = body("command.json", run("k-help"))
+	if in := ingest(t, c, sign(priv, now.Unix(), b), b, now).Interaction; in == nil || in.Text != "help" {
+		t.Errorf("/k-help: %v; want the command help", in)
+	}
+	b = body("command.json", run("help"))
+	if in := ingest(t, c, sign(priv, now.Unix(), b), b, now).Interaction; in != nil {
+		t.Errorf("/help without the prefix ran: %v", in)
+	}
+}
+
+func TestSuggest(t *testing.T) {
+	c := start(t, newEmulator(), nil)
+	now := time.Now()
+	focused := opt("service", 3, "ap")
+	focused["focused"] = true
+	b := body("command.json", func(q map[string]any) {
+		run("deploy", focused, opt("environment", 3, "prj_1/env_1"))(q)
+		q["type"] = 4
+	})
+	res := ingest(t, c, sign(priv, now.Unix(), b), b, now)
+	in := res.Interaction
+	if res.Status != 200 || string(res.Body) != `{"type":8,"data":{"choices":[]}}` || in == nil {
+		t.Fatalf("suggest: status %d, %s, %v; want an empty type 8 answer and an interaction", res.Status, res.Body, in)
+	}
+	if in.Kind != "suggest" || in.Text != "deploy" || in.Focus != "service" || in.Fields["service"] != "ap" || in.Fields["environment"] != "prj_1/env_1" {
+		t.Errorf("interaction %v", in)
+	}
+
+	list := []*chatv1.Choice{{Name: "too long to pick", Value: strings.Repeat("v", 101)}, {Name: "", Value: "x"}, {Name: "nothing", Value: ""}}
+	for i := range 40 {
+		list = append(list, &chatv1.Choice{Name: strings.Repeat("é", 120), Value: strconv.Itoa(i)})
+	}
+	out, err := c.Choices(context.Background(), connect.NewRequest(&chatv1.ChoicesRequest{Choices: list}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var a struct {
+		Type int
+		Data struct {
+			Choices []struct{ Name, Value string }
+		}
+	}
+	if err := json.Unmarshal(out.Msg.Body, &a); err != nil || a.Type != 8 || len(a.Data.Choices) != 25 || a.Data.Choices[0].Value != "0" || n(a.Data.Choices[0].Name) != 100 {
+		t.Errorf("choices: %d of type %d, first %+v (%v); want 25 of at most 100 characters, without the unusable ones", len(a.Data.Choices), a.Type, a.Data.Choices[0], err)
 	}
 }
 
 func TestPrivateAck(t *testing.T) {
 	c := start(t, newEmulator(), nil)
 	now := time.Now()
-	b := body("command.json", func(q map[string]any) {
-		q["data"].(map[string]any)["options"] = []any{map[string]any{"name": "command", "type": 3, "value": "Logs api"}}
-	})
+	b := body("command.json", run("logs", opt("service", 3, "api")))
 	res := ingest(t, c, sign(priv, now.Unix(), b), b, now)
 	if string(res.Body) != `{"type":5,"data":{"flags":64}}` || res.Interaction == nil || !res.Interaction.Private {
 		t.Errorf("logs is private: body %q, interaction %v; want a deferred ephemeral ack (flags 64) and private set", res.Body, res.Interaction)
@@ -490,20 +580,11 @@ func TestValidate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Msg.Ok || res.Msg.Message != "Connected as @kild; /kild is registered." || res.Msg.BotName != "kild" {
+	if !res.Msg.Ok || res.Msg.Message != "Connected as @kild; Kild's 13 commands (/status, /deploy, /logs and more) are registered." || res.Msg.BotName != "kild" {
 		t.Errorf("validate: %v", res.Msg)
 	}
-	var cmds []struct {
-		Name    string
-		Options []struct {
-			Type int
-			Name string
-		}
-	}
-	l := e.last()
-	if err := json.Unmarshal(l.Body, &cmds); err != nil || l.Method != http.MethodPut || len(cmds) != 1 || cmds[0].Name != "kild" ||
-		len(cmds[0].Options) != 1 || cmds[0].Options[0].Type != 3 || cmds[0].Options[0].Name != "command" {
-		t.Errorf("registration %s %s %s: want a bulk overwrite with /kild and its string option command", l.Method, l.Path, l.Body)
+	if l := e.last(); l.Method != http.MethodPut || l.Path != "/applications/"+appID+"/commands" {
+		t.Errorf("registration %s %s: want a bulk overwrite", l.Method, l.Path)
 	}
 
 	other := start(t, newEmulator(), map[string]any{"applicationId": "1180023458023491585"})
@@ -516,6 +597,54 @@ func TestValidate(t *testing.T) {
 	}
 }
 
+// TestCommandRules: Discord refuses the whole list when one command breaks a rule.
+func TestCommandRules(t *testing.T) {
+	e := newEmulator()
+	prefix := strings.Repeat("k", 23) + "-"
+	c := start(t, e, map[string]any{"commandPrefix": "/" + prefix})
+	if _, err := c.Validate(context.Background(), connect.NewRequest(&chatv1.ValidateRequest{})); err != nil {
+		t.Fatal(err)
+	}
+	var cmds []struct {
+		Type              int
+		Name, Description string
+		Options           []struct {
+			Type                   int
+			Name, Description      string
+			Required, Autocomplete bool
+			MinValue               *int `json:"min_value"`
+		}
+	}
+	if err := json.Unmarshal(e.last().Body, &cmds); err != nil || len(cmds) != 13 {
+		t.Fatalf("%d commands registered (%v), want 13", len(cmds), err)
+	}
+	name := regexp.MustCompile(`^[a-z0-9_-]{1,32}$`)
+	seen := map[string]bool{}
+	for _, c := range cmds {
+		if c.Type != 1 || !name.MatchString(c.Name) || !strings.HasPrefix(c.Name, prefix) || seen[c.Name] || n(c.Description) < 1 || n(c.Description) > 100 || len(c.Options) > 25 {
+			t.Errorf("command %+v breaks a rule", c)
+		}
+		seen[c.Name] = true
+		opts, optional := map[string]bool{}, false
+		for _, o := range c.Options {
+			if !name.MatchString(o.Name) || opts[o.Name] || n(o.Description) < 1 || n(o.Description) > 100 || o.Required && optional {
+				t.Errorf("%s: option %+v breaks a rule (required ones come first)", c.Name, o)
+			}
+			opts[o.Name], optional = true, optional || !o.Required
+			if o.Name == "lines" && (o.Type != 4 || o.MinValue == nil || *o.MinValue != 1) || o.Name != "lines" && o.Type != 3 {
+				t.Errorf("%s: option %s has type %d", c.Name, o.Name, o.Type)
+			}
+			if pick := o.Name == "service" || o.Name == "environment" || o.Name == "request"; o.Autocomplete != pick {
+				t.Errorf("%s: option %s has autocomplete %v", c.Name, o.Name, o.Autocomplete)
+			}
+		}
+	}
+	caps, err := c.GetCapabilities(context.Background(), connect.NewRequest(&chatv1.GetCapabilitiesRequest{}))
+	if err != nil || caps.Msg.Capabilities.CommandPrefix != "/"+prefix {
+		t.Errorf("command_prefix %v, %v", caps, err)
+	}
+}
+
 func TestConfigErrors(t *testing.T) {
 	for name, tc := range map[string]struct {
 		over map[string]any
@@ -524,7 +653,8 @@ func TestConfigErrors(t *testing.T) {
 		"short public key":   {map[string]any{"publicKey": "abcd"}, "Public Key"},
 		"no bot token":       {map[string]any{"botToken": ""}, "Reset Token"},
 		"bad colour":         {map[string]any{"colorInfo": "blue"}, "#0A84FF"},
-		"bad command name":   {map[string]any{"commandName": "run kild"}, "32"},
+		"bad prefix":         {map[string]any{"commandPrefix": "run kild"}, "24"},
+		"long prefix":        {map[string]any{"commandPrefix": strings.Repeat("k", 25)}, "24"},
 		"bad application id": {map[string]any{"applicationId": "my-app"}, "Application ID"},
 	} {
 		t.Run(name, func(t *testing.T) {

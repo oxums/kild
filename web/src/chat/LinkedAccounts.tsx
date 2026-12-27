@@ -1,7 +1,7 @@
 // Linked chat accounts: the Discord and Slack users whose commands run as a
 // Kild user. Yours, or everyone's for admins (the Everyone segment). Unlink
 // asks first: from then on that chat account's commands are refused until it
-// runs /kild link again.
+// runs the link command again.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Copy, Ellipsis, Link2Off, MessagesSquare } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -23,7 +23,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { chatApi, chatKey, type ChatIdentity, type ChatOverview } from "./api";
-import { newestLinks, platformLabel, teamWord } from "./logic";
+import { chatCommand, newestLinks, platformLabel, teamWord } from "./logic";
 import { PlatformIcon } from "./parts";
 
 type Who = "mine" | "everyone";
@@ -43,7 +43,7 @@ export function LinkedAccounts({ own, ownError, admin }: { own?: ChatIdentity[];
     const mine = l.userId === me;
     const ok = await confirm({
       title: `Unlink ${l.chatUserName}?`,
-      body: `Commands from this ${platformLabel(l.platform)} account stop running as ${mine ? "you" : (l.userName ?? "its Kild user")} at once, and it can't approve or deploy until it runs /kild link again.`,
+      body: `Commands from this ${platformLabel(l.platform)} account stop running as ${mine ? "you" : (l.userName ?? "its Kild user")} at once, and it can't approve or deploy until it runs the link command again.`,
       confirmLabel: "Unlink",
       danger: true,
     });
@@ -91,7 +91,7 @@ export function LinkedAccounts({ own, ownError, admin }: { own?: ChatIdentity[];
             {everyone ? (
               "Nobody has linked a chat account yet."
             ) : (
-              <Rich text="None yet. In Discord or Slack, run `/kild link`: the bot answers with a one-time link only you can see. Open it here, check the account and confirm. Then `/kild status`, `/kild deploy` and approvals run as you." />
+              <Rich text={`None yet. Run ${chatCommand("link")}: the bot answers with a one-time link only you can see. Open it here, check the account and confirm. Then status, deploy, approvals and every other command run as you.`} />
             )}
           </p>
         </div>

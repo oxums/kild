@@ -32,6 +32,17 @@ type Platform interface {
 	Respond(ctx context.Context, token string, m *chatv1.Message, private, replace bool) error
 }
 
+// Chooser is a Platform that suggests values while someone fills in a command.
+type Chooser interface {
+	// Choices is the platform's answer to a "suggest" interaction, cut to what it shows.
+	Choices(list []*chatv1.Choice) (contentType string, body []byte)
+}
+
+// Manifester is a Platform whose commands an admin sets up by pasting a file.
+type Manifester interface {
+	Manifest(interactionsURL string) string
+}
+
 // New builds a platform from an instance config.
 type New func(raw json.RawMessage) (Platform, error)
 
@@ -78,7 +89,7 @@ func Plugin(s Spec) sdk.Factory {
 				return &componentv1.TestConfigResponse{Ok: v.Ok, Message: v.Message}
 			},
 		}
-		pl.CheckOnConfigure = !s.Fake // a bad token or application id is an error at start, not a silent bot (Validate also registers the command)
+		pl.CheckOnConfigure = !s.Fake // a bad token or application id is an error at start, not a silent bot (Validate also registers the commands)
 		if s.Fake {
 			pl.Health, pl.Close = chaos.Health, chaos.Stop
 		}
@@ -110,12 +121,16 @@ func (h *Handler) get() (Platform, error) {
 
 var _ chatv1connect.ChatServiceHandler = (*Handler)(nil)
 
-func (h *Handler) GetCapabilities(context.Context, *connect.Request[chatv1.GetCapabilitiesRequest]) (*connect.Response[chatv1.GetCapabilitiesResponse], error) {
+func (h *Handler) GetCapabilities(_ context.Context, r *connect.Request[chatv1.GetCapabilitiesRequest]) (*connect.Response[chatv1.GetCapabilitiesResponse], error) {
 	p, err := h.get()
 	if err != nil {
 		return nil, err
 	}
-	return connect.NewResponse(&chatv1.GetCapabilitiesResponse{Capabilities: p.Caps()}), nil
+	c := p.Caps()
+	if m, ok := p.(Manifester); ok && r.Msg.InteractionsUrl != "" {
+		c.AppManifest = m.Manifest(r.Msg.InteractionsUrl)
+	}
+	return connect.NewResponse(&chatv1.GetCapabilitiesResponse{Capabilities: c}), nil
 }
 
 func (h *Handler) Validate(ctx context.Context, r *connect.Request[chatv1.ValidateRequest]) (*connect.Response[chatv1.ValidateResponse], error) {
@@ -132,6 +147,19 @@ func (h *Handler) Ingest(ctx context.Context, r *connect.Request[chatv1.IngestRe
 		return nil, err
 	}
 	return connect.NewResponse(p.Ingest(ctx, r.Msg)), nil
+}
+
+func (h *Handler) Choices(_ context.Context, r *connect.Request[chatv1.ChoicesRequest]) (*connect.Response[chatv1.ChoicesResponse], error) {
+	p, err := h.get()
+	if err != nil {
+		return nil, err
+	}
+	c, ok := p.(Chooser)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnimplemented, errors.New("this chat platform shows no suggestions while a command is filled in"))
+	}
+	ct, body := c.Choices(r.Msg.Choices)
+	return connect.NewResponse(&chatv1.ChoicesResponse{ContentType: ct, Body: body}), nil
 }
 
 func (h *Handler) Send(ctx context.Context, r *connect.Request[chatv1.SendRequest]) (*connect.Response[chatv1.SendResponse], error) {

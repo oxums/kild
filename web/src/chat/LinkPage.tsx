@@ -1,4 +1,4 @@
-// /chat/link?token=…: the browser half of `/kild link` (D209), in the style of
+// /chat/link?token=…: the browser half of the chat link command (D209), in the style of
 // the CLI's device approval page (D180, tokens/CliAuthorizePage). Signed out it
 // signs in inline (password or SSO, which returns here with the token); then
 // it shows which chat account asks (platform, name, id, server or workspace)
@@ -27,7 +27,7 @@ import { problemOf } from "@/screens/fields";
 import { Button } from "@/ui/button";
 import { Tip } from "@/ui/tooltip";
 import { chatApi, chatKey, refreshChat, type ChatIdentity, type ChatLinkView } from "./api";
-import { clock, linkErrorKind, platformLabel, teamWord } from "./logic";
+import { chatCommand, clock, linkErrorKind, platformLabel, teamWord } from "./logic";
 import { PlatformIcon } from "./parts";
 
 export function ChatLinkPage() {
@@ -39,7 +39,7 @@ export function ChatLinkPage() {
   if (!token)
     view = {
       key: "none",
-      node: <Notice icon={MessagesSquare} title="Open the link from chat" body="This page confirms a `/kild link` from Discord or Slack. Run `/kild link` there and open the one-time link the bot sends you; only you can see it." />,
+      node: <Notice icon={MessagesSquare} title="Open the link from chat" body={`This page links your Discord or Slack account. Run ${chatCommand("link")} there and open the one-time link the bot sends you; only you can see it.`} />,
     };
   else if (session.isPending) view = { key: "loading", node: <Loading /> };
   else if (!me)
@@ -103,11 +103,11 @@ function LinkStep({ token, me }: { token: string; me: Session }) {
   };
 
   let view: { key: string; node: ReactNode };
-  if (linked) view = { key: "linked", node: <Linked l={linked} me={me} /> };
-  else if (final) view = { key: "final", node: <LinkError err={final} platform={q.data?.platform} /> };
+  if (linked) view = { key: "linked", node: <Linked l={linked} me={me} prefix={q.data?.commandPrefix} /> };
+  else if (final) view = { key: "final", node: <LinkError err={final} platform={q.data?.platform} prefix={q.data?.commandPrefix} /> };
   else if (q.isPending) view = { key: "loading", node: <Loading /> };
   else if (q.isError) view = { key: "error", node: <LinkError err={q.error} /> };
-  else if (Date.parse(q.data.expiresAt) <= now) view = { key: "expired", node: <Gone /> };
+  else if (Date.parse(q.data.expiresAt) <= now) view = { key: "expired", node: <Gone prefix={q.data.commandPrefix} /> };
   else if (cancelled)
     view = {
       key: "cancelled",
@@ -115,7 +115,7 @@ function LinkStep({ token, me }: { token: string; me: Session }) {
         <Notice
           icon={Ban}
           title="Nothing was linked"
-          body={`You can close this tab. The link stops working on its own in ${clock(q.data.expiresAt, now)}. If you didn't run \`/kild link\` yourself, someone may be trying to act as you: ignore the link.`}
+          body={`You can close this tab. The link stops working on its own in ${clock(q.data.expiresAt, now)}. If you didn't run ${chatCommand("link", q.data.commandPrefix)} yourself, someone may be trying to act as you: ignore the link.`}
           action={
             <Button size="sm" onClick={() => setCancelled(false)}>
               Go back
@@ -190,7 +190,7 @@ function Confirm({ v, me, now, error, onLink, onCancel }: { v: ChatLinkView; me:
       <p className="mb-3 flex items-center gap-1.5 text-xs text-fg">
         <TriangleAlert size={13} className="shrink-0 text-warning" aria-hidden />
         <span>
-          Only link if you just ran <Rich text="`/kild link`" /> yourself.
+          Only link if you just ran <Rich text={chatCommand("link", v.commandPrefix)} /> yourself.
         </span>
       </p>
       {/* Cancel weighs as much as Link (cross-device BCP); neither changes width while busy. */}
@@ -221,28 +221,28 @@ function Party({ icon, kind, name, sub, tip }: { icon: ReactNode; kind: string; 
   );
 }
 
-function Gone() {
+function Gone({ prefix }: { prefix?: string }) {
   return (
     <Notice
       icon={Clock}
       title="This link expired or was already used"
-      body="Each link works once and only for a few minutes, so a leaked one is useless. Run `/kild link` in chat again for a new one."
+      body={`Each link works once and only for a few minutes, so a leaked one is useless. Run ${chatCommand("link", prefix)} in chat again for a new one.`}
     />
   );
 }
 
-function LinkError({ err, platform }: { err: unknown; platform?: string }) {
+function LinkError({ err, platform, prefix }: { err: unknown; platform?: string; prefix?: string }) {
   const p = problemOf(err);
   switch (linkErrorKind(err)) {
     case "gone":
-      return <Gone />;
+      return <Gone prefix={prefix} />;
     case "taken":
       return (
         <Notice
           icon={Users}
           tone="warn"
           title={`That ${platform ? platformLabel(platform) : "chat"} account is linked to someone else`}
-          body={p.detail ?? "One chat account links to one Kild account. Its owner runs `/kild unlink` in chat first, or an admin unlinks it in Settings › Chat."}
+          body={p.detail ?? `One chat account links to one Kild account. Its owner runs ${chatCommand("unlink", prefix)} in chat first, or an admin unlinks it in Settings › Chat.`}
         />
       );
     case "session":
@@ -254,7 +254,7 @@ function LinkError({ err, platform }: { err: unknown; platform?: string }) {
   }
 }
 
-function Linked({ l, me }: { l: ChatIdentity; me: Session }) {
+function Linked({ l, me, prefix }: { l: ChatIdentity; me: Session; prefix?: string }) {
   return (
     <div className="flex flex-col items-center gap-2 py-2 text-center">
       <CheckBurst />
@@ -263,7 +263,7 @@ function Linked({ l, me }: { l: ChatIdentity; me: Session }) {
       </h2>
       <p className="text-[13px] text-pretty text-fg-muted">
         <span className="text-fg">{l.chatUserName}</span>
-        {l.teamName ? ` in ${l.teamName}` : ""} now runs Kild as <span className="text-fg">{me.user.name}</span>. Try <Rich text="`/kild status`" />. Unlink any time with <Rich text="`/kild unlink`" /> or in{" "}
+        {l.teamName ? ` in ${l.teamName}` : ""} now runs Kild as <span className="text-fg">{me.user.name}</span>. Try <Rich text={chatCommand("status", prefix)} />. Unlink any time with <Rich text={chatCommand("unlink", prefix)} /> or in{" "}
         <a href="/settings?section=Chat" className="text-fg underline-offset-2 hover:underline">
           Settings › Chat
         </a>

@@ -64,12 +64,18 @@ message Capabilities {
   string scopes = 7;
   // Where the interactions URL goes on the platform's side, for setup.
   string interactions_setting = 8;
-  // What people type before a command's name, for help and errors: "/" where
-  // each command is its own (Discord), "/kild " where all share one (Slack).
+  // What people type before a command's name, for help and errors: "/" on
+  // Discord, "/kild-" on Slack.
   string command_prefix = 9;
+  // Platforms whose commands are set up by hand from a file (Slack): that file,
+  // with every command, its description and the interactions URL, to paste there.
+  // Only when the request carried the URL.
+  string app_manifest = 10;
 }
 
-message GetCapabilitiesRequest {}
+message GetCapabilitiesRequest {
+  string interactions_url = 1; // for app_manifest
+}
 
 message GetCapabilitiesResponse {
   Capabilities capabilities = 1;
@@ -132,6 +138,9 @@ message Interaction {
   // commands have them: service, environment, lines, request, reason, question.
   map<string, string> fields = 15;
   string focus = 16; // suggest: the name of the field being typed; fields has what is typed so far
+  // command: what this person typed before the command's name when it is not
+  // Capabilities.command_prefix ("/kild " for Slack's older shared command).
+  string command_prefix = 17;
 }
 
 message Message {

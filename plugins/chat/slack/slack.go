@@ -3,7 +3,11 @@
 // app's Request URLs; Ingest checks the signing secret's HMAC before it
 // parses anything, answers Slack's URL verification and SSL checks, and
 // acknowledges the rest at once. Messages are Block Kit blocks with a plain
-// text fallback.
+// text fallback. Every command is one of its own (D398): /kild-status,
+// /kild-deploy and so on, with a prefix because Slack has a /status itself.
+// Slack's commands have no typed options and no API to register them with a
+// bot token, so Manifest writes them, with a description and a usage hint,
+// for the admin to paste. The older single command (/kild status) still works.
 //
 // Sources (Slack developer docs, read 2026-12-20):
 //   - https://docs.slack.dev/authentication/verifying-requests-from-slack (v0 signature, 5 minute window, constant-time compare)
@@ -15,6 +19,9 @@
 //   - https://docs.slack.dev/reference/block-kit/blocks (50 blocks, header 150, section 3000, fields 10 x 2000, actions 25, context 10)
 //   - https://docs.slack.dev/messaging/formatting-message-text (escape &, <, >; <url|label> links)
 //   - https://docs.slack.dev/apis/web-api/rate-limits (429 and Retry-After)
+//   - https://docs.slack.dev/reference/app-manifest and .../app-manifests/configuring-apps-with-app-manifests, read 2026-12-27
+//     (50 slash commands; command 32 characters with its slash, description, usage_hint, url; settings.interactivity)
+//   - https://slack.com/help/articles/201259356-Slash-commands-in-Slack (built in: /status, /remind and more)
 package slack
 
 import (
@@ -52,6 +59,7 @@ const (
 	fieldText    = 2000
 	buttonText   = 75
 	fallbackText = 3000
+	maxPrefix    = 23 // a command has 32 characters with its slash, the longest name 8
 	defaultBase  = "https://slack.com/api"
 	reinstallFix = "reinstall the app (api.slack.com/apps › your app › Install App) and paste the new Bot User OAuth Token (xoxb-…) into the instance"
 )
@@ -64,9 +72,11 @@ type Config struct {
 	BotToken      string `json:"botToken"`
 	SigningSecret string `json:"signingSecret"`
 	CommandName   string `json:"commandName"`
-	APIBase       string `json:"apiBase"`
-	ResponseHosts string `json:"responseHosts"`
-	TimeoutMs     int    `json:"timeoutMs"`
+	// CommandPrefix: nil (left out, or from before D398) is kild-, "" is none.
+	CommandPrefix *string `json:"commandPrefix"`
+	APIBase       string  `json:"apiBase"`
+	ResponseHosts string  `json:"responseHosts"`
+	TimeoutMs     int     `json:"timeoutMs"`
 	// Emoji: nil (left out) is the default, "" is none.
 	EmojiInfo     *string `json:"emojiInfo"`
 	EmojiSuccess  *string `json:"emojiSuccess"`
@@ -85,13 +95,15 @@ var schema = []byte(`{
     "signingSecret": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Signing secret",
       "description": "api.slack.com/apps › your app › Basic Information › App Credentials › Signing Secret. Kild refuses every request it cannot verify with it.",
       "x-ui": {"group": "App", "order": 2, "widget": "password"}},
-    "commandName": {"type": "string", "default": "/kild", "title": "Slash command",
-      "description": "The command as created under Slash Commands, with its slash.", "x-ui": {"group": "Command", "order": 3}},
+    "commandPrefix": {"type": "string", "default": "kild-", "maxLength": 24, "title": "Command prefix",
+      "description": "Put before every command's name: kild- gives /kild-status, /kild-deploy and so on. Slack has a /status of its own, so an empty prefix hides that one. Up to 23 lower-case letters, digits, - or _. After a change, paste the app manifest from the setup guide in Settings › Chat into your app again.", "x-ui": {"group": "Commands", "order": 3}},
+    "commandName": {"type": "string", "default": "/kild", "title": "Single command",
+      "description": "An app set up before every command had its own name has one that takes the rest as text, such as /kild status api. It still works under this name.", "x-ui": {"group": "Commands", "order": 4, "advanced": true}},
     "emojiInfo": {"type": "string", "default": "ℹ️", "title": "Info emoji",
-      "description": "Shown before the title of an info message (Slack blocks have no colour). Empty: none.", "x-ui": {"group": "Appearance", "order": 4}},
-    "emojiSuccess": {"type": "string", "default": "✅", "title": "Success emoji", "x-ui": {"group": "Appearance", "order": 5}},
-    "emojiWarning": {"type": "string", "default": "⚠️", "title": "Warning emoji", "x-ui": {"group": "Appearance", "order": 6}},
-    "emojiCritical": {"type": "string", "default": "🔴", "title": "Critical emoji", "x-ui": {"group": "Appearance", "order": 7}},
+      "description": "Shown before the title of an info message (Slack blocks have no colour). Empty: none.", "x-ui": {"group": "Appearance", "order": 5}},
+    "emojiSuccess": {"type": "string", "default": "✅", "title": "Success emoji", "x-ui": {"group": "Appearance", "order": 6}},
+    "emojiWarning": {"type": "string", "default": "⚠️", "title": "Warning emoji", "x-ui": {"group": "Appearance", "order": 7}},
+    "emojiCritical": {"type": "string", "default": "🔴", "title": "Critical emoji", "x-ui": {"group": "Appearance", "order": 8}},
     "apiBase": {"type": "string", "default": "https://slack.com/api", "pattern": "^https?://", "title": "API address",
       "description": "Only change it for a proxy in front of Slack's Web API.", "x-ui": {"group": "Advanced", "advanced": true, "order": 10, "widget": "url"}},
     "responseHosts": {"type": "string", "default": "hooks.slack.com", "title": "Response hosts",
@@ -104,7 +116,7 @@ var schema = []byte(`{
 
 func init() {
 	sdk.Register(ID, kit.Plugin(kit.Spec{ID: ID, DisplayName: "Slack", Icon: "svgl:slack",
-		Description: "Run Kild from Slack with /kild, and get deploys, approvals and alerts in your channels.",
+		Description: "Run Kild from Slack with /kild-status, /kild-deploy, /kild-logs and more, and get deploys, approvals and alerts in your channels.",
 		Schema:      schema, New: build}))
 }
 
@@ -116,7 +128,8 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 type platform struct {
 	secret  []byte
-	command string
+	command string // the older single command, with its slash
+	prefix  string // before every command's name
 	hosts   []string
 	api     *kit.API // Web API, Authorization: Bearer xoxb-…
 	hooks   *kit.API // response_urls: no credentials
@@ -147,6 +160,13 @@ func build(raw json.RawMessage) (kit.Platform, error) {
 	if !strings.HasPrefix(command, "/") {
 		command = "/" + command
 	}
+	prefix := "kild-"
+	if c.CommandPrefix != nil {
+		prefix = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(*c.CommandPrefix), "/"))
+	}
+	if len(prefix) > maxPrefix || strings.Trim(prefix, "abcdefghijklmnopqrstuvwxyz0123456789-_") != "" {
+		return nil, fmt.Errorf("the command prefix %q cannot start a Slack command's name: use up to %d lower-case letters, digits, - or _, such as kild-", *c.CommandPrefix, maxPrefix)
+	}
 	var hosts []string
 	for h := range strings.SplitSeq(cmp.Or(c.ResponseHosts, "hooks.slack.com"), ",") {
 		if h = strings.ToLower(strings.TrimSpace(h)); h != "" {
@@ -168,7 +188,7 @@ func build(raw json.RawMessage) (kit.Platform, error) {
 			emoji[sev] = strings.TrimSpace(*v.set)
 		}
 	}
-	return &platform{secret: []byte(secret), command: command, hosts: hosts, emoji: emoji,
+	return &platform{secret: []byte(secret), command: command, prefix: prefix, hosts: hosts, emoji: emoji,
 		api: &kit.API{Name: "Slack", Base: base, Client: client, Auth: func(r *http.Request) {
 			r.Header.Set("Authorization", "Bearer "+token)
 		}},
@@ -177,10 +197,33 @@ func build(raw json.RawMessage) (kit.Platform, error) {
 
 func (p *platform) Caps() *chatv1.Capabilities {
 	return &chatv1.Capabilities{Platform: "slack", MaxText: sectionText, MaxFields: 10, MaxButtons: 25, MaxActionId: 255,
-		ReplyTtlMs: replyTTL.Milliseconds(),
-		Scopes:     "Bot token scopes commands and chat:write (chat:write.public to post in public channels without inviting the bot)",
-		InteractionsSetting: "api.slack.com/apps › your app › Interactivity & Shortcuts › Request URL, and Slash Commands › " + p.command +
-			" › Request URL (both this URL)"}
+		ReplyTtlMs: replyTTL.Milliseconds(), CommandPrefix: "/" + p.prefix,
+		Scopes:              "Bot token scopes commands and chat:write (chat:write.public to post in public channels without inviting the bot)",
+		InteractionsSetting: "api.slack.com/apps › your app › Interactivity & Shortcuts › Request URL, and the Request URL of every command under Slash Commands (all this URL)"}
+}
+
+// Manifest is the app manifest with every command, the scopes and the interactions URL.
+func (p *platform) Manifest(interactionsURL string) string {
+	type m = map[string]any
+	var cmds []m
+	for _, c := range kit.Commands {
+		v := m{"command": "/" + p.prefix + c.Name, "description": c.Description, "url": interactionsURL, "should_escape": false}
+		if u := c.Usage(); u != "" {
+			v["usage_hint"] = u
+		}
+		cmds = append(cmds, v)
+	}
+	var b strings.Builder
+	e := json.NewEncoder(&b)
+	e.SetEscapeHTML(false)
+	e.SetIndent("", "  ")
+	_ = e.Encode(m{ // plain strings: cannot fail
+		"display_information": m{"name": "Kild", "description": "Run Kild from Slack"},
+		"features":            m{"bot_user": m{"display_name": "Kild"}, "slash_commands": cmds},
+		"oauth_config":        m{"scopes": m{"bot": []string{"commands", "chat:write", "chat:write.public"}}},
+		"settings":            m{"interactivity": m{"is_enabled": true, "request_url": interactionsURL}},
+	})
+	return strings.TrimSpace(b.String())
 }
 
 // ---- Ingest ----
@@ -243,8 +286,16 @@ func (p *platform) Ingest(_ context.Context, r *chatv1.IngestRequest) *chatv1.In
 }
 
 func (p *platform) slashCommand(f url.Values, private []string, exp int64) *chatv1.IngestResponse {
-	if !strings.EqualFold(f.Get("command"), p.command) {
-		return kit.Bad(fmt.Sprintf("the command %s is not this instance's %s: set Slash command in the instance to it, or point %s's Request URL at its own instance", f.Get("command"), p.command, f.Get("command")))
+	text, typed := strings.TrimSpace(f.Get("text")), ""
+	verb, own := strings.CutPrefix(strings.ToLower(f.Get("command")), "/"+p.prefix)
+	switch {
+	case own && kit.IsCommand(verb):
+		text = strings.TrimSpace(verb + " " + text)
+	case strings.EqualFold(f.Get("command"), p.command):
+		typed = p.command + " "
+	default:
+		return kit.Bad(fmt.Sprintf("the command %s is not one of this instance's (/%sstatus, /%sdeploy and so on, or %s): fix its Command prefix, paste the app manifest from Settings › Chat into the app again, or point %s's Request URL at its own instance",
+			f.Get("command"), p.prefix, p.prefix, p.command, f.Get("command")))
 	}
 	if f.Get("trigger_id") == "" {
 		return kit.Bad("the slash command has no trigger_id")
@@ -252,11 +303,10 @@ func (p *platform) slashCommand(f url.Values, private []string, exp int64) *chat
 	if err := p.replyURL(f.Get("response_url")); err != nil {
 		return kit.Bad(err.Error())
 	}
-	text := strings.TrimSpace(f.Get("text"))
 	first, _, _ := strings.Cut(text, " ")
 	in := &chatv1.Interaction{Id: f.Get("trigger_id"), Kind: "command", UserId: f.Get("user_id"), UserName: f.Get("user_name"),
 		TeamId: f.Get("team_id"), TeamName: f.Get("team_domain"), ChannelId: f.Get("channel_id"), ChannelName: f.Get("channel_name"),
-		Text: text, ReplyToken: f.Get("response_url"), ReplyExpiresUnixMs: exp, Private: slices.Contains(private, strings.ToLower(first))}
+		Text: text, ReplyToken: f.Get("response_url"), ReplyExpiresUnixMs: exp, CommandPrefix: typed, Private: slices.Contains(private, strings.ToLower(first))}
 	res := kit.JSON([]byte(`{"response_type":"in_channel"}`))
 	if in.Private {
 		res = kit.JSON([]byte(`{"response_type":"ephemeral"}`))
@@ -581,5 +631,6 @@ func (p *platform) Validate(ctx context.Context, _ string) *chatv1.ValidateRespo
 		}
 		return &chatv1.ValidateResponse{Message: err.Error()}
 	}
-	return &chatv1.ValidateResponse{Ok: true, BotName: r.User, TeamName: r.Team, Message: fmt.Sprintf("Connected as @%s in %s.", r.User, r.Team)}
+	return &chatv1.ValidateResponse{Ok: true, BotName: r.User, TeamName: r.Team, Message: fmt.Sprintf(
+		"Connected as @%s in %s. Its commands are /%sstatus, /%sdeploy, /%slogs and more; if Slack does not offer them, paste the app manifest from the setup guide into your app.", r.User, r.Team, p.prefix, p.prefix, p.prefix)}
 }

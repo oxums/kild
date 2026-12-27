@@ -140,6 +140,30 @@ func ListRequests(ctx context.Context, ops store.Ops, envID, state string) ([]*C
 	}
 }
 
+// OpenRequests returns the open change requests of several environments,
+// newest first, in one query.
+// shortcut: looks at their newest 500 requests, decided ones too; give records a state column when an older open one goes missing.
+func OpenRequests(ctx context.Context, ops store.Ops, envIDs []string) ([]*ChangeRequest, error) {
+	if len(envIDs) == 0 {
+		return nil, nil // no scope ids would mean every environment
+	}
+	l, err := ops.ListRecords(ctx, store.RecordFilter{Kind: RecordKind, Scope: "environment", ScopeIDs: envIDs, Newest: true}, store.Page{Limit: 500})
+	if err != nil {
+		return nil, err
+	}
+	var out []*ChangeRequest
+	for _, rec := range l.Items {
+		r, err := decodeRequest(rec)
+		if err != nil {
+			return nil, err
+		}
+		if r.State == RequestOpen {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
 // OpenRequestFor returns the open request of a changeset, or nil.
 func OpenRequestFor(ctx context.Context, ops store.Ops, envID, changesetID string) (*ChangeRequest, error) {
 	list, err := ListRequests(ctx, ops, envID, RequestOpen)

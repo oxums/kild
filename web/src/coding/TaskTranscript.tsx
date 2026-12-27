@@ -75,7 +75,7 @@ function Transcript({ v }: { v: CodingTaskView }) {
           </p>
         ) : (
           <div key={i} className="k-rise text-fg">
-            <Markdown text={b.text} />
+            <Markdown text={b.text} streaming={t.state === "working" && i === blocks.length - 1} />
           </div>
         ),
       )}

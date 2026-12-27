@@ -155,7 +155,7 @@ function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; 
       {it.tools.length > 0 && <ToolStack tools={it.tools} done={!busy} tookMs={it.tookMs} where={where} />}
       {it.text && (
         <div className="leading-[1.6] text-fg">
-          <Markdown text={it.text} />
+          <Markdown text={it.text} streaming={busy} />
         </div>
       )}
       {/* The whole answer long (as tall as the action row that replaces it), so its shimmer never restarts and tool calls show on it. */}

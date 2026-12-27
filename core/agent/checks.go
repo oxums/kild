@@ -89,7 +89,7 @@ func (r *running) start(id string) (end func(), ok bool) {
 func (s *service) RunCheck(ctx context.Context, req *connect.Request[agentv1.RunCheckRequest]) (*connect.Response[agentv1.RunCheckResponse], error) {
 	r := req.Msg
 	if !setChecks.Get(s.a.cfg, config.Instance) {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("the agent of this machine has checks turned off (agent.checks.enabled)"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("checks are turned off on this machine: set agent.checks.enabled to true in its agent.yaml and restart the kild agent"))
 	}
 	c, ok := fixes.CheckByID(r.Id)
 	if !ok {
@@ -100,7 +100,7 @@ func (s *service) RunCheck(ctx context.Context, req *connect.Request[agentv1.Run
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	if c.Root && !isRoot() {
-		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this check needs root, and the agent of this machine does not run as root (agent.require_root is off)"))
+		return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New("this check needs root, and the kild agent of this machine does not run as root (agent.require_root is off): start it as root"))
 	}
 	end, ok := s.a.checks.start(c.ID)
 	if !ok {

@@ -212,7 +212,7 @@ func TestFixCheckRefusals(t *testing.T) {
 		says   []string
 	}{
 		"older":     {connect.NewError(connect.CodeUnimplemented, errors.New("unknown")), 409, "agent_too_old", []string{"kild-agent", "paste"}},
-		"off there": {connect.NewError(connect.CodeFailedPrecondition, errors.New("the agent of this machine has checks turned off (agent.checks.enabled)")), 409, "check_refused", []string{"agent.checks.enabled", "paste"}},
+		"off there": {connect.NewError(connect.CodeFailedPrecondition, errors.New("checks are turned off on this machine: set agent.checks.enabled to true in its agent.yaml and restart the kild agent")), 409, "check_refused", []string{"agent.checks.enabled", "paste"}},
 		"twice":     {connect.NewError(connect.CodeAborted, errors.New("this check runs on this machine right now")), 409, "check_running", []string{"again"}},
 		"stopped":   {connect.NewError(connect.CodeUnavailable, errors.New("dial unix /run/kild/agent.sock: connect: no such file or directory")), 503, "agent_unreachable", []string{"kild-agent", "agent.sock", "paste"}},
 		"hangs":     {connect.NewError(connect.CodeDeadlineExceeded, context.DeadlineExceeded), 504, "check_timeout", []string{"fixes.checks.timeout", "paste"}},
@@ -363,6 +363,11 @@ func TestFixCheckOnNode(t *testing.T) {
 	owner.ok("POST", "/v1/fixes/checks/cpu/run", on(m.ID), &out)
 	if out.Node != m.ID || out.NodeName != "berlin" || said.Load() != "cpu 0" || ag.runs.Load() != 0 {
 		t.Fatalf("got %+v, it was asked %v, and this server %d times", out, said.Load(), ag.runs.Load())
+	}
+	out = fixOutput{}
+	owner.ok("POST", "/v1/fixes/checks/listeners-port/run", map[string]any{"node": "berlin", "port": 8080}, &out) // by its name
+	if out.Node != m.ID || out.NodeName != "berlin" || said.Load() != "listeners-port 8080" {
+		t.Errorf("by its name: %+v, it was asked %v", out, said.Load())
 	}
 
 	// Its network goes in the middle of a run.

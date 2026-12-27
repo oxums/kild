@@ -57,6 +57,7 @@ var fixReads = append([]string{"preDeployCommand", "cronSchedule", "sleepWhenIdl
 type FixSuggestions struct {
 	Suggestions []FixSuggestionView `json:"suggestions" nullable:"false" doc:"The most likely fix first; at most three. Empty before anybody asked, and when none was found."`
 	None        string              `json:"none,omitempty" doc:"Asked, and nothing was found: why, and where to look next."`
+	CanAsk      bool                `json:"canAsk" doc:"You may ask: it needs the right to stage changes here."`
 	Asking      bool                `json:"asking,omitempty" doc:"You asked, and the model is still answering."`
 	AskedAt     *time.Time          `json:"askedAt,omitempty" doc:"When you asked last."`
 	Model       string              `json:"model,omitempty"`
@@ -207,7 +208,7 @@ func (s *Server) fixSuggestions(ctx context.Context, p *auth.Principal, d *domai
 	rec, err := s.st.GetRecord(ctx, recFixes, fixesID(p, d))
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		out.Asking = asking
+		out.Asking, out.CanAsk = asking, s.can(ctx, p, authz.Stage, d.EnvironmentID)
 		return out, nil
 	case err != nil:
 		return nil, err
@@ -215,7 +216,7 @@ func (s *Server) fixSuggestions(ctx context.Context, p *auth.Principal, d *domai
 	if err := json.Unmarshal(rec.Data, out); err != nil {
 		return nil, err
 	}
-	out.Asking = asking
+	out.Asking, out.CanAsk = asking, s.can(ctx, p, authz.Stage, d.EnvironmentID)
 	if !slices.ContainsFunc(out.Suggestions, func(v FixSuggestionView) bool { return v.Change != nil }) {
 		return out, nil
 	}

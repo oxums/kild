@@ -272,7 +272,13 @@ func TestSuggestFixesWho(t *testing.T) {
 	m := h.model()
 	viewer, _ := h.member(c.owner, c.p, "vera@example.com", domain.ProjectViewer)
 	stranger, _ := h.member(c.owner, c.p, "sam@example.com", "")
-	viewer.ok("GET", path, nil, nil)
+	may := map[string]any{}
+	if viewer.ok("GET", path, nil, &may); may["canAsk"] != false {
+		t.Errorf("a viewer is told %v", may)
+	}
+	if c.owner.ok("GET", path, nil, &may); may["canAsk"] != true {
+		t.Errorf("the owner is told %v", may)
+	}
 	if res := viewer.do("POST", path, map[string]any{}, nil); res.StatusCode != http.StatusForbidden {
 		t.Errorf("a viewer asks: %d", res.StatusCode)
 	}

@@ -119,7 +119,7 @@ func (s *Server) fixMachine(ctx context.Context, node string) FixMachine {
 	}
 	switch {
 	case !setFixChecks.Get(s.cfg, config.Instance):
-		return no("checks_off", "Checks are turned off (fixes.checks.enabled in Settings › How to fix). Turn them on, or run the command yourself and paste what it prints.")
+		return no("checks_off", "Checks are turned off (fixes.checks.enabled). Turn them on in Settings, or run the command yourself and paste what it prints.")
 	case node == "":
 		return no("unknown_machine", "It is not known which machine this failed on: it ran on several, or before Kild wrote that down. Run the command on the right one and paste what it prints.")
 	case node == nodes.ServerID:
@@ -128,7 +128,11 @@ func (s *Server) fixMachine(ctx context.Context, node string) FixMachine {
 		}
 		return ran(m)
 	case !s.nodes.Has(node):
-		return no("node_not_found", "The machine this ran on was removed from Kild. Run the command there yourself and paste what it prints, or deploy again and look at the new one.")
+		n, err := s.nodes.Get(ctx, node) // by its name
+		if err != nil {
+			return no("node_not_found", "This machine is not part of Kild: it was removed, or it has another name (Settings › Nodes lists them). Run the command there yourself and paste what it prints, or deploy again and look at the new one.")
+		}
+		node, m.Node, m.Name = n.ID, n.ID, n.Name
 	}
 	if err := s.nodes.Reach(node); err != nil {
 		var away *nodes.Unreachable
@@ -145,7 +149,7 @@ func ran(m FixMachine) FixMachine { m.CanRun = true; return m }
 // checkRun is one run of a check.
 type checkRun struct {
 	Deployment string `json:"deployment,omitempty" doc:"Run it on the machine this deployment failed on."`
-	Node       string `json:"node,omitempty" doc:"Or on this machine: a node's id, or server (the default) for this server's own."`
+	Node       string `json:"node,omitempty" doc:"Or on this machine: a node's id or name, or server (the default) for this server's own."`
 	Port       int    `json:"port,omitempty" minimum:"0" maximum:"65535" doc:"The port, for a check that needs one."`
 }
 
@@ -267,7 +271,7 @@ func checkErr(err error, m FixMachine) error {
 			"The kild agent on "+m.Name+" runs the checks, and it did not answer ("+said+"). Look at it: "+initsys.Host().Hint("status", "kild-agent")+", start it: "+initsys.Host().Hint("start", "kild-agent")+"."+paste)
 	}
 	if errors.Is(err, context.DeadlineExceeded) || connect.CodeOf(err) == connect.CodeDeadlineExceeded {
-		return problem(http.StatusGatewayTimeout, "check_timeout", "The machine took too long to answer", m.Name+" is overloaded, or something the check reads hangs, such as a disk. Try again, or raise fixes.checks.timeout in Settings › How to fix."+paste)
+		return problem(http.StatusGatewayTimeout, "check_timeout", "The machine took too long to answer", m.Name+" is overloaded, or something the check reads hangs, such as a disk. Try again, or raise fixes.checks.timeout in Settings."+paste)
 	}
 	return err
 }
@@ -276,7 +280,7 @@ func (s *Server) registerFixChecks() {
 	tags := []string{"Errors"}
 	type checksIn struct {
 		Deployment string `query:"deployment" doc:"The machine this deployment failed on."`
-		Node       string `query:"node" doc:"Or this machine: a node's id, or server (the default) for this server's own."`
+		Node       string `query:"node" doc:"Or this machine: a node's id or name, or server (the default) for this server's own."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-fix-checks", Method: http.MethodGet, Path: "/v1/fixes/checks", Tags: tags,
 		Summary: "Checks Kild can run",

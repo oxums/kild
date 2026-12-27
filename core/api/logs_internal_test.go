@@ -122,6 +122,9 @@ func TestRedaction(t *testing.T) {
 			"GIVEN":       {Value: `p@ss "w0rd"`, Sealed: true},    // looks different in JSON, a URL and Base64
 			"ONE_LINE":    {Value: `-----BEGIN KEY-----\nQUJDREVGR0hJSktMTU5PUA\n-----END KEY-----`, Sealed: true},
 			"SERVICE":     {Value: "{\n  \"id\": \"account-1234567\",\n  \"pin\": \"9876543210abcdef\"\n}", Sealed: true},
+			"MAIL_PASS":   {Value: "mail-1-mail"}, "GPG_PASSPHRASE": {Value: "gpg-1-gpg"}, // by name, too
+			"AUTH_TRUST_HOST": {Value: "true"}, "TOKEN_EXPIRY": {Value: "3600"}, "AUTH_URL": {Value: "https://shop.example.com"}, // so are these, and hide nothing
+			"SEALED_FLAG": {Value: "True", Sealed: true},
 		}},
 	}, SharedVariables: map[string]domain.Variable{"STRIPE_KEY": {Value: "shared-secret-value"}}}
 	const key = "-----BEGIN RSA PRIVATE KEY-----\nMIIEpAIBAAKCAQEA\nbase64 of it\n-----END RSA PRIVATE KEY-----"
@@ -144,20 +147,23 @@ func TestRedaction(t *testing.T) {
 		`  SERVICE: '{\n' +`, `    '  "id": "account-1234567",\n' +`, `    '  "pin": "9876543210abcdef"\n' +`, `    '}',`, // as Node prints process.env
 		"PRIVATE_KEY=" + key,
 		string(quoted),
+		"mail-1-mail", "gpg-1-gpg", "transport { user: 'shop', pass: 'unknown-pass' }",
+		"it is true: 3600 s at https://shop.example.com/cart", `{"auth":true}`, "password: None", "--- PASS: TestCart (0.00s)", "True",
 	}, "\n")
 	out, n := r.redact(in)
-	for _, leak := range []string{"hunter2hunter2", "abcd-efgh", "shared-secret-value", "abcdefghijklmnop", "zzzzzzzzzz", "eyJhbGciOi", "ghp_", "s3cretpw", "AKIA", "pasted-value", "first line", "MIIE", "base64 of it", "w0rd", "cEBzcy", "account-1234567", "9876543210", "QUJDREVG"} {
+	for _, leak := range []string{"hunter2hunter2", "abcd-efgh", "shared-secret-value", "abcdefghijklmnop", "zzzzzzzzzz", "eyJhbGciOi", "ghp_", "s3cretpw", "AKIA", "pasted-value", "first line", "MIIE", "base64 of it", "w0rd", "cEBzcy", "account-1234567", "9876543210", "QUJDREVG", "mail-1", "gpg-1", "unknown-pass"} {
 		if strings.Contains(out, leak) {
 			t.Errorf("%q not masked:\n%s", leak, out)
 		}
 	}
-	for _, keep := range []string{"port 3000", "Authorization: Bearer [REDACTED]", "api_key=[REDACTED]&x=1", "postgres://app:[REDACTED]@db:5432/app", "nothing here, ab", `SERVICE: '{\n' +`} {
+	for _, keep := range []string{"port 3000", "Authorization: Bearer [REDACTED]", "api_key=[REDACTED]&x=1", "postgres://app:[REDACTED]@db:5432/app", "nothing here, ab", `SERVICE: '{\n' +`,
+		"it is true: 3600 s at https://shop.example.com/cart", `{"auth":true}`, "password: None", "--- PASS: TestCart (0.00s)", "\nTrue"} {
 		if !strings.Contains(out, keep) {
 			t.Errorf("want %q in:\n%s", keep, out)
 		}
 	}
-	if n != 19 {
-		t.Errorf("redactions = %d, want 19:\n%s", n, out)
+	if n != 22 {
+		t.Errorf("redactions = %d, want 22:\n%s", n, out)
 	}
 
 	cfg := config.NewResolver(config.NewMemStore(), nil)

@@ -55,7 +55,7 @@ var (
 		config.Desc("Extra redaction patterns", "Regular expressions (RE2, one per line) masked in logs, errors and notifications, and when logs are shared with redaction on, on top of the built-in token patterns."),
 		config.CheckedBy(func(v string) error { _, err := redactPatterns(v); return err }), config.IsAdvanced())
 	setRedactMinLen = config.NewInt("logs.share.redact.min_length", 4,
-		config.Desc("Shortest secret value masked", "Secret variable values shorter than this are not masked (masking 1 or true would mangle the log). Of a value over several lines, such as a private key, each line of at least four times this length is masked on its own too."),
+		config.Desc("Shortest secret value masked", "Secret variable values shorter than this are not masked (masking 1 would mangle the log), and true and false never are. Of a value over several lines, such as a private key, each line of at least four times this length is masked on its own too."),
 		config.Range(1, 256), config.IsAdvanced())
 	setRedactMask = config.NewString("logs.share.redact.mask", "[REDACTED]",
 		config.Desc("Redaction mask", "Text that replaces a masked secret."), config.IsAdvanced())
@@ -234,7 +234,8 @@ func enabledProviders(cfg *config.Resolver) []*shareProvider {
 var tokenPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`), // first: private_key="-----BEGIN…" is a match for the names below, up to its first space
 	regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}`),
-	regexp.MustCompile(`(?i)(\b[\w-]*(?:token|secret|passw(?:or)?d|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|authorization|auth|credential)s?["']?\s*[:=]\s*["']?)[^\s"'&,;]{4,}`),
+	// The last part: a bare "pass" also stands in a test's output (PASS: TestCart), so only before a quote.
+	regexp.MustCompile(`(?i)(\b[\w-]*(?:token|secret|passw(?:or)?d|passphrase|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|authorization|auth|credential)s?["']?\s*[:=]\s*["']?|\b(?:[\w-]*[_-])?pass["']?\s*[:=]\s*["'])[^\s"'&,;]{4,}`),
 	regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}`), // JWT
 	regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})`),        // GitHub
 	regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`),                              // AWS access key id
@@ -247,9 +248,17 @@ var tokenPatterns = []*regexp.Regexp{
 }
 
 // reSecretName marks variables that hold secrets even when not sealed.
-var reSecretName = regexp.MustCompile(`(?i)(secret|token|passw|pwd|(^|_)key($|_)|api_?key|private|credential|auth|dsn|signing|salt)`)
+var reSecretName = regexp.MustCompile(`(?i)(secret|token|passw|passphrase|pwd|(^|_)(key|pass)($|_)|api_?key|private|credential|auth|dsn|signing|salt)`)
 
-var reAuthScheme = regexp.MustCompile(`(?i)^(bearer|basic|token|digest)$`)
+// reNoSecret is a small number or a plain address, as in TOKEN_EXPIRY=3600 and AUTH_URL=https://example.com.
+var reNoSecret = regexp.MustCompile(`^(\d{1,5}|https?://[\w.-]+(:\d+)?/?)$`)
+
+func secretByName(name, value string) bool {
+	return reSecretName.MatchString(name) && !reNoSecret.MatchString(strings.TrimSpace(value))
+}
+
+// rePlainWord is no secret after "auth:" and the like: the scheme before a token, or a switch.
+var rePlainWord = regexp.MustCompile(`(?i)^(bearer|basic|token|digest|true|false|null|none|undefined)[)\]}]*$`)
 
 // redactor masks secret values and token patterns.
 type redactor struct {
@@ -258,8 +267,8 @@ type redactor struct {
 	mask     string
 }
 
-// redact returns text with secrets masked and how many were.
-func (r *redactor) redact(text string) (string, int) {
+// known masks the secret values alone, and tells how many.
+func (r *redactor) known(text string) (string, int) {
 	n := 0
 	for _, v := range r.values { // longest first, so a value containing another is masked whole
 		if c := strings.Count(text, v); c > 0 {
@@ -267,6 +276,12 @@ func (r *redactor) redact(text string) (string, int) {
 			text = strings.ReplaceAll(text, v, r.mask)
 		}
 	}
+	return text, n
+}
+
+// redact returns text with secrets masked and how many were.
+func (r *redactor) redact(text string) (string, int) {
+	text, n := r.known(text)
 	for _, re := range r.patterns {
 		text = re.ReplaceAllStringFunc(text, func(m string) string {
 			sub := re.FindStringSubmatch(m)
@@ -278,8 +293,8 @@ func (r *redactor) redact(text string) (string, int) {
 			default:
 				rep = sub[1] + r.mask + sub[2]
 			}
-			if len(sub) == 2 && reAuthScheme.MatchString(strings.TrimPrefix(m, sub[1])) {
-				return m // "Authorization: Bearer …": the scheme is not the secret; the bearer pattern masks the token
+			if len(sub) == 2 && rePlainWord.MatchString(strings.TrimPrefix(m, sub[1])) {
+				return m // "Authorization: Bearer …": the bearer pattern masks the token
 			}
 			if rep != m { // already masked by a secret value: not counted twice
 				n++
@@ -301,7 +316,7 @@ func (s *Server) newRedactor(doc *domain.Document, more ...string) *redactor {
 	add := func(v string) {
 		// Without the line end it was pasted with, and as it looks in JSON, in a URL and in Base64.
 		plain := strings.TrimSpace(strings.ReplaceAll(v, "\r\n", "\n"))
-		if len(plain) < minLen {
+		if len(plain) < minLen || strings.EqualFold(plain, "true") || strings.EqualFold(plain, "false") {
 			return
 		}
 		quoted := strconv.Quote(plain)
@@ -324,7 +339,7 @@ func (s *Server) newRedactor(doc *domain.Document, more ...string) *redactor {
 	}
 	of := func(m map[string]domain.Variable) {
 		for name, v := range m {
-			if vars.IsSealed(v) || reSecretName.MatchString(name) {
+			if vars.IsSealed(v) || secretByName(name, v.Value) {
 				add(v.Value)
 			}
 		}

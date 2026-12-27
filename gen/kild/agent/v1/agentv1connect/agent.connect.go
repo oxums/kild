@@ -83,6 +83,8 @@ const (
 	AgentServiceLimitBuildProcedure = "/kild.agent.v1.AgentService/LimitBuild"
 	// AgentServiceEndBuildProcedure is the fully-qualified name of the AgentService's EndBuild RPC.
 	AgentServiceEndBuildProcedure = "/kild.agent.v1.AgentService/EndBuild"
+	// AgentServiceRunCheckProcedure is the fully-qualified name of the AgentService's RunCheck RPC.
+	AgentServiceRunCheckProcedure = "/kild.agent.v1.AgentService/RunCheck"
 )
 
 // AgentServiceClient is a client for the kild.agent.v1.AgentService service.
@@ -125,6 +127,13 @@ type AgentServiceClient interface {
 	LimitBuild(context.Context, *connect.Request[v1.LimitBuildRequest]) (*connect.Response[v1.LimitBuildResponse], error)
 	// Ends every process of the build and removes its cgroup. Fine to repeat.
 	EndBuild(context.Context, *connect.Request[v1.EndBuildRequest]) (*connect.Response[v1.EndBuildResponse], error)
+	// ---- checks (D399) ----
+	// Runs one check: a look at this machine that only reads, to find out why
+	// something failed. The request names it; which program that starts is in the
+	// agent's own list (core/fixes), so no caller can make it run anything else.
+	// FailedPrecondition: turned off here, or it needs root and the agent is not.
+	// Aborted: this check runs here already. Cancelling the call ends the program.
+	RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.RunCheckResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the kild.agent.v1.AgentService service. By default,
@@ -222,6 +231,12 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("EndBuild")),
 			connect.WithClientOptions(opts...),
 		),
+		runCheck: connect.NewClient[v1.RunCheckRequest, v1.RunCheckResponse](
+			httpClient,
+			baseURL+AgentServiceRunCheckProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("RunCheck")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -241,6 +256,7 @@ type agentServiceClient struct {
 	checkRequirements *connect.Client[v1.CheckRequirementsRequest, v1.CheckRequirementsResponse]
 	limitBuild        *connect.Client[v1.LimitBuildRequest, v1.LimitBuildResponse]
 	endBuild          *connect.Client[v1.EndBuildRequest, v1.EndBuildResponse]
+	runCheck          *connect.Client[v1.RunCheckRequest, v1.RunCheckResponse]
 }
 
 // GetInfo calls kild.agent.v1.AgentService.GetInfo.
@@ -313,6 +329,11 @@ func (c *agentServiceClient) EndBuild(ctx context.Context, req *connect.Request[
 	return c.endBuild.CallUnary(ctx, req)
 }
 
+// RunCheck calls kild.agent.v1.AgentService.RunCheck.
+func (c *agentServiceClient) RunCheck(ctx context.Context, req *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.RunCheckResponse], error) {
+	return c.runCheck.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the kild.agent.v1.AgentService service.
 type AgentServiceHandler interface {
 	// Version, host facts and what is ready (containerd, runtimes, cgroup v2).
@@ -353,6 +374,13 @@ type AgentServiceHandler interface {
 	LimitBuild(context.Context, *connect.Request[v1.LimitBuildRequest]) (*connect.Response[v1.LimitBuildResponse], error)
 	// Ends every process of the build and removes its cgroup. Fine to repeat.
 	EndBuild(context.Context, *connect.Request[v1.EndBuildRequest]) (*connect.Response[v1.EndBuildResponse], error)
+	// ---- checks (D399) ----
+	// Runs one check: a look at this machine that only reads, to find out why
+	// something failed. The request names it; which program that starts is in the
+	// agent's own list (core/fixes), so no caller can make it run anything else.
+	// FailedPrecondition: turned off here, or it needs root and the agent is not.
+	// Aborted: this check runs here already. Cancelling the call ends the program.
+	RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.RunCheckResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -446,6 +474,12 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("EndBuild")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceRunCheckHandler := connect.NewUnaryHandler(
+		AgentServiceRunCheckProcedure,
+		svc.RunCheck,
+		connect.WithSchema(agentServiceMethods.ByName("RunCheck")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.agent.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetInfoProcedure:
@@ -476,6 +510,8 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceLimitBuildHandler.ServeHTTP(w, r)
 		case AgentServiceEndBuildProcedure:
 			agentServiceEndBuildHandler.ServeHTTP(w, r)
+		case AgentServiceRunCheckProcedure:
+			agentServiceRunCheckHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -539,4 +575,8 @@ func (UnimplementedAgentServiceHandler) LimitBuild(context.Context, *connect.Req
 
 func (UnimplementedAgentServiceHandler) EndBuild(context.Context, *connect.Request[v1.EndBuildRequest]) (*connect.Response[v1.EndBuildResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.EndBuild is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.RunCheckResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.RunCheck is not implemented"))
 }

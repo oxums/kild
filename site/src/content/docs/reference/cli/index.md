@@ -233,6 +233,9 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild export`](/reference/cli/kild-export/) | Export the whole instance into one encrypted file |
 | [`kild files`](/reference/cli/kild-files/) | List the files mounted into a service |
 | [`kild files cat`](/reference/cli/kild-files-cat/) | Print a mounted file's content |
+| [`kild fixes`](/reference/cli/kild-fixes/) | Look at a machine with the checks of "How to fix" |
+| [`kild fixes check`](/reference/cli/kild-fixes-check/) | Run one check on a machine and print what it says |
+| [`kild fixes checks`](/reference/cli/kild-fixes-checks/) | The checks, and the exact commands each one starts |
 | [`kild flags`](/reference/cli/kild-flags/) | Platform feature flags: list, turn on or off, reset |
 | [`kild flags off`](/reference/cli/kild-flags-off/) | Turn a flag off |
 | [`kild flags on`](/reference/cli/kild-flags-on/) | Turn a flag on |

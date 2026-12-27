@@ -308,7 +308,9 @@ export interface SettingValues {
   "ui.files.typed_delete_threshold": number;
   "ui.files.upload_chunk_bytes": number;
   "ui.files.upload_concurrency": number;
+  "ui.fixes.confirm_root": "first" | "always" | "never";
   "ui.fixes.enabled": boolean;
+  "ui.fixes.poll_interval": number;
   "ui.fixes.raw_open": boolean;
   "ui.forms.bytes.snap": number;
   "ui.forms.cron.presets": string;
@@ -5135,16 +5137,50 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.fixes.confirm_root",
+    "kind": "enum",
+    "default": "first",
+    "title": "Ask before a check runs as root",
+    "description": "“How to fix” can run some commands on the machine for admins, and a few of them need root. Show exactly what will run and ask: the first time for each of them, every time, or never. Every run is in the audit log in any case.",
+    "group": "How to fix",
+    "scopes": [
+      "user"
+    ],
+    "options": [
+      "first",
+      "always",
+      "never"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.fixes.enabled",
     "kind": "bool",
     "default": true,
     "title": "Explain known errors",
     "description": "Under an error Kild recognises (disk full, image for another CPU, port in use…), show what it means and the steps that fix it, with commands to copy. The raw error is always one click away.",
-    "group": "ui.fixes",
+    "group": "How to fix",
     "scopes": [
       "user"
     ],
     "client": true
+  },
+  {
+    "key": "ui.fixes.poll_interval",
+    "kind": "duration",
+    "default": 2000,
+    "title": "Fix suggestions refresh",
+    "description": "When you open a deployment whose suggested fixes are still being written, this is how often the card looks for them.",
+    "group": "How to fix",
+    "scopes": [
+      "user"
+    ],
+    "min": 500,
+    "max": 60000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.fixes.raw_open",
@@ -5152,7 +5188,7 @@ export const settingDefs: readonly SettingDef[] = [
     "default": false,
     "title": "Show the raw error",
     "description": "Open the raw error text under a “How to fix” block from the start, instead of behind “Show the error”.",
-    "group": "ui.fixes",
+    "group": "How to fix",
     "scopes": [
       "user"
     ],

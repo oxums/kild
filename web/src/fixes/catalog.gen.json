@@ -6,7 +6,8 @@
     "steps": [
       {
         "text": "Install it as the guide shows, then look again with Test connection in Settings, Components, kvm",
-        "command": "incus version"
+        "command": "incus version",
+        "manual": "the incus program writes its settings folder the first time it runs"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#what-the-machine-needs",
@@ -19,10 +20,13 @@
     "steps": [
       {
         "text": "Start it, and see what it says",
-        "command": "sudo systemctl start incus"
+        "command": "sudo systemctl start incus",
+        "manual": "it starts, stops or restarts a service"
       },
       {
-        "command": "sudo journalctl -u incus -n 50 --no-pager"
+        "command": "sudo journalctl -u incus -n 50 --no-pager",
+        "check": "incus-log",
+        "root": true
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#the-server-cannot-run-machines",
@@ -35,10 +39,12 @@
     "steps": [
       {
         "text": "Load the module, and have Incus look again: it looks only when it starts",
-        "command": "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm"
+        "command": "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm",
+        "manual": "it loads kernel modules"
       },
       {
-        "command": "sudo systemctl restart incus"
+        "command": "sudo systemctl restart incus",
+        "manual": "it starts, stops or restarts a service"
       },
       {
         "text": "If /dev/kvm is still missing, turn virtualization on in the firmware, or ask the provider for nested virtualization"
@@ -54,10 +60,12 @@
     "steps": [
       {
         "text": "See what is left, then delete snapshots or machines you do not need, or make the pool larger",
-        "command": "sudo incus storage list"
+        "command": "sudo incus storage list",
+        "manual": "the incus program writes its settings folder the first time it runs"
       },
       {
-        "command": "sudo incus storage info default"
+        "command": "sudo incus storage info default",
+        "manual": "the incus program writes its settings folder the first time it runs"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#a-machine-does-not-start",
@@ -70,7 +78,8 @@
     "steps": [
       {
         "text": "See whether it is in another project. If it is gone, restore a backup of it (Backups, Restore)",
-        "command": "sudo incus list --all-projects"
+        "command": "sudo incus list --all-projects",
+        "manual": "the incus program writes its settings folder the first time it runs"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#a-machine-does-not-start",
@@ -83,11 +92,13 @@
     "steps": [
       {
         "text": "Start every machine that may have it, and see which copies there are",
-        "command": "kild volumes move \u003cvolume\u003e --plan"
+        "command": "kild volumes move \u003cvolume\u003e --plan",
+        "manual": "it has a part you have to fill in"
       },
       {
         "text": "Go on with the copy that has the right data",
-        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --use-copy"
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --use-copy",
+        "manual": "it has a part you have to fill in"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#a-lost-node",
@@ -100,11 +111,13 @@
     "steps": [
       {
         "text": "Start that machine. On it, see whether Kild's agent runs",
-        "command": "sudo kild agent status"
+        "command": "sudo kild agent status",
+        "manual": "it is for a machine whose agent does not answer, so nothing there could run it"
       },
       {
         "text": "If it is gone for good, start from the last backup on another machine",
-        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --from-backup"
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --from-backup",
+        "manual": "it has a part you have to fill in"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#a-lost-node",
@@ -117,11 +130,13 @@
     "steps": [
       {
         "text": "If its data is the right one, go on with it",
-        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --use-copy"
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e --use-copy",
+        "manual": "it has a part you have to fill in"
       },
       {
         "text": "If you do not need it, delete it for good",
-        "command": "kild volumes delete-copy \u003cvolume\u003e \u003cnode\u003e"
+        "command": "kild volumes delete-copy \u003cvolume\u003e \u003cnode\u003e",
+        "manual": "it has a part you have to fill in"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#moving-a-volume",
@@ -134,19 +149,23 @@
     "steps": [
       {
         "text": "On the other machine: is there room?",
-        "command": "df -h /var/lib/kild-agent"
+        "command": "df -h /var/lib/kild-agent",
+        "check": "disk-space-agent"
       },
       {
         "text": "Free what unused images take there",
-        "command": "sudo kild agent images prune"
+        "command": "sudo kild agent images prune",
+        "manual": "it deletes data (images no service uses)"
       },
       {
         "text": "Do the machines reach each other?",
-        "command": "kild nodes mesh"
+        "command": "kild nodes mesh",
+        "manual": "it is a command of the kild program, which needs your own sign-in"
       },
       {
         "text": "Then start the move again",
-        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e"
+        "command": "kild volumes move \u003cvolume\u003e --to \u003cnode\u003e",
+        "manual": "it has a part you have to fill in"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#moving-a-volume",
@@ -159,7 +178,8 @@
     "steps": [
       {
         "text": "See the reason for each machine",
-        "command": "kild nodes where"
+        "command": "kild nodes where",
+        "manual": "it is a command of the kild program, which needs your own sign-in"
       },
       {
         "text": "Free memory on one, or change Where it runs in the service's Settings, Resources"
@@ -175,11 +195,13 @@
     "steps": [
       {
         "text": "Start the machine. On it, see whether the agent is connected, and why not",
-        "command": "sudo kild agent status"
+        "command": "sudo kild agent status",
+        "manual": "it is for a machine whose agent does not answer, so nothing there could run it"
       },
       {
         "text": "If the machine is gone for good, see what only it has before you remove it",
-        "command": "kild nodes show \u003cnode\u003e"
+        "command": "kild nodes show \u003cnode\u003e",
+        "manual": "it has a part you have to fill in"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#a-lost-node",
@@ -192,11 +214,13 @@
     "steps": [
       {
         "text": "See every path, and the fix beside each broken one",
-        "command": "kild nodes mesh"
+        "command": "kild nodes mesh",
+        "manual": "it is a command of the kild program, which needs your own sign-in"
       },
       {
         "text": "Open the port on both machines, and in your provider's firewall",
-        "command": "sudo ufw allow 51871/udp"
+        "command": "sudo ufw allow 51871/udp",
+        "manual": "it opens a port in the firewall"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/nodes.mdx#the-network-between-machines",
@@ -209,18 +233,21 @@
     "steps": [
       {
         "text": "Update Kild, then deploy again",
-        "command": "sudo kild update"
+        "command": "sudo kild update",
+        "manual": "it updates and restarts Kild"
       },
       {
         "text": "Or switch to crun, which Kild prefers when it is installed, and restart the agent"
       },
       {
         "text": "Debian / Ubuntu",
-        "command": "sudo apt-get install -y crun \u0026\u0026 sudo systemctl restart kild-agent"
+        "command": "sudo apt-get install -y crun \u0026\u0026 sudo systemctl restart kild-agent",
+        "manual": "it installs packages"
       },
       {
         "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y crun \u0026\u0026 sudo systemctl restart kild-agent"
+        "command": "sudo dnf install -y crun \u0026\u0026 sudo systemctl restart kild-agent",
+        "manual": "it installs packages"
       }
     ],
     "docs": "https://github.com/opencontainers/runc/issues/2826",
@@ -233,7 +260,8 @@
     "steps": [
       {
         "text": "Incus/LXD host: allow nesting for the container Kild runs in, then restart it",
-        "command": "incus config set \u003ccontainer\u003e security.nesting=true \u0026\u0026 incus restart \u003ccontainer\u003e"
+        "command": "incus config set \u003ccontainer\u003e security.nesting=true \u0026\u0026 incus restart \u003ccontainer\u003e",
+        "manual": "it has a part you have to fill in"
       },
       {
         "text": "Proxmox: turn on Options › Features › Nesting for the CT and restart it. Or run Kild's agent on the host or a VM."
@@ -251,11 +279,13 @@
       },
       {
         "text": "Debian / Ubuntu",
-        "command": "sudo apt-get update \u0026\u0026 sudo apt-get install -y runc crun \u0026\u0026 sudo systemctl restart kild-agent"
+        "command": "sudo apt-get update \u0026\u0026 sudo apt-get install -y runc crun \u0026\u0026 sudo systemctl restart kild-agent",
+        "manual": "it installs packages"
       },
       {
         "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y runc crun \u0026\u0026 sudo systemctl restart kild-agent"
+        "command": "sudo dnf install -y runc crun \u0026\u0026 sudo systemctl restart kild-agent",
+        "manual": "it installs packages"
       },
       {
         "text": "Using gVisor? Install runsc from gvisor.dev/docs/user_guide/install and run Settings › Doctor again."
@@ -270,11 +300,14 @@
     "steps": [
       {
         "text": "Start it and keep it on at boot",
-        "command": "sudo systemctl enable --now containerd"
+        "command": "sudo systemctl enable --now containerd",
+        "manual": "it starts, stops or restarts a service"
       },
       {
         "text": "If it does not stay up, read why",
-        "command": "sudo journalctl -u containerd -n 100 --no-pager"
+        "command": "sudo journalctl -u containerd -n 100 --no-pager",
+        "check": "containerd-log",
+        "root": true
       }
     ],
     "match": "(containerd\\.sock|/run/containerd/)[^\\n]*(connection refused|no such file or directory)|failed to dial \"?/run/containerd"
@@ -286,11 +319,13 @@
     "steps": [
       {
         "text": "Update Kild: it then deletes dead gVisor tasks by itself",
-        "command": "sudo kild update"
+        "command": "sudo kild update",
+        "manual": "it updates and restarts Kild"
       },
       {
         "text": "Or remove the dead tasks of starts that never ran, then delete again in Kild",
-        "command": "sudo sh -c 'ns=kild-gvisor; for id in $(ctr -n \"$ns\" tasks ls | awk \"NR\u003e1 \u0026\u0026 \\$3==\\\"STOPPED\\\" {print \\$1}\"); do ctr -n \"$ns\" containers info \"$id\" | grep -q \"\\\"kild.started-ms\\\"\" \u0026\u0026 continue; ctr -n \"$ns\" tasks delete \"$id\"; done'"
+        "command": "sudo sh -c 'ns=kild-gvisor; for id in $(ctr -n \"$ns\" tasks ls | awk \"NR\u003e1 \u0026\u0026 \\$3==\\\"STOPPED\\\" {print \\$1}\"); do ctr -n \"$ns\" containers info \"$id\" | grep -q \"\\\"kild.started-ms\\\"\" \u0026\u0026 continue; ctr -n \"$ns\" tasks delete \"$id\"; done'",
+        "manual": "it deletes data (stopped containers)"
       }
     ],
     "match": "sandbox is not running"
@@ -302,15 +337,18 @@
     "steps": [
       {
         "text": "Docker: start it",
-        "command": "sudo systemctl enable --now docker"
+        "command": "sudo systemctl enable --now docker",
+        "manual": "it starts, stops or restarts a service"
       },
       {
         "text": "Podman: start its API socket",
-        "command": "sudo systemctl enable --now podman.socket"
+        "command": "sudo systemctl enable --now podman.socket",
+        "manual": "it starts, stops or restarts a service"
       },
       {
         "text": "Permission denied: let Kild's user use the socket, then restart Kild",
-        "command": "sudo usermod -aG docker kild \u0026\u0026 sudo systemctl restart kild"
+        "command": "sudo usermod -aG docker kild \u0026\u0026 sudo systemctl restart kild",
+        "manual": "it changes how the machine is set up"
       }
     ],
     "docs": "https://docs.docker.com/engine/install/linux-postinstall/",
@@ -323,15 +361,19 @@
     "steps": [
       {
         "text": "See which one applies",
-        "command": "sysctl kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces; sudo dmesg | grep -i userns | tail -n 5"
+        "command": "sysctl kernel.apparmor_restrict_unprivileged_userns user.max_user_namespaces; sudo dmesg | grep -i userns | tail -n 5",
+        "check": "user-namespaces",
+        "root": true
       },
       {
         "text": "Allow user namespaces again (the setting is kept across reboots)",
-        "command": "printf 'user.max_user_namespaces=15000\\nkernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo tee /etc/sysctl.d/60-kild-userns.conf \u0026\u0026 sudo sysctl --system"
+        "command": "printf 'user.max_user_namespaces=15000\\nkernel.apparmor_restrict_unprivileged_userns=0\\n' | sudo tee /etc/sysctl.d/60-kild-userns.conf \u0026\u0026 sudo sysctl --system",
+        "manual": "it changes how the machine is set up"
       },
       {
         "text": "Then restart the agent",
-        "command": "sudo systemctl restart kild-agent"
+        "command": "sudo systemctl restart kild-agent",
+        "manual": "it starts, stops or restarts a service"
       }
     ],
     "docs": "https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007",
@@ -344,11 +386,13 @@
     "steps": [
       {
         "text": "Give the user a 65536-ID range (replace USER)",
-        "command": "sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 USER"
+        "command": "sudo usermod --add-subuids 100000-165535 --add-subgids 100000-165535 USER",
+        "manual": "it changes how the machine is set up"
       },
       {
         "text": "Podman: then apply it",
-        "command": "podman system migrate"
+        "command": "podman system migrate",
+        "manual": "it stops containers"
       }
     ],
     "docs": "https://docs.docker.com/engine/security/rootless/troubleshoot/",
@@ -361,11 +405,14 @@
     "steps": [
       {
         "text": "Read the denial",
-        "command": "sudo dmesg | grep -iE 'apparmor|seccomp' | tail -n 20"
+        "command": "sudo dmesg | grep -iE 'apparmor|seccomp' | tail -n 20",
+        "check": "kernel-security",
+        "root": true
       },
       {
         "text": "Make sure AppArmor runs on the host",
-        "command": "sudo systemctl enable --now apparmor"
+        "command": "sudo systemctl enable --now apparmor",
+        "manual": "it starts, stops or restarts a service"
       },
       {
         "text": "Nested container: run Kild's agent on the host or in a VM, or allow nesting in the outer container."
@@ -380,15 +427,18 @@
     "steps": [
       {
         "text": "Check: this prints cgroup2fs on a v2 host",
-        "command": "stat -fc %T /sys/fs/cgroup"
+        "command": "stat -fc %T /sys/fs/cgroup",
+        "check": "cgroup-version"
       },
       {
         "text": "Fedora / RHEL: switch to v2 and reboot",
-        "command": "sudo grubby --update-kernel=ALL --args=systemd.unified_cgroup_hierarchy=1 \u0026\u0026 sudo reboot"
+        "command": "sudo grubby --update-kernel=ALL --args=systemd.unified_cgroup_hierarchy=1 \u0026\u0026 sudo reboot",
+        "manual": "it changes how the machine starts, and restarts it"
       },
       {
         "text": "Debian / Ubuntu: add systemd.unified_cgroup_hierarchy=1 to GRUB_CMDLINE_LINUX in /etc/default/grub, then",
-        "command": "sudo update-grub \u0026\u0026 sudo reboot"
+        "command": "sudo update-grub \u0026\u0026 sudo reboot",
+        "manual": "it changes how the machine starts, and restarts it"
       }
     ],
     "docs": "https://docs.kernel.org/admin-guide/cgroup-v2.html",
@@ -401,11 +451,13 @@
     "steps": [
       {
         "text": "See which controllers are on (memory, cpu and pids are needed)",
-        "command": "cat /sys/fs/cgroup/cgroup.controllers"
+        "command": "cat /sys/fs/cgroup/cgroup.controllers",
+        "check": "cgroup-controllers"
       },
       {
         "text": "Raspberry Pi: turn the memory controller on and reboot",
-        "command": "sudo sed -i '1 s/$/ cgroup_enable=memory cgroup_memory=1/' /boot/firmware/cmdline.txt \u0026\u0026 sudo reboot"
+        "command": "sudo sed -i '1 s/$/ cgroup_enable=memory cgroup_memory=1/' /boot/firmware/cmdline.txt \u0026\u0026 sudo reboot",
+        "manual": "it changes how the machine starts, and restarts it"
       },
       {
         "text": "Inside a container or a systemd slice: delegate the controllers to it (Delegate=yes), or run the agent on the host."
@@ -421,18 +473,21 @@
     "steps": [
       {
         "text": "Compare the server's CPU with the image's",
-        "command": "uname -m"
+        "command": "uname -m",
+        "check": "cpu-arch"
       },
       {
         "text": "Pick an image (or tag) built for this CPU, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings and install QEMU"
       },
       {
         "text": "Debian / Ubuntu",
-        "command": "sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt"
+        "command": "sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt",
+        "manual": "it installs packages"
       },
       {
         "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y qemu-user-static \u0026\u0026 sudo systemctl restart systemd-binfmt"
+        "command": "sudo dnf install -y qemu-user-static \u0026\u0026 sudo systemctl restart systemd-binfmt",
+        "manual": "it installs packages"
       },
       {
         "text": "A script? Its first line must be an interpreter, such as #!/bin/sh"
@@ -448,7 +503,8 @@
     "steps": [
       {
         "text": "See what this machine's CPU can do",
-        "command": "lscpu"
+        "command": "lscpu",
+        "check": "cpu"
       },
       {
         "text": "Use an image or a tag built for older CPUs of the same kind (x86-64-v2, RVA20 or rv64gc)"
@@ -480,11 +536,13 @@
     "steps": [
       {
         "text": "Windows line endings: convert the script (or add a .gitattributes with *.sh text eol=lf)",
-        "command": "sed -i 's/\\r$//' path/to/script.sh"
+        "command": "sed -i 's/\\r$//' path/to/script.sh",
+        "manual": "it is for your own computer or your image, not for this machine"
       },
       {
         "text": "Check what the binary needs",
-        "command": "file path/to/binary"
+        "command": "file path/to/binary",
+        "manual": "it is for your own computer or your image, not for this machine"
       },
       {
         "text": "Build Go binaries static (CGO_ENABLED=0), or use a glibc base image such as debian:stable-slim"
@@ -499,7 +557,8 @@
     "steps": [
       {
         "text": "Make it executable in the Dockerfile",
-        "command": "RUN chmod +x /path/to/entrypoint.sh"
+        "command": "RUN chmod +x /path/to/entrypoint.sh",
+        "manual": "it is for your own computer or your image, not for this machine"
       },
       {
         "text": "Or start it through its interpreter in the start command, e.g. sh /path/to/entrypoint.sh"
@@ -543,7 +602,8 @@
     "steps": [
       {
         "text": "See what uses the memory",
-        "command": "free -h \u0026\u0026 ps -eo pid,comm,rss --sort=-rss | head -n 15"
+        "command": "free -h \u0026\u0026 ps -eo pid,comm,rss --sort=-rss | head -n 15",
+        "check": "memory-top"
       },
       {
         "text": "Let fewer builds run at the same time: Parallel builds of the builder in Settings › Components"
@@ -562,7 +622,8 @@
     "steps": [
       {
         "text": "Fix what the message names. Is the agent running and as new as the server?",
-        "command": "kild doctor"
+        "command": "kild doctor",
+        "manual": "it is a command of the kild program, which needs your own sign-in"
       },
       {
         "text": "Or build without a limit: the message ends with the command"
@@ -595,7 +656,8 @@
       },
       {
         "text": "Check the host's limits",
-        "command": "sysctl kernel.pid_max kernel.threads-max"
+        "command": "sysctl kernel.pid_max kernel.threads-max",
+        "check": "process-limits"
       }
     ],
     "match": "fork[^\\n]*resource temporarily unavailable|cannot fork|pthread_create[^\\n]*(resource temporarily unavailable|EAGAIN)|can't start new thread"
@@ -607,7 +669,8 @@
     "steps": [
       {
         "text": "Raise the limits now and at every boot",
-        "command": "printf 'fs.inotify.max_user_watches=524288\\nfs.inotify.max_user_instances=1024\\n' | sudo tee /etc/sysctl.d/60-kild-inotify.conf \u0026\u0026 sudo sysctl --system"
+        "command": "printf 'fs.inotify.max_user_watches=524288\\nfs.inotify.max_user_instances=1024\\n' | sudo tee /etc/sysctl.d/60-kild-inotify.conf \u0026\u0026 sudo sysctl --system",
+        "manual": "it changes how the machine is set up"
       }
     ],
     "docs": "https://man7.org/linux/man-pages/man7/inotify.7.html",
@@ -620,11 +683,13 @@
     "steps": [
       {
         "text": "See what is full (space and inodes)",
-        "command": "df -h / /var/lib \u0026\u0026 df -i / /var/lib"
+        "command": "df -h / /var/lib \u0026\u0026 df -i / /var/lib",
+        "check": "disk-space"
       },
       {
         "text": "Remove every image no workload uses, those of today included",
-        "command": "sudo kild agent images prune --min-age 1s"
+        "command": "sudo kild agent images prune --min-age 1s",
+        "manual": "it deletes data (images no service uses)"
       },
       {
         "text": "Then deploy again"
@@ -640,19 +705,23 @@
     "steps": [
       {
         "text": "See what is full (space and inodes)",
-        "command": "df -h / /var/lib \u0026\u0026 df -i / /var/lib"
+        "command": "df -h / /var/lib \u0026\u0026 df -i / /var/lib",
+        "check": "disk-space"
       },
       {
         "text": "Remove images no workload uses",
-        "command": "sudo kild agent images prune"
+        "command": "sudo kild agent images prune",
+        "manual": "it deletes data (images no service uses)"
       },
       {
         "text": "Trim the system journal",
-        "command": "sudo journalctl --vacuum-size=200M"
+        "command": "sudo journalctl --vacuum-size=200M",
+        "manual": "it deletes data (old log lines)"
       },
       {
         "text": "Docker backend: remove unused data",
-        "command": "docker system prune"
+        "command": "docker system prune",
+        "manual": "it deletes data"
       }
     ],
     "match": "no space left on device|\\bENOSPC\\b|disk quota exceeded|not enough (free )?disk space"
@@ -664,7 +733,8 @@
     "steps": [
       {
         "text": "Raise it for Kild's agent and server",
-        "command": "sudo mkdir -p /etc/systemd/system/kild-agent.service.d \u0026\u0026 printf '[Service]\\nLimitNOFILE=1048576\\n' | sudo tee /etc/systemd/system/kild-agent.service.d/nofile.conf \u0026\u0026 sudo systemctl daemon-reload \u0026\u0026 sudo systemctl restart kild-agent"
+        "command": "sudo mkdir -p /etc/systemd/system/kild-agent.service.d \u0026\u0026 printf '[Service]\\nLimitNOFILE=1048576\\n' | sudo tee /etc/systemd/system/kild-agent.service.d/nofile.conf \u0026\u0026 sudo systemctl daemon-reload \u0026\u0026 sudo systemctl restart kild-agent",
+        "manual": "it changes how the machine is set up"
       },
       {
         "text": "A workload: look for a leak of connections or files in it"
@@ -682,7 +752,9 @@
       },
       {
         "text": "On the host: check whether a disk was remounted read-only",
-        "command": "sudo dmesg | grep -iE 'remount|EXT4-fs error|I/O error' | tail -n 20"
+        "command": "sudo dmesg | grep -iE 'remount|EXT4-fs error|I/O error' | tail -n 20",
+        "check": "kernel-remount",
+        "root": true
       }
     ],
     "match": "read-only file system|\\bEROFS\\b"
@@ -694,7 +766,8 @@
     "steps": [
       {
         "text": "Check that network shares and disks are mounted",
-        "command": "findmnt -t nfs,nfs4,ext4,xfs"
+        "command": "findmnt -t nfs,nfs4,ext4,xfs",
+        "check": "mounts"
       },
       {
         "text": "Deploy again: Kild recreates missing local volume folders (empty)"
@@ -709,7 +782,8 @@
     "steps": [
       {
         "text": "Load the module now and at boot",
-        "command": "sudo modprobe overlay \u0026\u0026 echo overlay | sudo tee /etc/modules-load.d/kild-overlay.conf"
+        "command": "sudo modprobe overlay \u0026\u0026 echo overlay | sudo tee /etc/modules-load.d/kild-overlay.conf",
+        "manual": "it loads kernel modules"
       },
       {
         "text": "Nested container or unusual file system: set Snapshotter to native in the container backend's settings (slower, uses more disk), then restart the agent"
@@ -736,7 +810,8 @@
     "steps": [
       {
         "text": "Add a login for the registry in Settings › Registries (a free Docker Hub account raises the limit)",
-        "command": "kild registry add docker.io"
+        "command": "kild registry add docker.io",
+        "manual": "it is a command of the kild program, which needs your own sign-in"
       },
       {
         "text": "Or pull through Kild's pull-through cache (Settings › Cache), or wait and deploy again"
@@ -752,11 +827,13 @@
     "steps": [
       {
         "text": "See this server's CPU",
-        "command": "uname -m"
+        "command": "uname -m",
+        "check": "cpu-arch"
       },
       {
         "text": "See which CPUs the image has builds for",
-        "command": "kild platforms \u003cimage\u003e"
+        "command": "kild platforms \u003cimage\u003e",
+        "manual": "it has a part you have to fill in"
       },
       {
         "text": "Pick a tag built for it, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings"
@@ -778,11 +855,13 @@
       },
       {
         "text": "Add a login in Settings › Registries (a read-only token is enough), then deploy again",
-        "command": "kild registry add \u003chost\u003e"
+        "command": "kild registry add \u003chost\u003e",
+        "manual": "it has a part you have to fill in"
       },
       {
         "text": "There is a login already? See what the registry says about it",
-        "command": "kild registry check \u003chost\u003e"
+        "command": "kild registry check \u003chost\u003e",
+        "manual": "it has a part you have to fill in"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/private-registries.mdx",
@@ -817,11 +896,13 @@
     "steps": [
       {
         "text": "Check the clock and whether it syncs",
-        "command": "timedatectl status"
+        "command": "timedatectl status",
+        "check": "clock"
       },
       {
         "text": "Turn time sync on",
-        "command": "sudo timedatectl set-ntp true"
+        "command": "sudo timedatectl set-ntp true",
+        "manual": "it changes how the machine is set up"
       }
     ],
     "match": "certificate has expired or is not yet valid|not yet valid|clock skew|issued in the future|token used before issued"
@@ -833,15 +914,18 @@
     "steps": [
       {
         "text": "Debian / Ubuntu",
-        "command": "sudo apt-get install -y ca-certificates \u0026\u0026 sudo update-ca-certificates"
+        "command": "sudo apt-get install -y ca-certificates \u0026\u0026 sudo update-ca-certificates",
+        "manual": "it installs packages"
       },
       {
         "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y ca-certificates \u0026\u0026 sudo update-ca-trust"
+        "command": "sudo dnf install -y ca-certificates \u0026\u0026 sudo update-ca-trust",
+        "manual": "it installs packages"
       },
       {
         "text": "A private CA: copy it to /usr/local/share/ca-certificates/ (Debian / Ubuntu) or /etc/pki/ca-trust/source/anchors/ (Fedora / RHEL), run the command above again, and restart the agent",
-        "command": "sudo systemctl restart kild-agent"
+        "command": "sudo systemctl restart kild-agent",
+        "manual": "it starts, stops or restarts a service"
       }
     ],
     "match": "x509: |tls: failed to verify certificate|certificate verify failed|certificate signed by unknown authority"
@@ -853,11 +937,13 @@
     "steps": [
       {
         "text": "See which DNS servers are used and try a lookup",
-        "command": "resolvectl status; getent hosts registry-1.docker.io"
+        "command": "resolvectl status; getent hosts registry-1.docker.io",
+        "check": "dns"
       },
       {
         "text": "Check that the server reaches the internet",
-        "command": "ping -c 3 1.1.1.1"
+        "command": "ping -c 3 1.1.1.1",
+        "check": "internet"
       }
     ],
     "match": "no such host|temporary failure in name resolution|server misbehaving|could not resolve host|\\bEAI_AGAIN\\b|getaddrinfo ENOTFOUND"
@@ -869,14 +955,16 @@
     "steps": [
       {
         "text": "Test the connection from this server",
-        "command": "curl -v --max-time 5 telnet://{1}:{2}"
+        "command": "curl -v --max-time 5 telnet://{1}:{2}",
+        "manual": "it connects to an address taken from the error's text, which anybody can write"
       },
       {
         "text": "Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it",
-        "command": "sudo systemctl edit kild-agent"
+        "command": "sudo systemctl edit kild-agent",
+        "manual": "it opens an editor"
       }
     ],
-    "match": "dial tcp (\\S+):(\\d+): [^\\n]*(i/o timeout|connection refused|no route to host|network is unreachable)"
+    "match": "dial tcp ([\\w.:%\\[\\]-]+):(\\d+): [^\\n]*(i/o timeout|connection refused|no route to host|network is unreachable)"
   },
   {
     "code": "network_unreachable",
@@ -885,11 +973,13 @@
     "steps": [
       {
         "text": "Test the connection",
-        "command": "curl -sSI https://registry-1.docker.io/v2/"
+        "command": "curl -sSI https://registry-1.docker.io/v2/",
+        "check": "registry-reachable"
       },
       {
         "text": "Behind a proxy: give it to the agent (HTTPS_PROXY), then restart it",
-        "command": "sudo systemctl edit kild-agent"
+        "command": "sudo systemctl edit kild-agent",
+        "manual": "it opens an editor"
       }
     ],
     "match": "TLS handshake timeout|network is unreachable|no route to host"
@@ -901,7 +991,8 @@
     "steps": [
       {
         "text": "Remove the partial images and deploy again",
-        "command": "sudo kild agent images prune"
+        "command": "sudo kild agent images prune",
+        "manual": "it deletes data (images no service uses)"
       }
     ],
     "match": "(layer|blob|pull|fetch|copy|extract)[^\\n]*unexpected EOF|failed to (extract|register) layer|archive/tar: invalid tar header|digest mismatch|failed size validation|unexpected commit digest"
@@ -913,7 +1004,10 @@
     "steps": [
       {
         "text": "See what listens on it",
-        "command": "sudo ss -ltnup 'sport = :{1}'"
+        "command": "sudo ss -ltnup 'sport = :{1}'",
+        "check": "listeners-port",
+        "root": true,
+        "port": "{1}"
       },
       {
         "text": "Stop that program, or pick another port (for Kild's own address: server.http.listen)"
@@ -928,7 +1022,9 @@
     "steps": [
       {
         "text": "See what listens on which port",
-        "command": "sudo ss -ltnup"
+        "command": "sudo ss -ltnup",
+        "check": "listeners",
+        "root": true
       },
       {
         "text": "Stop that program, or pick another port (for Kild's own address: server.http.listen)"
@@ -943,11 +1039,13 @@
     "steps": [
       {
         "text": "Load them now and at every start",
-        "command": "sudo modprobe -a tun nft_fwd_netdev \u0026\u0026 printf 'tun\\nnft_fwd_netdev\\n' | sudo tee /etc/modules-load.d/kild-vm.conf"
+        "command": "sudo modprobe -a tun nft_fwd_netdev \u0026\u0026 printf 'tun\\nnft_fwd_netdev\\n' | sudo tee /etc/modules-load.d/kild-vm.conf",
+        "manual": "it loads kernel modules"
       },
       {
         "text": "If a module does not exist, install your system's full kernel package and restart the machine. On Ubuntu:",
-        "command": "sudo apt-get install -y linux-generic"
+        "command": "sudo apt-get install -y linux-generic",
+        "manual": "it installs packages"
       },
       {
         "text": "Then deploy again"
@@ -963,19 +1061,23 @@
     "steps": [
       {
         "text": "Debian / Ubuntu",
-        "command": "sudo apt-get install -y iptables nftables"
+        "command": "sudo apt-get install -y iptables nftables",
+        "manual": "it installs packages"
       },
       {
         "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y iptables-nft nftables"
+        "command": "sudo dnf install -y iptables-nft nftables",
+        "manual": "it installs packages"
       },
       {
         "text": "Load the modules now and at boot",
-        "command": "sudo modprobe -a nf_tables br_netfilter \u0026\u0026 printf 'nf_tables\\nbr_netfilter\\n' | sudo tee /etc/modules-load.d/kild-net.conf"
+        "command": "sudo modprobe -a nf_tables br_netfilter \u0026\u0026 printf 'nf_tables\\nbr_netfilter\\n' | sudo tee /etc/modules-load.d/kild-net.conf",
+        "manual": "it loads kernel modules"
       },
       {
         "text": "Then restart the agent",
-        "command": "sudo systemctl restart kild-agent"
+        "command": "sudo systemctl restart kild-agent",
+        "manual": "it starts, stops or restarts a service"
       }
     ],
     "match": "(iptables|ip6tables|nftables|\\bnft\\b)[^\\n]*(not found|No chain/target/match|can't initialize|Protocol not supported|Table does not exist|Could not fetch rule set|failed)"
@@ -987,11 +1089,13 @@
     "steps": [
       {
         "text": "Load the modules",
-        "command": "sudo modprobe -a veth bridge br_netfilter"
+        "command": "sudo modprobe -a veth bridge br_netfilter",
+        "manual": "it loads kernel modules"
       },
       {
         "text": "Restart the agent: it removes interfaces left from a crash",
-        "command": "sudo systemctl restart kild-agent"
+        "command": "sudo systemctl restart kild-agent",
+        "manual": "it starts, stops or restarts a service"
       }
     ],
     "match": "failed to (create|set up|add) (bridge|veth)|veth[^\\n]*(operation not supported|file exists)|bridge[^\\n]*(operation not supported|no such device)|RTNETLINK answers: (operation not supported|file exists)"
@@ -1003,11 +1107,13 @@
     "steps": [
       {
         "text": "Check that the CPU offers it (more than 0)",
-        "command": "grep -cE 'vmx|svm' /proc/cpuinfo"
+        "command": "grep -cE '^flags.*(vmx|svm)' /proc/cpuinfo",
+        "check": "cpu-virtualization"
       },
       {
         "text": "Load the module",
-        "command": "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm"
+        "command": "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm",
+        "manual": "it loads kernel modules"
       },
       {
         "text": "A VM: turn on nested virtualisation for it. gVisor works without KVM on its default systrap platform."
@@ -1026,11 +1132,13 @@
       },
       {
         "text": "VirtualBox: unload its modules",
-        "command": "sudo modprobe -r vboxnetadp vboxnetflt vboxdrv"
+        "command": "sudo modprobe -r vboxnetadp vboxnetflt vboxdrv",
+        "manual": "it removes kernel modules, which stops VirtualBox"
       },
       {
         "text": "Restart the agent. Running services go on",
-        "command": "sudo systemctl restart kild-agent"
+        "command": "sudo systemctl restart kild-agent",
+        "manual": "it starts, stops or restarts a service"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#the-component-does-not-start",
@@ -1049,7 +1157,8 @@
       },
       {
         "text": "Restart the agent. Running services go on",
-        "command": "sudo systemctl restart kild-agent"
+        "command": "sudo systemctl restart kild-agent",
+        "manual": "it starts, stops or restarts a service"
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#the-kernel-and-kild-init",
@@ -1104,7 +1213,9 @@
       },
       {
         "text": "Look for disk errors",
-        "command": "sudo dmesg | grep -iE 'i/o error|ext4|nvme|ata' | tail -20"
+        "command": "sudo dmesg | grep -iE 'i/o error|ext4|nvme|ata' | tail -20",
+        "check": "kernel-disks",
+        "root": true
       }
     ],
     "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx#repair-a-damaged-volume",
@@ -1117,7 +1228,9 @@
     "steps": [
       {
         "text": "See whether the machine is out of memory or the kernel complains",
-        "command": "free -h; sudo dmesg | tail -30"
+        "command": "free -h; sudo dmesg | tail -30",
+        "check": "memory-kernel",
+        "root": true
       },
       {
         "text": "Raise the setting the message names (Settings › Components › microvm, Configure…), then deploy again"
@@ -1136,7 +1249,8 @@
     "steps": [
       {
         "text": "Fix what the message names. Can this machine run VMs, and is c/microvm well?",
-        "command": "kild doctor --remote"
+        "command": "kild doctor --remote",
+        "manual": "it is a command of the kild program, which needs your own sign-in"
       },
       {
         "text": "Or build it like other builds, on this machine's kernel: the message ends with the command"
@@ -1177,7 +1291,8 @@
       },
       {
         "text": "Try the build on your machine to fix it faster",
-        "command": "docker build ."
+        "command": "docker build .",
+        "manual": "it is for your own computer or your image, not for this machine"
       }
     ],
     "match": "did not complete successfully: exit code: (\\d+)"
@@ -1200,11 +1315,14 @@
     "steps": [
       {
         "text": "See who has it open",
-        "command": "sudo lsof /var/lib/kild/kild.db*"
+        "command": "sudo lsof /var/lib/kild/kild.db*",
+        "check": "kild-db-users",
+        "root": true
       },
       {
         "text": "Stop the other process (only one Kild server may use a data directory), then restart Kild",
-        "command": "sudo systemctl restart kild"
+        "command": "sudo systemctl restart kild",
+        "manual": "it starts, stops or restarts a service"
       }
     ],
     "match": "database is locked|SQLITE_BUSY|database table is locked"
@@ -1216,7 +1334,8 @@
     "steps": [
       {
         "text": "Give the data directory back to Kild's user",
-        "command": "sudo chown -R kild:kild /var/lib/kild \u0026\u0026 sudo systemctl restart kild"
+        "command": "sudo chown -R kild:kild /var/lib/kild \u0026\u0026 sudo systemctl restart kild",
+        "manual": "it changes how the machine is set up"
       }
     ],
     "match": "attempt to write a readonly database|SQLITE_READONLY|readonly database"
@@ -1228,7 +1347,8 @@
     "steps": [
       {
         "text": "Check it (with Kild stopped)",
-        "command": "sudo systemctl stop kild \u0026\u0026 sudo sqlite3 /var/lib/kild/kild.db 'PRAGMA integrity_check'"
+        "command": "sudo systemctl stop kild \u0026\u0026 sudo sqlite3 /var/lib/kild/kild.db 'PRAGMA integrity_check'",
+        "manual": "it stops Kild"
       },
       {
         "text": "Restore the latest instance backup (Settings › Backups), or ask for help with the output above"
@@ -1279,11 +1399,13 @@
     "steps": [
       {
         "text": "See what uses it",
-        "command": "free -h \u0026\u0026 ps -eo pid,comm,rss --sort=-rss | head -n 15"
+        "command": "free -h \u0026\u0026 ps -eo pid,comm,rss --sort=-rss | head -n 15",
+        "check": "memory-top"
       },
       {
         "text": "Stop or put to sleep services you don't need, lower their memory limits, or add swap",
-        "command": "sudo fallocate -l 2G /swapfile \u0026\u0026 sudo chmod 600 /swapfile \u0026\u0026 sudo mkswap /swapfile \u0026\u0026 sudo swapon /swapfile"
+        "command": "sudo fallocate -l 2G /swapfile \u0026\u0026 sudo chmod 600 /swapfile \u0026\u0026 sudo mkswap /swapfile \u0026\u0026 sudo swapon /swapfile",
+        "manual": "it changes how the machine is set up"
       }
     ],
     "match": "cannot allocate memory|\\bENOMEM\\b|runtime: out of memory|fatal error: out of memory"
@@ -1295,7 +1417,8 @@
     "steps": [
       {
         "text": "Give them back to Kild's user",
-        "command": "sudo chown -R kild:kild /var/lib/kild \u0026\u0026 sudo systemctl restart kild"
+        "command": "sudo chown -R kild:kild /var/lib/kild \u0026\u0026 sudo systemctl restart kild",
+        "manual": "it changes how the machine is set up"
       }
     ],
     "match": "(open|mkdir|create|write|remove|rename)[^\\n]*(/var/lib/kild|/etc/kild|/run/kild)[^\\n]*permission denied"

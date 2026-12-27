@@ -74,7 +74,8 @@ Operation id `abort-deployment` · token or session
 | `leaseOwner` | `string` |  |  |
 | `leaseUntil` | `string (date-time)` |  |  |
 | `message` | `string` |  |  |
-| `node` | `string` |  | The server it runs on. |
+| `node` | `string` |  | The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is. |
+| `nodeId` | `string` |  | The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down. |
 | `repoUrl` | `string` |  |  |
 | `resourceId` | `string` | yes |  |
 | `revision` | `integer (int64)` | yes |  |
@@ -126,7 +127,8 @@ Reuses its frozen spec and image: no rebuild.
 | `leaseOwner` | `string` |  |  |
 | `leaseUntil` | `string (date-time)` |  |  |
 | `message` | `string` |  |  |
-| `node` | `string` |  | The server it runs on. |
+| `node` | `string` |  | The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is. |
+| `nodeId` | `string` |  | The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down. |
 | `repoUrl` | `string` |  |  |
 | `resourceId` | `string` | yes |  |
 | `revision` | `integer (int64)` | yes |  |
@@ -270,7 +272,8 @@ Its routes keep their domains and answer the Paused page (503), then its replica
 | `leaseOwner` | `string` |  |  |
 | `leaseUntil` | `string (date-time)` |  |  |
 | `message` | `string` |  |  |
-| `node` | `string` |  | The server it runs on. |
+| `node` | `string` |  | The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is. |
+| `nodeId` | `string` |  | The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down. |
 | `repoUrl` | `string` |  |  |
 | `resourceId` | `string` | yes |  |
 | `revision` | `integer (int64)` | yes |  |
@@ -320,7 +323,8 @@ Operation id `redeploy-resource` · token or session
 | `leaseOwner` | `string` |  |  |
 | `leaseUntil` | `string (date-time)` |  |  |
 | `message` | `string` |  |  |
-| `node` | `string` |  | The server it runs on. |
+| `node` | `string` |  | The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is. |
+| `nodeId` | `string` |  | The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down. |
 | `repoUrl` | `string` |  |  |
 | `resourceId` | `string` | yes |  |
 | `revision` | `integer (int64)` | yes |  |
@@ -392,7 +396,8 @@ Starts its paused deployment again as a deploy does (a deployment that never ran
 | `leaseOwner` | `string` |  |  |
 | `leaseUntil` | `string (date-time)` |  |  |
 | `message` | `string` |  |  |
-| `node` | `string` |  | The server it runs on. |
+| `node` | `string` |  | The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is. |
+| `nodeId` | `string` |  | The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down. |
 | `repoUrl` | `string` |  |  |
 | `resourceId` | `string` | yes |  |
 | `revision` | `integer (int64)` | yes |  |
@@ -444,7 +449,8 @@ Its routes move to the activator, then its replicas stop; the next request or TC
 | `leaseOwner` | `string` |  |  |
 | `leaseUntil` | `string (date-time)` |  |  |
 | `message` | `string` |  |  |
-| `node` | `string` |  | The server it runs on. |
+| `node` | `string` |  | The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is. |
+| `nodeId` | `string` |  | The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down. |
 | `repoUrl` | `string` |  |  |
 | `resourceId` | `string` | yes |  |
 | `revision` | `integer (int64)` | yes |  |
@@ -496,7 +502,8 @@ Starts its replicas from the same deployment and answers once it serves. After d
 | `leaseOwner` | `string` |  |  |
 | `leaseUntil` | `string (date-time)` |  |  |
 | `message` | `string` |  |  |
-| `node` | `string` |  | The server it runs on. |
+| `node` | `string` |  | The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is. |
+| `nodeId` | `string` |  | The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down. |
 | `repoUrl` | `string` |  |  |
 | `resourceId` | `string` | yes |  |
 | `revision` | `integer (int64)` | yes |  |

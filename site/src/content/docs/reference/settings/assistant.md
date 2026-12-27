@@ -294,6 +294,107 @@ A command the assistant runs (in a sandbox or a service's replica) is stopped af
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_ASSISTANT_EXEC_TIMEOUT` |
 
+### `assistant.fixes.keep`
+
+**Fix suggestions kept** · _advanced_
+
+For how many deployments each person's suggested fixes are remembered, so that opening one again asks and costs nothing. The oldest go first.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_FIXES_KEEP` |
+
+### `assistant.fixes.log_bytes`
+
+**Log sent for fixes** · _advanced_
+
+How much of the failed deployment's log "Suggest fixes" sends to the model: its end, and errors from before. Secrets that Kild recognises are masked.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `16384` |
+| Unit | bytes |
+| Range | 0 – 262144 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_FIXES_LOG_BYTES` |
+
+### `assistant.fixes.max_tokens`
+
+**Fix suggestions length** · _advanced_
+
+Most tokens the model may write in one turn of "Suggest fixes", its thinking included.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `8000` |
+| Unit | tokens |
+| Range | 1000 – 200000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_FIXES_MAX_TOKENS` |
+
+### `assistant.fixes.max_turns`
+
+**Fix suggestions turns** · _advanced_
+
+Most model turns one "Suggest fixes" may take. A suggestion that does not fit the service goes back to the model once per turn; after the last one it is left out.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `3` |
+| Range | 1 – 10 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_FIXES_MAX_TURNS` |
+
+### `assistant.fixes.model`
+
+**Fix suggestions model**
+
+The model "Suggest fixes" on a failed deployment asks, by its id at the provider. A small, fast model costs less. Empty: the assistant's model (ai.model).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_FIXES_MODEL` |
+
+### `assistant.fixes.output_bytes`
+
+**Outputs sent for fixes** · _advanced_
+
+How much of what commands printed "Suggest fixes" sends to the model, shared by all of them. Secrets that Kild recognises are masked.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `16384` |
+| Unit | bytes |
+| Range | 1024 – 262144 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_FIXES_OUTPUT_BYTES` |
+
+### `assistant.fixes.timeout`
+
+**Fix suggestions timeout** · _advanced_
+
+How long "Suggest fixes" waits for the model before it gives up.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `90000` |
+| Unit | ms |
+| Range | 10000 – 600000 |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_FIXES_TIMEOUT` |
+
 ### `assistant.history.max`
 
 **Conversations kept**

@@ -39,6 +39,21 @@ cgroup v2 parent for workloads; passed to c/container. Change it only to run two
 | Scopes | instance |
 | Environment | `KILD_AGENT_CGROUP_PARENT` |
 
+## agent.checks
+
+### `agent.checks.enabled`
+
+**Let admins run checks here**
+
+Admins of this Kild can look at this machine from a "How to fix" card: its processor, free disk space, open ports, the kernel's log. Only commands of Kild's own list that read and change nothing. Off: they run them by hand and paste what they print.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_AGENT_CHECKS_ENABLED` |
+
 ## agent.component
 
 ### `agent.component.delete_wait`

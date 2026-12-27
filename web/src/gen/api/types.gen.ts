@@ -3408,6 +3408,21 @@ export type CheckResult = {
     value: number;
 };
 
+export type CheckRun = {
+    /**
+     * Run it on the machine this deployment failed on.
+     */
+    deployment?: string;
+    /**
+     * Or on this machine: a node's id or name, or server (the default) for this server's own.
+     */
+    node?: string;
+    /**
+     * The port, for a check that needs one.
+     */
+    port?: number;
+};
+
 export type CheckSpec = {
     /**
      * tcp: text the reply must contain. dns: a value the answer must hold (TXT: contain).
@@ -5364,9 +5379,13 @@ export type DeploymentView = {
     leaseUntil?: string;
     message?: string;
     /**
-     * The server it runs on.
+     * The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is.
      */
     node?: string;
+    /**
+     * The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down.
+     */
+    nodeId?: string;
     repoUrl?: string;
     resourceId: string;
     revision: number;
@@ -7078,11 +7097,79 @@ export type Fix = {
     query: string;
 };
 
+export type FixAskOutput = {
+    /**
+     * The check it is from.
+     */
+    check?: string;
+    /**
+     * The command.
+     */
+    command?: string;
+    exitCode?: number;
+    /**
+     * A person pasted it.
+     */
+    pasted?: boolean;
+    /**
+     * What it printed. All outputs share assistant.fixes.output_bytes.
+     */
+    text: string;
+};
+
 export type FixCatalog = {
     /**
      * Tried in order; the first whose match fits the raw error text wins. Replace {1}…{9} in a hint with the match's groups.
      */
     patterns: Array<Pattern> | null;
+};
+
+export type FixChange = {
+    /**
+     * Settings to set; null returns one to its default.
+     */
+    config?: {
+        [key: string]: unknown;
+    };
+    source?: FixSource;
+    /**
+     * Variables to set; null removes one.
+     */
+    variables?: {
+        [key: string]: string | null;
+    };
+};
+
+export type FixCheck = {
+    /**
+     * What it starts, as a person would type it; {1} is the port.
+     */
+    commands: Array<string>;
+    /**
+     * What a step of a hint names in check.
+     */
+    id: string;
+    /**
+     * It starts one of the commands: which one depends on what runs that machine's services (systemd or something else), and only its agent knows that.
+     */
+    oneOf?: boolean;
+    /**
+     * A run needs a port.
+     */
+    port?: boolean;
+    /**
+     * It runs as root. The others run as nobody.
+     */
+    root?: boolean;
+    /**
+     * What it looks at.
+     */
+    title: string;
+};
+
+export type FixChecks = {
+    checks: Array<FixCheck>;
+    machine: FixMachine;
 };
 
 export type FixInBody = {
@@ -7094,6 +7181,78 @@ export type FixInBody = {
      * uid or uid:gid as the service sees them. Empty: the suggestion (GET …/permissions).
      */
     owner?: string;
+};
+
+export type FixMachine = {
+    /**
+     * You can run checks there now.
+     */
+    canRun: boolean;
+    /**
+     * Why not: checks_off, admin_only, token_limited, unknown_machine, node_not_found, node_unreachable or no_agent.
+     */
+    code?: string;
+    /**
+     * The machine's name.
+     */
+    name?: string;
+    /**
+     * server for this server's own machine, else a node's id. Empty: it is not known which one, or it is none of Kild's.
+     */
+    node?: string;
+    /**
+     * The same in words, with what to do instead.
+     */
+    why?: string;
+};
+
+export type FixOutput = {
+    at: string;
+    /**
+     * The check, when it is one.
+     */
+    check?: string;
+    /**
+     * What ran.
+     */
+    commands?: Array<string>;
+    /**
+     * Of the first program that failed; -1 when it was ended.
+     */
+    exitCode?: number;
+    /**
+     * The line that matters: for lscpu "x86-64-v2, no AVX2", else the first one. Empty when nothing was printed.
+     */
+    line: string;
+    /**
+     * How many secrets were masked in it.
+     */
+    masked?: number;
+    /**
+     * A program is not installed on the machine: which, and the command that installs it.
+     */
+    missing?: string;
+    /**
+     * The machine it ran on.
+     */
+    node?: string;
+    nodeName?: string;
+    /**
+     * All of it, as plain text: without a terminal's colours and control characters, and with secrets masked.
+     */
+    output: string;
+    /**
+     * A person pasted it.
+     */
+    pasted?: boolean;
+    /**
+     * It took longer than fixes.checks.timeout and was ended.
+     */
+    timedOut?: boolean;
+    /**
+     * There was more than the limit (fixes.checks.max_output_bytes, fixes.paste.max_bytes).
+     */
+    truncated?: boolean;
 };
 
 export type FixPermissionsResult = {
@@ -7115,6 +7274,60 @@ export type FixPermissionsResult = {
      * Entries that vanished or couldn't be read mid-walk.
      */
     skipped: number;
+};
+
+export type FixSource = {
+    image: string;
+};
+
+export type FixSuggestionView = {
+    /**
+     * The change. Stage it with POST /v1/environments/{id}/changeset/changes: op update, this deployment's resourceId, and this as patch.
+     */
+    change?: FixChange;
+    /**
+     * The change as the review of staged changes shows it: each setting before and after, on top of what you have staged now.
+     */
+    changes?: Array<StagedChange>;
+    problem?: string;
+    /**
+     * Of a change: ready to stage, staged in your draft, applied already, or outdated: problem says why it no longer fits.
+     */
+    state?: 'ready' | 'staged' | 'applied' | 'outdated';
+    /**
+     * Instead of a change: what to do by hand. Only a step that names a check can be run by Kild; the model wrote the other commands.
+     */
+    steps?: Array<Step>;
+    title: string;
+    why: string;
+};
+
+export type FixSuggestions = {
+    /**
+     * When you asked last.
+     */
+    askedAt?: string;
+    /**
+     * You asked, and the model is still answering.
+     */
+    asking?: boolean;
+    /**
+     * You may ask: it needs the right to stage changes here.
+     */
+    canAsk: boolean;
+    model?: string;
+    /**
+     * Asked, and nothing was found: why, and where to look next.
+     */
+    none?: string;
+    /**
+     * The most likely fix first; at most three. Empty before anybody asked, and when none was found.
+     */
+    suggestions: Array<FixSuggestionView>;
+    /**
+     * Tokens it took.
+     */
+    usage?: TokenUsage;
 };
 
 export type FlagView = {
@@ -16217,6 +16430,21 @@ export type RailwayImportInput = {
     repository?: string;
 };
 
+export type ReadFixOutputInBody = {
+    /**
+     * The step's check, when it has one: then the line that matters is found the same way as for a run.
+     */
+    check?: string;
+    /**
+     * The deployment it is about: for people who can change it, the secrets of its environment are masked in the text. What looks like a password or a token always is.
+     */
+    deployment?: string;
+    /**
+     * What the command printed. Longest: fixes.paste.max_bytes.
+     */
+    text: string;
+};
+
 export type ReadInBody = {
     ids: Array<string> | null;
     /**
@@ -20313,9 +20541,25 @@ export type StatuspageItem = {
 
 export type Step = {
     /**
+     * The id of the check that does what this command does, when Kild can run it itself (POST /v1/fixes/checks/{id}/run): it only reads, is quick and changes nothing.
+     */
+    check?: string;
+    /**
      * A command to run as is (copy button in the dashboard).
      */
     command?: string;
+    /**
+     * Why Kild does not run this command itself, as the end of a sentence: it installs packages.
+     */
+    manual?: string;
+    /**
+     * The port the check looks at: its run needs it.
+     */
+    port?: string;
+    /**
+     * The check needs root. The kild agent of the machine runs it, without a password.
+     */
+    root?: boolean;
     /**
      * What to do, or for whom the command is ("Debian / Ubuntu").
      */
@@ -20360,6 +20604,13 @@ export type SubscriberView = {
     lastSentAt?: string;
     state: 'unconfirmed' | 'active' | 'disabled';
     url?: string;
+};
+
+export type SuggestFixesInBody = {
+    /**
+     * What commands printed: runs of checks (POST /v1/fixes/checks/{id}/run) and pasted ones.
+     */
+    outputs?: Array<FixAskOutput> | null;
 };
 
 export type SuggestInBody = {
@@ -29926,6 +30177,63 @@ export type BreakGlassResponses = {
 
 export type BreakGlassResponse = BreakGlassResponses[keyof BreakGlassResponses];
 
+export type GetFixSuggestionsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/fix-suggestions';
+};
+
+export type GetFixSuggestionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetFixSuggestionsError = GetFixSuggestionsErrors[keyof GetFixSuggestionsErrors];
+
+export type GetFixSuggestionsResponses = {
+    /**
+     * OK
+     */
+    200: FixSuggestions;
+};
+
+export type GetFixSuggestionsResponse = GetFixSuggestionsResponses[keyof GetFixSuggestionsResponses];
+
+export type SuggestFixesData = {
+    body: SuggestFixesInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/fix-suggestions';
+};
+
+export type SuggestFixesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SuggestFixesError = SuggestFixesErrors[keyof SuggestFixesErrors];
+
+export type SuggestFixesResponses = {
+    /**
+     * OK
+     */
+    200: FixSuggestions;
+};
+
+export type SuggestFixesResponse = SuggestFixesResponses[keyof SuggestFixesResponses];
+
 export type ListDeploymentIssuesData = {
     body?: never;
     path: {
@@ -35327,6 +35635,70 @@ export type ListFixesResponses = {
 
 export type ListFixesResponse = ListFixesResponses[keyof ListFixesResponses];
 
+export type ListFixChecksData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The machine this deployment failed on.
+         */
+        deployment?: string;
+        /**
+         * Or this machine: a node's id or name, or server (the default) for this server's own.
+         */
+        node?: string;
+    };
+    url: '/v1/fixes/checks';
+};
+
+export type ListFixChecksErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListFixChecksError = ListFixChecksErrors[keyof ListFixChecksErrors];
+
+export type ListFixChecksResponses = {
+    /**
+     * OK
+     */
+    200: FixChecks;
+};
+
+export type ListFixChecksResponse = ListFixChecksResponses[keyof ListFixChecksResponses];
+
+export type RunFixCheckData = {
+    body: CheckRun;
+    path: {
+        /**
+         * The check's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/fixes/checks/{id}/run';
+};
+
+export type RunFixCheckErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunFixCheckError = RunFixCheckErrors[keyof RunFixCheckErrors];
+
+export type RunFixCheckResponses = {
+    /**
+     * OK
+     */
+    200: FixOutput;
+};
+
+export type RunFixCheckResponse = RunFixCheckResponses[keyof RunFixCheckResponses];
+
 export type ExplainErrorData = {
     body: ExplainInBody;
     path?: never;
@@ -35351,6 +35723,31 @@ export type ExplainErrorResponses = {
 };
 
 export type ExplainErrorResponse = ExplainErrorResponses[keyof ExplainErrorResponses];
+
+export type ReadFixOutputData = {
+    body: ReadFixOutputInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/fixes/outputs';
+};
+
+export type ReadFixOutputErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ReadFixOutputError = ReadFixOutputErrors[keyof ReadFixOutputErrors];
+
+export type ReadFixOutputResponses = {
+    /**
+     * OK
+     */
+    200: FixOutput;
+};
+
+export type ReadFixOutputResponse = ReadFixOutputResponses[keyof ReadFixOutputResponses];
 
 export type ListFlagsData = {
     body?: never;

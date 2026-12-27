@@ -27,6 +27,96 @@ import type { TestConfigResponse } from "../../component/v1/component_pb.js";
 export declare const file_kild_agent_v1_agent: GenFile;
 
 /**
+ * @generated from message kild.agent.v1.RunCheckRequest
+ */
+export declare type RunCheckRequest = Message<"kild.agent.v1.RunCheckRequest"> & {
+  /**
+   * "cpu", "disk-space"
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * for a check about a port
+   *
+   * @generated from field: uint32 port = 2;
+   */
+  port: number;
+
+  /**
+   * 0, or more than the agent allows: what it allows (a minute)
+   *
+   * @generated from field: int64 timeout_ms = 3;
+   */
+  timeoutMs: bigint;
+
+  /**
+   * the same (1 MiB)
+   *
+   * @generated from field: int64 max_output_bytes = 4;
+   */
+  maxOutputBytes: bigint;
+};
+
+/**
+ * Describes the message kild.agent.v1.RunCheckRequest.
+ * Use `create(RunCheckRequestSchema)` to create a new message.
+ */
+export declare const RunCheckRequestSchema: GenMessage<RunCheckRequest>;
+
+/**
+ * @generated from message kild.agent.v1.RunCheckResponse
+ */
+export declare type RunCheckResponse = Message<"kild.agent.v1.RunCheckResponse"> & {
+  /**
+   * what ran, as a person would type it
+   *
+   * @generated from field: repeated string commands = 1;
+   */
+  commands: string[];
+
+  /**
+   * as the programs wrote it, so not always valid text
+   *
+   * @generated from field: bytes output = 2;
+   */
+  output: Uint8Array;
+
+  /**
+   * of the first program that failed; -1: it was ended
+   *
+   * @generated from field: int32 exit_code = 3;
+   */
+  exitCode: number;
+
+  /**
+   * there was more than max_output_bytes
+   *
+   * @generated from field: bool truncated = 4;
+   */
+  truncated: boolean;
+
+  /**
+   * @generated from field: bool timed_out = 5;
+   */
+  timedOut: boolean;
+
+  /**
+   * a program is not installed: which, and the command that installs it
+   *
+   * @generated from field: string missing = 6;
+   */
+  missing: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.RunCheckResponse.
+ * Use `create(RunCheckResponseSchema)` to create a new message.
+ */
+export declare const RunCheckResponseSchema: GenMessage<RunCheckResponse>;
+
+/**
  * @generated from message kild.agent.v1.LimitBuildRequest
  */
 export declare type LimitBuildRequest = Message<"kild.agent.v1.LimitBuildRequest"> & {
@@ -1173,6 +1263,21 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof EndBuildRequestSchema;
     output: typeof EndBuildResponseSchema;
+  },
+  /**
+   * ---- checks (D399) ----
+   * Runs one check: a look at this machine that only reads, to find out why
+   * something failed. The request names it; which program that starts is in the
+   * agent's own list (core/fixes), so no caller can make it run anything else.
+   * FailedPrecondition: turned off here, or it needs root and the agent is not.
+   * Aborted: this check runs here already. Cancelling the call ends the program.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.RunCheck
+   */
+  runCheck: {
+    methodKind: "unary";
+    input: typeof RunCheckRequestSchema;
+    output: typeof RunCheckResponseSchema;
   },
 }>;
 

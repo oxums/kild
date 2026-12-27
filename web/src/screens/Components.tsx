@@ -155,9 +155,9 @@ function ComponentRow({ c }: { c: ComponentInstance }) {
       onContextMenu={menu}
       onClick={clickCard}
       onPointerEnter={() => void qc.prefetchQuery({ queryKey: qk.component(c.id), queryFn: () => api.component(c.id) })}
-      className="group relative flex h-10 items-center gap-2 px-3 text-left transition-[background-color] duration-150 ease-out hover:bg-tint/[0.03] active:bg-tint/[0.05]"
+      className="group relative flex h-10 cursor-pointer items-center gap-2 px-3 text-left transition-[background-color] duration-150 ease-out hover:bg-tint/[0.03] active:bg-tint/[0.05]"
     >
-      <button type="button" title={c.name} aria-label={`Open ${c.name}`} onClick={() => void open()} className="k-ring absolute inset-0.5 rounded-md outline-none" />
+      <button type="button" title={c.name} aria-label={`Open ${c.name}`} onClick={() => void open()} className="k-ring absolute inset-0.5 cursor-pointer rounded-md outline-none" />
       <div className={cn("pointer-events-none flex w-full min-w-0 items-center gap-2 transition-opacity duration-200", !c.enabled && "opacity-60")}>
         <span className="min-w-0 truncate text-[13px] font-medium text-fg">{c.name}</span>
         {c.isDefault && (

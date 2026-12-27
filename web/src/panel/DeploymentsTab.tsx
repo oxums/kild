@@ -25,6 +25,7 @@ import { showSuperuser } from "@/superuser/logic";
 import { SuperuserCard } from "@/superuser/SuperuserCard";
 import { listenLook, stateLabel, stateTone, toneText, type StateTone } from "@/ui/status";
 import { pauseMenu } from "./runtime/menus";
+import { SleepBanner } from "./runtime/SleepBanner";
 import { errorText } from "./ops";
 import { FolderDrop } from "./FolderDrop";
 import { openDeployment } from "./panel-store";
@@ -48,17 +49,22 @@ const toneVar: Record<StateTone, string> = {
 
 export function DeploymentsTab({ envId, resource }: { envId: string; resource: Resource }) {
   // Above the list in every state; keyed so revealed values never carry over to another service.
-  const superuser = showSuperuser(resource) ? <SuperuserCard key={resource.id} resource={resource} /> : null;
+  const top = (
+    <>
+      <SleepBanner envId={envId} resource={resource} />
+      {showSuperuser(resource) && <SuperuserCard key={resource.id} resource={resource} />}
+    </>
+  );
   if (resource.kind !== "service")
     return (
       <>
-        {superuser}
+        {top}
         <DeploymentsList envId={envId} resource={resource} />
       </>
     );
   return (
     <FolderDrop envId={envId} resourceId={resource.id} name={resource.name}>
-      {superuser}
+      {top}
       <DeploymentsList envId={envId} resource={resource} />
     </FolderDrop>
   );

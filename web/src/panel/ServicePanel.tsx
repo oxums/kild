@@ -28,7 +28,7 @@ import { isPart } from "@/data/ha/parts";
 import { CronTab } from "./cron/CronTab";
 import { isCron } from "./runtime/logic";
 import { pauseItem } from "./runtime/menus";
-import { PauseBanner, SilentBanner, SleepBanner } from "./runtime/SleepBanner";
+import { PauseBanner, SilentBanner } from "./runtime/SleepBanner";
 import { DeploymentSheet } from "./DeploymentSheet";
 import { DeploymentsTab } from "./DeploymentsTab";
 import { IconPicker } from "./IconPicker";
@@ -192,7 +192,6 @@ export function ServicePanel({
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape closes the panel from anywhere inside it
     <section aria-label={`${r.name} panel`} className="flex h-full flex-col gap-4 pt-4" onKeyDown={onKeyDown}>
       <Header envId={envId} r={r} tab={top} onTabChange={onTabChange} />
-      <SleepBanner envId={envId} resource={r} />
       <PauseBanner envId={envId} resource={r} />
       <SilentBanner resource={r} />
       <PartBanner envId={envId} resource={r} />

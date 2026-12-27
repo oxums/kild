@@ -1,4 +1,4 @@
-// The strip above a sleeping or paused service's tabs: one row as tall as its small
+// The strip of a sleeping service (in its Deployments tab) or a paused one (above every tab): one row as tall as its small
 // button, with the reason in full (the server's message; it wraps, it is never cut)
 // and Wake now or Resume. While a wake is under way it says the step it is in with the
 // classic spinner and, while its image is pulled, a bar along its lower edge (D373).
@@ -31,7 +31,7 @@ const LOOK = {
   resuming: { tone: "var(--color-paused)", text: "text-paused", icon: <SpinnerClassic size={14} /> },
 };
 
-function Strip({ show, look, lead, text, part = 0, children }: { show: boolean; look: keyof typeof LOOK; lead: string; text: string; part?: number; children: ReactNode }) {
+function Strip({ show, look, lead, text, part = 0, inTab, children }: { show: boolean; look: keyof typeof LOOK; lead: string; text: string; part?: number; inTab?: boolean; children: ReactNode }) {
   const spring = useSpring("gentle");
   const bouncy = useSpring("bouncy");
   const reduce = useReduce();
@@ -45,7 +45,7 @@ function Strip({ show, look, lead, text, part = 0, children }: { show: boolean; 
           exit={{ height: 0, opacity: 0 }}
           transition={spring}
           // The panel's gap below it is inside what folds: outside, the panel would jump by it when the strip comes and goes.
-          className="-mx-1 -mb-4 shrink-0 overflow-hidden px-1"
+          className={cn("-mx-1 shrink-0 overflow-hidden px-1", !inTab && "-mb-4")}
         >
           <div className="pb-4">
             <AutoHeight>
@@ -109,6 +109,7 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
   const failed = !!wakeFailure(status?.state, status?.message);
   return (
     <Strip
+      inTab
       show={status?.state === "sleeping"}
       look={waking ? "waking" : failed ? "failed" : "sleeping"}
       lead={waking ? "Waking up…" : failed ? "Couldn't wake up" : "Sleeping"}

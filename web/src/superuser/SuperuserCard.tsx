@@ -205,7 +205,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
       exit={{ opacity: 0, y: reduce ? 0 : -6, scale: reduce ? 1 : 0.98, transition: { duration: 0.15 } }}
       transition={spring}
       onContextMenu={menu}
-      className="relative mb-3 rounded-[12px] border border-line bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)] px-2.5 py-1.5 outline-none shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]"
+      className="relative mb-3 rounded-[12px] border border-line bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)] px-3 py-2.5 outline-none shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]"
     >
       {/* the flash: a ring that fades out, replayed per request */}
       {flash > 0 && (
@@ -218,9 +218,9 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
           className="pointer-events-none absolute -inset-px rounded-[inherit] ring-2 ring-accent"
         />
       )}
-      <header className="flex items-start gap-1.5">
-        <KeyRound size={13} strokeWidth={2.2} aria-hidden className="mt-[5.5px] shrink-0 text-accent" />
-        <h3 className="min-w-0 flex-1 py-0.5 text-[13px] leading-5 font-medium break-words text-fg">{title}</h3>
+      <header className="flex items-start gap-2">
+        <KeyRound size={14} strokeWidth={2.2} aria-hidden className="mt-[7px] shrink-0 text-accent" />
+        <h3 className="min-w-0 flex-1 py-1 text-[13px] leading-5 font-medium break-words text-fg">{title}</h3>
         <div className="-mr-1 flex shrink-0">
           {sources.length > 0 && (
             <Tip content={`${sourcesOpen ? "Hide" : "Show"} where it comes from`}>
@@ -229,7 +229,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
                 aria-label={`Where it comes from: ${sources.length} ${sources.length === 1 ? "source" : "sources"}`}
                 aria-expanded={sourcesOpen}
                 onClick={() => setOpenSources(!sourcesOpen)}
-                className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "size-6")}
+                className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
               >
                 <motion.span initial={false} animate={{ rotate: sourcesOpen ? 90 : 0 }} transition={spring} className="grid place-items-center">
                   <ChevronRight aria-hidden strokeWidth={1.9} />
@@ -239,27 +239,27 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
           )}
           {appHost && (
             <Tip content="Open app">
-              <a href={`https://${appHost}`} target="_blank" rel="noopener noreferrer" aria-label="Open app" className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "size-6")}>
+              <a href={`https://${appHost}`} target="_blank" rel="noopener noreferrer" aria-label="Open app" className={buttonVariants({ variant: "ghost", size: "icon-sm" })}>
                 <ExternalLink aria-hidden strokeWidth={1.9} />
               </a>
             </Tip>
           )}
-          <IconButton label="Refresh" size="icon-sm" icon={RefreshCw} onClick={refresh} className={cn("size-6", q.isFetching && "[&_svg]:animate-spin")} />
-          <IconButton label="Hide (Settings › Show superuser info brings it back)" size="icon-sm" icon={X} onClick={hide} className="size-6" />
+          <IconButton label="Refresh" size="icon-sm" icon={RefreshCw} onClick={refresh} className={cn(q.isFetching && "[&_svg]:animate-spin")} />
+          <IconButton label="Hide (Settings › Show superuser info brings it back)" size="icon-sm" icon={X} onClick={hide} />
         </div>
       </header>
 
       {/* Loading is as tall as a login; anything else springs to its height. */}
       <AutoHeight>
         {q.isPending ? (
-          <div className="mt-0.5 h-12 animate-pulse rounded-sm bg-tint/[0.05]" aria-busy />
+          <div className="mt-1.5 h-16 animate-pulse rounded-sm bg-tint/[0.05]" aria-busy />
         ) : problem ? (
           <Notice icon={ShieldAlert} tone="danger" title={problem.title}>
             {problem.detail}
             {problem.retryAfter ? ` Try again in ${problem.retryAfter} s.` : ""}
           </Notice>
         ) : view?.found ? (
-          <dl className="mt-0.5 rounded-sm bg-tint/[0.035]">
+          <dl className="mt-1.5 rounded-sm bg-tint/[0.035]">
             {fields.map((f) => (
               <ValueRow
                 key={f}
@@ -272,7 +272,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
                   f === "password" ? (
                     <EyeToggle shown={shown} onToggle={toggleShown} />
                   ) : f === "url" ? (
-                    <Button size="xs" variant={isUrl ? "primary" : "ghost"} aria-label="Open setup link" className="h-5" onClick={openLink}>
+                    <Button size="xs" variant={isUrl ? "primary" : "ghost"} aria-label="Open setup link" onClick={openLink}>
                       Open
                     </Button>
                   ) : null
@@ -285,8 +285,8 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
             {view?.reason?.replace(/^Nothing found yet\.\s*/, "")}
           </Notice>
         )}
-        {!problem && view?.note && <p className="mt-1 text-xs leading-4 text-pretty text-fg-muted">{view.note}</p>}
-        {!problem && view?.found && hint && <p className="mt-1 text-xs leading-4 text-pretty text-fg-subtle">{hint}</p>}
+        {!problem && view?.note && <p className="mt-2 text-xs leading-4 text-pretty text-fg-muted">{view.note}</p>}
+        {!problem && view?.found && hint && <p className="mt-2 text-xs leading-4 text-pretty text-fg-subtle">{hint}</p>}
       </AutoHeight>
 
       <AnimatePresence initial={false}>
@@ -312,7 +312,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
 
 function Notice({ icon: Icon, tone, title, children }: { icon: LucideIcon; tone: "danger" | "warning"; title: string; children: ReactNode }) {
   return (
-    <div role={tone === "danger" ? "alert" : "status"} className={cn("mt-0.5 flex gap-1.5 rounded-sm px-2 py-1 text-xs leading-4", tone === "danger" ? "bg-danger/8" : "bg-warning/8")}>
+    <div role={tone === "danger" ? "alert" : "status"} className={cn("mt-1.5 flex gap-2 rounded-sm px-2.5 py-2 text-xs leading-4", tone === "danger" ? "bg-danger/8" : "bg-warning/8")}>
       <Icon size={13} aria-hidden className={cn("mt-[1.5px] shrink-0", tone === "danger" ? "text-danger" : "text-warning")} />
       <p className="min-w-0 text-pretty break-words text-fg-muted">
         <span className="font-medium text-fg">{title}.</span> {children}
@@ -326,12 +326,12 @@ function ValueRow({ icon: Icon, label, value, hidden, copy, extra }: { icon: Luc
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   return (
-    <div className="flex min-h-6 items-start gap-1.5 pl-2">
-      <dt title={label} className="grid h-6 shrink-0 place-items-center text-fg-subtle">
-        <Icon size={12} aria-hidden />
+    <div className="flex min-h-8 items-start gap-2 pr-1 pl-2.5">
+      <dt title={label} className="grid h-8 shrink-0 place-items-center text-fg-subtle">
+        <Icon size={13} aria-hidden />
         <span className="sr-only">{label}</span>
       </dt>
-      <dd className="relative min-w-0 flex-1 py-1">
+      <dd className="relative min-w-0 flex-1 py-2">
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
             key={hidden ? "mask" : "value"}
@@ -352,7 +352,7 @@ function ValueRow({ icon: Icon, label, value, hidden, copy, extra }: { icon: Luc
           </motion.span>
         </AnimatePresence>
       </dd>
-      <div className="flex h-6 shrink-0 items-center">
+      <div className="flex h-8 shrink-0 items-center">
         {extra}
         <CopyButton text={copy} what={label.toLowerCase()} />
       </div>
@@ -397,7 +397,7 @@ function SourceRow({ s, run, said, onRun }: { s: SuperuserSourceView; run?: { ok
   const reason = run ? run.reason : s.reason;
   const Icon = TYPE_ICON[s.type] ?? Pin;
   return (
-    <li className="flex items-start gap-1.5 pt-1 pl-1">
+    <li className="flex items-start gap-2 pt-1.5 pl-2.5">
       <Icon size={12} aria-hidden className="mt-1.5 shrink-0 text-fg-subtle" />
       <div className="min-w-0 flex-1">
         <div className="flex min-h-6 flex-wrap items-center gap-x-1.5">

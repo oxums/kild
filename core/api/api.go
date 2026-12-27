@@ -217,6 +217,8 @@ type Server struct {
 	pulls      nodePulls
 
 	spinImports atomic.Int32         // running now (ops_imports_spin.go, D367)
+	fixRuns     atomic.Int32         // checks that run now (ops_fix_checks.go, D399)
+	fixAsks     sync.Map             // deployment:user → *fixAsk, the model's answers people wait for (ops_fix_suggest.go)
 	automations *automations.Service // triggers that start coding tasks (ops_automations.go, D354)
 	peers       *peers.Service       // the Instances page: other Kilds (ops_peers.go, D377)
 	peerPages   peerPages            // whose pages may ask this one (cors.go)

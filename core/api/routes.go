@@ -117,6 +117,8 @@ func (s *Server) register() {
 	s.registerAutomations()     // automations: triggers that start coding tasks (ops_automations.go, D354); after registerAI
 	s.registerDevboxes()        // dev boxes (ops_devboxes.go, D212); after registerSandboxes and registerBuild
 	s.registerFixes()           // known failures and their fixes (ops_fixes.go, D146)
+	s.registerFixChecks()       // the commands of a fix that Kild runs itself, and pasted output (ops_fix_checks.go, D399)
+	s.registerFixSuggestions()  // what a model suggests for a failed deployment (ops_fix_suggest.go, D399)
 	s.registerDocs()            // documentation search for the assistant and MCP (ops_docs.go)
 	s.registerEvents()
 	s.registerUpdate()

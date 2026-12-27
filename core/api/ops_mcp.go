@@ -62,6 +62,9 @@ var (
 // assistant itself (no recursion).
 var mcpNeverTags = []string{"Auth", "Token federation", "Single sign-on", "Superuser setup", "Tokens", "Live", "Shell", "Assistant", "MCP"}
 
+// Nor these: a person presses Run, never a model (D399).
+var mcpNeverOps = []string{"run-fix-check"}
+
 // opTool is one API operation as a tool.
 type opTool struct {
 	method, path string
@@ -94,7 +97,7 @@ func (s *Server) opTools() map[string]*opTool {
 		for path, item := range oa.Paths {
 			for method, op := range map[string]*huma.Operation{http.MethodGet: item.Get, http.MethodPost: item.Post, http.MethodPut: item.Put,
 				http.MethodPatch: item.Patch, http.MethodDelete: item.Delete} {
-				if op == nil || op.OperationID == "" || op.Hidden || !jsonOnly(op) || slices.ContainsFunc(op.Tags, func(t string) bool { return slices.Contains(mcpNeverTags, t) }) {
+				if op == nil || op.OperationID == "" || op.Hidden || !jsonOnly(op) || slices.Contains(mcpNeverOps, op.OperationID) || slices.ContainsFunc(op.Tags, func(t string) bool { return slices.Contains(mcpNeverTags, t) }) {
 					continue
 				}
 				if t := buildOpTool(method, path, op, defs); t != nil {

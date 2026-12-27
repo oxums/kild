@@ -51,6 +51,20 @@ func toolNames(t *testing.T, b *mcpBackend) []string {
 	return out
 }
 
+// No model runs a check on a machine or asks for fixes, over MCP or in the chat: both use this list.
+func TestFixRunsAreNoTool(t *testing.T) {
+	s, _ := mcpOwner(t)
+	cat := s.opTools()
+	if cat["list-fix-checks"] == nil || cat["explain-error"] == nil {
+		t.Fatal("the list of tools is not what this test expects")
+	}
+	for _, id := range []string{"run-fix-check", "suggest-fixes", "get-fix-suggestions"} {
+		if cat[id] != nil {
+			t.Errorf("a model can call %s", id)
+		}
+	}
+}
+
 func TestMCPCuratedTools(t *testing.T) {
 	s, p := mcpOwner(t)
 	cat := s.opTools()

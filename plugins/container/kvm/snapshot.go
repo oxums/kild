@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -118,10 +119,75 @@ func (c *client) freeze(ctx context.Context, handle string, limit, patience time
 	return end, nil
 }
 
+// incusDir is where Incus keeps everything, whoever packaged it.
+const incusDir = "/var/lib/incus"
+
+// diskFile is the disk of a machine, or of its snapshot, in a pool that is a plain directory.
+func (c *client) diskFile(pool, handle, snapshot string) string {
+	kind := "virtual-machines"
+	if snapshot != "" {
+		kind += "-snapshots"
+	}
+	return path.Join(incusDir, "storage-pools", pool, kind, c.project+"_"+handle, snapshot, "root.img")
+}
+
+// room refuses work that would fill a storage pool: a machine that cannot write
+// to its disk stops, and a pool in a plain directory is often on the disk that
+// the whole server is on. need is what the work takes, for what.
+func (b *backend) room(ctx context.Context, cl *client, pool, driver string, need uint64, what string) error {
+	var has struct {
+		Space struct{ Used, Total uint64 } `json:"space"`
+	}
+	if _, err := cl.call(ctx, http.MethodGet, cl.url(nil, "storage-pools", pool, "resources"), nil, &has); err != nil || has.Space.Total == 0 {
+		return nil //nolint:nilerr // what is not known stops nobody; a pool that is away says so itself
+	}
+	free, floor := has.Space.Total-min(has.Space.Used, has.Space.Total), uint64(b.cfg.Get().MinFreeGiB*gib)
+	why := "A full pool stops the machines on it"
+	if driver == "dir" {
+		why += ". This one is a plain directory, where every copy of a disk takes room; on ZFS or btrfs it takes none"
+		// Incus counts what the file system keeps for root, and QEMU is not root.
+		if _, left, ok := b.net.Space(path.Join(incusDir, "storage-pools", pool, "virtual-machines")); ok {
+			free = min(free, left)
+		}
+	}
+	if free >= floor && free-floor >= need {
+		return nil
+	}
+	where := "in the storage pool " + pool
+	if need > 0 {
+		where += fmt.Sprintf(" for %s (%.1f GiB)", what, float64(need)/gib)
+	}
+	return noRoom(where, free, floor, why+". Delete snapshots that nobody needs, or give the pool more space. To see what is on it: sudo incus storage info "+pool)
+}
+
+func noRoom(where string, free, floor uint64, more string) error {
+	return connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("there is not enough room %s: %.1f GiB are free, and %.1f GiB have to stay free (minFreeGiB in %s). Nothing was changed. %s",
+		where, float64(free)/gib, float64(floor)/gib, settingsAt, more))
+}
+
 // snapshot takes one. clean: the disk is as after a proper shutdown. It needs the lock.
 func (b *backend) snapshot(ctx context.Context, cl *client, in *instance, m *machine, name string) (clean bool, _ error) {
 	if m.Restoring != "" && !in.on() {
 		return false, halfRestored(m)
+	}
+	var p pool
+	if _, err := cl.call(ctx, http.MethodGet, cl.url(nil, "storage-pools", m.Pool), nil, &p); err != nil {
+		return false, err
+	}
+	// shortcut: LVM without a thin pool copies too, and is not counted: Incus' own
+	// error comes when it is full. Count it when somebody uses that for machines.
+	need, what := uint64(0), "a copy of the machine's disk"
+	if p.Driver == "dir" { // the others share what is the same
+		var ok bool
+		if need, _, ok = b.net.Space(cl.diskFile(m.Pool, m.Handle, "")); !ok && in.State != nil {
+			need = uint64(max(in.State.Disk["root"].Usage, 0)) // known with quotas only
+		}
+		if strings.HasPrefix(name, exportSnapshot) { // a backup is read from a copy of this one
+			need, what = 2*need, "two copies of the machine's disk"
+		}
+	}
+	if err := b.room(ctx, cl, m.Pool, p.Driver, need, what); err != nil {
+		return false, err
 	}
 	c := b.cfg.Get()
 	release := func() bool { return m.Stop == stopAsked || m.Stop == stopGuest }
@@ -280,6 +346,15 @@ func (b *backend) restore(ctx context.Context, id string) (*containerv1.Workload
 		if len(newer) > 0 {
 			return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("the machine's disk is on %s, which can only go back to its newest snapshot, and newer than %s are: %s. Nothing was changed. Delete those first, or go back to %s. %s#snapshots",
 				map[string]string{"zfs": "ZFS", "lvmcluster": "clustered LVM"}[p.Driver], name, strings.Join(newer, ", "), newer[len(newer)-1], guide))
+		}
+	}
+	if p.Driver == "dir" { // Incus empties the disk first, and what it had more then may not fit any more
+		then, _, _ := b.net.Space(cl.diskFile(m.Pool, handle, name))
+		now, _, _ := b.net.Space(cl.diskFile(m.Pool, handle, ""))
+		if then > now {
+			if err := b.room(ctx, cl, m.Pool, p.Driver, then-now, "what the disk had more on it then"); err != nil {
+				return nil, err
+			}
 		}
 	}
 	ran := !in.off()

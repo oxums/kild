@@ -1,5 +1,82 @@
 [
   {
+    "code": "incus_missing",
+    "title": "This server needs a newer Incus",
+    "why": "Virtual machines run on Incus. The packages of Debian and Ubuntu are older than what Kild needs, so take the ones of the Incus project.",
+    "steps": [
+      {
+        "text": "Install it as the guide shows, then look again with Test connection in Settings, Components, kvm",
+        "command": "incus version"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#what-the-machine-needs",
+    "match": "Incus is not installed on this server|Incus is version \\S+ here, and Kild needs"
+  },
+  {
+    "code": "incus_down",
+    "title": "Incus does not answer",
+    "why": "It is stopped, or listens on another socket. Virtual machines that run go on running meanwhile.",
+    "steps": [
+      {
+        "text": "Start it, and see what it says",
+        "command": "sudo systemctl start incus"
+      },
+      {
+        "command": "sudo journalctl -u incus -n 50 --no-pager"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#the-server-cannot-run-machines",
+    "match": "Incus does not answer on "
+  },
+  {
+    "code": "vm_kvm_missing",
+    "title": "This server has no KVM",
+    "why": "Virtual machines need the processor's virtualization. It is off in the firmware, or this is a cloud server whose provider allows no VMs inside.",
+    "steps": [
+      {
+        "text": "Load the module, and have Incus look again: it looks only when it starts",
+        "command": "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm"
+      },
+      {
+        "command": "sudo systemctl restart incus"
+      },
+      {
+        "text": "If /dev/kvm is still missing, turn virtualization on in the firmware, or ask the provider for nested virtualization"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#the-server-cannot-run-machines",
+    "match": "cannot run virtual machines yet: KVM is missing"
+  },
+  {
+    "code": "vm_storage_full",
+    "title": "The storage pool of the virtual machines is full",
+    "why": "The disks of machines, their snapshots and the downloaded systems share one pool.",
+    "steps": [
+      {
+        "text": "See what is left, then delete snapshots or machines you do not need, or make the pool larger",
+        "command": "sudo incus storage list"
+      },
+      {
+        "command": "sudo incus storage info default"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#a-machine-does-not-start",
+    "match": "Incus' storage is full|there is not enough room in the storage pool"
+  },
+  {
+    "code": "vm_gone",
+    "title": "The virtual machine is not there any more",
+    "why": "It ran before, so Kild does not start an empty one in its place. It was deleted with Incus' own tools, or the component now uses another project.",
+    "steps": [
+      {
+        "text": "See whether it is in another project. If it is gone, restore a backup of it (Backups, Restore)",
+        "command": "sudo incus list --all-projects"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#a-machine-does-not-start",
+    "match": "This machine ran before, and Incus on this server has no machine of it any more"
+  },
+  {
     "code": "volume_copy_unclear",
     "title": "Kild does not know which copy of the volume to use",
     "why": "Two machines have the volume, or the only one that answers may have an older copy. This happens when Kild's own database was restored from an older backup. Nothing starts with the volume until you choose, so no data is lost.",
@@ -351,11 +428,11 @@
       },
       {
         "text": "Debian / Ubuntu",
-        "command": "sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt"
+        "command": "sudo apt-get install -y qemu-user-static binfmt-support"
       },
       {
         "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y qemu-user-static \u0026\u0026 sudo systemctl restart systemd-binfmt"
+        "command": "sudo dnf install -y qemu-user-static"
       },
       {
         "text": "A script? Its first line must be an interpreter, such as #!/bin/sh"
@@ -363,24 +440,6 @@
     ],
     "docs": "https://forums.docker.com/t/standard-init-linux-go-190-exec-user-process-caused-exec-format-error/49368",
     "match": "exec format error"
-  },
-  {
-    "code": "illegal_instruction",
-    "title": "The program needs a newer processor",
-    "why": "Exit code 132 is an illegal instruction. Usually the program was built for newer CPUs than this machine's: with AVX on an old or virtual x86-64 CPU, or for the RVA23 profile on an RVA20 board.",
-    "steps": [
-      {
-        "text": "See what this machine's CPU can do",
-        "command": "lscpu"
-      },
-      {
-        "text": "Use an image or a tag built for older CPUs of the same kind (x86-64-v2, RVA20 or rv64gc)"
-      },
-      {
-        "text": "Is this a virtual machine? Set its CPU type to host, so that it gets everything the real CPU can do"
-      }
-    ],
-    "match": "illegal instruction|\\bSIGILL\\b|exit(ed with)? (code|status):? 132\\b"
   },
   {
     "code": "exec_not_found",
@@ -627,18 +686,10 @@
         "command": "uname -m"
       },
       {
-        "text": "See which CPUs the image has builds for",
-        "command": "kild platforms \u003cimage\u003e"
-      },
-      {
         "text": "Pick a tag built for it, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings"
-      },
-      {
-        "text": "Nothing of yours names the image? A static site has it in Settings › Build › Build image, a function in Settings › Components › Source functions"
       }
     ],
-    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor",
-    "match": "no matching manifest for|no match for platform|does not match the specified platform|image with reference [^\\n]* was found but does not match|has no \\w+ build\\. Start FROM"
+    "match": "no matching manifest for|no match for platform|does not match the specified platform|image with reference [^\\n]* was found but does not match"
   },
   {
     "code": "registry_unauthorized",

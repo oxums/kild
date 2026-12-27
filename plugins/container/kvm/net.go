@@ -39,6 +39,9 @@ type hostNet interface {
 	Counters(netns, tap string) (rx, tx uint64, ok bool)
 	// Usage is the processor time and memory of a machine's QEMU.
 	Usage(pid int64) (cpu time.Duration, memory uint64, ok bool)
+	// Space is what a copy of a disk's file takes, as Incus makes one, and what
+	// is left where it is for whoever is not root. A directory counts as nothing.
+	Space(path string) (copied, free uint64, ok bool)
 	// Drop removes a tap that Incus left behind.
 	Drop(ctx context.Context, netns, tap string)
 }

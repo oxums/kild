@@ -1124,6 +1124,74 @@ func TestVmImportCutShort(t *testing.T) {
 	}
 }
 
+// What does not fit is refused before anything is copied: a pool that is full
+// stops every machine on it, and a plain directory is often the server's own disk.
+func TestVmRoom(t *testing.T) {
+	f := newFake(t)
+	f.pools[0].Driver, f.used, f.free = "dir", 30*gib, 40*gib
+	_, c := f.start(nil)
+	in := box(t, f, c)
+	snap := func(name string) error {
+		_, err := c.Checkpoint(t.Context(), connect.NewRequest(&containerv1.CheckpointRequest{Handle: in.Name, CheckpointId: in.Name + "." + name, LeaveRunning: true}))
+		return err
+	}
+	if err := snap("one"); err != nil {
+		t.Error(err)
+	}
+	backup := func() error { _, _, err := exportAll(t, c, in.Name); return err }
+	n := len(f.changes())
+	wantErr(t, backup(), connect.CodeResourceExhausted, "two copies of the machine's disk (60.0 GiB)", "40.0 GiB are free", "minFreeGiB")
+	f.set(func() { f.reserve = 10 * gib }) // what only root may fill is no room, and one of the rest has to stay
+	wantErr(t, snap("two"), connect.CodeResourceExhausted, "a copy of the machine's disk (30.0 GiB)", "30.0 GiB are free", "sudo incus storage info default")
+	f.set(func() { f.then = 60 * gib }) // it was fuller then
+	_, err := c.Restore(t.Context(), connect.NewRequest(&containerv1.RestoreRequest{Handle: in.Name, CheckpointId: in.Name + ".one"}))
+	wantErr(t, err, connect.CodeResourceExhausted, "what the disk had more on it then (30.0 GiB)")
+	if len(f.changes()) != n {
+		t.Errorf("it began all the same: %v", f.changes()[n:])
+	}
+
+	// Another pool shares what is the same, and has to have a little left all the same.
+	f.set(func() { f.pools[0].Driver, f.free, f.reserve = "zfs", 2*gib, 0 })
+	if err := errors.Join(backup(), snap("three")); err != nil {
+		t.Error(err)
+	}
+	f.set(func() { f.free = gib / 2 })
+	wantErr(t, snap("four"), connect.CodeResourceExhausted, "0.5 GiB are free", "stops the machines on it")
+	wantErr(t, backup(), connect.CodeResourceExhausted)
+
+	f2 := newFake(t)
+	_, c = f2.start(nil)
+	f2.set(func() { f2.free = gib / 2 })
+	_, err = importVM(t, c, 1, false)
+	wantErr(t, err, connect.CodeResourceExhausted, "in the storage pool default")
+	f2.set(func() { f2.free = 2 * gib }) // enough for now, and not for the system
+	if _, err := apply(t, c, spec()); err != nil {
+		t.Fatal(err)
+	}
+	if w := inState(t, c, broken); !strings.Contains(w.Message, "for this system (1.1 GiB): 2.0 GiB are free") || len(f2.made()) > 0 {
+		t.Errorf("%v", w)
+	}
+}
+
+// The disk that Incus puts a backup on first fills up while it is sent.
+func TestVmImportFillsTheDisk(t *testing.T) {
+	f := newFake(t)
+	b, _ := f.start(nil)
+	var sent atomic.Int64
+	src := reader(func(p []byte) (int, error) {
+		if sent.Add(int64(len(p))) > 100<<20 {
+			f.set(func() { f.free = gib / 2 })
+		}
+		return len(p), nil
+	})
+	_, err := b.importVM(t.Context(), b.cl.Load(), &containerv1.ImportVmStart{WorkloadId: wid}, src) // it never ends by itself
+	wantErr(t, err, connect.CodeResourceExhausted, "not enough room on the disk with /var/lib/incus/backups", "0.5 GiB are free")
+}
+
+type reader func([]byte) (int, error)
+
+func (r reader) Read(p []byte) (int, error) { return r(p) }
+
 func TestVmStats(t *testing.T) {
 	f := newFake(t)
 	_, c := f.start(nil)

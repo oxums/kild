@@ -23,6 +23,7 @@ func (otherNet) Guard(context.Context) error                          { return e
 func (otherNet) Look(context.Context, string) (*link, error)          { return nil, errLinux }
 func (otherNet) Counters(string, string) (rx, tx uint64, ok bool)     { return 0, 0, false }
 func (otherNet) Usage(int64) (cpu time.Duration, mem uint64, ok bool) { return 0, 0, false }
+func (otherNet) Space(string) (copied, free uint64, ok bool)          { return 0, 0, false }
 func (otherNet) Drop(context.Context, string, string)                 {}
 
 func (otherNet) Join(context.Context, string, string, string, *link, *dhcp) (wire, bool, error) {

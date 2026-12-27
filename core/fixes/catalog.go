@@ -79,7 +79,7 @@ var builtin = []Pattern{
 			do("If /dev/kvm is still missing, turn virtualization on in the firmware, or ask the provider for nested virtualization"),
 		),
 	}},
-	{Match: `Incus' storage is full`, Hint: Hint{
+	{Match: `Incus' storage is full|there is not enough room in the storage pool`, Hint: Hint{
 		Code: "vm_storage_full", Title: "The storage pool of the virtual machines is full", Docs: machines + "#a-machine-does-not-start",
 		Why:   "The disks of machines, their snapshots and the downloaded systems share one pool.",
 		Steps: do("See what is left, then delete snapshots or machines you do not need, or make the pool larger", "sudo incus storage list", "sudo incus storage info default"),

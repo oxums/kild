@@ -76,18 +76,6 @@
     "code": "exec_format"
   },
   {
-    "text": "Exited with code 132 while starting. Check the deploy logs above; a start command or missing variable is the usual cause.",
-    "code": "illegal_instruction"
-  },
-  {
-    "text": "Illegal instruction (core dumped)",
-    "code": "illegal_instruction"
-  },
-  {
-    "text": "Exited with code 1 while starting. Its last output: “listening on 132”.",
-    "code": ""
-  },
-  {
     "text": "failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: \"nodee\": executable file not found in $PATH: unknown",
     "code": "exec_not_found"
   },
@@ -176,10 +164,6 @@
     "code": "image_platform_missing"
   },
   {
-    "text": "Dockerfile line 2, FROM node:24 AS build: node:24 has no riscv64 build. Start FROM an image that has one, or set the service's architecture to one that this image has",
-    "code": "image_platform_missing"
-  },
-  {
     "text": "Error response from daemon: pull access denied for kild/private, repository does not exist or may require 'docker login': denied: requested access to the resource is denied",
     "code": "registry_unauthorized"
   },
@@ -254,6 +238,34 @@
   {
     "text": "Could not access KVM kernel module: No such file or directory; open /dev/kvm: no such file or directory",
     "code": "kvm_unavailable"
+  },
+  {
+    "text": "Incus is not installed on this server, or too old (dial unix /run/incus/unix.socket: connect: no such file or directory), and virtual machines run on it.",
+    "code": "incus_missing"
+  },
+  {
+    "text": "Incus is version 6.0.4 here, and Kild needs 6.0.6, or 6.22 or newer: others cannot limit a project to one image server.",
+    "code": "incus_missing"
+  },
+  {
+    "text": "Incus does not answer on /run/incus/unix.socket (dial unix /run/incus/unix.socket: connect: connection refused). Machines that run go on running meanwhile.",
+    "code": "incus_down"
+  },
+  {
+    "text": "This server cannot run virtual machines yet: KVM is missing (KVM support is missing (no /dev/kvm)). Virtualization has to be on in the machine's firmware",
+    "code": "vm_kvm_missing"
+  },
+  {
+    "text": "Incus' storage is full (Failed creating instance from image: write /var/lib/incus/storage-pools/default/root.img: no space left on device). Free space on it, or make it larger",
+    "code": "vm_storage_full"
+  },
+  {
+    "text": "The machine cannot start: there is not enough room in the storage pool default: 0.5 GiB are free, and 1.0 GiB have to stay free (minFreeGiB in Settings → Components → kvm). Nothing was changed.",
+    "code": "vm_storage_full"
+  },
+  {
+    "text": "This machine ran before, and Incus on this server has no machine of it any more, so Kild does not start an empty one in its place.",
+    "code": "vm_gone"
   },
   {
     "text": "the processor can run VMs, but the kernel's module for it is not loaded (/dev/kvm is missing). Load it now and at every start: sudo modprobe kvm_intel",

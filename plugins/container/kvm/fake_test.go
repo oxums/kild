@@ -137,7 +137,7 @@ func (f *fakeIncus) start(change map[string]any) (*backend, containerv1connect.C
 
 func config(change map[string]any) []byte {
 	c := map[string]any{"project": "kild", "imageRemote": "https://images.linuxcontainers.org", "imageListMinutes": 60, "requestTimeout": 5, "makeTimeout": 1, "processors": 2, "memoryMiB": 2048,
-		"diskGiB": 20, "stopTimeout": 1, "startTimeout": 5, "freezeTimeout": 5, "guestTimeout": 5, "statusCache": 0.01, "consoleIdle": 1, "consoleBuffer": 4, "leaseMinutes": 60, "addressWait": 1000,
+		"diskGiB": 20, "minFreeGiB": 1, "stopTimeout": 1, "startTimeout": 5, "freezeTimeout": 5, "guestTimeout": 5, "statusCache": 0.01, "consoleIdle": 1, "consoleBuffer": 4, "leaseMinutes": 60, "addressWait": 1000,
 		"netnsRoots": []string{"/run/netns"}, "reconcileInterval": 1000, "eventRetry": 0.02, "minStatsMs": 100, "logKiB": 64}
 	maps.Copy(c, change)
 	raw, _ := json.Marshal(c)
@@ -387,6 +387,10 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "storage-pools":
 		if len(seg) == 1 {
 			f.reply(w, f.pools)
+			return
+		}
+		if len(seg) == 3 { // resources
+			f.reply(w, map[string]any{"space": map[string]uint64{"used": 10 * gib, "total": 10*gib + f.free}})
 			return
 		}
 		f.reply(w, f.pools[slices.IndexFunc(f.pools, func(p pool) bool { return p.Name == seg[1] })])
@@ -957,6 +961,23 @@ func (n *fakeNet) Counters(string, string) (uint64, uint64, bool) {
 
 func (n *fakeNet) Usage(int64) (time.Duration, uint64, bool) {
 	return time.Duration(time.Now().UnixNano()), 900 << 20, true // one processor, all the time
+}
+
+func (n *fakeNet) Space(path string) (copied, free uint64, ok bool) {
+	n.f.mu.Lock()
+	defer n.f.mu.Unlock()
+	const vms = "/var/lib/incus/storage-pools/default/virtual-machines"
+	vm := "/kild_" + handleOf(wid)
+	switch {
+	case path == vms, path == "/var/lib/incus/backups":
+	case path == vms+vm+"/root.img":
+		copied = n.f.used
+	case strings.HasPrefix(path, vms+"-snapshots"+vm+"/") && strings.HasSuffix(path, "/root.img"):
+		copied = n.f.then
+	default:
+		return 0, 0, false
+	}
+	return copied, n.f.free - n.f.reserve, true
 }
 
 func (n *fakeNet) Drop(_ context.Context, _, tap string) {

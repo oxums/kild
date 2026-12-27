@@ -24,6 +24,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -356,9 +357,20 @@ func (r *realHost) life() {
 	step("a snapshot, and back to it")
 	r.must(h, "command -v fsfreeze || apk add --no-cache util-linux-misc")
 	r.must(h, "echo one > /root/state")
+	cl := &client{project: realProject}
+	foretold, free, _ := newHostNet().Space(cl.diskFile("default", h, ""))
 	snap, err := r.vms.Checkpoint(ctx, connect.NewRequest(&containerv1.CheckpointRequest{Handle: h, CheckpointId: h + ".first", LeaveRunning: true}))
 	if err != nil {
 		r.Fatal(err)
+	}
+	// What a copy takes in a plain directory, which Incus does not say (room). It writes on meanwhile.
+	if driver, _ := sh(ctx, "incus storage show default | sed -n 's/^driver: //p'"); strings.TrimSpace(driver) == "dir" {
+		blocks, err := sh(ctx, "stat -c %b "+cl.diskFile("default", h, "first"))
+		n, _ := strconv.ParseUint(strings.TrimSpace(blocks), 10, 64)
+		r.Logf("a copy of its disk: %d MiB foretold, %d MiB taken, %d MiB free before", foretold>>20, n*512>>20, free>>20)
+		if err != nil || n == 0 || n*512 > foretold+256<<20 || free == 0 {
+			r.Errorf("the copy takes %q blocks (%v)", blocks, err)
+		}
 	}
 	if !snap.Msg.Checkpoint.Clean {
 		r.Errorf("it is not clean: %s", r.log(h))

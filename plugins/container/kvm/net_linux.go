@@ -276,6 +276,38 @@ func (linuxNet) Usage(pid int64) (time.Duration, uint64, bool) {
 	return time.Duration(user+system) * 10 * time.Millisecond, pages * uint64(os.Getpagesize()), true //nolint:gosec // they fit
 }
 
+// copyBlock is Incus' when it copies a disk in a plain directory (copyDevice in
+// internal/server/storage/drivers/utils.go: dd bs=16M conv=sparse). A block that
+// is empty is left out, and every other one is written in full, so a copy takes
+// more than the data that is on the disk.
+const copyBlock = 16 << 20
+
+func (linuxNet) Space(path string) (copied, free uint64, ok bool) {
+	var disk unix.Statfs_t
+	f, err := os.Open(path) //nolint:gosec // Incus' own directory
+	if err != nil {
+		return 0, 0, false
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || unix.Statfs(path, &disk) != nil {
+		return 0, 0, false
+	}
+	for at := int64(0); info.Mode().IsRegular(); {
+		from, err := unix.Seek(int(f.Fd()), at, unix.SEEK_DATA)
+		if err != nil { // ENXIO: no more of it
+			break
+		}
+		to, err := unix.Seek(int(f.Fd()), from, unix.SEEK_HOLE)
+		if err != nil {
+			break
+		}
+		at = (to + copyBlock - 1) / copyBlock * copyBlock
+		copied += uint64(at - from/copyBlock*copyBlock) //nolint:gosec // from is before to
+	}
+	return copied, disk.Bavail * uint64(disk.Bsize), true //nolint:gosec // it is not negative
+}
+
 func (linuxNet) Drop(ctx context.Context, netns, tap string) {
 	del := func() error {
 		if has(tap) {

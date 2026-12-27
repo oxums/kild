@@ -24,6 +24,8 @@ import (
 // can go on meanwhile. It is read as it is made (Incus' direct_backup), so it
 // needs no space for itself.
 //
+// Putting one back does: Incus writes it to its own directory first.
+//
 // An archive is read by a program that runs as root, and holds a
 // configuration. Only archives that Kild wrote are read (core/backup encrypts
 // and authenticates them), and what comes out of one is looked at before it
@@ -234,6 +236,9 @@ func (b *backend) importVM(ctx context.Context, cl *client, start *containerv1.I
 	if err != nil {
 		return nil, err
 	}
+	if err := b.room(ctx, cl, pool.Name, pool.Driver, 0, ""); err != nil { // how much it unpacks to, nobody says
+		return nil, err
+	}
 	defer func() {
 		if err == nil {
 			return
@@ -247,12 +252,21 @@ func (b *backend) importVM(ctx context.Context, cl *client, start *containerv1.I
 			}
 		}
 	}()
-	counted := &counter{r: data}
+	counted := &counter{r: data, room: func() error {
+		floor := uint64(b.cfg.Get().MinFreeGiB * gib)
+		if _, free, ok := b.net.Space(incusDir + "/backups"); ok && free < floor {
+			return noRoom("on the disk with "+incusDir+"/backups", free, floor, "Incus puts the whole backup there before it unpacks it. Free space there, then restore the backup again")
+		}
+		return nil
+	}}
 	res, err := cl.send(ctx, http.MethodPost, cl.url(nil, "instances"), counted, map[string]string{"Content-Type": "application/octet-stream",
 		"X-Incus-name": handle, "X-Incus-pool": pool.Name, "X-Incus-config": importHeader})
 	if cut := counted.err.Load(); cut != nil {
 		if res != nil {
 			_ = res.Body.Close()
+		}
+		if connect.CodeOf(*cut) == connect.CodeResourceExhausted {
+			return nil, *cut
 		}
 		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("the archive broke off after %d bytes (%w). Nothing of it was kept. Restore the backup again", counted.n.Load(), *cut))
 	}
@@ -323,12 +337,23 @@ func (b *backend) importVM(ctx context.Context, cl *client, start *containerv1.I
 
 // counter remembers how reading the archive ended: the HTTP client hides it.
 type counter struct {
-	r   io.Reader
-	n   atomic.Int64
-	err atomic.Pointer[error] // nil: none, or its proper end
+	r     io.Reader
+	room  func() error // asked at the start, and each time that roomStep more were read
+	asked int64
+	n     atomic.Int64
+	err   atomic.Pointer[error] // nil: none, or its proper end
 }
 
+const roomStep = 64 << 20
+
 func (c *counter) Read(p []byte) (int, error) {
+	if c.n.Load() >= c.asked {
+		c.asked += roomStep
+		if err := c.room(); err != nil {
+			c.err.Store(&err)
+			return 0, err
+		}
+	}
 	n, err := c.r.Read(p)
 	c.n.Add(int64(n))
 	if err != nil && !errors.Is(err, io.EOF) {

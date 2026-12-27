@@ -68,6 +68,7 @@ type Config struct {
 	Socket           string   `json:"socket"`
 	Project          string   `json:"project"`
 	StoragePool      string   `json:"storagePool"`
+	MinFreeGiB       float64  `json:"minFreeGiB"`
 	RequestTimeout   float64  `json:"requestTimeout"`
 	ImageRemote      string   `json:"imageRemote"`
 	ImageListMinutes float64  `json:"imageListMinutes"`
@@ -105,10 +106,12 @@ var instanceSchema = []byte(`{
       "description": "Kild makes this project in Incus, restricts it and works only inside it. After a change, machines of the old project are left alone and no longer shown.", "x-ui": {"group": "Incus", "order": 1}},
     "storagePool": {"type": "string", "default": "", "pattern": "^[A-Za-z0-9._-]{0,64}$", "title": "Storage pool",
       "description": "Where the disks of new machines go. Existing ones stay where they are. Empty: the only pool, or the one named default. To see them: sudo incus storage list", "x-ui": {"group": "Incus", "order": 2}},
+    "minFreeGiB": {"type": "number", "default": 1, "minimum": 0, "maximum": 1048576, "title": "Free space floor",
+      "description": "What has to stay free in the storage pool, and where Incus puts a backup before it unpacks it. Kild makes no machine, snapshot or backup that would leave less: a full pool stops the machines on it.", "x-ui": {"group": "Incus", "order": 3, "unit": "GiB"}},
     "socket": {"type": "string", "default": "", "pattern": "^(/.*)?$", "title": "Incus socket",
-      "description": "Empty: /run/incus/unix.socket, or /var/lib/incus/unix.socket.", "x-ui": {"group": "Incus", "order": 3, "advanced": true}},
+      "description": "Empty: /run/incus/unix.socket, or /var/lib/incus/unix.socket.", "x-ui": {"group": "Incus", "order": 4, "advanced": true}},
     "requestTimeout": {"type": "number", "default": 30, "minimum": 1, "maximum": 3600, "title": "Request timeout",
-      "description": "How long Incus may take to answer. Work that it does afterwards, such as copying a disk, has no such limit.", "x-ui": {"group": "Incus", "order": 4, "unit": "s", "advanced": true}},
+      "description": "How long Incus may take to answer. Work that it does afterwards, such as copying a disk, has no such limit.", "x-ui": {"group": "Incus", "order": 5, "unit": "s", "advanced": true}},
     "imageRemote": {"type": "string", "default": "https://images.linuxcontainers.org", "pattern": "^https://[^/?#@]+(/[^?#]*)?$", "title": "Image server",
       "description": "Where the systems come from: a server that speaks simplestreams. Machines run what it offers, so take one you trust.", "x-ui": {"group": "Systems", "order": 10}},
     "imageListMinutes": {"type": "number", "default": 60, "minimum": 1, "maximum": 10080, "title": "Read the list of systems every", "x-ui": {"group": "Systems", "order": 11, "unit": "min", "advanced": true}},

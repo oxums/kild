@@ -364,6 +364,10 @@ func (b *backend) create(ctx context.Context, cl *client, handle string, spec *c
 	} else if !isMissing(err) {
 		return err
 	}
+	// The download, and the disk it unpacks to, which is about three times as large.
+	if err := b.room(ctx, cl, pool.Name, pool.Driver, 4*img.SizeBytes, "this system"); err != nil {
+		return err
+	}
 
 	m := &machine{Handle: handle, Workload: spec.WorkloadId, Image: img.Alias, Labels: spec.Labels, Pool: pool.Name, Static: spec.Vm.StaticAddress,
 		CPUs: c.Processors, Memory: c.MemoryMiB << 20, Disk: c.DiskGiB * gib, NoSecureBoot: img.noSecureBoot, AgentDrive: img.agentDrive, UserData: spec.Vm.CloudInit}

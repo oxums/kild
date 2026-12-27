@@ -274,6 +274,7 @@ Any number of instances of each, several on at once, each with its own key, base
 Implementation notes for `ai/anthropic`, to check against the SDK documentation when it is built:
 
 - Stream every request, and use adaptive thinking.
+- Send thinking back exactly as it came. It is bound to what came before it (Claude's to the instructions, the tools and the earlier messages, OpenAI's to the organization of the key), so after a saved note, an update of Kild or another key the provider refuses it. The adapter then leaves that thinking out and asks once more (`kit.Unread`).
 - Keep the tool list and system prompt byte-stable so prompt caching works; put anything that varies after the cached prefix.
 - Current models reject forced tool choice. Use automatic tool choice with strict tool schemas.
 - Check the stop reason before reading content, handle refusals, and enable server-side fallbacks.

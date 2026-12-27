@@ -164,7 +164,7 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 	if maxTok == 0 {
 		maxTok = c.MaxTokens
 	}
-	body := map[string]any{"model": t.model, "stream": true, "messages": Messages(req.System, req.Messages, t.tag), c.MaxTokensField: maxTok}
+	body := map[string]any{"model": t.model, "stream": true, "messages": Messages(req.System, a.unread.Without(req.Messages), t.tag), c.MaxTokensField: maxTok}
 	if *c.IncludeUsage {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}

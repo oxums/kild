@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -181,9 +182,10 @@ func (s *Spec) conf(c Config) Config {
 
 type adapter struct {
 	aiv1connect.UnimplementedAIServiceHandler
-	spec *Spec
-	cfg  sdk.Config[Config]
-	cat  kit.Catalog
+	spec   *Spec
+	cfg    sdk.Config[Config]
+	cat    kit.Catalog
+	unread kit.Unread
 }
 
 // Factory builds a component from a spec.
@@ -351,15 +353,34 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(t.c.RequestTimeoutSecs)*time.Second)
 	defer cancel()
+	stream := a.streamChat
 	if t.c.API == Responses {
-		err = a.streamResponses(ctx, t, req.Msg, st)
-	} else {
-		err = a.streamChat(ctx, t, req.Msg, st)
+		stream = a.streamResponses
+	}
+	err = stream(ctx, t, req.Msg, st)
+	if unreadable(err) && a.unread.Refused(req.Msg.Messages, t.isReasoning) {
+		err = stream(ctx, t, req.Msg, st)
 	}
 	if err != nil {
 		return kit.Connect(err)
 	}
 	return nil
+}
+
+// unreadable reports a request refused, before any output, for the reasoning
+// it brought back: OpenAI's is encrypted for the organization of the key that
+// made it (invalid_encrypted_content), Claude's (over OpenRouter) is bound to
+// what came before it.
+func unreadable(err error) bool {
+	var ke *kit.Error
+	return errors.As(err, &ke) && ke.Status == http.StatusBadRequest &&
+		(strings.Contains(ke.Msg, "ncrypted content") || strings.Contains(ke.Msg, "bound to a different conversation"))
+}
+
+// isReasoning reports a block that holds reasoning, or that OpenAI refuses
+// without the reasoning before it (a web search).
+func (t *turn) isReasoning(b *aiv1.Block) bool {
+	return b.Provider == t.tag && len(b.Raw) > 0 && b.Type != aiv1.BlockType_BLOCK_TYPE_TEXT && b.Type != aiv1.BlockType_BLOCK_TYPE_TOOL_USE
 }
 
 func (a *adapter) CountTokens(ctx context.Context, req *connect.Request[aiv1.CountTokensRequest]) (*connect.Response[aiv1.CountTokensResponse], error) {

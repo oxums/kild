@@ -19,7 +19,8 @@
 //     models listed in fallbackModels;
 //   - assistant blocks are replayed exactly as the API returned them (Block.raw,
 //     from the SDK's ToParam), because thinking blocks are bound to the model
-//     and the conversation;
+//     and the conversation; when something before them changed all the same
+//     (instructions, tools, a deleted file) they are left out (kit.Unread);
 //   - models are listed live (GET /v1/models: context, max output, effort
 //     levels and web search per model), with the built-in list as fallback;
 //   - web search is Anthropic's server tool (platform.claude.com/docs/en/
@@ -159,8 +160,9 @@ var instanceSchema = []byte(`{
 
 type adapter struct {
 	aiv1connect.UnimplementedAIServiceHandler
-	cfg sdk.Config[Config]
-	cat kit.Catalog
+	cfg    sdk.Config[Config]
+	cat    kit.Catalog
+	unread kit.Unread
 }
 
 // New is the Factory.
@@ -405,8 +407,6 @@ func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 	return out, nil
 }
 
-// tools builds the tool list; cc, when set, is the cache breakpoint on the
-// last tool (tools are raw JSON overrides, so it goes into that JSON).
 // rawBlock is what matching server tools with their results needs of a block.
 type rawBlock struct {
 	Type      string          `json:"type"`
@@ -414,6 +414,12 @@ type rawBlock struct {
 	Name      string          `json:"name"`
 	ToolUseID string          `json:"tool_use_id"`
 	Caller    json.RawMessage `json:"caller"`
+}
+
+// isThinking reports a thinking block of Claude's.
+func isThinking(b *aiv1.Block) bool {
+	var r rawBlock
+	return b.Provider == provider && json.Unmarshal(b.Raw, &r) == nil && (r.Type == "thinking" || r.Type == "redacted_thinking")
 }
 
 // unansweredServerTools finds, per message, the server tools (web search) that
@@ -490,6 +496,8 @@ func answerServerTools(blocks []json.RawMessage, unrun []rawBlock) []json.RawMes
 	return out
 }
 
+// tools builds the tool list; cc, when set, is the cache breakpoint on the
+// last tool (tools are raw JSON overrides, so it goes into that JSON).
 func tools(in []*aiv1.Tool, cc *sdkai.BetaCacheControlEphemeralParam) []sdkai.BetaToolUnionParam {
 	out := make([]sdkai.BetaToolUnionParam, 0, len(in))
 	for i, t := range in {
@@ -528,7 +536,7 @@ func webSearchTool(version string, ws *aiv1.WebSearch) sdkai.BetaToolUnionParam 
 
 func (a *adapter) params(c Config, req *aiv1.StreamRequest) (sdkai.BetaMessageNewParams, error) {
 	model := firstOf(req.Model, c.DefaultModel)
-	msgs, err := messages(req.Messages)
+	msgs, err := messages(a.unread.Without(req.Messages))
 	if err != nil {
 		return sdkai.BetaMessageNewParams{}, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -583,6 +591,14 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	}
 	cl := a.client(c, req.Msg.ApiKey)
 	stream := cl.Beta.Messages.NewStreaming(ctx, p)
+	// The one 400 the API asks to tell by its text, and to answer by leaving the
+	// thinking out (docs: preserved-thinking/fix-bound-to-a-different-conversation).
+	if err := stream.Err(); err != nil && strings.Contains(err.Error(), "bound to a different conversation") && a.unread.Refused(req.Msg.Messages, isThinking) {
+		if p, err = a.params(c, req.Msg); err != nil {
+			return err
+		}
+		stream = cl.Beta.Messages.NewStreaming(ctx, p)
+	}
 	defer func() { _ = stream.Close() }()
 	var acc sdkai.BetaMessage
 	sentTools := 0

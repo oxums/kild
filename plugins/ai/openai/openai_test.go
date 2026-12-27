@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -283,4 +284,45 @@ func optsReq(c map[string]any, q string) *componentv1.ResolveOptionsRequest {
 func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
+}
+
+// Reasoning is encrypted for the organization of the key that made it. After
+// a switch of keys the conversation goes on without the old reasoning and
+// what hangs on it.
+func TestReasoningOfAnotherKey(t *testing.T) {
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		asked = append(asked, string(body))
+		if strings.Contains(string(body), "enc-old") {
+			w.WriteHeader(400)
+			_, _ = w.Write([]byte(`{"error":{"message":"The encrypted content for item rs_1 could not be verified. Reason: Encrypted content organization_id did not match the target organization.","type":"invalid_request_error","code":"invalid_encrypted_content"}}`))
+			return
+		}
+		aitest.SSE(w, "response.output_text.delta", `{"type":"response.output_text.delta","delta":"Yes."}`)
+		aitest.SSE(w, "response.completed", `{"type":"response.completed","response":{"status":"completed"}}`)
+	}))
+	defer srv.Close()
+	c, _ := aitest.Start(t, openai.New, cfg(srv.URL, map[string]any{"listModels": false, "defaultModel": "gpt-6.3-astra"}))
+	raw := func(kind aiv1.BlockType, item string) *aiv1.Block {
+		return &aiv1.Block{Type: kind, Provider: "openai/responses", Raw: []byte(item)}
+	}
+	history := []*aiv1.Message{aitest.User("one"), {Role: "assistant", Content: []*aiv1.Block{
+		raw(aiv1.BlockType_BLOCK_TYPE_OPAQUE, `{"id":"rs_1","type":"reasoning","summary":[],"encrypted_content":"enc-old"}`),
+		raw(aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_USE, `{"id":"ws_1","type":"web_search_call","status":"completed"}`),
+		raw(aiv1.BlockType_BLOCK_TYPE_TEXT, `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"output_text","text":"First answer."}]}`),
+	}}, aitest.User("two")}
+	for range 2 {
+		if turn, err := aitest.Stream(c, &aiv1.StreamRequest{Messages: history}); err != nil || turn.Text != "Yes." {
+			t.Fatalf("turn %+v, %v", turn, err)
+		}
+	}
+	if len(asked) != 3 {
+		t.Fatalf("%d requests, want the refused one, its second try, and one for the next message", len(asked))
+	}
+	for _, body := range asked[1:] {
+		if strings.Contains(body, "reasoning\",") || strings.Contains(body, "web_search_call") || !strings.Contains(body, "First answer.") {
+			t.Errorf("sent %s\nwant the answer without the reasoning and the search made with it", body)
+		}
+	}
 }

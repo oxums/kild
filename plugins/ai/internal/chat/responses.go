@@ -91,7 +91,7 @@ func respTools(in []*aiv1.Tool) []map[string]any {
 
 func (a *adapter) respBody(t *turn, system string, msgs []*aiv1.Message, tools []*aiv1.Tool) map[string]any {
 	c := &t.c
-	body := map[string]any{"model": t.model, "input": input(msgs, t.tag, c.Store), "store": c.Store}
+	body := map[string]any{"model": t.model, "input": input(a.unread.Without(msgs), t.tag, c.Store), "store": c.Store}
 	if system != "" {
 		body["instructions"] = system
 	}

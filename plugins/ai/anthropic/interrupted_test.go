@@ -2,6 +2,10 @@ package anthropic
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -83,5 +87,50 @@ func TestStoppedServerToolIsAnswered(t *testing.T) {
 	raw, _ := json.Marshal(msgs[1])
 	if want := `{"content":{"error_code":"unavailable","type":"web_search_tool_result_error"},"tool_use_id":"srvtoolu_1","type":"web_search_tool_result"}`; !strings.Contains(string(raw), want) {
 		t.Errorf("sent %s\nwant %s in it", raw, want)
+	}
+}
+
+// A note saved between two messages changes the instructions, and with them
+// Claude refuses the thinking made before: the conversation goes on without
+// it, asks no more than once in vain, and keeps the thinking made since.
+func TestThinkingOfAChangedConversation(t *testing.T) {
+	var asked []string // the thinking in each request
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sigs := slices.DeleteFunc([]string{"old-1", "old-2", "new"}, func(s string) bool { return !strings.Contains(string(body), s) })
+		asked = append(asked, strings.Join(sigs, " "))
+		if strings.Contains(string(body), "old-") {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte("{\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"messages.1.content.0: Invalid `signature` in `thinking` block. The block is bound to a different conversation. Remove the block, or set `thinking.block_binding.prefix_mismatch_behavior` to \\\"drop_block\\\".\"}}"))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		aitest.SSE(w, "message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5-6","content":[],"usage":{"input_tokens":1,"output_tokens":1}}}`)
+		aitest.SSE(w, "content_block_start", `{"type":"content_block_start","index":0,"content_block":{"type":"text","text":"Yes."}}`)
+		aitest.SSE(w, "content_block_stop", `{"type":"content_block_stop","index":0}`)
+		aitest.SSE(w, "message_delta", `{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}`)
+		aitest.SSE(w, "message_stop", `{"type":"message_stop"}`)
+	}))
+	defer srv.Close()
+	c, _ := aitest.Start(t, New, map[string]any{"apiKey": "test-key", "baseUrl": srv.URL, "maxRetries": 0, "listModels": false})
+	thought := func(sig string) *aiv1.Message {
+		return &aiv1.Message{Role: "assistant", Content: []*aiv1.Block{
+			rawBlockOf(aiv1.BlockType_BLOCK_TYPE_OPAQUE, `{"type":"thinking","thinking":"","signature":"`+sig+`"}`),
+			{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: "Yes."}}}
+	}
+	history := []*aiv1.Message{aitest.User("one"), thought("old-1"), aitest.User("two"), thought("old-2"), aitest.User("three")}
+	for range 2 {
+		turn, err := aitest.Stream(c, &aiv1.StreamRequest{Model: "claude-opus-5-6", System: "changed", Messages: history})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if turn.Done == nil || turn.Done.StopReason != "end_turn" {
+			t.Fatalf("turn %+v", turn)
+		}
+		history = append(history, thought("new"), aitest.User("four"))
+	}
+	if got := strings.Join(asked, "|"); got != "old-1 old-2||new" {
+		t.Errorf("thinking sent per request: %q, want the old once, none on the second try, then the new alone", got)
 	}
 }

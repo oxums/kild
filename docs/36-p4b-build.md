@@ -132,6 +132,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
 | 3 | `vmdisplay` (D396) | Open display: the screen of a virtual machine in the browser | `incus` |
+| 3 | `buildmachine` (D397) | `kild buildmachine`: any computer builds for the instance, while the command runs or as a service | `buildnodes` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
@@ -164,7 +165,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -796,7 +797,7 @@ CLI: `kild workflows list|runs|show|start|send|cancel|pause|retry`; `kild workfl
 
 **State.** Planned on 2026-12-27 and agreed the same day, with the owner's own design for how a machine is chosen (pool, fallbacks, caches). Not started. The owner asked for it: node 1 is ARM and runs production, node 2 is x64; the build should happen on node 2, and the finished image should get to node 1 by itself. The same between machines of one kind, so that a build never slows production down.
 
-**Scope.** Every build of Kild (services, previews, functions, dev boxes, sandbox templates) can run on any machine of the instance that is allowed to build. Kild picks the machine, builds for the processor the result will run on, brings the image to where it runs, and switches only then. When no machine of that processor may build, another one builds under emulation. A button prepares a machine for *running* other processors' images. Out: machines that are not part of the instance (rented build services), one image for several processors at once, building on somebody's laptop.
+**Scope.** Every build of Kild (services, previews, functions, dev boxes, sandbox templates) can run on any machine of the instance that is allowed to build. Kild picks the machine, builds for the processor the result will run on, brings the image to where it runs, and switches only then. When no machine of that processor may build, another one builds under emulation. A button prepares a machine for *running* other processors' images. Out: machines that are not part of the instance (rented build services), one image for several processors at once. A computer that is no server builds with `buildmachine` (D397).
 
 **What exists, checked in the code at `b1ef7e26`.**
 
@@ -1057,6 +1058,105 @@ Because a card given to a virtual machine disappears from the host, the question
 
 **To prove first (F14).** That spice-html5 works with the QEMU of the Incus version Kild needs, with keyboard, mouse and a change of size. It is an old library.
 
+#### `buildmachine`: any computer builds for the instance (D397)
+
+**State.** Asked for by the owner on 2026-12-27, for the next milestone. Not started. The commands, the two questions, "online only while it runs" and renaming and unregistering from the UI are the owner's. The rest is this plan's.
+
+**Scope.** `kild buildmachine` turns a computer (a desktop, a spare server, a Mac) into a machine of the instance that only builds. It needs no root, no open port and no server on it. It is in Build Lists and in **Build elsewhere** like every other machine of `buildnodes`, and never runs services, databases or sandboxes. This is the "building on somebody's laptop" that D391 left out. Out: machines shared by several instances at once, macOS or Windows apps as a build result (the images are Linux images).
+
+**The commands.**
+
+| Command | What it does |
+|---|---|
+| `kild buildmachine` | The first time: asks, registers, starts. After that: starts without a question. Runs until Ctrl+C |
+| `kild buildmachine install-service` | Runs it in the background from now on, also after a restart of the computer. `uninstall-service` goes back |
+| `kild buildmachine unregister` | Takes this computer out of the instance, removes the service, its key and, when asked, its build cache |
+| `kild buildmachine status` | Name, instance, online or not, what it builds now, last builds, disk used by the cache |
+| `kild buildmachine help` | All of this with examples; the same as `--help` |
+
+**The first run.**
+
+```
+$ kild buildmachine
+Name                      desk-pc            (the computer's name, Enter keeps it)
+Install as a service?     Yes / No            (No: it builds only while this command runs)
+
+✓ Registered at kild.example.com as desk-pc · x64 · 12 CPUs, 32 GB
+✓ Ready to build. It gets up to 6 CPUs and 16 GB.
+  Waiting for builds…  Ctrl+C stops
+
+14:02:11  shop / api         a1b2c3d  building
+14:03:23  shop / api         a1b2c3d  built in 1m12s, sent 84 MB
+14:09:40  blog / web         9f8e7d6  building
+```
+
+- Only those two questions. A CLI that is not signed in opens the sign-in it has today first, because it has to know which instance. Everything has a flag (`--name`, `--service`, `--no-service`, `--instance`), and without a terminal it asks nothing and says which flag is missing.
+- One line is printed when a build is taken and one when it ends; `--verbose` adds the build's own output. The waiting line stays in place and is not repeated.
+- What the machine will see (source code and build secrets of what it builds) stands above the questions in one sentence.
+- With the service installed, `kild buildmachine` does not start a second one. It shows the service's lines live, and Ctrl+C only ends the watching, which it says.
+- **Ctrl+C once**: no new build, the running one is finished, with its progress. **Twice**: the build is given back at once and goes to the next machine of its list (D391). Closing the window or shutting down is the same as twice. GitLab's and Buildkite's agents make the same difference with two signals [gl-runner] [bk-agent].
+
+**Online and offline.** A machine that is not running is normal here, not a fault: grey, "Not running", with the last time it was seen and the command that starts it. No alert, no notification, no entry in the doctor. A build never waits for it: a machine that is away is left out and the next one is used, as D391 says. One that vanishes during a build counts as lost after the time nodes have today.
+
+**In the UI.** Settings › Nodes gets a group **Build machines** under the servers. Each is a row with its system, processor, state ("Building shop / api", "Ready", "Not running") and last builds. Its page and its context menu have: Rename (in place), Use for builds (picks a Build List), Pause, Limits, Unregister. **Add a build machine** shows the two commands to copy (install the CLI, then `kild buildmachine`) and turns into the new machine the moment it connects. Unregister asks, names the lists it leaves and the build it is doing. An open `kild buildmachine` then ends with "desk-pc was unregistered by Anna in the dashboard", and an installed service removes itself, now or when the computer is next online.
+
+**Use for builds.** Registering puts the machine into no list by itself: a computer that somebody closes at night would change where production is built. The command's last line and a card in the UI offer it with one click or `kild builds use`.
+
+**Engineering.**
+
+- **It is a node with one role.** It uses the join, the certificate, the tunnel and the records of nodes (D350), with the role **Builds only** fixed when it registers. The server refuses to change the role, and leaves it out of placement, volumes, draining, the private network, routers and the mesh. `kild buildmachine` gets the join token itself, from the signed-in CLI; nobody copies one.
+- **Reaching the server.** Nodes dial port 7443. A computer at home or in an office often cannot, and an instance behind Cloudflare does not have the port there at all. So the same tunnel also runs inside a WebSocket on Kild's own https address: 7443 first, then https. The certificates of nodes are checked inside it, so a proxy in between sees nothing. Useful for every node; `HTTPS_PROXY` counts (as in kild-tcp).
+- **Source and images** travel through that tunnel too, because this machine is not in the private network that `buildnodes` uses for `file://` sources and for the registry. The right for one build, one repository and one tag stays as it is. A layer that broke off continues, it does not start again.
+- **Building needs Linux.**
+  - Linux: the builder of `buildnodes`, rootless, as the person who runs it. What is missing (`newuidmap`, a sysctl on Ubuntu) is named with its command [bk-rootless]; where rootless cannot work and Docker or Podman is there, that is used.
+  - macOS and Windows: one container with Kild's builder in it, in the Docker Desktop, OrbStack, Colima, Podman or Rancher Desktop that is there. The image is Kild's own, `cr.hf.co/lu2000luk/kild-buildmachine`, with the version of the server, checked by digest. Kild creates and removes only its own container and volume and never prunes.
+  - None there: the message names the ways to get one for this system, and Kild installs none by itself.
+  - The small CLI may not link server code (D175). The CLI only registers, watches and prints; the builder is a helper that is downloaded at the first run, checked like the updates.
+- **The service.** No administrator needed where the system allows it: a user unit of systemd with lingering, so that it runs without a login [loginctl]; with root a system unit, or OpenRC, runit and SysVinit through `core/initsys`. macOS: a LaunchAgent, which runs while the person is logged in [launchd], as Docker Desktop does. Windows: start at logon in the person's own session, not a Windows service, because Docker Desktop and WSL belong to a person (F16). `install-service` says in one line when it will run: "from the start of the computer" or "while you are logged in".
+- **Being a good guest.** By default half of the processors and memory, one build at a time, low priority. The computer is kept awake only while it builds [win-awake] [inhibit]. On battery it takes no new build. A build stops before the disk is full. Each is a setting, per machine in the UI.
+- **The home network stays closed.** Code of a build runs on somebody's computer. It may reach the internet, and not the private addresses of the network the computer is in, nor the computer itself, unless an admin turns that on (F18). Builds that need a microVM, such as previews from forks, never go there.
+- **Rights.** Instance admins register machines for the instance. Workspace admins may do it for their own workspace when `build.machines.workspaces` is on (off by default); such a machine never gets another workspace's builds. Registering, renaming, unregistering and changes of limits are audited.
+- **Versions.** The helper follows the server's version between two builds. A CLI that is too old says so with the update command, and the machine is left out with "needs an update".
+- **Where things are kept.** `~/.config/kild/buildmachine/<instance>/` (the same place per system as the CLI's own files): the key readable only by the person, name, limits. Signing the CLI out does not stop the machine, because it has its own certificate, and says so.
+
+**Edge cases that need a test.**
+
+| Case | What happens |
+|---|---|
+| The name is taken | It proposes `desk-pc-2` and asks again |
+| This computer is a Kild server or a node already | Refused: it can build already; the message has the command that sets its role |
+| `kild buildmachine` runs twice | The second shows the first one's lines |
+| Registering broke off half-way | The next run goes on with the same key and leaves no second machine behind |
+| The folder was copied to another computer | The second one is noticed, as for nodes, and registers as a machine of its own |
+| Unregister without a connection | It removes everything here and says that the machine still stands in the dashboard, with the address where to remove it. `--local` skips the wait |
+| Unregister during a build | It asks: finish first, or give the build back |
+| Unregistered in the UI while the computer was off | At its next start it says who did it and when, cleans up, and does not start again and again |
+| Docker is not running, or is closed during a build | "Docker is not running": it waits and takes no build; a running one goes to the next machine |
+| The computer sleeps or changes its network | The build is given back once it counts as lost; the machine connects again by itself and drops the old build, whose right to upload is gone |
+| The clock is wrong | The message nodes have today |
+| A proxy closes quiet connections | Signs of life every 30 seconds |
+| Two machines and a server that restarts | They connect again at different moments |
+| The disk is full, or the cache is | It clears its own cache first, then says how much is missing |
+| Windows on ARM, Apple silicon, an x64 image wanted | Emulation, as for every machine (D391); an Intel Mac is refused (D389) |
+
+**Interfaces.** `POST /v1/build-machines` (register, with `node:create`), then the machine is a node with `kind: "build"` in `GET /v1/nodes`, `PATCH` and `DELETE /v1/nodes/{id}`; the live topic of nodes. `kild nodes` lists them in a group of their own. MCP and the assistant read them and rename or unregister with approval.
+
+**Settings.** `build.machines.enabled` (on), `build.machines.workspaces` (off), `build.machines.cpu_percent` and `.memory_percent` (50), `.concurrency` (1), `.on_battery` (off), `.keep_awake` (on), `.lan` (off), `.cache_max` (20 GB), `.stop_timeout` (30 minutes to finish a build after Ctrl+C). They inherit, and a machine can have its own.
+
+**Proof in CI.** `two-nodes`: a second machine registers without root, builds, is killed, and is unregistered from both sides; port 7443 is closed in one run, so that the https way is used, through a proxy that ends TLS. Windows and Apple runners: register, the service is installed and removed, and all texts, with a fake container engine, because those runners have no Linux containers. Not provable there: Docker Desktop itself. It needs one try each by a person on Windows and on a Mac.
+
+**Order of work.** (1) the tunnel over https, useful for all nodes at once; (2) register, run and unregister on Linux; (3) UI; (4) the service; (5) macOS and Windows with the container. One builder at `high`, `max` for the network rule and rights, then a fresh review at `max`.
+
+**Guide.** A part of `guides/build-machines.mdx`: "Use your own computer", per system, what it gets to see, how to limit it, Troubleshooting with every message.
+
+**Depends on** `buildnodes`: builders outside the server, the right to upload, Build Lists and roles.
+
+**Research behind it.**
+
+- GitLab's runner has the same shape: register asks a few questions that flags can answer, `run` stays in the foreground, `install` makes the service, `unregister` removes it. A runner started without root keeps its files in the person's home [gl-runner].
+- GitHub asks about the service while configuring on Windows, and who said no has to remove the runner and start over [gh-runner]. That is why `install-service` works at any time here. Its runners only connect out, over 443.
+- Buildkite's agent calls a machine lost after three minutes without a sign of life [bk-agent].
+
 #### `issues2`: errors sent by SDKs, and from browsers (D384)
 
 **Scope.** An app that already uses a Sentry SDK points it at Kild and its errors land in the same list as those from logs, with breadcrumbs, tags and the user's browser. Errors in browsers are readable, because Kild has the source maps of what it built. Out: performance traces from these SDKs (OpenTelemetry is Kild's way), session replays, native crash dumps, Sentry's own web API.
@@ -1256,6 +1356,14 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [incus-vga] | Opened 2026-12-27 | `console_vga_type` and the screenshot: github.com/lxc/incus, doc/api-extensions.md; shared/api/instance_console.go |
 | [lxd-ui] | Listed 2026-12-27 | The files in github.com/canonical/lxd-ui, src/lib/spice, with COPYING.LESSER. The project page of spice-html5 could not be opened |
 | [novnc] | Opened 2026-12-27 | MPL-2.0, VNC only: github.com/novnc/noVNC |
+| [gl-runner] | Opened 2026-12-27 | Register, run, install, unregister, and what each signal does: docs.gitlab.com/runner/commands, docs.gitlab.com/runner/register |
+| [gh-runner] | Opened 2026-12-27 | The service on three systems, outgoing connections only: docs.github.com/en/actions, "Configure the self-hosted runner application" and "Self-hosted runners reference" |
+| [bk-agent] | Opened 2026-12-27 | Signals and when an agent is lost: buildkite.com/docs/agent/lifecycle |
+| [bk-rootless] | Opened 2026-12-27 | What rootless BuildKit needs and cannot do: github.com/moby/buildkit, docs/rootless.md |
+| [loginctl] | Opened 2026-12-27 | `enable-linger`: freedesktop.org, loginctl(1). It does not say whether root is needed |
+| [launchd] | Opened 2026-12-27 | Agents run while the person is logged in, daemons from the start: developer.apple.com, "Creating Launch Daemons and Agents" (archived) |
+| [win-awake] | Opened 2026-12-27 | `SetThreadExecutionState`: learn.microsoft.com |
+| [inhibit] | Opened 2026-12-27 | `systemd-inhibit`: freedesktop.org. macOS has `caffeinate` (read on ss64.com, not Apple's own page) |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
@@ -1279,6 +1387,10 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F12 | The agent may write to `binfmt_misc` under the rights its systemd unit leaves it | `buildnodes` | The emulation test in `linux-root` with the real unit |
 | F13 | A record of BuildKit can be joined to the service whose build made it, by description and parents | `cacheview` | The first test of the package, with two services that share a base and with two that run the same command |
 | F14 | spice-html5 shows and controls a machine of the Incus version Kild needs | `vmdisplay` | One try in the CI job `linux-kvm` before the page is built |
+| F15 | Kild's builder runs in one container on Docker Desktop (Windows and Mac), OrbStack and Podman, with the emulators, and without access to the Docker socket | `buildmachine` | One try by a person on each system before part 5 is built; it decides which rights the container needs |
+| F16 | On Windows a program can be started at logon for one person without an administrator. Microsoft's page on `schtasks` says that only administrators can schedule tasks | `buildmachine` | A test with an account without rights on the Windows runner. If it is true, the person's own Run key in the registry is used |
+| F17 | The tunnel inside a WebSocket survives a long build and an upload of some gigabytes through Cloudflare and through Caddy | `buildmachine` | A local proxy with Cloudflare's published limits in CI, then one try on the owner's instance |
+| F18 | A rootless BuildKit can be kept from private addresses. Its guide says that build steps always use the host's network there | `buildmachine` | The first test of the package; if not, builds run in the network of an own container or namespace |
 
 ## Exit (lead, after each wave and after all)
 

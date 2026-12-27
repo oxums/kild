@@ -131,7 +131,6 @@ export function AccountChip({ account, connectUrl, compact }: { account: GitHubA
   if (account)
     return (
       <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-fg-muted">
-        <Avatar login={account.login} size={compact ? 14 : 18} />
         <span className="truncate">
           {compact ? "" : "Connected as "}
           <span className="text-fg">@{account.login}</span>

@@ -20,12 +20,27 @@ type Result struct {
 	Warnings         []Diagnostic `json:"warnings"`
 	Plan             Plan         `json:"plan"`
 	Labels           []string     `json:"labels" doc:"The label names the series carry."`
+	// Graphs is only there for a query that uses ; & as or compare.
+	Graphs []Graph `json:"graphs,omitempty" doc:"The graphs of a query with several (;), a name (as) or a comparison (compare), top to bottom, all on the same time axis. Absent for every other query. The fields beside it repeat the first graph that could be read."`
+}
+
+// Graph is one graph of a query with several.
+type Graph struct {
+	Name   string       `json:"name,omitempty" doc:"What as called it."`
+	Query  string       `json:"query" doc:"The text of this graph alone: it runs by itself."`
+	Parts  []int        `json:"parts" nullable:"false" doc:"Which queries of the text it draws, counted from 0 over every ; and &."`
+	Errors []Diagnostic `json:"errors,omitempty" doc:"Why this graph, or a line of it, could not be read. The other graphs are not affected."`
+	Result *Result      `json:"result,omitempty" doc:"What to draw: the answer this graph's query gives by itself. Absent when nothing of it could be read."`
 }
 
 // SeriesOut is one line: [time ms, value] pairs, oldest first, missing points left out.
 type SeriesOut struct {
 	Labels map[string]string `json:"labels"`
 	Points [][2]float64      `json:"points"`
+	Name   string            `json:"name,omitempty" doc:"The query it comes from, by its name (as) or its metric, when a graph draws several or gives a name."`
+	Part   int               `json:"part,omitempty" doc:"Which query of the text it comes from, counted from 0 over every ; and &."`
+	// CompareMs: the points are this much older than their times say.
+	CompareMs int64 `json:"compareMs,omitempty" doc:"Set by compare: the same line this many milliseconds earlier, moved onto the graph's time."`
 }
 
 // BucketOut is a histogram bucket's bounds.

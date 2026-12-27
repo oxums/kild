@@ -10,6 +10,7 @@ import (
 // log-based metrics are counted as lines arrive, so only a filter can be
 // judged; the count, the summed field and the labels are chosen beside it.
 type Line struct {
+	Query  string       // the query itself, without a name, comments after it or a ; at the end
 	Source string       // logs or http
 	Terms  []query.Term // the source's own terms and the filter, lowered (no project scope)
 	Field  string       // the summed field's Kild name ("@x" or a label); "" counts lines
@@ -31,10 +32,20 @@ func Builtin(name string) bool {
 // arithmetic) and fields that exist. field ("" counts lines) and labels are
 // field names of the source, @key for the app's own.
 func CompileLine(q, field string, labels []string, o Options) (*Line, error) {
-	c, n, err := parseOnly(q, &o)
+	if o.MaxLength > 0 && len(q) > o.MaxLength {
+		return nil, errf("E_QUERY_TOO_LONG", o.MaxLength, len(q), "Shorten it, or raise telemetry.query.max_length.", "the query is %d characters; the limit is %d", len(q), o.MaxLength)
+	}
+	parts, _, err := split(q)
 	if err != nil {
 		return nil, err
 	}
+	if parts[0].err != nil {
+		return nil, parts[0].err
+	}
+	if err := One(q, "a log-based metric counts", "Make a metric for each."); err != nil {
+		return nil, err
+	}
+	c, n := &compiler{q: q, o: &o}, parts[0].x
 	pl, ok := n.(*Pipeline)
 	if !ok {
 		start, end := n.span()
@@ -67,7 +78,7 @@ func CompileLine(q, field string, labels []string, o Options) (*Line, error) {
 	}
 	src := sourceByName(pl.Source)
 	l := &leaf{pl: pl, src: src}
-	out := &Line{Source: src.Name, Terms: append([]query.Term{}, src.base...)}
+	out := &Line{Query: q[pl.Pos:max(pl.Pos+len(pl.Source), pl.FilterEnd)], Source: src.Name, Terms: append([]query.Term{}, src.base...)}
 	ts, _, err := c.sourceFilter(pl.Filter, src, l) // http leaves previews out unless asked (D310)
 	if err != nil {
 		return nil, err
@@ -97,18 +108,6 @@ func CompileLine(q, field string, labels []string, o Options) (*Line, error) {
 		out.Labels = append(out.Labels, kild)
 	}
 	return out, nil
-}
-
-// parseOnly parses q with the length limit and returns a compiler for it.
-func parseOnly(q string, o *Options) (*compiler, Node, error) {
-	if o.MaxLength > 0 && len(q) > o.MaxLength {
-		return nil, nil, errf("E_QUERY_TOO_LONG", o.MaxLength, len(q), "Shorten it, or raise telemetry.query.max_length.", "the query is %d characters; the limit is %d", len(q), o.MaxLength)
-	}
-	n, err := Parse(q)
-	if err != nil {
-		return nil, nil, err
-	}
-	return &compiler{q: q, o: o}, n, nil
 }
 
 func fieldRef(s string) FieldRef {

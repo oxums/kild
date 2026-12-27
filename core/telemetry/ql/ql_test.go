@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 
 // fakeStore records every store call and answers from functions.
 type fakeStore struct {
+	mu      sync.Mutex // the graphs of a query run at the same time
 	stats   []*telemetryv1.LogStatsRequest
 	metrics []*telemetryv1.QueryMetricsRequest
 	logs    []*telemetryv1.SearchLogsRequest
@@ -25,6 +28,8 @@ type fakeStore struct {
 }
 
 func (f *fakeStore) LogStats(_ context.Context, r *telemetryv1.LogStatsRequest) (*telemetryv1.LogStatsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.stats = append(f.stats, r)
 	if f.err != nil {
 		return nil, f.err
@@ -37,6 +42,8 @@ func (f *fakeStore) LogStats(_ context.Context, r *telemetryv1.LogStatsRequest) 
 }
 
 func (f *fakeStore) QueryMetrics(_ context.Context, r *telemetryv1.QueryMetricsRequest) (*telemetryv1.QueryMetricsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.metrics = append(f.metrics, r)
 	var ss []*telemetryv1.Series
 	if f.onMet != nil {
@@ -46,6 +53,8 @@ func (f *fakeStore) QueryMetrics(_ context.Context, r *telemetryv1.QueryMetricsR
 }
 
 func (f *fakeStore) SearchLogs(_ context.Context, r *telemetryv1.SearchLogsRequest) (*telemetryv1.SearchLogsResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.logs = append(f.logs, r)
 	return &telemetryv1.SearchLogsResponse{Records: f.rows}, nil
 }
@@ -702,9 +711,9 @@ func TestNewlinesAreSpace(t *testing.T) {
 			t.Fatalf("%q: %+v", q, ds)
 		}
 	}
-	a, err := Kind(one, opts())
-	b, err2 := Kind(many, opts())
-	if err != nil || err2 != nil || a != b {
+	a, err := Kinds(one, opts())
+	b, err2 := Kinds(many, opts())
+	if err != nil || err2 != nil || !slices.Equal(a, b) {
 		t.Fatalf("kinds %q (%v) and %q (%v)", a, err, b, err2)
 	}
 }

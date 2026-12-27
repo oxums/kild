@@ -3,7 +3,9 @@ package ql
 // The RailQL grammar (docs.railway.com/observability/railql/language-reference),
 // reconstructed from its reference and examples, plus Kild's additions:
 //
-//	query    := additive
+//	query    := graph (";" graph)* [";"]             (kQL, graphs.go: a graph each)
+//	graph    := part ("&" part)*                     (kQL: in one graph)
+//	part     := additive ["|" "compare" duration ("," duration)*] ["as" "name"]
 //	additive := mult (("+" | "-") mult)*
 //	mult     := staged (("*" | "/" | "%") staged)*
 //	staged   := primary ("|" stage)*
@@ -17,8 +19,8 @@ package ql
 //	          | ("+"|"-"|"*"|"/") number [unit] | top N | bottom N | fill number
 //
 // Comments run from -- to the end of the line. AND and OR are upper case.
-// Kild adds: offset (compare with the past), top, bottom, fill, level>=warn,
-// unquoted words as message search, and both filter brackets.
+// kQL is this plus: several graphs (; and &), as, compare, offset, top, bottom,
+// fill, level>=warn, unquoted words as message search, and both filter brackets.
 
 import (
 	"strconv"
@@ -150,30 +152,11 @@ func (n *FCmp) fspan() (int, int)    { return n.Pos, n.End }
 func (n *FSearch) fspan() (int, int) { return n.Pos, n.End }
 
 type parser struct {
-	q   string
-	i   int
-	src string // q with comments blanked
-}
-
-// Parse reads a query.
-func Parse(q string) (Node, error) {
-	p := &parser{q: q, src: stripComments(q)}
-	p.ws()
-	if p.i >= len(p.src) {
-		return nil, errf("E_SYNTAX", 0, 0, "Start with a source: http, logs, build_logs, traces, spans or metric <name>.", "the query is empty")
-	}
-	n, err := p.additive()
-	if err != nil {
-		return nil, err
-	}
-	p.ws()
-	if p.i < len(p.src) {
-		if p.src[p.i] == ')' {
-			return nil, errf("E_SYNTAX", p.i, p.i+1, "Remove it, or add the ( it closes.", "a ) with no ( before it")
-		}
-		return nil, errf("E_SYNTAX", p.i, p.wordEnd(), "Remove it, or put it in a | stage.", "unexpected %q", p.word())
-	}
-	return n, nil
+	q     string
+	i     int
+	src   string // q with comments blanked
+	depth int    // open parentheses around the expression being read
+	start int    // where the part being read begins (graphs.go)
 }
 
 // stripComments blanks -- comments (outside quotes), keeping offsets.
@@ -321,6 +304,12 @@ func (p *parser) staged() (Node, error) {
 	}
 	var stages []*Stage
 	for p.peek('|') {
+		if p.atCompare() {
+			if p.depth > 0 {
+				return nil, p.compareInside()
+			}
+			break // it belongs to the whole part (graphs.go)
+		}
 		p.i++
 		st, err := p.stage()
 		if err != nil {
@@ -344,11 +333,16 @@ func (p *parser) primary() (Node, bool, error) {
 	case c == '(':
 		open := p.i
 		p.i++
+		p.depth++
 		x, err := p.additive()
+		p.depth--
 		if err != nil {
 			return nil, false, err
 		}
 		if !p.peek(')') {
+			if err := p.graphInside(open); err != nil {
+				return nil, false, err
+			}
 			return nil, false, &Error{Diags: []Diagnostic{diag("E_SYNTAX", open, open+1, "a ( is not closed", "Add the ) that closes it.", Fix{"Close it", strings.TrimRight(p.q, " \n\t") + ")"})}}
 		}
 		p.i++
@@ -719,8 +713,8 @@ func (p *parser) stage() (*Stage, error) {
 		}
 		st.N = n.V
 	default:
-		d := diag("E_SYNTAX", st.Pos, p.i, strconv.Quote(w)+" is not a stage", "Stages are "+strings.Join(stageNames, ", ")+".")
-		if best := closest(w, stageNames); best != "" {
+		d := diag("E_SYNTAX", st.Pos, p.i, strconv.Quote(w)+" is not a stage", "Stages are "+strings.Join(stageNames, ", ")+", compare.")
+		if best := closest(w, append(stageNames[:len(stageNames):len(stageNames)], "compare")); best != "" {
 			d.Fixes = []Fix{{"Use " + best, replace(p.q, st.Pos, p.i, best)}}
 		}
 		return nil, &Error{Diags: []Diagnostic{d}}
@@ -863,6 +857,9 @@ var cmpOps = []string{"!=", "=~", "!~", ":~", ">=", "<=", "=", ":", ">", "<"}
 
 func (p *parser) fterm(closer byte, depth int) (FNode, error) {
 	start := p.i
+	if c := p.src[p.i]; c == ';' || c == '&' {
+		return nil, p.sepInFilter(closer)
+	}
 	if p.src[p.i] == '-' && p.i+1 < len(p.src) && !isSpace(p.src[p.i+1]) {
 		p.i++
 		x, err := p.fterm(closer, depth)

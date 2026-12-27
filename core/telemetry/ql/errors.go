@@ -89,6 +89,11 @@ var codes = map[string]CodeInfo{
 	"E_QUERY_TIMEOUT":           {Title: "The query took too long", Why: "It reads too much data for the time limit (setting telemetry.query.timeout).", Fix: "Narrow the range or the filter."},
 	"E_RANGE_BEFORE_RETENTION":  {Title: "The range ends before the oldest data", Why: "Data older than the store's retention is deleted.", Fix: "Pick a more recent range, or keep data longer in the store's settings."},
 	"E_NOT_SUPPORTED":           {Title: "Kild cannot do this yet", Why: "The source or feature exists in RailQL but Kild has no data or engine for it.", Fix: "The message names what to use instead."},
+	"E_TOO_MANY_GRAPHS":         {Title: "Too many graphs", Why: "Every graph of a query is read on each refresh (setting telemetry.query.max_graphs).", Fix: "Remove some graphs, put lines of one kind of unit in one graph with &, or raise the setting."},
+	"E_ONE_GRAPH":               {Title: "Several graphs where one number is needed", Why: "A monitor, a release check, a log-based metric and a number panel watch or show one value, so they cannot tell which graph or which day is meant.", Fix: "Keep one graph: drop the parts after ; or &, and | compare."},
+	"E_COMPARE":                 {Title: "Nothing to compare here", Why: "compare draws the same line from earlier in the same graph; lists of events and heatmaps have no line.", Fix: "Compare numbers: roll the rows up (rollup count) or read a percentile (| p95) first."},
+	"E_GRAPH_FAILED":            {Title: "One graph could not be read", Why: "The telemetry store failed on this graph; the others are shown.", Fix: "Run the query again, and look at the store in Settings → Components if it stays."},
+	"W_DIFFERENT_UNITS":         {Title: "Different units do not share a graph", Why: "Two scales in one graph make lines cross where nothing happens.", Fix: "Write ; instead of &: the graphs stand under each other on one time axis."},
 	"E_NO_STORE":                {Title: "No telemetry store", Why: "Queries run on the active o/* component.", Fix: "Start o/victoria (or o/fake in development) in Settings → Components."},
 	"W_RANGE_CLAMPED":           {Title: "The range was shortened to the data kept", Why: "Older data was deleted by retention.", Fix: "Keep data longer in the store's settings for longer ranges."},
 	"W_EXPENSIVE_FILTER":        {Title: "An expensive filter", Why: "A message search or @* alone reads every line in the range.", Fix: "Add a label such as service=api."},
@@ -102,7 +107,8 @@ var codes = map[string]CodeInfo{
 }
 
 // kildOnly are codes RailQL does not have (it may warn without a code).
-var kildOnly = map[string]bool{"E_ADMIN_ONLY": true, "E_FIELD_NOT_NUMERIC": true, "E_NOT_SUPPORTED": true, "E_NO_STORE": true, "W_WINDOW_WIDENED": true,
+var kildOnly = map[string]bool{"E_TOO_MANY_GRAPHS": true, "E_ONE_GRAPH": true, "E_COMPARE": true, "E_GRAPH_FAILED": true, "W_DIFFERENT_UNITS": true,
+	"E_ADMIN_ONLY": true, "E_FIELD_NOT_NUMERIC": true, "E_NOT_SUPPORTED": true, "E_NO_STORE": true, "W_WINDOW_WIDENED": true,
 	"W_UNIT_ARITHMETIC": true, "W_WILDCARD_IN_CONTAINS": true, "W_ALREADY_RATE": true, "W_UNKNOWN_METRIC": true}
 
 // Codes lists every code, sorted.

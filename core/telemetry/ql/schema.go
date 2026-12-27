@@ -268,7 +268,7 @@ var (
 		"merge": "Merge histograms (by or without labels).", "p50": "50th percentile of a histogram.", "p75": "75th percentile.", "p90": "90th percentile.", "p95": "95th percentile.", "p99": "99th percentile.",
 		"quantile": "quantile(0.999): any percentile.", "count": "Events per step of a histogram.", "count_series": "How many series have data per step.",
 		"rate": "Per second; rate per 1h per hour.", "cumsum": "Running total from the start of the range.", "to": "Convert: to GiB, to s, to %.",
-		"top": "Kild: keep the N largest series (top 5).", "bottom": "Kild: keep the N smallest series.", "fill": "Kild: fill missing steps with a number (fill 0).",
+		"top": "kQL: keep the N largest series (top 5).", "bottom": "kQL: keep the N smallest series.", "fill": "kQL: fill missing steps with a number (fill 0).",
 	}
 )
 
@@ -279,6 +279,7 @@ type SchemaView struct {
 	Metrics  []Metric   `json:"metrics"`
 	Rollups  []string   `json:"rollups"`
 	Stages   []StageDoc `json:"stages"`
+	Combine  []StageDoc `json:"combine" doc:"What kQL writes between and after whole queries: ; and & for several graphs, as and compare."`
 	Units    []string   `json:"units"`
 	Codes    []CodeInfo `json:"codes"`
 	Examples []Example  `json:"examples"`
@@ -296,6 +297,14 @@ type Example struct {
 	Query string `json:"query"`
 }
 
+// combineDocs are the words and symbols that work on whole graphs (graphs.go).
+var combineDocs = []StageDoc{
+	{";", "The next graph, under this one on the same time axis: metric cpu ; metric memory. Different units need it."},
+	{"&", "Another line in the same graph, for values of one kind of unit: metric memory & metric memory_limit."},
+	{"compare", "The same line from earlier, dashed, in the same graph: | compare 1d, or several: | compare 1d, 7d. It comes last."},
+	{"as", `A name for the graph, or for its line: metric memory as "Memory".`},
+}
+
 // Examples are shown in help and as the first suggestions.
 var Examples = []Example{
 	{"Requests per second by status class", "http rollup count by http_status_class | rate"},
@@ -306,6 +315,9 @@ var Examples = []Example{
 	{"Latency heatmap of GET", "http{method=GET} rollup histogram(total_duration)"},
 	{"Slow requests", "http{total_duration>2s}"},
 	{"Error logs per second by service", "logs{level=error} rollup count by service | rate"},
+	{"CPU and memory (kQL)", `metric cpu | sum as "CPU" ; metric memory | sum as "Memory"`},
+	{"Requests today and a day ago (kQL)", "http rollup count | rate | compare 1d"},
+	{"Memory and its limit in one graph (kQL)", "metric memory | max & metric memory_limit | max"},
 	{"Memory by service", "metric memory | sum by service"},
 	{"Memory use against the limit", "metric memory_percent | max by service"},
 	{"CPU use against the limit", "metric cpu_percent | max by service"},
@@ -313,14 +325,14 @@ var Examples = []Example{
 	{"Every sandbox's memory", "metric memory{kind=sandbox} | sum"},
 	{"Running services by backend", "metric services_running | sum by backend"},
 	{"When each deployment went live", "metric deployment_revision | max by service"},
-	{"Requests compared to a day ago (Kild)", "(http rollup count) / (http rollup count offset 1d)"},
+	{"Requests as a share of a day ago (kQL)", "(http rollup count) / (http rollup count offset 1d)"},
 	{"Failed traces", "traces{status=error}"},
-	{"Deployment preview traffic (Kild)", "http{preview=true} rollup count by host | rate"},
+	{"Deployment preview traffic (kQL)", "http{preview=true} rollup count by host | rate"},
 }
 
 // Schema describes the language.
 func Schema() SchemaView {
-	v := SchemaView{Rollups: rollupFns, Units: unitNames(), Codes: Codes(), Examples: Examples}
+	v := SchemaView{Rollups: rollupFns, Units: unitNames(), Combine: combineDocs, Codes: Codes(), Examples: Examples}
 	for _, s := range sources {
 		if s.Missing != "" {
 			continue

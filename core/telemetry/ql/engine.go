@@ -1,7 +1,7 @@
-// Package ql is Kild's query language: RailQL
-// (docs.railway.com/observability/railql) for the sources Kild has, plus
-// Kild's additions (docs/09-observability.md "Queries", D155). Parse reads a
-// query, Run checks it, lowers each source to the telemetry store contract
+// Package ql is kQL, Kild's query language: a superset of RailQL
+// (docs.railway.com/observability/railql) for the sources Kild has
+// (docs/09-observability.md "Queries", D155, D392). One query may hold several
+// graphs (graphs.go splits, checks and runs them). Run checks a query, lowers each source to the telemetry store contract
 // (kild.telemetry.v1: LogStats, QueryMetrics, SearchLogs, SearchTraces,
 // GetTrace with Kild filters) and runs the stages here. Errors and warnings
 // are Diagnostics: what, why, how to fix, and one-click fixed queries.
@@ -37,6 +37,7 @@ type Options struct {
 	Resolve func(value string, fold bool) (ids, all []string)
 	// Names maps ids to names for warnings; may be nil.
 	MaxSeries, MaxRows, MaxSources, MaxLength int
+	MaxGraphs, Parallel                       int           // graphs in one query; store reads at the same time (0: one)
 	Points                                    int           // points per series to aim for
 	MinStep, MetricsMinStep                   time.Duration // shortest steps
 	LogsRetention, MetricsRetention           time.Duration // 0: unknown
@@ -61,44 +62,6 @@ func (o *Options) now() time.Time {
 		return o.Now()
 	}
 	return time.Now()
-}
-
-// Validate checks a query without running it: errors, then warnings.
-func Validate(q string, o Options) []Diagnostic {
-	c, _, err := compileQuery(q, &o)
-	if err != nil {
-		var e *Error
-		if errors.As(err, &e) {
-			return e.Diags
-		}
-		return []Diagnostic{diag("E_SYNTAX", 0, len(q), err.Error(), "")}
-	}
-	return c.warns
-}
-
-// Kind is what a query returns (counter, gauge, histogram, rows, traces, spans), or its first error.
-func Kind(q string, o Options) (string, error) {
-	_, cn, err := compileQuery(q, &o)
-	if err != nil {
-		return "", err
-	}
-	return cn.typ().kind, nil
-}
-
-func compileQuery(q string, o *Options) (*compiler, cnode, error) {
-	if o.MaxLength > 0 && len(q) > o.MaxLength {
-		return nil, nil, errf("E_QUERY_TOO_LONG", o.MaxLength, len(q), "Shorten it, or raise telemetry.query.max_length.", "the query is %d characters; the limit is %d", len(q), o.MaxLength)
-	}
-	n, err := Parse(q)
-	if err != nil {
-		return nil, nil, err
-	}
-	c := &compiler{q: q, o: o}
-	cn, err := c.node(n)
-	if err != nil {
-		return nil, nil, err
-	}
-	return c, cn, nil
 }
 
 // niceSteps are the steps a range rounds to, as RailQL's.
@@ -133,13 +96,14 @@ type runner struct {
 	sawMet bool
 }
 
-// Run checks and runs a query.
-func Run(ctx context.Context, b Backend, o Options, r Request) (*Result, error) {
-	began := time.Now()
-	c, cn, err := compileQuery(r.Query, &o)
-	if err != nil {
-		return nil, err
-	}
+// frame is the time of an answer: one grid for every graph of a query.
+type frame struct {
+	start, end time.Time
+	g          grid
+}
+
+// newFrame picks the range and the step; metrics says some part reads metrics.
+func newFrame(o *Options, r *Request, metrics bool) frame {
 	end := r.End
 	if end.IsZero() {
 		end = o.now()
@@ -148,9 +112,8 @@ func Run(ctx context.Context, b Backend, o Options, r Request) (*Result, error) 
 	if start.IsZero() || !start.Before(end) {
 		start = end.Add(-time.Hour)
 	}
-	rn := &runner{o: &o, b: b, req: r, q: r.Query, warns: c.warns}
 	minStep := o.MinStep
-	if hasMetric(cn) && o.MetricsMinStep > minStep {
+	if metrics && o.MetricsMinStep > minStep {
 		minStep = o.MetricsMinStep
 	}
 	if minStep <= 0 {
@@ -163,21 +126,33 @@ func Run(ctx context.Context, b Backend, o Options, r Request) (*Result, error) 
 	step = max(step, time.Second)
 	s := start.UnixMilli()
 	if r.Whole {
-		rn.g = grid{start: s, step: end.UnixMilli() - s, n: 1}
-	} else {
-		st := step.Milliseconds()
-		s = s / st * st
-		rn.g = grid{start: s, step: st, n: int((end.UnixMilli() - s + st - 1) / st)}
+		return frame{start, end, grid{start: s, step: end.UnixMilli() - s, n: 1}}
 	}
+	st := step.Milliseconds()
+	s = s / st * st
+	return frame{start, end, grid{start: s, step: st, n: int((end.UnixMilli() - s + st - 1) / st)}}
+}
+
+// runOne runs one checked expression over f. back is how much earlier every
+// leaf already reads (compare), 0 otherwise.
+func runOne(ctx context.Context, b Backend, o *Options, r Request, f frame, cn cnode, back int64, warns []Diagnostic) (*Result, error) {
+	began := time.Now()
+	start, end := f.start, f.end
+	rn := &runner{o: o, b: b, req: r, q: r.Query, g: f.g, warns: warns}
 	// retention: clamp the start to the oldest data, or refuse a range wholly before it
 	if ret := o.LogsRetention; ret > 0 && rn.readsLogs(cn) {
-		oldest := o.now().Add(-ret).UnixMilli()
+		oldest := o.now().Add(-ret).UnixMilli() + back
 		if end.UnixMilli() <= oldest {
 			return nil, errf("E_RANGE_BEFORE_RETENTION", 0, len(r.Query), "Pick a more recent range, or keep logs longer (o/victoria: logsRetentionDays).", "the range ends before the oldest log kept (%s ago)", fmtDur(ret))
 		}
-		if rn.g.start < oldest && !r.Whole {
+		if rn.g.start < oldest && !r.Whole && back > 0 {
+			rn.warns = append(rn.warns, diag("W_RANGE_CLAMPED", 0, 0, "the line from "+fmtMs(back)+" earlier starts before the oldest log kept ("+fmtDur(ret)+" ago), so its first points are missing", "Keep logs longer in the store's settings, or compare with a time nearer to now."))
+		} else if rn.g.start < oldest && !r.Whole {
 			rn.warns = append(rn.warns, diag("W_RANGE_CLAMPED", 0, 0, "the range starts before the oldest log kept ("+fmtDur(ret)+" ago); earlier points are empty", "Keep logs longer in the store's settings, or pick a shorter range."))
 		}
+	}
+	if ret := o.MetricsRetention; ret > 0 && back > 0 && !rn.readsLogs(cn) && end.UnixMilli() <= o.now().Add(-ret).UnixMilli()+back {
+		return nil, errf("E_RANGE_BEFORE_RETENTION", 0, len(r.Query), "Compare with a time nearer to now.", "the range ends before the oldest metric kept (%s ago)", fmtDur(ret))
 	}
 	v, err := rn.eval(ctx, cn)
 	if err != nil {

@@ -36,13 +36,13 @@ Then [install Kild](/getting-started/install/) the usual way. The installer find
 | Static sites | Uploaded ones | Built from a repository: with [another build image](#static-sites) |
 | Functions built into images | Python, Go, Rust, PHP and Ruby | The official images of Node.js, Bun, Java and .NET have no build. A language comes back once **Settings › Components › Source functions** names an image for it that has one |
 | Deno, workerd and WebAssembly functions | No | One of the languages above |
-| Logs, metrics and traces | Once a version of Kild brings its own builds. The doctor says which yours is | Your own builds, see [below](#a-program-of-your-own) |
+| Logs, metrics and traces | Works. Its makers publish no build, so Kild brings its own, from their unchanged source | |
 | Single databases | Postgres, Redis | MySQL, MariaDB, MongoDB and Valkey have no build |
 | Highly available Postgres | No | One Postgres with [backups](/guides/point-in-time-recovery/) |
 | Connection pooling for Postgres (PgBouncer) | No | Connect directly, and raise the database's **Max connections** when they run out |
 | Sandboxes, coding agents, dev boxes | Not by themselves | [A node, or ordinary containers](#sandboxes-and-dev-boxes) |
 | gVisor and microVMs | No, neither exists for riscv64 | `c/container`. Run code you do not trust on another machine |
-| Image scanning | With the same builds as metrics | Scan where you build |
+| Image scanning | Works, in the same way | |
 | Cloudflare Tunnel, Envoy | No | Caddy or Traefik |
 
 A component without a build is switched off: setup does not offer it, and adding it is refused with the reason. For databases, functions and images, the doctor and a warning before you deploy tell you.

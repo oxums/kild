@@ -72,7 +72,7 @@
       "version": "1.158.0",
       "description": "VictoriaMetrics single-node, the metrics store.",
       "homepage": "https://github.com/VictoriaMetrics/VictoriaMetrics/releases/tag/v1.158.0",
-      "checksum_source": "sha256: official victoria-metrics-linux-<arch>-v1.158.0_checksums.txt release assets",
+      "checksum_source": "sha256: official victoria-metrics-linux-<arch>-v1.158.0_checksums.txt release assets; linux/riscv64: built by Kild from the unchanged source (release riscv64-helpers-v1)",
       "platforms": {
         "linux/amd64": {
           "url": "https://github.com/VictoriaMetrics/VictoriaMetrics/releases/download/v1.158.0/victoria-metrics-linux-amd64-v1.158.0.tar.gz",
@@ -89,6 +89,14 @@
           "unpacked": 26472616,
           "archive": "tar.gz",
           "files": ["victoria-metrics-prod"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/oxums/kild/releases/download/riscv64-helpers-v1/victoria-metrics-linux-riscv64-v1.158.0.tar.gz",
+          "sha256": "048e437688888d82345cd6868da11305b67ca9eb4920cf0d4e05d9627b8311fc",
+          "size": 6912939,
+          "unpacked": 16591507,
+          "archive": "tar.gz",
+          "files": ["victoria-metrics-prod"]
         }
       }
     },
@@ -97,7 +105,7 @@
       "version": "1.56.0",
       "description": "VictoriaLogs single-node, the log store.",
       "homepage": "https://github.com/VictoriaMetrics/VictoriaLogs/releases/tag/v1.56.0",
-      "checksum_source": "sha256: official victoria-logs-linux-<arch>-v1.56.0_checksums.txt release assets",
+      "checksum_source": "sha256: official victoria-logs-linux-<arch>-v1.56.0_checksums.txt release assets; linux/riscv64: built by Kild from the unchanged source (release riscv64-helpers-v1)",
       "platforms": {
         "linux/amd64": {
           "url": "https://github.com/VictoriaMetrics/VictoriaLogs/releases/download/v1.56.0/victoria-logs-linux-amd64-v1.56.0.tar.gz",
@@ -114,6 +122,14 @@
           "unpacked": 23242008,
           "archive": "tar.gz",
           "files": ["victoria-logs-prod"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/oxums/kild/releases/download/riscv64-helpers-v1/victoria-logs-linux-riscv64-v1.56.0.tar.gz",
+          "sha256": "9787100aec8325c10d381b6ee0e6ba555b8b7f7d9c007e9dfb90530ccc479c8c",
+          "size": 5938777,
+          "unpacked": 14363283,
+          "archive": "tar.gz",
+          "files": ["victoria-logs-prod"]
         }
       }
     },
@@ -122,7 +138,7 @@
       "version": "0.13.0",
       "description": "VictoriaTraces single-node, the trace store.",
       "homepage": "https://github.com/VictoriaMetrics/VictoriaTraces/releases/tag/v0.13.0",
-      "checksum_source": "sha256: official victoria-traces-linux-<arch>-v0.13.0_checksums.txt release assets, checked against a download of both",
+      "checksum_source": "sha256: official victoria-traces-linux-<arch>-v0.13.0_checksums.txt release assets, checked against a download of both; linux/riscv64: built by Kild from the unchanged source (release riscv64-helpers-v1)",
       "platforms": {
         "linux/amd64": {
           "url": "https://github.com/VictoriaMetrics/VictoriaTraces/releases/download/v0.13.0/victoria-traces-linux-amd64-v0.13.0.tar.gz",
@@ -137,6 +153,14 @@
           "sha256": "210bc863666865ba9a4ff0a19901318042da0c474d248fec69ca71c07b1e5f7a",
           "size": 11932099,
           "unpacked": 23221760,
+          "archive": "tar.gz",
+          "files": ["victoria-traces-prod"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/oxums/kild/releases/download/riscv64-helpers-v1/victoria-traces-linux-riscv64-v0.13.0.tar.gz",
+          "sha256": "25b8dbc9d174c26a6678eee7fbd3bfff6573577aeeec1c44f055b03cf7c6b069",
+          "size": 5934506,
+          "unpacked": 14297747,
           "archive": "tar.gz",
           "files": ["victoria-traces-prod"]
         }
@@ -180,7 +204,7 @@
       "version": "0.124.0",
       "description": "Grype, the vulnerability matcher image scanning uses (its database is a separate download). Fetched only once an admin downloads it or turns scanning on.",
       "homepage": "https://github.com/anchore/grype/releases/tag/v0.124.0",
-      "checksum_source": "sha256: grype_0.124.0_checksums.txt release asset (cosign keyless Sigstore bundle grype_0.124.0_checksums.txt.sigstore.json, identity https://github.com/anchore/grype/.github/workflows/release.yaml@refs/heads/main); matches the GitHub release asset digest",
+      "checksum_source": "sha256: grype_0.124.0_checksums.txt release asset (cosign keyless Sigstore bundle grype_0.124.0_checksums.txt.sigstore.json, identity https://github.com/anchore/grype/.github/workflows/release.yaml@refs/heads/main); matches the GitHub release asset digest; linux/riscv64: built by Kild from the unchanged source (release riscv64-helpers-v1)",
       "platforms": {
         "linux/amd64": {
           "url": "https://github.com/anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz",
@@ -195,6 +219,14 @@
           "sha256": "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145",
           "size": 30097764,
           "unpacked": 110000000,
+          "archive": "tar.gz",
+          "files": ["grype"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/oxums/kild/releases/download/riscv64-helpers-v1/grype_0.124.0_linux_riscv64.tar.gz",
+          "sha256": "a9ae120fa4f74aad90ad1450e7cdc68ef7e3763a8c2e7ff63f199be8c6e2efeb",
+          "size": 30853323,
+          "unpacked": 88878335,
           "archive": "tar.gz",
           "files": ["grype"]
         }

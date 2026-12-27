@@ -144,4 +144,4 @@ jobs:
         run: *go
       - run: |
           [ "$(uname -m)" = riscv64 ] || { echo "KILD_RISCV_RUNNER is a $(uname -m) runner: this job is for real riscv64 hardware"; exit 0; }
-          sudo env "PATH=$PATH" "HOME=$HOME" CGO_ENABLED=0 sh scripts/test-root.sh container net mesh btrfs zfs quota # not obs: no VictoriaMetrics for riscv64 yet
+          sudo env "PATH=$PATH" "HOME=$HOME" CGO_ENABLED=0 sh scripts/test-root.sh container net mesh btrfs zfs quota obs

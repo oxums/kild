@@ -40,12 +40,15 @@ type release struct{ archive, program string }
 // archives of every pinned version are here too, and none is ever removed:
 // TestPinnedIsReleased fails when a raised version was not added.
 var released = map[string]release{
-	"victoria-logs-linux-amd64-v1.56.0.tar.gz":     {"6b6dd5d6a19ea0402d1919a5326061b17203612b6d393574c4458920d179a69f", "9e4f12c107b9efa3a513493985f9ed4906d78f3e4e6d5387224b7a14415027eb"},
-	"victoria-logs-linux-arm64-v1.56.0.tar.gz":     {"1d710c5b883408179bc849cfa9e34438de7655ed5e9760b1171aa050f7c8eb3e", "293f85ec3a1c317b7c616e6c80dc05d99768786b15b04c657294a1f589d76c2b"},
-	"victoria-metrics-linux-amd64-v1.158.0.tar.gz": {"e79ed8a7f4c83d5ec11f14e701120ed79d6724a8d613b82c3bcc1505edb0c311", "5018ff8b29c76a9cb798ddee9d0e7f191679c2b41498973039252a10381e2737"},
-	"victoria-metrics-linux-arm64-v1.158.0.tar.gz": {"e3ae7b253a1b949e3e37c8eec70b97e7d767e9a09974a83b28e2ec72381729aa", "b7351f0d95384ff09e1865777d18c25054578755c9caa83196583775c0f35bf9"},
-	"victoria-traces-linux-amd64-v0.13.0.tar.gz":   {"789e006d076f3c8b99de7bb1d0277024a7db776db0294d1c27fcc5422d98c4bc", "8e17299c9917c0fecb0e3dcd965156ccd220352f8ae314acd83389b7b0167cd5"},
-	"victoria-traces-linux-arm64-v0.13.0.tar.gz":   {"210bc863666865ba9a4ff0a19901318042da0c474d248fec69ca71c07b1e5f7a", "ad366eb01e24afaea3e0de704d25f3b5ba83d87b8a467e6b34a9827d65664fbb"},
+	"victoria-logs-linux-amd64-v1.56.0.tar.gz":       {"6b6dd5d6a19ea0402d1919a5326061b17203612b6d393574c4458920d179a69f", "9e4f12c107b9efa3a513493985f9ed4906d78f3e4e6d5387224b7a14415027eb"},
+	"victoria-logs-linux-arm64-v1.56.0.tar.gz":       {"1d710c5b883408179bc849cfa9e34438de7655ed5e9760b1171aa050f7c8eb3e", "293f85ec3a1c317b7c616e6c80dc05d99768786b15b04c657294a1f589d76c2b"},
+	"victoria-logs-linux-riscv64-v1.56.0.tar.gz":     {"9787100aec8325c10d381b6ee0e6ba555b8b7f7d9c007e9dfb90530ccc479c8c", ""},
+	"victoria-metrics-linux-amd64-v1.158.0.tar.gz":   {"e79ed8a7f4c83d5ec11f14e701120ed79d6724a8d613b82c3bcc1505edb0c311", "5018ff8b29c76a9cb798ddee9d0e7f191679c2b41498973039252a10381e2737"},
+	"victoria-metrics-linux-arm64-v1.158.0.tar.gz":   {"e3ae7b253a1b949e3e37c8eec70b97e7d767e9a09974a83b28e2ec72381729aa", "b7351f0d95384ff09e1865777d18c25054578755c9caa83196583775c0f35bf9"},
+	"victoria-metrics-linux-riscv64-v1.158.0.tar.gz": {"048e437688888d82345cd6868da11305b67ca9eb4920cf0d4e05d9627b8311fc", ""},
+	"victoria-traces-linux-amd64-v0.13.0.tar.gz":     {"789e006d076f3c8b99de7bb1d0277024a7db776db0294d1c27fcc5422d98c4bc", "8e17299c9917c0fecb0e3dcd965156ccd220352f8ae314acd83389b7b0167cd5"},
+	"victoria-traces-linux-arm64-v0.13.0.tar.gz":     {"210bc863666865ba9a4ff0a19901318042da0c474d248fec69ca71c07b1e5f7a", "ad366eb01e24afaea3e0de704d25f3b5ba83d87b8a467e6b34a9827d65664fbb"},
+	"victoria-traces-linux-riscv64-v0.13.0.tar.gz":   {"25b8dbc9d174c26a6678eee7fbd3bfff6573577aeeec1c44f055b03cf7c6b069", ""},
 }
 
 // programs are what o/victoria runs, by the settings c.

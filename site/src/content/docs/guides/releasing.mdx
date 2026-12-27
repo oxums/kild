@@ -126,7 +126,7 @@ The macOS programs are signed ad hoc, only because Apple silicon refuses to run 
 
 ## Programs for riscv64
 
-VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype publish no riscv64 builds. `.github/workflows/victoria-riscv.yml` builds them from their unchanged sources at the versions Kild pins. Push the next tag, `riscv64-helpers-v1` the first time, then copy the entries of the release's `manifest.json` into `core/helpers/manifest.json`, and the checksums of the three Victoria programs into `released` in `plugins/telemetry/victoria/install.go` too (the test `TestPinnedIsReleased` fails until both say the same). From the next Kild release on, [riscv64 servers](/guides/riscv64/) have metrics, logs, traces and image scanning. When a pinned version changes, push the next number.
+VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype publish no riscv64 builds. `.github/workflows/victoria-riscv.yml` builds them from their unchanged sources at the versions Kild pins. `riscv64-helpers-v1` holds the versions pinned now. When a pinned version changes, push the next number, then copy the entries of the release's `manifest.json` into `core/helpers/manifest.json`, and the checksums of the three Victoria programs into `released` in `plugins/telemetry/victoria/install.go` too (the test `TestPinnedIsReleased` fails until both say the same). From the next Kild release on, [riscv64 servers](/guides/riscv64/) have metrics, logs, traces and image scanning.
 
 ## When something goes wrong
 

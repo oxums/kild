@@ -34,6 +34,7 @@ type provider struct {
 	full []*aiv1.StreamRequest // whole requests, for the prompt caching layout (cache_test.go)
 	// toolCall replaces the first turn's list-templates call (nil: that call)
 	toolCall *aiv1.Block
+	calls    []*aiv1.Block // instead: one per turn, until there is none left
 	silent   time.Duration
 	hang     bool
 	say      string // said before hanging
@@ -46,6 +47,9 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 	p.reqs = append(p.reqs, req.Msg.Messages)
 	p.full = append(p.full, req.Msg)
 	n, silent, hang, tc, say, cut, locked := len(p.reqs), p.silent, p.hang, p.toolCall, p.say, p.cut, p.locked
+	if len(p.calls) > 0 {
+		n, tc, p.calls = 1, p.calls[0], p.calls[1:]
+	}
 	p.mu.Unlock()
 	for _, m := range req.Msg.Messages {
 		for _, b := range m.Content {

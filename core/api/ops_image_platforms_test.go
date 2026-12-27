@@ -32,6 +32,10 @@ func fakeHub(t *testing.T, h *harness, images map[string][]string) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		repo, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/v2/"), "/manifests/")
 		repo, _, blob := strings.Cut(repo, "/blobs/")
+		if name, list := strings.CutSuffix(repo, "/tags/list"); list && images[name] != nil {
+			_, _ = w.Write([]byte(`{"tags":["2","1-bookworm","sha256-00.sig","1"]}`))
+			return
+		}
 		archs, ok := images[repo]
 		if !ok {
 			w.WriteHeader(http.StatusForbidden) // private, and nobody logged in

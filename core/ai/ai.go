@@ -388,6 +388,9 @@ type Loop struct {
 	Coding bool
 	// Model overrides the scope's model (ai.model) when set.
 	Model string
+	// MaxTokens overrides ai.turn.max_tokens when > 0. NoWebSearch: this request reads text of strangers, so it may not look up what they name.
+	MaxTokens   int
+	NoWebSearch bool
 	// Check is asked before every model turn, like the spend limits: an error
 	// ends the loop. Spent hears what each turn cost (an automation's budget, core/automations).
 	Check func(ctx context.Context) error
@@ -478,8 +481,12 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		return fail(err)
 	}
 	limit := SetToolResultMax.Get(s.Config, l.Chain)
+	maxTokens := l.MaxTokens
+	if maxTokens <= 0 {
+		maxTokens = SetMaxTokens.Get(s.Config, l.Chain)
+	}
 	var search *aiv1.WebSearch // the same on every turn, so the cached prefix holds
-	if !l.Coding {
+	if !l.Coding && !l.NoWebSearch {
 		search = WebSearch(s.Config, l.Chain)
 	}
 	stop := ""
@@ -494,7 +501,7 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 			}
 		}
 		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
-			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search} //nolint:gosec // ranged
+			MaxTokens: uint32(max(maxTokens, 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search} //nolint:gosec // ranged
 		var said strings.Builder
 		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), func(e LoopEvent) {
 			if e.Type == "text" {

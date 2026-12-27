@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"slices"
@@ -441,6 +442,14 @@ func (s *Server) viewCtxTx(ctx context.Context, ops store.Ops, e *domain.Environ
 
 // stage applies one change to the caller's draft and publishes the new draft.
 func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environment, in *changeIn) (*ChangesetView, error) {
+	return s.stageOr(ctx, p, e, in, false)
+}
+
+// errDry ends the transaction of a change that was only tried.
+var errDry = errors.New("dry run")
+
+// stageOr is stage, or with dry only its checks: the draft stays as it is.
+func (s *Server) stageOr(ctx context.Context, p *auth.Principal, e *domain.Environment, in *changeIn, dry bool) (*ChangesetView, error) {
 	if err := s.repoGate(ctx, p, e.ProjectID, stagedRepos(in)); err != nil { // sources.github.share (ops_envs_sources.go)
 		return nil, err
 	}
@@ -631,6 +640,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 				return err
 			}
 		}
+		if dry {
+			return errDry
+		}
 		if instant {
 			if cs, applied, err = s.stageInstant(ctx, tx, p, e, cs); err != nil {
 				return err
@@ -639,6 +651,9 @@ func (s *Server) stage(ctx context.Context, p *auth.Principal, e *domain.Environ
 		out, err = s.publishDraft(ctx, tx, e, cs)
 		return err
 	})
+	if errors.Is(err, errDry) {
+		return nil, nil
+	}
 	if err == nil && applied != nil {
 		s.index.put(e.ID, applied.Document)
 		s.deploy.ResyncRoutes() // router rules and pages (ops_router.go)

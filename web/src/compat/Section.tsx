@@ -108,9 +108,16 @@ export function CompatSection({ envId, id, kind }: { envId: string; id: string; 
         )}
       </AnimatePresence>
 
-      <p className="min-h-4 text-2xs text-pretty text-staged" aria-live="polite">
-        {staged}
-      </p>
+      {/* Always there, so it is announced; empty it takes no room, not even the gap above it. */}
+      <div aria-live="polite" className="-mt-3">
+        <AnimatePresence initial={false}>
+          {staged && (
+            <motion.p key="staged" initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden text-2xs text-pretty text-staged">
+              <span className="block pt-2">{staged}</span>
+            </motion.p>
+          )}
+        </AnimatePresence>
+      </div>
     </section>
   );
 }

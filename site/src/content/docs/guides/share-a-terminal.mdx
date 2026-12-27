@@ -52,7 +52,14 @@ kild shell share api --uses 5 --label "the support call"
 
 **In a browser**, the link opens a page that says who invites them and into which service. The terminal starts when they press **Open terminal**, so a chat preview or a mail scanner that opens the link uses nothing up. The bar at the top shows the time left.
 
-**In their own terminal**, with the [Kild CLI](/getting-started/install/):
+**In their own terminal**, with the Kild CLI. To install only the CLI:
+
+```sh
+curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --cli   # Linux, macOS (Apple silicon)
+irm https://cdn.lu2000luk.com/kild/install.ps1 | iex                     # Windows, in PowerShell
+```
+
+Then:
 
 ```sh
 kild join

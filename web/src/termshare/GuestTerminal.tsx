@@ -24,17 +24,29 @@ import { Tip } from "@/ui/tooltip";
 import { GUEST_SOCKET, guestSocket, termShareApi, type TerminalJoined } from "./api";
 import { LiveDot, useNow } from "./SharedList";
 
-/** The part of the page the on-screen keyboard leaves, on phones where it covers the page. */
-function useVisibleHeight() {
-  const [h, setH] = useState<number>();
+/**
+ * The part of the page the on-screen keyboard leaves, on phones where it covers the page. iOS also moves
+ * what is seen down the page then, so the top counts too, or the bar with the time and Leave is out of sight.
+ */
+function useVisiblePart() {
+  const [height, setHeight] = useState<number>();
+  const [top, setTop] = useState(0);
   useEffect(() => {
     const v = window.visualViewport;
     if (!v) return;
-    const on = () => setH(v.height);
+    const on = () => {
+      const h = Math.round(v.height * v.scale); // zoomed in, less is seen of a page that has as much room as before
+      setHeight(h);
+      setTop(v.scale < 1.01 && h < window.innerHeight - 1 ? v.offsetTop : 0); // iOS 26 can keep an offset when the keyboard is gone
+    };
     v.addEventListener("resize", on);
-    return () => v.removeEventListener("resize", on);
+    v.addEventListener("scroll", on);
+    return () => {
+      v.removeEventListener("resize", on);
+      v.removeEventListener("scroll", on);
+    };
   }, []);
-  return h;
+  return height ? { height, top } : undefined;
 }
 
 export function GuestTerminal({ joined: j, token, from, onAgain }: { joined: TerminalJoined; token: string; from?: DOMRect; onAgain(): void }) {
@@ -44,7 +56,7 @@ export function GuestTerminal({ joined: j, token, from, onAgain }: { joined: Ter
   const [snap, setSnap] = useState<ShellSnapshot>({ phase: "connecting", resumed: false, attempt: 0 });
   const [bootError, setBootError] = useState<string | null>(null);
   const [again, setAgain] = useState(false);
-  const height = useVisibleHeight();
+  const part = useVisiblePart();
   const gentle = useSpring("gentle");
   const reduce = useReduce();
 
@@ -181,7 +193,7 @@ export function GuestTerminal({ joined: j, token, from, onAgain }: { joined: Ter
         animate={grow ? { clipPath: "inset(0px 0px 0px 0px round 0px)" } : { opacity: 1 }}
         transition={gentle}
         className="fixed inset-x-0 top-0 flex h-dvh flex-col bg-bg"
-        style={height ? { height } : undefined}
+        style={part}
       >
         <header className="flex h-11 shrink-0 items-center gap-2.5 border-b border-line/60 pr-2 pl-3.5">
           <LiveDot tone={snap.phase === "open" ? "live" : over ? "idle" : "away"} />

@@ -26,3 +26,9 @@
   border-radius: 0;
   box-shadow: none;
 }
+/* iOS zooms into a field with smaller letters when it gets the focus; nothing typed in this one is seen. */
+@media (pointer: coarse) {
+  .k-term .wterm textarea {
+    font-size: 16px !important;
+  }
+}

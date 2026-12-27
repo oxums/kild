@@ -82,6 +82,8 @@ export interface Grid {
   startMs: number;
   endMs: number;
   stepMs: number;
+  /** What was before it is not known: a gap, not 0. */
+  keptMs?: number;
 }
 // Most points a filled grid adds per series; past it the chart keeps the points it has.
 const GRID_MAX = 5000;
@@ -89,9 +91,14 @@ const DURATION_UNITS = new Set(["ms", "s", "us", "µs", "ns"]);
 
 /**
  * The grid to fill a result with, or null: counts, rates and shares are 0
- * where nothing happened; durations (p95 of nothing) keep their gap.
+ * where nothing happened; durations (p95 of nothing) keep their gap, and so
+ * does the time whose data was deleted (the range starts before it).
  */
-export const zeroGrid = (r: Grid & { unit?: string }, on: boolean): Grid | null => (on && !DURATION_UNITS.has(r.unit ?? "") ? r : null);
+export function zeroGrid(r: Grid & { unit?: string; series: { points: [number, number][] }[]; warnings: { code: string }[] }, on: boolean): Grid | null {
+  if (!on || DURATION_UNITS.has(r.unit ?? "")) return null;
+  if (!r.warnings.some((w) => w.code === "W_RANGE_CLAMPED")) return r;
+  return { ...r, keptMs: Math.min(...r.series.map((s) => s.points[0]?.[0] ?? Infinity)) };
+}
 
 /** Series of different timestamps → [times, ...one column per series] with nulls for gaps. */
 export function align(series: { points: [number, number][] | null }[], grid?: Grid | null): [number[], ...(number | null)[][]] {
@@ -103,9 +110,8 @@ export function align(series: { points: [number, number][] | null }[], grid?: Gr
   }
   const times = [...seen].sort((a, b) => a - b);
   const ix = new Map(times.map((t, i) => [t, i]));
-  const empty = grid ? 0 : null;
   const cols = series.map((s) => {
-    const col: (number | null)[] = Array.from({ length: times.length }, () => empty);
+    const col: (number | null)[] = times.map((t) => (grid && t >= (grid.keptMs ?? 0) ? 0 : null));
     for (const [t, v] of s.points ?? []) col[ix.get(t)!] = v;
     return col;
   });

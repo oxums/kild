@@ -26,8 +26,14 @@ describe("align with a grid", () => {
   it("leaves gaps without a grid", () => expect(align([s([[1, 2]]), s([[2, 3]])])).toEqual([[1, 2], [2, null], [null, 3]]));
   it("adds nothing to a result with no points", () => expect(align([s([])], { startMs: 0, endMs: 60, stepMs: 10 })).toEqual([[], []]));
   it("keeps gaps for durations", () => {
-    expect(zeroGrid({ startMs: 0, endMs: 1, stepMs: 1, unit: "ms" }, true)).toBeNull();
-    expect(zeroGrid({ startMs: 0, endMs: 1, stepMs: 1, unit: "%" }, false)).toBeNull();
-    expect(zeroGrid({ startMs: 0, endMs: 1, stepMs: 1, unit: "%" }, true)).not.toBeNull();
+    const r = { startMs: 0, endMs: 1, stepMs: 1, series: [], warnings: [] };
+    expect(zeroGrid({ ...r, unit: "ms" }, true)).toBeNull();
+    expect(zeroGrid({ ...r, unit: "%" }, false)).toBeNull();
+    expect(zeroGrid({ ...r, unit: "%" }, true)).not.toBeNull();
+  });
+  it("draws a gap, not 0, where the data was deleted", () => {
+    const r = { startMs: 0, endMs: 50, stepMs: 10, series: [s([[20, 3], [40, 1]])] };
+    expect(align(r.series, zeroGrid({ ...r, warnings: [{ code: "W_RANGE_CLAMPED" }] }, true))[1]).toEqual([null, null, 3, 0, 1]);
+    expect(align(r.series, zeroGrid({ ...r, warnings: [] }, true))[1]).toEqual([0, 0, 3, 0, 1]);
   });
 });

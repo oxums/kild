@@ -310,7 +310,7 @@ A window is always whole steps. One shorter than the step, or not a multiple of 
 
 So the share of failed requests is 0% while nothing fails, and has no value while there are no requests at all. With `by service`, a service without a single failed request has no failed line, and so no share: filter on that service and leave out `by` to see its 0%. Steps before the oldest data kept, or later than now, always stay empty.
 
-Charts draw missing values at 0 too, except durations. Turn that off with [`ui.metrics.zero_fill`](/reference/settings/ui/#uimetricszero_fill) to see the gaps.
+Charts draw missing values at 0 too, except durations and the time before the oldest data kept. Turn that off with [`ui.metrics.zero_fill`](/reference/settings/ui/#uimetricszero_fill) to see the gaps.
 
 ### `offset` (Kild)
 

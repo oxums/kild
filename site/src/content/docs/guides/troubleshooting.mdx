@@ -161,7 +161,7 @@ A container that runs is not yet an app that answers. For a service that publish
 | The card says **Running**, one port's row says **Starting** or **Not answering** | Another port of the service answers, so it counts as running | The same as above, for that port only. A port the app never opens can be deleted |
 | A port's row says **Not reachable** | Its name leads to Cloudflare's proxy or a tunnel, which carry websites only. The app may be fine | [Names behind Cloudflare](/guides/tcp-over-https/#names-behind-cloudflare) |
 
-Kild's own checks write nothing to the app's logs: a change of state is one line, however long it lasts. Lines that say `connection refused` are visitors who tried.
+Kild's own checks write nothing to the app's logs: a change of state is one line, however long it lasts. Lines that say `connection refused` are visitors who tried. A port that stays silent is asked again every 15 seconds (`deploy.supervise.silent_interval`), so the card can take that long to turn to **Running** once you have fixed the app.
 
 A UDP port says nothing about itself, so a service with only UDP ports shows **Running** as soon as its process runs. To decide it yourself, set a health check (Settings › Deploy): its answer then counts instead of the port.
 

@@ -53,6 +53,9 @@ func TestExplained(t *testing.T) {
 		{402, `{"error":{"message":"Insufficient credits"}}`, connect.CodeFailedPrecondition, "add credits"},
 		{529, `{"error":{"message":"Overloaded"}}`, connect.CodeUnavailable, "overloaded"},
 		{400, `{"error":{"message":"prompt is too long: maximum context length"}}`, connect.CodeInvalidArgument, "longer than the model's context"},
+		{400, `{"error":{"message":"messages.0.content.1.pdf.source.base64.data: The PDF specified is password protected."}}`, connect.CodeInvalidArgument, "remove it from the message"},
+		{400, `{"error":{"message":"messages.0.content.1.image.source.base64.data: image exceeds 5 MB maximum: 6234234 bytes > 5242880 bytes"}}`, connect.CodeInvalidArgument, "a smaller image"},
+		{400, `{"error":{"message":"Provider returned error","code":400,"metadata":{"provider_name":"Anthropic","raw":"{\"type\":\"error\",\"error\":{\"message\":\"max_tokens: too large\"}}"}}}`, connect.CodeInvalidArgument, "Provider returned error: max_tokens: too large"},
 	} {
 		e := w.HTTP(c.status, c.body, "gpt-x", 3*time.Second)
 		if e.Code != c.code || !strings.Contains(e.Msg, c.says) || !strings.Contains(e.Msg, w.Base) {

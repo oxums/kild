@@ -76,14 +76,20 @@ func APIMessage(body string) string {
 	}
 	if json.Unmarshal(raw, &v) == nil {
 		var inner struct {
-			Message string `json:"message"`
-			Code    any    `json:"code"`
-			Status  string `json:"status"`
+			Message  string `json:"message"`
+			Code     any    `json:"code"`
+			Status   string `json:"status"`
+			Metadata struct {
+				Raw any `json:"raw"` // OpenRouter: what the model's own provider answered
+			} `json:"metadata"`
 		}
 		var s string
 		switch {
 		case json.Unmarshal(v.Error, &inner) == nil && inner.Message != "":
 			body = inner.Message
+			if raw, ok := inner.Metadata.Raw.(string); ok && raw != "" {
+				body += ": " + APIMessage(raw)
+			}
 		case json.Unmarshal(v.Error, &s) == nil && s != "":
 			body = s
 		case v.Message != "":
@@ -162,10 +168,12 @@ func (w Where) HTTP(status int, body, model string, retryAfter time.Duration) *E
 	case status == 408 || status == 504:
 		e.Code, e.Msg = connect.CodeDeadlineExceeded, fmt.Sprintf("%s timed out%s (%d: %s): retry, or raise requestTimeoutSeconds on this %s instance", w.at(), forModel, status, msg, w.Kind)
 	case status == 400 && has(msg, "safety", "content filter", "content_filter", "content policy", "blocked"):
-		e.Code, e.Msg = connect.CodeFailedPrecondition, fmt.Sprintf("%s's content filter refused the request%s (%s): rephrase the request", w.at(), forModel, msg)
+		e.Code, e.Msg = connect.CodeInvalidArgument, fmt.Sprintf("%s's content filter refused the request%s (%s): rephrase the request", w.at(), forModel, msg)
 	case status == 400 || status == 413 || status == 422:
 		hint := "the request shape or a setting is not accepted by this model"
-		if has(msg, "context", "too long", "too many tokens", "maximum") {
+		if has(msg, "image", "pdf", "the document", "file data", "file_data", "password") && !has(msg, "context", "tokens") { // "image exceeds 5 MB maximum"
+			hint = "the model can't take an attached file: remove it from the message, or attach it in another form (a smaller image, a PDF without a password)"
+		} else if has(msg, "context", "too long", "too many tokens", "maximum") {
 			hint = "the conversation is longer than the model's context; start a new conversation or pick a model with a larger context"
 		} else if has(msg, "effort", "reasoning") {
 			hint = "this model does not take that effort level; pick another effort, or turn off reasoningEffort on this " + w.Kind + " instance"

@@ -25,13 +25,11 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	if start == nil {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("the first message must be start"))
 	}
-	b.mu.Lock()
-	w, err := b.get(start.Handle)
-	b.mu.Unlock()
+	w, st, err := b.look(start.Handle)
 	if err != nil {
 		return err
 	}
-	if st, _ := w.state(time.Now()); st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+	if st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload is %s, not running", st))
 	}
 	out := func(s string) error {
@@ -101,13 +99,8 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 			}
 			msg = m
 		case <-alive.C: // a shell dies with its container
-			b.mu.Lock()
-			w, err := b.get(start.Handle)
-			b.mu.Unlock()
-			if err == nil {
-				if st, _ := w.state(time.Now()); st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING {
-					continue
-				}
+			if _, st, err := b.look(start.Handle); err == nil && (st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING) {
+				continue
 			}
 			return exit(137)
 		}

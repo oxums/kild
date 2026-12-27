@@ -66,13 +66,11 @@ func (b *backend) treeDir(handle string) (string, error) {
 }
 
 func (b *backend) openTree(_ context.Context, handle string) (*fsroot.Tree, error) {
-	b.mu.Lock()
-	w, err := b.get(handle)
-	b.mu.Unlock()
+	_, st, err := b.look(handle)
 	if err != nil {
 		return nil, err
 	}
-	if st, _ := w.state(time.Now()); st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+	if st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload is %s, not running", st))
 	}
 	dir, err := b.treeDir(handle)
@@ -105,13 +103,11 @@ func (b *backend) PortForward(ctx context.Context, stream *connect.BidiStream[co
 	if start == nil || start.Port == 0 || start.Port > 65535 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("the first PortForward message must be start with a port"))
 	}
-	b.mu.Lock()
-	w, err := b.get(start.Handle)
-	b.mu.Unlock()
+	_, st, err := b.look(start.Handle)
 	if err != nil {
 		return err
 	}
-	if st, _ := w.state(time.Now()); st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
+	if st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload is %s, not running", st))
 	}
 	host := start.Host

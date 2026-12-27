@@ -253,6 +253,18 @@ func (b *backend) Watch(ctx context.Context, req *connect.Request[containerv1.Wa
 	}
 }
 
+// look is a workload with its state, both read under the lock: Stop changes what the state is worked out from.
+func (b *backend) look(handle string) (*workload, containerv1.WorkloadState, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	w, err := b.get(handle)
+	if err != nil {
+		return nil, 0, err
+	}
+	st, _ := w.state(time.Now())
+	return w, st, nil
+}
+
 func (b *backend) stopWorkload(handle string, code int32) (*containerv1.Workload, error) {
 	now := time.Now()
 	b.mu.Lock()

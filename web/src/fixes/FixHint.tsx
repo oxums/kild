@@ -81,8 +81,8 @@ export function FixCard({ hint, raw, className, at, name, children, more }: Wher
           </a>
         )}
       </div>
-      <div className="text-[13px] leading-[18px] font-medium text-fg">{hint.title}</div>
-      <p className="text-xs text-pretty text-fg-muted select-text">
+      <div className="text-[13px] leading-[18px] font-medium [overflow-wrap:anywhere] text-fg">{hint.title}</div>
+      <p className="text-xs [overflow-wrap:anywhere] text-pretty text-fg-muted select-text">
         <SettingText text={hint.why} />
       </p>
       <Steps steps={hint.steps} at={at} name={name} />
@@ -102,7 +102,7 @@ export function Steps({ steps, at, name }: Where & { steps: readonly FixStep[] }
             (isLabel(g.text) && g.commands.length ? (
               <span className="text-2xs text-fg-subtle">{g.text}</span>
             ) : (
-              <p className="text-xs text-pretty text-fg select-text">
+              <p className="text-xs [overflow-wrap:anywhere] text-pretty text-fg select-text">
                 <SettingText text={g.text} />
               </p>
             ))}

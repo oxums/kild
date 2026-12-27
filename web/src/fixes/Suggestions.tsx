@@ -15,7 +15,7 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Check, ChevronRight, Copy, GitCompareArrows, Info, Plus, RotateCw, Settings2, Stethoscope, TriangleAlert, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { runAction } from "@/actions/registry";
 import { ApiError, type ResourcePatch } from "@/api/api";
 import { envQuery, qk, useResource } from "@/api/queries";
@@ -43,8 +43,12 @@ import { Spinner } from "@/ui/spinners";
 import { Tip, Truncated } from "@/ui/tooltip";
 import { fixesApi, useFixHint, type FixPlace, type FixSuggestions, type FixSuggestionView } from "./api";
 import { FixCard, fixCardClass, Steps } from "./FixHint";
+import { useKeepFocus } from "./keep-focus";
 import { changeWords, FIX_HELP, stepWords, undoPatch } from "./logic";
 import { askedWith, suggested, usePrinted, useStopWithCard } from "./runs";
+
+/** What the machine it failed on is called. Without a nodeId, node is this server's name and not where it failed. */
+const machineOf = (d: Deployment) => (d.nodeId ? d.node : undefined);
 
 /** The card of a failed deployment: the known fix when there is one, and "Suggest fixes". */
 export function DeploymentFix({ d, className }: { d: Deployment; className?: string }) {
@@ -65,7 +69,7 @@ export function DeploymentFix({ d, className }: { d: Deployment; className?: str
       )
     );
   return (
-    <FixCard hint={hint} at={at} name={d.node} className={className} more={failed ? s.menu : undefined}>
+    <FixCard hint={hint} at={at} name={machineOf(d)} className={className} more={failed ? s.menu : undefined}>
       {body}
     </FixCard>
   );
@@ -125,14 +129,16 @@ function Suggestions({ d, at, s }: { d: Deployment; at: FixPlace; s: Suggest }) 
   const outputs = usePrinted(at).length;
   const { data, thinking, has, error } = s;
   const open = thinking || has || !!error || s.waiting;
-  const reads = s.no ? `${s.no}.` : `The model reads the failure, its log${outputs ? `, the settings and ${outputs === 1 ? "the output" : `the ${outputs} outputs`} above` : " and the settings"}. Secrets are masked.`;
+  const reads = s.no ? `${s.no}.` : `The model reads the failure, its log${outputs ? `, the settings and ${outputs === 1 ? "the output" : `the ${outputs} outputs`} above` : " and the settings"}. Secrets Kild recognises are masked.`;
   const phase = thinking ? "thinking" : has || error ? "done" : "idle";
+  const keep = useKeepFocus(phase, true); // on "Ask again" a second Enter would ask, and pay, again
   return (
     <div className="@container flex flex-col not-first:mt-1 not-first:border-t not-first:border-line not-first:pt-2.5">
-      <div aria-live="polite" className="relative h-7 text-xs">
+      <div {...keep} tabIndex={-1} aria-live="polite" className="relative h-7 text-xs outline-none">
         <AnimatePresence initial={false}>
           <motion.div
             key={phase}
+            data-phase={phase}
             initial={{ opacity: 0, y: reduce ? 0 : 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: reduce ? 0 : -6, transition: { duration: 0.12 } }}
@@ -184,13 +190,14 @@ function Suggestions({ d, at, s }: { d: Deployment; at: FixPlace; s: Suggest }) 
               {error && <Failed e={error} />}
               {has ? (
                 <ul inert={thinking} className={cn("flex flex-col gap-1.5 transition-opacity duration-[calc(200ms*var(--k-dur,1))]", thinking && "opacity-45")}>
-                  {data!.suggestions.map((x, i) => (
-                    <Suggestion key={`${data!.askedAt} ${i}`} s={x} index={i} alone={data!.suggestions.length === 1} d={d} at={at} mark={(st) => s.mark(i, st)} />
-                  ))}
+                  {data!.suggestions.map((x, i) => {
+                    const key = `${d.id} ${data!.askedAt} ${i}`;
+                    return <Suggestion key={key} id={key} s={x} index={i} d={d} at={at} mark={(st) => s.mark(i, st)} />;
+                  })}
                   {!data!.suggestions.length && (
                     <li className="k-rise flex gap-2 rounded-md bg-canvas/70 px-2.5 py-2 text-xs text-pretty text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)] select-text">
                       <Info size={13} aria-hidden className="mt-0.5 shrink-0 text-fg-subtle" />
-                      <span className="min-w-0">
+                      <span className="min-w-0 [overflow-wrap:anywhere]">
                         <span className="block text-fg">The model found no fix it is sure of</span>
                         <SettingText text={data!.none} />
                       </span>
@@ -235,14 +242,22 @@ function stageFix(d: Deployment, patch: ResourcePatch) {
   });
 }
 
-function Suggestion({ s, index, alone, d, at, mark }: { s: FixSuggestionView; index: number; alone: boolean; d: Deployment; at: FixPlace; mark(state: FixSuggestionView["state"]): void }) {
-  const [open, setOpen] = useState(alone);
+/**
+ * The draft as it was before a suggestion was staged from this page, for Undo.
+ * A staged one's `changes` tell what is live instead, and writing that back
+ * would lose what the person had staged there before.
+ */
+const undos = new Map<string, StagedChange[]>();
+
+function Suggestion({ s, id: key, index, d, at, mark }: { s: FixSuggestionView; id: string; index: number; d: Deployment; at: FixPlace; mark(state: FixSuggestionView["state"]): void }) {
+  const [open, setOpen] = useState(false);
   const spring = useSpring("snappy");
   const bouncy = useSpring("bouncy");
   const reduce = useReduce();
   const id = useId();
   const schema = useResource(d.environmentId, d.resourceId)?.configSchema as JsonSchema | undefined;
-  const before = useRef<StagedChange[]>(undefined); // the draft before it was staged from here
+  const [before, setBefore] = useState(() => undos.get(key));
+  const keep = useKeepFocus(s.state ?? "");
   const changes = (s.changes ?? []) as StagedChange[];
   const steps = s.steps ?? [];
   const commands = steps.filter((x) => x.command);
@@ -252,13 +267,14 @@ function Suggestion({ s, index, alone, d, at, mark }: { s: FixSuggestionView; in
     mark("staged");
     return true;
   };
-  const take = async () => {
-    const was = changes;
-    before.current = was;
-    if (await put()) pushUndo({ label: `Staged “${s.title}”`, undo: () => back(was), redo: put });
-  };
-  const back = async (was = before.current ?? changes) => {
+  const back = async (was: StagedChange[]) => {
     if (await stageFix(d, undoPatch(was))) mark("ready");
+  };
+  const take = async () => {
+    undos.set(key, changes);
+    setBefore(changes);
+    setOpen(true); // all of what was staged, with Undo beside it
+    if (await put()) pushUndo({ label: `Staged “${s.title}”`, undo: () => back(changes), redo: put });
   };
   const review = () => {
     closeDeployment(); // the sheet would cover it
@@ -272,15 +288,13 @@ function Suggestion({ s, index, alone, d, at, mark }: { s: FixSuggestionView; in
         ? { key: "staged", text: "Staged in your draft. Deploy it to use it." }
         : s.state === "applied"
           ? { key: "applied", text: "The service is set like this now." }
-          : open
-            ? { key: "what", text: s.change ? changeWords(changes) : stepWords(steps) }
-            : { key: "why", text: s.why };
+          : { key: "what", text: s.change ? changeWords(changes, schema) : stepWords(steps) };
   const text = [s.title, s.why, ...steps.flatMap((x) => [x.text, x.command]), ...changes.map((c) => c.summary)].filter(Boolean).join("\n");
   const menu = useContextMenu((): MenuEntry[] => [
     ...(s.change
       ? ([
           s.state === "staged"
-            ? { kind: "item", label: "Take it back", icon: Undo2, onSelect: () => void back() }
+            ? { kind: "item", label: "Take it back", icon: Undo2, disabled: !before && "What was there before is not known any more. Discard it in Changes", onSelect: () => void back(before!) }
             : { kind: "item", label: "Stage this change", icon: Check, disabled: s.state === "ready" ? false : s.state === "applied" ? "The service is set like this now" : (s.problem ?? "It no longer fits"), onSelect: () => void take() },
           { kind: "item", label: "Open Changes", icon: GitCompareArrows, disabled: s.state !== "staged" && "Nothing of it is staged", onSelect: review },
         ] satisfies MenuEntry[])
@@ -318,8 +332,8 @@ function Suggestion({ s, index, alone, d, at, mark }: { s: FixSuggestionView; in
             <ChevronRight size={12} strokeWidth={2.2} />
           </motion.span>
           <span className="min-w-0 flex-1 py-1">
-            <span className={cn("block text-[13px] leading-[18px] font-medium text-fg", open ? "text-pretty" : "truncate")}>{s.title}</span>
-            <span className="relative block h-4 text-2xs leading-4 text-fg-muted">
+            <span className={cn("block text-[13px] leading-[18px] font-medium text-fg", open ? "[overflow-wrap:anywhere] text-pretty" : "truncate")}>{s.title}</span>
+            <span id={`${id}-line`} className="relative block h-4 text-2xs leading-4 text-fg-muted">
               <AnimatePresence initial={false}>
                 <motion.span
                   key={line.key}
@@ -330,38 +344,44 @@ function Suggestion({ s, index, alone, d, at, mark }: { s: FixSuggestionView; in
                   className={cn("absolute inset-0 flex items-center gap-1", s.state === "outdated" && "text-warning")}
                 >
                   {done && <Check size={11} strokeWidth={2.6} aria-hidden className="shrink-0 text-live" />}
-                  <span className="truncate">{line.text}</span>
+                  <Truncated>{line.text}</Truncated>
                 </motion.span>
               </AnimatePresence>
             </span>
           </span>
         </button>
-        {s.state === "ready" && (
-          <Button size="xs" aria-label={`Stage: ${s.title}`} onClick={take}>
-            Stage
-          </Button>
-        )}
-        {s.state === "staged" && (
-          <motion.span initial={{ opacity: 0, x: reduce ? 0 : 6 }} animate={{ opacity: 1, x: 0 }} transition={bouncy} className="flex shrink-0 items-center gap-0.5">
-            <Button size="xs" variant="ghost" icon={Undo2} onClick={() => back()}>
-              Undo
-            </Button>
-            <Button size="xs" icon={GitCompareArrows} onClick={review}>
-              Changes
-            </Button>
-          </motion.span>
-        )}
+        <div {...keep} className="shrink-0">
+          {s.state === "ready" && (
+            <span data-phase="ready">
+              <Button size="xs" aria-label={`Stage: ${s.title}`} aria-describedby={`${id}-line`} onClick={take}>
+                Stage
+              </Button>
+            </span>
+          )}
+          {s.state === "staged" && (
+            <motion.span data-phase="staged" initial={{ opacity: 0, x: reduce ? 0 : 6 }} animate={{ opacity: 1, x: 0 }} transition={bouncy} className="flex items-center gap-0.5">
+              {before && (
+                <Button size="xs" variant="ghost" icon={Undo2} onClick={() => back(before)}>
+                  Undo
+                </Button>
+              )}
+              <Button size="xs" icon={GitCompareArrows} onClick={review}>
+                Changes
+              </Button>
+            </motion.span>
+          )}
+        </div>
       </div>
       <AnimatePresence initial={false}>
         {open && (
           <motion.div id={id} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={reduce ? { duration: 0 } : spring} className="overflow-hidden">
             <div className="flex flex-col gap-2 px-2.5 pb-2.5 pl-[30px]">
-              <p className="text-xs text-pretty text-fg-muted select-text">
+              <p className="text-xs [overflow-wrap:anywhere] text-pretty text-fg-muted select-text">
                 <SettingText text={s.why} />
               </p>
               {changes.length > 0 && <ChangeDiff {...docs()} name="fix.yaml" />}
-              {steps.length > 0 && <Steps steps={steps} at={at} name={d.node} />}
-              {commands.some((x) => !x.check) && (
+              {steps.length > 0 && <Steps steps={steps} at={at} name={machineOf(d)} />}
+              {steps.some((x) => !x.check) && (
                 <p className="flex gap-1.5 text-2xs text-pretty text-fg-subtle">
                   <Info size={11} aria-hidden className="mt-0.5 shrink-0" />
                   Kild never runs a command the model wrote. Read it before you run it yourself.

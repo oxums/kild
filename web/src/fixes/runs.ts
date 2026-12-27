@@ -55,6 +55,9 @@ export async function run(at: FixPlace, c: FixCommand): Promise<void> {
   if (runs.get(key)?.ctl === ctl) put(key, next);
 }
 
+/** Says in a command's line why it was not started. */
+export const refuse = (at: FixPlace, c: FixCommand, error: Run["error"]) => put(keyOf(at, c.command), { c, out: runs.get(keyOf(at, c.command))?.out, error });
+
 /** Closing the request ends the check on the machine. */
 export const stop = (at: FixPlace, c: FixCommand) => runs.get(keyOf(at, c.command))?.ctl?.abort();
 

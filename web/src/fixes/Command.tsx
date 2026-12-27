@@ -13,7 +13,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useQuery } from "@tanstack/react-query";
 import { ClipboardPaste, Copy, Download, Eraser, Info, Play, RotateCw, ScanText, Square, Terminal, TriangleAlert, WrapText, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { sessionQuery } from "@/api/queries";
 import { DocsLink } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
@@ -35,9 +35,10 @@ import { Textarea } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerFill } from "@/ui/spinners";
 import { Truncated } from "@/ui/tooltip";
-import { useChecks, type FixMachine, type FixOutput, type FixPlace } from "./api";
+import { useChecks, type FixChecks, type FixMachine, type FixOutput, type FixPlace } from "./api";
+import { useKeepFocus } from "./keep-focus";
 import { FIX_HELP, type FixCommand } from "./logic";
-import { confirmed, forget, paste, run, stop, textOf, useRun } from "./runs";
+import { confirmed, forget, paste, refuse, run, stop, textOf, useRun } from "./runs";
 
 /** Why a machine's checks can't run, in the words that fit the line. The server's sentence is in the popover. */
 const cantRun: Record<string, (name: string) => string> = {
@@ -62,8 +63,17 @@ export function Command({ c, at, name }: { c: FixCommand; at?: FixPlace; name?: 
   const [pasting, setPasting] = useState(false);
 
   const start = async () => {
-    const exact = checks.data?.checks.find((x) => x.id === c.check)?.commands.map((x) => x.replace("{1}", c.port ?? "")) ?? [c.command];
-    if (at && (!c.root || (await confirmRoot(c.check!, exact, where)))) await run(at, c);
+    if (!at) return;
+    const ask = getSetting("ui.fixes.confirm_root");
+    if (c.root && ask !== "never" && !(ask === "first" && confirmed.has(c.check!))) {
+      // What exactly runs as root is the server's to say, not this page's.
+      const list = checks.data ?? (await checks.refetch()).data;
+      const exact = list?.checks.find((x) => x.id === c.check);
+      if (!exact)
+        return refuse(at, c, { title: "Nothing was run", detail: "Kild could not look up what exactly this check runs as root, so it did not start it. Try again, or run the command yourself and paste what it prints." });
+      if (!(await confirmRoot(exact, c.port, where, ask === "first"))) return;
+    }
+    await run(at, c);
   };
   const label = r?.out && !r.out.pasted ? "Run again" : `${c.root ? "Run as root on" : "Run on"} ${where}`;
   const menu = useContextMenu((): MenuEntry[] => [
@@ -139,16 +149,10 @@ function Strip({
   const spring = useSpring("snappy");
   const reduce = useReduce();
   const late = useLate(!!r?.ctl);
-  const root = useRef<HTMLDivElement>(null);
-  const focused = useRef(false);
   const out = r?.out;
   const phase = late ? "running" : r?.error && !r.ctl ? "failed" : out ? "done" : !settled ? "" : can ? "idle" : "blocked";
   const key = `${phase} ${out?.at ?? ""}`;
-  // The button that was pressed goes away with its phase: the keyboard goes on with the next one's.
-  useLayoutEffect(() => {
-    const now = root.current?.querySelector(`[data-phase="${key}"]`);
-    if (focused.current && !now?.contains(document.activeElement)) now?.querySelector("button")?.focus({ preventScroll: true });
-  }, [key]);
+  const keep = useKeepFocus(key);
   const shown = mine || !!r;
   const again = can && (
     <IconButton label={r?.error ? "Try again" : label} icon={RotateCw} size="icon-sm" className="size-6 text-fg-subtle" onClick={start} />
@@ -162,13 +166,7 @@ function Strip({
     <AnimatePresence initial={false}>
       {shown && (
         <motion.div initial={{ height: 0 }} animate={{ height: 32 }} exit={{ height: 0 }} transition={reduce ? { duration: 0 } : spring}>
-          <div
-            ref={root}
-            aria-live="polite"
-            onFocus={() => (focused.current = true)}
-            onBlur={() => (focused.current = false)}
-            className="relative h-8 overflow-hidden border-t border-line text-xs"
-          >
+          <div {...keep} aria-live="polite" className="relative h-8 overflow-hidden border-t border-line text-xs">
             <AnimatePresence initial={false}>
               <motion.div
                 key={key}
@@ -414,17 +412,17 @@ function PasteDialog({ open, onOpenChange, c, at, name }: { open: boolean; onOpe
 }
 
 /** Before something runs as root: what exactly, once per check (ui.fixes.confirm_root). */
-async function confirmRoot(check: string, commands: string[], where: string): Promise<boolean> {
-  const ask = getSetting("ui.fixes.confirm_root");
-  if (ask === "never" || (ask === "first" && confirmed.has(check))) return true;
+async function confirmRoot(check: FixChecks["checks"][number], port: string | undefined, where: string, once: boolean): Promise<boolean> {
   const yes = await confirm({
     title: `Run this as root on ${where}?`,
     confirmLabel: "Run as root",
     body: (
       <div className="flex flex-col gap-2.5">
-        <pre className={cn(mono, "px-2.5 py-2 [overflow-wrap:anywhere] whitespace-pre-wrap")}>{commands.join("\n")}</pre>
-        <p>The kild agent on that machine runs exactly this. It only reads: nothing is installed or changed. The run is noted in the audit log.</p>
-        {ask === "first" && (
+        <pre className={cn(mono, "px-2.5 py-2 [overflow-wrap:anywhere] whitespace-pre-wrap")}>{check.commands.map((x) => x.replace("{1}", port ?? "")).join("\n")}</pre>
+        <p>
+          The kild agent on that machine runs {check.oneOf ? "the one of these that fits it, which depends on where it keeps its logs" : "exactly this"}. It only reads: nothing is installed or changed. The run is noted in the audit log.
+        </p>
+        {once && (
           <p className="text-xs text-fg-subtle">
             <SettingText text="You are asked once for each command (ui.fixes.confirm_root)." />
           </p>
@@ -432,6 +430,6 @@ async function confirmRoot(check: string, commands: string[], where: string): Pr
       </div>
     ),
   });
-  if (yes) confirmed.add(check);
+  if (yes) confirmed.add(check.id);
   return yes;
 }

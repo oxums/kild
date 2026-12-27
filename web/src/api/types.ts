@@ -123,6 +123,8 @@ export interface Deployment {
   commitSha?: string;
   repoUrl?: string;
   node?: string; // "server-1"
+  /** The machine a failed or crashed one failed on: "server" for this server's own, else a node's id. Without it `node` is only this server's name. */
+  nodeId?: string;
   /** The container component instance that runs it ("agent:container" when the agent hosts it). */
   containerBackend?: string;
   /** The CPU architecture it was built for and runs on (amd64, arm64, riscv64); unset on older deployments. */

@@ -246,6 +246,7 @@ export function seed(now = Date.now()): MockState {
       createdAt,
       updatedAt: createdAt,
       node: "server-1",
+      nodeId: d.state === "failed" || d.state === "crashed" ? "server" : undefined,
       containerBackend: "agent:container",
       ...(buildSecs !== undefined
         ? { buildStartedAt: new Date(started).toISOString(), buildFinishedAt: new Date(started + buildSecs * 1000).toISOString() }

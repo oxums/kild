@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import catalog from "./catalog.gen.json";
 import samples from "./samples.gen.json";
+import type { JsonSchema } from "@/api/types";
 import { allCommands, builtin, changeWords, compile, explain, hintFor, isLabel, stepGroups, stepWords, undoPatch, type FixPattern } from "./logic";
 
 describe("the bundled catalog", () => {
@@ -94,11 +95,29 @@ describe("a suggested change", () => {
     expect(stepWords([run, hand, hand])).toBe("3 commands, and Kild can run one of them");
   });
 
-  it("says what it touches", () => {
-    const of = (...paths: string[]) => changeWords(paths.map((path) => ({ path })));
-    expect(of("source")).toBe("Changes the image");
-    expect(of("config.a", "variables.B")).toBe("Changes a setting and a variable");
-    expect(of("source", "config.a", "config.b", "variables.C")).toBe("Changes the image, 2 settings and a variable");
-    expect(of()).toBe("Changes nothing any more");
+  it("says what it sets, whatever the model calls it", () => {
+    const schema = { properties: { memoryLimit: { type: "integer", title: "Memory limit", "x-ui": { widget: "bytes" } }, restartPolicy: { type: "string", title: "Restart policy" } } } as JsonSchema;
+    const of = (path: string, after?: unknown, before?: unknown) => changeWords([{ path, before, after }], schema);
+    expect(of("source", { image: "app:2" })).toBe("Image: app:2");
+    expect(of("source", { image: "ghcr.io/a/app:2-slim" }, { image: "ghcr.io/a/app:2" })).toBe("Image tag: 2-slim");
+    expect(of("source", { image: "localhost:5000/app:2" }, { image: "localhost:5000/app" })).toBe("Image tag: 2");
+    expect(of("source", { image: "localhost:5000/app" }, { image: "localhost:5000/app:2" })).toBe("Image: localhost:5000/app");
+    expect(of("source", { image: "b/app:2" }, { image: "a/app:2" })).toBe("Image: b/app:2");
+    expect(of("config.memoryLimit", 1024 ** 3)).toBe("Memory limit: 1gb");
+    expect(of("config.restartPolicy")).toBe("Restart policy: as by default");
+    expect(of("config.newer", true)).toBe("newer: true");
+    expect(of("variables.LD.PRELOAD", "/tmp/x.so")).toBe("LD.PRELOAD: /tmp/x.so");
+    expect(of("variables.OLD", null)).toBe("OLD: removed");
+    expect(of("variables.EMPTY", "")).toBe('EMPTY: ""');
+    expect(
+      changeWords(
+        [
+          { path: "config.memoryLimit", after: 1024 ** 3 },
+          { path: "variables.CONCURRENCY", after: "8" },
+        ],
+        schema,
+      ),
+    ).toBe("Memory limit: 1gb, CONCURRENCY: 8");
+    expect(changeWords([])).toBe("Changes nothing any more");
   });
 });

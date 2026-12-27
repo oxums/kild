@@ -56,7 +56,7 @@ Swap:             0B          0B          0B`;
 /** What a check prints here, and the line that matters in it (core/fixes/lines.go). */
 const PRINTS: Record<string, { output: string; line: string }> = {
   cpu: { output: LSCPU, line: "x86-64-v2, no AVX2 · Intel(R) Xeon(R) CPU E5-2670 0 @ 2.60GHz" },
-  "cpu-virtualization": { output: "16", line: "Virtualization is on, for 16 threads" },
+  "cpu-virtualization": { output: "16", line: "The processor can virtualize (16 threads)" },
   "memory-top": { output: `${FREE}\n    PID COMMAND           RSS\n   2214 postgres       1843212\n   1187 kild            412880\n   3301 node            398112\n    921 containerd      121044`, line: "17Gi of 31Gi available, no swap" },
   "memory-kernel": { output: `${FREE}\n[88123.442101] Memory cgroup out of memory: Killed process 48211 (node) total-vm:2210344kB, anon-rss:523112kB`, line: "17Gi of 31Gi available, no swap" },
   "disk-space": { output: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  480G  189G  291G  40% /\n/dev/nvme0n1p2  480G  189G  291G  40% /\nFilesystem       Inodes  IUsed    IFree IUse% Mounted on\n/dev/nvme0n1p2 31260672 812331 30448341    3% /", line: "40% of / is used, 291G free" },
@@ -85,7 +85,7 @@ function suggestionsFor(d: Deployment): Pick<FixSuggestions, "suggestions" | "no
           title: "Give the virtual machine the real processor",
           why: "If this server is a virtual machine on a newer computer, its CPU type hides AVX2 from everything in it.",
           steps: [
-            { text: "See whether it has virtualization of its own", command: "grep -cE 'vmx|svm' /proc/cpuinfo", check: "cpu-virtualization" },
+            { text: "See whether it has virtualization of its own", command: "grep -cE '^flags.*(vmx|svm)' /proc/cpuinfo", check: "cpu-virtualization" },
             { text: "On the Proxmox host, with this machine's number instead of 104. It takes effect after a full stop and start.", command: "qm set 104 --cpu host", manual: "the model wrote it" },
           ],
         },

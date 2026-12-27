@@ -17,6 +17,8 @@ import { DeploymentFix } from "./Suggestions";
 
 vi.mock("@/ui/confirm", () => ({ confirm: vi.fn(async () => true) }));
 vi.mock("@/ui/toast", () => ({ toast: vi.fn() }));
+// A setting's name in a text is a link, which needs the app's router.
+vi.mock("@/settings/SettingLink", () => ({ SettingText: ({ text }: { text?: string }) => <>{text}</> }));
 // The diff's own renderer is not what is tested here.
 vi.mock("@/screens/ReviewSheet", () => ({ ChangeDiff: ({ before, after }: { before: string; after: string }) => <pre>{`- ${before}\n+ ${after}`}</pre> }));
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -50,6 +52,11 @@ const press = async (name: string | RegExp) => {
 const draw = async (role: "owner" | "user" = "owner", more: Partial<Deployment> = {}) => {
   queryClient.setQueryData(sessionQuery.queryKey, { user: { id: "u", email: "a@example.com", name: "Ada", role }, setupComplete: true } as never);
   d = { id: `dep_${++n}`, environmentId: "env_1", resourceId: "res_1", state: "crashed", node: "server-1", message: "Replica 1 exited with code 132", ...more } as Deployment;
+  await show();
+};
+/** Also a second time: the sheet was closed in between. */
+const show = async () => {
+  await act(async () => root.render(null));
   await act(async () =>
     root.render(
       <QueryClientProvider client={queryClient}>
@@ -66,7 +73,7 @@ beforeEach(() => {
   el = document.body.appendChild(document.createElement("div"));
   root = createRoot(el);
   kept = { suggestions: [], canAsk: true };
-  checks.mockResolvedValue({ machine: { node: "server", name: "server-1", canRun: true }, checks: [{ id: "cpu", title: "Processor", commands: ["lscpu"] }, { id: "kernel-disks", title: "Kernel log", root: true, commands: ["dmesg | tail -n 20"] }] });
+  checks.mockResolvedValue({ machine: { node: "server", name: "server-1", canRun: true }, checks: [{ id: "cpu", title: "Processor", commands: ["lscpu"] }, { id: "kernel-disks", title: "Disk errors", root: true, commands: ["dmesg | tail -n 20"] }, { id: "kernel-remount", title: "Remounts", root: true, commands: ["dmesg | tail -n 5"] }] });
   ran.mockResolvedValue({ check: "cpu", line: "x86-64-v2, no AVX2", output: "Model name: Xeon", at: "2026-12-27T10:00:00Z", nodeName: "server-1", exitCode: 3 });
   staged.mockResolvedValue({ id: "cs", environmentId: "env_1", baseRevision: 3, state: "draft", changes: [{ id: "x" }] } as unknown as Changeset);
   setFixesApi({ catalog: async () => [], checks, run: ran, read: async (_a, c, t) => ({ check: c.check, line: t, output: t, at: "2026-12-27T10:00:01Z", pasted: true }), suggestions: async () => kept, suggest: asked });
@@ -101,6 +108,16 @@ it("is copy and paste for everybody who is no admin", async () => {
   expect(button("Paste what it printed")).toBeDefined();
 });
 
+it("names the machine it failed on, and not this server when that is not known", async () => {
+  await draw("user"); // node is this server's name then
+  await press("Paste what it printed");
+  expect(text()).toContain("Run this on the machine where it failed");
+  expect(text()).not.toContain("server-1");
+  await draw("user", { node: "ampere-1", nodeId: "nd_1" });
+  await press("Paste what it printed");
+  expect(text()).toContain("Run this on ampere-1");
+});
+
 it("says why a machine can't be looked at", async () => {
   checks.mockResolvedValue({ machine: { node: "node_1", name: "ampere-1", canRun: false, code: "node_unreachable", why: "ampere-1 has not answered for 4 minutes." }, checks: [] });
   await draw();
@@ -109,10 +126,41 @@ it("says why a machine can't be looked at", async () => {
   expect(button("Paste its output")).toBeDefined();
 });
 
+/** The newest question: its commands, and all of it. */
+const question = async () => {
+  const box = document.createElement("div");
+  const r = createRoot(box);
+  await act(async () => r.render(vi.mocked(confirm).mock.lastCall![0].body as never));
+  const said = { commands: box.querySelector("pre")?.textContent, text: box.textContent };
+  await act(async () => r.unmount());
+  return said;
+};
+
+it("runs nothing as root while it can't say what", async () => {
+  checks.mockRejectedValue(new Error("offline"));
+  await draw("owner", { message: "open /var/log/app.log: read-only file system", node: "ampere-1", nodeId: "nd_1" });
+  await press("Run as root on ampere-1");
+  expect(confirm).not.toHaveBeenCalled();
+  expect(ran).not.toHaveBeenCalled();
+  expect(text()).toContain("Nothing was run");
+
+  // Another machine keeps its logs where only its agent knows.
+  checks.mockResolvedValue({ machine: { node: "nd_1", name: "ampere-1", canRun: true }, checks: [{ id: "kernel-remount", title: "Remounts", root: true, oneOf: true, commands: ["journalctl -k", "tail /var/log/kern.log"] }] });
+  await press("Try again");
+  const asks = await question();
+  expect(asks.commands).toBe("journalctl -k\ntail /var/log/kern.log");
+  expect(asks.text).toContain("the one of these that fits it");
+  expect(ran).toHaveBeenCalledTimes(1);
+});
+
 it("asks before the first run as root, with the exact command", async () => {
   await draw("owner", { message: "open /var/log/app.log: read-only file system" });
   await press("Run as root on server-1");
   expect(confirm).toHaveBeenCalledTimes(1);
+  // What the server says it starts, which is not what the card shows.
+  const asks = await question();
+  expect(asks.commands).toBe("dmesg | tail -n 5");
+  expect(asks.text).toContain("runs exactly this.");
   expect(ran).toHaveBeenCalledTimes(1);
   await press("Run again");
   expect(confirm).toHaveBeenCalledTimes(1); // once per check
@@ -140,19 +188,39 @@ it("stages a suggested change on top of the draft, and takes it back", async () 
   asked.mockImplementation(async () => (kept = { suggestions: [change, { ...change, title: "Another" }], canAsk: true, askedAt: "2026-12-27T10:00:00Z", model: "m" }));
   await draw();
   await press("Run on server-1");
+  button("Suggest fixes")!.focus();
   await press("Suggest fixes");
   expect(asked).toHaveBeenCalledWith(d.id, [{ check: "cpu", command: "lscpu", text: "Model name: Xeon", exitCode: 3, pasted: undefined }]);
+  // The keyboard waits beside the answer: not at the top of the page, and not on a button that asks again.
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement?.tagName).toBe("DIV");
+  // Before it is opened a row says what it would stage. The title and the reason are the model's words.
+  expect(text()).toContain("memoryLimit: 1024, SIMD: off");
+  expect(text()).not.toContain("No AVX2 here.");
+  button("Stage: Take the older build")!.focus();
   await press("Stage: Take the older build");
   // The rest of the config goes along: the panel shows what it is given.
   expect(staged).toHaveBeenLastCalledWith("env_1", "res_1", { config: { memoryLimit: 1024, startCommand: "run" }, variables: { SIMD: "off" } });
   expect(text()).toContain("Staged in your draft");
+  expect(text()).toContain("No AVX2 here."); // it opens, so all of it is there to read
   expect(button("Changes")).toBeDefined();
+  expect(document.activeElement).toBe(button("Undo"));
 
   await act(async () => void (await undo()));
   await settle();
   expect(staged).toHaveBeenLastCalledWith("env_1", "res_1", { config: { memoryLimit: 512, startCommand: "run" }, variables: { SIMD: null } });
   await act(async () => void (await redo()));
   expect(staged).toHaveBeenCalledTimes(3);
+
+  // The sheet is opened again: Undo still knows the draft from before, and not only what is live.
+  const live = change.changes!.map((c) => ({ ...c, before: c.path === "config.memoryLimit" ? 256 : "live" }));
+  kept = { ...kept, suggestions: [{ ...change, state: "staged", changes: live }, { ...change, title: "Another", state: "staged", changes: live }] };
+  queryClient.removeQueries({ queryKey: ["fixes", "suggestions"] });
+  await show();
+  expect([...document.querySelectorAll("button")].filter((b) => b.textContent === "Undo")).toHaveLength(1); // the other one was staged elsewhere
+  expect([...document.querySelectorAll("button")].filter((b) => b.textContent === "Changes")).toHaveLength(2);
+  await press("Undo");
+  expect(staged).toHaveBeenLastCalledWith("env_1", "res_1", { config: { memoryLimit: 512, startCommand: "run" }, variables: { SIMD: null } });
 });
 
 it("gives a command the model wrote no Run button, and a check it names one", async () => {
@@ -162,9 +230,10 @@ it("gives a command the model wrote no Run button, and a check it names one", as
     askedAt: "2026-12-27T10:00:00Z",
   };
   await draw("owner", { message: "nobody knows this failure" });
-  // One alone is open at once.
-  expect(text()).toContain("sudo dmesg | tail -n 20");
   expect(text()).toContain("2 commands, and Kild can run one of them");
+  expect(text()).not.toContain("sudo dmesg"); // one alone opens with a press too
+  await press(/^Look/);
+  expect(text()).toContain("sudo dmesg | tail -n 20");
   expect([...document.querySelectorAll("button")].filter((b) => /^Run/.test(b.textContent ?? "")).map((b) => b.textContent)).toEqual(["Run as root on server-1"]);
   expect(text()).toContain("Kild never runs a command the model wrote");
   expect(asked).not.toHaveBeenCalled(); // opening it asks nobody
@@ -176,6 +245,14 @@ it("gives a command the model wrote no Run button, and a check it names one", as
   expect(ends?.aborted).toBe(false);
   await act(async () => root.render(null));
   expect(ends?.aborted).toBe(true);
+});
+
+it("says of steps in words too that the model wrote them", async () => {
+  kept = { suggestions: [{ title: "Ask", why: "Because.", steps: [{ text: "Set the start command to node server.js" }] }], canAsk: true, askedAt: "2026-12-27T10:00:00Z" };
+  await draw();
+  await press(/^Ask(?! again)/);
+  expect(text()).toContain("Set the start command to node server.js");
+  expect(text()).toContain("Kild never runs a command the model wrote");
 });
 
 it("says what stops the model, with the way out", async () => {

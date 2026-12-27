@@ -5,8 +5,9 @@
 // patterns plugins registered). Patterns use the syntax RE2 and JavaScript
 // share and always match case-insensitively, exactly as on the server.
 import type { ResourcePatch } from "@/api/api";
-import type { StagedChange } from "@/api/types";
+import type { JsonSchema, StagedChange } from "@/api/types";
 import { messageParts } from "@/sandboxes/logic";
+import { fieldDoc } from "@/screens/diff";
 import bundled from "./catalog.gen.json";
 
 /** Every message of the card, what it means and what to do. */
@@ -117,10 +118,24 @@ export function undoPatch(changes: readonly Pick<StagedChange, "path" | "before"
   return out;
 }
 
-/** What a suggested change touches, in a few words: "Changes the image and 2 settings". */
-export function changeWords(changes: readonly Pick<StagedChange, "path">[]): string {
-  const n = (start: string) => changes.filter((c) => c.path.startsWith(start)).length;
-  const many = (count: number, one: string) => (count === 1 ? `a ${one}` : `${count} ${one}s`);
-  const parts = [n("source") && "the image", n("config.") && many(n("config."), "setting"), n("variables.") && many(n("variables."), "variable")].filter((x): x is string => !!x);
-  return parts.length ? `Changes ${parts.join(parts.length > 2 ? ", " : " and ").replace(/, ([^,]*)$/, " and $1")}` : "Changes nothing any more";
+const imageParts = (source: unknown) => /^(.*?)(?::([^:/@]+))?$/.exec((source as { image?: string } | undefined)?.image ?? "") ?? [];
+
+/**
+ * What a suggested change sets: "Memory limit: 1gb, LOG_LEVEL: debug". A
+ * suggestion's title and reason are the model's words, and a log can put words
+ * into its mouth: what one press stages is said by Kild, before it is pressed.
+ */
+export function changeWords(changes: readonly Pick<StagedChange, "path" | "before" | "after">[], schema?: JsonSchema): string {
+  const words = changes.map(({ path, before, after }) => {
+    const key = path.slice(path.indexOf(".") + 1);
+    if (path === "source") {
+      const [image, repo, tag] = imageParts(after);
+      return tag && repo === imageParts(before)[1] ? `Image tag: ${tag}` : `Image: ${image || "none"}`; // a narrow line cuts off the end, which is what changes
+    }
+    const setting = path.startsWith("config.");
+    const name = (setting && schema?.properties?.[key]?.title) || key;
+    if (after === undefined || after === null) return setting ? `${name}: as by default` : `${name}: removed`;
+    return `${name}: ${typeof after === "string" ? after || '""' : fieldDoc(path, after, schema, { reveal: true, human: true }).slice(key.length + 2)}`;
+  });
+  return words.join(", ") || "Changes nothing any more";
 }

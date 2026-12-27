@@ -731,6 +731,7 @@ export class MockServer implements MockHub {
   setDeployment(d: Deployment, state: DeploymentState, message?: string): void {
     d.state = state;
     d.message = message;
+    d.nodeId = state === "failed" || state === "crashed" ? "server" : undefined;
     d.updatedAt = new Date().toISOString();
     if (isTerminal(state) || state === "active") d.finishedAt = d.updatedAt;
     this.json(`env.${d.environmentId}`, "deployment.updated", d.id, d);

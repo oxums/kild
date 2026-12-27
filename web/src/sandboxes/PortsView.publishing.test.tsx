@@ -68,7 +68,7 @@ describe("ports and their publisher", () => {
   it("has a Publish via select in the add form, and a glyph per row", async () => {
     await show(sb([port(3000), port(8000, { host: "8000-sb-1.apps.example.com", url: "https://8000-sb-1.apps.example.com", via: "cmp_cf1" })]));
     expect(el.querySelector('[aria-label="Publish via"]')).toBeTruthy();
-    expect(el.textContent).toContain("Default · Cloudflare"); // net.publish.sandbox_ports here
+    expect(el.querySelector('[aria-label="Publish via"]')!.textContent).toContain("Cloudflare"); // net.publish.sandbox_ports here
     expect([...el.querySelectorAll("[data-publisher]")].map((x) => x.getAttribute("data-publisher"))).toEqual(["router", "cf"]);
   });
 

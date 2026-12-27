@@ -8,7 +8,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Copy, ExternalLink, Globe, KeyRound, Lock, MoreHorizontal, Plus, Route, SquareTerminal, Trash2, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/api/api";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
@@ -19,7 +19,6 @@ import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
-import { Input } from "@/ui/input";
 import type { MenuEntry } from "@/ui/menu-types";
 import type { PublisherView } from "@/publishing/api";
 import { usePublishers, type Publishers } from "@/publishing/hooks";
@@ -162,42 +161,42 @@ export function PortsView({ s }: { s: Sandbox }) {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <AddPort s={s} pubs={pubs} defaultPublic={list.data?.defaultPublic ?? false} full={!!list.data && ports.length >= list.data.max} onExpose={expose} />
-
-      <div className="flex h-7 items-center gap-1.5 overflow-x-auto text-2xs" aria-live="polite">
-        <span className="shrink-0 text-fg-subtle">Listening:</span>
-        {!running ? (
-          <span className="text-fg-subtle">shown while the sandbox runs</span>
-        ) : listening.error ? (
-          <span className="truncate text-fg-subtle" title={errText(listening.error)}>
-            couldn't read them ({errText(listening.error)})
-          </span>
-        ) : !listening.data ? (
-          <span className="text-fg-subtle">checking…</span>
-        ) : hints.length === 0 ? (
-          <span className="text-fg-subtle">{listening.data.length ? "every listening port is exposed" : "nothing yet: start a server and it shows up here"}</span>
-        ) : (
-          <AnimatePresence initial={false} mode="popLayout">
-            {hints.map((h) => (
-              <motion.span key={h.port} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}>
-                <Tip content={h.loopback ? `Listening on 127.0.0.1 only: the router can't reach it. Start it on 0.0.0.0:${h.port} first.` : `Expose port ${h.port}`}>
-                  <button
-                    type="button"
-                    onClick={() => void expose({ port: h.port }).catch(() => {})}
-                    className={cn(
-                      "inline-flex h-6 items-center gap-1 rounded-full px-2 font-mono tabular-nums shadow-[0_0_0_1px_var(--color-line)] outline-none transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-accent",
-                      h.loopback ? "text-warning hover:bg-warning/10" : "text-fg hover:bg-tint/[0.06]",
-                    )}
-                  >
-                    {h.loopback ? <TriangleAlert size={11} aria-hidden /> : <Plus size={11} aria-hidden />}
-                    {h.port}
-                  </button>
-                </Tip>
-              </motion.span>
-            ))}
-          </AnimatePresence>
-        )}
-      </div>
+      <AddPort s={s} pubs={pubs} defaultPublic={list.data?.defaultPublic ?? false} full={!!list.data && ports.length >= list.data.max} onExpose={expose}>
+        <div className="flex h-7 items-center gap-1.5 overflow-x-auto px-1 text-2xs" aria-live="polite">
+          <span className="shrink-0 text-fg-subtle">Listening:</span>
+          {!running ? (
+            <span className="text-fg-subtle">shown while the sandbox runs</span>
+          ) : listening.error ? (
+            <span className="truncate text-fg-subtle" title={errText(listening.error)}>
+              couldn't read them ({errText(listening.error)})
+            </span>
+          ) : !listening.data ? (
+            <span className="text-fg-subtle">checking…</span>
+          ) : hints.length === 0 ? (
+            <span className="text-fg-subtle">{listening.data.length ? "every listening port is exposed" : "nothing yet: start a server and it shows up here"}</span>
+          ) : (
+            <AnimatePresence initial={false} mode="popLayout">
+              {hints.map((h) => (
+                <motion.span key={h.port} layout initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9 }} transition={spring}>
+                  <Tip content={h.loopback ? `Listening on 127.0.0.1 only: the router can't reach it. Start it on 0.0.0.0:${h.port} first.` : `Expose port ${h.port}`}>
+                    <button
+                      type="button"
+                      onClick={() => void expose({ port: h.port }).catch(() => {})}
+                      className={cn(
+                        "inline-flex h-6 items-center gap-1 rounded-full px-2 font-mono tabular-nums shadow-[0_0_0_1px_var(--color-line)] outline-none transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-accent",
+                        h.loopback ? "text-warning hover:bg-warning/10" : "text-fg hover:bg-tint/[0.06]",
+                      )}
+                    >
+                      {h.loopback ? <TriangleAlert size={11} aria-hidden /> : <Plus size={11} aria-hidden />}
+                      {h.port}
+                    </button>
+                  </Tip>
+                </motion.span>
+              ))}
+            </AnimatePresence>
+          )}
+        </div>
+      </AddPort>
 
       <ul className="flex flex-col gap-1" aria-label="Exposed ports">
         <AnimatePresence initial={false}>
@@ -235,7 +234,12 @@ function glyph(p: PublisherView) {
   return <Icon size={13} strokeWidth={1.9} aria-hidden />;
 }
 
-function AddPort({ s, pubs, defaultPublic, full, onExpose }: { s: Sandbox; pubs: Publishers; defaultPublic: boolean; full: boolean; onExpose(b: PortExpose): Promise<unknown> }) {
+/** A field and a divider inside the add bar, which draws the box and the focus ring. */
+const bare = "k-no-ring h-8 rounded-sm bg-transparent px-2.5 text-[13px] text-fg outline-none placeholder:text-fg-subtle aria-invalid:text-danger";
+const rule = "h-4 w-px shrink-0 bg-line-strong";
+
+/** The add bar. children: the line under it, whose place an error takes, so nothing moves. */
+function AddPort({ s, pubs, defaultPublic, full, onExpose, children }: { s: Sandbox; pubs: Publishers; defaultPublic: boolean; full: boolean; onExpose(b: PortExpose): Promise<unknown>; children: ReactNode }) {
   const [port, setPort] = useState("");
   const [domain, setDomain] = useState("");
   const [vis, setVis] = useState<"private" | "public" | undefined>(undefined);
@@ -255,6 +259,7 @@ function AddPort({ s, pubs, defaultPublic, full, onExpose }: { s: Sandbox; pubs:
           ? "It exposes the most ports sandbox.ports.max_per_sandbox allows. Remove one first."
           : undefined;
   const error = pp.error ?? dd.error;
+  const problem = error ?? blocked;
   const submit = async () => {
     if (!pp.port || dd.error || blocked) return;
     await onExpose({ port: pp.port, domain: dd.domain, public: visibility === "public", ...(via ? { via } : {}) }).then(
@@ -267,54 +272,70 @@ function AddPort({ s, pubs, defaultPublic, full, onExpose }: { s: Sandbox; pubs:
   };
   return (
     // Enter in a field clicks the submit button, whose onClick sends (and shows the busy state).
-    <form onSubmit={(e: FormEvent) => e.preventDefault()} className="flex flex-col gap-1.5">
-      <div className="flex items-center gap-2">
-        <Input
+    <form onSubmit={(e: FormEvent) => e.preventDefault()} className="flex flex-col gap-2">
+      {/* One bar, as a browser's address field: what is typed on the left, how it is published on the right. */}
+      <div className="flex min-h-10 flex-wrap items-center gap-y-1 rounded-md bg-surface-2 p-1 shadow-[0_0_0_1px_var(--color-line)] transition-shadow duration-[calc(140ms*var(--k-dur,1))] ease-out hover:shadow-[0_0_0_1px_var(--color-line-strong)] has-[input:focus]:shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-accent)_70%,transparent),0_0_0_3px_color-mix(in_oklab,var(--color-accent)_22%,transparent)]">
+        <input
           aria-label="Port"
-          mono
           inputMode="numeric"
-          placeholder="3000"
+          placeholder="Port"
           value={port}
           onChange={(e) => setPort(e.target.value)}
           aria-invalid={!!pp.error || undefined}
-          className="w-24 tabular-nums"
+          className={cn(bare, "w-16 shrink-0 font-mono tabular-nums placeholder:font-sans")}
         />
-        <Input aria-label="Custom domain (optional)" placeholder="Custom domain (optional)" value={domain} onChange={(e) => setDomain(e.target.value)} aria-invalid={!!dd.error || undefined} className="min-w-0 flex-1" />
-        <Segmented<"private" | "public">
-          aria-label="Access"
-          size="sm"
-          value={visibility}
-          onChange={setVis}
-          items={[
-            { value: "private", label: "Private", icon: Lock, title: "Needs the sandbox's access token (header, or the link Kild opens)" },
-            { value: "public", label: "Public", icon: Globe, title: "Anyone with the URL reaches it" },
-          ]}
+        <span aria-hidden className={rule} />
+        <input
+          aria-label="Custom domain (optional)"
+          placeholder="Custom domain (optional)"
+          value={domain}
+          onChange={(e) => setDomain(e.target.value)}
+          aria-invalid={!!dd.error || undefined}
+          className={cn(bare, "min-w-44 flex-1")}
         />
-        <div className="w-40 shrink-0">
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          <Segmented<"private" | "public">
+            aria-label="Access"
+            size="sm"
+            value={visibility}
+            onChange={setVis}
+            className="bg-transparent shadow-none"
+            items={[
+              { value: "private", label: "Private", icon: Lock, title: "Needs the sandbox's access token (header, or the link Kild opens)" },
+              { value: "public", label: "Public", icon: Globe, title: "Anyone with the URL reaches it" },
+            ]}
+          />
+          <span aria-hidden className={rule} />
           <Select<string>
             aria-label="Publish via"
+            variant="bare"
+            className="h-7 w-32 min-w-0 rounded-sm px-2 text-[13px]"
             value={via}
             onChange={setVia}
             items={[
-              { value: "", label: def ? `Default · ${def.name}` : "Default", icon: def && glyph(def), description: def?.base ? `Names under ${def.base}` : "net.publish.sandbox_ports" },
+              ...(def ? [] : [{ value: "", label: "Default", description: "net.publish.sandbox_ports" }]),
+              // The default is sent as "", so the server resolves it.
               ...pubs.publishers.map((p) => ({
-                value: p.via,
+                value: p === def ? "" : p.via,
                 label: p.name,
                 icon: glyph(p),
+                badge: p === def ? "Default" : undefined,
                 description: p.base ? `Names under ${p.base}` : (p.why ?? "Can't make names yet"),
-                disabled: !p.base,
+                disabled: !p.base && p !== def,
               })),
             ]}
           />
+          <Button type="submit" variant="primary" size="sm" icon={Plus} disabled={!pp.port || !!error || !!blocked} title={blocked ?? (picked ? `Publish through ${picked.name}` : undefined)} onClick={() => submit()}>
+            Expose
+          </Button>
         </div>
-        <Button type="submit" variant="primary" size="sm" icon={Plus} disabled={!pp.port || !!error || !!blocked} title={blocked ?? (picked ? `Publish through ${picked.name}` : undefined)} onClick={() => submit()}>
-          Expose
-        </Button>
       </div>
-      {/* One line kept for the reason, so the list never jumps when it appears. */}
-      <p className={cn("h-4 truncate text-2xs", error || blocked ? "text-danger" : "text-fg-subtle")}>
-        {error ?? blocked}
-      </p>
+      <div className="grid items-center *:col-start-1 *:row-start-1 *:transition-[opacity,visibility] *:duration-[calc(160ms*var(--k-dur,1))]">
+        <div className={cn("min-w-0", problem && "invisible opacity-0")}>{children}</div>
+        <p role={problem ? "alert" : undefined} className={cn("truncate px-1 text-2xs text-danger", !problem && "invisible opacity-0")} title={problem}>
+          {problem}
+        </p>
+      </div>
     </form>
   );
 }

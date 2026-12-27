@@ -12,6 +12,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -51,12 +52,18 @@ func TestCrashWhileStartingKeepsItsOutput(t *testing.T) {
 	read := w.bootWithLog(sink)
 
 	d := w.waitState(w.deploy("v1").ID, domain.DeployCrashed, 15*time.Second)
-	if !strings.Contains(d.Message, "Exited with code 1 while starting. Its last output: “Error: simulated crash (simulateCrash is on in this service's [redacted]) ⏎ at start (/app/server.js:12:9)”.") {
+	if !strings.Contains(d.Message, "Exited with code 1 while starting. Its last output: “Error: simulated crash (simulateCrash is on in this service's [redacted]) ⏎ at start (/app/server.[line]:9)”.") {
 		t.Errorf("message %q: want the quoted last output, redacted", d.Message)
 	}
 	if logs := sink.all(); !strings.Contains(logs, "system What the process printed before it exited with code 1:") ||
 		!strings.Contains(logs, "system   Error: simulated crash") {
 		t.Errorf("deploy logs lack the replica's output:\n%s", logs)
+	}
+
+	// The mask comes before the cut: half a secret is not recognised.
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "deploy.crash.message_chars", 7, ""))
+	if d := w.waitState(w.deploy("v2").ID, domain.DeployCrashed, 15*time.Second); !strings.Contains(d.Message, "“…ine]:9)”") {
+		t.Errorf("message %q: want the end of the output as it is masked", d.Message)
 	}
 
 	// The log gets the same lines as the replica wrote them, before what Kild says about them.
@@ -130,7 +137,9 @@ func (w *world) bootWithLog(sink *logSink) *readLives {
 	defer w.mu.Unlock()
 	w.runner = jobs.New(w.st, w.cfg)
 	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: supervised{w.spy, w.inst["c"]}, Version: "test",
-		Logger: slog.New(slog.DiscardHandler), Logs: sink.add, Redact: func(_, s string) string { return strings.ReplaceAll(s, "settings", "[redacted]") },
+		Logger: slog.New(slog.DiscardHandler), Logs: sink.add, Redact: func(_, s string) string {
+			return strings.NewReplacer("settings", "[redacted]", "js:12", "[line]").Replace(s)
+		},
 		ReadLog: func(ctx context.Context, inst, handle string, x *containerv1.Workload) {
 			r.mu.Lock()
 			defer r.mu.Unlock()

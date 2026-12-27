@@ -95,6 +95,11 @@ func (e *Engine) lastWords(ctx context.Context, c logsClient, d *domain.Deployme
 		return ""
 	}
 	lines := e.outputTail(ctx, c, w.Handle, n)
+	if e.redact != nil { // before anything is cut out of them: half a secret is not recognised
+		for i, l := range lines {
+			lines[i] = e.redact(d.ResourceID, l)
+		}
+	}
 	who := lowerFirst(replicaName(w))
 	if len(lines) == 0 {
 		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("%s printed nothing before it exited with code %d.", replicaName(w), w.ExitCode))
@@ -109,9 +114,6 @@ func (e *Engine) lastWords(ctx context.Context, c logsClient, d *domain.Deployme
 	q := quoteTail(lines, setCrashQuote.Get(e.cfg, chain))
 	if q == "" {
 		return ""
-	}
-	if e.redact != nil {
-		q = e.redact(d.ResourceID, q)
 	}
 	return " Its last output: “" + q + "”."
 }

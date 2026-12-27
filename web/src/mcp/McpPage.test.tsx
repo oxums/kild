@@ -26,8 +26,11 @@ vi.mock("@/app/router", () => ({ mcpRoute: { useSearch: () => useSyncExternalSto
 vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<object>()), useNavigate: () => vi.fn(), Link: ({ children }: { children: React.ReactNode }) => <a href="/">{children}</a> }));
 vi.mock("@/live/LiveProvider", async (real) => ({ ...(await real<object>()), useTopic: () => {}, useLiveStatus: () => "open" }));
 
+vi.mock("@/ui/confirm", async (real) => ({ ...(await real<object>()), confirm: async () => true }));
+
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 MotionGlobalConfig.skipAnimations = true;
+Element.prototype.scrollIntoView = () => {};
 globalThis.ResizeObserver ??= class {
   observe() {}
   unobserve() {}
@@ -39,6 +42,7 @@ let root: Root;
 let server: MockServer;
 let tokens: Partial<Token>[];
 const create = vi.fn();
+const revoke = vi.fn();
 
 const settle = async () => {
   for (let i = 0; i < 12; i++) await act(async () => new Promise((r) => setTimeout(r, 1)));
@@ -65,7 +69,7 @@ beforeEach(() => {
   server = new MockServer();
   setApi(createMockApi(server, { latency: () => [0, 0], failureRate: () => 0 }));
   setMcpApi({ info: async () => ({ enabled: true, publicUrl: "", mode: "curated", tools: [{ name: "list-projects", title: "List projects", readOnly: true, destructive: false }], operations: 9 }) });
-  setTokensApi({ list: async () => tokens, options: async () => ({ limits: { maxLifetimeSeconds: {} } }), create } as unknown as TokensApi);
+  setTokensApi({ list: async () => tokens, options: async () => ({ limits: { maxLifetimeSeconds: {} } }), create, revoke } as unknown as TokensApi);
   el = document.createElement("div");
   document.body.append(el);
   root = createRoot(el);
@@ -113,4 +117,19 @@ it("names the way out when a project token is refused", async () => {
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ type: "prj", projectId: project, scopes: ["read", "stage"] }));
   expect(row("claude-code").textContent).toContain("All your projects");
   expect(row("claude-code").textContent).toContain("deployer");
+});
+
+it("revokes the agent's token from its menu, and shows its secret no more", async () => {
+  create.mockResolvedValue({ secret: "kild_pat_SECRET", token: { id: "tok_new", name: "Claude Code", type: "pat", hint: "CRET", createdAt: new Date().toISOString(), expiresAt: "2999-01-01T00:00:00Z" } });
+  await draw();
+  await click(button("claude-code", "Create token"));
+  expect(row("claude-code").textContent).toContain("kild_pat_SECRET");
+  await click(row("claude-code").querySelector<HTMLElement>('button[aria-label="More for Claude Code"]')!);
+  const item = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.includes("Revoke its token"))!;
+  await act(async () => item.click());
+  await act(async () => new Promise((r) => setTimeout(r, 300))); // it blinks before it runs (ui/dropdown.tsx)
+  await settle();
+  expect(revoke).toHaveBeenCalledWith("tok_new");
+  expect(row("claude-code").textContent).not.toContain("kild_pat_SECRET");
+  expect(button("claude-code", "Create token")).toBeTruthy();
 });

@@ -140,13 +140,34 @@ These parameters narrow a connection. The page sets them for you.
 
 Rights come from the token, not from the address: an address can only take away. One that contradicts itself, such as two projects, is refused. So is one with an empty `project=` or a name that is not in this table: the agent would otherwise get more than you meant.
 
+## Disconnect an agent
+
+1. **Revoke its token.** Right-click the agent on the page, or press its **⋯**, and choose **Revoke its token…**. You can also do it in **Settings › API tokens**. Its next request is refused, wherever the token was copied to. If a token leaked, this is all that is urgent.
+
+2. **Take Kild out of the agent.** `kild` is the name it was added with:
+
+   | Agent | Do this |
+   |---|---|
+   | Claude Code | `claude mcp remove kild` |
+   | Codex | `codex mcp remove kild` |
+   | Gemini CLI | `gemini mcp remove --scope user kild` |
+   | Cline | `cline mcp remove kild` |
+   | Any other | Delete the `kild` part from the file the page names, or remove the server in the agent's own list |
+
+3. **Delete the saved token**, if you used **From a variable** and no other agent needs it:
+
+   - On macOS and Linux, run `rm ~/.kild_mcp_token` and delete the line `. ~/.kild_mcp_token` from your shell's profile: `~/.zshrc`, `~/.bashrc`, `~/.bash_profile` or `~/.profile`.
+   - On Windows, run `[Environment]::SetEnvironmentVariable('KILD_MCP_TOKEN', $null, 'User')` in PowerShell.
+
+To disconnect every agent of every user, an admin turns the MCP server off in **Settings › MCP server**, or with `kild config set mcp.enabled false`.
+
 ## Troubleshooting
 
 ### 401: the token is refused
 
 Kild got no token, or one that does not work.
 
-- **The variable is not set where the agent runs.** The agent then sends the text `${KILD_MCP_TOKEN}` itself. Open a new terminal and run `echo $KILD_MCP_TOKEN` (`$env:KILD_MCP_TOKEN` in PowerShell, `echo %KILD_MCP_TOKEN%` in cmd). Empty: run the page's save command again. Set, but the agent does not see it: quit the agent completely and open it again.
+- **The variable is not set where the agent runs.** The agent then sends the text `${KILD_MCP_TOKEN}` itself. Open a new terminal and check, without showing the token: `[ -n "$KILD_MCP_TOKEN" ] && echo set || echo empty` on macOS and Linux, `if ($env:KILD_MCP_TOKEN) { 'set' } else { 'empty' }` in PowerShell, `if defined KILD_MCP_TOKEN (echo set) else (echo empty)` in cmd. Empty: run the page's save command again. Set, but the agent does not see it: quit the agent completely and open it again.
 - **The token has expired or was revoked.** Settings › API tokens shows it. Create a new one on the page.
 - **A space or a line break was copied with it.** Copy it again with the button.
 

@@ -4,12 +4,13 @@
 // The token lives in this component only: it is shown once, never stored, and
 // gone when the page closes (or its row's choices change and come back: it is
 // kept per choice, as a token can't change what it may do).
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { Check, ChevronDown, Copy, Ellipsis, ExternalLink, FileText, KeyRound, Link2, Plus } from "lucide-react";
+import { Ban, Check, ChevronDown, Copy, Ellipsis, ExternalLink, FileText, KeyRound, Link2, Plus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
+import { projectsQuery } from "@/api/queries";
 import { router } from "@/app/router";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -17,6 +18,7 @@ import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { tokensApi } from "@/tokens/api";
 import { ago, defaultExpiry, expiryChoices, fullDate, maxLifetime, parsePresets, shortDuration, tokenState } from "@/tokens/logic";
+import { revokeToken } from "@/tokens/ops";
 import { CodeBlock, CopyPill, PassMark, ProblemCard, problemOf, useCopy, useNow, type Problem } from "@/tokens/parts";
 import { putTokens, useTokenOptions, useTokens } from "@/tokens/queries";
 import type { NewToken, Token } from "@/tokens/types";
@@ -73,6 +75,13 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
   const mine = useTokens().data?.filter((t) => isTokenOf(c, t.name) && tokenState(t, now) === "active" && fits(t));
   const used = mine?.filter((t) => t.lastUsedAt).sort((a, b) => Date.parse(b.lastUsedAt!) - Date.parse(a.lastUsedAt!))[0];
 
+  const dir = useQuery(projectsQuery).data;
+  const revoke = async (t: Token) => {
+    if (!(await revokeToken(t, dir))) return;
+    // its secret is of no use now: the row offers a new one
+    setMade((m) => Object.fromEntries(Object.entries(m).filter(([, n]) => n.token.id !== t.id)));
+  };
+
   const entries = (): MenuEntry[] => [
     way.kind === "link"
       ? { kind: "item", label: `Add to ${c.label}`, icon: ExternalLink, onSelect: () => (onOpen(true), location.assign(way.href)) }
@@ -83,6 +92,11 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
     { kind: "separator" },
     ...(fresh ? [{ kind: "item" as const, label: "Copy its token", icon: KeyRound, onSelect: () => void copy(fresh.secret, "token") }] : open ? [] : [{ kind: "item" as const, label: "Create a token…", icon: Plus, onSelect: () => onOpen(true) }]),
     { kind: "item", label: "All API tokens", icon: KeyRound, onSelect: () => void router.navigate({ to: "/tokens" }) },
+    ...(mine?.length === 1
+      ? [{ kind: "item" as const, label: "Revoke its token…", icon: Ban, danger: true, onSelect: () => void revoke(mine[0]!) }]
+      : mine?.length
+        ? [{ kind: "submenu" as const, label: "Revoke a token", icon: Ban, items: mine.map((t): MenuEntry => ({ kind: "item", label: `${t.name}, ${t.lastUsedAt ? `used ${ago(Date.parse(t.lastUsedAt), now)}` : "not used yet"}…`, danger: true, onSelect: () => void revoke(t) })) }]
+        : []),
   ];
   const menu = useContextMenu(entries);
   const bodyId = `mcp-${c.id}-steps`;

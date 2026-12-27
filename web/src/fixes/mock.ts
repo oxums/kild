@@ -58,7 +58,7 @@ const PRINTS: Record<string, { output: string; line: string }> = {
   cpu: { output: LSCPU, line: "x86-64-v2, no AVX2 · Intel(R) Xeon(R) CPU E5-2670 0 @ 2.60GHz" },
   "cpu-virtualization": { output: "16", line: "The processor can virtualize (16 threads)" },
   "memory-top": { output: `${FREE}\n    PID COMMAND           RSS\n   2214 postgres       1843212\n   1187 kild            412880\n   3301 node            398112\n    921 containerd      121044`, line: "17Gi of 31Gi available, no swap" },
-  "memory-kernel": { output: `${FREE}\n[88123.442101] Memory cgroup out of memory: Killed process 48211 (node) total-vm:2210344kB, anon-rss:523112kB`, line: "17Gi of 31Gi available, no swap" },
+  "memory-kernel": { output: `${FREE}\n[88123.442101] Memory cgroup out of memory: Killed process 48211 (node) total-vm:2210344kB, anon-rss:523112kB`, line: "The kernel ended node to free memory · 17Gi of 31Gi available, no swap" },
   "disk-space": { output: "Filesystem      Size  Used Avail Use% Mounted on\n/dev/nvme0n1p2  480G  189G  291G  40% /\n/dev/nvme0n1p2  480G  189G  291G  40% /\nFilesystem       Inodes  IUsed    IFree IUse% Mounted on\n/dev/nvme0n1p2 31260672 812331 30448341    3% /", line: "40% of / is used, 291G free" },
 };
 

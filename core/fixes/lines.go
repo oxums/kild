@@ -193,12 +193,18 @@ var (
 	memRe  = regexp.MustCompile(`(?m)^\s*Mem:\s+(\S+)\s+\S+\s+\S+\s+\S+\s+\S+\s+(\S+)`)
 	swapRe = regexp.MustCompile(`(?m)^\s*Swap:\s+0B?\s`)
 	topRe  = regexp.MustCompile(`(?m)^\s*\d+\s+(\S.*?)\s+(\d+)\s*$`)
+	oomRe  = regexp.MustCompile(`Killed process \d+ \((.+?)\) total-vm`)
 )
 
+// memoryLine is how much memory is left, after what the kernel ended for want of it.
 func memoryLine(out string) string {
+	killed := ""
+	if k := oomRe.FindAllStringSubmatch(out, -1); k != nil {
+		killed = "The kernel ended " + k[len(k)-1][1] + " to free memory"
+	}
 	m := memRe.FindStringSubmatch(out)
 	if m == nil {
-		return ""
+		return killed
 	}
 	line := fmt.Sprintf("%s of %s available", m[2], m[1])
 	if swapRe.MatchString(out) {
@@ -208,6 +214,9 @@ func memoryLine(out string) string {
 		if kib, err := strconv.ParseFloat(t[2], 64); err == nil {
 			line += fmt.Sprintf(" · most: %s, %.1f GiB", t[1], kib/(1<<20))
 		}
+	}
+	if killed != "" {
+		line = killed + " · " + line
 	}
 	return line
 }

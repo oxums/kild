@@ -206,7 +206,8 @@ func (s *Server) registerTeam() {
 			}
 			if err := s.team.teams.DeleteUser(ctx, p, in.ID,
 				teams.OwnedRecords{Kind: coding.KindGitCredential, Delete: !in.KeepGitCredentials},
-				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys}); err != nil {
+				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys},
+				teams.OwnedRecords{Kind: recFixes, Delete: true}); err != nil {
 				return nil, s.fail(err)
 			}
 			s.deploy.ResyncRoutes() // as when disabled

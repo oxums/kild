@@ -12,8 +12,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/netip"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,16 +45,20 @@ var setFixKeep = config.NewInt("assistant.fixes.keep", 50, config.Range(1, 1000)
 const recFixes = "assistant.fixes"
 
 // fixFields are the settings a suggestion may change: how the service is
-// built, started and watched, and what it may use. Everything else is a
-// person's to change: what runs before a deploy and as which user, who reaches
-// the service and what it reaches, where it runs, what it keeps. A new setting
-// is not in here until somebody looked at it.
-var fixFields = []string{"rootDirectory", "builder", "dockerfilePath", "staticDir", "startCommand",
-	"healthcheckPath", "healthcheckCommand", "healthcheckTimeout", "livenessChecks", "livenessInterval", "livenessThreshold",
+// built and watched, and what it may use. Everything else is a person's to
+// change: who reaches the service and what it reaches, as which user it runs,
+// where, what it keeps, and every command. A start command from a model is a
+// command from a model, and Kild would run it: it is shown for a person to
+// enter. A new setting is not in here until somebody looked at it.
+var fixFields = []string{"rootDirectory", "builder", "dockerfilePath", "staticDir",
+	"healthcheckPath", "healthcheckTimeout", "livenessChecks", "livenessInterval", "livenessThreshold",
 	"restartPolicy", "restartMaxRetries", "memoryLimit", "cpuLimit", "maxConnections", "replicas", "architecture"}
 
-// fixReads are more settings the model gets to see and may not change.
-var fixReads = append([]string{"preDeployCommand", "cronSchedule", "sleepWhenIdle"}, fixFields...)
+// fixCommands are the service's commands, which the model only reads.
+var fixCommands = []string{"startCommand", "healthcheckCommand", "preDeployCommand"}
+
+// fixReads are all settings the model gets to see.
+var fixReads = slices.Concat(fixFields, fixCommands, []string{"cronSchedule", "sleepWhenIdle"})
 
 // FixSuggestions is what "Suggest fixes" found for a deployment.
 type FixSuggestions struct {
@@ -135,7 +142,7 @@ func (s *Server) askFixes(ctx context.Context, p *auth.Principal, d *domain.Depl
 	ask := assistant.FixAsk{Chain: chain, WorkspaceID: pr.WorkspaceID, UserID: p.User.ID, Quotes: s.fixQuotes(ctx, chain, e, d, res, outputs),
 		Config: fixSchema(res.Kind), Image: fixImageOf(res) != "",
 		Try: func(ctx context.Context, c *assistant.FixChange) string {
-			if why := fixUnfit(res, c); why != "" {
+			if why := fixUnfit(doc.draft, d.ResourceID, c); why != "" {
 				return why
 			}
 			if c.Source != nil {
@@ -188,12 +195,26 @@ func (s *Server) askFixes(ctx context.Context, p *auth.Principal, d *domain.Depl
 	return s.pruneFixes(ctx, p.User.ID)
 }
 
+// pruneFixes forgets what a person asked longest ago, beyond the limit, and what is about deleted deployments.
 func (s *Server) pruneFixes(ctx context.Context, user string) error {
 	list, err := s.st.ListRecords(ctx, store.RecordFilter{Kind: recFixes, Scope: "user", ScopeIDs: []string{user}, Newest: true}, store.Page{Limit: 1000})
 	if err != nil {
 		return err
 	}
-	for _, r := range list.Items[min(setFixKeep.Get(s.cfg, config.Instance), len(list.Items)):] {
+	slices.SortFunc(list.Items, func(a, b *store.Record) int { return b.UpdatedAt.Compare(a.UpdatedAt) }) // an old deployment may be the last one asked about
+	ids := make([]string, len(list.Items))
+	for i, r := range list.Items {
+		ids[i], _, _ = strings.Cut(r.ID, ":") // fixesID
+	}
+	kept := ids[:min(setFixKeep.Get(s.cfg, config.Instance), len(ids))]
+	there, err := s.st.ListDeployments(ctx, store.DeploymentFilter{IDs: kept}, store.Page{Limit: len(kept)})
+	if err != nil {
+		return err
+	}
+	for i, r := range list.Items {
+		if i < len(kept) && (there.Next != "" || slices.ContainsFunc(there.Items, func(d *domain.Deployment) bool { return d.ID == ids[i] })) {
+			continue // Next: not all fit on one page (store.page.max_limit), so a missing one says nothing
+		}
 		if err := s.st.DeleteRecord(ctx, recFixes, r.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 			return err
 		}
@@ -260,12 +281,12 @@ func (s *Server) fixQuotes(ctx context.Context, chain config.Chain, e *domain.En
 		qs = append(qs, assistant.Quote{What: what, Text: text})
 	}
 	sp := specOf(res)
-	service := map[string]any{"name": res.Name, "kind": res.Kind, "settings": pickKeys(sp.Config, fixReads), "variables": fixVars(res)}
+	service := map[string]any{"name": res.Name, "kind": res.Kind, "settings": fixSettings(sp.Config), "variables": fixVars(res)}
 	if sp.Source != nil {
 		service["source"] = sp.Source
 	}
 	if snap.Resource != nil { // somebody may have changed it since
-		was, now := pickKeys(specOf(snap.Resource).Config, fixReads), pickKeys(sp.Config, fixReads)
+		was, now := fixSettings(specOf(snap.Resource).Config), fixSettings(sp.Config)
 		if !reflect.DeepEqual(was, now) {
 			service["settingsWhenItFailed"] = was
 		}
@@ -288,25 +309,92 @@ func (s *Server) fixQuotes(ctx context.Context, chain config.Chain, e *domain.En
 	return qs
 }
 
-func pickKeys(cfg map[string]any, keys []string) map[string]any {
+func fixSettings(cfg map[string]any) map[string]any {
 	out := map[string]any{}
-	for _, k := range keys {
-		if v, ok := cfg[k]; ok {
-			out[k] = v
+	for _, k := range fixReads {
+		v, ok := cfg[k]
+		if !ok {
+			continue
 		}
+		if t, isText := v.(string); isText && slices.Contains(fixCommands, k) {
+			v = reShortFlag.ReplaceAllString(t, "${1}[REDACTED]")
+		}
+		out[k] = v
 	}
 	return out
 }
 
-// fixVars is a service's variables without what is secret or looks like it.
+// reShortFlag is a password given to a client by a flag that does not say so. Those that say so are in tokenPatterns.
+var reShortFlag = regexp.MustCompile(`(\b(?:redis-cli\b[^|;&]*?\s-a\s*|(?:mysql|mariadb)[\w-]*\b[^|;&]*?\s-p|sshpass\s+-p\s*|curl\b[^|;&]*?\s(?:-u|--user)[\s=]*[^\s:]*:)["']?)[^\s"']+`)
+
+// fixVars is what the model reads of a service's variables: every name, and
+// the values nobody could hide a secret in. Names tell too little for the
+// opposite: a password also stands in a REDIS_URL or in a flag.
 func fixVars(res *domain.Resource) map[string]string {
 	out := map[string]string{}
 	for k, v := range res.Variables {
-		if out[k] = v.Value; vars.IsSealed(v) || secretByName(k, v.Value) {
-			out[k] = "(a secret, not shown)"
+		shown := plainValue(v.Value)
+		switch {
+		case vars.IsSealed(v) || secretByName(k, v.Value):
+			shown = "(a secret, not shown)"
+		case shown == "" && v.Value != "":
+			shown = "(set, not shown)"
 		}
+		out[k] = shown
 	}
 	return out
+}
+
+// valuePart is letters or digits. They mix in short parts only (v2, 512Mi), not as in a password or a key.
+const valuePart = `(?:[A-Za-z]{1,20}|\d{1,10}|\d{1,8}[A-Za-z]{1,3}|[A-Za-z0-9]{1,4})`
+
+var (
+	// rePlainWords is a number, a switch, a version, a few words: 512m, true, eu-west-1, dist/index.js.
+	rePlainWords = regexp.MustCompile(`^-?` + valuePart + `(?:[-_.:,/]` + valuePart + `){0,2}$`)
+	// rePlainHost is a host without a scheme: smtp.example.com:587, 0.0.0.0:3000, [::]:80.
+	rePlainHost = regexp.MustCompile(`^(?:(?:[a-z][a-z0-9-]{0,30}\.){1,5}[a-z]{2,20}|\d{1,3}(?:\.\d{1,3}){3}|\[?::1?\]?)(?::\d{1,5})?$`)
+	rePlainPath = regexp.MustCompile(`^(?:\.{0,2}|~)/(?:` + pathPart + `/){0,12}(?:` + pathPart + `)?$`)
+	// reMemoryFlags are the flags by which Node and Java learn how much memory they may use.
+	reMemoryFlags = regexp.MustCompile(`^(?:(?:--max-old-space-size=\d{1,7}|-Xm[sx]\d{1,7}[kKmMgG]?|-XX:(?:Max|Initial)RAMPercentage=\d{1,3}(?:\.\d+)?)(?: |$))+$`)
+	// reInside is a host of the same environment or container. Out there a path can be a secret, as of a webhook.
+	reInside = regexp.MustCompile(`^(?:[\w-]+(?:\.internal)?|127(?:\.\d{1,3}){3}|\[::1\])$`)
+	// reAddress is an address: up to its host, the host, the port, and the rest.
+	reAddress = regexp.MustCompile(`^((?:jdbc:)?[a-z][a-z0-9+.-]*://)([^\s/?#]*@)?([\w.-]+|\[[0-9a-fA-F:]+\])(:\d{1,5})?([/?#][^\s@]*)?$`)
+)
+
+const pathPart = `[-_.@]{0,2}(?:` + valuePart + `|[A-Za-z]{1,20}\d{1,3})(?:[-_.]` + valuePart + `){0,3}`
+
+// plainValue is v as the model may read it, "" when it may not: of an address
+// only where it goes, of a value made from others the names of those.
+func plainValue(v string) string {
+	if refs := vars.Parse(v); len(refs) > 0 {
+		var names []string
+		for _, r := range refs {
+			if r.Func == "" {
+				names = append(names, "${{ "+r.Raw+" }}")
+			}
+		}
+		switch {
+		case len(names) == 0:
+			return ""
+		case len(refs) == 1 && refs[0].Start == 0 && refs[0].End == len(v):
+			return names[0]
+		}
+		return "(made with " + strings.Join(names, ", ") + ")"
+	}
+	if m := reAddress.FindStringSubmatch(v); m != nil {
+		if m[2] != "" {
+			m[2] = "…@"
+		}
+		if len(m[5]) > 1 && !(reInside.MatchString(m[3]) && rePlainPath.MatchString(m[5])) {
+			m[5] = m[5][:1] + "…"
+		}
+		return strings.Join(m[1:], "")
+	}
+	if rePlainWords.MatchString(v) || rePlainHost.MatchString(v) || rePlainPath.MatchString(v) || reMemoryFlags.MatchString(v) {
+		return v
+	}
+	return ""
 }
 
 // middle keeps the beginning and the end of a long output: which of them matters depends on the command.
@@ -447,7 +535,14 @@ func fixImageOf(res *domain.Resource) string {
 }
 
 // fixUnfit says why a change is not one for this service ("" when it is), as far as that can be known at once.
-func fixUnfit(res *domain.Resource, c *assistant.FixChange) string {
+//
+// What a log says can lead a model to a change that looks like a fix and does
+// harm. A person reads each change before it is staged, but not everybody knows
+// what LD_PRELOAD does. So only what can do little gets that far: numbers,
+// switches, words, paths, and addresses inside the environment.
+func fixUnfit(doc *domain.Document, id string, c *assistant.FixChange) string {
+	const byHand = " Say in a command's text what to set instead."
+	res := doc.Resources[id]
 	if c.Source != nil {
 		now := fixImageOf(res)
 		host, repo, _ := registry.SplitImageRef(now)
@@ -459,22 +554,111 @@ func fixUnfit(res *domain.Resource, c *assistant.FixChange) string {
 			return "source.image names another image. Only the tag of " + now + " may change."
 		}
 	}
+	for k, v := range c.Config {
+		t, _ := v.(string)
+		if t != "" && (k == "healthcheckPath" && !reFixPath.MatchString(t) || slices.Contains(fixFolders, k) && !reFixFolder.MatchString(t)) {
+			return "config." + k + " has to be a plain path to something inside, without .., ? and names that begin with a dot."
+		}
+	}
 	for k, v := range c.Variables {
 		cur, exists := res.Variables[k]
 		if exists && (vars.IsSealed(cur) || secretByName(k, cur.Value)) || !exists && v != nil && secretByName(k, *v) {
-			return "the variable " + k + " is a secret, which only a person sets. Say so in a command's text."
+			return "the variable " + k + " is a secret, which only a person sets." + byHand
+		}
+		if reGuarded.MatchString(k) {
+			return "the variable " + k + " may decide what code runs, who is trusted or who gets in, which only a person changes." + byHand
+		}
+		if reStage.MatchString(k) && (v == nil || !strings.HasPrefix(strings.ToLower(*v), "prod")) {
+			return "the variable " + k + " may switch the app to development, which can open pages that show or run code to everybody. Only production fits here." + byHand
 		}
 		if v == nil {
 			continue
 		}
-		if made, err := vars.ExpandFunctions(*v); err != nil || made != *v {
-			return "the variable " + k + " would get a generated value. Give it a plain one."
+		if was := plainValue(cur.Value); cur.Value != "" && (was == "" || strings.ContainsAny(was, "…(")) && len(vars.Parse(*v)) == 0 {
+			return "what " + k + " is now was not shown to you in full, so you can't replace it." + byHand
 		}
-		if len(*v) > 2000 || fixes.Clean([]byte(*v)) != strings.TrimRight(*v, "\n\t ") {
-			return "the value of " + k + " has to be plain text of at most 2000 characters."
+		if !fixValue(doc, res, k, *v) {
+			return "the value of " + k + " has to be a number, a switch, a word, the address of a service of this environment (http://api:3000), a reference under the same name (${{ Postgres." + k + " }}), or an absolute path when the name ends in _DIR, _PATH or _FILE." + byHand
 		}
 	}
 	return ""
+}
+
+var fixFolders = []string{"rootDirectory", "dockerfilePath", "staticDir"}
+
+var (
+	reFixFolder = regexp.MustCompile(`^/?(?:[\w@][\w.@+-]*/)*[\w@][\w.@+-]*/?$`)
+	reFixPath   = regexp.MustCompile(`^/(?:[\w~-][\w.~-]*/?)*$`)
+	// reGuarded are variables that load code, send traffic elsewhere, or guard a door.
+	reGuarded = regexp.MustCompile(`(?i)^(?:ld|dyld)_|^(?:node|gem|lua|gconv)_path$|^php_ini|proxy|registr|auth|log_?in|sign_?(?:in|up)|passw|tls|ssl|cert|verify|secur|csrf|cors|admin|trust|allow|debug|unsafe|anonym|guest|permission|access|sandbox|privileg`)
+	// reStage are the names by which frameworks tell development from production.
+	reStage = regexp.MustCompile(`(?i)(?:^|_)env(?:ironment)?$|profiles_active$`)
+	// reOutside name a place at somebody else's service: there one word is enough to send everything to a stranger.
+	reOutside = regexp.MustCompile(`(?i)bucket|account|tenant|channel|topic|chat_?id`)
+	// reFlagName take flags or a command: there one word can run something (-rdebug, env).
+	reFlagName = regexp.MustCompile(`(?i)(?:opts?|options|args?|flags?)$|cmd|command|shell|exec|script|editor|pager`)
+	// rePathName are places of data, and reCodePath those among them that a program runs or takes its settings from.
+	rePathName = regexp.MustCompile(`(?i)_(?:dir|directory|folder|root|path|file)$`)
+	reCodePath = regexp.MustCompile(`(?i)conf|credential|plugin|module|extension|hook|script|exec|bin|lib|profil|startup|init|template`)
+	// reNumbers is a number or a version. Where a host is expected some are an address: 203.7, 3405803783.
+	reNumbers  = regexp.MustCompile(`^-?\d+(?:\.\d+){0,2}[A-Za-z%]{0,3}$`)
+	reHostName = regexp.MustCompile(`(?i)host|addr|ur[li]|server|endpoint|domain|origin|peer|upstream|target|broker`)
+)
+
+// fixValue reports whether a suggestion may set the variable name of res to v.
+func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
+	if refs := vars.Parse(v); len(refs) > 0 {
+		// Under another name it could end up where people read it, such as in a page (NEXT_PUBLIC_…).
+		return len(refs) == 1 && refs[0].Start == 0 && refs[0].End == len(v) && refs[0].NS != "" && strings.EqualFold(refs[0].Key, name)
+	}
+	if reOutside.MatchString(name) {
+		return false
+	}
+	if reNumbers.MatchString(v) {
+		return !reHostName.MatchString(name) || !strings.Contains(v, ".") && len(v) <= 7
+	}
+	if reMemoryFlags.MatchString(v) {
+		return true
+	}
+	if reFlagName.MatchString(name) {
+		return false
+	}
+	if m := reAddress.FindStringSubmatch(v); m != nil {
+		return m[2] == "" && (m[5] == "" || reFixPath.MatchString(m[5])) && fixHost(doc, res, m[3])
+	}
+	host := v
+	if h, _, err := net.SplitHostPort(v); err == nil {
+		host = h
+	}
+	switch {
+	case fixHost(doc, res, host):
+		return true
+	case strings.HasPrefix(v, "/"):
+		return rePlainPath.MatchString(v) && rePathName.MatchString(name) && !reCodePath.MatchString(name)
+	}
+	return rePlainWords.MatchString(v) && !strings.ContainsAny(v, ".:/") // with one of these it could be anybody's address
+}
+
+// fixHost reports whether host is this container, a service of the environment, or where the service goes already.
+func fixHost(doc *domain.Document, res *domain.Resource, host string) bool {
+	host = strings.ToLower(strings.Trim(host, "[]"))
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.IsLoopback() || ip.IsUnspecified()
+	}
+	if host == "localhost" {
+		return true
+	}
+	for _, h := range domain.EffectiveHostnames(doc) {
+		if host == h || host == h+".internal" {
+			return true
+		}
+	}
+	for _, v := range res.Variables {
+		if m := reAddress.FindStringSubmatch(v.Value); m != nil && !vars.IsSealed(v) && strings.EqualFold(m[3], host) {
+			return true
+		}
+	}
+	return false
 }
 
 // fixImage looks an image up: a tag the model made up would only fail at the next deploy.
@@ -563,7 +747,7 @@ func (f *fixDoc) refresh(id string, v *FixSuggestionView) {
 		return
 	}
 	var changes []StagedChange
-	fits := fixUnfit(res, v.Change) == ""
+	fits := fixUnfit(f.draft, id, v.Change) == ""
 	if fits {
 		var err error
 		changes, err = f.with(f.draft, id, v.Change)
@@ -616,8 +800,8 @@ func (s *Server) registerFixSuggestions() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "suggest-fixes", Method: http.MethodPost, Path: "/v1/deployments/{id}/fix-suggestions", Tags: tags, MaxBodyBytes: 16 << 20, // eight of the longest outputs
 		Summary: "Suggest fixes for a failed deployment",
-		Description: "Asks the assistant's model once for up to three fixes and remembers them. It reads the failure, the end of the deployment's log, the service's settings and the outputs you send, all with secrets masked. " +
-			"A suggestion is either a change to this service or commands to run by hand. A change may only touch a fixed list of settings, plain variables and the image's tag, and is tried first with the same checks and rights as staging it yourself. " +
+		Description: "Asks the assistant's model once for up to three fixes and remembers them. It reads the failure, the end of the deployment's log, the service's settings, the names of its variables with the values of the plain ones, the tags of its image and the outputs you send. Secrets that Kild recognises are masked. " +
+			"A suggestion is either a change to this service or commands to run by hand. A change may only touch a fixed list of settings, the image's tag, and variables with harmless values; never a command, a secret or another image. It is tried first with the same checks and rights as staging it yourself. " +
 			"Nothing is staged, run or deployed: stage a change with stage-change. " +
 			"It needs the right to stage changes, the assistant (assistant.enabled) and a model provider, and counts toward your and the workspace's AI limits. It takes assistant.fixes.model (empty: ai.model), assistant.fixes.timeout and assistant.fixes.max_turns. " +
 			"Asking twice at the same time asks the model once. Answers 409 not_failed or service_gone, and 422 assistant_off, no_provider, spend_limit or fixes_not_written, each with what to do."},

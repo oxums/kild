@@ -22,8 +22,10 @@ func TestDeleteUserOwnedData(t *testing.T) {
 		var me struct{ ID string }
 		c.ok("GET", "/v1/me", nil, &me)
 		ids[email] = me.ID
-		if err := h.st.PutRecord(context.Background(), &store.Record{Kind: ai.RecordUserKey, ID: me.ID + ":openai", Scope: "user", ScopeID: me.ID, Data: []byte(`{}`)}); err != nil {
-			t.Fatal(err)
+		for kind, id := range map[string]string{ai.RecordUserKey: me.ID + ":openai", "assistant.fixes": "dep_1:" + me.ID} {
+			if err := h.st.PutRecord(context.Background(), &store.Record{Kind: kind, ID: id, Scope: "user", ScopeID: me.ID, Data: []byte(`{}`)}); err != nil {
+				t.Fatal(err)
+			}
 		}
 	}
 	bob, carol := ids["bob@example.com"], ids["carol@example.com"]
@@ -41,7 +43,7 @@ func TestDeleteUserOwnedData(t *testing.T) {
 	}
 
 	owner.ok("DELETE", "/v1/team/users/"+bob+"?confirm=bob@example.com", nil, nil)
-	if left(coding.KindGitCredential, bob) != 0 || left(ai.RecordUserKey, bob) != 0 {
+	if left(coding.KindGitCredential, bob) != 0 || left(ai.RecordUserKey, bob) != 0 || left("assistant.fixes", bob) != 0 {
 		t.Fatal("bob's records survived the default delete")
 	}
 	owner.ok("DELETE", "/v1/team/users/"+carol+"?confirm=carol@example.com&keepGitCredentials=true&keepAiKeys=true", nil, nil)

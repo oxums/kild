@@ -90,7 +90,7 @@ function pageOf(g: TerminalGuestView, resourceId: string, session: string) {
 export async function claimGuest(qc: QueryClient, g: TerminalGuestView) {
   const ok = await confirm({
     title: `Take over ${theirs(g)} terminal?`,
-    body: `It opens in a new tab with everything that is on its screen, and goes on as your own shell without a time limit. ${them(g)} is disconnected for good and told that you took over.`,
+    body: `It opens in a new tab with everything that is on its screen, and goes on as your own shell, without the guest's time limit. ${them(g)} is disconnected for good and told that you took over.`,
     confirmLabel: "Take over",
   });
   if (!ok) return;

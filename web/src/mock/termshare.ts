@@ -49,7 +49,7 @@ function seed(m: string | null): { shares: TerminalShareView[]; sessions: Termin
   ];
   if (m === "many")
     for (let i = 0; i < 12; i++) {
-      shares.push(share({ audience: i % 2 ? "everyone" : "workspace", maxUses: 10, uses: i, label: i % 3 ? undefined : `A label long enough that it cannot possibly fit into one line of the dialog, number ${i}`, expiresAt: at((i + 1) * 5 * HOUR), blocked: i === 4 ? "Grace Hopper can no longer open terminals there." : undefined }));
+      shares.push(share({ audience: i % 2 ? "everyone" : "workspace", maxUses: 10, uses: i, label: i % 3 ? undefined : `A label long enough that it cannot possibly fit into one line of the dialog, number ${i}`, expiresAt: at((i + 1) * 5 * HOUR), blocked: i === 4 ? "maker_lost_access" : undefined }));
       sessions.push(guest({ shareId: shares.at(-1)!.id, name: i % 2 ? "Guest" : "Bartholomew Featherstonehaugh-Cholmondeley", endsAt: at((i + 1) * 31 * MIN), idleSince: i % 4 === 3 ? at(-9 * MIN) : undefined, audience: i % 2 ? "everyone" : "workspace" }));
     }
   return { shares, sessions };
@@ -151,12 +151,12 @@ async function look(token: string) {
 
 /** What ends a mock session a few seconds after it opened. */
 const ENDS: Record<string, [string, string, string]> = {
-  short: ["time_up", "Time is up", "The session reached the time it was made for, and the shell was stopped. Ask Ada Lovelace for a new link if you need to go on."],
-  claimed: ["claimed", "Grace Hopper took over this terminal", "It goes on in their window, with everything that is in it. Yours is disconnected for good. Ask Ada Lovelace for a new link if you need to go on."],
-  ended: ["ended", "Ada Lovelace ended this session", "The shell was stopped. Ask Ada Lovelace for a new link if you need to go on."],
-  revoking: ["revoked", "Ada Lovelace withdrew the invitation", "The shell was stopped. Ask Ada Lovelace for a new link if you need to go on."],
-  idle: ["idle", "Closed for inactivity", "Nothing was typed for a long time, so the shell was stopped. Ask Ada Lovelace for a new link if you need to go on."],
-  redeployed: ["redeployed", "Web app was deployed again", "The container this terminal was in was replaced by a new one, and the shell ended with it. Ask Ada Lovelace for a new link if you need to go on."],
+  short: ["time_up", "Time is up", "The session reached the time it was made for, and the shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
+  claimed: ["claimed", "Grace Hopper took over this terminal", "It goes on in their window, with everything that is in it. Yours is disconnected for good. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
+  ended: ["ended", "Ada Lovelace ended this session", "The shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
+  revoking: ["revoked", "Ada Lovelace withdrew the invitation", "The shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
+  idle: ["idle", "Closed for inactivity", "Nothing was typed for a long time, so the shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
+  redeployed: ["redeployed", "Web app was deployed again", "The container this terminal was in was replaced by a new one, and the shell ended with it. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
 };
 
 /** The guest's socket: the Shell tab's fake shell behind the auth message. */
@@ -175,14 +175,14 @@ export const guestSocket: SocketFactory = (url) => {
       inner.onmessage = (ev) => {
         const m = typeof ev.data === "string" ? (JSON.parse(ev.data) as { type: string; reason?: string }) : null;
         if (!m) return outer.onmessage?.(ev);
-        const more = m.type === "session" ? { id: undefined, endsMs: Number(ends), warnMs: 5 * MIN } : m.type === "exit" ? (m.reason === "closed" ? { title: "You left the terminal", detail: "The shell was stopped. Ask Ada Lovelace for a new link if you need to go on." } : { title: "The shell has ended", detail: "It exited, and the session ended with it. Ask Ada Lovelace for a new link if you need to go on." }) : {};
+        const more = m.type === "session" ? { id: undefined, endsMs: Number(ends), warnMs: 5 * MIN } : m.type === "exit" ? (m.reason === "closed" ? { title: "You left the terminal", detail: "The shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one." } : { title: "The shell has ended", detail: "It exited, and the session ended with it. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one." }) : {};
         outer.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ ...m, ...more }) }));
       };
       const end = ENDS[kind];
       if (end)
         setTimeout(
           () => {
-            outer.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: "exit", reason: end[0], title: end[1], detail: end[2] }) }));
+            outer.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: end[0] === "claimed" ? "detached" : "exit", reason: end[0], title: end[1], detail: end[2] }) }));
             inner!.onmessage = null;
           },
           kind === "short" ? Math.max(0, Number(ends) - Date.now()) : 3500,

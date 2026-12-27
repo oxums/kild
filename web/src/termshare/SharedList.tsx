@@ -20,7 +20,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { claimGuest, copyAgain, copyBlocked, endGuest, revokeShare } from "./actions";
 import type { TerminalGuestView, TerminalShareList, TerminalShareView } from "./api";
-import { audienceWord, clientOf, guestState, sessionsOf } from "./logic";
+import { audienceWord, blockedWhy, clientOf, guestState, sessionsOf } from "./logic";
 import { linkFor } from "./store";
 
 /** The current time, ticking once a second while mounted. */
@@ -36,9 +36,9 @@ export function useNow(ms = 1000) {
 export function SharedList({ resourceId, q }: { resourceId: string; q: UseQueryResult<TerminalShareList> }) {
   const now = useNow();
   const soon = useDurationSetting("terminal.share.warn_before", 300) * 1000;
-  const here = <T extends { resourceId: string }>(l: T[] | undefined, end: (x: T) => string) => (l ?? []).filter((x) => x.resourceId === resourceId && Date.parse(end(x)) > now);
-  const guests = here(q.data?.sessions, (g) => g.endsAt);
-  const links = here(q.data?.shares, (s) => s.expiresAt).filter((s) => s.state === "pending");
+  // The server says when a guest's session is over; nobody says it of a link whose time runs out.
+  const guests = (q.data?.sessions ?? []).filter((g) => g.resourceId === resourceId && !g.endedAt);
+  const links = (q.data?.shares ?? []).filter((s) => s.resourceId === resourceId && s.state === "pending" && Date.parse(s.expiresAt) > now);
   const all = q.data?.sessions ?? [];
 
   return (
@@ -210,8 +210,8 @@ function LinkRow({ s, now, soon, running }: { s: TerminalShareView; now: number;
         </p>
       </div>
       {s.blocked && (
-        <Tip content={`It lets nobody in right now. ${s.blocked}`}>
-          <TriangleAlert size={14} className="shrink-0 text-warning" aria-label={s.blocked} />
+        <Tip content={blockedWhy(s.blocked)}>
+          <TriangleAlert size={14} className="shrink-0 text-warning" aria-label={blockedWhy(s.blocked)} />
         </Tip>
       )}
       <Left until={s.expiresAt} now={now} soon={soon} />

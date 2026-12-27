@@ -35,6 +35,8 @@ export interface TerminalView {
   findNext(): void;
   findPrevious(): void;
   clearSearch(): void;
+  /** A full-screen program (less, vim) asked for the other form of the arrow keys. */
+  appCursor?(): boolean;
   dispose(): void;
 }
 

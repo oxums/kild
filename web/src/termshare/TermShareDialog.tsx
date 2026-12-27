@@ -7,7 +7,7 @@
 // the icon was, said politely to screen readers). A link is a bearer token, so
 // it starts with the narrow choice, one use and one hour.
 import { useQueryClient } from "@tanstack/react-query";
-import { Check, Copy, Globe, Info, Link2, Plus, SquareTerminal, UsersRound, type LucideIcon } from "lucide-react";
+import { Check, Copy, Globe, Info, Link2, Plus, SquareTerminal, TriangleAlert, UsersRound, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import { durationWords } from "@/access/logic";
@@ -137,13 +137,13 @@ function Form({ req, limits, onMade }: { req: TermShareRequest; limits: Terminal
   const sessS = sess.text ? parseTime(sess.text) : sess.value;
   const usesErr = usesError(n, limits.maxUses);
   const lifeErr = timeError(lifeS, limits.maxLifetimeSeconds, "terminal.share.max_lifetime");
-  const sessErr = timeError(sessS, limits.maxSessionSeconds, "terminal.share.max_session_lifetime");
+  const sessErr = timeError(sessS, limits.maxSessionSeconds, "the shorter of terminal.share.max_session_lifetime and terminal.max_duration");
 
   const create = async () => {
     setError(null);
     try {
       const r = await termShareApi.create(req.resourceId, { audience, maxUses: n, lifetimeSeconds: lifeS, sessionSeconds: sessS, label: label.trim() || undefined });
-      const link = linkOf(r.path);
+      const link = r.url ?? linkOf(r.path);
       keepLink(r.share.id, link);
       qc.setQueryData<TerminalShareList>(termShareKey(req.envId), (l) => l && { ...l, shares: [r.share, ...l.shares.filter((s) => s.id !== r.share.id)] });
       void qc.invalidateQueries({ queryKey: termShareKey(req.envId) });
@@ -242,7 +242,15 @@ function Ready({ made: { share: s, link, copied }, onAgain }: { made: Made; onAg
           </p>
         </div>
       </div>
-      <CopyLine icon={Globe} title="Web terminal" text={link} what="the link" done={copied} />
+      <CopyLine icon={Globe} title="Web terminal" text={link} what="the link" done={copied} focus />
+      {/^(localhost|127\.|\[::1\])/.test(new URL(link).hostname) && (
+        <p role="note" className="flex gap-1.5 px-1 text-xs text-pretty text-warning">
+          <TriangleAlert size={13} className="mt-px shrink-0" aria-hidden />
+          <span>
+            <SettingText text="This link opens on this computer only. Set server.public_url to the address others reach this Kild at, then make a new link." />
+          </span>
+        </p>
+      )}
       <CopyLine icon={SquareTerminal} title="Kild CLI" text={commandOf(link)} what="the command" />
       <p className="px-1 text-xs text-pretty text-fg-subtle">
         Shown only now: Kild keeps no copy. <code className="font-mono text-fg-muted">kild join</code> alone asks for the link, which keeps it out of the shell's history. Plain ssh does not work for guests.
@@ -255,7 +263,7 @@ function Ready({ made: { share: s, link, copied }, onAgain }: { made: Made; onAg
 }
 
 /** A line that copies wherever it is clicked. */
-function CopyLine({ icon: Icon, title, text, what, done = false }: { icon: LucideIcon; title: string; text: string; what: string; done?: boolean }) {
+function CopyLine({ icon: Icon, title, text, what, done = false, focus }: { icon: LucideIcon; title: string; text: string; what: string; done?: boolean; focus?: boolean }) {
   const [copied, setCopied] = useState(done ? 1 : 0); // a counter, so a second click restarts the timer
   const spring = useSpring("bouncy");
   const reduce = useReduce();
@@ -267,6 +275,7 @@ function CopyLine({ icon: Icon, title, text, what, done = false }: { icon: Lucid
   return (
     <button
       type="button"
+      autoFocus={focus} // the button that was pressed is gone
       aria-label={`Copy ${what}`}
       title={text}
       onClick={() => void copyText(text, what).then((ok) => ok && setCopied((n) => n + 1))}

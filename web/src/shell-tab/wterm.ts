@@ -43,6 +43,7 @@ export async function openWterm(el: HTMLElement, o: TerminalOptions): Promise<Te
     findNext: () => void t.findNext(),
     findPrevious: () => void t.findPrevious(),
     clearSearch: () => t.clearSearch(),
+    appCursor: () => !!t.bridge?.cursorKeysApp(),
     dispose: () => {
       el.removeEventListener("mouseup", onUp);
       t.destroy();

@@ -75,6 +75,8 @@ export interface ShellOptions {
    * and it alone names the session: there is no id, and nothing to restart when it is over.
    */
   auth?: string;
+  /** sessionId is what was asked for: when it is gone, say so instead of starting a fresh shell. */
+  only?: boolean;
   random?: () => number;
   now?: () => number;
 }
@@ -268,6 +270,8 @@ export class ShellSession {
         return this.set({ phase: "ended", exitCode: typeof m.code === "number" ? m.code : null, reason: typeof m.reason === "string" ? m.reason : undefined, problem: words(m) });
       case "detached":
         this.stopTimers();
+        // Somebody of the team took it over: for the guest it is over, and the server says who. Without words it is their own other tab.
+        if (this.o.auth && words(m)) return this.set({ phase: "ended", exitCode: null, reason: typeof m.reason === "string" ? m.reason : undefined, problem: words(m) });
         return this.set({ phase: "detached", reason: typeof m.reason === "string" ? m.reason : undefined });
       case "error":
         this.gotError = true;
@@ -277,7 +281,7 @@ export class ShellSession {
         if (m.errorCode === "session_ended" && this.snap.sessionId) {
           this.detachSocket();
           // A remembered session from an earlier visit that is gone: just start a fresh shell.
-          if (!this.everOpen) return this.restart();
+          if (!this.everOpen && !this.o.only) return this.restart();
           return this.set({ phase: "ended", exitCode: null, reason: typeof m.detail === "string" ? m.detail : "The session ended while you were away." });
         }
         return this.fail({ code: typeof m.errorCode === "string" ? m.errorCode : undefined, title: String(m.title ?? "The shell failed"), detail: typeof m.detail === "string" ? m.detail : undefined });
@@ -311,8 +315,8 @@ export class ShellSession {
     if (now - this.dropAt >= this.o.window) {
       return this.fail({
         code: "reconnect_timeout",
-        title: "Lost the connection to the shell",
-        detail: `Reconnecting failed for ${Math.round(this.o.window / 1000)}s. Check your network, then press Reconnect. The shell keeps running on the server for terminal.reconnect_grace, so nothing is lost until then.`,
+        title: this.everOpen ? "Lost the connection to the shell" : "Couldn't connect to the shell",
+        detail: !this.everOpen ? "The page works, but the terminal's connection never opened. A proxy or network in between probably blocks WebSockets: try another network, or tell whoever runs this Kild to let the Upgrade and Connection headers through." : `Reconnecting failed for ${Math.round(this.o.window / 1000)}s. Check your network, then press Reconnect. The shell keeps running on the server for terminal.reconnect_grace, so nothing is lost until then.`,
       });
     }
     const attempt = this.snap.attempt + 1;

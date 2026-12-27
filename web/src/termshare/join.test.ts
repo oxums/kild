@@ -98,8 +98,12 @@ describe("the guest's socket", () => {
   it("ends in the server's words, also when it comes back too late", () => {
     const a = start();
     a.ctl({ type: "session", offset: 0 });
-    a.ctl({ type: "exit", reason: "claimed", title: "Grace took over this terminal", detail: "It goes on.", by: "Grace" });
+    a.ctl({ type: "detached", reason: "claimed", title: "Grace took over this terminal", detail: "It goes on.", by: "Grace" });
     expect(a.s.state).toMatchObject({ phase: "ended", reason: "claimed", problem: { title: "Grace took over this terminal", detail: "It goes on." } });
+    const own = start(); // their own other tab: no words, and they can take it back
+    own.ctl({ type: "session", offset: 0 });
+    own.ctl({ type: "detached", reason: "opened in another tab or window" });
+    expect(own.s.state.phase).toBe("detached");
     const b = start();
     b.ctl({ type: "error", errorCode: "session_over", title: "Time is up", detail: "Ask Ada." });
     expect(b.s.state).toMatchObject({ phase: "ended", problem: { title: "Time is up" } });

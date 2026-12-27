@@ -117,6 +117,7 @@ export function SandboxTerminal({
           cols: t.cols,
           rows: t.rows,
           sessionId: sessionId ?? remembered(id),
+          only: !!sessionId,
           delays: parseDelays(terminalSetting("ui.terminal.reconnect_delays")),
           window: terminalSetting("ui.terminal.reconnect_window"),
           ping: terminalSetting("ui.terminal.ping_interval"),

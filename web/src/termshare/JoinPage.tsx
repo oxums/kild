@@ -56,10 +56,29 @@ function Invite({ held, onJoined }: { held: Held | "bad" | null; onJoined(h: Hel
   const me = session.data ?? null;
   const link = held === "bad" ? null : held;
   // Asked again for whoever is signed in now: a link for a workspace names its service to members only.
+  // Reloaded between the click and its answer: the same attempt asks again, which gives the shell that is waiting and costs no use.
+  const rejoin = useQuery({
+    queryKey: ["termshare", "rejoin", link?.attempt],
+    queryFn: async () => {
+      const rest = { ...link!, joining: undefined };
+      try {
+        onJoined({ ...rest, session: await termShareApi.join({ token: rest.token, attempt: rest.attempt }) });
+        return true;
+      } catch {
+        hold(rest);
+        return false; // the page below says why
+      }
+    },
+    enabled: !!link?.joining,
+    retry: false,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+  });
   const look = useQuery({
     queryKey: ["termshare", "look", link?.token, me?.user.id],
     queryFn: () => termShareApi.look(link!.token),
-    enabled: !!link && !session.isPending,
+    enabled: !!link && !session.isPending && (!link.joining || rejoin.data === false),
     retry: false,
     staleTime: Infinity,
     refetchOnWindowFocus: false,
@@ -132,10 +151,13 @@ function Ready({ invite: i, held, onJoined, onOver }: { invite: TerminalInvite; 
   const screen = useRef<HTMLDivElement>(null);
   const open = async () => {
     setError(null);
+    const rest = { ...held, joining: undefined };
+    hold({ ...rest, joining: true });
     try {
       const session = await termShareApi.join({ token: held.token, attempt: held.attempt });
-      onJoined({ ...held, session }, screen.current?.getBoundingClientRect());
+      onJoined({ ...rest, session }, screen.current?.getBoundingClientRect());
     } catch (e) {
+      hold(rest);
       // Used up or withdrawn while the card was open: the card turns into the page that says so.
       if (e instanceof ApiError && (e.code === "sign_in" || e.code === "not_member" || e.code?.startsWith("terminal_link_"))) onOver();
       else setError(errText(e));

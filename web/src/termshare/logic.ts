@@ -21,6 +21,16 @@ export function tokenOf(hash: string): string | null {
 export const linkOf = (path: string, origin = location.origin) => origin + path;
 export const commandOf = (link: string) => `kild join ${link}`;
 
+/** Why a link lets nobody in right now, by the server's code. */
+const BLOCKED: Record<string, string> = {
+  shell_off: "Shells are off here (terminal.enabled).",
+  share_off: "Sharing terminals is off here (terminal.share.enabled).",
+  everyone_off: "Links for everyone are off here (terminal.share.everyone).",
+  maker_lost_access: "Who made it can no longer open a shell there.",
+  service_gone: "The service was removed.",
+};
+export const blockedWhy = (code: string) => `It lets nobody in right now. ${BLOCKED[code] ?? code}`;
+
 export const installCommands = {
   unix: "curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --cli",
   windows: "irm https://cdn.lu2000luk.com/kild/install.ps1 | iex",

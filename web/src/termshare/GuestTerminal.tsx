@@ -199,7 +199,7 @@ export function GuestTerminal({ joined: j, token, from, onAgain }: { joined: Ter
           <div ref={host} className="absolute inset-0" onContextMenu={onContextMenu} onKeyDownCapture={onKeyDownCapture} data-testid="guest-terminal" />
           <Over snap={snap} bootError={bootError} again={again} onAgain={onAgain} onResume={() => session?.resume()} onCopyAll={view ? copyAll : undefined} />
         </main>
-        <TouchKeys off={snap.phase !== "open"} send={(d) => session?.send(d)} />
+        <TouchKeys off={snap.phase !== "open"} send={(d) => session?.send(view?.appCursor?.() ? d.replace("\x1b[", "\x1bO") : d)} />
       </motion.div>
     </>
   );
@@ -279,7 +279,7 @@ function Over({ snap, bootError, again, onAgain, onResume, onCopyAll }: { snap: 
     node = (
       <div className="flex items-center gap-2.5 rounded-full bg-overlay px-3 py-1.5 text-[12px] text-fg-muted shadow-pop">
         <SpinnerAtom size={14} className="text-restarting" />
-        Reconnecting, your shell is still there
+        {snap.startedMs ? "Reconnecting, your shell is still there" : "Connecting…"}
         <button type="button" className="k-ring rounded-xs text-accent outline-none hover:underline" onClick={onResume}>
           Retry now
         </button>
@@ -295,16 +295,16 @@ function Over({ snap, bootError, again, onAgain, onResume, onCopyAll }: { snap: 
     );
   } else if (snap.phase === "error") {
     node = (
-      <Card icon={TriangleAlert} title="Lost the connection" text="The server did not answer for a while. Check your network, then reconnect: the shell waits a little for you.">
+      <Card icon={TriangleAlert} title={snap.startedMs ? "Lost the connection" : (snap.problem?.title ?? "Couldn't connect")} text={(!snap.startedMs && snap.problem?.detail) || "The server did not answer for a while. Check your network, then reconnect: the shell waits a little for you."}>
         <Button size="sm" variant="primary" icon={RotateCcw} onClick={onResume} autoFocus>
           Reconnect
         </Button>
       </Card>
     );
   } else if (snap.phase === "ended" || snap.phase === "closed") {
-    const p = snap.problem ?? (snap.phase === "closed" ? { title: "You left the terminal", detail: "The connection was down at that moment, so the shell stops by itself a little later." } : { title: "The session has ended", detail: "Ask the person who invited you for a new link if you need to go on." });
+    const p = snap.problem ?? (snap.phase === "closed" ? { title: "You left the terminal", detail: "The connection was down at that moment, so the shell stops by itself a little later." } : { title: "The session has ended", detail: "To go on, open the link again if it has uses left, or ask the person who invited you for a new one." });
     node = (
-      <Card icon={WHY[snap.reason ?? ""] ?? Power} title={p.title} text={[p.detail, again && "The link you have still works."].filter(Boolean).join(" ")}>
+      <Card icon={WHY[snap.reason ?? ""] ?? Power} title={p.title} text={p.detail ?? ""} focus>
         {again && (
           <Button size="sm" variant="primary" onClick={onAgain}>
             Open a new session
@@ -336,9 +336,14 @@ function Over({ snap, bootError, again, onAgain, onResume, onCopyAll }: { snap: 
   );
 }
 
-function Card({ icon: Icon, title, text, children }: { icon: LucideIcon; title: string; text: string; children?: ReactNode }) {
+function Card({ icon: Icon, title, text, focus, children }: { icon: LucideIcon; title: string; text: string; focus?: boolean; children?: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  // Out of the dead terminal, so Tab works again; not onto a button, or an Enter meant for the shell presses it.
+  useEffect(() => {
+    if (focus) box.current?.focus();
+  }, [focus]);
   return (
-    <div role="alert" className="flex w-[min(400px,100%)] flex-col items-center gap-3 rounded-xl bg-overlay p-6 text-center shadow-float">
+    <div ref={box} tabIndex={-1} role="alert" className="flex w-[min(400px,100%)] flex-col items-center gap-3 rounded-xl bg-overlay p-6 text-center shadow-float outline-none">
       <span className="grid size-11 place-items-center rounded-full bg-tint/[0.06] text-fg-muted">
         <Icon size={20} strokeWidth={1.8} aria-hidden />
       </span>

@@ -10,6 +10,8 @@ export interface Held {
   token: string;
   /** Asking again with the same key after a lost answer gives the same session and spends nothing. */
   attempt: string;
+  /** The click happened and the answer is not here yet: a reload asks again instead of asking for the click. */
+  joining?: boolean;
   session?: TerminalJoined;
 }
 

@@ -18,7 +18,7 @@ export function ServiceTerminalPage({ projectId, envId, id, session }: { project
   const name = r?.name ?? "Service";
   return (
     <TerminalFrame mark={<Box size={14} className="shrink-0 text-fg-subtle" aria-hidden />} name={name} snap={snap} dashboard={`/p/${e(projectId)}/e/${e(envId)}?sel=${e(id)}&tab=shell`}>
-      {env.error ? (
+      {env.error && !env.data ? (
         <EmptyState icon={Box} title="Couldn't load the service" body={errText(env.error)} />
       ) : env.data && !r ? (
         <EmptyState icon={Box} title="This service is gone" body="It was deleted, or it isn't in this environment. Its terminals ended with it." />

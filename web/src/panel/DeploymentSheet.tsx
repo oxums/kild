@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/api";
-import { qk, useResource } from "@/api/queries";
+import { qk, useEnvironmentView, useResource } from "@/api/queries";
 import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
 import { ago, duration } from "@/lib/format";
@@ -37,6 +37,8 @@ import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
 import { CiCard } from "@/forgebuild/CiCard";
 import { RunnerFix, runnerFixOf } from "./runner-fix";
+import { LimitFix } from "@/buildlimits/LimitFix";
+import { outOfMemory } from "@/buildlimits/logic";
 import { SecurityTab, securityLabel, useDeploymentScan } from "@/scan/SecurityTab";
 import { pausedNote } from "./runtime/logic";
 import { PauseButton } from "./runtime/PauseButton";
@@ -98,6 +100,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const why = (d.state === "failed" || d.state === "crashed") && d.message ? d.message : "";
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);
+  const memoryFix = outOfMemory(why);
+  const projectId = useEnvironmentView(d.environmentId).data?.environment.projectId;
   const resource = useResource(d.environmentId, d.resourceId);
   const found = useNewErrors(d, resource?.kind !== "static"); // a static site runs nothing that could print one
   // With several machines the replicas say where they are.
@@ -135,6 +139,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           </div>
         )}
         {why && runnerFix && <RunnerFix {...runnerFix} />}
+        {memoryFix && (projectId ? <LimitFix found={memoryFix} projectId={projectId} environmentId={d.environmentId} onRedeploy={act("deployment.redeploy")} /> : <div className="col-span-2 min-h-7" />)}
         {why && !runnerFix && !hintVolume && <FixHint message={why} raw={false} className="col-span-2" />}
         {d.state === "paused" && (
           // Who paused it, and the one surprise: a new deploy builds but doesn't start either.

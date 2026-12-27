@@ -230,6 +230,8 @@ export function seed(now = Date.now()): MockState {
     dep({ id: "dep_bot_1", environmentId: "env_sq", resourceId: "res_bot", state: "active", title: "Initial commit", finishedAt: iso(2 * day) }, 2 * day, 22),
     dep({ id: "dep_digest_1", environmentId: "env_sq", resourceId: "res_digest", state: "active", title: "feat: Daily digest job", finishedAt: iso(day) }, day, 18),
     ...vmDeployments(dep, iso),
+    dep({ id: "dep_bot_0", environmentId: "env_sq", resourceId: "res_bot", state: "failed", revision: 1, title: "feat: Bundle the emoji set", finishedAt: iso(3 * day),
+      message: 'process "/bin/sh -c npm run build" did not complete successfully: exit code: 137. The build ran out of memory, and the kernel ended one of its processes. It may have 2 GiB (builder.limits.memory). Raise it, for example to 4 GiB with kild config set builder.limits.memory 4294967296, or make the build use less, such as with fewer parallel jobs' }, 3 * day + 2 * min, 95),
   ];
 
   const platform = (r: Resource, extra: Record<string, string> = {}): Variable[] =>

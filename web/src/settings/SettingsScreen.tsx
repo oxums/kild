@@ -21,6 +21,7 @@ import {
   SunMoon,
   Share2,
   HardDrive,
+  Hammer,
   Asterisk,
   Bot,
   Box,
@@ -82,7 +83,7 @@ import { ChatSettingsCard } from "@/chat/SettingsCard";
 import { AiProvidersCard } from "./ai/ProvidersCard";
 import { sourceStyle, sourceTip } from "./source-style";
 import { ComponentFieldRow, ComponentsSettingsCard, componentsQuery, type ComponentField } from "./components-card";
-import { revealAndFlash } from "./flash";
+import { revealAndFlash, toCenter } from "./flash";
 import { SettingLink } from "./SettingLink";
 import { allows, findSettingKeys, parseComponentKey, parseScope, resolveInstance, settingPath, targetOf, type ScopeRef } from "./links";
 import { SettingControl } from "./screen-controls";
@@ -92,6 +93,8 @@ import { previewSetting, resetSetting, writeSetting } from "./screen-write";
 import { GitHubSourcesSection } from "@/sources/GitHubSourcesSection";
 import { SecuritySection } from "./security";
 import { BackupsSettingsCard } from "@/backups/SettingsCard";
+import { BuildLimitsCard } from "@/buildlimits/LimitsCard";
+import { LIMIT_KEYS } from "@/buildlimits/logic";
 import { CacheSettingsCard } from "@/cache/SettingsCard";
 import { UpdatesSettingsCard } from "@/updates/SettingsCard";
 import { NodesSettingsCard } from "@/nodes/SettingsCard";
@@ -178,6 +181,13 @@ const GROUPS: Record<string, GroupMeta> = {
   "ui.settings": { title: "This screen", icon: Settings2 },
   "ui.auth": { title: "Sign-in & setup", icon: KeyRound },
   "ui.mock": { title: "Demo data", icon: FlaskConical, blurb: "The in-browser backend used with ?mock=1." },
+  Builders: {
+    title: "Builds",
+    icon: Hammer,
+    blurb: "How much of this machine one build may use, and where builds run. Set it for the whole server here, or for one project.",
+    preview: (ctx) => <BuildLimitsCard scope={ctx.scope} focus={ctx.focus} row={(def) => <Row def={def} hit={NO_HIT} scope={ctx.scope} />} />,
+    covers: LIMIT_KEYS,
+  },
   Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
   "sources.github": { title: "GitHub", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
@@ -252,6 +262,27 @@ const ORDER = Object.keys(GROUPS);
 // The row at the top of the settings list, kept for this tab (sessionStorage), so a reload comes back to it.
 const ANCHOR = "kild.settings.anchor";
 const RELEASE = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+/** Calls place whenever what is in el grows, until somebody scrolls, clicks or types there or the returned function is called. */
+function keepPlaced(el: HTMLElement, place: () => void, released?: () => void) {
+  const ro = new ResizeObserver(place);
+  const watch = () => {
+    for (const c of el.children) ro.observe(c);
+  };
+  const mo = new MutationObserver(() => {
+    watch();
+    place();
+  });
+  watch();
+  mo.observe(el, { childList: true });
+  const release = () => {
+    released?.();
+    ro.disconnect();
+    mo.disconnect();
+    for (const t of RELEASE) el.removeEventListener(t, release);
+  };
+  for (const t of RELEASE) el.addEventListener(t, release, { passive: true });
+  return release;
+}
 function saveAnchor(el: HTMLElement) {
   const top = el.getBoundingClientRect().top;
   // the first setting row (else section) whose bottom is below the top edge
@@ -370,6 +401,7 @@ export function SettingsScreen({
   const loaded = useServerSettings(scopeRef);
   const navigate = useNavigate();
   const scroller = useRef<HTMLDivElement>(null);
+  const unhold = useRef<(() => void) | undefined>(undefined); // lets go of the row a link led to
   const search = useRef<HTMLInputElement>(null);
   // Search is focused on arrival and by ⌘F, like the macOS and VS Code settings.
   useEffect(() => {
@@ -481,6 +513,7 @@ export function SettingsScreen({
     if (cur !== active) setActive(cur);
   };
   const jump = (g: string) => {
+    unhold.current?.();
     const el = scroller.current;
     const s = el?.querySelector<HTMLElement>(`[data-group="${g}"]`);
     if (el && s) el.scrollTo({ top: s.offsetTop - el.offsetTop - 16, behavior: "smooth" });
@@ -499,25 +532,8 @@ export function SettingsScreen({
       const row = el.querySelector<HTMLElement>(a.sel);
       if (row) el.scrollTop += row.getBoundingClientRect().top - el.getBoundingClientRect().top - a.off;
     };
-    const ro = new ResizeObserver(place);
-    const watch = () => {
-      for (const c of el.children) ro.observe(c);
-    };
-    const mo = new MutationObserver(() => {
-      watch();
-      place();
-    });
-    watch();
-    mo.observe(el, { childList: true });
     place();
-    const release = () => {
-      pinned.current = false;
-      ro.disconnect();
-      mo.disconnect();
-      for (const t of RELEASE) el.removeEventListener(t, release);
-    };
-    for (const t of RELEASE) el.addEventListener(t, release, { passive: true });
-    return release;
+    return keepPlaced(el, place, () => (pinned.current = false));
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- once, on arrival
   }, []);
 
@@ -597,8 +613,14 @@ export function SettingsScreen({
     const el = key && scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(key)}"]`);
     if (!el) return;
     reveal.current = undefined;
-    requestAnimationFrame(() => revealAndFlash(el, document.getElementById(`setting-${key}`)));
+    requestAnimationFrame(() => {
+      revealAndFlash(el, document.getElementById(`setting-${key}`));
+      unhold.current?.();
+      // The cards above may still be loading, and would push the row out of view again.
+      if (scroller.current) unhold.current = keepPlaced(scroller.current, () => toCenter(el));
+    });
   });
+  useEffect(() => () => unhold.current?.(), []);
   // A pasted key lights its row up (search keeps the keyboard; Enter moves it to the row).
   useEffect(() => {
     const el = exactKey && scroller.current?.querySelector<HTMLElement>(`[data-setting="${CSS.escape(exactKey)}"]`);

@@ -16,10 +16,14 @@ const ACCENT = (pct: number) => `color-mix(in oklab, var(--color-accent) ${pct}%
  * default is an inset ring and tint (rows inside a clipped card).
  */
 export function revealAndFlash(el: HTMLElement, focus?: HTMLElement | null, outset = false) {
-  const reduce = reduceMotion(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
-  el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
+  toCenter(el);
   focus?.focus({ preventScroll: true });
   flash(el, outset);
+}
+
+export function toCenter(el: HTMLElement) {
+  const reduce = reduceMotion(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
 }
 
 /** The light alone, for an element already in view. */

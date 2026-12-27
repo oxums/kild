@@ -56,6 +56,7 @@ import { stage } from "./ops";
 import { BackendPicker, DriverPicker } from "./BackendPicker";
 import { ManagedNote } from "@/iac/ManagedNote";
 import { CiSetupCard } from "@/forgebuild/CiSetupCard";
+import { BuildLimitLine } from "@/buildlimits/BuildLimitLine";
 import { DEFAULT as DEFAULT_BACKEND, driverAfter } from "./backend-logic";
 
 /** The Networking section when the schema doesn't describe one (databases): the hostname lives there too. */
@@ -337,7 +338,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
             ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : resource.kind === "service" ? { Source: { node: <PlatformNote envId={envId} image={draft.repo ? "" : String(draft.image ?? "")} architecture={String(draft.architecture ?? "")} />, end: true } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: resource.ha ? <Held value={src?.image ?? ""} what="the image">{SET_BY_GROUP}. To upgrade Postgres, go back to a single one first.</Held> : <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
             ...(runsOnBackend && !part ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
-            ...(schema?.properties?.builder ? { Build: { node: <CiSetupCard builder={draft.builder} value={draft} />, end: true } } : {}),
+            ...(schema?.properties?.builder ? { Build: { node: <><CiSetupCard builder={draft.builder} value={draft} /><BuildLimitLine builder={draft.builder} projectId={envView?.environment.projectId} environmentId={envId} /></>, end: true } } : {}),
           }}
         />
         </HintMode>

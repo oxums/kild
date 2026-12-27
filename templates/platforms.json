@@ -254,6 +254,10 @@
     "amd64",
     "arm64"
   ],
+  "ghcr.io/pumpkin-mc/pumpkin:latest": [
+    "amd64",
+    "arm64"
+  ],
   "ghcr.io/toeverything/affine:0.27.4": [
     "amd64",
     "arm64"

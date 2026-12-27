@@ -628,6 +628,39 @@
     "required": 1
   },
   {
+    "id": "pumpkin",
+    "title": "PumpkinMC server",
+    "description": "A fast, light Minecraft Java server written in Rust; it is early software, so keep backups of your world.",
+    "category": "starter",
+    "tags": [
+      "game",
+      "minecraft",
+      "pumpkin",
+      "rust"
+    ],
+    "icon": {
+      "kind": "emoji",
+      "value": "🎃"
+    },
+    "docs": "https://docs.pumpkinmc.org/",
+    "order": 14,
+    "services": [
+      {
+        "key": "pumpkin",
+        "name": "Pumpkin",
+        "kind": "service",
+        "icon": {
+          "kind": "emoji",
+          "value": "🎃"
+        },
+        "image": "ghcr.io/pumpkin-mc/pumpkin:latest",
+        "public": true
+      }
+    ],
+    "volumes": 1,
+    "inputs": 14
+  },
+  {
     "id": "typebot",
     "title": "Typebot",
     "description": "Chatbot builder with a visual editor, a public viewer, PostgreSQL and MinIO for uploads.",

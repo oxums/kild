@@ -1,0 +1,235 @@
+# Pumpkin: a Minecraft server written from scratch in Rust (no JVM), next to the Minecraft template.
+# Read on 2026-12-27 from release 0.3.1 (commit 07c5eb1, the revision label of the :latest image):
+#   https://github.com/Pumpkin-MC/Pumpkin/blob/07c5eb1/Dockerfile                    (entrypoint "pumpkin", works in /pumpkin as
+#                                                                                      uid 2613, health check nc on 25565)
+#   https://github.com/Pumpkin-MC/Pumpkin/blob/07c5eb1/.github/workflows/docker.yml  (tags: latest = newest release, nightly =
+#                                                                                      newest build, 0.3.1 = one release)
+#   https://github.com/Pumpkin-MC/Pumpkin/blob/07c5eb1/crates/pumpkin-config/src/lib.rs              (default_gamemode, white_list,
+#                                                                                      seed; how pumpkin.toml is loaded)
+#   https://github.com/Pumpkin-MC/Pumpkin/blob/07c5eb1/crates/pumpkin-config/src/networking/java.rs  (motd, max_players,
+#                                                                                      view_distance, online_mode)
+#   https://github.com/Pumpkin-MC/Pumpkin/blob/07c5eb1/crates/pumpkin-config/src/telemetry.rs        (telemetry.enabled)
+# The default tag is the moving :latest and updates apply by themselves (the owner's choice), so nobody
+# has to edit this file for a new release. amd64 and arm64; the amd64 build needs an x86-64-v3 CPU (AVX2).
+# Pumpkin reads no environment variables, only /pumpkin/pumpkin.toml. On every start:
+#   1. `pumpkin --init-settings` writes the file, or fills in keys a newer version added, and exits.
+#   2. awk replaces only the lines of the keys that have a variable here. Everything else in the file is
+#      kept, so edits in the Files tab last. An empty or deleted variable leaves its key to the file.
+#   3. Operators and the whitelist are stored by account id, which only the server's console can look up,
+#      so they are typed into it. So is the difficulty: 0.3.1 ignores its default_difficulty key.
+# The console stays open as a pipe. In the Terminal: echo "op Notch" > /tmp/pumpkin/console
+# Left out: RCON (Pumpkin has none), the EULA (it never asks), Bedrock (marked work in progress; it needs
+# the same public port on TCP and UDP and its public IP in the file) and hardcore (change it in the file).
+services:
+  pumpkin:
+    image: ghcr.io/pumpkin-mc/pumpkin:${VERSION}
+    command: |
+      set -ef
+      cd /pumpkin
+      pumpkin --init-settings || {
+        echo "Pumpkin could not run (the reason is above). 'Illegal instruction' means this CPU is too old for the image: it needs x86-64-v3 (AVX2). Move the service to a newer machine, or set the VM's CPU type to host." >&2
+        exit 1
+      }
+      awk '
+        function str(v,   i, c, o) {
+          for (i = 1; i <= length(v); i++) {
+            c = substr(v, i, 1)
+            if (c == "\\" || c == "\"") c = "\\" c
+            else if (c in ctl) c = ctl[c]
+            o = o c
+          }
+          return "\"" o "\""
+        }
+        function bool(v) { return tolower(v) ~ /^(false|0|no|off)$$/ ? "false" : "true" }
+        function own(key, name, kind,   v) {
+          v = ENVIRON[name]
+          if (v == "") return
+          want[key] = kind == "str" ? str(v) : kind == "bool" ? bool(v) : v
+          from[key] = name
+        }
+        BEGIN {
+          for (i = 1; i < 32; i++) ctl[sprintf("%c", i)] = sprintf("\\u%04x", i)
+          ctl[sprintf("%c", 127)] = "\\u007f"
+          own("/seed", "SEED", "str")
+          own("/default_gamemode", "GAMEMODE", "str")
+          own("/white_list", "ENABLE_WHITELIST", "bool")
+          own("networking.java/motd", "MOTD", "str")
+          own("networking.java/max_players", "MAX_PLAYERS")
+          own("networking.java/view_distance", "VIEW_DISTANCE")
+          own("networking.java/online_mode", "ONLINE_MODE", "bool")
+          own("telemetry/enabled", "TELEMETRY", "bool")
+        }
+        # Inside a multi-line string: the server writes one for a message with a line break.
+        quote != "" { if (index($$0, quote)) quote = ""; if (!drop) print; next }
+        /^[ \t]*\[/ { table = $$0; sub(/^[ \t]*\[[ \t]*/, "", table); sub(/[ \t]*\].*$$/, "", table); print; next }
+        {
+          drop = 0
+          if (match($$0, /^[ \t]*[A-Za-z0-9_-]+[ \t]*=[ \t]*/)) {
+            key = substr($$0, 1, RLENGTH); gsub(/[ \t=]/, "", key)
+            value = substr($$0, RLENGTH + 1); open = substr(value, 1, 3)
+            if ((open == "\"\"\"" || open == "\047\047\047") && !index(substr(value, 4), open)) quote = open
+            key = table "/" key
+            if (key in want) {
+              sub(/^.*\//, "", key); print key " = " want[table "/" key]
+              done[table "/" key] = drop = 1
+              next
+            }
+          }
+          print
+        }
+        END {
+          for (key in want) if (!(key in done)) {
+            label = key; sub(/^\//, "", label); sub(/\//, ".", label)
+            print "Could not set " label " from " from[key] ": pumpkin.toml has no such key. Fix the errors above in pumpkin.toml (Files tab), or this Pumpkin version renamed it: set it in the file and delete the variable." > "/dev/stderr"
+            if (key == "/white_list" && want[key] == "true") bad = 1 # never open a server meant to be closed
+          }
+          exit bad
+        }
+      ' pumpkin.toml > pumpkin.toml.kild
+      mv pumpkin.toml.kild pumpkin.toml
+      mkdir -p /tmp/pumpkin # not in /tmp itself, where Linux keeps other users (a root Terminal) from writing to a pipe
+      rm -f /tmp/pumpkin/console
+      mkfifo /tmp/pumpkin/console
+      exec 3<>/tmp/pumpkin/console
+      if [ -n "$$DIFFICULTY" ]; then printf 'difficulty %s\n' "$$DIFFICULTY" >&3; fi
+      for p in $$(printf %s "$$WHITELIST" | tr , ' '); do
+        grep -qi "\"$$p\"" data/whitelist.json 2>/dev/null || printf 'whitelist add %s\n' "$$p" >&3
+      done
+      for p in $$(printf %s "$$OPS" | tr , ' '); do
+        grep -qi "\"$$p\"" data/ops.json 2>/dev/null || printf 'op %s\n' "$$p" >&3
+      done
+      exec pumpkin <&3
+    environment:
+      MOTD: ${MOTD}
+      DIFFICULTY: ${DIFFICULTY}
+      GAMEMODE: ${GAMEMODE}
+      SEED: ${SEED}
+      VIEW_DISTANCE: ${VIEW_DISTANCE}
+      MAX_PLAYERS: ${MAX_PLAYERS}
+      ONLINE_MODE: ${ONLINE_MODE}
+      ENABLE_WHITELIST: ${WHITELIST_ON}
+      WHITELIST: ${WHITELIST}
+      OPS: ${OPS}
+      TELEMETRY: ${TELEMETRY}
+    volumes: ["data:/pumpkin"]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 25565"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    deploy:
+      resources:
+        limits:
+          memory: ${MEMORY}G
+    x-kild:
+      name: Pumpkin
+      icon: { kind: emoji, value: "🎃" }
+      config:
+        imageUpdates: "${AUTO_UPDATE ? auto : default}"
+        imageUpdateTrack: digest
+      domains:
+        - { kind: tcp, port: 25565 }
+      exports:
+        # What players type in Multiplayer › Add Server.
+        MINECRAFT_ADDRESS: ${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}
+volumes:
+  data:
+    x-kild: { size: 10GiB, backup: true }
+x-kild:
+  version: 1
+  id: pumpkin
+  title: PumpkinMC server
+  description: A fast, light Minecraft Java server written in Rust; it is early software, so keep backups of your world.
+  category: starter
+  tags: [game, minecraft, pumpkin, rust]
+  icon: { kind: emoji, value: "🎃" }
+  docs: https://docs.pumpkinmc.org/
+  order: 14
+  inputs:
+    - name: VERSION
+      title: Version
+      default: latest
+      description: latest is the newest release, nightly the newest build. A release number such as 0.3.1 stays on it. Players need the matching Minecraft version.
+    - name: AUTO_UPDATE
+      title: Update automatically
+      type: boolean
+      default: "true"
+      description: Restarts the server on a new build when one is out. A world opened by a newer version may not open in an older one.
+    - name: MEMORY
+      title: Memory
+      type: number
+      min: 1
+      max: 32
+      unit: GiB
+      default: "2"
+      description: The container's memory. Pumpkin has no Java heap to size; more players and a longer view distance need more.
+    - name: MOTD
+      title: Message of the day
+      default: A Kild Pumpkin server
+      description: Shown under the server's name in the server list. Written to pumpkin.toml on every start, like every setting below.
+    - name: DIFFICULTY
+      title: Difficulty
+      type: enum
+      group: World
+      options: [{ value: peaceful, label: Peaceful }, { value: easy, label: Easy }, { value: normal, label: Normal }, { value: hard, label: Hard }]
+      default: normal
+      description: Set again on every start.
+    - name: GAMEMODE
+      title: Game mode
+      type: enum
+      group: World
+      options: [Survival, Creative, Adventure, Spectator]
+      default: Survival
+      description: For players who join for the first time.
+    - name: SEED
+      title: World seed
+      group: World
+      placeholder: Random
+      description: Only used when the world is first created.
+    - name: VIEW_DISTANCE
+      title: View distance
+      type: number
+      group: World
+      min: 2
+      max: 32
+      unit: chunks
+      default: "10"
+    - name: MAX_PLAYERS
+      title: Max players
+      type: number
+      group: Players
+      min: 1
+      max: 1000
+      unit: players
+      default: "20"
+    - name: ONLINE_MODE
+      title: Check accounts with Mojang
+      description: Off lets cracked clients join; keep it on for a public server.
+      type: boolean
+      group: Players
+      default: "true"
+    - name: WHITELIST_ON
+      title: Whitelist
+      description: Only listed players can join.
+      type: boolean
+      group: Players
+      default: "false"
+    - name: WHITELIST
+      title: Whitelisted players
+      group: Players
+      when: ${WHITELIST_ON}
+      placeholder: Notch, jeb_
+      pattern: '[A-Za-z0-9_, ]*'
+      description: Usernames, separated by commas. Added on every start; to remove one, take it out here and run whitelist remove in the game.
+    - name: OPS
+      title: Operators
+      group: Players
+      placeholder: Notch
+      pattern: '[A-Za-z0-9_, ]*'
+      description: Usernames with admin rights, separated by commas. Added on every start; to remove one, take it out here and run deop in the game.
+    - name: TELEMETRY
+      title: Send anonymous usage data
+      type: boolean
+      group: Advanced
+      default: "false"
+      description: Pumpkin's own telemetry about the server and its players, without names. It is on in a plain Pumpkin server.

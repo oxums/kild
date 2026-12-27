@@ -5,11 +5,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/pelletier/go-toml/v2"
 
 	"github.com/lu2000luk/kild/core/templates"
 )
@@ -230,6 +235,116 @@ func TestMinecraftTemplate(t *testing.T) {
 	o, _ = f.OptionsFor(context.Background(), version, map[string]string{"SERVER_TYPE": "FORGE"}, testPolicy())
 	if !o.Fallback || o.Options[0] != "LATEST" || o.Labels["LATEST"] != "Latest release" {
 		t.Errorf("no source for FORGE: the fallback: %+v", o)
+	}
+}
+
+func TestPumpkinTemplate(t *testing.T) {
+	c := catalog(t)
+	tp := c.Get("pumpkin")
+	if tp == nil {
+		t.Fatal("no pumpkin template")
+	}
+	for i, x := range c.List() {
+		if x.ID == "minecraft" && c.List()[i+1].ID != "pumpkin" {
+			t.Errorf("the gallery shows %s after Minecraft, want pumpkin", c.List()[i+1].ID)
+		}
+	}
+	render := func(values map[string]string) (*templates.Resource, *templates.Plan) {
+		t.Helper()
+		p, err := templates.Render(tp, templates.RenderInput{Values: values, Adopt: c.Adopt, VolumeSize: 1 << 30})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return find(p, "pumpkin"), p
+	}
+	r, p := render(nil)
+	for k, want := range map[string]string{"MOTD": "A Kild Pumpkin server", "MAX_PLAYERS": "20", "VIEW_DISTANCE": "10", "DIFFICULTY": "normal", "GAMEMODE": "Survival", "ONLINE_MODE": "true",
+		"ENABLE_WHITELIST": "false", "TELEMETRY": "false", "MINECRAFT_ADDRESS": "${{ KILD_TCP_PROXY_DOMAIN }}:${{ KILD_TCP_PROXY_PORT }}"} {
+		if r.Variables[k] != want {
+			t.Errorf("pumpkin %s = %q, want %q", k, r.Variables[k], want)
+		}
+	}
+	if r.Image != "ghcr.io/pumpkin-mc/pumpkin:latest" || r.Config["imageUpdates"] != "auto" || r.Config["memoryLimit"] != int64(2<<30) {
+		t.Errorf("new releases arrive by themselves, in 2 GiB: %s %v", r.Image, r.Config)
+	}
+	if len(r.Domains) != 1 || r.Domains[0].Kind != "tcp" || r.Domains[0].Port != 25565 {
+		t.Errorf("a TCP proxy for 25565: %+v", r.Domains)
+	}
+	if v := find(p, "volume:data"); v == nil || len(r.Mounts) != 1 || r.Mounts[0].Path != "/pumpkin" {
+		t.Errorf("world volume: %+v %+v", v, r.Mounts)
+	}
+
+	motd := "He said \"hi\" \\ C:\\new # no comment $(id) `id` ''' \"\"\"\n[networking.java]\nmax_players = 1 é 🎃"
+	r, _ = render(map[string]string{"VERSION": "0.3.1", "AUTO_UPDATE": "false", "MEMORY": "3", "MOTD": motd, "GAMEMODE": "Creative", "MAX_PLAYERS": "7", "WHITELIST_ON": "true", "WHITELIST": "Notch"})
+	if r.Image != "ghcr.io/pumpkin-mc/pumpkin:0.3.1" || r.Config["imageUpdates"] != "default" || r.Config["memoryLimit"] != int64(3<<30) || r.Variables["WHITELIST"] != "Notch" {
+		t.Errorf("chosen values: %s %v %v", r.Image, r.Config, r.Variables)
+	}
+
+	// The start command's awk program, on a file as the server writes it (with a multi-line message) and a hand edit.
+	awk, err := exec.LookPath("awk")
+	if err != nil {
+		t.Skip("awk is not installed")
+	}
+	command, _ := r.Config["startCommand"].(string)
+	_, prog, _ := strings.Cut(command, "awk '")
+	prog, _, ok := strings.Cut(prog, "' pumpkin.toml >")
+	if !ok {
+		t.Fatalf("no awk program in the start command:\n%s", command)
+	}
+	script := filepath.Join(t.TempDir(), "config.awk") // a file: Windows drops backslashes from arguments
+	if err := os.WriteFile(script, []byte(prog), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run := func(file string) (string, error) {
+		cmd := exec.Command(awk, "-f", script)
+		cmd.Stdin = strings.NewReader(file)
+		cmd.Env = os.Environ()
+		for k, v := range r.Variables {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		out, err := cmd.Output()
+		return string(out), err
+	}
+	file := "seed = \"42\"\ndefault_gamemode = \"Survival\"\nwhite_list = false\nspawn_protection = 3\n\n[networking.java]\nonline_mode = true\nmax_players = 1000\nview_distance = 16\n" +
+		"motd = \"\"\"\nold\nmax_players = 5\"\"\"\n\n[networking.bedrock]\nmax_players = 1000\n\n[telemetry]\nenabled = true\n"
+	out, err := run(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type edition struct {
+		Motd        string `toml:"motd"`
+		MaxPlayers  int    `toml:"max_players"`
+		View        int    `toml:"view_distance"`
+		CheckOnline bool   `toml:"online_mode"`
+	}
+	var got struct {
+		Seed       string `toml:"seed"`
+		Gamemode   string `toml:"default_gamemode"`
+		Whitelist  bool   `toml:"white_list"`
+		Spawn      int    `toml:"spawn_protection"`
+		Networking struct {
+			Java    edition `toml:"java"`
+			Bedrock edition `toml:"bedrock"`
+		} `toml:"networking"`
+		Telemetry struct {
+			Enabled bool `toml:"enabled"`
+		} `toml:"telemetry"`
+	}
+	if err := toml.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("%v in\n%s", err, out)
+	}
+	if want := (edition{motd, 7, 10, true}); got.Networking.Java != want {
+		t.Errorf("[networking.java] = %+v, want %+v", got.Networking.Java, want)
+	}
+	if got.Gamemode != "Creative" || !got.Whitelist || got.Telemetry.Enabled {
+		t.Errorf("the template's values: %+v", got)
+	}
+	if got.Seed != "42" || got.Spawn != 3 || got.Networking.Bedrock.MaxPlayers != 1000 {
+		t.Errorf("an empty variable and every other key keep the file's value: %+v", got)
+	}
+	// A version that renamed the key must not open a server that is meant to be closed.
+	if _, err := run(strings.Replace(file, "white_list", "allow_list", 1)); err == nil {
+		t.Error("the whitelist could not be turned on, and the server starts anyway")
 	}
 }
 

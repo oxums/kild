@@ -7,6 +7,7 @@ package query
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -23,7 +24,9 @@ import (
 // (\* a literal star). =~ and !~ are the same, case-insensitive. > >= < <=
 // compare numbers (level>=x compares severity). key=* needs a value,
 // key!=* needs none. "Quoted phrases" and bare words match the body,
-// case-insensitively. Terms are ANDed; OR (upper case) between terms,
+// case-insensitively. In quotes \" is a quote and \\" a backslash at the end;
+// any other backslash is text. An attribute with spaces or other signs is
+// quoted too: @"content type"=x. Terms are ANDed; OR (upper case) between terms,
 // parentheses group, a leading - negates a term or group. Mixing AND and OR
 // at one level is refused: add parentheses.
 
@@ -32,7 +35,7 @@ type Term struct {
 	Attr  bool   // @name
 	Key   string // empty for body matches
 	Op    string // "" body, "=", "!=", "=~", "!~", ">", ">=", "<", "<=", "=*", "!=*", "or", "and"
-	Value string // raw: wildcards and \* escapes are kept
+	Value string // raw: wildcards and \* escapes are kept, and the case of quoted words (metric names have one)
 	Not   bool   // a leading -
 	Any   []*Filter
 }
@@ -61,6 +64,10 @@ var ops = []string{"!=*", "=*", "!=", "=~", "!~", ">=", "<=", "=", ">", "<"}
 func Parse(q string) (*Filter, error) {
 	p := &parser{q: q}
 	f, err := p.conj(0)
+	if p.open && strings.Contains(q, `\"`) {
+		// Filters saved before \" was a quote end the text there: "C:\" stays C:\.
+		f, err = (&parser{q: q, plain: true}).conj(0)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -72,8 +79,48 @@ func Parse(q string) (*Filter, error) {
 const maxDepth = 1000
 
 type parser struct {
-	q string
-	i int
+	q     string
+	i     int
+	open  bool // a quote was not closed
+	plain bool // backslashes before a quote are text
+}
+
+// quoted reads the quoted text s starts with and returns how many bytes it
+// takes, 0 when s starts with none or it is not closed.
+func (p *parser) quoted(s string) (string, int) {
+	if !strings.HasPrefix(s, `"`) {
+		return "", 0
+	}
+	var b strings.Builder
+	for i := 1; i < len(s); i++ {
+		n := 0 // backslashes from here
+		for !p.plain && i+n < len(s) && s[i+n] == '\\' {
+			n++
+		}
+		if i += n; i == len(s) || s[i] != '"' {
+			b.WriteString(s[i-n : min(i+1, len(s))])
+			continue
+		}
+		b.WriteString(s[i-n : i-n+n/2])
+		if n%2 == 0 {
+			return b.String(), i + 1
+		}
+		b.WriteByte('"')
+	}
+	p.open = true
+	return "", 0
+}
+
+var reBeforeQuote = regexp.MustCompile(`\\*("|$)`)
+
+// quote writes s so that quoted reads it back.
+func quote(s string) string {
+	return `"` + reBeforeQuote.ReplaceAllStringFunc(s, func(m string) string {
+		if t, ok := strings.CutSuffix(m, `"`); ok {
+			return t + t + `\"`
+		}
+		return m + m
+	}) + `"`
 }
 
 func (p *parser) ws() {
@@ -172,27 +219,26 @@ func (p *parser) term(depth int) (Term, error) {
 		return Term{Op: "and", Any: []*Filter{sub}, Not: not}, nil
 	}
 	if p.q[p.i] == '"' {
-		end := strings.IndexByte(p.q[p.i+1:], '"')
-		if end < 0 {
+		text, n := p.quoted(p.q[p.i:])
+		if n == 0 {
 			return Term{}, &SyntaxError{p.i, "unterminated quote"}
 		}
-		t := Term{Value: strings.ToLower(p.q[p.i+1 : p.i+1+end]), Not: not}
-		p.i += end + 2
-		return t, nil
+		p.i += n
+		return Term{Value: text, Not: not}, nil
 	}
 	tokStart := p.i
 	for p.i < len(p.q) && strings.IndexByte(" \t\n\r", p.q[p.i]) < 0 && (depth == 0 || p.q[p.i] != ')') {
 		if p.q[p.i] == '"' { // key="quoted value"
-			end := strings.IndexByte(p.q[p.i+1:], '"')
-			if end < 0 {
+			_, n := p.quoted(p.q[p.i:])
+			if n == 0 {
 				return Term{}, &SyntaxError{p.i, "unterminated quote"}
 			}
-			p.i += end + 1
+			p.i += n - 1
 		}
 		p.i++
 	}
 	tok := p.q[tokStart:p.i]
-	t, err := comparison(tok, tokStart)
+	t, err := p.comparison(tok, tokStart)
 	if err != nil {
 		return Term{}, err
 	}
@@ -207,12 +253,18 @@ func (p *parser) term(depth int) (Term, error) {
 }
 
 // comparison reads key<op>value, or nil when tok is a bare word.
-func comparison(tok string, at int) (*Term, error) {
-	k := 0
-	if strings.HasPrefix(tok, "@") {
-		k = 1
+func (p *parser) comparison(tok string, at int) (*Term, error) {
+	name, attr := strings.CutPrefix(tok, "@")
+	key, k := "", 0
+	if attr {
+		key, k = p.quoted(name)
 	}
-	for k < len(tok) && keyChar(tok[k]) {
+	word := k == 0
+	for word && k < len(name) && keyChar(name[k]) {
+		k++
+		key = name[:k]
+	}
+	if attr {
 		k++
 	}
 	op := ""
@@ -231,18 +283,18 @@ func comparison(tok string, at int) (*Term, error) {
 		}
 		return nil, nil
 	}
-	key := tok[:k]
-	if strings.HasSuffix(key, "-") || strings.HasSuffix(key, ".") {
+	if word && (strings.HasSuffix(key, "-") || strings.HasSuffix(key, ".")) {
 		return nil, nil // a word like a->b, not a comparison
 	}
 	value := tok[k+len(op):]
-	quoted := len(value) >= 2 && value[0] == '"' && value[len(value)-1] == '"'
-	value = strings.Trim(value, `"`)
-	t := &Term{Op: op, Value: value}
-	if strings.HasPrefix(key, "@") {
-		t.Attr, key = true, key[1:]
+	text, n := p.quoted(value)
+	quoted := n > 0 && n == len(value)
+	if quoted {
+		value = text
+	} else {
+		value = strings.Trim(value, `"`)
 	}
-	t.Key = key
+	t := &Term{Attr: attr, Key: key, Op: op, Value: value}
 	switch {
 	case key == "":
 		return nil, &SyntaxError{at, "empty key before " + op}
@@ -280,7 +332,7 @@ func (t Term) String() string {
 	s := ""
 	switch t.Op {
 	case "":
-		s = `"` + t.Value + `"`
+		s = quote(t.Value)
 	case "or":
 		alts := make([]string, 0, len(t.Any))
 		for _, a := range t.Any {
@@ -296,11 +348,14 @@ func (t Term) String() string {
 	default:
 		k := t.Key
 		if t.Attr {
+			if strings.HasSuffix(k, "-") || strings.HasSuffix(k, ".") || strings.ContainsFunc(k, func(r rune) bool { return r > 127 || !keyChar(byte(r)) }) {
+				k = quote(k)
+			}
 			k = "@" + k
 		}
 		v := t.Value
-		if v == "" && t.Op != "=*" && t.Op != "!=*" || strings.ContainsAny(v, " \t()\"") || v == "*" {
-			v = `"` + v + `"`
+		if v == "" && t.Op != "=*" && t.Op != "!=*" || strings.ContainsAny(v, " \t\n\r()\"") || v == "*" || strings.HasPrefix(v, "~") {
+			v = quote(v)
 		}
 		s = k + t.Op + v
 	}
@@ -335,7 +390,7 @@ func (t *Term) match(r Record) bool {
 func (t *Term) eval(r Record) bool {
 	switch t.Op {
 	case "":
-		return r.NoBody || strings.Contains(r.Body, t.Value)
+		return r.NoBody || strings.Contains(r.Body, strings.ToLower(t.Value))
 	case "or":
 		for _, a := range t.Any {
 			if a.Match(r) {

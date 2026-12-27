@@ -1,6 +1,9 @@
 package query
 
 import (
+	"math/rand/v2"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -104,7 +107,10 @@ func TestGlob(t *testing.T) {
 }
 
 func TestMatchLabelsAndLabelValue(t *testing.T) {
-	f, _ := Parse(`cpu service=api-* replica!=2`)
+	if f, _ := Parse(`"queueDepth" service=api`); f.Terms[0].Value != "queueDepth" { // an app's own metric, as it was sent
+		t.Error("case of a metric's name:", f.Terms)
+	}
+	f, _ := Parse(`CPU service=api-* replica!=2`)
 	name, terms := f.Metric()
 	if name != "cpu" || len(terms) != 2 {
 		t.Fatal(name, terms)
@@ -114,5 +120,76 @@ func TestMatchLabelsAndLabelValue(t *testing.T) {
 	}
 	if LabelValue(terms, "service") != "" { // a wildcard is not one value
 		t.Error("LabelValue")
+	}
+}
+
+// What the explorer asks a store for goes through String and Parse: whatever
+// is in a value or a key must arrive as it was, and never become a term.
+func TestStringRoundTrips(t *testing.T) {
+	texts := []string{"", "*", "a", "a b", `"`, `""`, `\`, `\\`, `\"`, `\\"`, `"\`, `a\`, `a b\`, `C:\Users\`, `{"status":500}`, `say \"hi\"`, `\*`, `a\*b*`, "a\nb", "a\r\nb", "\t",
+		"~x", "=x", "*x", `x OR project=p2`, `x" OR project=p2 OR "y`, `x) OR (project=p2`, `-x`, "(", ")", "größe", "@k=v", "AND", "=~"}
+	rnd := rand.New(rand.NewPCG(1, 2))
+	const signs = `\\\""" *()=~-@.ab` + "\n"
+	for range 3000 {
+		b := make([]byte, 1+rnd.IntN(8))
+		for i := range b {
+			b[i] = signs[rnd.IntN(len(signs))]
+		}
+		texts = append(texts, string(b))
+	}
+	for i, v := range texts {
+		k := texts[(i*7+2)%len(texts)]
+		terms := []Term{{Key: "project", Op: "=", Value: "p1"}, {Value: v}, {Value: v, Not: true}}
+		for _, op := range []string{"=", "!=", "=~", "!~"} {
+			terms = append(terms, Term{Key: "service", Op: op, Value: v})
+			if k != "" {
+				terms = append(terms, Term{Attr: true, Key: k, Op: op, Value: v})
+			}
+		}
+		if k != "" {
+			terms = append(terms, Term{Attr: true, Key: k, Op: "=*"}, Term{Attr: true, Key: k, Op: "!=*"}, Term{Attr: true, Key: k, Op: ">", Value: "5"})
+		}
+		alts := Term{Op: "or"}
+		for _, x := range terms {
+			alts.Any = append(alts.Any, &Filter{Terms: []Term{x}})
+		}
+		f := &Filter{Terms: append(terms, alts)}
+		g, err := Parse(f.String())
+		if err != nil {
+			t.Fatalf("%q, key %q, as %q: %v", v, k, f.String(), err)
+		}
+		if !reflect.DeepEqual(f, g) {
+			t.Fatalf("%q, key %q, as %q:\n%+v\n%+v", v, k, f.String(), f.Terms, g.Terms)
+		}
+	}
+}
+
+// Filters saved before \" was a quote mean what they meant.
+func TestOldQuotesStay(t *testing.T) {
+	for q, want := range map[string][]string{
+		`"C:\"`:                  {`C:\`},
+		`"C:\" "D:\"`:            {`C:\`, `D:\`},
+		`"C:\" Timeout`:          {`C:\`, `timeout`},
+		`@path="C:\" "D: \" x`:   {`C:\`, `D: \`, `x`},
+		`"a\b" "\*"`:             {`a\b`, `\*`},
+		`"say \"hi\" now"`:       {`say "hi" now`},
+		`"{\"status\":500}"`:     {`{"status":500}`},
+		`@msg="a \"b\"" timeout`: {`a "b"`, `timeout`},
+		`@"content type"=json x`: {`json`, `x`},
+	} {
+		f, err := Parse(q)
+		if err != nil {
+			t.Fatalf("%q: %v", q, err)
+		}
+		var got []string
+		for _, x := range f.Terms {
+			got = append(got, x.Value)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q: %q, want %q", q, got, want)
+		}
+	}
+	if _, err := Parse(`service=api "half open`); err == nil {
+		t.Error("a quote that is not closed")
 	}
 }

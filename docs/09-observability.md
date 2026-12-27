@@ -48,7 +48,7 @@ service=api level=error @user_id=42 "connection refused"
 @status>=500 @path=/api/* (service=api OR service=web) -"health check"
 ```
 
-Terms are ANDed; `OR` (upper case) between terms, parentheses group and a leading `-` negates a term or group (mixing `AND` and `OR` at one level is refused: add parentheses). `*` in a value is a wildcard (`\*` a literal star), `=~` and `!~` compare ignoring case, `> >= < <=` compare numbers (`level>=warn` compares severity), `key=*` needs a value and `key!=*` needs none. Calls also report the store's own query (`native`: LogsQL, MetricsQL) for query plans.
+Terms are ANDed; `OR` (upper case) between terms, parentheses group and a leading `-` negates a term or group (mixing `AND` and `OR` at one level is refused: add parentheses). Values, words and keys go in double quotes when they hold spaces or brackets (`@"content type"=json`), where `\"` is a quote. `*` in a value is a wildcard (`\*` a literal star), `=~` and `!~` compare ignoring case, `> >= < <=` compare numbers (`level>=warn` compares severity), `key=*` needs a value and `key!=*` needs none. Calls also report the store's own query (`native`: LogsQL, MetricsQL) for query plans.
 
 ### Default: `o/victoria`
 

@@ -53,20 +53,23 @@ export const listed = (names: readonly string[]) => (names.length < 2 ? (names[0
 
 export const loginName = (l: Pick<RegistryLoginView, "host" | "path">) => (l.path ? `${l.host}/${l.path}` : l.host);
 
+/** Whom a connected account signs in as, and whether it still does. */
+export const connectedAs = (l: Pick<RegistryLoginView, "ended" | "username">) => `${l.ended ? "No longer connected" : "Connected"} as ${l.username || "a GitHub account"}`;
+
 /** What removing a login does to those who use it. */
 export function removal(l: RegistryLoginView): string {
   const n = l.uses.length;
   const who = l.uses.slice(0, 5).map((u) => `${u.name} (${u.projectName}, ${u.environmentName})`);
   if (n > 5) who.push(`${n - 5} more`);
   return n
-    ? `${listed(who)} ${n === 1 ? "uses" : "use"} it. What runs goes on running, but cannot pull its image again after sleeping, moving or a new deployment until there is another login.`
+    ? `${listed(who)} ${n === 1 ? "uses" : "use"} it. What runs goes on running, but a new deployment or a move to another machine cannot pull the image until there is another login.`
     : "No service uses it now. Builds, sandboxes and functions may: their next private image from there is refused.";
 }
 
 export type Tone = "ok" | "bad" | "warn" | "none";
 /** How a login is doing, in one or two words, and what is wrong when something is. */
 export function health(l: Pick<RegistryLoginView, "ended" | "check">): { tone: Tone; text: string; why?: string } {
-  if (l.ended) return { tone: "bad", text: "Sign-in ended", why: `${l.ended.replace(/\.?$/, ".")} Connect it again.` };
+  if (l.ended) return { tone: "bad", text: "Sign-in ended", why: l.ended.replace(/\.?$/, ".") };
   const c = l.check;
   if (!c) return { tone: "none", text: "Not checked" };
   if (c.ok) return { tone: "ok", text: "Works" };

@@ -85,7 +85,7 @@ function uses(l: Login, all: Login[]): RegistryLoginView["uses"] {
     const p = s.state.projects.find((x) => x.id === e.projectId)!;
     const mine = all.filter((x) => x.scope === "instance" || x.scopeId === p.id || x.scopeId === p.workspaceId);
     return s.draftResources(e.id).flatMap((r) => {
-      const image = r.source?.repo ? undefined : r.source?.image;
+      const image = r.source?.repo || (r.kind !== "service" && r.kind !== "database") ? undefined : r.source?.image;
       return image && pick(mine, image)?.id === l.id ? [{ projectId: p.id, projectName: p.name, environmentId: e.id, environmentName: e.name, resourceId: r.id, name: r.name, image }] : [];
     });
   });

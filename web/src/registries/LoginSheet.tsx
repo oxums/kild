@@ -31,7 +31,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { SpinnerFill } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { registriesApi, registryKey, useRegistryLogins, type Flow, type Imported, type Preset, type RegistryLoginIn, type RegistryLoginPlace, type RegistryLoginsView, type Result } from "./api";
-import { dockerConfigHosts, hostOf, imageHost, listed, loginName, presetOf } from "./logic";
+import { connectedAs, dockerConfigHosts, health, hostOf, imageHost, listed, loginName, presetOf } from "./logic";
 import { RegistryIcon, Verdict } from "./parts";
 import type { AskLogin } from "./store";
 
@@ -218,10 +218,10 @@ function Form({ ask, host: asked, view, onDone }: { ask: AskLogin; host: string;
           ) : (
             <div className="flex items-center gap-3 rounded-lg bg-surface-2 px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
               <span className="min-w-0 flex-1 text-xs text-pretty text-fg-muted">
-                <span className="block text-[13px] text-fg">{connected ? `Connected as ${edit.username ?? "a GitHub account"}` : "Sign in with GitHub, no token needed"}</span>
-                {connected ? "Kild renews this sign-in by itself." : "Kild may only read packages, and renews the sign-in by itself."}
+                <span className="block text-[13px] text-fg">{connected ? connectedAs(edit) : "Sign in with GitHub, no token needed"}</span>
+                {connected ? (edit.ended ? health(edit).why : "Kild renews this sign-in by itself.") : "Kild may only read packages, and renews the sign-in by itself."}
               </span>
-              <Button size="sm" variant={connected ? "secondary" : "primary"} disabled={!view.github} title={view.github ? undefined : "Set registry.github.client_id to connect accounts"} onClick={connect}>
+              <Button size="sm" variant={connected && !edit.ended ? "secondary" : "primary"} disabled={!view.github} title={view.github ? undefined : "Set registry.github.client_id to connect accounts"} onClick={connect}>
                 <GitHubMark size={14} /> {connected ? "Connect again" : "Connect GitHub"}
               </Button>
             </div>

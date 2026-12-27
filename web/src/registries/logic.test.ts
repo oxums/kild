@@ -51,7 +51,7 @@ describe("registry logins", () => {
     const use = { projectId: "p", projectName: "shop", environmentId: "e", environmentName: "production", resourceId: "r", name: "web", image: "x" };
     expect(removal({ uses: [use] } as unknown as RegistryLoginView)).toMatch(/^web \(shop, production\) uses it\./);
     expect(removal({ uses: Array(7).fill(use) } as unknown as RegistryLoginView)).toContain("and 2 more use it");
-    expect(health({ ended: "revoked" }).why).toBe("revoked. Connect it again.");
+    expect(health({ ended: "somebody revoked it" }).why).toBe("somebody revoked it."); // its button says the rest
     expect(health({}).tone).toBe("none");
   });
 });

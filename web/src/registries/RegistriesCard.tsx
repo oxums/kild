@@ -29,7 +29,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { registriesApi, registryKey, useRegistryLogins, type At, type RegistryLoginView } from "./api";
-import { health, listed, loginName, presetOf, removal } from "./logic";
+import { connectedAs, health, listed, loginName, presetOf, removal } from "./logic";
 import { RegistryIcon, ToneIcon, TONES, Verdict } from "./parts";
 import { openLogin } from "./store";
 
@@ -60,7 +60,6 @@ export function RegistriesCard({ scope }: { scope?: string }) {
   const denied = places.some((p) => p.manage) ? false : `Only people who manage ${listed(places.map((p) => (p.scope === "instance" ? "this Kild" : p.name)))} can add one`;
   return (
     <div className="flex flex-col">
-      <OldLogins />
       {items.length === 0 ? (
         <EmptyState
           icon={KeyRound}
@@ -93,6 +92,8 @@ export function RegistriesCard({ scope }: { scope?: string }) {
           )}
         </div>
       )}
+      {/* Last: its answer can wait for a slow machine, and nothing above may move under the pointer when it comes. */}
+      <OldLogins />
     </div>
   );
 }
@@ -155,7 +156,7 @@ function Row({ l, at, scope, preset, place, manage }: { l: RegistryLoginView; at
           <span className="flex min-w-0 items-center gap-1.5 text-2xs text-fg-subtle">
             {l.username && (
               <span className="truncate" title={l.username}>
-                {l.kind === "github" ? `Connected as ${l.username}` : l.username}
+                {l.kind === "github" ? connectedAs(l) : l.username}
               </span>
             )}
             {l.hint && l.kind !== "github" && <span className="shrink-0 font-mono">{l.hint}</span>}
@@ -197,11 +198,14 @@ function Row({ l, at, scope, preset, place, manage }: { l: RegistryLoginView; at
       {h.why && (
         <p className={cn("mt-0.5 pl-10 text-2xs leading-4 text-pretty", TONES[h.tone])}>
           {h.why}{" "}
-          {l.ended && manage && (
-            <button type="button" onClick={edit} className="k-ring rounded-xs font-medium underline underline-offset-2">
-              Connect again
-            </button>
-          )}
+          {l.ended &&
+            (manage ? (
+              <button type="button" onClick={edit} className="k-ring rounded-xs font-medium underline underline-offset-2">
+                Connect again
+              </button>
+            ) : (
+              `Somebody who manages ${l.scope === "instance" ? "this Kild" : l.place} has to connect it again.`
+            ))}
         </p>
       )}
       <Reveal show={open && n > 0}>
@@ -252,7 +256,7 @@ function OldLogins() {
   const why = left.length ? left : old.flatMap((o) => (o.problem ? [`${o.title}: ${o.problem}`] : []));
   return (
     <Reveal show={old.length > 0}>
-      <div className="px-4 pt-3 pb-1">
+      <div className="px-4 pt-1 pb-3">
         <Verdict
           tone="warn"
           title={hosts.length ? `Logins for ${listed(hosts)} are still in the old settings` : "There are logins in the old settings"}

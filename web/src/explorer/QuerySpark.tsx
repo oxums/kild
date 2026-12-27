@@ -178,7 +178,7 @@ export function SparkPrompt({
               {busy && (
                 // over the hidden field, so the row keeps its size while the model works
                 <output className="absolute inset-0 flex items-center gap-2 text-sm">
-                  <span aria-hidden className="k-glimmer">
+                  <span aria-hidden className="k-glimmer k-glimmer-accent">
                     Thinking
                   </span>
                   <span className="sr-only">Writing the query</span>

@@ -219,7 +219,7 @@
  * cycle the next tile's highlight slid in from the left to about a quarter of
  * the word, then snapped back to the start.) */
 .k-glimmer {
-  background: linear-gradient(90deg, var(--color-fg-subtle) 35%, var(--color-fg) 50%, var(--color-fg-subtle) 65%) 0 0 / 200% 100%;
+  background: linear-gradient(90deg, var(--k-glimmer, var(--color-fg-subtle)) 35%, var(--k-glimmer-peak, var(--color-fg)) 50%, var(--k-glimmer, var(--color-fg-subtle)) 65%) 0 0 / 200% 100%;
   background-clip: text;
   color: transparent;
   animation: k-glimmer calc(1800ms * var(--k-dur, 1)) linear infinite;
@@ -228,7 +228,12 @@
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
 }
-:root[data-motion="reduce"] .k-glimmer { animation: none; background: none; color: var(--color-fg-subtle); }
+:root[data-motion="reduce"] .k-glimmer { animation: none; background: none; color: var(--k-glimmer, var(--color-fg-subtle)); }
+/* In the colour of the spinner beside it, where grey text of the person follows. */
+.k-glimmer-accent {
+  --k-glimmer: var(--color-accent);
+  --k-glimmer-peak: color-mix(in oklab, var(--color-accent) 40%, var(--color-fg));
+}
 
 /* ---------- AI prompt ----------
  * A thin outline running from the accent to a neighbouring hue and back, with

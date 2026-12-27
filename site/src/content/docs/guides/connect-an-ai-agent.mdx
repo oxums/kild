@@ -1,0 +1,222 @@
+---
+title: Connect an AI agent
+description: "Let Claude Code, Codex, Cursor, VS Code, Gemini CLI and other AI agents work with your Kild: one command or one click per agent, a token that can only read or only prepare changes, and what to do when it does not connect."
+sidebar:
+  order: 16
+---
+
+import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Kild has an MCP server (Model Context Protocol) at `/mcp`. An agent that connects to it can see your projects, read logs and metrics, find out why a deployment failed, and prepare changes for you to review.
+
+Open **Settings › MCP server › Connect an agent** (or press the command palette's shortcut and type the agent's name). Each agent has a row with its fastest way in: a command to copy, a one-click link, or a few lines for its configuration file. The page fills in your address, project and token, so prefer it to the examples below.
+
+## Connect
+
+<Steps>
+
+1. Choose the **project** the agent works in, and what it may do:
+
+   | Choice | The agent can | It can't |
+   |---|---|---|
+   | **Read only** | See projects, services, logs and metrics | Change anything |
+   | **Prepare changes** (the default) | Also put changes in your draft | Make them live: you review and apply them in Kild |
+   | **Everything** | Do what you may do, deploying and deleting included | Go beyond your own role |
+
+2. Open the agent's row and press **Create token**. It is named after the agent, works only for what you chose, and expires. The secret is shown once.
+
+3. Run the command, press the link, or paste the lines into the file the page names.
+
+4. Watch the last step on the page: it turns green when the agent uses its token for the first time.
+
+</Steps>
+
+### How the agent gets the token
+
+| Choice | What happens | Use it when |
+|---|---|---|
+| **Asks for it** | The command asks you to paste the token. It is not in your shell's history; the agent keeps it in its own settings | You use an agent with a command (the default there) |
+| **From a variable** | Commands and files only name `KILD_MCP_TOKEN`. The page has a command that asks for the token and saves it | You share the configuration, or use Codex, Cursor or VS Code |
+| **In the command** or **In the file** | The token is part of what you copy. A command stays in your shell's history with the token in it | The agent can't do either of the others, or the computer is yours alone |
+
+On macOS and Linux the variable is saved in `~/.kild_mcp_token`, readable only by you, and your shell's profile loads that file. Profiles often end up in a public dotfiles repository; this file should not. On Windows it is a user environment variable. In fish, run `set -Ux KILD_MCP_TOKEN` followed by the token instead.
+
+<Aside type="note">
+The variable is not `KILD_TOKEN` on purpose: the `kild` command reads that one, and would then act with the agent's token instead of yours. Another name: `ui.tokens.mcp_env_var`.
+</Aside>
+
+## Each agent
+
+The examples use `https://kild.example.com`, and `KILD_MCP_TOKEN` where the agent reads variables.
+
+### Claude Code
+
+```sh
+claude mcp add --transport http --scope user kild 'https://kild.example.com/mcp' --header 'Authorization: Bearer ${KILD_MCP_TOKEN}'
+```
+
+In cmd, use double quotes. For everyone who works on a repository, put it in `.mcp.json` there; the page has the lines. `claude mcp list` checks the connection, `/mcp` lists the tools. [Claude Code's documentation](https://code.claude.com/docs/en/mcp)
+
+### Codex
+
+```sh
+codex mcp add kild --url 'https://kild.example.com/mcp' --bearer-token-env-var KILD_MCP_TOKEN
+```
+
+The CLI, the app and the IDE extension share `~/.codex/config.toml`. `codex mcp list` shows it. [Codex's documentation](https://learn.chatgpt.com/docs/extend/mcp)
+
+### Cursor
+
+Press **Add to Cursor** on the page, or put the lines in `~/.cursor/mcp.json`. The link holds the address and the variable's name, never the token. [Cursor's documentation](https://docs.grok.com/build/agents-window/mcp)
+
+### VS Code
+
+Press **Add to VS Code** on the page, or put the lines in `~/.copilot/mcp-config.json`, which Copilot CLI reads too. **MCP: List Servers** in the Command Palette shows the state. [VS Code's documentation](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+
+### Gemini CLI
+
+```sh
+gemini mcp add --transport http --scope user kild 'https://kild.example.com/mcp' --header 'Authorization: Bearer ${KILD_MCP_TOKEN}'
+```
+
+### Claude Desktop
+
+Claude Desktop connects through the `mcp-remote` package, so it needs [Node.js](https://nodejs.org). Open **Settings › Developer › Edit Config**, paste the lines from the page, then quit Claude Desktop and open it again.
+
+### OpenCode
+
+```sh
+opencode mcp add kild --global --url 'https://kild.example.com/mcp' --header 'Authorization=Bearer {env:KILD_MCP_TOKEN}'
+```
+
+OpenCode writes a header as `Name=value`, and a variable as `{env:NAME}`. [OpenCode's documentation](https://opencode.ai/docs/mcp-servers)
+
+### Windsurf
+
+Windsurf is called Devin Desktop now and reads `~/.config/devin/mcp_config.json` (`%APPDATA%\devin\mcp_config.json` on Windows). Paste the lines from the page. A version from before that reads `~/.codeium/windsurf/mcp_config.json` and calls the address `serverUrl`.
+
+### Zed
+
+Paste the lines into Zed's settings file, or open **Settings › AI › MCP Servers** and add a remote server with the address and the header `Authorization`. A green dot means it is connected.
+
+### Cline
+
+With the Cline CLI, run the command from the page. With only the editor extension: **MCP Servers › Configure › Configure MCP Servers**, and paste the lines. The type must be `streamableHttp`.
+
+### Junie
+
+Junie, JetBrains' agent, reads `~/.junie/mcp/mcp.json`. JetBrains AI Assistant documents no way to send a token to a remote server, so it can't connect.
+
+### Warp
+
+**Settings › Agents › MCP servers › + Add**, and paste the lines from the page.
+
+### Goose
+
+Paste the lines into `~/.config/goose/config.yaml` (`%APPDATA%\Block\goose\config\config.yaml` on Windows), or run `goose configure` and add a remote extension over Streamable HTTP.
+
+### Another agent
+
+Any agent works that connects to a remote MCP server over Streamable HTTP and can send a header:
+
+```text
+https://kild.example.com/mcp
+Authorization: Bearer <your token>
+```
+
+Agents that can only sign in with OAuth can't connect.
+
+## The address
+
+These parameters narrow a connection. The page sets them for you.
+
+| Parameter | What it does |
+|---|---|
+| `project=<id>` | The agent works in this project only |
+| `read_only=1` | Only tools that read |
+| `tools=operations` | Every operation of the API as its own tool, about 160, instead of the short list with a search. It uses much more of the agent's context |
+| `groups=Canvas,Changes` | Only these groups of operations |
+| `options=project:<id>,read_only,operations` | The first three in one parameter. Use it on Windows: an `&` in an address breaks the command for agents that npm installed |
+
+Rights come from the token, not from the address: an address can only take away.
+
+## Troubleshooting
+
+### 401: the token is refused
+
+Kild got no token, or one that does not work.
+
+- **The variable is not set where the agent runs.** The agent then sends the text `${KILD_MCP_TOKEN}` itself. Open a new terminal and run `echo $KILD_MCP_TOKEN` (`$env:KILD_MCP_TOKEN` in PowerShell, `echo %KILD_MCP_TOKEN%` in cmd). Empty: run the page's save command again. Set, but the agent does not see it: quit the agent completely and open it again.
+- **The token has expired or was revoked.** Settings › API tokens shows it. Create a new one on the page.
+- **A space or a line break was copied with it.** Copy it again with the button.
+
+### 403: the token belongs to another project
+
+The address names a project that the token is not for. Create a token with that project chosen on the page, or take `project=` out of the address.
+
+### 404: the MCP server is off
+
+An admin turned it off. Turn it on in **Settings › MCP server**, or on the server:
+
+```sh
+kild config set mcp.enabled true
+```
+
+A 404 page that is not from Kild means the address is wrong: it must end in `/mcp`, and your proxy must pass that path on.
+
+### "Unknown option" or a broken command
+
+The command was copied for another shell. PowerShell and bash keep text in single quotes as it is; cmd knows only double quotes. Choose yours under **Your system** on the page and copy again. In Git Bash or WSL choose Linux.
+
+Errors such as `'read_only' is not recognized as an internal or external command` come from an `&` in the address: use `options=` as [above](#the-address).
+
+"Already exists" means an earlier connection has that name. Remove it first, for example `claude mcp remove kild`, and add it again.
+
+### Certificate errors
+
+`self signed certificate`, `unable to verify the first certificate` or `fetch failed` mean that the agent does not trust Kild's certificate. This happens with local names such as `kild.localhost` or `kild.internal`, whose certificates come from Kild's own authority.
+
+1. Download the certificate: the page offers it, and it is at `https://<your Kild>/v1/ingress/local-ca.crt`.
+2. Trust it on your computer: see the commands under a service's domain, or your system's settings.
+3. Agents that run on Node.js also need its path:
+
+<Tabs>
+<TabItem label="macOS and Linux">
+
+```sh
+export NODE_EXTRA_CA_CERTS=~/kild-local-ca.crt
+```
+
+</TabItem>
+<TabItem label="Windows (PowerShell)">
+
+```powershell
+[Environment]::SetEnvironmentVariable('NODE_EXTRA_CA_CERTS', "$HOME\kild-local-ca.crt", 'User')
+```
+
+</TabItem>
+</Tabs>
+
+A name with a public certificate avoids all of this: set `server.public_url` to it.
+
+### It connects but shows no tools
+
+- `mcp.tools.core` or `mcp.default_groups` may be empty or name nothing that exists. Set them back to their defaults in Settings › MCP server.
+- With `groups=` in the address, check the names.
+- Some agents ask before they use a new server's tools: look for a prompt, or for the server in the agent's own list.
+
+### It can't apply a change
+
+That is **Prepare changes** at work: the change is in your draft. Open Kild and apply it, or create a token with **Everything**.
+
+### An agent in the cloud can't connect
+
+It runs on somebody else's computer, so it can't reach `localhost`, a private address or a name that only your network knows. Give Kild a public https address, for example [through a tunnel](/guides/serve-kild-through-a-tunnel/).
+
+### 403: origin not allowed
+
+A web page called `/mcp` from a browser. Agents send no origin; only web apps do. Allow that page if you trust it:
+
+```sh
+kild config set mcp.allowed_origins https://app.example.com
+```

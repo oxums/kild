@@ -3,6 +3,7 @@
 // dashboard's last row in the view the explorer shows. From a saved query, the
 // panel follows it by id (D280): a new text reaches the panel too.
 import { useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState, type ComponentProps } from "react";
 import { createDashboard, saveDashboard, toInput, useDashboards } from "@/dashboards/queries";
 import { dashboardsApi } from "@/dashboards/api";
@@ -47,6 +48,7 @@ export function AddToDashboard(props: ComponentProps<typeof Body>) {
 
 function Body({ open, onClose, projectId, query, savedQuery, viz, title: initialTitle }: { open: boolean; onClose(): void; projectId: string; query: string; savedQuery?: string; /** A view, or one per graph (graphs.ts vizList); undefined takes what fits. */ viz?: string; title: string }) {
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const { data: list } = useDashboards(projectId);
   const custom = (list ?? []).filter((d) => !d.builtin);
   const [target, setTarget] = useState<string>(custom[0]?.id ?? NEW);
@@ -75,7 +77,12 @@ function Body({ open, onClose, projectId, query, savedQuery, viz, title: initial
         const y = full.panels.reduce((m, p) => Math.max(m, p.y + p.h), 0);
         d = await saveDashboard(qc, full, { ...toInput(full), panels: [...full.panels, panel(y)] });
       }
-      toast({ tone: "success", title: `Added to “${d.name}”`, description: savedQuery ? "The panel follows the saved query: when it changes, the panel does too." : "The panel runs the same query, on the dashboard's range." });
+      toast({
+        tone: "success",
+        title: `Added to “${d.name}”`,
+        description: savedQuery ? "The panel follows the saved query: when it changes, the panel does too." : "The panel runs the same query, on the dashboard's range.",
+        action: { label: "Open", onClick: () => void navigate({ to: "/p/$projectId/dashboards/$dashboardId", params: { projectId, dashboardId: d.id } }) },
+      });
       onClose();
     } catch (err) {
       setError(errText(err));

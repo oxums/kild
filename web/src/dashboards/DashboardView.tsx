@@ -7,7 +7,7 @@
 // Duplicate to edit.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Copy, Ellipsis, LayoutDashboard, Link2, Lock, Move, Pencil, Plus, RotateCw, Shapes, Share2, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Copy, Ellipsis, LayoutDashboard, Link2, Lock, Move, Pencil, Plus, RotateCw, Shapes, Share2, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -34,7 +34,7 @@ import { COLS, firstFree, moveTo } from "./grid";
 import { KIND_LABEL, kindIcon } from "./kinds";
 import { newPanel, RANGES, showAs, switchKinds } from "./logic";
 import { NameDialog } from "./NameDialog";
-import { PanelBody } from "./Panel";
+import { PanelBody, panelViz } from "./Panel";
 import { PanelEditor } from "./PanelEditor";
 import { dk, deleteDashboard, duplicateDashboard, saveDashboard, setShared, toInput, useDashboard } from "./queries";
 import type { Dashboard, DashRange, Panel, PanelKind } from "./types";
@@ -209,6 +209,7 @@ export function DashboardView() {
             const at = firstFree(panels, p.w, p.h);
             putPanel({ ...p, id: newPanel().id, title: `${p.title} copy`, ...at });
           }}
+          onExplore={envId ? (p) => void navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId }, search: { q: p.query, viz: panelViz(p) || undefined, range } }) : undefined}
           render={(p) => <PanelBody projectId={projectId} env={envId} panel={p} range={range} refreshMs={refresh * 1000} names={names} syncKey={`dash-${d.id}`} />}
         />
       )}
@@ -253,6 +254,7 @@ function Grid({
   onEdit,
   onRemove,
   onDuplicatePanel,
+  onExplore,
   render,
 }: {
   d: Dashboard;
@@ -262,6 +264,8 @@ function Grid({
   onEdit: (p: Panel) => void;
   onRemove: (id: string) => void;
   onDuplicatePanel: (p: Panel) => void;
+  /** Not with all environments chosen: the explorer shows one. */
+  onExplore?: (p: Panel) => void;
   render: (p: Panel) => React.ReactNode;
 }) {
   const rowH = useObsSetting("ui.dashboards.row_height");
@@ -346,6 +350,9 @@ function Grid({
           ] satisfies MenuEntry[])
         : []),
       { kind: "separator" },
+      ...(p.signal === "query"
+        ? ([{ kind: "item", label: "Open in explorer", icon: ArrowUpRight, disabled: onExplore ? false : "Choose one environment above first: the explorer shows one at a time", onSelect: () => onExplore?.(p) }] satisfies MenuEntry[])
+        : []),
       { kind: "item", label: "Copy query", icon: Copy, disabled: p.query ? false : "This panel has no query", onSelect: () => void copy(p.query, "the query") },
       { kind: "separator" },
       { kind: "item", label: "Remove panel", icon: Trash2, danger: true, shortcut: ["delete"], disabled: ro, onSelect: () => onRemove(p.id) },

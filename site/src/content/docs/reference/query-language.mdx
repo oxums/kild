@@ -901,7 +901,7 @@ A query that gives a histogram or rows is refused when the monitor is saved: rea
 
 ## Dashboard panels
 
-A panel with signal `query` takes a query. A query with [several graphs](#several-graphs-in-one-query) works too: they share the height of the panel, and it scrolls when each would get less than `ui.dashboards.graph_min_height` (96 px). In the panel editor, **Each graph** gives one its own view. Line, area, bar, indexed and stat panels chart numbers; `heatmap` and `histogram` panels show a `rollup histogram(F)` query as a heatmap over time or a histogram of the range; logs and traces panels list rows. A histogram query must be shown as a heatmap, histogram or stat panel, and a list as a logs or traces panel: anything else is refused when the dashboard is saved, saying which to use.
+A panel with signal `query` takes a query. A query with [several graphs](#several-graphs-in-one-query) works too: they share the height of the panel, and it scrolls when each would get less than `ui.dashboards.graph_min_height` (96 px). In the panel editor, **Each graph** gives one its own view. **Open in explorer** in the panel's menu (the ⋯ button or a right-click) runs its query on the Metrics page, in the same views. Line, area, bar, indexed and stat panels chart numbers; `heatmap` and `histogram` panels show a `rollup histogram(F)` query as a heatmap over time or a histogram of the range; logs and traces panels list rows. A histogram query must be shown as a heatmap, histogram or stat panel, and a list as a logs or traces panel: anything else is refused when the dashboard is saved, saying which to use.
 
 ## The assistant
 

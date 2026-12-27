@@ -3,6 +3,7 @@ package docker
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -369,6 +370,9 @@ type healthConfig struct {
 	Timeout     int64    `json:"Timeout"`
 	Retries     int      `json:"Retries"`
 	StartPeriod int64    `json:"StartPeriod"`
+	// StartInterval is Engine API 1.44 (Docker 25): createPath.
+	StartInterval int64 `json:"StartInterval,omitempty"`
+	steady        int64 // Interval once it is healthy, for a daemon with StartInterval
 }
 
 type hostConfig struct {
@@ -580,9 +584,18 @@ func healthFor(h *containerv1.HealthCheck, d HealthDefaults) *healthConfig {
 		u := fmt.Sprintf("http://127.0.0.1:%d%s", pr.Http.GetPort(), pr.Http.GetPath())
 		test = []string{"CMD-SHELL", fmt.Sprintf("wget -q -O /dev/null '%s' || curl -fsS -o /dev/null '%s'", u, u)}
 	}
-	ns := func(v, def uint32) int64 { return int64(max(v, def, 1)) * int64(time.Millisecond) }
-	return &healthConfig{Test: test, Interval: ns(h.IntervalMs, d.IntervalMs), Timeout: ns(h.TimeoutMs, d.TimeoutMs),
-		Retries: int(max(h.Retries, d.Retries, 1)), StartPeriod: int64(max(h.StartPeriodMs, d.StartPeriodMs)) * int64(time.Millisecond)}
+	ns := func(v, def uint32) int64 { return int64(max(cmp.Or(v, def), 1)) * int64(time.Millisecond) } // the default only fills a gap
+	hc := &healthConfig{Test: test, Interval: ns(h.IntervalMs, d.IntervalMs), Timeout: ns(h.TimeoutMs, d.TimeoutMs),
+		Retries: int(max(cmp.Or(h.Retries, d.Retries), 1)), StartPeriod: int64(cmp.Or(h.StartPeriodMs, d.StartPeriodMs)) * int64(time.Millisecond)}
+	// The daemon checks at StartInterval until it is healthy, but only within the
+	// start period: one interval is the least that has it.
+	hc.StartPeriod = max(hc.StartPeriod, hc.Interval)
+	hc.StartInterval = min(hc.Interval, ns(d.FirstMs, 500))
+	hc.steady = hc.Interval
+	if !h.Continuous { // nobody asks any more: each check starts a process
+		hc.steady = max(hc.Interval, ns(0, d.IntervalMs))
+	}
+	return hc
 }
 
 // volumeEnv matches c/container: KILD_VOLUME_* and RAILWAY_VOLUME_* for the

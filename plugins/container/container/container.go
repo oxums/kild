@@ -81,6 +81,7 @@ type Config struct {
 	PullMinFreeGiB    float64          `json:"pullMinFreeGiB"`
 	PullConcurrency   int              `json:"pullConcurrency"`
 	PullProgressMs    int              `json:"pullProgressMs"`
+	PullStallMs       int              `json:"pullStallMs"` // 0: a config saved before it (its default)
 	PrepareProgressMs int              `json:"prepareProgressMs"`
 	CertsDir          string           `json:"certsDir"`
 	Registries        []image.Registry `json:"registries"`
@@ -102,6 +103,7 @@ type HealthDefaults struct {
 	TimeoutMs     uint32 `json:"timeoutMs"`
 	Retries       uint32 `json:"retries"`
 	StartPeriodMs uint32 `json:"startPeriodMs"`
+	FirstMs       uint32 `json:"firstMs"` // the first checks while a workload starts (probeWait); 0: a config saved before it
 }
 
 // defaultCaps is Docker's default set without NET_RAW, MKNOD and AUDIT_WRITE:
@@ -164,6 +166,7 @@ var instanceSchema = func() []byte {
     "minStatsMs": {"type": "integer", "default": 250, "minimum": 50, "maximum": 60000, "title": "Fastest stats interval", "x-ui": {"group": "Logs", "order": 53, "unit": "ms", "advanced": true}},
     "pullMinFreeGiB": {"type": "number", "default": 2, "minimum": 0, "maximum": 1048576, "title": "Free space floor for pulls", "x-ui": {"group": "Images", "order": 60, "unit": "GiB"}},
     "pullConcurrency": {"type": "integer", "default": 3, "minimum": 1, "maximum": 32, "title": "Parallel layer downloads", "x-ui": {"group": "Images", "order": 61, "advanced": true}},
+    "pullStallMs": {"type": "integer", "default": 120000, "minimum": 1000, "maximum": 3600000, "title": "Stalled pull limit", "description": "A pull that receives nothing for this long is ended and reported as stalled, instead of waiting for a registry that no longer answers.", "x-ui": {"group": "Images", "order": 63, "unit": "ms", "advanced": true}},
     "pullProgressMs": {"type": "integer", "default": 500, "minimum": 50, "maximum": 60000, "title": "Pull progress interval", "description": "How often a pull's per-layer progress is read from the content store and handed to Kild (the deployment's pull card).", "x-ui": {"group": "Images", "order": 62, "unit": "ms", "advanced": true}},
     "prepareProgressMs": {"type": "integer", "default": 10000, "minimum": 0, "maximum": 600000, "title": "File copy progress interval", "description": "How often the deploy log reports a slow copy of an image's files for a user namespace (0: never).", "x-ui": {"group": "Images", "order": 62.5, "unit": "ms", "advanced": true}},
     "certsDir": {"type": "string", "default": "/etc/containerd/certs.d", "title": "Registry hosts directory", "description": "containerd hosts.toml and CA files per registry.", "x-ui": {"group": "Images", "order": 63, "advanced": true}},
@@ -188,7 +191,8 @@ var instanceSchema = func() []byte {
         "intervalMs": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 3600000, "title": "Interval", "x-ui": {"unit": "ms"}},
         "timeoutMs": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 600000, "title": "Timeout", "x-ui": {"unit": "ms"}},
         "retries": {"type": "integer", "default": 3, "minimum": 1, "maximum": 100, "title": "Failures before unhealthy"},
-        "startPeriodMs": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3600000, "title": "Start period", "x-ui": {"unit": "ms"}}}}
+        "startPeriodMs": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3600000, "title": "Start period", "x-ui": {"unit": "ms"}},
+        "firstMs": {"type": "integer", "default": 100, "minimum": 10, "maximum": 3600000, "title": "First checks", "description": "While a service starts it is asked this soon, then less and less often up to the interval, so that a quick start is seen at once. Failures in between do not count.", "x-ui": {"unit": "ms"}}}}
   }
 }`)
 }()

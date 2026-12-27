@@ -2,6 +2,7 @@ package container
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"net"
@@ -16,7 +17,9 @@ import (
 // prober runs a workload's health check, Docker-style: failures in the start
 // period do not count, one success makes it healthy, `retries` consecutive
 // failures make it unhealthy. A deploy-time check (continuous=false) stops
-// after the first success.
+// after the first success. While a workload starts it is also asked in between
+// (firstMs, probeWait), so a service that is up at once does not wait a whole
+// interval; what those early checks find wrong is not counted and not logged.
 type prober struct {
 	mu     sync.Mutex
 	health containerv1.Health
@@ -37,10 +40,10 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 		return
 	}
 	d := b.cfg.Get().HealthDefaults
-	pick := func(v, def uint32) time.Duration { return time.Duration(max(v, def, 1)) * time.Millisecond }
-	interval, timeout := pick(h.IntervalMs, d.IntervalMs), pick(h.TimeoutMs, d.TimeoutMs)
-	retries := max(h.Retries, d.Retries, 1)
-	startPeriod := time.Duration(max(h.StartPeriodMs, d.StartPeriodMs)) * time.Millisecond
+	interval, timeout := orDefault(h.IntervalMs, d.IntervalMs), orDefault(h.TimeoutMs, d.TimeoutMs)
+	retries := max(cmp.Or(h.Retries, d.Retries), 1)
+	first := orDefault(d.FirstMs, 100)
+	startPeriod := time.Duration(cmp.Or(h.StartPeriodMs, d.StartPeriodMs)) * time.Millisecond
 	ctx, cancel := context.WithCancel(b.ctx)
 	p := &prober{health: containerv1.Health_HEALTH_STARTING, cancel: cancel}
 	b.mu.Lock()
@@ -51,15 +54,23 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 	b.mu.Unlock()
 	go func() {
 		began := time.Now()
+		asked := began // the last check that counts
 		fails := uint32(0)
 		lastErr := ""
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(interval):
+			case <-time.After(probeWait(interval, first, time.Since(began), p.current() == containerv1.Health_HEALTH_STARTING)):
+			}
+			early := time.Since(asked) < interval
+			if !early {
+				asked = time.Now()
 			}
 			err := b.probeOnce(ctx, handle, h, timeout)
+			if early && err != nil {
+				continue
+			}
 			// Say why a check fails as soon as the reason changes, not only once the start period is
 			// over: a check that can never pass otherwise looks like a slow start.
 			if err == nil {
@@ -95,6 +106,20 @@ func (b *backend) startProbe(handle string, spec *containerv1.WorkloadSpec) {
 			}
 		}
 	}()
+}
+
+// orDefault is v in milliseconds; the default only fills a gap, however large it is.
+func orDefault(v, def uint32) time.Duration {
+	return time.Duration(max(cmp.Or(v, def), 1)) * time.Millisecond
+}
+
+// probeWait is how long until the next check: a fifth of the start so far while
+// it starts, from first up to the interval.
+func probeWait(interval, first, ran time.Duration, starting bool) time.Duration {
+	if !starting {
+		return interval
+	}
+	return min(interval, max(first, ran/5))
 }
 
 func (b *backend) probeOnce(ctx context.Context, handle string, h *containerv1.HealthCheck, timeout time.Duration) error {

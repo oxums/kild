@@ -1,0 +1,155 @@
+package docker
+
+import (
+	"context"
+	"encoding/json"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"connectrpc.com/connect"
+
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
+)
+
+// A wake never asks the registry when the image is here, also with pullPolicy
+// "always"; a pull of which nothing arrives ends as stalled (D373).
+func TestWakePullsOnlyWhatIsMissing(t *testing.T) {
+	var pulls atomic.Int32
+	var gone atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/images/create") {
+			pulls.Add(1)
+			if gone.Load() {
+				_, _ = w.Write([]byte(`{"status":"Downloading","id":"a","progressDetail":{"current":3000000,"total":9000000}}` + "\n"))
+				w.(http.Flusher).Flush()
+				<-r.Context().Done() // the registry went silent
+			}
+			return
+		}
+		if gone.Load() {
+			http.Error(w, `{"message":"No such image"}`, http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"Architecture":"amd64"}`))
+	}))
+	defer srv.Close()
+	b := newBackend(&sdk.Env{InstanceID: "wake", Logger: slog.New(slog.DiscardHandler)})
+	defer b.close()
+	if _, err := b.cfg.Set(json.RawMessage(`{"pullPolicy":"always","pullStallMs":1000}`)); err != nil {
+		t.Fatal(err)
+	}
+	cl := &client{endpoint: srv.URL, base: srv.URL, http: srv.Client(), stream: srv.Client()}
+	if err := b.ensureImage(context.Background(), cl, "app:1", "", "h", true); err != nil || pulls.Load() != 0 {
+		t.Fatalf("a wake: %d pulls, %v", pulls.Load(), err)
+	}
+	if err := b.ensureImage(context.Background(), cl, "app:1", "", "h", false); err != nil || pulls.Load() != 1 {
+		t.Fatalf("a deploy with always: %d pulls, %v", pulls.Load(), err)
+	}
+	gone.Store(true)
+	began := time.Now()
+	err := b.ensureImage(context.Background(), cl, "app:1", "", "h", true)
+	if err == nil || !strings.Contains(err.Error(), "the download stalled") || !strings.Contains(err.Error(), "3.0 of 9.0 MB") || time.Since(began) > 5*time.Second {
+		t.Fatalf("after %s: %v", time.Since(began), err)
+	}
+}
+
+func TestFastFirstChecks(t *testing.T) {
+	h := &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Http{Http: &containerv1.HttpProbe{Port: 80}}, IntervalMs: 2000}
+	d := HealthDefaults{IntervalMs: 10_000, TimeoutMs: 5000, Retries: 3} // firstMs unset: a config saved before it
+	if c := healthFor(h, d); c.StartInterval != 500*int64(time.Millisecond) || c.steady != 10*int64(time.Second) || c.Retries != 3 || c.StartPeriod != 2*int64(time.Second) || c.Interval != 2*int64(time.Second) {
+		t.Fatalf("%+v", c)
+	}
+	h.StartPeriodMs = 60_000
+	if c := healthFor(h, d); c.StartInterval != 500*int64(time.Millisecond) || c.StartPeriod != 60*int64(time.Second) {
+		t.Fatalf("a long start period: %+v", c)
+	}
+	h.Continuous = true
+	if c := healthFor(h, d); c.steady != 2*int64(time.Second) {
+		t.Fatalf("a liveness check keeps its interval: %+v", c)
+	}
+	b := newBackend(&sdk.Env{InstanceID: "api", Logger: slog.New(slog.DiscardHandler)})
+	defer b.close()
+	if _, err := b.cfg.Set(json.RawMessage(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	for api, want := range map[string]string{"1.43": "/containers/create", "1.52": "!/v1.44/containers/create"} {
+		b.engine = engineInfo{Engine: "docker", APIVersion: api}
+		c := &healthConfig{Interval: 2, steady: 10}
+		if got := b.createPath(&createBody{Healthcheck: c}); got != want || (c.Interval == 10) != (api == "1.52") {
+			t.Errorf("API %s: %s, interval %d", api, got, c.Interval)
+		}
+		if got := b.createPath(&createBody{}); got != "/containers/create" {
+			t.Errorf("without a health check: %s", got)
+		}
+	}
+}
+
+// TestWakeLive is what a wake asks of a real daemon (D373): StartInterval is
+// taken, the service is seen healthy soon after it is, and a missing image is
+// pulled and told.
+func TestWakeLive(t *testing.T) {
+	cfg := os.Getenv("KILD_DOCKER_CONFORMANCE")
+	if cfg == "" {
+		t.Skip("set KILD_DOCKER_CONFORMANCE to run against a real daemon")
+	}
+	ctx := context.Background()
+	m := defaultsOver(t, cfg)
+	m["namePrefix"] = "kild-docker-"
+	m["healthDefaults"] = map[string]any{"intervalMs": 10000, "timeoutMs": 5000, "retries": 3, "firstMs": 200}
+	full, _ := json.Marshal(m)
+	b := newBackend(&sdk.Env{InstanceID: "wakelive", Logger: slog.New(slog.DiscardHandler)})
+	defer b.close()
+	if err := b.configure(ctx, full); err != nil {
+		t.Fatal(err)
+	}
+	const ref = "docker.io/library/alpine:3.20"
+	h := handleFor("kild-docker-", "wake-live")
+	wake := func(what string) (time.Duration, *containerv1.Workload) {
+		t.Helper()
+		spec := &containerv1.WorkloadSpec{WorkloadId: "wake-live", Image: &containerv1.Image{Ref: ref},
+			Process: &containerv1.Process{Command: []string{"sh", "-c", "sleep 0.5; touch /tmp/ready; exec sleep 3600"}},
+			Health:  &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Exec{Exec: "test -f /tmp/ready"}, IntervalMs: 2000}}
+		began := time.Now()
+		defer func() { _, _ = b.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: h})) }()
+		if _, err := b.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: true})); err != nil {
+			t.Fatal(err)
+		}
+		for time.Since(began) < 90*time.Second {
+			list, err := b.List(ctx, connect.NewRequest(&containerv1.ListRequest{}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, w := range list.Msg.Workloads {
+				if w.Handle == h && w.Health == containerv1.Health_HEALTH_HEALTHY {
+					took := time.Since(began).Round(10 * time.Millisecond)
+					t.Logf("%s: healthy after %s, pull %v", what, took, w.Pull)
+					return took, w
+				}
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatalf("%s: never healthy", what)
+		return 0, nil
+	}
+	wake("the first start")
+	if took, _ := wake("a wake"); took > 5*time.Second {
+		t.Errorf("a wake took %s; before D373 it was 10 s and more", took)
+	}
+	cl, err := b.conn()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cl.do(ctx, "DELETE", "/images/"+ref+"?force=1", nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, w := wake("a wake without its image"); w.Pull == nil {
+		t.Error("the wake pulled and did not say so")
+	}
+}

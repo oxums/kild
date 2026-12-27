@@ -278,7 +278,7 @@ func (b *backend) ensureHelper(ctx context.Context, handle, startedAt string) (s
 	case !isStatus(err, http.StatusNotFound):
 		return "", err
 	}
-	if err := b.ensureImage(ctx, cl, c.PortForwardImage, "", handle); err != nil {
+	if err := b.ensureImage(ctx, cl, c.PortForwardImage, "", handle, true); err != nil {
 		return "", err
 	}
 	pids := int64(32)

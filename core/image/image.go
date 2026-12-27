@@ -63,6 +63,10 @@ type Options struct {
 	// ContentRoot is the directory whose free space is checked ("" = /var/lib/containerd).
 	ContentRoot      string
 	ProgressInterval time.Duration
+	// StallLimit ends a pull that fetches nothing for this long (0: never), so
+	// that nobody waits for a registry that no longer answers. Unpacking does
+	// not count: it says nothing of how far it is.
+	StallLimit time.Duration
 	// NoUnpack: only fetch the layers, for a backend that does not run on a
 	// snapshot of them (c/microvm makes a block image, D357).
 	NoUnpack bool
@@ -251,8 +255,8 @@ func matchesPlatform(ctx context.Context, img containerd.Image, plat ocispec.Pla
 }
 
 func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, auth *Auth, progress func(Progress)) (containerd.Image, error) {
-	if free, ok := freeBytes(s.o.ContentRoot); ok && s.o.MinFreeBytes > 0 && free < s.o.MinFreeBytes {
-		return nil, fmt.Errorf("not pulling %s: only %.1f GiB free on the disk holding %s, below the %.1f GiB floor (image.pull.min-free). "+
+	if free, low := s.low(); low {
+		return nil, fmt.Errorf("not pulling %s: only %.1f GiB free on the disk holding %s, below the %.1f GiB floor (image.pull.min_free_gib). "+
 			"Free space with `kild agent images prune`, or lower the floor", name, gb(free), s.o.ContentRoot, gb(s.o.MinFreeBytes))
 	}
 	progress(Progress{Status: "resolving"})
@@ -285,18 +289,25 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 		mu.Unlock()
 		return nil, nil
 	})
+	pctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	stop := make(chan struct{})
 	reported := make(chan struct{})
 	go func() { // poll the content store for bytes written, like `ctr pull`
 		defer close(reported)
 		t := time.NewTicker(s.o.ProgressInterval)
 		defer t.Stop()
+		w := stallWatch{limit: s.o.StallLimit, moved: time.Now()}
 		for {
 			select {
 			case <-stop:
 				return
 			case <-t.C:
-				progress(s.progress(ctx, &mu, handled, &order, &total))
+				p := s.progress(ctx, &mu, handled, &order, &total)
+				progress(p)
+				if w.stalled(p, time.Now()) {
+					cancel(&Stalled{For: s.o.StallLimit, Done: p.DoneBytes, Total: p.TotalBytes})
+				}
 			}
 		}
 	}()
@@ -309,10 +320,13 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 	if !s.o.NoUnpack {
 		opts = append(opts, containerd.WithPullUnpack, containerd.WithPullSnapshotter(s.o.Snapshotter))
 	}
-	img, err := s.o.Client.Pull(ctx, name, opts...)
+	img, err := s.o.Client.Pull(pctx, name, opts...)
 	close(stop)
 	<-reported
 	if err != nil {
+		if st := (*Stalled)(nil); errors.As(context.Cause(pctx), &st) {
+			return nil, fmt.Errorf("pull %s: %w", name, st)
+		}
 		return nil, Explain(err, name, plat)
 	}
 	last := s.progress(ctx, &mu, handled, &order, &total)
@@ -324,6 +338,36 @@ func (s *Service) pull(ctx context.Context, name string, plat ocispec.Platform, 
 	last.Status, last.DoneBytes = "done", last.TotalBytes
 	progress(last)
 	return img, nil
+}
+
+// Stalled is why a pull that made no progress was ended.
+type Stalled struct {
+	For         time.Duration
+	Done, Total uint64
+}
+
+func (s *Stalled) Error() string {
+	at := "before the registry said what is in the image"
+	if s.Total > 0 {
+		at = fmt.Sprintf("at %.1f of %.1f MB", float64(s.Done)/1e6, float64(s.Total)/1e6)
+	}
+	return fmt.Sprintf("the download stalled: nothing arrived for %s (%s). The registry or the network in between stopped answering; "+
+		"check this machine's connection to the registry and try again, or raise pullStallMs of the container component if the connection is that slow", s.For, at)
+}
+
+// stallWatch says when a pull has fetched nothing for limit.
+type stallWatch struct {
+	limit time.Duration
+	moved time.Time
+	done  uint64
+	total uint64
+}
+
+func (w *stallWatch) stalled(p Progress, now time.Time) bool {
+	if p.DoneBytes != w.done || p.TotalBytes != w.total || p.Status == "unpacking" {
+		w.done, w.total, w.moved = p.DoneBytes, p.TotalBytes, now
+	}
+	return w.limit > 0 && now.Sub(w.moved) >= w.limit
 }
 
 func (s *Service) progress(ctx context.Context, mu *sync.Mutex, handled map[string]blob, order *[]string, total *uint64) Progress {
@@ -496,13 +540,7 @@ func (s *Service) Prune(ctx context.Context, keep []string, minAge time.Duration
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	kept := map[string]bool{}
-	for _, k := range keep {
-		if n, err := Normalize(k); err == nil {
-			kept[n] = true
-		}
-		kept[k] = true // a pinned name@digest or an exact name
-	}
+	kept := Kept(keep)
 	var removed []string
 	var bytes uint64
 	var used []Info
@@ -511,7 +549,7 @@ func (s *Service) Prune(ctx context.Context, keep []string, minAge time.Duration
 			used = append(used, in)
 			continue
 		}
-		if kept[in.Ref] || kept[in.Digest] || time.Since(in.CreatedAt) < minAge {
+		if kept(in.Ref, in.Digest) || time.Since(in.CreatedAt) < minAge {
 			continue
 		}
 		if !dryRun {
@@ -523,6 +561,56 @@ func (s *Service) Prune(ctx context.Context, keep []string, minAge time.Duration
 		bytes += in.SizeBytes
 	}
 	return removed, bytes, used, nil
+}
+
+// Kept says whether an image is one of refs: references in any spelling, or digests.
+func Kept(refs []string) func(ref, digest string) bool {
+	kept := map[string]bool{}
+	for _, k := range refs {
+		if n, err := Normalize(k); err == nil {
+			kept[n] = true
+		}
+		kept[k] = true                            // a digest, or an exact name
+		if _, dg, ok := strings.Cut(k, "@"); ok { // each machine reaches Kild's registry under a name of its own
+			kept[dg] = true
+		}
+	}
+	return func(ref, digest string) bool { return kept[ref] || digest != "" && kept[digest] }
+}
+
+// low is the free space of the disk that holds the images, and whether it is
+// below the floor under which nothing is pulled.
+func (s *Service) low() (uint64, bool) {
+	free, ok := freeBytes(s.o.ContentRoot)
+	return free, ok && s.o.MinFreeBytes > 0 && free < s.o.MinFreeBytes
+}
+
+// PruneNeeded is the last choice of a full disk (D373): it removes images of
+// needed that no workload uses, oldest first, until the disk is above the floor
+// again. The services that need them pull them when they start.
+func (s *Service) PruneNeeded(ctx context.Context, needed []string, minAge time.Duration) (removed []string, bytes uint64, err error) {
+	if _, low := s.low(); !low || len(needed) == 0 {
+		return nil, 0, nil
+	}
+	list, err := s.List(ctx)
+	if err != nil {
+		return nil, 0, err
+	}
+	is := Kept(needed)
+	slices.SortFunc(list, func(a, b Info) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	for _, in := range list {
+		if in.InUse || !is(in.Ref, in.Digest) || time.Since(in.CreatedAt) < minAge {
+			continue
+		}
+		if err := s.o.Client.ImageService().Delete(ctx, in.Ref, images.SynchronousDelete()); err != nil && !errdefs.IsNotFound(err) {
+			return removed, bytes, fmt.Errorf("remove %s: %w", in.Ref, err)
+		}
+		removed, bytes = append(removed, in.Ref), bytes+in.SizeBytes
+		if _, low := s.low(); !low {
+			break
+		}
+	}
+	return removed, bytes, nil
 }
 
 // Explain turns common pull failures into what happened, why, and the fix.

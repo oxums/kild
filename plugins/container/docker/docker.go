@@ -90,6 +90,7 @@ type Config struct {
 	MinStatsMs            int            `json:"minStatsMs"`
 	PullPolicy            string         `json:"pullPolicy"`
 	PullProgressMs        int            `json:"pullProgressMs"`
+	PullStallMs           int            `json:"pullStallMs"` // 0: a config saved before it (its default)
 	RegistryAuth          string         `json:"registryAuth"`
 	EmulatedArchitectures []string       `json:"emulatedArchitectures"`
 	EventRetryMs          int            `json:"eventRetryMs"`
@@ -110,6 +111,7 @@ type HealthDefaults struct {
 	TimeoutMs     uint32 `json:"timeoutMs"`
 	Retries       uint32 `json:"retries"`
 	StartPeriodMs uint32 `json:"startPeriodMs"`
+	FirstMs       uint32 `json:"firstMs"` // the checks while a workload starts (healthFor); 0: a config saved before it
 }
 
 // defaultCaps and allowedCaps match c/container: Docker's default set without
@@ -172,7 +174,8 @@ var instanceSchema = func() []byte {
     "logFiles": {"type": "integer", "default": 5, "minimum": 1, "maximum": 100, "title": "Log files kept", "x-ui": {"group": "Logs", "order": 72}},
     "systemLogLines": {"type": "integer", "default": 200, "minimum": 0, "maximum": 10000, "title": "Backend messages kept per workload", "description": "Pulled, started, stopping…, kept in memory.", "x-ui": {"group": "Logs", "order": 73, "advanced": true}},
     "minStatsMs": {"type": "integer", "default": 500, "minimum": 100, "maximum": 60000, "title": "Fastest stats interval", "x-ui": {"group": "Logs", "order": 74, "unit": "ms", "advanced": true}},
-    "pullPolicy": {"type": "string", "default": "missing", "enum": ["missing", "always"], "title": "Pull images", "description": "missing: only when the daemon does not have the image. Images pinned by digest are never pulled twice.", "x-ui": {"group": "Images", "order": 80}},
+    "pullPolicy": {"type": "string", "default": "missing", "enum": ["missing", "always"], "title": "Pull images", "description": "missing: only when the daemon does not have the image. always: every start asks the registry, except when a sleeping service wakes. Images pinned by digest are never pulled twice.", "x-ui": {"group": "Images", "order": 80}},
+    "pullStallMs": {"type": "integer", "default": 120000, "minimum": 1000, "maximum": 3600000, "title": "Stalled pull limit", "description": "A pull that receives nothing for this long is ended and reported as stalled, instead of waiting for a registry that no longer answers.", "x-ui": {"group": "Images", "order": 82, "unit": "ms", "advanced": true}},
     "pullProgressMs": {"type": "integer", "default": 500, "minimum": 50, "maximum": 60000, "title": "Pull progress interval", "description": "How often a pull's per-layer progress is handed to Kild (the deployment's pull card).", "x-ui": {"group": "Images", "order": 81, "unit": "ms", "advanced": true}},
     "registryAuth": {"type": "string", "writeOnly": true, "x-secret": true, "title": "Registry logins",
       "description": "A Docker config.json: run docker login <host> and paste ~/.docker/config.json, or write {\"auths\":{\"ghcr.io\":{\"username\":\"me\",\"password\":\"<token>\"}}}. Encrypted at rest. Plain-HTTP registries must be listed in the daemon's own config (daemon.json insecure-registries, or Podman's registries.conf).",
@@ -195,7 +198,8 @@ var instanceSchema = func() []byte {
         "intervalMs": {"type": "integer", "default": 10000, "minimum": 100, "maximum": 3600000, "title": "Interval", "x-ui": {"unit": "ms"}},
         "timeoutMs": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 600000, "title": "Timeout", "x-ui": {"unit": "ms"}},
         "retries": {"type": "integer", "default": 3, "minimum": 1, "maximum": 100, "title": "Failures before unhealthy"},
-        "startPeriodMs": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3600000, "title": "Start period", "x-ui": {"unit": "ms"}}}}
+        "startPeriodMs": {"type": "integer", "default": 0, "minimum": 0, "maximum": 3600000, "title": "Start period", "x-ui": {"unit": "ms"}},
+        "firstMs": {"type": "integer", "default": 500, "minimum": 10, "maximum": 3600000, "title": "First checks", "description": "How often the daemon checks a service while it starts, so that a quick start is seen at once. Needs Docker 25 or newer; older daemons and Podman wait a whole interval.", "x-ui": {"unit": "ms"}}}}
   }
 }`)
 }()

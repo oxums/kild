@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -25,6 +26,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -257,4 +259,56 @@ func TestHostileCorpusLive(t *testing.T) {
 		t.Fatal("no corpus service ran")
 	}
 	t.Logf("%d corpus services ran unprivileged", ran)
+}
+
+// TestWakeLive is what a wake asks of containerd (D373): a service is seen
+// healthy soon after it is, its image outlives a prune while it sleeps, and
+// once the image is gone the wake pulls it and says so.
+func TestWakeLive(t *testing.T) {
+	needContainerd(t)
+	b := startBackend(t, t.TempDir())
+	ctx := context.Background()
+	const ref = "docker.io/library/alpine:3.20"
+	wake := func(what string) (time.Duration, *containerv1.Workload) {
+		t.Helper()
+		spec := &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-wake", Image: &containerv1.Image{Ref: ref},
+			Process: &containerv1.Process{Command: []string{"sh", "-c", "sleep 0.5; touch /tmp/ready; exec sleep 3600"}},
+			Health:  &containerv1.HealthCheck{Probe: &containerv1.HealthCheck_Exec{Exec: "test -f /tmp/ready"}, IntervalMs: 2000}}
+		began := time.Now()
+		res, err := b.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: true}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := res.Msg.Workload.Handle
+		defer func() { _, _ = b.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: h})) }() // asleep again
+		for {
+			w := waitRunning(t, b, h)
+			if w.Health == containerv1.Health_HEALTH_HEALTHY {
+				took := time.Since(began).Round(10 * time.Millisecond)
+				t.Logf("%s: healthy %s after the wake began, pull %v", what, took, w.Pull)
+				return took, w
+			}
+			if time.Since(began) > 90*time.Second {
+				t.Fatalf("%s: never healthy: %v", what, w)
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+	wake("the first start") // pulls, unless the script did
+	if took, _ := wake("a wake"); took > 5*time.Second {
+		t.Errorf("a wake took %s; before D373 it was 10 s and more", took)
+	}
+	has := func() bool {
+		list, err := b.images.List(ctx)
+		return err != nil || slices.ContainsFunc(list, func(in image.Info) bool { return in.Ref == ref })
+	}
+	if _, _, _, err := b.images.Prune(ctx, []string{ref}, 0, false); err != nil || !has() {
+		t.Fatalf("a prune took the image of a sleeping service (%v)", err)
+	}
+	if _, _, _, err := b.images.Prune(ctx, nil, 0, false); err != nil || has() {
+		t.Fatalf("the image is still there (%v)", err)
+	}
+	if _, w := wake("a wake without its image"); w.Pull == nil {
+		t.Error("the wake pulled and did not say so")
+	}
 }

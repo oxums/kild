@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -268,6 +269,8 @@ type op struct {
 	createdMs int64
 	cancel    context.CancelFunc
 	done      chan struct{}
+	// localImage: start the image that is here, also with pullPolicy "always"
+	localImage bool
 }
 
 func (o *op) workload() *containerv1.Workload {
@@ -302,7 +305,7 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 	}
 	ctxOp, cancel := context.WithCancel(b.ctx)
 	o := &op{handle: handle, spec: proto.Clone(spec).(*containerv1.WorkloadSpec), hash: hash, state: containerv1.WorkloadState_WORKLOAD_STATE_PENDING,
-		createdMs: time.Now().UnixMilli(), cancel: cancel, done: make(chan struct{})}
+		createdMs: time.Now().UnixMilli(), cancel: cancel, done: make(chan struct{}), localImage: req.Msg.PreferLocalImage}
 	b.mu.Lock()
 	b.ops[handle] = o
 	w := o.workload()
@@ -353,7 +356,7 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	}
 	arch := archName(o.spec.Architecture)
 	b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_CREATING, "pulling "+ref)
-	if err := b.ensureImage(ctx, cl, ref, arch, o.handle); err != nil {
+	if err := b.ensureImage(ctx, cl, ref, arch, o.handle, o.localImage); err != nil {
 		return err
 	}
 	p := plan{Instance: b.env.InstanceID, Handle: o.handle, Image: ref, Volumes: map[string]string{}, NoLimits: b.info().NoLimits}
@@ -396,7 +399,7 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	if arch != "" {
 		q.Set("platform", "linux/"+arch)
 	}
-	if err := cl.do(ctx, "POST", "/containers/create", q, body, nil); err != nil {
+	if err := cl.do(ctx, "POST", b.createPath(&body), q, body, nil); err != nil {
 		if isStatus(err, http.StatusConflict) {
 			return fmt.Errorf("a container named %s already exists and is not one of this Kild instance's workloads (%v). Rename or remove it (`docker rm %s` after checking it is unused), or change namePrefix", o.handle, err, o.handle)
 		}
@@ -427,6 +430,22 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	return nil
 }
 
+// startIntervalAPI is the first Engine API with a health check's StartInterval;
+// a daemon drops the field from older requests.
+const startIntervalAPI = 44
+
+// createPath asks for that version when the daemon has it and the container has
+// a health check: every other call stays on the configured one.
+func (b *backend) createPath(body *createBody) string {
+	if e := b.info(); body.Healthcheck != nil && e.Engine == "docker" && apiMinor(e.APIVersion) >= startIntervalAPI {
+		body.Healthcheck.Interval = body.Healthcheck.steady // StartInterval sees the start
+		if apiMinor(b.cfg.Get().APIVersion) < startIntervalAPI {
+			return fmt.Sprintf("!/v1.%d/containers/create", startIntervalAPI)
+		}
+	}
+	return "/containers/create"
+}
+
 func (b *backend) discard(handle string) {
 	if cl, err := b.conn(); err == nil {
 		_ = cl.do(context.WithoutCancel(b.ctx), "DELETE", "/containers/"+url.PathEscape(handle), url.Values{"force": {"1"}}, nil, nil)
@@ -455,12 +474,13 @@ func explainCreate(err error) error {
 }
 
 // ensureImage pulls ref into the daemon's image store unless it is already
-// there for arch (pullPolicy "missing"; digest-pinned refs never re-pull).
-func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle string) error {
+// there for arch (pullPolicy "missing"; digest-pinned refs never re-pull, nor
+// does a service that wakes: local).
+func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle string, local bool) error {
 	c := b.cfg.Get()
 	start := time.Now()
 	fold := newPullFold(ref, start)
-	if c.PullPolicy != "always" || strings.Contains(ref, "@sha256:") {
+	if local || c.PullPolicy != "always" || strings.Contains(ref, "@sha256:") {
 		var img struct {
 			Architecture string `json:"Architecture"`
 		}
@@ -505,9 +525,27 @@ func (b *backend) pullImage(ctx context.Context, cl *client, ref, arch, handle s
 	} else if auth != "" {
 		hdr.Set("X-Registry-Auth", auth)
 	}
+	stall := time.Duration(cmp.Or(c.PullStallMs, 120_000)) * time.Millisecond
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	stalled := time.AfterFunc(max(stall, 1), func() {
+		if stall > 0 {
+			cancel(&image.Stalled{For: stall})
+		}
+	})
+	defer stalled.Stop()
+	ended := func(err error) error {
+		if st := (*image.Stalled)(nil); errors.As(context.Cause(ctx), &st) {
+			for _, l := range fold.p.Layers {
+				st.Done, st.Total = st.Done+l.Current, st.Total+l.Total
+			}
+			return fmt.Errorf("pull %s: %w", ref, st)
+		}
+		return err
+	}
 	res, err := cl.send(ctx, cl.stream, "POST", "/images/create", q, nil, hdr)
 	if err != nil {
-		return explainPull(ref, err)
+		return ended(explainPull(ref, err))
 	}
 	defer func() { _ = res.Body.Close() }()
 	dec := json.NewDecoder(res.Body)
@@ -518,15 +556,22 @@ func (b *backend) pullImage(ctx context.Context, cl *client, ref, arch, handle s
 			break
 		}
 		if m.Error != "" {
-			return explainPull(ref, errors.New(m.Error))
+			return ended(explainPull(ref, errors.New(m.Error)))
 		}
 		fold.add(m)
+		if stall > 0 { // unpacking says little of how far it is, so only the timeout of the start ends that
+			if fold.p.Phase == "extracting" {
+				stalled.Stop()
+			} else {
+				stalled.Reset(stall)
+			}
+		}
 		if time.Since(last) >= every {
 			last = time.Now()
 			b.setPull(handle, fold.p)
 		}
 	}
-	return ctx.Err()
+	return ended(ctx.Err())
 }
 
 func explainPull(ref string, err error) error {
@@ -542,7 +587,7 @@ func explainPull(ref string, err error) error {
 	case strings.Contains(msg, "not found") || strings.Contains(msg, "manifest unknown"):
 		return fmt.Errorf("pull %s: %w. Check the image name and tag", ref, err)
 	case strings.Contains(msg, "no space left"):
-		return fmt.Errorf("pull %s: %w. The daemon's disk is full: `docker system df` shows what uses it and `docker image prune -a` removes images no container uses; then redeploy", ref, err)
+		return fmt.Errorf("pull %s: %w. The daemon's disk is full: `docker system df` shows what uses it and `docker image prune` removes the untagged ones (with -a also those of sleeping services, which then pull them again when they wake); then redeploy", ref, err)
 	case strings.Contains(msg, "toomanyrequests"):
 		return fmt.Errorf("pull %s: %w. The registry rate-limited pulls (Docker Hub limits anonymous pulls): add a Docker Hub login in Registry logins (registryAuth), or wait and redeploy", ref, err)
 	case strings.Contains(msg, "no such host") || strings.Contains(msg, "i/o timeout") || strings.Contains(msg, "connection refused") ||

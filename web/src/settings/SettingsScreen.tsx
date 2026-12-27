@@ -781,7 +781,8 @@ export function SettingsScreen({
                   <h2 className="text-[15px] font-medium">{m.title}</h2>
                 </header>
                 {m.blurb && !searching && <p className="mb-3 text-xs text-fg-subtle">{m.blurb}</p>}
-                <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+                {/* Only advanced settings, folded away: no card, instead of a card without a height. */}
+                <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)] [&:not(:has(>:not(:empty)))]:hidden">
                   {lead.map((r) => (
                     <div key={r.def.key} className="border-b border-line">
                       <Row def={r.def} hit={r.hit} scope={scope} />
@@ -993,10 +994,11 @@ const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: Searc
           <Marked text={def.key} at={hit.key} />
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
+      {/* The reset button is in the gap and the source as wide as it gets: a change never wraps the text anew, which would move a slider under the pointer. */}
+      <div className="relative flex shrink-0 items-center gap-2">
         <AnimatePresence initial={false}>
           {overridden && !locked && (
-            <motion.span initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>
+            <motion.span className="absolute right-full" initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring}>
               <Tip content="Reset to default">
                 <button
                   type="button"
@@ -1010,9 +1012,11 @@ const Row = memo(function Row({ def, hit, scope }: { def: SettingDef; hit: Searc
             </motion.span>
           )}
         </AnimatePresence>
-        <Tip content={locked ? `Locked: ${locked}` : at.scope === "user" ? sourceTip[source] : `${sourceTip[source]}. Changes here apply ${at.scope === "instance" ? "to everyone on this instance" : `to this ${at.scope}`}.`}>
-          <span className={cn("rounded-full px-1.5 text-[10px] leading-4 font-medium transition-colors duration-200", sourceStyle[source])}>{locked ? "locked" : source}</span>
-        </Tip>
+        <span className={cn("flex justify-end", at.scope === "environment" ? "min-w-19" : "min-w-16")}>
+          <Tip content={locked ? `Locked: ${locked}` : at.scope === "user" ? sourceTip[source] : `${sourceTip[source]}. Changes here apply ${at.scope === "instance" ? "to everyone on this instance" : `to this ${at.scope}`}.`}>
+            <span className={cn("rounded-full px-1.5 text-[10px] leading-4 font-medium transition-colors duration-200", sourceStyle[source])}>{locked ? "locked" : source}</span>
+          </Tip>
+        </span>
         <fieldset disabled={!!locked} className={cn("flex min-w-0 items-center", (def.kind === "int" || def.kind === "float" || def.kind === "duration") && def.min !== undefined && "w-72")}>
           <SettingControl id={id} def={def} value={value} scope={scope} onChange={(v, o) => void change(def, v, at, o?.debounce)} />
         </fieldset>

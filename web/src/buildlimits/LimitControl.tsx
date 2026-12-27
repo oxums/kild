@@ -37,7 +37,7 @@ export function LimitControl({ def, value, onChange, id, scope }: { def: Setting
     if (next !== value) onChange(next, { debounce: true });
   };
   return (
-    <div className="flex w-full flex-col gap-1">
+    <div className="relative w-full">
       <div className="flex items-center gap-3">
         <Slider
           aria-label={def.title}
@@ -77,7 +77,8 @@ export function LimitControl({ def, value, onChange, id, scope }: { def: Setting
           }}
         />
       </div>
-      <p id={`${id}-note`} aria-live="polite" className="relative h-4 overflow-hidden text-right text-2xs">
+      {/* Hangs below, so that the slider stays in line with where its value comes from. */}
+      <p id={`${id}-note`} aria-live="polite" className="absolute inset-x-0 top-full mt-1 h-4 overflow-hidden text-right text-2xs">
         <AnimatePresence initial={false} mode="popLayout">
           {note && (
             <motion.span

@@ -23,7 +23,7 @@ import (
 type Pages struct {
 	UpstreamError string `json:"upstreamError,omitempty" doc:"The app refused the connection, crashed or timed out (502/504), or answered 502 itself (browsers get this page instead, as Cloudflare does)."`
 	Deploying     string `json:"deploying,omitempty" doc:"No deployment is running yet (503)."`
-	Waking        string `json:"waking,omitempty" doc:"Waking from sleep took too long (503)."`
+	Waking        string `json:"waking,omitempty" doc:"The service slept and is starting again (503)."`
 	Maintenance   string `json:"maintenance,omitempty" doc:"Maintenance mode is on (503)."`
 	Building      string `json:"building,omitempty" doc:"Nothing serves yet and a deployment is on its way (503); {{state}} is Waiting, Building or Deploying."`
 	Failed        string `json:"failed,omitempty" doc:"Nothing serves, nothing is on its way and the newest deploy failed (503)."`
@@ -233,7 +233,7 @@ func BuiltinPages(retry bool) Pages {
 	return Pages{
 		UpstreamError: builtin("upstream-error", "{{status}}", "{{service}} could not answer: it refused the connection, timed out, or reported a bad gateway. Try again in a moment; if it keeps happening, its owner can check the service's logs in Kild.", "request {{request_id}}", retry),
 		Deploying:     builtin("starting", "Starting", "{{service}} has no running deployment yet. It answers here once its deployment is live.", foot, retry),
-		Waking:        builtin("waking", "Waking up", "{{service}} was asleep after a while without traffic and is starting again.", foot, retry),
+		Waking:        WakingPage("{{service}} was asleep after a while without traffic and is starting again.", retry),
 		Maintenance:   builtin("maintenance", "Under maintenance", "{{service}} is down for maintenance and will be back shortly.", foot, retry),
 		Building:      builtin("building", "{{state}}", "", "", true),
 		Failed:        builtin("failed", "Deploy failed", "The latest deploy of {{service}} failed, and no earlier deployment is running. Its owner can open the deploy's logs in Kild to see why, then deploy again.", foot, retry),
@@ -241,6 +241,42 @@ func BuiltinPages(retry bool) Pages {
 		Crashed:       builtin("crashed", "Crashed", "{{service}} stopped: its process exited and was not restarted, and no earlier deployment is running. Its owner can open its logs in Kild to see why, then deploy again.", foot, retry),
 		Paused:        builtin("paused", "Paused", "{{service}} is paused, so nothing answers here right now. It answers again once its owner resumes it in Kild.", foot, retry),
 	}
+}
+
+// The pages of a sleeping service (D373). While it wakes: the design and the
+// countdown of the building page, with what it waits for as the text. text is HTML.
+func WakingPage(text string, retry bool) string {
+	return builtin("waking", "Starting", text, foot, retry)
+}
+
+// WakeFailedPage says why a wake failed, and does not ask again by itself. text
+// is HTML; logs is where somebody with access reads more ("": a stranger).
+func WakeFailedPage(text, logs string) string {
+	link := ""
+	if logs != "" {
+		link = `<a class="k-b" href="` + html.EscapeString(logs) + `">Open the deploy logs</a>`
+	}
+	return builtin("waking-failed", "Still asleep", text+`</p><style>`+
+		`.k-a{display:flex;flex-wrap:wrap;gap:.7em;margin-top:clamp(18px,2.2vw,30px)}`+
+		`.k-b{display:inline-flex;align-items:center;min-height:44px;padding:.62em 1.05em;border-radius:.7em;font-weight:500;text-decoration:none;color:#f4f4f5;background:#27272a;transition:transform .16s cubic-bezier(.22,1,.36,1),background .16s}`+
+		`.k-1{color:#111112;background:#f4f4f5}.k-b:active{transform:scale(.97)}.k-b:focus-visible{outline:2px solid {{accent}};outline-offset:3px}`+
+		`@media (hover:hover){.k-b:hover{background:#3f3f46}.k-1:hover{background:#fff}}</style>`+
+		`<div class="k-a"><a class="k-b k-1" href="">Try again</a>`+link+`</div><p hidden>`, foot, false)
+}
+
+// NotSentPage answers a form that waited for a sleeping service in vain. It has
+// no countdown: loading it again would send the form again.
+func NotSentPage() string {
+	return builtin("waking-form", "Still starting", "{{service}} was asleep and needs longer to start, so what you sent was not delivered. Go back, wait a moment and send it again.", foot, false)
+}
+
+// Refreshing makes a waking page of the user's own load again by itself, as
+// Kild's does. One made from Kild's page, or with a refresh of its own, does already.
+func Refreshing(page string) string {
+	if strings.Contains(page, `name="kild-page"`) || strings.Contains(strings.ToLower(page), `http-equiv="refresh"`) {
+		return page
+	}
+	return page + `<meta http-equiv="refresh" content="{{retry_after}}">`
 }
 
 // DownAnswer is what programs get where a route's failed_html would go to a

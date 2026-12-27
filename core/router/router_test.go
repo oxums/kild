@@ -306,3 +306,21 @@ func TestCORSPreset(t *testing.T) {
 		t.Fatalf("get: %+v", get)
 	}
 }
+
+// A waking page of the user's own loads again by itself; one that does already is left alone.
+func TestRefreshing(t *testing.T) {
+	if got := Fill(Refreshing("<h1>One moment</h1>"), "web", 7, "", ""); got != `<h1>One moment</h1><meta http-equiv="refresh" content="7">` {
+		t.Error(got)
+	}
+	for _, own := range []string{BuiltinPages(true).Waking, `<META HTTP-EQUIV="refresh" content="3">hi`} {
+		if Refreshing(own) != own {
+			t.Errorf("a second refresh in %.60s", own)
+		}
+	}
+	if p := WakeFailedPage("No room.", ""); strings.Contains(p, "Open the deploy logs") || strings.Contains(p, `id="n"`) || strings.Contains(p, "<script>") {
+		t.Error("the failed page asks again by itself, or offers a stranger the logs")
+	}
+	if p := WakeFailedPage("No room.", `https://k/?a="b`); !strings.Contains(p, `href="https://k/?a=&#34;b"`) {
+		t.Error("the link to the logs")
+	}
+}

@@ -9,6 +9,7 @@ import (
 
 	_ "modernc.org/sqlite"
 
+	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -216,5 +217,41 @@ func TestDecorateBuildingPage(t *testing.T) {
 	}
 	if b := got["broken"].GetFailedHtml(); !strings.Contains(b, `data-retry="60"`) || !strings.Contains(b, `id="n"`) {
 		t.Error("router.pages.failed_retry: the deploy failed page counts down")
+	}
+}
+
+// D373: a sleeping service's visitor gets the service's or project's own Waking
+// page, made to load again by itself, and Kild's for the rest: with its text, its
+// building page's interval, and always when the wake failed.
+func TestWakePage(t *testing.T) {
+	ctx := context.Background()
+	cfg := config.NewResolver(config.NewMemStore(), nil)
+	st, err := sqlite.Open(ctx, sqlite.Options{Path: filepath.Join(t.TempDir(), "kild.db"), Config: cfg})
+	must(t, err)
+	t.Cleanup(func() { _ = st.Close() })
+	s := New(st, cfg, nil, slog.New(slog.DiscardHandler))
+	ws := &domain.Workspace{Name: "Team"}
+	must(t, st.CreateWorkspace(ctx, ws, ""))
+	p := &domain.Project{WorkspaceID: ws.ID, Name: "shop"}
+	must(t, st.CreateProject(ctx, p))
+	doc := domain.NewDocument()
+	doc.Resources["res_web"] = &domain.Resource{Kind: domain.KindService, Name: "web", Spec: []byte(`{}`)}
+	e := &domain.Environment{ProjectID: p.ID, Name: "production"}
+	must(t, st.CreateEnvironment(ctx, e, doc))
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, SetDeployingRetry.Key, 7, "test"))
+	waking := activator.Page{Text: "Pulling the image of web."}
+	if html, retry := s.WakePage(ctx, p.ID, e.ID, "res_web", "web", waking); retry != 7 || !strings.Contains(html, `data-retry="7"`) || !strings.Contains(html, ">Starting</h1>") || !strings.Contains(html, waking.Text) {
+		t.Errorf("Kild's page, %d s", retry)
+	}
+	must(t, s.SetProjectPages(ctx, st, p.ID, router.Pages{Waking: "<h1>{{service}} naps</h1>"}))
+	if html, _ := s.WakePage(ctx, p.ID, e.ID, "res_web", "web", waking); html != `<h1>web naps</h1><meta http-equiv="refresh" content="7">` {
+		t.Errorf("the project's own: %s", html)
+	}
+	if html, _ := s.WakePage(ctx, p.ID, e.ID, "res_web", "web", activator.Page{Kind: activator.PageFailed, Text: "No room."}); !strings.Contains(html, "Still asleep") || !strings.Contains(html, "No room.") {
+		t.Error("why it failed is not on Kild's page")
+	}
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, SetAutoRetry.Key, false, "test"))
+	if html, _ := s.WakePage(ctx, p.ID, e.ID, "res_web", "web", waking); html != "<h1>web naps</h1>" {
+		t.Errorf("auto_retry off: %s", html)
 	}
 }

@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -233,6 +234,33 @@ func (s *Service) OfflinePages(ctx context.Context, projectID, envID, name strin
 	retry := max(1, SetDeployingRetry.Get(s.cfg, c))
 	return &ingressv1.RoutePages{DeployingHtml: router.Fill(p.Offline, name, retry, "offline", SetPagesAccent.Get(s.cfg, c)),
 		RetryAfterSeconds: uint32(retry), AllClients: !SetBrowsersOnly.Get(s.cfg, c)}
+}
+
+// WakePage is the page the core itself gives a sleeping service's visitor
+// (deploy.WakePage, D373), and the seconds until it loads again. While it wakes:
+// the service's Waking page, else the project's, else Kild's with p.Text. Why a
+// wake failed is always on Kild's page: theirs cannot say it.
+func (s *Service) WakePage(ctx context.Context, projectID, envID, resID, name string, p activator.Page) (string, int) {
+	c := s.Chain(ctx, projectID, envID)
+	retry := max(1, SetDeployingRetry.Get(s.cfg, c))
+	page := activator.KildPage(p, SetAutoRetry.Get(s.cfg, c))
+	if p.Kind == activator.PageWaking {
+		var own router.Pages
+		if rev, err := s.st.GetRevision(ctx, envID, 0); err == nil {
+			own = ConfigOf(rev.Document.Resources[resID]).Pages
+		}
+		project, err := s.ProjectPages(ctx, s.st, projectID)
+		if err != nil {
+			s.log.Warn("router: read project pages for a waking service", "project", projectID, "err", err)
+		}
+		if w := own.Merge(project).Waking; strings.TrimSpace(w) != "" {
+			page = w
+			if SetAutoRetry.Get(s.cfg, c) {
+				page = router.Refreshing(page)
+			}
+		}
+	}
+	return router.Fill(page, name, retry, "starting", SetPagesAccent.Get(s.cfg, c)), retry
 }
 
 // SetProjectPages validates and saves a project's default pages.

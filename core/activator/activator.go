@@ -16,10 +16,13 @@
 //     request is proxied to it unchanged (WebSocket upgrades included).
 //     A wake that takes longer than the max wait answers 503 with
 //     Retry-After and the reason.
+//   - HTTP, a browser loading a page (D373): held for some seconds only, then
+//     it gets a page that says what the wake waits for and loads again by
+//     itself until the service answers (page.go).
 //   - TCP: the connection is accepted and held the same way, then spliced.
 //
-// After the wake the router gets the real endpoints on its next route sync
-// and the listener is closed gracefully (held requests finish).
+// The router gets the real endpoints right after the wake; the listener stays
+// until it has them and is then closed gracefully (held requests finish).
 package activator
 
 import (
@@ -63,6 +66,15 @@ type Options struct {
 	// Traffic, when set, is called for every request or connection a
 	// listener takes (the engine counts it as activity).
 	Traffic func(Key)
+	// Status is what the wake of a target does now. nil: the page shows no steps.
+	Status func(Key) Status
+	// Page is the page for a browser and the seconds until it loads again. nil or
+	// "": everybody gets the plain answer.
+	Page func(Key, Page) (html string, retry int)
+	// PageAfter is how long after the start of a wake a page load gets its page.
+	PageAfter func(Key) time.Duration
+	// Link is where the person who sent r reads why a wake failed; "" for strangers.
+	Link func(r *http.Request, k Key) string
 	// ServerTiming says whether a woken target's answer carries Server-Timing
 	// kild-wake (D168, net.server_timing); nil: it does.
 	ServerTiming func(Key) bool
@@ -214,22 +226,50 @@ func (a *Activator) await(ctx context.Context, l *listener) (string, time.Durati
 
 func (a *Activator) serveHTTP(l *listener, w http.ResponseWriter, r *http.Request) {
 	name := a.o.Label(l.key)
+	load := a.o.Page != nil && pageLoad(r)
 	if !a.hold(l) {
+		if load && a.page(l, w, r, PageWaking, nil) { // it need not be held to wait
+			return
+		}
 		unavailable(w, fmt.Sprintf("%s is waking up and already holds %d requests (deploy.sleep.max_held). Retry in a few seconds.", name, a.maxHeld()), 2)
 		return
 	}
 	defer l.held.Add(-1)
-	addr, took, err := a.await(r.Context(), l)
+	var addr string
+	var took time.Duration
+	var err error
+	if load {
+		var waits bool
+		if addr, took, waits, err = a.awaitPage(r.Context(), l); waits {
+			if a.page(l, w, r, PageWaking, nil) {
+				return
+			}
+			addr, took, err = a.await(r.Context(), l)
+		}
+	} else {
+		addr, took, err = a.await(r.Context(), l)
+	}
 	if err != nil {
 		if r.Context().Err() != nil {
 			return // the client gave up
 		}
 		a.o.Log.Warn("wake failed", "target", l.key.String(), "err", err)
+		if load && a.page(l, w, r, PageFailed, err) || formPost(r) && a.page(l, w, r, PageNotSent, err) {
+			return
+		}
+		if f := (*Failure)(nil); errors.As(err, &f) { // whoever asks may be a stranger
+			msg := name + " was asleep and could not be started. " + f.Visitor
+			if f.Reason != "schedule" {
+				msg += " Its owner can open its deploy logs in Kild to see why."
+			}
+			unavailable(w, msg, max(5, int((f.Again+time.Second-1)/time.Second)))
+			return
+		}
 		unavailable(w, fmt.Sprintf("%s was asleep and did not wake in time: %v. Open its deploy logs in Kild to see why; "+
 			"raise deploy.sleep.wake_timeout if it needs longer to start, or turn off Sleep when idle in Settings → Resources.", name, err), 5)
 		return
 	}
-	w.Header().Set("X-Kild-Wake", took.Round(time.Millisecond).String())
+	w.Header().Set(HeaderWake, took.Round(time.Millisecond).String())
 	if a.o.ServerTiming == nil || a.o.ServerTiming(l.key) { // before the target's own headers, which the proxy adds after it
 		w.Header().Add(router.ServerTimingHeader, router.ServerTiming("kild-wake", took))
 	}
@@ -241,6 +281,9 @@ func (a *Activator) serveHTTP(l *listener, w http.ResponseWriter, r *http.Reques
 			pr.SetXForwarded()
 		},
 		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+			if load && a.page(l, w, r, PageWaking, nil) {
+				return
+			}
 			unavailable(w, fmt.Sprintf("%s woke up but did not answer (%v). It may still be starting; retry, or check its logs.", name, err), 2)
 		},
 	}
@@ -249,6 +292,7 @@ func (a *Activator) serveHTTP(l *listener, w http.ResponseWriter, r *http.Reques
 
 func unavailable(w http.ResponseWriter, msg string, retry int) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Retry-After", strconv.Itoa(retry))
 	w.WriteHeader(http.StatusServiceUnavailable)
 	_, _ = io.WriteString(w, "Kild: "+msg+"\n")

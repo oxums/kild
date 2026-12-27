@@ -32,6 +32,7 @@ const (
 	container    = "app"
 	names        = "internal" // the headless Service, so that <service>.internal is a name
 	pullSecret   = "kild-registry"
+	loginSuffix  = "-login" // of a workload's own pull secret
 	policyName   = "kild"
 	annHash      = "kild.dev/spec-hash"
 	annSecret    = "kild.dev/secret"
@@ -319,6 +320,7 @@ type plan struct {
 	claims                         map[string]string // volume id → claim
 	labels                         map[string]string
 	hash                           string
+	login                          bool // the image has a login of its own (its Secret: secret + loginSuffix)
 }
 
 func quantity(n int64) resource.Quantity { return *resource.NewQuantity(n, resource.BinarySI) }
@@ -350,8 +352,11 @@ func build(s *containerv1.WorkloadSpec, p plan, c Config) *batchv1.Job {
 	if s.Labels["kild.task"] != "" { // a cron run or a migration: to do half of it twice is for its owner to decide
 		moved = batchv1.PodFailurePolicyActionFailJob
 	}
+	if p.login { // the core's login for this image; it wins over the settings'
+		pod.ImagePullSecrets = []corev1.LocalObjectReference{{Name: p.secret + loginSuffix}}
+	}
 	if c.RegistryAuth != "" {
-		pod.ImagePullSecrets = []corev1.LocalObjectReference{{Name: pullSecret}}
+		pod.ImagePullSecrets = append(pod.ImagePullSecrets, corev1.LocalObjectReference{Name: pullSecret})
 	}
 	if len(p.archs) > 0 {
 		pod.Affinity = &corev1.Affinity{NodeAffinity: &corev1.NodeAffinity{RequiredDuringSchedulingIgnoredDuringExecution: &corev1.NodeSelector{NodeSelectorTerms: []corev1.NodeSelectorTerm{{

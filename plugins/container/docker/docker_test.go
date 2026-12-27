@@ -182,7 +182,7 @@ func TestFilesTar(t *testing.T) {
 }
 
 func TestRegistryAuth(t *testing.T) {
-	a, err := registryAuth(`{"auths":{"ghcr.io":{"username":"me","password":"tok"}}}`, "ghcr.io")
+	a, err := registryAuth(`{"auths":{"ghcr.io":{"username":"me","password":"tok"}}}`, "ghcr.io", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,8 +190,21 @@ func TestRegistryAuth(t *testing.T) {
 	if !strings.Contains(string(dec), `"password":"tok"`) || !strings.Contains(string(dec), `"serveraddress":"ghcr.io"`) {
 		t.Errorf("auth %s", dec)
 	}
-	if a, _ := registryAuth(`{"auths":{"ghcr.io":{"username":"me","password":"tok"}}}`, "docker.io"); a != "" {
+	if a, _ := registryAuth(`{"auths":{"ghcr.io":{"username":"me","password":"tok"}}}`, "docker.io", nil); a != "" {
 		t.Errorf("auth for another host: %s", a)
+	}
+	// The login Kild sends comes first, and only to its own host.
+	old, login := `{"auths":{"ghcr.io":{"username":"me","password":"tok"}}}`, &containerv1.ImageAuth{Server: "ghcr.io", Username: "new", Password: "fresh"}
+	a, _ = registryAuth(old, "ghcr.io", login)
+	if dec, _ := base64.URLEncoding.DecodeString(a); !strings.Contains(string(dec), `"password":"fresh"`) {
+		t.Errorf("the setting won over the login: %s", dec)
+	}
+	if a, _ := registryAuth("", "ghcr.io.example.com", login); a != "" {
+		t.Errorf("a look-alike host got the login: %s", a)
+	}
+	a, _ = registryAuth("", "docker.io", &containerv1.ImageAuth{Server: "index.docker.io", Username: "u", Password: "p"})
+	if a == "" {
+		t.Error("docker.io did not get the login of index.docker.io")
 	}
 }
 

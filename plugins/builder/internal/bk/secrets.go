@@ -92,11 +92,27 @@ func awsProfile() string {
 	return "default"
 }
 
-// cacheSecrets prepares the build's cache refs: refs whose secrets can be
-// delivered keep them off the command line, the others are dropped. env is
+// cacheSecrets prepares the build's registry logins and its cache refs: refs
+// whose secrets can be delivered keep them off the command line, the others are dropped. env is
 // added to buildctl's environment; release must run after the build.
-func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptors, dir string, warn func(string)) (out *buildcachev1.CacheDescriptors, env []string, release func(), err error) {
+func cacheSecrets(ctx context.Context, t Tools, s Solve, warn func(string)) (out *buildcachev1.CacheDescriptors, env []string, release func(), err error) {
+	cd, dir := s.Cache, s.Dir
 	release = func() {}
+	auths := map[string]any{}
+	for _, l := range s.Logins {
+		auths[l.GetServer()] = dockerAuth(l.GetUsername(), l.GetPassword())
+	}
+	pushHost, _, _, _ := SplitRef(s.ImageRef)
+	login := func() error {
+		if len(auths) == 0 || t.Isolated && !t.CacheKeys {
+			return nil
+		}
+		dc, err := writeDockerConfig(filepath.Join(dir, "docker"), auths, pushHost)
+		if err == nil {
+			env = append(env, "DOCKER_CONFIG="+dc)
+		}
+		return err
+	}
 	untrusted := t.Isolated && !t.CacheKeys
 	if untrusted { // whoever takes over that BuildKit can ask buildctl for every login it finds
 		dc, err := writeNoLogins(filepath.Join(dir, "docker"))
@@ -106,10 +122,10 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 		env = append(env, "DOCKER_CONFIG="+dc, "DOCKER_AUTH_CONFIG=")
 	}
 	if cd == nil || cd.Disabled {
-		return cd, env, release, nil
+		err := login()
+		return cd, env, release, err
 	}
 	out = &buildcachev1.CacheDescriptors{MountNamespace: cd.MountNamespace}
-	auths := map[string]string{}
 	var s3Key map[string]string
 	keep := func(r *buildcachev1.CacheRef) bool {
 		sec := r.GetSecretAttrs()
@@ -127,7 +143,10 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 				warn(fmt.Sprintf("skipping a registry cache: it has a login but no usable ref (%q)", r.Attrs["ref"]))
 				return false
 			}
-			auths[host] = base64.StdEncoding.EncodeToString([]byte(sec["username"] + ":" + sec["password"]))
+			auths[host] = dockerAuth(sec["username"], sec["password"])
+			if host == pushHost {
+				pushHost = "" // a cache is written with its login: it may push
+			}
 			return true
 		case "s3":
 			switch {
@@ -159,12 +178,8 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 			out.Exports = append(out.Exports, r)
 		}
 	}
-	if len(auths) > 0 {
-		dc, err := writeDockerConfig(filepath.Join(dir, "docker"), auths)
-		if err != nil {
-			return nil, nil, release, err
-		}
-		env = append(env, "DOCKER_CONFIG="+dc)
+	if err := login(); err != nil {
+		return nil, nil, release, err
 	}
 	if s3Key != nil && !t.Isolated {
 		if os.Getenv("AWS_ACCESS_KEY_ID") != "" {
@@ -190,9 +205,20 @@ func writeNoLogins(dir string) (string, error) {
 	return dir, nil
 }
 
+// dockerAuth is a login as a docker config has it; without a user name the
+// password is an identity token.
+func dockerAuth(user, password string) map[string]any {
+	if user == "" {
+		return map[string]any{"identitytoken": password}
+	}
+	return map[string]any{"auth": base64.StdEncoding.EncodeToString([]byte(user + ":" + password))}
+}
+
 // writeDockerConfig writes a docker config dir holding the user's own config
-// ($DOCKER_CONFIG or ~/.docker, so pushes keep their logins) plus the cache logins.
-func writeDockerConfig(dir string, auths map[string]string) (string, error) {
+// ($DOCKER_CONFIG or ~/.docker, so pushes keep their logins) plus auths. For
+// push, where the image goes, the user's own login stays: one for base images
+// may be allowed to read only.
+func writeDockerConfig(dir string, auths map[string]any, push string) (string, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return "", fmt.Errorf("create %s: %w", dir, diskHint(err))
 	}
@@ -211,7 +237,14 @@ func writeDockerConfig(dir string, auths map[string]string) (string, error) {
 	}
 	helpers, _ := cfg["credHelpers"].(map[string]any)
 	for host, a := range auths {
-		as[host] = map[string]any{"auth": a}
+		push := host == push
+		if host == "docker.io" {
+			host = "https://index.docker.io/v1/" // the only name Docker's own config knows it by
+		}
+		if push && (as[host] != nil || helpers[host] != nil) {
+			continue
+		}
+		as[host] = a
 		delete(helpers, host) // a helper would win over the login
 	}
 	cfg["auths"] = as

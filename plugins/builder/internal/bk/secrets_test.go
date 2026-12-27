@@ -2,6 +2,7 @@ package bk
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 )
 
 func TestCacheSecretsStayOffArgv(t *testing.T) {
@@ -25,7 +27,7 @@ func TestCacheSecretsStayOffArgv(t *testing.T) {
 	cd := &buildcachev1.CacheDescriptors{Imports: []*buildcachev1.CacheRef{reg, s3, gha}, Exports: []*buildcachev1.CacheRef{s3}}
 
 	// A daemon Kild didn't start: the s3 ref is skipped, never rendered with its keys.
-	out, env, done, err := cacheSecrets(context.Background(), Tools{Addr: "tcp://x"}, cd, dir, warn)
+	out, env, done, err := cacheSecrets(context.Background(), Tools{Addr: "tcp://x"}, Solve{Cache: cd, Dir: dir}, warn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +57,7 @@ func TestCacheSecretsStayOffArgv(t *testing.T) {
 	// Kild's daemon: the keys go to the 0600 credentials file for the build, and away after it.
 	warns = nil
 	tools := Tools{AWSCreds: creds, AWSProfile: "default"}
-	out, _, done, err = cacheSecrets(context.Background(), tools, cd, dir, warn)
+	out, _, done, err = cacheSecrets(context.Background(), tools, Solve{Cache: cd, Dir: dir}, warn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,13 +76,13 @@ func TestCacheSecretsStayOffArgv(t *testing.T) {
 	other := &buildcachev1.CacheRef{Type: "s3", SecretAttrs: map[string]string{"access_key_id": "AK2", "secret_access_key": "SK2"}}
 	got := make(chan func(), 1)
 	go func() {
-		_, _, d, err := cacheSecrets(context.Background(), tools, &buildcachev1.CacheDescriptors{Exports: []*buildcachev1.CacheRef{other}}, dir, func(string) {})
+		_, _, d, err := cacheSecrets(context.Background(), tools, Solve{Cache: &buildcachev1.CacheDescriptors{Exports: []*buildcachev1.CacheRef{other}}, Dir: dir}, func(string) {})
 		if err != nil {
 			t.Error(err)
 		}
 		got <- d
 	}()
-	_, _, same, err := cacheSecrets(context.Background(), tools, cd, dir, warn)
+	_, _, same, err := cacheSecrets(context.Background(), tools, Solve{Cache: cd, Dir: dir}, warn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,7 +104,7 @@ func TestCacheSecretsStayOffArgv(t *testing.T) {
 
 	// A line break would inject a section into the file.
 	bad := &buildcachev1.CacheRef{Type: "s3", SecretAttrs: map[string]string{"access_key_id": "A\n[x]", "secret_access_key": "S"}}
-	if _, _, _, err := cacheSecrets(context.Background(), tools, &buildcachev1.CacheDescriptors{Exports: []*buildcachev1.CacheRef{bad}}, dir, warn); err == nil {
+	if _, _, _, err := cacheSecrets(context.Background(), tools, Solve{Cache: &buildcachev1.CacheDescriptors{Exports: []*buildcachev1.CacheRef{bad}}, Dir: dir}, warn); err == nil {
 		t.Fatal("line break accepted")
 	}
 }
@@ -143,7 +145,7 @@ func TestCacheSecretsIsolated(t *testing.T) {
 		for _, cd := range []*buildcachev1.CacheDescriptors{nil, {Disabled: true}, {Imports: []*buildcachev1.CacheRef{plain, reg, s3}, Exports: []*buildcachev1.CacheRef{s3}}} {
 			var warns []string
 			dir := t.TempDir()
-			out, env, done, err := cacheSecrets(t.Context(), Tools{Addr: "unix:///x", Isolated: true, CacheKeys: keys}, cd, dir, func(m string) { warns = append(warns, m) })
+			out, env, done, err := cacheSecrets(t.Context(), Tools{Addr: "unix:///x", Isolated: true, CacheKeys: keys}, Solve{Cache: cd, Dir: dir}, func(m string) { warns = append(warns, m) })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -162,5 +164,54 @@ func TestCacheSecretsIsolated(t *testing.T) {
 				t.Errorf("env %q", env)
 			}
 		}
+	}
+}
+
+// Logins for base images go into the build's docker config beside the user's
+// own; the registry the image is pushed to keeps the login that may push.
+func TestRegistryLoginsOfABuild(t *testing.T) {
+	user := t.TempDir()
+	if err := os.WriteFile(filepath.Join(user, "config.json"), []byte(`{"auths":{"push.example":{"auth":"bWU6cHVzaA=="},"other.example":{"auth":"bWU6cHc="}},"credHelpers":{"ghcr.io":"desktop"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DOCKER_CONFIG", user)
+	logins := []*builderv1.RegistryLogin{{Server: "ghcr.io", Username: "octocat", Password: "gh"}, {Server: "docker.io", Username: "me", Password: "hub"},
+		{Server: "push.example", Username: "me", Password: "read-only"}, {Server: "acr.example", Password: "identity"}}
+	dir := t.TempDir()
+	_, env, done, err := cacheSecrets(t.Context(), Tools{Addr: "unix:///x"}, Solve{ImageRef: "push.example/a/b:1", Logins: logins, Dir: dir}, func(m string) { t.Error(m) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	if len(env) != 1 || env[0] != "DOCKER_CONFIG="+filepath.Join(dir, "docker") {
+		t.Errorf("env %q", env)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "docker", "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Auths       map[string]struct{ Auth, IdentityToken string }
+		CredHelpers map[string]string
+	}
+	if err := json.Unmarshal(b, &c); err != nil {
+		t.Fatal(err)
+	}
+	for host, want := range map[string]string{"ghcr.io": "octocat:gh", "https://index.docker.io/v1/": "me:hub", "push.example": "me:push", "other.example": "me:pw"} {
+		if got, _ := base64.StdEncoding.DecodeString(c.Auths[host].Auth); string(got) != want {
+			t.Errorf("%s: %q, want %q", host, got, want)
+		}
+	}
+	if c.Auths["acr.example"].IdentityToken != "identity" || c.CredHelpers["ghcr.io"] != "" {
+		t.Errorf("%s", b)
+	}
+
+	// A fork's build has none, whatever it was sent.
+	dir = t.TempDir()
+	if _, _, _, err := cacheSecrets(t.Context(), Tools{Addr: "unix:///x", Isolated: true}, Solve{Logins: logins, Dir: dir}, func(string) {}); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, "docker", "config.json")); strings.Contains(string(b), "ghcr.io") || strings.Contains(string(b), "identity") {
+		t.Errorf("a fork's build got %s", b)
 	}
 }

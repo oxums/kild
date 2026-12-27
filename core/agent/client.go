@@ -90,6 +90,15 @@ func (c *Client) TestComponent(ctx context.Context, name string, cfg []byte) (*c
 	return res.Msg.Result, nil
 }
 
+// RegistryAuth is the Docker config JSON in an instance's registryAuth setting, "" when there is none.
+func (c *Client) RegistryAuth(ctx context.Context, name string) (string, error) {
+	res, err := c.Agent.GetRegistryAuth(ctx, connect.NewRequest(&agentv1.GetRegistryAuthRequest{Name: name}))
+	if err != nil {
+		return "", err
+	}
+	return res.Msg.DockerConfig, nil
+}
+
 // DeleteComponent stops and deletes the agent's instance called name (not a default one).
 func (c *Client) DeleteComponent(ctx context.Context, name string) error {
 	_, err := c.Agent.DeleteComponent(ctx, connect.NewRequest(&agentv1.DeleteComponentRequest{Name: name}))

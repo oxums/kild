@@ -13,6 +13,8 @@ package image
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -35,10 +37,20 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
-// Auth is a registry login.
+// Auth is a registry login for one pull.
 type Auth struct {
+	Host     string // the only host it goes to; "": the image's own
 	Username string
 	Password string // or a token
+}
+
+// id tells logins apart without showing them.
+func (a *Auth) id() string {
+	if a == nil {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(a.Host + "\x00" + a.Username + "\x00" + a.Password))
+	return hex.EncodeToString(sum[:8])
 }
 
 // Registry is a configured registry.
@@ -170,7 +182,10 @@ func WithDigest(ref, digest string) (string, error) {
 }
 
 // Ensure returns the image for ref and arch, pulling and unpacking it if it
-// is not complete locally. Concurrent calls for the same image share one pull.
+// is not complete locally. Concurrent calls for the same image with the same
+// login share one pull; another login makes its own, so nobody gets an image
+// through somebody else's. An image that is here already is not asked about
+// again (no backend does: whoever names it can start it on this machine).
 // auth, when set, overrides the configured credentials for this pull.
 func (s *Service) Ensure(ctx context.Context, ref, arch string, auth *Auth, progress func(Progress)) (containerd.Image, error) {
 	name, err := Normalize(ref)
@@ -193,7 +208,11 @@ func (s *Service) Ensure(ctx context.Context, ref, arch string, auth *Auth, prog
 			return s.withPlatform(img, plat), nil
 		}
 	}
-	key := name + "|" + platforms.Format(plat)
+	if auth != nil && auth.Host == "" {
+		host, _, _ := strings.Cut(name, "/")
+		auth = &Auth{Host: host, Username: auth.Username, Password: auth.Password}
+	}
+	key := name + "|" + platforms.Format(plat) + "|" + auth.id()
 	s.mu.Lock()
 	p, running := s.pulling[key]
 	if !running {
@@ -409,11 +428,11 @@ func (s *Service) progress(ctx context.Context, mu *sync.Mutex, handled map[stri
 	return Progress{Status: status, DoneBytes: min(done, *total), TotalBytes: *total, Layers: layers}
 }
 
-// resolver authenticates with auth, else the configured registry logins,
+// resolver authenticates with auth at its own host, else with the configured registry logins,
 // honouring containerd's certs.d (mirrors, private CAs) and insecure hosts.
 func (s *Service) resolver(ctx context.Context, auth *Auth) remotes.Resolver {
 	creds := func(host string) (string, string, error) {
-		if auth != nil && (auth.Username != "" || auth.Password != "") {
+		if auth != nil && auth.Password != "" && LoginHost(auth.Host) == LoginHost(host) { // never a mirror's, nor another host an index names
 			return auth.Username, auth.Password, nil
 		}
 		if r := s.registry(host); r != nil {
@@ -624,9 +643,9 @@ func Explain(err error, name string, plat ocispec.Platform) error {
 	case errdefs.IsNotFound(err):
 		return fmt.Errorf("%s was not found in its registry. Check the name and tag (it was normalised to %s), and that the image is public or a login is configured: %w", name, name, err)
 	case strings.Contains(msg, "401") || strings.Contains(msg, "403") || strings.Contains(msg, "unauthorized") || strings.Contains(msg, "denied"):
-		return fmt.Errorf("the registry refused access to %s. Add a login for its host in the c/container instance's registries (or pass one with the pull), and check that it can read this repository: %w", name, err)
+		return fmt.Errorf("the registry refused access to %s. Add a login for %s in Settings → Registries, and check that it can read this repository: %w", name, hostOf(name), err)
 	case strings.Contains(msg, "toomanyrequests"):
-		return fmt.Errorf("the registry rate-limited pulls of %s (Docker Hub limits anonymous pulls). Add a Docker Hub login to the c/container instance's registries, or wait and retry: %w", name, err)
+		return fmt.Errorf("the registry rate-limited pulls of %s (Docker Hub limits anonymous pulls). Add a login for %s in Settings → Registries, or wait and retry: %w", name, hostOf(name), err)
 	case errors.As(err, &dnsErr) || strings.Contains(msg, "no such host"):
 		return fmt.Errorf("cannot resolve the registry host for %s: this node has no DNS or no internet. Check `resolvectl status` and the network, or use a registry this node can reach: %w", name, err)
 	case strings.Contains(msg, "connection refused") || strings.Contains(msg, "i/o timeout") || strings.Contains(msg, "network is unreachable"):
@@ -637,6 +656,12 @@ func Explain(err error, name string, plat ocispec.Platform) error {
 		return fmt.Errorf("the disk filled up while pulling %s. Free space with `kild agent images prune` and retry: %w", name, err)
 	}
 	return fmt.Errorf("pull %s: %w", name, err)
+}
+
+// hostOf is the registry of a normalised reference.
+func hostOf(name string) string {
+	host, _, _ := strings.Cut(name, "/")
+	return host
 }
 
 func gb(b uint64) float64 { return float64(b) / (1 << 30) }

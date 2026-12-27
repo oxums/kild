@@ -278,13 +278,13 @@ func pullFix(text string) string {
 	l := strings.ToLower(text)
 	switch {
 	case strings.Contains(l, "unauthorized"), strings.Contains(l, "denied"), strings.Contains(l, "authentication"), strings.Contains(l, "403"), strings.Contains(l, "401"):
-		return "If the image is private, add its login to Registry logins of the Kubernetes component; else check its name"
+		return "If the image is private, add a login for its registry in Settings → Registries; else check its name"
 	case strings.Contains(l, "not found"), strings.Contains(l, "manifest unknown"):
 		return "Check the image's name and tag"
 	case strings.Contains(l, "no match for platform"):
 		return "The image is not built for the node's architecture"
 	case strings.Contains(l, "toomanyrequests"), strings.Contains(l, "rate limit"):
-		return "The registry limits how often it is asked: add a login to Registry logins of the Kubernetes component"
+		return "The registry limits how often it is asked: add a login for it in Settings → Registries"
 	case strings.Contains(l, "server gave http response"), strings.Contains(l, "x509"), strings.Contains(l, "certificate"):
 		return "The nodes want a registry with a valid certificate: put a domain with HTTPS in front of it"
 	}

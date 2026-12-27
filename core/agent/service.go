@@ -339,6 +339,22 @@ func (s *service) TestComponent(ctx context.Context, req *connect.Request[agentv
 	return connect.NewResponse(&agentv1.TestComponentResponse{Result: res}), nil
 }
 
+func (s *service) GetRegistryAuth(_ context.Context, req *connect.Request[agentv1.GetRegistryAuthRequest]) (*connect.Response[agentv1.GetRegistryAuthResponse], error) {
+	snap, ok := s.a.instanceByName(req.Msg.Name)
+	if !ok {
+		return nil, connect.NewError(connect.CodeNotFound, fmt.Errorf("the agent runs no component called %q", req.Msg.Name))
+	}
+	_, raw, err := s.a.host.SecretConfig(snap.ID)
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	var c struct {
+		RegistryAuth string `json:"registryAuth"`
+	}
+	_ = json.Unmarshal(raw, &c) // another component's settings: it has none
+	return connect.NewResponse(&agentv1.GetRegistryAuthResponse{DockerConfig: c.RegistryAuth}), nil
+}
+
 func (s *service) DeleteComponent(ctx context.Context, req *connect.Request[agentv1.DeleteComponentRequest]) (*connect.Response[agentv1.DeleteComponentResponse], error) {
 	if err := s.a.del(ctx, req.Msg.Name); err != nil {
 		code := connect.CodeInternal

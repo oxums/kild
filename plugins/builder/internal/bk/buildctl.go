@@ -32,7 +32,8 @@ type Solve struct {
 	BuildArgs map[string]string
 	Secrets   []*builderv1.SecretMount
 	Cache     *buildcachev1.CacheDescriptors
-	Dir       string // scratch directory for the metadata file
+	Logins    []*builderv1.RegistryLogin // for the base images
+	Dir       string                     // scratch directory for the metadata file
 	// StatusLines logs BuildKit's finished transfers (pulls, pushes, context).
 	StatusLines bool
 }
@@ -73,7 +74,7 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 		args = append(args, "--secret", "id="+sec.GetId()+",env="+v)
 		env = append(env, v+"="+sec.GetValue())
 	}
-	cache, cacheEnv, done, err := cacheSecrets(ctx, t, s.Cache, s.Dir, func(m string) {
+	cache, cacheEnv, done, err := cacheSecrets(ctx, t, s, func(m string) {
 		emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{Text: m, Stream: "stderr"}}})
 	})
 	if err != nil {

@@ -236,7 +236,7 @@ func (b *backend) Validate(ctx context.Context, req *connect.Request[containerv1
 		return nil, err
 	}
 	s := req.Msg.Spec
-	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: validate(s, l.cfg, l.nodes(ctx), b.facts(ctx, l.cfg, s.GetImage().GetRef(), s.GetImage().GetDigest()))}), nil
+	return connect.NewResponse(&containerv1.ValidateResponse{Diagnostics: validate(s, l.cfg, l.nodes(ctx), b.facts(ctx, l.cfg.withLogin(req.Msg.ImageAuth), s.GetImage().GetRef(), s.GetImage().GetDigest()))}), nil
 }
 
 // ---- Apply ----
@@ -247,7 +247,7 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 		return nil, err
 	}
 	s := req.Msg.Spec
-	n, f := l.nodes(ctx), b.facts(ctx, l.cfg, s.GetImage().GetRef(), s.GetImage().GetDigest())
+	n, f := l.nodes(ctx), b.facts(ctx, l.cfg.withLogin(req.Msg.ImageAuth), s.GetImage().GetRef(), s.GetImage().GetDigest())
 	s = helper(s, l.cfg, f)
 	if d := validate(s, l.cfg, n, f); len(d.Errors) > 0 {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s: %s", d.Errors[0].Path, d.Errors[0].Message))
@@ -281,7 +281,7 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 	delete(l.pending, h)
 	l.mu.Unlock()
 
-	p := plan{namespace: ns, name: name, labels: l.labels(), hash: specHash(s), secret: name + "-" + random()}
+	p := plan{namespace: ns, name: name, labels: l.labels(), hash: specHash(s), secret: name + "-" + random(), login: req.Msg.ImageAuth.GetPassword() != ""}
 	if p.image, err = l.cfg.ref(s.Image.Ref, s.Image.Digest); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
@@ -335,6 +335,14 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 		owner.BlockOwnerDeletion = nil // OpenShift wants a right over the Job's finalizers for it
 		_, err = l.cs.CoreV1().Secrets(ns).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: p.secret, Labels: l.labels(),
 			OwnerReferences: []metav1.OwnerReference{*owner}}, Data: data, Immutable: ptr.To(true)}, metav1.CreateOptions{FieldManager: l.cfg.FieldManager})
+		if (err == nil || apierrors.IsAlreadyExists(err)) && p.login {
+			// shortcut: a pod that moves to another node after a short-lived login ended (GitHub's, ECR's) cannot
+			// pull there until the next deployment; write the Secret again when a login is renewed if that is met.
+			_, doc, _ := l.cfg.withLogin(req.Msg.ImageAuth).logins() // made of one login right here: it parses
+			_, err = l.cs.CoreV1().Secrets(ns).Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: p.secret + loginSuffix, Labels: l.labels(),
+				OwnerReferences: []metav1.OwnerReference{*owner}}, Type: corev1.SecretTypeDockerConfigJson, Data: map[string][]byte{corev1.DockerConfigJsonKey: doc}, Immutable: ptr.To(true)},
+				metav1.CreateOptions{FieldManager: l.cfg.FieldManager})
+		}
 		if err == nil || apierrors.IsAlreadyExists(err) {
 			var on *batchv1.Job
 			if on, err = jobs.Patch(ctx, name, types.MergePatchType, []byte(`{"spec":{"suspend":false}}`), metav1.PatchOptions{FieldManager: l.cfg.FieldManager}); err == nil {

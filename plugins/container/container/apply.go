@@ -41,6 +41,8 @@ type op struct {
 	state     containerv1.WorkloadState
 	message   string
 	createdMs int64
+	auth      *image.Auth // for the pull, in memory only
+	lostAuth  bool        // it had one when the agent stopped in the middle of it
 	cancel    context.CancelFunc
 	done      chan struct{}
 }
@@ -55,6 +57,7 @@ type persistedOp struct {
 	Failed    bool            `json:"failed"`
 	Message   string          `json:"message,omitempty"`
 	CreatedMs int64           `json:"createdMs"`
+	Login     bool            `json:"login,omitempty"` // the core gave a login for the image, which is not kept
 }
 
 func (b *backend) opPath(handle string) string {
@@ -63,7 +66,7 @@ func (b *backend) opPath(handle string) string {
 
 func (b *backend) saveOp(o *op) {
 	spec, _ := protojson.Marshal(o.spec)
-	data, _ := json.Marshal(persistedOp{Spec: spec, Failed: o.state == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: o.message, CreatedMs: o.createdMs})
+	data, _ := json.Marshal(persistedOp{Spec: spec, Failed: o.state == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: o.message, CreatedMs: o.createdMs, Login: o.auth != nil || o.lostAuth})
 	tmp := b.opPath(o.handle) + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o600); err == nil {
 		_ = os.Rename(tmp, b.opPath(o.handle))
@@ -101,22 +104,30 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 			return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil // idempotent
 		}
 	}
-	o := b.startOp(handle, proto.Clone(spec).(*containerv1.WorkloadSpec), hash, time.Now().UnixMilli())
+	o := b.startOp(handle, proto.Clone(spec).(*containerv1.WorkloadSpec), hash, time.Now().UnixMilli(), authOf(req.Msg.ImageAuth), false)
 	b.mu.Lock()
 	w := o.workload()
 	b.mu.Unlock()
 	return connect.NewResponse(&containerv1.ApplyResponse{Workload: w}), nil
 }
 
-func (b *backend) startOp(handle string, spec *containerv1.WorkloadSpec, hash string, created int64) *op {
+func (b *backend) startOp(handle string, spec *containerv1.WorkloadSpec, hash string, created int64, auth *image.Auth, lostAuth bool) *op {
 	ctx, cancel := context.WithCancel(b.ctx)
-	o := &op{handle: handle, spec: spec, hash: hash, state: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, createdMs: created, cancel: cancel, done: make(chan struct{})}
+	o := &op{handle: handle, spec: spec, hash: hash, state: containerv1.WorkloadState_WORKLOAD_STATE_PENDING, createdMs: created, auth: auth, lostAuth: lostAuth, cancel: cancel, done: make(chan struct{})}
 	b.mu.Lock()
 	b.ops[handle] = o
 	b.mu.Unlock()
 	b.saveOp(o)
 	go b.run(ctx, o)
 	return o
+}
+
+// authOf is the login the core looked up for this image (core/reglogin); nil: the settings' own.
+func authOf(a *containerv1.ImageAuth) *image.Auth {
+	if a.GetPassword() == "" {
+		return nil
+	}
+	return &image.Auth{Host: a.Server, Username: a.Username, Password: a.Password}
 }
 
 func (b *backend) setOp(o *op, st containerv1.WorkloadState, msg string) {
@@ -193,7 +204,7 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	start := time.Now()
 	b.setPull(o.handle, &containerv1.ImagePull{Ref: ref, Phase: "resolving", StartedAtMs: start.UnixMilli()}, true)
 	pull := func() (containerd.Image, error) {
-		return imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), nil, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
+		return imgs.Ensure(ctx, ref, ociArch(o.spec.Architecture), o.auth, func(p image.Progress) { b.setPull(o.handle, pullOf(ref, start, p), false) })
 	}
 	img, err := pull()
 	if err != nil && pinned && orCold && ctx.Err() == nil {
@@ -201,6 +212,9 @@ func (b *backend) create(ctx context.Context, o *op) error {
 		img, err = pull()
 	}
 	if err != nil {
+		if o.lostAuth && ctx.Err() == nil {
+			err = fmt.Errorf("the kild agent restarted while it got this image, and a registry login is never kept on its disk. Deploy again: %w", err)
+		}
 		b.failPull(o.handle, err)
 		if pinned {
 			return fmt.Errorf("the image %s changed since this snapshot, and the one it was saved with (%s) is not on this node and could not be pulled: %w. "+
@@ -684,7 +698,7 @@ func (b *backend) resumeApplies(ctx context.Context) {
 			}
 		}
 		b.env.Logger.Info("resuming apply", "handle", handle)
-		b.startOp(handle, spec, specHash(spec), p.CreatedMs)
+		b.startOp(handle, spec, specHash(spec), p.CreatedMs, nil, p.Login)
 	}
 }
 

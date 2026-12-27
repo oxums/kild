@@ -2,6 +2,8 @@ package kubernetes
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +21,7 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
 	"github.com/lu2000luk/kild/core/image"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
 // imageFacts is what decides, before a deployment, whether an image can run here.
@@ -89,7 +92,17 @@ func loopback(host string) bool {
 	return h == "localhost" || err == nil && a.IsLoopback()
 }
 
-// facts asks the registry about an image, and remembers the answer.
+// withLogin is the settings with the login the core looked up for this image in place of their own.
+func (c Config) withLogin(a *containerv1.ImageAuth) Config {
+	if a.GetPassword() == "" {
+		return c
+	}
+	doc, _ := json.Marshal(map[string]any{"auths": map[string]any{a.Server: map[string]string{"username": a.Username, "password": a.Password}}})
+	c.RegistryAuth = string(doc)
+	return c
+}
+
+// facts asks the registry about an image, and remembers the answer for that login.
 func (b *backend) facts(ctx context.Context, c Config, im, digest string) imageFacts {
 	name, err := c.ref(im, digest) // as the nodes pull it, with the same login
 	if err != nil {
@@ -98,8 +111,10 @@ func (b *backend) facts(ctx context.Context, c Config, im, digest string) imageF
 	if c.ImageCheckSecs == 0 {
 		return imageFacts{err: errors.New("not asked")}
 	}
+	sum := sha256.Sum256([]byte(c.RegistryAuth))
+	key := name + "|" + hex.EncodeToString(sum[:8])
 	b.mu.Lock()
-	f, ok := b.images[name]
+	f, ok := b.images[key]
 	b.mu.Unlock()
 	keep := time.Hour
 	if f.err != nil {
@@ -119,7 +134,7 @@ func (b *backend) facts(ctx context.Context, c Config, im, digest string) imageF
 	if len(b.images) > 1000 {
 		clear(b.images)
 	}
-	b.images[name] = f
+	b.images[key] = f
 	b.mu.Unlock()
 	return f
 }

@@ -46,15 +46,15 @@ func TestWakePullsOnlyWhatIsMissing(t *testing.T) {
 		t.Fatal(err)
 	}
 	cl := &client{endpoint: srv.URL, base: srv.URL, http: srv.Client(), stream: srv.Client()}
-	if err := b.ensureImage(context.Background(), cl, "app:1", "", "h", true); err != nil || pulls.Load() != 0 {
+	if err := b.ensureImage(context.Background(), cl, "app:1", "", "h", true, nil); err != nil || pulls.Load() != 0 {
 		t.Fatalf("a wake: %d pulls, %v", pulls.Load(), err)
 	}
-	if err := b.ensureImage(context.Background(), cl, "app:1", "", "h", false); err != nil || pulls.Load() != 1 {
+	if err := b.ensureImage(context.Background(), cl, "app:1", "", "h", false, nil); err != nil || pulls.Load() != 1 {
 		t.Fatalf("a deploy with always: %d pulls, %v", pulls.Load(), err)
 	}
 	gone.Store(true)
 	began := time.Now()
-	err := b.ensureImage(context.Background(), cl, "app:1", "", "h", true)
+	err := b.ensureImage(context.Background(), cl, "app:1", "", "h", true, nil)
 	if err == nil || !strings.Contains(err.Error(), "the download stalled") || !strings.Contains(err.Error(), "3.0 of 9.0 MB") || time.Since(began) > 5*time.Second {
 		t.Fatalf("after %s: %v", time.Since(began), err)
 	}

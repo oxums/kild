@@ -1094,8 +1094,8 @@ func TestPullPatience(t *testing.T) {
 	if got.State != failed {
 		t.Fatalf("later: %v", got)
 	}
-	contains(t, "message", got.Message, "401 unauthorized", "Registry logins")
-	contains(t, "what the core shows", got.Pull.Error, "401 unauthorized", "Registry logins")
+	contains(t, "message", got.Message, "401 unauthorized", "Settings → Registries")
+	contains(t, "what the core shows", got.Pull.Error, "401 unauthorized", "Settings → Registries")
 	// It waits for its volume, not for its image: no pull is told, or the core would blame the registry.
 	p.Status.ContainerStatuses[0].State.Waiting = &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}
 	s.why = "MountVolume.MountDevice failed: no such device"

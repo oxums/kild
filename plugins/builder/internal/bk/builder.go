@@ -332,7 +332,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	solved, err := Run(ctx, j.Tools, Solve{Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms,
-		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Dir: dir, StatusLines: c.StatusLines}, emit)
+		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Logins: r.RegistryLogins, Dir: dir, StatusLines: c.StatusLines}, emit)
 	if err != nil {
 		return nil, wrap(ctx, connect.CodeAborted, err)
 	}

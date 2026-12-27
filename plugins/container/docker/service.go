@@ -267,6 +267,7 @@ type op struct {
 	state     containerv1.WorkloadState
 	message   string
 	createdMs int64
+	auth      *containerv1.ImageAuth // for the pull, in memory only
 	cancel    context.CancelFunc
 	done      chan struct{}
 	// localImage: start the image that is here, also with pullPolicy "always"
@@ -305,7 +306,7 @@ func (b *backend) Apply(ctx context.Context, req *connect.Request[containerv1.Ap
 	}
 	ctxOp, cancel := context.WithCancel(b.ctx)
 	o := &op{handle: handle, spec: proto.Clone(spec).(*containerv1.WorkloadSpec), hash: hash, state: containerv1.WorkloadState_WORKLOAD_STATE_PENDING,
-		createdMs: time.Now().UnixMilli(), cancel: cancel, done: make(chan struct{}), localImage: req.Msg.PreferLocalImage}
+		createdMs: time.Now().UnixMilli(), auth: req.Msg.ImageAuth, cancel: cancel, done: make(chan struct{}), localImage: req.Msg.PreferLocalImage}
 	b.mu.Lock()
 	b.ops[handle] = o
 	w := o.workload()
@@ -356,7 +357,7 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	}
 	arch := archName(o.spec.Architecture)
 	b.setOp(o, containerv1.WorkloadState_WORKLOAD_STATE_CREATING, "pulling "+ref)
-	if err := b.ensureImage(ctx, cl, ref, arch, o.handle, o.localImage); err != nil {
+	if err := b.ensureImage(ctx, cl, ref, arch, o.handle, o.localImage, o.auth); err != nil {
 		return err
 	}
 	p := plan{Instance: b.env.InstanceID, Handle: o.handle, Image: ref, Volumes: map[string]string{}, NoLimits: b.info().NoLimits}
@@ -476,7 +477,7 @@ func explainCreate(err error) error {
 // ensureImage pulls ref into the daemon's image store unless it is already
 // there for arch (pullPolicy "missing"; digest-pinned refs never re-pull, nor
 // does a service that wakes: local).
-func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle string, local bool) error {
+func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle string, local bool, login *containerv1.ImageAuth) error {
 	c := b.cfg.Get()
 	start := time.Now()
 	fold := newPullFold(ref, start)
@@ -493,7 +494,7 @@ func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle
 		}
 	}
 	b.setPull(handle, fold.p)
-	err := b.pullImage(ctx, cl, ref, arch, handle, fold)
+	err := b.pullImage(ctx, cl, ref, arch, handle, login, fold)
 	fold.finish(err)
 	b.setPull(handle, fold.p)
 	if err == nil {
@@ -504,7 +505,7 @@ func (b *backend) ensureImage(ctx context.Context, cl *client, ref, arch, handle
 
 // pullImage pulls ref, folding the daemon's progress into fold and publishing
 // it at most every pullProgressMs.
-func (b *backend) pullImage(ctx context.Context, cl *client, ref, arch, handle string, fold *pullFold) error {
+func (b *backend) pullImage(ctx context.Context, cl *client, ref, arch, handle string, login *containerv1.ImageAuth, fold *pullFold) error {
 	c := b.cfg.Get()
 	named, err := reference.ParseNormalizedNamed(ref)
 	if err != nil {
@@ -520,7 +521,7 @@ func (b *backend) pullImage(ctx context.Context, cl *client, ref, arch, handle s
 		q.Set("platform", "linux/"+arch)
 	}
 	hdr := http.Header{}
-	if auth, err := registryAuth(c.RegistryAuth, reference.Domain(named)); err != nil {
+	if auth, err := registryAuth(c.RegistryAuth, reference.Domain(named), login); err != nil {
 		return err
 	} else if auth != "" {
 		hdr.Set("X-Registry-Auth", auth)
@@ -581,7 +582,7 @@ func explainPull(ref string, err error) error {
 		return fmt.Errorf("pull %s: %w. The registry speaks plain HTTP: add its host to \"insecure-registries\" in /etc/docker/daemon.json and restart Docker, "+
 			"or for Podman add [[registry]] location=\"<host>\" insecure=true to /etc/containers/registries.conf", ref, err)
 	case strings.Contains(msg, "unauthorized") || strings.Contains(msg, "denied") || strings.Contains(msg, "authentication required"):
-		return fmt.Errorf("pull %s: %w. Add a login for this registry in Registry logins (registryAuth)", ref, err)
+		return fmt.Errorf("pull %s: %w. Add a login for %s in Settings → Registries", ref, err, hostOf(ref))
 	case strings.Contains(msg, "no matching manifest"): // before "not found", which Docker's containerd image store says here too
 		return fmt.Errorf("pull %s: %w. The image has no build for this architecture: pick an image that does, or set the service's architecture", ref, err)
 	case strings.Contains(msg, "not found") || strings.Contains(msg, "manifest unknown"):
@@ -589,7 +590,7 @@ func explainPull(ref string, err error) error {
 	case strings.Contains(msg, "no space left"):
 		return fmt.Errorf("pull %s: %w. The daemon's disk is full: `docker system df` shows what uses it and `docker image prune` removes the untagged ones (with -a also those of sleeping services, which then pull them again when they wake); then redeploy", ref, err)
 	case strings.Contains(msg, "toomanyrequests"):
-		return fmt.Errorf("pull %s: %w. The registry rate-limited pulls (Docker Hub limits anonymous pulls): add a Docker Hub login in Registry logins (registryAuth), or wait and redeploy", ref, err)
+		return fmt.Errorf("pull %s: %w. The registry rate-limited pulls (Docker Hub limits anonymous pulls): add a login for %s in Settings → Registries, or wait and redeploy", ref, err, hostOf(ref))
 	case strings.Contains(msg, "no such host") || strings.Contains(msg, "i/o timeout") || strings.Contains(msg, "connection refused") ||
 		strings.Contains(msg, "network is unreachable") || strings.Contains(msg, "TLS handshake timeout") || strings.Contains(msg, "connection reset"):
 		return fmt.Errorf("pull %s: %w. The daemon cannot reach the registry: check this server's internet connection and DNS (`resolvectl status`), "+
@@ -600,9 +601,20 @@ func explainPull(ref string, err error) error {
 	return fmt.Errorf("pull %s: %w", ref, err)
 }
 
-// registryAuth is the X-Registry-Auth header for host, from a Docker config.json.
-func registryAuth(raw, host string) (string, error) {
+// hostOf is the registry of a normalised reference.
+func hostOf(ref string) string {
+	host, _, _ := strings.Cut(ref, "/")
+	return host
+}
+
+// registryAuth is the X-Registry-Auth header for host: the login the core
+// looked up for this image, else one of a Docker config.json. The daemon
+// sends it to that host only.
+func registryAuth(raw, host string, login *containerv1.ImageAuth) (string, error) {
 	regs, err := image.WithDockerConfig(nil, raw)
+	if login.GetPassword() != "" && image.LoginHost(login.Server) == image.LoginHost(host) {
+		regs, err = []image.Registry{{Host: host, Username: login.Username, Password: login.Password}}, nil
+	}
 	if err != nil || len(regs) == 0 {
 		return "", err
 	}

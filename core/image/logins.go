@@ -4,16 +4,23 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"sort"
 	"strings"
 )
 
-// WithDockerConfig adds the logins in a Docker config.json (what `docker
-// login` writes to ~/.docker/config.json) to regs. A login for a host already
-// in regs fills that entry, so its Insecure flag is kept. Credential helpers
+// DockerLogin is one login of a Docker config.json.
+type DockerLogin struct {
+	Host, Path         string // "registry.gitlab.com", "acme/app" (Podman and GitLab write logins for a path)
+	Username, Password string // no user name: the password is an identity token
+}
+
+// ParseDockerConfig reads the logins of a Docker config.json (what `docker
+// login` writes to ~/.docker/config.json), by host. Credential helpers
 // (credsStore, credHelpers) can't be read here and are reported.
-func WithDockerConfig(regs []Registry, raw string) ([]Registry, error) {
+func ParseDockerConfig(raw string) ([]DockerLogin, error) {
 	if strings.TrimSpace(raw) == "" {
-		return regs, nil
+		return nil, nil
 	}
 	var cfg struct {
 		Auths map[string]struct {
@@ -27,47 +34,73 @@ func WithDockerConfig(regs []Registry, raw string) ([]Registry, error) {
 	}
 	const fix = "Paste the contents of ~/.docker/config.json after `docker login <host>`, or write {\"auths\":{\"ghcr.io\":{\"username\":\"me\",\"password\":\"<token>\"}}}."
 	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return regs, fmt.Errorf("the registry logins are not valid Docker config JSON (%v). %s", err, fix)
+		return nil, fmt.Errorf("the registry logins are not valid Docker config JSON (%v). %s", err, fix)
 	}
-	if len(cfg.Auths) == 0 && (cfg.CredsStore != "" || len(cfg.CredHelpers) > 0) {
-		return regs, fmt.Errorf("the registry logins use a credential helper (%q), whose passwords live outside the file. Run `docker login` with the helper turned off (remove \"credsStore\" from ~/.docker/config.json), then paste the file again. %s", cfg.CredsStore, fix)
-	}
-	out := append([]Registry(nil), regs...)
+	var out []DockerLogin
 	for key, a := range cfg.Auths {
-		host := loginHost(key)
-		user, pass := a.Username, a.Password
+		host, path := loginHost(key)
+		l := DockerLogin{Host: host, Path: path, Username: a.Username, Password: a.Password}
 		if a.Auth != "" {
 			dec, err := base64.StdEncoding.DecodeString(a.Auth)
 			u, p, ok := strings.Cut(string(dec), ":")
 			if err != nil || !ok {
-				return regs, fmt.Errorf("the registry login for %s has an \"auth\" value that is not base64 of user:password. %s", host, fix)
+				return nil, fmt.Errorf("the registry login for %s has an \"auth\" value that is not base64 of user:password. %s", host, fix)
 			}
-			user, pass = u, p
+			l.Username, l.Password = u, p
 		}
 		if a.IdentityToken != "" {
-			user, pass = "", a.IdentityToken // containerd's docker authorizer treats a secret with no user name as a refresh token
+			l.Username, l.Password = "", a.IdentityToken // containerd's docker authorizer treats a secret with no user name as a refresh token
 		}
-		i := -1
-		for j := range out {
-			if strings.EqualFold(out[j].Host, host) {
-				i = j
-			}
+		if l.Password == "" && (cfg.CredsStore != "" || cfg.CredHelpers[key] != "") {
+			continue // Docker Desktop lists the host and keeps the password elsewhere
 		}
+		out = append(out, l)
+	}
+	if len(out) == 0 && (cfg.CredsStore != "" || len(cfg.CredHelpers) > 0) {
+		return nil, fmt.Errorf("the registry logins use a credential helper (%q), whose passwords live outside the file. Run `docker login` with the helper turned off (remove \"credsStore\" from ~/.docker/config.json), then paste the file again. %s", cfg.CredsStore, fix)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Host+"/"+out[i].Path < out[j].Host+"/"+out[j].Path })
+	return out, nil
+}
+
+// WithDockerConfig adds the logins in a Docker config.json to regs. A login
+// for a host already in regs fills that entry, so its Insecure flag is kept.
+func WithDockerConfig(regs []Registry, raw string) ([]Registry, error) {
+	logins, err := ParseDockerConfig(raw)
+	if err != nil {
+		return regs, err
+	}
+	out := append([]Registry(nil), regs...)
+	for _, l := range logins {
+		i := slices.IndexFunc(out, func(r Registry) bool { return strings.EqualFold(r.Host, l.Host) })
 		if i < 0 {
-			out = append(out, Registry{Host: host})
+			out = append(out, Registry{Host: l.Host})
 			i = len(out) - 1
 		}
-		out[i].Username, out[i].Password = user, pass
+		out[i].Username, out[i].Password = l.Username, l.Password
 	}
 	return out, nil
 }
 
-// loginHost turns a config.json key ("https://index.docker.io/v1/",
-// "ghcr.io") into the host the resolver asks about.
-func loginHost(key string) string {
+// loginHost splits a config.json key ("https://index.docker.io/v1/",
+// "ghcr.io", "registry.gitlab.com/acme") into the host the resolver asks about and a path.
+func loginHost(key string) (host, path string) {
 	h := strings.TrimPrefix(strings.TrimPrefix(key, "https://"), "http://")
-	h, _, _ = strings.Cut(h, "/")
-	if h == "index.docker.io" || h == "registry-1.docker.io" {
+	h, path, _ = strings.Cut(h, "/")
+	path = strings.Trim(path, "/")
+	if path == "v1" || path == "v2" { // Docker's own keys name the API
+		path = ""
+	}
+	return LoginHost(h), path
+}
+
+// LoginHost is the one spelling of a registry's host that logins are compared
+// by: lowercase, without a trailing dot or the port every registry has, and
+// docker.io for all of Docker Hub's names.
+func LoginHost(h string) string {
+	h = strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(h), ":443"), ".")
+	switch h {
+	case "index.docker.io", "registry-1.docker.io", "registry.hub.docker.com", "registry.docker.io", "hub.docker.com", "docker.com", "www.docker.com":
 		return "docker.io"
 	}
 	return h

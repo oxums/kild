@@ -877,7 +877,6 @@ The spark button beside the bar (Ctrl+I, ⌘I on a Mac) opens a small prompt und
 - With a query already in the bar, the request changes it: "make it a heatmap", "only 5xx", "per service", "compare with a day ago".
 - What was added is tinted, a one-line note says what changed, and **Undo** (Ctrl+Z) brings the previous query back. The note stays for `ui.query.ai_note_duration`.
 - In the explorer the new query runs at once, in the view the request asked for.
-- The suggestions under the prompt are `ui.query.ai_suggestions`.
 - When the request cannot be a query (Kild does not record what it asks for), the prompt says why instead.
 
 It needs the assistant (`assistant.enabled`) and a model provider (**Settings**, **AI**, **Providers**); without them the button stays and the prompt says what to turn on. It uses the assistant's model unless `assistant.query.model` names another (a small, fast model answers sooner), gives up after `assistant.query.timeout` (45 s), and counts toward the workspace's monthly token limit.

@@ -1,4 +1,4 @@
-// The spark button's prompt (D166): a small field under the query bar where
+// The spark button's prompt (D166): one line under the query bar where
 // you type what you want ("p95 by service", "make it a heatmap"). The model
 // gets the query in the bar as context and answers once with a checked query,
 // which goes straight into the bar. No chat opens and nothing is saved.
@@ -18,7 +18,6 @@ import { openAiSettings } from "@/settings/ai/add-request";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { Button, IconButton } from "@/ui/button";
-import { Kbd } from "@/ui/kbd";
 import { Spinner } from "@/ui/spinners";
 import { queryApi, type QueryAnswer } from "./api";
 
@@ -40,9 +39,7 @@ export function SparkPrompt({
   onClose(): void;
 }) {
   const spring = useSpring("snappy");
-  const bouncy = useSpring("bouncy");
   const speed = useSetting("ui.motion.speed");
-  const hints = useSetting("ui.query.ai_suggestions");
   const status = useQuery({ queryKey: qks.status(envId, projectId), queryFn: () => assistantApi.status({ environmentId: envId, projectId }), staleTime: 30_000 });
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -98,10 +95,6 @@ export function SparkPrompt({
   };
 
   const NoteTag = note?.tone === "error" ? "div" : "output"; // a failure interrupts (alert), the model's reason is announced politely
-  const chips = hints
-    .split("|")
-    .map((h) => h.trim())
-    .filter(Boolean);
   return (
     <motion.div
       ref={root}
@@ -114,7 +107,7 @@ export function SparkPrompt({
       transition={spring}
       style={{ transformOrigin: "top right" }}
       data-busy={busy || undefined}
-      className="k-spark absolute top-full right-0 z-50 mt-1.5 flex w-[min(100%,36rem)] flex-col rounded-xl bg-overlay backdrop-blur-xl"
+      className="k-spark absolute top-full right-0 z-50 mt-1 flex w-[min(100%,28rem)] flex-col rounded-sm bg-overlay backdrop-blur-xl"
       onKeyDown={(e) => {
         if (e.key === "Escape") {
           e.preventDefault();
@@ -134,7 +127,7 @@ export function SparkPrompt({
         )}
       </AnimatePresence>
       {blocked ? (
-        <div role="alert" className="flex items-center gap-2 p-2 pl-3 text-xs text-fg">
+        <div role="alert" className="flex items-center gap-2 p-1.5 pl-2.5 text-xs text-fg">
           <Sparkles size={14} className="shrink-0 text-fg-subtle" aria-hidden />
           <p className="min-w-0 flex-1 text-pretty">
             {off
@@ -147,8 +140,8 @@ export function SparkPrompt({
         </div>
       ) : (
         <>
-          <div className="flex h-11 items-center gap-2.5 pr-2 pl-3">
-            <span className="grid size-4 shrink-0 place-items-center text-[var(--color-accent)]">{busy ? <Spinner kind="stencil" size={16} /> : <Sparkles size={15} aria-hidden />}</span>
+          <div className="flex h-8 items-center gap-2 pr-1 pl-2.5">
+            <span className="grid size-4 shrink-0 place-items-center text-[var(--color-accent)]">{busy ? <Spinner kind="stencil" size={14} /> : <Sparkles size={13} aria-hidden />}</span>
             <div className="relative min-w-0 flex-1">
               <input
                 ref={input}
@@ -164,14 +157,14 @@ export function SparkPrompt({
                     void send();
                   }
                 }}
-                placeholder={query.trim() ? "Change it: make it a heatmap, only 5xx, per service…" : "What do you want to see? p95 latency by service…"}
+                placeholder={query.trim() ? "What should change?" : "What do you want to see?"}
                 spellCheck={false}
                 autoComplete="off"
-                className={cn("h-8 w-full bg-transparent text-sm text-fg outline-none placeholder:text-fg-subtle", busy && "opacity-0")}
+                className={cn("h-8 w-full bg-transparent text-[13px] text-fg outline-none placeholder:text-fg-subtle", busy && "opacity-0")}
               />
               {busy && (
                 // over the hidden field, so the row keeps its size while the model works
-                <output className="absolute inset-0 flex items-center gap-2 text-sm">
+                <output className="absolute inset-0 flex items-center gap-2 text-[13px]">
                   <span aria-hidden className="k-glimmer k-glimmer-accent">
                     Thinking
                   </span>
@@ -181,7 +174,7 @@ export function SparkPrompt({
               )}
             </div>
             {busy ? (
-              <IconButton label="Stop" shortcut={["esc"]} size="icon-sm" icon={Square} onClick={stop} className="rounded-full" />
+              <IconButton label="Stop" shortcut={["esc"]} size="icon-sm" icon={Square} onClick={stop} className="size-6 rounded-xs" />
             ) : (
               <button
                 type="button"
@@ -190,16 +183,16 @@ export function SparkPrompt({
                 disabled={!text.trim()}
                 onClick={() => void send()}
                 className={cn(
-                  "grid size-7 shrink-0 cursor-pointer place-items-center rounded-full transition-[background-color,color,scale,opacity] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.9]",
-                  text.trim() ? "bg-[var(--color-accent)] text-white hover:scale-105" : "cursor-default bg-tint/[0.06] text-fg-subtle",
+                  "grid size-6 shrink-0 cursor-pointer place-items-center rounded-xs transition-[background-color,color,scale,opacity] duration-[calc(160ms*var(--k-dur,1))] ease-out active:scale-[0.9]",
+                  text.trim() ? "bg-[var(--color-accent)] text-white hover:scale-105" : "cursor-default text-fg-subtle",
                 )}
               >
-                <ArrowUp size={15} strokeWidth={2.25} aria-hidden />
+                <ArrowUp size={14} strokeWidth={2.25} aria-hidden />
               </button>
             )}
           </div>
           {note ? (
-            <NoteTag role={note.tone === "error" ? "alert" : undefined} className="flex items-start gap-2 border-t border-line px-3 py-2 text-xs">
+            <NoteTag role={note.tone === "error" ? "alert" : undefined} className="flex items-start gap-2 border-t border-line px-2.5 py-1.5 text-xs">
               <p className={cn("min-w-0 flex-1 text-pretty", note.tone === "error" ? "text-danger" : "text-fg-muted")}>{note.text}</p>
               {(note.code === "no_provider" || note.code === "assistant_off") && (
                 <Button size="xs" icon={note.code === "no_provider" ? Plus : Settings2} onClick={() => openAiSettings(note.code === "no_provider")}>
@@ -208,42 +201,8 @@ export function SparkPrompt({
               )}
             </NoteTag>
           ) : problem ? (
-            <output className="block border-t border-line px-3 py-2 text-xs text-pretty text-[var(--color-warning)]">{problem}</output>
-          ) : (
-            chips.length > 0 && (
-              // one row that scrolls sideways, so the popup keeps its height however many there are
-              <div className="flex items-center gap-1 overflow-x-auto border-t border-line px-2 py-1.5 [scrollbar-width:none]">
-                {chips.map((c, i) => (
-                  <motion.button
-                    key={c}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void send(c)}
-                    initial={{ opacity: 0, y: 4, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    transition={{ ...bouncy, delay: i * 0.03 }}
-                    className="h-6 shrink-0 cursor-pointer rounded-md bg-tint/[0.05] px-2 text-2xs whitespace-nowrap text-fg-muted transition-[background-color,color,opacity] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.1] hover:text-fg active:scale-[0.96] disabled:cursor-default disabled:opacity-50"
-                  >
-                    {c}
-                  </motion.button>
-                ))}
-              </div>
-            )
-          )}
-          <div className="flex h-7 items-center gap-2 border-t border-line px-3 text-2xs text-fg-subtle">
-            <span className="min-w-0 flex-1 truncate">
-              {query.trim() ? (
-                <>
-                  Changes <code className="font-mono text-fg-muted">{query.trim()}</code>
-                </>
-              ) : (
-                "Writes a new query"
-              )}
-            </span>
-            <span className="flex shrink-0 items-center gap-1">
-              <Kbd keys={["enter"]} /> write <Kbd keys={["esc"]} className="ml-1" /> close
-            </span>
-          </div>
+            <output className="block border-t border-line px-2.5 py-1.5 text-xs text-pretty text-[var(--color-warning)]">{problem}</output>
+          ) : null}
         </>
       )}
     </motion.div>

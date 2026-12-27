@@ -174,9 +174,10 @@ function lastSignificant(ts: Token[]): Token | undefined {
 
 /**
  * A value as it stands in a filter: in quotes when it would end early, start a
- * comment or be a wildcard otherwise. The server knows \" \\ and \* in quotes.
+ * comment, be a wildcard or make another operator (=~) otherwise. The server
+ * knows \" \\ and \* in quotes.
  */
-export const quoteValue = (v: string) => (/^$|^"|[\s{}()|,*]|--/.test(v) ? `"${v.replace(/[\\"*]/g, "\\$&")}"` : v);
+export const quoteValue = (v: string) => (/^$|^["~]|[\s{}()|,*]|--/.test(v) ? `"${v.replace(/[\\"*]/g, "\\$&")}"` : v);
 
 // ---- several graphs (D392) ----
 

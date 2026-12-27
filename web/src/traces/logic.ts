@@ -163,8 +163,9 @@ const SPAN_VALUES: Record<string, readonly string[]> = { kind: ["server", "clien
 /**
  * A value as the log and trace filter reads it back (core/telemetry/query,
  * quote): \" is a quote, and backslashes count only before one or at the end.
+ * A ~ in front would make = the operator =~.
  */
-export const filterValue = (v: string) => (/^[^\s"()]+$/.test(v) ? v : `"${v.replace(/(\\*)("|$)/g, (_, back: string, q: string) => back + back + (q && '\\"'))}"`);
+export const filterValue = (v: string) => (/^[^\s"()~][^\s"()]*$/.test(v) ? v : `"${v.replace(/(\\*)("|$)/g, (_, back: string, q: string) => back + back + (q && '\\"'))}"`);
 
 /**
  * Completions for the trace filter's last term: a key, or a value for kind=, status=, name= and

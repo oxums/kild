@@ -134,7 +134,7 @@ describe("traceQuerySuggestions", () => {
   });
   it("writes values as the server's filter reads them back", () => {
     // core/telemetry/query, quoted: \" is a quote, backslashes elsewhere are themselves
-    expect(["GET", "C:\\new dir", 'say "hi"', "C:\\a b\\", "f(x)", 'x\\"', ""].map(filterValue)).toEqual(["GET", '"C:\\new dir"', '"say \\"hi\\""', '"C:\\a b\\\\"', '"f(x)"', '"x\\\\\\""', '""']);
+    expect(["GET", "C:\\new dir", 'say "hi"', "C:\\a b\\", "f(x)", 'x\\"', "~x", ""].map(filterValue)).toEqual(["GET", '"C:\\new dir"', '"say \\"hi\\""', '"C:\\a b\\\\"', '"f(x)"', '"x\\\\\\""', '"~x"', '""']);
     expect(traceQuerySuggestions("name=", { names: ['say "hi"'], services: [] })).toEqual(['name="say \\"hi\\""']);
   });
   it("offers nothing once a term is complete", () => {

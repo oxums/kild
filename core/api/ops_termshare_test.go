@@ -3,9 +3,11 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -14,6 +16,8 @@ import (
 
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/store/sqlite"
 	"github.com/lu2000luk/kild/core/termshare"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 )
@@ -755,4 +759,35 @@ func TestGuestsDoNotFloodTheLists(t *testing.T) {
 	if n == 0 || n > 6 {
 		t.Fatalf("%d updates for one guest in a few seconds", n)
 	}
+}
+
+// flakyStore loses the writes of guest sessions while bad is set.
+type flakyStore struct {
+	*sqlite.Store
+	bad atomic.Bool
+}
+
+func (f *flakyStore) PutRecord(ctx context.Context, r *store.Record) error {
+	if r.Kind == termshare.KindGuest && f.bad.Load() {
+		return errors.New("the database is away")
+	}
+	return f.Store.PutRecord(ctx, r)
+}
+
+// TestEndIsSavedLater: a session that ended while the database was away does not stay on the list as a guest nobody can end.
+func TestEndIsSavedLater(t *testing.T) {
+	db := &flakyStore{}
+	s := sharedHarness(t, func(o *api.Options) { db.Store = o.Store.(*sqlite.Store); o.Store = db })
+	made := s.share(s.owner, map[string]any{"audience": "everyone"})
+	conn := s.enter(s.join(s.h.client(), made.Token).SessionToken)
+	readUntil(t, conn, ":/app# ")
+	db.bad.Store(true)
+	say(conn, "exit\r")
+	bye(t, conn)
+	time.Sleep(300 * time.Millisecond)
+	db.bad.Store(false)
+	eventually(t, "the end on the list", func() bool {
+		l := s.list("ended=true")
+		return len(l.Sessions) == 1 && l.Sessions[0].Reason == "exited"
+	})
 }

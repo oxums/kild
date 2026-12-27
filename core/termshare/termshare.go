@@ -201,6 +201,7 @@ type Service struct {
 	joining  map[string]chan struct{} // by attempt: closed when that join is through
 	rates    map[string]*window       // by address and link
 	swept    time.Time                // rates, last
+	unsaved  []*TerminalGuest         // ended while the database was away
 }
 
 type window struct {

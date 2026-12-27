@@ -521,15 +521,25 @@ func (s *Service) ended(who context.Context, l *live, why, by string) {
 	g := *l.g
 	now := s.o.Now().UTC()
 	g.EndedAt, g.Reason, g.EndedBy = &now, why, by
-	if err := putGuest(ctx, s.o.Store, &g); err != nil {
-		s.log.Warn("the end of a guest session was not saved", "session", g.ID, "err", err)
-	}
+	s.save(ctx, &g)
 	what := Ended
 	if why == "claimed" {
 		what = Claimed
 	}
 	s.o.Happened(ctx, what, nil, &g)
 	s.o.Changed(ctx, g.EnvironmentID, g.ID)
+}
+
+// save stores a session that ended, or leaves it to the next Check: it would stay on the list as a guest nobody can end.
+func (s *Service) save(ctx context.Context, g *TerminalGuest) bool {
+	err := putGuest(ctx, s.o.Store, g)
+	if err != nil {
+		s.log.Warn("the end of a guest session was not saved yet", "session", g.ID, "err", err)
+		s.mu.Lock()
+		s.unsaved = append(s.unsaved, g)
+		s.mu.Unlock()
+	}
+	return err == nil
 }
 
 // explain tells a shell that somebody left from one whose container went away.
@@ -642,6 +652,15 @@ func (g *TerminalGuest) chain() config.Chain {
 // Check ends sessions that would not be allowed to start now, and tells the
 // owners when a guest falls idle or types again.
 func (s *Service) Check(ctx context.Context) {
+	s.mu.Lock()
+	unsaved := s.unsaved
+	s.unsaved = nil
+	s.mu.Unlock()
+	for _, g := range unsaved {
+		if s.save(ctx, g) {
+			s.o.Changed(ctx, g.EnvironmentID, g.ID)
+		}
+	}
 	idleAfter := setIdleAfter.Get(s.o.Config, config.Instance)
 	makers, guests := map[string]string{}, map[string]bool{}
 	for _, l := range s.running(func(*live) bool { return true }) {

@@ -1,11 +1,13 @@
 ---
-title: Query language
-description: Query requests, logs, build logs, traces and metrics with Kild's RailQL-compatible query language. Sources, filters, rollups, stages, arithmetic, units, request metrics, every error code, the API, alerts and dashboards.
+title: kQL query language
+description: Query requests, logs, build logs, traces and metrics with kQL, Kild's query language and a superset of RailQL. Several graphs in one query, comparing with the past, sources, filters, rollups, stages, arithmetic, units, request metrics, every error code, the API, alerts and dashboards.
 ---
 
-Kild charts and alerts on telemetry with one query language. It speaks [RailQL](https://docs.railway.com/observability/railql), Railway's language, so a Railway query over `http`, `logs`, `build_logs`, `traces`, `spans` or `metric` pastes in and works. Kild adds a few things on top (marked **Kild** below) and says so honestly where it cannot do what RailQL does.
+Kild charts and alerts on telemetry with one query language, **kQL**. It is a superset of [RailQL](https://docs.railway.com/observability/railql), Railway's language, so a Railway query over `http`, `logs`, `build_logs`, `traces`, `spans` or `metric` pastes in, works and means the same. kQL adds things on top, first of all [several graphs in one query](#several-graphs-in-one-query) (additions are marked **Kild** below), and says so honestly where it cannot do what RailQL does.
 
 You write queries in the explorer at the top of the **Metrics** page, in dashboard panels, in query monitors, through the API, and the assistant writes them for you.
+
+kQL is not the KQL of Microsoft (Kusto) or of Elastic (Kibana): those are other languages that share the letters, and their queries do not work here.
 
 ```text
 http{service=api} rollup histogram(total_duration) | p95
@@ -29,7 +31,7 @@ source{filter} rollup fn(field) by label, label over window offset duration | st
 | `offset duration` | no | **Kild**: read the same data shifted into the past, to compare with it |
 | `\| stage` | no | Transform the series: percentiles, rates, sums, units, top N… |
 
-Queries combine with arithmetic: `(A) / (B)`, `(A) * 60`, `((A) / (B)) | to %`.
+Queries combine with arithmetic: `(A) / (B)`, `(A) * 60`, `((A) / (B)) | to %`. Whole queries stand under each other or in one graph with `;` and `&`: see [below](#several-graphs-in-one-query).
 
 Comments run from `--` to the end of the line:
 
@@ -39,9 +41,64 @@ http rollup count by http_status_class
 | rate
 ```
 
-Keywords (`rollup`, `by`, `over`, `offset`, `without`, `per`) are case-insensitive. Filter combinators `AND` and `OR` must be upper case.
+Keywords (`rollup`, `by`, `over`, `offset`, `without`, `per`, `compare`, `as`) are case-insensitive. Filter combinators `AND` and `OR` must be upper case.
 
-### What a query returns
+## Several graphs in one query
+
+**Kild.** One query can hold several graphs. CPU and memory of a service, under each other:
+
+```text
+metric cpu{service=api} | sum as "CPU" ;
+metric memory{service=api} | sum as "Memory"
+```
+
+| Written | What you get |
+|---|---|
+| `A ; B` | Two graphs under each other on one time axis, each with its own unit and scale. One cursor crosses both |
+| `A & B` | Two queries in one graph |
+| `A \| compare 1d` | The same line a day earlier, dashed, in the same graph. `compare 1d, 7d` adds one for each time, each with its own dashes |
+| `A as "Memory"` | A name for the graph, or for its line when the graph has several |
+
+### `;` and `&`
+
+- `&` binds stronger than `;`: `A ; B & C` is `A` on top, and `B` and `C` together under it.
+- Line breaks mean nothing, and a `;` at the very end is harmless.
+- `;` and `&` in quotes, in filters and in comments are ordinary characters: `logs{"a;b"}` is one query.
+- They join whole queries, so they cannot stand inside parentheses.
+
+Memory and its limit are both bytes, so they fit in one graph:
+
+```text
+metric memory{service=api} | max as "Memory" & metric memory_limit{service=api} | max as "Limit"
+```
+
+**Different units never share a graph.** Kild draws no second axis: where two lines with two scales cross means nothing, but it looks as if it did. `metric cpu & metric memory` therefore becomes two graphs, with the warning `W_DIFFERENT_UNITS`. `ms` and `s`, or `MB` and `GiB`, are one kind of unit: the graph takes the unit of its first query. To compare the *form* of lines with different units, choose the view [**Indexed**](#one-graph-at-a-time): every line starts at 100.
+
+### `compare`
+
+```text
+http rollup count by service | rate | compare 1d, 7d
+```
+
+- `compare` and `as` come at the end of a query, after every stage, in either order.
+- They work on the whole query, arithmetic included: `(A) / (B) | compare 1d` compares the result.
+- The time is any duration: `1h`, `90min`, `7d`.
+- It needs a line. A histogram has none until you read a number from it (`| p95 | compare 1d`), and rows need a rollup.
+- `| top 5 | compare 1d` shows the past of today's five, not the five of that day.
+- When the earlier time is older than the data kept, today's line stays and a warning says so.
+- `compare` draws an extra line. To calculate with the past, use [`offset`](#offset-kild).
+
+### Limits
+
+All graphs of a query share the limits of one query: `telemetry.query.max_sources`, `max_series`, `max_rows` and `timeout`. Every time in `compare` reads its sources again, and counts for that. A query holds at most `telemetry.query.max_graphs` (6) graphs, and `telemetry.query.parallel` (3) are read at the same time.
+
+When one graph cannot be read, the others are drawn, and that one says in its place what is wrong.
+
+### Where one number is needed
+
+Alerts, release checks and log metrics watch one value, so they refuse several graphs and `compare` with `E_ONE_GRAPH` and say what to do: keep one part, and make one alert for each of the others. **Create alert** in the menu of a graph takes that graph alone. A number panel refuses several queries too, until you choose Stat for each of them. With `compare` a number shows how much it changed.
+
+## What a query returns
 
 | Kind | Comes from | Shown as |
 |---|---|---|
@@ -446,6 +503,26 @@ Every result carries its plan: where it read from (`raw`, `preaggregated`, `metr
 
 ## Cookbook
 
+CPU over memory, one line per service:
+
+```text
+metric cpu | sum by service as "CPU" ; metric memory | sum by service as "Memory"
+```
+
+Requests, latency and errors of one service on one time axis:
+
+```text
+http{service=api} rollup count | rate as "Requests" ;
+http{service=api} rollup histogram(total_duration) | p95 as "p95" ;
+logs{service=api level>=error} rollup count as "Errors"
+```
+
+Requests now, a day ago and a week ago:
+
+```text
+http rollup count | rate | compare 1d, 7d
+```
+
 Requests per second, by status class:
 
 ```text
@@ -597,12 +674,17 @@ Every problem names where it is in the query (the editor underlines it), what is
 | `E_PAREN_PIPELINE` | A staged side of arithmetic without parentheses | Wrap the side, or the whole expression, in parentheses |
 | `E_QUERY_TOO_LONG` | Longer than `telemetry.query.max_length` (4000 characters) | Shorten it, or raise the setting |
 | `E_TOO_MANY_SOURCES` | More sources than `telemetry.query.max_sources` (8) | Split the query, or raise the setting |
-| `E_SERIES_LIMIT` | More series than `telemetry.query.max_series` (50) | Group by fewer labels (the fix drops the last `by` label), narrow the filter, or raise the setting |
+| `E_TOO_MANY_GRAPHS` | **Kild**. More graphs than `telemetry.query.max_graphs` (6) | Remove some, put lines of one kind of unit together with `&`, or raise the setting |
+| `E_ONE_GRAPH` | **Kild**. Several graphs, or `compare`, where one number is needed (an alert, a log metric, a release check) | Keep one of the parts; make one alert for each |
+| `E_COMPARE` | **Kild**. `compare` on something without a line, or inside parentheses | Read a number first (`\| p95`, `rollup count`), and write `compare` at the end |
+| `E_GRAPH_FAILED` | **Kild**. The store failed on one graph; the others are drawn | Run the query again. If it stays, look at the store in Settings, Components |
+| `E_SERIES_LIMIT` | More series than `telemetry.query.max_series` (50), counted over all graphs | Group by fewer labels (the fix drops the last `by` label), narrow the filter, or raise the setting |
 | `E_QUERY_TIMEOUT` | The store did not answer within `telemetry.query.timeout` (30 s) | Narrow the range or the filter, or raise the setting |
 | `E_RANGE_BEFORE_RETENTION` | The range ends before the oldest log kept | Pick a more recent range, or keep logs longer (`o/victoria`: `logsRetentionDays`) |
 | `E_NOT_SUPPORTED` | **Kild**. RailQL has it, Kild has no data or engine for it (`dns`, `flows`, rollups over traces, unrecorded http fields, `OR` on metrics, `spans` without `trace_id`) | The message names what to use instead |
 | `E_ADMIN_ONLY` | **Kild**. A `host_*` metric or `build_cache_bytes` read by someone who is not an instance admin | Ask an instance owner or admin, or to be made one in Settings › Users |
 | `E_NO_STORE` | **Kild**. No telemetry store is running | Start `o/victoria` (or `o/fake` in development) in Settings, Components |
+| `W_DIFFERENT_UNITS` | **Kild**. `&` between different units: each has its own graph | Write `;` instead of `&`, or choose the view Indexed |
 | `W_UNKNOWN_METRIC` | **Kild**. Close to a built-in metric name, but not one | Check the name, or take the suggested one |
 | `W_RANGE_CLAMPED` | The range starts before the oldest log kept; earlier points are empty | Keep logs longer in the store's settings |
 | `W_EXPENSIVE_FILTER` | A message search alone reads every line in the range | Add a label such as `service=api` |
@@ -660,6 +742,23 @@ A histogram also has `buckets` (the bounds), `heat` (counts per point and bucket
 
 For a live chart, run it again about once per step.
 
+A query with `;`, `&`, `as` or `compare` also has `graphs`, top to bottom. Every other query answers as shown above, without that field.
+
+```json
+{
+  "kind": "updown", "unit": "cores", "series": ["…"],
+  "graphs": [
+    { "name": "CPU", "query": "metric cpu | sum as \"CPU\"", "parts": [0], "result": { "kind": "updown", "unit": "cores", "series": ["…"] } },
+    { "name": "Memory", "query": "metric memory | sum as \"Memory\"", "parts": [1], "errors": [{ "code": "E_QUERY_TIMEOUT", "message": "…" }] }
+  ]
+}
+```
+
+- `result` is what the graph's query answers by itself, on the shared time axis. It is missing when nothing of the graph could be read; `errors` says why.
+- `parts` says which queries of the text the graph draws, counted from 0. In `series`, `part` and `name` say which query a line comes from, and `compareMs` marks a line from that much earlier, already moved onto the graph's time.
+- The fields outside `graphs` repeat the first graph that could be read, so a client that knows nothing of graphs still draws one.
+- The answer is `422` only when no graph could be read.
+
 ### Check a query
 
 `POST /v1/projects/{id}/telemetry/query/validate` checks without running (service names are resolved in the project) and answers `ok` and the `diagnostics`: errors, then warnings.
@@ -704,7 +803,7 @@ curl -X POST -H "Authorization: Bearer $KILD_TOKEN" -H "Content-Type: applicatio
 }
 ```
 
-`query` is the query now in the bar (leave it out to write one from scratch), `viz` the view it is drawn in, `environment` an environment to scope to. The model gets this page (`assistant.query.docs_bytes`), the schema, and tools that check a query, test-run it over the last hour and search the docs; the query that comes back has passed the check. `viz` is set only when the request asked for a view the result can be drawn in. When the request cannot be a query, `query` is empty and `explanation` says why.
+`query` is the query now in the bar (leave it out to write one from scratch), `viz` the view it is drawn in (for several graphs one each, separated by commas: `line,heatmap`), `environment` an environment to scope to. The model gets this page (`assistant.query.docs_bytes`), the schema, and tools that check a query, test-run it over the last hour and search the docs; the query that comes back has passed the check. `viz` is set only when the request asked for a view the result can be drawn in. When the request cannot be a query, `query` is empty and `explanation` says why.
 
 Errors are 422 with a `code`: `no_provider` (add one in Settings, AI, Providers), `assistant_off` (turn on `assistant.enabled`), `query_not_written` (the model or its provider failed, the request is longer than `assistant.query.max_request_length`, the monthly token limit is reached, or it did not finish within `assistant.query.timeout` or `assistant.query.max_turns`; `detail` says which and what to do).
 
@@ -725,6 +824,23 @@ The query bar and chart sit at the top of the **Metrics** page (`ui.query.explor
 - Chips under the bar run suggested queries (`ui.query.chips`, as `Title: query` separated by semicolons), then your saved ones. Arrow up walks your recent queries (`ui.query.history_max`).
 - A histogram draws as a heatmap with percentile lines over it (`ui.query.percentile_lines`, toggled above the chart), or as a histogram of the whole range.
 - Live mode runs the query again about once per step, never more often than `ui.query.live_min_interval` (5 s).
+- **Drag over a graph** to zoom into that time (`ui.query.zoom_min_drag`, `ui.query.zoom_min_range`): every graph follows, and the address keeps it. The time beside the status line, or a double-click, brings the whole range back. A zoomed query is not live.
+
+### Add graphs without typing
+
+**Add a graph** under the chart adds a common graph (`ui.query.add_graphs`) or a saved query under the ones you have. When your query is about one service (`service=api`), what it adds is about that service too. The same menu has **Compare with**: the previous hour, day and week (`ui.query.compare_with`); choose one again to take it away.
+
+**CPU and memory in one graph** is a button on every service's card on the Metrics page and on its Metrics tab.
+
+### One graph at a time
+
+Each graph has two buttons at its top right, and the same menu on a right-click:
+
+- **Show as** changes the view of that graph only. The views are kept in the address, so a link shows the same.
+- **Compare with**, **Open this graph alone**, **Move up**, **Move down**, **Remove graph** change the query in the bar. When the bar holds text that is not finished, they change the query on the chart, and **Undo** brings your text back.
+- **Copy query**, **Add to dashboard** and **Create alert** take that graph alone.
+
+Above the graphs, **Indexed** draws the lines of all of them in one graph, each starting at 100: 150 is half as much again as at the start of the range. Use it to see whether memory follows requests. A single graph has Indexed among its views. One graph is `ui.query.graph_height` (170 px) tall when there are several.
 
 The request charts (request rate by status class, error share, latency percentiles and the latency heatmap) on the Metrics page and each service's Metrics tab are queries too (`ui.query.request_charts`).
 
@@ -772,16 +888,30 @@ A query that gives a histogram or rows is refused when the monitor is saved: rea
 
 ## Dashboard panels
 
-A panel with signal `query` takes a query. Line, area, bar and stat panels chart numbers; `heatmap` and `histogram` panels show a `rollup histogram(F)` query as a heatmap over time or a histogram of the range; logs and traces panels list rows. A histogram query must be shown as a heatmap, histogram or stat panel, and a list as a logs or traces panel: anything else is refused when the dashboard is saved, saying which to use.
+A panel with signal `query` takes a query. A query with [several graphs](#several-graphs-in-one-query) works too: they share the height of the panel, and it scrolls when each would get less than `ui.dashboards.graph_min_height` (96 px). In the panel editor, **Each graph** gives one its own view. Line, area, bar, indexed and stat panels chart numbers; `heatmap` and `histogram` panels show a `rollup histogram(F)` query as a heatmap over time or a histogram of the range; logs and traces panels list rows. A histogram query must be shown as a heatmap, histogram or stat panel, and a list as a logs or traces panel: anything else is refused when the dashboard is saved, saying which to use.
 
 ## The assistant
 
-The assistant can read the schema (`get-telemetry-query-schema`), check queries (`validate-telemetry-query`) and run them (`query-telemetry`), so it answers questions about traffic, latency, errors and logs with numbers. Every query it suggests comes in a `railql` code block with **Open in explorer** and **Add to dashboard** buttons. It never changes a dashboard itself: dashboard edits are not staged changes, so you add the panel.
+The assistant can read the schema (`get-telemetry-query-schema`), check queries (`validate-telemetry-query`) and run them (`query-telemetry`), so it answers questions about traffic, latency, errors and logs with numbers. It writes several graphs too: ask for CPU and memory in one graph. Every query it suggests comes in a `kql` code block (`railql` works as well) with **Open in explorer** and **Add to dashboard** buttons. It never changes a dashboard itself: dashboard edits are not staged changes, so you add the panel.
 
-## Differences from RailQL
+## Troubleshooting
 
-Kild adds:
+**"these cannot share one graph".** `&` joined different units, such as cores and bytes. Nothing is lost: each has its own graph. Write `;` to say so, or choose **Indexed** to see them in one.
 
+**One graph shows an error and the others do not.** The message is about that graph only. A mistake in the text is underlined in the bar at that place. `E_GRAPH_FAILED` comes from the store: run the query again, then look at the store in **Settings**, **Components**.
+
+**"the graphs of this query make more than 50 lines together".** The limit counts over all graphs, with the lines of `compare`. Group by fewer labels, keep the largest with `| top 5`, or raise `telemetry.query.max_series`.
+
+**An alert says it watches one number.** Make one alert for each graph: right-click the graph, **Create alert**.
+
+**There is no dashed line after `compare`.** The earlier time is older than the data kept, or nothing ran then. When the data is gone a warning over the chart says so: compare with a nearer time, or keep data longer in the store's settings. When nothing ran then there is no warning, for there is nothing to repair.
+
+## What kQL adds to RailQL
+
+Every RailQL query over the sources Kild has is a kQL query with the same meaning. kQL adds:
+
+- Several graphs in one query: `A ; B`, `A & B`, and names with `as "Memory"`.
+- `| compare 1d, 7d`, the same line from earlier in the same graph.
 - `offset 1d` on a rollup, to compare with the past.
 - `| top N`, `| bottom N` and `| fill n`.
 - `level>=warn` and other severity comparisons.
@@ -792,7 +922,7 @@ Kild adds:
 - Request history past log retention, from request metrics.
 - Both filter brackets, `{…}` and `(…)`.
 
-Kild does not have:
+Kild does not have these parts of RailQL:
 
 - The `dns` and network flow sources.
 - Rollups over `traces` and `spans`: they list rows only. Chart trace durations on the Traces page.

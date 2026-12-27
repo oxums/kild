@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -70,7 +71,7 @@ func (b *backend) all(ctx context.Context, cl *client, depth string) ([]*instanc
 	var ins []*instance
 	_, err := cl.call(ctx, http.MethodGet, cl.url(url.Values{"recursion": {depth}}, "instances"), nil, &ins)
 	if isCode(err, http.StatusNotFound) || err != nil && strings.Contains(err.Error(), "Project not found") {
-		return nil, nil // the project is made with the first machine
+		return nil, nil // no project, no machines: somebody deleted it, and follow or create makes it again
 	}
 	if err != nil {
 		return nil, err
@@ -408,7 +409,7 @@ func (b *backend) watchIncus(cl *client) {
 			down = false // it was there meanwhile
 		}
 		if !down { // once, and not every two seconds
-			b.env.Logger.Warn("the connection to Incus ended; machines run on, and Kild asks again", "err", err)
+			b.env.Logger.Warn("Kild does not hear from Incus right now; machines run on, and it asks again", "err", text(err))
 		}
 		down = true
 		sleep(b.ctx, secs(c.EventRetry))
@@ -418,18 +419,19 @@ func (b *backend) watchIncus(cl *client) {
 func (b *backend) follow(cl *client) error {
 	ctx, cancel := context.WithCancel(b.ctx)
 	defer cancel()
+	perr := b.ensureProject(ctx, cl) // first: of one that is not there, Incus has no events (404)
 	ws, err := cl.socket(ctx, cl.url(url.Values{"type": {"lifecycle,logging"}}, "events"))
 	if err != nil {
-		return err
+		return cmp.Or(perr, err)
 	}
 	defer func() { _ = ws.CloseNow() }()
+	if perr != nil {
+		b.env.Logger.Warn("Kild's project in Incus", "err", text(perr))
+	}
 	if info, _, err := b.look(ctx, cl); err == nil && info.Version != "" { // it may be another version than before
 		b.mu.Lock()
 		b.info = info
 		b.mu.Unlock()
-	}
-	if err := b.ensureOwn(ctx, cl); err != nil {
-		b.env.Logger.Warn("Kild's project in Incus", "err", text(err))
 	}
 	if err := b.sync(ctx, cl); err != nil {
 		return err
@@ -453,18 +455,6 @@ func (b *backend) follow(cl *client) error {
 		}
 		b.heard(ctx, cl, data)
 	}
-}
-
-// ensureOwn checks the project if it is there: it is made with the first machine.
-func (b *backend) ensureOwn(ctx context.Context, cl *client) error {
-	var p project
-	if _, err := cl.call(ctx, http.MethodGet, cl.url(nil, "projects", cl.project), nil, &p); err != nil {
-		if isCode(err, http.StatusNotFound) {
-			return nil
-		}
-		return err
-	}
-	return b.ensureProject(ctx, cl)
 }
 
 // heard acts on one event.

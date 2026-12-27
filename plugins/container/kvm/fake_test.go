@@ -91,6 +91,11 @@ type fakeIncus struct {
 	maxMemory  string          // starting one with this much fails
 	hang       string          // paths with this in them get no answer
 	starting   bool            // it answers, and is not ready yet
+	stopping   bool            // it goes off with the whole server, and takes no changes
+	importErr  string          // it takes an archive, and then cannot unpack it
+	used, then uint64          // what a copy of a machine's disk takes, and one of its snapshot's
+	free       uint64          // in the pool
+	reserve    uint64          // of that, only root may fill
 	net        *fakeNet
 	conns      map[net.Conn]bool
 }
@@ -108,9 +113,9 @@ type roundTrip func(*http.Request) (*http.Response, error)
 func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
 func newFake(t *testing.T) *fakeIncus {
-	f := &fakeIncus{t: t, version: "7.0.2", driver: "lxc | qemu", pools: []pool{{Name: "default", Driver: "btrfs"}}, instances: map[string]*fakeInstance{}, ops: map[string]*fakeOp{},
+	f := &fakeIncus{t: t, version: "7.0.2", used: 3 * gib, free: 90 * gib, driver: "lxc | qemu", pools: []pool{{Name: "default", Driver: "btrfs"}}, instances: map[string]*fakeInstance{}, ops: map[string]*fakeOp{},
 		conns: map[net.Conn]bool{}, imported: map[string]string{keyTemporary: "true", keyImage: "debian/13/cloud", "limits.cpu": "2", "limits.memory": "2147483648", "volatile.uuid": "x", "image.os": "Debian"}}
-	f.net = &fakeNet{taps: map[string]string{}, asked: map[string]bool{}, wires: map[string]*fakeWire{}}
+	f.net = &fakeNet{f: f, taps: map[string]string{}, asked: map[string]bool{}, wires: map[string]*fakeWire{}}
 	srv := httptest.NewServer(f)
 	f.address = srv.Listener.Addr().String()
 	t.Cleanup(srv.Close)
@@ -124,7 +129,7 @@ func (f *fakeIncus) start(change map[string]any) (*backend, containerv1connect.C
 	if err := b.configure(f.t.Context(), config(change)); err != nil {
 		f.t.Fatal(err)
 	}
-	eventually(f.t, "it follows the events", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.listeners) > 0 })
+	eventually(f.t, "it follows the events", f.followed)
 	return b, f.client(b)
 }
 
@@ -239,6 +244,12 @@ func lifecycle(action, name string) any {
 	return map[string]any{"type": "lifecycle", "project": "kild", "metadata": map[string]any{"action": action, "source": "/1.0/instances/" + name + "?project=kild"}}
 }
 
+func logged(message, name, key, value string) any {
+	return map[string]any{"type": "logging", "metadata": map[string]any{"message": message, "level": "warning", "context": map[string]string{"instance": name, "instanceType": typeVM, "project": "kild", key: value}}}
+}
+
+func (f *fakeIncus) followed() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.listeners) > 0 }
+
 func (f *fakeIncus) reply(w http.ResponseWriter, v any) {
 	raw, _ := json.Marshal(v)
 	_ = json.NewEncoder(w).Encode(map[string]any{"type": "sync", "status_code": 200, "metadata": json.RawMessage(raw)})
@@ -329,7 +340,7 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.reqs = append(f.reqs, rec)
 	f.mu.Unlock()
 	f.mu.Lock()
-	hangs, starting := f.hang != "" && strings.Contains("/"+path, f.hang), f.starting
+	hangs, starting, stopping, project := f.hang != "" && strings.Contains("/"+path, f.hang), f.starting, f.stopping, f.project
 	f.mu.Unlock()
 	if hangs {
 		<-r.Context().Done()
@@ -339,11 +350,19 @@ func (f *fakeIncus) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.fail(w, 503, "Daemon is starting up")
 		return
 	}
+	if stopping && r.Method != "GET" { // the check of d.shutdownCtx there
+		f.fail(w, 503, "Incus is shutting down")
+		return
+	}
 	if s := seg[0]; (s == "instances" || s == "operations" || s == "events") && r.URL.Query().Get("project") != "kild" {
 		f.t.Errorf("%s %s without Kild's project", r.Method, r.URL)
 	}
 	switch seg[0] {
 	case "events":
+		if project == nil { // cmd/incusd/events.go looks it up
+			f.fail(w, 404, "Project not found")
+			return
+		}
 		f.serveEvents(w, r)
 		return
 	case "operations":
@@ -793,6 +812,7 @@ func (f *fakeIncus) serveEvents(w http.ResponseWriter, r *http.Request) {
 	ctx := c.CloseRead(context.Background())
 	l := make(chan any, 256)
 	f.set(func() { f.listeners = append(f.listeners, l) })
+	defer f.set(func() { f.listeners = slices.DeleteFunc(f.listeners, func(x chan any) bool { return x == l }) })
 	for {
 		select {
 		case ev := <-l:
@@ -809,6 +829,7 @@ func (f *fakeIncus) serveEvents(w http.ResponseWriter, r *http.Request) {
 // ---- the part of the server that needs Linux ----
 
 type fakeNet struct {
+	f     *fakeIncus
 	mu    sync.Mutex
 	taps  map[string]string // where each is; "": in the server's own namespace
 	asked map[string]bool   // by tap: it asks for its address
@@ -973,6 +994,22 @@ func box(t *testing.T, f *fakeIncus, c containerv1connect.ContainerServiceClient
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.instances[handleOf(wid)]
+}
+
+// logOf is what Kild wrote about a machine.
+func logOf(t *testing.T, c containerv1connect.ContainerServiceClient, handle string) string {
+	t.Helper()
+	s, err := c.Logs(t.Context(), connect.NewRequest(&containerv1.LogsRequest{Handle: handle}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b strings.Builder
+	for s.Receive() {
+		for _, e := range s.Msg().Entries {
+			b.WriteString(e.Text + "\n")
+		}
+	}
+	return b.String()
 }
 
 func wantErr(t *testing.T, err error, code connect.Code, parts ...string) {

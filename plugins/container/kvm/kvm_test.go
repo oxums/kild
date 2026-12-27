@@ -7,11 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/netip"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -86,6 +88,33 @@ func TestIncusRequirements(t *testing.T) {
 		t.Error("the texts say 6.0.6")
 	}
 }
+
+// Incus has no events of a project that is not there. The first start makes it,
+// and then hears them, without a word about a connection that broke.
+func TestIncusFirstStart(t *testing.T) {
+	f := newFake(t)
+	b := f.backend()
+	_, err := newClient(&Config{Project: "kild", RequestTimeout: 5}, b.dial).socket(t.Context(), "http://incus/1.0/events?project=kild")
+	if !isCode(err, 404) {
+		t.Errorf("a refusal is taken for silence: %v", err)
+	}
+	var warned atomic.Int32
+	b.env.Logger = slog.New(slog.NewTextHandler(writer(func(p []byte) { warned.Add(1); t.Logf("%s", p) }), &slog.HandlerOptions{Level: slog.LevelWarn}))
+	if err := b.configure(t.Context(), config(nil)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "it follows the events", f.followed)
+	in := box(t, f, f.client(b))
+	f.set(func() { f.halt(in); f.emit(lifecycle("instance-shutdown", in.Name)) })
+	eventually(t, "it hears them", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return in.Config[keyStop] == stopGuest })
+	if n := warned.Load(); n > 0 {
+		t.Errorf("%d warnings", n)
+	}
+}
+
+type writer func([]byte)
+
+func (w writer) Write(p []byte) (int, error) { w(p); return len(p), nil }
 
 // After a start of the server, Kild's agent may be there first, and Incus
 // refuses everything until it is ready. That is no reason to give up.
@@ -188,6 +217,7 @@ func TestIncusProjectStaysRestricted(t *testing.T) {
 func TestHostileInputIsNeverConfiguration(t *testing.T) {
 	f := newFake(t)
 	_, c := f.start(nil)
+	before := len(f.sent("", "")) // Kild's project
 	evil := "x\nraw.qemu: -drive file=/etc/shadow\n\"},\"raw.apparmor\":\"x"
 	key := "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ8qRSQWnfMOJ7Uy2yEpdSJ2X6tO1fQ7YbqWpB1sYq5P you@laptop"
 	for name, change := range map[string]func(*containerv1.WorkloadSpec){
@@ -214,7 +244,7 @@ func TestHostileInputIsNeverConfiguration(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if sent := f.sent("", ""); len(sent) > 0 {
+	if sent := f.sent("", "")[before:]; len(sent) > 0 {
 		t.Fatalf("a refused specification was sent on: %v", sent)
 	}
 

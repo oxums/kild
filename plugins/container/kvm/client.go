@@ -176,6 +176,11 @@ func (c *client) send(ctx context.Context, method, address string, body io.Reade
 		return res, nil
 	}
 	defer func() { _ = res.Body.Close() }()
+	return nil, c.refusal(res)
+}
+
+// refusal is Incus' reason for not doing what it was asked.
+func (c *client) refusal(res *http.Response) error {
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64<<10))
 	var r reply
 	if json.Unmarshal(b, &r) != nil || r.Error == "" {
@@ -183,9 +188,9 @@ func (c *client) send(ctx context.Context, method, address string, body io.Reade
 	}
 	refused := &apiError{res.StatusCode, vmnet.Printable(r.Error, 2000)}
 	if refused.Code == http.StatusServiceUnavailable && busyPattern.MatchString(refused.Msg) {
-		return nil, &downError{c.where, refused}
+		return &downError{c.where, refused}
 	}
-	return nil, refused
+	return refused
 }
 
 // busyPattern is how Incus answers everything until it has started, which takes
@@ -319,10 +324,14 @@ func (c *client) socket(ctx context.Context, address string) (*websocket.Conn, e
 	dial, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	conn, res, err := websocket.Dial(dial, "ws"+strings.TrimPrefix(address, "http"), &websocket.DialOptions{HTTPClient: c.http})
-	if res != nil && res.Body != nil && err != nil {
-		_ = res.Body.Close()
-	}
 	if err != nil {
+		if res == nil || res.Body == nil {
+			return nil, &downError{c.where, err}
+		}
+		defer func() { _ = res.Body.Close() }()
+		if res.StatusCode >= 400 { // it answers, and does not want to
+			return nil, c.refusal(res)
+		}
 		return nil, &downError{c.where, err}
 	}
 	conn.SetReadLimit(-1)

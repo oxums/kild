@@ -510,7 +510,7 @@ func (b *backend) lookWith(ctx context.Context, c *Config, cl *client) (info ser
 	}
 	var p project
 	if _, err = cl.call(ctx, http.MethodGet, cl.url(nil, "projects", cl.project), nil, &p); isCode(err, http.StatusNotFound) {
-		err = step("Project", nil, "Kild makes "+cl.project+" with the first machine")
+		err = step("Project", nil, "Kild makes "+cl.project+", a project of its own")
 	} else {
 		if err == nil {
 			err = p.owned(cl.project)

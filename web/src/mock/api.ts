@@ -285,8 +285,9 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
             state: seen.state,
             message: seen.message,
             checks: [
+              ...(seen.state === "proxied" ? [{ name: "voice.example.com leads past Cloudflare's proxy", result: "failed" as const, detail: "It leads to Cloudflare's proxy (the orange cloud) or a tunnel, which carry websites only." }] : []),
               { name: `The router answers on 127.0.0.1:${port}`, result: seen.state === "error" ? ("failed" as const) : ("ok" as const) },
-              { name: "The app answers", result: seen.state === "error" ? ("skipped" as const) : ("failed" as const) },
+              { name: "The app answers", result: seen.state === "error" ? ("skipped" as const) : seen.state === "proxied" ? ("ok" as const) : ("failed" as const) },
             ],
             at: new Date().toISOString(),
           };

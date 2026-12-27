@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/router"
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
 // seen is what the router got from a front.
@@ -33,7 +34,7 @@ func newFront(t *testing.T, kind, routerURL string, hosts ...string) *Front {
 	if err := f.Configure(routerURL, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.Set(hosts, "tok-"+kind)
+	f.Set(hosts, &ingressv1.RouteSnapshot{ExposureToken: "tok-" + kind, L4Routes: []*ingressv1.L4Route{{Id: "name:tcp.example.com", Protocol: "tcp", ServerName: "tcp.example.com"}}})
 	return f
 }
 
@@ -93,6 +94,74 @@ func TestFrontSeparatesConnectors(t *testing.T) {
 	}
 }
 
+// TestFrontPages: what a visitor reads where there is nothing to serve. Never a
+// word on settings, services or addresses of the server; a page for a browser,
+// the same words as text for a program; and nothing is passed on.
+func TestFrontPages(t *testing.T) {
+	rt, got := routerStub(t)
+	gone := httptest.NewServer(http.NotFoundHandler())
+	gone.Close()
+	open := func(f *Front, host, peer, accept, agent string) *http.Response {
+		r := httptest.NewRequest(http.MethodGet, "http://"+host+"/", nil)
+		r.RemoteAddr = peer
+		r.Header.Set("Accept", accept)
+		r.Header.Set("User-Agent", agent)
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, r)
+		return w.Result()
+	}
+	const firefox, html = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0", "text/html,application/xhtml+xml,*/*;q=0.8"
+	for _, kind := range []string{Cloudflare, Tailscale} {
+		up, down, fresh := newFront(t, kind, rt.URL, "app.example.com", "*.apps.example.com"), newFront(t, kind, gone.URL, "app.example.com"), New(kind, t.TempDir(), nil)
+		for _, c := range []struct {
+			name, host, peer string
+			f                *Front
+			status           int
+			title, says      string
+			retry            string
+		}{
+			{"the name of a TCP port", "TCP.example.com:443", "127.0.0.1:1", up, 421, "Not a site", "This is not a website. It is an address for an app or a game: connect with that app.", ""},
+			{"a name nobody publishes", "tcp.example.org", "127.0.0.1:1", up, 421, "Not found", "Nothing is published at this address.", ""},
+			{"two labels under the wildcard", "a.b.apps.example.com", "127.0.0.1:1", up, 421, "Not found", "Nothing is published at this address.", ""},
+			{"no router yet", "app.example.com", "127.0.0.1:1", fresh, 503, "Starting", "answers in a moment", "5"},
+			{"the router is down", "app.example.com", "127.0.0.1:1", down, 503, "Not responding", "does not respond right now", "5"},
+			{"another machine", "app.example.com", "192.0.2.10:1", up, 403, "Not responding", "cannot be reached this way right now", ""},
+		} {
+			*got = seen{}
+			page := open(c.f, c.host, c.peer, html, firefox)
+			body, _ := io.ReadAll(page.Body)
+			plain := open(c.f, c.host, c.peer, "*/*", "curl/8.5.0")
+			text, _ := io.ReadAll(plain.Body)
+			for what, r := range map[string]*http.Response{"text/html; charset=utf-8": page, "text/plain; charset=utf-8": plain} {
+				if r.StatusCode != c.status || r.Header.Get("Content-Type") != what || r.Header.Get("Retry-After") != c.retry || r.Header.Get("Cache-Control") != "no-store" {
+					t.Errorf("%s, %s: %d %v", kind, c.name, r.StatusCode, r.Header)
+				}
+			}
+			if s := string(body); !strings.Contains(s, ">"+c.title+"</h1>") || !strings.Contains(s, c.says) || !strings.Contains(s, guides) || strings.Contains(s, "{{") || strings.Contains(s, "[[text") || strings.Contains(s, "Retrying in") != (c.retry != "") {
+				t.Errorf("%s, %s: the page is %s", kind, c.name, s[strings.Index(s, "<body"):])
+			}
+			if s := string(text); !strings.Contains(s, c.says) || strings.Contains(s, "<") {
+				t.Errorf("%s, %s: the text is %s", kind, c.name, s)
+			}
+			for _, s := range []string{string(body), string(text)} {
+				for _, inner := range []string{"example.", "192.0.2.10", "127.0.0.1", "originSources", "routerUrl", "tunnel in Kild"} {
+					if strings.Contains(s, inner) {
+						t.Errorf("%s, %s: a visitor reads %q", kind, c.name, inner)
+					}
+				}
+			}
+			if *got != (seen{}) {
+				t.Errorf("%s, %s: passed on: %+v", kind, c.name, *got)
+			}
+		}
+		down.Tune(0, 0, true, 0)
+		r := open(down, "app.example.com", "127.0.0.1:1", html, firefox)
+		if body, _ := io.ReadAll(r.Body); r.Header.Get("Retry-After") != "" || strings.Contains(string(body), "Retrying in") {
+			t.Error("pageRetrySeconds 0 still looks again")
+		}
+	}
+}
+
 func TestVisitor(t *testing.T) {
 	for _, c := range []struct {
 		kind string
@@ -128,7 +197,7 @@ func TestFrontListen(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := f.URL()
-	f.Set([]string{"kild.example.com"}, "tok")
+	f.Set([]string{"kild.example.com"}, &ingressv1.RouteSnapshot{ExposureToken: "tok"})
 	req, _ := http.NewRequest(http.MethodGet, first+"/", nil)
 	req.Host = "kild.example.com"
 	res, err := http.DefaultClient.Do(req)
@@ -177,7 +246,7 @@ func TestFrontServerTiming(t *testing.T) {
 	if len(got) != 2 || got[0] != "kild-router;dur=3" || !strings.HasPrefix(got[1], "kild-front;dur=") || strings.ContainsAny(got[1], ":/") {
 		t.Fatalf("Server-Timing %q, want the router's entry then kild-front;dur=<ms>", got)
 	}
-	f.Tune(7, 3*time.Second, false)
+	f.Tune(7, 3*time.Second, false, 0)
 	if got := get(); len(got) != 1 {
 		t.Errorf("turned off: %q, want only the router's entry", got)
 	}

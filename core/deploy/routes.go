@@ -149,7 +149,8 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		}
 		closed[d.ResourceID] = sayPorts(closed[d.ResourceID], d, &snap)
 		meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), closed: closed[d.ResourceID],
-			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping, Paused: d.State == domain.DeployPaused || meta[d.ResourceID].Paused}
+			Sleeping: d.State == domain.DeploySleeping || meta[d.ResourceID].Sleeping, Paused: d.State == domain.DeployPaused || meta[d.ResourceID].Paused,
+			PortHosts: e.portHosts(&snap, d.ResourceID, d.EnvironmentID, meta[d.ResourceID].PortHosts)}
 	}
 	for rid, d := range pending {
 		if m, ok := meta[rid]; ok { // something serves (or should: its replicas may be down)
@@ -166,7 +167,8 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			tables[ing] = &ingressv1.RouteSnapshot{}
 		}
 		e.addRoutes(tables[ing], d, &snap, nil, activators, ups) // routes without endpoints
-		meta[rid] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: rid, Name: resourceName(snap.Resource), Pending: d.State}
+		meta[rid] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: rid, Name: resourceName(snap.Resource), Pending: d.State,
+			PortHosts: e.portHosts(&snap, rid, d.EnvironmentID, nil)}
 	}
 	// Services whose newest deployment failed or crashed and that nothing
 	// serves: a route without endpoints, for the deploy failed or crashed page
@@ -204,7 +206,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 			}
 			e.addRoutes(tables[ing], d, &snap, nil, activators, ups)
 			meta[d.ResourceID] = RouteMeta{ProjectID: snap.ProjectID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Name: resourceName(snap.Resource), Failed: true,
-				Crashed: d.State == domain.DeployCrashed}
+				Crashed: d.State == domain.DeployCrashed, PortHosts: e.portHosts(&snap, d.ResourceID, d.EnvironmentID, nil)}
 		}
 		if list.Next == "" {
 			break
@@ -229,6 +231,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	e.guardExposureRoutes(tables, exposures)               // exposure routes answer only the exposure (net.publish.exposure_only)
 	e.functionRuleTargets(tables, fnIDs)                   // rules that route to an isolate function name it (function_seam.go)
 	exposeRoutes(tables, exposures)                        // tunnel domains: the exposure gets its routes, decorated as on the router
+	nameRawPorts(tables, exposures, meta)                  // names that are no websites, for the exposures' own page (portnames.go)
 	e.tokenExposures(tables, exposures)                    // each exposure's token for the router (D140, publish.go)
 	e.idleForwards(setForwardIdle.Get(e.cfg, config.Instance))
 	for _, t := range tables {
@@ -368,7 +371,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 		if (dm.Kind != "tcp" && dm.Kind != "udp") || dm.Port == 0 || dm.PublicPort == 0 {
 			continue
 		}
-		id := d.ResourceID + ":" + dm.Kind + ":" + strconv.Itoa(dm.PublicPort)
+		id := l4ID(d.ResourceID, dm.Kind, dm.PublicPort)
 		var route *ingressv1.L4Route
 		for _, r := range t.L4Routes {
 			if r.Id == id {
@@ -403,6 +406,7 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	}
 	e.spanRoutes(tables, len(others) > 0)
 	infos := routeInfos(tables, meta)
+	e.checkNames(infos)
 	maps.Copy(infos, shut)
 	var errs []error
 	behind := false // a router keeps its old table

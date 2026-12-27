@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/vars"
 	dnsv1 "github.com/lu2000luk/kild/gen/kild/dns/v1"
 )
 
@@ -112,6 +113,7 @@ type Want struct {
 	State   string    `json:"state,omitempty"`   // "" when the records can be written; else error, ambiguous, manual, or none (no zone)
 	Message string    `json:"message,omitempty"`
 	held    error     // why the records stay as they are this pass
+	port    bool      // also the name of a public TCP or UDP port: never proxied
 }
 
 // Rec is a record in JSON form.
@@ -257,6 +259,7 @@ func (s *Service) matchZone(ctx context.Context, zones []ZoneInfo, host string) 
 // wildcard when domains.auto.zone is set; four queries however many projects.
 func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 	var projects []string
+	chains := map[string]config.Chain{} // project → its config chain
 	for page := (store.Page{}); ; {
 		l, err := s.Store.ListProjects(ctx, store.ProjectFilter{}, page)
 		if err != nil {
@@ -264,6 +267,7 @@ func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 		}
 		for _, p := range l.Items {
 			projects = append(projects, p.ID)
+			chains[p.ID] = config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: p.WorkspaceID}, {Scope: config.ScopeProject, ID: p.ID}}
 		}
 		if l.Next == "" {
 			break
@@ -271,6 +275,7 @@ func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 		page.After = l.Next
 	}
 	var out []*Want
+	ports := map[string]bool{}
 	if len(projects) > 0 {
 		envs, err := s.Store.ListEnvironments(ctx, projects...)
 		if err != nil {
@@ -289,8 +294,13 @@ func (s *Service) Hosts(ctx context.Context) ([]*Want, error) {
 		for _, env := range ids {
 			if h := heads[env]; h != nil {
 				out = append(out, wantsOf(h.Document, proj[env], env)...)
+				chain := append(slices.Clone(chains[proj[env]]), config.Ref{Scope: config.ScopeEnvironment, ID: env})
+				portNames(h.Document, config.UIDomainsTCPHost.Get(s.Config, chain), config.PublicHost(s.Config), ports)
 			}
 		}
+	}
+	for _, w := range out {
+		w.port = ports[w.Host]
 	}
 	if w := s.autoWant(); w != nil {
 		out = append(out, w)
@@ -314,6 +324,32 @@ func (s *Service) autoWant() *Want {
 type domainEntry struct {
 	Kind string `json:"kind"`
 	Host string `json:"host"`
+}
+
+// portNames adds the names people connect to a document's public TCP and UDP ports by.
+// Cloudflare's proxy carries websites only, so such a name cannot go through it.
+// The automatic domains' wildcard stays as it is set: a record beside it that is
+// not proxied would show this server's address without being asked. The port says
+// that its name is proxied (core/deploy/portnames.go).
+func portNames(doc *domain.Document, override, public string, to map[string]bool) {
+	for _, r := range doc.Resources {
+		if r == nil || len(r.Spec) == 0 {
+			continue
+		}
+		var spec struct {
+			Config struct {
+				Domains []domainEntry `json:"domains"`
+			} `json:"config"`
+		}
+		if json.Unmarshal(r.Spec, &spec) != nil {
+			continue
+		}
+		for _, d := range spec.Config.Domains {
+			if d.Kind == "tcp" || d.Kind == "udp" {
+				to[Canon(vars.TCPHost(d.Host, override, public))] = true
+			}
+		}
+	}
 }
 
 // wantsOf lists a document's custom domains, each with the CNAME target:
@@ -418,7 +454,7 @@ func (s *Service) plan(ctx context.Context, zones []ZoneInfo, w *Want, v4, v6 []
 		return
 	}
 	ttl := uint32(SetTTL.Get(s.Config, config.Instance))
-	proxied := SetProxied.Get(s.Config, config.Instance) && z.Caps.GetProxied()
+	proxied := SetProxied.Get(s.Config, config.Instance) && z.Caps.GetProxied() && !w.port
 	target := w.Target
 	if target == "" && !w.Auto {
 		target = Canon(config.PublicHost(s.Config))

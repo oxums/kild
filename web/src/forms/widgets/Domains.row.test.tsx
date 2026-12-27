@@ -80,6 +80,7 @@ describe("the state of a port", () => {
     ["asleep", "Asleep"],
     ["starting", "Starting"],
     ["refusing", "Not answering"],
+    ["proxied", "Not reachable"],
   ] as const)("%s reads “%s”, and a click opens the test", async (state, word) => {
     await show([TCP], [port(state)]);
     const b = button(word)!;
@@ -117,6 +118,20 @@ describe("the state of a port", () => {
     expect(button("Not open")).toBeTruthy();
     expect(li.querySelector("p")!.textContent).toBe("TCP port 16869 is in use by nginx. Stop it: sudo systemctl stop nginx.");
   });
+});
+
+it("says in full why nobody can connect by a port's name", async () => {
+  const li = await show([TCP], [port("proxied", "The name leads to Cloudflare.")]);
+  expect(li.querySelector("p")!.textContent).toBe("The name leads to Cloudflare.");
+});
+
+it("says while adding or editing a port that its name would lead into a tunnel", async () => {
+  setPublishingApi({ get: async () => ({ via: "router", sandboxVia: "router", exposureOnly: true, publishers: [{ via: "cf", kind: "cf", name: "Cloudflare", enabled: true, base: "example.com" }] }) } as unknown as PublishingApi);
+  await show([TCP], [port("listening")]);
+  await click(button("More")!);
+  await click([...document.querySelectorAll<HTMLElement>("[data-k-menu] [role^=menuitem]")].find((m) => m.textContent === "Edit…")!);
+  await act(async () => new Promise((r) => setTimeout(r, 200))); // the menu closes first, then edits
+  expect(el.textContent).toContain("tcp.example.com leads into Cloudflare, which carries websites only");
 });
 
 describe("a web domain", () => {

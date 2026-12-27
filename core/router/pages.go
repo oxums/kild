@@ -306,6 +306,24 @@ func UnreachablePage(retry bool) string {
 	return builtin("offline", "Out of reach", "{{service}} runs on another machine, which Kild cannot reach right now. This page checks again by itself; its owner sees the reason and the fix in Kild, beside the port.", foot, retry)
 }
 
+// FrontMessage is what a tunnel's origin front (plugins/ingress/internal/front) says where it
+// has nothing to serve: Text to the visitor; Owner, with a link to the guide, to whoever runs the server.
+type FrontMessage struct {
+	Kind, Title, Text  string
+	Owner, Link, Guide string
+	Status             int
+}
+
+// Page is m in the look of Kild's pages. retry: the seconds until it looks again by itself; 0: it does not.
+func (m FrontMessage) Page(retry int) string {
+	e := html.EscapeString
+	body := e(m.Text) + `</p><p style="margin:1em 0 0;max-width:42em;color:#8b8b94">` + e(m.Owner) + ` <a style="color:inherit" href="` + e(m.Guide) + `">` + e(m.Link) + `</a>`
+	return Fill(builtin(m.Kind, m.Title, body, strconv.Itoa(m.Status), retry > 0), "Kild", retry, "", DefaultAccent)
+}
+
+// PlainText is m for programs.
+func (m FrontMessage) PlainText() string { return m.Text + "\n" + m.Owner + " " + m.Guide + "\n" }
+
 // NotFoundPage is the page for a host no route claims. {{host}} is left for
 // the router (the request's host), like {{request_id}}.
 func NotFoundPage() string {

@@ -14,6 +14,7 @@ package api
 //     TCP/UDP proxies with a public port from the pool.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
@@ -25,9 +26,11 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/templates"
+	"github.com/lu2000luk/kild/core/vars"
 )
 
 var (
@@ -149,6 +152,7 @@ func (s *Server) registerTemplateOptions() {
 // ui.forms.domains limits allow.
 func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 	base := strings.Trim(strings.TrimSpace(config.UIDomainsBase.Get(s.cfg, chain)), ".")
+	portBase := base // TCP and UDP ports are the router's: an exposure carries websites only
 	// The default publisher's base (D126; net.publish.via), else the router's.
 	if pub, err := s.deployPublish(context.Background(), chain, ""); err == nil && pub.Base != "" {
 		base = pub.Base
@@ -180,10 +184,19 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 				fmt.Sprintf("The template gives %s %d public TCP/UDP ports; this project allows %d per service (ui.forms.domains.max_tcp). Raise it in Settings › Networking (kild config set ui.forms.domains.max_tcp %d), or leave that service out.", r.Name, ports, maxPorts, ports))
 		}
 		taken := map[string]bool{}
+		told := false
 		for j := range r.Domains {
 			d := &r.Domains[j]
-			if d.Kind != "http" && tcpHost != "" { // an explicit TCP/UDP host needs no domain base
-				d.Host = tcpHost
+			base := base
+			if d.Kind != "http" {
+				base = portBase
+			}
+			if d.Kind != "http" && (tcpHost != "" || base != "") { // an explicit TCP/UDP host needs no domain base
+				d.Host = cmp.Or(tcpHost, d.Kind+"."+base) // as the Domains settings store it; shown and exported through vars.TCPHost (localhost for .localhost bases)
+				if why := s.websitesOnly(chain, d.Host); why != "" && !told {
+					told = true
+					p.Notes = append(p.Notes, fmt.Sprintf("%s gets the address %s for its %s port, but %s. Once it is added, %s", r.Name, d.Host, strings.ToUpper(d.Kind), why, websitesOnlyFix(d.Kind)))
+				}
 				continue
 			}
 			if base == "" {
@@ -194,10 +207,6 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 				d.Pending = "This server has no generated-domain base, so it can't get a public address yet. Set ui.forms.domains.base (Settings › Networking, or kild config set ui.forms.domains.base apps.example.com) to a domain whose wildcard DNS record points here, then " + then
 				continue
 			}
-			if d.Kind != "http" {
-				d.Host = d.Kind + "." + base // as the Domains settings store it; shown and exported through vars.TCPHost (localhost for .localhost bases)
-				continue
-			}
 			for n := 0; n < 8 && (d.Host == "" || taken[d.Host]); n++ {
 				d.Host = generatedHost(r.Name, base, suffix, fmt.Sprintf("%v/%d/%d", chain, j, n))
 			}
@@ -206,6 +215,30 @@ func (s *Server) planDomains(p *templates.Plan, chain config.Chain) error {
 		}
 	}
 	return nil
+}
+
+// websitesOnly says why nobody can connect to a TCP or UDP port by host, "" when nothing speaks against it.
+func (s *Server) websitesOnly(chain config.Chain, host string) string {
+	if s.deploy == nil {
+		return ""
+	}
+	host = vars.TCPHost(host, "", config.PublicHost(s.cfg))
+	pubs, _ := s.deploy.Publishers(context.Background(), chain)
+	if p, ok := deploy.WildcardCover(pubs, host); ok && p.Kind != deploy.PublishRouter {
+		return fmt.Sprintf("that name leads into %s (%s), which carries websites only", p.Name, p.Component)
+	}
+	if s.deploy.NameProxied(host) {
+		return "that name leads to Cloudflare's proxy, which carries websites only"
+	}
+	return ""
+}
+
+func websitesOnlyFix(kind string) string {
+	name := "give ports a name of their own: a DNS record that is \"DNS only\" and has this server's IP address, then kild config set ui.forms.domains.tcp_host <name>"
+	if kind == "udp" {
+		return name
+	}
+	return "use \"Make an HTTP address\" in the port's menu (people connect with Kild TCP), or " + name
 }
 
 const hostAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"

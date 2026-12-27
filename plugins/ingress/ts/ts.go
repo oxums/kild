@@ -91,7 +91,8 @@ type Config struct {
 	// D168: the origin front's pool to the router and its Server-Timing entry.
 	KeepAliveConns   int   `json:"originKeepAliveConnections"`
 	KeepAliveSeconds int   `json:"originKeepAliveSeconds"`
-	ServerTiming     *bool `json:"serverTiming"` // nil: on
+	ServerTiming     *bool `json:"serverTiming"`     // nil: on
+	PageRetry        *int  `json:"pageRetrySeconds"` // nil: front.DefaultRetry
 }
 
 // Defaults for the version 3 settings (the schema's defaults; a config
@@ -167,6 +168,9 @@ var instanceSchema = []byte(`{
       "description": "Idle connections the origin front keeps to the router, so requests skip a new connection.", "x-ui": {"group": "Host", "order": 17, "advanced": true}},
     "originKeepAliveSeconds": {"type": "integer", "default": 90, "minimum": 1, "maximum": 3600, "title": "Router connection idle time",
       "description": "How long an idle connection from the origin front to the router stays open.", "x-ui": {"group": "Host", "order": 18, "unit": "s", "advanced": true}},
+    "pageRetrySeconds": {"type": "integer", "default": 5, "minimum": 0, "maximum": 3600, "title": "Outage page checks again after",
+      "description": "While the router does not answer, visitors see a page that looks again by itself after this long (sent as Retry-After too). 0: it does not.",
+      "x-ui": {"group": "Host", "order": 20, "unit": "s", "advanced": true}},
     "serverTiming": {"type": "boolean", "default": true, "title": "Server-Timing header",
       "description": "Answers carry Server-Timing: kild-front;dur=<ms>, the time from the request reaching the origin front to the router's answer. Durations only: no names, ids or addresses. Visitors see it too; turn it off to hide it.",
       "x-ui": {"group": "Host", "order": 19, "advanced": true}},
@@ -366,7 +370,7 @@ func (x *exposure) configure(ctx context.Context, raw json.RawMessage) error {
 	if err := x.front.Listen(c.OriginListen, time.Duration(max(1, c.OriginHeader))*time.Second); err != nil {
 		return err
 	}
-	x.front.Tune(c.KeepAliveConns, time.Duration(c.KeepAliveSeconds)*time.Second, c.ServerTiming == nil || *c.ServerTiming)
+	x.front.Tune(c.KeepAliveConns, time.Duration(c.KeepAliveSeconds)*time.Second, c.ServerTiming == nil || *c.ServerTiming, front.RetryOr(c.PageRetry))
 	x.mu.Lock()
 	start := !x.loop
 	x.loop = true
@@ -522,7 +526,7 @@ func (x *exposure) Apply(_ context.Context, s *ingressv1.RouteSnapshot) error {
 			want[strings.ToLower(h)] = true
 		}
 	}
-	x.front.Set(slices.Collect(maps.Keys(want)), s.GetExposureToken())
+	x.front.Set(slices.Collect(maps.Keys(want)), s)
 	x.mu.Lock()
 	x.want = want
 	for h := range x.errs {

@@ -10,7 +10,12 @@
 // (cloudflared's origin parameters set only the Host; tailscale serve only its
 // identity headers), so each exposure listens on its own port and, there:
 //   - answers only connections from its sources (loopback by default) and only
-//     the hosts it publishes;
+//     the hosts it publishes. Any other host gets a page, never the router: a web
+//     domain under the tunnel's wildcard is published through it already
+//     (core/deploy claimRoutes), so what is left is a name nobody publishes, the
+//     name of a TCP or UDP port, or one meant for another way in (a tailnet, another
+//     tunnel, this network only), which the router cannot tell from a request that
+//     came that way;
 //   - reads the visitor's address only from its own connector's header
 //     (CF-Connecting-IP for n/cf, the X-Forwarded-For tailscaled sets for
 //     n/ts) and drops the other connector's headers;
@@ -23,6 +28,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -38,6 +44,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/router"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
+	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
 // Connector kinds: whose headers the front trusts.
@@ -60,6 +67,16 @@ const (
 	DefaultKeepAliveIdle  = 90 * time.Second
 )
 
+// DefaultRetry is pageRetrySeconds' default, which RetryOr gives an instance without one.
+const DefaultRetry = 5
+
+func RetryOr(v *int) int {
+	if v == nil {
+		return DefaultRetry
+	}
+	return *v
+}
+
 // portFile keeps the port picked for listen port 0, so the connector's
 // target survives a restart.
 const portFile = "origin-port"
@@ -77,7 +94,10 @@ type Front struct {
 	router  *url.URL
 	sources []netip.Prefix
 	hosts   map[string]bool
+	raw     map[string]bool // names of public TCP and UDP ports: no websites
 	token   string
+	refused string // the last address turned away, so it is logged once
+	retry   int    // seconds until a page of an outage looks again (0: never)
 	// Its own pool to the router: http.DefaultTransport keeps 2 idle
 	// connections per host, and every request here goes to one host.
 	transport *http.Transport
@@ -92,7 +112,7 @@ func New(kind, stateDir string, log *slog.Logger) *Front {
 		log = slog.Default()
 	}
 	f := &Front{kind: kind, stateDir: stateDir, log: log, hosts: map[string]bool{}, timing: true}
-	f.Tune(0, 0, true)
+	f.Tune(0, 0, true, DefaultRetry)
 	return f
 }
 
@@ -100,7 +120,8 @@ func New(kind, stateDir string, log *slog.Logger) *Front {
 // long one may idle; 0: DefaultKeepAliveConns, DefaultKeepAliveIdle) and
 // whether answers carry a Server-Timing kild-front entry: the time from the
 // request reaching the front to the router's response headers.
-func (f *Front) Tune(conns int, idle time.Duration, serverTiming bool) {
+// retry is how many seconds the page of an outage waits before it looks again (0: it does not).
+func (f *Front) Tune(conns int, idle time.Duration, serverTiming bool, retry int) {
 	if conns <= 0 {
 		conns = DefaultKeepAliveConns
 	}
@@ -109,7 +130,7 @@ func (f *Front) Tune(conns int, idle time.Duration, serverTiming bool) {
 	}
 	pool := [2]int{conns, int(idle / time.Second)}
 	f.mu.Lock()
-	f.timing = serverTiming
+	f.timing, f.retry = serverTiming, retry
 	old := f.transport
 	if old != nil && f.pool == pool {
 		f.mu.Unlock()
@@ -182,15 +203,21 @@ func ValidateConfig(listen string, sources []string) []*componentv1.FieldError {
 	return errs
 }
 
-// Set is what the last route snapshot said: the hosts the exposure publishes
-// and the token the router expects from it.
-func (f *Front) Set(hosts []string, token string) {
-	m := make(map[string]bool, len(hosts))
+// Set is what the last route snapshot said: the hosts the exposure publishes,
+// the token the router expects from it and, in L4 routes without a resource, the
+// names of public TCP and UDP ports (core/deploy nameRawPorts).
+func (f *Front) Set(hosts []string, s *ingressv1.RouteSnapshot) {
+	m, raw := make(map[string]bool, len(hosts)), map[string]bool{}
 	for _, h := range hosts {
 		m[strings.ToLower(strings.TrimSuffix(h, "."))] = true
 	}
+	for _, r := range s.GetL4Routes() {
+		if r.GetResourceId() == "" {
+			raw[strings.ToLower(r.GetServerName())] = true
+		}
+	}
 	f.mu.Lock()
-	f.hosts, f.token = m, token
+	f.hosts, f.raw, f.token = m, raw, s.GetExposureToken()
 	f.mu.Unlock()
 }
 
@@ -312,18 +339,22 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		host = h
 	}
 	known := f.hosts[host] || f.hosts["*."+afterFirstLabel(host)]
+	raw := f.raw[host]
 	f.mu.RUnlock()
 	peer, _ := netip.ParseAddrPort(r.RemoteAddr)
 	switch {
-	case !allowed(sources, peer.Addr().Unmap()):
-		http.Error(w, fmt.Sprintf("Kild: this is the %s tunnel's origin, and %s is not where its connector connects from. "+
-			"If the connector runs on another machine, add its address to originSources in the instance's settings.", f.kindName(), peer.Addr()), http.StatusForbidden)
-		return
 	case target == nil:
-		http.Error(w, "Kild: this tunnel is starting and doesn't know its router yet. Try again in a moment.", http.StatusServiceUnavailable)
+		f.page(w, r, starting)
+		return
+	case !allowed(sources, peer.Addr().Unmap()):
+		f.turnAway(peer.Addr().Unmap().String())
+		f.page(w, r, notOurs)
+		return
+	case !known && raw:
+		f.page(w, r, noWebsite)
 		return
 	case !known:
-		http.Error(w, fmt.Sprintf("Kild: %s is not published through this %s tunnel. Publish it through this tunnel in Kild, or open it at the address it is published at.", host, f.kindName()), http.StatusMisdirectedRequest)
+		f.page(w, r, notFound)
 		return
 	}
 	visitor := Visitor(f.kind, r.Header)
@@ -361,15 +392,69 @@ func (f *Front) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if errors.Is(err, context.Canceled) {
 				return
 			}
-			f.log.Warn("origin front: the router did not answer", "router", target.String(), "err", err)
-			http.Error(w, fmt.Sprintf("Kild: the router at %s did not answer (%v). Check that a router is enabled in Settings › Components and that routerUrl points at its plain-HTTP port.", target, err), http.StatusBadGateway)
+			f.log.Warn("origin front: the router did not answer. Check that a router is enabled in Settings › Components and that routerUrl points at its plain-HTTP port", "router", target.String(), "err", err)
+			f.page(w, r, unanswered)
 		},
 	}
 	rp.ServeHTTP(w, r)
 }
 
-func (f *Front) kindName() string {
-	return map[string]string{Cloudflare: "Cloudflare", Tailscale: "Tailscale"}[f.kind]
+const guides = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/"
+
+// What a visitor reads when the front has nothing to serve: no names of services,
+// addresses or settings, those are in the log and the guide. The outages answer
+// 503, not 502: Cloudflare puts a page of its own in place of an origin's 502.
+var (
+	noWebsite = router.FrontMessage{Kind: "not-a-website", Title: "Not a site", Status: http.StatusMisdirectedRequest,
+		Text:  "This is not a website. It is an address for an app or a game: connect with that app.",
+		Owner: "Is this your server? A name that goes through Cloudflare or Tailscale carries websites only, so the app may not get through either.", Link: "What to do", Guide: guides + "tcp-over-https.mdx#names-behind-cloudflare"}
+	notFound = router.FrontMessage{Kind: "not-found", Title: "Not found", Status: http.StatusMisdirectedRequest,
+		Text:  "Nothing is published at this address. Check it for typing mistakes.",
+		Owner: "Is this your domain? Add it to a service, in its Settings › Networking.", Link: "How that works", Guide: guides + "cloudflare-tunnel.mdx#troubleshooting"}
+	starting = router.FrontMessage{Kind: "front-starting", Title: "Starting", Status: http.StatusServiceUnavailable,
+		Text:  "This address is starting and answers in a moment.",
+		Owner: "Is this your server, and it stays like this?", Link: "What to check", Guide: guides + "cloudflare-tunnel.mdx#troubleshooting"}
+	unanswered = router.FrontMessage{Kind: "front-unanswered", Title: "Not responding", Status: http.StatusServiceUnavailable,
+		Text:  "This address does not respond right now. Try again in a moment.",
+		Owner: "Is this your server?", Link: "What to check", Guide: guides + "cloudflare-tunnel.mdx#troubleshooting"}
+	notOurs = router.FrontMessage{Kind: "front-refused", Title: "Not responding", Status: http.StatusForbidden,
+		Text:  "This address cannot be reached this way right now. Try again later.",
+		Owner: "Is this your server?", Link: "What to check", Guide: guides + "cloudflare-tunnel.mdx#troubleshooting"}
+)
+
+// page answers with m: a page for a browser, the same words as text for a program.
+func (f *Front) page(w http.ResponseWriter, r *http.Request, m router.FrontMessage) {
+	f.mu.RLock()
+	retry := f.retry
+	f.mu.RUnlock()
+	h := w.Header()
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if m.Status != http.StatusServiceUnavailable {
+		retry = 0
+	} else if retry > 0 {
+		h.Set("Retry-After", strconv.Itoa(retry))
+	}
+	if router.IsBrowser(r.UserAgent(), r.Header.Get("Accept")) {
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(m.Status)
+		_, _ = io.WriteString(w, m.Page(retry))
+		return
+	}
+	h.Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(m.Status)
+	_, _ = io.WriteString(w, m.PlainText())
+}
+
+// turnAway logs an address that may not connect, once until another one tries.
+func (f *Front) turnAway(peer string) {
+	f.mu.Lock()
+	again := f.refused == peer
+	f.refused = peer
+	f.mu.Unlock()
+	if !again {
+		f.log.Warn("origin front: refused a connection from an address the tunnel's connector does not connect from. If the connector runs there, add the address to originSources in this instance's settings", "address", peer)
+	}
 }
 
 func afterFirstLabel(h string) string {

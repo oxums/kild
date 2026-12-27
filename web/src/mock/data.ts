@@ -91,6 +91,8 @@ const PORT_STARTING =
   "The router listens on TCP port 16869, but nothing listens on port 25565 in the service yet: it is still starting. This is usual while an app loads, and the port answers by itself once it is done. Its logs say how far it is.";
 const PORT_SILENT =
   "The router listens on TCP port 16870, but nothing listens on port 9987 in the service, though it started a while ago. Make sure the app listens on that port on 0.0.0.0 (all interfaces), not 127.0.0.1, and read the end of its logs. The port answers by itself once the app does.";
+const PORT_PROXIED =
+  'Nobody can connect to voice.example.com:16871: the name leads to Cloudflare, which carries websites only. Make an HTTP address for this port (people connect with Kild TCP), or point the name straight at this server: a DNS record that is "DNS only" (grey cloud) with its IP address, and the port open to the internet.';
 
 export function seed(now = Date.now()): MockState {
   const iso = (ago: number) => new Date(now - ago).toISOString();
@@ -204,8 +206,9 @@ export function seed(now = Date.now()): MockState {
       svc({
         id: "res_voice", environmentId: "env_sq", kind: "service", name: "Voice relay", icon: { kind: "emoji", value: "🎧" },
         source: { image: "example/voice-relay:2" }, internalHost: "voice-relay.internal", position: { x: 440, y: 220 },
-        config: { ...defaultsOf(serviceSchema), image: "example/voice-relay:2", domains: [{ kind: "tcp", host: "tcp.example.com", port: 9987, publicPort: 16870 }] },
-        routePorts: [{ kind: "tcp", port: 16870, state: "refusing", message: PORT_SILENT, endpoints: 1, connections: 3, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
+        config: { ...defaultsOf(serviceSchema), image: "example/voice-relay:2", domains: [{ kind: "tcp", host: "tcp.example.com", port: 9987, publicPort: 16870 }, { kind: "tcp", host: "voice.example.com", port: 10011, publicPort: 16871 }] },
+        routePorts: [{ kind: "tcp", port: 16870, state: "refusing", message: PORT_SILENT, endpoints: 1, connections: 3, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() },
+          { kind: "tcp", port: 16871, state: "proxied", message: PORT_PROXIED, endpoints: 1, connections: 0, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
         status: { state: "active", deploymentId: "dep_voice_1", message: `Not answering: ${SILENT}`, since: iso(20 * min) },
       }),
     ],

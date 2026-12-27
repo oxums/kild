@@ -86,7 +86,8 @@ type Config struct {
 	RTTWarnMillis    int    `json:"rttWarnMillis"`
 	KeepAliveConns   int    `json:"originKeepAliveConnections"`
 	KeepAliveSeconds int    `json:"originKeepAliveSeconds"`
-	ServerTiming     *bool  `json:"serverTiming"` // nil: on
+	ServerTiming     *bool  `json:"serverTiming"`     // nil: on
+	PageRetry        *int   `json:"pageRetrySeconds"` // nil: front.DefaultRetry
 }
 
 var instanceSchema = []byte(`{
@@ -174,6 +175,9 @@ var instanceSchema = []byte(`{
     "originKeepAliveSeconds": {"type": "integer", "default": 90, "minimum": 1, "maximum": 3600, "title": "Router connection idle time",
       "description": "How long an idle connection from the origin front to the router stays open.",
       "x-ui": {"group": "Timing", "order": 28, "unit": "s", "advanced": true}},
+    "pageRetrySeconds": {"type": "integer", "default": 5, "minimum": 0, "maximum": 3600, "title": "Outage page checks again after",
+      "description": "While the router does not answer, visitors see a page that looks again by itself after this long (sent as Retry-After too). 0: it does not.",
+      "x-ui": {"group": "Timing", "order": 29, "unit": "s", "advanced": true}},
     "serverTiming": {"type": "boolean", "default": true, "title": "Server-Timing header",
       "description": "Answers carry Server-Timing: kild-front;dur=<ms>, the time from the request reaching this tunnel's origin front to the router's answer. Subtract it from what the browser or curl measures to get the time spent in Cloudflare and the tunnel. Durations only: no names, ids or addresses. Visitors see it too; turn it off to hide it.",
       "x-ui": {"group": "Tunnel", "order": 21, "advanced": true}}
@@ -313,7 +317,7 @@ func (x *exposure) configure(ctx context.Context, raw json.RawMessage) error {
 	if err := x.front.Listen(c.OriginListen, time.Duration(max(1, c.OriginHeader))*time.Second); err != nil {
 		return err
 	}
-	x.front.Tune(c.KeepAliveConns, time.Duration(c.KeepAliveSeconds)*time.Second, c.ServerTiming == nil || *c.ServerTiming)
+	x.front.Tune(c.KeepAliveConns, time.Duration(c.KeepAliveSeconds)*time.Second, c.ServerTiming == nil || *c.ServerTiming, front.RetryOr(c.PageRetry))
 	x.mu.Lock()
 	if !strings.EqualFold(x.st.ZoneName, c.Zone) { // another zone: look it up again
 		x.st.ZoneName, x.st.ZoneID = c.Zone, ""
@@ -468,7 +472,7 @@ func (x *exposure) tag() string { return "managed by Kild (" + ID + " " + x.env.
 
 // Apply publishes s: the tunnel, its ingress rules, the DNS records and the connector.
 func (x *exposure) Apply(ctx context.Context, s *ingressv1.RouteSnapshot) error {
-	x.front.Set(x.hosts(s), s.GetExposureToken()) // first, so the front serves the new names as soon as Cloudflare does
+	x.front.Set(x.hosts(s), s) // first, so the front serves the new names as soon as Cloudflare does
 	c := x.cfg.Get()
 	if c.APIToken == "" || c.Zone == "" {
 		return errors.New("n/cf is not set up: set \"API token\" and \"Zone\" in Settings → Components → n/cf (" + tokenHelp + ")")

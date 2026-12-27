@@ -20,7 +20,7 @@
 // it, so no DNS step); any other custom one waits for its DNS record, checked with GET /v1/domains/check every ui.forms.domains.dns_poll
 // until it points at the service, then springs to Serving. A TCP/UDP port
 // shows its real state (routePorts, D98, live from routes.status): open,
-// no running replica, asleep, starting, the app not answering, an error, or not open because
+// no running replica, asleep, starting, the app not answering, a name nobody can connect by, an error, or not open because
 // no running deployment has it. Test connection (row button and context
 // menu) syncs the routes and connects to the port and the replicas behind it.
 //
@@ -141,7 +141,7 @@ export const withClosed = (d: PublicDomain, on: boolean): PublicDomain => {
 /** Whether d closes or opens its port only once it is deployed. */
 const closesLater = (d: PublicDomain, port: RoutePort | undefined) => !!port && (port.state === "closed") !== !!d.closed;
 /** A port state in a few words, for the row. */
-const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", starting: "Starting", refusing: "Not answering", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
+const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", starting: "Starting", refusing: "Not answering", proxied: "Not reachable", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
 /** Not served by a running deployment: why, and what to do. */
 const NOT_RUNNING = "Not open: no running deployment has this port. Deploy the change to open it; if it is deployed, the service is building, failed or stopped (see its Deployments). Test connection says which.";
 const PROXY_TIP =
@@ -724,7 +724,7 @@ function DomainRow({
   });
   const pending = !d.host;
   // TCP/UDP: the server's state (D98). "idle": no running deployment has the port.
-  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" ? "problem" : "wait";
+  const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" || port.state === "proxied" ? "problem" : "wait";
   const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
   const tone: RowTone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" ? "idle" : "ok";
   const status = problem
@@ -746,7 +746,7 @@ function DomainRow({
           : check.error
             ? `Couldn't check DNS: ${errorText(check.error)}`
             : "Checking whether its DNS record is in place.";
-  const word = problem || portTone === "problem" ? (isP ? "Not open" : "Not served") : pending ? "No address yet" : isP ? (portTone ? (closesLater(d, port) ? (d.closed ? "Closes on deploy" : "Opens on deploy") : STATE_WORD[port?.state ?? "not_running"]) : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : undefined;
+  const word = problem ? (isP ? "Not open" : "Not served") : portTone === "problem" ? STATE_WORD[port!.state] : pending ? "No address yet" : isP ? (portTone ? closesLater(d, port) ? (d.closed ? "Closes on deploy" : "Opens on deploy") : STATE_WORD[port?.state ?? "not_running"] : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : undefined;
   // In full under the line: what is broken, and what a click here can't fix.
   const reason = problem ?? (portTone === "problem" ? port?.message : pending && !onFill ? status : undefined);
   const runTest = () => (testOpen ? test.refetch() : onTestOpen?.(true));
@@ -963,7 +963,7 @@ function DomainRow({
 
 /** A connection test's outcome: the verdict, each check, and how to reach the port from elsewhere. */
 function PortTestResult({ r }: { r: PortTest }) {
-  const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
+  const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" || r.state === "proxied" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
   return (
     <>
       <p className={cn("text-xs", tone)}>{r.message}</p>
@@ -1065,6 +1065,7 @@ function AddForm({
   onCancel: () => void;
 }) {
   const tcpOverride = useSetting("ui.forms.domains.tcp_host");
+  const routerBase = useSetting("ui.forms.domains.base");
   // Web domains: the port is optional (empty = the service's PORT); TCP/UDP need one.
   const web = kind === "generated" || kind === "custom";
   const noPort = web && !!fn;
@@ -1118,7 +1119,14 @@ function AddForm({
     : genBase && name !== initial?.host
       ? `${initial!.host} stops answering once deployed.`
       : null;
-  const note = err ?? ([hostNote, portNote].filter(Boolean).join(" ") || null);
+  // A tunnel carries websites only: say it before the port has a name nobody can connect by.
+  const raw = kind === "tcp" || kind === "udp" ? tcpHost(initial?.host || `${kind}.${routerBase}`, tcpOverride) : "";
+  const tunnel = raw ? wildcardCover(publishers, raw) : undefined;
+  const tunnelNote =
+    tunnel && tunnel.kind !== "router"
+      ? `${raw} leads into ${tunnel.name}, which carries websites only, so nobody can connect to the port by that name. ${kind === "tcp" ? "Add it, then make an HTTP address for it (people connect with Kild TCP), or set" : "Set"} another name first: Settings › Networking › TCP/UDP address host.`
+      : null;
+  const note = err ?? ([hostNote, portNote, tunnelNote].filter(Boolean).join(" ") || null);
   const free = fresh && !!avail.data?.available;
   return (
     <div className="flex flex-col gap-1">

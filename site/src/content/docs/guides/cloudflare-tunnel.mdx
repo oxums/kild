@@ -60,11 +60,29 @@ Your services see the visitor's address in `X-Forwarded-For` and `X-Real-IP`, an
 
 Answers carry a `Server-Timing` header with how long each Kild hop took, and **Settings › Networking › Publishing** shows the tunnel's connections, edge locations, protocol, round trip and packet loss. The tunnel's protocol (QUIC or HTTP/2), edge IP version and region are on the `n/cf` instance, under Tunnel. When requests are slow, see [Slow requests behind Cloudflare Tunnel](/guides/slow-requests-behind-cloudflare-tunnel/).
 
+## Troubleshooting
+
+When the tunnel has nothing to show for a name, visitors get a short page, and programs the same words as text. The page tells them nothing about your server; this table does. Names on Tailscale show the same pages.
+
+| The page says | Status | Why | Fix |
+|---|---|---|---|
+| **Not found**: *Nothing is published at this address* | 421 | The name reaches this server through the tunnel's `*` record, but no service has it here. It is not published, it is more than one label deep (`a.b.example.com`), or it belongs to another way in, like Tailscale or another tunnel | Add the domain to a service in its **Settings › Networking**, published through this tunnel. A name that worked before: look at the service it belonged to, and whether that is deployed |
+| **Not a site** | 421 | The name is the address of a public TCP or UDP port. The tunnel carries websites only | [Names behind Cloudflare](/guides/tcp-over-https/#names-behind-cloudflare) |
+| **Starting** | 503 | Kild itself just started and the tunnel does not know its router yet | Wait a few seconds. If it stays, turn a router on in **Settings › Components** |
+| **Not responding** | 503 | The router does not answer the tunnel | **Settings › Components**: is the router (n/caddy) running, and does **Router address** (`routerUrl`) of the tunnel's instance point at its plain HTTP port? The tunnel's own logs (**Components** › the instance › **Logs**) have the error |
+| **Not responding** | 403 | The connection did not come from this tunnel's own cloudflared | If cloudflared runs on another machine, add its address to **cloudflared connects from** (`originSources`) of the instance. The tunnel's own logs name the address |
+
+A page with a 503 looks again by itself (`pageRetrySeconds` of the instance, 5 seconds; 0 turns that off).
+
+Why doesn't Kild show a service under every name that arrives? A name that arrives was not necessarily meant to: the `*` record sends all of them here, also those you publish on your tailnet or your own network only. Web domains one label under the wildcard go through the tunnel by themselves, so nothing you publish for everybody is missing.
+
 ## Kild's own dashboard
 
 The tunnel can also serve Kild itself at a name you pick: see [Serve Kild through a tunnel](/guides/serve-kild-through-a-tunnel/).
 
 ## Sources
+
+- Cloudflare: [Proxy status, use cases](https://developers.cloudflare.com/dns/proxy-status/use-cases/) and [limitations](https://developers.cloudflare.com/dns/proxy-status/limitations/) (proxied records carry HTTP and HTTPS; for anything else use DNS only, or Spectrum), [IP ranges](https://www.cloudflare.com/ips/)
 
 - Caddy: [reverse_proxy › Defaults and Headers](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy#defaults) (incoming `X-Forwarded-*` are ignored from untrusted clients; `header_up` changes what the upstream gets)
 

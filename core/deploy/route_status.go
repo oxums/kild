@@ -11,6 +11,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
@@ -23,7 +24,8 @@ import (
 // every route of a router that can't be reached at all.
 //
 // Public TCP/UDP ports also get a positive state (RoutePort, D98): listening,
-// no running replica, asleep, the app refusing connections, or an error, with
+// no running replica, asleep, the app refusing connections, a name that nobody
+// can connect by (portnames.go), or an error, with
 // what the router saw (L4Status). A change of either is sent as
 // "routes.status" on the environment's topic.
 
@@ -41,6 +43,7 @@ const (
 	PortAsleep    = "asleep"     // UDP of a sleeping service: nothing wakes it
 	PortStarting  = "starting"   // open, but the service just started and its app does not listen yet (listen.go)
 	PortRefusing  = "refusing"   // open, but the app does not answer: nothing listens, or it refused or timed out the last connection
+	PortProxied   = "proxied"    // open, but its name leads to Cloudflare's proxy or a tunnel, which carry websites only (portnames.go)
 	PortClosed    = "closed"     // closed on purpose: only the service's HTTP addresses reach it (closed_ports.go)
 	PortError     = "error"      // the router can't open it (in use, no privilege, invalid) or can't be reached
 )
@@ -51,7 +54,7 @@ const (
 type RoutePort struct {
 	Kind            string     `json:"kind" enum:"tcp,udp"`
 	Port            int        `json:"port" doc:"The public port."`
-	State           string     `json:"state" enum:"listening,no_replica,asleep,starting,refusing,closed,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); starting: open, the service started and its app does not listen yet (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached."`
+	State           string     `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,closed,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); starting: open, the service started and its app does not listen yet (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached."`
 	Message         string     `json:"message" doc:"What is happening, why, and how to fix it."`
 	Endpoints       int        `json:"endpoints" doc:"Running replicas behind the port."`
 	ListenAddresses []string   `json:"listenAddresses,omitempty" doc:"Where the router listens (0.0.0.0:p and [::]:p)."`
@@ -66,6 +69,7 @@ type RoutePort struct {
 	CheckedAt       time.Time  `json:"checkedAt"`
 
 	upstreams []string // endpoint addresses, for TestPort
+	host      string   // the name people connect by
 }
 
 // RouteStatusEvent is the payload of the "routes.status" event (subject: the resource).
@@ -84,6 +88,7 @@ type routeInfo struct {
 	proxyProto   bool
 	closed       bool
 	upstreams    []string
+	host         string   // tcp, udp: the name people connect by
 	appPort      int      // tcp: the port of the app behind it
 	deployments  []string // whose replicas those are
 }
@@ -98,7 +103,7 @@ func routeInfos(tables map[string]*ingressv1.RouteSnapshot, meta map[string]Rout
 		}
 		for _, rt := range t.L4Routes {
 			in := routeInfo{resID: rt.ResourceId, envID: meta[rt.ResourceId].EnvironmentID, kind: rt.Protocol, port: int(rt.Port), router: rid,
-				asleep: meta[rt.ResourceId].Sleeping, proxyProto: rt.ProxyProtocol}
+				asleep: meta[rt.ResourceId].Sleeping, proxyProto: rt.ProxyProtocol, host: meta[rt.ResourceId].PortHosts[rt.Id]}
 			for _, e := range rt.Endpoints {
 				in.upstreams = append(in.upstreams, e.Address)
 				if !slices.Contains(in.deployments, e.DeploymentId) {
@@ -152,7 +157,7 @@ func unreachable(router string, t *ingressv1.RouteSnapshot, cause error) []*ingr
 // what the app's port says itself (listen.go), and heard until when the router's
 // failed connections are out of date.
 func portOf(in routeInfo, st *ingressv1.RouteStatus, now time.Time, phase listenPhase, heard time.Time) RoutePort {
-	p := RoutePort{Kind: in.kind, Port: in.port, Router: in.router, CheckedAt: now, ProxyProtocol: in.proxyProto, upstreams: in.upstreams}
+	p := RoutePort{Kind: in.kind, Port: in.port, Router: in.router, CheckedAt: now, ProxyProtocol: in.proxyProto, upstreams: in.upstreams, host: in.host}
 	at := func(ms int64) *time.Time {
 		if ms <= 0 {
 			return nil
@@ -233,6 +238,9 @@ func (e *Engine) noteRouteErrors(ctx context.Context, infos map[string]routeInfo
 			p := portOf(in, st, now, phase, heard)
 			if p.State == PortRefusing && p.LastErrorAt != nil {
 				e.listen.doubt(in.resID, in.appPort, *p.LastErrorAt) // the supervisor's next pass asks it
+			}
+			if (p.State == PortListening || p.State == PortStarting || p.State == PortRefusing) && e.NameProxied(p.host) {
+				p.sayProxied(p.host == config.PublicHost(e.cfg))
 			}
 			ports[in.resID] = append(ports[in.resID], p)
 			envOf[in.resID] = in.envID
@@ -316,6 +324,9 @@ func (e *Engine) RoutePorts(resID string) []RoutePort {
 
 // Upstreams are the endpoint addresses behind a port (for a connection test).
 func (p RoutePort) Upstreams() []string { return p.upstreams }
+
+// Host is the name people connect to a port by.
+func (p RoutePort) Host() string { return p.host }
 
 // RouteSynced reports whether a route sync has run since the server started.
 func (e *Engine) RouteSynced() bool {

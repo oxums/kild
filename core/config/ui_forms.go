@@ -45,7 +45,7 @@ var (
 	UIDomainsPort    = NewInt("ui.forms.domains.default_port", 8080, pubNet(Desc("Default target port", "Port a new TCP proxy or UDP port sends traffic to inside the service. Web domains go to the service's PORT unless they set their own target port."), Range(1, 65535))...)
 	UIDomainsTCPHost = NewString("ui.forms.domains.tcp_host", "", pubNet(Desc("TCP/UDP address host", "The host shown, copied and given to apps (KILD_TCP_PROXY_DOMAIN) for TCP proxies and UDP ports, as in host:port. "+
 		"Empty: automatic: tcp.<domain base> (udp.<domain base>); for a .localhost base (only browsers resolve those; games, database clients and Windows don't), the host of server.public_url when it isn't localhost, else localhost (the dashboard shows the address you opened it at). "+
-		"Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20)."))...)
+		"Set this server's IP or a DNS name pointing at it so other machines can connect (kild config set ui.forms.domains.tcp_host 192.168.1.20). A name behind Cloudflare's proxy (the orange cloud) or a tunnel does not work: those carry websites only."))...)
 	UIDomainsTCPMin = NewInt("ui.forms.domains.tcp_port_min", 10000, pubNet(Desc("Public TCP/UDP ports from", "Public TCP and UDP ports are picked between this and the next setting."), Range(1, 65535), IsAdvanced())...)
 	// 32767: below Linux's ephemeral range (32768–60999, net.ipv4.ip_local_port_range) and Windows' (49152–65535),
 	// so an outgoing connection never holds a port the proxy must listen on after a restart.

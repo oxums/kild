@@ -22,6 +22,8 @@ type RouteMeta struct {
 	Paused bool
 	// Sleeping: a deployment of the resource is asleep (its UDP ports have no endpoint, D98).
 	Sleeping bool
+	// PortHosts are the names people connect to its public TCP and UDP ports by, by L4 route id (portnames.go).
+	PortHosts map[string]string
 
 	closed map[int]portSay // its public TCP ports, by number (closeRoutes)
 }

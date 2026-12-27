@@ -54,6 +54,8 @@ type world struct {
 	env   *domain.Environment
 	doc   *domain.Document
 	resID string
+	// lookup answers for DNS; nil: the system's.
+	lookup func(ctx context.Context, host string) ([]string, error)
 
 	mu     sync.Mutex
 	runner *jobs.Runner
@@ -130,7 +132,7 @@ func (w *world) boot(hook func(ctx context.Context, step, depID string) error) {
 	defer w.mu.Unlock()
 	w.runner = jobs.New(w.st, w.cfg)
 	w.eng = deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: w.runner, Components: w.spy, Version: "test",
-		Logger: slog.New(slog.DiscardHandler), Hook: hook})
+		Logger: slog.New(slog.DiscardHandler), Hook: hook, LookupHost: w.lookup})
 	w.runner.Start(w.ctx)
 	w.eng.Start(w.ctx)
 }

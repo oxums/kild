@@ -282,6 +282,9 @@ func (b *Base) statuses() []*ingressv1.RouteStatus {
 		out = append(out, st)
 	}
 	for _, rt := range b.snapshot.L4Routes {
+		if rt.ResourceId == "" { // only the name of a port the router serves (core/deploy nameRawPorts)
+			continue
+		}
 		out = append(out, &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_ERROR,
 			Message: "this ingress does not proxy TCP or UDP ports: publish the port through the router (n/caddy)"})
 	}

@@ -175,7 +175,7 @@ type ResourceView struct {
 	// RouteErrors: what its router can't serve now (D78); live as routes.status on the environment's topic.
 	RouteErrors []deploy.RouteError `json:"routeErrors,omitempty" doc:"Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events."`
 	// RoutePorts: the states of its public TCP/UDP ports a running deployment serves (D98); live as routes.status.
-	RoutePorts []deploy.RoutePort `json:"routePorts,omitempty" doc:"States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, starting (the app does not listen yet), the app not answering, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events."`
+	RoutePorts []deploy.RoutePort `json:"routePorts,omitempty" doc:"States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, starting (the app does not listen yet), the app not answering, a name that leads to Cloudflare's proxy or a tunnel, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events."`
 }
 
 // ResourceHA is a resource's place in a high-availability group.

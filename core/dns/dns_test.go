@@ -113,6 +113,7 @@ type fx struct {
 	now   time.Time
 	pid   string
 	env   string
+	ports []string // names of public TCP ports the service has too
 }
 
 func newFx(t *testing.T) *fx {
@@ -173,6 +174,9 @@ func (f *fx) domains(hosts ...string) {
 	list := []map[string]string{{"kind": "generated", "host": generated}}
 	for _, h := range hosts {
 		list = append(list, map[string]string{"kind": "custom", "host": h})
+	}
+	for _, h := range f.ports {
+		list = append(list, map[string]string{"kind": "tcp", "host": h})
 	}
 	spec, _ := json.Marshal(map[string]any{"config": map[string]any{"domains": list}})
 	rev, err := f.st.GetRevision(f.ctx, f.env, 0)
@@ -498,6 +502,22 @@ func TestProxiedDefault(t *testing.T) {
 	}
 	if e, ok := f.svc.tls["shop.example.test"]; !ok || e.instance != "dns_a" {
 		t.Fatal("a proxied host does not get its certificate through DNS-01")
+	}
+	// Not the name of a public port, neither its own nor the one all ports go by: the proxy carries websites only.
+	for _, c := range []struct{ port, override string }{{"shop.example.test", ""}, {"tcp.kild.localhost", "Shop.example.test"}} {
+		f.set("ui.forms.domains.tcp_host", c.override)
+		f.ports = []string{c.port}
+		f.domains("shop.example.test", "www.example.test")
+		f.mustPass()
+		if one(t, m, "example.test", "shop", "CNAME").Proxied || !one(t, m, "example.test", "www", "CNAME").Proxied {
+			t.Fatalf("%+v: the name of a TCP port is proxied, or another one is not", c)
+		}
+		f.ports = nil
+		f.domains("shop.example.test")
+		f.mustPass()
+		if !one(t, m, "example.test", "shop", "CNAME").Proxied {
+			t.Fatal("not proxied again without the port")
+		}
 	}
 	// A provider without a proxy writes it plain.
 	m.Configure(60, "", false)

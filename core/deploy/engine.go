@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"runtime"
 	"slices"
 	"strings"
@@ -166,6 +167,8 @@ type Options struct {
 	Untrusted func(ctx context.Context, ops store.Ops, envID string) (bool, error)
 	// Logins, when set, gives builds the registry logins of their project (logins.go).
 	Logins Logins
+	// LookupHost resolves the names of public ports (portnames.go); nil: the system's resolver.
+	LookupHost func(ctx context.Context, host string) ([]string, error)
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -195,8 +198,10 @@ type Engine struct {
 
 	egress      egressApply // changed egress policies of running services (egress_apply.go)
 	routes      routeSync
-	lb          lbState      // replicas out of rotation (lb.go)
-	listen      listenState  // whether apps answer on the ports they publish (listen.go)
+	lb          lbState     // replicas out of rotation (lb.go)
+	listen      listenState // whether apps answer on the ports they publish (listen.go)
+	names       nameCheck   // where the names of public ports lead (portnames.go)
+	lookupHost  func(ctx context.Context, host string) ([]string, error)
 	sleep       sleepState   // scale to zero (sleep.go)
 	forwards    forwards     // listeners into clusters (foreign.go)
 	pub         publishState // publishers' bases and function rule hosts (publish.go)
@@ -230,8 +235,11 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted, logins: o.Logins,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
+	if e.lookupHost == nil {
+		e.lookupHost = net.DefaultResolver.LookupHost
+	}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the
 	// building page follows queued → building → deploying (routes.go).

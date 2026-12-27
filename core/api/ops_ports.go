@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -434,7 +435,7 @@ type PortCheck struct {
 type PortTest struct {
 	Kind    string            `json:"kind" enum:"tcp,udp"`
 	Port    int               `json:"port"`
-	State   string            `json:"state" enum:"listening,no_replica,asleep,starting,refusing,closed,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
+	State   string            `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,closed,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
 	Message string            `json:"message" doc:"What is happening, why, and how to fix it."`
 	Checks  []PortCheck       `json:"checks"`
 	Hints   []string          `json:"hints,omitempty" doc:"How to reach the port from elsewhere (WSL, firewalls)."`
@@ -482,12 +483,15 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 		out.Checks = append(out.Checks, PortCheck{Name: "Route sync", Result: "failed", Detail: err.Error()})
 	}
 	cancel()
-	var st *deploy.RoutePort
-	for _, p := range s.deploy.RoutePorts(id) {
-		if p.Kind == kind && p.Port == port {
-			st = &p
+	find := func() (st *deploy.RoutePort) {
+		for _, p := range s.deploy.RoutePorts(id) {
+			if p.Kind == kind && p.Port == port {
+				st = &p
+			}
 		}
+		return st
 	}
+	st := find()
 	if st == nil {
 		out.State = "not_running"
 		inHead := false
@@ -503,11 +507,23 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 		}
 		return out
 	}
+	timeout := setPortTestTimeout.Get(s.cfg, config.Instance)
+	nctx, cancel := context.WithTimeout(ctx, timeout)
+	proxied, checked, err := s.deploy.CheckPortName(nctx, st.Host())
+	cancel()
+	if checked {
+		out.Checks = append(out.Checks, nameStep(st.Host(), proxied, err))
+	}
+	if proxied != (st.State == deploy.PortProxied) { // its record changed since the last look
+		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		_ = s.deploy.SyncRoutes(sctx)
+		cancel()
+		st = cmp.Or(find(), st)
+	}
 	out.Status, out.State, out.Message = st, st.State, st.Message
 	if st.State == deploy.PortClosed {
 		out.Hints = nil // about letting people in
 	}
-	timeout := setPortTestTimeout.Get(s.cfg, config.Instance)
 	if kind == "tcp" && setPortHostCheck.Get(s.cfg, config.Instance) && st.State != deploy.PortError && st.State != deploy.PortClosed {
 		for _, h := range []string{"127.0.0.1", "::1"} {
 			addr := net.JoinHostPort(h, strconv.Itoa(port))
@@ -546,6 +562,20 @@ func (s *Server) testPort(ctx context.Context, e *domain.Environment, head *doma
 		}
 	}
 	return out
+}
+
+// nameStep is the step of a connection test about the name people connect by.
+func nameStep(host string, proxied bool, err error) PortCheck {
+	c := PortCheck{Name: host + " leads past Cloudflare's proxy", Result: "ok"}
+	switch {
+	case errors.Is(err, deploy.ErrNoRecord):
+		c = PortCheck{Name: host + " has a DNS record", Result: "failed", Detail: "It has none, so nobody can connect by this name. Add an A record for it with this server's IP address (at Cloudflare: DNS only, the grey cloud)."}
+	case err != nil:
+		c.Result, c.Detail = "skipped", fmt.Sprintf("The name could not be looked up (%v). Check this server's DNS, then test again.", err)
+	case proxied:
+		c.Result, c.Detail = "failed", "It leads to Cloudflare's proxy (the orange cloud) or a tunnel, which carry websites only."
+	}
+	return c
 }
 
 func (s *Server) registerPorts() {

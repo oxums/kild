@@ -4,7 +4,7 @@
 // stacked area / step / indexed. A stacked chart's legend reads the raw values, not the sums.
 // Cursors are synced across the panels of one dashboard. Series from an earlier
 // time (kQL's compare) come last and are dashed, in the colour of their line.
-import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
@@ -55,6 +55,10 @@ export function isolated(ys: ArrayLike<number | null | undefined>, i0 = 0, i1 = 
   for (let i = i0; i <= i1; i++) if (ys[i] != null && ys[i - 1] == null && ys[i + 1] == null) out.push(i);
   return out;
 }
+/** With more layers than this the lines between them would cover their colours. */
+const THIN_FROM = 12;
+/** The most lines a legend names, however wide. */
+const LEGEND_MAX = 6;
 // Sizes read in steps of 1024, so their axis does too: 256 MiB, 512 MiB, 1 GiB, not 191, 381, 572 MiB.
 const BYTE_STEPS = Array.from({ length: 60 }, (_, i) => 2 ** i);
 // The dashes of the first, second and third earlier time, so two of them can be told apart.
@@ -194,7 +198,7 @@ export function PanelChart({
             label: s.label,
             stroke: s.past ? (inked ? tokenColor("--color-fg") : alpha(s.color, pastAlpha)) : s.color,
             dash: s.past ? dashOf(s.past) : undefined,
-            width: s.past || kind === "stacked" ? 1.5 : kind === "bar" ? 0 : 2,
+            width: kind === "stacked" && now > THIN_FROM ? 0.5 : s.past || kind === "stacked" ? 1.5 : kind === "bar" ? 0 : 2,
             // dense charts draw no dots, but a lone point between gaps would vanish without one
             points: kind === "bar" && !s.past ? { show: false } : { show: false, size: 5, width: 0, fill: s.color, filter: (up: uPlot, si: number) => { const ix = isolated(up.data[si] ?? []); return ix.length ? ix : null; } },
             spanGaps: false,
@@ -254,6 +258,28 @@ export function PanelChart({
     if (u?.scales.x?.min != null) u.redraw(false, true);
   }, [ticks]);
 
+  // What does not fit the legend's row is counted there: a line nothing names would be a riddle.
+  const legend = useRef<HTMLDivElement>(null);
+  const [out, setOut] = useState<string[]>([]);
+  useEffect(() => {
+    const el = legend.current;
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const names = labels.split("\u0000");
+    const items = [...el.children];
+    const gone = new Set<number>();
+    // an observer, for the values change while the pointer moves: measuring them would lay the page out each time
+    const seen = new IntersectionObserver(
+      (es) => {
+        for (const e of es) gone[e.isIntersecting ? "delete" : "add"](items.indexOf(e.target));
+        setOut([...gone].sort((a, b) => a - b).map((i) => names[i]!));
+      },
+      { root: el, threshold: 0.5 },
+    );
+    items.forEach((x) => seen.observe(x));
+    return () => seen.disconnect();
+  }, [labels]);
+  const more = [...out, ...series.slice(LEGEND_MAX).map((s) => s.label)];
+
   const empty = !data[0]?.length;
   return (
     <div className={cn("flex min-h-0 flex-col gap-1", className)}>
@@ -261,8 +287,8 @@ export function PanelChart({
         {lead}
         <span ref={clock ? when : undefined} className="shrink-0 font-mono text-fg-subtle tabular-nums" />
         {/* wraps in one line's height: what does not fit is left out whole, not cut or drawn over the next */}
-        <div className="@container flex h-4 min-w-0 flex-1 flex-wrap items-center [justify-content:safe_flex-end] gap-x-3 overflow-hidden" title={series.length > 1 ? series.map((s) => s.label).join(", ") : undefined}>
-          {series.slice(0, 6).map((s, k) => (
+        <div ref={legend} className="@container flex h-4 min-w-0 flex-1 flex-wrap items-center [justify-content:safe_flex-end] gap-x-3 overflow-hidden" title={series.length > 1 ? series.map((s) => s.label).join(", ") : undefined}>
+          {series.slice(0, LEGEND_MAX).map((s, k) => (
             <span key={`${s.label}-${k}`} className="inline-flex h-4 min-w-0 items-center gap-1">
               {s.past ? (
                 <svg aria-hidden width={18} height={2} className="shrink-0" style={{ opacity: inked ? 1 : past / 100 }}>
@@ -281,7 +307,11 @@ export function PanelChart({
             </span>
           ))}
         </div>
-        {series.length > 6 && <span className="shrink-0 text-fg-subtle tabular-nums">+{series.length - 6}</span>}
+        {more.length > 0 && (
+          <span className="shrink-0 text-fg-subtle tabular-nums" title={more.join(", ")}>
+            +{more.length}
+          </span>
+        )}
         {trail}
       </div>
       <div className="relative min-h-0 flex-1">

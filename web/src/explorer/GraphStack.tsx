@@ -79,7 +79,9 @@ export function Graphs({
   const drawn = (v: Viz) => ["line", "bar", "stacked", "step", "indexed"].includes(v);
   const timed = items.filter(({ g, v }) => g.result && (drawn(v) || v === "heatmap"));
   const span = timed.length > 1 || !lone ? timeSpan(timed.map((x) => x.g.result!), timed.some((x) => x.v === "heatmap")) : undefined;
-  const clock = timed.find((x) => x.v !== "heatmap");
+  // one without data draws no times and knows none under the pointer
+  const filled = timed.filter((x) => timeSpan([x.g.result!], false));
+  const clock = filled.find((x) => x.v !== "heatmap");
   // with more lines than colours each graph starts the palette anew: lines beside each other matter more than those apart
   const order = colorOrder(all.map((g) => g.result?.series ?? []));
   const colorAt = together || order.size > colorCount(palette) ? undefined : order;
@@ -132,7 +134,7 @@ export function Graphs({
                   axes={axes}
                   span={span}
                   clock={!synced || !syncKey || x === clock}
-                  ticks={x === timed.at(-1)}
+                  ticks={x === filled.at(-1)}
                   onZoom={onZoom}
                   colorAt={colorAt}
                 />

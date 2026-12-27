@@ -571,7 +571,7 @@ var builtin = []Pattern{
 		Code: "kvm_unavailable", Title: "Hardware virtualisation (KVM) is not available", Docs: microvms + "#the-component-does-not-start",
 		Why: "This needs /dev/kvm: virtualisation is off in the BIOS, the host is a VM without nested virtualisation, or the user may not open /dev/kvm.",
 		Steps: steps(
-			do("Check that the CPU offers it (more than 0)", "grep -cE 'vmx|svm' /proc/cpuinfo"),
+			do("Check that the CPU offers it (more than 0)", "grep -cE '^flags.*(vmx|svm)' /proc/cpuinfo"),
 			do("Load the module", "sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm"),
 			do("A VM: turn on nested virtualisation for it. gVisor works without KVM on its default systrap platform."),
 		),

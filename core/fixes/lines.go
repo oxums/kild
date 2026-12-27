@@ -184,7 +184,7 @@ func virtLine(out string) string {
 	case err != nil:
 		return ""
 	case n == 0:
-		return "No virtualization on this processor (neither vmx nor svm)"
+		return "Neither vmx nor svm: off in the BIOS, not passed on to this virtual machine, or no x86 processor"
 	}
 	return fmt.Sprintf("The processor can virtualize (%d threads)", n)
 }
@@ -219,7 +219,7 @@ func diskLine(out string) string {
 	line, most, files := "", -1, false
 	for _, l := range nonEmpty(out) {
 		if strings.Contains(l, "Use%") { // a table's head
-			files = strings.Contains(l, "IUse%")
+			files = strings.Contains(l, "Inodes")
 			continue
 		}
 		m := dfRe.FindStringSubmatch(" " + l)
@@ -295,6 +295,8 @@ func cgroupVersionLine(out string) string {
 		return "cgroup v2"
 	case "tmpfs":
 		return "cgroup v1, and Kild needs v2"
+	case "UNKNOWN": // BusyBox
+		return "Most likely cgroup v2, which the stat of this machine has no name for"
 	}
 	return ""
 }
@@ -335,27 +337,31 @@ func clockLine(out string) string {
 }
 
 func dnsLine(out string) string {
-	for _, l := range nonEmpty(out) {
+	asked := strings.LastIndex(out, "$ getent hosts") // what comes before it says nothing about the lookup
+	for _, l := range nonEmpty(out[max(asked, 0):]) {
 		f := strings.Fields(l)
 		if len(f) >= 2 && net.ParseIP(f[0]) != nil && slices.Contains(f[1:], "registry-1.docker.io") {
 			return "registry-1.docker.io is " + f[0]
 		}
 	}
-	if strings.Contains(out, "DNS Servers:") || strings.Contains(out, "Link ") {
+	if asked >= 0 || strings.Contains(out, "DNS Servers:") || strings.Contains(out, "Link ") {
 		return "registry-1.docker.io could not be looked up"
 	}
 	return ""
 }
 
 var (
-	pingRe = regexp.MustCompile(`(\d+) packets transmitted, (\d+) (?:packets )?received`)
-	rttRe  = regexp.MustCompile(`= [\d.]+/([\d.]+)/`)
-	httpRe = regexp.MustCompile(`(?m)^HTTP/[\d.]+ (\d{3})`)
+	noPingRe = regexp.MustCompile(`(?i)permission denied|not permitted`)
+	pingRe   = regexp.MustCompile(`(\d+) packets transmitted, (\d+) (?:packets )?received`)
+	rttRe    = regexp.MustCompile(`= [\d.]+/([\d.]+)/`)
+	httpRe   = regexp.MustCompile(`(?m)^HTTP/[\d.]+ (\d{3})`)
 )
 
 func pingLine(out string) string {
 	m := pingRe.FindStringSubmatch(out)
 	switch {
+	case m == nil && noPingRe.MatchString(out):
+		return "This machine lets only root ping, so this says nothing about its internet"
 	case m == nil:
 		return ""
 	case m[2] == "0":
@@ -454,12 +460,13 @@ func logLine(out string) string {
 	return unitRe.ReplaceAllString(ls[len(ls)-1], "")
 }
 
-var lsofRe = regexp.MustCompile(`(?m)^(\S+)\s+(\d+)\s+\S+\s.*kild\.db`)
+// lsof names the program and its number, BusyBox' lsof the number and the program's file.
+var lsofRe = regexp.MustCompile(`(?m)^(?:(\S+)\s+(\d+)\s+\S+\s.*|(\d+)\s+\S*?([^\s/]+)\s+\S*)kild\.db`)
 
 func lsofLine(out string) string {
 	var who []string
 	for _, m := range lsofRe.FindAllStringSubmatch(out, -1) {
-		if w := m[1] + " (process " + m[2] + ")"; !slices.Contains(who, w) {
+		if w := m[1] + m[4] + " (process " + m[2] + m[3] + ")"; !slices.Contains(who, w) {
 			who = append(who, w)
 		}
 	}

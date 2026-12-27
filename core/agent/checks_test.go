@@ -6,9 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -60,6 +63,8 @@ func TestCheckProgram(t *testing.T) {
 		_ = c.Start()
 		fmt.Println(c.Process.Pid)
 		_ = c.Wait()
+	case "nothing": // grep, lsof and findmnt end with 1 when they found nothing
+		os.Exit(1)
 	case "fail":
 		fmt.Println("out")
 		fmt.Fprintln(os.Stderr, "it says why")
@@ -146,6 +151,19 @@ func TestCheckSeveralPrograms(t *testing.T) {
 	if r.ExitCode != 127 || !strings.HasPrefix(r.Missing, "lsof is not installed on this machine. Install") || !strings.HasSuffix(string(r.Output), "here\n") {
 		t.Errorf("the rest runs, and it says what to install: %d %q %q", r.ExitCode, r.Missing, r.Output)
 	}
+	nothing := be("nothing")
+	if r = run(t, 20*time.Second, 4096, nothing); r.ExitCode != 1 {
+		t.Errorf("a failure: %d", r.ExitCode)
+	}
+	nothing.Finds = true
+	if r = run(t, 20*time.Second, 4096, nothing); r.ExitCode != 0 || len(r.Output) != 0 {
+		t.Errorf("it found nothing, which is an answer: %d %q", r.ExitCode, r.Output)
+	}
+	fails := be("fail")
+	fails.Finds = true
+	if r = run(t, 20*time.Second, 4096, fails); r.ExitCode != 3 {
+		t.Errorf("it failed: %d", r.ExitCode)
+	}
 	r = run(t, 20*time.Second, 4096, be("fail"), be("say", "here"))
 	if r.ExitCode != 3 || !strings.HasSuffix(string(r.Output), "here\n") {
 		t.Errorf("the first exit code that is not 0: %d %q", r.ExitCode, r.Output)
@@ -195,6 +213,40 @@ func TestOneCheckAtATime(t *testing.T) {
 	end()
 	if _, ok := r.start("cpu"); !ok {
 		t.Fatal("it ended")
+	}
+}
+
+// The agent has limits of its own: a server asks, and may be somebody else's by now.
+func TestCheckLimits(t *testing.T) {
+	for _, c := range []struct {
+		ms, bytes int64
+		limit     time.Duration
+		size      int
+	}{
+		{15_000, 65_536, 15 * time.Second, 65_536}, {0, 0, maxCheckTime, maxCheckOutput}, {-1, -1, maxCheckTime, maxCheckOutput},
+		{math.MaxInt64, math.MaxInt64, maxCheckTime, maxCheckOutput}, {math.MaxInt64/1_000_000 + 2, 1 << 40, maxCheckTime, maxCheckOutput},
+	} {
+		if limit, size := checkLimits(&agentv1.RunCheckRequest{TimeoutMs: c.ms, MaxOutputBytes: c.bytes}); limit != c.limit || size != c.size {
+			t.Errorf("%d ms, %d bytes: %s, %d", c.ms, c.bytes, limit, size)
+		}
+	}
+}
+
+// Its programs come from the system's own folders, whatever the PATH of this process says.
+func TestFindProgram(t *testing.T) {
+	dir, name := t.TempDir(), "kild-check-test"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir)
+	if _, err := exec.LookPath("kild-check-test"); err != nil {
+		t.Fatal("the test wants it to be found on the PATH: ", err)
+	}
+	if p := findProgram("kild-check-test"); p != "" {
+		t.Errorf("found %s", p)
 	}
 }
 

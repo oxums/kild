@@ -26,9 +26,9 @@ const (
 // environment, no address taken from an error's text.
 var decisions = map[string]decision{
 	// ---- the processor ----
-	"lscpu":                            {check: "cpu"},
-	"uname -m":                         {check: "cpu-arch"},
-	"grep -cE 'vmx|svm' /proc/cpuinfo": {check: "cpu-virtualization"},
+	"lscpu":    {check: "cpu"},
+	"uname -m": {check: "cpu-arch"},
+	"grep -cE '^flags.*(vmx|svm)' /proc/cpuinfo":             {check: "cpu-virtualization"},
 	"sudo modprobe -a kvm kvm_intel kvm_amd; ls -l /dev/kvm": {why: "it loads kernel modules"},
 	"sudo modprobe -r vboxnetadp vboxnetflt vboxdrv":         {why: "it removes kernel modules, which stops VirtualBox"},
 

@@ -47,6 +47,7 @@ var checkPath = []string{"/usr/sbin", "/usr/bin", "/sbin", "/bin", "/run/current
 var checkTools = map[string]require.Requirement{
 	"cat":         hostreq.Package("cat", "coreutils", "coreutils", "coreutils", "coreutils"),
 	"curl":        hostreq.Package("curl", "curl", "curl", "curl", "curl"),
+	"date":        hostreq.Package("date", "coreutils", "coreutils", "coreutils", "coreutils"),
 	"df":          hostreq.Package("df", "coreutils", "coreutils", "coreutils", "coreutils"),
 	"dmesg":       hostreq.Package("dmesg", "util-linux", "util-linux", "util-linux", "util-linux"),
 	"findmnt":     hostreq.Package("findmnt", "util-linux", "util-linux", "util-linux", "util-linux"),
@@ -106,19 +107,24 @@ func (s *service) RunCheck(ctx context.Context, req *connect.Request[agentv1.Run
 	if !ok {
 		return nil, connect.NewError(connect.CodeAborted, errors.New("this check runs on this machine right now"))
 	}
-	limit := time.Duration(r.TimeoutMs) * time.Millisecond
-	if limit <= 0 || limit > maxCheckTime {
-		limit = maxCheckTime
-	}
-	size := int(min(r.MaxOutputBytes, maxCheckOutput))
-	if size <= 0 {
-		size = maxCheckOutput
-	}
+	limit, size := checkLimits(r)
 	res := runPrograms(ctx, ps, limit, size, c.Root, findProgram, end)
 	if err := ctx.Err(); err != nil { // who asked is gone
 		return nil, connect.NewError(connect.CodeCanceled, err)
 	}
 	return connect.NewResponse(res), nil
+}
+
+// checkLimits is what the server asked for, as far as the agent allows it.
+func checkLimits(r *agentv1.RunCheckRequest) (limit time.Duration, size int) {
+	limit, size = maxCheckTime, maxCheckOutput
+	if ms := r.TimeoutMs; ms > 0 && ms < maxCheckTime.Milliseconds() {
+		limit = time.Duration(ms) * time.Millisecond
+	}
+	if n := r.MaxOutputBytes; n > 0 && n < maxCheckOutput {
+		size = int(n)
+	}
+	return limit, size
 }
 
 func findProgram(name string) string {
@@ -175,6 +181,9 @@ func runPrograms(ctx context.Context, ps []fixes.Program, limit time.Duration, s
 		}
 		res.Truncated = stdout.to(&out) || res.Truncated
 		stderr.to(&out)
+		if code == 1 && p.Finds {
+			code = 0
+		}
 		if code != 0 && res.ExitCode == 0 && !p.Aside {
 			res.ExitCode = int32(code) //nolint:gosec // an exit code
 		}

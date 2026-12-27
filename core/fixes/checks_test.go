@@ -174,17 +174,19 @@ func TestLines(t *testing.T) {
 		{"pasted with the prompt before it", "cpu", "root@node-1:~# lscpu\nnothing I know", "nothing I know"},
 
 		{"", "cpu-arch", "aarch64\n", "aarch64, linux/arm64 in images"},
-		{"", "cpu-virtualization", "0", "No virtualization on this processor (neither vmx nor svm)"},
+		{"", "cpu-virtualization", "0", "Neither vmx nor svm: off in the BIOS, not passed on to this virtual machine, or no x86 processor"},
 		{"", "cpu-virtualization", "16", "The processor can virtualize (16 threads)"},
 		{"", "memory-top", "$ free -h\n               total        used        free      shared  buff/cache   available\nMem:           7.7Gi       6.9Gi       120Mi       100Mi       700Mi       512Mi\nSwap:             0B          0B          0B\n\n$ ps -eo pid,comm,rss --sort=-rss | head -n 15\n    PID COMMAND           RSS\n   1234 postgres      2097152\n    800 tmux: server     1000",
 			"512Mi of 7.7Gi available, no swap · most: postgres, 2.0 GiB"},
 		{"", "disk-space", "Filesystem      Size  Used Avail Use% Mounted on\n/dev/sda1        40G   38G  1.2G  97% /\n/dev/sdb1       400G   38G  300G  12% /var/lib\n\nFilesystem      Inodes  IUsed   IFree IUse% Mounted on\n/dev/sda1      2621440 200000 2421440    8% /", "/: 97% full, 1.2G free"},
 		{"no files left", "disk-space", "Filesystem Size Used Avail Use% Mounted on\n/dev/sda1 40G 20G 20G 50% /\nFilesystem Inodes IUsed IFree IUse% Mounted on\n/dev/sda1 2621440 2621440 0 100% /", "/: 100% of its files (inodes) used, 0 free"},
+		{"no files left, as BusyBox prints it", "disk-space", "Filesystem Size Used Available Use% Mounted on\n/dev/sda1 40G 20G 20G 50% /\nFilesystem Inodes Used Available Use% Mounted on\n/dev/sda1 2621440 2621440 0 100% /", "/: 100% of its files (inodes) used, 0 free"},
 		{"", "mounts", "TARGET   SOURCE    FSTYPE OPTIONS\n/        /dev/sda2 ext4   rw,relatime\n└─/boot  /dev/sda1 xfs    rw", "2 mounted: / (ext4), /boot (xfs)"},
 		{"", "mounts", "", "No NFS, ext4 or xfs disk is mounted"},
 		{"", "process-limits", "kernel.pid_max = 32768\nkernel.threads-max = 62932", "At most 32768 processes and 62932 threads"},
 		{"", "cgroup-version", "tmpfs", "cgroup v1, and Kild needs v2"},
 		{"", "cgroup-version", "cgroup2fs", "cgroup v2"},
+		{"BusyBox", "cgroup-version", "UNKNOWN", "Most likely cgroup v2, which the stat of this machine has no name for"},
 		{"", "cgroup-controllers", "cpuset cpu io pids", "Missing: memory"},
 		{"", "cgroup-controllers", "cpuset cpu io memory pids", "Everything Kild needs is on: cpuset cpu io memory pids"},
 		{"", "user-namespaces", "kernel.apparmor_restrict_unprivileged_userns = 1\nuser.max_user_namespaces = 31337", "AppArmor keeps programs without root from making user namespaces"},
@@ -192,8 +194,13 @@ func TestLines(t *testing.T) {
 		{"", "clock", "               Local time: Sun 2026-12-27 10:00:00 CET\n           Universal time: Sun 2026-12-27 09:00:00 UTC\nSystem clock synchronized: no\n              NTP service: inactive", "Not synchronized, and nothing does it (NTP service inactive): Sun 2026-12-27 09:00:00 UTC"},
 		{"", "dns", "Global\n       DNS Servers: 1.1.1.1\n\n44.208.254.194  registry-1.docker.io", "registry-1.docker.io is 44.208.254.194"},
 		{"", "dns", "Global\n       DNS Servers: 1.1.1.1\n", "registry-1.docker.io could not be looked up"},
+		{"what comes before the lookup does not hide that it failed", "dns", "$ resolvectl status | head -n 40\nresolvectl: not installed\n\n$ getent hosts registry-1.docker.io", "registry-1.docker.io could not be looked up"},
+		{"nor does it answer for it", "dns", "$ resolvectl status | head -n 40\n1.2.3.4 registry-1.docker.io\n\n$ getent hosts registry-1.docker.io\n", "registry-1.docker.io could not be looked up"},
+		{"a machine without systemd", "dns", "$ resolvectl status | head -n 40\nresolvectl: not installed\n\n$ getent hosts registry-1.docker.io\n2600:1f18::1  registry-1.docker.io", "registry-1.docker.io is 2600:1f18::1"},
 		{"", "internet", "3 packets transmitted, 3 received, 0% packet loss, time 2003ms\nrtt min/avg/max/mdev = 4.1/5.2/6.3/0.8 ms", "3 of 3 answers from 1.1.1.1, 5.2 ms"},
 		{"", "internet", "3 packets transmitted, 0 received, 100% packet loss, time 2050ms", "No answer from 1.1.1.1: this machine does not reach the internet, or it blocks ping"},
+		{"", "internet", "ping: permission denied (are you root?)", "This machine lets only root ping, so this says nothing about its internet"},
+		{"", "internet", "ping: socktype: SOCK_RAW\nping: socket: Operation not permitted", "This machine lets only root ping, so this says nothing about its internet"},
 		{"", "registry-reachable", "HTTP/1.1 200 Connection established\n\nHTTP/2 401\nwww-authenticate: Bearer", "Docker Hub answers"},
 		{"", "registry-reachable", "curl: (28) Connection timed out after 8001 milliseconds", "curl: (28) Connection timed out after 8001 milliseconds"},
 		{"", "listeners-port", "Netid State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process\ntcp   LISTEN 0      511          0.0.0.0:8080      0.0.0.0:*    users:((\"nginx\",pid=812,fd=6),(\"nginx\",pid=811,fd=6))", "Used by nginx (process 812), nginx (process 811)"},
@@ -203,6 +210,7 @@ func TestLines(t *testing.T) {
 		{"", "kernel-disks", "", "The kernel's log says nothing about it"},
 		{"", "containerd-log", "Dec 27 10:00:00 node-1 containerd[99]: level=info msg=starting\nDec 27 10:00:01 node-1 containerd[99]: level=fatal msg=\"failed to load plugin\"\nDec 27 10:00:02 node-1 systemd[1]: containerd.service: Main process exited", "level=fatal msg=\"failed to load plugin\""},
 		{"", "kild-db-users", "COMMAND  PID USER  FD   TYPE DEVICE SIZE/OFF NODE NAME\nkild     812 kild  9u   REG   8,1   409600  123 /var/lib/kild/kild.db\nsqlite3 9120 root  3u   REG   8,1   409600  123 /var/lib/kild/kild.db", "Open in kild (process 812), sqlite3 (process 9120)"},
+		{"BusyBox", "kild-db-users", "812\t/usr/local/bin/kild\t/var/lib/kild/kild.db\n9120\t/usr/bin/sqlite3\t/var/lib/kild/kild.db", "Open in kild (process 812), sqlite3 (process 9120)"},
 		{"", "kild-db-users", "", "No program has it open"},
 
 		{"a command Kild has no check for", "", "\n\n  first words\nmore", "first words"},
@@ -264,6 +272,7 @@ func TestCommandsRead(t *testing.T) {
 		"kernel-security": "dmesg | grep -iE 'apparmor|seccomp' | tail -n 20",
 		"memory-top":      "free -h\nps -eo pid,comm,rss --sort=-rss | head -n 15",
 		"listeners-port":  "ss -ltnup 'sport = :{1}'",
+		"kild-db-users":   `lsof -nP /var/lib/kild/kild.db | grep -iE '^COMMAND|kild\.db'`,
 	} {
 		c, _ := CheckByID(id)
 		if got := strings.Join(c.Commands(initsys.Systemd, ""), "\n"); got != want {
@@ -273,5 +282,19 @@ func TestCommandsRead(t *testing.T) {
 	c, _ := CheckByID("containerd-log")
 	if got := c.Commands(initsys.OpenRC, ""); got[0] != "tail -n 100 /var/log/containerd.log" {
 		t.Errorf("the log of a machine without systemd: %v", got)
+	}
+	// About another machine only its agent knows what runs its services, so every form is named before one of them runs as root.
+	for _, c := range Checks() {
+		all, oneOf := c.Anywhere()
+		if len(all) == 0 || oneOf != slices.Contains([]string{"clock", "containerd-log", "incus-log"}, c.ID) {
+			t.Errorf("%s: %q, one of them: %v", c.ID, all, oneOf)
+		}
+		for _, init := range []initsys.Kind{initsys.Systemd, initsys.OpenRC, initsys.Runit, initsys.SysV, initsys.None} {
+			for _, l := range c.Commands(init, "") {
+				if !slices.Contains(all, l) {
+					t.Errorf("%s runs %q with %v, and nobody is told", c.ID, l, init)
+				}
+			}
+		}
 	}
 }

@@ -24,6 +24,8 @@ type Program struct {
 	// Aside: the check answers without it too, so when it fails or is not
 	// installed the check goes on and its exit code does not count.
 	Aside bool
+	// Finds: it exits with 1 when it finds nothing, which is an answer and no failure.
+	Finds bool
 }
 
 // String is the program as a person would type it, its filter included.
@@ -93,6 +95,22 @@ func (c Check) Commands(init initsys.Kind, port string) []string {
 	return out
 }
 
+// Anywhere is what the check starts on a machine whose init system is not
+// known here, and whether that is one of these commands or all of them.
+func (c Check) Anywhere() (commands []string, oneOf bool) {
+	for i, init := range []initsys.Kind{initsys.Systemd, initsys.OpenRC, initsys.Runit} {
+		for _, l := range c.Commands(init, "") {
+			if !slices.Contains(commands, l) {
+				commands, oneOf = append(commands, l), i > 0
+			}
+		}
+	}
+	return commands, oneOf
+}
+
+// Log reports whether its output is a log, which matters from its end.
+func (c Check) Log() bool { return c.newest }
+
 // CheckByID is the check with this id.
 func CheckByID(id string) (Check, bool) { c, ok := checks[id]; return c, ok }
 
@@ -140,16 +158,18 @@ const noKernelLine = "The kernel's log says nothing about it"
 var checks = byID(
 	Check{ID: "cpu", Title: "Processor", run: one("lscpu"), line: cpuLine},
 	Check{ID: "cpu-arch", Title: "Processor type", run: one("uname", "-m"), line: archLine},
-	Check{ID: "cpu-virtualization", Title: "Virtualization", run: one("grep", "-cE", "vmx|svm", "/proc/cpuinfo"), line: virtLine},
+	// ^flags: since Linux 5.6 an Intel processor has a second line for each thread, "vmx flags".
+	Check{ID: "cpu-virtualization", Title: "Virtualization", line: virtLine, run: each(Program{Argv: []string{"grep", "-cE", "^flags.*(vmx|svm)", "/proc/cpuinfo"}, Finds: true})},
 
-	Check{ID: "memory-top", Title: "Memory", line: memoryLine,
-		run: each(Program{Argv: []string{"free", "-h"}}, Program{Argv: []string{"ps", "-eo", "pid,comm,rss", "--sort=-rss"}, Head: 15})},
+	Check{ID: "memory-top", Title: "Memory", line: memoryLine, run: each( // BusyBox' ps can't sort
+		Program{Argv: []string{"free", "-h"}}, Program{Argv: []string{"ps", "-eo", "pid,comm,rss", "--sort=-rss"}, Head: 15, Aside: true})},
 	Check{ID: "memory-kernel", Title: "Memory and kernel log", Root: true, line: memoryLine,
 		run: each(Program{Argv: []string{"free", "-h"}}, dmesg("", 30))},
 	Check{ID: "disk-space", Title: "Disk space", line: diskLine,
 		run: each(Program{Argv: []string{"df", "-h", "/", "/var/lib"}}, Program{Argv: []string{"df", "-i", "/", "/var/lib"}})},
 	Check{ID: "disk-space-agent", Title: "Disk space of the agent", line: diskLine, run: one("df", "-h", "/var/lib/kild-agent")},
-	Check{ID: "mounts", Title: "Mounted disks", line: mountsLine, none: "No NFS, ext4 or xfs disk is mounted", run: one("findmnt", "-t", "nfs,nfs4,ext4,xfs")},
+	Check{ID: "mounts", Title: "Mounted disks", line: mountsLine, none: "No NFS, ext4 or xfs disk is mounted",
+		run: each(Program{Argv: []string{"findmnt", "-t", "nfs,nfs4,ext4,xfs"}, Finds: true})},
 	Check{ID: "process-limits", Title: "Process limits", line: limitsLine, run: one("sysctl", "kernel.pid_max", "kernel.threads-max")},
 
 	Check{ID: "kernel-disks", Title: "Kernel log: disks", Root: true, line: lastLine, none: noKernelLine, newest: true, run: each(dmesg("i/o error|ext4|nvme|ata", 20))},
@@ -162,10 +182,15 @@ var checks = byID(
 	Check{ID: "user-namespaces", Title: "User namespaces", Root: true, line: usernsLine, run: each(
 		Program{Argv: []string{"sysctl", "kernel.apparmor_restrict_unprivileged_userns", "user.max_user_namespaces"}, Aside: true}, dmesg("userns", 5))},
 
-	Check{ID: "clock", Title: "Clock", line: clockLine, run: one("timedatectl", "status")},
-	// resolvectl is there only with systemd-resolved; the lookup answers either way.
+	Check{ID: "clock", Title: "Clock", line: clockLine, run: func(init initsys.Kind, _ string) []Program {
+		if init != initsys.Systemd {
+			return []Program{{Argv: []string{"date", "-u"}}}
+		}
+		return []Program{{Argv: []string{"timedatectl", "status"}}}
+	}},
+	// resolvectl is there only with systemd-resolved; the lookup answers either way. It lists every container's network.
 	Check{ID: "dns", Title: "Name lookup", line: dnsLine, none: "registry-1.docker.io could not be looked up", run: each(
-		Program{Argv: []string{"resolvectl", "status"}, Aside: true}, Program{Argv: []string{"getent", "hosts", "registry-1.docker.io"}})},
+		Program{Argv: []string{"resolvectl", "status"}, Head: 40, Aside: true}, Program{Argv: []string{"getent", "hosts", "registry-1.docker.io"}})},
 	Check{ID: "internet", Title: "Internet", line: pingLine, run: one("ping", "-n", "-c", "3", "-W", "2", "1.1.1.1")},
 	// -q: no settings of any user.
 	Check{ID: "registry-reachable", Title: "Docker Hub", line: httpLine,
@@ -179,7 +204,8 @@ var checks = byID(
 	Check{ID: "containerd-log", Title: "Log of containerd", Root: true, line: logLine, none: "The log is empty", newest: true, run: serviceLog("containerd", 100)},
 	Check{ID: "incus-log", Title: "Log of Incus", Root: true, line: logLine, none: "The log is empty", newest: true, run: serviceLog("incus", 50)},
 	Check{ID: "kild-db-users", Title: "Who has Kild's database open", Root: true, line: lsofLine, none: "No program has it open",
-		run: one("lsof", "-nP", "/var/lib/kild/kild.db")}, // every program that uses it holds this one of its files
+		// Every program that uses it holds this one of its files. BusyBox' lsof lists all files of all programs.
+		run: each(Program{Argv: []string{"lsof", "-nP", "/var/lib/kild/kild.db"}, Keep: `^COMMAND|kild\.db`, Finds: true})},
 )
 
 func byID(cs ...Check) map[string]Check {

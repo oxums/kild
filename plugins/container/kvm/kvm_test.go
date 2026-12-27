@@ -737,27 +737,52 @@ func TestVmGoesOffAndOnByItself(t *testing.T) {
 	f.set(func() { f.halt(in); f.emit(lifecycle("instance-shutdown", in.Name)) })
 	eventually(t, "shut down from inside", func() bool { return current(t, c).Vm.StopReason == containerv1.VmStopReason_VM_STOP_REASON_GUEST })
 	box(t, f, c)
-	time.Sleep(50 * time.Millisecond) // until its start was heard
 	f.set(func() {
 		f.halt(in)
-		f.emit(map[string]any{"type": "logging", "metadata": map[string]any{"message": "Instance stopped", "level": "warning", "context": map[string]string{"instance": in.Name, "project": "kild", "reason": "disconnect"}}})
+		f.emit(logged("Instance stopped", in.Name, "reason", "disconnect"))
 		f.emit(lifecycle("instance-shutdown", in.Name))
 	})
-	eventually(t, "its process ended", func() bool {
-		var logs []string
-		s, err := c.Logs(t.Context(), connect.NewRequest(&containerv1.LogsRequest{Handle: in.Name}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for s.Receive() {
-			for _, e := range s.Msg().Entries {
-				logs = append(logs, e.Text)
-			}
-		}
-		return strings.Contains(strings.Join(logs, "\n"), "went off by itself")
-	})
+	eventually(t, "its process ended", func() bool { return strings.Contains(logOf(t, c, in.Name), "went off by itself") })
+	offUnasked(t, c)
+}
+
+// offUnasked: off, and nobody wanted that. The core starts such a machine again
+// (superviseVM; TestVmProcessDies in core/deploy).
+func offUnasked(t *testing.T, c containerv1connect.ContainerServiceClient) {
+	t.Helper()
 	if w := current(t, c); w.State != exited || w.Vm.StopReason != containerv1.VmStopReason_VM_STOP_REASON_UNSPECIFIED {
 		t.Errorf("%v", w)
+	}
+}
+
+// Incus stops a machine that restarts itself, and fails to start it again.
+func TestVmRestartCutShort(t *testing.T) {
+	f := newFake(t)
+	_, c := f.start(nil)
+	in := box(t, f, c)
+	f.set(func() { f.cut(in) })
+	eventually(t, "its log says why", func() bool { return strings.Contains(logOf(t, c, in.Name), "https://github.com/lxc/incus/issues/4698") })
+	offUnasked(t, c)
+	box(t, f, c)
+	if at := f.net.where(tapOf(in.Name)); at != "in /run/netns/kild-1" {
+		t.Errorf("its network card is %s", at)
+	}
+}
+
+// The whole server restarts: Incus shuts its machines down, and takes no notes
+// meanwhile. Nobody shut them down from inside, so they run again after it.
+func TestVmServerRestarts(t *testing.T) {
+	f := newFake(t)
+	_, c := f.start(nil)
+	in := box(t, f, c)
+	n := len(f.sent("PATCH", ""))
+	f.set(func() { f.stopping = true; f.halt(in); f.emit(lifecycle("instance-shutdown", in.Name)) })
+	eventually(t, "Kild wants to note it", func() bool { return len(f.sent("PATCH", "")) > n })
+	_, err := c.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: in.Name})) // waits until that is over
+	wantErr(t, err, connect.CodeUnavailable, "starting or stopping")
+	offUnasked(t, c)
+	if s := logOf(t, c, in.Name); strings.Contains(s, "from inside") {
+		t.Errorf("its log says:\n%s", s)
 	}
 }
 

@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/plugins/container/vmnet"
 )
 
 // What there is: machines as workloads, and the following of Incus' events.
@@ -464,13 +465,24 @@ func (b *backend) heard(ctx context.Context, cl *client, data []byte) {
 		return
 	}
 	if e.Type == "logging" {
-		// The only sign that QEMU ended by itself and not by a shutdown: both
-		// give the event instance-shutdown, which comes after this line.
-		h := e.Metadata.Context["instance"]
-		if e.Metadata.Message == "Instance stopped" && e.Metadata.Context["reason"] == "disconnect" && e.Metadata.Context["project"] == cl.project && handlePattern.MatchString(h) {
+		h, why := e.Metadata.Context["instance"], e.Metadata.Context
+		switch {
+		case why["project"] != cl.project || !handlePattern.MatchString(h):
+		case e.Metadata.Message == "Instance stopped" && why["reason"] == "disconnect":
+			// The only sign that QEMU ended by itself and not by a shutdown: both
+			// give the event instance-shutdown, which comes after this line.
 			b.mu.Lock()
-			b.died[h] = true
+			b.died[h] = time.Now()
 			b.mu.Unlock()
+		case e.Metadata.Message == "Failed to cleanly stop instance":
+			// Such as a restart from inside of which only the first half worked: no
+			// lifecycle event comes then. The machine is off without a reason, and
+			// the core starts it again (superviseVM), as one whose process ended.
+			if strings.Contains(why["err"], `busy running a "restart"`) {
+				b.log(h, "It restarted from inside, and Incus left it off. That is a fault of some builds of Incus, which an update ends: https://github.com/lxc/incus/issues/4698")
+			} else {
+				b.log(h, "Incus failed while it went off or restarted: "+vmnet.Printable(why["err"], 500))
+			}
 		}
 		return
 	}
@@ -522,9 +534,12 @@ func (b *backend) refresh(ctx context.Context, cl *client, handle, action string
 func (b *backend) settle(ctx context.Context, cl *client, in *instance, m *machine, action string) error {
 	b.mu.Lock()
 	_, busy := b.making[m.Handle]
-	died, ours := b.died[m.Handle], b.ours[m.Handle]
+	at, died := b.died[m.Handle]
+	ours := b.ours[m.Handle]
 	if in.on() {
-		delete(b.died, m.Handle)
+		if in.LastUsedAt.After(at) { // else it was read just before its process ended
+			delete(b.died, m.Handle)
+		}
 		delete(b.ours, m.Handle)
 	}
 	b.mu.Unlock()
@@ -553,9 +568,15 @@ func (b *backend) settle(ctx context.Context, cl *client, in *instance, m *machi
 			if died {
 				b.log(m.Handle, "It went off by itself: its process ended")
 			} else {
+				// While the whole server goes off, Incus shuts its machines down and
+				// refuses this note. They were not shut down from inside, and run
+				// again when the server does.
 				m.Stop = stopGuest
-				b.log(m.Handle, "Shut down from inside")
-				err = b.mark(ctx, cl, in, m)
+				if err = b.mark(ctx, cl, in, m); err != nil {
+					m.Stop = ""
+				} else {
+					b.log(m.Handle, "Shut down from inside")
+				}
 			}
 		}
 	}

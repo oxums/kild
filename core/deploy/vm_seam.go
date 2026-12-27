@@ -626,7 +626,7 @@ func (e *Engine) superviseVM(ctx context.Context, d *domain.Deployment, w *conta
 		return nil // the next pass looks again
 	}
 	defer e.vmStarting.Add(-1)
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step("The machine is off, and nobody shut it down (this server restarted, or its process ended): starting it again"))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step("The machine is off, and nobody shut it down (this server restarted, its process ended, or it did not come back from a restart): starting it again"))
 	cur := *d
 	cur.Attempt++
 	cur.Message = fmt.Sprintf("Started again after it went off (%d)", cur.Attempt)

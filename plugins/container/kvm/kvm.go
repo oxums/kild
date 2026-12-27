@@ -164,7 +164,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 func newBackend(env *sdk.Env, dial dialFunc, net hostNet) *backend {
 	b := &backend{env: env, dial: dial, net: net, arch: runtime.GOARCH, installed: func() error { _, err := hostreq.Incus.Find(); return err },
 		watchers: map[chan *containerv1.WatchResponse]map[string]bool{}, making: map[string]*making{}, locks: map[string]chan struct{}{}, wires: map[string]*joined{},
-		consoles: map[string]*console{}, inits: map[string]*initStatus{}, died: map[string]bool{}, ours: map[string]bool{}, last: map[string]*instance{}, notes: map[string]string{}, seen: map[string]string{}, busy: map[string]bool{}}
+		consoles: map[string]*console{}, inits: map[string]*initStatus{}, died: map[string]time.Time{}, ours: map[string]bool{}, last: map[string]*instance{}, notes: map[string]string{}, seen: map[string]string{}, busy: map[string]bool{}}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
 	return b
 }
@@ -205,20 +205,21 @@ type backend struct {
 	cl     atomic.Pointer[client] // nil: not configured yet
 	images imageList
 
-	mu       sync.Mutex
-	info     serverInfo
-	watchers map[chan *containerv1.WatchResponse]map[string]bool // the handles it wants; empty: all
-	making   map[string]*making
-	locks    map[string]chan struct{} // held while a machine is changed
-	wires    map[string]*joined
-	consoles map[string]*console
-	inits    map[string]*initStatus
-	died     map[string]bool      // its QEMU ended by itself, as Incus' log said
-	ours     map[string]bool      // Kild turned it off, and has not started it since
-	last     map[string]*instance // as it was last read, for when Incus cannot read it
-	notes    map[string]string    // what is wrong with a running machine, for its page
-	seen     map[string]string    // the state that watchers know
-	busy     map[string]bool      // temporary instances in use
+	mu        sync.Mutex
+	info      serverInfo
+	watchers  map[chan *containerv1.WatchResponse]map[string]bool // the handles it wants; empty: all
+	making    map[string]*making
+	locks     map[string]chan struct{} // held while a machine is changed
+	wires     map[string]*joined
+	consoles  map[string]*console
+	inits     map[string]*initStatus
+	died      map[string]time.Time // when its QEMU ended by itself, as Incus' log said
+	ours      map[string]bool      // Kild turned it off, and has not started it since
+	last      map[string]*instance // as it was last read, for when Incus cannot read it
+	notes     map[string]string    // what is wrong with a running machine, for its page
+	seen      map[string]string    // the state that watchers know
+	busy      map[string]bool      // temporary instances in use
+	unguarded error                // why the rule for new taps is not there, as the log says
 
 	logMu sync.Mutex
 }

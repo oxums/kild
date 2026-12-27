@@ -667,6 +667,15 @@ func (f *fakeIncus) reboot(in *fakeInstance) {
 	f.net.make(in.Devices["eth0"]["host_name"])
 }
 
+// cut is a restart from inside of which only the first half works: a build of
+// Incus stops the machine, and refuses itself the start (lxc/incus#4698). No
+// lifecycle event tells of it, only a line of its log.
+func (f *fakeIncus) cut(in *fakeInstance) {
+	f.halt(in)
+	in.Config["volatile.vm.needs_reset"] = "true"
+	f.emit(logged("Failed to cleanly stop instance", in.Name, "err", `Failed to create instance start operation: Instance is busy running a "restart" operation`))
+}
+
 // sockets makes an operation with websockets; run starts when all are there.
 func (f *fakeIncus) sockets(name, desc string, fds []string, run func(map[string]*websocket.Conn) int, after func()) *fakeOp {
 	never := make(chan struct{})

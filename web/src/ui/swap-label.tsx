@@ -5,13 +5,15 @@
 // one motion (Emil Kowalski, "Use blur to mask imperfect transitions").
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
+import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 
-export function SwapLabel<K extends string>({ active, items }: { active: K; items: Record<K, ReactNode> }) {
+/** `align`: where a narrower variant stands in the cell (a class; default: centered). */
+export function SwapLabel<K extends string>({ active, items, align = "justify-items-center" }: { active: K; items: Record<K, ReactNode>; align?: string }) {
   const spring = useSpring("snappy");
   const reduce = useReduce();
   return (
-    <span className="inline-grid items-center justify-items-center">
+    <span className={cn("inline-grid items-center", align)}>
       {(Object.keys(items) as K[]).map((k) => (
         <span key={k} aria-hidden className="invisible inline-flex items-center gap-1.5 [grid-area:1/1]">
           {items[k]}

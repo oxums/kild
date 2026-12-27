@@ -112,9 +112,32 @@ export function TcpAddresses({ query, blocked = false, open, onOpenChange, child
               off ? "cursor-not-allowed text-fg-subtle opacity-60" : "hover:text-fg aria-expanded:text-fg active:scale-[0.97]",
             )}
           >
-            <Cable size={11} aria-hidden />
-            {/* Both labels share one cell, so the count arriving moves nothing. */}
-            {children ?? <SwapLabel active={n ? "some" : "none"} items={{ none: "Make an HTTP address", some: <span className="tabular">{plural(n, "HTTP address", "HTTP addresses")}</span> }} />}
+            {children ? (
+              <>
+                <Cable size={11} aria-hidden />
+                {children}
+              </>
+            ) : (
+              // Both labels share one cell, so the count arriving moves nothing. The icon is part of each: the shorter one leaves its free room outside, not between the two.
+              <SwapLabel
+                align="[justify-items:var(--aside)]"
+                active={n ? "some" : "none"}
+                items={{
+                  none: (
+                    <>
+                      <Cable size={11} aria-hidden />
+                      Make an HTTP address
+                    </>
+                  ),
+                  some: (
+                    <>
+                      <Cable size={11} aria-hidden />
+                      <span className="tabular">{plural(n, "HTTP address", "HTTP addresses")}</span>
+                    </>
+                  ),
+                }}
+              />
+            )}
           </Popover.Trigger>
         </span>
       </Tip>

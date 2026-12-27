@@ -43,7 +43,8 @@ export function Meta({ children, aside, wide, reason }: { children: ReactNode; a
           </motion.p>
         )}
       </AnimatePresence>
-      {aside && <div className="flex min-h-5 items-start">{aside}</div>}
+      {/* --aside: which end of the row it is at, for a label narrower than its place. */}
+      {aside && <div className={cn("flex min-h-5 items-start [--aside:start]", wide ? "@[30rem]:[--aside:end]" : "@[24rem]:[--aside:end]")}>{aside}</div>}
     </div>
   );
 }

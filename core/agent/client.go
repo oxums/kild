@@ -128,6 +128,12 @@ func (c *Client) PruneImages(ctx context.Context, minAge time.Duration, dryRun b
 	return res.Msg, nil
 }
 
+// KeepImages tells the agent which images no prune takes (D373).
+func (c *Client) KeepImages(ctx context.Context, refs []string) error {
+	_, err := c.Agent.KeepImages(ctx, connect.NewRequest(&agentv1.KeepImagesRequest{Refs: refs}))
+	return err
+}
+
 // RemoveImage removes one image no workload uses, from namespace as Images reports it ("": the agent's own).
 func (c *Client) RemoveImage(ctx context.Context, ref, namespace string) error {
 	_, err := c.Agent.RemoveImage(ctx, connect.NewRequest(&agentv1.RemoveImageRequest{Ref: ref, Namespace: namespace}))

@@ -3,10 +3,12 @@ package agent
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -209,14 +211,26 @@ func (s *service) PruneImages(ctx context.Context, req *connect.Request[agentv1.
 	if req.Msg.MinAgeMs == 0 {
 		age = setGCMinAge.Get(s.a.cfg, config.Instance)
 	}
+	needed, err := s.a.keptImages()
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, err)
+	}
+	keep := slices.Concat(req.Msg.Keep, needed)
+	last := !req.Msg.DryRun && setGCNeeded.Get(s.a.cfg, config.Instance)
 	res := &agentv1.PruneImagesResponse{}
 	// The agent's own namespace, then its c/container and c/gvisor instances' (sandboxes' images), as ListImages.
-	for _, ns := range append([]string{""}, s.a.imageNamespaces(ctx)...) {
-		nctx := ctx
-		if ns != "" {
-			nctx = namespaces.WithNamespace(ctx, ns)
+	spaces := append([]string{""}, s.a.imageNamespaces(ctx)...)
+	in := func(ns string) context.Context {
+		if ns == "" {
+			return ctx
 		}
-		removed, bytes, used, err := svc.Prune(nctx, req.Msg.Keep, age, req.Msg.DryRun)
+		return namespaces.WithNamespace(ctx, ns)
+	}
+	failed := func(ns string, err error) error {
+		return connect.NewError(connect.CodeInternal, fmt.Errorf("pruning namespace %s: %w", cmp.Or(ns, setNamespace.Get(s.a.cfg, config.Instance)), err))
+	}
+	for _, ns := range spaces {
+		removed, bytes, used, err := svc.Prune(in(ns), keep, age, req.Msg.DryRun)
 		res.Removed, res.ReclaimedBytes = append(res.Removed, removed...), res.ReclaimedBytes+bytes
 		for _, in := range used {
 			im := toImage(in)
@@ -224,10 +238,65 @@ func (s *service) PruneImages(ctx context.Context, req *connect.Request[agentv1.
 			res.InUse = append(res.InUse, im)
 		}
 		if err != nil {
-			return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("pruning namespace %s: %w", cmp.Or(ns, setNamespace.Get(s.a.cfg, config.Instance)), err))
+			return nil, failed(ns, err)
+		}
+	}
+	for _, ns := range spaces {
+		if !last { // only when the disk is full and nothing unused is left in any of them
+			break
+		}
+		removed, bytes, err := svc.PruneNeeded(in(ns), needed, age)
+		res.Removed, res.ReclaimedBytes = append(res.Removed, removed...), res.ReclaimedBytes+bytes
+		if err != nil {
+			return nil, failed(ns, err)
+		}
+	}
+	if len(needed) > 0 {
+		list, err := svc.List(ctx)
+		if err != nil {
+			return nil, connect.NewError(connect.CodeInternal, err)
+		}
+		is := image.Kept(needed)
+		for _, in := range list {
+			if !in.InUse && is(in.Ref, in.Digest) {
+				res.Needed = append(res.Needed, in.Ref)
+			}
 		}
 	}
 	return connect.NewResponse(res), nil
+}
+
+// KeepImages stores the list, so that a prune at the node's own terminal knows
+// it too, also while the server is away.
+func (s *service) KeepImages(_ context.Context, req *connect.Request[agentv1.KeepImagesRequest]) (*connect.Response[agentv1.KeepImagesResponse], error) {
+	raw, err := json.Marshal(req.Msg.Refs)
+	if err == nil {
+		path := s.a.keptImagesPath()
+		if err = os.WriteFile(path+".new", raw, 0o600); err == nil { // whole or not at all
+			err = os.Rename(path+".new", path)
+		}
+	}
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("remember which images services need: %w. Check the free space and the permissions of %s", err, StateDir(s.a.cfg)))
+	}
+	return connect.NewResponse(&agentv1.KeepImagesResponse{}), nil
+}
+
+func (a *Agent) keptImagesPath() string { return filepath.Join(StateDir(a.cfg), "images-kept.json") }
+
+// keptImages is the last list of KeepImages; none before the first.
+func (a *Agent) keptImages() (refs []string, err error) {
+	raw, err := os.ReadFile(a.keptImagesPath())
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err == nil {
+		err = json.Unmarshal(raw, &refs)
+	}
+	if err != nil { // not pruned without it: it says what must stay
+		return nil, fmt.Errorf("read which images sleeping services need (%s): %w. Restart the Kild server, which writes it anew within a minute, or delete the file to prune without it", a.keptImagesPath(), err)
+	}
+	return refs, nil
 }
 
 func (s *service) toInstance(ctx context.Context, snap component.Snapshot) *agentv1.ComponentInstance {

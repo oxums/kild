@@ -76,6 +76,8 @@ var (
 		config.Desc("Parallel layer downloads", "Layers downloaded at once per pull."))
 	setGCMinAge = config.NewDuration("image.gc.min_age", 24*time.Hour, config.UnitOf("ms"), config.Range(0, 365*24*3_600_000),
 		config.Desc("Image GC: minimum age", "Unused images younger than this are kept by prune, so a quick rollback never re-pulls."))
+	setGCNeeded = config.NewBool("image.gc.needed_when_full", true,
+		config.Desc("Image GC: also needed images when the disk is full", "Prune keeps the images of sleeping, paused and starting services. When the disk is still below the free space floor for pulls after everything else went, it removes those too, oldest first, until there is room; such a service pulls its image again when it wakes. Off: they always stay."))
 )
 
 // HostSide lists the components the agent runs (as `kild agent component <id>`).

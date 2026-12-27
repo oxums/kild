@@ -1355,7 +1355,7 @@ type LogLine struct {
 	Level        string                 `protobuf:"bytes,6,opt,name=level,proto3" json:"level,omitempty"`                    // "error" | "warn" | "info" | "debug" (the telemetry store's levels); empty when unknown
 	TraceId      string                 `protobuf:"bytes,7,opt,name=trace_id,json=traceId,proto3" json:"trace_id,omitempty"` // W3C trace id (32 hex) when the line belongs to a trace: OTLP logs, or a JSON line with trace_id/traceId
 	SpanId       string                 `protobuf:"bytes,8,opt,name=span_id,json=spanId,proto3" json:"span_id,omitempty"`    // 16 hex, when known
-	// The line marker without brackets ("step", "red", "estimated_wait:30", "healthcheck:240/300", "killed"):
+	// The line marker without brackets ("step", "red", "estimated_wait:30", "healthcheck:240/300", "killed", "done"):
 	// a [kild:…] tag the line started with, taken out of text (docs/09-observability.md "Line markers").
 	// The raw line is "[kild:" + marker + "] " + text. Empty: none.
 	Marker        string `protobuf:"bytes,9,opt,name=marker,proto3" json:"marker,omitempty"`

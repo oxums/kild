@@ -102,12 +102,12 @@ Headroom added over the CPU percentile before rounding.
 
 **Smallest CPU limit** · _advanced_
 
-No suggestion goes below this CPU limit.
+No suggestion goes below this CPU limit, nor below the smallest one the service accepts (0.25).
 
 | | |
 |---|---|
 | Type | `float` |
-| Default | `0.05` |
+| Default | `0.25` |
 | Unit | vCPU |
 | Range | 0.01 – 64 |
 | Scopes | instance, project |
@@ -132,12 +132,12 @@ CPU suggestions follow this percentile of use, plus the margin, and never go bel
 
 **CPU rounding** · _advanced_
 
-Suggested CPU limits are rounded up to a multiple of this.
+Suggested CPU limits are rounded up to a multiple of this, and to a step the CPU limit accepts (0.25).
 
 | | |
 |---|---|
 | Type | `float` |
-| Default | `0.05` |
+| Default | `0.25` |
 | Unit | vCPU |
 | Range | 0.01 – 4 |
 | Scopes | instance, project |
@@ -341,7 +341,7 @@ Headroom added over the observed peak before rounding.
 
 **Smallest memory limit** · _advanced_
 
-No suggestion goes below this memory limit.
+No suggestion goes below this memory limit, nor below the smallest one the service accepts (64 MiB).
 
 | | |
 |---|---|
@@ -371,12 +371,12 @@ The usage percentile shown next to the peak. The suggestion never goes below the
 
 **Memory rounding** · _advanced_
 
-Suggested memory limits are rounded up to a multiple of this.
+Suggested memory limits are rounded up to a multiple of this, within what the memory limit accepts.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `67108864` |
+| Default | `134217728` |
 | Unit | B |
 | Range | 1048576 – 17179869184 |
 | Scopes | instance, project |

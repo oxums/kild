@@ -694,7 +694,7 @@ export type LogLine = Message<"kild.live.v1.LogLine"> & {
   spanId: string;
 
   /**
-   * The line marker without brackets ("step", "red", "estimated_wait:30", "healthcheck:240/300", "killed"):
+   * The line marker without brackets ("step", "red", "estimated_wait:30", "healthcheck:240/300", "killed", "done"):
    * a [kild:…] tag the line started with, taken out of text (docs/09-observability.md "Line markers").
    * The raw line is "[kild:" + marker + "] " + text. Empty: none.
    *

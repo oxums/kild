@@ -6400,7 +6400,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "bool",
     "default": true,
     "title": "Draw log line markers",
-    "description": "Lines that start with a [kild:…] marker get its colour, a stopwatch on steps, a countdown on waits, a time-left bar on health checks and a skull on kills. Off shows them as plain lines (the tag stays hidden).",
+    "description": "Lines that start with a [kild:…] marker get its colour, a stopwatch on steps, a countdown on waits, a time-left bar on health checks a skull on kills and a check mark on finished builds. Off shows them as plain lines (the tag stays hidden).",
     "group": "ui.logs",
     "scopes": [
       "user"

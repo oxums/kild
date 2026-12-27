@@ -5814,7 +5814,7 @@ How often a running step's stopwatch and a wait's countdown redraw.
 
 **Draw log line markers** · _visible to the dashboard_
 
-Lines that start with a [kild:…] marker get its colour, a stopwatch on steps, a countdown on waits, a time-left bar on health checks and a skull on kills. Off shows them as plain lines (the tag stays hidden).
+Lines that start with a [kild:…] marker get its colour, a stopwatch on steps, a countdown on waits, a time-left bar on health checks a skull on kills and a check mark on finished builds. Off shows them as plain lines (the tag stays hidden).
 
 | | |
 |---|---|

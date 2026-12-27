@@ -217,8 +217,9 @@ func (s *Server) sleepEnv(ctx context.Context, env *domain.Environment, skip fun
 }
 
 // wakeEnv wakes sleeping deployments of the environment (only those in ids,
-// when given), databases first, each waiting until it serves.
-func (s *Server) wakeEnv(ctx context.Context, env *domain.Environment, ids []string) (woke, failed []string) {
+// when given), databases first, each waiting until it serves. One that needs
+// longer than deploy.sleep.wake_timeout did not fail: it goes on starting.
+func (s *Server) wakeEnv(ctx context.Context, env *domain.Environment, ids []string) (starting, failed []string) {
 	head, err := s.st.GetRevision(ctx, env.ID, 0)
 	if err != nil {
 		return nil, []string{err.Error()}
@@ -232,13 +233,18 @@ func (s *Server) wakeEnv(ctx context.Context, env *domain.Environment, ids []str
 		if d == nil || d.State != domain.DeploySleeping || (ids != nil && !slices.Contains(ids, d.ID)) {
 			continue
 		}
-		if _, err := s.deploy.WakeNow(ctx, env.ID, id); err != nil {
-			failed = append(failed, fmt.Sprintf("%s: %v", head.Document.Resources[id].Name, err))
+		_, err := s.deploy.WakeNow(ctx, env.ID, id)
+		if err == nil {
 			continue
 		}
-		woke = append(woke, d.ID)
+		line := fmt.Sprintf("%s: %v", head.Document.Resources[id].Name, err)
+		if errors.Is(err, deploy.ErrStillWaking) {
+			starting = append(starting, line)
+		} else {
+			failed = append(failed, line)
+		}
 	}
-	return woke, failed
+	return starting, failed
 }
 
 func joinFailures(failed []string) string {

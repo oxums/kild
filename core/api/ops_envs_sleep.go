@@ -333,6 +333,7 @@ func (s *Server) reconcileOne(ctx context.Context, now time.Time, sch *envs.Slee
 	}
 	changed := false
 	var failed []string
+	next := "The schedule retries on every check (envs.life.tick); fix the service, or exclude it from the schedule."
 	if !awake {
 		if err := s.lifeGate(ctx, e, "sleep"); err != nil {
 			return err
@@ -354,12 +355,13 @@ func (s *Server) reconcileOne(ctx context.Context, now time.Time, sch *envs.Slee
 			return err
 		}
 		_, failed = s.wakeEnv(ctx, e, nonNil(sch.Slept))
+		next = "Its deploy logs say why. The next request to it tries again, and so does Try again in its panel."
 		t := now.UTC()
 		sch.Asleep, sch.Slept, sch.ChangedAt, changed = false, nil, &t, true
 	}
 	lastErr := ""
 	if len(failed) > 0 {
-		lastErr = joinFailures(failed) + ". The schedule retries on every check (envs.life.tick); fix the service, or exclude it from the schedule."
+		lastErr = joinFailures(failed) + ". " + next
 	}
 	if lastErr != sch.LastError {
 		if lastErr != "" {

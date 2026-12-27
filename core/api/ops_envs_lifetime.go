@@ -518,8 +518,8 @@ func (s *Server) expireEnv(ctx context.Context, e *domain.Environment, l *envs.L
 	}
 	if l.FinalBackup && s.backups != nil {
 		// Dumps run inside the database, so a sleeping one is woken first.
-		if _, failed := s.wakeEnv(ctx, e, nil); len(failed) > 0 {
-			return s.blockDelete(ctx, e, l, "it could not be woken for its final backups: "+joinFailures(failed))
+		if starting, failed := s.wakeEnv(ctx, e, nil); len(starting)+len(failed) > 0 {
+			return s.blockDelete(ctx, e, l, "it could not be woken for its final backups: "+joinFailures(append(failed, starting...)))
 		}
 		pols, err := s.backups.PoliciesFor(ctx, e.ID)
 		if err != nil {

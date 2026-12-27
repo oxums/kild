@@ -313,8 +313,8 @@ type DeploymentView struct {
 	Title     string `json:"title"`
 	CommitSha string `json:"commitSha,omitempty"`
 	RepoURL   string `json:"repoUrl,omitempty"`
-	Node      string `json:"node,omitempty" doc:"The name of the machine it runs on, or failed on. While its replicas are on several machines, GET /v1/deployments/{id}/placement says where each is."`
-	NodeID    string `json:"nodeId,omitempty" doc:"The id of the machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when there is only this machine."`
+	Node      string `json:"node,omitempty" doc:"The name of the machine it failed on (nodeId). While nodeId is empty this is the server's own name, and GET /v1/deployments/{id}/placement says where each replica is."`
+	NodeID    string `json:"nodeId,omitempty" doc:"The machine a failed or crashed one failed on: server for this server's own, else a node's id. Empty while it runs, and when it failed on several, in a cluster, or before Kild wrote that down."`
 	// ContainerBackend is the container component instance that runs it ("agent:container" when the agent hosts it).
 	ContainerBackend string `json:"containerBackend,omitempty"`
 	TriggeredByName  string `json:"triggeredByName,omitempty" doc:"The name of the user who started it, as it was then (triggeredBy is their id)."`

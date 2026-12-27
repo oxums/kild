@@ -757,18 +757,18 @@ func (e *Engine) fail(ctx context.Context, d *domain.Deployment, to domain.Deplo
 // it was, if that is one machine. Its replicas lose their places next, and why
 // it failed may have to be looked for on that machine (D399).
 func (e *Engine) failOn(ctx context.Context, d *domain.Deployment, node string, to domain.DeploymentState, msg string) (*domain.Deployment, error) {
-	if e.fleet.On() {
-		if node == "" {
-			switch all := e.nodesOf(d.ID); len(all) {
-			case 0:
-				node = placement.Server // it had no place yet: it failed while it was checked or built, which is done here
-			case 1:
-				node = all[0]
-			}
+	if !e.fleet.On() {
+		node = placement.Server // written down too: later there may be more machines
+	} else if node == "" {
+		switch all := e.nodesOf(d.ID); len(all) {
+		case 0:
+			node = placement.Server // it had no place yet: it failed while it was checked or built, which is done here
+		case 1:
+			node = all[0]
 		}
-		if err := e.saveNode(ctx, d.ID, node); err != nil {
-			e.log.Warn("write down which machine it failed on", "deployment", d.ID, "node", node, "err", err)
-		}
+	}
+	if err := e.saveNode(ctx, d.ID, node); err != nil {
+		e.log.Warn("write down which machine it failed on", "deployment", d.ID, "node", node, "err", err)
 	}
 	line := msg
 	if to == domain.DeployCrashed {
@@ -788,10 +788,15 @@ func (e *Engine) saveNode(ctx context.Context, id, node string) error {
 			return err
 		}
 		snap := ReadSnapshot(d)
+		if snap.Foreign { // on a machine of a cluster, which is not Kild's
+			return nil
+		}
 		snap.Node, snap.NodeName = node, ""
-		for _, n := range e.fleet.List() {
-			if n.ID == node && node != placement.Server {
-				snap.NodeName = n.Name
+		if node != placement.Server {
+			for _, n := range e.fleet.List() {
+				if n.ID == node {
+					snap.NodeName = n.Name
+				}
 			}
 		}
 		raw, err := json.Marshal(&snap)

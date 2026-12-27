@@ -35,8 +35,8 @@ type Snapshot struct {
 	RepoURL   string           `json:"repoUrl,omitempty"` // git repositories only (a link people can open)
 	Repo      string           `json:"repo,omitempty"`    // as source providers name it: github.com/o/n, or an upload's name
 	// Node is the machine it failed on, by its id ("server": this one), and
-	// NodeName its name then. Unset while it runs (its replicas have places),
-	// and when there was no other machine.
+	// NodeName a node's name then. Unset while it runs (its replicas have
+	// places), and when it failed on several or in a cluster.
 	Node     string `json:"node,omitempty"`
 	NodeName string `json:"nodeName,omitempty"`
 

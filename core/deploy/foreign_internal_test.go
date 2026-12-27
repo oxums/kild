@@ -3,6 +3,7 @@ package deploy
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -18,6 +19,8 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/placement"
+	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
@@ -216,6 +219,44 @@ func TestEgressRulesRefuseACluster(t *testing.T) {
 	c.caps.Network = containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS // one of Kild's own backends enforces them
 	if refused, err := e.settleForeign(t.Context(), d, snap()); refused != "" || err != nil {
 		t.Fatalf("own machines: %q %v", refused, err)
+	}
+}
+
+// kept is a store with one deployment in it.
+type kept struct {
+	store.Store
+	d *domain.Deployment
+}
+
+type keptTx struct {
+	store.Tx
+	d *domain.Deployment
+}
+
+func (k kept) Tx(_ context.Context, f func(store.Tx) error) error { return f(keptTx{d: k.d}) }
+
+func (k keptTx) GetDeployment(context.Context, string) (*domain.Deployment, error) { return k.d, nil }
+
+func (k keptTx) SetDeploymentSnapshot(_ context.Context, _ string, raw json.RawMessage) error {
+	k.d.Snapshot = raw
+	return nil
+}
+
+// What fails in a cluster failed on none of Kild's machines, so none is named: a check there would look at the wrong one.
+func TestFailedInACluster(t *testing.T) {
+	for _, foreign := range []bool{true, false} {
+		raw, err := json.Marshal(&Snapshot{Foreign: foreign})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &domain.Deployment{ID: "dep_1", Snapshot: raw}
+		e := &Engine{st: kept{d: d}}
+		if err := e.saveNode(t.Context(), d.ID, placement.Server); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadSnapshot(d).Node; (got == "") != foreign {
+			t.Errorf("in a cluster %v: %q", foreign, got)
+		}
 	}
 }
 

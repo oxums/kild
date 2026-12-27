@@ -552,6 +552,67 @@ func TestFailedWhere(t *testing.T) {
 	if s := deploy.ReadSnapshot(d); s.Node != placement.Server || s.NodeName != "" {
 		t.Fatalf("got %q (%q)", s.Node, s.NodeName)
 	}
+
+	// The only machine is written down too: when another one joins, it is still known that it was this one.
+	alone := newCluster(t)
+	alone.one = true
+	alone.service(map[string]any{"simulateCrash": true}, false)
+	alone.boot(nil)
+	d = alone.waitState(alone.deploy("crashes").ID, domain.DeployCrashed, 15*time.Second)
+	if s := deploy.ReadSnapshot(d); s.Node != placement.Server || s.NodeName != "" {
+		t.Fatalf("the only machine: %q (%q)", s.Node, s.NodeName)
+	}
+}
+
+// TestFailedOnWhich: of two machines the one is named whose replica ended it,
+// when it never got ready and when it went wrong later.
+func TestFailedOnWhich(t *testing.T) {
+	t.Parallel()
+	c := newCluster(t, "fra", "nyc")
+	c.service(map[string]any{"replicas": 2, "healthcheckTimeout": 2, "restartPolicy": "never", "placement": map[string]any{"nodes": []string{"fra", "nyc"}}}, false)
+	c.boot(nil)
+	health := func(name, seconds string) {
+		m := c.of(name)
+		_, err := m.host.Update(c.ctx, "container", component.UpdateRequest{Config: json.RawMessage(`{"pullSeconds":0.01,"startSeconds":0.05,"stopSeconds":0.02,"healthSeconds":` + seconds + `,"logLinesPerMinute":0,"tickMillis":20}`)})
+		must(t, err)
+		m.serves(t)
+	}
+	var d *domain.Deployment
+	for _, sick := range []string{"fra", "nyc"} {
+		is := func(how string) {
+			t.Helper()
+			if s := deploy.ReadSnapshot(d); s.Node != "nd_"+sick || s.NodeName != sick {
+				t.Fatalf("%s: it was %s, got %q (%q)", how, sick, s.Node, s.NodeName)
+			}
+		}
+		health(sick, "600")
+		d = c.waitState(c.deploy("never ready on "+sick).ID, domain.DeployFailed, 20*time.Second)
+		is("never ready")
+		health(sick, "0.1")
+
+		d = c.waitState(c.deploy("runs").ID, domain.DeployActive, 20*time.Second)
+		if on := c.on(d.ID); on != "fra nyc" {
+			t.Fatalf("the test wants one replica on each, got %s", on)
+		}
+		conn, err := c.of(sick).host.Conn("container")
+		must(t, err)
+		cl := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL)
+		list, err := cl.List(c.ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{deploy.LabelDeployment: d.ID}}))
+		must(t, err)
+		_, err = cl.Stop(c.ctx, connect.NewRequest(&containerv1.StopRequest{Handle: list.Msg.Workloads[0].Handle}))
+		must(t, err)
+		d = c.waitState(d.ID, domain.DeployCrashed, 20*time.Second)
+		is("went wrong later")
+	}
+	// Going back to it is a new deployment, which has not failed anywhere.
+	var back *domain.Deployment
+	must(t, c.st.Tx(c.ctx, func(tx store.Tx) (err error) {
+		back, err = c.eng.Rollback(c.ctx, tx, d, "Rollback")
+		return err
+	}))
+	if s := deploy.ReadSnapshot(back); s.Node != "" || s.NodeName != "" {
+		t.Fatalf("it names the machine of the old one: %q (%q)", s.Node, s.NodeName)
+	}
 }
 
 // TestNodeLossReplacement (edge 3): a machine is cut off under load, and its

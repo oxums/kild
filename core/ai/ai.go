@@ -640,13 +640,23 @@ func (s *Service) turn(ctx context.Context, c aiv1connect.AIServiceClient, req *
 		}
 	}
 	if err := st.Err(); err != nil {
-		return nil, stalled(errors.New(connectMessage(err)))
+		return nil, stalled(turnError{err})
 	}
 	if done == nil || done.Message == nil {
 		return nil, errors.New("the provider ended the turn without a reply: retry, and check its component logs if it keeps happening")
 	}
 	return done, nil
 }
+
+// turnError reads as the provider's own words; the connect code stays inside (Refused).
+type turnError struct{ err error }
+
+func (e turnError) Error() string { return connectMessage(e.err) }
+func (e turnError) Unwrap() error { return e.err }
+
+// Refused reports that the provider does not take a request as it is: sent
+// again, it is refused again.
+func Refused(err error) bool { return connect.CodeOf(err) == connect.CodeInvalidArgument }
 
 func connectMessage(err error) string {
 	var ce *connect.Error

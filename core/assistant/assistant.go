@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -393,37 +394,70 @@ func encode(msgs []*aiv1.Message) []json.RawMessage {
 }
 
 // hydrate fills in the bytes of the images and documents in msgs, in one
-// query; a file that is gone becomes a note saying so.
-func (s *Service) hydrate(ctx context.Context, msgs []*aiv1.Message) error {
+// query; a file that is gone becomes a note saying so. Files of a kind the
+// model does not read (inputs; nil: unknown) stay empty, which providers leave
+// out, and are returned: refusing them would close the conversation to a
+// model picked later.
+func (s *Service) hydrate(ctx context.Context, msgs []*aiv1.Message, inputs []string) (unread []string, err error) {
 	var ids []string
+	readable := func(b *aiv1.Block) bool { return len(inputs) == 0 || slices.Contains(inputs, inputOf(b)) }
 	for _, m := range msgs {
 		for _, b := range m.Content {
 			if isFile(b) && len(b.Data) == 0 {
+				if !readable(b) {
+					unread = append(unread, b.Name)
+					continue
+				}
 				ids = append(ids, b.Id)
 			}
 		}
 	}
 	if len(ids) == 0 {
-		return nil
+		return unread, nil
 	}
 	got, err := s.contents(ctx, ids)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	for _, m := range msgs {
 		for i, b := range m.Content {
-			if !isFile(b) || len(b.Data) > 0 {
+			if !isFile(b) || len(b.Data) > 0 || !readable(b) {
 				continue
 			}
 			if d := got[b.Id]; d != nil && len(d.Data) > 0 {
 				b.Data = d.Data
 				continue
 			}
-			m.Content[i] = &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT,
-				Text: fmt.Sprintf("[The user attached %s here; it was deleted or expired since (assistant.attachments.retention), so you can no longer see it.]", b.Name)}
+			m.Content[i] = gone(b, "it was deleted or expired since (assistant.attachments.retention), so you can no longer see it")
 		}
 	}
-	return nil
+	return unread, nil
+}
+
+// inputOf is what a model must take to read file b.
+func inputOf(b *aiv1.Block) string {
+	if b.Type == aiv1.BlockType_BLOCK_TYPE_IMAGE {
+		return "image"
+	}
+	return "pdf"
+}
+
+// gone is what the model reads in place of file b.
+func gone(b *aiv1.Block, why string) *aiv1.Block {
+	return &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: fmt.Sprintf("[The user attached %s here; %s.]", b.Name, why)}
+}
+
+// dropRefused takes the files out of the messages at the end of msgs that were
+// never answered, after the provider refused them: a locked PDF or an image
+// too large, sent again with every message, would have all of them refused.
+func dropRefused(msgs []*aiv1.Message) {
+	for i := len(msgs) - 1; i >= 0 && msgs[i].Role == "user"; i-- {
+		for j, b := range msgs[i].Content {
+			if isFile(b) {
+				msgs[i].Content[j] = gone(b, "the model provider refused it, so you can't see it")
+			}
+		}
+	}
 }
 
 func isFile(b *aiv1.Block) bool {
@@ -595,7 +629,8 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.hydrate(ctx, msgs); err != nil {
+	unread, err := s.hydrate(ctx, msgs, in.Inputs)
+	if err != nil {
 		return nil, err
 	}
 	var sb strings.Builder
@@ -610,10 +645,13 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 			sb.WriteString(k + ": " + strings.ReplaceAll(v, "\n", " ") + "\n")
 		}
 	}
+	if len(unread) > 0 {
+		sb.WriteString("attached earlier, but you are a model that can't read them: " + strings.Join(unread, ", ") + "\n")
+	}
 	sb.WriteString("</context>\n" + text)
 	user := ai.UserText(sb.String())
 	user.Content = append(user.Content, fileBlocks...)
-	if err := s.hydrate(ctx, []*aiv1.Message{user}); err != nil {
+	if _, err := s.hydrate(ctx, []*aiv1.Message{user}, nil); err != nil { // attach checked what the model reads
 		return nil, err
 	}
 	if len(files) > 0 {
@@ -664,6 +702,9 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 		}}
 	began := time.Now()
 	_, runErr := s.AI.Run(ctx, loop)
+	if ai.Refused(runErr) {
+		dropRefused(loop.Messages)
+	}
 	n := len(loop.Messages) - 1
 	for n >= len(msgs) && loop.Messages[n].Role != "assistant" { // stopped or cut off in a tool call: its result comes last
 		n--

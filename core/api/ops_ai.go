@@ -242,7 +242,7 @@ func (s *Server) chat(ctx context.Context, p *auth.Principal, outer *http.Reques
 	}
 	c := assistant.Chat{UserID: p.User.ID, ConversationID: in.ConversationID, Text: in.Text, Chain: chain, Context: map[string]string{},
 		Tools: &assistantTools{s: s, p: p, outer: outer, ids: ids, pr: pr}, Attachments: in.Attachments}
-	if len(in.Attachments) > 0 {
+	if len(in.Attachments) > 0 || in.ConversationID != "" { // the conversation may hold files another model read
 		c.Model, c.Inputs = s.assistantModel(ctx, chain)
 	}
 	if pr != nil {

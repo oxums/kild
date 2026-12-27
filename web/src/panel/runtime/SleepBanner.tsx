@@ -44,39 +44,42 @@ function Strip({ show, look, lead, text, part = 0, children }: { show: boolean; 
           animate={{ height: "auto", opacity: 1 }}
           exit={{ height: 0, opacity: 0 }}
           transition={spring}
-          className="-mx-1 shrink-0 overflow-hidden px-1"
+          // The panel's gap below it is inside what folds: outside, the panel would jump by it when the strip comes and goes.
+          className="-mx-1 -mb-4 shrink-0 overflow-hidden px-1"
         >
-          <AutoHeight>
-            <div
-              style={{ "--tone": tone } as CSSProperties}
-              className="relative flex items-start gap-2 overflow-hidden rounded-[10px] bg-[color-mix(in_oklab,var(--tone)_7%,var(--color-surface))] py-1 pr-1 pl-2.5 shadow-[0_0_0_1px_color-mix(in_oklab,var(--tone)_24%,transparent)] transition-[--tone] duration-[calc(300ms*var(--k-dur,1))]"
-            >
-              <span className={cn("grid h-6 w-3.5 shrink-0 place-items-center transition-colors duration-[calc(300ms*var(--k-dur,1))]", color)}>
-                <AnimatePresence initial={false} mode="popLayout">
-                  <motion.span
-                    key={look}
-                    className="grid place-items-center"
-                    initial={{ scale: 0.5, opacity: 0, rotate: reduce ? 0 : -30 }}
-                    animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                    exit={{ scale: 0.5, opacity: 0 }}
-                    transition={bouncy}
-                  >
-                    {icon}
-                  </motion.span>
-                </AnimatePresence>
-              </span>
-              {/* The buttons go under the text where it would get too narrow to read; a failure is longer, so sooner. */}
-              <div className="flex min-w-0 flex-1 flex-wrap items-start justify-end gap-x-2">
-                <p className={cn("min-w-0 flex-1 py-1 text-xs leading-4 break-words text-fg-muted tabular select-text", look === "failed" || look === "silent" ? "basis-72" : "basis-36")}>
-                  {/* Only the state is announced: a pull's progress would talk without end. */}
-                  <span aria-live="polite" className="font-medium text-fg">{lead}</span>
-                  <SettingText text={text} />
-                </p>
-                <div className="flex shrink-0 gap-1">{children}</div>
+          <div className="pb-4">
+            <AutoHeight>
+              <div
+                style={{ "--tone": tone } as CSSProperties}
+                className="relative flex items-start gap-2 overflow-hidden rounded-[10px] bg-[color-mix(in_oklab,var(--tone)_7%,var(--color-surface))] py-1 pr-1 pl-2.5 shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--tone)_24%,transparent)] transition-[--tone] duration-[calc(300ms*var(--k-dur,1))]"
+              >
+                <span className={cn("grid h-6 w-3.5 shrink-0 place-items-center transition-colors duration-[calc(300ms*var(--k-dur,1))]", color)}>
+                  <AnimatePresence initial={false} mode="popLayout">
+                    <motion.span
+                      key={look}
+                      className="grid place-items-center"
+                      initial={{ scale: 0.5, opacity: 0, rotate: reduce ? 0 : -30 }}
+                      animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                      exit={{ scale: 0.5, opacity: 0 }}
+                      transition={bouncy}
+                    >
+                      {icon}
+                    </motion.span>
+                  </AnimatePresence>
+                </span>
+                {/* The buttons go under the text where it would get too narrow to read; a failure is longer, so sooner. */}
+                <div className="flex min-w-0 flex-1 flex-wrap items-start justify-end gap-x-2">
+                  <p className={cn("min-w-0 flex-1 py-1 text-xs leading-4 break-words text-fg-muted tabular select-text", look === "failed" || look === "silent" ? "basis-72" : "basis-36")}>
+                    {/* Only the state is announced: a pull's progress would talk without end. */}
+                    <span aria-live="polite" className="font-medium text-fg">{lead}</span>
+                    <SettingText text={text} />
+                  </p>
+                  <div className="flex shrink-0 gap-1">{children}</div>
+                </div>
+                <motion.span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-live" initial={false} animate={{ scaleX: part, opacity: part ? 1 : 0 }} transition={spring} />
               </div>
-              <motion.span aria-hidden className="absolute inset-x-0 bottom-0 h-0.5 origin-left bg-live" initial={false} animate={{ scaleX: part, opacity: part ? 1 : 0 }} transition={spring} />
-            </div>
-          </AutoHeight>
+            </AutoHeight>
+          </div>
         </motion.div>
       )}
     </AnimatePresence>

@@ -73,13 +73,43 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 		return err
 	}
 	var line []byte
-	for {
-		if ctx.Err() != nil {
-			return nil
+	msgs := make(chan *containerv1.ExecRequest)
+	go func() {
+		defer close(msgs)
+		for {
+			msg, err := stream.Receive()
+			if err != nil {
+				return // client went away
+			}
+			select {
+			case msgs <- msg:
+			case <-ctx.Done():
+				return
+			}
 		}
-		msg, err := stream.Receive()
-		if err != nil {
-			return nil // client went away
+	}()
+	alive := time.NewTicker(50 * time.Millisecond)
+	defer alive.Stop()
+	for {
+		var msg *containerv1.ExecRequest
+		select {
+		case <-ctx.Done():
+			return nil
+		case m, ok := <-msgs:
+			if !ok {
+				return nil
+			}
+			msg = m
+		case <-alive.C: // a shell dies with its container
+			b.mu.Lock()
+			w, err := b.get(start.Handle)
+			b.mu.Unlock()
+			if err == nil {
+				if st, _ := w.state(time.Now()); st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STOPPING {
+					continue
+				}
+			}
+			return exit(137)
 		}
 		if msg.GetCloseStdin() {
 			return exit(0)

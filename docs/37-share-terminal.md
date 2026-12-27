@@ -48,7 +48,7 @@ in `exit`.
 
 Why a session ended: `exited`, `closed` (the guest left), `idle`, `detached` (gone for longer than the reconnect grace),
 `max_duration`, `time_up`, `revoked`, `ended` (by somebody of the team), `claimed`, `shell_off`, `share_off`,
-`everyone_off`, `maker_lost_access`, `guest_lost_access`, `redeployed`, `stopped`, `restarted`, `error: …`.
+`everyone_off`, `maker_lost_access`, `guest_lost_access`, `service_gone`, `redeployed`, `stopped`, `restarted`, `error: …`.
 
 ## Settings
 

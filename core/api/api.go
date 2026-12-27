@@ -73,6 +73,7 @@ import (
 	"github.com/lu2000luk/kild/core/static"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry/ql"
+	"github.com/lu2000luk/kild/core/termshare"
 	"github.com/lu2000luk/kild/core/toolcache"
 	"github.com/lu2000luk/kild/core/update"
 	"github.com/lu2000luk/kild/core/waf"
@@ -140,24 +141,25 @@ type Server struct {
 	Authz *authz.Authorizer
 	Hub   *live.Hub
 
-	api       huma.API
-	mux       *http.ServeMux
-	idem      *idempotency
-	index     *resourceIndex
-	logs      *logBuffer
-	comps     *componentHistory
-	traffic   *trafficRecorder
-	obs       *obs
-	p2        apiP2              // tokens, webhooks, notifications (ops_notify_init.go)
-	team      teamP2             // teams, quotas, SSO, audit (ops_team_init.go)
-	iex       *dr.Service        // instance exports (ops_backup_instance.go); nil without a keyring
-	access    accessP2           // web terminal, file browser, SSH gateway (ops_shell.go)
-	su        suState            // superuser setups: raw log captures (ops_superuser.go)
-	door      selfDoor           // the tunnel door: Kild's own names through an exposure (ops_publish_kild.go, D138)
-	backups   *backup.Service    // volume and database backups (ops_backup.go)
-	pitr      *pitr.Manager      // point-in-time recovery (ops_pitr.go, D351)
-	pgupgrade *pgupgrade.Manager // Postgres major version upgrades (ops_pg_upgrade.go, D364)
-	pgha      *pgha.Manager      // Postgres high-availability groups (ops_pgha.go, D360)
+	api        huma.API
+	mux        *http.ServeMux
+	idem       *idempotency
+	index      *resourceIndex
+	logs       *logBuffer
+	comps      *componentHistory
+	traffic    *trafficRecorder
+	obs        *obs
+	p2         apiP2              // tokens, webhooks, notifications (ops_notify_init.go)
+	team       teamP2             // teams, quotas, SSO, audit (ops_team_init.go)
+	iex        *dr.Service        // instance exports (ops_backup_instance.go); nil without a keyring
+	access     accessP2           // web terminal, file browser, SSH gateway (ops_shell.go)
+	termShares *termshare.Service // guests in a terminal (ops_termshare.go, D402)
+	su         suState            // superuser setups: raw log captures (ops_superuser.go)
+	door       selfDoor           // the tunnel door: Kild's own names through an exposure (ops_publish_kild.go, D138)
+	backups    *backup.Service    // volume and database backups (ops_backup.go)
+	pitr       *pitr.Manager      // point-in-time recovery (ops_pitr.go, D351)
+	pgupgrade  *pgupgrade.Manager // Postgres major version upgrades (ops_pg_upgrade.go, D364)
+	pgha       *pgha.Manager      // Postgres high-availability groups (ops_pgha.go, D360)
 
 	regs    *reglogin.Service // logins for container registries (ops_registry_logins.go, D372)
 	cache   cacheState        // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
@@ -299,6 +301,7 @@ func New(o Options) (*Server, error) {
 	s.initPeers()
 	s.initTeam()
 	s.initAccess()
+	s.initTermShare() // after initAccess: its terminal manager
 	s.initUpdate()
 	s.initObsP2()  // after initTelemetry (pipeline) and initAPIP2 (notify)
 	s.initRunops() // after initObsP2 (monitors)
@@ -354,6 +357,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startDNS(ctx)          // DNS records of custom domains (ops_dns.go, D201)
 	s.startChat(ctx)         // chat operations: interrupted interactions, deployment messages (ops_chat.go, D209)
 	s.startSvcAccess(ctx)    // share links' expiry (ops_access.go, D199)
+	s.startTermShare(ctx)    // guests in terminals: what a restart left open, access checks (ops_termshare.go, D402)
 	s.startTCPAddresses(ctx) // TCP addresses: usage, closing connections on shutdown (ops_tcphttp.go, D324)
 	s.startRotation(ctx)     // rotation schedules and age warnings (ops_rotation.go, D205)
 	s.startInsight(ctx)      // right-sizing refresh (ops_insight.go, D214)

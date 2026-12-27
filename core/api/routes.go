@@ -2,10 +2,13 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"fmt"
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -66,6 +69,7 @@ func (s *Server) register() {
 	s.registerSSO()
 	s.registerAudit()
 	s.registerShell()           // web terminal (ops_shell.go)
+	s.registerTermShare()       // guests in a terminal (ops_termshare.go, D402)
 	s.registerResourceExec()    // one command in a replica, no terminal (ops_exec.go, D158)
 	s.registerFS()              // file browser (ops_fs.go)
 	s.registerSuperuser()       // superuser setup links and logins (ops_superuser.go)
@@ -247,10 +251,20 @@ func (s *Server) registerWeb() {
 		return
 	}
 	files := http.FileServerFS(s.web)
+	guest := guestCSP(s.web)
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// An app on a subdomain gets the session cookie into a frame too, and could lay a page over Approve.
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		if name == "join" { // a guest's terminal (D402): its address holds a token, and nothing may sit on or in the page
+			h := w.Header()
+			h.Set("Content-Security-Policy", guest)
+			h.Set("X-Frame-Options", "DENY")
+			h.Set("Referrer-Policy", "no-referrer")
+			h.Set("X-Content-Type-Options", "nosniff")
+			h.Set("Cross-Origin-Opener-Policy", "same-origin")
+			h.Set("X-Robots-Tag", "noindex")
+		}
 		if name == "" {
 			name = "index.html"
 		}
@@ -266,4 +280,20 @@ func (s *Server) registerWeb() {
 		}
 		files.ServeHTTP(w, r)
 	})
+}
+
+var inlineScript = regexp.MustCompile(`(?s)<script>(.*?)</script>`)
+
+// guestCSP is the policy of the guest terminal's page: our own files only, plus
+// index.html's inline script (the theme, before the first paint) by its hash.
+func guestCSP(web fs.FS) string {
+	scripts := "'self' 'wasm-unsafe-eval'" // the terminal's core is WebAssembly
+	if b, err := fs.ReadFile(web, "index.html"); err == nil {
+		for _, m := range inlineScript.FindAllSubmatch(b, -1) {
+			sum := sha256.Sum256(m[1])
+			scripts += " 'sha256-" + base64.StdEncoding.EncodeToString(sum[:]) + "'"
+		}
+	}
+	return "default-src 'self'; script-src " + scripts + "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
+		"object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 }

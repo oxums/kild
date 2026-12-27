@@ -6,7 +6,7 @@
 // Datadog's and Google Cloud's log-based metrics, it counts from creation
 // on; there is no backfill. The list dialog shows each metric's health.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, Copy, LineChart, Trash2 } from "lucide-react";
+import { Activity, Copy, Ellipsis, LineChart, Trash2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { ApiError } from "@/api/api";
@@ -15,10 +15,11 @@ import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { useOpenKey } from "@/traces/parts";
-import { Button } from "@/ui/button";
+import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { openContextMenu } from "@/ui/context-menu";
 import { Dialog } from "@/ui/dialog";
+import { DropdownMenu } from "@/ui/dropdown";
 import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
@@ -247,7 +248,7 @@ function ListBody({ open, onClose, projectId, onChart }: { open: boolean; onClos
     { kind: "item" as const, label: "Delete…", icon: Trash2, danger: true, onSelect: () => void remove(m) },
   ];
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title="Log metrics" description="Metrics counted from this project's logs as they arrive. Right-click one for more." size="lg">
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()} title="Log metrics" description="Metrics counted from this project's logs as they arrive. Click one to chart it." size="lg">
       {error ? (
         <p role="alert" className="text-xs text-danger">
           {errText(error)}
@@ -263,12 +264,12 @@ function ListBody({ open, onClose, projectId, onChart }: { open: boolean; onClos
       ) : (
         <ul className="flex flex-col divide-y divide-line">
           {data.map((m) => (
-            <li key={m.id}>
+            <li key={m.id} className="flex items-center gap-1">
               <button
                 type="button"
                 onClick={() => (onChart(chartQuery(m.stored)), onClose())}
                 onContextMenu={(e) => openContextMenu(e, menu(m))}
-                className="flex w-full cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-2 text-left transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-surface-2 active:scale-[0.99]"
+                className="flex min-w-0 flex-1 cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-2 text-left transition-[background-color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-surface-2 active:scale-[0.99]"
               >
                 <span className="flex items-baseline gap-2">
                   <span className="font-mono text-xs text-fg">{m.stored}</span>
@@ -283,6 +284,7 @@ function ListBody({ open, onClose, projectId, onChart }: { open: boolean; onClos
                   {m.changes?.length ? ` · ${m.changes.length} edits` : ""}
                 </span>
               </button>
+              <DropdownMenu align="end" entries={menu(m)} trigger={<IconButton label={`Actions for ${m.stored}`} icon={Ellipsis} size="icon-sm" />} />
             </li>
           ))}
         </ul>

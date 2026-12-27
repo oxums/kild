@@ -21,10 +21,10 @@ A shared query is only text. Running it always uses the viewer's own permissions
 
 The query is checked when you save it. If it cannot run, the error says what is wrong, why, and how to fix it.
 
-Right-click a saved chip for everything else: **Run**, **Edit in the bar**, **Rename…**, **Share…**, **Duplicate**, **Copy link**, **Copy query**, **Pin to dashboard…**, **Create metric…**, **Create monitor…** and **Delete…**. When there are more than `ui.query.saved_search_from` (8) saved queries, a search field appears beside them.
+Right-click a saved chip for everything else: **Run**, **Edit in the bar**, **Rename…**, **Share…**, **Duplicate**, **Copy link**, **Copy query**, **Pin to dashboard…**, **Create metric…**, **Create monitor…** and **Delete…**. Without a right-click: run it, open the same menu again and pick **Saved as “…”…**, which renames, shares and deletes it. When there are more than `ui.query.saved_search_from` (8) saved queries, a search field appears beside them.
 
 <Aside>
-Queries this browser saved as chips before Kild stored them on the server are offered for import once. If you said no, the explorer's menu keeps an **Import chips from this browser** item until you do. Duplicates are skipped.
+Queries this browser saved as chips before Kild stored them on the server are offered for import once. If you said no, the explorer's menu keeps an **Import … saved chips from this browser** item until you do. Duplicates are skipped.
 </Aside>
 
 ## Dashboards and monitors follow a saved query
@@ -42,7 +42,7 @@ Queries this browser saved as chips before Kild stored them on the server are of
 
 - The dialog previews the last hour of logs (`queries.metrics.preview_range`): how many series it would make, and a chart of what it would have counted.
 - Chart it like any metric: `metric kild_log_checkout_errors rollup sum by environment`. Use it in dashboards and monitors as well.
-- **Log metrics…** in the explorer's menu lists them with their health: lines counted since Kild started, lines without a number in the field, the number of series, and whether the series cap was reached.
+- **Log metrics…** in the explorer's menu lists them with their health: lines counted since Kild started, lines without a number in the field, the number of series, and whether the series cap was reached. Click one to chart it; its **⋯** copies its name or deletes it.
 
 How counting works:
 

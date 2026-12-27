@@ -245,6 +245,11 @@ function SaveBody({
       initialFocus={nameRef}
       footer={
         <>
+          {edit?.canEdit && (
+            <Button variant="ghost" icon={Trash2} className="mr-auto -ml-3 text-danger hover:not-disabled:text-danger" onClick={async () => (await deleteSaved(qc, edit)) && onClose()}>
+              Delete…
+            </Button>
+          )}
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>

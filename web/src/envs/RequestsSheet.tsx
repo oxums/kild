@@ -255,13 +255,14 @@ function Row({ r, me }: { r: ChangeRequest; me?: string }) {
             )}
             {r.deploy && !isDeploy && (
               <>
-                · <Rocket size={10} aria-hidden /> {off ? "deploys once applied" : "deploys once approved"}
+                {" · "}
+                <Rocket size={10} aria-hidden /> {off ? "deploys once applied" : "deploys once approved"}
               </>
             )}
             {r.state === "approved" && r.revision ? ` · revision ${r.revision}` : ""}
             {r.decider && r.state !== "open" ? ` · by ${r.decider.name}` : ""}
           </div>
-          {off && <p className="mt-1 text-xs text-pretty text-fg-muted">This environment needs no approval any more, so nobody is asked about this. Apply it, or withdraw it.</p>}
+          {off && <p className="mt-1 text-xs text-pretty text-fg-muted">This environment needs no approval any more, so nobody is asked about this. Whoever may change the environment can apply it, and its author can withdraw it.</p>}
           {r.state === "rejected" && r.reason && <p className="mt-1 text-xs text-danger">“{r.reason}”</p>}
           {!!r.approvers?.length && (
             <div className="mt-1 flex items-center gap-1 text-2xs text-fg-subtle">

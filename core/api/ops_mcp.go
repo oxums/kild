@@ -19,6 +19,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -516,6 +517,8 @@ const mcpCuratedInstructions = " Start with list-projects and get-environment-vi
 	"language (get-telemetry-query-schema first; several graphs in one query: metric cpu ; metric memory). For anything else (domains, databases, backups, volumes, sandboxes, functions, cron…) find the operation with " +
 	"search-operations and run it with call-operation. Lists are cut to fit: narrow them with filters rather than paging through everything."
 
+var mcpParams = []string{"project", "read_only", "tools", "groups", "options"}
+
 // mcpOptions are a connection's query parameters. They only narrow what the
 // token may do, so what can't be read or contradicts itself is refused: a typo
 // must not give an agent more than was meant.
@@ -533,6 +536,18 @@ func parseMCPOptions(raw string) (mcpOptions, error) {
 	q, err := url.ParseQuery(raw)
 	if err != nil {
 		return o, fmt.Errorf("the address's parameters can't be read (%v): separate them with & and copy the address again from Settings → MCP server", err)
+	}
+	for name, v := range q {
+		plain := strings.NewReplacer("-", "", "_", "").Replace
+		known := slices.IndexFunc(mcpParams, func(p string) bool { return strings.EqualFold(plain(p), plain(name)) })
+		switch {
+		case known < 0:
+			return o, fmt.Errorf("the address has %s=, which is none of %s: correct it or take it out", name, strings.Join(mcpParams, ", "))
+		case mcpParams[known] != name:
+			return o, fmt.Errorf("the address has %s=: write it %s=", name, mcpParams[known])
+		case name == "project" && slices.Contains(v, ""):
+			return o, errors.New("project= in the address is empty, and without a project the agent reaches all of yours: put the project's id there, or take it out if you mean that")
+		}
 	}
 	set := func(name string, dst *string, v string) error {
 		if v == "" || v == *dst {
@@ -641,7 +656,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case t.ProjectID != "" && t.ProjectID != proj, t.EnvironmentID != "":
-			writeProblem(w, http.StatusForbidden, "forbidden", "Token bound elsewhere", "This token is bound to another project or environment; drop ?project= or use a token for that project.")
+			writeProblem(w, http.StatusForbidden, "forbidden", "Token bound elsewhere", "This token is for another project or environment than the address names. Take the project out of the address (project=, or project: in options=), or use a token for that project.")
 			return
 		}
 		if t.Type == domain.TokenPersonal || t.Type == domain.TokenOAuth {

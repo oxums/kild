@@ -138,7 +138,7 @@ These parameters narrow a connection. The page sets them for you.
 | `groups=Canvas,Changes` | Only these groups of operations |
 | `options=project:<id>,read_only,operations` | The first three in one parameter. Use it on Windows: an `&` in an address breaks the command for agents that npm installed |
 
-Rights come from the token, not from the address: an address can only take away. One that contradicts itself, such as two projects, is refused.
+Rights come from the token, not from the address: an address can only take away. One that contradicts itself, such as two projects, is refused. So is one with an empty `project=` or a name that is not in this table: the agent would otherwise get more than you meant.
 
 ## Troubleshooting
 
@@ -152,7 +152,7 @@ Kild got no token, or one that does not work.
 
 ### 403: the token belongs to another project
 
-The address names a project that the token is not for. Create a token with that project chosen on the page, or take `project=` out of the address.
+The address names a project that the token is not for. Create a token with that project chosen on the page, or take the project out of the address: `project=`, or `project:` in `options=`.
 
 ### The page can't create a token for one project
 
@@ -170,7 +170,9 @@ A 404 page that is not from Kild means the address is wrong: it must end in `/mc
 
 ### "An option Kild can't use" or a broken command
 
-The command was copied for another shell. PowerShell and bash keep text in single quotes as it is; cmd knows only double quotes. Choose yours under **Your system** on the page and copy again. "That is not a Kild token" means the clipboard still held the command: copy the token, then run it again. In Git Bash or WSL choose Linux.
+The message names the part of [the address](#the-address) that is wrong, for example a misspelt `readonly=1`. Copy the address again from the page.
+
+If you did not change it, the command was copied for another shell. PowerShell and bash keep text in single quotes as it is; cmd knows only double quotes. Choose yours under **Your system** on the page and copy again. "That is not a Kild token" means the clipboard still held the command: copy the token, then run it again. In Git Bash or WSL choose Linux.
 
 Errors such as `'read_only' is not recognized as an internal or external command` come from an `&` in the address: use `options=` as [above](#the-address).
 

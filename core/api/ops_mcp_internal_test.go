@@ -155,7 +155,6 @@ func TestMCPOptions(t *testing.T) {
 		"read_only=false&read_only=true":                           {readOnly: true},
 		"read_only=yes":                                            {readOnly: true},
 		"read_only=0":                                              {},
-		"project=&options=project:prj_1":                           {project: "prj_1"},
 		"project=prj_1&options=project:prj_1":                      {project: "prj_1"},
 	} {
 		if got, err := parseMCPOptions(in); err != nil || got != want {
@@ -163,9 +162,13 @@ func TestMCPOptions(t *testing.T) {
 		}
 	}
 	for _, in := range []string{"options=project:", "options=readonly", "options=read_only,write", "options=project:a,project:b", "project=a&options=project:b",
-		"project=a&project=b", "options=curated,operations", "options=read_only;project:a", "project=a&x=%zz"} {
+		"project=a&project=b", "options=curated,operations", "options=read_only;project:a", "project=a&x=%zz",
+		"project=", "project=&options=project:prj_1", "environment=env_1", "readOnly=true", "read-only=1", "Project=prj_1"} {
 		if got, err := parseMCPOptions(in); err == nil {
 			t.Errorf("%s must be refused, got %+v", in, got)
 		}
+	}
+	if _, err := parseMCPOptions("readOnly=true"); !strings.Contains(err.Error(), "write it read_only=") {
+		t.Error(err)
 	}
 }

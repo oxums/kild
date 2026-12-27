@@ -110,7 +110,7 @@ func (s *Server) selfTestChecks(ctx context.Context) []doctor.Check {
 			}
 		}
 	}
-	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Fleet: s.fleet}
+	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Fleet: s.fleet, Logins: s.regLogins()}
 	out := []doctor.Check{}
 	for _, in := range ids {
 		c, err := comps.Container(in[0])

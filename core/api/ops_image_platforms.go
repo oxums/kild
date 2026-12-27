@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"runtime"
@@ -25,6 +26,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/registry"
+	"github.com/lu2000luk/kild/core/reglogin"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/templates"
 	bundled "github.com/lu2000luk/kild/templates"
@@ -39,6 +41,7 @@ type ImagePlatforms struct {
 	Ref       string   `json:"ref"`
 	Known     bool     `json:"known" doc:"False when nobody could look it up (a private image without a login, no network, a rate limit). That says nothing about the image."`
 	Reason    string   `json:"reason,omitempty" doc:"Why it is not known."`
+	LoginHost string   `json:"loginHost,omitempty" doc:"The registry that wants a login, when that is why: offer to add one for it (GET /v1/registry-logins?image=)."`
 	Digest    string   `json:"digest,omitempty"`
 	Platforms []string `json:"platforms" nullable:"false" example:"[\"linux/amd64\",\"linux/arm64\"]"`
 	Missing   string   `json:"missing,omitempty" doc:"Asked with architecture, and the image has no build for it: the sentence to show, with what to use instead."`
@@ -75,16 +78,27 @@ func (s *Server) registerImagePlatforms() {
 	type refIn struct {
 		Ref          string `query:"ref" required:"true" minLength:"1" maxLength:"512" example:"postgres:17"`
 		Architecture string `query:"architecture" enum:"amd64,arm64,riscv64" doc:"The one it has to run on: missing then says what to do when the image has no build for it."`
+		ProjectID    string `query:"projectId" doc:"The project it is for: a private image is read with that project's registry logins."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-image-platforms", Method: http.MethodGet, Path: "/v1/images/platforms", Tags: []string{"Images"},
 		Summary: "Platforms of an image", Description: "Which operating systems and CPU architectures an image has builds for, read from its registry without pulling it. Remembered for images.platforms.cache_ttl. When nobody can tell, known is false."},
 		func(ctx context.Context, in *refIn) (*struct{ Body ImagePlatforms }, error) {
-			if _, err := me(ctx); err != nil {
+			caller, err := me(ctx)
+			if err != nil {
 				return nil, s.fail(err)
+			}
+			if in.ProjectID != "" {
+				if _, err := s.Authz.Project(ctx, caller, authz.Read, in.ProjectID); err != nil {
+					return nil, s.fail(err)
+				}
+				ctx = registry.InProject(ctx, in.ProjectID)
 			}
 			out := ImagePlatforms{Ref: in.Ref, Platforms: []string{}}
 			p, err := s.imagePlatforms(ctx, in.Ref, in.Architecture)
 			if err != nil {
+				if errors.Is(err, registry.ErrLogin) {
+					out.LoginHost, _, _ = reglogin.Split(in.Ref)
+				}
 				if out.Reason = registry.UnknownWhy(err); errors.Is(err, errNoRegistry) {
 					out.Reason = "Kild asks through its own registry, and that is off: set registry.enabled to true and restart Kild"
 				}
@@ -148,11 +162,11 @@ func (s *Server) imagePlatforms(ctx context.Context, ref, arch string) (registry
 	return s.cache.reg.Platforms(ctx, ref, arch)
 }
 
-func (s *Server) knownPlatforms(_ context.Context, ref, _ string) (registry.Platforms, error) {
+func (s *Server) knownPlatforms(ctx context.Context, ref, _ string) (registry.Platforms, error) {
 	if s.cache.reg == nil {
 		return registry.Platforms{}, errNoRegistry
 	}
-	return s.cache.reg.KnownPlatforms(ref)
+	return s.cache.reg.KnownPlatforms(ctx, ref)
 }
 
 // imageInstead names an image of the same kind for one that lacks an
@@ -185,6 +199,7 @@ func (s *Server) imageWarnings(ctx context.Context, look platformLookup, project
 	if doc == nil || !setImageWarn.Get(s.cfg, chain) {
 		return out
 	}
+	ctx = registry.InProject(ctx, projectID)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for id, r := range doc.Resources {
@@ -206,6 +221,37 @@ func (s *Server) imageWarnings(ctx context.Context, look platformLookup, project
 	}
 	wg.Wait()
 	slices.SortFunc(out, func(a, b ImageWarning) int { return strings.Compare(a.Name+a.ResourceID, b.Name+b.ResourceID) })
+	return out
+}
+
+// loginWarnings says which images of doc their registry does not show to this project.
+func (s *Server) loginWarnings(ctx context.Context, projectID, envID string, doc *domain.Document, only func(r *domain.Resource) bool) []string {
+	if doc == nil {
+		return nil
+	}
+	ctx = registry.InProject(ctx, projectID)
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	var out []string
+	for _, r := range doc.Resources {
+		ref := ""
+		if (r.Kind == domain.KindService || r.Kind == domain.KindDatabase) && only(r) {
+			ref = imageOfSpec(r)
+		}
+		if ref == "" {
+			continue
+		}
+		wg.Go(func() {
+			if _, err := s.imagePlatforms(ctx, ref, s.deploy.Architecture(r, projectID, envID)); errors.Is(err, registry.ErrLogin) {
+				host, _, _ := reglogin.Split(ref)
+				mu.Lock()
+				defer mu.Unlock()
+				out = append(out, fmt.Sprintf("%s: %s wants a login for %s, or has no such image. Check the name, or add a login: kild registry add %s --project %s (or Settings → Registries)", r.Name, host, ref, host, projectID))
+			}
+		})
+	}
+	wg.Wait()
+	slices.Sort(out)
 	return out
 }
 
@@ -341,6 +387,11 @@ func (s *Server) cannotRun(ctx context.Context, chain config.Chain, doc *domain.
 	if !setImageWarn.Get(s.cfg, chain) {
 		return nil
 	}
+	for _, r := range chain {
+		if r.Scope == config.ScopeProject {
+			ctx = registry.InProject(ctx, r.ID)
+		}
+	}
 	w := s.imageWarning(ctx, s.imagePlatforms, image, arch)
 	if w == nil {
 		return nil
@@ -353,6 +404,7 @@ func (s *Server) cannotRun(ctx context.Context, chain config.Chain, doc *domain.
 
 // Runs refuses an update to an image without a build for the service's architecture.
 func (h updateHost) Runs(ctx context.Context, sv autoupdate.Service, image, running string) error {
+	ctx = registry.InProject(ctx, sv.ProjectID)
 	rev, err := h.s.st.GetRevision(ctx, sv.EnvironmentID, 0)
 	if err != nil || rev.Document == nil {
 		return nil // nobody knows: the deploy says it

@@ -148,7 +148,7 @@ func TestSpinPrivateRegistry(t *testing.T) {
 	var p api.SpinImportPreview
 	owner.ok("POST", "/v1/imports/spin", body, &p)
 	r := spinRow(t, &p, "component/api")
-	if r.Group != "becomes" || r.Check == nil || r.Check.State != "login" || !strings.Contains(r.Check.Text, "reg.test") || !strings.Contains(r.Check.Text, "registry.mirror.logins") {
+	if r.Group != "becomes" || r.Check == nil || r.Check.State != "login" || !strings.Contains(r.Check.Text, "reg.test") || !strings.Contains(r.Check.Text, "Settings → Registries") {
 		t.Fatalf("without the login: %+v %+v", r, r.Check)
 	}
 

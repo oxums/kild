@@ -802,7 +802,7 @@ func (s *Server) capacity(ctx context.Context) (*CapacityView, error) {
 			}
 		}
 	}
-	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Fleet: s.fleet}
+	comps := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Fleet: s.fleet, Logins: s.regLogins()}
 	timeout := setInsightTimeout.Get(s.cfg, config.Instance)
 	var cores, mem float64
 	for _, id := range bs { // they share the machine: the larger answer wins

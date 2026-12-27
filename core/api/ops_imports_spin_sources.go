@@ -304,7 +304,7 @@ func (im *spinImport) packageSource(ctx context.Context, c *spin.Component) *spi
 	}
 	ref := host + "/" + prefix + pkg[1] + "/" + pkg[2] + ":" + strings.ReplaceAll(c.Source.Version, "+", "_")
 	s := &spinSource{src: &functions.Source{Kind: functions.SourceOCI, Ref: ref}, from: ref}
-	err = im.s.cache.reg.ReadWasm(ctx, ref, im.limit(), func(digest string, r io.Reader) error {
+	err = im.s.cache.reg.ReadWasm(registry.InProject(ctx, im.pr.ID), ref, im.limit(), func(digest string, r io.Reader) error {
 		s.digest = digest // in the plan: a version published again between preview and import is another plan
 		im.inspect(r, s)
 		return nil
@@ -313,7 +313,7 @@ func (im *spinImport) packageSource(ctx context.Context, c *spin.Component) *spi
 	case err == nil:
 	case errors.Is(err, registry.ErrLogin):
 		s.check = SpinImportCheck{State: checkLogin, Missing: []functions.WitImport{},
-			Text: fmt.Sprintf("%s wants a login and Kild has none that works, so the component could not be read and a deployment would fail. An admin adds the login for %s to registry.mirror.logins (Settings → Registry).", host, host)}
+			Text: fmt.Sprintf("%s wants a login and Kild has none that works, so the component could not be read and a deployment would fail. Add a login for %s in Settings → Registries.", host, host)}
 	case errors.Is(err, registry.ErrNotFound), errors.Is(err, registry.ErrNotWasm), errors.Is(err, registry.ErrTooLarge):
 		s.reason, s.fix = err.Error(), "correct the source in the file, or publish the component again"
 	default:

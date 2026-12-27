@@ -66,6 +66,16 @@ type cacheState struct {
 // images (D121) or keep WebAssembly components in it (D335); call it before Start.
 func (s *Server) SetRegistry(r *registry.Registry) {
 	s.cache.reg = r
+	if r != nil {
+		s.regs.Registry = r
+		r.SetLogins(func(ctx context.Context, host, repo string) (registry.Login, error) {
+			a, err := s.regs.For(ctx, registry.Project(ctx), host+"/"+repo)
+			if err != nil || a == nil {
+				return registry.Login{}, err
+			}
+			return a.Login, nil
+		})
+	}
 	if s.fn != nil && r != nil {
 		s.fn.ImageFiles, s.fn.Artifacts, s.fn.Images = r.ImageFiles, r, r
 	}

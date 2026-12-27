@@ -65,6 +65,7 @@ import (
 	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/queue"
+	"github.com/lu2000luk/kild/core/reglogin"
 	"github.com/lu2000luk/kild/core/rotation"
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/sandbox"
@@ -158,16 +159,17 @@ type Server struct {
 	pgupgrade *pgupgrade.Manager // Postgres major version upgrades (ops_pg_upgrade.go, D364)
 	pgha      *pgha.Manager      // Postgres high-availability groups (ops_pgha.go, D360)
 
-	cache   cacheState    // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
-	obs2    *obsP2        // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
-	storage storageP2     // S3 gateway, buckets, keys (ops_buckets.go)
-	data    dataState     // database sizes for the database storage quota (ops_dbsize.go)
-	runops  *runopsState  // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
-	edge    *edge.Service // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
-	dns     *dns.Service  // DNS providers: custom domains' records, DNS-01 (ops_dns.go, D201)
-	gate    *gateState    // challenge providers, clearance keys, GeoIP (ops_gate.go)
-	svcAcc  *accessState  // access policies and share links (ops_access.go, ops_share.go, D199)
-	vols    volUsageCache // measured volume usage (volume_usage.go)
+	regs    *reglogin.Service // logins for container registries (ops_registry_logins.go, D372)
+	cache   cacheState        // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
+	obs2    *obsP2            // OTLP receiver and exporters, traces, monitors, dashboards (ops_traces.go)
+	storage storageP2         // S3 gateway, buckets, keys (ops_buckets.go)
+	data    dataState         // database sizes for the database storage quota (ops_dbsize.go)
+	runops  *runopsState      // cron monitoring, memory policy (ops_cronmon.go, ops_memory.go)
+	edge    *edge.Service     // router rules, pages, maintenance, uploaded certificates (ops_router.go, ops_certs.go)
+	dns     *dns.Service      // DNS providers: custom domains' records, DNS-01 (ops_dns.go, D201)
+	gate    *gateState        // challenge providers, clearance keys, GeoIP (ops_gate.go)
+	svcAcc  *accessState      // access policies and share links (ops_access.go, ops_share.go, D199)
+	vols    volUsageCache     // measured volume usage (volume_usage.go)
 
 	previews *previews.Manager // PR environments (ops_previews.go)
 	gates    *gates.Gates      // deploy gates: approvals, windows, schedules, dependencies (ops_gates.go)
@@ -256,6 +258,7 @@ func New(o Options) (*Server, error) {
 	s.mesh = s.newMesh()
 	s.fleet = s.newFleet()
 	s.limiter = s.newLimiter()
+	s.regs = s.newRegistryLogins()
 	s.deploy = s.newEngine()
 	s.routers = newNodeRouters(s)
 	s.deploy.SetNodeRouters(s.routers)

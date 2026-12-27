@@ -150,6 +150,16 @@ func (s *Server) initDevboxes() {
 			}
 			return s.deploy.DefaultVolumeDriver(ctx, e, doc)
 		},
+		Login: func(ctx context.Context, ref string) (string, string) {
+			a, err := s.regs.For(ctx, registry.Project(ctx), ref)
+			if err != nil {
+				s.log.Warn("the login for a dev container feature cannot be used", "feature", ref, "err", err)
+			}
+			if a == nil {
+				return "", ""
+			}
+			return a.Username, a.Password
+		},
 		Vars: func(ctx context.Context, envID, resourceID string) (map[string]string, error) {
 			serving, err := s.st.ServingDeployments(ctx, envID)
 			if err != nil {

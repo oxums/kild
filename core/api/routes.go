@@ -49,6 +49,7 @@ func (s *Server) register() {
 	s.registerTokens()
 	s.registerWebhooks()
 	s.registerNotify()
+	s.registerRegistryLogins() // logins for container registries (ops_registry_logins.go, D372)
 	s.registerImagePlatforms() // what an image has builds for (ops_image_platforms.go, D378)
 	s.registerIaC()
 	s.registerIaCTypes()

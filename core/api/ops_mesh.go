@@ -49,7 +49,7 @@ type nodePulls struct {
 const bridgeComponent = "net/bridge"
 
 func (s *Server) newMesh() *mesh.Service {
-	raw := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes}
+	raw := &deploy.HostComponents{Host: s.host, Store: s.st, Agent: s.agent, Nodes: s.nodes, Logins: s.regLogins()}
 	return mesh.New(mesh.Options{Store: s.st, Config: s.cfg, Logger: s.log.With("area", "mesh"), Publish: s.bus.PublishEphemeral,
 		Machines: s.nodes.Machines, Network: raw.Network,
 		Instance: func(ctx context.Context, machine string) string {

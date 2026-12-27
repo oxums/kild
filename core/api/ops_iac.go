@@ -118,6 +118,11 @@ func (s *Server) registerIaC() {
 				}) {
 					ep.Warnings = append(ep.Warnings, w.Name+": "+w.Message)
 				}
+				ep.Warnings = append(ep.Warnings, s.loginWarnings(ctx, in.ID, ep.EnvironmentID, ep.Document, func(r *domain.Resource) bool {
+					return slices.ContainsFunc(ep.Resources, func(c iac.ResourceChange) bool {
+						return c.Name == r.Name && c.Kind == r.Kind && c.Change != domain.ResourceRemoved
+					})
+				})...)
 			}
 			return &struct{ Body *iac.Plan }{plan}, nil
 		})

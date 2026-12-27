@@ -12,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/reglogin"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -236,7 +237,13 @@ func (s *Server) registerProjects() {
 			if in.Confirm != pr.Name {
 				return nil, confirmRequired(fmt.Sprintf("Deleting project “%s” and all its environments", pr.Name), fmt.Sprintf("?confirm=%s (the project name)", pr.Name))
 			}
-			return nil, s.fail(s.st.DeleteProject(ctx, pr.ID))
+			if err := s.st.DeleteProject(ctx, pr.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			if err := s.regs.Forget(ctx, reglogin.Place{Scope: "project", ID: pr.ID}); err != nil { // unreadable already: their key went with the project
+				s.log.Warn("the registry logins of a deleted project stay behind", "project", pr.ID, "err", err)
+			}
+			return nil, nil
 		})
 
 	// ---- environments ----

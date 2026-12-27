@@ -45,7 +45,7 @@ func (s *Server) registerScan() {
 	}
 	x := &scan.Exec{Helpers: helpers.Default(), Config: s.cfg, Dir: dir}
 	s.scan = &scanState{exec: x, tools: &scan.Tools{Helpers: x.Helpers, Exec: x, Config: s.cfg, Publish: s.bus.PublishEphemeral}}
-	s.scan.svc = scan.New(scan.Options{Store: s.st, Config: s.cfg, Jobs: s.jobs, Scanner: scan.Pick{Config: s.cfg, Real: x}, Locate: s.scanLocate, Notify: lazyNotify{s},
+	s.scan.svc = scan.New(scan.Options{Store: s.st, Config: s.cfg, Jobs: s.jobs, Scanner: scan.Pick{Config: s.cfg, Real: x}, Locate: s.scanLocate, Login: s.scanLogin, Notify: lazyNotify{s},
 		Publish: s.bus.PublishEphemeral, DeployLog: s.logs.append, DataDir: dir, Log: s.log})
 	if s.gates != nil {
 		s.gates.SetScan(s.scan.svc.Verdict)
@@ -100,6 +100,12 @@ func (s *Server) scanLocate(ctx context.Context, image, platform string) (scan.I
 		digest = dg
 	}
 	img := scan.Image{Ref: host + "/" + repo + "@" + digest, Digest: digest, Platform: platform}
+	// An image with a login of its own is read from its registry, as its project may.
+	own := func() bool {
+		probe := img
+		s.scanLogin(ctx, &probe)
+		return probe.Username != ""
+	}
 	if reg == nil || reg.Addr() == "" {
 		return img, nil
 	}
@@ -109,7 +115,6 @@ func (s *Server) scanLocate(ctx context.Context, image, platform string) (scan.I
 		}
 		img.Ref, img.Insecure = reg.Addr()+"/"+r+"@"+digest, true
 		img.Size, _ = reg.ImageSize(ctx, r, digest)
-		img.Username, img.Password = reg.Credentials()
 		return true
 	}
 	if local(repo) {
@@ -117,16 +122,27 @@ func (s *Server) scanLocate(ctx context.Context, image, platform string) (scan.I
 	}
 	if registry.MirrorEnabled(s.cfg) {
 		m := registry.MirrorPrefix(s.cfg) + "/" + host + "/" + repo
-		if !local(m) { // not cached yet: reading through the mirror caches it
+		if !local(m) && !own() { // not cached yet: reading through the mirror caches it
 			img.Ref, img.Insecure = reg.Addr()+"/"+m+"@"+digest, true
-			img.Username, img.Password = reg.Credentials()
 		}
 	}
 	return img, nil
 }
 
+// scanLogin is what Syft reads img with: Kild's own registry takes its own
+// login and never a project's, any other the one of the context's project.
+func (s *Server) scanLogin(ctx context.Context, img *scan.Image) {
+	if img.Insecure {
+		img.Username, img.Password = s.cache.reg.Credentials()
+		return
+	}
+	if a, err := s.regs.For(ctx, registry.Project(ctx), img.Ref); err == nil && a != nil && a.Username != "" { // shortcut: not with an identity token, which Syft cannot take
+		img.Username, img.Password = a.Username, a.Password
+	}
+}
+
 // scanBuilt records the base images of a finished build (base image watch).
-func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, _ *deploy.Snapshot, _ string, res *builderv1.BuildResult) {
+func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, _ string, res *builderv1.BuildResult) {
 	if len(res.GetBaseImages()) == 0 {
 		return
 	}
@@ -137,7 +153,7 @@ func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, _ *deploy.
 			if s.cache.reg == nil {
 				return // nothing reads registries: base image watch needs the embedded registry
 			}
-			dg, err := s.cache.reg.RemoteDigest(ctx, bi.Ref)
+			dg, err := s.cache.reg.RemoteDigest(registry.InProject(ctx, snap.ProjectID), bi.Ref)
 			if err != nil { // not watched until a later build reads it; a guessed digest would announce a false move
 				s.log.Info("scan: base image digest unknown", "deployment", d.ID, "image", bi.Ref, "err", err)
 				continue

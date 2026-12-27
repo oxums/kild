@@ -50,7 +50,7 @@ func (s *Server) remoteDigest(ctx context.Context, ref string) (string, error) {
 	if s.cache.reg == nil {
 		return "", nil
 	}
-	return s.cache.reg.RemoteDigest(ctx, ref)
+	return s.cache.reg.RemoteDigest(ctx, ref) // the template's project is in ctx
 }
 
 func (s *Server) sandboxPoolChanged() {

@@ -813,7 +813,7 @@ func (im *spinImport) rows(context.Context) error {
 		}
 		r.Detail = spin.Clean(strings.Join(append(bits, src.from), " · "))
 		if src.check.State == checkLogin {
-			r.Reason, r.Fix = "its registry wants a login", "add the login to registry.mirror.logins, or make the package public"
+			r.Reason, r.Fix = "its registry wants a login", "add a login for it in Settings → Registries, or make the package public"
 		}
 		if len(ch.kept) > 0 {
 			var names []string

@@ -127,8 +127,11 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 2 | `gpu` (D381) | Inventory, placement, quota, metrics; `c/container`, `c/docker`, `c/gvisor`; model server templates | `kubernetes` and `incus` merged |
 | 2 | `buildnodes` (D391) | One machine builds for another, also for another processor; the image gets there by itself; a button for emulation | nothing; `answers` merged, because both change `core/api/ops_nodes.go` |
 | 2 | `kql` (D392) | The query language is called kQL and can stack, overlay and compare graphs | nothing |
+| 2 | `buildlimits` (D393) | CPU and memory of a build, for the whole server and per project | nothing |
+| 2 | `cacheview` (D395) | A build cache screen that shows every layer, and rules for how long and where layers are kept | `buildnodes`; the owner's choice of a prototype |
 | 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
+| 3 | `vmdisplay` (D396) | Open display: the screen of a virtual machine in the browser | `incus` |
 | 3 | `issues2` (D384) | Errors sent by the Sentry SDKs, browser errors with source maps | `issues` |
 | 3 | `couchdb` (D385) | CouchDB holds the system database; the server works on a copy | every other package, so the tables are settled |
 
@@ -161,7 +164,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -920,6 +923,31 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 
 **Seams.** One new layer above `core/telemetry/ql`'s single query: split, check and run each part (at the same time, within the limits of one query), and join the answer. The answer of a query without the new symbols stays byte for byte as it is. Places that need one number (monitors, alerts, log metrics, a dashboard's number panel) refuse several graphs with a sentence that says what to do.
 
+#### `cacheview`: see the build cache, and decide what stays (D395)
+
+**State.** Asked for by the owner on 2026-12-27. Planned, not built: they choose between four prototypes first.
+
+**What is missing today.** The screen (`web/src/cache/`) knows bytes per service and no layers. BuildKit does know every record: id, parents, size, kind, description, last use, times used, shared, in use, reclaimable [bk-du], and it deletes by id, kind, age and parents [bk-prune]. Depot's screen for this lists entries with their layers, filters and deletes in bulk [depot-cache], and shows per step how often it was reused and how long it took [depot-insights].
+
+**The four views** (tabs of one page, or fewer, as the owner chooses)
+
+| View | Answers | What a person does there |
+|---|---|---|
+| A Map | What takes the space? | Tiles by size, grouped by project, coloured by kind, striped when long unused. A click shows the command, who uses it, what it saves, what it stands on; pin, clear, open the last build |
+| B Services | Why was my build slow? | The steps of a service as a stack, each with its size and the last builds as cells (reused or run again). The step where the last build broke is marked with the file that changed. How long to keep is set per step |
+| C Clean up | What can go, and what does it cost? | Layers on a time line by last use. A line is dragged; what is right of it goes away, with the space it frees and which builds get slower. Once, or every day |
+| D Rules | How is it kept from now on? | One tank per kind of layer with a limit to drag, rules read as sentences in order, and where layers are kept (each machine, shared registry, S3) |
+
+**Kinds.** Base images, system packages, dependencies, build folders (`RUN --mount=type=cache`), app layers, source copies. BuildKit's own types are only `regular`, `exec.cachemount`, `source.local`, `source.git.checkout`, `frontend` and `internal` [bk-prune]; the finer kinds come from the step's command by a table in one place (`apt-get install`, `bun install`, `go mod download`…), which can be extended by a setting. Unknown commands are "app layers", never guessed further.
+
+**To prove first (F13).** A record does not say which service made it. Kild knows the steps of each of its builds and could join them to the records by description and parents. If that is not reliable, a record is shown under "Shared between services", never under the wrong one, and B is built from Kild's own build history alone.
+
+**Rules become BuildKit's own.** Limits and ages turn into `gcpolicy` entries (filters, `keepDuration`, `reservedSpace`, `maxUsedSpace`, `minFreeSpace`, in order [bk-gc]) for what BuildKit can express; what it cannot (pin, per service, per branch) Kild deletes itself with ids. A change of the file needs a restart of the daemon: only when no build runs, as for the mirrors today. A layer that others stand on, or that a build uses now, is never deleted, and the preview says so. The old settings (`cache.prune.*`, `daemonKeepStorageMB`) stay valid and appear as the first rules.
+
+**Edge cases.** A build starts between preview and deletion; the daemon does not run or is an outside one (`buildkitAddress`); tens of thousands of records (the list is paged and the map groups the small ones); a machine that is off (its last known state, greyed, with the time); shared records counted once in the sum; no right to see another project's names; a rule that would delete everything asks for a typed confirmation.
+
+**Depends on** `buildnodes`, because caches then exist per machine and Build Lists already choose Keep, Share or Clear automatically: the same words, one setting.
+
 ### Wave 3
 
 #### `workflows2`: more languages, more ways to start, fairness (D382)
@@ -1012,6 +1040,20 @@ Because a card given to a virtual machine disappears from the host, the question
 **Exit checks.** The `kind` job places two pods and leaves the third waiting with the right sentence. The fake Incus gets exactly one device entry with the right address. Without a GPU, both backends behave as before.
 
 **Depends on** `gpu`, and on `incus` and `kubernetes` as they are when merged.
+
+#### `vmdisplay`: the screen of a virtual machine (D396)
+
+**State.** Asked for by the owner on 2026-12-27, for the next milestone: an "Open display" button in the terminal tab of a virtual machine that opens a full page with its screen.
+
+**How.** `POST /1.0/instances/<name>/console` with `type: vga` gives a websocket that is a two-way proxy to the machine's SPICE socket [incus-vga]. `c/kvm` already opens the text console the same way (`plugins/container/kvm/console.go`). The browser needs a SPICE client: LXD's own web interface carries a copy of spice-html5 (LGPL-3.0) in `src/lib/spice` [lxd-ui]. It is loaded only on this page as a file of its own, with its licence and a line in the credits. noVNC is the better client but speaks only VNC [novnc], which Incus does not offer.
+
+**The page.** `/p/<project>/vm/<id>/display`, a tab of its own, so it can sit on a second monitor. The screen fits the window without a jump, or stays at its real size; full screen; a bar that slides away with Ctrl+Alt+Del and other keys the browser keeps for itself, paste as typing, a screenshot (`GET …/console?type=vga` gives a PNG [incus-vga]), restart and shut down with confirmation. The last picture stays, dimmed, while it reconnects. A machine that is off shows Start instead of a black page. The button and the machine's right-click menu open it.
+
+**Rights.** The same as for the terminal, checked at the start and again when a role changes; every opening is in the audit log. A display lets people act as whoever is logged in there, so view only is a choice, and the default for people who may only read is no display at all.
+
+**Edge cases.** Two people at once: SPICE takes one client unless told otherwise, so the second is asked whether to take over; a machine on another server goes through the tunnel; a machine without a graphics card (imported ones); the picture while the firmware starts; a keyboard that is not English; a tab in the background stops drawing; a slow line.
+
+**To prove first (F14).** That spice-html5 works with the QEMU of the Incus version Kild needs, with keyboard, mouse and a change of size. It is an old library.
 
 #### `issues2`: errors sent by SDKs, and from browsers (D384)
 
@@ -1204,6 +1246,14 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [oci-push] | Opened 2026-12-27 | Order of an upload, and taking layers from another repository: github.com/opencontainers/distribution-spec, spec.md |
 | [dualaxis] | Opened 2026-12-27 | Why two scales in one chart mislead, and what to do instead: datawrapper.de/blog/dualaxis. RailQL's language reference (docs.railway.com/observability/railql/language-reference), Datadog's and Grafana's pages about several queries were read the same day |
 | [qemu-go] | Search | Go crashing under QEMU: golang/go issues 46818 and 53348; no measured study of the slowdown was found, so the screen shows Kild's own times |
+| [bk-du] | Opened 2026-12-27 | What BuildKit knows of a cache record: docs.docker.com/reference/cli/docker/buildx/du |
+| [bk-prune] | Opened 2026-12-27 | Filters for deleting, with the types and the id: docs.docker.com/reference/cli/docker/buildx/prune |
+| [bk-gc] | Opened 2026-12-27 | Rules of the garbage collector and their order: docs.docker.com/build/cache/garbage-collection; github.com/moby/buildkit, docs/buildkitd.toml.md |
+| [depot-cache] | Opened 2026-12-27 | depot.dev/changelog/2024-10-07-depot-cache-explorer |
+| [depot-insights] | Opened 2026-12-27 | depot.dev/blog/build-insights |
+| [incus-vga] | Opened 2026-12-27 | `console_vga_type` and the screenshot: github.com/lxc/incus, doc/api-extensions.md; shared/api/instance_console.go |
+| [lxd-ui] | Listed 2026-12-27 | The files in github.com/canonical/lxd-ui, src/lib/spice, with COPYING.LESSER. The project page of spice-html5 could not be opened |
+| [novnc] | Opened 2026-12-27 | MPL-2.0, VNC only: github.com/novnc/noVNC |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 
@@ -1225,6 +1275,8 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F10 | The Python and Go SDKs of Sentry still send to `/api/<number>/envelope/` with the DSN's path | `issues2` | Recorded from their current releases |
 | F11 | BuildKit started without root finds `buildkit-qemu-*` in its `PATH` and runs `RUN` steps of another processor with it, without a handler in the kernel | `buildnodes` | The first test of the package, on an x64 and an ARM runner. If not, builds need the emulation button too |
 | F12 | The agent may write to `binfmt_misc` under the rights its systemd unit leaves it | `buildnodes` | The emulation test in `linux-root` with the real unit |
+| F13 | A record of BuildKit can be joined to the service whose build made it, by description and parents | `cacheview` | The first test of the package, with two services that share a base and with two that run the same command |
+| F14 | spice-html5 shows and controls a machine of the Incus version Kild needs | `vmdisplay` | One try in the CI job `linux-kvm` before the page is built |
 
 ## Exit (lead, after each wave and after all)
 

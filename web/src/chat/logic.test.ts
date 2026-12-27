@@ -41,6 +41,7 @@ describe("setupSteps", () => {
     expect(setupSteps(inst({ component: "chat/slack", platform: "slack" }), false)[0]!.href).toBe("https://api.slack.com/apps");
     const slack = setupSteps(inst({ component: "chat/slack", platform: "slack", commandPrefix: "/kild-", appManifest: "{}" }), false);
     expect(slack.find((x) => x.id === "url")!.copy).toEqual({ label: "App manifest", value: "{}" });
+    expect(slack.map((x) => x.id)).toEqual(["app", "url", "install", "link"]); // the manifest has the scopes
     expect(slack.find((x) => x.id === "link")!.body).toContain("`/kild-link`");
     expect(setupSteps(inst({ component: "chat/fake", platform: "fake" }), false).map((x) => x.id)).toEqual(["app", "url", "link"]);
   });

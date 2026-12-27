@@ -149,7 +149,7 @@ function Confirm({ v, me, now, error, onLink, onCancel }: { v: ChatLinkView; me:
       <div className="mb-4 grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
         <Party
           icon={<PlatformIcon platform={v.platform} size={16} />}
-          kind={`${platform} account`}
+          kind={platform}
           name={v.chatUserName}
           sub={v.teamName ? `in ${v.teamName}` : `id ${v.chatUserId}`}
           tip={`${platform} user id ${v.chatUserId}${v.teamName ? `, ${teamWord(v.platform)} ${v.teamName}` : ""}`}
@@ -157,7 +157,7 @@ function Confirm({ v, me, now, error, onLink, onCancel }: { v: ChatLinkView; me:
         <span className="grid size-7 place-items-center rounded-full bg-surface-2 text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]" aria-hidden>
           <Link2 size={13} />
         </span>
-        <Party icon={<KeyRound size={15} className="text-fg-muted" aria-hidden />} kind="Kild account" name={me.user.name} sub={me.user.email} tip={me.user.email} />
+        <Party icon={<KeyRound size={15} className="text-fg-muted" aria-hidden />} kind="Kild" name={me.user.name} sub={me.user.email} tip={me.user.email} />
       </div>
 
       <dl className="mb-3 grid grid-cols-[88px_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-xs">

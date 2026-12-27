@@ -58,16 +58,19 @@ export function setupSteps(i: ChatInstance, tested: boolean): SetupStep[] {
       { id: "install", title: "Invite the bot to your server", body: `OAuth2 › URL Generator with those scopes and permissions, open the URL and pick the server. Then press Test here: it registers ${command("status")}, ${command("deploy")} and the other commands. Restart Discord if they don't show.`, state: credsDone },
       link,
     ];
-  if (p === "slack")
+  if (p === "slack") {
+    const setUp: SetupStep[] =
+      i.appManifest && i.interactionsUrl
+        ? // It holds the scopes too, so they are no step of their own.
+          [{ ...url, title: "Paste the app manifest", body: `In your app › App Manifest, replace everything with this and save. It has ${command("status")}, ${command("deploy")} and the other commands with their descriptions, the interactions URL and the scopes. Keep your own app name if you like.`, copy: { label: "App manifest", value: i.appManifest } }]
+        : [url, scopes];
     return [
       { id: "app", title: "Create a Slack app", body: "Create New App › From scratch. Copy the Signing secret (Basic Information) and, after installing, the Bot User OAuth Token (xoxb-…) into this component's settings.", href: PORTAL.slack, state: credsDone },
-      i.appManifest && i.interactionsUrl
-        ? { ...url, title: "Paste the app manifest", body: `In your app › App Manifest, replace everything with this and save. It has ${command("status")}, ${command("deploy")} and the other commands with their descriptions, the interactions URL and the scopes. Keep your own app name if you like.`, copy: { label: "App manifest", value: i.appManifest } }
-        : url,
-      scopes,
+      ...setUp,
       { id: "install", title: "Install the app to your workspace", body: "OAuth & Permissions › Install to Workspace, then `/invite` the bot in each channel it should post in.", state: credsDone },
       link,
     ];
+  }
   return [{ id: "app", title: "Nothing to create", body: "The fake platform is for tests and demos: it signs requests with its own secret.", state: "done" }, url, link];
 }
 

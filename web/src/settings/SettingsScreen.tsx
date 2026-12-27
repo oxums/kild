@@ -42,6 +42,7 @@ import {
   MessagesSquare,
   Copy,
   Package,
+  PackageSearch,
   Palette,
   Plug,
   PanelRight,
@@ -116,6 +117,8 @@ import { CONNECT_KEYS, ConnectIcon, ConnectSettingsCard } from "@/connect/Connec
 import { getSetting, loadResolved, mergeDefs, resolvedSetting, settingDef, sourceOf, useAllDefs, useResolvedSetting } from "./store";
 import type { SettingDef } from "./types";
 import { ThemePicker } from "@/theme/ThemePicker";
+import { IndexesCard } from "@/components/index/IndexesCard";
+import { INDEXES_KEY } from "@/components/index/indexes";
 
 interface GroupMeta {
   title: string;
@@ -137,7 +140,8 @@ interface PreviewContext {
 }
 
 const GROUPS: Record<string, GroupMeta> = {
-  "ui.components": { title: "Components", icon: Box, blurb: "Every mounted component. Open one to change its configuration; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
+  "ui.components": { title: "Components", icon: Box, blurb: "What Kild is built from, one of each type here. The Components page has them all; search finds their fields too.", preview: () => <ComponentsSettingsCard /> },
+  "component.index": { title: "Component indexes", icon: PackageSearch, blurb: "Signed lists of components others publish. Browse installs from them.", preview: () => <IndexesCard />, covers: [INDEXES_KEY] },
   update: { title: "Updates", icon: RotateCw, blurb: "Which releases this instance gets, and one-click updates with automatic rollback.", preview: () => <UpdatesCard />, covers: ["update.channel"] },
   "ui.theme": {
     title: "Appearance",
@@ -334,6 +338,7 @@ const SERVER_TITLES: Record<string, string> = { api: "API", db: "Databases", env
 
 function groupOf(d: SettingDef) {
   if (d.key.startsWith("sandbox.")) return "Sandboxes";
+  if (d.key.startsWith("component.index.")) return "component.index";
   const g = d.group || d.key.split(".").slice(0, 2).join(".");
   return GROUPS[g] || d.client ? g : SERVER + d.key.split(".")[0];
 }

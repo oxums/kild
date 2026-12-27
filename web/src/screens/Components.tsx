@@ -1,5 +1,5 @@
 // Components (docs/12-ui-ux.md "Component administration"): every component
-// instance grouped by kind, with live health, version and the default star.
+// instance, one card per type and one line each, with live health and the default star.
 // The agent's components are listed with the rest (D76); Add creates one from
 // its settings form (#add=<component> opens it preselected, as the setup
 // wizard's "needs setup" rows link), Add missing the ones that need nothing.
@@ -28,7 +28,7 @@ import { PackagesSection } from "@/components/PackagesSection";
 import { SandboxChip } from "@/components/SandboxChip";
 import { TierBadge } from "@/components/TierBadge";
 import type { MenuEntry } from "@/ui/menu-types";
-import { addMissingComponents, AgentPill, agentPoll, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
+import { addMissingComponents, AgentPill, agentPoll, byKind, canDeleteComponent, controlComponent, deleteComponent, HealthBadge, kindLabel, setComponentEnabled } from "./component-state";
 
 const componentsQuery = { queryKey: qk.components, queryFn: () => api.components(), refetchInterval: (q: { state: { data?: ComponentInstance[] } }) => agentPoll(q.state.data) };
 
@@ -53,9 +53,17 @@ export function ComponentsScreen() {
   const list = (data ?? []).filter((c) => !needle || `${c.name} ${c.component} ${c.kind} ${c.nodeName ?? ""}`.toLowerCase().includes(needle));
   const groups = new Map<string, ComponentInstance[]>();
   for (const c of list) groups.set(c.kind, [...(groups.get(c.kind) ?? []), c]);
+  // Each card goes under the shorter column, so a long one leaves no hole beside it.
+  const columns: [string, ComponentInstance[]][][] = [[], []];
+  const height = [0, 0];
+  for (const g of [...groups].toSorted((a, b) => byKind(a[0], b[0]))) {
+    const at = height[1]! < height[0]! ? 1 : 0;
+    columns[at]!.push(g);
+    height[at]! += g[1].length + 1;
+  }
 
   return (
-    <div className="mx-auto flex h-full max-w-4xl flex-col gap-6 overflow-y-auto px-2 pt-6 pb-16">
+    <div className="mx-auto flex h-full max-w-4xl flex-col gap-4 overflow-y-auto px-2 pt-6 pb-16">
       <header className="flex items-center justify-between gap-4">
         <h1 className="font-display text-2xl font-semibold">Components</h1>
         <div className="flex shrink-0 items-center gap-2">
@@ -74,9 +82,9 @@ export function ComponentsScreen() {
       <RevokedComponents />
       <AddComponentDialog component={adding} onClose={() => setAdding(undefined)} onPick={(c) => setAdding(c, c === "")} />
       {isPending ? (
-        <div className="grid grid-cols-2 gap-3">
-          {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-[76px] rounded-lg" />
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4 pt-5">
+          {Array.from({ length: 8 }, (_, i) => (
+            <Skeleton key={i} className="h-10 rounded-lg" />
           ))}
         </div>
       ) : error ? (
@@ -84,16 +92,22 @@ export function ComponentsScreen() {
       ) : list.length === 0 ? (
         <EmptyState icon={Boxes} title={needle ? `Nothing matches “${q}”` : "No components installed"} body={needle ? "Try the component id, like c/container." : "Components appear here once Kild discovers them."} />
       ) : (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-6">
-          {[...groups].map(([kind, items]) => (
-            <section key={kind} className="flex flex-col gap-2">
-              <h2 className="text-xs font-medium text-fg-subtle">
-                {kindLabel[kind] ?? kind} <span className="font-mono text-fg-faint">{kind}</span>
-              </h2>
-              {items.map((c) => (
-                <ComponentCard key={c.id} c={c} />
+        <div className="grid grid-cols-2 items-start gap-x-3">
+          {columns.map((col, i) => (
+            <div key={i} className="flex min-w-0 flex-col gap-4">
+              {col.map(([kind, items]) => (
+                <section key={kind} className="flex flex-col gap-1.5">
+                  <h2 className="flex items-baseline gap-1.5 px-1 text-xs font-medium text-fg-muted">
+                    {kindLabel[kind] ?? kind} <span className="font-mono text-2xs font-normal text-fg-faint">{kind}</span>
+                  </h2>
+                  <div className="divide-y divide-line overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+                    {items.map((c) => (
+                      <ComponentRow key={c.id} c={c} />
+                    ))}
+                  </div>
+                </section>
               ))}
-            </section>
+            </div>
           ))}
         </div>
       )}
@@ -105,7 +119,7 @@ export function ComponentsScreen() {
   );
 }
 
-function ComponentCard({ c }: { c: ComponentInstance }) {
+function ComponentRow({ c }: { c: ComponentInstance }) {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const open = (configure?: boolean) => navigate({ to: "/components/$id", params: { id: c.id }, hash: configure ? "configure" : undefined });
@@ -134,23 +148,38 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
     { kind: "item", label: "Copy component", icon: Copy, onSelect: () => void copy(c.component, "component") },
     ...del,
   ]);
-  // Stretched-button card: the whole card opens the component, the switch sits above it (no button-in-button).
+  // Stretched-button row: the whole row opens the component, the switch sits above it (no button-in-button).
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events -- the stretched button is the keyboard path; every menu entry is also on the component page
     <div
       onContextMenu={menu}
       onClick={clickCard}
       onPointerEnter={() => void qc.prefetchQuery({ queryKey: qk.component(c.id), queryFn: () => api.component(c.id) })}
-      className="group relative flex flex-col gap-2 rounded-lg bg-surface p-3.5 text-left shadow-[0_0_0_1px_var(--color-line)] transition-[background-color,box-shadow,scale] duration-150 ease-out hover:bg-surface-2 hover:shadow-[0_0_0_1px_var(--color-line-strong)] active:scale-[0.99] has-[[role=switch]:active]:scale-100"
+      className="group relative flex h-10 items-center gap-2 px-3 text-left transition-[background-color] duration-150 ease-out hover:bg-tint/[0.03] active:bg-tint/[0.05]"
     >
-      <button type="button" title={c.name} aria-label={`Open ${c.name}`} onClick={() => void open()} className="k-ring absolute inset-0 rounded-lg outline-none" />
-      <div className={cn("pointer-events-none flex w-full items-center gap-2 transition-opacity duration-200", !c.enabled && "opacity-60")}>
-        <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-fg">{c.name}</span>
+      <button type="button" title={c.name} aria-label={`Open ${c.name}`} onClick={() => void open()} className="k-ring absolute inset-0.5 rounded-md outline-none" />
+      <div className={cn("pointer-events-none flex w-full min-w-0 items-center gap-2 transition-opacity duration-200", !c.enabled && "opacity-60")}>
+        <span className="min-w-0 truncate text-[13px] font-medium text-fg">{c.name}</span>
         {c.isDefault && (
           <Tip content="Default for its kind">
-            <Star size={13} className="pointer-events-auto relative shrink-0 fill-warning text-warning" aria-label="Default" />
+            <Star size={12} className="pointer-events-auto relative shrink-0 fill-warning text-warning" aria-label="Default" />
           </Tip>
         )}
+        {/* The id gives way first: the name is what people look for. */}
+        <span className="min-w-0 flex-1 shrink-[99] truncate font-mono text-[11px] text-fg-faint" title={c.version ? `${c.component} v${c.version}` : c.component}>
+          {c.component}
+        </span>
+        {c.restarts > 0 && (
+          <Tip content={c.restarts === 1 ? "1 restart" : `${c.restarts} restarts`}>
+            <span className="tabular pointer-events-auto relative inline-flex shrink-0 items-center gap-0.5 text-2xs text-warning">
+              <RotateCcw size={10} strokeWidth={2.4} aria-hidden />
+              {c.restarts}
+            </span>
+          </Tip>
+        )}
+        {c.package?.index && <UpdateChip component={c.component} />}
+        {c.package && <TierBadge tier={c.tier} pkg={c.package} compact />}
+        <SandboxChip sandbox={c.sandbox} />
         <HealthBadge state={c.state} enabled={c.enabled} />
         {c.agent ? (
           <AgentPill c={c} className="pointer-events-auto relative" />
@@ -161,15 +190,6 @@ function ComponentCard({ c }: { c: ComponentInstance }) {
             </span>
           </Tip>
         )}
-      </div>
-      <div className={cn("pointer-events-none flex w-full items-center gap-2 font-mono text-[11px] text-fg-subtle transition-opacity duration-200", !c.enabled && "opacity-60")}>
-        <span className="truncate">{c.component}</span>
-        {c.version && <span className="rounded-full bg-tint/[0.05] px-1.5">v{c.version}</span>}
-        {c.package && <TierBadge tier={c.tier} pkg={c.package} className="font-sans" />}
-        <SandboxChip sandbox={c.sandbox} />
-        {c.package?.index && <UpdateChip component={c.component} />}
-        <span className="flex-1" />
-        {c.restarts > 0 && <span className="text-warning">{c.restarts === 1 ? "1 restart" : `${c.restarts} restarts`}</span>}
       </div>
     </div>
   );

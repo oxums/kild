@@ -62,27 +62,45 @@ export function componentStateLabel(state: ComponentState, enabled = true): stri
   return !enabled && (state === "stopped" || state === "created") ? "Disabled" : componentLabel[state];
 }
 
-/** Kind prefixes from docs/04-component-system.md "Component kinds". */
-export const kindLabel: Record<string, string> = {
-  c: "Container backends",
-  net: "Networks",
-  n: "Ingress",
-  ingress: "Ingress",
-  e: "Egress",
-  b: "Builders",
-  bc: "Build caches",
-  f: "Function runners",
-  s: "Storage",
-  v: "Volume drivers",
-  g: "Source providers",
-  src: "Source providers",
-  o: "Telemetry",
+/** Component types by the name the server sends (its descriptor's kind), in the order a person meets them: what runs things first. */
+const KINDS = {
+  container: "Container backends",
+  source: "Source providers",
+  builder: "Builders",
   ai: "Model providers",
-  dns: "DNS providers",
+  buildcache: "Build cache",
+  function: "Function runners",
   chat: "Chat",
-  q: "Queues",
+  volume: "Volume drivers",
+  network: "Networks",
+  ingress: "Ingress",
+  egress: "Egress",
+  dns: "DNS providers",
+  storage: "Storage",
   kv: "Key-value stores",
+  queue: "Queues",
+  telemetry: "Telemetry",
 };
+/** The prefixes of component ids ("c/docker", docs/04-component-system.md "Component kinds"). */
+const PREFIXES: Record<string, keyof typeof KINDS> = { c: "container", net: "network", n: "ingress", e: "egress", b: "builder", bc: "buildcache", f: "function", s: "storage", v: "volume", g: "source", src: "source", o: "telemetry", q: "queue" };
+
+/** A type's label, by its name or by its prefix. */
+export const kindLabel: Record<string, string> = { ...KINDS, ...Object.fromEntries(Object.entries(PREFIXES).map(([p, k]) => [p, KINDS[k]])) };
+
+const order = Object.keys(KINDS);
+/** Sorts types in the order of KINDS; ones we don't know come last, by name. */
+export const byKind = (a: string, b: string) => (order.indexOf(a) + 1 || order.length + 1) - (order.indexOf(b) + 1 || order.length + 1) || a.localeCompare(b);
+
+/** One component per type, at most `max`: the type's default, else one that is enabled, else the first. */
+export function onePerKind(list: readonly ComponentInstance[], max: number): ComponentInstance[] {
+  const best = new Map<string, ComponentInstance>();
+  const rank = (c: ComponentInstance) => Number(c.isDefault) * 2 + Number(c.enabled);
+  for (const c of list) {
+    const b = best.get(c.kind);
+    if (!b || rank(c) > rank(b)) best.set(c.kind, c);
+  }
+  return [...best.values()].toSorted((a, b) => byKind(a.kind, b.kind)).slice(0, max);
+}
 
 const tones: Record<StateTone, string> = {
   live: "bg-live/12 text-live",
@@ -98,8 +116,8 @@ const tones: Record<StateTone, string> = {
 export function HealthBadge({ state, enabled, className }: { state: ComponentState; enabled?: boolean; className?: string }) {
   const tone = componentTone(state);
   return (
-    <span className={cn("inline-flex h-5 shrink-0 items-center gap-1.5 rounded-full px-2 text-[11px] font-medium whitespace-nowrap transition-colors duration-300", tones[tone], className)}>
-      {tone === "building" ? <SpinnerClassic size={10} /> : <span className="size-1.5 rounded-full bg-current" />}
+    <span className={cn("dot-line h-5 shrink-0 gap-1.5 rounded-full px-2 text-[11px] font-medium whitespace-nowrap transition-colors duration-300", tones[tone], className)}>
+      <span className="on-cap flex">{tone === "building" ? <SpinnerClassic size={10} /> : <span className="size-1.5 rounded-full bg-current" />}</span>
       {componentStateLabel(state, enabled)}
     </span>
   );
@@ -270,7 +288,7 @@ export async function deleteComponent(qc: QueryClient, c: ComponentInstance): Pr
   const ok = await confirm({
     title: `Delete ${c.name}?`,
     body: `${c.name} stops and its configuration is deleted${c.agent ? " from the kild agent" : ""}. ${
-      c.kind === "c"
+      c.kind === "container"
         ? "While a service, job or sandbox still runs on it, Kild refuses and says what to move first."
         : `Anything that runs on it fails until you pick or add another ${c.kind} component.`
     }`,

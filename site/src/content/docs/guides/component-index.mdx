@@ -97,6 +97,8 @@ Or keep the index online and only the packages in a folder or on your own web se
 
 ## Add another index
 
+Open **Settings → Component indexes** and choose **Add an index**. Paste its address and its public key; both in one go works too. Each index in the list shows how its last check went, and what to do when it failed. On the command line:
+
 ```sh
 kild config set component.index.urls "official, https://example.com/index.json RWQ…"
 kild components refresh

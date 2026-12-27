@@ -91,7 +91,7 @@ function driversOf(c: ComponentInstance, r: Resource, all: ComponentInstance[], 
   const wants = PROVIDES[c.component]?.find((p) => p.startsWith("volume.") && p !== "volume.named");
   if (!wants) return [];
   return all
-    .filter((v) => v.kind === "v" && (MAKES[v.component] ?? "volume.dir") === wants)
+    .filter((v) => v.kind === "volume" && (MAKES[v.component] ?? "volume.dir") === wants)
     .map((v) => ({
       id: v.id,
       name: v.name,
@@ -106,10 +106,10 @@ function driversOf(c: ComponentInstance, r: Resource, all: ComponentInstance[], 
 }
 
 export function mockBackends(components: ComponentInstance[], r: Resource): BackendChoices {
-  const list = components.filter((c) => c.kind === "c");
+  const list = components.filter((c) => c.kind === "container");
   const def = list.find((c) => c.isDefault) ?? (list.filter((c) => c.enabled).length === 1 ? list.find((c) => c.enabled) : undefined);
   const from = r.status ? list.find((c) => c.id === (r.bindings?.backend ?? def?.id)) : undefined;
-  const usual = components.find((v) => v.kind === "v" && v.enabled && v.isDefault) ?? components.find((v) => v.kind === "v" && v.enabled);
+  const usual = components.find((v) => v.kind === "volume" && v.enabled && v.isDefault) ?? components.find((v) => v.kind === "volume" && v.enabled);
   const last = r.status && r.volumes.length ? (r.bindings?.volumeDriver ?? usual?.id) : undefined;
   const options = list.map((c): BackendOption => {
     const reason = fit(c, r, components);
@@ -157,7 +157,7 @@ export function checkMockBindings(components: ComponentInstance[], r: Resource, 
       continue;
     }
     if (!v || v === r.bindings?.backend) continue;
-    const c = components.find((x) => x.id === v && x.kind === "c");
+    const c = components.find((x) => x.id === v && x.kind === "container");
     if (!c)
       throw new ApiError(
         422,

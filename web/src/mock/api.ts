@@ -16,7 +16,7 @@ import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
 import { buildCatalog } from "./catalog";
 import { mockReport, mockRequirementItems } from "@/components/requirements-mock";
-import { mockIndexCatalog } from "@/components/index/mock";
+import { indexMockDefs, mockIndexCatalog } from "@/components/index/mock";
 import { applyShared, checkFiles, contentOf, mountsOf, setMounts, sharedOf, type MockMount } from "./files";
 import { platformVars, VOLUME_LIMIT, volumeSize, type MockServer } from "./server";
 import { checkMockBindings, k8sChecks, mockBackends } from "./backends";
@@ -836,7 +836,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     settings: () =>
       call(
         () => ({
-          defs: [...aiMockDefs, ...poolMockDefs, ...buildMockDefs, ...mcpMockDefs],
+          defs: [...aiMockDefs, ...poolMockDefs, ...buildMockDefs, ...mcpMockDefs, ...indexMockDefs],
           values: s().signedIn ? Object.entries(s().settings).map(([key, value]): ResolvedSetting => ({ key, value, source: "override", ref: { scope: "user" } })) : [],
         }),
         { auth: false },

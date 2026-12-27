@@ -321,16 +321,16 @@ export function seed(now = Date.now()): MockState {
     ...c,
   });
   const components: ComponentInstance[] = [
-    comp({ id: "cmp_docker", kind: "c", component: "c/container", version: "0.1.0", name: "Docker", isDefault: true, config: { socket: "unix:///var/run/docker.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema, capabilities: { gpu: false, sleep: true, exec: true } }),
-    comp({ id: "cmp_buildkit", kind: "b", component: "b/buildkit", version: "0.1.0", name: "BuildKit", isDefault: true, config: { address: "unix:///run/buildkit/buildkitd.sock", parallelism: 4, cacheSize: 20 * GB, frontend: "dockerfile" }, configSchema: buildkitSchema }),
-    comp({ id: "cmp_bridge", kind: "net", component: "net/bridge", version: "0.1.0", name: "Bridge network", isDefault: true, config: { subnet: "10.42.0.0/16", mtu: 1500, isolate: true }, configSchema: bridgeSchema }),
+    comp({ id: "cmp_docker", kind: "container", component: "c/container", version: "0.1.0", name: "Docker", isDefault: true, config: { socket: "unix:///var/run/docker.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema, capabilities: { gpu: false, sleep: true, exec: true } }),
+    comp({ id: "cmp_buildkit", kind: "builder", component: "b/buildkit", version: "0.1.0", name: "BuildKit", isDefault: true, config: { address: "unix:///run/buildkit/buildkitd.sock", parallelism: 4, cacheSize: 20 * GB, frontend: "dockerfile" }, configSchema: buildkitSchema }),
+    comp({ id: "cmp_bridge", kind: "network", component: "net/bridge", version: "0.1.0", name: "Bridge network", isDefault: true, config: { subnet: "10.42.0.0/16", mtu: 1500, isolate: true }, configSchema: bridgeSchema }),
     comp({ id: "cmp_caddy", kind: "ingress", component: "ingress/caddy", version: "0.1.0", name: "Caddy", isDefault: true, config: { acmeEmail: "ada@example.com", httpPort: 80, httpsPort: 443, onDemandTls: false, challenge: "http-01" }, configSchema: caddySchema }),
-    comp({ id: "cmp_sqlite", kind: "s", component: "s/sqlite", version: "0.1.0", name: "SQLite", isDefault: true, config: { path: "/var/lib/kild/kild.db", wal: true, busyTimeout: 5000, backups: "daily" }, configSchema: sqliteSchema }),
-    comp({ id: "cmp_github", kind: "src", component: "src/github", version: "0.1.0", name: "GitHub", isDefault: true, config: { appId: "912345", installationUrl: "https://github.com/apps/kild-example" }, configSchema: githubSchema }),
+    comp({ id: "cmp_sqlite", kind: "storage", component: "s/sqlite", version: "0.1.0", name: "SQLite", isDefault: true, config: { path: "/var/lib/kild/kild.db", wal: true, busyTimeout: 5000, backups: "daily" }, configSchema: sqliteSchema }),
+    comp({ id: "cmp_github", kind: "source", component: "src/github", version: "0.1.0", name: "GitHub", isDefault: true, config: { appId: "912345", installationUrl: "https://github.com/apps/kild-example" }, configSchema: githubSchema }),
     // The volume driver the kild agent runs as root: listed with the rest, lifecycle and config through the agent.
     comp({
       id: "agent:dir",
-      kind: "v",
+      kind: "volume",
       component: "v/dir",
       version: "0.1.0",
       name: "dir",
@@ -341,7 +341,7 @@ export function seed(now = Date.now()): MockState {
       configSchema: { type: "object", properties: { root: { type: "string", title: "Volume directory", description: "Where volumes live on this host." } } },
     }),
     // A second driver, to see what another one means for a service with data.
-    comp({ id: "agent:tank", kind: "v", component: "v/zfs", version: "0.1.0", name: "tank", isDefault: false, agent: true, state: "serving", config: { dataset: "tank/kild" }, configSchema: { type: "object", properties: { dataset: { type: "string", title: "Dataset" } } } }),
+    comp({ id: "agent:tank", kind: "volume", component: "v/zfs", version: "0.1.0", name: "tank", isDefault: false, agent: true, state: "serving", config: { dataset: "tank/kild" }, configSchema: { type: "object", properties: { dataset: { type: "string", title: "Dataset" } } } }),
     // A component in WebAssembly, with more hosts than fit on a line.
     comp({
       id: "cmp_meridian", kind: "dns", component: "dns/meridian", version: "1.2.0", name: "Meridian DNS for customer domains in Europe", isDefault: false, state: "serving", tier: "verified",
@@ -349,9 +349,9 @@ export function seed(now = Date.now()): MockState {
       sandbox: { internet: true, hosts: ["api.meridian.example.com", "*.certificates.eu-central-1.meridian-infrastructure.example.com", "status.meridian.example.com:8443", "203.0.113.0/24"], memoryBytes: 128 * MB, callTimeoutMs: 30_000 },
     }),
     // A second container backend, kept disabled: disabling Docker offers it as the new default.
-    comp({ id: "cmp_podman", kind: "c", component: "c/container", version: "0.1.0", name: "Podman", isDefault: false, enabled: false, state: "stopped", config: { socket: "unix:///run/podman/podman.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema }),
+    comp({ id: "cmp_podman", kind: "container", component: "c/container", version: "0.1.0", name: "Podman", isDefault: false, enabled: false, state: "stopped", config: { socket: "unix:///run/podman/podman.sock", network: "kild", pullPolicy: "if-not-present", logMaxSize: 10 * MB, stopTimeout: 10_000 }, configSchema: dockerSchema }),
     // A cluster that was there before (D365): the bot runs on it.
-    comp({ id: "cmp_k8s", kind: "c", component: "c/kubernetes", version: "0.1.0", name: "Kubernetes", isDefault: false, state: "serving", config: { namespacePrefix: "kild-", onDrift: "report", podSecurity: "restricted" }, configSchema: kubernetesSchema }),
+    comp({ id: "cmp_k8s", kind: "container", component: "c/kubernetes", version: "0.1.0", name: "Kubernetes", isDefault: false, state: "serving", config: { namespacePrefix: "kild-", onDrift: "report", podSecurity: "restricted" }, configSchema: kubernetesSchema }),
   ];
 
   const grace: User = { id: "usr_grace", email: "grace@example.com", name: "Grace Hopper", role: "admin" };

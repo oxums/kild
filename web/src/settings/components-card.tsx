@@ -1,5 +1,6 @@
-// Settings › Components: every mounted component instance (status, kind, name)
-// with the way into its generated configuration. Rows open the component page
+// Settings › Components: one component per type, the first few types
+// (ui.components.settings_rows), and the way to the Components page, which has
+// them all. A row leads into its generated configuration. Rows open the component page
 // with Configure already open (/components/<id>#configure) rather than embedding
 // the form here: that page has the lifecycle, Test connection and the
 // "reconfigure while in use" confirmation the form needs, and one place to
@@ -19,12 +20,13 @@ import { secretIsSet } from "@/forms/validate";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
-import { addMissingComponents, AgentPill, agentPoll, componentStateLabel, componentTone, kindLabel } from "@/screens/component-state";
+import { addMissingComponents, AgentPill, agentPoll, componentStateLabel, componentTone, kindLabel, onePerKind } from "@/screens/component-state";
 import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import { Skeleton } from "@/ui/skeleton";
 import { Tip } from "@/ui/tooltip";
 import { settingPath } from "./links";
+import { useSetting } from "./store";
 
 export const componentsQuery = { queryKey: qk.components, queryFn: () => api.components(), retry: false, refetchInterval: (q: { state: { data?: ComponentInstance[] } }) => agentPoll(q.state.data) };
 
@@ -33,6 +35,7 @@ const dot = (c: ComponentInstance) => (c.enabled ? `var(--color-${componentTone(
 export function ComponentsSettingsCard() {
   const { data, isPending, error } = useQuery(componentsQuery);
   const navigate = useNavigate();
+  const max = useSetting("ui.components.settings_rows");
   const add = (
     <Button size="xs" variant="ghost" icon={Plus} onClick={() => void navigate({ to: "/components", hash: "add" })}>
       Add component
@@ -53,19 +56,18 @@ export function ComponentsSettingsCard() {
         {add}
       </div>
     );
+  const failing = data.filter((c) => c.enabled && componentTone(c.state) === "crashed").length;
   return (
     <div className="flex flex-col py-1">
-      {data.map((c) => (
+      {onePerKind(data, max).map((c) => (
         <InstanceRow key={c.id} c={c} />
       ))}
-      <div className="mx-2 mt-0.5 flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => void navigate({ to: "/components" })}
-          className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-sm px-2 text-xs text-fg-subtle transition-[color,background-color] duration-150 hover:bg-tint/[0.04] hover:text-fg"
-        >
-          <Boxes size={13} /> All components, lifecycles and defaults <ChevronRight size={13} className="ml-auto" />
-        </button>
+      <div className="mt-1 flex items-center gap-1.5 border-t border-line px-4 pt-2 pb-1">
+        <Button size="sm" icon={Boxes} onClick={() => void navigate({ to: "/components" })}>
+          All {data.length} components
+        </Button>
+        {failing > 0 && <span className="k-rise text-xs text-danger">{failing === 1 ? "1 needs attention" : `${failing} need attention`}</span>}
+        <span className="flex-1" />
         {add}
       </div>
     </div>

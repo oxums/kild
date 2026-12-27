@@ -18,7 +18,7 @@ import type { ComponentCatalogItem } from "@/api/types";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
-import { mergeDefs } from "@/settings/store";
+import type { SettingDef } from "@/settings/types";
 import type { ComponentPermission, IndexApi, IndexDetail, IndexOperation, IndexSource, IndexVersionView } from "./api";
 import { compareVersions, LEAVES_SANDBOX } from "./logic";
 
@@ -71,9 +71,13 @@ function more(have: ComponentPermission[], next: ComponentPermission[]): Compone
   });
 }
 
+/** What a real server sends with the others: its two indexes are the ones of `sources` below. */
+export const indexMockDefs: SettingDef[] = [
+  { key: "component.index.urls", kind: "string", default: "official, /srv/index RWQmF6dGhpc2lzbm90YXJlYWxrZXlidXRpdGxvb2tzbGlrZW9uZTEyMz", title: "Component indexes", description: "Where components can be installed from, separated by commas or new lines. Each is official, or the https address of an index.json (or a folder on this server) followed by its public key.", group: "", scopes: ["instance"], client: false },
+  { key: "component.index.auto_update", kind: "bool", default: false, title: "Update components automatically", description: "Install new versions from the index on their own. Never one that asks for more permissions.", group: "", scopes: ["instance"], client: false },
+];
+
 export function createMockIndex(server: Pick<MockServer, "publish">, opts: { step?: number } = {}) {
-  // Browse leads to this setting; only a real server sends it with the others.
-  mergeDefs([{ key: "component.index.urls", kind: "string", default: "official", title: "Component indexes", description: "Where components can be installed from, separated by commas or new lines. Each is official, or the https address of an index.json (or a folder on this server) followed by its public key: https://example.com/index.json RWQ… Only add an index whose owner you trust: what it lists runs on this server.", group: "Components", scopes: ["instance"], client: false }]);
   const step = opts.step ?? 250;
   const now = Date.now();
   let state: MockState = "ready";

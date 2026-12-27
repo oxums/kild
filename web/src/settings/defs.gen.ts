@@ -225,6 +225,7 @@ export interface SettingValues {
   "ui.color.visitors": string;
   "ui.compat.reveal_duration": number;
   "ui.components.agent_poll": number;
+  "ui.components.settings_rows": number;
   "ui.components.usage_preview": number;
   "ui.danger.skip_confirm": boolean;
   "ui.dashboards.donut_slices": number;
@@ -3900,6 +3901,21 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 250,
     "max": 60000,
     "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.components.settings_rows",
+    "kind": "int",
+    "default": 5,
+    "title": "Components listed in Settings",
+    "description": "How many components Settings shows, one of each type. The Components page has them all.",
+    "group": "ui.components",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 50,
     "client": true,
     "advanced": true
   },

@@ -32,13 +32,16 @@ jobs:
     name: go (${{ matrix.os }}, ${{ matrix.part }})
     strategy:
       fail-fast: false
-      matrix: # the race tests in parts, side by side: together they took 20 minutes and starved each other
+      matrix: # the tests in parts, side by side: together they took 20 minutes and starved each other. The API's in two halves by name
         include:
-          - { os: ubuntu-latest, part: api, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)' }
+          - { os: ubuntu-latest, part: api A-M, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-run ^Test[A-M]" }
+          - { os: ubuntu-latest, part: api N-Z, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-skip ^Test[A-M]" }
           - { os: ubuntu-latest, part: core, packages: '^[^/]+/[^/]+/[^/]+/core/', but: '/core/api(/|$)' }
           - { os: ubuntu-latest, part: rest, packages: ., but: '^[^/]+/[^/]+/[^/]+/core/' }
           - { os: ubuntu-latest, part: lint }
-          - { os: windows-latest, part: all }
+          - { os: windows-latest, part: api A-M, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-run ^Test[A-M]" }
+          - { os: windows-latest, part: api N-Z, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-skip ^Test[A-M]" }
+          - { os: windows-latest, part: rest, packages: ., but: '^[^/]+/[^/]+/[^/]+/core/api(/|$)' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -56,7 +59,7 @@ jobs:
             go-${{ runner.os }}-${{ matrix.part }}-
             go-${{ runner.os }}-
       - name: Build
-        if: matrix.part == 'lint' || matrix.part == 'all'
+        if: matrix.part == 'lint' || (runner.os == 'Windows' && matrix.part == 'rest')
         run: just build-go
       # riscv64 (experimental): it compiles and passes vet. riscv.yml runs the tests as riscv64 programs.
       - name: Build and vet for riscv64
@@ -68,17 +71,16 @@ jobs:
       - name: Nothing secret can reach a third-party riscv64 runner
         if: matrix.part == 'lint'
         run: sh scripts/check-riscv-runner.sh
-      - name: Test (race detector)
+      - name: Test
         if: matrix.packages
         env:
           PACKAGES: ${{ matrix.packages }}
           BUT: ${{ matrix.but || '^$' }}
+          ARGS: ${{ matrix.args }}
+          TEST: ${{ runner.os == 'Linux' && 'test-race' || 'test-go' }} # the race detector needs cgo, which Windows runners lack a compiler for
         run: |
           packages=$(go list ./... | grep -E "$PACKAGES" | grep -vE "$BUT")
-          just test-race -timeout 20m $packages
-      - name: Test
-        if: runner.os != 'Linux' # the race detector needs cgo, which Windows runners lack a compiler for
-        run: just test-go
+          just "$TEST" -timeout 20m $ARGS $packages
       - name: Lint
         if: matrix.part == 'lint' # lint results do not depend on the OS; vet still compiles Windows code above
         run: just lint-go

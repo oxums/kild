@@ -819,11 +819,11 @@ function DomainRow({
         {fn && !isP ? (
           <FnTargetLabel fn={fn} />
         ) : (
-          <button type="button" disabled={disabled} onClick={onEdit} className="rounded-xs hover:text-fg k-ring" title={portTitle(d, servicePort)}>
+          <button type="button" disabled={disabled} onClick={onEdit} className="shrink-0 rounded-xs whitespace-nowrap hover:text-fg k-ring" title={portTitle(d, servicePort)}>
             {isPort(d) || d.targetPort ? "Port" : "PORT"} <span className="font-mono text-fg-muted tabular">{isPort(d) ? d.port : (d.targetPort || servicePort || "")}</span>
           </button>
         )}
-        {isPort(d) && <span>· {d.kind.toUpperCase()}</span>}
+        {isPort(d) && <span className="shrink-0">· {d.kind.toUpperCase()}</span>}
         {d.kind === "tcp" && d.proxyProtocol && (
           <Tip content={PROXY_TIP}>
             <span className="text-accent">· PROXY v2</span>
@@ -832,9 +832,8 @@ function DomainRow({
         {isPort(d) && !d.publicPort && <span className="min-w-0 truncate" title="The server picks a free public port from its pool and keeps it">· public port assigned on save</span>}
         {portTone && !problem && (
           <span className={cn("min-w-0 truncate", portTone === "problem" ? "text-danger" : portTone === "wait" ? "text-warning" : portTone === "ok" ? "text-live" : "")} title={status}>
-            · {STATE_WORD[port?.state ?? "not_running"]}
-            {/* Staged: what the running deployment does until this is deployed. */}
-            {closesLater(d, port) ? (d.closed ? ", closes on deploy" : ", opens on deploy") : ""}
+            {/* A staged change comes first: the line is short, and its title says how the port is now. */}
+            · {closesLater(d, port) ? (d.closed ? "closes on deploy" : "opens on deploy") : STATE_WORD[port?.state ?? "not_running"]}
             {port && port.active > 0 ? `, ${port.active} connected` : ""}
           </span>
         )}

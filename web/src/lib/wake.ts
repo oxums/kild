@@ -13,10 +13,10 @@ export const isWakingMessage = (state: string | undefined, message: string | und
 export const wakeFailure = (state: string | undefined, message: string | undefined): string | undefined =>
   state === "sleeping" && FAILED.test(message ?? "") ? message!.replace(FAILED, "").replace(/^./, (c) => c.toUpperCase()) : undefined;
 
-/** The card's and the list's short label for a wake: "Pulling 42%", "Waiting for a machine…", "Waking…". */
+/** The card's and the list's short label for a wake, all of it on a card: "Pulling 42%", "Waiting for room…", "Waking…". */
 export function wakeLabel(message: string | undefined, pull: ImagePull | undefined): string {
   if (/pulling/i.test(message ?? "") || pullActive(pull)) return pullStatusLabel(pull) ?? "Pulling…";
-  return /machine/i.test(message ?? "") ? "Waiting for a machine…" : "Waking…";
+  return /machine/i.test(message ?? "") ? "Waiting for room…" : "Waking…";
 }
 
 /** The banner's line: what it does now, with how far a pull is. */

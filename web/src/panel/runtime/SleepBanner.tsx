@@ -13,6 +13,7 @@ import { useReduce, useSpring } from "@/lib/motion";
 import { pullActive, pullFraction } from "@/lib/pull-format";
 import { wakeFailure, wakeStep } from "@/lib/wake";
 import { usePull } from "@/live/pull";
+import { SettingText } from "@/settings/SettingLink";
 import { Button } from "@/ui/button";
 import { SpinnerClassic } from "@/ui/spinners";
 import { openDeployment } from "../panel-store";
@@ -89,7 +90,7 @@ export function SleepBanner({ envId, resource }: { envId: string; resource: Reso
               </Button>
             </div>
             <Reveal show={!!failure}>
-              <p className="pt-2 pl-10 text-xs leading-[18px] text-pretty break-words text-fg-muted select-text">{failure}</p>
+              <p className="pt-2 pl-10 text-xs leading-[18px] text-pretty break-words text-fg-muted select-text">{failure && <SettingText text={failure} />}</p>
             </Reveal>
             <motion.span
               aria-hidden

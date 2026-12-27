@@ -11,7 +11,7 @@ describe("a wake in the dashboard", () => {
   it("names each step", () => {
     expect(wakeLabel("Waking up: starting", undefined)).toBe("Waking…");
     expect(wakeLabel("Waking up: waiting for its health check", undefined)).toBe("Waking…");
-    expect(wakeLabel("Waking up: waiting for a machine that can run it", undefined)).toBe("Waiting for a machine…");
+    expect(wakeLabel("Waking up: waiting for a machine that can run it", undefined)).toBe("Waiting for room…");
     expect(wakeLabel("Waking up: pulling its image", undefined)).toBe("Pulling…");
     expect(wakeLabel("Waking up: pulling its image", pull({}))).toBe("Pulling 42%");
     expect(wakeStep("Waking up: pulling its image", pull({}))).toMatch(/^Pulling its image: 42/);

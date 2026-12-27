@@ -371,10 +371,10 @@ func TestDaemonErrorsExplainExitCode(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := daemonErrors(log, int64(len(old)))
-	if len(got) != 2 || !strings.Contains(got[1], "sethostname") || strings.Contains(strings.Join(got, "\n"), "earlier build") {
+	if len(got) != 1 || !strings.Contains(got[0], "sethostname") { // not the earlier build, nor what buildctl says itself
 		t.Fatalf("got %q", got)
 	}
-	if h := hint("exit code: 1 (buildkitd: " + got[1] + ")"); !strings.Contains(h, "ProtectHostname=no") {
+	if h := hint("exit code: 1 (buildkitd: " + got[0] + ")"); !strings.Contains(h, "ProtectHostname=no") {
 		t.Errorf("no fix in %q", h)
 	}
 	if daemonErrors("", 0) != nil {

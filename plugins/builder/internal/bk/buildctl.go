@@ -247,6 +247,7 @@ func daemonErrors(path string, from int64) []string {
 		switch l = strings.TrimSpace(l); {
 		case strings.Contains(l, "run failed") || strings.Contains(l, "container init"):
 			causes = append(causes, l)
+		case strings.Contains(l, "Control/Solve returned error"): // what buildctl says, with trace ids
 		case strings.Contains(l, "level=error") || strings.Contains(l, "level=fatal"):
 			wrappers = append(wrappers, l)
 		}

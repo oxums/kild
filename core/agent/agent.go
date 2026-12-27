@@ -36,6 +36,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
 
 	"github.com/lu2000luk/kild/core/initsys"
@@ -98,7 +99,8 @@ type Agent struct {
 	host   *component.Host
 	token  string
 	images *imageService
-	remote *remote // the connection to the server this machine joined, if it did
+	remote *remote       // the connection to the server this machine joined, if it did
+	builds cgroup.Builds // builds of the server that have limits (builds.go)
 }
 
 // Run starts the agent and blocks until ctx ends. Workloads keep running after it returns.
@@ -151,7 +153,7 @@ func Run(ctx context.Context, o Options) error {
 	protocols.SetUnencryptedHTTP2(true) // h2c: bidirectional streams (Exec) over the socket
 	a.remote = newRemote(cfg, a, mux)
 	go a.remote.run(ctx)
-	srv := &http.Server{Handler: a.auth(mux), Protocols: &protocols, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: a.auth(mux), Protocols: &protocols, ReadHeaderTimeout: 10 * time.Second, ConnContext: withPeer}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()
 	log.Info("agent listening", "socket", ln.Addr().String(), "components", len(h.List()))

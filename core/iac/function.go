@@ -174,8 +174,8 @@ func dropTier(r, live *domain.Resource) {
 	}
 	df, img := text(asMap(spec["config"]), "dockerfileInline"), text(asMap(spec["source"]), "image")
 	built := text(asMap(was["function"]), "tier") != ""
-	own := df != "" && !strings.Contains(df, planLabel) && !(built && df == text(asMap(was["config"]), "dockerfileInline")) ||
-		img != "" && img != text(fn, "image") && !(built && img == text(asMap(was["source"]), "image"))
+	own := df != "" && !strings.Contains(df, planLabel) && (!built || df != text(asMap(was["config"]), "dockerfileInline")) ||
+		img != "" && img != text(fn, "image") && (!built || img != text(asMap(was["source"]), "image"))
 	if own {
 		delete(fn, "tier")
 		r.Spec, _ = json.Marshal(spec)

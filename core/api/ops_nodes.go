@@ -686,7 +686,7 @@ func (s *Server) nodeRules(ctx context.Context, up map[string]bool) map[string]s
 					return keep(node)
 				}
 				if !connected {
-					return errors.New("It is not connected. It gets the server's changed Internet access rules as soon as it is back")
+					return errors.New("It is not connected. It gets the server's changed Internet access rules as soon as it is back") //nolint:staticcheck // shown to people as it is
 				}
 				c := agent.Over(s.nodes.Client(node))
 				list, err := s.nodeInstances(ctx, c)

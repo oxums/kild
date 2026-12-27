@@ -172,7 +172,7 @@ function Editor({ fn }: { fn: FunctionView }) {
       </Reveal>
 
       <Reveal show={kind === "oci"}>
-        <Field label="Reference" htmlFor="k-fn-ref" error={shown("ref")} hint="The registry, the name, and a tag or a digest: ghcr.io/owner/name:1.0. A private one needs a login in registry.mirror.logins.">
+        <Field label="Reference" htmlFor="k-fn-ref" error={shown("ref")} hint="The registry, the name, and a tag or a digest: ghcr.io/owner/name:1.0. A private one needs a login in Settings › Registries.">
           <Input id="k-fn-ref" mono spellCheck={false} autoComplete="off" placeholder="ghcr.io/acme/hello:1.0" value={draft.ref ?? ""} aria-invalid={!!shown("ref")} onChange={(e) => set({ ref: e.target.value })} />
         </Field>
       </Reveal>

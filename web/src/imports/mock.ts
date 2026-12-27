@@ -25,8 +25,8 @@ const ROWS: SpinRow[] = [
   component("api", { detail: "answers /api/... · runs at */5 * * * * UTC · ghcr.io/acme/shop-api:1.4.0", notes: ["The address in DATABASE_URL is that of the new database Postgres."] }),
   component("payment-provider-webhook-receiver-and-dispatcher-eu-central-1", {
     detail: "answers /webhooks/... · registry.internal.acme-payments.example.com/platform/webhooks/payment-provider-webhook-receiver-and-dispatcher:2026.12.23-rc.4",
-    reason: "its registry wants a login", fix: "add the login to registry.mirror.logins, or make the package public",
-    check: { state: "login", text: "registry.internal.acme-payments.example.com wants a login and Kild has none that works, so the component could not be read and a deployment would fail. An admin adds the login for registry.internal.acme-payments.example.com to registry.mirror.logins (Settings → Registry).", missing: [] },
+    reason: "its registry wants a login", fix: "add a login in Settings → Registries, or make the package public",
+    check: { state: "login", text: "registry.internal.acme-payments.example.com wants a login and Kild has none that works, so the component could not be read and a deployment would fail. Add a login for registry.internal.acme-payments.example.com in Settings → Registries.", missing: [] },
   }),
   component("thumbnails", { detail: "no public address · compiled by Kild from apps/thumbnails/src/lib.rs", check: { state: "unread", text: "Kild compiles it with its own Rust toolchain and not with the file's build command: it is checked at the first deployment.", missing: [] } }),
   row({ key: "kv/default", kind: "kv", title: "shop-default", detail: "Key-value store for the label default. It starts empty: the data of your Spin application is not copied." }),

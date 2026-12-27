@@ -29,6 +29,8 @@ import { StatusLine } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
 import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab, type SheetTab } from "./panel-store";
+import { useProjectOf } from "@/images/platforms";
+import { LoginButton, loginFailure } from "@/registries/LoginOffer";
 import { FixHint } from "@/fixes/FixHint";
 import { DeploymentDiff } from "./DeploymentDiff";
 import { fixPermissions, permHintVolume } from "./volume-perms";
@@ -107,6 +109,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const found = useNewErrors(d, resource?.kind !== "static"); // a static site runs nothing that could print one
   // With several machines the replicas say where they are.
   const placed = useDeploymentPlaces(d.environmentId, d.id).length > 0;
+  // The registry wants a login: the sheet to add one is a click away, and deploys again afterwards.
+  const wantsLogin = loginFailure(why, resource?.source?.repo ? undefined : resource?.source?.image);
+  const projectId = useProjectOf(d.environmentId);
   const hintVolume = hint && resource?.volumes.find((v) => v.mountPath === hint.path)?.id;
   return (
     <div className="flex flex-col gap-5">
@@ -142,6 +147,11 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         {why && runnerFix && <RunnerFix {...runnerFix} />}
         {memoryFix && (projectId ? <LimitFix found={memoryFix} projectId={projectId} environmentId={d.environmentId} onRedeploy={act("deployment.redeploy")} /> : <div className="col-span-2 min-h-7" />)}
         {why && !runnerFix && !hintVolume && <FixHint message={why} raw={false} className="col-span-2" />}
+        {wantsLogin && (
+          <div className="col-span-2 -mt-1">
+            <LoginButton {...wantsLogin} projectId={projectId} deploy={{ resourceId: d.resourceId, name: resource?.name ?? "it" }} />
+          </div>
+        )}
         {d.state === "paused" && (
           // Who paused it, and the one surprise: a new deploy builds but doesn't start either.
           <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-paused/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">

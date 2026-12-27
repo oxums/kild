@@ -196,7 +196,8 @@ export const settingsRoute = createRoute({
   path: "/settings",
   // section: a group to scroll to and highlight, e.g. sources.github (GitHub's return page).
   // #<key> opens one setting (settings/links.ts); scope: edit at "instance" or "project:<id>" (also workspace, environment).
-  validateSearch: (s: Record<string, unknown>): { q?: string; section?: string; scope?: string } => ({ q: str(s.q), section: str(s.section), scope: str(s.scope) }),
+  // login: opens the registry login sheet for this host or image (src/registries).
+  validateSearch: (s: Record<string, unknown>): { q?: string; section?: string; scope?: string; login?: string } => ({ q: str(s.q), section: str(s.section), scope: str(s.scope), login: str(s.login) }),
   component: lazyRouteComponent(() => import("@/shell/SettingsPage"), "SettingsPage"),
 });
 

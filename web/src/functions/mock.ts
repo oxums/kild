@@ -187,7 +187,7 @@ function outcome(fnId: string, deploymentId: string, revision: number, spec: Spe
     const ref = s.ref ?? "";
     const name = ref.replace(/@.*$/, "").replace(/:[^/:]*$/, "");
     if (/missing/i.test(ref))
-      return { fail: `pulling ${ref}: ${name.split("/")[0]} has no ${name.split("/").slice(1).join("/")} with that tag, or it is private: check the name and the tag, or add a login to registry.mirror.logins. Then redeploy.` };
+      return { fail: `pulling ${ref}: ${name.split("/")[0]} has no ${name.split("/").slice(1).join("/")} with that tag, or it is private: check the name and the tag, or add a login in Settings → Registries. Then redeploy.` };
     return {
       code: {
         deploymentId,

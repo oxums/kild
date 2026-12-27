@@ -1,0 +1,92 @@
+[
+  {
+    "id": "github",
+    "title": "GitHub",
+    "host": "ghcr.io",
+    "userLabel": "GitHub user name",
+    "userHint": "The name of the account that made the token.",
+    "tokenLabel": "Classic token",
+    "need": "A classic token with read:packages. GitHub's registry does not take fine-grained tokens.",
+    "tokenUrl": "https://github.com/settings/tokens/new?description=Kild%20registry\u0026scopes=read:packages"
+  },
+  {
+    "id": "dockerhub",
+    "title": "Docker Hub",
+    "host": "docker.io",
+    "userLabel": "Docker ID",
+    "userHint": "Your Docker ID, not your email address. For an organization's token: the organization's name.",
+    "tokenLabel": "Personal access token",
+    "need": "A personal access token with the permission Repo Read-only. Any free account also raises the pull limit.",
+    "tokenUrl": "https://app.docker.com/settings/personal-access-tokens"
+  },
+  {
+    "id": "gitlab",
+    "title": "GitLab",
+    "host": "registry.gitlab.com",
+    "userLabel": "GitLab user name",
+    "userHint": "Your user name, or the name of the deploy token.",
+    "tokenLabel": "Token",
+    "need": "A personal, project or deploy token with read_registry.",
+    "tokenUrl": "https://gitlab.com/-/user_settings/personal_access_tokens?name=Kild+registry\u0026scopes=read_registry"
+  },
+  {
+    "id": "huggingface",
+    "title": "Hugging Face",
+    "host": "cr.hf.co",
+    "userLabel": "Hugging Face user name",
+    "userHint": "Your user name on huggingface.co.",
+    "tokenLabel": "Access token",
+    "need": "An access token of the type Read.",
+    "tokenUrl": "https://huggingface.co/settings/tokens/new?tokenType=read\u0026displayName=kild-registry"
+  },
+  {
+    "id": "quay",
+    "title": "Quay",
+    "host": "quay.io",
+    "userLabel": "Robot account",
+    "userHint": "Like acme+kild.",
+    "tokenLabel": "Robot token",
+    "need": "A robot account that may read the repository.",
+    "tokenUrl": "https://docs.quay.io/glossary/robot-accounts.html"
+  },
+  {
+    "id": "google",
+    "title": "Google Cloud",
+    "hostHint": "europe-west1-docker.pkg.dev",
+    "userLabel": "User name",
+    "user": "_json_key",
+    "userHint": "_json_key for a key file.",
+    "tokenLabel": "Key file (JSON)",
+    "need": "The JSON key of a service account with the role Artifact Registry Reader. Paste the whole file.",
+    "tokenUrl": "https://console.cloud.google.com/iam-admin/serviceaccounts"
+  },
+  {
+    "id": "aws",
+    "title": "AWS ECR",
+    "hostHint": "123456789012.dkr.ecr.eu-central-1.amazonaws.com",
+    "userLabel": "Access key ID",
+    "userHint": "Starts with AKIA.",
+    "tokenLabel": "Secret access key",
+    "need": "An access key of a user with the policy AmazonEC2ContainerRegistryPullOnly. ECR's own logins end after 12 hours; Kild makes a new one from the key when it needs it.",
+    "tokenUrl": "https://console.aws.amazon.com/iam/home#/users"
+  },
+  {
+    "id": "azure",
+    "title": "Azure",
+    "hostHint": "example.azurecr.io",
+    "userLabel": "Token name or application ID",
+    "userHint": "The name of the token, or the application ID of a service principal.",
+    "tokenLabel": "Password",
+    "need": "A token of the registry with the scope map _repositories_pull, or a service principal with the role AcrPull.",
+    "tokenUrl": "https://portal.azure.com/#browse/Microsoft.ContainerRegistry%2Fregistries"
+  },
+  {
+    "id": "other",
+    "title": "Another registry",
+    "hostHint": "registry.example.com:5000",
+    "userLabel": "User name",
+    "userHint": "As for docker login.",
+    "tokenLabel": "Password or token",
+    "need": "What docker login takes for this registry. A token that may only read is enough."
+  }
+]

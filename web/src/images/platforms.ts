@@ -3,7 +3,7 @@
 // review of staged changes. Without an answer (no network, a private image, an
 // older server) nothing is shown: unknown is not missing.
 import { useQuery } from "@tanstack/react-query";
-import { useChangeset } from "@/api/queries";
+import { projectsQuery, useChangeset } from "@/api/queries";
 import type { JsonSchema, SchemaOption } from "@/api/types";
 import { bootMode } from "@/app/boot";
 import { useSetting } from "@/settings/store";
@@ -39,6 +39,8 @@ export interface ImagePlatforms {
   known: boolean;
   /** The image has no build for the architecture asked for: what to do. */
   missing?: string;
+  /** The registry that wants a login for it, and Kild has none that works. */
+  loginHost?: string;
 }
 
 async function get<T>(path: string, signal: AbortSignal): Promise<T> {
@@ -63,19 +65,23 @@ export function useEnvironmentImages(envId: string, enabled = true) {
   });
 }
 
-/** What to say about `image` on `architecture` ("default": the project's); "" while nobody knows. */
-export function useMissingBuild(envId: string, image: string, architecture: string): string {
+export const useProjectOf = (envId: string) => useQuery({ ...projectsQuery, select: (d) => d.environments.find((e) => e.id === envId)?.projectId ?? "" }).data;
+
+/** What to say about `image` on `architecture` ("default": the project's); nothing while nobody knows. */
+export function useImageAnswer(envId: string, image: string, architecture: string): Pick<ImagePlatforms, "missing" | "loginHost"> {
+  const projectId = useProjectOf(envId);
   const env = useEnvironmentImages(envId, !!image).data;
   const typed = useDebounced(image.trim(), useSetting("ui.forms.error_delay"));
   const arch = architecture && architecture !== "default" ? architecture : (env?.architecture ?? "");
   const q = useQuery({
-    queryKey: ["image-platforms", typed, arch],
-    queryFn: async ({ signal }) => (bootMode() === "mock" ? (await mock()).imagePlatforms(typed, arch) : get<ImagePlatforms>(`/v1/images/platforms?${new URLSearchParams({ ref: typed, architecture: arch })}`, signal)),
-    enabled: !!env?.warn && !!typed && !!arch,
+    queryKey: ["image-platforms", typed, arch, projectId],
+    queryFn: async ({ signal }) => (bootMode() === "mock" ? (await mock()).imagePlatforms(typed, arch) : get<ImagePlatforms>(`/v1/images/platforms?${new URLSearchParams({ ref: typed, architecture: arch, projectId: projectId! })}`, signal)),
+    enabled: !!env && !!typed && !!arch && !!projectId,
     staleTime: 60_000,
     retry: false,
   });
-  return typed === image.trim() ? (q.data?.missing ?? "") : "";
+  if (typed !== image.trim() || !q.data) return {};
+  return { missing: env?.warn ? q.data.missing : undefined, loginHost: q.data.loginHost };
 }
 
 const badge: Record<ArchitectureChoice["runs"], Pick<SchemaOption, "badge" | "badgeTone">> = {

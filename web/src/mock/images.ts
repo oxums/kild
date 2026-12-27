@@ -6,6 +6,7 @@
 // own: templates that cannot run are marked, and the doctor lists what works.
 import type { Resource } from "@/api/types";
 import type { ArchitectureChoice, EnvironmentImages, ImagePlatforms, ImageWarning } from "@/images/platforms";
+import { mockLoginHost } from "@/registries/mock";
 import type { Report } from "@/screens/doctor-logic";
 import { mockServer } from "./index";
 
@@ -58,7 +59,7 @@ export function environmentImages(envId: string): EnvironmentImages {
   return { warn: true, architecture: architecture(), architectures: board() ? BOARD : ARCHITECTURES, warnings };
 }
 
-export const imagePlatforms = (image: string, arch: string): ImagePlatforms => ({ known: !!buildsOf(image), missing: missing(image, arch) || undefined });
+export const imagePlatforms = (image: string, arch: string): ImagePlatforms => ({ known: !!buildsOf(image), missing: missing(image, arch) || undefined, loginHost: mockLoginHost(image) });
 
 /** The doctor of the riscv64 board (core/doctor/parts.go); null for the demo's own server, which has no host to inspect. */
 export function boardReport(groups: string[]): Report | null {

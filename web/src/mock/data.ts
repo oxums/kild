@@ -219,6 +219,7 @@ export function seed(now = Date.now()): MockState {
     dep({ id: "dep_web_1", environmentId: "env_prod", resourceId: "res_web", state: "skipped", message: "No changes since the active deployment", title: "docs: Update README", finishedAt: iso(5 * day) }, 5 * day),
     // Redis.
     dep({ id: "dep_redis_2", environmentId: "env_prod", resourceId: "res_redis", state: "active", title: "Deploy redis:7.4-alpine", imageDigest: "sha256:5e1c…a91f", finishedAt: iso(6 * day) }, 6 * day),
+    dep({ id: "dep_redis_1b", environmentId: "env_prod", resourceId: "res_redis", state: "failed", message: "Pulling redis:7.4-alpine: toomanyrequests: You have reached your unauthenticated pull rate limit. https://www.docker.com/increase-rate-limit", title: "Deploy redis:7.4-alpine", finishedAt: iso(6 * day + 5 * min) }, 6 * day + 6 * min, 4),
     dep({ id: "dep_redis_1", environmentId: "env_prod", resourceId: "res_redis", state: "removed", title: "Deploy redis:7.2-alpine", finishedAt: iso(20 * day) }, 20 * day),
     // Staging.
     dep({ id: "dep_pg_1", environmentId: "env_staging", resourceId: "res_pg", state: "active", title: "Deploy postgres:17", finishedAt: iso(12 * day) }, 12 * day),

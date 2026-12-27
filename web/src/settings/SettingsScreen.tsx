@@ -41,6 +41,7 @@ import {
   MessageSquare,
   MessagesSquare,
   Copy,
+  Package,
   Palette,
   Plug,
   PanelRight,
@@ -108,6 +109,7 @@ import { TeamNavLink } from "@/team/TeamNavLink";
 import { AuditSettingsCard } from "@/audit/SettingsCard";
 import { ScanSettingsCard } from "@/scan/ScanSettingsCard";
 import { DefaultsCard } from "@/access/DefaultsCard";
+import { RegistriesCard } from "@/registries/RegistriesCard";
 import { ChallengeProviderCard } from "@/router/ChallengeProviderCard";
 import { GeoIPCard } from "@/router/GeoIPCard";
 import { CONNECT_KEYS, ConnectIcon, ConnectSettingsCard } from "@/connect/ConnectCard";
@@ -193,6 +195,12 @@ const GROUPS: Record<string, GroupMeta> = {
   Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
   "sources.github": { title: "GitHub", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },
+  "registry.login": {
+    title: "Registries",
+    icon: Package,
+    blurb: "Logins for private images. The nearest one that fits an image is used: the project's, then its workspace's, then this instance's. Services, builds, scans, update checks, sandboxes and functions all use them.",
+    preview: (ctx) => <RegistriesCard {...ctx} />,
+  },
   Chat: {
     title: "Chat",
     icon: MessagesSquare,
@@ -281,9 +289,9 @@ function keepPlaced(el: HTMLElement, place: () => void, released?: () => void) {
     released?.();
     ro.disconnect();
     mo.disconnect();
-    for (const t of RELEASE) el.removeEventListener(t, release);
+    for (const t of RELEASE) window.removeEventListener(t, release);
   };
-  for (const t of RELEASE) el.addEventListener(t, release, { passive: true });
+  for (const t of RELEASE) window.addEventListener(t, release, { passive: true });
   return release;
 }
 function saveAnchor(el: HTMLElement) {
@@ -496,6 +504,8 @@ export function SettingsScreen({
     if (!words.length && !scopeRef && !groups.has("MCP")) groups.set("MCP", []);
     // Likewise the default access policies: workspace and project managers set theirs, at any scope.
     if (!words.length && !groups.has("Access")) groups.set("Access", []);
+    // Likewise registry logins: a project may have its own.
+    if (!words.length && !groups.has("registry.login")) groups.set("registry.login", []);
     // A group named outright ("components", "build cache") leads; then a pasted key's group.
     const named = [...pageHits].find((g) => metaOf(g).title.toLowerCase() === words.join(" ").toLowerCase());
     const first = named ?? (exactHit ? groupOf(exactHit.def) : compHits[0]?.hit.exact ? "ui.components" : undefined);
@@ -526,12 +536,12 @@ export function SettingsScreen({
   };
   // A reload lands on the row that was at the top, not on the old offset: the router restores the
   // pixel offset before the cards above have their data, and they grow under it. The row is kept
-  // in place while the page fills in, until you scroll, click or type.
+  // in place while the page fills in, until you scroll, click or type. The same for the group a link names.
   const pinned = useRef(false);
   useEffect(() => {
     const el = scroller.current;
-    const a = readAnchor();
-    if (!el || !a || section || target) return;
+    const a = section ? { sel: `[data-group="${CSS.escape(section)}"]`, off: 16 } : readAnchor();
+    if (!el || !a || target) return;
     pinned.current = true;
     const place = () => {
       const row = el.querySelector<HTMLElement>(a.sel);

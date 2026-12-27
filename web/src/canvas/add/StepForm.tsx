@@ -2,7 +2,7 @@
 // inferred (name, icon, build plan) before anything is staged.
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
-import { AlertCircle, Check, Database, FolderOpen, FolderUp, Hammer, Info, Lock, TriangleAlert } from "lucide-react";
+import { AlertCircle, Check, Database, FolderOpen, FolderUp, Hammer, Info, TriangleAlert } from "lucide-react";
 import { useEffect, useState, type DragEvent, type ReactNode } from "react";
 import { api, type BuildPlanResult } from "@/api/api";
 import { qk } from "@/api/queries";
@@ -19,7 +19,6 @@ import { getSetting, useSetting } from "@/settings/store";
 import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
-import { Tip } from "@/ui/tooltip";
 import { useRepoPicker } from "@/sources/RepoPicker";
 import { detect, parseCompose, registryLabel, splitImage } from "../detect";
 import { NodeIcon } from "../NodeIcon";
@@ -35,6 +34,7 @@ import { repoRef } from "@/sources/logic";
 import { AddFunctionForm } from "@/functions/AddFunctionForm";
 import { AddStaticForm } from "@/static/AddStaticForm";
 import { AddVMForm } from "@/vm/AddVMForm";
+import { PlatformNote } from "@/images/PlatformNote";
 
 export interface FormProps {
   envId: string;
@@ -72,18 +72,6 @@ export function StepForm(p: FormProps) {
       {/* Browsing the gallery: the cards are the content; the plan card comes with a pick. */}
       {p.type === "template" && !p.draft.template ? null : <PlanCard plan={p.plan} editableName={p.type !== "empty" && p.plan.items.length === 1} draft={p.draft} set={p.set} hideItems={p.type === "compose" && p.plan.items.length > 1} />}
     </div>
-  );
-}
-
-function Soon({ label, phase, icon: I = Lock }: { label: string; phase: string; icon?: typeof Lock }) {
-  return (
-    <Tip content={phase}>
-      <div className="flex h-8 cursor-not-allowed items-center gap-2 rounded-sm px-2.5 text-xs text-fg-subtle shadow-[0_0_0_1px_var(--color-line)]" aria-disabled>
-        <I size={13} aria-hidden />
-        <span className="flex-1 truncate">{label}</span>
-        <span className="text-2xs">{phase}</span>
-      </div>
-    </Tip>
   );
 }
 
@@ -298,7 +286,7 @@ function FolderForm({ draft, set }: FormProps) {
   );
 }
 
-function ImageForm({ draft, set, switchTo }: FormProps) {
+function ImageForm({ envId, draft, set, switchTo }: FormProps) {
   const tag = useSetting("ui.add.default_tag");
   const s = splitImage(draft.image);
   const engine = !s.registry ? engines.find((e) => s.path.replace(/^library\//, "") === e.image) : undefined;
@@ -326,9 +314,7 @@ function ImageForm({ draft, set, switchTo }: FormProps) {
           <Input id="k-add-tag" mono spellCheck={false} value={draft.tag} placeholder={s.tag || tag} onChange={(e) => set({ tag: e.target.value })} />
         </Field>
       </div>
-      <div className="mb-4">
-        <Soon label="Registry credentials for private images" phase="Arrives in P1" />
-      </div>
+      <PlatformNote envId={envId} image={draft.image.trim() && draft.tag ? `${draft.image.trim().replace(/:[^/:]*$/, "")}:${draft.tag}` : draft.image.trim()} architecture="" />
     </>
   );
 }

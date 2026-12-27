@@ -4,7 +4,8 @@ import { Copy, Cpu } from "lucide-react";
 import { DocsLink, Reveal } from "@/forms/widgets/common";
 import { copy } from "@/panel/ops";
 import { useContextMenu } from "@/ui/context-menu";
-import { useMissingBuild } from "./platforms";
+import { LoginNote } from "@/registries/LoginOffer";
+import { useImageAnswer, useProjectOf } from "./platforms";
 
 const GUIDE = "../site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor";
 
@@ -38,12 +39,16 @@ export function PlatformWarning({ message, className }: { message: string; class
   );
 }
 
-/** Nothing while the image has a build, or nobody knows. */
+/** Nothing while the image can be read and has a build, or nobody knows. */
 export function PlatformNote({ envId, image, architecture }: { envId: string; image: string; architecture: string }) {
-  const message = useMissingBuild(envId, image, architecture);
+  const { missing, loginHost } = useImageAnswer(envId, image, architecture);
+  const projectId = useProjectOf(envId);
   return (
-    <Reveal show={!!message}>
-      <PlatformWarning message={message} className="pb-3" />
-    </Reveal>
+    <>
+      <Reveal show={!!missing}>
+        <PlatformWarning message={missing ?? ""} className="pb-3" />
+      </Reveal>
+      <Reveal show={!!loginHost}>{loginHost && <LoginNote host={loginHost} image={image} projectId={projectId} className="pb-3" />}</Reveal>
+    </>
   );
 }

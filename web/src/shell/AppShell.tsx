@@ -7,6 +7,7 @@ import { UpgradeHost } from "@/data/UpgradeHost";
 import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
 import { GatesHost } from "@/gates/GatesHost";
+import { RegistriesHost } from "@/registries/RegistriesHost";
 import { ReleaseHost } from "@/release/ReleaseHost";
 import { RotationHost } from "@/rotation/RotationHost";
 import { ComponentDialogHost } from "@/screens/component-disable";
@@ -32,6 +33,8 @@ export function AppShell() {
       {/* The guided Postgres upgrade of a database (src/data/Upgrade*.tsx, D364). */}
       <UpgradeHost />
       <HaHost />
+      {/* Add or change a registry login, from settings, a failed deployment or an image field (src/registries, D372). */}
+      <RegistriesHost />
       {/* Duplicate, sync, protection, change requests and PR environments (src/envs, src/previews). */}
       <EnvsHost />
       {/* Deploy gates: approvals, windows, break glass, scheduled changes (src/gates). */}

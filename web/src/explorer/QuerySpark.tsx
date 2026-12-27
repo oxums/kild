@@ -7,7 +7,7 @@
 // so and where to turn it on.
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Plus, Settings2, Sparkles, Square } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { assistantApi } from "@/assistant/api";
@@ -47,6 +47,7 @@ export function SparkPrompt({
 }) {
   const spring = useSpring("snappy");
   const bouncy = useSpring("bouncy");
+  const speed = useSetting("ui.motion.speed");
   const hints = useSetting("ui.query.ai_suggestions");
   const status = useQuery({ queryKey: qks.status(envId, projectId), queryFn: () => assistantApi.status({ environmentId: envId, projectId }), staleTime: 30_000 });
   const [text, setText] = useState("");
@@ -129,6 +130,15 @@ export function SparkPrompt({
         }
       }}
     >
+      <AnimatePresence>
+        {busy && (
+          // fades in and out while it keeps moving, so it never jumps
+          <motion.span key="run" aria-hidden className="k-spark-run" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.4 / speed, ease: "easeOut" }}>
+            <i />
+            <i />
+          </motion.span>
+        )}
+      </AnimatePresence>
       {blocked ? (
         <div role="alert" className="flex items-center gap-2 p-2 pl-3 text-xs text-fg">
           <Sparkles size={14} className="shrink-0 text-fg-subtle" aria-hidden />

@@ -508,6 +508,9 @@ message ValidateResponse {
 
 message ApplyRequest {
   WorkloadSpec spec = 1;
+  // Start the image that is here, whatever the backend's pull policy says, and
+  // pull only one that is missing: a sleeping service wakes (D373).
+  bool prefer_local_image = 2;
 }
 
 message ApplyResponse {

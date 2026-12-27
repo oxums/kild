@@ -33,6 +33,9 @@ service AgentService {
   rpc RemoveImage(RemoveImageRequest) returns (RemoveImageResponse);
   // Deletes images no workload uses, not listed in keep, older than min_age, in every namespace ListImages lists.
   rpc PruneImages(PruneImagesRequest) returns (PruneImagesResponse);
+  // KeepImages replaces the list of images that no prune takes although no
+  // workload runs from them: those of sleeping, paused and starting services (D373).
+  rpc KeepImages(KeepImagesRequest) returns (KeepImagesResponse);
 
   // ---- host-side components ----
   rpc ListComponents(ListComponentsRequest) returns (ListComponentsResponse);
@@ -163,7 +166,14 @@ message PruneImagesResponse {
   uint64 reclaimed_bytes = 2; // estimate: content sizes of removed images
   // Kept because a workload (a service's or a sandbox's) uses them; namespace and workloads set.
   repeated Image in_use = 3;
+  repeated string needed = 4; // kept because a service that does not run now starts from them (KeepImages)
 }
+
+message KeepImagesRequest {
+  repeated string refs = 1; // references or digests; the agent remembers them across restarts
+}
+
+message KeepImagesResponse {}
 
 message ComponentInstance {
   string name = 1; // "container"; the path under /components/

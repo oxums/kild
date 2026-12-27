@@ -65,6 +65,7 @@ import {
   Waypoints,
   type LucideIcon,
   Layers,
+  Wrench,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Fragment, memo, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -198,6 +199,7 @@ const GROUPS: Record<string, GroupMeta> = {
     preview: (ctx) => <BuildLimitsCard scope={ctx.scope} focus={ctx.focus} row={(def) => <Row def={def} hit={NO_HIT} scope={ctx.scope} />} />,
     covers: LIMIT_KEYS,
   },
+  "How to fix": { title: "How to fix", icon: Wrench, blurb: "The steps under an error Kild recognises: the checks it may run on the machine, and what you can paste." },
   Coding: { title: "Coding tasks", icon: Code2, blurb: "Agents that change your repositories in a sandbox. Which model they ask is under AI." },
   "sources.github": { title: "GitHub", icon: FolderGit2, blurb: "The GitHub App everyone deploys repositories through, and your own GitHub account.", preview: () => <GitHubSourcesSection /> },
   "sources.forge": { title: "GitLab, Gitea & git", icon: GitBranch, blurb: "Sources besides GitHub: GitLab, Gitea, Forgejo and plain git with deploy keys.", preview: () => <ForgeSourcesSection /> },

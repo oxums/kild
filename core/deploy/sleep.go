@@ -307,7 +307,12 @@ func (e *Engine) serving(ctx context.Context, envID, resID string, state domain.
 }
 
 // wakeTarget is the activator's WakeFunc: wake once, then pick a ready replica.
-func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error) {
+func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (_ string, err error) {
+	defer func() { // a stranger reads every other error word for word
+		if f := (*activator.Failure)(nil); err != nil && !errors.As(err, &f) && !errors.Is(err, ErrStillWaking) {
+			err = &activator.Failure{Reason: "start", Visitor: visitorText("start"), Err: err}
+		}
+	}()
 	if err := e.wakeAllowed(ctx, k.Deployment); err != nil { // sleep schedules (wake_guard.go)
 		return "", err
 	}

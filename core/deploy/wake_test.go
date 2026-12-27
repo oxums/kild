@@ -177,7 +177,8 @@ func TestWakeSaysWhyItFailed(t *testing.T) {
 	w.waitState(d.ID, domain.DeployActive, 5*time.Second)
 }
 
-// A server that dies in the middle of a wake goes on with it when it is back.
+// A server that dies in the middle of a wake goes on with it when it is back,
+// and whoever waited for it is told to come back too.
 func TestWakeGoesOnAfterARestart(t *testing.T) {
 	t.Parallel()
 	w := newWorld(t)
@@ -190,7 +191,8 @@ func TestWakeGoesOnAfterARestart(t *testing.T) {
 	}
 	w.reports(hold)
 	eng := w.engine()
-	go func() { _, _ = eng.WakeResource(w.ctx, w.env.ID, w.resID) }()
+	waits := make(chan error, 1)
+	go func() { _, err := eng.WakeResource(w.ctx, w.env.ID, w.resID); waits <- err }()
 	w.waitMessage(d.ID, "Waking up: ")
 	w.kill()
 	w.reports(nil)
@@ -224,6 +226,9 @@ func TestPauseEndsAWake(t *testing.T) {
 	}
 	if err := <-got; err == nil {
 		t.Fatal("the wake says it worked")
+	}
+	if err, f := <-waits, (*activator.Failure)(nil); !errors.As(err, &f) || f.Reason != "gone" {
+		t.Fatalf("a page that waits would not load again: %v", err)
 	}
 	w.reports(nil)
 	if n := len(w.workloads(d.ID)); n != 0 {
@@ -278,6 +283,24 @@ func TestUsualWakeTime(t *testing.T) {
 	defer w.reports(nil)
 	if _, _, body := openPage(t, w.activatorAddr()); !strings.Contains(body, "This usually takes about 8s.") {
 		t.Fatal("no usual time on the page")
+	}
+}
+
+// What goes wrong inside Kild is for the owner's logs, not for whoever asked.
+func TestWakeHidesInternals(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.boot(nil)
+	_, addr := w.asleep()
+	w.engine().SetWakeGuard(func(context.Context, string, string) error {
+		return errors.New("dial unix /run/kild/agent.sock: connection refused")
+	})
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + addr + "/api")
+	must(t, err)
+	b, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != 503 || strings.Contains(string(b), "agent.sock") || !strings.Contains(string(b), "could not be started") {
+		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 }
 

@@ -77,6 +77,10 @@ const (
 
 var errWakeStopped = errors.New("the wake was stopped")
 
+// errServerStops ends the waiting, not the wake: the server that starts goes on
+// with it, so a page that waits stays and loads again ("gone").
+var errServerStops = &activator.Failure{Reason: "gone", Visitor: "The server is restarting.", Err: errors.New("the server is restarting; retry in a few seconds")}
+
 // ErrStillWaking: the caller waited long enough; the wake goes on.
 var ErrStillWaking = errors.New("still starting")
 
@@ -184,7 +188,7 @@ func (e *Engine) wakeOnce(ctx context.Context, depID string, now bool) error {
 		}
 		if run.Err() != nil {
 			s.mu.Unlock()
-			return errors.New("the server is restarting; retry in a few seconds")
+			return errServerStops
 		}
 		run, cancel := context.WithCancelCause(store.WithActor(run, "system"))
 		call = &wakeCall{done: make(chan struct{}), cancel: cancel, st: activator.Status{Step: activator.StepStart, Began: time.Now()}}
@@ -402,7 +406,7 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 		e.wakeMessage(context.WithoutCancel(ctx), d, "", "Sleeping. The next request wakes it") // in case nothing replaces it after all
 		return nil, &activator.Failure{Reason: "gone", Visitor: "It is being replaced or was stopped just now.", Err: errWakeStopped}
 	case ctx.Err() != nil: // the server stops: the next one goes on (resumeWakes)
-		return nil, ctx.Err()
+		return nil, errServerStops
 	default:
 		e.rememberNodes(ctx, d)
 		e.cleanup(context.WithoutCancel(ctx), d, &snap) // also a replica that failed: the next try would find it as it is

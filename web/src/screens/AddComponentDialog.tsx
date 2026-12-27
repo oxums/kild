@@ -372,6 +372,7 @@ function ComponentStep({ item, row, defaultName, onBack }: { item: ComponentCata
   const addRef = useRef<HTMLButtonElement>(null);
   const kind = kindLabel[row.kind] ?? row.kind;
   const noSettings = !Object.keys(item.schema.properties ?? {}).length;
+  const agents = item.requirements?.host === "agent"; // the agent names its components and never makes one the default (createOnAgent)
 
   const create = async () => {
     setTried(true);
@@ -420,19 +421,23 @@ function ComponentStep({ item, row, defaultName, onBack }: { item: ComponentCata
           <p className="mb-3 rounded-md bg-warning/10 px-2.5 py-2 text-xs text-pretty text-warning">{row.needsSetup}</p>
         ) : null}
         {item.requirements && <RequirementsPanel report={item.requirements} className="mb-3" />}
-        <Field label="Name" htmlFor="k-add-component-name" hint={row.installed ? `${row.installed === 1 ? "One already exists" : `${row.installed} already exist`}: give this one a name that tells them apart.` : "How it shows in Components and in project settings."}>
-          <Input id="k-add-component-name" ref={focusQuietly} spellCheck={false} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder={item.displayName} />
-        </Field>
-        <div className="mb-3 flex items-start justify-between gap-3">
-          <span className="min-w-0">
-            <span className="block text-[13px] text-fg">Default for its kind</span>
-            <span className="block text-2xs text-pretty text-fg-subtle">
-              Projects and services that don't choose one get the kind's default.{" "}
-              {defaultName ? `Now: ${defaultName}.` : `${kind} have no default yet.`}
-            </span>
-          </span>
-          <Switch aria-label="Default for its kind" checked={makeDefault} onCheckedChange={setMakeDefault} />
-        </div>
+        {!agents && (
+          <>
+            <Field label="Name" htmlFor="k-add-component-name" hint={row.installed ? `${row.installed === 1 ? "One already exists" : `${row.installed} already exist`}: give this one a name that tells them apart.` : "How it shows in Components and in project settings."}>
+              <Input id="k-add-component-name" ref={focusQuietly} spellCheck={false} autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} placeholder={item.displayName} />
+            </Field>
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block text-[13px] text-fg">Default for its kind</span>
+                <span className="block text-2xs text-pretty text-fg-subtle">
+                  Projects and services that don't choose one get the kind's default.{" "}
+                  {defaultName ? `Now: ${defaultName}.` : `${kind} have no default yet.`}
+                </span>
+              </span>
+              <Switch aria-label="Default for its kind" checked={makeDefault} onCheckedChange={setMakeDefault} />
+            </div>
+          </>
+        )}
         <div className="border-t border-line pt-3">
           {noSettings ? (
             <p className="py-2 text-center text-xs text-fg-subtle">No settings needed: it works with its defaults.</p>
@@ -453,7 +458,7 @@ function ComponentStep({ item, row, defaultName, onBack }: { item: ComponentCata
         </span>
         <Tip content={row.unavailable ?? "Add it"} disabled={!row.unavailable}>
           <span className="flex">
-            <Button ref={addRef} variant="primary" size="sm" icon={Plus} disabled={!!row.unavailable} onClick={create}>
+            <Button ref={addRef} autoFocus={agents} variant="primary" size="sm" icon={Plus} disabled={!!row.unavailable} onClick={create}>
               Add
             </Button>
           </span>

@@ -17,6 +17,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -540,7 +541,7 @@ func (s *Service) archiveSource(ctx context.Context, c containerv1connect.Contai
 	wid := "kbk-" + safeKey(owner)
 	set := s.settings(ctx, t.env.ProjectID, t.env.ID)
 	logf("No running workload mounts the volume: starting a helper (%s)", setHelperImage.Get(s.cfg, set))
-	w, err := s.startWorkload(ctx, c, v, wid, setHelperImage.Get(s.cfg, set), nil, sleeper, key, "/data", owner, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, set))
+	w, err := s.startWorkload(registry.InProject(ctx, t.env.ProjectID), c, v, wid, setHelperImage.Get(s.cfg, set), nil, sleeper, key, "/data", owner, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, set))
 	if err != nil {
 		w.stop(ctx)
 		return "", "", noop, err

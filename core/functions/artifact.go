@@ -267,7 +267,7 @@ func (s *Service) fetchedArtifact(ctx context.Context, caps *functionv1.Capabili
 	var w registry.Wasm
 	var err error
 	if src.Kind == SourceOCI {
-		w, err = s.Artifacts.PullWasm(ctx, src.Ref, repo, limit, s.trusted()...)
+		w, err = s.Artifacts.PullWasm(registry.InProject(ctx, snap.ProjectID), src.Ref, repo, limit, s.trusted()...)
 		out.Origin.Image = w.Source
 	} else {
 		var f registry.ImageFile

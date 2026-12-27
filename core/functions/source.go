@@ -230,7 +230,7 @@ func (s *Service) fetched(ctx context.Context, snap *deploy.Snapshot, p *deploy.
 		return s.fetchedArtifact(ctx, caps, snap, p.ResourceID, nil, nil)
 	}
 	arch := firstNonEmpty(snap.Architecture, "amd64")
-	got, abs, skipped, err := s.ImageFiles(ctx, image, p.Dir, arch, registry.FileLimits{MaxBytes: maxBytes, MaxFiles: maxFiles})
+	got, abs, skipped, err := s.ImageFiles(registry.InProject(ctx, snap.ProjectID), image, p.Dir, arch, registry.FileLimits{MaxBytes: maxBytes, MaxFiles: maxFiles})
 	var notes []string
 	for _, l := range skipped {
 		notes = append(notes, l+" is a link: links are not followed, so it is left out")

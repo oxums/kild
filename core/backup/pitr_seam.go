@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
@@ -367,7 +368,7 @@ func (s *Service) StartPreview(ctx context.Context, id string) (_ *store.Restore
 			s.dropArtifacts(ctx, r, t, &w, cur != nil && cur.State == store.RestoreAborted)
 		}
 	}()
-	wl, err := s.startWorkload(ctx, c, v, w.WorkloadID, w.Image, env, sleeper, w.VolKey, w.MountPath, r.ID, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, s.settings(ctx, t.env.ProjectID, t.env.ID)))
+	wl, err := s.startWorkload(registry.InProject(ctx, t.env.ProjectID), c, v, w.WorkloadID, w.Image, env, sleeper, w.VolKey, w.MountPath, r.ID, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, s.settings(ctx, t.env.ProjectID, t.env.ID)))
 	if err != nil {
 		return nil, err
 	}

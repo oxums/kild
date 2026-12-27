@@ -25,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/flags"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -716,7 +717,7 @@ func (m *Manager) newDigest(ctx context.Context, t *template) string {
 	if m.o.Digest == nil || every == 0 || t.Digest == "" || strings.Contains(t.Image, "@") || now.Sub(cmpTime(t.CheckedAt, t.MadeAt)) < every {
 		return ""
 	}
-	digest, err := m.o.Digest(ctx, t.Image)
+	digest, err := m.o.Digest(registry.InProject(ctx, t.ProjectID), t.Image)
 	if err != nil {
 		m.log.Debug("sandbox: asking for a template's image", "image", t.Image, "err", err)
 	}

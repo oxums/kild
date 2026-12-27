@@ -64,7 +64,8 @@ func baseVersion(bases []BaseImage) string {
 
 // baseCache answers repeated digest checks of one reference within one
 // check round (one Tick: services due together share its time), so ten
-// services on golang:1.26 cost one HEAD and a manual check always asks.
+// services of a project on golang:1.26 cost one HEAD and a manual check always
+// asks. Projects do not share answers: each has its own registry logins.
 type baseCache struct {
 	mu sync.Mutex
 	m  map[string]baseHit
@@ -91,8 +92,9 @@ func (e *Engine) baseLatest(ctx context.Context, s Service, now time.Time) (stri
 			out[i] = b.Digest
 			continue
 		}
+		key := s.ProjectID + "|" + b.Ref
 		c.mu.Lock()
-		hit, ok := c.m[b.Ref]
+		hit, ok := c.m[key]
 		c.mu.Unlock()
 		if ok && hit.at.Equal(now) {
 			out[i] = hit.digest
@@ -103,7 +105,7 @@ func (e *Engine) baseLatest(ctx context.Context, s Service, now time.Time) (stri
 			return "", "", err // the check backs off (autoupdate.retry_after_error); nothing is announced
 		}
 		c.mu.Lock()
-		c.m[b.Ref] = baseHit{dg, now}
+		c.m[key] = baseHit{dg, now}
 		c.mu.Unlock()
 		out[i] = dg
 	}

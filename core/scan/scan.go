@@ -263,8 +263,8 @@ type Image struct {
 	Platform string // os/arch
 	Size     int64  // compressed layer bytes of that platform; 0: unknown
 	Insecure bool   // the registry speaks plain HTTP (the embedded one)
-	Username string // basic auth for Ref's registry (registry.auth.* of the embedded one); never logged
-	Password string
+	Username string `json:"-"` // basic auth for Ref's registry (registry.auth.* of the embedded one); never logged nor stored: Options.Login
+	Password string `json:"-"`
 }
 
 // Scanner makes bills of materials and matches them. Implementations are

@@ -164,6 +164,8 @@ type Options struct {
 	// Untrusted, when set, says whether an environment runs code nobody on the
 	// team wrote (a fork's preview). Its error keeps the build from running.
 	Untrusted func(ctx context.Context, ops store.Ops, envID string) (bool, error)
+	// Logins, when set, gives builds the registry logins of their project (logins.go).
+	Logins Logins
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -203,6 +205,7 @@ type Engine struct {
 	isolator    *build.Isolator
 	limiter     *build.Limiter
 	untrusted   func(ctx context.Context, ops store.Ops, envID string) (bool, error)
+	logins      Logins
 	placeNotify func(ctx context.Context, d *domain.Deployment, projectID, title, body string, bad bool)
 	routers     NodeRouters // routers on other machines (place_routes.go); nil: none
 	nodeRoutes  nodeRoutes
@@ -226,7 +229,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted, logins: o.Logins,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the

@@ -73,6 +73,8 @@ var samples = []struct{ text, code string }{
 	{`pull docker.io/library/foo:latest: no match for platform in manifest: not found`, "image_platform_missing"},
 	{`Dockerfile line 2, FROM node:24 AS build: node:24 has no riscv64 build. Start FROM an image that has one, or set the service's architecture to one that this image has`, "image_platform_missing"},
 	{`Error response from daemon: pull access denied for kild/private, repository does not exist or may require 'docker login': denied: requested access to the resource is denied`, "registry_unauthorized"},
+	{`the registry refused access to ghcr.io/acme/api:1.2. Add a login for ghcr.io in Settings → Registries, and check that it can read this repository: denied`, "registry_unauthorized"},
+	{`Error response from daemon: Head "https://ghcr.io/v2/acme/api/manifests/1.2": denied`, "registry_unauthorized"},
 	{`failed to resolve reference "ghcr.io/acme/api:1.2": failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://ghcr.io/token: 401 Unauthorized`, "registry_unauthorized"},
 	{`failed to resolve reference "docker.io/library/nginx:1.99": docker.io/library/nginx:1.99: not found`, "image_not_found"},
 	{`manifest for nginx:1.99 not found: manifest unknown: manifest unknown`, "image_not_found"},

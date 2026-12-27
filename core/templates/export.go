@@ -660,7 +660,7 @@ func num(v any) float64 {
 func (x *exporter) pin(id string, r *domain.Resource, img string) string {
 	if host := registryHost(img); host != "" {
 		x.warn(ExportNote{Kind: "private_image", ResourceID: id, Resource: r.Name, Key: img,
-			Detail: fmt.Sprintf("%s's image is on %s. A template never carries registry logins: if the image is private, whoever deploys it needs a login for %s on their server (setting registry.mirror.logins).", r.Name, host, host)})
+			Detail: fmt.Sprintf("%s's image is on %s. A template never carries registry logins: if the image is private, whoever deploys it needs a login for %s on their server (Settings → Registries).", r.Name, host, host)})
 	}
 	if x.o.Pin != "digest" || strings.Contains(img, "@") {
 		return img

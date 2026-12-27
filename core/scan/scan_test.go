@@ -26,6 +26,14 @@ import (
 
 const dg = "sha256:4f5c0000000000000000000000000000000000000000000000000000000000aa"
 
+// A job waits in the database: no token in it.
+func TestScanJobHoldsNoToken(t *testing.T) {
+	b, err := json.Marshal(scanArgs{ID: "x", Image: Image{Ref: "ghcr.io/acme/x", Username: "octocat", Password: "s3cret"}, Project: "prj_1"})
+	if err != nil || strings.Contains(string(b), "s3cret") || !strings.Contains(string(b), "prj_1") {
+		t.Errorf("%s %v", b, err)
+	}
+}
+
 // fakeScanner stands in for Syft and Grype.
 type fakeScanner struct {
 	mu        sync.Mutex

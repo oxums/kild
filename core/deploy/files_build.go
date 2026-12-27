@@ -76,6 +76,7 @@ func (e *Engine) BuildFiles(ctx context.Context, b FilesBuild, on func(*builderv
 	err = retryUnavailable(ctx, e.retry(&Snapshot{}), func() error {
 		if b.Project == "" { // Kild's own code needs no microVM, and takes the server's limits like every build
 			in.Chain = config.Instance
+			e.giveLogins(ctx, build.IsolatedBuild{Log: func(string) {}}, req)
 			return e.limited(ctx, in, id, c, req, run)
 		}
 		return e.Isolate(ctx, in, id, c, req, run)

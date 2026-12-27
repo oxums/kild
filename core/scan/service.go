@@ -20,6 +20,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -54,6 +55,8 @@ type Options struct {
 	Scanner Scanner
 	// Locate finds where an image is read from, its digest and size, for platform.
 	Locate func(ctx context.Context, image, platform string) (Image, error)
+	// Login fills in what img's registry is asked with, for the context's project (registry.InProject).
+	Login  func(ctx context.Context, img *Image)
 	Notify notify.Sender
 	// Publish sends a live event (report and tool changes).
 	Publish func(ev domain.Event)
@@ -206,7 +209,7 @@ func (s *Service) Ensure(ctx context.Context, d *domain.Deployment, snap *deploy
 	if s.o.Locate == nil {
 		return nil, &Problem{What: "images cannot be located", Why: "this server has no registry access for scanning", Fix: "set registry.enabled=true and restart kild"}
 	}
-	img, err := s.o.Locate(ctx, image, PlatformOf(snap))
+	img, err := s.o.Locate(registry.InProject(ctx, snap.ProjectID), image, PlatformOf(snap))
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +238,7 @@ func (s *Service) Ensure(ctx context.Context, d *domain.Deployment, snap *deploy
 	if rep != nil && !rep.Finished() {
 		return rep, nil // already queued or running
 	}
-	return s.queue(ctx, rep, id, img, image, d.EnvironmentID)
+	return s.queue(registry.InProject(ctx, snap.ProjectID), rep, id, img, image, d.EnvironmentID)
 }
 
 // maxEnvs caps the environments a report tells about its changes.
@@ -245,6 +248,8 @@ const maxEnvs = 200
 type scanArgs struct {
 	ID    string `json:"id"`
 	Image Image  `json:"image"`
+	// Whose project it is: the login is looked up when the scan runs, so none waits in the queue.
+	Project string `json:"project,omitempty"`
 }
 
 func (s *Service) queue(ctx context.Context, prev *Report, id string, img Image, image, env string) (*Report, error) {
@@ -265,7 +270,7 @@ func (s *Service) queue(ctx context.Context, prev *Report, id string, img Image,
 		return nil, err
 	}
 	if s.o.Jobs != nil {
-		if _, err := jobs.Enqueue(ctx, s.o.Store, s.o.Config, JobScan, scanArgs{ID: id, Image: img}, jobs.UniqueKey("scan:"+id), jobs.MaxAttempts(3)); err != nil {
+		if _, err := jobs.Enqueue(ctx, s.o.Store, s.o.Config, JobScan, scanArgs{ID: id, Image: img, Project: registry.Project(ctx)}, jobs.UniqueKey("scan:"+id), jobs.MaxAttempts(3)); err != nil {
 			return nil, err
 		}
 	}
@@ -276,6 +281,9 @@ func (s *Service) scanJob(ctx context.Context, j *domain.Job) error {
 	var a scanArgs
 	if err := json.Unmarshal(j.Args, &a); err != nil {
 		return jobs.Permanent(err)
+	}
+	if s.o.Login != nil {
+		s.o.Login(registry.InProject(ctx, a.Project), &a.Image)
 	}
 	return s.RunScan(ctx, a.ID, a.Image)
 }

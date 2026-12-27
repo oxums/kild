@@ -227,7 +227,8 @@ func (e *Engine) buildDone(d *domain.Deployment) {
 // or in a microVM that req then names. Everything that asks a builder for an
 // image goes through here: when a microVM is asked for and there is none, the
 // build fails and never runs beside the others. in needs its Deployment,
-// Project, Environment, Reads and Log.
+// Project, Environment, Reads and Log. The build gets its project's registry
+// logins here too, unless its code comes from a fork.
 func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func() error) error {
 	in.Chain = e.chain(in.Project, in.Environment)
 	if in.Project != "" { // the resolver finds the workspace too, but goes on without it when it cannot
@@ -240,14 +241,18 @@ func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder st
 	if err := build.CheckIsolation(ctx, e.cfg, in.Chain, e.st.ListOverrides); err != nil {
 		return err
 	}
+	var err error
+	if e.untrusted != nil && in.Environment != "" {
+		in.Untrusted, err = e.untrusted(ctx, e.st, in.Environment)
+	}
+	if err == nil {
+		e.giveLogins(ctx, in, req)
+	}
 	if _, vm := build.IsolationFor(e.cfg, in.Chain, true); !vm { // not even for the code of a fork
 		return e.limited(ctx, in, builder, b, req, run)
 	}
-	if e.untrusted != nil && in.Environment != "" {
-		var err error
-		if in.Untrusted, err = e.untrusted(ctx, e.st, in.Environment); err != nil {
-			return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("whether this environment runs the code of a fork could not be read, so nothing was built: %w. Try again", err))
-		}
+	if err != nil {
+		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("whether this environment runs the code of a fork could not be read, so nothing was built: %w. Try again", err))
 	}
 	setting, vm := build.IsolationFor(e.cfg, in.Chain, in.Untrusted)
 	component, forge := e.builds(builder)

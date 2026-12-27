@@ -599,7 +599,7 @@ func (v *Isolated) serveRegistry(port uint32) {
 // gate is what this build may do in the registry at host.
 func (b *IsolatedBuild) gate(host, mirror string, reg func() (http.Handler, string, string)) *registryGate {
 	g := &registryGate{Registry: reg}
-	// The pull-through cache has logins of its own (registry.mirror.logins), and
+	// The pull-through cache has logins of its own (the instance's, core/reglogin), and
 	// gives what it got with them to everybody who asks.
 	if mirror != "" && !b.Untrusted {
 		g.Under = append(g.Under, mirror)

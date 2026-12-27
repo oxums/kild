@@ -30,6 +30,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/lu2000luk/kild/core/image"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/sandbox"
 
 	"github.com/containerd/containerd/v2/core/remotes/docker"
@@ -153,13 +155,20 @@ func allowed(ref string, patterns []string) bool {
 // FetchFeature fetches an OCI feature's folder as a tar (Devboxes.Fetch; tests replace it).
 type FetchFeature func(ctx context.Context, ref string, maxBytes int64) ([]byte, error)
 
-// fetchOCI resolves ref anonymously (public registries hand out a pull
-// token), reads its manifest and returns the feature layer, digest checked.
-func fetchOCI(ctx context.Context, ref string, maxBytes int64) ([]byte, error) {
+// fetchOCI resolves ref with its login, if there is one (public registries
+// hand out a pull token without), reads its manifest and returns the feature layer, digest checked.
+func (d *Devboxes) fetchOCI(ctx context.Context, ref string, maxBytes int64) ([]byte, error) {
 	if !strings.Contains(ref[strings.LastIndex(ref, "/")+1:], ":") && !strings.Contains(ref, "@") {
 		ref += ":latest"
 	}
-	r := docker.NewResolver(docker.ResolverOptions{Hosts: docker.ConfigureDefaultRegistries(docker.WithPlainHTTP(docker.MatchLocalhost))})
+	auth := docker.NewDockerAuthorizer(docker.WithAuthCreds(func(host string) (string, string, error) {
+		if d.Login == nil || image.LoginHost(host) != image.LoginHost(strings.SplitN(ref, "/", 2)[0]) {
+			return "", "", nil
+		}
+		user, password := d.Login(ctx, ref)
+		return user, password, nil
+	}))
+	r := docker.NewResolver(docker.ResolverOptions{Hosts: docker.ConfigureDefaultRegistries(docker.WithPlainHTTP(docker.MatchLocalhost), docker.WithAuthorizer(auth))})
 	name, desc, err := r.Resolve(ctx, ref)
 	if err != nil {
 		return nil, fmt.Errorf("could not find feature %s: %w. Check the name and version on https://containers.dev/features", ref, err)
@@ -386,7 +395,7 @@ func (x *devRun) resolveFeatures() ([]*Feature, error) {
 				return nil, fmt.Errorf("feature %s is not allowed here (devbox.features.allow: %s). Ask an admin to add it, or remove it from devcontainer.json",
 					df.Ref, SetDevFeaturesAllow.Get(x.d.Config, chain))
 			}
-			tarball, err := x.d.Fetch(x.ctx, df.Ref, limit)
+			tarball, err := x.d.Fetch(registry.InProject(x.ctx, x.env.sandbox().ProjectID), df.Ref, limit)
 			if err != nil {
 				return nil, err
 			}

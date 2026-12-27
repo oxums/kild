@@ -12,6 +12,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
@@ -236,7 +237,7 @@ func (l *Live) Helper(ctx context.Context, owner, id, image string, mounts []Hel
 	if err != nil {
 		return nil, err
 	}
-	w, err := l.svc.startMounted(ctx, c, v, id, image, nil, sleeper, mounts, owner, l.ResourceID, runsAs(l.t), setStartTimeout.Get(l.svc.cfg, l.svc.settings(ctx, l.ProjectID, l.EnvironmentID)))
+	w, err := l.svc.startMounted(registry.InProject(ctx, l.ProjectID), c, v, id, image, nil, sleeper, mounts, owner, l.ResourceID, runsAs(l.t), setStartTimeout.Get(l.svc.cfg, l.svc.settings(ctx, l.ProjectID, l.EnvironmentID)))
 	if err != nil {
 		return nil, err
 	}

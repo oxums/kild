@@ -28,6 +28,8 @@ const warm = "https://github.com/oxums/kild/blob/master/site/src/content/docs/gu
 // platformGuide says how to find an image for this CPU, and what else to do.
 const platformGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor"
 
+const registryGuide = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/private-registries.mdx"
+
 const troubleshooting = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/troubleshooting.mdx"
 
 // distro is one command per distribution family.
@@ -433,7 +435,7 @@ var builtin = []Pattern{
 		Code: "registry_rate_limited", Title: "The registry rate-limited pulls",
 		Why: "Docker Hub limits pulls without a login (per address, over 6 hours); other registries limit too.",
 		Steps: steps(
-			do("Add a login for the registry in the container backend's Registry logins (a free Docker Hub account raises the limit)"),
+			do("Add a login for the registry in Settings › Registries (a free Docker Hub account raises the limit)", "kild registry add docker.io"),
 			do("Or pull through Kild's pull-through cache (Settings › Cache), or wait and deploy again"),
 		),
 		Docs: "https://docs.docker.com/docker-hub/usage/pulls/",
@@ -449,13 +451,15 @@ var builtin = []Pattern{
 		),
 		Docs: platformGuide,
 	}},
-	{Match: `pull access denied|requested access to the resource is denied|insufficient_scope|(pull|fetch|resolv|registry|manifest|token)[^\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)`, Hint: Hint{
+	{Match: `pull access denied|the registry refused access to|requested access to the resource is denied|insufficient_scope|(from registry|/v2/)[^\n]*: denied|(pull|fetch|resolv|registry|manifest|token)[^\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)`, Hint: Hint{
 		Code: "registry_unauthorized", Title: "The registry refused the pull",
 		Why: "The image is private and no login for its registry is set, the login cannot read this repository, or the name is wrong (Docker Hub answers \"access denied\" for images that do not exist).",
 		Steps: steps(
 			do("Check the image name and tag for typos"),
-			do("Add a login (a read-only token is enough) in the container backend's Registry logins, then deploy again"),
+			do("Add a login in Settings › Registries (a read-only token is enough), then deploy again", "kild registry add <host>"),
+			do("There is a login already? See what the registry says about it", "kild registry check <host>"),
 		),
+		Docs: registryGuide,
 	}},
 	{Match: `manifest unknown|manifest for [^\n]* not found|repository does not exist|name unknown|not found: not found|failed to resolve reference[^\n]*not found`, Hint: Hint{
 		Code: "image_not_found", Title: "The image or tag does not exist",

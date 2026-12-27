@@ -18,6 +18,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
@@ -631,7 +632,7 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 				cmd = nil // the image's own server, initialised with the target's credentials
 			}
 		}
-		wl, err := s.startWorkload(ctx, cc, v, w.WorkloadID, w.Image, env, cmd, w.VolKey, w.MountPath, r.ID, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, c))
+		wl, err := s.startWorkload(registry.InProject(ctx, t.env.ProjectID), cc, v, w.WorkloadID, w.Image, env, cmd, w.VolKey, w.MountPath, r.ID, t.resID, runsAs(t), setStartTimeout.Get(s.cfg, c))
 		if wl != nil {
 			w.Handle = wl.handle
 		}

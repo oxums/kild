@@ -233,7 +233,7 @@ func (s *Service) fetched(ctx context.Context, snap *deploy.Snapshot, p *deploy.
 		}
 		return h, n, err
 	}
-	refs, _, skipped, err := s.ImageFilesTo(ctx, image, p.Dir, firstNonEmpty(snap.Architecture, "amd64"),
+	refs, _, skipped, err := s.ImageFilesTo(registry.InProject(ctx, snap.ProjectID), image, p.Dir, firstNonEmpty(snap.Architecture, "amd64"),
 		registry.FileLimits{MaxBytes: int(o.Limits.SiteBytes), MaxFiles: o.Limits.Files}, sink)
 	var notes []string
 	if errors.Is(err, ErrNoRegistry) {

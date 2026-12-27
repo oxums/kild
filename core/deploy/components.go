@@ -161,6 +161,8 @@ type HostComponents struct {
 	Nodes NodeConns   // nil: no other machines
 	Mesh  NetworkHook // nil: every machine's network on its own
 	Fleet *Fleet      // where services run (D356); nil: bindings mean the server's own components only
+	// Logins gives what it starts the registry logins of its project (logins.go); nil: none.
+	Logins Logins
 
 	mu      sync.Mutex
 	clients map[string]any
@@ -193,7 +195,11 @@ func (h *HostComponents) Container(id string) (containerv1connect.ContainerServi
 
 func (h *HostComponents) container(id string) (containerv1connect.ContainerServiceClient, error) {
 	return hostClient(h, id, func(c component.Conn) containerv1connect.ContainerServiceClient {
-		return containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL)
+		cl := containerv1connect.NewContainerServiceClient(c.HTTPClient, c.BaseURL)
+		if h.Logins != nil {
+			return loginClient{cl, h.Logins}
+		}
+		return cl
 	})
 }
 

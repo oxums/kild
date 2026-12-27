@@ -116,6 +116,9 @@ func (x *Exec) SBOM(ctx context.Context, img Image, out string) error {
 	}
 	if img.Username != "" {
 		host, _, _ := strings.Cut(img.Ref, "/")
+		if host == "docker.io" {
+			host = "index.docker.io" // what Syft's library calls it, and it wants the exact name
+		}
 		env = append(env, "SYFT_REGISTRY_AUTH_AUTHORITY="+host, "SYFT_REGISTRY_AUTH_USERNAME="+img.Username, "SYFT_REGISTRY_AUTH_PASSWORD="+img.Password)
 	}
 	for _, k := range []string{"HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY", "https_proxy", "http_proxy", "no_proxy"} {

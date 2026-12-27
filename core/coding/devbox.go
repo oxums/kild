@@ -325,6 +325,9 @@ type Devboxes struct {
 	KildURL func() string
 	// Fetch fetches an OCI feature (default: fetchOCI).
 	Fetch FetchFeature
+	// Login is the login for a feature in a private registry, in the context's
+	// project (registry.InProject); no password: none.
+	Login func(ctx context.Context, ref string) (user, password string)
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -350,7 +353,7 @@ func NewDevboxes(d *Devboxes) *Devboxes {
 		d.Now = time.Now
 	}
 	if d.Fetch == nil {
-		d.Fetch = fetchOCI
+		d.Fetch = d.fetchOCI
 	}
 	d.locks, d.jobs, d.pb = map[string]*sync.Mutex{}, map[string]*devJob{}, map[string]*pbRun{}
 	d.base, d.stop = context.WithCancel(context.Background())

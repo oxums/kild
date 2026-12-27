@@ -53,6 +53,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/registry"
 )
 
 var (
@@ -476,6 +477,7 @@ func changelog(labels map[string]string) string {
 func (e *Engine) check(ctx context.Context, s Service, st *UpdateState, now time.Time) {
 	cctx, cancel := context.WithTimeout(ctx, setCheckTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
+	cctx = registry.InProject(cctx, s.ProjectID) // a private image is asked for with the project's own login
 	ver, image, err := e.latest(cctx, s, st, now)
 	st.CheckedAt = now
 	if err != nil {

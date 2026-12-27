@@ -280,7 +280,7 @@ func TestPrivateImage(t *testing.T) {
 	for _, w := range x.Warnings {
 		if w.Kind == "private_image" {
 			hosts = append(hosts, w.Resource)
-			if !strings.Contains(w.Detail, "registry.mirror.logins") {
+			if !strings.Contains(w.Detail, "Settings → Registries") {
 				t.Errorf("fix missing: %s", w.Detail)
 			}
 		}

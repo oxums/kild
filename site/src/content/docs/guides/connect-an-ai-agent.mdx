@@ -21,7 +21,7 @@ Open **Settings › MCP server › Connect an agent** (or press the command pale
    |---|---|---|
    | **Read only** | See projects, services, logs and metrics | Change anything |
    | **Prepare changes** (the default) | Also put changes in your draft | Make them live: you review and apply them in Kild |
-   | **Everything** | Do what you may do, deploying and deleting included | Go beyond your own role |
+   | **Everything** | Do what you may do, deploying and deleting included | Go beyond your own role. With a project chosen: manage that project or its members |
 
 2. Open the agent's row and press **Create token**. It is named after the agent, works only for what you chose, and expires. The secret is shown once.
 
@@ -39,7 +39,7 @@ Open **Settings › MCP server › Connect an agent** (or press the command pale
 | **From a variable** | Commands and files only name `KILD_MCP_TOKEN`. The page has a command that asks for the token and saves it | You share the configuration, or use Codex, Cursor or VS Code |
 | **In the command** or **In the file** | The token is part of what you copy. A command stays in your shell's history with the token in it | The agent can't do either of the others, or the computer is yours alone |
 
-On macOS and Linux the variable is saved in `~/.kild_mcp_token`, readable only by you, and your shell's profile loads that file. Profiles often end up in a public dotfiles repository; this file should not. On Windows it is a user environment variable. In fish, run `set -Ux KILD_MCP_TOKEN` followed by the token instead.
+The page's commands check that what you paste is a Kild token before they use it. On macOS and Linux the variable is saved in `~/.kild_mcp_token`, readable only by you, and your shell's profile loads that file. Profiles often end up in a public dotfiles repository; this file should not. On Windows it is a user environment variable. In fish, run `read -sUx KILD_MCP_TOKEN` instead and paste the token: it is then not in fish's history either.
 
 <Aside type="note">
 The variable is not `KILD_TOKEN` on purpose: the `kild` command reads that one, and would then act with the agent's token instead of yours. Another name: `ui.tokens.mcp_env_var`.
@@ -55,7 +55,7 @@ The examples use `https://kild.example.com`, and `KILD_MCP_TOKEN` where the agen
 claude mcp add --transport http --scope user kild 'https://kild.example.com/mcp' --header 'Authorization: Bearer ${KILD_MCP_TOKEN}'
 ```
 
-In cmd, use double quotes. For everyone who works on a repository, put it in `.mcp.json` there; the page has the lines. `claude mcp list` checks the connection, `/mcp` lists the tools. [Claude Code's documentation](https://code.claude.com/docs/en/mcp)
+In cmd, use double quotes. For everyone who works on a repository, put it in `.mcp.json` there; the page has the lines, and they name the variable, never your token. `claude mcp list` checks the connection, `/mcp` lists the tools. [Claude Code's documentation](https://code.claude.com/docs/en/mcp)
 
 ### Codex
 
@@ -138,7 +138,7 @@ These parameters narrow a connection. The page sets them for you.
 | `groups=Canvas,Changes` | Only these groups of operations |
 | `options=project:<id>,read_only,operations` | The first three in one parameter. Use it on Windows: an `&` in an address breaks the command for agents that npm installed |
 
-Rights come from the token, not from the address: an address can only take away.
+Rights come from the token, not from the address: an address can only take away. One that contradicts itself, such as two projects, is refused.
 
 ## Troubleshooting
 
@@ -154,6 +154,10 @@ Kild got no token, or one that does not work.
 
 The address names a project that the token is not for. Create a token with that project chosen on the page, or take `project=` out of the address.
 
+### The page can't create a token for one project
+
+That takes the right to deploy in the project. Choose **All your projects** instead: such a token can still do no more than you may. Or ask a project admin for the deployer role.
+
 ### 404: the MCP server is off
 
 An admin turned it off. Turn it on in **Settings › MCP server**, or on the server:
@@ -164,9 +168,9 @@ kild config set mcp.enabled true
 
 A 404 page that is not from Kild means the address is wrong: it must end in `/mcp`, and your proxy must pass that path on.
 
-### "Unknown option" or a broken command
+### "An option Kild can't use" or a broken command
 
-The command was copied for another shell. PowerShell and bash keep text in single quotes as it is; cmd knows only double quotes. Choose yours under **Your system** on the page and copy again. In Git Bash or WSL choose Linux.
+The command was copied for another shell. PowerShell and bash keep text in single quotes as it is; cmd knows only double quotes. Choose yours under **Your system** on the page and copy again. "That is not a Kild token" means the clipboard still held the command: copy the token, then run it again. In Git Bash or WSL choose Linux.
 
 Errors such as `'read_only' is not recognized as an internal or external command` come from an `&` in the address: use `options=` as [above](#the-address).
 
@@ -201,8 +205,7 @@ A name with a public certificate avoids all of this: set `server.public_url` to 
 
 ### It connects but shows no tools
 
-- `mcp.tools.core` or `mcp.default_groups` may be empty or name nothing that exists. Set them back to their defaults in Settings › MCP server.
-- With `groups=` in the address, check the names.
+- With `groups=` in the address, or `mcp.default_groups` set, check the names: a group that does not exist gives no tools when every operation is a tool, and only the search otherwise.
 - Some agents ask before they use a new server's tools: look for a prompt, or for the server in the agent's own list.
 
 ### It can't apply a change

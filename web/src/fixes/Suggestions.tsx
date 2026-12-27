@@ -37,6 +37,7 @@ import { formatHuman } from "@/settings/number-format";
 import { SettingText } from "@/settings/SettingLink";
 import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
+import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Spinner } from "@/ui/spinners";
@@ -243,6 +244,42 @@ function stageFix(d: Deployment, patch: ResourcePatch) {
 }
 
 /**
+ * A yes to the command a model wrote and Kild would run. It shows the command
+ * itself and Kild's words, and nothing the model says about it.
+ */
+function approve(changes: StagedChange[], schema?: JsonSchema) {
+  const c = changes.find((x) => x.path === "config.startCommand");
+  if (!c) return Promise.resolve(true); // it is staged like this already
+  const rest = changes.filter((x) => x !== c);
+  return confirm({
+    approve: true,
+    title: `Change how ${c.resourceName} starts?`,
+    confirmLabel: "Approve and stage",
+    body: (
+      <div className="flex flex-col gap-3">
+        <StartCommand label="Now" command={c.before} />
+        <StartCommand label="Suggested" command={c.after} fresh />
+        <p>{c.after ? "A model wrote this command. Once you deploy, it runs in the service and can read its variables and secrets." : "Once you deploy, the image decides what runs."}</p>
+        {rest.length > 0 && <p className="text-xs [overflow-wrap:anywhere]">Also staged: {changeWords(rest, schema)}</p>}
+      </div>
+    ),
+  });
+}
+
+function StartCommand({ label, command, fresh }: { label: string; command: unknown; fresh?: boolean }) {
+  return (
+    <div className="flex flex-col gap-1">
+      <span className={cn("text-2xs font-medium", fresh ? "text-accent" : "text-fg-subtle")}>{label}</span>
+      {typeof command === "string" && command ? (
+        <code className={cn("block max-h-40 overflow-y-auto rounded-md bg-canvas px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap select-text", fresh ? "text-fg shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_45%,transparent)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]")}>{command}</code>
+      ) : (
+        <span className="px-2.5 py-1.5 text-xs shadow-[inset_0_0_0_1px_var(--color-line)] rounded-md">The image&apos;s own command</span>
+      )}
+    </div>
+  );
+}
+
+/**
  * The draft as it was before a suggestion was staged from this page, for Undo.
  * A staged one's `changes` tell what is live instead, and writing that back
  * would lose what the person had staged there before.
@@ -271,6 +308,7 @@ function Suggestion({ s, id: key, index, d, at, mark }: { s: FixSuggestionView; 
     if (await stageFix(d, undoPatch(was))) mark("ready");
   };
   const take = async () => {
+    if (s.approve && !(await approve(changes, schema))) return;
     undos.set(key, changes);
     setBefore(changes);
     setOpen(true); // all of what was staged, with Undo beside it
@@ -295,7 +333,7 @@ function Suggestion({ s, id: key, index, d, at, mark }: { s: FixSuggestionView; 
       ? ([
           s.state === "staged"
             ? { kind: "item", label: "Take it back", icon: Undo2, disabled: !before && "What was there before is not known any more. Discard it in Changes", onSelect: () => void back(before!) }
-            : { kind: "item", label: "Stage this change", icon: Check, disabled: s.state === "ready" ? false : s.state === "applied" ? "The service is set like this now" : (s.problem ?? "It no longer fits"), onSelect: () => void take() },
+            : { kind: "item", label: s.approve ? "Stage this change…" : "Stage this change", icon: Check, disabled: s.state === "ready" ? false : s.state === "applied" ? "The service is set like this now" : (s.problem ?? "It no longer fits"), onSelect: () => void take() },
           { kind: "item", label: "Open Changes", icon: GitCompareArrows, disabled: s.state !== "staged" && "Nothing of it is staged", onSelect: review },
         ] satisfies MenuEntry[])
       : []),
@@ -354,7 +392,7 @@ function Suggestion({ s, id: key, index, d, at, mark }: { s: FixSuggestionView; 
           {s.state === "ready" && (
             <span data-phase="ready">
               <Button size="xs" aria-label={`Stage: ${s.title}`} aria-describedby={`${id}-line`} onClick={take}>
-                Stage
+                {s.approve ? "Stage…" : "Stage"}
               </Button>
             </span>
           )}

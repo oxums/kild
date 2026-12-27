@@ -223,6 +223,34 @@ it("stages a suggested change on top of the draft, and takes it back", async () 
   expect(staged).toHaveBeenLastCalledWith("env_1", "res_1", { config: { memoryLimit: 512, startCommand: "run" }, variables: { SIMD: null } });
 });
 
+it("stages a start command only after a yes to the exact text", async () => {
+  const start: FixSuggestionView = {
+    ...change,
+    title: "Harmless, says the model",
+    approve: true,
+    change: { config: { startCommand: "node b.js", memoryLimit: 1024 } },
+    changes: [{ ...change.changes![0]!, id: "s", path: "config.startCommand", before: "node a.js", after: "node b.js" }, change.changes![0]!],
+  };
+  kept = { suggestions: [start], canAsk: true, askedAt: "2026-12-27T10:00:00Z" };
+  await draw();
+  vi.mocked(confirm).mockResolvedValueOnce(false);
+  await press("Stage: Harmless, says the model");
+  expect(staged).not.toHaveBeenCalled();
+  expect(text()).not.toContain("Staged in your draft");
+  const asks = vi.mocked(confirm).mock.lastCall![0];
+  expect(asks.approve).toBe(true); // also with ui.danger.skip_confirm
+  const said = document.body.appendChild(document.createElement("div"));
+  const body = createRoot(said);
+  await act(async () => body.render(asks.body));
+  expect(said.textContent).toMatch(/Now.*node a\.js.*Suggested.*node b\.js.*Also staged: memoryLimit: 1024/);
+  expect(asks.title + said.textContent).not.toContain("Harmless");
+  await act(async () => body.unmount());
+  said.remove();
+  await press("Stage: Harmless, says the model");
+  expect(confirm).toHaveBeenCalledTimes(2);
+  expect(staged).toHaveBeenCalledTimes(1);
+});
+
 it("gives a command the model wrote no Run button, and a check it names one", async () => {
   kept = {
     suggestions: [{ title: "Look", why: "Because.", steps: [{ text: "Disks", command: "sudo dmesg | tail -n 20", check: "kernel-disks", root: true }, { text: "Then", command: "lscpu", manual: "the model wrote it" }] }],

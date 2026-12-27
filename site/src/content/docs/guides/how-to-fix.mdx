@@ -62,8 +62,11 @@ Secrets that Kild recognises are masked before anything is sent: the values of s
 - memory, CPU, connections, replicas and architecture
 - the tag of the image
 - variables, to a number, a word, a folder for data, or the address of another service of this environment
+- the start command, and only after you approve it
 
-**Everything else stays as it is**: the image itself, every command (the start command too), secrets, volumes, domains and other services. The same goes for a variable that could load code, open a door, delete data, send it elsewhere or switch your app to development, such as `LD_PRELOAD`, `AUTH_ENABLED`, `RESET_DB`, `S3_BUCKET` or `FLASK_ENV`. When one of these is the fix, the model writes down what to set, and you set it yourself.
+**A new start command needs your approval.** **Stage…** opens a window with the command as it is now and the suggested one. Read it: a model wrote it, and once you deploy, it runs in your service and can read its variables and secrets. Nothing is staged before you choose **Approve and stage**. This window also opens when confirmations are turned off (`ui.danger.skip_confirm`). Kild leaves out a command that downloads or installs something, holds code, a pipe or a secret, deletes data, turns on development mode, or names an address outside the environment.
+
+**Everything else stays as it is**: the image itself, the other commands (health check, before a deploy), secrets, volumes, domains and other services. The same goes for a variable that could load code, open a door, delete data, send it elsewhere or switch your app to development, such as `LD_PRELOAD`, `AUTH_ENABLED`, `RESET_DB`, `S3_BUCKET` or `FLASK_ENV`. When one of these is the fix, the model writes down what to set, and you set it yourself.
 
 Kild tries every change before you see it, with your own rights and without staging it, and leaves out what does not work.
 

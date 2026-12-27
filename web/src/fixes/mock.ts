@@ -100,6 +100,7 @@ function suggestionsFor(d: Deployment): Pick<FixSuggestions, "suggestions" | "no
           why: "If it was a program beside the jobs and not the jobs themselves, a higher limit alone does not help for long.",
           steps: [{ text: "Its log names the program and how much memory it had", command: "free -h\nsudo dmesg | tail -n 30", check: "memory-kernel", root: true }],
         },
+        { title: "Start it with a smaller heap", why: "Node takes as much memory as the machine has, not as the service may use. The log shows a heap of 900 MB just before the end.", change: { config: { startCommand: "node --max-old-space-size=384 dist/worker.js" } } },
       ],
     };
   return { suggestions: [], none: "The log ends without a reason, and nothing in the settings looks wrong. Deploy it once more: when it fails again, look at the last lines of the log and ask again with them." };
@@ -109,6 +110,7 @@ function suggestionsFor(d: Deployment): Pick<FixSuggestions, "suggestions" | "no
 function refresh(v: FixSuggestionView, d: Deployment): FixSuggestionView {
   const st = mockServer()!.state;
   if (!v.change) return v;
+  v = { ...v, approve: "startCommand" in (v.change.config ?? {}) || undefined };
   const r = st.resources[d.environmentId]?.find((x) => x.id === d.resourceId);
   const staged = (st.changesets[d.environmentId]?.changes ?? []).filter((c) => c.resourceId === d.resourceId);
   if (!r || staged.some((c) => c.op === "delete")) return { ...v, state: "outdated", problem: "The service was deleted, or its deletion is staged." };

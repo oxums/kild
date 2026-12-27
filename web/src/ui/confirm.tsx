@@ -24,6 +24,8 @@ export interface ConfirmOptions {
   danger?: boolean;
   typeToConfirm?: string;
   hold?: boolean;
+  /** Something to read before a yes: it asks also when ui.danger.skip_confirm is on, and starts on Cancel, so a held Enter approves nothing. */
+  approve?: boolean;
 }
 
 interface Pending extends ConfirmOptions {
@@ -37,7 +39,7 @@ const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((f) => f());
 
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
-  if (getSetting("ui.danger.skip_confirm")) return Promise.resolve(true);
+  if (!opts.approve && getSetting("ui.danger.skip_confirm")) return Promise.resolve(true);
   return new Promise((resolve) => {
     queue = [...queue, { ...opts, id: ++seq, resolve }];
     emit();
@@ -78,6 +80,7 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
   const [shake, setShake] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const matches = !typed || text.trim() === p.typeToConfirm;
   const label = p.confirmLabel ?? (p.danger ? "Delete" : "Confirm");
   const done = (v: boolean) => settle(p.id, v);
@@ -94,10 +97,10 @@ function ConfirmDialog({ p, open }: { p: Pending; open: boolean }) {
       onOpenChange={(o) => !o && done(false)}
       title={p.title}
       size="sm"
-      initialFocus={typed ? inputRef : confirmRef}
+      initialFocus={typed ? inputRef : p.approve ? cancelRef : confirmRef}
       footer={
         <>
-          <Button variant="ghost" onClick={() => done(false)}>
+          <Button ref={cancelRef} variant="ghost" onClick={() => done(false)}>
             Cancel
           </Button>
           {hold ? (

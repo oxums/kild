@@ -47,18 +47,20 @@ const recFixes = "assistant.fixes"
 // fixFields are the settings a suggestion may change: how the service is
 // built and watched, and what it may use. Everything else is a person's to
 // change: who reaches the service and what it reaches, as which user it runs,
-// where, what it keeps, and every command. A start command from a model is a
-// command from a model, and Kild would run it: it is shown for a person to
-// enter. A new setting is not in here until somebody looked at it.
+// where, what it keeps, and the commands beside the start command. That one is a
+// command from a model which Kild would run, so it has rules of its own
+// (fixStart), and a person approves the exact text before it is staged
+// (FixSuggestionView.Approve). A new setting is not in here until somebody
+// looked at it.
 var fixFields = []string{"rootDirectory", "builder", "dockerfilePath", "staticDir",
 	"healthcheckPath", "healthcheckTimeout", "livenessChecks", "livenessInterval", "livenessThreshold",
-	"restartPolicy", "restartMaxRetries", "memoryLimit", "cpuLimit", "maxConnections", "replicas", "architecture"}
+	"restartPolicy", "restartMaxRetries", "memoryLimit", "cpuLimit", "maxConnections", "replicas", "architecture", "startCommand"}
 
-// fixCommands are the service's commands, which the model only reads.
+// fixCommands are the service's commands, which the model reads without the passwords in them.
 var fixCommands = []string{"startCommand", "healthcheckCommand", "preDeployCommand"}
 
 // fixReads are all settings the model gets to see.
-var fixReads = slices.Concat(fixFields, fixCommands, []string{"cronSchedule", "sleepWhenIdle"})
+var fixReads = slices.Concat(fixFields, []string{"healthcheckCommand", "preDeployCommand", "cronSchedule", "sleepWhenIdle"})
 
 // FixSuggestions is what "Suggest fixes" found for a deployment.
 type FixSuggestions struct {
@@ -78,6 +80,7 @@ type FixSuggestionView struct {
 	Change  *assistant.FixChange `json:"change,omitempty" doc:"The change. Stage it with POST /v1/environments/{id}/changeset/changes: op update, this deployment's resourceId, and this as patch."`
 	Changes []StagedChange       `json:"changes,omitempty" nullable:"false" doc:"The change as the review of staged changes shows it: each setting before and after, on top of what you have staged now."`
 	State   string               `json:"state,omitempty" enum:"ready,staged,applied,outdated" doc:"Of a change: ready to stage, staged in your draft, applied already, or outdated: problem says why it no longer fits."`
+	Approve bool                 `json:"approve,omitempty" doc:"The change sets the command the service starts with, and a model wrote it. Show the person config.startCommand before and after, and stage it only when they approve that exact text."`
 	Problem string               `json:"problem,omitempty"`
 	Steps   []fixes.Step         `json:"steps,omitempty" nullable:"false" doc:"Instead of a change: what to do by hand. Only a step that names a check can be run by Kild; the model wrote the other commands."`
 }
@@ -139,11 +142,22 @@ func (s *Server) askFixes(ctx context.Context, p *auth.Principal, d *domain.Depl
 	if res == nil {
 		return problem(http.StatusConflict, "service_gone", "The service was deleted", "This deployment's service is no longer in the environment, or its deletion is staged, so there is nothing to change. Discard the deletion in Changes if you still need it.")
 	}
+	red := s.redactorOf(e.ID)
+	plain := func(cmd string) bool { t, _ := red.redact(cmd); return t == cmd } // as the model reads it, nothing is masked
 	ask := assistant.FixAsk{Chain: chain, WorkspaceID: pr.WorkspaceID, UserID: p.User.ID, Quotes: s.fixQuotes(ctx, chain, e, d, res, outputs),
 		Config: fixSchema(res.Kind), Image: fixImageOf(res) != "",
 		Try: func(ctx context.Context, c *assistant.FixChange) string {
 			if why := fixUnfit(doc.draft, d.ResourceID, c); why != "" {
 				return why
+			}
+			if v, sets := c.Config["startCommand"]; sets {
+				was, _ := specOf(res).Config["startCommand"].(string)
+				if shown, _ := fixSettings(map[string]any{"startCommand": was})["startCommand"].(string); shown != was || !plain(was) {
+					return "the start command holds a secret that was not shown to you, so you can't replace it." + fixByHand
+				}
+				if cmd, _ := v.(string); !plain(cmd) {
+					return "config.startCommand holds a secret, which everybody who may see the settings could read. Let the service read it from a variable."
+				}
 			}
 			if c.Source != nil {
 				if why := s.fixImage(ctx, chain, e, doc.draft, res, c.Source.Image); why != "" {
@@ -473,7 +487,7 @@ func fixSchema(k domain.ResourceKind) map[string]any {
 	out := map[string]any{}
 	for _, f := range fixFields {
 		p := sc.Properties[f]
-		if p == nil {
+		if p == nil || f == "startCommand" && k != domain.KindService {
 			continue
 		}
 		o := map[string]any{"type": []any{p["type"], "null"}}
@@ -534,6 +548,8 @@ func fixImageOf(res *domain.Resource) string {
 	return imageOfSpec(res)
 }
 
+const fixByHand = " Say in a command's text what to set instead."
+
 // fixUnfit says why a change is not one for this service ("" when it is), as far as that can be known at once.
 //
 // What a log says can lead a model to a change that looks like a fix and does
@@ -541,7 +557,7 @@ func fixImageOf(res *domain.Resource) string {
 // what LD_PRELOAD does. So only what can do little gets that far: numbers,
 // switches, words, paths, and addresses inside the environment.
 func fixUnfit(doc *domain.Document, id string, c *assistant.FixChange) string {
-	const byHand = " Say in a command's text what to set instead."
+	const byHand = fixByHand
 	res := doc.Resources[id]
 	if c.Source != nil {
 		now := fixImageOf(res)
@@ -558,6 +574,11 @@ func fixUnfit(doc *domain.Document, id string, c *assistant.FixChange) string {
 		t, _ := v.(string)
 		if t != "" && (k == "healthcheckPath" && !reFixPath.MatchString(t) || slices.Contains(fixFolders, k) && !reFixFolder.MatchString(t)) {
 			return "config." + k + " has to be a plain path to something inside, without .., ? and names that begin with a dot."
+		}
+		if k == "startCommand" {
+			if why := fixStart(doc, res, t); why != "" {
+				return "config.startCommand " + why + byHand
+			}
 		}
 		if k == "staticDir" && t != "" && !reOutput.MatchString(t) {
 			return "config.staticDir has to be a folder that a build writes to, such as dist, build, out or public: everybody can read what is in it." + byHand
@@ -628,6 +649,64 @@ var (
 	reNumbers  = regexp.MustCompile(`^-?\d+(?:\.\d+){0,2}[A-Za-z%]{0,3}$`)
 	reHostName = regexp.MustCompile(`(?i)host|addr|ur[li]|server|endpoint|domain|origin|peer|upstream|target|broker`)
 )
+
+// What a start command of a suggestion does not have. The person approves its
+// exact text, but a line of shell can hide what it does from many who read it.
+var (
+	reStartVar   = regexp.MustCompile(`\$\{[A-Za-z_]\w*(?::?-[\w./-]*)?\}`) // ${PORT:-3000}
+	reStartShell = regexp.MustCompile("[<>`\\r\\n\\\\]|\\$[({'\"]|(?:^|[^|])\\|(?:[^|]|$)")
+	reStartSets  = regexp.MustCompile(`(?:^|[\s"';&|(])[A-Za-z_]\w*\+?=`)
+	// reStartTool downloads, sends, installs, deletes, prints every variable, or becomes somebody else.
+	reStartTool = regexp.MustCompile(`(?i)(?:^|[\s"';&|(/])(?:curl|wget|aria2c|ncat|netcat|nc|socat|telnet|openssl|ssh|scp|sftp|ftp|tftp|rsync|rclone|git|dig|nslookup|ping|base64|xxd|eval|source|env|printenv|export|set|declare|echo|printf|cat|tee|xargs|find|rm|dd|shred|mv|cp|ln|chmod|chown|kill|npx|bunx|uvx|pipx|dlx|corepack|apt|apt-get|apk|dnf|yum|pip[\d.]*|gem|sudo|su|doas|gosu|chroot|mount|nsenter|unshare|busybox)(?:$|[\s"';&|)])|(?:^|["';&|(])\s*\.\s`)
+	reStartAdds = regexp.MustCompile(`(?i)\b(?:npm|pnpm|yarn|bun|deno|go|cargo|composer|uv|poetry|bundle|luarocks|cpan)\s(?:.*\s)?(?:install|i|ci|add|x|get|update|upgrade|tool)(?:$|[\s"';&|@])|\bnpm\s+exec\b|\bhttp\.server\b|simplehttpserver`)
+	// reStartCode is code in the command itself (node -e), which nobody checks.
+	reStartCode = regexp.MustCompile(`(?i)\b(?:node|bun|deno|python[\d.]*|perl|ruby|php|lua|tsx|ts-node)(?:\s+-\S+(?:\s+\d+)?)*\s+-[a-z]*[ecpr](?:$|[\s"'])|--(?:eval|print|import|require|(?:experimental-)?loader|preload)(?:$|[\s=])|\bdata:|/(?:tmp|dev|proc|sys)(?:/|$|[\s"'])`)
+	// reStartWord starts what is for developers, or deletes data.
+	reStartWord = regexp.MustCompile(`(?i)(?:^|[\s:="'-])(?:dev|develop|development|debug|reset|fresh|refresh|drop|wipe|purge|truncate|delete|destroy|erase|flush(?:all|db)?|clean|data-loss)(?:$|[\s:"';&-])`)
+	reStartLog  = regexp.MustCompile(`--?log-?level[= ]\w+`)
+	reStartFlag = regexp.MustCompile(`(?:^|[\s"'])--?([A-Za-z][\w-]+)`)
+	reStartAddr = regexp.MustCompile(`[A-Za-z][\w+.-]*://[^\s"']*|\d{1,3}(?:\.\d{1,3}){3}`)
+)
+
+// fixStart says why a suggestion may not have res start with cmd ("" when it may). Empty is the image's own command.
+func fixStart(doc *domain.Document, res *domain.Resource, cmd string) string {
+	line := reStartVar.ReplaceAllString(cmd, "$$X")
+	switch {
+	case res.Kind != domain.KindService:
+		return "is not one for a database."
+	case strings.Contains(cmd, "REDACTED") || strings.Contains(cmd, "{{"):
+		return "has a mask or a reference in it, and a command can hold neither."
+	case reStartShell.MatchString(line):
+		return "has to be plain: no pipe, no redirect, no backslash, and nothing the shell fills in but a variable such as $PORT."
+	case reStartSets.MatchString(cmd):
+		return "sets a variable. Put that into variables."
+	case reStartTool.MatchString(cmd) || reStartAdds.MatchString(cmd):
+		return "has to start a program that is in the image. It can't download, install, delete, copy or print anything."
+	case reStartCode.MatchString(cmd):
+		return "has code in it, or runs a file that anybody could have written. It has to start a file of the app."
+	case reStartWord.MatchString(reStartLog.ReplaceAllString(line, "")): // a longer log opens nothing
+		return "may start what is for developers, or delete data."
+	}
+	for _, m := range reStartFlag.FindAllStringSubmatch(cmd, -1) {
+		if reGuarded.MatchString(strings.ReplaceAll(m[1], "-", "_")) {
+			return "has the flag " + m[1] + ", which may decide who gets in, what everybody can see or what is deleted."
+		}
+	}
+	for _, a := range reStartAddr.FindAllString(cmd, -1) {
+		host := a
+		if strings.Contains(a, "://") {
+			m := reAddress.FindStringSubmatch(a)
+			if m == nil || m[2] != "" {
+				return "has an address with a login or a part Kild can't read."
+			}
+			host = m[3]
+		}
+		if !fixHost(doc, res, host) {
+			return "names " + host + ", which is no service of this environment."
+		}
+	}
+	return ""
+}
 
 // fixValue reports whether a suggestion may set the variable name of res to v.
 func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
@@ -766,6 +845,7 @@ func (f *fixDoc) refresh(id string, v *FixSuggestionView) {
 		return
 	}
 	v.State, v.Problem = "outdated", ""
+	_, v.Approve = v.Change.Config["startCommand"]
 	res := f.draft.Resources[id]
 	if res == nil {
 		v.Problem = "The service was deleted, or its deletion is staged."
@@ -826,7 +906,7 @@ func (s *Server) registerFixSuggestions() {
 	huma.Register(s.api, huma.Operation{OperationID: "suggest-fixes", Method: http.MethodPost, Path: "/v1/deployments/{id}/fix-suggestions", Tags: tags, MaxBodyBytes: 16 << 20, // eight of the longest outputs
 		Summary: "Suggest fixes for a failed deployment",
 		Description: "Asks the assistant's model once for up to three fixes and remembers them. It reads the failure, the end of the deployment's log, the service's settings, the names of its variables with the values of the plain ones, the tags of its image and the outputs you send. Secrets that Kild recognises are masked. " +
-			"A suggestion is either a change to this service or commands to run by hand. A change may only touch a fixed list of settings, the image's tag, and variables with harmless values; never a command, a secret or another image. It is tried first with the same checks and rights as staging it yourself. " +
+			"A suggestion is either a change to this service or commands to run by hand. A change may only touch a fixed list of settings, the image's tag, and variables with harmless values; never a secret, another image or a command, except the one the service starts with. A suggestion with approve sets that one: show the person the exact command before and after, and stage it only when they say yes. Each change is tried first with the same checks and rights as staging it yourself. " +
 			"Nothing is staged, run or deployed: stage a change with stage-change. " +
 			"It needs the right to stage changes, the assistant (assistant.enabled) and a model provider, and counts toward your and the workspace's AI limits. It takes assistant.fixes.model (empty: ai.model), assistant.fixes.timeout and assistant.fixes.max_turns. " +
 			"Asking twice at the same time asks the model once. Answers 409 not_failed or service_gone, and 422 assistant_off, no_provider, spend_limit or fixes_not_written, each with what to do."},

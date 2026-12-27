@@ -86,6 +86,7 @@ func (h *harness) model() *model {
 type suggested struct {
 	Suggestions []struct {
 		Title, Why, State, Problem string
+		Approve                    bool
 		Change                     map[string]any
 		Changes                    []struct {
 			Path, Impact  string
@@ -226,6 +227,35 @@ func TestSuggestFixesSize(t *testing.T) {
 	h.set("assistant.fixes.log_bytes", 0)
 	if strings.Contains(ask(), log) {
 		t.Error("the log is sent though it is left out")
+	}
+}
+
+// A start command is a fix that says it needs a person's yes. One that holds a
+// secret is neither replaced unseen nor written out.
+func TestSuggestFixesStartCommand(t *testing.T) {
+	h := newHarness(t)
+	c := h.crashed()
+	m := h.model()
+	h.set("assistant.fixes.max_turns", 1)
+	path := "/v1/deployments/" + c.deployment + "/fix-suggestions"
+	ask := func(cmd string) (got suggested) {
+		m.say(suggest(change(`{"config":{"startCommand":`+cmd+`}}`), change(`{"config":{"memoryLimit":2147483648}}`)))
+		c.owner.ok("POST", path, map[string]any{}, &got)
+		return got
+	}
+	got := ask(`"nginx -g daemon-off"`)
+	if len(got.Suggestions) != 2 || !got.Suggestions[0].Approve || got.Suggestions[1].Approve {
+		t.Fatalf("got %+v", got)
+	}
+	if ch := got.Suggestions[0].Changes; len(ch) != 1 || ch[0].Path != "config.startCommand" || ch[0].After != "nginx -g daemon-off" {
+		t.Errorf("what a person approves: %+v", ch)
+	}
+	if got = ask(`"server --token=abcdef0123456789abcdef"`); len(got.Suggestions) != 1 || got.Suggestions[0].Approve {
+		t.Errorf("a secret is written out: %+v", got)
+	}
+	c.owner.ok("POST", "/v1/environments/"+c.p.Environment.ID+"/changeset/changes", map[string]any{"op": "update", "resourceId": c.resource, "patch": map[string]any{"config": map[string]any{"startCommand": "redis-cli -a hunter2 ping"}}}, nil)
+	if got = ask(`"nginx"`); len(got.Suggestions) != 1 || got.Suggestions[0].Approve {
+		t.Errorf("a command whose password was masked is replaced: %+v", got)
 	}
 }
 

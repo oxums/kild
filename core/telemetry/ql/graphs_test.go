@@ -381,6 +381,15 @@ func TestNumberIsALine(t *testing.T) {
 	if r := runQ(t, f, opts(), "5"); len(r.Series[0].Points) != 1 {
 		t.Fatal("a number alone answers as before")
 	}
+	// a point a second since 1970 would be 1.8 billion of them a line
+	long := Request{Query: "1 & 2", Start: time.UnixMilli(1), End: now, Step: time.Second}
+	if _, err := Run(context.Background(), f, opts(), long); codeOf(err) != "E_QUERY_TOO_LARGE" {
+		t.Fatal(err)
+	}
+	long.Query = "metric nothing ; 80"
+	if r, err := Run(context.Background(), f, opts(), long); err != nil || r.Graphs[0].Result == nil || r.Graphs[1].Errors[0].Code != "E_QUERY_TOO_LARGE" {
+		t.Fatalf("%v %+v", err, r)
+	}
 }
 
 func TestErrorsStayInTheirPart(t *testing.T) {

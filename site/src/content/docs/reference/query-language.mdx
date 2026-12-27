@@ -673,6 +673,7 @@ Every problem names where it is in the query (the editor underlines it), what is
 | `E_HIST_IN_ARITH` | A histogram in arithmetic | Extract a number first: `(… \| p95)` |
 | `E_PAREN_PIPELINE` | A staged side of arithmetic without parentheses | Wrap the side, or the whole expression, in parentheses |
 | `E_QUERY_TOO_LONG` | Longer than `telemetry.query.max_length` (4000 characters) | Shorten it, or raise the setting |
+| `E_QUERY_TOO_LARGE` | The answer would hold too much: a number such as `1GiB` is a line with a point at every step, and the range has more than 11,000 steps | Ask for a longer step, or a shorter range |
 | `E_TOO_MANY_SOURCES` | More sources than `telemetry.query.max_sources` (8) | Split the query, or raise the setting |
 | `E_TOO_MANY_GRAPHS` | **Kild**. More graphs than `telemetry.query.max_graphs` (6) | Remove some, put lines of one kind of unit together with `&`, or raise the setting |
 | `E_ONE_GRAPH` | **Kild**. Several graphs, or `compare`, where one number is needed (an alert, a log metric, a release check) | Keep one of the parts; make one alert for each |

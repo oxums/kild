@@ -85,6 +85,7 @@ var codes = map[string]CodeInfo{
 	"E_PAREN_PIPELINE":          {Title: "A staged query in arithmetic needs parentheses", Why: "It is unclear whether the stage applies to one side or the result.", Fix: "Wrap the side, or the whole expression, in parentheses."},
 	"E_QUERY_TOO_LONG":          {Title: "Query too long", Why: "Queries are limited to keep the store responsive (setting telemetry.query.max_length).", Fix: "Shorten it or raise the setting."},
 	"E_TOO_MANY_SOURCES":        {Title: "Too many sources", Why: "Each source is a store query (setting telemetry.query.max_sources).", Fix: "Split the query or raise the setting."},
+	"E_QUERY_TOO_LARGE":         {Title: "The answer would be too large", Why: "A line has a point at every step, so a short step over a long range makes millions of them.", Fix: "Ask for a longer step or a shorter range."},
 	"E_SERIES_LIMIT":            {Title: "Too many series", Why: "The grouping makes more lines than a chart can show (setting telemetry.query.max_series).", Fix: "Group by fewer labels, narrow the filter, or raise the setting."},
 	"E_QUERY_TIMEOUT":           {Title: "The query took too long", Why: "It reads too much data for the time limit (setting telemetry.query.timeout).", Fix: "Narrow the range or the filter."},
 	"E_RANGE_BEFORE_RETENTION":  {Title: "The range ends before the oldest data", Why: "Data older than the store's retention is deleted.", Fix: "Pick a more recent range, or keep data longer in the store's settings."},

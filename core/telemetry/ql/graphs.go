@@ -46,7 +46,8 @@ func (pt *part) text(q string) string { return q[pt.pos:pt.end] }
 const (
 	hardLength = 100_000 // the most telemetry.query.max_length can be
 	hardParts  = 256
-	hardFixes  = 8 // a fix holds the whole text, so only the first broken parts get theirs
+	hardFixes  = 8      // a fix holds the whole text, so only the first broken parts get theirs
+	hardPoints = 11_000 // of a number's line, which no store bounds: what the stores allow a series by default
 )
 
 // split reads the parts of a query. plain says it uses none of kQL's symbols.
@@ -758,7 +759,11 @@ func (ck *checked) join(o *Options, reads []*read, grid grid) (*Result, error) {
 			rd.err = nil
 			rd.res = &Result{Warnings: []Diagnostic{diag("W_RANGE_CLAMPED", pt.backPos, pt.backEnd, "there is no line from "+fmtMs(rd.back)+" earlier: that data is older than what is kept", "Compare with a time nearer to now, or keep the data longer in the store's settings.")}}
 		}
+		if pt.x.typ().kind == "number" && (grid.n < 1 || grid.n > hardPoints) {
+			rd.err = errf("E_QUERY_TOO_LARGE", pt.pos, pt.end, "Ask for a longer step or a shorter range.", "a number is drawn as a line with a point at every step, and this range has more than %d steps", hardPoints)
+		}
 		if rd.err != nil {
+			rd.res = nil
 			fail(rd.part, rd.err)
 			failed[rd.part] = failed[rd.part] || rd.back == 0
 			continue

@@ -81,6 +81,7 @@ export const Who = ({ person, size = 20 }: { person: IssuePerson | undefined; si
   <span className="grid shrink-0 place-items-center" style={{ width: size, height: size }}>
     {person && (
       <Tip content={`Assigned to ${person.name}`}>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a picture or initials, read as one phrase */}
         <span className="k-rise inline-flex" role="img" aria-label={`Assigned to ${person.name}`}>
           <Avatar name={person.name} email="" url={person.avatarUrl} size={size} />
         </span>

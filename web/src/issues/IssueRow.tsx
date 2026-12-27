@@ -48,6 +48,7 @@ export function IssueRow({ i, now, place, active, tab, selected, status, selecti
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, x: reduce ? 0 : 16, transition: { duration: 0.14 } }}
       transition={spring}
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a rich row, not a native option
       role="option"
       aria-selected={!!selected}
       aria-label={`${titleOf(i)}, ${i.serviceName}, ${times(i.count)}`}
@@ -116,6 +117,7 @@ export function IssueRow({ i, now, place, active, tab, selected, status, selecti
         <span className="block h-4 truncate text-2xs text-fg-subtle">{ago(i.lastSeen, now)}</span>
       </span>
       <Who person={i.assignee} />
+      {/* oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- only keeps a click on the button inside from opening the row */}
       <span onClick={(e) => e.stopPropagation()} className="hidden @lg:block">
         <MoreButton name={nameOf(i)} entries={menu()} className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 pointer-coarse:opacity-100" />
       </span>

@@ -31,6 +31,7 @@ export function Chart({ chart, deployments }: { chart: IssueChart; deployments: 
         <p className="tabular min-w-0 flex-1 truncate text-right text-2xs text-fg-subtle">{said ?? total}</p>
       </div>
       <div onPointerLeave={() => setSaid(null)}>
+        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a chart of bars, read as one sentence */}
         <div role="img" aria-label={`${total}, at most ${full(max)} at once`} className="flex items-end border-b border-line" style={{ height: H }}>
           {bars.map((b) => (
             <span key={b.from} className="group flex h-full min-w-0 flex-1 items-end px-px" onPointerEnter={() => setSaid(`${hour.format(b.from)} to ${hour.format(b.until)}: ${b.count ? times(b.count) : "none"}`)}>
@@ -45,6 +46,7 @@ export function Chart({ chart, deployments }: { chart: IssueChart; deployments: 
             return (
               <span
                 key={d.id}
+                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an icon with its words
                 role="img"
                 aria-label={words}
                 onPointerEnter={() => setSaid(words)}

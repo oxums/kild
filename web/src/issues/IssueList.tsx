@@ -332,9 +332,9 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
             </motion.div>
           )}
         </AnimatePresence>
-        {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich rows, not a native select */}
         <div
           ref={scroller}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich rows, not a native select
           role="listbox"
           tabIndex={-1}
           aria-label="Errors"

@@ -46,6 +46,7 @@ export function NewBadge({ open }: { open: number }) {
   const said = `${full(open)} new ${open === 1 ? "error" : "errors"}`;
   return (
     <Tip content={said}>
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an icon and a number read as one phrase */}
       <span role="img" aria-label={said} className="k-rise tabular absolute top-1.5 right-0 inline-flex h-5 items-center gap-1 rounded-full bg-crashed/15 px-1.5 text-2xs font-medium text-crashed">
         <Bug size={12} aria-hidden /> {full(open)}
       </span>
@@ -161,8 +162,8 @@ function Found({ projectId, h, now, all }: { projectId: string; h: DeploymentIss
   const [first, ...rest] = h.items;
   return (
     <>
-      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich rows, not a native select */}
       <div
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- rich rows, not a native select
         role="listbox"
         tabIndex={-1}
         aria-label="New errors"

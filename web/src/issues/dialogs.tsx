@@ -101,6 +101,7 @@ function IgnoreDialog({ projectId, list, onClose }: { projectId: string; list: I
         {how === "time" ? (
           <Input ref={input} type="datetime-local" aria-label="Ignore until" value={until} onChange={(e) => setUntil(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void go()} />
         ) : (
+          // oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the input is inside
           <label className="flex items-center gap-2 text-fg-muted">
             <Input inputMode="numeric" aria-label="How many times more" value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ""))} onKeyDown={(e) => e.key === "Enter" && void go()} className="w-28 tabular" />
             times more

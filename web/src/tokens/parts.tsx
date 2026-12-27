@@ -5,6 +5,7 @@ import { AlertTriangle, Apple, Check, Copy, GitBranch, Grid2x2, KeyRound, Monito
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
+import { writeClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { SettingText } from "@/settings/SettingLink";
@@ -187,7 +188,7 @@ export function useCopy(text: string, what: string, onCopied?: () => void) {
   }, [copied]);
   const run = async () => {
     try {
-      await navigator.clipboard.writeText(text);
+      await writeClipboard(text);
       setCopied((n) => n + 1);
       onCopied?.();
     } catch {
@@ -238,13 +239,13 @@ export function CopyPill({ text, what, onCopied, className, primary }: { text: s
   );
 }
 
-/** A monospace block with a copy button in the corner. */
-export function CodeBlock({ code, what, className, maxHeight }: { code: string; what: string; className?: string; maxHeight?: number }) {
+/** A monospace block with a copy button in the corner. wrap: long lines break instead of running on under the button. */
+export function CodeBlock({ code, what, className, maxHeight, wrap }: { code: string; what: string; className?: string; maxHeight?: number; wrap?: boolean }) {
   const { copied, run } = useCopy(code, what);
   const spring = useSpring("bouncy");
   return (
     <div className={cn("group/code relative rounded-md bg-bg/70 shadow-[0_0_0_1px_var(--color-line)]", className)}>
-      <pre className="overflow-auto px-3 py-2.5 pr-11 font-mono text-[11.5px] leading-[1.6] whitespace-pre text-fg-muted select-text" style={{ maxHeight }}>
+      <pre className={cn("overflow-auto px-3 py-2.5 pr-11 font-mono text-[11.5px] leading-[1.6] text-fg-muted select-text", wrap ? "wrap-anywhere whitespace-pre-wrap" : "whitespace-pre")} style={{ maxHeight }}>
         {code}
       </pre>
       <Tip content={copied ? "Copied" : `Copy ${what}`}>

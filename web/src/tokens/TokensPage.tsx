@@ -7,10 +7,10 @@
 // that let CI exchange OIDC tokens for short-lived Kild tokens.
 // Layout follows Settings: inset cards of rows, every row with a context menu
 // carrying the same actions as its buttons. Between them, Connect an AI agent
-// (ConnectAgent.tsx): copy-ready MCP configuration for each client.
+// is the way to that page (web/src/mcp).
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Bot, FlaskConical, KeyRound, MoreHorizontal, Plus, RefreshCw, ShieldCheck, SquareTerminal, Workflow } from "lucide-react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Bot, ChevronRight, FlaskConical, KeyRound, MoreHorizontal, Plus, RefreshCw, ShieldCheck, SquareTerminal, Workflow } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { projectsQuery, sessionQuery } from "@/api/queries";
@@ -20,7 +20,7 @@ import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
-import { Button, IconButton } from "@/ui/button";
+import { Button, buttonVariants, IconButton } from "@/ui/button";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Dialog } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
@@ -30,7 +30,6 @@ import { Select } from "@/ui/select";
 import { Skeleton } from "@/ui/skeleton";
 import { Switch } from "@/ui/switch";
 import { Tip } from "@/ui/tooltip";
-import { ConnectAgent } from "./ConnectAgent";
 import { CreateTokenDialog } from "./CreateDialog";
 import { isCliToken } from "./device";
 import { LinkedClis } from "./LinkedClis";
@@ -38,7 +37,7 @@ import { ago, bindingLabel, filterTokens, fullDate, ghFormOf, groupFederated, hu
 import { tokenMenu, trustMenu, type TrustHandlers } from "./menus";
 import { deleteTrust, revokeToken, toggleTrust } from "./ops";
 import { Countdown, ProblemCard, problemOf, ProviderIcon, ScopeChips, TypeChip, useNow } from "./parts";
-import { useTokens, useTrusts, useTrustsOf, useTokenOptions } from "./queries";
+import { useTokens, useTokensLive, useTrusts, useTrustsOf, useTokenOptions } from "./queries";
 import { RotateDialog } from "./RotateDialog";
 import { TestBox } from "./TestBox";
 import { TrustWizard } from "./TrustWizard";
@@ -50,6 +49,7 @@ export function TokensPage() {
   const search = tokensRoute.useSearch();
   const navigate = useNavigate({ from: tokensRoute.fullPath });
   useEffect(() => setAppContext({ view: "settings", selection: [] }), []);
+  useTokensLive();
   const dir = useQuery(projectsQuery).data;
   const clearNew = () => void navigate({ search: (s) => ({ ...s, new: undefined, type: undefined }), replace: true });
 
@@ -68,21 +68,19 @@ export function TokensPage() {
       <Section
         title="Connect an AI agent"
         icon={Bot}
-        blurb="Claude Code, Cursor and other agents reach Kild through its MCP server with a token you create here: they read logs, check deployments and stage changes as that token allows. A token with the stage scope stages but never applies."
+        blurb="Claude Code, Codex, Cursor and other agents work with Kild through its MCP server. Their page makes the token and the command that uses it."
         action={
-          <Button size="sm" icon={Plus} onClick={() => navigate({ search: (s) => ({ ...s, new: "token", type: "pat" }) })}>
-            New token
-          </Button>
+          <Link to="/settings/mcp" className={buttonVariants({ size: "sm" })}>
+            Connect an agent <ChevronRight size={14} />
+          </Link>
         }
-      >
-        <ConnectAgent onNewToken={() => navigate({ search: (s) => ({ ...s, new: "token", type: "pat" }) })} />
-      </Section>
+      />
       <TrustsSection adding={search.new === "trust"} onAdded={clearNew} projectFromUrl={search.project} />
     </div>
   );
 }
 
-function Section({ title, icon: Icon, blurb, action, children }: { title: string; icon: typeof KeyRound; blurb?: ReactNode; action?: ReactNode; children: ReactNode }) {
+function Section({ title, icon: Icon, blurb, action, children }: { title: string; icon: typeof KeyRound; blurb?: ReactNode; action?: ReactNode; children?: ReactNode }) {
   return (
     <section className="mb-10">
       <header className="mb-2 flex items-center gap-2.5">

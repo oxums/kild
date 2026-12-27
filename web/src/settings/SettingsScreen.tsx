@@ -42,6 +42,7 @@ import {
   MessagesSquare,
   Copy,
   Palette,
+  Plug,
   PanelRight,
   Radio,
   RotateCcw,
@@ -99,6 +100,7 @@ import { CacheSettingsCard } from "@/cache/SettingsCard";
 import { UpdatesSettingsCard } from "@/updates/SettingsCard";
 import { NodesSettingsCard } from "@/nodes/SettingsCard";
 import { InstancesSettingsCard } from "@/peers/SettingsCard";
+import { McpSettingsCard } from "@/mcp/SettingsCard";
 import { PoolCard } from "@/sandboxes/pool/PoolCard";
 import { UpdatesCard } from "@/update/UpdatesCard";
 import { TokensSettingsCard } from "@/tokens/SettingsCard";
@@ -212,6 +214,7 @@ const GROUPS: Record<string, GroupMeta> = {
   Sandboxes: { title: "Sandboxes", icon: Boxes, blurb: "Isolated machines for code you don't trust: what they start from, how big they are and how long they live. On microVMs they start from templates that booted before.", preview: (ctx) => <PoolCard scope={ctx.scope} focus={ctx.focus} />, covers: ["sandbox.pool.running"] },
   "ui.sandboxes": { title: "Sandboxes tab", icon: Boxes },
   "ui.security": { title: "Security", icon: ShieldCheck, blurb: "The master key that encrypts every secret on this instance.", preview: () => <SecuritySection /> },
+  MCP: { title: "MCP server", icon: Plug, blurb: "Connect an AI agent (Claude Code, Codex, Cursor…) so that it works with Kild. Admins also choose here whether the server is on and which tools agents get.", preview: () => <McpSettingsCard /> },
   "ui.tokens": { title: "API tokens", icon: KeyRound, blurb: "Tokens for the CLI, scripts and CI, and trust rules that let GitHub Actions deploy without a stored secret, are on their own page.", preview: () => <TokensSettingsCard /> },
   "audit.retention": { title: "Audit log", icon: ScrollText, blurb: "How long audit entries are kept and how often old ones are pruned. The log itself is on its own page.", preview: () => <AuditSettingsCard /> },
   "audit.value": { title: "Audit values", icon: ScrollText },
@@ -489,6 +492,8 @@ export function SettingsScreen({
     if (!words.length && !scopeRef && !groups.has("Chat")) groups.set("Chat", []);
     // Likewise imports: whoever may edit an environment imports into it.
     if (!words.length && !scopeRef && !groups.has("imports.api")) groups.set("imports.api", []);
+    // Likewise the MCP server: everyone connects their own agent.
+    if (!words.length && !scopeRef && !groups.has("MCP")) groups.set("MCP", []);
     // Likewise the default access policies: workspace and project managers set theirs, at any scope.
     if (!words.length && !groups.has("Access")) groups.set("Access", []);
     // A group named outright ("components", "build cache") leads; then a pasted key's group.

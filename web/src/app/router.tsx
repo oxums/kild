@@ -293,6 +293,14 @@ export const instancesRoute = createRoute({
   component: lazyRouteComponent(() => import("@/peers/InstancesPage"), "InstancesPage"),
 });
 
+/** Connect an AI agent to the MCP server (web/src/mcp, D394). client: the open one; project: the one it works in. */
+export const mcpRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: "/settings/mcp",
+  validateSearch: (s: Record<string, unknown>): { client?: string; project?: string } => ({ client: str(s.client), project: str(s.project) }),
+  component: lazyRouteComponent(() => import("@/mcp/McpPage"), "McpPage"),
+});
+
 export const cacheSettingsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings/cache",
@@ -513,7 +521,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   chatLinkRoute,
   bareRoute.addChildren([sandboxTerminalRoute]),
-  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, errorsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, instancesRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
+  appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, errorsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, instancesRoute, mcpRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 
 export const router = createRouter({

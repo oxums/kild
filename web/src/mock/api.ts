@@ -10,6 +10,7 @@ import { fillGenerated } from "@/publishing/mock";
 import { aiCatalogItems, aiMockDefs, aiTemplate } from "@/settings/ai/mock";
 import { poolMockDefs } from "@/sandboxes/pool/mock";
 import { buildMockDefs } from "./buildLimits";
+import { mcpMockDefs } from "./mcp";
 import { getSetting, settingDef } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
 import { componentUsageOf, handOverDefault, mockRecoveryKey, newRecoveryCode } from "./security";
@@ -819,7 +820,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
     settings: () =>
       call(
         () => ({
-          defs: [...aiMockDefs, ...poolMockDefs, ...buildMockDefs],
+          defs: [...aiMockDefs, ...poolMockDefs, ...buildMockDefs, ...mcpMockDefs],
           values: s().signedIn ? Object.entries(s().settings).map(([key, value]): ResolvedSetting => ({ key, value, source: "override", ref: { scope: "user" } })) : [],
         }),
         { auth: false },

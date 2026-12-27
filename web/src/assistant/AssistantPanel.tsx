@@ -11,7 +11,7 @@
 // Files dropped anywhere on the panel attach to the message (a dashed drop
 // zone shows while they are dragged over it, NN/g "Drag–and–Drop").
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Crosshair, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
+import { Copy, Crosshair, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plug, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useDragControls, useMotionValue, type Transition } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { runAction } from "@/actions/registry";
@@ -255,6 +255,7 @@ export function AssistantPanel() {
     { kind: "item", label: "Rename…", icon: Pencil, disabled: s.conversationId ? false : "Send a message first", onSelect: () => setRenaming(true) },
     ...(current ? [current.pinned ? { kind: "item" as const, label: "Unpin", icon: PinOff, onSelect: () => void pin(current, false) } : { kind: "item" as const, label: "Pin", icon: Pin, onSelect: () => void pin(current, true) }] : []),
     { kind: "submenu", label: "Recent chats", icon: History, items: recentEntries(list.data ?? [], s.away, s.conversationId) },
+    { kind: "item", label: "Use Kild from your own agent…", icon: Plug, onSelect: () => void router.navigate({ to: "/settings/mcp" }) },
     { kind: "item", label: "Minimize", icon: Minus, onSelect: () => setMinimized(true) },
     { kind: "separator" },
     { kind: "item", label: "Delete chat…", icon: Trash2, danger: true, disabled: s.conversationId ? false : "Nothing to delete", onSelect: () => void deleteConversation({ id: s.conversationId!, title }) },

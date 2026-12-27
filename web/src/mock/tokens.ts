@@ -11,6 +11,8 @@
 // "LAPTOP-7"; approving links it a few seconds later. BBBB-BBBB is unknown
 // (404), ZZZZ-ZZZZ has expired, GGGG-GGGG comes from a different network.
 import { ApiError } from "@/api/api";
+import { jsonBytes } from "@/live/frames";
+import { CLIENTS, isTokenOf } from "@/mcp/clients";
 import { getSetting } from "@/settings/store";
 import type { TokensApi } from "@/tokens/api";
 import { evaluate, GITHUB_ISSUER, pinsProblem, parsePaste } from "@/tokens/logic";
@@ -27,6 +29,8 @@ interface State {
 const devices = new Map<string, DeviceRequest & { approvedAt?: number; grant?: { name: string; scopes: string[]; lifetimeSeconds: number } }>();
 /** How long the mock CLI takes to poll after an approval. */
 const LINK_AFTER = 3500;
+/** How long after its token was made the mock agent connects with it. */
+const AGENT_AFTER = 8000;
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -54,6 +58,7 @@ export const SCOPES: ScopeInfo[] = [
   { scope: "read", title: "Read", description: "See projects, environments, services, logs and metrics." },
   { scope: "deploy", title: "Deploy", description: "Deploy, redeploy, restart and roll back." },
   { scope: "edit", title: "Edit", description: "Stage and apply changes: services, variables, settings." },
+  { scope: "stage", title: "Stage only", description: "Stage changes in the owner's draft for review; never apply them (what the assistant and AI agents get)." },
   { scope: "create", title: "Create", description: "Add projects and environments." },
   { scope: "manage", title: "Manage", description: "Members, protection and deletion. Never applies to project, deploy or federated tokens." },
   { scope: "environment:read", title: "Read environments", description: "Read, limited to environments." },
@@ -172,7 +177,7 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
     for (const raw of list ?? []) {
       const s = raw.trim().toLowerCase();
       if (!s) continue;
-      if (!KNOWN.has(s) && !/^(instance|workspace|project|environment|component|user):(\*|read|create|edit|deploy|manage)$/.test(s))
+      if (!KNOWN.has(s) && !/^(instance|workspace|project|environment|component|user):(\*|read|create|edit|stage|deploy|manage)$/.test(s))
         throw fail(422, "Unknown scope", `“${raw}” isn't a scope`, "use read, deploy, edit, create, manage or <kind>:<action> (GET /v1/token-options lists them)", "invalid");
       out.add(s);
     }
@@ -226,6 +231,15 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
       ownerId: uid(),
       updatedAt: iso(Date.now()),
     });
+  }
+
+  /** An agent uses its token for the first time (token.used on the user's topic). */
+  function connect(tid: string) {
+    const t = st().tokens.find((x) => x.id === tid);
+    if (!t || t.revokedAt) return;
+    Object.assign(t, { lastUsedAt: iso(Date.now()), lastUsedIp: "203.0.113.24" });
+    save();
+    server.publish("user", "token.used", tid, { case: "json", value: jsonBytes({ lastUsedAt: t.lastUsedAt, lastUsedIp: t.lastUsedIp }) });
   }
 
   const strip = (d: DeviceRequest & { approvedAt?: number; grant?: unknown }): DeviceRequest => {
@@ -335,6 +349,7 @@ export function createMockTokens(server: MockServer, limits: TokenLimits = LIMIT
       call(() => {
         const r = create(input, Date.now());
         save();
+        if (CLIENTS.some((c) => isTokenOf(c, r.token.name))) setTimeout(() => connect(r.token.id), AGENT_AFTER);
         return r;
       }),
     rotate: (tid, graceSeconds) =>

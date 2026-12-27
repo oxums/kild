@@ -1,7 +1,10 @@
 // Query keys, hooks and cache writers for tokens and trust rules. Every write
 // (create, rotate, revoke, rule changes) updates the cache in place, so the
 // list animates the change at once instead of refetching.
-import { useQueries, useQuery, type QueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { parseJsonBytes } from "@/live/frames";
+import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { tokensApi } from "./api";
 import type { Token, Trust } from "./types";
 
@@ -15,6 +18,27 @@ export const tk = {
 
 export function useTokens() {
   return useQuery({ queryKey: tk.list, queryFn: () => tokensApi.list() });
+}
+
+/**
+ * Keeps the token list live: a token's first use shows at once (token.used
+ * comes for the first one only), and tokens made or revoked elsewhere. After a
+ * lost connection the list is read again, for what was missed.
+ */
+export function useTokensLive() {
+  const qc = useQueryClient();
+  const status = useLiveStatus();
+  const was = useRef(status);
+  useEffect(() => {
+    if (status === "open" && was.current !== "open" && was.current !== "connecting") void qc.invalidateQueries({ queryKey: tk.list });
+    was.current = status;
+  }, [status, qc]);
+  useTopic("user", (ev) => {
+    if (!ev.kind.startsWith("token.")) return;
+    const used = ev.kind === "token.used" && ev.payload.case === "json" ? parseJsonBytes<Pick<Token, "lastUsedAt" | "lastUsedIp">>(ev.payload.value) : undefined;
+    if (used) qc.setQueryData<Token[]>(tk.list, (list) => list?.map((t) => (t.id === ev.id ? { ...t, ...used } : t)));
+    else void qc.invalidateQueries({ queryKey: tk.list });
+  });
 }
 
 export function useTokenOptions() {

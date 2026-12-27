@@ -143,6 +143,21 @@ func TestBadTokenExplains(t *testing.T) {
 	}
 }
 
+// A token Cloudflare cannot read (code 6003): the check says so and what to
+// do, without any part of the token.
+func TestMalformedTokenExplains(t *testing.T) {
+	const token = "kild:enc:v1:c2VjcmV0"
+	raw := json.RawMessage(fmt.Sprintf(`{"apiToken":%q,"zone":%q,"connector":"external","apiBase":%q}`, token, zoneName, fakeAPI(t, cftest.NewFake(zoneName))))
+	res := newTest(t, raw).test(context.Background(), raw)
+	s := res.Steps[0]
+	if s.Id != "token" || s.State != "error" || !strings.Contains(s.Message, "code 6003") || !strings.Contains(s.Message, "Paste the whole token again") {
+		t.Errorf("token step: %v", s)
+	}
+	if strings.Contains(fmt.Sprint(res), "c2VjcmV0") {
+		t.Errorf("the answer shows the token: %v", res)
+	}
+}
+
 // ---- the wildcard for generated names (D126) ----
 
 const kildTag = "managed by Kild (n/cf cf1)"

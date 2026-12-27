@@ -1,7 +1,7 @@
 // Package cftest is a fake of the slice of Cloudflare's API n/cf uses, plus
 // the edge, for n/cf's own tests and the parity suite (D88). Tokens other
 // than Token are refused the way Cloudflare refuses a token without the
-// right permissions.
+// right permissions, or one it cannot read (code 6003).
 package cftest
 
 import (
@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 )
@@ -22,6 +23,9 @@ const Token = "good-token"
 // TunnelToken has only Account → Cloudflare Tunnel → Edit (DNS-free mode,
 // D137): account endpoints work; it sees no zone, and zone endpoints refuse it.
 const TunnelToken = "tunnel-only-token"
+
+// tokenForm is the characters of a Cloudflare token. The real API looks at the length too.
+var tokenForm = regexp.MustCompile(`^Bearer [A-Za-z0-9_-]+$`)
 
 type apiError struct {
 	Code    int    `json:"code"`
@@ -215,6 +219,10 @@ func (f *Fake) Handler() http.Handler {
 					return
 				}
 			default:
+				if !tokenForm.MatchString(r.Header.Get("Authorization")) {
+					f.fail(w, http.StatusBadRequest, 6003, "Invalid request headers")
+					return
+				}
 				f.reply(w, http.StatusForbidden, nil)
 				return
 			}

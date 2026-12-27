@@ -39,6 +39,10 @@ type envelope struct {
 const tokenHelp = "create an API token at dash.cloudflare.com → My Profile → API Tokens with Zone → Zone → Read, Zone → DNS → Edit (for this zone) and Account → Cloudflare Tunnel → Edit (plus Zone → SSL and Certificates → Read to check a wildcard's certificate), and paste it into the n/cf settings. " +
 	"In DNS-free mode (\"I made the * record myself\") Account → Cloudflare Tunnel → Edit is all it needs; Zone → Zone → Read and Zone → DNS → Read let Kild check the * record"
 
+// tokenForm explains the codes 6003 and 6111: Cloudflare could not even read the token, so permissions are not the problem.
+const tokenForm = "The API token does not have the form of one, so Cloudflare did not look at its permissions: it was copied only in part or with something extra, or it is a Global API Key. " +
+	"Paste the whole token again (a saved tunnel: Settings › Components › n/cf). Cloudflare shows a token only once: without a copy, roll it or create a new one at dash.cloudflare.com → My Profile → API Tokens"
+
 func (a *api) do(ctx context.Context, method, path string, body, out any) (*envelope, error) {
 	var rd io.Reader
 	if body != nil {
@@ -66,11 +70,15 @@ func (a *api) do(ctx context.Context, method, path string, body, out any) (*enve
 	}
 	if !env.Success || res.StatusCode >= 300 {
 		var msgs []string
+		badForm := false
 		for _, e := range env.Errors {
+			badForm = badForm || e.Code == 6003 || e.Code == 6111
 			msgs = append(msgs, fmt.Sprintf("%s (code %d)", e.Message, e.Code))
 		}
 		msg := fmt.Sprintf("Cloudflare refused %s %s (HTTP %d): %s", method, path, res.StatusCode, strings.Join(msgs, "; "))
-		if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
+		if badForm {
+			msg += ". " + tokenForm
+		} else if res.StatusCode == http.StatusUnauthorized || res.StatusCode == http.StatusForbidden {
 			msg += ". The API token is wrong or lacks a permission: " + tokenHelp
 		}
 		return &env, &cfError{status: res.StatusCode, msg: msg}

@@ -76,6 +76,8 @@ A page with a 503 looks again by itself (`pageRetrySeconds` of the instance, 5 s
 
 Why doesn't Kild show a service under every name that arrives? A name that arrives was not necessarily meant to: the `*` record sends all of them here, also those you publish on your tailnet or your own network only. Web domains one label under the wildcard go through the tunnel by themselves, so nothing you publish for everybody is missing.
 
+**Check** says **Cloudflare does not accept the API token**, with *Invalid request headers (code 6003)* or code 6111: Cloudflare could not read the token at all, so its permissions are not the problem. It was copied only in part or with something extra, or it is a Global API Key. Paste the whole token again: in the **New tunnel…** form, or for a saved tunnel in **Settings › Components** › its `n/cf` instance › **API token**. Cloudflare shows a token only once, so without a copy [roll it](https://developers.cloudflare.com/fundamentals/api/how-to/roll-token/) or create a new one.
+
 ## Kild's own dashboard
 
 The tunnel can also serve Kild itself at a name you pick: see [Serve Kild through a tunnel](/guides/serve-kild-through-a-tunnel/).

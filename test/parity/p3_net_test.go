@@ -93,6 +93,16 @@ func TestExposureCloudflareTunnel(t *testing.T) {
 	if raw := fmt.Sprint(v.Config["domains"]); strings.Contains(raw, "publicPort") {
 		t.Errorf("a tunnel domain was given a public port: %s", raw)
 	}
+	// A saved tunnel is edited and checked with its real token, not with the
+	// encrypted one of the database.
+	c.ok(t, "PUT", "/v1/publishing", map[string]any{"exposure": map[string]any{"id": ci.ID, "haveCertificate": true}}, nil)
+	var res struct {
+		Checks []struct{ ID, State, Why string }
+	}
+	c.ok(t, "POST", "/v1/publishing/check", map[string]any{"via": ci.ID}, &res)
+	if len(res.Checks) == 0 || res.Checks[0].ID != "token" || res.Checks[0].State != "ok" {
+		t.Errorf("the token after an edit: %+v, want it accepted", res.Checks)
+	}
 }
 
 // A project's outbound traffic leaves from its egress gateway's address,

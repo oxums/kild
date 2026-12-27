@@ -601,6 +601,10 @@ func (s *Server) publishChecks(ctx context.Context, via string, create *PublishC
 	}
 	var comp, inst string
 	var cfg json.RawMessage
+	unreachable := func(err error) []PublishCheck {
+		return []PublishCheck{{ID: "reachable", State: "error", What: comp + " could not run its checks", Why: err.Error(),
+			Fix: "Open it in Settings › Components for its state and logs; for a new one, check the component is installed (kild components)."}}
+	}
 	if create != nil {
 		comp, cfg = create.Component, create.Config
 	} else {
@@ -610,13 +614,18 @@ func (s *Server) publishChecks(ctx context.Context, via string, create *PublishC
 		}
 		for _, ci := range insts {
 			if ci.ID == via && deploy.PublishKind(ci) != "" {
-				comp, inst, cfg = ci.Component, ci.ID, ci.Config
+				comp, inst = ci.Component, ci.ID
 			}
 		}
 		if comp == "" {
 			return nil, problem(http.StatusNotFound, "publish_via_missing", "No such publisher",
 				fmt.Sprintf("%q is neither router nor an n/cf or n/ts instance. Pick one from GET /v1/publishing.", via))
 		}
+		saved, err := s.host.Config(ctx, inst) // not the stored row, whose secrets are encrypted: the host fills in the real ones
+		if err != nil {
+			return unreachable(err), nil
+		}
+		cfg = saved.Config
 	}
 	cfg, err := withKeys(cfg, map[string]any{"wildcard": wildcard, "haveCertificate": haveCert, "dnsFree": dnsFree})
 	if err != nil {
@@ -624,8 +633,7 @@ func (s *Server) publishChecks(ctx context.Context, via string, create *PublishC
 	}
 	res, err := s.host.TestConfig(ctx, comp, inst, cfg)
 	if err != nil {
-		return []PublishCheck{{ID: "reachable", State: "error", What: comp + " could not run its checks", Why: err.Error(),
-			Fix: "Open it in Settings › Components for its state and logs; for a new one, check the component is installed (kild components)."}}, nil
+		return unreachable(err), nil
 	}
 	return stepsToChecks(res), nil
 }
@@ -719,7 +727,11 @@ func (s *Server) editExposure(ctx context.Context, ed *PublishExposureEdit, conf
 	if ci == nil || deploy.PublishKind(ci) != "cf" {
 		return nil, problem(http.StatusNotFound, "not_found", "No such Cloudflare Tunnel", fmt.Sprintf("%q is not an n/cf instance. GET /v1/publishing lists them.", ed.ID))
 	}
-	cfg, err := withKeys(ci.Config, map[string]any{"wildcard": ed.Wildcard, "replaceWildcardRecord": ed.ReplaceWildcardRecord, "haveCertificate": ed.HaveCertificate, "dnsFree": ed.DNSFree})
+	saved, err := s.host.Config(ctx, ci.ID) // as in publishChecks: never the stored row's encrypted secrets
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := withKeys(saved.Config, map[string]any{"wildcard": ed.Wildcard, "replaceWildcardRecord": ed.ReplaceWildcardRecord, "haveCertificate": ed.HaveCertificate, "dnsFree": ed.DNSFree})
 	if err != nil {
 		return nil, err
 	}

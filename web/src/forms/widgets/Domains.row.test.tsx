@@ -80,7 +80,6 @@ describe("the state of a port", () => {
     ["asleep", "Asleep"],
     ["starting", "Starting"],
     ["refusing", "Not answering"],
-    ["proxied", "Not reachable"],
   ] as const)("%s reads “%s”, and a click opens the test", async (state, word) => {
     await show([TCP], [port(state)]);
     const b = button(word)!;
@@ -133,9 +132,30 @@ it("tells a web address that is only staged from one that is deployed", async ()
   expect(li.querySelector('[aria-label="Serving"]')).toBeNull();
 });
 
-it("says in full why nobody can connect by a port's name", async () => {
-  const li = await show([TCP], [port("proxied", "The name leads to Cloudflare.")]);
-  expect(li.querySelector("p")!.textContent).toBe("The name leads to Cloudflare.");
+it("says why nobody can connect by a port's name in a popup, and nowhere else", async () => {
+  const at = (rest: Partial<RoutePort>, d = TCP) => show([d], [{ ...port("proxied", "The whole story."), appState: "starting", ...rest }]);
+  const popup = () => document.querySelector("[role=dialog]");
+  const li = await at({});
+  expect(li.textContent).not.toContain("The whole story.");
+  await click(button("Not reachable")!);
+  expect(popup()!.textContent).toContain("point the name at this server");
+  expect(popup()!.textContent).toContain("The app is still starting");
+  await click([...popup()!.querySelectorAll("button")].find((b) => b.textContent === "Test")!);
+  expect(popup()).toBeNull();
+  expect(testPort).toHaveBeenCalledWith("res_1", "tcp", 16869);
+
+  await at({ nameShared: true });
+  expect(await menu()).toContain("Why, and how to fix it");
+  await click([...document.querySelectorAll<HTMLElement>("[data-k-menu] [role^=menuitem]")].find((m) => m.textContent === "Why, and how to fix it")!);
+  await act(async () => new Promise((r) => setTimeout(r, 200))); // the menu closes first
+  expect(popup()!.textContent).toContain("a name of their own");
+  await show([TCP], [port("listening")]); // fixed meanwhile
+  expect(popup()).toBeNull();
+
+  await at({ kind: "udp" }, { ...TCP, kind: "udp" });
+  expect(popup()).toBeNull(); // not again by itself
+  await click(button("Not reachable")!);
+  expect(popup()!.textContent).not.toContain("HTTP address");
 });
 
 it("says while adding or editing a port that its name would lead into a tunnel", async () => {

@@ -220,7 +220,7 @@ export function seed(now = Date.now()): MockState {
         source: { image: "example/voice-relay:2" }, internalHost: "voice-relay.internal", position: { x: 440, y: 220 },
         config: { ...defaultsOf(serviceSchema), image: "example/voice-relay:2", domains: [{ kind: "tcp", host: "tcp.example.com", port: 9987, publicPort: 16870 }, { kind: "udp", host: "voice.example.com", port: 10011, publicPort: 16871 }] },
         routePorts: [{ kind: "tcp", port: 16870, state: "refusing", message: PORT_SILENT, endpoints: 1, connections: 3, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() },
-          { kind: "udp", port: 16871, state: "proxied", message: PORT_PROXIED, endpoints: 1, connections: 0, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
+          { kind: "udp", port: 16871, state: "proxied", message: PORT_PROXIED, appState: "listening", endpoints: 1, connections: 0, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
         status: { state: "active", deploymentId: "dep_voice_1", message: `Not answering: ${SILENT}`, since: iso(20 * min) },
       }),
       // Built for newer processors than this machine's: "How to fix" looks into it (src/fixes/mock.ts, D399).

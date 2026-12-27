@@ -220,6 +220,7 @@ func (p *RoutePort) sayProxied(dashboard bool) {
 	if p.Kind == "tcp" {
 		fix = "make an HTTP address for this port (people connect with Kild TCP), or " + fix
 	}
+	p.NameShared, p.AppState, p.AppMessage = dashboard, p.State, p.Message
 	p.State = PortProxied
 	p.Message = fmt.Sprintf("Nobody can connect to %s:%d: the name leads to Cloudflare, which carries websites only. %s%s", p.host, p.Port, upperFirst(fix), more)
 }

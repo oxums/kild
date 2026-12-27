@@ -56,6 +56,9 @@ type RoutePort struct {
 	Port            int        `json:"port" doc:"The public port."`
 	State           string     `json:"state" enum:"listening,no_replica,asleep,starting,refusing,proxied,closed,error" doc:"listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); starting: open, the service started and its app does not listen yet (it turns to listening by itself); refusing: open, but the app does not answer (nothing listens for longer than the health check timeout or since it stopped listening, or it refused the last connection); proxied: open, but nobody can connect by its name, which leads to Cloudflare's proxy or a tunnel (websites only); closed: closed on purpose, only the service's HTTP addresses reach it; error: not open, or the router can't be reached."`
 	Message         string     `json:"message" doc:"What is happening, why, and how to fix it."`
+	NameShared      bool       `json:"nameShared,omitempty" doc:"Only when proxied: the name is also the one Kild itself is opened at, so its DNS record has to stay and ports need a name of their own (ui.forms.domains.tcp_host)."`
+	AppState        string     `json:"appState,omitempty" enum:"listening,starting,refusing" doc:"Only when proxied: what the state would be if its name led here."`
+	AppMessage      string     `json:"appMessage,omitempty" doc:"Only when proxied: the message of appState."`
 	Endpoints       int        `json:"endpoints" doc:"Running replicas behind the port."`
 	ListenAddresses []string   `json:"listenAddresses,omitempty" doc:"Where the router listens (0.0.0.0:p and [::]:p)."`
 	LastError       string     `json:"lastError,omitempty" doc:"The last failed connection from the router to the app."`

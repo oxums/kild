@@ -7,6 +7,7 @@
 // the rest in a dots menu) and "Middle Truncate" (keep the end that carries
 // information: here the port), Cloudflare Tunnel (a one-word status, the reason
 // apart), Apple HIG "Lists and tables" (short text, readable when narrow).
+import type { Popover } from "@base-ui/react/popover";
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -52,8 +53,8 @@ export function Meta({ children, aside, wide, reason }: { children: ReactNode; a
 export type RowTone = "problem" | "wait" | "idle" | "ok";
 export const toneClass: Record<RowTone, string> = { problem: "text-danger", wait: "text-warning", idle: "text-fg-muted", ok: "text-live" };
 
-/** The state in a few words; `tip` says what, why and how to fix it. With onClick it is a button that opens more. */
-export function RowState({ word, tone, tip, open, onClick, className: part }: { word: string; tone: RowTone; tip: string; open?: boolean; onClick?: () => void; className?: string }) {
+/** The state in a few words; `tip` says what, why and how to fix it. With onClick, or as a popover's `trigger`, it is a button that opens more. */
+export function RowState({ word, tone, tip, open, onClick, trigger: Button = "button", className: part }: { word: string; tone: RowTone; tip: string; open?: boolean; onClick?: () => void; trigger?: "button" | typeof Popover.Trigger; className?: string }) {
   const spring = useSpring("snappy");
   const reduce = useReduce();
   const text = (
@@ -67,10 +68,10 @@ export function RowState({ word, tone, tip, open, onClick, className: part }: { 
   return (
     <span className={cn(metaPart, part)}>
       <Tip content={tip}>
-        {onClick ? (
-          <button type="button" aria-expanded={open} onClick={onClick} className={cn(className, "rounded-xs underline-offset-2 hover:underline k-ring")}>
+        {onClick || Button !== "button" ? (
+          <Button type="button" aria-expanded={open} onClick={onClick} className={cn(className, "cursor-pointer rounded-xs underline-offset-2 hover:underline k-ring")}>
             {text}
-          </button>
+          </Button>
         ) : (
           <span className={className}>{text}</span>
         )}

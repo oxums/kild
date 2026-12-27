@@ -17933,6 +17933,14 @@ export type RoutePort = {
      * Open TCP connections or UDP sessions now.
      */
     active: number;
+    /**
+     * Only when proxied: the message of appState.
+     */
+    appMessage?: string;
+    /**
+     * Only when proxied: what the state would be if its name led here.
+     */
+    appState?: 'listening' | 'starting' | 'refusing';
     checkedAt: string;
     /**
      * TCP connections or UDP sessions since the router started.
@@ -17960,6 +17968,10 @@ export type RoutePort = {
      * What is happening, why, and how to fix it.
      */
     message: string;
+    /**
+     * Only when proxied: the name is also the one Kild itself is opened at, so its DNS record has to stay and ports need a name of their own (ui.forms.domains.tcp_host).
+     */
+    nameShared?: boolean;
     /**
      * The public port.
      */

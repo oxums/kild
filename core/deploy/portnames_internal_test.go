@@ -152,7 +152,11 @@ func TestSayProxied(t *testing.T) {
 		{"the app does not answer either", RoutePort{Kind: "tcp", Port: 1, State: PortRefusing, Message: "nothing listens on port 25565", host: "tcp.example.com"}, false,
 			[]string{"DNS only", "Besides that: nothing listens on port 25565"}, nil},
 	} {
+		was := c.port
 		c.port.sayProxied(c.dashboard)
+		if p := c.port; p.NameShared != c.dashboard || p.AppState != was.State || p.AppMessage != was.Message {
+			t.Errorf("%s: %+v", c.name, p)
+		}
 		at := 0
 		for _, s := range c.in {
 			i := strings.Index(c.port.Message[at:], s)

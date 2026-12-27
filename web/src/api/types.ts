@@ -388,6 +388,11 @@ export interface RoutePort {
   state: "listening" | "no_replica" | "asleep" | "starting" | "refusing" | "proxied" | "closed" | "error";
   /** What is happening, why, and how to fix it. */
   message: string;
+  /** Only when proxied: the name is also Kild's own address, so its record has to stay. */
+  nameShared?: boolean;
+  /** Only when proxied: the state it would have if its name led here, and that state's message. */
+  appState?: "listening" | "starting" | "refusing";
+  appMessage?: string;
   endpoints: number;
   listenAddresses?: string[];
   lastError?: string;

@@ -39,7 +39,7 @@ import { tcpHttpApi, tcpKey, tcpListQuery, type useTcpAddresses } from "./api";
 import { detectPlatform, guessPlatform, platformLabel, plural, shortUrl, usageLine } from "./logic";
 import { addressMenu, makeAddress, revokeAddress, saveNote, switchAddress } from "./ops";
 
-const popupClass = cn(
+export const popupClass = cn(
   "k-no-ring flex max-h-(--available-height) w-[min(400px,calc(100vw-24px))] origin-(--transform-origin) flex-col gap-3 overflow-y-auto overscroll-contain rounded-lg bg-overlay p-3 text-xs shadow-float outline-none backdrop-blur-xl",
   "transition-[opacity,scale] duration-[calc(180ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)]",
   "data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-[calc(120ms*var(--k-dur,1))]",
@@ -392,16 +392,14 @@ function Row({
             <Switch aria-label={`Let people connect: ${title}`} checked={!a.disabled} disabled={!!readOnly} onCheckedChange={(on) => void switchAddress(a, on)} />
           </span>
         </Tip>
-        <CopyButton text={a.url} what="address" />
         <DropdownMenu align="end" entries={menu()} trigger={<IconButton label={`More for ${title}`} icon={Ellipsis} size="icon-sm" />} />
       </div>
       <AnimatePresence initial={false}>
         {shown && (
           <motion.div id={id} initial={{ height: 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} className="overflow-hidden">
             <div className="flex flex-col gap-1.5 px-2.5 pt-0.5 pb-2.5">
-              {/* Without a note the row's title is the address already. */}
-              {a.note && <CopyLine icon={Link2} text={a.url} what="address" />}
               <CopyLine icon={Terminal} text={a.command} what="command" />
+              <CopyLine icon={Link2} text={a.url} what="address" />
               {a.open > 0 && <Clients a={a} />}
               <AnimatePresence initial={false}>
                 {noting && (
@@ -552,7 +550,7 @@ function ClientDownload() {
       ) : (
         <>
           <Say more="People open these addresses with it, on their own computer. It runs on Windows, macOS (Apple silicon) and Linux." className="flex-1">
-            {!mine && platform?.os === "darwin" ? "No Kild TCP for Intel Macs" : "Kild TCP"}
+            {!mine && platform?.os === "darwin" ? "No Kild TCP for Intel Macs" : "Requires Kild TCP"}
           </Say>
           {mine && (
             <a href={mine.url} target="_blank" rel="noreferrer" className={buttonVariants({ size: "sm" })}>

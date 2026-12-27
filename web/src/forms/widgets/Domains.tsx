@@ -37,7 +37,7 @@
 // and applying refuse a taken one too (409 domain_taken).
 // shortcut: polls REST; switch to ingress.v1 RouteStatus.hosts once the router status is relayed live.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Activity, ArrowRight, Cable, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, ClipboardList, Clock3, Copy, Ellipsis, EthernetPort, ExternalLink, Globe, Info, Link, ListTree, LockKeyhole, LockKeyholeOpen, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
+import { Activity, ArrowRight, Cable, ChevronDown, ChevronsLeftRightEllipsis, CircleCheck, CircleDashed, CircleMinus, CircleX, ClipboardList, Clock3, Copy, Ellipsis, EthernetPort, ExternalLink, Globe, Info, LifeBuoy, Link, ListTree, LockKeyhole, LockKeyholeOpen, Pencil, Route, Share2, ShieldCheck, Trash2, TriangleAlert, Waypoints, X, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
 import { api } from "@/api/api";
@@ -66,6 +66,7 @@ import { canonHost, coverNote, publisherOfEntry, relabel, wildcardCover } from "
 import { KIND_ICON, PublisherChip } from "@/publishing/PublisherChip";
 import { isInternalHost, isPlainHttpHost, showTrustHint, useLocalCa, useTrustProbe, type LocalCa } from "./local-ca";
 import { Meta, metaPart, RowState, type RowTone, toneClass, whenWide } from "./DomainMeta";
+import { NotReachable } from "./NotReachable";
 import { TrustChip, TrustPanel } from "./TrustCert";
 import { openShare } from "@/access/share-store";
 import { getPanel } from "@/panel/panel-store";
@@ -335,6 +336,7 @@ export function Domains({
       onSelect: () => onPick(p),
     }));
   const [testing, setTesting] = useState<number | null>(null); // the row whose connection test is open
+  const [whyFor, setWhyFor] = useState<number | null>(null); // the row that says why nobody can connect
   const [trusting, setTrusting] = useState<number | null>(null); // the row whose Trust certificate panel is open
   const [dnsFor, setDnsFor] = useState<string | null>(null); // the host whose DNS records are shown
   const fn = target === "function";
@@ -372,6 +374,7 @@ export function Domains({
     const problem = routeErrorOf(d, routeErrors, servicePort, fn);
     const state = problem ? (isPort(d) ? "Not open" : "Not served") : staged(d) ? "Not deployed" : seen && (seen.state !== "listening" || d.closed) ? portWord(d, seen) : undefined;
     const why = problem ?? (seen && BROKEN.includes(seen.state) && !d.closed ? seen.message : undefined);
+    const fix: MenuEntry[] = !problem && seen?.state === "proxied" && !d.closed ? [{ kind: "item", label: "Why, and how to fix it", icon: LifeBuoy, onSelect: () => setWhyFor(i) }] : [];
     const details: MenuEntry[] = why ? [{ kind: "item", label: "Copy error details", icon: ClipboardList, onSelect: () => void copyText(why, "error details") }] : [];
     const records: MenuEntry[] =
       d.kind === "custom" && d.host && !wildcardCover(pubs.publishers, d.host)
@@ -413,6 +416,7 @@ export function Domains({
         : [];
     return [
       ...(state ? [{ kind: "label" as const, label: state }] : []),
+      ...fix,
       { kind: "item", label: isPort(d) ? "Copy address" : "Copy domain", icon: Copy, disabled: !d.host ? "It has no address yet" : isPort(d) && !d.publicPort ? "The public port is assigned when you save" : false, onSelect: () => void navigator.clipboard.writeText(label(d)) },
       ...second,
       ...via,
@@ -474,6 +478,9 @@ export function Domains({
                   resourceId={resourceId}
                   testOpen={testing === i}
                   onTestOpen={(open) => setTesting(open ? i : null)}
+                  whyOpen={whyFor === i}
+                  onWhyOpen={(open) => setWhyFor(open ? i : null)}
+                  addresses={d.kind === "tcp" ? { made: httpOf(d).query.list.length, blocked: httpOf(d).blocked, open: () => setHttpOpen(d.publicPort!) } : undefined}
                   trustOpen={trusting === i}
                   onTrustOpen={(open) => setTrusting(open ? i : null)}
                   dnsOpen={!!d.host && dnsFor === d.host}
@@ -655,6 +662,9 @@ function DomainRow({
   resourceId,
   testOpen,
   onTestOpen,
+  whyOpen,
+  onWhyOpen,
+  addresses,
   trustOpen,
   onTrustOpen,
   dnsOpen,
@@ -703,6 +713,11 @@ function DomainRow({
   /** TCP/UDP: the connection test panel is open (it runs the test). */
   testOpen?: boolean;
   onTestOpen?: (open: boolean) => void;
+  /** Not reachable: the popup that says why is open. */
+  whyOpen?: boolean;
+  onWhyOpen?: (open: boolean) => void;
+  /** TCP: its HTTP addresses, the way around a name that leads elsewhere. */
+  addresses?: { made: number; blocked: string | false; open(): void };
   /** Custom: the DNS records to create are shown. */
   dnsOpen?: boolean;
   onDnsOpen?: (open: boolean) => void;
@@ -741,8 +756,12 @@ function DomainRow({
   const portTone = !isP || !d.publicPort ? null : !port ? "idle" : port.state === "listening" || port.state === "closed" ? "ok" : port.state === "error" || (port.state === "proxied" && !d.closed) ? "problem" : "wait";
   const waiting = pending || (d.kind === "custom" && !cover && !check.data?.ready) || (isP && !d.publicPort) || portTone === "wait";
   const tone: RowTone = problem || portTone === "problem" ? "problem" : waiting ? "wait" : portTone === "idle" || staged ? "idle" : "ok";
+  // Its popup says why and how to fix it, and nothing else on the row does.
+  const unreachable = !problem && portTone === "problem" && port?.state === "proxied" ? port : undefined;
   const status = problem
     ? problem
+    : unreachable
+    ? "Not reachable"
     : pending
     ? onFill
       ? "No address yet: press Generate to give it one."
@@ -764,7 +783,9 @@ function DomainRow({
             : "Checking whether its DNS record is in place.";
   const word = problem ? (isP ? "Not open" : "Not served") : portTone === "problem" ? portWord(d, port) : pending ? "No address yet" : isP ? (portTone ? portWord(d, port) : "Not saved yet") : waiting ? (check.data ? "Waiting for DNS" : check.error ? "DNS check failed" : "Checking DNS") : staged ? "Not deployed" : undefined;
   // In full under the line: what is broken, and what a click here can't fix.
-  const reason = problem ?? (portTone === "problem" ? port?.message : pending && !onFill ? status : undefined);
+  const reason = problem ?? (portTone === "problem" ? (unreachable ? undefined : port?.message) : pending && !onFill ? status : undefined);
+  // narrower, the longest word has no room beside PROXY v2: then all go below, so that a new state moves nothing
+  const wideWord = d.proxyProtocol ? "@max-[20rem]:basis-full" : undefined;
   const runTest = () => (testOpen ? test.refetch() : onTestOpen?.(true));
   const apex = d.host.replace(/^\*\./, "").split(".").length === 2;
   // Local-CA trust (D125): probed once a web domain is served (not while it waits for DNS or an address).
@@ -881,7 +902,9 @@ function DomainRow({
             </Tip>
           </span>
         )}
-        {word && <RowState word={word} tone={tone} className={d.proxyProtocol ? "@max-[20rem]:basis-full" : undefined /* narrower, the longest word has no room beside PROXY v2: then all go below, so that a new state moves nothing */} tip={canTest ? `${status}${port?.active ? ` ${port.active} connected now.` : ""} Click to test it.` : status} open={canTest ? !!testOpen : undefined} onClick={canTest ? () => onTestOpen?.(!testOpen) : undefined} />}
+        {unreachable ? (
+          <NotReachable at={address} name={address.slice(d.kind === "udp" ? "udp://".length : 0, portAt)} port={unreachable} open={!!whyOpen} onOpenChange={(o) => onWhyOpen?.(o)} addresses={addresses} onTest={canTest ? () => onTestOpen?.(true) : undefined} className={wideWord} />
+        ) : word && <RowState word={word} tone={tone} className={wideWord} tip={canTest ? `${status}${port?.active ? ` ${port.active} connected now.` : ""} Click to test it.` : status} open={canTest ? !!testOpen : undefined} onClick={canTest ? () => onTestOpen?.(!testOpen) : undefined} />}
         {!problem && port && port.active > 0 && <span className={cn(metaPart, whenWide, "tabular")}>{port.active} connected</span>}
         {waiting && !pending && !isP && (
           <span className={metaPart}>
@@ -979,12 +1002,12 @@ function DomainRow({
 }
 
 /** A connection test's outcome: the verdict, each check, and how to reach the port from elsewhere. */
-/** said: what the row says already, so it is not said twice. */
+/** said: what the row says already, so it is not said twice. Not reachable has its own popup. */
 function PortTestResult({ r, said }: { r: PortTest; said?: string }) {
   const tone = r.state === "listening" || r.state === "closed" ? "text-live" : r.state === "error" || r.state === "proxied" ? "text-danger" : r.state === "not_running" ? "text-fg-muted" : "text-warning";
   return (
     <>
-      {r.message !== said && <p className={cn("text-xs", tone)}>{r.message}</p>}
+      {r.message !== said && r.state !== "proxied" && <p className={cn("text-xs", tone)}>{r.message}</p>}
       {r.checks.length > 0 && (
         <ul className="flex flex-col gap-0.5">
           {r.checks.map((c) => (

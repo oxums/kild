@@ -957,6 +957,34 @@ fn command(dir: &Temp, args: &[&str]) -> Command {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn opening_an_address_keeps_nothing() {
+    let (at, _) = protected(|_| (200, r#"{"access_token":"the-session","token_type":"Bearer","expires_in":3600,"account":"ana@example.com"}"#)).await;
+    let (url, dir) = (address(at).to_string(), Temp::new());
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port().to_string();
+    let open = async || {
+        let mut c = tokio::process::Command::from(command(&dir, &[&url, "--port", &port, "--no-browser"]));
+        let mut child = c.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true).spawn().unwrap();
+        let mut line = String::new();
+        tokio::io::BufReader::new(child.stdout.take().unwrap()).read_line(&mut line).await.unwrap();
+        child.kill().await.unwrap();
+        assert!(line.contains(&url), "{line}");
+        let mut said = String::new();
+        child.stderr.take().unwrap().read_to_string(&mut said).await.unwrap();
+        assert!(!said.contains("the-session"), "{said}");
+        said
+    };
+    let kept = || ["config.json", "tokens.json"].map(|f| dir.0.join(f).exists());
+    assert!(open().await.contains("until kild-tcp ends"));
+    assert_eq!(kept(), [false, false]);
+
+    let mut c = command(&dir, &["login", &url, "--no-browser"]);
+    let out = tokio::task::spawn_blocking(move || c.output().unwrap()).await.unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(kept(), [false, true]);
+    assert!(!open().await.contains("Sign in"), "it has the sign-in of `login`");
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn the_command() {
     let at = public(|r| async { echo(r.upgrade().await).await }).await;
     let url = address(at).to_string();

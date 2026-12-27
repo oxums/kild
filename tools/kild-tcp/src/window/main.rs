@@ -1,4 +1,4 @@
-//! kild-tcp's window: the saved addresses, each with a switch. It stands on
+//! kild-tcp's window: the addresses, each with a switch. It stands on
 //! the same library as the command and shares its files.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 

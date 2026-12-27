@@ -157,6 +157,8 @@ pub enum Act {
     Motion(Motion),
     OnClose(OnClose),
     Clipboard,
+    Remember,
+    Forget,
     OpenConfig,
 }
 
@@ -619,7 +621,7 @@ pub mod tests {
     use super::*;
 
     pub fn saved(address: &str, name: &str, port: u16) -> Saved {
-        Saved { address: address.into(), name: name.into(), port, bind: store::localhost(), ca: None, on: true, rest: Map::new() }
+        Saved { address: address.into(), name: name.into(), port, bind: store::localhost(), ca: None, on: true, asked: false, brief: false, rest: Map::new() }
     }
 
     pub fn status(state: State) -> Option<Status> {

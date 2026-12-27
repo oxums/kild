@@ -142,12 +142,20 @@ pub fn round(r: Rect, radius: i32, c: u32) {
         return disc(r.x, r.y, r.w, c); // clipped it would look square
     }
     draw::push_clip(r.x, r.y, r.w, r.h);
-    for (x, y) in [(r.x, r.y), (r.x + r.w - 2 * q, r.y), (r.x, r.y + r.h - 2 * q), (r.x + r.w - 2 * q, r.y + r.h - 2 * q)] {
-        disc(x, y, 2 * q, c);
+    for d in corners(r, q) {
+        disc(d.x, d.y, d.w, c);
     }
     draw::draw_rect_fill(r.x + q, r.y, r.w - 2 * q, r.h, color(c));
     draw::draw_rect_fill(r.x, r.y + q, r.w, r.h - 2 * q, color(c));
     draw::pop_clip();
+}
+
+/// The discs in the corners of a rectangle; none where it is too thin for any, as a card is at the
+/// end of leaving. On Linux FLTK hands cairo a circle's size as a scale, and cairo draws nothing
+/// more in that window, ever, after a scale of zero.
+fn corners(r: Rect, q: i32) -> impl Iterator<Item = Rect> {
+    let (d, right, low) = (2 * q, r.x + r.w - 2 * q, r.y + r.h - 2 * q);
+    [(r.x, r.y), (right, r.y), (r.x, low), (right, low)].into_iter().map(move |(x, y)| Rect::new(x, y, d, d)).filter(|c| c.w > 0)
 }
 
 fn inset(r: Rect, by: i32) -> Rect {
@@ -317,6 +325,16 @@ mod tests {
         assert_eq!((mix(0, 0xff_ff_ff, 0.5), mix(0, 0xff_00_00, 7.0)), (0x80_80_80, 0xff_00_00));
     }
 
+    #[test]
+    fn a_thin_card_has_no_empty_discs() {
+        for (h, discs) in [(1, 0), (2, 4), (3, 4), (40, 4)] {
+            let r = Rect::new(12, 60, 396, h);
+            let all: Vec<Rect> = corners(r, 10.min(h / 2)).collect();
+            assert_eq!(all.len(), discs, "a card {h} high");
+            assert!(all.iter().all(|c| c.w > 0 && c.h > 0 && c.y >= r.y && c.y + c.h <= r.y + h), "{all:?}");
+        }
+    }
+
     /// Draws every kind of card into a picture in memory; no window opens.
     /// With KILD_TCP_PICTURES=<directory> the pictures are kept, as PPM.
     #[test]
@@ -356,6 +374,7 @@ mod tests {
             let inner = w - 24;
             let mut blocks = vec![view::closing(2, 3, inner, &pen)];
             blocks.extend(rows.iter().map(|r| view::row(r, inner, &pen, None)));
+            blocks.push(view::forgetting(2, inner, &pen));
             blocks.push(view::news("1.4.0", true, inner, &pen));
             blocks.push(view::empty(inner, &pen));
             let h = view::HEAD + blocks.iter().map(|b| b.h + 8).sum::<i32>();

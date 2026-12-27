@@ -1,6 +1,10 @@
 //! What stays on this machine: the saved addresses and settings
 //! (`config.json`) and the sign-ins (`tokens.json`). The command and the
 //! window share both, so every change re-reads the file under a lock.
+//!
+//! Only what someone asked to keep is written (D405): the rest, an address
+//! opened in the window or the sign-in of an address nobody saved, is held in
+//! memory (`Memory`) and gone when the program ends.
 
 use crate::address::{Address, loopback};
 use crate::{Fault, Secret, clean, unix_now};
@@ -11,6 +15,7 @@ use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// The machine token (`kat_…`) a program without a browser signs in with.
@@ -34,9 +39,22 @@ pub struct Saved {
     /// Whether the window has it switched on.
     #[serde(default)]
     pub on: bool,
+    /// Saved with `kild-tcp add`, so it stays whatever `remember` says.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub asked: bool,
+    /// Held in memory only.
+    #[serde(skip)]
+    pub brief: bool,
     /// Fields a newer version wrote, kept as they are.
     #[serde(flatten)]
     pub rest: Map<String, Value>,
+}
+
+impl Saved {
+    /// On disk because the window remembers, not because someone ran `add`.
+    pub fn remembered(&self) -> bool {
+        !self.asked && !self.brief
+    }
 }
 
 pub fn localhost() -> IpAddr {
@@ -69,6 +87,9 @@ pub struct Settings {
     pub ping_interval: u64,
     pub max_connections: usize,
     pub update_check: bool,
+    /// None: nobody chose yet (see `Config::remembers`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub remember: Option<bool>,
     #[serde(flatten)]
     pub rest: Map<String, Value>,
 }
@@ -85,6 +106,7 @@ impl Default for Settings {
             ping_interval: 30,
             max_connections: 256,
             update_check: true,
+            remember: None,
             rest: Map::new(),
         }
     }
@@ -92,7 +114,7 @@ impl Default for Settings {
 
 impl Settings {
     /// Every key and what it does.
-    pub const KEYS: [(&str, &str); 9] = [
+    pub const KEYS: [(&str, &str); 10] = [
         ("connect_timeout", "How long reaching the address or a proxy may take, each step."),
         ("request_timeout", "How long Kild may take to answer a request."),
         ("retry_for", "How long a local connection waits while Kild can't be reached, before it is closed."),
@@ -102,6 +124,7 @@ impl Settings {
         ("ping_interval", "How often an open connection is checked, so a dead network is noticed."),
         ("max_connections", "How many connections one address carries at once."),
         ("update_check", "Whether to look once a day for a newer kild-tcp."),
+        ("remember", "Whether to keep addresses opened in the window, and every sign-in. Not set: true if addresses were saved before this setting existed."),
     ];
 
     /// A setting in seconds as a duration that is neither zero nor absurd.
@@ -136,10 +159,28 @@ pub struct Token {
     pub expired: bool,
 }
 
-/// The directory both files are in.
+/// What is not written down: `brief` addresses, and sign-ins of addresses that are not saved.
+#[derive(Debug, Default)]
+struct Memory {
+    addresses: Mutex<Vec<Saved>>,
+    sessions: Mutex<BTreeMap<String, Session>>,
+}
+
+fn held<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Adds what is held in memory to what the file has. One saved meanwhile is the file's.
+fn join(brief: &mut Vec<Saved>, c: &mut Config) {
+    brief.retain(|b| !c.addresses.iter().any(|s| s.address == b.address));
+    c.addresses.extend(brief.iter().cloned());
+}
+
+/// The directory both files are in, and what this program holds beside them.
 #[derive(Clone, Debug)]
 pub struct Store {
     dir: PathBuf,
+    memory: Arc<Memory>,
 }
 
 /// Where the files go, from the environment (var: std::env::var_os).
@@ -177,26 +218,88 @@ impl Store {
     }
 
     pub fn at(dir: impl Into<PathBuf>) -> Store {
-        Store { dir: dir.into() }
+        Store { dir: dir.into(), memory: Arc::default() }
     }
 
     pub fn config_path(&self) -> PathBuf {
         self.dir.join(CONFIG)
     }
 
+    /// What the file has, and the addresses held in memory.
     pub fn load(&self) -> Result<Config, Fault> {
-        self.read(CONFIG)
+        let mut brief = held(&self.memory.addresses); // first: an address may be on its way between the two
+        let mut c = self.read(CONFIG)?;
+        join(&mut brief, &mut c);
+        Ok(c)
     }
 
     /// Changes the configuration: what the file has now, `change`, and back.
     /// When `change` fails nothing is written.
     pub fn update<T>(&self, change: impl FnOnce(&mut Config) -> Result<T, Fault>) -> Result<T, Fault> {
-        self.modify(CONFIG, change)
+        let mut brief = held(&self.memory.addresses);
+        let (out, left) = self.modify(CONFIG, |c: &mut Config| {
+            if c.settings.remember.is_none() && c.remembers() {
+                c.settings.remember = Some(true); // or removing the last of them would switch it off
+            }
+            join(&mut brief, c);
+            let out = change(c)?;
+            Ok((out, c.addresses.extract_if(.., |s| s.brief).collect()))
+        })?;
+        *brief = left;
+        Ok(out)
     }
 
-    /// The saved sign-in of an address, also an expired one.
+    /// Switches remembering on or off. On writes down what is held in memory; off takes back what
+    /// only the window saved, with its sign-ins, and holds it until the program ends.
+    pub fn set_remember(&self, on: bool) -> Result<Config, Fault> {
+        let c = self.update(|c| {
+            c.settings.remember = Some(on);
+            if on {
+                for s in c.addresses.extract_if(.., |s| s.brief).collect::<Vec<_>>() {
+                    // `kild-tcp add` could not see these: the name or the port may be taken by now.
+                    let port = c.next_port(s.bind, s.port);
+                    c.add(Saved { port, brief: false, ..s })?;
+                }
+            } else {
+                c.addresses.iter_mut().filter(|s| s.remembered()).for_each(|s| s.brief = true);
+            }
+            Ok(c.clone())
+        })?;
+        let mut sessions = held(&self.memory.sessions);
+        self.modify(TOKENS, |all: &mut BTreeMap<String, Session>| {
+            if on {
+                all.extend(sessions.clone());
+            } else {
+                sessions.extend(c.addresses.iter().filter(|s| s.brief).filter_map(|s| all.remove_entry(&s.address)));
+            }
+            Ok(())
+        })?;
+        if on {
+            sessions.clear();
+        }
+        Ok(c)
+    }
+
+    /// The sign-in of an address, also an expired one: the one that lasts longest of the file's and
+    /// the one in memory.
     pub fn session(&self, address: &Address) -> Result<Option<Session>, Fault> {
-        Ok(self.read::<BTreeMap<String, Session>>(TOKENS)?.remove(&address.to_string()))
+        let key = address.to_string();
+        let brief = held(&self.memory.sessions).get(&key).cloned();
+        let saved = self.read::<BTreeMap<String, Session>>(TOKENS)?.remove(&key);
+        Ok(brief.into_iter().chain(saved).max_by_key(|s| s.expires))
+    }
+
+    /// Keeps a sign-in as long as its address: on disk when that is saved or everything is
+    /// remembered, else in memory. True: on disk.
+    pub fn keep_session(&self, address: &Address, session: Session) -> Result<bool, Fault> {
+        let key = address.to_string();
+        let on_disk = self.load().is_ok_and(|c| c.remembers() || c.addresses.iter().any(|s| s.address == key && !s.brief));
+        if on_disk {
+            self.save_session(address, session)?;
+        } else {
+            held(&self.memory.sessions).insert(key, session);
+        }
+        Ok(on_disk)
     }
 
     pub fn save_session(&self, address: &Address, session: Session) -> Result<(), Fault> {
@@ -209,7 +312,9 @@ impl Store {
 
     /// Forgets a sign-in; false: there was none.
     pub fn forget_session(&self, address: &Address) -> Result<bool, Fault> {
-        self.modify(TOKENS, |all: &mut BTreeMap<String, Session>| Ok(all.remove(&address.to_string()).is_some()))
+        let key = address.to_string();
+        let brief = held(&self.memory.sessions).remove(&key).is_some();
+        Ok(self.modify(TOKENS, |all: &mut BTreeMap<String, Session>| Ok(all.remove(&key).is_some()))? || brief)
     }
 
     /// What to open an address with: the machine token of the environment,
@@ -256,11 +361,16 @@ impl Store {
     {
         let _lock = self.lock()?;
         let mut v: T = self.read(name)?;
-        let out = change(&mut v)?;
         let path = self.dir.join(name);
+        let text = |v: &T| serde_json::to_vec_pretty(v).map_err(|e| file_fault("write", &path, &io::Error::other(e)));
+        let before = text(&v)?;
+        let out = change(&mut v)?;
+        let mut text = text(&v)?;
+        if text == before {
+            return Ok(out); // what is only held in memory touches no file
+        }
         // Dotfile managers keep a link here; the file behind it is the one to replace.
         let path = fs::canonicalize(&path).unwrap_or(path);
-        let mut text = serde_json::to_vec_pretty(&v).map_err(|e| file_fault("write", &path, &io::Error::other(e)))?;
         text.push(b'\n');
         replace(&path, &text).map_err(|e| file_fault("write", &path, &e))?;
         Ok(out)
@@ -368,6 +478,12 @@ fn replace(path: &Path, text: &[u8]) -> io::Result<()> {
 }
 
 impl Config {
+    /// Whether what is opened in the window, and every sign-in, is written down. Off for a new
+    /// installation; on where addresses were saved before the setting existed, so nobody loses any.
+    pub fn remembers(&self) -> bool {
+        self.settings.remember.unwrap_or_else(|| self.addresses.iter().any(Saved::remembered))
+    }
+
     /// A saved address by its name, its address or the short id in it.
     pub fn find(&self, given: &str) -> Option<&Saved> {
         let given = given.trim();
@@ -459,7 +575,7 @@ pub(crate) mod tests {
     }
 
     fn saved(address: &str, name: &str, port: u16) -> Saved {
-        Saved { address: address.into(), name: name.into(), port, bind: localhost(), ca: None, on: false, rest: Map::new() }
+        Saved { address: address.into(), name: name.into(), port, bind: localhost(), ca: None, on: false, asked: false, brief: false, rest: Map::new() }
     }
 
     #[test]
@@ -566,6 +682,59 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn only_what_was_asked_for_is_written() {
+        let t = Temp::new();
+        let (s, a) = (Store::at(&t.0), Address::parse("a.example.com").unwrap());
+        let (config, tokens) = (t.0.join(CONFIG), t.0.join(TOKENS));
+        let live = Session { token: Secret::new("tok"), account: "ana@example.com".into(), expires: unix_now() + 60 };
+        let on_disk = || Store::at(&t.0).load().unwrap(); // a program started now
+        let brief = |address: &str, port| Saved { brief: true, ..saved(address, "pg", port) };
+
+        // New: the window's address and its sign-in are there, but no file is.
+        assert!(!s.load().unwrap().remembers());
+        s.update(|c| c.add(brief("https://a.example.com", 5432)).map(|_| ())).unwrap();
+        assert!(!s.keep_session(&a, live.clone()).unwrap());
+        assert_eq!((s.load().unwrap().addresses.len(), s.clone().session(&a).unwrap()), (1, Some(live.clone())));
+        assert!(!config.exists() && !tokens.exists());
+
+        // `kild-tcp add` saves, and is no wish to remember everything else.
+        Store::at(&t.0).update(|c| c.add(Saved { asked: true, ..saved("https://b.example.com", "pg", 5432) }).map(|_| ())).unwrap();
+        assert!(!s.load().unwrap().remembers());
+        assert!(!fs::read_to_string(&config).unwrap().contains("a.example.com"));
+        assert!(s.keep_session(&Address::parse("b.example.com").unwrap(), live.clone()).unwrap(), "the sign-in of a saved address is saved");
+
+        // On: what is open is written, beside what took its name and port meanwhile.
+        s.set_remember(true).unwrap();
+        let c = on_disk();
+        assert!(c.remembers());
+        assert_eq!(c.addresses.iter().map(|s| (s.name.as_str(), s.port)).collect::<Vec<_>>(), [("pg", 5432), ("pg-2", 5433)]);
+        assert_eq!(Store::at(&t.0).session(&a).unwrap(), Some(live.clone()));
+
+        // Off: gone from the disk, still there until the program ends; `add`'s stays.
+        s.set_remember(false).unwrap();
+        assert_eq!((on_disk().addresses.len(), on_disk().addresses[0].address.as_str()), (1, "https://b.example.com"));
+        assert_eq!((Store::at(&t.0).session(&a).unwrap(), s.session(&a).unwrap()), (None, Some(live)));
+        assert_eq!(s.load().unwrap().addresses.len(), 2);
+        assert!(s.forget_session(&a).unwrap() && s.session(&a).unwrap().is_none());
+
+        // Saved by the command meanwhile, it is there once, as the file has it.
+        Store::at(&t.0).update(|c| c.add(Saved { asked: true, ..saved("https://a.example.com", "mine", 5999) }).map(|_| ())).unwrap();
+        let c = s.load().unwrap();
+        assert_eq!((c.addresses.len(), c.find("mine").map(|s| s.port)), (2, Some(5999)));
+    }
+
+    #[test]
+    fn addresses_from_before_the_setting_stay() {
+        let t = Temp::new();
+        let s = Store::at(&t.0);
+        fs::create_dir_all(&t.0).unwrap();
+        fs::write(s.config_path(), r#"{"addresses":[{"address":"https://a.example.com","name":"a","port":5432}]}"#).unwrap();
+        assert!(s.load().unwrap().remembers());
+        s.update(|c| c.remove("a").map(|_| ())).unwrap();
+        assert!(s.load().unwrap().remembers(), "removing the last one does not switch it off");
+    }
+
+    #[test]
     fn machine_tokens() {
         assert_eq!(parse_machine_token(" ".into()).unwrap(), None);
         assert!(parse_machine_token(" kat_abc\n".into()).unwrap().unwrap().machine);
@@ -575,7 +744,7 @@ pub(crate) mod tests {
 
     #[test]
     fn every_setting_is_documented() {
-        let Value::Object(all) = serde_json::to_value(Settings::default()).unwrap() else { panic!() };
+        let Value::Object(all) = serde_json::to_value(Settings { remember: Some(false), ..Settings::default() }).unwrap() else { panic!() };
         let documented: std::collections::BTreeSet<_> = Settings::KEYS.iter().map(|(k, _)| (*k).to_owned()).collect();
         assert_eq!(all.keys().cloned().collect::<std::collections::BTreeSet<_>>(), documented);
         assert_eq!((Settings::secs(0).as_secs(), Settings::secs(u64::MAX).as_secs()), (1, 86_400));

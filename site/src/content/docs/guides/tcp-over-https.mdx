@@ -49,7 +49,7 @@ The service's [access policy](/guides/access-and-share-links/) decides, not the 
 
 Databases have a policy too, in their **Settings › Access**. It guards their HTTPS addresses. Without one of their own they follow the default of the project, workspace or instance (**Settings › Service access**).
 
-A sign-in is kept on that computer and lasts as long as one in the browser (`access.session.max_age`, 24 hours). It opens this service's addresses only.
+A sign-in lasts as long as one in the browser (`access.session.max_age`, 24 hours). It opens this service's addresses only. kild-tcp forgets it when it ends, unless you [save the address](#what-kild-tcp-remembers).
 
 <Aside type="caution">
 The policy guards the HTTPS address. The public TCP port it carries can still be reached directly at the server until you [close it](#close-the-public-port).
@@ -121,13 +121,30 @@ kild-tcp up               # open every saved address
 kild-tcp up main-db       # or only some
 kild-tcp ls               # what is saved, its local port and who is signed in
 kild-tcp rm main-db
-kild-tcp login main-db    # sign in ahead of time
+kild-tcp login main-db    # sign in ahead of time, and keep the sign-in
 kild-tcp logout main-db   # forget the sign-in on this computer
 ```
 
 `kild-tcp help <command>` explains each one. Only your own computer can use the port, unless you pass `--bind`: `--bind 0.0.0.0` lets your whole network use it, with your sign-in.
 
 **The window** (`kild-tcp-window`, or **Kild TCP** on macOS) does the same without a terminal. It shares its saved addresses and sign-ins with the command.
+
+### What kild-tcp remembers
+
+Only what you ask it to:
+
+| You | Kept on this computer |
+|---|---|
+| open an address, in the window or with `kild-tcp <address>` | Nothing. The address and its sign-in are gone when kild-tcp ends |
+| `kild-tcp add <address>` | The address, and every later sign-in to it |
+| `kild-tcp login <address>` | The sign-in, until it ends |
+| tick **Remember addresses** in the window's menu (top right) | What is open in the window now and what you open later, and every sign-in, also those of the command |
+
+Unticking **Remember addresses** deletes what the window saved, sign-ins included, after asking. What is open stays until you quit, and addresses from `kild-tcp add` stay saved.
+
+If you saved addresses with a version that did not have this setting, it is on, so nothing is lost. Untick it to delete them; that includes addresses you once added with the command.
+
+The setting is `remember` in the file that `kild-tcp help settings` names. Sign-ins are in a file next to it that only your own account can read.
 
 **In a script or CI**, use a machine token (the service's **Access › Machine tokens**, or `kild access tokens create`). A token is for one service, so `kild-tcp up` with several addresses leaves it out.
 
@@ -139,7 +156,7 @@ KILD_TCP_TOKEN=kat_… kild-tcp https://api-9mq4tz2c.apps.example.com --no-brows
 
 kild-tcp uses `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY`, and otherwise the proxy set in Windows or macOS. A proxy with a password goes in the variable: `HTTPS_PROXY=http://user:password@proxy:3128`. It must be an HTTP proxy and must let WebSockets through. SOCKS proxies and PAC scripts are not supported.
 
-If your Kild has a private certificate, or the proxy opens HTTPS traffic, pass the authority's certificate: `--ca company-ca.pem`. `kild-tcp add` remembers it.
+If your Kild has a private certificate, or the proxy opens HTTPS traffic, pass the authority's certificate: `--ca company-ca.pem`. `kild-tcp add` saves it with the address.
 
 ## Two forms of address
 
@@ -162,7 +179,7 @@ A public TCP port also has a plain address, like `tcp.example.com:16869`. Whethe
 
 From the server's own network its IP address works in every case, like `192.168.1.20:16869`.
 
-Kild looks the name up every minute. A port nobody can get to says **Not reachable** in the service's **Settings › Networking**, however well the app answers. This happens on its own when the base for generated domains is the one your tunnel answers (`*.example.com`): the names of ports are made under it too.
+Kild looks the name up every minute. A port nobody can get to says **Not reachable** in the service's **Settings › Networking**, however well the app answers. Click it to see where the connection stops and both ways to fix it. This happens on its own when the base for generated domains is the one your tunnel answers (`*.example.com`): the names of ports are made under it too.
 
 There are two ways out:
 
@@ -175,7 +192,7 @@ A connected DNS provider does this for a [custom domain](/guides/dns/) that a TC
 
 | You see | Why | Fix |
 |---|---|---|
-| **Not reachable** on a port: *Nobody can connect to …* | Its name leads to Cloudflare's addresses | One of the two ways above. The row turns to **Open** by itself once the change has reached this server's DNS, which can keep the old answer for some minutes; **Test connection** looks at once |
+| **Not reachable** on a port | Its name leads to Cloudflare's addresses | One of the two ways above. The row turns to **Open** by itself once the change has reached this server's DNS, which can keep the old answer for some minutes; **Test connection** looks at once |
 | A browser shows **Not a site** at the port's name | The name leads into your tunnel. It is the address of an app or a game, not of a website | The same. The page is only what a browser gets; the app's own connection is dropped at Cloudflare |
 | **Test connection** says *… has a DNS record: failed* | The name does not exist | Add the A record above, or use an HTTP address |
 | **Test connection** says the name could not be looked up | This server's DNS does not answer | `resolvectl status` on the server shows which DNS server it asks |
@@ -223,7 +240,7 @@ The local port stays open meanwhile, and kild-tcp says when the address works ag
 | `access.device.max_pending` | 1000 | Sign-ins that may wait at once |
 | `access.device.max_per_address` | 10 | The same, per network address (an IPv6 /64 counts as one) |
 
-kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_check`): `kild-tcp help settings` lists them with the file they go in.
+kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_check`, `remember`): `kild-tcp help settings` lists them with the file they go in.
 
 ## When something goes wrong
 
@@ -236,6 +253,7 @@ kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_che
 | The certificate of … is not trusted | A private authority, or a proxy that opens HTTPS | `--ca <file>` with the authority's certificate |
 | The certificate of … has expired | The certificate, or this computer's clock | Check the clock, then ask the owner to renew it |
 | Sign in first | There is no sign-in, or it ended | `kild-tcp login <address>` |
+| Your addresses are gone after a restart, or it asks for a sign-in every time | They were not saved, which is the default | Tick **Remember addresses** in the window's menu, or `kild-tcp add <address>` |
 | The machine token was not accepted | It was deleted, is for another service, or the policy takes no tokens | Make one in the service's **Access › Machine tokens** |
 | … has no sign-in for kild-tcp | The policy lets in machine tokens or addresses only | Set `KILD_TCP_TOKEN` |
 | Nobody allowed the sign-in in time | The code expired | Start again and press **Allow** sooner |

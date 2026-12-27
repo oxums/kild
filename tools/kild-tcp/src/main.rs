@@ -51,6 +51,8 @@ const COMMANDS: [Command; 9] = [
 kild-tcp <address|name> [--port N] [--bind IP] [--ca FILE] [--no-browser]
 
 Opens the address as a port on this machine until you press Ctrl-C.
+Nothing is kept unless the address is saved: `kild-tcp add` saves it,
+`kild-tcp login` keeps only the sign-in.
 
   --port N       the local port (default: the service's own port)
   --bind IP      where to listen (default: 127.0.0.1, this machine only)
@@ -114,7 +116,8 @@ Examples:
         help: "\
 kild-tcp login <address|name> [--ca FILE] [--no-browser]
 
-Signs in through the browser. The page can be opened on another machine too.
+Signs in through the browser and keeps the sign-in on this machine until it ends.
+The page can be opened on another machine too.
 
 Example:
   kild-tcp login main-db
@@ -321,7 +324,7 @@ fn help(about: Option<&str>) -> Result<ExitCode, Stop> {
         Some("settings") => {
             let path = Store::open().map_or_else(|_| "config.json".into(), |s| s.config_path().display().to_string());
             out(&format!("Settings live in {path}, under \"settings\". Times are in seconds.\n"));
-            let defaults = serde_json::to_value(Settings::default()).unwrap_or_default();
+            let defaults = serde_json::to_value(Settings { remember: Some(false), ..Settings::default() }).unwrap_or_default();
             for (key, what) in Settings::KEYS {
                 out(&format!("  {key:<16} {:<5} {what}", defaults[key].to_string()));
             }
@@ -377,6 +380,8 @@ async fn open(a: &Args, store: Store, config: &Config) -> Result<ExitCode, Stop>
         bind: a.bind.or(saved.as_ref().map(|s| s.bind)).unwrap_or_else(store::localhost),
         ca,
         on: false,
+        asked: false,
+        brief: false,
         rest: Default::default(),
     };
     serve(vec![(address, entry)], store, &config.settings, !a.no_browser, true).await
@@ -446,7 +451,17 @@ async fn add(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop>
             }
         };
         let name = a.name.clone().or(old.as_ref().map(|s| s.name.clone())).or(info.as_ref().map(|i| i.name.clone())).unwrap_or_default();
-        let s = c.add(Saved { address: address.to_string(), name, port, bind, ca, on: old.is_some_and(|o| o.on), rest: Default::default() })?;
+        let s = c.add(Saved {
+            address: address.to_string(),
+            name,
+            port,
+            bind,
+            ca,
+            on: old.is_some_and(|o| o.on),
+            asked: true,
+            brief: false,
+            rest: Default::default(),
+        })?;
         Ok((s.clone(), taken))
     })?;
     if let Some(own) = taken {
@@ -504,14 +519,17 @@ async fn login(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Sto
     warn_unencrypted(&net.address);
     let show = prompt(None, !a.no_browser);
     let done = tokio::select! {
-        r = sign_in(&net, &info, store, show) => r?,
+        r = sign_in(&net, &info, show) => r?,
         () = interrupted() => {
             eprintln!("Cancelled.");
             return Ok(ExitCode::FAILURE);
         }
     };
     match done {
-        Some(s) => out(&format!("Signed in{}. It lasts {}.", by(&s), lasts(&s))),
+        Some(s) => {
+            store.save_session(&net.address, s.clone())?;
+            out(&format!("Signed in{}. It lasts {}.", by(&s), lasts(&s)));
+        }
         None => out("It is public: there is no need to sign in."),
     }
     if store::machine_token()?.is_some() {
@@ -542,14 +560,12 @@ fn logout(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop> {
 
 // ---- signing in ----
 
-/// Signs in and keeps the session. None: the service is public.
-async fn sign_in(net: &Net, info: &Info, store: &Store, show: impl FnOnce(&signin::Prompt)) -> Result<Option<Session>, Fault> {
+/// Signs in. None: the service is public.
+async fn sign_in(net: &Net, info: &Info, show: impl FnOnce(&signin::Prompt)) -> Result<Option<Session>, Fault> {
     if !info.sign_in {
         return Ok(None);
     }
-    let session = signin::sign_in(net, info, show).await?;
-    store.save_session(&net.address, session.clone())?;
-    Ok(Some(session))
+    signin::sign_in(net, info, show).await.map(Some)
 }
 
 fn prompt(name: Option<String>, browser: bool) -> impl FnOnce(&signin::Prompt) {
@@ -623,6 +639,9 @@ impl Screen {
     }
 }
 
+/// The sign-in and whether it is on disk. None: the service is public.
+type SignedIn = Result<Option<(Session, bool)>, Fault>;
+
 struct Port {
     entry: Saved,
     address: Address,
@@ -672,7 +691,7 @@ async fn serve(entries: Vec<(Address, Saved)>, store: Store, settings: &Settings
     }
     let mut failed = 0;
     let mut waiting = VecDeque::new();
-    let mut signing: JoinSet<(usize, Result<Option<Session>, Fault>)> = JoinSet::new();
+    let mut signing: JoinSet<(usize, SignedIn)> = JoinSet::new();
     let newer = {
         let settings = settings.clone();
         let store = store.clone();
@@ -694,7 +713,9 @@ async fn serve(entries: Vec<(Address, Saved)>, store: Store, settings: &Settings
             signing.spawn(async move {
                 let r = async {
                     let (net, info) = reach(&address, ca.as_deref(), &settings).await?;
-                    sign_in(&net, &info, &store, show).await
+                    let Some(s) = sign_in(&net, &info, show).await? else { return Ok(None) };
+                    let kept = store.keep_session(&net.address, s.clone())?;
+                    Ok(Some((s, kept)))
                 };
                 (i, r.await)
             });
@@ -726,7 +747,11 @@ async fn serve(entries: Vec<(Address, Saved)>, store: Store, settings: &Settings
                 let p = &ports[i];
                 match r {
                     Ok(s) => {
-                        screen.say(&s.map_or("It is public after all.".into(), |s| format!("Signed in{}. It lasts {}.", by(&s), lasts(&s))));
+                        screen.say(&match s {
+                            None => "It is public after all.".into(),
+                            Some((s, true)) => format!("Signed in{}. It lasts {}.", by(&s), lasts(&s)),
+                            Some((s, false)) => format!("Signed in{} until kild-tcp ends. To keep it longer: kild-tcp login {}", by(&s), p.address),
+                        });
                         p.tunnel.recheck();
                     }
                     Err(f) if alone => break Err(f),

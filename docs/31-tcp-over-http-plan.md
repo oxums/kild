@@ -43,7 +43,7 @@ Typical use: a teammate opens the production database in their SQL client, a con
 One binary, two faces:
 
 - **CLI**: `kild-tcp <address> [--port 5432] [--bind 127.0.0.1]` listens locally and prints `postgres is on localhost:5432`. `kild-tcp add <address>` saves it; `kild-tcp up` opens every saved one; `kild-tcp login <address>` signs in for a protected service; `kild-tcp ls`, `rm`. Honours `HTTPS_PROXY` and the system proxy, and a custom CA for instances on a private certificate.
-- **GUI (`fltk`)**: a small window listing saved addresses, each with an on/off switch, its local port (editable), status (connected, connecting, sign-in needed, target down) and live traffic. Paste an address to add it; sign-in opens the browser. Follows Kild's look (docs/18-ui-design.md) as far as FLTK allows: own-drawn rows and switches with short spring animations on FLTK timers, dark and light. FLTK has no tray icon; one is added only if a small crate does it well on Windows and macOS.
+- **GUI (`fltk`)**: a small window listing addresses (saved only when asked, D405), each with an on/off switch, its local port (editable), status (connected, connecting, sign-in needed, target down) and live traffic. Paste an address to add it; sign-in opens the browser. Follows Kild's look (docs/18-ui-design.md) as far as FLTK allows: own-drawn rows and switches with short spring animations on FLTK timers, dark and light. FLTK has no tray icon; one is added only if a small crate does it well on Windows and macOS.
 - **Behaviour**: one WebSocket per accepted local connection, opened on demand; reconnects with backoff; a local port already in use is named with the fix (`--port`); errors explain what happened, why and how to fix it, like the rest of Kild.
 - **Distribution**: built for Linux, macOS and Windows on amd64 and arm64 by the release workflow, signed (cosign for the archives; code signing for the macOS and Windows GUI when the owner has certificates), published to R2 next to Kild's own files, and offered on the button's popover as a download for the visitor's platform.
 
@@ -58,6 +58,7 @@ One binary, two faces:
 - **Any address answers under `/tcp/<id>`** on Kild's own address, also one with a host of its own.
 - **Kild does not create the wildcard DNS record.** `auto` checks that one resolves; `{slug}` is one label so the usual wildcard covers it.
 - **Two programs, not one with two faces** (D329), and no tray icon.
+- **Nothing is remembered unless asked** (D405): the window and `kild-tcp <address>` keep addresses and sign-ins in memory only.
 - **`kild tcp`** in the Go CLI makes and manages addresses; it does not open them.
 - **The switch in the record is `disabled`**, so an address works unless someone switched it off.
 

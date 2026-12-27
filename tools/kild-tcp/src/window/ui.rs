@@ -84,6 +84,9 @@ struct Ui {
     signed_out: Vec<String>,
     newer: Option<String>,
     closing: bool,
+    /// Whether what is opened here is written down, and whether it asks before that ends.
+    remember: bool,
+    forgetting: bool,
 
     cards: Vec<Card>,
     head: Block,
@@ -188,6 +191,8 @@ pub fn run(work: Work, config: Result<Config, Fault>) {
         signed_out: Vec::new(),
         newer: None,
         closing: false,
+        remember: false,
+        forgetting: false,
         cards: Vec::new(),
         head: Block::default(),
         scroll: Spring::at(0.0, SCROLL),
@@ -495,13 +500,15 @@ impl Ui {
     fn adopt(&mut self, c: Config) {
         let prefs = Prefs::read(&c.window);
         let dress = prefs.theme != self.prefs.theme;
+        self.remember = c.remembers();
         self.prefs = prefs;
         self.settings = c.settings;
         if dress {
             self.dress();
         }
         let mut old = std::mem::take(&mut self.rows);
-        for s in c.addresses {
+        let mut stay_on = Vec::new();
+        for mut s in c.addresses {
             // An address twice in a file edited by hand: only one can be open.
             if self.rows.iter().any(|r| r.saved.address == s.address) {
                 continue;
@@ -509,6 +516,10 @@ impl Ui {
             let row = match old.iter().position(|r| r.saved.address == s.address) {
                 Some(i) => {
                     let mut r = old.remove(i);
+                    if r.saved.brief && !s.brief && r.on && !s.on {
+                        s.on = true; // `kild-tcp add` saved it while it is open here: that cuts nothing off
+                        stay_on.push(r.id);
+                    }
                     if r.on != s.on {
                         r.switch(s.on);
                     }
@@ -521,6 +532,9 @@ impl Ui {
                 }
             };
             self.rows.push(row);
+        }
+        for id in stay_on {
+            self.save_row(id, |s| s.on = true);
         }
         for r in old {
             self.work.cancel_sign_in(&r.saved.address);
@@ -914,12 +928,24 @@ impl Ui {
                 self.save_pref("clipboard", self.prefs.clipboard);
                 self.clip.take_if(|_| !self.prefs.clipboard);
             }
+            Act::Remember if self.remember && self.rows.iter().any(|r| r.saved.remembered()) => {
+                (self.forgetting, self.closing) = (true, false);
+                self.focus = Some((None, Act::Stay));
+                self.scroll.to = 0.0;
+                let _ = self.canvas.take_focus();
+            }
+            Act::Remember | Act::Forget => {
+                self.forgetting = false;
+                let on = !self.remember;
+                self.jobs += 1;
+                self.work.file(move |s| s.set_remember(on));
+            }
             Act::OpenConfig => {
                 let path = self.work.store.config_path().display().to_string();
                 app::copy(&path);
                 self.hint = Some(format!("Copied its path: {path}. The window notices what you change there."));
             }
-            Act::Stay => self.closing = false,
+            Act::Stay => (self.closing, self.forgetting) = (false, false),
             Act::Keep => {
                 if std::mem::take(&mut self.closing) {
                     self.act_window(Act::OnClose(OnClose::Keep));
@@ -949,7 +975,7 @@ impl Ui {
             OnClose::Quit => self.quit(),
             OnClose::Keep => self.act_window(Act::Keep),
             OnClose::Ask => {
-                self.closing = true;
+                (self.closing, self.forgetting) = (true, false);
                 self.focus = Some((None, Act::Keep));
                 self.scroll.to = 0.0;
                 let _ = self.canvas.take_focus();
@@ -1041,6 +1067,7 @@ impl Ui {
             items.push((format!("When closed with open ports/{}", tick(p.on_close == o, s)), Act::OnClose(o), None, false));
         }
         items.push((tick(p.clipboard, "Offer copied addresses"), Act::Clipboard, None, false));
+        items.push((tick(self.remember, "Remember addresses"), Act::Remember, None, false));
         items.push(("Copy the path of config.json".into(), Act::OpenConfig, None, true));
         items.push(("Minimise".into(), Act::Keep, None, false));
         items.push(("Quit".into(), Act::Quit, None, false));
@@ -1172,7 +1199,7 @@ impl Ui {
             Key::Enter | Key::KPEnter => return self.press_focus(),
             _ if key == Key::from_char(' ') => return self.press_focus(),
             Key::Escape => {
-                if self.closing {
+                if self.closing || self.forgetting {
                     self.act(None, Act::Stay);
                 } else if let Some(r) = row.and_then(|id| self.row(id)) {
                     (r.leaving, r.more) = (false, false);
@@ -1411,6 +1438,11 @@ impl Ui {
         if self.closing {
             let open = self.rows.iter().map(Row::open).sum();
             new.push((CardId::Closing, view::closing(ports, open, w, &pen)));
+        }
+        let saved = self.rows.iter().filter(|r| r.saved.remembered()).count();
+        self.forgetting &= self.remember && saved > 0; // the command may have done it meanwhile
+        if self.forgetting {
+            new.push((CardId::Forgetting, view::forgetting(saved, w, &pen)));
         }
         if let Some(f) = &self.add_fault {
             new.push((CardId::Fault, view::fault(f, Act::DropFault, w, &pen)));

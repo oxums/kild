@@ -12,7 +12,7 @@ Opens a Kild TCP address (a TCP port carried over HTTPS) as a port on this machi
 | `src/net.rs` | TCP, proxy CONNECT, TLS, a small HTTP/1.1 client and the WebSocket upgrade |
 | `src/tunnel.rs` | The local port and the connections it carries, with a status to follow |
 | `src/signin.rs` | The sign-in through the browser (RFC 8628) |
-| `src/store.rs` | `config.json` and `tokens.json`, shared by the command and the window |
+| `src/store.rs` | `config.json` and `tokens.json`, shared by the command and the window, and what is only held in memory |
 | `src/update.rs` | The notice that a newer version is out |
 | `src/main.rs` | The command |
 | `src/window/` | The window, behind the feature `window` |
@@ -35,7 +35,7 @@ The tests use 127.0.0.1 and temporary directories only. `KILD_TCP_DIR` moves the
 
 ## The window
 
-`kild-tcp-window` lists the saved addresses, each with a switch. It is a program of its own, behind the feature `window`, so the command never links FLTK or X11.
+`kild-tcp-window` lists the addresses, each with a switch. It writes them down only with **Remember addresses** on (`settings.remember`, D405). It is a program of its own, behind the feature `window`, so the command never links FLTK or X11.
 
 | File | What it does |
 |---|---|

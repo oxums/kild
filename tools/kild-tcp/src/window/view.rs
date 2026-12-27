@@ -329,6 +329,17 @@ pub fn closing(ports: usize, open: usize, w: i32, pen: &Pen) -> Block {
     note(&d, None, w, pen)
 }
 
+/// Asks before what the window saved is deleted.
+pub fn forgetting(saved: usize, w: i32, pen: &Pen) -> Block {
+    let d = Detail {
+        title: if saved == 1 { "Forget the saved address?".into() } else { format!("Forget {saved} saved addresses?") },
+        text: vec!["Deleted from this machine, sign-ins included. What is open stays until you quit.".into()],
+        code: None,
+        buttons: vec![("Cancel".into(), Look::Plain, Act::Stay), ("Forget".into(), Look::Danger, Act::Forget)],
+    };
+    note(&d, None, w, pen)
+}
+
 pub fn news(newer: &str, download: bool, w: i32, pen: &Pen) -> Block {
     let mut b = Block { bare: true, h: 32, ..Block::default() };
     let close = Rect::new(w - PAD - 16, 6, 20, 20);
@@ -383,6 +394,7 @@ pub fn head(w: i32, pen: &Pen, busy: bool, ready: bool) -> Block {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CardId {
     Closing,
+    Forgetting,
     Fault,
     Notice,
     Hint,
@@ -544,6 +556,7 @@ mod tests {
                 (head(w, &PEN, false, true), "head"),
                 (head(w, &PEN, true, false), "busy head"),
                 (closing(3, 12, w, &PEN), "closing"),
+                (forgetting(12, w, &PEN), "forgetting"),
                 (fault(&f(Kind::Stop), Act::DropFault, w, &PEN), "fault"),
                 (news("1.2.3-nightly.20270101", true, w, &PEN), "news"),
                 (empty(w, &PEN), "empty"),

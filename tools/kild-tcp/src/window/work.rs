@@ -28,7 +28,7 @@ pub enum Msg {
     Closed(String),
     /// What config.json holds after a job; one for each.
     Config(Result<Box<Config>, Fault>),
-    /// An address was looked at and saved, under this name and port. The
+    /// An address was looked at and is on the list, under this name and port. The
     /// second port: its own, when that was taken.
     Added(Result<(String, u16, Option<u16>), Fault>),
     Code {
@@ -229,7 +229,7 @@ impl Work {
                     post.send(Msg::Code { address: name.clone(), turn, url: p.url.clone(), code: p.code.clone(), opened });
                 };
                 let session = signin::sign_in(&net, &info, show).await?;
-                store.save_session(&net.address, session)
+                store.keep_session(&net.address, session).map(|_| ())
             }
             .await;
             post.send(Msg::Signed { address: name, turn, done });
@@ -252,7 +252,7 @@ impl Work {
 
     // ---- adding ----
 
-    /// Asks an address for its name and port and saves it, switched on.
+    /// Asks an address for its name and port and puts it on the list, switched on.
     pub fn add(&mut self, address: Address, settings: Settings) {
         let (post, store) = (self.post.clone(), self.store.clone());
         self.adding = Some(self.rt.spawn(async move {
@@ -314,7 +314,8 @@ impl Work {
     }
 }
 
-/// Saves an address on its own port, or on the next one that is free.
+/// Puts an address on the list with its own port, or the next one that is free. It is written down
+/// only if the window remembers.
 fn save_new(store: &Store, address: &Address, name: &str, own: u16) -> Result<(String, u16, Option<u16>), Fault> {
     store.update(|c| {
         // The command may have saved it meanwhile: then its choices stay.
@@ -324,7 +325,18 @@ fn save_new(store: &Store, address: &Address, name: &str, own: u16) -> Result<(S
         }
         let bind = store::localhost();
         let port = free_port(c, bind, own, &|p| tunnel::port_problem(address, bind, p)).unwrap_or(own);
-        let s = c.add(Saved { address: address.to_string(), name: name.to_owned(), port, bind, ca: None, on: true, rest: Default::default() })?;
+        let brief = !c.remembers();
+        let s = c.add(Saved {
+            address: address.to_string(),
+            name: name.to_owned(),
+            port,
+            bind,
+            ca: None,
+            on: true,
+            asked: false,
+            brief,
+            rest: Default::default(),
+        })?;
         Ok((s.name.clone(), port, (port != own).then_some(own)))
     })
 }
@@ -402,6 +414,7 @@ mod tests {
         assert_ne!(port, own);
         let s = &w.store.load().unwrap().addresses[0];
         assert!(s.on && s.port == port && s.address == a.to_string());
+        assert!(!w.store.config_path().exists(), "nobody asked to remember it");
         // Added again, it keeps what it has.
         w.store
             .update(|c| {

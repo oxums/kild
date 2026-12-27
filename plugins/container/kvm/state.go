@@ -610,8 +610,13 @@ func (c *client) patch(ctx context.Context, p *instancePatch, handle string) err
 // sync looks at every machine: after a start, a new connection, and from time to time.
 func (b *backend) sync(ctx context.Context, cl *client) error {
 	// Restarting nftables or firewalld removes everybody's rules.
-	if err := b.net.Guard(ctx); err != nil {
-		b.env.Logger.Warn("keep machines off this server's own network until they are in theirs", "err", err)
+	guard := b.net.Guard(ctx)
+	b.mu.Lock()
+	said := fmt.Sprint(b.unguarded) == fmt.Sprint(guard)
+	b.unguarded = guard
+	b.mu.Unlock()
+	if guard != nil && !said { // once, and not at every look
+		b.env.Logger.Warn("keep machines off this server's own network until they are in theirs", "err", guard)
 	}
 	ins, err := b.all(ctx, cl, "2")
 	if err != nil {

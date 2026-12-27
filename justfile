@@ -138,7 +138,8 @@ vscode-ext:
 # Build every release artifact locally into dist/ (unsigned, nothing published)
 [group('build')]
 release-snapshot:
-    goreleaser release --snapshot --clean --skip=sign
+    # Named, because a tag of one of Kild's parts (riscv64-helpers-v1) on this very commit would be taken for its version.
+    GORELEASER_CURRENT_TAG="$(git describe --tags --abbrev=0 --match 'v[0-9]*' || true)" goreleaser release --snapshot --clean --skip=sign
 
 # Remove build output (bin/, dist/, web/dist/). Keeps dev data; see clean-dev-data
 [group('build')]

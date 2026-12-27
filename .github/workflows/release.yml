@@ -271,7 +271,7 @@ jobs:
         run: just release-snapshot
       - name: Build and sign
         if: github.ref_type == 'tag'
-        run: goreleaser release --clean --skip=publish
+        run: GORELEASER_CURRENT_TAG="$GITHUB_REF_NAME" goreleaser release --clean --skip=publish # not a part's tag on the same commit
       # A missing file would be found by the people whose machine it is for: a riscv64 server that updates
       # reads SHA256SUMS. So every archive is asked for by name, and the riscv64 program for its header.
       - name: SHA256SUMS covers every build of kild

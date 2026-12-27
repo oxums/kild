@@ -247,6 +247,9 @@ func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder st
 	}
 	if err == nil {
 		e.giveLogins(ctx, in, req)
+	} else { // it may be a fork's, so not even those of the try before
+		req.RegistryLogins = nil
+		in.Log("Note: Kild could not read whether this code comes from a fork (" + err.Error() + "), so this build gets no registry logins. If a private base image is refused, deploy again")
 	}
 	if _, vm := build.IsolationFor(e.cfg, in.Chain, true); !vm { // not even for the code of a fork
 		return e.limited(ctx, in, builder, b, req, run)

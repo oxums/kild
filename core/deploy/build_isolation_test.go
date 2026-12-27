@@ -8,12 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/store"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
 // TestBuildIsolation: the code of a fork never builds beside everything else
@@ -80,5 +82,34 @@ func TestBuildIsolation(t *testing.T) {
 	}
 	if err := files(""); err != nil {
 		t.Errorf("a toolchain: %v", err)
+	}
+}
+
+type oneLogin struct{}
+
+func (oneLogin) ForImage(context.Context, string, string, string) *containerv1.ImageAuth { return nil }
+func (oneLogin) ForBuild(context.Context, string) ([]*builderv1.RegistryLogin, []string) {
+	return []*builderv1.RegistryLogin{{Server: "ghcr.io", Password: "x"}}, nil
+}
+
+// TestUnknownForkGetsNoLogin: a try that cannot tell whose code it is builds
+// without the logins the try before had, and says so.
+func TestUnknownForkGetsNoLogin(t *testing.T) {
+	w := newWorld(t)
+	var broken error
+	eng := deploy.New(deploy.Options{Store: w.st, Config: w.cfg, Jobs: jobs.New(w.st, w.cfg), Components: w.spy, Version: "test", Logger: slog.New(slog.DiscardHandler), Logins: oneLogin{},
+		Untrusted: func(context.Context, store.Ops, string) (bool, error) { return false, broken }})
+	req, log := &builderv1.BuildRequest{}, ""
+	try := func() (n int) {
+		in := build.IsolatedBuild{Project: w.proj.ID, Environment: w.env.ID, Log: func(l string) { log += l }}
+		must(t, eng.Isolate(w.ctx, in, w.inst["b"], nil, req, func() error { n = len(req.RegistryLogins); return nil }))
+		return n
+	}
+	if n := try(); n != 1 || log != "" {
+		t.Fatalf("the team's own code: %d logins, log %q", n, log)
+	}
+	broken = errors.New("the database is busy")
+	if n := try(); n != 0 || !strings.Contains(log, "the database is busy") || !strings.Contains(log, "gets no registry logins") {
+		t.Fatalf("it is not known whose code it is: %d logins, log %q", n, log)
 	}
 }

@@ -848,9 +848,10 @@ func (l *live) moves() {
 	if len(ps) != 1 {
 		l.t.Fatalf("these containers are left: %v", ps)
 	}
-	if vs := strings.Fields(cli(l.t, "volume", "ls", "-q", "--filter", "name="+liveName)); len(vs) != 1 {
-		l.t.Fatalf("%d volumes are left", len(vs))
-	}
+	// They go after the change is told as done, and a try that failed is repeated after sweepAgain.
+	l.eventually("only the database's own volume is left", 2*sweepAgain, func() bool {
+		return len(strings.Fields(cli(l.t, "volume", "ls", "-q", "--filter", "name="+liveName))) == 1
+	})
 	l.convert() // what the first group left on the volume is not in the way
 	l.noSecret()
 }

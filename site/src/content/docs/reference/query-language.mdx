@@ -261,7 +261,7 @@ On `logs` and `build_logs`, a quoted phrase searches the message, ignoring case:
 logs{"connection refused"} rollup count
 ```
 
-**Kild**: a bare word that is not a comparison searches too, so `logs{timeout}` is `logs{"timeout"}`. A search alone reads every line in the range (warning `W_EXPENSIVE_FILTER`): add a label such as `service=api`. Other sources have no message text (`E_FREETEXT_IN_FILTER`): compare a field instead, like `path:/checkout`.
+**Kild**: a bare word that is not a comparison searches too, so `logs{timeout}` is `logs{"timeout"}`. A `*` in a search is a star, not a wildcard. A search alone reads every line in the range (warning `W_EXPENSIVE_FILTER`): add a label such as `service=api`. Other sources have no message text (`E_FREETEXT_IN_FILTER`): compare a field instead, like `path:/checkout`.
 
 ### Units in comparisons
 
@@ -929,4 +929,5 @@ Kild does not have these parts of RailQL:
 - Rollups over `traces` and `spans`: they list rows only. Chart trace durations on the Traces page.
 - The `http` fields its router does not record: `request_id`, `upstream_address`, `upstream_errors`, `response_details`, `upstream_proto`, `downstream_proto`.
 - `OR` in metric filters.
+- `@*`, which compares every custom key at once: name the key, or search the message.
 - `spans` across traces: `spans{trace_id=…}` draws one trace.

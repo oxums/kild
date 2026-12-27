@@ -1,6 +1,7 @@
 package ql
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -396,10 +397,13 @@ func kindName(k string) string {
 func (c *compiler) fieldOf(f FieldRef, src *Source, grouping bool) (string, *Field, error) {
 	if f.Custom {
 		if src != nil && !src.Custom {
-			return "", nil, errf("E_UNKNOWN_FIELD", f.Pos, f.End, "Use one of "+src.Name+"'s fields; @keys are for logs, build_logs and spans.", "%s has no custom fields", src.Name)
+			return "", nil, errf("E_UNKNOWN_FIELD", f.Pos, f.End, "Use one of "+src.Name+"'s fields; @keys are for logs and build_logs.", "%s has no custom fields", src.Name)
 		}
 		if src == nil {
 			return "", nil, &Error{Diags: []Diagnostic{diag("E_UNKNOWN_FIELD", f.Pos, f.End, "metrics have labels, not custom fields", "Write it without @.", Fix{"Drop the @", replace(c.q, f.Pos, f.Pos+1, "")})}}
+		}
+		if strings.Contains(f.Name, "*") {
+			return "", nil, errf("E_NOT_SUPPORTED", f.Pos, f.End, `Name the key, like @user_id=42, or search the message: "42".`, "Kild cannot compare every key at once")
 		}
 		return "@" + f.Name, nil, nil
 	}
@@ -484,7 +488,7 @@ func (c *compiler) lower(n FNode, src *Source, l *leaf) ([]query.Term, error) {
 			}
 			return nil, errf("E_FREETEXT_IN_FILTER", n.Pos, n.End, "Compare a field instead, like path:/checkout.", "%s has no message text to search for %q", what, n.Text)
 		}
-		return []query.Term{{Value: strings.ToLower(n.Text)}}, nil
+		return []query.Term{{Value: strings.ToLower(strings.ReplaceAll(n.Text, `\*`, "*"))}}, nil
 	case *FCmp:
 		return c.cmp(n, src, l)
 	}
@@ -508,7 +512,11 @@ func (c *compiler) cmp(n *FCmp, src *Source, l *leaf) ([]query.Term, error) {
 		if op != "=" && op != "=~" {
 			return nil, errf("E_FILTER_OPERATOR", n.Pos, n.End, `Search it: message:~"timeout" or "timeout".`, "message takes : or :~")
 		}
-		return []query.Term{{Value: strings.ToLower(strings.Trim(strings.ReplaceAll(v, `\*`, "*"), "*"))}}, nil
+		parts, _ := query.GlobParts(v)
+		if parts = slices.DeleteFunc(parts, func(s string) bool { return s == "" }); len(parts) > 1 {
+			return nil, errf("E_FILTER_OPERATOR", n.Pos, n.End, `Search for each piece: "`+strings.Join(parts, `" "`)+`".`, "a message search takes no * inside the text")
+		}
+		return []query.Term{{Value: strings.ToLower(strings.Join(parts, ""))}}, nil
 	}
 	t := query.Term{Key: kild, Op: op, Value: v}
 	if a, ok := strings.CutPrefix(kild, "@"); ok {

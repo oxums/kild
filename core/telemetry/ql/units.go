@@ -52,6 +52,9 @@ func lookupUnit(name string) (Unit, bool) {
 // countUnit is the unit of counted events ("requests", "lines").
 func countUnit(what string) Unit { return Unit{Dim: "count", F: 1, Name: what} }
 
+// maxDurationMs is a hundred years: nothing is older, and far longer ones do not fit the time of a store.
+const maxDurationMs = 100 * 365 * 24 * 3600 * 1000
+
 // durationMs reads "30s", "5min", "1h", "2d" as milliseconds.
 func durationMs(s string) (int64, string, bool) {
 	i := 0
@@ -63,10 +66,11 @@ func durationMs(s string) (int64, string, bool) {
 	}
 	n, err := parseNum(s[:i])
 	u, ok := units[s[i:]]
-	if err != nil || !ok || u.Dim != "time" {
+	ms := math.Round(n * u.F * 1000)
+	if err != nil || !ok || u.Dim != "time" || ms > maxDurationMs {
 		return 0, s[i:], false
 	}
-	return int64(math.Round(n * u.F * 1000)), s[i:], true
+	return int64(ms), s[i:], true
 }
 
 // unitMs is one of a time unit, in ms.

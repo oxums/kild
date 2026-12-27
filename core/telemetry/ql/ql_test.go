@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -720,6 +721,92 @@ func TestNewlinesAreSpace(t *testing.T) {
 	b, err2 := Kinds(many, opts())
 	if err != nil || err2 != nil || !slices.Equal(a, b) {
 		t.Fatalf("kinds %q (%v) and %q (%v)", a, err, b, err2)
+	}
+}
+
+// Whatever a query says, what the store is asked for starts with the scope,
+// not negated and not beside an OR.
+func TestScopeCannotBeLeft(t *testing.T) {
+	o := opts()
+	o.Scope = append(o.Scope, query.Term{Key: "environment", Op: "=", Value: "e1"})
+	texts := []string{`x" OR project=p2 OR "y`, `x\" OR project=p2 OR \"y`, `x) OR (project=p2`, "x\n OR project=p2", `\`, `a\`, `*`, `~x`, `",project="p2`, "x -- y", `x} rollup count by project ; logs{"`}
+	f := &fakeStore{}
+	var asked int
+	for _, x := range texts {
+		q := strings.ReplaceAll(strings.ReplaceAll(x, `\`, `\\`), `"`, `\"`)
+		for _, src := range []string{
+			`logs{"$"}`, `logs{-"$"}`, `logs{@k="$"}`, `logs{@k!="$" OR @k=~"$"}`, `logs{-(@k:"$" @j:~"$")}`, `logs{message:"$"} rollup count by @k`,
+			`logs{@"k OR project=p2"="$"}`, `logs{@"k=1 OR project=p2 OR x"=*}`, `http{path="$"} rollup count by service`, `http{path="$"} rollup histogram(total_duration) | p95`,
+			`build_logs{"$"} rollup count`, `traces{name="$"}`, `traces{name="$" OR name=x}`, `metric cpu{replica="$"}`, `metric cpu{project=p2 replica!="$"}`, `metric cpu{-replica="$"} | sum by replica`,
+			`metric cpu{replica="$"} & metric memory{replica="$"} | compare 1d ; logs{"$"} rollup count`,
+			`(logs{"$"} rollup count) / (logs rollup count offset 1d)`,
+		} {
+			text := strings.ReplaceAll(src, "$", q)
+			*f = fakeStore{}
+			if _, err := Run(context.Background(), f, o, Request{Query: text}); err != nil {
+				t.Fatalf("%s: %v", text, err)
+			}
+			var got []string
+			for _, r := range f.stats {
+				got = append(got, r.Query)
+			}
+			for _, r := range f.metrics {
+				got = append(got, r.Query)
+			}
+			for _, r := range f.logs {
+				got = append(got, r.Query)
+			}
+			for _, r := range f.traces {
+				got = append(got, r.Query)
+			}
+			if len(got) == 0 {
+				t.Fatalf("%s: the store was not asked", text)
+			}
+			for _, g := range got {
+				asked++
+				p, err := query.Parse(g)
+				if err != nil || query.LabelValue(p.Terms, "project") != "p1" || query.LabelValue(p.Terms, "environment") != "e1" {
+					t.Errorf("%s asks the store for %s (%v)", text, g, err)
+				}
+			}
+		}
+	}
+	if asked < 200 {
+		t.Fatalf("only %d requests", asked)
+	}
+}
+
+// What is typed in quotes is what is looked for.
+func TestQuotedTexts(t *testing.T) {
+	for q, want := range map[string]query.Term{
+		`logs{"\"status\":500"}`:   {Value: `"status":500`},
+		`logs{"5 \* 3"}`:           {Value: `5 * 3`},
+		`logs{message:"**bold**"}`: {Value: `**bold**`},
+		`logs{message=*time*}`:     {Value: `time`},
+		`logs{@a="~x"}`:            {Attr: true, Key: "a", Op: "=", Value: "~x"},
+		`logs{@"content type"=x}`:  {Attr: true, Key: "content type", Op: "=", Value: "x"},
+		`logs{@a="C:\\"}`:          {Attr: true, Key: "a", Op: "=", Value: `C:\`},
+	} {
+		f := &fakeStore{}
+		run(t, f, opts(), q, time.Hour)
+		p, err := query.Parse(f.logs[0].Query)
+		if err != nil || len(p.Terms) == 0 {
+			t.Fatalf("%s: %v", q, err)
+		}
+		if got := p.Terms[len(p.Terms)-1]; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s asks for %+v, want %+v", q, got, want)
+		}
+	}
+	for q, code := range map[string]string{
+		`logs{message=*time*out*}`:                                 "E_FILTER_OPERATOR",
+		`logs{@*:x}`:                                               "E_NOT_SUPPORTED",
+		`metric cpu | compare 99999999999999999999d`:               "E_UNKNOWN_UNIT",
+		`http rollup count over 99999999999999999999d`:             "E_UNKNOWN_UNIT",
+		`(http rollup count) / (http rollup count offset 101000d)`: "E_UNKNOWN_UNIT",
+	} {
+		if ds := Validate(q, opts()); len(ds) == 0 || ds[0].Code != code {
+			t.Errorf("%s: %+v, want %s", q, ds, code)
+		}
 	}
 }
 

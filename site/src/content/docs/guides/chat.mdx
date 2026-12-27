@@ -75,7 +75,7 @@ The part before the names is the bot's **Command prefix** setting on both platfo
 
 Name things as `service`, `environment/service` or `project/environment/service`. In a channel that follows a project, that project is assumed. When the service and the environment you give do not belong together, nothing happens and the answer says where the service is.
 
-On a protected environment, deploy, rollback and sleep ask again with a **Yes** button that only you can press and that stops working after `chat.confirm.lifetime`. Turn that off with `chat.production.confirm`.
+On a protected environment, deploy, rollback and sleep ask again with a **Yes** button that only you can press and that stops working after `chat.confirm.lifetime`. For a rollback the question names the deployment it goes back to, and **Yes** goes back to that one, whatever was deployed in the meantime. Turn that off with `chat.production.confirm`.
 
 ## Follow a project in a channel
 

@@ -692,12 +692,13 @@ func (c *call) status(ctx context.Context, a args) *reply {
 
 // confirmRec is a waiting confirmation (record chat.confirm).
 type confirmRec struct {
-	Instance  string    `json:"instance"`
-	ChatUser  string    `json:"chatUser"`
-	Verb      string    `json:"verb"`
-	Args      string    `json:"args"`             // the target's ids (target.path); names as typed in records from before D398
-	Prefix    string    `json:"prefix,omitempty"` // how the command was typed: the button's answer may name it
-	ExpiresAt time.Time `json:"expiresAt"`
+	Instance   string    `json:"instance"`
+	ChatUser   string    `json:"chatUser"`
+	Verb       string    `json:"verb"`
+	Args       string    `json:"args"`                 // the target's ids (target.path); names as typed in records from before D398
+	Deployment string    `json:"deployment,omitempty"` // rollback: what it goes back to, so one that goes live meanwhile changes nothing
+	Prefix     string    `json:"prefix,omitempty"`     // how the command was typed: the button's answer may name it
+	ExpiresAt  time.Time `json:"expiresAt"`
 }
 
 func (c *call) dangerous(ctx context.Context, verb string, a args, confirmed bool) *reply {
@@ -706,8 +707,11 @@ func (c *call) dangerous(ctx context.Context, verb string, a args, confirmed boo
 	if err != nil {
 		return c.failed(err)
 	}
+	if verb == "rollback" { // it asks once it knows what it goes back to
+		return c.rollback(ctx, t, confirmed)
+	}
 	if !confirmed && t.env.Protected && SetProductionConfirm.Get(c.s.Config, config.Instance) {
-		return c.askConfirm(ctx, verb, t)
+		return c.askConfirm(ctx, verb, t, nil)
 	}
 	switch verb {
 	case "deploy":
@@ -716,8 +720,6 @@ func (c *call) dangerous(ctx context.Context, verb string, a args, confirmed boo
 			return c.failed(err)
 		}
 		return say("info", "Deploying "+t.resName+" in "+t.env.Name, "Deployment "+d.ID+" started; its progress shows on its message in subscribed channels and in Kild.").withLink(c.envLink(t))
-	case "rollback":
-		return c.rollback(ctx, t)
 	case "sleep", "wake":
 		if err := c.api(ctx, http.MethodPost, "/v1/environments/"+t.env.ID+"/"+verb, struct{}{}, nil); err != nil {
 			return c.failed(err)
@@ -755,10 +757,16 @@ func (r *reply) withLink(l string) *reply {
 }
 
 // askConfirm answers with a button that expires (edge case 15): nothing runs until it is pressed.
-func (c *call) askConfirm(ctx context.Context, verb string, t *target) *reply {
+// back is what a rollback goes back to.
+func (c *call) askConfirm(ctx context.Context, verb string, t *target, back *deployment) *reply {
 	nonce := domain.NewID("cfm")
 	life := SetConfirmLifetime.Get(c.s.Config, config.Instance)
 	rec := confirmRec{Instance: c.instance, ChatUser: c.in.UserId, Verb: verb, Args: t.path(), Prefix: c.prefix, ExpiresAt: c.s.Now().UTC().Add(life)}
+	goesBack := ""
+	if back != nil {
+		rec.Deployment = back.ID
+		goesBack = fmt.Sprintf("It goes back to %q (%s).\n", back.Title, back.ID)
+	}
 	if err := c.s.Store.PutRecord(ctx, &store.Record{Kind: KindConfirm, ID: nonce, Data: jsonRaw(rec)}); err != nil {
 		return c.failed(err)
 	}
@@ -767,8 +775,8 @@ func (c *call) askConfirm(ctx context.Context, verb string, t *target) *reply {
 		what = verb + " " + t.resName + " in " + t.project.Name + "/" + t.env.Name
 	}
 	return &reply{msg: &chatv1.Message{Title: "Confirm: " + what, Severity: "warning",
-		Text: fmt.Sprintf("%s is a protected environment, so this asks again. Only %s can confirm, within %s; after that nothing happens and the command must be run again.",
-			t.env.Name, c.in.UserName, life.Round(time.Second)),
+		Text: fmt.Sprintf("%s%s is a protected environment, so this asks again. Only %s can confirm, within %s; after that nothing happens and the command must be run again.",
+			goesBack, t.env.Name, c.in.UserName, life.Round(time.Second)),
 		Buttons: []*chatv1.Button{{ActionId: "confirm:" + nonce, Label: "Yes, " + verb, Style: "danger"}, {ActionId: "cancel:" + nonce, Label: "Cancel"}}}}
 }
 
@@ -797,19 +805,23 @@ func (c *call) confirmed(ctx context.Context, nonce string, yes bool) *reply {
 	if !yes {
 		return private(say("info", "Cancelled", "Nothing happened."))
 	}
+	if rec.Deployment != "" {
+		return c.rollbackTo(ctx, rec.Deployment, true)
+	}
 	return c.dangerous(ctx, rec.Verb, parseArgs(rec.Verb, rec.Args), true)
 }
 
 type deployment struct {
-	ID         string    `json:"id"`
-	State      string    `json:"state"`
-	Title      string    `json:"title"`
-	ResourceID string    `json:"resourceId"`
-	CreatedAt  time.Time `json:"createdAt"`
+	ID            string    `json:"id"`
+	State         string    `json:"state"`
+	Title         string    `json:"title"`
+	EnvironmentID string    `json:"environmentId"`
+	ResourceID    string    `json:"resourceId"`
+	CreatedAt     time.Time `json:"createdAt"`
 }
 
 // rollback goes back to the newest deployment before the serving one that once ran.
-func (c *call) rollback(ctx context.Context, t *target) *reply {
+func (c *call) rollback(ctx context.Context, t *target, confirmed bool) *reply {
 	var list []deployment
 	if err := c.api(ctx, http.MethodGet, "/v1/resources/"+url.PathEscape(t.resID)+"/deployments?limit=50", nil, &list); err != nil {
 		return c.failed(err)
@@ -823,23 +835,26 @@ func (c *call) rollback(ctx context.Context, t *target) *reply {
 	}
 	for _, d := range list[serving+1:] {
 		if d.State == string(domain.DeployRemoved) || d.State == string(domain.DeployActive) || d.State == string(domain.DeploySleeping) {
-			return c.rollbackTo(ctx, d.ID, true)
+			return c.rollbackTo(ctx, d.ID, confirmed)
 		}
 	}
 	return say("warning", "Nothing to roll back to", t.resName+" in "+t.env.Name+" has no earlier deployment that ran. Pick one in Kild under the service's Deployments.").withLink(c.envLink(t))
 }
 
-// rollbackTo deploys a deployment's snapshot again. From a button it asks
-// first when the environment is protected.
+// rollbackTo deploys a deployment's snapshot again. It asks first when the
+// environment is protected, and only who may see the deployment is asked.
 func (c *call) rollbackTo(ctx context.Context, depID string, confirmed bool) *reply {
+	var d deployment
 	if !confirmed && SetProductionConfirm.Get(c.s.Config, config.Instance) {
-		if d, err := c.s.Store.GetDeployment(ctx, depID); err == nil {
-			if t := c.s.targetOf(ctx, d.EnvironmentID, d.ResourceID); t != nil && t.env.Protected {
-				return private(c.askConfirm(ctx, "rollback", t))
-			}
+		if err := c.api(ctx, http.MethodGet, "/v1/deployments/"+url.PathEscape(depID), nil, &d); err != nil {
+			return c.failed(err)
+		}
+		if t := c.s.targetOf(ctx, d.EnvironmentID, d.ResourceID); t != nil && t.env.Protected {
+			r := c.askConfirm(ctx, "rollback", t, &d)
+			r.private = c.in.Kind == "button"
+			return r
 		}
 	}
-	var d deployment
 	if err := c.api(ctx, http.MethodPost, "/v1/deployments/"+url.PathEscape(depID)+"/rollback", struct{}{}, &d); err != nil {
 		return c.failed(err)
 	}

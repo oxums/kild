@@ -720,6 +720,76 @@ func TestProductionConfirm(t *testing.T) {
 	has(t, "no confirm", text(w2.reply("i1").Message), "Deploying web", "dep_2")
 }
 
+// A rollback goes back to the deployment its question named, also when another one went live while
+// the question waited, and only someone who may see that deployment is asked.
+func TestRollbackKeepsItsTarget(t *testing.T) {
+	w := newWorld(t, nil)
+	w.link("ada", w.ada)
+	w.link("bob", w.bob)
+	live := []*domain.Deployment{} // newest first
+	goesLive := func(id string) {
+		for _, d := range live {
+			d.State = domain.DeployRemoved
+		}
+		d := &domain.Deployment{ID: id, EnvironmentID: w.prod.ID, ResourceID: w.resID, State: domain.DeployActive}
+		must(t, w.st.Tx(w.ctx, func(tx store.Tx) error { return tx.CreateDeployment(w.ctx, d) }))
+		live = append([]*domain.Deployment{d}, live...)
+	}
+	view := func(d *domain.Deployment) map[string]any {
+		return map[string]any{"id": d.ID, "state": d.State, "environmentId": d.EnvironmentID, "resourceId": d.ResourceID, "title": "Title of " + d.ID}
+	}
+	w.api.h = func(u *domain.User, m, p string, _ any) (int, any) {
+		if u.ID == w.bob.ID {
+			return 404, map[string]any{"status": 404, "title": "Not Found"}
+		}
+		if m == http.MethodGet && strings.HasPrefix(p, "/v1/resources/"+w.resID+"/deployments") {
+			out := []any{}
+			for _, d := range live {
+				out = append(out, view(d))
+			}
+			return 200, out
+		}
+		for _, d := range live {
+			if m == http.MethodGet && p == "/v1/deployments/"+d.ID {
+				return 200, view(d)
+			}
+		}
+		return 201, map[string]string{"id": "dep_new", "title": "Rollback"}
+	}
+	goesLive("dep_good")
+	goesLive("dep_bad")
+	runs := 0
+	confirm := func(id, chatUser string, question *chatv1.Message) {
+		t.Helper()
+		goesLive("dep_worse_" + id) // while the question waits
+		w.press(id, chatUser, question.Buttons[0].ActionId)
+		has(t, "confirmed", text(w.reply(id).Message), "Rolling back")
+		runs++
+		if got := w.api.seen("ada POST"); len(got) != runs || got[runs-1] != "ada POST /v1/deployments/dep_good/rollback" {
+			t.Fatalf("want dep_good back, got %q", got)
+		}
+		has(t, "question", text(question), "Confirm: rollback web in shop/production", "Title of dep_good", "dep_good")
+	}
+	w.cmd("i1", "ada", "rollback web production")
+	r := w.reply("i1")
+	if r.Private {
+		t.Fatal("a typed command's question is in the channel, like the other ones")
+	}
+	confirm("p1", "ada", r.Message)
+
+	w.press("p2", "ada", "rollback:dep_good") // the button on dep_bad's message
+	r = w.reply("p2")
+	if !r.Private {
+		t.Fatal("a button's question is for who pressed it")
+	}
+	confirm("p3", "ada", r.Message)
+
+	w.press("p4", "bob", "rollback:dep_good")
+	if r = w.reply("p4"); len(r.Message.Buttons) != 0 || strings.Contains(text(r.Message), "dep_good") {
+		t.Fatalf("someone who may not see it was asked: %+v", r.Message)
+	}
+}
+
 // 16. Log excerpts are masked, private by default, and hidden when masking is impossible.
 func TestLogScrub(t *testing.T) {
 	w := newWorld(t, nil)

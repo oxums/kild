@@ -106,8 +106,8 @@ func (s *Service) NormalizeDashboard(d *Dashboard) error {
 		if p.Title == "" {
 			where = "panel " + p.ID
 		}
-		switch {
-		case p.Signal == "query":
+		switch p.Signal {
+		case "query":
 			kinds, err := ql.Kinds(p.Query, ql.Options{})
 			if err != nil {
 				return invalid("%s: query: %v", where, err)

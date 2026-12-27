@@ -184,7 +184,7 @@ func (e *Engine) wakeOnce(ctx context.Context, depID string, now bool) error {
 		}
 		if run.Err() != nil {
 			s.mu.Unlock()
-			return errors.New("Kild is restarting; retry in a few seconds")
+			return errors.New("the server is restarting; retry in a few seconds")
 		}
 		run, cancel := context.WithCancelCause(store.WithActor(run, "system"))
 		call = &wakeCall{done: make(chan struct{}), cancel: cancel, st: activator.Status{Step: activator.StepStart, Began: time.Now()}}

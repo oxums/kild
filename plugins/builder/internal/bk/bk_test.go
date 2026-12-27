@@ -327,7 +327,7 @@ func TestS3KeysPerDaemon(t *testing.T) {
 			t.Errorf("%s has %q", file, got)
 		}
 	}
-	if gateOf(a) != gateOf(a) {
+	if first := gateOf(a); first != gateOf(a) {
 		t.Error("two builds of one daemon do not see each other")
 	}
 }

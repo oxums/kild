@@ -338,7 +338,7 @@ type failMetric struct {
 }
 
 func (f failMetric) QueryMetrics(ctx context.Context, r *telemetryv1.QueryMetricsRequest) (*telemetryv1.QueryMetricsResponse, error) {
-	if strings.Contains(r.Query, f.name) && !(f.past && r.EndMs < now.UnixMilli()-3_600_000) {
+	if strings.Contains(r.Query, f.name) && (!f.past || r.EndMs >= now.UnixMilli()-3_600_000) {
 		return nil, errors.New("no")
 	}
 	return f.fakeStore.QueryMetrics(ctx, r)

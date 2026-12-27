@@ -24,20 +24,24 @@ export interface RunArgs {
   envId?: string;
   query: string;
   range: QRange;
+  /** Exactly this stretch (ms), instead of the last range: a part zoomed into. */
+  span?: Span;
   whole?: boolean;
   /** Re-run about once per step (at least ui.query.live_min_interval apart). */
   live: boolean;
   enabled?: boolean;
 }
 
+export type Span = [from: number, to: number];
+
 /** Runs a query over the last `range`; the range moves with each refresh. */
-export function useQueryRun({ projectId, envId, query, range, whole, live, enabled = true }: RunArgs) {
+export function useQueryRun({ projectId, envId, query, range, span, whole, live, enabled = true }: RunArgs) {
   const minLive = useSetting("ui.query.live_min_interval");
   const q = useQuery({
-    queryKey: [...qk.run, projectId, envId ?? "", query, range, !!whole],
+    queryKey: [...qk.run, projectId, envId ?? "", query, span ? span.join("-") : range, !!whole],
     queryFn: () => {
-      const end = Date.now();
-      return queryApi.run(projectId, { query, environment: envId, start: end - RANGE_MS[range], end, whole });
+      const end = span?.[1] ?? Date.now();
+      return queryApi.run(projectId, { query, environment: envId, start: span?.[0] ?? end - RANGE_MS[range], end, whole }).then((r) => ({ ...r, asked: query }));
     },
     enabled: enabled && query.trim() !== "",
     placeholderData: keepPreviousData,

@@ -1,4 +1,4 @@
-// A telemetry query the assistant wrote (a ```railql block): highlighted, with
+// A telemetry query the assistant wrote (a ```kql block, or ```railql from before the language had its name): highlighted, with
 // Open in explorer and Add to dashboard, so a suggestion is one click from use.
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight, LayoutDashboard } from "lucide-react";
@@ -7,7 +7,7 @@ import { useAppContext } from "@/app/context";
 import { CopyButton } from "@/panel/CopyButton";
 import { IconButton } from "@/ui/button";
 import { AddToDashboard } from "./AddToDashboard";
-import { guessViz, tokenClass, tokenize } from "./lang";
+import { tokenClass, tokenize } from "./lang";
 
 export function QueryBlock({ code }: { code: string }) {
   const { projectId, envId } = useAppContext();
@@ -32,7 +32,7 @@ export function QueryBlock({ code }: { code: string }) {
         )}
         <CopyButton text={code} what="query" />
       </div>
-      {projectId && <AddToDashboard open={adding} onClose={() => setAdding(false)} projectId={projectId} query={q} viz={guessViz(q)} title="Query" />}
+      {projectId && <AddToDashboard open={adding} onClose={() => setAdding(false)} projectId={projectId} query={q} title="Query" />}
     </div>
   );
 }

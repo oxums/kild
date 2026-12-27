@@ -1,30 +1,35 @@
 // One query result, drawn the way the visualisation switcher says: series as
-// line, bar, stacked area, step, a donut, a table or numbers; a histogram as a heatmap with percentile lines, as
-// bars, as lines (p50 p99 avg…), or as the stats row; events as rows.
-import { BarChart3, ChartLine, ChartPie, Grid3x3, Hash, Layers, Rows3, ChartColumn, Table2 } from "lucide-react";
+// line, bar, stacked area, step, indexed, a donut, a table or numbers; a histogram as a heatmap with percentile lines, as
+// bars, as lines (p50 p99 avg…), or as the stats row; events as rows. It draws
+// one graph; GraphStack.tsx puts several under each other.
+import { ArrowDownRight, ArrowUpRight, BarChart3, ChartLine, ChartPie, Grid3x3, Hash, Layers, Percent, Rows3, ChartColumn, Table2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import type { ReactNode } from "react";
 import type uPlot from "uplot";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { ChartStep, Donut, SeriesTable } from "@/dashboards/Breakdown";
-import { align, seriesColor, summarize, zeroGrid } from "@/dashboards/logic";
+import type { AxisGroup } from "@/dashboards/axisGroup";
+import { align, seriesColor, summarize, withSpan, zeroGrid } from "@/dashboards/logic";
 import { PanelChart } from "@/dashboards/PanelChart";
 import { useSetting } from "@/settings/store";
 import { useObsSetting } from "@/traces/settings";
 import type { SegmentedItem } from "@/ui/segmented";
-import type { QueryResult } from "./api";
-import { bars, fmtUnit, heatGrid, line, LINE_KEYS, type LineKey } from "./heat";
+import type { QueryResult, ResultSeries } from "./api";
+import { bars, fmtUnit, heatGrid, spanGrid, line, LINE_KEYS, type LineKey } from "./heat";
 import { Heatmap, HistogramBars } from "./Heatmap";
+import { fmtEarlier } from "./lang";
 
-export type Viz = "line" | "bar" | "stacked" | "step" | "pie" | "table" | "number" | "heatmap" | "histogram" | "rows";
+export type Viz = "line" | "bar" | "stacked" | "step" | "indexed" | "pie" | "table" | "number" | "heatmap" | "histogram" | "rows";
 
-const VIZ: Record<Viz, { label: string; icon: SegmentedItem<Viz>["icon"] }> = {
+export const VIZ: Record<Viz, { label: string; icon: SegmentedItem<Viz>["icon"] }> = {
   heatmap: { label: "Heatmap", icon: Grid3x3 },
   histogram: { label: "Histogram", icon: ChartColumn },
   line: { label: "Line", icon: ChartLine },
   bar: { label: "Bar", icon: BarChart3 },
   stacked: { label: "Stacked", icon: Layers },
   step: { label: "Step", icon: ChartStep },
+  indexed: { label: "Indexed", icon: Percent },
   pie: { label: "Donut", icon: ChartPie },
   table: { label: "Table", icon: Table2 },
   number: { label: "Number", icon: Hash },
@@ -35,7 +40,7 @@ const VIZ: Record<Viz, { label: string; icon: SegmentedItem<Viz>["icon"] }> = {
 export function vizFor(kind: QueryResult["kind"] | undefined): Viz[] {
   if (kind === "histogram") return ["heatmap", "histogram", "line", "number"];
   if (kind === "rows" || kind === "traces" || kind === "spans") return ["rows"];
-  return ["line", "bar", "stacked", "step", "pie", "table", "number"];
+  return ["line", "bar", "stacked", "step", "indexed", "pie", "table", "number"];
 }
 
 export const vizItems = (kind: QueryResult["kind"] | undefined): SegmentedItem<Viz>[] => vizFor(kind).map((v) => ({ value: v, label: VIZ[v].label, icon: VIZ[v].icon }));
@@ -48,13 +53,70 @@ export function labelText(labels: Record<string, string>, names: Record<string, 
   return e.map(([k, v]) => `${k}=${names[v] ?? v}`).join(" ");
 }
 
-export function ResultView({
+/** What tells one line from the next: its labels, and its query where a graph draws several or the line has no labels. */
+export const seriesId = (s: ResultSeries, several: boolean) => (several || !Object.keys(s.labels).length ? `${s.part ?? 0} ` : "") + JSON.stringify(s.labels);
+
+/** A line's name in the legend: its query's name when that tells it apart, then its labels. */
+export function seriesLabel(s: ResultSeries, all: ResultSeries[], names: Record<string, string>): string {
+  const several = all.some((x) => (x.part ?? 0) !== (all[0]?.part ?? 0));
+  const labels = Object.keys(s.labels).length ? labelText(s.labels, names) : "";
+  const own = [several ? s.name : "", labels].filter(Boolean).join(" ");
+  if (!s.compareMs) return own || (all.some((x) => x.compareMs) ? "now" : (s.name ?? "all"));
+  return [own, fmtEarlier(s.compareMs)].filter(Boolean).join(", ");
+}
+
+export interface ViewProps {
+  /** At the start of its top row: the graph's name. */
+  lead?: ReactNode;
+  /** At the end of its top row: the graph's buttons. */
+  trail?: ReactNode;
+  /** The graphs it shares its time axis with, and that axis's ends. */
+  axes?: AxisGroup;
+  span?: [number, number];
+  clock?: boolean;
+  ticks?: boolean;
+  onZoom?(from: number, to: number): void;
+  /** The place of a line's colour in the palette (seriesId), so a service keeps its colour in every graph. */
+  colorAt?: Map<string, number>;
+}
+
+export function ResultView(p: {
+  r: QueryResult;
+  viz: Viz;
+  lines: LineKey[];
+  names: Record<string, string>;
+  /** Caps the rows list; unset fills the parent. */
+  height?: number;
+  syncKey?: string;
+} & ViewProps) {
+  const v = vizFor(p.r.kind).includes(p.viz) ? p.viz : vizFor(p.r.kind)[0]!;
+  // a chart has a row for its legend already; every other view gets one for the name and the buttons
+  const chart = p.r.kind === "histogram" ? v === "line" : ["line", "bar", "stacked", "step", "indexed"].includes(v);
+  if (chart || (!p.lead && !p.trail)) return <View {...p} viz={v} />;
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-1">
+      <div className={cn("flex min-w-0 shrink-0 items-center gap-3 text-2xs", p.trail ? "h-6" : "h-4")}>
+        {p.lead}
+        <span className="flex-1" />
+        {p.trail}
+      </div>
+      <div className="min-h-0 flex-1">
+        <View {...p} viz={v} />
+      </div>
+    </div>
+  );
+}
+
+function View({
   r,
-  viz,
+  viz: v,
   lines,
   names,
   height,
   syncKey,
+  colorAt,
+  span,
+  ...shared
 }: {
   r: QueryResult;
   viz: Viz;
@@ -63,32 +125,56 @@ export function ResultView({
   /** Caps the rows list; unset fills the parent. */
   height?: number;
   syncKey?: string;
-}) {
+} & ViewProps) {
   const palette = useObsSetting("ui.dashboards.palette");
   const zero = useSetting("ui.metrics.zero_fill");
   const fmt = (v: number) => fmtUnit(v, r.unit);
-  const v = vizFor(r.kind).includes(viz) ? viz : vizFor(r.kind)[0];
   const lineColor = (k: LineKey) => seriesColor(palette, undefined, LINE_KEYS.indexOf(k), LINE_KEYS.length);
 
   if (r.kind === "histogram") {
-    const g = heatGrid(r);
+    const g = span ? spanGrid(heatGrid(r), span, r.stepMs) : heatGrid(r);
     if (v === "heatmap")
-      return <Heatmap grid={g} lines={lines.map((key) => ({ key, color: lineColor(key) }))} unit={r.unit} stepMs={r.stepMs} incompleteFromMs={r.incompleteFromMs} className="h-full w-full" />;
+      return <Heatmap grid={g} lines={lines.map((key) => ({ key, color: lineColor(key) }))} unit={r.unit} stepMs={r.stepMs} incompleteFromMs={r.incompleteFromMs} syncKey={syncKey} axes={shared.axes} ticks={shared.ticks} onZoom={shared.onZoom} className="h-full w-full" />;
     if (v === "histogram") return <HistogramBars bars={bars(g)} unit={r.unit} className="h-full w-full" />;
     if (v === "number") return <StatsRow r={r} />;
     const shown = lines.length ? lines : (["p50"] as LineKey[]);
     const data = [g.times, ...shown.map((k) => line(g, k))] as unknown as uPlot.AlignedData;
-    return <PanelChart kind="line" data={data} series={shown.map((k) => ({ label: k, color: lineColor(k) }))} fmt={fmt} syncKey={syncKey} className="h-full" />;
+    return <PanelChart kind="line" data={data} series={shown.map((k) => ({ label: k, color: lineColor(k) }))} fmt={fmt} syncKey={syncKey} className="h-full" {...shared} />;
   }
   if (v === "rows") return <Rows r={r} names={names} height={height} />;
-  if (v === "number") return <Numbers r={r} names={names} />;
-  const ps = r.series.map((s, i) => ({ label: labelText(s.labels, names), color: seriesColor(palette, undefined, i, r.series.length) }));
+  if (v === "number") return <Numbers r={r} names={names} named={!!shared.lead} />;
+  // lines from an earlier time come last: they are drawn over the others and take their colours
+  const all = [...r.series.filter((s) => !s.compareMs), ...r.series.filter((s) => s.compareMs)];
+  const several = all.some((s) => (s.part ?? 0) !== (all[0]?.part ?? 0));
+  const backs = [...new Set(all.map((s) => s.compareMs ?? 0))].filter(Boolean).sort((a, b) => a - b);
+  const order = colorAt ?? colorOrder([r.series]);
+  const ps = all.map((s) => ({ label: seriesLabel(s, all, names), color: seriesColor(palette, undefined, order.get(seriesId(s, several)) ?? order.size, order.size), past: s.compareMs ? backs.indexOf(s.compareMs) + 1 : undefined }));
   if (v === "pie" || v === "table") {
-    const rows = summarize(r.series.map((s, i) => ({ ...ps[i]!, points: s.points })));
+    // a donut shows the shares of one time, so what was before is left out
+    const rows = summarize(all.map((s, i) => ({ ...ps[i]!, points: s.points })).filter((s) => v === "table" || !s.past));
     return v === "pie" ? <Donut rows={rows} unit={r.kind === "counter" && !r.unit ? "count" : r.unit} fmt={fmt} /> : <SeriesTable rows={rows} fmt={fmt} />;
   }
-  const data = align(r.series, zeroGrid(r, zero)) as unknown as uPlot.AlignedData;
-  return <PanelChart kind={v === "bar" || v === "stacked" || v === "step" ? v : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
+  const own = align(all, v === "indexed" ? null : zeroGrid(r, zero));
+  // before an earlier line begins its data may be gone: that is not 0
+  all.forEach((s, i) => {
+    const from = s.points[0]?.[0] ?? Infinity;
+    if (s.compareMs) own[i + 1] = own[i + 1]!.map((y, k) => ((own[0][k] ?? 0) < from ? null : y));
+  });
+  const data = (span ? withSpan(own, span) : own) as unknown as uPlot.AlignedData;
+  return <PanelChart kind={v === "bar" || v === "stacked" || v === "step" || v === "indexed" ? v : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" {...shared} />;
+}
+
+/** The palette's order over all graphs: a service has one colour everywhere, and lines without labels go on through the palette. */
+export function colorOrder(graphs: ResultSeries[][]): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const g of graphs) {
+    const several = g.some((s) => (s.part ?? 0) !== (g[0]?.part ?? 0));
+    for (const s of g) {
+      const id = seriesId(s, several);
+      if (!out.has(id)) out.set(id, out.size);
+    }
+  }
+  return out;
 }
 
 /** Count, avg, p50, p90, p99 and max of a histogram result. */
@@ -120,19 +206,37 @@ export function StatsRow({ r, className }: { r: QueryResult; className?: string 
   );
 }
 
-/** The latest value of each series, large. */
-function Numbers({ r, names }: { r: QueryResult; names: Record<string, string> }) {
+const fmtChange = (share: number) => `${share < 0.1 ? (share * 100).toFixed(1) : Math.round(share * 100)}%`;
+
+/** How much a line changed since an earlier one, as a share, at the newest complete time both have; undefined when there is nothing to divide by. */
+export function changeSince(now: ResultSeries, past: ResultSeries, incompleteFromMs?: number): number | undefined {
+  const then = new Map(past.points);
+  const p = now.points.findLast(([t]) => (incompleteFromMs == null || t < incompleteFromMs) && then.has(t));
+  const before = p && then.get(p[0]);
+  return p && before ? (p[1] - before) / Math.abs(before) : undefined;
+}
+
+/** The latest value of each series, large. `named`: its name is above it already. */
+function Numbers({ r, names, named }: { r: QueryResult; names: Record<string, string>; named: boolean }) {
   const spring = useSpring("bouncy");
+  const now = r.series.filter((s) => !s.compareMs);
   return (
-    <div className="flex h-full flex-wrap content-center items-center gap-x-8 gap-y-4 px-2">
+    <div className="flex h-full flex-wrap [align-content:safe_center] items-center gap-x-8 gap-y-4 overflow-y-auto px-2">
       <AnimatePresence initial={false}>
-        {r.series.slice(0, 12).map((s) => {
+        {now.slice(0, 12).map((s) => {
           const last = s.points.at(-1)?.[1];
-          const key = JSON.stringify(s.labels);
+          const key = seriesId(s, true);
+          const changes = r.series.filter((x) => x.compareMs && seriesId(x, true) === key).map((x) => ({ ms: x.compareMs!, by: changeSince(s, x, r.incompleteFromMs) }));
           return (
             <motion.div key={key} layout="position" initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="flex flex-col gap-1">
-              <span className="text-2xs text-fg-subtle">{labelText(s.labels, names)}</span>
+              {!(named && now.length === 1 && !Object.keys(s.labels).length) && <span className="text-2xs text-fg-subtle">{seriesLabel(s, now, names)}</span>}
               <span className="font-display text-3xl leading-none font-semibold text-fg tabular-nums">{fmtUnit(last, r.unit)}</span>
+              {changes.map((c) => (
+                <span key={c.ms} className="inline-flex items-center gap-1 text-2xs text-fg-muted tabular-nums">
+                  {c.by == null ? null : c.by >= 0 ? <ArrowUpRight aria-hidden size={11} /> : <ArrowDownRight aria-hidden size={11} />}
+                  {c.by == null ? `No value ${fmtEarlier(c.ms)}` : `${fmtChange(Math.abs(c.by))} ${c.by >= 0 ? "more" : "less"} than ${fmtEarlier(c.ms)}`}
+                </span>
+              ))}
             </motion.div>
           );
         })}

@@ -3,8 +3,12 @@
 // over it. Painted on a canvas (thousands of cells); the hover readout is
 // DOM. The incomplete last step is hatched so a half-filled bucket does not
 // read as a drop.
-// shortcut: the heatmap does not join the linked cursors of uPlot charts; it needs a uPlot sync client.
+// It joins the linked cursors of the uPlot charts beside it: their cursor marks
+// its column, and hovering it moves theirs.
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import uPlot from "uplot";
+import { PLOT_PAD, type AxisGroup } from "@/dashboards/axisGroup";
+import { useSetting } from "@/settings/store";
 import { cn } from "@/lib/cn";
 import { themedColor, tokenColor } from "@/theme/colors";
 import { useThemeVersion } from "@/theme/theme";
@@ -12,8 +16,7 @@ import { fmtMs, fmtUnit, intensity, line, type HeatGrid, type LineKey } from "./
 
 const timeFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 const tickTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
-const AXIS_W = 52;
-const AXIS_H = 18;
+const AXIS_NEED = 52;
 
 export interface HeatLine {
   key: LineKey;
@@ -27,6 +30,10 @@ export function Heatmap({
   stepMs,
   incompleteFromMs,
   className,
+  syncKey,
+  axes: group,
+  ticks = true,
+  onZoom,
 }: {
   grid: HeatGrid;
   lines: HeatLine[];
@@ -34,7 +41,22 @@ export function Heatmap({
   stepMs: number;
   incompleteFromMs?: number;
   className?: string;
+  /** The charts whose cursor it shares. */
+  syncKey?: string;
+  /** The graphs it shares its time axis with. */
+  axes?: AxisGroup;
+  /** Shows the times under the cells. */
+  ticks?: boolean;
+  /** Dragging picks a part of the time (ms). */
+  onZoom?(from: number, to: number): void;
 }) {
+  const [AXIS_W, setAxisW] = useState(AXIS_NEED);
+  const AXIS_H = ticks ? 18 : 4;
+  const [marked, setMarked] = useState<number>(); // the time under another chart's cursor
+  const [drag, setDrag] = useState<{ from: number; to: number }>(); // px from the plot's left
+  const sync = useSetting("ui.metrics.cursor_sync");
+  const dragMin = useSetting("ui.query.zoom_min_drag");
+  const key = sync ? syncKey : undefined;
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -51,9 +73,36 @@ export function Heatmap({
     return () => ro.disconnect();
   }, []);
 
+  useLayoutEffect(() => {
+    if (!group) return;
+    const self = {};
+    const leave = group.join(self, () => setAxisW(group.width));
+    setAxisW(group.fit(self, AXIS_NEED));
+    return () => {
+      leave();
+      setAxisW(AXIS_NEED);
+    };
+  }, [group]);
+
+  useEffect(() => {
+    if (!key) return;
+    const client = { mark: setMarked, pub: (type: string, src: uPlot, x: number) => type === "mousemove" && setMarked(x < 0 ? undefined : (src.cursor.sync?.values?.[0] ?? undefined)) };
+    const s = uPlot.sync(key);
+    s.sub(client as unknown as uPlot);
+    return () => s.unsub(client as unknown as uPlot);
+  }, [key]);
+  /** Puts the other charts' cursors at a time, or takes them away. */
+  const tell = (t?: number) => {
+    if (!key) return;
+    // (a uPlot is a plain object, so instanceof does not find it; the other heatmaps have mark)
+    for (const p of uPlot.sync(key).plots as (uPlot | { mark(t?: number): void })[])
+      if ("mark" in p) p.mark(t);
+      else p.setCursor({ left: t == null ? -10 : p.valToPos(t, "x"), top: -10 });
+  };
+
   const nT = grid.times.length;
   const nB = grid.buckets.length;
-  const plotW = Math.max(0, size.w - AXIS_W);
+  const plotW = Math.max(0, size.w - AXIS_W - (group ? PLOT_PAD : 0));
   const plotH = Math.max(0, size.h - AXIS_H);
   const cw = nT ? plotW / nT : 0;
   const rh = nB ? plotH / nB : 0;
@@ -82,13 +131,14 @@ export function Heatmap({
     g.font = `10px ${getComputedStyle(document.documentElement).getPropertyValue("--font-mono") || "monospace"}`;
     // cells
     g.fillStyle = cell;
+    const gap = rh > 4 ? 1 : 0; // rows too low for a gap would be stripes
     for (let t = 0; t < nT; t++) {
       const row = grid.cells[t];
       for (let b = 0; b < nB; b++) {
         const a = intensity(row?.[b] ?? 0, grid.max);
         if (!a) continue;
         g.globalAlpha = a;
-        g.fillRect(AXIS_W + t * cw + 0.5, plotH - (b + 1) * rh + 0.5, Math.max(1, cw - 1), Math.max(1, rh - 1));
+        g.fillRect(AXIS_W + t * cw + 0.5, plotH - (b + 1) * rh + gap / 2, Math.max(1, cw - 1), Math.max(1, rh - gap));
       }
     }
     g.globalAlpha = 1;
@@ -101,7 +151,7 @@ export function Heatmap({
         g.rect(AXIS_W + i * cw, 0, plotW - i * cw, plotH);
         g.clip();
         g.strokeStyle = gridLine;
-        for (let x = AXIS_W + i * cw - plotH; x < size.w; x += 6) {
+        for (let x = AXIS_W + i * cw - plotH; x < AXIS_W + plotW; x += 6) {
           g.beginPath();
           g.moveTo(x, plotH);
           g.lineTo(x + plotH, 0);
@@ -136,26 +186,46 @@ export function Heatmap({
     g.textAlign = "right";
     g.textBaseline = "middle";
     const every = Math.max(1, Math.ceil(28 / Math.max(rh, 1)));
-    for (let b = 0; b < nB; b += every) g.fillText(fmt(grid.buckets[b]!.lo), AXIS_W - 6, plotH - b * rh);
+    for (let b = 0; b < nB; b += every) if (plotH - b * rh > 5) g.fillText(fmt(grid.buckets[b]!.lo), AXIS_W - 6, plotH - b * rh);
     g.textAlign = "center";
     g.textBaseline = "alphabetic";
     const everyT = Math.max(1, Math.ceil(80 / Math.max(cw, 1)));
-    for (let t = 0; t < nT; t += everyT) g.fillText(tickTime.format(grid.times[t]), AXIS_W + (t + 0.5) * cw, size.h - 4);
+    for (let t = 0; ticks && t < nT; t += everyT) if (AXIS_W + (t + 0.5) * cw < size.w - 24) g.fillText(tickTime.format(grid.times[t]), AXIS_W + (t + 0.5) * cw, size.h - 4);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- yOf and fmt follow grid, size and unit
-  }, [grid, lines, size, theme, incompleteFromMs, unit]);
+  }, [grid, lines, size, theme, incompleteFromMs, unit, AXIS_W, AXIS_H]);
 
+  const leave = () => {
+    if (hover) tell();
+    setHover(null);
+  };
+  const timeAt = (x: number) => Math.round((grid.times[0] ?? 0) + (x / Math.max(1, cw)) * stepMs);
+  const onDown = (e: React.PointerEvent) => {
+    const x = e.clientX - box.current!.getBoundingClientRect().left - AXIS_W;
+    if (!onZoom || e.button !== 0 || e.pointerType === "touch" || x < 0 || !cw) return;
+    box.current!.setPointerCapture(e.pointerId);
+    setDrag({ from: x, to: x });
+  };
+  const onUp = () => {
+    if (drag && Math.abs(drag.to - drag.from) >= dragMin) onZoom?.(timeAt(Math.min(drag.from, drag.to)), timeAt(Math.max(drag.from, drag.to)));
+    setDrag(undefined);
+  };
+  const markedAt = marked == null || hover ? -1 : grid.times.findLastIndex((t) => t <= marked);
   const onMove = (e: React.PointerEvent) => {
     const r = box.current!.getBoundingClientRect();
     const x = e.clientX - r.left - AXIS_W;
     const y = plotH - (e.clientY - r.top);
-    if (x < 0 || y < 0 || !cw || !rh) return setHover(null);
+    if (drag) setDrag({ from: drag.from, to: Math.min(plotW, Math.max(0, x)) });
+    if (x < 0 || x > plotW || y < 0 || !cw || !rh) return leave();
+    tell(grid.times[Math.min(nT - 1, Math.floor(x / cw))]);
     setHover({ t: Math.min(nT - 1, Math.floor(x / cw)), b: Math.min(nB - 1, Math.floor(y / rh)), x: e.clientX - r.left, y: e.clientY - r.top });
   };
 
   const hv = hover && grid.cells[hover.t] ? { time: grid.times[hover.t], bucket: grid.buckets[hover.b], count: grid.cells[hover.t]?.[hover.b] ?? 0 } : null;
   return (
-    <div ref={box} className={cn("relative min-h-0 [&_canvas]:cursor-crosshair", className)} onPointerMove={onMove} onPointerLeave={() => setHover(null)}>
+    <div ref={box} className={cn("relative min-h-0 [&_canvas]:cursor-crosshair", className)} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={() => setDrag(undefined)} onPointerLeave={leave}>
       <canvas ref={canvas} className="absolute inset-0 size-full" />
+      {markedAt >= 0 && <div aria-hidden className="pointer-events-none absolute top-0 border-l border-dashed border-fg-subtle" style={{ left: AXIS_W + (markedAt + 0.5) * cw, height: plotH }} />}
+      {drag && <div aria-hidden className="pointer-events-none absolute top-0 bg-[var(--color-accent)] opacity-15" style={{ left: AXIS_W + Math.min(drag.from, drag.to), width: Math.abs(drag.to - drag.from), height: plotH }} />}
       {!nB && <div className="absolute inset-0 grid place-items-center text-2xs text-fg-subtle">No requests in this range</div>}
       {hv && hv.bucket && (
         <div

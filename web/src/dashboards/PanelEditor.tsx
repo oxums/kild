@@ -7,6 +7,7 @@ import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { rovingKeys } from "@/ui/roving";
 import { Tip } from "@/ui/tooltip";
+import { graphTexts, guessViz, readCompare } from "@/explorer/lang";
 import { QueryField } from "@/explorer/QueryField";
 import { parsePalette, useObsSetting } from "@/traces/settings";
 import { AutocompleteInput } from "@/ui/autocomplete";
@@ -16,10 +17,10 @@ import { Field, Input } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { kindIcon } from "./kinds";
-import { KINDS as KIND_ORDER, newPanel, signalsFor, UNITS } from "./logic";
+import { KINDS as KIND_ORDER, newPanel, showAs, signalsFor, switchKinds, UNITS } from "./logic";
 import type { Panel, PanelKind, Signal, Unit } from "./types";
 
-const SHORT: Record<PanelKind, string> = { line: "Line", area: "Area", bar: "Bar", stacked: "Stacked", step: "Step", pie: "Donut", table: "Table", stat: "Stat", logs: "Logs", traces: "Traces", heatmap: "Heatmap", histogram: "Histogram" };
+const SHORT: Record<PanelKind, string> = { line: "Line", area: "Area", bar: "Bar", stacked: "Stacked", step: "Step", indexed: "Indexed", pie: "Donut", table: "Table", stat: "Stat", logs: "Logs", traces: "Traces", heatmap: "Heatmap", histogram: "Histogram" };
 /** What each kind is for, on hover (Grafana's and Datadog's visualization guides, docs in the commit). */
 const WHAT: Record<PanelKind, string> = {
   line: "Trends over time; best for comparing a few series",
@@ -27,6 +28,7 @@ const WHAT: Record<PanelKind, string> = {
   bar: "Counts per time bucket",
   stacked: "Parts of a whole over time: each series on top of the last",
   step: "Values that jump between levels: replicas, limits, counts",
+  indexed: "Every line starts at 100: compares the form of lines with different units",
   pie: "Each series' share of the whole. Counts add up over the range; other units read now",
   table: "Each series' now, average and max, sortable",
   stat: "One big number with a sparkline",
@@ -43,7 +45,7 @@ const HINT: Record<Signal, string> = {
   metrics: "The metric name first (cpu, memory, net_rx_bps, net_tx_bps, io_write_bps, oom_kills), then label filters.",
   logs: "A log filter: level>=error, service=…, \"quoted words\". Charts count matching lines.",
   traces: "A span filter: name=…, @http.route=/orders, status=error, kind=server.",
-  query: "A telemetry query, like in the Metrics explorer. Heatmap and histogram panels need a histogram rollup.",
+  query: "A kQL query, like in the Metrics explorer. Several graphs: metric cpu ; metric memory. Heatmap and histogram panels need a histogram rollup.",
 };
 const UNIT_LABEL: Record<Unit, string> = { none: "Number", count: "Count", percent: "Percent", bytes: "Bytes", bps: "Bytes per second", ms: "Milliseconds", s: "Seconds", cores: "CPU cores" };
 
@@ -57,13 +59,18 @@ function PanelEditorBody({ panel, open, onClose, onSave, preview, projectId, env
   const set = (patch: Partial<Panel>) => setP((x) => ({ ...x, ...patch }));
   const setKind = (kind: PanelKind) => {
     const sigs = signalsFor(kind);
-    if (sigs.includes(p.signal)) return set({ kind });
+    if (sigs.includes(p.signal)) return setP((x) => showAs(x, kind));
     // A kind that needs a different signal starts from that kind's example query.
     const { signal, query } = newPanel(kind);
-    set({ kind, signal, query });
+    set({ kind, signal, query, views: undefined });
   };
   const metricsQueryBad = p.signal === "metrics" && (!p.query.trim() || p.query.trim().split(/\s+/)[0]!.includes("="));
   const shown = useDeferredValue(p);
+  const graphs = p.signal === "query" ? graphTexts(p.query) : [];
+  const setView = (i: number, v: PanelKind | "") => {
+    const views = graphs.map((_, k) => (k === i ? v : (p.views?.[k] ?? "")));
+    set({ views: views.some(Boolean) ? views : undefined });
+  };
   const chart = p.kind !== "logs" && p.kind !== "traces";
 
   return (
@@ -107,6 +114,25 @@ function PanelEditorBody({ panel, open, onClose, onSave, preview, projectId, env
             <Input id="pnl-q" mono value={p.query} onChange={(e) => set({ query: e.target.value })} placeholder={PLACEHOLDER[p.signal]} spellCheck={false} />
           )}
         </Field>
+        {graphs.length > 1 && (
+          <Field label="Each graph" hint="The graphs share the panel's height, on one time axis.">
+            <div className="flex flex-col gap-1.5">
+              {graphs.map((g, i) => {
+                const name = /\bas\s+"([^"]+)"/i.exec(g[0]!)?.[1] ?? readCompare(g[0]!).bare;
+                const guess = guessViz(g[0]!);
+                const fits: PanelKind[] = guess === "rows" ? ["logs"] : guess === "heatmap" ? switchKinds("heatmap") : switchKinds("line");
+                return (
+                  <div key={i} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1 truncate font-mono text-2xs text-fg-muted" title={g.join(" & ")}>
+                      {name}
+                    </span>
+                    <Select aria-label={`Show ${name} as`} className="w-36" value={p.views?.[i] ?? ""} onChange={(v) => setView(i, v)} items={[{ value: "" as PanelKind | "", label: "Like the panel" }, ...fits.map((k) => ({ value: k, label: SHORT[k] }))]} />
+                  </div>
+                );
+              })}
+            </div>
+          </Field>
+        )}
         {p.signal === "metrics" && chart && (
           <div className="grid grid-cols-2 gap-3">
             <Field label="Combine series">
@@ -153,7 +179,7 @@ function KindPicker({ value, onChange }: { value: PanelKind; onChange: (k: Panel
   const id = useId();
   const spring = useSpring("snappy");
   return (
-    <div role="radiogroup" aria-label="Panel kind" tabIndex={-1} onKeyDown={(e) => rovingKeys(e, KINDS, value, onChange)} className="grid grid-cols-6 gap-0.5 rounded-lg bg-surface p-0.5 shadow-[0_0_0_1px_var(--color-line)]">
+    <div role="radiogroup" aria-label="Panel kind" tabIndex={-1} onKeyDown={(e) => rovingKeys(e, KINDS, value, onChange)} className="grid grid-cols-7 gap-0.5 rounded-lg bg-surface p-0.5 shadow-[0_0_0_1px_var(--color-line)]">
       {KINDS.map((k) => {
         const on = k.value === value;
         const Icon = k.icon;

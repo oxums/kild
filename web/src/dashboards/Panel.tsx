@@ -11,7 +11,9 @@ import { useObsSetting } from "@/traces/settings";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerScan } from "@/ui/spinners";
 import { parseLines } from "@/explorer/heat";
-import { ResultView, type Viz } from "@/explorer/ResultView";
+import { graphsIn } from "@/explorer/graphs";
+import { Graphs } from "@/explorer/GraphStack";
+import type { Viz } from "@/explorer/ResultView";
 import { useSetting } from "@/settings/store";
 import { Donut, SeriesTable, Spark } from "./Breakdown";
 import { align, fmtValue, isTimeKind, seriesColor, seriesName, summarize } from "./logic";
@@ -39,6 +41,7 @@ export function PanelBody({
   const limit = useObsSetting("ui.dashboards.list_limit");
   const palette = useObsSetting("ui.dashboards.palette");
   const res = usePanelData(projectId, env, panel, range, refreshMs, limit);
+  const least = useObsSetting("ui.dashboards.graph_min_height");
   const lines = parseLines(useSetting("ui.query.percentile_lines"));
   const fmt = (v: number) => fmtValue(v, panel.unit);
 
@@ -62,7 +65,7 @@ export function PanelBody({
   if (d.type === "query")
     return (
       <div className="h-full overflow-hidden">
-        <ResultView r={d.result} viz={VIZ[panel.kind]} lines={lines} names={names} syncKey={syncKey} />
+        <Graphs r={d.result} viz={panelViz(panel)} lines={lines} names={names} syncKey={syncKey ?? `panel-${panel.id}`} size={{ least }} />
       </div>
     );
   if (d.type === "logs")
@@ -108,7 +111,16 @@ export function PanelBody({
 }
 
 /** How a query panel's kind shows its result (ResultView falls back when the result can't). */
-const VIZ: Record<Panel["kind"], Viz> = { line: "line", area: "line", bar: "bar", stacked: "stacked", step: "step", pie: "pie", table: "table", stat: "number", logs: "rows", traces: "rows", heatmap: "heatmap", histogram: "histogram" };
+const VIZ: Record<Panel["kind"], Viz> = { line: "line", area: "line", bar: "bar", stacked: "stacked", step: "step", indexed: "indexed", pie: "pie", table: "table", stat: "number", logs: "rows", traces: "rows", heatmap: "heatmap", histogram: "histogram" };
+
+/** A panel's views as Graphs reads them: one for all, or one per graph. A graph without its own takes the panel's kind; a line panel's takes what fits it, so a histogram among lines is a heatmap. */
+export function panelViz(p: Pick<Panel, "kind" | "views" | "query">): string {
+  const n = graphsIn(p.query);
+  const all = p.kind === "line" && (n > 1 || p.views?.length) ? "" : VIZ[p.kind];
+  if (!p.views?.length) return all;
+  // one more than the graphs: a list always has a comma
+  return Array.from({ length: Math.max(p.views.length, n) + 1 }, (_, i) => (p.views![i] ? VIZ[p.views![i] as Panel["kind"]] : all)).join(",");
+}
 
 function Empty({ children }: { children: ReactNode }) {
   return <div className="grid h-full place-items-center text-center text-2xs text-fg-subtle">{children}</div>;

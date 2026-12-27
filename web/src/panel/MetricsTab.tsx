@@ -6,7 +6,7 @@ import { ChartSpline, RefreshCw, RotateCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
-import { qk } from "@/api/queries";
+import { qk, useResource } from "@/api/queries";
 import { bytes, cores, rate } from "@/lib/format";
 import { metricsStore } from "@/live/stores";
 import type { SettingValues } from "@/settings/defs.gen";
@@ -100,12 +100,20 @@ export function useMetricSeries(resourceId: string, range: Range) {
   return { query, series };
 }
 
+/** The query explorer's query for one service's CPU over its memory, on one time axis. */
+export function cpuAndMemory(service: string): string {
+  const s = /^[\w.-]+$/.test(service) ? service : JSON.stringify(service);
+  return `metric cpu{service=${s}} | sum as "CPU" ;\nmetric memory{service=${s}} | sum as "Memory"`;
+}
+
 export function MetricsTab({ resourceId, requests, process = true }: { resourceId: string; /** Also show the router's request charts (services and functions). */ requests?: boolean; /** CPU, memory and network charts; false for a static site, which runs no process. */ process?: boolean }) {
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
   const height = useSetting("ui.metrics.chart_height");
   const { projectId, envId } = useAppContext();
   const requestCharts = useSetting("ui.query.request_charts");
+  const explorer = useSetting("ui.query.explorer");
+  const name = useResource(envId ?? "", resourceId)?.name;
   const navigate = useNavigate();
   const { query, series } = useMetricSeries(resourceId, range);
 
@@ -114,6 +122,9 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
       <div className="flex items-center justify-between">
         <span className="text-xs text-fg-subtle">Last {range}</span>
         <div className="flex items-center gap-1">
+          {process && explorer && projectId && envId && (
+            <IconButton label="CPU and memory in one graph" size="icon-sm" icon={ChartSpline} onClick={() => void navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId }, search: { q: cpuAndMemory(name ?? resourceId), range } })} />
+          )}
           <IconButton label="Refresh charts" size="icon-sm" icon={RefreshCw} disabled={!series} onClick={() => query.refetch()} />
           <Segmented
             size="sm"

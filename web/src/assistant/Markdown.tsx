@@ -152,7 +152,7 @@ export function Markdown({ text, streaming }: { text: string; streaming?: boolea
       const lang = line.slice(3).trim().toLowerCase();
       const code: string[] = [];
       for (i++; i < lines.length && !lines[i]!.startsWith("```"); i++) code.push(lines[i]!);
-      if (lang === "railql") {
+      if (lang === "kql" || lang === "railql") {
         blocks.push(<QueryBlock key={`c${blocks.length}`} code={code.join("\n")} />);
         continue;
       }

@@ -16,7 +16,7 @@ import { LogView } from "@/logs/LogView";
 import { SpinnerScan } from "@/ui/spinners";
 import type { Resource } from "@/api/types";
 import { whole } from "@/data/ha/parts";
-import { cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
+import { cpuAndMemory, cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { TimeChart, type ChartStyle } from "@/panel/TimeChart";
 import { ChartStep } from "@/dashboards/Breakdown";
@@ -171,7 +171,7 @@ export function MetricsPage({
             range={range}
             height={chartHeight}
             onOpen={(q) => {
-              onExplorer({ q, viz: undefined });
+              onExplorer({ q, viz: undefined, from: undefined, to: undefined });
               document.querySelector('[aria-label="Query explorer"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
           />
@@ -210,6 +210,14 @@ export function MetricsPage({
               onCharts={(c) => setPrefs((p) => ({ ...p, charts: { ...p.charts, [r.id]: c } }))}
               style={prefs.style[r.id] ?? defaultStyle}
               onStyle={(st) => setPrefs((p) => ({ ...p, style: { ...p.style, [r.id]: st } }))}
+              onExplore={
+                showExplorer
+                  ? () => {
+                      onExplorer({ q: cpuAndMemory(r.name), range, viz: undefined, from: undefined, to: undefined });
+                      document.querySelector('[aria-label="Query explorer"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    }
+                  : undefined
+              }
               onHide={() => setPrefs((p) => ({ ...p, hidden: [...p.hidden, r.id] }))}
             />
           ))}
@@ -229,6 +237,7 @@ function ResourceCharts({
   onCharts,
   style,
   onStyle,
+  onExplore,
   onHide,
 }: {
   r: Resource;
@@ -238,6 +247,8 @@ function ResourceCharts({
   onCharts(c: Chart[]): void;
   style: ChartStyle;
   onStyle(s: ChartStyle): void;
+  /** Opens the service's CPU and memory in the query explorer. */
+  onExplore?(): void;
   onHide(): void;
 }) {
   const spring = useSpring("snappy");
@@ -248,6 +259,7 @@ function ResourceCharts({
   const on = CHARTS.filter((c) => charts.includes(c.id));
   const cols = { gridTemplateColumns: `repeat(${Math.max(on.length, 1)}, minmax(0, 1fr))` };
   const menu: MenuEntry[] = [
+    ...(onExplore ? [{ kind: "item" as const, label: "CPU and memory in one graph", icon: ChartSpline, onSelect: onExplore }, { kind: "separator" as const }] : []),
     { kind: "label", label: "Charts" },
     ...CHARTS.map(
       (c): MenuEntry => ({
@@ -274,6 +286,7 @@ function ResourceCharts({
           <ResourceIcon icon={r.icon} size={18} name={r.name} />
           <span className="truncate">{r.name}</span>
         </h2>
+        {onExplore && <IconButton label="CPU and memory in one graph" size="icon-sm" icon={ChartSpline} onClick={onExplore} />}
         <DropdownMenu
           align="end"
           entries={menu}

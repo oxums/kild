@@ -55,6 +55,16 @@ export function heatGrid(r: Pick<QueryResult, "buckets" | "heat">): HeatGrid {
   return { times, buckets, cells, max, total };
 }
 
+/** The grid over a whole stretch of time, with empty columns where it has none, so it lines up with the graphs above and under it. */
+export function spanGrid(g: HeatGrid, [from, to]: [number, number], stepMs: number): HeatGrid {
+  const n = Math.round((to - from) / stepMs);
+  if (!g.times.length || n <= g.times.length || n > 5000) return g;
+  const at = new Map(g.times.map((t, i) => [t, i]));
+  const times = Array.from({ length: n }, (_, i) => from + i * stepMs);
+  if (times.filter((t) => at.has(t)).length !== g.times.length) return g; // another phase: keep what there is
+  return { ...g, times, cells: times.map((t) => g.cells[at.get(t) ?? -1] ?? new Array<number>(g.buckets.length).fill(0)) };
+}
+
 /** The q-quantile of bucket counts, or null with no data. */
 export function quantile(counts: number[], buckets: Bucket[], q: number): number | null {
   const total = counts.reduce((a, b) => a + b, 0);

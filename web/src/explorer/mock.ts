@@ -2,9 +2,10 @@
 // client tokenizer and answers with plausible, stable data of that shape
 // (series, a latency histogram, or rows), plus the checks the editor shows
 // most (unknown source, stage or rollup, mixed AND/OR, `m` for minutes).
-import type { Diagnostic, QueryAnswer, QueryInput, QueryWriteInput, SchemaView } from "@/gen/api/types.gen";
+// Several graphs (;, &, as, compare) are joined the way the server does it.
+import type { Diagnostic, QlResult, QueryAnswer, QueryInput, QueryWriteInput, SchemaView } from "@/gen/api/types.gen";
 import { normalize, QueryError, type QueryApi } from "./api";
-import { SOURCES, tokenize } from "./lang";
+import { fmtEarlier, joinGraphs, readCompare, SOURCES, splitParts, tokenize } from "./lang";
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const STAGES = ["sum", "avg", "min", "max", "merge", "p50", "p75", "p90", "p95", "p99", "quantile", "count", "count_series", "rate", "cumsum", "to", "top", "bottom", "fill"];
@@ -55,10 +56,24 @@ export const mockSchema: SchemaView = {
   stages: STAGES.map((name) => ({ name, doc: "" })),
   units: ["ms", "s", "min", "h", "d", "B", "kB", "MB", "GB", "KiB", "MiB", "GiB", "%"],
   codes: [],
-  examples: [],
+  examples: [
+    { title: "CPU and memory of each service", query: "metric cpu | sum by service ; metric memory | sum by service" },
+    { title: "Requests now and a day earlier", query: "http rollup count | rate | compare 1d" },
+  ],
+  combine: [
+    { name: ";", doc: "Another graph under this one, on the same time axis with its own unit." },
+    { name: "&", doc: "Another line in this graph, of the same kind of unit." },
+    { name: "compare", doc: "Adds the same line from an earlier time, dashed: compare 1d, or compare 1d, 7d." },
+    { name: "as", doc: 'Names the graph or its line: as "Memory".' },
+  ],
 };
 
 function check(q: string): Diagnostic[] {
+  const parts = splitParts(q);
+  return parts.flatMap((p) => checkOne(p.text, parts.length > 1).map((d) => ({ ...d, start: d.start + p.start, end: d.end + p.start, fixes: d.fixes?.map((f) => ({ ...f, query: q.slice(0, p.start) + f.query + q.slice(p.start + p.text.length) })) })));
+}
+
+function checkOne(q: string, several: boolean): Diagnostic[] {
   const ts = tokenize(q).filter((t) => t.kind !== "space" && t.kind !== "comment");
   const out: Diagnostic[] = [];
   const err = (code: string, start: number, end: number, message: string, fix: string, fixes: { label: string; query: string }[] = []): Diagnostic => ({ code, severity: "error", start, end, message, fix, fixes });
@@ -67,8 +82,10 @@ function check(q: string): Diagnostic[] {
     const near = SOURCES.find((s) => s[0] === first.text[0]) ?? "http";
     out.push(err("E_UNKNOWN_SOURCE", first.start, first.end, `there is no source ${first.text}`, "Start with http, logs, build_logs, spans, traces or metric <name>.", [{ label: `Use ${near}`, query: q.slice(0, first.start) + near + q.slice(first.end) }]));
   }
+  if (several && !ts.length) out.push(err("E_SYNTAX", 0, 1, "there is no query here", "Write a query, or remove the ; or & beside it."));
+  if (/\bunreachable\b/.test(q)) return out; // fails when it runs: see run
   for (const t of ts) {
-    if (t.kind === "stage" && !STAGES.includes(t.text)) out.push(err("E_SYNTAX", t.start, t.end, `there is no stage ${t.text}`, "Pick a stage from autocomplete, like p95, rate or sum by service."));
+    if (t.kind === "stage" && t.text !== "compare" && !STAGES.includes(t.text)) out.push(err("E_SYNTAX", t.start, t.end, `there is no stage ${t.text}`, "Pick a stage from autocomplete, like p95, rate or sum by service."));
     if (t.kind === "fn" && !ROLLUPS.includes(t.text)) out.push(err("E_SYNTAX", t.start, t.end, `there is no rollup ${t.text}`, "Use count, sum, avg, min, max, first, last, count_distinct or histogram."));
     if (t.kind === "number" && /\dm$/.test(t.text)) {
       const fixed = q.slice(0, t.start) + t.text + "in" + q.slice(t.end);
@@ -91,10 +108,63 @@ function rng(seed: string) {
 
 const LO = (i: number) => Math.pow(10, i / 18);
 
+type Kind = QlResult["kind"];
+const isLines = (k: Kind) => !["rows", "traces", "spans", "histogram"].includes(k);
+
 function run(input: QueryInput) {
   const q = input.query;
-  const diags = check(q);
-  if (diags[0]) throw new QueryError(diags[0].message, diags);
+  const parts = splitParts(q);
+  const names = parts.map((p) => /\bas\s+"([^"]+)"/i.exec(p.text)?.[1]);
+  const backs = parts.map((p) => readCompare(p.text).back);
+  const problems = parts.map((p) => check(q).filter((d) => d.start >= p.start && d.start <= p.start + p.text.length));
+  if (problems.every((d) => d.length)) throw new QueryError(problems[0]![0]!.message, problems.flat());
+  if (parts.length < 2 && !names[0] && !backs[0]!.length) return runOne(input);
+  const end = input.end || Date.now();
+  const start = input.start || end - 3_600_000;
+  const done = parts.map((p, i) => {
+    if (problems[i]!.length) return undefined;
+    if (/\bunreachable\b/.test(p.text)) {
+      problems[i] = [{ code: "E_GRAPH_FAILED", severity: "error", start: p.start, end: p.start + p.text.length, message: "this graph could not be read: the store did not answer", fix: "Run the query again. If it stays, look at the store in Settings → Components.", fixes: [] }];
+      return undefined;
+    }
+    const text = readCompare(p.text).bare.replace(/\bas\s+"[^"]*"/i, "").trim();
+    const r = runOne({ ...input, start, end, query: text });
+    const title = names[i] ?? /^metric\s+(\w+)/.exec(text)?.[1] ?? text;
+    r.series = r.series.map((s) => ({ ...s, part: i, name: names[i] ?? (parts.length > 1 ? title : undefined) }));
+    for (const ms of backs[i]!) {
+      const past = runOne({ ...input, start, end, query: `${text} -- ${fmtEarlier(ms)}` });
+      r.series.push(...past.series.map((s) => ({ ...s, part: i, name: names[i] ?? (parts.length > 1 ? title : undefined), compareMs: ms, points: s.points.map(([t, v]) => [t, v * 0.8] as [number, number]) })));
+    }
+    return r;
+  });
+  // parts joined by & share a graph when their unit is one
+  const groups: number[][] = [];
+  const warnings: Diagnostic[] = [];
+  let first = 0;
+  parts.forEach((p, i) => {
+    if (p.sep !== "&") first = groups.length;
+    const r = done[i];
+    const home = groups.slice(first).find((g) => {
+      const o = done[g.find((k) => done[k]) ?? -1];
+      return !o || !r || (o.unit === r.unit && isLines(o.kind) && isLines(r.kind));
+    });
+    if (home) home.push(i);
+    else {
+      if (p.sep === "&") warnings.push({ code: "W_DIFFERENT_UNITS", severity: "warning", start: p.start, end: p.start + p.text.length, message: `these cannot share one graph (they are in ${done[i - 1]?.unit ?? "no unit"} and ${r?.unit ?? "no unit"}), so each has its own`, fix: "Write ; instead of & to say so.", fixes: [] });
+      groups.push([i]);
+    }
+  });
+  const graphs = groups.map((g) => {
+    const rs = g.map((i) => done[i]).filter((r) => r !== undefined);
+    return { query: joinGraphs([g.map((i) => parts[i]!.text)]), parts: g, name: g.length === 1 ? names[g[0]!] : undefined, errors: g.flatMap((i) => problems[i]!), result: rs[0] && { ...rs[0], series: rs.flatMap((r) => r.series.map((s) => (g.length > 1 ? s : { ...s, name: names[g[0]!] }))) } };
+  });
+  const top = graphs.find((g) => g.result)?.result;
+  if (!top) throw new QueryError(problems.flat()[0]!.message, problems.flat());
+  return normalize({ ...(top as QlResult), warnings, graphs: graphs as QlResult["graphs"] });
+}
+
+function runOne(input: QueryInput) {
+  const q = input.query;
   const ts = tokenize(q);
   const end = input.end || Date.now();
   const start = input.start || end - 3_600_000;
@@ -105,6 +175,7 @@ function run(input: QueryInput) {
   const n = Math.max(1, Math.ceil((end - s0) / step));
   const times = Array.from({ length: n }, (_, i) => s0 + i * step);
   const source = ts.find((t) => t.kind === "source")?.text ?? "http";
+  const metric = /^\s*metric\s+(\w+)/.exec(q)?.[1];
   const hasRollup = ts.some((t) => t.text === "rollup") || source === "metric";
   const hist = ts.some((t) => t.kind === "fn" && t.text === "histogram");
   const stageWords = ts.filter((t) => t.kind === "stage").map((t) => t.text);
@@ -145,11 +216,12 @@ function run(input: QueryInput) {
   const series = groups.map((g, gi) => ({
     labels: by ? { [by]: g } : {},
     points: times.map((t, i) => {
-      const scale = share ? 2.5 : extracted ? 40 : (rate ? 4 : 120) / (gi + 1) ** 1.6;
+      const scale = share ? 2.5 : metric === "cpu" ? 0.6 / (gi + 1) : source === "metric" ? 400 * 2 ** 20 / (gi + 1) : extracted ? 40 : (rate ? 4 : 120) / (gi + 1) ** 1.6;
+      if (metric === "memory_limit") return [t, 2 ** 30] as [number, number];
       return [t, Math.max(0, scale * (1 + 0.35 * Math.sin(i / 7 + gi) + 0.2 * (rng0() - 0.5)))] as [number, number];
     }),
   }));
-  const unit = share ? "%" : extracted ? "ms" : rate ? "req/s" : source === "metric" ? "B" : undefined;
+  const unit = share ? "%" : source === "metric" ? mockSchema.metrics?.find((m) => m.name === metric)?.unit : extracted ? "ms" : rate ? "req/s" : undefined;
   return normalize({ ...base, kind: extracted || share ? "gauge" : "counter", unit, series });
 }
 
@@ -166,6 +238,8 @@ function write(input: QueryWriteInput): QueryAnswer {
   if (/p\d\d|latency|slow/.test(ask)) return { query: `http rollup histogram(total_duration) | ${/p\d\d/.exec(ask)?.[0] ?? "p95"}`, kind: "gauge", explanation: "Reads the percentile from the latency histogram." };
   if (/5xx|error/.test(ask)) return { query: cur.startsWith("http") && !cur.includes("{") ? cur.replace(/^http/, "http{http_status>=500}") : "http{http_status>=500} rollup count | rate", kind: "counter", explanation: "Keeps only responses with a 5xx status." };
   if (/service/.test(ask) && /rollup/.test(cur) && !/\bby\b/.test(head)) return { query: cur.replace(head, `${head} by service`), explanation: "Groups the rollup by service." };
+  if (/cpu/.test(ask) && /memory|\bram\b/.test(ask)) return { query: 'metric cpu | sum as "CPU" ;\nmetric memory | sum as "Memory"', kind: "updown,updown", explanation: "CPU over memory: each keeps its own unit, on one time axis." };
+  if (/day ago|yesterday|last week/.test(ask) && cur) return { query: `${cur} | compare ${/week/.test(ask) ? "7d" : "1d"}`, explanation: "Adds the same line from earlier, dashed." };
   if (/memory|cpu/.test(ask)) return { query: `metric ${/cpu/.test(ask) ? "cpu" : "memory"} | sum by service`, kind: "updown", explanation: "One line per service." };
   return { query: "", explanation: "This is the in-browser demo without a model: it understands heatmap, p95, errors, by service, memory and cpu. With a model provider set up, any request works." };
 }

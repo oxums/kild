@@ -27,7 +27,7 @@ export function MetricsRoute() {
       focus={search.svc}
       // taken out of the address once shown, so the same chip works again
       onFocused={() => void navigate({ search: (s) => ({ ...s, svc: undefined }), replace: true, resetScroll: false })}
-      explorer={{ q: search.q, range: search.range, viz: search.viz }}
+      explorer={{ q: search.q, range: search.range, viz: search.viz, from: search.from, to: search.to }}
       onExplorer={(patch) => void navigate({ search: (s) => ({ ...s, ...patch }), replace: true })}
     />
   );

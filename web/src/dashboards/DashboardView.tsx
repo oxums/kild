@@ -32,7 +32,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { COLS, firstFree, moveTo } from "./grid";
 import { KIND_LABEL, kindIcon } from "./kinds";
-import { newPanel, RANGES, switchKinds } from "./logic";
+import { newPanel, RANGES, showAs, switchKinds } from "./logic";
 import { NameDialog } from "./NameDialog";
 import { PanelBody } from "./Panel";
 import { PanelEditor } from "./PanelEditor";
@@ -341,7 +341,7 @@ function Grid({
               label: "Show as",
               icon: Shapes,
               disabled: ro,
-              items: switchKinds(p.kind).map((k): MenuEntry => ({ kind: "item", label: KIND_LABEL[k], icon: kindIcon[k], checked: p.kind === k, onSelect: () => onLayout(panels.map((x) => (x.id === p.id ? { ...x, kind: k } : x))) })),
+              items: switchKinds(p.kind).map((k): MenuEntry => ({ kind: "item", label: KIND_LABEL[k], icon: kindIcon[k], checked: p.kind === k && (!p.views?.length || p.views.every((v) => v === k)), onSelect: () => onLayout(panels.map((x) => (x.id === p.id ? showAs(x, k) : x))) })),
             },
           ] satisfies MenuEntry[])
         : []),
@@ -392,7 +392,7 @@ function Grid({
               </span>
             </header>
             {/* keyed by kind: switching from "Show as" settles in with a spring instead of popping */}
-            <motion.div key={p.kind} initial={reduce ? false : { opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className={cn("min-h-0 flex-1", editing && "pointer-events-none")}>
+            <motion.div key={`${p.kind} ${p.views?.join() ?? ""}`} initial={reduce ? false : { opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className={cn("min-h-0 flex-1", editing && "pointer-events-none")}>
               {render(p)}
             </motion.div>
             {editing && (

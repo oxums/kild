@@ -1,5 +1,6 @@
 // Dashboard helpers: ranges, value formatting per unit, panel colours, and
 // series → uPlot's aligned columns.
+import { graphTexts, splitParts } from "@/explorer/lang";
 import { bytes, cores, rate } from "@/lib/format";
 import { fmtUs } from "@/traces/logic";
 import { parsePalette } from "@/traces/settings";
@@ -11,9 +12,9 @@ export const RANGE_MS: Record<DashRange, number> = { "5m": 3e5, "15m": 9e5, "1h"
 export const isRange = (v: unknown): v is DashRange => typeof v === "string" && (RANGES as string[]).includes(v);
 
 export const UNITS: Unit[] = ["none", "count", "percent", "bytes", "bps", "ms", "s", "cores"];
-export const KINDS: PanelKind[] = ["line", "area", "bar", "stacked", "step", "pie", "table", "stat", "logs", "traces", "heatmap", "histogram"];
+export const KINDS: PanelKind[] = ["line", "area", "bar", "stacked", "step", "indexed", "pie", "table", "stat", "logs", "traces", "heatmap", "histogram"];
 /** Kinds that chart series over time (PanelChart). */
-export const TIME_KINDS = ["line", "area", "bar", "stacked", "step"] as const;
+export const TIME_KINDS = ["line", "area", "bar", "stacked", "step", "indexed"] as const;
 export type TimeKind = (typeof TIME_KINDS)[number];
 export const isTimeKind = (k: string): k is TimeKind => (TIME_KINDS as readonly string[]).includes(k);
 
@@ -48,6 +49,12 @@ export function switchKinds(kind: PanelKind): PanelKind[] {
   return [...TIME_KINDS, "pie", "table", "stat"];
 }
 
+/** A panel shown another way, all its graphs alike. A query with several parts says per graph that one number for each is meant (the server refuses a lone "stat" there). */
+export function showAs<P extends Pick<Panel, "kind" | "signal" | "query" | "views">>(p: P, kind: PanelKind): P & Pick<Panel, "views"> {
+  const several = kind === "stat" && p.signal === "query" && splitParts(p.query).length > 1;
+  return { ...p, kind, views: several ? graphTexts(p.query).map(() => "stat" as const) : undefined };
+}
+
 /** Which signals a panel kind may use (the server's NormalizeDashboard rules). */
 export function signalsFor(kind: PanelKind): Signal[] {
   if (kind === "traces") return ["traces"];
@@ -55,6 +62,9 @@ export function signalsFor(kind: PanelKind): Signal[] {
   if (kind === "heatmap" || kind === "histogram") return ["query"];
   return ["metrics", "logs", "traces", "query"];
 }
+
+/** How many lines get a colour of their own; seriesColor paints the rest grey. */
+export const colorCount = (paletteSetting: string) => parsePalette(paletteSetting).filter((c) => c.name !== "red").length;
 
 /** Colour of series `i` of a panel: its fixed colour for a single series, else the palette in order. */
 export function seriesColor(paletteSetting: string, panelColor: string | undefined, i: number, count: number): string {
@@ -147,6 +157,28 @@ export function stack(data: readonly ArrayLike<number | null | undefined>[]): { 
     }),
   );
   return { data: [Array.from(times, (t) => t ?? null), ...out], bands: cols.slice(1).map((_, i) => ({ series: [i + 2, i + 1] as [number, number] })) };
+}
+
+/** Every line from its own start: its first value that is not 0 counts as 100, so lines of different units compare by form. */
+export function toIndex(data: readonly ArrayLike<number | null | undefined>[]): (number | null)[][] {
+  const [times = [], ...cols] = data;
+  return [
+    Array.from(times, (t) => t ?? null),
+    ...cols.map((col) => {
+      const ys = Array.from(col, (v) => v ?? null);
+      const base = Math.abs(ys.find((v) => v) ?? 0);
+      return ys.map((v) => (v == null || !base ? v : (v / base) * 100));
+    }),
+  ];
+}
+
+/** Adds the ends of a time span to aligned data, so graphs with different points draw the same stretch of time. */
+export function withSpan<T extends (number | null)[][]>(data: T, [from, to]: [number, number]): (number | null)[][] {
+  const [times = [], ...cols] = data;
+  if (!times.length) return data;
+  const pre = times[0]! > from;
+  const post = times.at(-1)! < to;
+  return [[...(pre ? [from] : []), ...times, ...(post ? [to] : [])], ...cols.map((c) => [...(pre ? [null] : []), ...c, ...(post ? [null] : [])])];
 }
 
 /** One series boiled down for a table or donut. */

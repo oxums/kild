@@ -142,15 +142,20 @@ export interface MetricsSearch {
   q?: string;
   range?: string;
   viz?: string;
+  /** The part of the time zoomed into, in ms. */
+  from?: number;
+  to?: number;
   /** Right-sizing: a service whose suggestions open (the card's chip, D214). */
   svc?: string;
 }
+
+const ms = (v: unknown) => (typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined);
 
 export const metricsRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/p/$projectId/e/$envId/metrics",
   // q, range, viz: the query explorer's query, so a link opens the same chart
-  validateSearch: (s: Record<string, unknown>): MetricsSearch => ({ ...(s.section === "dashboards" ? { section: "dashboards" as const } : {}), q: str(s.q), range: str(s.range), viz: str(s.viz), svc: str(s.svc) }),
+  validateSearch: (s: Record<string, unknown>): MetricsSearch => ({ ...(s.section === "dashboards" ? { section: "dashboards" as const } : {}), q: str(s.q), range: str(s.range), viz: str(s.viz), from: ms(s.from), to: ms(s.to), svc: str(s.svc) }),
   component: lazyRouteComponent(() => import("@/shell/routePages"), "MetricsRoute"),
 });
 

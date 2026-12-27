@@ -5,9 +5,12 @@
 // address, so a link opens the same chart. Primary actions are also on the
 // chart's context menu. The query runs by itself once typing pauses
 // (ui.query.autorun_delay) when it has no errors, and the spark button beside
-// the bar writes or changes it from plain words (D166).
+// the bar writes or changes it from plain words (D166). A query may hold
+// several graphs (kQL, D392): each has its own view and menu, the plus under
+// them adds one or compares with an earlier time, and dragging over any of
+// them zooms all.
 import { useQueryClient } from "@tanstack/react-query";
-import { Activity, BellPlus, Bookmark, ChevronDown, Copy, Download, LayoutDashboard, LineChart, Link2, Play, Radio, Workflow } from "lucide-react";
+import { Activity, ArrowDown, ArrowUp, BellPlus, Bookmark, ChevronDown, Copy, Download, Ellipsis, History, LayoutDashboard, LineChart, Link2, Maximize2, Play, Plus, Radio, Shapes, SquarePen, Trash2, Workflow, X, ZoomOut } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
@@ -28,18 +31,26 @@ import { queryApi, QueryError, type Diagnostic, type QueryResult } from "./api";
 import { AddToDashboard } from "./AddToDashboard";
 import { CreateMetric, LogMetricsDialog } from "./LogMetrics";
 import { LINE_KEYS, parseLines, type LineKey } from "./heat";
-import { fmtStep, parseChips, type Chip } from "./lang";
-import { isQRange, qk, QRANGES, useQlSchema, useQueryCheck, useQueryRun, type QRange } from "./queries";
+import { durationMs, fmtEarlier, fmtStep, forService, graphTexts, joinGraphs, parseChips, readCompare, serviceOf, setCompare, splitParts, type Chip } from "./lang";
+import { canJoin, graphsIn, graphsOf, isJoined, keepViews, titleOf as graphTitle, vizList, vizParam } from "./graphs";
+import { Graphs } from "./GraphStack";
+import { isQRange, qk, QRANGES, useQlSchema, useQueryCheck, useQueryRun, type QRange, type Span } from "./queries";
 import { QueryBar } from "./QueryBar";
 import { SaveDialog, SavedRow, type SavedActions } from "./SavedQueries";
 import { importItems, LOCAL_SAVED, localChips, refreshSaved, savedApi, takeOffer, useSavedQueries, type SavedQueryView } from "./saved";
-import { ResultView, StatsRow, vizFor, vizItems, type Viz } from "./ResultView";
+import { StatsRow, VIZ, vizFor, vizItems, type Viz } from "./ResultView";
 
 export interface ExplorerSearch {
   q?: string;
   range?: string;
+  /** A view, or one per graph separated by commas (graphs.ts vizList). */
   viz?: string;
+  /** The part of the time zoomed into, in ms. */
+  from?: number;
+  to?: number;
 }
+
+const zoomFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 
 const HISTORY = "kild.query.history";
 const readList = <T,>(k: string): T[] => {
@@ -70,14 +81,19 @@ export function Explorer({
   const chipSpec = useSetting("ui.query.chips");
   const linesSpec = useSetting("ui.query.percentile_lines");
   const height = useSetting("ui.query.chart_height");
+  const graphHeight = useSetting("ui.query.graph_height");
+  const addSpec = useSetting("ui.query.add_graphs");
+  const compareSpec = useSetting("ui.query.compare_with");
   const historyMax = useSetting("ui.query.history_max");
   const autorunMs = useSetting("ui.query.autorun_delay");
   const searchFrom = useSetting("ui.query.saved_search_from");
+  const zoomMin = useSetting("ui.query.zoom_min_range");
   const spring = useSpring("snappy");
   const reduce = useReduce();
 
   const ran = search.q ?? fallback;
   const range: QRange = isQRange(search.range) ? search.range : (defRange as QRange);
+  const span: Span | undefined = search.from && search.to && search.to - search.from >= zoomMin ? [search.from, search.to] : undefined;
   const [draft, setDraft] = useState(ran);
   const [lines, setLines] = useState<LineKey[]>(() => parseLines(linesSpec));
   const [live, setLive] = useState(true);
@@ -89,6 +105,8 @@ export function Explorer({
   const saved = savedList ?? [];
   // the saved query the dialogs act on; undefined: the explorer's own query
   const [target, setTarget] = useState<SavedQueryView>();
+  // or one graph of the explorer's query
+  const [scope, setScope] = useState<{ query: string; title: string; viz: Viz; value?: number }>();
   const [dialog, setDialog] = useState<"save" | "rename" | "metric" | "metrics">();
   // the URL changed under us (back, a link): show its query. A run of our own
   // (own) keeps the draft: a run while typing must not eat what was typed since.
@@ -104,12 +122,17 @@ export function Explorer({
   const names = Object.fromEntries(resources.map((r) => [r.id, r.name]));
   const { data: schema } = useQlSchema();
   const check = useQueryCheck(projectId, envId, draft);
-  const res = useQueryRun({ projectId, envId, query: ran, range, live });
+  const res = useQueryRun({ projectId, envId, query: ran, range, span, live: live && !span });
   const r: QueryResult | undefined = res.data;
   const runErr = res.error instanceof QueryError ? res.error : null;
   const diagnostics: Diagnostic[] = draft === ran && runErr ? runErr.diagnostics : (check.data ?? []);
-  const kinds = vizFor(r?.kind);
-  const viz: Viz = kinds.includes(search.viz as Viz) ? (search.viz as Viz) : kinds[0]!;
+  const graphs = r ? graphsOf(r) : [];
+  const vizs = vizList(graphs, search.viz);
+  const several = graphs.length > 1;
+  const together = isJoined(graphs, search.viz);
+  const viz: Viz = vizs[0] ?? "line";
+  /** The views as an address or a dashboard panel keeps them. */
+  const vizNow = together ? "indexed" : several ? vizParam(graphs, vizs) : viz;
 
   const run = async (q = draft, o: { viz?: string; auto?: boolean } = {}) => {
     const query = q.trim();
@@ -123,11 +146,11 @@ export function Explorer({
       localStorage.setItem(HISTORY, JSON.stringify(next));
     }
     if (query === ran) {
-      if (o.viz) onSearch({ viz: o.viz });
+      if ("viz" in o) onSearch({ viz: o.viz });
       await res.refetch();
     } else {
       setOwn(query);
-      onSearch({ q: query, viz: o.viz });
+      onSearch({ q: query, viz: "viz" in o ? o.viz : keepViews(search.viz, ran, query, res.isPlaceholderData ? undefined : r?.graphs) });
     }
   };
   // Run once typing pauses, when the query differs from the one on the chart
@@ -191,11 +214,11 @@ export function Explorer({
     run: (q) => void run(q.query),
     edit: (q) => setDraft(q.query),
     rename: (q) => (setTarget(q), setDialog("rename")),
-    pin: (q) => (setTarget(q), setAdding(true)),
-    metric: (q) => (setTarget(q), setDialog("metric")),
-    monitor: (q) => (setTarget(q), setAlerting(true)),
+    pin: (q) => (setTarget(q), setScope(undefined), setAdding(true)),
+    metric: (q) => (setTarget(q), setScope(undefined), setDialog("metric")),
+    monitor: (q) => (setTarget(q), setScope(undefined), setAlerting(true)),
   };
-  const forRan = (f: () => void) => () => (setTarget(undefined), f());
+  const forRan = (f: () => void) => () => (setTarget(undefined), setScope(undefined), f());
   const copy = (text: string, what: string) => void navigator.clipboard.writeText(text).then(() => toast({ tone: "success", title: `Copied ${what}` }));
   const link = () => {
     const u = new URL(location.href);
@@ -203,9 +226,130 @@ export function Explorer({
     u.searchParams.set("range", range);
     return u.toString();
   };
+
+  // ---- the graphs of the query, edited from their menus ----
+  // The text the menus change: what is in the bar while it has no problem and at most one part of it is not on the chart yet, else the query on the chart.
+  const whole = !diagnostics.some((d) => d.severity === "error") && !!draft.trim();
+  const [typed, asked] = [splitParts(draft), splitParts(ran)];
+  const near = whole && typed.length === asked.length && typed.every((p, i) => p.sep === asked[i]!.sep) && typed.filter((p, i) => p.text !== asked[i]!.text).length < 2;
+  const text = near ? draft : ran;
+  const texts = (near ? typed : asked).map((p) => p.text);
+  // a query that failed as a whole has no graphs, but its text can still be changed
+  const failed = !r && !!res.error;
+  let nth = 0;
+  const groups = failed ? graphTexts(ran).map((t) => t.map(() => nth++)) : graphs.map((g) => g.parts);
+  const total = groups.flat().length;
+  // the answer is still the one of the query before: no edits by place
+  const stale: string | false = (!r && !failed) || res.isPlaceholderData || texts.length !== total ? "The graphs are still loading" : false;
+  const textsOf = (i: number) => (groups[i] ?? []).map((k) => texts[k] ?? "");
+  /** Brings back the chart and the bar as they are now. */
+  const undo = () => {
+    const was = { ran, viz: search.viz, draft };
+    return { label: "Undo", onClick: () => (void runLatest.current(was.ran, { viz: was.viz }), setDraft(was.draft)) };
+  };
+  /** Says so when a menu changed the query on the chart and what was being typed is gone. */
+  const tellLost = (from: string) => {
+    if (from.trim() !== draft.trim() && draft.trim()) toast({ title: "Changed the query on the chart", description: "The text in the query bar was not finished, so it was left out.", action: undo() });
+  };
+  /** Writes these graphs as the query, each with its view. */
+  const write = (next: { texts: string[]; viz?: Viz; of?: number }[], quiet = false) => {
+    if (!quiet) tellLost(text);
+    return run(joinGraphs(next.map((n) => n.texts)), { viz: together && next.length > 1 ? "indexed" : next.length > 1 ? vizParam(next.map((n) => (n.of == null ? undefined : graphs[n.of])), next.map((n) => n.viz)) : next[0]?.viz });
+  };
+  const current = groups.map((_, i) => ({ texts: textsOf(i), viz: vizs[i], of: i }));
+  const move = (i: number, by: number) => {
+    const next = [...current];
+    [next[i], next[i + by]] = [next[i + by]!, next[i]!];
+    void write(next);
+  };
+  const remove = (i: number) => {
+    toast({ title: `Removed “${graphTitle(graphs[i]!)}”`, action: undo() });
+    void write(current.filter((_, k) => k !== i), true);
+  };
+  const setViz = (i: number, v: Viz) => onSearch({ viz: several ? (vizParam(graphs, vizs.map((x, k) => (k === i ? v : x))) ?? undefined) : v });
+  const presets = compareSpec.split(",").map(durationMs).filter((ms) => ms > 0);
+  const comparable = (i: number) => failed || (!!graphs[i]?.result && vizFor(graphs[i].result.kind).includes("stacked"));
+  /** Compare with an earlier time: for one graph, or for all that have lines. */
+  const compareItems = (of: number[]): MenuEntry[] => {
+    const lines = of.filter(comparable);
+    const backs = lines.flatMap((i) => textsOf(i).map((t) => readCompare(t).back));
+    return presets.map((ms) => {
+      const on = backs.length > 0 && backs.every((b) => b.includes(ms));
+      return {
+        kind: "item",
+        label: { 3_600_000: "The previous hour", 86_400_000: "The previous day", 604_800_000: "The previous week" }[ms] ?? fmtEarlier(ms),
+        icon: History,
+        checked: on,
+        disabled: stale || (lines.length ? false : "Only lines can be compared: read a number from the histogram (| p95) or roll the rows up"),
+        onSelect: () =>
+          void write(
+            current.map((c) => ({
+              ...c,
+              texts: lines.includes(c.of) ? c.texts.map((t) => setCompare(t, on ? readCompare(t).back.filter((b) => b !== ms) : [...new Set([...readCompare(t).back, ms])])) : c.texts,
+            })),
+          ),
+      };
+    });
+  };
+  const graphMenu = (i: number): MenuEntry[] => {
+    const g = graphs[i]!;
+    const q = stale ? g.query : joinGraphs([textsOf(i)]);
+    const last = g.result?.series.find((s) => !s.compareMs)?.points.at(-1)?.[1];
+    const pick = (f: () => void) => () => {
+      setTarget(undefined);
+      setScope({ query: q, title: graphTitle(g), viz: vizs[i]!, value: last });
+      f();
+    };
+    return [
+      { kind: "submenu", label: "Show as", icon: Shapes, disabled: g.result ? false : "This graph could not be read", items: vizFor(g.result?.kind).map((v): MenuEntry => ({ kind: "item", label: VIZ[v].label, icon: VIZ[v].icon, checked: vizs[i] === v, onSelect: () => setViz(i, v) })) },
+      { kind: "submenu", label: "Compare with", icon: History, items: compareItems([i]) },
+      { kind: "separator" },
+      { kind: "item", label: "Open this graph alone", icon: Maximize2, disabled: stale || (several ? false : "It is the only graph"), onSelect: () => void write([current[i]!]) },
+      { kind: "item", label: "Move up", icon: ArrowUp, disabled: stale || (i > 0 ? false : "It is the first graph"), onSelect: () => move(i, -1) },
+      { kind: "item", label: "Move down", icon: ArrowDown, disabled: stale || (i < graphs.length - 1 ? false : "It is the last graph"), onSelect: () => move(i, 1) },
+      { kind: "separator" },
+      { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(q, "the query of this graph") },
+      { kind: "item", label: "Add to dashboard…", icon: LayoutDashboard, disabled: g.result ? false : "This graph could not be read", onSelect: pick(() => setAdding(true)) },
+      { kind: "item", label: "Create alert…", icon: BellPlus, disabled: !comparable(i) ? "Alerts need numbers: read one from the histogram (| p95) or roll the rows up" : g.parts.length > 1 ? "An alert watches one line, and this graph draws several queries" : false, onSelect: pick(() => (setScope((s) => s && { ...s, query: readCompare(s.query).bare }), setAlerting(true))) },
+      { kind: "separator" },
+      { kind: "item", label: "Remove graph", icon: Trash2, danger: true, disabled: stale || (several ? false : "It is the only graph"), onSelect: () => remove(i) },
+    ];
+  };
+  const service = serviceOf(text);
+  const add = (q: string) => {
+    const base = whole ? draft : ran;
+    tellLost(base);
+    void run(joinGraphs([...graphTexts(base), ...graphTexts(q)]));
+  };
+  const root = useRef<HTMLElement>(null);
+  const addMenu: MenuEntry[] = [
+    { kind: "label", label: service ? `Add a graph for ${service}` : "Add a graph" },
+    ...parseChips(addSpec).map((c): MenuEntry => {
+      const q = forService(c.query, service);
+      return { kind: "item", label: c.title, icon: LineChart, disabled: stale || (texts.includes(q) ? "It is here already" : false), onSelect: () => add(q) };
+    }),
+    ...(saved.length ? [{ kind: "submenu" as const, label: "A saved query", icon: Bookmark, disabled: stale, items: saved.map((s): MenuEntry => ({ kind: "item", label: s.name, onSelect: () => add(s.query) })) }] : []),
+    {
+      kind: "item",
+      label: "Write it in the query bar",
+      icon: SquarePen,
+      onSelect: () => {
+        setDraft(joinGraphs([[(draft.trim() || ran).replace(/\s*;$/, "")], [""]]));
+        requestAnimationFrame(() => {
+          const el = root.current?.querySelector("textarea");
+          el?.focus();
+          el?.setSelectionRange(el.value.length, el.value.length);
+        });
+      },
+    },
+    { kind: "separator" },
+    { kind: "label", label: "Compare with" },
+    ...compareItems(groups.map((_, i) => i)),
+  ];
+  const resetZoom = () => onSearch({ from: undefined, to: undefined });
   const menu: MenuEntry[] = [
     { kind: "item", label: "Add to dashboard…", icon: LayoutDashboard, disabled: r ? false : "Run the query first", onSelect: forRan(() => setAdding(true)) },
-    { kind: "item", label: "Create alert…", icon: BellPlus, disabled: r && r.kind !== "histogram" && r.kind !== "rows" ? false : "Alerts need numbers: read one from the histogram (| p95) or roll the rows up", onSelect: forRan(() => setAlerting(true)) },
+    { kind: "item", label: "Create alert…", icon: BellPlus, disabled: several ? "An alert watches one graph: use the menu of that graph" : total > 1 ? "An alert watches one line, and this graph draws several queries" : r && r.kind !== "histogram" && r.kind !== "rows" ? false : "Alerts need numbers: read one from the histogram (| p95) or roll the rows up", onSelect: forRan(() => setAlerting(true)) },
     { kind: "separator" },
     { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(ran, "the query") },
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => copy(link(), "a link to this chart") },
@@ -213,18 +357,28 @@ export function Explorer({
       ? { kind: "item", label: `Saved as “${savedHere.name}”…`, icon: Bookmark, checked: true, disabled: savedHere.canEdit ? false : "Someone else saved it; save your own copy from its menu", onSelect: () => actions.rename(savedHere) }
       : { kind: "item", label: "Save query…", icon: Bookmark, onSelect: forRan(() => setDialog("save")) },
     { kind: "separator" },
-    { kind: "item", label: "Create metric…", icon: Activity, disabled: /^\s*(logs|http)\b/.test(ran) ? false : "Metrics come from log lines: start the query with logs{…} or http{…}", onSelect: forRan(() => setDialog("metric")) },
+    { kind: "item", label: "Create metric…", icon: Activity, disabled: total > 1 ? "A metric counts one thing: open one graph alone first" : /^\s*(logs|http)\b/.test(ran) ? false : "Metrics come from log lines: start the query with logs{…} or http{…}", onSelect: forRan(() => setDialog("metric")) },
     { kind: "item", label: "Log metrics…", icon: LineChart, onSelect: () => setDialog("metrics") },
     ...(local.length ? [{ kind: "item" as const, label: `Import ${local.length} saved ${local.length === 1 ? "chip" : "chips"} from this browser`, icon: Download, onSelect: () => void importLocal() }] : []),
     { kind: "separator" },
-    { kind: "item", label: "Live", icon: Radio, checked: live, onSelect: () => setLive((l) => !l) },
+    { kind: "item", label: "Reset zoom", icon: ZoomOut, disabled: span ? false : "Drag over a graph to zoom in", onSelect: resetZoom },
+    { kind: "item", label: "Live", icon: Radio, checked: live && !span, disabled: span ? "A zoomed graph shows a fixed time: reset the zoom first" : false, onSelect: () => setLive((l) => !l) },
     { kind: "item", label: "Query plan", icon: Workflow, checked: planOpen, onSelect: () => setPlanOpen((o) => !o) },
   ];
 
   const unit = r?.unit && r.unit !== "1" ? r.unit : undefined;
   const series = r ? (r.kind === "histogram" ? Math.max(1, r.heat.length) : r.kind === "rows" ? r.rows.length : r.series.length) : 0;
+  const lined = graphs.findIndex((g, i) => g.result?.kind === "histogram" && (vizs[i] === "heatmap" || vizs[i] === "line"));
+  const slots = Math.max(graphs.length, graphsIn(ran));
+  const joinedToo = together ? graphs.filter((g, i) => vizs[i] !== "indexed" || !g.result).length : 0;
+  // Its height is known from the query, before the answer: nothing jumps when it comes.
+  const boxHeight = slots < 2 ? height : together ? height + joinedToo * (height - 16) : slots * graphHeight + (slots - 1) * 8 + 24;
+  const latest = scope ? scope.value : r?.series[0]?.points.at(-1)?.[1];
+  // an alert watches today's line; without its compare a saved query is another one
+  const watched = readCompare(target?.query ?? scope?.query ?? ran).bare;
+  const viewButton = "-my-0.5 size-6";
   return (
-    <section className="flex flex-col gap-2" aria-label="Query explorer">
+    <section ref={root} className="flex flex-col gap-2" aria-label="Query explorer">
       <div className="flex items-start gap-2">
         <QueryBar
           value={draft}
@@ -236,10 +390,10 @@ export function Explorer({
           history={history}
           projectId={projectId}
           envId={envId}
-          viz={viz}
-          onWritten={(a) => void run(a.query, { viz: a.viz || undefined })}
+          viz={vizNow}
+          onWritten={(a) => void run(a.query, a.viz ? { viz: a.viz } : {})}
         />
-        <Segmented size="sm" aria-label="Range" value={range} onChange={(v) => onSearch({ range: v })} items={QRANGES.map((v) => ({ value: v, label: v }))} className="mt-1" />
+        <Segmented size="sm" aria-label="Range" value={range} onChange={(v) => onSearch({ range: v, from: undefined, to: undefined })} items={QRANGES.map((v) => ({ value: v, label: v }))} className="mt-1" />
         <Button size="sm" variant="primary" icon={Play} onClick={() => run()} className="mt-1">
           Run
         </Button>
@@ -277,12 +431,18 @@ export function Explorer({
         <p className="flex items-center gap-1.5 font-mono text-2xs text-fg-subtle tabular-nums">
           {r ? (
             <>
-              <span>
-                {series} {r.kind === "rows" ? (series === 1 ? "row" : "rows") : series === 1 ? "series" : "series"}
-              </span>
-              <span aria-hidden>·</span>
+              {several && (
+                <>
+                  <span>{graphs.length} graphs</span>
+                  <span aria-hidden>·</span>
+                </>
+              )}
+              {!several && <span>
+                {series} {r.kind === "rows" ? (series === 1 ? "row" : "rows") : "series"}
+              </span>}
+              {!several && <span aria-hidden>·</span>}
               <span>{fmtStep(r.stepMs)} step</span>
-              {unit && (
+              {unit && !several && (
                 <>
                   <span aria-hidden>·</span>
                   <span>unit {unit}</span>
@@ -299,11 +459,29 @@ export function Explorer({
             <span>{res.isFetching ? "Running…" : " "}</span>
           )}
         </p>
+        <AnimatePresence initial={false}>
+          {span && (
+            <motion.button
+              type="button"
+              initial={{ opacity: 0, scale: reduce ? 1 : 0.92 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: reduce ? 1 : 0.92 }}
+              transition={spring}
+              onClick={resetZoom}
+              aria-label="Reset zoom"
+              title="Back to the whole range (or double-click a graph)"
+              className="inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-full bg-surface-3 pr-1.5 pl-2.5 text-2xs text-fg-muted tabular-nums shadow-[0_0_0_1px_var(--color-line)] outline-none k-ring hover:text-fg"
+            >
+              {zoomFmt.formatRange(span[0], span[1])}
+              <X size={12} aria-hidden />
+            </motion.button>
+          )}
+        </AnimatePresence>
         <span className="flex-1" />
-        {r?.kind === "histogram" && viz !== "histogram" && viz !== "number" && (
+        {lined >= 0 && (
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a toolbar group of toggles; a fieldset would bring its own box and legend
-          <div className="flex items-center gap-1" role="group" aria-label={viz === "heatmap" ? "Lines over the heatmap" : "Chart as a line"}>
-            <span className="mr-1 text-2xs text-fg-subtle">{viz === "heatmap" ? "Lines" : "Chart as a line"}</span>
+          <div className="flex items-center gap-1" role="group" aria-label={vizs[lined] === "heatmap" ? "Lines over the heatmap" : "Chart as a line"}>
+            <span className="mr-1 text-2xs text-fg-subtle">{vizs[lined] === "heatmap" ? "Lines" : "Chart as a line"}</span>
             {LINE_KEYS.map((k) => {
               const on = lines.includes(k);
               return (
@@ -320,13 +498,25 @@ export function Explorer({
             })}
           </div>
         )}
-        {r && live && (
+        {r && live && !span && (
           <span className="inline-flex items-center gap-1 font-mono text-2xs text-[var(--color-live)]">
             <span className={cn("size-1.5 rounded-full bg-[var(--color-live)]", !reduce && "animate-pulse")} />
             live
           </span>
         )}
-        {r && <Segmented size="sm" aria-label="View" value={viz} onChange={(v) => onSearch({ viz: v })} items={vizItems(r.kind)} showLabel="active" />}
+        {r && !several && <Segmented size="sm" aria-label="View" value={viz} onChange={(v) => onSearch({ viz: v })} items={vizItems(graphs[0]?.result?.kind ?? r.kind)} showLabel="active" />}
+        {several && canJoin(graphs) && (
+          <Segmented
+            size="sm"
+            aria-label="Graphs"
+            value={together ? "indexed" : "apart"}
+            onChange={(v) => onSearch({ viz: v === "indexed" ? "indexed" : undefined })}
+            items={[
+              { value: "apart", label: "Apart", title: "Each graph with its own unit" },
+              { value: "indexed", label: "Indexed", title: "All lines in one graph, each starting at 100, to compare their form" },
+            ]}
+          />
+        )}
         <Button size="sm" icon={LayoutDashboard} onClick={forRan(() => setAdding(true))} disabled={!r}>
           Add to dashboard
         </Button>
@@ -335,18 +525,22 @@ export function Explorer({
 
       {r && r.warnings.length > 0 && (
         <ul className="flex flex-col gap-0.5 text-2xs text-[var(--color-warning)]">
-          {r.warnings.slice(0, 3).map((w, i) => (
-            <li key={i} className="text-pretty">
+          {r.warnings.filter((w) => !(together && w.code === "W_DIFFERENT_UNITS")).slice(0, 3).map((w, i) => (
+            <li key={i} className="text-pretty first-letter:uppercase">
               {w.message}. <span className="text-fg-subtle">{w.fix}</span>
             </li>
           ))}
         </ul>
       )}
 
-      <div
-        className="relative rounded-lg bg-surface p-3 shadow-[0_0_0_1px_var(--color-line)]"
-        style={{ height }}
+      {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- shortcuts: the menus have buttons, and Reset zoom is one above */}
+      <motion.div
+        className="relative overflow-hidden rounded-lg bg-surface p-3 shadow-[0_0_0_1px_var(--color-line)]"
+        initial={false}
+        animate={{ height: boxHeight }}
+        transition={spring}
         onContextMenu={(e) => r && openContextMenu(e, menu)}
+        onDoubleClick={() => span && resetZoom()}
       >
         {runErr && draft === ran ? (
           <Problems diags={runErr.diagnostics} onFix={(q) => void run(q)} />
@@ -356,13 +550,53 @@ export function Explorer({
           </p>
         ) : r ? (
           <div className={cn("h-full transition-opacity duration-200", res.isFetching && !res.isRefetching && "opacity-60")}>
-            <ResultView r={r} viz={viz} lines={lines} names={names} height={height - 24} syncKey={`explorer-${envId}`} />
+            <Graphs
+              r={r}
+              viz={vizNow}
+              lines={lines}
+              names={names}
+              syncKey={`explorer-${envId}`}
+              size={{ each: together || slots < 2 ? height - 24 : graphHeight }}
+              pending={res.isPlaceholderData ? slots - graphs.length : 0}
+              onZoom={(from, to) => to - from >= zoomMin && onSearch({ from, to })}
+              onFix={(q) => void run(q)}
+              onContextMenu={(e, i) => {
+                if (i < 0) return; // the joined graph has the explorer's menu
+                e.stopPropagation();
+                openContextMenu(e, graphMenu(i));
+              }}
+              trail={(i) =>
+                i < 0 ? null : (
+                  <span className="flex shrink-0 items-center">
+                    {graphs[i]?.result && (
+                      <DropdownMenu
+                        align="end"
+                        entries={vizFor(graphs[i].result.kind).map((v): MenuEntry => ({ kind: "item", label: VIZ[v].label, icon: VIZ[v].icon, checked: vizs[i] === v, onSelect: () => setViz(i, v) }))}
+                        trigger={<IconButton label={`Show “${graphTitle(graphs[i])}” as`} size="icon-sm" icon={VIZ[vizs[i]!].icon as typeof Copy} className={viewButton} />}
+                      />
+                    )}
+                    <DropdownMenu align="end" entries={graphMenu(i)} trigger={<IconButton label={`Actions for “${graphTitle(graphs[i]!)}”`} size="icon-sm" icon={Ellipsis} className={viewButton} />} />
+                  </span>
+                )
+              }
+            />
           </div>
         ) : (
           <Skeleton className="h-full w-full rounded-md" />
         )}
+      </motion.div>
+      <div className="flex justify-center">
+        <DropdownMenu
+          align="center"
+          entries={addMenu}
+          trigger={
+            <Button size="xs" variant="ghost" icon={Plus} className="text-fg-muted">
+              Add a graph
+            </Button>
+          }
+        />
       </div>
-      {r?.kind === "histogram" && viz !== "number" && <StatsRow r={r} />}
+      {!several && r?.kind === "histogram" && viz !== "number" && <StatsRow r={r} />}
 
       <AnimatePresence initial={false}>
         {planOpen && r && (
@@ -376,10 +610,10 @@ export function Explorer({
         open={adding}
         onClose={() => setAdding(false)}
         projectId={projectId}
-        query={target?.query ?? ran}
-        savedQuery={target?.id ?? savedHere?.id}
-        viz={target ? "line" : viz}
-        title={target?.name ?? titleOf(ran) ?? "Query"}
+        query={target?.query ?? scope?.query ?? ran}
+        savedQuery={target?.id ?? (scope ? undefined : savedHere?.id)}
+        viz={target ? undefined : scope ? scope.viz : vizNow}
+        title={target?.name ?? scope?.title ?? titleOf(ran) ?? (graphs.flatMap((g) => g.name ?? []).join(", ").slice(0, 120) || "Query")}
       />
       <SaveDialog open={dialog === "save" || dialog === "rename"} onClose={() => setDialog(undefined)} projectId={projectId} envId={envId} range={range} query={ran} edit={dialog === "rename" ? target : undefined} />
       <CreateMetric
@@ -397,7 +631,7 @@ export function Explorer({
         open={alerting}
         projectId={projectId}
         monitor={null}
-        preset={{ ...blank("query", { environmentId: envId }), name: target?.name ?? titleOf(ran) ?? "", query: target?.query ?? ran, savedQuery: target?.id ?? savedHere?.id, threshold: r?.series[0]?.points.at(-1)?.[1] ? Number((r.series[0].points.at(-1)![1] * 1.5).toPrecision(2)) : 0 }}
+        preset={{ ...blank("query", { environmentId: envId }), name: target?.name ?? scope?.title ?? titleOf(ran) ?? "", query: watched, savedQuery: watched === (target ?? savedHere)?.query && !scope ? (target ?? savedHere)?.id : undefined, threshold: latest ? Number((latest * 1.5).toPrecision(2)) : 0 }}
         envs={[]}
         resources={resources}
         onClose={() => setAlerting(false)}

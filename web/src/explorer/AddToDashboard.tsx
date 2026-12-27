@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ComponentProps } from "react";
 import { createDashboard, saveDashboard, toInput, useDashboards } from "@/dashboards/queries";
 import { dashboardsApi } from "@/dashboards/api";
+import { showAs } from "@/dashboards/logic";
 import type { Panel } from "@/dashboards/types";
 import { errText } from "@/traces/http";
 import { useOpenKey } from "@/traces/parts";
@@ -14,6 +15,8 @@ import { Dialog } from "@/ui/dialog";
 import { Field, Input } from "@/ui/input";
 import { Select } from "@/ui/select";
 import { toast } from "@/ui/toast";
+import { graphsIn } from "./graphs";
+import { graphTexts, guessViz } from "./lang";
 import type { Viz } from "./ResultView";
 
 const NEW = "__new__";
@@ -26,6 +29,7 @@ export function panelKind(viz: Viz): Panel["kind"] {
     case "bar":
     case "stacked":
     case "step":
+    case "indexed":
     case "pie":
     case "table":
       return viz;
@@ -41,7 +45,7 @@ export function AddToDashboard(props: ComponentProps<typeof Body>) {
   return <Body key={useOpenKey(props.open)} {...props} />;
 }
 
-function Body({ open, onClose, projectId, query, savedQuery, viz, title: initialTitle }: { open: boolean; onClose(): void; projectId: string; query: string; savedQuery?: string; viz: Viz; title: string }) {
+function Body({ open, onClose, projectId, query, savedQuery, viz, title: initialTitle }: { open: boolean; onClose(): void; projectId: string; query: string; savedQuery?: string; /** A view, or one per graph (graphs.ts vizList); undefined takes what fits. */ viz?: string; title: string }) {
   const qc = useQueryClient();
   const { data: list } = useDashboards(projectId);
   const custom = (list ?? []).filter((d) => !d.builtin);
@@ -52,9 +56,15 @@ function Body({ open, onClose, projectId, query, savedQuery, viz, title: initial
   const input = useRef<HTMLInputElement>(null);
   const submit = async () => {
     if (!title.trim()) return setError("Name the panel");
-    const kind = panelKind(viz);
+    const each = (viz ?? "").split(",") as (Viz | "")[];
+    const kind = panelKind(each[0] || guessViz(query));
+    const texts = graphTexts(query);
+    // a graph without a view takes the panel's kind, so where that is no line the others say theirs
+    const views = each.length > 1 ? each.map((v, i) => (v || kind !== "line" ? panelKind(v || guessViz(texts[i]?.[0] ?? "")) : ("" as const))) : showAs({ kind, signal: "query", query }, kind).views;
     const big = kind === "heatmap" || kind === "logs";
-    const panel = (y: number): Panel => ({ id: `pnl_${Math.random().toString(36).slice(2, 10)}`, title: title.trim(), kind, signal: "query", query, savedQuery, x: 0, y, w: big ? 12 : 6, h: big ? 4 : 3 });
+    // two more rows for each further graph, as the server and the assistant do (core/api/ops_dashboard_panel.go)
+    const more = kind === "indexed" && !views ? 0 : 2 * (Math.max(each.length, graphsIn(query)) - 1);
+    const panel = (y: number): Panel => ({ id: `pnl_${Math.random().toString(36).slice(2, 10)}`, title: title.trim(), kind, views, signal: "query", query, savedQuery, x: 0, y, w: big ? 12 : 6, h: Math.min(12, (big ? 4 : 3) + more) });
     try {
       let d;
       if (target === NEW) {

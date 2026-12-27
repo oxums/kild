@@ -102,7 +102,9 @@ The same goes for the pull-through cache of Kild's registry, which every project
 
 The pencil in the row replaces the token, the user or the path. Leave the token empty to keep it. Pulls that are running finish with the old one.
 
-Removing asks first and lists the services that use the login. They keep running. But a service that has to pull its image again, after sleeping, on another machine or in a new deployment, cannot until there is another login.
+Removing asks first and lists the services that use the login. They keep running, and a sleeping one wakes as long as its image is still on the machine. But a new deployment, or a move to another machine, cannot pull the image until there is another login.
+
+Kild forgets the token, but the token itself still works. If it may have leaked, or nothing else uses it, delete it at the registry too. For **Connect GitHub** that is [Authorized OAuth Apps](https://github.com/settings/applications) on GitHub: open Kild there and press **Revoke**.
 
 ```sh
 kild registry ls
@@ -112,13 +114,15 @@ kild registry rm ghcr.io
 
 ## Logins in the old settings
 
-Before there was this list, logins were a Docker `config.json` in the settings of the container component (**Registry logins**) and in `registry.mirror.logins`. They go on working, and come after the logins of the list. If you have some, **Settings › Registries** offers **Move them here**. A setting is emptied only when all of its logins have arrived.
+Before there was this list, logins were a Docker `config.json` in the settings of the container component (**Registry logins**) and in `registry.mirror.logins`. They go on working, and come after the logins of the list. If you have some, **Settings › Registries** offers **Move them here** under the list. A setting is emptied only when all of its logins have arrived.
 
 One login stays with the Kubernetes component: the one for [the address of Kild's own registry](/guides/kubernetes/#images).
 
 ## What happens to the token
 
 It is encrypted with Kild's master key, like every other secret. No page and no API shows it again; the list has only its last characters. Kild sends it to the registry it was saved for and to that registry's own sign-in service, never to another host, also when an answer redirects elsewhere. Code from a fork is built without any of your logins.
+
+For a build, the logins it may use are in a file that only Kild's own user can read. It is deleted when the build ends, or at the next start if Kild was killed in the middle of one.
 
 <Aside type="caution">
 There is one way around that: a build reads base images through the pull-through cache, and the cache uses the logins for all of Kild. So a stranger's Dockerfile can name a private image that such a login may read. Put the login on a workspace or a project, which the cache never uses, or set `builder.isolation.untrusted` to `microvm`: builds in a microVM do not reach the cache when the code comes from a fork.
@@ -142,7 +146,7 @@ Every change is in the [audit log](/reference/api/audit/) as `registry.login.add
 | **… asks for no login** | Everybody may read this registry | You need no login. Kild cannot tell whether the token is right |
 | **There is a login for … here already** | One place holds one login for the same images | Change that one, or limit one of the two to a path |
 | **Somebody else changed this login just now** | Two people edited it at the same time. Nothing was saved | Open it again and look at it as it is now |
-| **AWS is busy** | AWS takes no more questions for now | Try again in a minute |
+| **AWS is busy**, **AWS does not answer** | AWS takes no more questions for now, or this server has no way to it | Try again in a minute. Deployments ask again by themselves, at most every `registry.login.retry_after` |
 | **Not a registry** | The text is no host name | Write it as in front of an image: `ghcr.io`, `registry.example.com:5000` |
 | **This is Kild's own registry** | Kild signs in to it by itself | Nothing to do |
 | **This key may not get a login for ECR** | The AWS user lacks a policy | Give it `AmazonEC2ContainerRegistryPullOnly` |
@@ -167,8 +171,10 @@ Every change is in the [audit log](/reference/api/audit/) as `registry.login.add
 
 | You see | Why | Fix |
 |---|---|---|
-| **The registry refused the pull**, `denied`, `unauthorized` | There is no login, or it may not read the image | Press **Add a login for …** or **Change the login for …** under the message |
+| **The registry refused the pull**, `denied`, `unauthorized`, `no basic auth credentials` | There is no login, or it may not read the image | Press **Add a login for …** or **Change the login for …** under the message |
+| The same on one [node](/guides/nodes/) only, and **Check** says that the login is fine | The agent there is older than the server and does not know these logins yet | `kild nodes update <node>`, then deploy again |
 | **The registry rate-limited pulls**, `toomanyrequests` | Docker Hub limits pulls without an account | Add a login for `docker.io`. A free account is enough |
 | It worked yesterday, and the service does not wake up today | The token has ended, or the login was removed. The machine had to pull the image again | `kild registry check <image> --project <project>` says which |
 | `this code comes from a fork, so its build gets no registry logins` | A stranger's Dockerfile could send your logins anywhere | Build it from a branch of your own repository |
+| `could not read whether this code comes from a fork` | Kild's database did not answer in that moment. To be safe, the build got no logins | Deploy again |
 | `registry.mirror.logins is set in Kild's config file or its environment` (after **Move them here**) | A setting in the file or the environment can only be changed there | Take it out there and restart Kild |

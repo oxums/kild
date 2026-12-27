@@ -47,7 +47,7 @@ The page then says **Still asleep**, with a reason in one sentence and a **Try a
 
 The service stays asleep and the next request tries again, but not within `deploy.sleep.retry_after` (30 seconds) of the failure. **Wake now** tries at once. If the process starts and then exits, or never passes its health check, the service is **Crashed**, as after a deploy.
 
-In the dashboard the card shows each step too ("Pulling 42%", "Waiting for a machine…"), and the panel says why a wake failed, with a button to the logs.
+In the dashboard the card shows each step too ("Pulling 42%", "Waiting for room…"), and the panel says why a wake failed, with a button to the logs.
 
 ## Images of sleeping services
 
@@ -59,7 +59,7 @@ There is one exception. When the disk is still below the free space floor (`imag
 Kild cannot hold back other programs. `docker image prune -a` and `docker system prune -a` remove every image without a container, also those of sleeping services. Use `docker image prune` without `-a`. Kubernetes removes unused images when a node's disk fills up. Such a service pulls its image again when it wakes, and the page shows it.
 </Aside>
 
-A wake never asks the registry while the image is on the machine, also when `pullPolicy` of the Docker component is `always`. To run a newer image of the same tag, deploy.
+A wake never asks the registry while the image is on the machine, also when `pullPolicy` of the Docker component is `always`. It needs no [login](/guides/private-registries/) for it either, so a registry that is down or a token that has ended does not keep the service asleep. To run a newer image of the same tag, deploy.
 
 ## Make it wake faster
 
@@ -117,3 +117,5 @@ The reason is in the deploy logs of the service, after "Could not wake up:", and
 **A script or an app gets a page instead of JSON.** Only requests that look like a browser opening a page get it. Send `Accept: application/json`, and the request is held until the service answers.
 
 **A visitor sees "It sleeps on a schedule".** The environment has a sleep schedule, and requests do not wake its services. Turn on **Wakes on request** for this service in the schedule.
+
+**"Sleep schedule of staging failed: web: …"** The schedule woke the environment, and this service did not start. The reason is behind its name, and its deploy logs have more. The next request tries again, and so does **Try again** in its panel. A service that is only slow is not reported: it goes on starting.

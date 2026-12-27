@@ -125,7 +125,7 @@ func (b *mcpBackend) coreIDs() []string {
 // coreAllowed: the curated list is the owner's choice, so mcp.default_groups
 // does not hide it; read_only and an explicit ?groups= still do.
 func (b *mcpBackend) coreAllowed(t *opTool) bool {
-	if b.readOnly && t.method != http.MethodGet {
+	if b.readOnly && !t.tool.Annotations.ReadOnlyHint {
 		return false
 	}
 	return !b.explicitGroups || b.allowed(t)
@@ -154,6 +154,9 @@ func (b *mcpBackend) curatedTools() []mcp.Tool {
 	for _, m := range metaTools() {
 		if m.Name == toolCheck && b.callable("get-deployment") == nil {
 			continue
+		}
+		if b.readOnly { // so nothing that call-operation reaches writes
+			m.Annotations = &mcp.Annotations{Title: m.Title, ReadOnlyHint: true, IdempotentHint: true}
 		}
 		out = append(out, b.withDocs(m))
 	}

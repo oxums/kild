@@ -83,12 +83,31 @@ func TestMCPCuratedTools(t *testing.T) {
 	if n := len(toolNames(t, &ops)); n <= len(names) || slices.Contains(toolNames(t, &ops), toolSearch) {
 		t.Errorf("operations mode: %d tools, want every operation and no meta tools", n)
 	}
-	// read_only drops every write, also from the curated list.
+	// read_only drops every write, also from the curated list, and keeps the POSTs that only read.
 	ro := curated(s, p)
 	ro.readOnly = true
-	for _, n := range toolNames(t, ro) {
-		if op := cat[n]; op != nil && op.method != http.MethodGet {
-			t.Errorf("read_only offers %s (%s)", n, op.method)
+	left, _ := ro.Tools(t.Context())
+	for _, x := range left {
+		if op := cat[x.Name]; op != nil && op.method != http.MethodGet && !slices.Contains(readingPosts, x.Name) || !x.Annotations.ReadOnlyHint || x.Annotations.DestructiveHint {
+			t.Errorf("read_only offers %s (%+v)", x.Name, x.Annotations)
+		}
+	}
+	for _, want := range []string{"resource-logs", "query-telemetry", "explain-error", toolCall} {
+		if !slices.Contains(toolNames(t, ro), want) {
+			t.Errorf("read_only lacks %s", want)
+		}
+	}
+	ro.groups = nil
+	for _, want := range readingPosts {
+		if ro.callable(want) == nil {
+			t.Errorf("read_only with every group lacks %s, which only reads", want)
+		}
+	}
+	// What a client must ask for first says so, whatever its method.
+	for id, risky := range map[string]bool{"apply-changeset": true, "discard-change": true, "rollback-deployment": true, "empty-bucket": true, "delete-kv-keys": true, "cache-purge": true,
+		"exec-resource": true, "delete-project": true, "stage-change": false, "redeploy-resource": false, "query-telemetry": false, "list-projects": false} {
+		if cat[id] == nil || cat[id].tool.Annotations.DestructiveHint != risky {
+			t.Errorf("%s: destructive is not %v (%+v)", id, risky, cat[id])
 		}
 	}
 	// An explicit ?groups= narrows the curated list too.

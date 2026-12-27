@@ -14,11 +14,12 @@ const READS: [string, string][] = [
   ["search-project-logs", "Search a project's logs"],
   ["query-telemetry", "Query logs, metrics and traces"],
   ["resource-variables", "List a service's variables"],
+  ["explain-error", "Explain an error"],
   ["search-operations", "Find an API operation"],
   ["check-deployment", "Check a deployment"],
 ];
+const RISKY = ["discard-change", "apply-changeset", "rollback-deployment", "call-operation"];
 const WRITES: [string, string][] = [
-  ["explain-error", "Explain an error"],
   ["stage-change", "Stage a change"],
   ["discard-change", "Discard a staged change"],
   ["apply-changeset", "Apply the staged changes"],
@@ -38,8 +39,8 @@ export function mockMcp(): McpApi {
   return {
     info: async ({ allOperations, readOnly }): Promise<McpInfo> => {
       await new Promise((r) => setTimeout(r, 150));
-      const tools = [...READS.map(([name, title]) => ({ name, title, readOnly: true, destructive: false })), ...(readOnly ? [{ name: "call-operation", title: "Call an API operation", readOnly: true, destructive: false }] : WRITES.map(([name, title]) => ({ name, title, readOnly: false, destructive: name === "call-operation" })))];
-      const operations = readOnly ? 74 : 162;
+      const tools = [...READS.map(([name, title]) => ({ name, title, readOnly: true, destructive: false })), ...(readOnly ? [{ name: "call-operation", title: "Call an API operation", readOnly: true, destructive: false }] : WRITES.map(([name, title]) => ({ name, title, readOnly: false, destructive: RISKY.includes(name) })))];
+      const operations = readOnly ? 75 : 178;
       return {
         enabled: resolvedSetting("mcp.enabled")?.value !== false,
         publicUrl: "",

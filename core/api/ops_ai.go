@@ -143,8 +143,9 @@ func (s *Server) aiScope(ctx context.Context, p *auth.Principal, envID, projectI
 // check the instance role alone.
 var assistantWrites = append([]string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function"}, readingPosts...)
 
-// readingPosts are POSTs that only read: MCP clients are told so.
-var readingPosts = []string{"query-telemetry", "validate-telemetry-query", "try-router-rules"}
+// readingPosts are POSTs that only read: MCP clients are told so, and a
+// read-only connection has them.
+var readingPosts = []string{"query-telemetry", "run-saved-query", "validate-telemetry-query", "preview-log-metric", "explain-error", "try-router-rules"}
 
 // assistantDirect are writes that are not deploys, so the assistant makes
 // them itself (D156), with the user's own permissions rather than the

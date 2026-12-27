@@ -10,7 +10,7 @@ package api
 //
 // Query parameters narrow a connection: ?groups=Environments,Changes (OpenAPI
 // tags; "all" for everything; default mcp.default_groups), ?read_only=true
-// (GET operations only), ?project=<id> (the token acts as if bound to that
+// (only operations that read), ?project=<id> (the token acts as if bound to that
 // project) and ?tools=curated|operations (mcp.tools.mode; ops_mcp_tools.go).
 // ?options=project:<id>,read_only,operations is all of them in one parameter:
 // on Windows an & breaks a command that ends in a .cmd shim (npm's), quoted or not.
@@ -202,11 +202,17 @@ func buildOpTool(method, path string, op *huma.Operation, defs map[string]*huma.
 	if r := []rune(desc); len(r) > 1500 {
 		desc = string(r[:1499]) + "…"
 	}
+	reads := method == http.MethodGet || slices.Contains(readingPosts, op.OperationID)
 	t.tool = mcp.Tool{Name: op.OperationID, Title: op.Summary, Description: desc, InputSchema: raw,
-		Annotations: &mcp.Annotations{Title: op.Summary, ReadOnlyHint: method == http.MethodGet || slices.Contains(readingPosts, op.OperationID), DestructiveHint: method == http.MethodDelete,
+		Annotations: &mcp.Annotations{Title: op.Summary, ReadOnlyHint: reads, DestructiveHint: method == http.MethodDelete || !reads && reRisky.MatchString(op.OperationID),
 			IdempotentHint: method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete}}
 	return t
 }
+
+// reRisky matches writes that can lose something, or run anything, without
+// being a DELETE. A tool that says it is not destructive runs without asking
+// in some agents (Codex: requires_mcp_tool_approval in mcp_tool_call.rs).
+var reRisky = regexp.MustCompile(`(^|-)(apply|bulk|clear|delete|discard|empty|exec|expire|prune|purge|remove|replace|restore|rollback|rotate|swap)(-|$)`)
 
 // opRecorder captures an internal call's answer.
 type opRecorder struct {
@@ -399,7 +405,7 @@ type mcpBackend struct {
 }
 
 func (b *mcpBackend) allowed(t *opTool) bool {
-	if b.readOnly && t.method != http.MethodGet {
+	if b.readOnly && !t.tool.Annotations.ReadOnlyHint {
 		return false
 	}
 	return b.groups == nil || slices.ContainsFunc(t.tags, func(tag string) bool {
@@ -711,7 +717,7 @@ func (s *Server) mcpInfo(ctx context.Context, p *auth.Principal, tools string, r
 	for _, t := range list {
 		i := MCPToolInfo{Name: t.Name, Title: t.Title}
 		if a := t.Annotations; a != nil {
-			i.ReadOnly, i.Destructive = readOnly || a.ReadOnlyHint, a.DestructiveHint && !readOnly
+			i.ReadOnly, i.Destructive = a.ReadOnlyHint, a.DestructiveHint
 		}
 		out.Tools = append(out.Tools, i)
 	}
@@ -748,7 +754,7 @@ func (s *Server) registerMCP() {
 		Description: "Kild's API operations as Model Context Protocol tools (protocol 2026-07-28, stateless; 2025-11-25 clients also work). " +
 			"Authenticate with Authorization: Bearer <Kild token>: tools act with that token's roles and scopes (a token with the stage scope stages but never applies). " +
 			"Query: tools (curated: the common jobs plus search-operations, call-operation and check-deployment; operations: every operation as a tool; default mcp.tools.mode), " +
-			"groups (API tags, comma-separated, or all; default mcp.default_groups), read_only=true (GET operations only), project=<id> (act as if the token were bound to that project). " +
+			"groups (API tags, comma-separated, or all; default mcp.default_groups), read_only=true (only operations that read), project=<id> (act as if the token were bound to that project). " +
 			"options is the same choices in one parameter, e.g. options=project:<id>,read_only,operations, for shells where & in an address breaks the command. " +
 			"Deleting tools need confirm: true. Long lists are cut to their first items with a note on how to get the rest; failures say what happened, why and the fix.",
 		Parameters: []*huma.Param{

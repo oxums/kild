@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 	"time"
 
@@ -273,6 +274,14 @@ func (c *conn) ListTokens(ctx context.Context, userID string) ([]*domain.Token, 
 
 func (c *conn) TouchToken(ctx context.Context, id string, at time.Time, ip string) error {
 	return c.write(ctx, func(c *conn) error {
+		var userID string
+		err := c.db.QueryRowContext(ctx, `UPDATE tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ? AND last_used_at IS NULL RETURNING user_id`, ms(at), ip, id).Scan(&userID)
+		if err == nil { // the first use: whoever is setting the token up is waiting to see it work
+			return c.emit(ctx, domain.TopicUser(userID), "token.used", id, map[string]any{"lastUsedAt": at.UTC(), "lastUsedIp": ip})
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return mapErr(err)
+		}
 		return mustAffect(c.db.ExecContext(ctx, `UPDATE tokens SET last_used_at = ?, last_used_ip = ? WHERE id = ?`, ms(at), ip, id))
 	})
 }

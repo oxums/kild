@@ -114,7 +114,7 @@ type Ops interface {
 	CreateToken(ctx context.Context, t *domain.Token) error
 	GetTokenByHash(ctx context.Context, hash string) (*domain.Token, error) // ErrNotFound if revoked or expired
 	ListTokens(ctx context.Context, userID string) ([]*domain.Token, error)
-	TouchToken(ctx context.Context, id string, at time.Time, ip string) error // no event
+	TouchToken(ctx context.Context, id string, at time.Time, ip string) error // token.used on the first use only; no event after it
 	RevokeToken(ctx context.Context, id string) error
 	RenameToken(ctx context.Context, id, name string) error
 

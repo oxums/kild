@@ -175,7 +175,23 @@ func testSessionsAndTokens(t *testing.T, s store.Store) {
 	if gt.Scopes[0] != "read" || gt.Hint != tk.Hint {
 		t.Fatalf("token round trip: %+v", gt)
 	}
+	must(t, s.TouchToken(ctx, tk.ID, time.Now(), "10.0.0.9"))
 	must(t, s.TouchToken(ctx, tk.ID, time.Now(), "10.0.0.1"))
+	wantErr(t, s.TouchToken(ctx, "tok_missing", time.Now(), "10.0.0.1"), store.ErrNotFound)
+	evs, err := s.EventsAfter(ctx, 0, []string{domain.TopicUser(u.ID)}, 0)
+	must(t, err)
+	used := 0
+	for _, ev := range evs {
+		if ev.Kind == "token.used" {
+			used++
+			if ev.SubjectID != tk.ID || !strings.Contains(string(ev.Payload), "10.0.0.9") {
+				t.Fatalf("first use event: %+v", ev)
+			}
+		}
+	}
+	if used != 1 {
+		t.Fatalf("%d token.used events, want one for the first use only", used)
+	}
 	must(t, s.RevokeToken(ctx, tk.ID))
 	_, err = s.GetTokenByHash(ctx, th)
 	wantErr(t, err, store.ErrNotFound)

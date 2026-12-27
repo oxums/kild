@@ -1,12 +1,17 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -17,6 +22,7 @@ import (
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
+	"github.com/lu2000luk/kild/core/store"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 )
 
@@ -55,10 +61,20 @@ type fixChecks struct {
 		CanRun                bool
 	}
 	Checks []struct {
-		ID, Title  string
-		Root, Port bool
-		Commands   []string
+		ID, Title         string
+		Root, Port, OneOf bool
+		Commands          []string
 	}
+}
+
+// oneOf are the checks that say they start one of several commands.
+func (l fixChecks) oneOf() (ids []string) {
+	for _, c := range l.Checks {
+		if c.OneOf {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
 }
 
 func TestFixCheckRun(t *testing.T) {
@@ -68,8 +84,8 @@ func TestFixCheckRun(t *testing.T) {
 
 	var list fixChecks
 	c.owner.ok("GET", "/v1/fixes/checks?deployment="+c.deployment, nil, &list)
-	if !list.Machine.CanRun || list.Machine.Node != "server" || list.Machine.Code != "" || len(list.Checks) < 20 {
-		t.Fatalf("where it failed: %+v, %d checks", list.Machine, len(list.Checks))
+	if !list.Machine.CanRun || list.Machine.Node != "server" || list.Machine.Code != "" || len(list.Checks) < 20 || len(list.oneOf()) != 0 {
+		t.Fatalf("where it failed: %+v, %d checks, not sure what %v start", list.Machine, len(list.Checks), list.oneOf())
 	}
 
 	var limit time.Duration
@@ -154,7 +170,7 @@ func TestFixCheckWho(t *testing.T) {
 	} {
 		var l fixChecks
 		who.c.ok("GET", list, nil, &l)
-		if l.Machine.CanRun || l.Machine.Code != who.code || l.Machine.Why == "" {
+		if l.Machine.CanRun || l.Machine.Code != who.code || l.Machine.Why == "" || l.Machine.Name != "" {
 			t.Errorf("%s is told %+v", name, l.Machine)
 		}
 		who.c.fails(403, who.code, "POST", "/v1/fixes/checks/cpu/run", run)
@@ -163,6 +179,13 @@ func TestFixCheckWho(t *testing.T) {
 		var out fixOutput
 		if who.c.ok("POST", "/v1/fixes/outputs", paste, &out); !out.Pasted || !strings.HasPrefix(out.Line, "x86-64-v2, no AVX2") {
 			t.Errorf("%s pasted and got %+v", name, out)
+		}
+	}
+	// What is masked says which guess is a secret of the environment, so only who may change it gets that.
+	for who, masked := range map[*client]int{viewer: 0, member: 1} {
+		var out fixOutput
+		if who.ok("POST", "/v1/fixes/outputs", map[string]any{"deployment": c.deployment, "text": "is it " + sealedNote}, &out); out.Masked != masked {
+			t.Errorf("masked %d, want %d: %q", out.Masked, masked, out.Output)
 		}
 	}
 	for _, r := range [][2]string{{"GET", list}, {"POST", "/v1/fixes/outputs"}} {
@@ -268,6 +291,29 @@ func TestFixCheckRefusals(t *testing.T) {
 	}
 }
 
+// Nothing runs that the audit log does not know of.
+func TestFixCheckUnrecorded(t *testing.T) {
+	ag := &checkAgent{}
+	h := newHarness(t, func(o *api.Options) { o.Agent = ag })
+	owner := h.setupOwner()
+	db, err := sql.Open("sqlite", filepath.Join(h.dir, "k.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.Exec(`CREATE TRIGGER no_audit BEFORE INSERT ON audit_log BEGIN SELECT RAISE(ABORT, 'the disk is full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	owner.fails(503, "not_recorded", "POST", "/v1/fixes/checks/cpu/run", map[string]any{})
+	if n := ag.runs.Load(); n != 0 {
+		t.Fatalf("it ran %d times", n)
+	}
+	if _, err := db.Exec(`DROP TRIGGER no_audit`); err != nil {
+		t.Fatal(err)
+	}
+	owner.ok("POST", "/v1/fixes/checks/cpu/run", map[string]any{}, nil)
+}
+
 // Closing the sheet ends the request, and with it the check.
 func TestFixCheckClosed(t *testing.T) {
 	ag := &checkAgent{}
@@ -338,6 +384,94 @@ func TestFixPaste(t *testing.T) {
 		t.Errorf("got %q", p.Detail)
 	}
 	c.owner.fails(404, "", "POST", "/v1/fixes/outputs", map[string]any{"text": "x", "deployment": "dep_gone"})
+
+	// It is stored nowhere, also not to answer a repeated request with.
+	const mark = "only-in-this-text"
+	res := c.owner.do("POST", "/v1/fixes/outputs", map[string]any{"text": mark}, nil, "Idempotency-Key: paste")
+	if res.StatusCode != 200 || res.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("%d, Cache-Control %q", res.StatusCode, res.Header.Get("Cache-Control"))
+	}
+	files, _ := filepath.Glob(filepath.Join(h.dir, "k.db*"))
+	for _, f := range files {
+		if b, err := os.ReadFile(f); err == nil && bytes.Contains(b, []byte(mark)) {
+			t.Errorf("%s holds what was pasted", filepath.Base(f))
+		}
+	}
+}
+
+// Given a deployment, a check runs on the machine it failed on, and on none when that is not known.
+func TestFixCheckWhereItFailed(t *testing.T) {
+	ag := &checkAgent{}
+	h := nodeHarness(t, func(o *api.Options) { o.Agent = ag })
+	c := h.crashed() // while there was only this machine
+	var asked atomic.Int32
+	m := c.owner.node("berlin", func(m *nodetest.Machine) {
+		m.Check = func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) {
+			asked.Add(1)
+			return &agentv1.RunCheckResponse{Commands: []string{"lscpu"}, Output: []byte(oldCPU)}, nil
+		}
+	})
+	failed := func(snapshot string) string {
+		d := &domain.Deployment{EnvironmentID: c.p.Environment.ID, ResourceID: c.res, Revision: 1, State: domain.DeployFailed, Snapshot: json.RawMessage(snapshot)}
+		if err := h.st.CreateDeployment(store.WithActor(t.Context(), "system"), d); err != nil {
+			t.Fatal(err)
+		}
+		return d.ID
+	}
+	const run = "/v1/fixes/checks/cpu/run"
+	on := failed(`{"node":"` + m.ID + `","nodeName":"berlin"}`)
+	for dep, want := range map[string]string{on: m.ID, c.deployment: "server"} {
+		var out fixOutput
+		if c.owner.ok("POST", run, map[string]any{"deployment": dep}, &out); out.Node != want {
+			t.Errorf("it failed on %s, and the check ran on %s", want, out.Node)
+		}
+	}
+	if asked.Load() != 1 || ag.runs.Load() != 1 {
+		t.Fatalf("berlin was asked %d times, this server %d times", asked.Load(), ag.runs.Load())
+	}
+	// Which form of a check another machine runs, only its agent knows: all of them are named.
+	var list fixChecks
+	if c.owner.ok("GET", "/v1/fixes/checks?deployment="+on, nil, &list); list.Machine.Name != "berlin" || !slices.Equal(list.oneOf(), []string{"clock", "containerd-log", "incus-log"}) {
+		t.Errorf("%+v, one of several: %v", list.Machine, list.oneOf())
+	}
+
+	for _, snapshot := range []string{`{}`, `{"foreign":true}`, `{"foreign":true,"node":"server"}`} {
+		dep := failed(snapshot)
+		if p := c.owner.fails(409, "unknown_machine", "POST", run, map[string]any{"deployment": dep}); !strings.Contains(p.Detail, "paste") {
+			t.Errorf("%s: %q", snapshot, p.Detail)
+		}
+		if c.owner.ok("GET", "/v1/fixes/checks?deployment="+dep, nil, &list); list.Machine.CanRun || list.Machine.Code != "unknown_machine" {
+			t.Errorf("%s: %+v", snapshot, list.Machine)
+		}
+	}
+	if asked.Load() != 1 || ag.runs.Load() != 1 {
+		t.Errorf("a machine was guessed: berlin was asked %d times, this server %d times", asked.Load(), ag.runs.Load())
+	}
+}
+
+// A machine that somebody else took over answers what it likes.
+func TestFixCheckHostileNode(t *testing.T) {
+	h := nodeHarness(t)
+	owner := h.setupOwner()
+	h.set("fixes.checks.max_output_bytes", 8192)
+	const esc = "\x1b]0;you were hacked\x07\x1b[2J\u202e"
+	m := owner.node("berlin", func(m *nodetest.Machine) {
+		m.Check = func(_ context.Context, r *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) {
+			if r.Id == "clock" {
+				return nil, connect.NewError(connect.CodeFailedPrecondition, errors.New(esc+strings.Repeat("no ", 5000)))
+			}
+			return &agentv1.RunCheckResponse{Commands: slices.Repeat([]string{esc + strings.Repeat("rm ", 1000)}, 500), Output: bytes.Repeat([]byte(esc+"line\n"), 100_000), Missing: esc + strings.Repeat("install me\n", 1000)}, nil
+		}
+	})
+	var out fixOutput
+	owner.ok("POST", "/v1/fixes/checks/cpu/run", map[string]any{"node": m.ID}, &out)
+	all := out.Output + out.Line + out.Missing + strings.Join(out.Commands, "")
+	if len(out.Output) > 8192 || !out.Truncated || len(out.Commands) > 8 || len(out.Missing) > 600 || len(strings.Join(out.Commands, "")) > 8*600 || strings.ContainsAny(all, "\x1b\x07\u202e") || !strings.Contains(all, "line") {
+		t.Errorf("%d bytes, cut %v, %d commands, missing %d bytes: %.200q", len(out.Output), out.Truncated, len(out.Commands), len(out.Missing), all)
+	}
+	if p := owner.fails(409, "check_refused", "POST", "/v1/fixes/checks/clock/run", map[string]any{"node": m.ID}); len(p.Detail) > 1000 || strings.ContainsAny(p.Detail, "\x1b\x07\u202e") {
+		t.Errorf("%d bytes: %.200q", len(p.Detail), p.Detail)
+	}
 }
 
 // A check runs on the machine the deployment failed on, wherever that is, and says so when it can't.

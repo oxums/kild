@@ -51,7 +51,7 @@ type agentChecks interface {
 
 // FixMachine is the machine a failure happened on, and whether its checks can run there.
 type FixMachine struct {
-	Node   string `json:"node,omitempty" doc:"server for this server's own machine, else a node's id. Empty: nobody wrote down which one it was."`
+	Node   string `json:"node,omitempty" doc:"server for this server's own machine, else a node's id. Empty: it is not known which one, or it is none of Kild's."`
 	Name   string `json:"name,omitempty" doc:"The machine's name."`
 	CanRun bool   `json:"canRun" doc:"You can run checks there now."`
 	Code   string `json:"code,omitempty" doc:"Why not: checks_off, admin_only, token_limited, unknown_machine, node_not_found, node_unreachable or no_agent."`
@@ -64,7 +64,8 @@ type FixCheck struct {
 	Title    string   `json:"title" doc:"What it looks at."`
 	Root     bool     `json:"root,omitempty" doc:"It runs as root. The others run as nobody."`
 	Port     bool     `json:"port,omitempty" doc:"A run needs a port."`
-	Commands []string `json:"commands" nullable:"false" doc:"What it starts, as a person would type it; {1} is the port. Where there is no systemd a service's log is read from its file."`
+	Commands []string `json:"commands" nullable:"false" doc:"What it starts, as a person would type it; {1} is the port."`
+	OneOf    bool     `json:"oneOf,omitempty" doc:"It starts one of the commands: which one depends on what runs that machine's services (systemd or something else), and only its agent knows that."`
 }
 
 // FixChecks is every check, and where they would run.
@@ -90,11 +91,24 @@ type FixOutput struct {
 	At        time.Time `json:"at"`
 }
 
-// failedOn is the machine a deployment failed on, "" when nobody wrote it down (deploy.Snapshot.Node).
+// failedOn is the machine a deployment failed on, or where all of it runs. ""
+// when that is not one machine of Kild's, or nobody wrote it down.
 func (s *Server) failedOn(d *domain.Deployment) string {
-	node := deploy.ReadSnapshot(d).Node
-	if node == "" && !s.fleet.On() {
+	snap := deploy.ReadSnapshot(d)
+	node := snap.Node
+	switch {
+	case snap.Foreign:
+		return "" // in a cluster
+	case node != "":
+		return node
+	case !s.fleet.On():
 		return nodes.ServerID // there is no other machine
+	}
+	for _, r := range s.fleet.Book.Of(d.ID) {
+		if node != "" && r.Node != node {
+			return ""
+		}
+		node = r.Node
 	}
 	return node
 }
@@ -102,13 +116,6 @@ func (s *Server) failedOn(d *domain.Deployment) string {
 // fixMachine says whether p can run checks on a machine now, without asking the machine.
 func (s *Server) fixMachine(ctx context.Context, node string) FixMachine {
 	m := FixMachine{Node: node}
-	switch node {
-	case "":
-	case nodes.ServerID:
-		m.Name = thisHost
-	default:
-		m.Name = s.nodes.Name(node)
-	}
 	no := func(code, why string) FixMachine { m.Code, m.Why = code, why; return m }
 	var pb *Problem
 	if _, err := s.instanceAdmin(ctx, authz.Manage); errors.As(err, &pb) {
@@ -117,11 +124,18 @@ func (s *Server) fixMachine(ctx context.Context, node string) FixMachine {
 		}
 		return no("admin_only", "Only admins of this Kild can look at its machines. Ask one, or run the command there yourself and paste what it prints.")
 	}
+	switch node { // after that: which machines there are is for admins
+	case "":
+	case nodes.ServerID:
+		m.Name = thisHost
+	default:
+		m.Name = s.nodes.Name(node)
+	}
 	switch {
 	case !setFixChecks.Get(s.cfg, config.Instance):
 		return no("checks_off", "Checks are turned off (fixes.checks.enabled). Turn them on in Settings, or run the command yourself and paste what it prints.")
 	case node == "":
-		return no("unknown_machine", "It is not known which machine this failed on: it ran on several, or before Kild wrote that down. Run the command on the right one and paste what it prints.")
+		return no("unknown_machine", "It is not known which machine this failed on: it ran on several, in a cluster, or before Kild wrote that down. Run the command on the right one and paste what it prints.")
 	case node == nodes.ServerID:
 		if _, ok := s.agentOf("").(agentChecks); !ok {
 			return no("no_agent", "This Kild runs without the kild agent, which runs the checks (deploy.agent is off, or this is not Linux). Run the command yourself and paste what it prints.")
@@ -221,16 +235,23 @@ func (s *Server) runCheck(ctx context.Context, id string, in checkRun) (*FixOutp
 	}
 	cctx, cancel := context.WithTimeout(ctx, most+5*time.Second)
 	defer cancel()
-	res, err := s.agentOf(node).(agentChecks).RunCheck(cctx, c.ID, in.Port, most, setFixCheckOutput.Get(s.cfg, config.Instance))
+	size := setFixCheckOutput.Get(s.cfg, config.Instance)
+	res, err := s.agentOf(node).(agentChecks).RunCheck(cctx, c.ID, in.Port, most, size)
 	if err != nil {
 		if ctx.Err() != nil { // the sheet was closed
 			return nil, ctx.Err()
 		}
 		return nil, checkErr(err, m)
 	}
-	out := s.fixOutput(c.ID, fixes.Clean(res.Output), env)
-	out.Commands, out.ExitCode, out.TimedOut, out.Missing = res.Commands, int(res.ExitCode), res.TimedOut, res.Missing
-	out.Truncated = res.Truncated
+	// The machine may be somebody else's by now: what it sends is held to the same limits here.
+	raw := res.Output[:min(len(res.Output), 2*size)]
+	text, cut := fixes.Clip(fixes.Clean(raw), size, c.Log())
+	out := s.fixOutput(c.ID, text, env)
+	for _, l := range res.Commands[:min(len(res.Commands), 8)] {
+		out.Commands = append(out.Commands, nodes.Clean(l, 500))
+	}
+	out.ExitCode, out.TimedOut, out.Missing = int(res.ExitCode), res.TimedOut, nodes.Clean(res.Missing, 500)
+	out.Truncated = res.Truncated || cut || len(raw) < len(res.Output)
 	out.Node, out.NodeName = m.Node, m.Name
 	return out, nil
 }
@@ -245,7 +266,7 @@ func (s *Server) fixOutput(check, text, env string) *FixOutput {
 func checkErr(err error, m FixMachine) error {
 	const paste = " Or run the command there yourself and paste what it prints."
 	remote := m.Node != nodes.ServerID
-	said := connectMsg(err)
+	said := nodes.Clean(connectMsg(err), 500)
 	var away *nodes.Unreachable
 	var unknown *nodes.Unknown
 	switch {
@@ -298,7 +319,11 @@ func (s *Server) registerFixChecks() {
 			}
 			out := FixChecks{Machine: s.fixMachine(ctx, at), Checks: []FixCheck{}}
 			for _, c := range fixes.Checks() {
-				out.Checks = append(out.Checks, FixCheck{ID: c.ID, Title: c.Title, Root: c.Root, Port: c.Port, Commands: c.Commands(initsys.Host(), "")})
+				v := FixCheck{ID: c.ID, Title: c.Title, Root: c.Root, Port: c.Port, Commands: c.Commands(initsys.Host(), "")}
+				if out.Machine.Node != nodes.ServerID {
+					v.Commands, v.OneOf = c.Anywhere()
+				}
+				out.Checks = append(out.Checks, v)
 			}
 			return &struct{ Body FixChecks }{out}, nil
 		})
@@ -330,7 +355,7 @@ func (s *Server) registerFixChecks() {
 		Body struct {
 			Text       string `json:"text" doc:"What the command printed. Longest: fixes.paste.max_bytes."`
 			Check      string `json:"check,omitempty" maxLength:"64" doc:"The step's check, when it has one: then the line that matters is found the same way as for a run."`
-			Deployment string `json:"deployment,omitempty" doc:"The deployment it is about: the secrets of its environment are masked in the text."`
+			Deployment string `json:"deployment,omitempty" doc:"The deployment it is about: for people who can change it, the secrets of its environment are masked in the text. What looks like a password or a token always is."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "read-fix-output", Method: http.MethodPost, Path: "/v1/fixes/outputs", Tags: tags, MaxBodyBytes: 8 << 20, // so that fixes.paste.max_bytes speaks first
@@ -345,6 +370,9 @@ func (s *Server) registerFixChecks() {
 			_, env, err := s.where(ctx, p, in.Body.Deployment, "")
 			if err != nil {
 				return nil, s.fail(err)
+			}
+			if env != "" && !s.can(ctx, p, authz.Stage, env) {
+				env = "" // what is masked would tell a reader which of their guesses is a secret
 			}
 			text := fixes.Clean([]byte(in.Body.Text))
 			if strings.TrimSpace(text) == "" {

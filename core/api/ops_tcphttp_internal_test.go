@@ -9,7 +9,7 @@ import (
 )
 
 func TestTCPClientDownloads(t *testing.T) {
-	c := tcpClient(&update.Source{Base: "https://dl.example.com"}, "0.9.0")
+	c := tcpClient(&update.Source{Base: "https://dl.example.com"}, "v0.9.0+8522ce7")
 	if len(c.Items) != 5 || c.Page != "" || c.Items[0].URL != "https://dl.example.com/v0.9.0/kild-tcp_0.9.0_windows_amd64.zip" || c.Items[4].URL != "https://dl.example.com/v0.9.0/kild-tcp_0.9.0_linux_arm64.tar.gz" {
 		t.Errorf("%+v", c)
 	}

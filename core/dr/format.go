@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"golang.org/x/crypto/scrypt"
@@ -284,6 +285,7 @@ func ReadHeader(r io.Reader) (*Header, []byte, *bufio.Reader, error) {
 
 // upgradeCmd is the install command for at least version v.
 func upgradeCmd(v string) string {
+	v, _, _ = strings.Cut(v, "+") // a release's address has no "+commit"
 	return "curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | sh -s -- --version " + v
 }
 

@@ -387,7 +387,7 @@ func (s *Server) registerTCPAddresses() {
 			if _, err := me(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body TCPClient }{tcpClient(update.NewSource(), strings.TrimPrefix(s.version, "v"))}, nil
+			return &struct{ Body TCPClient }{tcpClient(update.NewSource(), s.version)}, nil
 		})
 }
 
@@ -397,9 +397,11 @@ func tcpClient(src *update.Source, version string) TCPClient {
 	if src.Base == "" {
 		out.Page = "https://github.com/" + src.Repo + "/releases"
 	}
-	if _, ok := update.ParseVersion(version); !ok {
+	v, ok := update.ParseVersion(version)
+	if !ok {
 		return out
 	}
+	version = v.Raw // without the "+commit" of a build, which no published file has in its name
 	out.Version = version
 	for _, os := range []string{"windows", "darwin", "linux"} {
 		ext := ".tar.gz"

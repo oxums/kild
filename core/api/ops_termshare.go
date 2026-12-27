@@ -44,10 +44,11 @@ func (s *Server) initTermShare() {
 			if err := s.Auth.Revalidate(ctx, p); err != nil {
 				return s.shellErr(err)
 			}
-			if _, err := s.Authz.Workspace(ctx, p, authz.Read, workspaceID); err != nil {
-				return s.shellErr(err)
+			u, err := s.st.GetUser(ctx, p.User.ID) // p is from when they joined; an admin may be none any more
+			if err == nil {
+				_, err = s.Authz.Workspace(ctx, &auth.Principal{User: u, Session: p.Session, Token: p.Token}, authz.Read, workspaceID)
 			}
-			return nil
+			return s.shellErr(err)
 		},
 		Changed: func(ctx context.Context, envID, id string) {
 			s.bus.PublishEphemeral(store.NewEvent(ctx, domain.TopicEnv(envID), "terminal_share.updated", id, nil))

@@ -677,3 +677,18 @@ func TestRetryIsForTheSameVisitor(t *testing.T) {
 		t.Fatal("the member's own repeated join made a second session")
 	}
 }
+
+// TestDemotedAdminIsOut: an admin is in every workspace, but only while they are one.
+func TestDemotedAdminIsOut(t *testing.T) {
+	s := sharedHarness(t)
+	admin := s.h.user(s.owner, "ann@example.com", "admin")
+	var me struct{ User struct{ ID string } }
+	admin.ok("GET", "/v1/session", nil, &me)
+	made := s.share(s.owner, map[string]any{"audience": "workspace"})
+	conn := s.enter(s.join(admin, made.Token).SessionToken)
+	readUntil(t, conn, ":/app# ")
+	s.owner.ok("PATCH", "/v1/team/users/"+me.User.ID, map[string]any{"role": "user"}, nil)
+	if b := bye(t, conn); b.Reason != "guest_lost_access" {
+		t.Fatalf("%+v", b)
+	}
+}

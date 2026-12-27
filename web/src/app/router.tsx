@@ -18,6 +18,7 @@ import { AppShell } from "@/shell/AppShell";
 import { afterSignIn } from "@/team/logic";
 import { RootLayout } from "@/shell/RootLayout";
 import { NotFound } from "@/shell/NotFound";
+import { PageCrash } from "@/shell/PageCrash";
 import { lastLocation } from "./last";
 import { queryClient } from "./queryClient";
 
@@ -535,6 +536,7 @@ export const router = createRouter({
   context: { queryClient },
   defaultPreload: "intent",
   defaultPreloadStaleTime: 0,
+  defaultErrorComponent: PageCrash,
   scrollRestoration: true,
 });
 

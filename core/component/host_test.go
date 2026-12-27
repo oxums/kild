@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	"github.com/lu2000luk/kild/plugins/container/fake"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 const fastFake = `"pullSeconds":0.02,"startSeconds":0.02,"stopSeconds":0.02,"healthSeconds":0.02,"tickMillis":20`
@@ -204,6 +206,36 @@ func TestCrashLoopDegradesAndAConfigFixRecovers(t *testing.T) {
 	if s.Attempt != 0 {
 		t.Errorf("attempt %d after recovery", s.Attempt)
 	}
+}
+
+// A component whose host misses something says so, and starts by itself once that is there.
+func TestUnfitHostIsLookedAtAgain(t *testing.T) {
+	h, _ := newHost(t, nil, fastSettings(t, map[string]any{"component.supervisor.degraded.retry": 30}), "")
+	var there atomic.Bool
+	h.Register(component.Definition{ID: "c/late", Mode: component.ModeInProc, Factory: func(env *sdk.Env) (*sdk.Plugin, error) {
+		p, err := fake.New(env)
+		if err != nil {
+			return nil, err
+		}
+		configure := p.Configure
+		p.Info.ID, p.Configure = "c/late", func(ctx context.Context, raw json.RawMessage) error {
+			if !there.Load() {
+				return errors.New("incus is not installed")
+			}
+			return configure(ctx, raw)
+		}
+		return p, nil
+	}})
+	s, err := h.Create(context.Background(), component.CreateRequest{Component: "c/late", Config: cfg("")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = waitFor(t, h, s.ID, "more tries than a crash loop takes", func(s component.Snapshot) bool { return s.State == component.StateDegraded && s.Restarts > 4 })
+	if s.Reason != "incus is not installed" || s.NextRetryAt == nil {
+		t.Errorf("degraded snapshot %+v", s)
+	}
+	there.Store(true)
+	waitFor(t, h, s.ID, "it is there now", serving)
 }
 
 func TestUnhealthyIsRestarted(t *testing.T) {

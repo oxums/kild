@@ -145,7 +145,7 @@ discovered → verified (signature, digest) → installed → instance created �
 any failure → Backoff → Degraded
 ```
 
-- **Supervision:** health checks, restart with exponential backoff, `Degraded` after a crash loop, an event and a notification.
+- **Supervision:** health checks, restart with exponential backoff, `Degraded` after a crash loop, an event and a notification. Settings that are refused (`InvalidArgument`) are `Degraded` until there are others. A host that misses something, such as a program (`Configure` answers `FailedPrecondition`, as the SDKs do for any error of it), is looked at again every `component.supervisor.degraded.retry` (5 minutes).
 - **Upgrade:** start the new version, negotiate, pass health, switch calls over, drain the old one.
 - **Backends must reattach.** A restarted or upgraded container backend finds its running workloads through `Recover` and `List`. Killing workloads on restart is a conformance failure.
 - **Compatibility promise:** the core supports the current and previous major of each contract. Remote nodes may lag one minor version.

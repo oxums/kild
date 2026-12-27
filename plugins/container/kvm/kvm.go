@@ -311,10 +311,9 @@ func (b *backend) configure(ctx context.Context, raw json.RawMessage) error {
 	return nil
 }
 
-// cannotStart is err for this component's page. The agent tries a component
-// that refuses to start only once, until its settings are saved or it starts anew.
+// cannotStart is err for this component's page. The agent looks again slowly.
 func cannotStart(err error) error {
-	return errors.New(join(text(err), "After a change on the server, have Kild look again: sudo systemctl restart kild-agent"))
+	return errors.New(join(text(err), "Kild looks again every few minutes (component.supervisor.degraded.retry); to have it look now: sudo systemctl restart kild-agent"))
 }
 
 // ---- what this server can do ----

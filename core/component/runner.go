@@ -428,6 +428,13 @@ func (e permanentError) Unwrap() error { return e.error }
 
 func permanent(err error) error { return permanentError{err} }
 
+// unfitError is a host that misses something a component needs, such as a
+// program that is not installed yet. A quick restart does not bring it, so the
+// supervisor goes straight to Degraded, and looks again slowly: it may come.
+type unfitError struct{ error }
+
+func (e unfitError) Unwrap() error { return e.error }
+
 func isPermanent(err error) bool {
 	var p permanentError
 	return errors.As(err, &p)

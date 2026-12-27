@@ -27,7 +27,8 @@ import (
 //   - crash loop: more than N restarts within a window gives up, like an
 //     Erlang/OTP supervisor's restart intensity, here into Degraded with a slow
 //     retry instead of a crash of the host;
-//   - permanent errors (no shared contract, rejected config) skip the backoff.
+//   - permanent errors (no shared contract, rejected config) skip the backoff,
+//     and so does a host that misses something, which is looked at again slowly.
 
 type op int
 
@@ -363,18 +364,22 @@ func (in *instance) failed(err error) time.Duration {
 	in.h.log.Warn("component failed", "instance", in.id, "component", in.def.ID, "err", err)
 
 	st, reason, delay := StateBackoff, err.Error(), time.Duration(0)
+	var unfit unfitError
 	switch {
 	case isPermanent(err):
 		st, delay = StateDegraded, -1
 		in.hostLog("error", "permanent failure; fix the cause and restart", "err", reason)
-	case loop:
+	case errors.As(err, &unfit), loop:
 		st, delay = StateDegraded, setDegradedRetry.Get(cfg, config.Instance)
-		reason = fmt.Sprintf("crash loop: %d crashes in %s; last: %v", crashes, window, err)
+		what := "cannot start here"
+		if unfit.error == nil {
+			what, reason = "crash loop", fmt.Sprintf("crash loop: %d crashes in %s; last: %v", crashes, window, err)
+		}
 		if delay <= 0 {
 			delay = -1
-			in.hostLog("error", "crash loop; waiting for a manual restart", "err", err.Error())
+			in.hostLog("error", what+"; waiting for a manual restart", "err", err.Error())
 		} else {
-			in.hostLog("error", "crash loop; retrying slowly", "retryIn", delay.String(), "err", err.Error())
+			in.hostLog("error", what+"; retrying slowly", "retryIn", delay.String(), "err", err.Error())
 		}
 	default:
 		delay = backoff(attempt, setBackoffBase.Get(cfg, config.Instance), setBackoffMax.Get(cfg, config.Instance),
@@ -498,8 +503,13 @@ func (in *instance) boot(ctx context.Context) (*proc, error) {
 	_, err = cc.Configure(cctx, connect.NewRequest(&componentv1.ConfigureRequest{Config: rec.Config, ConfigVersion: rec.ConfigVersion, InstanceId: rec.ID}))
 	cancel()
 	if err != nil {
-		if code := connect.CodeOf(err); code == connect.CodeInvalidArgument || code == connect.CodeFailedPrecondition {
+		switch connect.CodeOf(err) {
+		case connect.CodeInvalidArgument: // only other settings help
 			return nil, permanent(fmt.Errorf("config rejected: %w", err))
+		case connect.CodeFailedPrecondition: // its own words are enough: the settings may be fine
+			var why *connect.Error
+			errors.As(err, &why)
+			return nil, unfitError{errors.New(why.Message())}
 		}
 		return nil, fmt.Errorf("configure: %w", err)
 	}

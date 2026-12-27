@@ -138,6 +138,7 @@ Only one server at a time may use a data folder: two would overwrite each other'
 | You see | Do |
 |---|---|
 | **process** 1234 **on** this machine | `ps -fp 1234` (Windows: `tasklist /fi "PID eq 1234"`) says what it is. Is it the installed service? Then use that one, or stop it with `sudo systemctl stop kild`. Did you want a second server? Start it with its own folder and port: `kild server --data ./second --listen :7690` |
+| **process** 1 **on** a name like `3f2a9c1b2d3e` | That server runs in a container with this name. Use it, or stop it with `docker stop 3f2a9c1b2d3e`. Never `kill 1`: outside the container that is your system itself |
 | A process on another machine | The folder is on a shared disk. Stop the server there first |
 | "a process that did not write down its name" | It has only just started. Try again in a moment |
 | "Another Kild server took over the data folder" in the log | This machine lost the shared disk for a while, and another server started on it. This one has stopped to protect the data. Decide which machine runs Kild |

@@ -347,22 +347,29 @@ func lockData(ctx context.Context, dir, listen string, cfg *config.Resolver, log
 	l, err := datalock.Take(ctx, dir, datalock.Options{Listen: listen, Wait: setLockWait.Get(cfg, config.Instance), Beat: setLockBeat.Get(cfg, config.Instance), Logger: log})
 	var held *datalock.HeldError
 	if errors.As(err, &held) {
-		e := &cliError{What: "Another Kild server uses this data folder", Why: held.Error() + ". Two servers on one folder would overwrite each other's data.", Code: "data_folder_in_use",
-			Fix: "Use the one that runs, or give this one a folder of its own with --data. If the other one is an installed service, stop that service on its machine. Otherwise, there:"}
-		switch {
-		case held.Owner.PID == 0:
-			e.Fix = "Look for another kild server that uses " + dir + ", here and on every machine that shares the folder, and stop it. Or give this one a folder of its own with --data."
-		case held.Owner.OS == "windows":
-			e.Cmd = fmt.Sprintf("taskkill /PID %d", held.Owner.PID)
-		default:
-			e.Cmd = fmt.Sprintf("kill %d", held.Owner.PID)
-		}
-		return nil, e
+		return nil, heldProblem(held)
 	}
 	if err != nil && ctx.Err() == nil {
 		return nil, &cliError{What: "The data folder can't be locked", Why: err.Error(), Fix: "Make " + dir + " writable for the user that runs Kild, on a disk that has space, then start it again.", Code: "data_folder_lock", err: err}
 	}
 	return l, err
+}
+
+func heldProblem(held *datalock.HeldError) *cliError {
+	e := &cliError{What: "Another Kild server uses this data folder", Why: held.Error() + ". Two servers on one folder would overwrite each other's data.", Code: "data_folder_in_use",
+		Fix: "Use the one that runs, or give this one a folder of its own with --data. If the other one is an installed service, stop that service on its machine. Otherwise, there:"}
+	switch {
+	case held.Owner.PID == 0:
+		e.Fix = "Look for another kild server that uses " + held.Dir + ", here and on every machine that shares the folder, and stop it. Or give this one a folder of its own with --data."
+	case held.Owner.PID == 1: // only in a container. On its machine that number is the system itself
+		e.Fix = "Use the one that runs, or give this one a folder of its own with --data. The other one runs in a container that calls itself " + held.Owner.Host + ". To stop it, on its machine (with Podman: podman stop):"
+		e.Cmd = "docker stop " + held.Owner.Host
+	case held.Owner.OS == "windows":
+		e.Cmd = fmt.Sprintf("taskkill /PID %d", held.Owner.PID)
+	default:
+		e.Cmd = fmt.Sprintf("kill %d", held.Owner.PID)
+	}
+	return e
 }
 
 // runUntilSignal starts the stack and stops it on Ctrl+C or SIGTERM.

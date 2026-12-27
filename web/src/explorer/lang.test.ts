@@ -294,6 +294,11 @@ describe("complete", () => {
   it("offers values, quoting ones that need it", () => {
     expect(complete(contextAt("http{method=", 12), schema).map((c) => c.insert)).toEqual(["GET", "POST"]);
     expect(complete(contextAt("http{service=", 13), schema, { services: ["api", "my api"] }).map((c) => c.insert)).toEqual(["api", '"my api"']);
+    // a comment, a quote, nothing, a wildcard and a bracket would all change the query
+    const seen = ["a--b", '"x"', "", "5*", "C:\\a b", "f(x)", "a;b"];
+    const got = complete(contextAt("logs{service=", 13), schema, { values: { service: seen } }).map((c) => c.insert);
+    expect(got).toEqual(['"a--b"', '"\\"x\\""', '""', '"5\\*"', '"C:\\\\a b"', '"f(x)"', "a;b"]);
+    for (const v of got) expect(tokenize(`logs{service=${v} level=error}`).map((t) => t.kind)).toEqual(["source", "punct", "field", "op", v === "a;b" ? "value" : "string", "space", "field", "op", "value", "punct"]);
   });
 
   it("puts prefix matches first and drops the exact word", () => {

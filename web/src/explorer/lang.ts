@@ -172,6 +172,12 @@ function lastSignificant(ts: Token[]): Token | undefined {
   return undefined;
 }
 
+/**
+ * A value as it stands in a filter: in quotes when it would end early, start a
+ * comment or be a wildcard otherwise. The server knows \" \\ and \* in quotes.
+ */
+export const quoteValue = (v: string) => (/^$|^"|[\s{}()|,*]|--/.test(v) ? `"${v.replace(/[\\"*]/g, "\\$&")}"` : v);
+
 // ---- several graphs (D392) ----
 
 /** One query between the ; and & of a text, with the separator before it. */
@@ -687,7 +693,7 @@ export function complete(c: CompletionContext, schema: QlSchema | undefined, opt
       const fixed = c.field === "service" ? (opts.services ?? []) : (f?.values ?? []);
       const seen = (opts.values?.[c.field ?? ""] ?? []).filter((v) => !fixed.includes(v));
       const samples = fixed.length + seen.length > 0 || !f?.numeric ? [] : f.unit === "ms" ? ["100ms", "500ms", "1s", "2s"] : f.unit === "B" ? ["1kB", "1MB"] : /status/.test(f.name) ? ["200", "400", "404", "500"] : [];
-      const value = (v: string, detail?: string): Completion => ({ label: v, kind: "value", detail, insert: /[\s{}()|,]/.test(v) ? JSON.stringify(v) : v });
+      const value = (v: string, detail?: string): Completion => ({ label: v || '""', kind: "value", detail, insert: quoteValue(v) });
       items = [...fixed.map((v) => value(v)), ...seen.map((v) => value(v, "seen in the last hour")), ...samples.map((v) => value(v, "for example"))];
       break;
     }

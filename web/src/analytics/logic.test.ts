@@ -116,6 +116,7 @@ describe("presets", () => {
 describe("explorerQuery", () => {
   it("builds one filter per dimension, quoted", () => {
     expect(explorerQuery("svc", "path", '/a"b')).toBe('http{service=svc path="/a\\"b"} rollup count | rate');
+    expect(explorerQuery("svc", "path", "/files/*")).toContain('path="/files/\\*"}');
     expect(explorerQuery("svc", "status", "503")).toBe("http{service=svc http_status=503} rollup count | rate");
     expect(explorerQuery("svc", "country", "(unknown)")).toBe('http{service=svc country=""} rollup count | rate');
     expect(explorerQuery("svc", "referrer", "(direct)")).toBe('http{service=svc referer=""} rollup count | rate');

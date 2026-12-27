@@ -619,9 +619,10 @@ func orNone(u string) string {
 	return u
 }
 
+// quoteIf writes a value for a fix, in quotes when it would end early or start a comment without them.
 func quoteIf(s string) string {
-	if strings.ContainsAny(s, " (){}\"") {
-		return strconv.Quote(s)
+	if strings.ContainsAny(s, " \t(){}\"") || strings.Contains(s, "--") {
+		return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 	}
 	return s
 }

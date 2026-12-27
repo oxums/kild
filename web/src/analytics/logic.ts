@@ -152,6 +152,8 @@ export function ruleProblem(r: AnalyticsRule, maxBytes: number): string | null {
 }
 
 const quote = (s: string) => `"${s.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+/** This very text: a * alone would match anything. */
+const exact = (s: string) => quote(s).replaceAll("*", "\\*");
 const reEscape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export type Dim = "path" | "referrer" | "country" | "status" | "ua";
@@ -162,11 +164,11 @@ export function explorerQuery(serviceId: string, dim: Dim, key: string): string 
   switch (dim) {
     case "path":
       if (key === "(other)") return null;
-      f = `path=${quote(key)}`;
+      f = `path=${exact(key)}`;
       break;
     case "country":
       if (key === "(other)") return null;
-      f = `country=${quote(key === "(unknown)" ? "" : key)}`;
+      f = `country=${exact(key === "(unknown)" ? "" : key)}`;
       break;
     case "status":
       if (!/^\d{3}$/.test(key)) return null;
@@ -174,7 +176,7 @@ export function explorerQuery(serviceId: string, dim: Dim, key: string): string 
       break;
     case "ua":
       if (key === "(other)") return null;
-      f = `client_ua=${quote(key === "(none)" ? "" : key)}`;
+      f = `client_ua=${exact(key === "(none)" ? "" : key)}`;
       break;
     case "referrer":
       if (key === "(other)" || key === "(unknown)") return null;

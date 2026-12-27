@@ -17,6 +17,7 @@ import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { useNavigate } from "@tanstack/react-router";
 import { useAppContext } from "@/app/context";
+import { quoteValue } from "@/explorer/lang";
 import { RequestCharts } from "@/explorer/RequestCharts";
 import { errorText } from "./ops";
 import { TimeChart, type ChartSeries } from "./TimeChart";
@@ -102,7 +103,7 @@ export function useMetricSeries(resourceId: string, range: Range) {
 
 /** The query explorer's query for one service's CPU over its memory, on one time axis. */
 export function cpuAndMemory(service: string): string {
-  const s = /^[\w.-]+$/.test(service) ? service : JSON.stringify(service);
+  const s = quoteValue(service);
   return `metric cpu{service=${s}} | sum as "CPU" ;\nmetric memory{service=${s}} | sum as "Memory"`;
 }
 

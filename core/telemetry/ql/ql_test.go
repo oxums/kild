@@ -292,6 +292,26 @@ func TestFixesOffered(t *testing.T) {
 	}
 }
 
+// A name with a comment sign or a quote goes into the fixed query in quotes.
+func TestFixQuotesNames(t *testing.T) {
+	for _, name := range []string{"shop--api", `sh"op\api`, "shop\tapi"} {
+		o := opts()
+		o.Resolve = func(v string, _ bool) ([]string, []string) {
+			if v == name {
+				return []string{"svc"}, []string{name}
+			}
+			return nil, []string{name}
+		}
+		ds := Validate("http{service="+quoteIf(name[:len(name)-1]+"x")+"} rollup count", o)
+		if len(ds) == 0 || len(ds[0].Fixes) == 0 {
+			t.Fatalf("%q: %+v", name, ds)
+		}
+		if bad := Validate(ds[0].Fixes[0].Query, o); len(bad) > 0 {
+			t.Errorf("%q: the fix %s fails: %+v", name, ds[0].Fixes[0].Query, bad)
+		}
+	}
+}
+
 func TestQueryTooLong(t *testing.T) {
 	o := opts()
 	o.MaxLength = 10

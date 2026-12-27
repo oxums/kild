@@ -360,8 +360,8 @@ func fixVars(res *domain.Resource) map[string]string {
 	return out
 }
 
-// valuePart is letters or digits. They mix in short parts only (v2, 512Mi), not as in a password or a key.
-const valuePart = `(?:[A-Za-z]{1,20}|\d{1,10}|\d{1,8}[A-Za-z]{1,3}|[A-Za-z0-9]{1,4})`
+// valuePart is a word or a number. Small and capital letters and digits mix in short parts only (v2, 512Mi), not as in a password or a key.
+const valuePart = `(?:[A-Z]?[a-z]{1,20}|[A-Za-z]{1,12}|\d{1,10}|\d{1,8}[A-Za-z]{1,3}|[A-Za-z]{1,4}\d{1,3})`
 
 var (
 	// rePlainWords is a number, a switch, a version, a few words: 512m, true, eu-west-1, dist/index.js.
@@ -620,7 +620,7 @@ var (
 	// reGuarded are the names a person changes, whatever the value.
 	reGuarded = regexp.MustCompile(`(?i)` + strings.Join([]string{
 		// It loads code, or takes traffic and packages from elsewhere.
-		`^(?:ld|dyld)_|^(?:node|gem|lua|gconv)_path$|^php_ini|proxy|registr`,
+		`^(?:ld|dyld)_|^(?:(?:node|gem|lua|gconv)_|python|class)?path$|^(?:perl5|ruby)lib$|^php(?:rc$|_ini)|^python(?:home|userbase)$|^gem_home$|startup_hook|proxy|regist`,
 		// It says who gets in, and how often somebody may try.
 		`auth|log_?in|sign_?(?:in|up)|passw|admin|allow|anonym|guest|permission|access|captcha|invit|firewall|(?:white|block)_?list|rate_?limit|throttl|lockout`,
 		`(?:^|_)(?:sso|saml|oidc|ldap|mfa|2fa|t?otp|jwt|acls?)(?:_|$)`,
@@ -646,6 +646,8 @@ var (
 	// rePathName are places of data, and reCodePath those among them that a program runs or takes its settings from.
 	rePathName = regexp.MustCompile(`(?i)_(?:dir|directory|folder|root|path|file)$`)
 	reCodePath = regexp.MustCompile(`(?i)conf|credential|plugin|module|extension|hook|script|exec|bin|lib|profil|startup|init|template`)
+	// reWebFile is where everybody can open what an app keeps: in its public folder, or beside its pages.
+	reWebFile = regexp.MustCompile(`(?:^|/)(?:_?site|public|static(?:_?files)?|wwwroot|htdocs)(?:/|$)|/(?:www|html)/[^/]+\.\w+$`)
 	// reNumbers is a number or a version. Where a host is expected some are an address: 203.7, 3405803783.
 	reNumbers  = regexp.MustCompile(`^-?\d+(?:\.\d+){0,2}[A-Za-z%]{0,3}$`)
 	reHostName = regexp.MustCompile(`(?i)host|addr|ur[li]|server|endpoint|domain|origin|peer|upstream|target|broker`)
@@ -805,7 +807,10 @@ func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
 		return false
 	}
 	if m := reAddress.FindStringSubmatch(v); m != nil {
-		return m[2] == "" && (m[5] == "" || reFixPath.MatchString(m[5])) && fixHost(doc, res, m[3])
+		// Out there the path says whose place it is (hooks.slack.com/services/…): only the variable that goes there already may get another.
+		cur := reAddress.FindStringSubmatch(res.Variables[name].Value)
+		ours := fixInside(doc, m[3]) || cur != nil && strings.EqualFold(cur[3], m[3])
+		return m[2] == "" && (m[5] == "" || m[5] == "/" || ours && reFixPath.MatchString(m[5])) && fixHost(doc, res, m[3])
 	}
 	host := v
 	if h, _, err := net.SplitHostPort(v); err == nil {
@@ -815,7 +820,8 @@ func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
 	case fixHost(doc, res, host):
 		return true
 	case strings.HasPrefix(v, "/"):
-		return rePlainPath.MatchString(v) && rePathName.MatchString(name) && !reCodePath.MatchString(name) && (!reServed.MatchString(name) || reOutput.MatchString(v))
+		return rePlainPath.MatchString(v) && rePathName.MatchString(name) && !reCodePath.MatchString(name) &&
+			(reServed.MatchString(name) && reOutput.MatchString(v) || !reServed.MatchString(name) && !reWebFile.MatchString(v))
 	}
 	return rePlainWords.MatchString(v) && !strings.ContainsAny(v, ".:/") // with one of these it could be anybody's address
 }

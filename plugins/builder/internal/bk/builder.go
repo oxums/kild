@@ -82,10 +82,12 @@ func NewBuilder(id string, env *sdk.Env, fe Frontend, conf func() *Config) *Buil
 	return &Builder{ID: id, Env: env, FE: fe, Conf: conf, Daemon: &Daemon{Log: env.Logger}, Runs: runs.New(runs.Options{Dir: dir})}
 }
 
-// Tune applies the config's retention settings.
+// Tune applies the config's retention settings, and removes what a server that
+// was killed left.
 func (b *Builder) Tune() {
 	c := b.Conf()
 	b.Runs.Tune(time.Duration(c.KeepResultsHours)*time.Hour, time.Duration(c.DetachGraceSeconds)*time.Second)
+	go b.sweep()
 }
 
 // Platforms the builder accepts.
@@ -158,13 +160,73 @@ func (b *Builder) Validate(_ context.Context, req *connect.Request[builderv1.Val
 	return connect.NewResponse(&builderv1.ValidateResponse{Diagnostics: b.validate(req.Msg.Request)}), nil
 }
 
-// scratch makes a fresh directory under the work directory.
-func (b *Builder) scratch(kind string) (string, error) {
+// scratch makes a fresh directory under the work directory, and done removes
+// it. The registry logins of a build are in there, so a server that is killed
+// must not leave it for good: sweep removes it when nobody has its lock.
+func (b *Builder) scratch(kind string) (dir string, done func(), err error) {
 	base := filepath.Join(b.Conf().workDir(b.Env.StateDir), kind)
 	if err := os.MkdirAll(base, 0o750); err != nil {
-		return "", fmt.Errorf("create %s: %w", base, diskHint(err))
+		return "", nil, fmt.Errorf("create %s: %w", base, diskHint(err))
 	}
-	return os.MkdirTemp(base, "")
+	f, err := os.CreateTemp(base, scratchPrefix+"*"+scratchLock)
+	if err != nil {
+		return "", nil, fmt.Errorf("create a build folder in %s: %w", base, diskHint(err))
+	}
+	_ = f.Close()
+	dir = strings.TrimSuffix(f.Name(), scratchLock)
+	release, err := tryLock(f.Name())
+	if release == nil {
+		if runtime.GOOS == "linux" {
+			_ = os.Remove(f.Name())
+			return "", nil, err
+		}
+		release = func() {} // no locks here, so sweep gets none either and removes nothing
+	}
+	done = func() {
+		_ = os.RemoveAll(dir)
+		_ = os.Remove(f.Name())
+		release()
+	}
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		done()
+		return "", nil, fmt.Errorf("create %s: %w", dir, diskHint(err))
+	}
+	return dir, done, nil
+}
+
+// The names of what scratch makes. workDir can be a disk with folders of
+// somebody's own, so sweep touches nothing else.
+const scratchPrefix, scratchLock = "kild-", ".lock"
+
+// sweep removes the directories of scratch that no process uses any more.
+func (b *Builder) sweep() {
+	for _, kind := range []string{"builds", "detect"} {
+		base := filepath.Join(b.Conf().workDir(b.Env.StateDir), kind)
+		es, _ := os.ReadDir(base)
+		for _, e := range es {
+			lock := filepath.Join(base, e.Name())
+			dir, ok := strings.CutSuffix(lock, scratchLock)
+			if !ok || !strings.HasPrefix(e.Name(), scratchPrefix) {
+				continue
+			}
+			if _, err := os.Lstat(dir); err != nil { // being made: the lock comes first
+				continue
+			}
+			release, err := tryLock(lock)
+			if release == nil {
+				if err != nil && runtime.GOOS == "linux" {
+					b.Env.Logger.Warn("could not see whether a build folder is still in use", "folder", dir, "err", err)
+				}
+				continue
+			}
+			if err := os.RemoveAll(dir); err != nil {
+				b.Env.Logger.Warn("could not remove the folder of a build that was cut off. Registry logins may be in it: remove it by hand", "folder", dir, "err", err)
+			} else {
+				_ = os.Remove(lock)
+			}
+			release()
+		}
+	}
 }
 
 func (b *Builder) Detect(ctx context.Context, req *connect.Request[builderv1.DetectRequest]) (*connect.Response[builderv1.DetectResponse], error) {
@@ -172,11 +234,11 @@ func (b *Builder) Detect(ctx context.Context, req *connect.Request[builderv1.Det
 	if p, msg := ValidateSource(b.Conf(), src); p != "" {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s: %s", p, msg))
 	}
-	dir, err := b.scratch("detect")
+	dir, done, err := b.scratch("detect")
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer done()
 	co, err := Fetch(ctx, b.Conf(), src, filepath.Join(dir, "src"), func(string) {})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeFailedPrecondition, err)
@@ -261,11 +323,11 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	}
 	defer release()
 	b.Env.Logger.Info("build started", "build", r.BuildId)
-	dir, err := b.scratch("builds")
+	dir, done, err := b.scratch("builds")
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer done()
 	if free, err := freeBytes(dir); err == nil && free < minFreeBytes {
 		return nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("only %s free under %s; builds need at least %s. Free space, prune build caches, or set workDir to a larger disk", size(int64(free)), dir, size(minFreeBytes))) //nolint:gosec // free fits
 	}

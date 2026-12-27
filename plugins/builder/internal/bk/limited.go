@@ -73,7 +73,8 @@ func (d *Daemon) Limited(ctx context.Context, c *Config, stateDir string, r *bui
 	}
 	t = Tools{Addr: "unix://" + sock, Buildctl: filepath.Join(bin, "buildctl"), Helpers: helpers, Log: filepath.Join(dir, "buildkitd.log"),
 		AWSCreds: filepath.Join(dir, "aws", "credentials"), AWSProfile: awsProfile()}
-	_ = os.Remove(t.Log) // of the build before
+	_ = os.Remove(t.Log)      // of the build before
+	_ = os.Remove(t.AWSCreds) // of a build that was cut off
 	toml, _ := c.daemonSpec()
 	if !c.rootless() { // BuildKit makes a cgroup for every step, at the top unless told where. Rootless its steps stay in its own
 		toml += rootfulLimits(r.Cgroup, frontends)

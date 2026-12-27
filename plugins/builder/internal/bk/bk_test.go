@@ -8,16 +8,19 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 func TestProgress(t *testing.T) {
@@ -429,5 +432,37 @@ func TestEmptySourceNeedsInlineDockerfile(t *testing.T) {
 	}
 	if ents, err := os.ReadDir(co.Root); err != nil || len(ents) != 0 || co.Root != dir {
 		t.Errorf("empty context %q: %v %v", co.Root, ents, err)
+	}
+}
+
+// A server that is killed during a build leaves its folder with the registry
+// logins. The next one removes it, but no folder in use and nobody's own.
+func TestSweepBuildFolders(t *testing.T) {
+	work := t.TempDir()
+	b := &Builder{Env: &sdk.Env{Logger: slog.New(slog.DiscardHandler)}, Conf: func() *Config { return &Config{WorkDir: work} }}
+	used, done, err := b.scratch("builds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := filepath.Dir(used)
+	left, own := filepath.Join(base, "kild-1"), filepath.Join(base, "2026")
+	for _, dir := range []string{left, own} {
+		if err := os.MkdirAll(filepath.Join(dir, "docker"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(dir+".lock", nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	there := func(p string) bool { _, err := os.Stat(p); return err == nil }
+	b.sweep()
+	if there(left) != (runtime.GOOS != "linux") { // without locks nobody knows whether it is in use
+		t.Errorf("the folder of a killed build is there: %v", there(left))
+	}
+	if !there(used) || !there(own) {
+		t.Errorf("a folder in use is there: %v, somebody's own: %v", there(used), there(own))
+	}
+	if done(); there(used) || there(used+".lock") {
+		t.Error("a finished build left its folder or its lock")
 	}
 }

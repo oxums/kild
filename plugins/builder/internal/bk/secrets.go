@@ -3,7 +3,8 @@ package bk
 // Cache credentials and daemon settings. A cache ref's secret_attrs never go
 // on buildctl's command line (ps shows every argument to every user):
 //   - registry caches: a per-build docker config (0700 dir, 0600 file) that
-//     buildctl's session hands to BuildKit, removed with the build's scratch dir;
+//     buildctl's session hands to BuildKit, removed with the build's scratch dir
+//     (or at the next start, when Kild is killed during the build);
 //   - s3 caches: BuildKit's s3 backend reads AWS credentials in the daemon,
 //     not in buildctl (moby/buildkit cache/remotecache/s3), so the daemon Kild
 //     starts reads AWS_SHARED_CREDENTIALS_FILE, written 0600 for the builds

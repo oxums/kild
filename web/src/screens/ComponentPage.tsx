@@ -38,6 +38,7 @@ import { ComponentAccess } from "@/team/ComponentAccess";
 import { SandboxChip } from "@/components/SandboxChip";
 import { TierBadge } from "@/components/TierBadge";
 import { decodeHash } from "@/settings/links";
+import { SettingText } from "@/settings/SettingLink";
 import { RequirementsPanel } from "@/components/RequirementsPanel";
 import { FixHint } from "@/fixes/FixHint";
 
@@ -324,7 +325,7 @@ function Lifecycle({ state, enabled, message }: { state: ComponentState; enabled
           transition={spring}
           className="mt-4 min-h-5 text-center text-xs text-fg-muted"
         >
-          {message ?? (at.row === "none" ? (enabled ? `${componentLabel[state]}: not running` : "Disabled: kept stopped until you enable it") : "")}
+          {message ? <SettingText text={message} /> : at.row === "none" ? (enabled ? `${componentLabel[state]}: not running` : "Disabled: kept stopped until you enable it") : ""}
         </motion.p>
       </AnimatePresence>
     </section>

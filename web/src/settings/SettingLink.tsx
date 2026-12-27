@@ -109,11 +109,22 @@ async function resetWithConfirm(def: SettingDef | undefined, key: string, ref: S
   if (ok) await resetSetting(key, ref);
 }
 
-/** Plain text with every known setting key as a SettingLink. Pass `defs` from useAllDefs() in render, so keys become links when defs load. */
+/** Plain text with every known setting key as a SettingLink and every `command` in backticks as code that one click selects. Pass `defs` from useAllDefs() in render, so keys become links when defs load. */
 export function linkifySettings(text: string, opts: { scope?: string } = {}, defs = allDefs()): ReactNode {
-  const parts = findSettingKeys(text, (k) => defs.some((d) => d.key === k));
-  if (parts.length === 1 && typeof parts[0] === "string") return text;
-  return parts.map((p, i) => (typeof p === "string" ? p : <SettingLink key={i} k={p.key} scope={opts.scope} />));
+  const known = (k: string) => defs.some((d) => d.key === k);
+  const parts = text.split(/`([^`\n]+)`/).flatMap((s, i): (string | { key: string } | { code: string })[] => (i % 2 && !known(s) ? [{ code: s }] : findSettingKeys(s, known)));
+  if (parts.length === 1 && typeof parts[0] === "string") return parts[0];
+  return parts.map((p, i) =>
+    typeof p === "string" ? (
+      p
+    ) : "code" in p ? (
+      <code key={i} className="rounded-[4px] bg-tint/[0.06] px-1 font-mono text-[0.92em] text-fg select-all">
+        {p.code}
+      </code>
+    ) : (
+      <SettingLink key={i} k={p.key} scope={opts.scope} />
+    ),
+  );
 }
 
 /**

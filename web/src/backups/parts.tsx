@@ -6,6 +6,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
+import { SettingText } from "@/settings/SettingLink";
 import { SpinnerClassic } from "@/ui/spinners";
 import { Tip, Truncated } from "@/ui/tooltip";
 import { STEP_LABEL, testRunning, toneBg, type Tone } from "./logic";
@@ -88,31 +89,21 @@ export function ProblemCard({ problem, actions, className }: { problem: Problem;
         <AlertTriangle size={14} className="mt-0.5 shrink-0 text-crashed" aria-hidden />
         <div className="min-w-0 flex-1 text-xs wrap-anywhere">
           <p className="font-medium text-fg">{problem.what}</p>
-          {problem.why && <p className="mt-0.5 text-pretty text-fg-muted">{problem.why}</p>}
-          {problem.fix && <Fix text={problem.fix} />}
+          {problem.why && (
+            <p className="mt-0.5 text-pretty text-fg-muted">
+              <SettingText text={problem.why} />
+            </p>
+          )}
+          {problem.fix && (
+            <p className="mt-1.5 text-pretty text-fg">
+              <span className="text-fg-subtle">Fix: </span>
+              <SettingText text={problem.fix} />
+            </p>
+          )}
         </div>
       </div>
       {actions && <div className="mt-2.5 flex justify-end gap-2">{actions}</div>}
     </div>
-  );
-}
-
-/** The fix line; `code` spans in backticks render as copyable mono. */
-function Fix({ text }: { text: string }) {
-  const parts = text.split(/(`[^`]+`)/);
-  return (
-    <p className="mt-1.5 text-pretty text-fg">
-      <span className="text-fg-subtle">Fix: </span>
-      {parts.map((p, i) =>
-        p.startsWith("`") ? (
-          <code key={i} className="rounded-[4px] bg-surface-3 px-1 font-mono text-[11px] text-fg select-all">
-            {p.slice(1, -1)}
-          </code>
-        ) : (
-          p
-        ),
-      )}
-    </p>
   );
 }
 

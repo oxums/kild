@@ -20,6 +20,7 @@ import { decodeFilter, encodeFilter, isActive, type LogFilter } from "@/logs/fil
 import { foldProgress } from "@/logs/fold";
 import { LogView } from "@/logs/LogView";
 import { setLogFilter } from "@/logs/store";
+import { SettingText } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Sheet } from "@/ui/dialog";
@@ -121,7 +122,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           // Why it failed reads as a sentence in a callout across the sheet, not squeezed beside the label.
           <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-danger/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
             <AlertTriangle aria-hidden size={14} className="mt-0.5 shrink-0 text-danger" />
-            <p className="min-w-0 text-fg-muted select-text">{why}</p>
+            <p className="min-w-0 text-fg-muted select-text">
+              <SettingText text={why} />
+            </p>
           </div>
         )}
         {why && (

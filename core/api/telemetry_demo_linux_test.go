@@ -105,7 +105,7 @@ func (demoBackend) Logs(ctx context.Context, req *connect.Request[containerv1.Lo
 
 // Stats is what a real backend does: cgroup v2 files for CPU and memory, the
 // workload's net/dev for traffic.
-func (demoBackend) Stats(ctx context.Context, req *connect.Request[containerv1.StatsRequest], stream *connect.ServerStream[containerv1.StatsResponse]) error {
+func (demoBackend) Stats(ctx context.Context, _ *connect.Request[containerv1.StatsRequest], stream *connect.ServerStream[containerv1.StatsResponse]) error {
 	var prev cgroup.Sample
 	var prevNet cgroup.NetCounters
 	for {
@@ -129,7 +129,9 @@ func (demoBackend) Stats(ctx context.Context, req *connect.Request[containerv1.S
 		select {
 		case <-ctx.Done():
 			return nil
-		case <-time.After(time.Duration(max(req.Msg.IntervalMs, 100)) * time.Millisecond):
+		// Not what is asked: the fake backend's container is the same replica, the newest sample is
+		// the one shown, and with equal intervals it could be the fake's every time.
+		case <-time.After(130 * time.Millisecond):
 		}
 	}
 }

@@ -757,6 +757,7 @@ func TestBaseBackupsKeepFailing(t *testing.T) {
 	for _, b := range s.b {
 		must(t, s.bk.Delete(s.ctx, b))
 	}
+	s.shutdown() // its check would end the archive, which is not turned on here
 	s.set("pitr.base.warn_after", 3)
 	_, err := s.m.updateConfig(s.ctx, s.env.ID, s.db, func(c *Config) { c.ChainID = s.id })
 	must(t, err)

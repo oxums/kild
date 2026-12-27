@@ -28,32 +28,44 @@ What Kild runs, and what it does not:
 - **Only a fixed list of commands, the checks.** Each one reads, takes seconds, and installs and changes nothing. `kild fixes checks` lists them, with exactly what each one starts.
 - **Never a command that repairs or installs something**, one with a name or an address from the error in it, or one that a model wrote. Those have a copy button.
 - **Only for admins of this Kild.** What a check prints is about the machine, and not about one project. Everybody else can copy the commands and paste what they print.
-- **Every run is in the [audit log](/reference/api/audit/)**: which check, on which machine, and who ran it. What it printed is not, and Kild stores it nowhere.
+- **Every run is in the [audit log](/reference/api/audit/)**: which check, on which machine, and who ran it. What it printed is not. That stays in your browser tab until you reload the page, and the server keeps it only when you [send it to the assistant](#ask-the-assistant).
 
 ### Checks that need root
 
 A few of them need root, for example to read the kernel's log. Their button says **Run as root on** and the name of the machine. You type no password: the kild agent runs as root on every machine already, and it is the agent that runs the check. A password nobody types can't leak.
 
-Before the first run of each of them, Kild shows the exact commands and asks. The setting `ui.fixes.confirm_root` changes that to every time, or never.
+Before the first run of each of them, Kild shows the exact commands and asks. The setting `ui.fixes.confirm_root` changes that to every time, or never. Sometimes two commands stand there, and the machine runs the one that fits it. Which one depends on where it keeps its logs.
 
 ## Paste what a command printed
 
 Every command also has the button **Paste what it printed**. It is for the commands Kild does not run, and for machines it can't reach. Run the command yourself, select everything it prints, and paste it. From then on it counts like a run: you see the line that matters, **View** opens it, and the model and the assistant can read it.
 
-Secrets that Kild knows are masked in it, such as the values of sealed variables. The text stays in this browser tab until you reload the page.
+Secrets that Kild recognises are masked in it. The text stays in this browser tab until you reload the page.
 
 ## Suggested fixes
 
 **Suggest fixes** asks a model once what to do about this failure. It answers with up to three suggestions, the most likely first:
 
-- **A change to the service**, such as more memory, another tag of its image, or a variable. Open the row to see each setting before and after. **Stage** puts the change into your draft, as if you had made it yourself, and nothing is deployed until you deploy. Afterwards **Undo** takes it back, and **Changes** opens your draft.
+- **A change to the service**, such as more memory, another tag of its image, or a variable. Below the title stands what it would set, in Kild's own words. Open the row for the reason, and for each setting before and after. **Stage** puts the change into your draft, as if you had made it yourself, and nothing is deployed until you deploy. Afterwards **Undo** takes it back, and **Changes** opens your draft.
 - **Commands to run yourself**, when no setting fixes it. Kild never runs a command that a model wrote, so read it before you run it. When the model names one of Kild's own checks, that one has its **Run on** button.
 
 Kild remembers the answer for you: opening the deployment again asks nobody and costs nothing. After you ran a check or pasted an output, choose **Ask again**. The model reads those too.
 
-**What the model reads**: the failure and what Kild knows about it, the end of the deployment's log, the settings and variables of the service, the tags its image has, and what the commands on the card printed. Secrets are masked before anything is sent: the values of sealed variables and of variables whose name says so (such as `API_TOKEN`), and passwords, keys and tokens in the forms Kild knows. Kild cannot recognise a secret that your app prints in a changed form, or one it has never seen, so look over a text before you paste it.
+**What the model reads**: the failure and what Kild knows about it, the end of the deployment's log, the settings of the service, the names of its variables, the tags its image has, and what the commands on the card printed. It reads the value of a variable only when that is something plain: a number, a word, a path, or the place an address leads to.
 
-**What it may change**: how the service is built and started, its health checks, restarts, limits, replicas and architecture, its plain variables, and the tag of its image. Not another image, not a secret, not a volume or a domain, and no other service. Kild tries every change before you see it, with your own rights and without staging it, and leaves out what does not work.
+Secrets that Kild recognises are masked before anything is sent: the values of sealed variables and of variables whose name says so (such as `API_TOKEN`), and passwords, keys and tokens in the forms Kild knows. Kild cannot recognise a secret that your app prints in a changed form, or one it has never seen, so look over a text before you paste it.
+
+**What it may change**:
+
+- the builder, the Dockerfile and the folders of a build
+- the path and the timing of health checks, and restarts
+- memory, CPU, connections, replicas and architecture
+- the tag of the image
+- variables, to a number, a word, a folder for data, or the address of another service of this environment
+
+**Everything else stays as it is**: the image itself, every command (the start command too), secrets, volumes, domains and other services. The same goes for a variable that could load code, open a door, send your data elsewhere or switch your app to development, such as `LD_PRELOAD`, `AUTH_ENABLED`, `S3_BUCKET` or `FLASK_ENV`. When one of these is the fix, the model writes down what to set, and you set it yourself.
+
+Kild tries every change before you see it, with your own rights and without staging it, and leaves out what does not work.
 
 You need the right to change the service, and a model provider (**Settings → AI → Providers**). Each question counts toward the same monthly limits as the assistant.
 
@@ -63,7 +75,7 @@ A log can hold text that tries to give a model orders, for example something a v
 
 ## Ask the assistant
 
-**Diagnose with the assistant** opens a chat about this failure. What the commands on the card printed goes along as a file, so run or paste them first.
+**Diagnose with the assistant** opens a chat about this failure. What the commands on the card printed goes along as a file, so run or paste them first. The file belongs to that chat, and is deleted after 30 days (`assistant.attachments.retention`).
 
 ## Everything with a right click
 
@@ -105,7 +117,9 @@ kild fixes check cpu --deployment dep_01h455   # where that deployment failed
 kild fixes check listeners-port --port 8080
 ```
 
-The output goes to standard output, so you can pipe it. The line that matters stands below it, on standard error. With `--json` you get both as JSON.
+The output goes to standard output, so you can pipe it. The line that matters stands below it, on standard error. With `--json` you get both as JSON. Where the list says **or** between two commands, the machine runs the one that fits it.
+
+The exit code is 0 when the check ran to its end, whatever it found. It is 1 when a program is missing, when the check took too long, and when it could not run.
 
 | Request | What it does |
 |---|---|
@@ -125,8 +139,9 @@ A token needs the right to manage the server to run a check, and the right to ch
 |---|---|---|
 | Only a copy and a paste button | Kild does not run this command: it changes something, takes long, or holds text from the error. Or you are no admin of this Kild. A right click on the command says which | Run it yourself, and paste what it prints |
 | **Checks are turned off** | `fixes.checks.enabled` is off | Turn it on in Settings, or with `kild config set fixes.checks.enabled true` |
-| **It is not known where this failed** | It ran on several machines, or it failed before Kild wrote the machine down | Run the command on the right machine and paste what it prints, or deploy once more |
+| **It is not known where this failed** | It ran on several machines or in a cluster, or it failed before Kild wrote the machine down | Run the command on the right machine and paste what it prints, or deploy once more |
 | **… is not reachable** | The machine has lost its connection to the server | Look at it under **Settings → Nodes**. Until it is back, run the command there and paste what it prints |
+| **It can't run here now** | Another reason | Hover, focus or tap the words: they say which, and what to do |
 | **The machine was removed** | It is no node of this Kild any more, or has another name | Deploy again and look at the new failure |
 | **No kild agent runs here** | The agent runs the checks, and this Kild has none: `deploy.agent` is off, or the server runs on Windows or macOS for development | Run the command yourself and paste what it prints |
 
@@ -147,9 +162,12 @@ Hover, focus or tap the message for the whole reason.
 | **The machine went away** | Its connection ended while the check ran | A check changes nothing: run it again once the machine is back |
 | **The machine is not reachable** | It went away just before | As above |
 | **The machine took too long to answer** | It is overloaded, or something hangs there | Try again, or raise `fixes.checks.timeout` |
+| **Nothing was run** | Before a check runs as root, the page asks the server for the exact commands and shows them. This time it got no answer | Try again, or run the command yourself and paste what it prints |
 | **The check was not run** | Kild notes each run in the audit log first, and could not write there | Kild's own log has the reason: `journalctl -u kild -n 50` |
 | **The check did not run** | Your browser lost its connection to Kild | Run it again |
+| **This machine lets only root ping** | The check runs without root, and the machine forbids that | It says nothing about the internet. Run `sudo ping -c 3 1.1.1.1` there yourself |
 | **No such check**, **This check needs a port** | From the command line or the API: the name is wrong, or `--port` is missing | `kild fixes checks` |
+| **Kild can't run this check now** | From the command line or the API: one of the reasons [above](#a-command-has-no-run-button) | The text below it says which, and what to do |
 
 ### Pasting
 
@@ -170,6 +188,7 @@ Hover, focus or tap the message for the whole reason.
 | **The model found no fix it is sure of** | What it read does not show the reason | It says where to look next. Run or paste a command it asks for, then **Ask again** |
 | **What the model suggested does not work here** | Kild tried its suggestions, and each one was refused | The reason stands beside it. **Ask again**, or ask the assistant |
 | **The service has changed since this was suggested** | You or somebody else edited it meanwhile | **Ask again** |
+| A staged change has no **Undo** | It was staged before you loaded this page, so the page does not know what was there before | Open **Changes** and discard it there |
 | **The service was deleted, or its deletion is staged** | There is nothing to change any more | Take the deletion back in **Changes** if you still need the service |
 | **This deployment has not failed** | Only a failed or crashed deployment gets suggestions | Open the one that failed |
 | **The question did not get through** | Your browser lost its connection to Kild | **Try again** |

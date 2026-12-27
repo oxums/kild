@@ -658,3 +658,22 @@ func TestShareSandboxTerminal(t *testing.T) {
 		t.Fatalf("%+v", l)
 	}
 }
+
+const attemptKey = "0123456789abcdef0123"
+
+// TestRetryIsForTheSameVisitor: asking again gives the session only to who asked first. Somebody else
+// with a copy of the request is a stranger like any other.
+func TestRetryIsForTheSameVisitor(t *testing.T) {
+	s := sharedHarness(t)
+	member, id := s.h.member(s.owner, s.p, "mia@example.com", "")
+	s.inWorkspace(id, true)
+	made := s.share(s.owner, map[string]any{"audience": "workspace", "maxUses": 3})
+	body := map[string]any{"token": made.Token, "attempt": attemptKey}
+	var first, again joinedOut
+	member.ok("POST", "/v1/terminal-guest/join", body, &first)
+	s.h.client().fails(401, "sign_in", "POST", "/v1/terminal-guest/join", body)
+	s.h.user(s.owner, "sam@example.com", "user").fails(403, "not_member", "POST", "/v1/terminal-guest/join", body)
+	if member.ok("POST", "/v1/terminal-guest/join", body, &again); again.SessionToken != first.SessionToken {
+		t.Fatal("the member's own repeated join made a second session")
+	}
+}

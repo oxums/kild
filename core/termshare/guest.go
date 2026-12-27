@@ -217,7 +217,11 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 	hash := domain.HashSecret(strings.TrimSpace(in.Token))
 	attempt := ""
 	if len(in.Attempt) >= attemptMin {
-		attempt = domain.HashSecret(hash + "\x00" + in.Attempt)
+		who := "" // somebody else with a copy of the request is not the one who asks again
+		if v.Principal != nil {
+			who = v.Principal.User.ID
+		}
+		attempt = domain.HashSecret(hash + "\x00" + in.Attempt + "\x00" + who)
 		j, done, err := s.again(ctx, attempt)
 		if j != nil || err != nil {
 			return j, err

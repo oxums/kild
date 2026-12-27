@@ -186,7 +186,7 @@ function Ready({ invite: i, held, onJoined, onOver }: { invite: TerminalInvite; 
       <div ref={screen} aria-hidden className="mb-5 flex h-[104px] [contain:inline-size] items-end overflow-hidden rounded-lg bg-bg px-4 py-3.5 font-mono text-[13px] text-fg-subtle shadow-[inset_0_0_0_1px_var(--color-line)]">
         <span className="min-w-0 truncate">{i.service}</span>
         <span className="pl-1.5 text-live">$</span>
-        <span className="k-caret ml-2 h-[1.15em] w-[0.55em] shrink-0 bg-accent" />
+        <span className="k-caret mb-[calc((1lh-1.15em)/2)] ml-2 h-[1.15em] w-[0.55em] shrink-0 bg-accent" />
       </div>
       <h2 className="font-display text-lg leading-6 font-semibold tracking-normal text-balance [overflow-wrap:anywhere] text-fg">{i.maker} invites you into a terminal</h2>
       <p className="mt-1.5 text-[13px] text-pretty text-fg-muted">

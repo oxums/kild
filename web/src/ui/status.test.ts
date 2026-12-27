@@ -44,6 +44,11 @@ describe("serviceStatus", () => {
     expect(s("Waking up: starting").tone).toBe("building");
     expect(s("Could not wake up: the disk filled up").tone).toBe("crashed");
   });
+  it("is not green while nothing listens on its port", () => {
+    expect(serviceStatus({ state: "active", deploymentId: "d1", message: "Starting: nothing listens on port 25565 yet", since })).toMatchObject({ state: "active", label: "Starting…", tone: "building" });
+    expect(serviceStatus({ state: "active", deploymentId: "d1", message: "Not answering: nothing listens on port 25565, 5m after it started.", since })).toMatchObject({ label: "Not answering", tone: "paused" });
+    expect(serviceStatus({ state: "active", deploymentId: "d1", message: "Restarting", since, restarting: true })).toMatchObject({ label: "Restarting…" });
+  });
   it("reads only the flags, never the message text", () => {
     expect(serviceStatus({ state: "active", deploymentId: "d1", message: "Latest deployment failed", since })).toMatchObject({ lastDeployFailed: false });
     expect(serviceStatus({ state: "deploying", deploymentId: "d1", message: "Restarting", since })).toMatchObject({ label: "Deploying…", restarting: false });

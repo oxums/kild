@@ -4,9 +4,9 @@
 //! retried is opening one.
 
 use crate::address::Address;
-use crate::net::{Info, Net, Stream};
+use crate::net::{Info, Net, Stream, Up};
 use crate::store::{Settings, Token};
-use crate::{Fault, Kind, wire};
+use crate::{Fault, Kind, Service, wire};
 use futures_util::{SinkExt, StreamExt};
 use socket2::{Domain, SockRef, Socket, Type};
 use std::io;
@@ -198,31 +198,39 @@ impl Shared {
     }
 
     /// Asks the address about itself: at the start, when asked to, and while
-    /// it can't be reached until it can.
+    /// it can't be reached or its service is down, until that is over. An
+    /// older Kild does not say how the service is: then only a connection finds out.
     async fn watch(&self, net: &Net) -> std::convert::Infallible {
         let mut status = self.status.subscribe();
+        let mut tells = false;
+        let mut wait = Duration::from_secs(1);
         loop {
-            let mut wait = Duration::from_secs(1);
-            loop {
-                match net.info().await {
-                    Ok(i) => self.known(&i),
-                    Err(f) => {
-                        let again = f.kind == Kind::Retry;
-                        self.fault(f);
-                        if again {
-                            tokio::select! {
-                                () = sleep(wait) => wait = (wait * 2).min(Settings::secs(self.settings.retry_max)),
-                                () = self.recheck.notified() => {}
-                            }
-                            continue;
-                        }
-                    }
+            // A token that can't be read is said by known; the address answers without one.
+            match net.info((self.token)().ok().flatten().as_ref()).await {
+                Ok(i) => {
+                    tells = i.up != Up::Unknown;
+                    self.known(&i);
                 }
-                break;
+                Err(f) => self.fault(f),
             }
-            tokio::select! {
-                () = self.recheck.notified() => {}
-                _ = status.wait_for(|s| matches!(&s.state, State::Down(f) if f.kind == Kind::Retry)) => {}
+            let pause = |s: &State| match s {
+                State::Down(f) if f.kind == Kind::Target && f.service.is_some_and(Service::coming) => Some(self.settings.starting_max),
+                State::Down(f) if f.kind == Kind::Retry || f.kind == Kind::Target && tells => Some(self.settings.retry_max),
+                _ => None,
+            };
+            let most = pause(&status.borrow_and_update().state).map(Settings::secs);
+            if let Some(most) = most {
+                wait = wait.min(most);
+                tokio::select! {
+                    () = sleep(wait) => wait *= 2,
+                    () = self.recheck.notified() => {}
+                }
+            } else {
+                wait = Duration::from_secs(1);
+                tokio::select! {
+                    () = self.recheck.notified() => {}
+                    _ = status.wait_for(|s| pause(&s.state).is_some()) => {}
+                }
             }
         }
     }
@@ -236,8 +244,9 @@ impl Shared {
             let next = match (&token, &s.state) {
                 (Err(f), _) => State::Down(f.clone()),
                 _ if needed => State::SignInNeeded(sign_in(&self.address, "This service lets in only people its access policy names.")),
-                // Whether the service runs is for a connection to find out.
-                (_, State::Down(f)) if f.kind == Kind::Target => return named,
+                _ if let Up::No(f) = &i.up => State::Down(f.clone()),
+                // A connection found it down, and Kild knows of nothing: the next one finds out.
+                (_, State::Down(f)) if f.kind == Kind::Target && f.service.is_none() => return named,
                 _ => State::Listening,
             };
             let changed = s.state != next;
@@ -255,6 +264,10 @@ impl Shared {
                     return changed;
                 }
                 Kind::SignIn => State::SignInNeeded(f),
+                Kind::Target if matches!(&s.state, State::Down(was) if was.service.is_some()) => {
+                    self.recheck.notify_one(); // Kild said why already, unless that changed
+                    return false;
+                }
                 _ => State::Down(f),
             };
             let changed = s.state != next;
@@ -284,9 +297,21 @@ impl Shared {
         let _open = Open::new(&self.status);
         let Ok((ws, machine)) = self.dial(net).await else { return };
         self.reached(false);
-        match self.splice(ws, local).await {
-            Ok(()) => {}
-            Err(f) => self.fault(self.explain(f, machine)),
+        // Nothing comes back: it may be waking up for this connection.
+        let quiet = async {
+            let before = self.received.load(Relaxed);
+            sleep(Duration::from_secs(1)).await;
+            if self.received.load(Relaxed) == before {
+                self.recheck.notify_one();
+            }
+            std::future::pending::<std::convert::Infallible>().await
+        };
+        let end = tokio::select! {
+            r = self.splice(ws, local) => r,
+            never = quiet => match never {},
+        };
+        if let Err(f) = end {
+            self.fault(self.explain(f, machine));
         }
     }
 

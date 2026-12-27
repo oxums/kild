@@ -83,9 +83,14 @@ const mockDomains = (name: string, host: string) => [
   ...(host.split(".").length === 2 ? [{ kind: "custom", host: `www.${host}` }] : []),
 ];
 
-/** As core/deploy/route_status.go says it. */
-const MOCK_REFUSING =
-  "The router listens on TCP port 16869, but the app refused the last connection (dial tcp 10.89.0.7:25565: connect: connection refused). Make sure it listens on its port on 0.0.0.0 (all interfaces), not 127.0.0.1, and has finished starting; its logs show the router's attempts.";
+/** A running app nothing listens in yet, and one that never listens, as core/deploy/listen.go and route_status.go say it (D400). */
+const STARTING = "nothing listens on port 25565 yet. This is usual while an app loads; it turns to Running by itself";
+const SILENT =
+  "nothing listens on port 9987, 5m after it started. Its last output: “Listening on 127.0.0.1:9987”. Make the app listen on port 9987 on 0.0.0.0 (all interfaces), not 127.0.0.1, or change the port in Settings → Networking. If it only loads for longer, raise Health check timeout in Settings → Deploy. It turns to Running by itself once it listens.";
+const PORT_STARTING =
+  "The router listens on TCP port 16869, but nothing listens on port 25565 in the service yet: it is still starting. This is usual while an app loads, and the port answers by itself once it is done. Its logs say how far it is.";
+const PORT_SILENT =
+  "The router listens on TCP port 16870, but nothing listens on port 9987 in the service, though it started a while ago. Make sure the app listens on that port on 0.0.0.0 (all interfaces), not 127.0.0.1, and read the end of its logs. The port answers by itself once the app does.";
 
 export function seed(now = Date.now()): MockState {
   const iso = (ago: number) => new Date(now - ago).toISOString();
@@ -188,13 +193,20 @@ export function seed(now = Date.now()): MockState {
         config: { ...defaultsOf(serviceSchema), repo: "github.com/example/side-quest-bot", branch: "main", startCommand: "bun run digest", cronSchedule: "*/2 * * * *" },
         status: { state: "active", deploymentId: "dep_digest_1", since: iso(day) },
       }),
-      // A public TCP port whose app doesn't answer: it still loads its world (testPort in ./api.ts says the same).
+      // Public TCP ports whose app doesn't listen: one still loads its world, one only listens on 127.0.0.1 (testPort in ./api.ts says the same).
       svc({
         id: "res_mc", environmentId: "env_sq", kind: "service", name: "Minecraft", icon: { kind: "emoji", value: "⛏️" },
         source: { image: "itzg/minecraft-server:latest" }, internalHost: "minecraft.internal", position: { x: 0, y: 220 },
         config: { ...defaultsOf(serviceSchema), image: "itzg/minecraft-server:latest", domains: [{ kind: "tcp", host: "tcp.example.com", port: 25565, publicPort: 16869 }] },
-        routePorts: [{ kind: "tcp", port: 16869, state: "refusing", message: MOCK_REFUSING, endpoints: 1, connections: 12, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
-        status: { state: "active", deploymentId: "dep_mc_1", since: iso(20 * min) },
+        routePorts: [{ kind: "tcp", port: 16869, state: "starting", message: PORT_STARTING, endpoints: 1, connections: 12, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
+        status: { state: "active", deploymentId: "dep_mc_1", message: `Starting: ${STARTING}`, since: iso(40_000) },
+      }),
+      svc({
+        id: "res_voice", environmentId: "env_sq", kind: "service", name: "Voice relay", icon: { kind: "emoji", value: "🎧" },
+        source: { image: "example/voice-relay:2" }, internalHost: "voice-relay.internal", position: { x: 440, y: 220 },
+        config: { ...defaultsOf(serviceSchema), image: "example/voice-relay:2", domains: [{ kind: "tcp", host: "tcp.example.com", port: 9987, publicPort: 16870 }] },
+        routePorts: [{ kind: "tcp", port: 16870, state: "refusing", message: PORT_SILENT, endpoints: 1, connections: 3, active: 0, refused: 0, router: "caddy", checkedAt: new Date(now).toISOString() }],
+        status: { state: "active", deploymentId: "dep_voice_1", message: `Not answering: ${SILENT}`, since: iso(20 * min) },
       }),
     ],
   };
@@ -245,7 +257,8 @@ export function seed(now = Date.now()): MockState {
     ...vmDeployments(dep, iso),
     dep({ id: "dep_bot_0", environmentId: "env_sq", resourceId: "res_bot", state: "failed", revision: 1, title: "feat: Bundle the emoji set", finishedAt: iso(3 * day),
       message: 'process "/bin/sh -c npm run build" did not complete successfully: exit code: 137. The build ran out of memory, and the kernel ended one of its processes. It may have 2 GiB (builder.limits.memory). Raise it, for example to 4 GiB with kild config set builder.limits.memory 4294967296, or make the build use less, such as with fewer parallel jobs' }, 3 * day + 2 * min, 95),
-    dep({ id: "dep_mc_1", environmentId: "env_sq", resourceId: "res_mc", state: "active", title: "Deploy itzg/minecraft-server:latest", finishedAt: iso(20 * min) }, 21 * min),
+    dep({ id: "dep_mc_1", environmentId: "env_sq", resourceId: "res_mc", state: "active", title: "Deploy itzg/minecraft-server:latest", message: `Starting: ${STARTING}`, finishedAt: iso(40_000) }, 2 * min),
+    dep({ id: "dep_voice_1", environmentId: "env_sq", resourceId: "res_voice", state: "active", title: "Deploy example/voice-relay:2", message: `Not answering: ${SILENT}`, finishedAt: iso(20 * min) }, 21 * min),
   ];
 
   const platform = (r: Resource, extra: Record<string, string> = {}): Variable[] =>

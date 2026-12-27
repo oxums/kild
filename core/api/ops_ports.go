@@ -434,7 +434,7 @@ type PortCheck struct {
 type PortTest struct {
 	Kind    string            `json:"kind" enum:"tcp,udp"`
 	Port    int               `json:"port"`
-	State   string            `json:"state" enum:"listening,no_replica,asleep,refusing,closed,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
+	State   string            `json:"state" enum:"listening,no_replica,asleep,starting,refusing,closed,error,not_running" doc:"The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port."`
 	Message string            `json:"message" doc:"What is happening, why, and how to fix it."`
 	Checks  []PortCheck       `json:"checks"`
 	Hints   []string          `json:"hints,omitempty" doc:"How to reach the port from elsewhere (WSL, firewalls)."`
@@ -558,7 +558,7 @@ func (s *Server) registerPorts() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-resource-ports", Method: http.MethodGet, Path: "/v1/resources/{id}/ports", Tags: tags,
 		Summary:     "States of a service's public TCP and UDP ports",
-		Description: "Listening, no running replica, asleep (UDP), the app refusing connections, or an error, with what the router saw. Live: routes.status events on the environment's topic."},
+		Description: "Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, or an error, with what the router saw. Live: routes.status events on the environment's topic."},
 		func(ctx context.Context, in *resourceIn) (*portsOut, error) {
 			p, err := me(ctx)
 			if err != nil {

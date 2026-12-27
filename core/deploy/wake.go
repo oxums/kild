@@ -162,7 +162,8 @@ func (e *Engine) wakeStatus(k activator.Key) activator.Status {
 	return activator.Status{}
 }
 
-func (e *Engine) isWaking(depID string) bool {
+// Waking reports whether a sleeping deployment is being woken now.
+func (e *Engine) Waking(depID string) bool {
 	e.sleep.mu.Lock()
 	defer e.sleep.mu.Unlock()
 	return e.sleep.waking[depID] != nil
@@ -425,7 +426,7 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 		return nil, f
 	}
 	took := time.Since(call.st.Began).Round(100 * time.Millisecond)
-	d, err = e.transition(ctx, d, domain.DeployActive, "", fmt.Sprintf("Running (woke up in %s)", took))
+	d, err = e.transition(ctx, d, domain.DeployActive, "", e.firstListen(ctx, d, &snap, fmt.Sprintf("Running (woke up in %s)", took)))
 	if err != nil {
 		return nil, err
 	}

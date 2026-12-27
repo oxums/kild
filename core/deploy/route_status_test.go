@@ -52,12 +52,12 @@ func TestPortStates(t *testing.T) {
 		{"other router, no L4", in, &ingressv1.RouteStatus{State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: true}, PortListening},
 	}
 	for _, c := range cases {
-		p := portOf(c.in, c.st, now)
+		p := portOf(c.in, c.st, now, phaseUnknown, time.Time{})
 		if p.State != c.want || p.Message == "" {
 			t.Errorf("%s: state %q (%s), want %q", c.name, p.State, p.Message, c.want)
 		}
 	}
-	if p := portOf(in, cases[4].st, now); !strings.Contains(p.Message, "[::]:28221") || len(p.Upstreams()) != 1 {
+	if p := portOf(in, cases[4].st, now, phaseUnknown, time.Time{}); !strings.Contains(p.Message, "[::]:28221") || len(p.Upstreams()) != 1 {
 		t.Errorf("listening message %q, upstreams %v", p.Message, p.Upstreams())
 	}
 }

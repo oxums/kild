@@ -3,7 +3,7 @@
 use kild_tcp::address::Address;
 use kild_tcp::store::{self, Config, Saved, TOKEN_VAR};
 use kild_tcp::tunnel::{self, State, Status};
-use kild_tcp::{Fault, Kind, clean, human};
+use kild_tcp::{Fault, Kind, Service, clean, human};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Map, Value};
 use std::net::IpAddr;
@@ -364,7 +364,18 @@ impl Row {
             State::Listening => s("On", Tone::Good),
             State::SignInNeeded(_) => s("Sign-in needed", Tone::Warn),
             State::Down(f) => match f.kind {
-                Kind::Target => s("Service is down", Tone::Bad),
+                Kind::Target => match f.service {
+                    Some(Service::Starting) => s("Starting", Tone::Busy),
+                    Some(Service::Waking) => s("Waking up", Tone::Busy),
+                    Some(Service::Deploying) => s("Deploying", Tone::Busy),
+                    Some(Service::Silent) => s("Not answering", Tone::Bad),
+                    Some(Service::NoReplica) => s("No replica runs", Tone::Bad),
+                    Some(Service::Paused) => s("Paused", Tone::Warn),
+                    Some(Service::Failed) => s("Deployment failed", Tone::Bad),
+                    Some(Service::Crashed) => s("Crashed", Tone::Bad),
+                    Some(Service::Stopped) => s("Not running", Tone::Bad),
+                    Some(Service::Other) | None => s("Service is down", Tone::Bad),
+                },
                 Kind::Retry => s("Can't reach Kild", Tone::Bad),
                 Kind::Gone => s("Switched off in Kild", Tone::Bad),
                 _ => s("Not working", Tone::Bad),
@@ -485,12 +496,13 @@ impl Row {
                 Some(explained(f, buttons))
             }
             // These pass by themselves; the words in the row are enough until someone asks.
-            State::Down(f) if matches!(f.kind, Kind::Retry | Kind::Target) && !self.more => None,
+            // What someone has to look at in Kild is said at once.
+            State::Down(f) if matches!(f.kind, Kind::Retry | Kind::Target) && f.service.is_none_or(Service::coming) && !self.more => None,
             State::Down(f) => {
-                // Whether the service is back only a connection finds out.
                 if f.kind == Kind::Target {
                     let mut d = explained(f, vec![]);
-                    d.text.push("Your program's next connection tries again.".into());
+                    // An older Kild does not say how the service is: only a connection finds out.
+                    d.text.push(if f.service.is_some() { "It turns to On by itself." } else { "Your program's next connection tries again." }.into());
                     return Some(d);
                 }
                 let mut d = explained(f, vec![button("Try now", Look::Plain, Act::Retry)]);
@@ -774,6 +786,26 @@ pub mod tests {
             r.status = status(state);
             assert_eq!(r.say(), (words.into(), tone));
             assert_eq!(r.detail().is_some(), shown, "{words}");
+        }
+        // What Kild says of the service: on its way needs nobody, the rest is explained at once.
+        for (service, words, tone, shown) in [
+            (Service::Starting, "Starting", Tone::Busy, false),
+            (Service::Waking, "Waking up", Tone::Busy, false),
+            (Service::Deploying, "Deploying", Tone::Busy, false),
+            (Service::Silent, "Not answering", Tone::Bad, true),
+            (Service::NoReplica, "No replica runs", Tone::Bad, true),
+            (Service::Paused, "Paused", Tone::Warn, true),
+            (Service::Failed, "Deployment failed", Tone::Bad, true),
+            (Service::Crashed, "Crashed", Tone::Bad, true),
+            (Service::Stopped, "Not running", Tone::Bad, true),
+            (Service::Other, "Service is down", Tone::Bad, true),
+        ] {
+            r.status = status(State::Down(f(Kind::Target).service(service)));
+            assert_eq!(r.say(), (words.into(), tone));
+            assert_eq!(r.detail().is_some(), shown, "{words}");
+            r.more = true;
+            assert_eq!(r.detail().unwrap().text[..3], ["Why", "Fix", "It turns to On by itself."], "{words}");
+            r.more = false;
         }
         // Asked for, a passing fault says all of it.
         r.status = status(State::Down(f(Kind::Retry)));

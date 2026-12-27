@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
@@ -660,6 +661,12 @@ func (c *call) status(ctx context.Context, a args) *reply {
 		state := "not deployed"
 		if r.Status != nil {
 			state = r.Status.State
+			if w := deploy.ListenWord(domain.DeploymentState(state), r.Status.Message); w != "" {
+				state = w
+				if w != "starting" && m.Severity == "success" {
+					m.Severity = "warning"
+				}
+			}
 			if r.Status.LastDeployFailed {
 				state += ", newest deploy failed"
 				m.Severity = "warning"

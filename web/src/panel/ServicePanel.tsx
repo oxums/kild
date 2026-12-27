@@ -28,7 +28,7 @@ import { isPart } from "@/data/ha/parts";
 import { CronTab } from "./cron/CronTab";
 import { isCron } from "./runtime/logic";
 import { pauseItem } from "./runtime/menus";
-import { PauseBanner, SleepBanner } from "./runtime/SleepBanner";
+import { PauseBanner, SilentBanner, SleepBanner } from "./runtime/SleepBanner";
 import { DeploymentSheet } from "./DeploymentSheet";
 import { DeploymentsTab } from "./DeploymentsTab";
 import { IconPicker } from "./IconPicker";
@@ -194,6 +194,7 @@ export function ServicePanel({
       <Header envId={envId} r={r} tab={top} onTabChange={onTabChange} />
       <SleepBanner envId={envId} resource={r} />
       <PauseBanner envId={envId} resource={r} />
+      <SilentBanner resource={r} />
       <PartBanner envId={envId} resource={r} />
       {!r.ha && <LostNode envId={envId} places={places} />}
       {sections.length > 1 && <Segmented size="sm" aria-label="Sections" className="self-start" value={current} onChange={onTabChange} items={sections} />}

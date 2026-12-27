@@ -382,8 +382,8 @@ export interface RoutePort {
   kind: "tcp" | "udp";
   /** The public port. */
   port: number;
-  /** listening: open, the app answered or nothing tried yet; no_replica: nothing running behind it; asleep: a sleeping service's UDP port; refusing: the app refused the last connection; closed: closed on purpose, only its HTTP addresses reach it; error: not open or the router can't be reached. */
-  state: "listening" | "no_replica" | "asleep" | "refusing" | "closed" | "error";
+  /** listening: open, the app answered or nothing tried yet; no_replica: nothing running behind it; asleep: a sleeping service's UDP port; starting: the app does not listen yet, and still has its health check timeout; refusing: the app refused the last connection, or does not listen in time; closed: closed on purpose, only its HTTP addresses reach it; error: not open or the router can't be reached. */
+  state: "listening" | "no_replica" | "asleep" | "starting" | "refusing" | "closed" | "error";
   /** What is happening, why, and how to fix it. */
   message: string;
   endpoints: number;

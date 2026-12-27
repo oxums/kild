@@ -78,7 +78,8 @@ describe("the state of a port", () => {
     ["listening", "Open"],
     ["no_replica", "No replica running"],
     ["asleep", "Asleep"],
-    ["refusing", "App not answering"],
+    ["starting", "Starting"],
+    ["refusing", "Not answering"],
   ] as const)("%s reads “%s”, and a click opens the test", async (state, word) => {
     await show([TCP], [port(state)]);
     const b = button(word)!;
@@ -146,5 +147,5 @@ it("keeps the port of a long address out of the part that is cut", async () => {
 it("has every action in More, with what is wrong on top", async () => {
   await show([TCP], [port("refusing")]);
   expect(await menu()).toEqual(["Copy address", "Test connection", "Copy error details", "Make an HTTP address…", "PROXY protocol", "Share…", "Access…", "Edit…", "Delete…"]);
-  expect(document.querySelector("[data-k-menu]")!.textContent).toMatch(/^App not answering/);
+  expect(document.querySelector("[data-k-menu]")!.textContent).toMatch(/^Not answering/);
 });

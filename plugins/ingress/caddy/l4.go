@@ -28,7 +28,10 @@ import (
 // are probed with a bare connect every l4ProbeMillis (Envoy's and HAProxy's
 // TCP connect check); endpoints known good are not, so an app that logs every
 // connection (PostgreSQL's "incomplete startup packet") is not spammed, and
-// the activator is never probed (that would wake the service).
+// the activator is never probed (that would wake the service). A probe that
+// fails is nobody's connection: it changes the port's state only. No line in
+// the service's logs, so no failed request in its metrics either; the engine
+// logs a change of that state once (core/deploy/listen.go).
 
 // l4Opts are the router settings the proxies follow.
 type l4Opts struct {
@@ -56,8 +59,8 @@ type l4Stats struct {
 	quiet         int             // failures not written since
 }
 
-// dialed records a connect to ep and, at most once per logMs, writes why it
-// failed to the service's logs.
+// dialed records a connect to ep and, at most once per logMs, writes why a
+// client's failed to the service's logs. client nil: a probe, or a reply.
 func (st *l4Stats) dialed(rt *ingressv1.L4Route, ep *ingressv1.Endpoint, client net.Addr, err error, o *l4Opts) {
 	now := time.Now().UnixMilli()
 	st.mu.Lock()
@@ -69,18 +72,17 @@ func (st *l4Stats) dialed(rt *ingressv1.L4Route, ep *ingressv1.Endpoint, client 
 		st.mu.Unlock()
 		return
 	}
-	st.failures.Add(1)
 	st.errMsg, st.errEp, st.errMs, st.good[ep.Address] = err.Error(), ep.Address, now, false
 	st.mu.Unlock()
+	if client == nil {
+		return
+	}
+	st.failures.Add(1)
 	quiet, ok := st.throttle(now, o)
 	if !ok {
 		return
 	}
-	from := "a probe"
-	if client != nil {
-		from = client.String()
-	}
-	msg := fmt.Sprintf(" from %s → %s: %v. Is the app listening on port %s on 0.0.0.0 (not 127.0.0.1)?", from, ep.Address, err, portOf(ep.Address))
+	msg := fmt.Sprintf(" from %s → %s: %v. Is the app listening on port %s on 0.0.0.0 (not 127.0.0.1)?", client, ep.Address, err, portOf(ep.Address))
 	if quiet > 0 {
 		msg += fmt.Sprintf(" (%d more failures since the last line)", quiet)
 	}

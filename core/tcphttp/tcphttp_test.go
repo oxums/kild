@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -63,6 +64,8 @@ type fixture struct {
 	member atomic.Bool
 	unread atomic.Bool // the policy can't be read
 	rules  atomic.Pointer[[]router.Rule]
+	state  atomic.Pointer[string] // how the service is
+	silent atomic.Int64           // the port that Refused was told of
 	xff    atomic.Pointer[string]
 }
 
@@ -118,6 +121,13 @@ func newFixture(t *testing.T) *fixture {
 			}
 			return nil, ""
 		},
+		State: func(_ context.Context, m deploy.RouteMeta, port int) string {
+			if s := f.state.Load(); s != nil && m.ResourceID == rid && port == publicPort {
+				return *s
+			}
+			return ""
+		},
+		Refused:  func(_ string, port int) { f.silent.Store(int64(port)) },
 		Pages:    f.ch.ServeVisit,
 		Core:     func() (string, string) { return "127.0.0.1:9", token },
 		Reserved: func() string { return "/.kild" },
@@ -539,6 +549,100 @@ func TestRestartClosesWithCode(t *testing.T) {
 	}
 	if st, code, _ := f.refused("/tcp/"+a.ID, nil); st != 503 || code != codeTarget {
 		t.Errorf("while stopping: %d %s", st, code)
+	}
+}
+
+// ---- how the service is ----
+
+// TestServiceStates: the info document says how the service is and what helps,
+// to who may connect only, in the states the Rust client knows; a refused
+// connection says it too, and older clients get what they always got.
+func TestServiceStates(t *testing.T) {
+	raw, err := os.ReadFile("../../tools/kild-tcp/testdata/protocol.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fx struct{ States map[string]bool }
+	if err := json.Unmarshal(raw, &fx); err != nil {
+		t.Fatal(err)
+	}
+	ours := []string{StateRunning, StateStarting, StateNotListening, StateAsleep, StateWaking, StateDeploying, StateNoReplica, StatePaused, StateFailed, StateCrashed, StateStopped}
+	if len(ours) != len(fx.States) {
+		t.Errorf("%d states here, %d in the fixtures", len(ours), len(fx.States))
+	}
+	f := newFixture(t)
+	a := f.create()
+	read := func(h http.Header) (out Info) {
+		t.Helper()
+		req, _ := http.NewRequest(http.MethodGet, f.srv.URL+"/tcp/"+a.ID, nil)
+		if h != nil {
+			req.Header = h.Clone()
+		}
+		req.Header.Set("Accept", "application/json")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	if in := read(nil); in.State != "" || in.Title != "" {
+		t.Errorf("nobody can say, and it says %+v", in)
+	}
+	for _, s := range ours {
+		f.state.Store(&s)
+		up, known := fx.States[s]
+		in := read(nil)
+		if !known || in.State != s || (in.Title == "") != up || (in.Detail == "") != up || in.Port != 5432 {
+			t.Errorf("%s: %+v, takes connections: %v (in the fixtures: %v)", s, in, up, known)
+		}
+	}
+
+	// Nothing is behind the port: refused before the upgrade, with the reason.
+	eps := f.l4.Endpoints
+	f.l4.Endpoints = nil
+	f.sync()
+	crashed := StateCrashed
+	f.state.Store(&crashed)
+	if st, code, detail := f.refused("/tcp/"+a.ID, nil); st != 503 || code != codeTarget || !strings.Contains(detail, "ended by itself") {
+		t.Errorf("crashed: %d %s %s", st, code, detail)
+	}
+	f.state.Store(nil)
+	if st, code, detail := f.refused("/tcp/"+a.ID, nil); st != 503 || code != codeTarget || !strings.Contains(detail, "15432") {
+		t.Errorf("unknown: %d %s %s", st, code, detail)
+	}
+
+	// Its process runs and nothing listens: the engine hears of it, the client why.
+	gone := listen(t, func(net.Conn) {})
+	_, port, _ := net.SplitHostPort(gone.Addr().String())
+	_ = gone.Close()
+	f.l4.Endpoints = []*ingressv1.Endpoint{{Address: "127.0.0.1:" + port, State: ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE, DeploymentId: "dep_1"}}
+	f.sync()
+	starting := StateStarting
+	f.state.Store(&starting)
+	if r := wantClose(t, f.open(a, nil), CloseTarget); !strings.Contains(r, "is starting") || strings.Contains(r, "…") {
+		t.Errorf("reason %q", r)
+	}
+	if got := strconv.FormatInt(f.silent.Load(), 10); got != port {
+		t.Errorf("the engine was told of port %s, want %s", got, port)
+	}
+	f.l4.Endpoints = eps
+	f.sync()
+
+	// Behind a sign-in it is said to nobody who is not let in.
+	f.policy(&access.Policy{Protected: true, Methods: access.Methods{Tokens: true}})
+	if in := read(bearer("kat_wrong")); !in.SignIn || in.State != "" || in.Title != "" {
+		t.Errorf("a stranger learns %+v", in)
+	}
+	_, tok, err := f.acc.CreateToken(f.ctx, f.st, f.pid, rid, "ci", "usr_1", config.Instance)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if in := read(bearer(tok)); !in.SignIn || in.State != StateStarting || in.Detail == "" {
+		t.Errorf("who may connect learns %+v", in)
 	}
 }
 

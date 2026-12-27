@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -34,6 +35,20 @@ func stateGlyph(state string) glyph {
 		return gWarn
 	}
 	return gInfo
+}
+
+// shownState is the state in words and its glyph. A deployment that is active while nothing
+// listens on its port says so in its message (core/deploy/listen.go, D400).
+func shownState(state, message string) (string, glyph) {
+	if state == "active" {
+		switch {
+		case strings.HasPrefix(message, "Starting: "):
+			return "starting", gActive
+		case strings.HasPrefix(message, "Not answering: "):
+			return "not answering", gWarn
+		}
+	}
+	return state, stateGlyph(state)
 }
 
 // terminal: the deployment will not change state on its own any more.
@@ -170,7 +185,7 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 	state := "never deployed"
 	g := gInfo
 	if res.Status != nil {
-		state, g = res.Status.State, stateGlyph(res.Status.State)
+		state, g = shownState(res.Status.State, res.Status.Message)
 		if res.Status.LastDeployFailed {
 			g = gWarn
 		}
@@ -182,7 +197,8 @@ func runStatus(cmd *cobra.Command, _ []string) error {
 	}
 	if len(deps) > 0 {
 		d := deps[0]
-		t.step("deploy", stateGlyph(d.State), firstNonEmpty(d.Title, "Deployment")+t.paint(rDim, t.dot()+d.State+t.dot()+ago(d.CreatedAt)+t.dot()+d.ID))
+		state, g := shownState(d.State, d.Message)
+		t.step("deploy", g, firstNonEmpty(d.Title, "Deployment")+t.paint(rDim, t.dot()+state+t.dot()+ago(d.CreatedAt)+t.dot()+d.ID))
 	}
 	if res.URL != "" {
 		t.step("url", gInfo, t.paint(rAccent, res.URL))

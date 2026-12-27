@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -162,7 +163,8 @@ func (s *Service) page(w http.ResponseWriter, status int, title, text, body stri
 }
 
 // Info is what an address says about itself (kild-tcp's first request, the
-// page a browser gets). It tells no more than the address does.
+// page a browser gets). It tells no more than the address does; how the service
+// is, only to who may connect.
 type Info struct {
 	Protocol string `json:"protocol" doc:"The WebSocket subprotocol: kild-tcp.v1."`
 	ID       string `json:"id"`
@@ -171,6 +173,9 @@ type Info struct {
 	SignIn   bool   `json:"signIn" doc:"The service's access policy asks clients to sign in."`
 	Device   string `json:"device,omitempty" doc:"Where to start a sign-in, relative to the origin (RFC 8628 device authorization); absent when there is none to start."`
 	Token    string `json:"token,omitempty" doc:"Where to ask for its result, relative to the origin."`
+	State    string `json:"state,omitempty" doc:"How the service is: running, starting (its process runs, nothing listens on the port yet), not_listening (the same for too long, or it stopped listening), asleep (the next connection wakes it), waking, deploying, no_replica, paused, failed, crashed or stopped; more may come. Absent when nobody can say, and when signIn is true and the request carries no accepted token."`
+	Title    string `json:"title,omitempty" doc:"The state in one sentence, when a connection would fail now."`
+	Detail   string `json:"detail,omitempty" doc:"Why, and what helps."`
 }
 
 func (s *Service) info(w http.ResponseWriter, r *http.Request, a *Address, v Visit, chain config.Chain) {
@@ -206,6 +211,10 @@ func (s *Service) info(w http.ResponseWriter, r *http.Request, a *Address, v Vis
 	raw, ok := s.d.Access(r.Context(), s.meta(a), res)
 	if out.SignIn = raw != nil || !ok; out.SignIn {
 		out.Device, out.Token = v.Base+s.d.Reserved()+"/access/tcp/device", v.Base+s.d.Reserved()+"/access/tcp/token"
+	}
+	if _, err := s.allow(r.Context(), &s.d, s.gate, a, res, credentials(r), v.ClientIP); err == nil { // only who may connect hears how it is
+		out.State = s.state(r.Context(), a)
+		out.Title, out.Detail = words(out.State, out.Port)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
@@ -381,6 +390,10 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, a *Address, v 
 	t, err := s.enter(c, SetMaxConnections.Get(s.cfg, chain))
 	if err != nil {
 		w.Header().Set("Retry-After", "5")
+		var p *Problem
+		if errors.As(err, &p) && p == errNotServed {
+			err = s.notServed(ctx, a, res)
+		}
 		s.refuseErr(w, err)
 		return
 	}
@@ -418,7 +431,11 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, a *Address, v 
 	defer func() { _ = ws.CloseNow() }()
 	up, ep, err := s.dial(cctx, t, v.ClientIP)
 	if err != nil {
-		why := &stop{CloseTarget, err.Error()}
+		reason := err.Error()
+		if s.state(cctx, a) == StateStarting {
+			reason = "The service is starting: nothing listens on its port yet. It answers by itself once it is done."
+		}
+		why := &stop{CloseTarget, reason}
 		_ = errors.As(context.Cause(cctx), &why) // switched off, or Kild stopped, while it was dialing
 		code = why.code
 		_ = ws.Close(code, closeReason(why.reason))
@@ -432,6 +449,21 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request, a *Address, v 
 	code = sp.run(cctx).code
 }
 
+// errNotServed is enter's: no replica is behind the port. notServed says why.
+var errNotServed = problem(http.StatusServiceUnavailable, codeTarget, "The service is not running", "")
+
+func (s *Service) notServed(ctx context.Context, a *Address, res *domain.Resource) error {
+	port := a.Port
+	if p := PortOf(res, a.PublicPort); p != 0 {
+		port = p
+	}
+	title, detail := words(s.state(ctx, a), port)
+	if title == "" {
+		title, detail = errNotServed.Title, fmt.Sprintf("Nothing serves its TCP port %d right now: it is not deployed, paused, or the port was removed. Its owner can check the service in Kild.", a.PublicPort)
+	}
+	return problem(http.StatusServiceUnavailable, codeTarget, title, detail)
+}
+
 // enter counts a connection in, or says why it can't be.
 func (s *Service) enter(c *conn, limit int) (*target, error) {
 	s.mu.Lock()
@@ -441,7 +473,7 @@ func (s *Service) enter(c *conn, limit int) (*target, error) {
 	case s.closing || !s.built:
 		return nil, problem(http.StatusServiceUnavailable, codeTarget, "Kild is starting", "Its routes are not known yet. Try again in a few seconds.")
 	case t == nil || len(live(t.l4)) == 0:
-		return nil, problem(http.StatusServiceUnavailable, codeTarget, "The service is not running", fmt.Sprintf("Nothing serves its TCP port %d right now: it is not deployed, paused, or the port was removed. Its owner can check the service in Kild.", c.addr.PublicPort))
+		return nil, errNotServed
 	case len(s.open[c.addr.ID]) >= limit:
 		return nil, problem(http.StatusTooManyRequests, codeTooMany, "Too many connections", fmt.Sprintf("This address already carries %d connections, the most tcp_http.max_connections allows. Close some (a smaller pool in your client), or ask the owner to raise the setting.", limit))
 	}
@@ -514,11 +546,16 @@ func (s *Service) dial(ctx context.Context, t *target, clientIP string) (net.Con
 	start := t.next.Add(1)
 	d := net.Dialer{Timeout: SetDialTimeout.Get(s.cfg, config.Instance), KeepAlive: 30 * time.Second}
 	var last error
+	var refused []int // the ports nothing listens on
 	for i := range eps {
 		ep := eps[(start+uint64(i))%uint64(len(eps))] //nolint:gosec // an index is not negative
 		c, err := d.DialContext(ctx, "tcp", ep.Address)
 		if err != nil {
 			last = err
+			if _, p, _ := net.SplitHostPort(ep.Address); s.d.Refused != nil && ep.State == ingressv1.EndpointState_ENDPOINT_STATE_ACTIVE && deploy.ConnRefused(err) {
+				port, _ := strconv.Atoi(p)
+				refused = append(refused, port)
+			}
 			continue
 		}
 		if t.l4.ProxyProtocol {
@@ -529,6 +566,9 @@ func (s *Service) dial(ctx context.Context, t *target, clientIP string) (net.Con
 			}
 		}
 		return c, ep, nil
+	}
+	if len(refused) > 0 && len(refused) == len(eps) {
+		s.d.Refused(t.l4.ResourceId, refused[0])
 	}
 	s.log.Warn("TCP address: the service does not answer", "resource", t.l4.ResourceId, "port", t.l4.Port, "err", last)
 	return nil, nil, errors.New("The service does not answer on its port. Check that it runs and listens there.") //nolint:staticcheck // shown to people as a close reason

@@ -70,7 +70,7 @@ var (
 		config.Desc("Deploy status poll interval", "How often a deploying or stopping workload's state is read from the backend."),
 		config.UnitOf("ms"), config.Range(50, 60_000), config.IsAdvanced())
 	setHealthTimeout = config.NewDuration("deploy.health.timeout", 300*time.Second,
-		config.Desc("Default health check timeout", "How long a new deployment may take to become healthy when its healthcheckTimeout is not set."),
+		config.Desc("Default health check timeout", "How long a new deployment may take to become healthy when its healthcheckTimeout is not set. A service without a health check shows as Starting for this long while nothing listens on the port it publishes, then as Not answering with what to check."),
 		config.UnitOf("ms"), config.Range(1000, 3_600_000), scoped)
 	setPrepareTimeout = config.NewDuration("deploy.start.prepare_timeout", 30*time.Minute,
 		config.Desc("Image preparation timeout", "How long pulling an image and preparing its files may take before a deployment fails. The health check timeout starts once the container runs."),
@@ -196,6 +196,7 @@ type Engine struct {
 	egress      egressApply // changed egress policies of running services (egress_apply.go)
 	routes      routeSync
 	lb          lbState      // replicas out of rotation (lb.go)
+	listen      listenState  // whether apps answer on the ports they publish (listen.go)
 	sleep       sleepState   // scale to zero (sleep.go)
 	forwards    forwards     // listeners into clusters (foreign.go)
 	pub         publishState // publishers' bases and function rule hosts (publish.go)

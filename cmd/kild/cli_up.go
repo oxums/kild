@@ -573,6 +573,12 @@ func follow(ctx context.Context, s *service, d apiDeployment, poll time.Duration
 	}
 	switch d.State {
 	case "active", "sleeping":
+		if state, g := shownState(d.State, d.Message); g != gOK {
+			stderr.step("deploy", g, "Deployed, "+state+stderr.paint(rDim, stderr.dot()+time.Since(start).Round(time.Second).String()+stderr.dot()+d.ID))
+			_, why, _ := strings.Cut(d.Message, ": ")
+			stderr.note("", upperFirst(strings.TrimSuffix(why, "."))+". Follow its logs: kild logs -f --deployment "+d.ID)
+			return nil
+		}
 		stderr.step("deploy", gOK, "Live"+stderr.paint(rDim, stderr.dot()+time.Since(start).Round(time.Second).String()+stderr.dot()+d.ID))
 		return nil
 	case "paused":

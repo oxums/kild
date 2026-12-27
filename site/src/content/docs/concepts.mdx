@@ -133,7 +133,7 @@ stateDiagram-v2
 | `waiting` | Held by a gate, such as waiting for CI checks |
 | `building` | The builder is producing an image |
 | `deploying` | Starting the new version and running its health check |
-| `active` | Serving traffic |
+| `active` | Serving traffic. While its process runs but nothing listens on the port it publishes, it shows as **Starting**, then as **Not answering** ([what to do](/guides/troubleshooting/#a-service-stays-starting-or-says-not-answering)) |
 | `sleeping` | Stopped while nobody uses it; the next request wakes it ([Sleeping services](/guides/sleeping-services/)) |
 | `draining` | Replaced: takes no new requests, finishes in-flight ones |
 | `removed` | Stopped and gone |

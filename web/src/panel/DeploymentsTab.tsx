@@ -10,6 +10,7 @@ import { useDeployments } from "@/api/queries";
 import type { Deployment, Resource } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
+import { isStarting, silentReason, startingStep } from "@/lib/listen";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullStatusLabel } from "@/lib/pull-format";
 import { isWakingMessage, wakeFailure, wakeLabel, wakeStep } from "@/lib/wake";
@@ -22,7 +23,7 @@ import { EmptyState } from "@/ui/empty-state";
 import { Skeleton } from "@/ui/skeleton";
 import { showSuperuser } from "@/superuser/logic";
 import { SuperuserCard } from "@/superuser/SuperuserCard";
-import { stateLabel, stateTone, toneText, type StateTone } from "@/ui/status";
+import { listenLook, stateLabel, stateTone, toneText, type StateTone } from "@/ui/status";
 import { pauseMenu } from "./runtime/menus";
 import { errorText } from "./ops";
 import { FolderDrop } from "./FolderDrop";
@@ -191,7 +192,8 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
 }
 
 function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: boolean }) {
-  const tone = wakeFailure(d.state, d.message) ? "crashed" : isWakingMessage(d.state, d.message) ? "building" : stateTone(d.state);
+  const look = listenLook(d.state, d.message);
+  const tone = wakeFailure(d.state, d.message) ? "crashed" : isWakingMessage(d.state, d.message) ? "building" : (look?.tone ?? stateTone(d.state));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const subject = { resourceId: d.resourceId, deploymentId: d.id, envId };
@@ -226,7 +228,7 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
       onClick={(e) => !(e.target as HTMLElement).closest("button") && open()}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open()}
       tabIndex={0}
-      aria-label={`${d.title}, ${machine && d.state === "paused" ? "Off" : stateLabel(d.state)}`}
+      aria-label={`${d.title}, ${machine && d.state === "paused" ? "Off" : (look?.label ?? stateLabel(d.state))}`}
       style={{ "--tone": toneVar[tone] } as CSSProperties}
       className={cn(
         "group relative isolate flex min-h-[62px] cursor-default items-center gap-3 overflow-hidden rounded-[14px] px-4 py-2.5 outline-none",
@@ -241,7 +243,7 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
       {tone !== "old" && <span aria-hidden className={cn("k-smoke transition-opacity duration-[calc(300ms*var(--k-dur,1))]", !glowMotion && "k-smoke-still", tone === "sleeping" && "opacity-70 in-data-[theme=light]:opacity-45")} />}
       <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] leading-5 text-fg">{d.title || `Deployment #${d.revision}`}</div>
-        <div className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], tone === "old" && "text-fg-subtle")}>
+        <div title={look && d.message} className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], tone === "old" && "text-fg-subtle")}>
           <StatusText d={d} />
         </div>
       </div>
@@ -318,6 +320,8 @@ export function statusDetail(d: Deployment, now: number): string {
     case "paused":
       // The sheet shows the message in its own callout.
       return ago(d.updatedAt, now);
+    case "active":
+      return isStarting(d.state, d.message) ? startingStep(d.message) : statusText(d, now);
     default:
       return statusText(d, now);
   }
@@ -353,6 +357,7 @@ export function statusText(d: Deployment, now: number): string {
     case "paused":
       return d.message || "Paused";
     default:
+      if (isStarting(d.state, d.message) || silentReason(d.state, d.message)) return d.message!;
       return built !== undefined ? `Built in ${duration(built)}` : `Deployed ${ago(d.finishedAt ?? d.updatedAt, now)}`;
   }
 }

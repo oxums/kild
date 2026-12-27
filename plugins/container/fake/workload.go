@@ -210,6 +210,9 @@ func (w *workload) logs(from, to int64, limit int) []*containerv1.LogEntry {
 	}
 	sys(w.CreatedMs+w.PullMs, fmt.Sprintf("Pulled %s in %.1fs", ref, float64(w.PullMs)/1000))
 	sys(w.runningAt(), "Started "+w.Handle)
+	if at := w.runningAt(); w.hint("prints") != "" && at >= from && at < to {
+		out = append(out, &containerv1.LogEntry{TimeMs: at, Stream: containerv1.LogStream_LOG_STREAM_STDOUT, Text: w.hint("prints")})
+	}
 	end := w.finishedAt(to)
 	if w.StopAt > 0 {
 		sys(w.StopAt, "Stopping (SIGTERM)")

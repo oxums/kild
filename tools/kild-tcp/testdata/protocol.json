@@ -30,5 +30,18 @@
     "upgrade_required": 426,
     "too_many_connections": 429,
     "target_down": 503
+  },
+  "states": {
+    "running": true,
+    "asleep": true,
+    "starting": false,
+    "not_listening": false,
+    "waking": false,
+    "deploying": false,
+    "no_replica": false,
+    "paused": false,
+    "failed": false,
+    "crashed": false,
+    "stopped": false
   }
 }

@@ -9,7 +9,8 @@
 // starts, never running), fake/exitCode=1,
 // fake/oomAfter=30s, fake/failPull=true, fake/imageUser=1000:1000 (the
 // image's USER, for volume initialisation: volumes.go), fake/lastWords=text
-// (lines written to stderr as it exits).
+// (lines written to stderr as it exits), fake/prints=text (a line on stdout as
+// it starts).
 package fake
 
 import (

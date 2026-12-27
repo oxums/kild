@@ -397,6 +397,7 @@ func bytesStr(b float64) string {
 // overlap, in one transaction; then the routes follow.
 func (e *Engine) cutover(ctx context.Context, d *domain.Deployment, snap *Snapshot, msg string) error {
 	overlap := e.overlap(snap, d.EnvironmentID)
+	msg = e.firstListen(ctx, d, snap, msg) // a process that runs is not an app that answers yet
 	err := e.st.Tx(ctx, func(tx store.Tx) error {
 		if _, err := e.transitionTx(ctx, tx, d, domain.DeployActive, "", msg); err != nil {
 			return err
@@ -713,8 +714,14 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 		e.logs(d.ResourceID, d.ID, "stderr", msg)
 		return nil // the supervisor applies the restart policy from here
 	}
-	e.logs(d.ResourceID, d.ID, "system", "Running again")
-	return nil
+	was := d.Message
+	if saysListen(was) {
+		was = "Running"
+	}
+	if msg = e.firstListen(ctx, d, snap, was); !saysListen(msg) {
+		e.logs(d.ResourceID, d.ID, "system", "Running again")
+	}
+	return e.setMessage(ctx, d.ID, func(*domain.Deployment) string { return msg })
 }
 
 // detachOne removes one attachment (a finished cron run's); best effort: the

@@ -77,7 +77,7 @@ type VolumeView struct {
 type StatusView struct {
 	State        domain.DeploymentState `json:"state"`
 	DeploymentID string                 `json:"deploymentId"`
-	Message      string                 `json:"message,omitempty"`
+	Message      string                 `json:"message,omitempty" doc:"What it does now. An active one that publishes a TCP port and whose app does not listen yet says \"Starting: …\", and \"Not answering: …\" with what to check once that takes longer than its health check timeout, or when the app stopped listening."`
 	Since        time.Time              `json:"since"`
 	// LastDeployFailed: the newest deployment failed or crashed while an older
 	// one keeps serving; State and DeploymentID are the serving one's.
@@ -103,6 +103,9 @@ func resourceStatus(latest, serving *domain.Deployment, restarting bool) *Status
 	out.State, out.DeploymentID, out.Message, out.Since = d.State, d.ID, d.Message, d.UpdatedAt
 	if out.LastDeployFailed {
 		out.Message = "Latest deployment failed (" + or(latest.Message, string(latest.State)) + "); still serving the previous one"
+		if deploy.ListenWord(d.State, d.Message) != "" { // the one that should serve does not: said first
+			out.Message = strings.TrimSuffix(d.Message, ".") + ". " + out.Message
+		}
 	}
 	if restarting && (d.State == domain.DeployActive || d.State == domain.DeploySleeping) {
 		out.Restarting, out.Message = true, "Restarting"
@@ -172,7 +175,7 @@ type ResourceView struct {
 	// RouteErrors: what its router can't serve now (D78); live as routes.status on the environment's topic.
 	RouteErrors []deploy.RouteError `json:"routeErrors,omitempty" doc:"Routes of this service its router can't serve now: a TCP/UDP port that can't be opened (in use, no privilege), a route left out as invalid, web routes the router can't load. Each says what to do. Live: routes.status events."`
 	// RoutePorts: the states of its public TCP/UDP ports a running deployment serves (D98); live as routes.status.
-	RoutePorts []deploy.RoutePort `json:"routePorts,omitempty" doc:"States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, the app refusing, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events."`
+	RoutePorts []deploy.RoutePort `json:"routePorts,omitempty" doc:"States of the public TCP/UDP ports a running deployment serves: listening, no running replica, asleep, starting (the app does not listen yet), the app not answering, or an error, with what the router saw. A port of the settings that is missing is not deployed or not running. Live: routes.status events."`
 }
 
 // ResourceHA is a resource's place in a high-availability group.

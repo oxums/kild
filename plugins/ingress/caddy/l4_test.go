@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -97,6 +98,59 @@ func TestTCPFailoverStatusAndLogs(t *testing.T) {
 	if st.State != ingressv1.RouteState_ROUTE_STATE_READY || st.L4 == nil || st.PublicUrls[0] != "tcp://localhost:"+strconv.Itoa(int(port)) {
 		t.Fatalf("route status %v", st)
 	}
+}
+
+// TestTCPProbeIsSilent: the router's own checks of an app that does not listen
+// yet change the port's state and write nothing; a visitor's failed connection
+// is still logged, and the port is good again without one.
+func TestTCPProbeIsSilent(t *testing.T) {
+	app := upstream(t, func(net.Conn) {})
+	addr := app.Addr().String()
+	_ = app.Close()
+	port := freeTCPPort(t)
+	var mu sync.Mutex
+	var lines []*ingressv1.AccessLogEntry
+	o := testOpts("127.0.0.1")
+	o.probeMs, o.logMs = 20, 0
+	o.log = func(e *ingressv1.AccessLogEntry) { mu.Lock(); lines = append(lines, e); mu.Unlock() }
+	s := newL4Set()
+	defer s.close()
+	s.apply(o, tcpRoute(port, false, addr))
+	until := func(what string, ok func(*ingressv1.L4Status) bool) {
+		t.Helper()
+		for end := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+			if _, l4 := s.status("t"); ok(l4) {
+				return
+			} else if time.Now().After(end) {
+				t.Fatalf("%s: %v", what, l4)
+			}
+		}
+	}
+	logged := func() int { mu.Lock(); defer mu.Unlock(); return len(lines) }
+	until("a probe that fails is reported", func(l4 *ingressv1.L4Status) bool { return l4.LastDialErrorMs > 0 })
+	first := func() int64 { _, l4 := s.status("t"); return l4.LastDialErrorMs }()
+	until("it is tried again", func(l4 *ingressv1.L4Status) bool { return l4.LastDialErrorMs > first })
+	if _, l4 := s.status("t"); logged() != 0 || l4.DialFailures != 0 {
+		t.Errorf("probes wrote %d lines and count as %d failed connections", logged(), l4.DialFailures)
+	}
+	c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(int(port))))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	_, _ = io.ReadAll(c)
+	_ = c.Close()
+	until("a visitor's counts", func(l4 *ingressv1.L4Status) bool { return l4.DialFailures == 1 })
+	if mu.Lock(); len(lines) != 1 || !strings.Contains(lines[0].Path, c.LocalAddr().String()) || lines[0].RemoteAddr == "" {
+		t.Errorf("the visitor's failed connection: %v", lines)
+	}
+	mu.Unlock()
+	ln, err := net.Listen("tcp", addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	until("it listens now", func(l4 *ingressv1.L4Status) bool { return l4.LastDialOkMs > 0 })
 }
 
 // TestTCPProxyProtocolAndClose: with proxy_protocol the app reads a PROXY v2

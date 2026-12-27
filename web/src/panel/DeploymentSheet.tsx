@@ -12,7 +12,9 @@ import { api } from "@/api/api";
 import { qk, useResource } from "@/api/queries";
 import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
+import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
+import { silentReason } from "@/lib/listen";
 import { useTopic } from "@/live/LiveProvider";
 import { useLogLines, type LogEntry } from "@/live/logs";
 import { pullStore } from "@/live/pull";
@@ -25,7 +27,7 @@ import { getSetting, useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Sheet } from "@/ui/dialog";
 import { SpinnerScan } from "@/ui/spinners";
-import { StatusLine } from "@/ui/status";
+import { listenLook, StatusLine } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
 import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab, type SheetTab } from "./panel-store";
@@ -100,7 +102,9 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   };
   const act = (id: string) => () => runAction(id, { subject }) as Promise<unknown> | undefined;
   // A failure's reason, shown as its own callout under the status.
-  const why = (d.state === "failed" || d.state === "crashed" || wakeFailure(d.state, d.message)) && d.message ? d.message : "";
+  const silent = silentReason(d.state, d.message);
+  const look = listenLook(d.state, d.message);
+  const why = silent ?? ((d.state === "failed" || d.state === "crashed" || wakeFailure(d.state, d.message)) && d.message ? d.message : "");
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);
   const memoryFix = outOfMemory(why);
@@ -117,7 +121,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
         <Row k="Status">
           <span className="flex min-w-0 items-center gap-2">
-            <StatusLine state={d.state} label={d.state === "paused" && resource?.kind === "vm" ? "Off" : undefined} className="shrink-0" />
+            <StatusLine state={d.state} label={d.state === "paused" && resource?.kind === "vm" ? "Off" : look?.label} tone={look?.tone} className="shrink-0" />
             {!why ? (
               <span className="truncate font-mono text-2xs text-fg-subtle">
                 <StatusText d={d} detail />
@@ -129,8 +133,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
         </Row>
         {why && (
           // Why it failed reads as a sentence in a callout across the sheet, not squeezed beside the label.
-          <div role="note" className="col-span-2 -mt-0.5 flex gap-2 rounded-sm bg-danger/8 px-2.5 py-2 text-xs leading-[18px] text-pretty">
-            <AlertTriangle aria-hidden size={14} className="mt-0.5 shrink-0 text-danger" />
+          <div role="note" className={cn("col-span-2 -mt-0.5 flex gap-2 rounded-sm px-2.5 py-2 text-xs leading-[18px] text-pretty", silent ? "bg-warning/8" : "bg-danger/8")}>
+            <AlertTriangle aria-hidden size={14} className={cn("mt-0.5 shrink-0", silent ? "text-warning" : "text-danger")} />
             <p className="min-w-0 text-fg-muted select-text">
               <SettingText text={why} />
             </p>

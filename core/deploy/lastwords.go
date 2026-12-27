@@ -26,7 +26,7 @@ var (
 		config.Desc("Output kept from a replica that dies while starting", "How many of its last output lines (stdout and stderr) are copied into the deploy logs when a replica exits before it is ready. 0: none."),
 		config.Range(0, 2000), scoped)
 	setCrashQuote = config.NewInt("deploy.crash.message_chars", 240,
-		config.Desc("Output quoted in a crash message", "How many characters of a replica's last output the deployment's crash message quotes. 0: none."),
+		config.Desc("Output quoted in a crash message", "How many characters of a replica's last output the deployment's crash message quotes, and its message when nothing listens on its port. 0: none."),
 		config.Range(0, 4000), scoped)
 	setCrashTailTimeout = config.NewDuration("deploy.crash.tail_timeout", 3*time.Second,
 		config.Desc("Reading an exited replica's output", "How long Kild waits for the rest of what a replica, a scheduled run or a pre-deploy command printed before it exited. Then it goes on and deletes it."),

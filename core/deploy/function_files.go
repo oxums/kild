@@ -8,7 +8,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -150,7 +149,7 @@ func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snap
 		return true
 	}
 	if plannedStart(cfg.DockerfileInline) == 0 {
-		if cfg.HealthcheckPath != "" || cfg.HealthcheckCommand != "" || !e.isWaking(d.ID) || ran >= min(setListenWait.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)), e.healthTimeout(snap)/2) { // it counts as up before that timeout ends it
+		if cfg.HealthcheckPath != "" || cfg.HealthcheckCommand != "" || !e.Waking(d.ID) || ran >= min(setListenWait.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)), e.healthTimeout(snap)/2) { // it counts as up before that timeout ends it
 			return true
 		}
 	}
@@ -170,8 +169,7 @@ func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snap
 			if err == nil {
 				_ = c.Close()
 			}
-			var no syscall.Errno
-			if errors.As(err, &no) && (no == syscall.ECONNREFUSED || no == wsaeConnRefused) {
+			if ConnRefused(err) {
 				silent[ip] = true
 			} else if err == nil {
 				delete(silent, ip)

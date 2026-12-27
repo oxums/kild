@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { CSSProperties, ReactNode } from "react";
 import type { Resource } from "@/api/types";
 import { cn } from "@/lib/cn";
+import { silentReason } from "@/lib/listen";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullActive, pullFraction } from "@/lib/pull-format";
 import { wakeFailure, wakeStep } from "@/lib/wake";
@@ -25,6 +26,7 @@ const LOOK = {
   sleeping: { tone: "var(--color-warning)", text: "text-sleeping", icon: <Moon size={14} strokeWidth={2} aria-hidden /> },
   waking: { tone: "var(--color-live)", text: "text-live", icon: <SpinnerClassic size={14} /> },
   failed: { tone: "var(--color-crashed)", text: "text-crashed", icon: <CircleAlert size={14} strokeWidth={2} aria-hidden /> },
+  silent: { tone: "var(--color-warning)", text: "text-warning", icon: <CircleAlert size={14} strokeWidth={2} aria-hidden /> },
   paused: { tone: "var(--color-paused)", text: "text-paused", icon: <Pause size={14} strokeWidth={2} fill="currentColor" aria-hidden /> },
   resuming: { tone: "var(--color-paused)", text: "text-paused", icon: <SpinnerClassic size={14} /> },
 };
@@ -65,7 +67,7 @@ function Strip({ show, look, lead, text, part = 0, children }: { show: boolean; 
               </span>
               {/* The buttons go under the text where it would get too narrow to read; a failure is longer, so sooner. */}
               <div className="flex min-w-0 flex-1 flex-wrap items-start justify-end gap-x-2">
-                <p className={cn("min-w-0 flex-1 py-1 text-xs leading-4 break-words text-fg-muted tabular select-text", look === "failed" ? "basis-72" : "basis-36")}>
+                <p className={cn("min-w-0 flex-1 py-1 text-xs leading-4 break-words text-fg-muted tabular select-text", look === "failed" || look === "silent" ? "basis-72" : "basis-36")}>
                   {/* Only the state is announced: a pull's progress would talk without end. */}
                   <span aria-live="polite" className="font-medium text-fg">{lead}</span>
                   <SettingText text={text} />
@@ -78,6 +80,18 @@ function Strip({ show, look, lead, text, part = 0, children }: { show: boolean; 
         </motion.div>
       )}
     </AnimatePresence>
+  );
+}
+
+/** It runs, but nothing listens on its port (D400): what is wrong and how to fix it. It folds away by itself once the app answers. */
+export function SilentBanner({ resource }: { resource: Resource }) {
+  const why = resource.status?.restarting ? undefined : silentReason(resource.status?.state, resource.status?.message);
+  return (
+    <Strip show={!!why} look="silent" lead="Not answering" text={`: ${(why ?? "").replace(/^./, (c) => c.toLowerCase())}`}>
+      <Button size="xs" variant="ghost" icon={ScrollText} aria-label="Open its logs" onClick={() => openDeployment(resource.id, resource.status!.deploymentId, "runtime")}>
+        Logs
+      </Button>
+    </Strip>
   );
 }
 

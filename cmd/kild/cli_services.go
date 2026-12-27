@@ -377,7 +377,7 @@ func (s *scope) printStatus(p apiProject, e apiEnv, r treeRes) error {
 	t.printf("%s%s\n", t.paint(rBold, v.Name), t.paint(rDim, t.dot()+v.Kind+t.dot()+p.Name+"/"+e.Name))
 	state, g := "not deployed", gInfo
 	if st := v.Status; st != nil {
-		state, g = st.State, stateGlyph(st.State)
+		state, g = shownState(st.State, st.Message)
 		if !st.Since.IsZero() {
 			state += t.dot() + "since " + ago(st.Since)
 		}
@@ -771,7 +771,8 @@ func deploymentsCmd() *cobra.Command {
 			}
 			var cells [][]string
 			for _, d := range ds {
-				cells = append(cells, []string{stdout.glyph(stateGlyph(d.State)) + " " + d.State, truncate(d.Title, 50), ago(d.CreatedAt), stdout.paint(rDim, d.ID)})
+				state, g := shownState(d.State, d.Message)
+				cells = append(cells, []string{stdout.glyph(g) + " " + state, truncate(d.Title, 50), ago(d.CreatedAt), stdout.paint(rDim, d.ID)})
 			}
 			table(stdout, []string{"  STATE", "DEPLOYMENT", "STARTED", "ID"}, cells)
 			return nil

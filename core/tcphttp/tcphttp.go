@@ -120,6 +120,10 @@ type Deps struct {
 	Changed func(envID, id string)
 	// Resync sends the routers their tables again.
 	Resync func()
+	// State is how the service behind a public port is (StateRunning…), "" when nobody can say.
+	State func(ctx context.Context, m deploy.RouteMeta, publicPort int) string
+	// Refused is told that nothing listened on a service's own port just now.
+	Refused func(resourceID string, port int)
 	// Lookup resolves a name (net.DefaultResolver).
 	Lookup func(ctx context.Context, host string) ([]string, error)
 }

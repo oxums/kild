@@ -20,7 +20,7 @@
 // it, so no DNS step); any other custom one waits for its DNS record, checked with GET /v1/domains/check every ui.forms.domains.dns_poll
 // until it points at the service, then springs to Serving. A TCP/UDP port
 // shows its real state (routePorts, D98, live from routes.status): open,
-// no running replica, asleep, the app refusing, an error, or not open because
+// no running replica, asleep, starting, the app not answering, an error, or not open because
 // no running deployment has it. Test connection (row button and context
 // menu) syncs the routes and connects to the port and the replicas behind it.
 //
@@ -141,7 +141,7 @@ export const withClosed = (d: PublicDomain, on: boolean): PublicDomain => {
 /** Whether d closes or opens its port only once it is deployed. */
 const closesLater = (d: PublicDomain, port: RoutePort | undefined) => !!port && (port.state === "closed") !== !!d.closed;
 /** A port state in a few words, for the row. */
-const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", refusing: "App not answering", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
+const STATE_WORD: Record<PortTest["state"], string> = { listening: "Open", no_replica: "No replica running", asleep: "Asleep", starting: "Starting", refusing: "Not answering", closed: "Only over HTTPS", error: "Not open", not_running: "Not deployed" };
 /** Not served by a running deployment: why, and what to do. */
 const NOT_RUNNING = "Not open: no running deployment has this port. Deploy the change to open it; if it is deployed, the service is building, failed or stopped (see its Deployments). Test connection says which.";
 const PROXY_TIP =

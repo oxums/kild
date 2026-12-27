@@ -2,6 +2,7 @@ import { Moon, Pause } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import type { DeploymentState, Resource } from "@/api/types";
 import { ago } from "@/lib/format";
+import { isStarting, silentReason } from "@/lib/listen";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullStatusLabel } from "@/lib/pull-format";
@@ -77,8 +78,7 @@ const toneBg: Record<StateTone, string> = {
   old: "bg-old",
 };
 
-export function StatusDot({ state, className }: { state: S; className?: string }) {
-  const tone = stateTone(state);
+export function StatusDot({ state, tone = stateTone(state), className }: { state: S; tone?: StateTone; className?: string }) {
   return (
     <span
       aria-hidden
@@ -120,7 +120,7 @@ export function StatusLine({
           // Stopped by hand: only Resume starts it.
           <Pause size={10} strokeWidth={2.4} fill="currentColor" aria-hidden className="k-rise" />
         ) : (
-          <StatusDot state={state} />
+          <StatusDot state={state} tone={tone} />
         )}
       </span>
       <span className="truncate">{label ?? stateLabel(state)}</span>
@@ -130,6 +130,10 @@ export function StatusLine({
 }
 
 // ---------------------------------------------------------------- service status
+
+/** What an active deployment shows instead of "Running" while nothing listens on its port (D400): yellow once that takes too long. */
+export const listenLook = (state: string | undefined, message: string | undefined): { label: string; tone: StateTone } | undefined =>
+  isStarting(state, message) ? { label: "Starting…", tone: "building" } : silentReason(state, message) ? { label: "Not answering", tone: "paused" } : undefined;
 
 export interface ServiceStatusInfo {
   state: S;
@@ -153,11 +157,12 @@ export function serviceStatus(status: Resource["status"] | undefined, notDeploye
   // Serverless: a sleeping deployment being woken (the server's "Waking up: …" message) reads as in progress.
   // Paused: the same while Resume waits for it to serve ("Resuming: …").
   const waking = isWakingMessage(status.state, status.message) || (status.state === "paused" && /^resuming/i.test(status.message ?? ""));
+  const look = listenLook(status.state, status.message);
   return {
     state: status.state,
     // Failed because a dependency failed (D80): name it, so the card says which one to fix.
-    label: restarting ? "Restarting…" : waking ? (status.state === "paused" ? "Resuming…" : wakeLabel(status.message, undefined)) : wakeFailure(status.state, status.message) ? "Couldn't wake up" : status.state === "failed" && status.blockedBy ? `${status.blockedBy} failed` : stateLabel(status.state),
-    tone: restarting ? "restarting" : waking ? "building" : wakeFailure(status.state, status.message) ? "crashed" : stateTone(status.state),
+    label: restarting ? "Restarting…" : waking ? (status.state === "paused" ? "Resuming…" : wakeLabel(status.message, undefined)) : wakeFailure(status.state, status.message) ? "Couldn't wake up" : status.state === "failed" && status.blockedBy ? `${status.blockedBy} failed` : (look?.label ?? stateLabel(status.state)),
+    tone: restarting ? "restarting" : waking ? "building" : wakeFailure(status.state, status.message) ? "crashed" : (look?.tone ?? stateTone(status.state)),
     lastDeployFailed: !!status.lastDeployFailed,
     restarting,
   };
@@ -198,7 +203,7 @@ export function ServiceStatus({
         ? { key: "route", label: "Not reachable", tip: problem }
         : null;
   return (
-    <span className="relative inline-flex max-w-full min-w-0">
+    <span className="relative inline-flex max-w-full min-w-0" title={listenLook(status?.state, status?.message) && status?.message}>
       <AnimatePresence initial={false}>
         {pill && (
           <motion.span

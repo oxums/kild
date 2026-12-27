@@ -72,12 +72,12 @@ func TestTCPAddresses(t *testing.T) {
 		t.Fatal(err)
 	}
 	var info struct {
-		Protocol, Name string
-		Port           int
+		Protocol, Name, State string
+		Port                  int
 	}
 	_ = json.NewDecoder(res.Body).Decode(&info)
 	_ = res.Body.Close()
-	if info.Protocol != "kild-tcp.v1" || info.Name != "Postgres" || info.Port != 5432 {
+	if info.Protocol != "kild-tcp.v1" || info.Name != "Postgres" || info.Port != 5432 || info.State != "stopped" { // it was never deployed
 		t.Errorf("info: %+v", info)
 	}
 	refused := func(want int, code string) {

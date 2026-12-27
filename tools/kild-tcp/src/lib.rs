@@ -23,6 +23,35 @@ pub struct Fault {
     pub why: String,
     pub fix: String,
     pub kind: Kind,
+    /// For Kind::Target: what the service does, when Kild says it. None: an
+    /// older Kild, or only a failed connection told so far.
+    pub service: Option<Service>,
+}
+
+/// How the service behind an address is while it takes no connections
+/// (state in the info document, core/tcphttp/state.go).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Service {
+    /// Its process runs, nothing listens on its port yet.
+    Starting,
+    /// Nothing listens on its port, for longer than a start should take.
+    Silent,
+    Waking,
+    Deploying,
+    NoReplica,
+    Paused,
+    Failed,
+    Crashed,
+    Stopped,
+    /// A state this version does not know. Kild's own words say it.
+    Other,
+}
+
+impl Service {
+    /// It is on its way: soon worth another look.
+    pub fn coming(self) -> bool {
+        matches!(self, Service::Starting | Service::Waking | Service::Deploying)
+    }
 }
 
 /// What a program does about a fault.
@@ -44,11 +73,16 @@ pub enum Kind {
 
 impl Fault {
     pub fn new(what: impl Into<String>, why: impl Into<String>, fix: impl Into<String>) -> Self {
-        Fault { what: what.into(), why: why.into(), fix: fix.into(), kind: Kind::Stop }
+        Fault { what: what.into(), why: why.into(), fix: fix.into(), kind: Kind::Stop, service: None }
     }
 
     pub fn kind(mut self, kind: Kind) -> Self {
         self.kind = kind;
+        self
+    }
+
+    pub fn service(mut self, s: Service) -> Self {
+        self.service = Some(s);
         self
     }
 }

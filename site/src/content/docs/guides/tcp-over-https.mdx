@@ -208,8 +208,14 @@ kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_che
 | The machine token was not accepted | It was deleted, is for another service, or the policy takes no tokens | Make one in the service's **Access › Machine tokens** |
 | … has no sign-in for kild-tcp | The policy lets in machine tokens or addresses only | Set `KILD_TCP_TOKEN` |
 | Nobody allowed the sign-in in time | The code expired | Start again and press **Allow** sooner |
-| The service is not running | It is not deployed, is paused, or lost the port | Check the service in Kild |
-| The service does not answer | It runs, but nothing answers on its port, or it did not wake up | Check its logs |
+| The service is starting | Its process runs, but nothing listens on the port yet, usual while an app loads | Wait: kild-tcp keeps asking and says when it is up |
+| The service is waking up, or is being deployed | It slept, or its first version is on the way | Wait, the same |
+| Nothing listens on port … | It runs for longer than its health check timeout, but the app does not listen there, or stopped to | [A service stays "Starting"](/guides/troubleshooting/#a-service-stays-starting-or-says-not-answering) |
+| No replica of the service runs | They are being restarted, or their machine is away | Its page in Kild says which |
+| The service is paused | Somebody paused it | Resume it in Kild |
+| The deployment failed, or the service crashed | Nothing serves the address | The deployment's page in Kild has the reason and the last log lines |
+| The service is not running | It is not deployed, or lost the port | Check the service in Kild |
+| The service does not answer | It did not wake up, or Kild is older and does not say more | Check its logs |
 | This address is switched off | Its owner switched it off | Ask them to switch it on: `kild tcp on <address id>` |
 | No such TCP address | It was revoked, or has a typo | Ask for a new one |
 | Connection refused on the old `host:port`, without kild-tcp | The public port was closed: the port's row says **only over HTTPS** | Use an HTTP address, or open it again: `kild tcp open-port <service>` |

@@ -149,6 +149,21 @@ There is never a stale lock to delete: the lock ends with the process, also afte
 
 **What:** "Setup link not valid". **Why:** every server start makes a new setup token, and only the newest link works; or setup is already done. **Fix:** read the current link with `sudo cat /var/lib/kild/setup-link`. If the file is empty or missing, setup is complete: sign in instead. Too many wrong tries from one address lock it out for a while (settings `auth.setup.check_max_failures` and `auth.setup.check_window`).
 
+### A service stays "Starting", or says "Not answering"
+
+A container that runs is not yet an app that answers. For a service that publishes a TCP port or a web domain and has no health check of its own, Kild asks the app's port whether anything listens there, and says so on the card, the service's page, the port's row, in `kild status` and in kild-tcp.
+
+| You see | What it means | Fix |
+|---|---|---|
+| **Starting** | The process runs, but nothing listens on the port yet. Usual while an app loads: a Minecraft server first downloads itself and makes its world, which takes minutes | Wait. It turns to **Running** by itself. The runtime logs say how far it is (for Minecraft, `Done (…s)! For help, type "help"` is the line to wait for) |
+| **Not answering**: *nothing listens on port …, 5m after it started* | The app took longer than its **Health check timeout** (Settings › Deploy, else `deploy.health.timeout`, 5 minutes), listens on another port, or listens on `127.0.0.1` only | Make the app listen on that port on `0.0.0.0`, or change the port in Settings › Networking. If it only loads for longer, raise **Health check timeout**. The message quotes the app's last line |
+| **Not answering**: *nothing listens on port … any more, though its process still runs* | The app closed its port, or hangs | Read its logs from that moment, then restart it |
+| The card says **Running**, one port's row says **Starting** or **Not answering** | Another port of the service answers, so it counts as running | The same as above, for that port only. A port the app never opens can be deleted |
+
+Kild's own checks write nothing to the app's logs: a change of state is one line, however long it lasts. Lines that say `connection refused` are visitors who tried.
+
+A UDP port says nothing about itself, so a service with only UDP ports shows **Running** as soon as its process runs. To decide it yourself, set a health check (Settings › Deploy): its answer then counts instead of the port.
+
 ### Every build fails
 
 **Why:** builds run in rootless BuildKit, which needs a subordinate UID/GID range for the `kild` user and unprivileged user namespaces. **Fix:**

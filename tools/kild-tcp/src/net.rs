@@ -45,6 +45,18 @@ pub struct Info {
     pub sign_in: bool,
     /// The paths of the device grant; None: only a machine token gets in.
     pub grant: Option<Grant>,
+    pub up: Up,
+}
+
+/// Whether the service takes connections, as Kild says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Up {
+    /// Kild did not say: an older one, or it wants a sign-in first.
+    Unknown,
+    /// It runs, or sleeps until the next connection.
+    Yes,
+    /// Not now, and why.
+    No(Fault),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -75,10 +87,10 @@ pub async fn reach(address: &Address, ca: Option<&Path>, settings: &Settings) ->
             .unwrap_or_else(|e| Err(Fault::new("kild-tcp could not start", format!("{e}."), "Report this as a bug in kild-tcp.")))
     }
     let mut net = find(address.clone(), ca, settings).await?;
-    let mut info = net.info().await;
+    let mut info = net.info(None).await;
     if let Some(https) = net.https.get().cloned() {
         net = find(https, ca, settings).await?;
-        info = net.info().await;
+        info = net.info(None).await;
     }
     info.map(|i| (net, i))
 }
@@ -286,7 +298,11 @@ impl Net {
     }
 
     pub async fn get(&self, path: &str) -> Result<Response, Fault> {
-        self.answer(self.request("GET", path) + "Accept: application/json, text/plain\r\nConnection: close\r\n\r\n").await
+        self.ask(path, None).await
+    }
+
+    async fn ask(&self, path: &str, token: Option<&Token>) -> Result<Response, Fault> {
+        self.answer(self.request("GET", path) + &bearer(token) + "Accept: application/json, text/plain\r\nConnection: close\r\n\r\n").await
     }
 
     /// Posts a form. The names and values are encoded here.
@@ -304,9 +320,10 @@ impl Net {
         if self.address.base.is_empty() { "/" } else { &self.address.base }
     }
 
-    /// Asks the address what it is.
-    pub async fn info(&self) -> Result<Info, Fault> {
-        let r = self.get(self.root()).await?;
+    /// Asks the address what it is. How the service is, a protected one tells
+    /// only to who may connect.
+    pub async fn info(&self, token: Option<&Token>) -> Result<Info, Fault> {
+        let r = self.ask(self.root(), token).await?;
         match r.status {
             200 => read_info(&r.body, self.address.id()).map_err(|why| {
                 Fault::new(
@@ -332,9 +349,7 @@ impl Net {
             "Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Protocol: {}\r\n",
             wire::SUBPROTOCOL
         );
-        if let Some(t) = token.filter(|t| t.secret.fits_header()) {
-            req += &format!("Authorization: Bearer {}\r\n", t.secret.expose());
-        }
+        req += &bearer(token);
         req += "\r\n";
         let (mut s, head, rest) = self.exchange(req).await?;
         if head.status != 101 {
@@ -353,6 +368,10 @@ impl Net {
     }
 }
 
+fn bearer(token: Option<&Token>) -> String {
+    token.filter(|t| t.secret.fits_header()).map_or(String::new(), |t| format!("Authorization: Bearer {}\r\n", t.secret.expose()))
+}
+
 /// Reads the info document; the error says what is wrong with it.
 fn read_info(body: &[u8], id: &str) -> Result<Info, String> {
     #[derive(serde::Deserialize)]
@@ -366,6 +385,12 @@ fn read_info(body: &[u8], id: &str) -> Result<Info, String> {
         sign_in: bool,
         device: Option<String>,
         token: Option<String>,
+        #[serde(default)]
+        state: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        detail: String,
     }
     let r: Raw = serde_json::from_slice(body).map_err(|_| "Another web page answers there.".to_owned())?;
     if r.protocol != wire::SUBPROTOCOL {
@@ -384,7 +409,7 @@ fn read_info(body: &[u8], id: &str) -> Result<Info, String> {
         _ => None,
     };
     let name = Some(clean(&r.name, 60)).filter(|n| !n.is_empty()).unwrap_or_else(|| id.to_owned());
-    Ok(Info { name, port: r.port, sign_in: r.sign_in, grant })
+    Ok(Info { name, port: r.port, sign_in: r.sign_in, grant, up: wire::service(&r.state, &r.title, &r.detail) })
 }
 
 /// A path that stays on its origin and in its request line.

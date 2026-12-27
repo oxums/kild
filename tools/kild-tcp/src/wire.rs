@@ -2,7 +2,8 @@
 //! type byte and then the payload. core/tcphttp/wire.go is the other side;
 //! both are tested against testdata/protocol.json.
 
-use crate::{Fault, Kind, clean};
+use crate::net::Up;
+use crate::{Fault, Kind, Service, clean};
 
 pub const SUBPROTOCOL: &str = "kild-tcp.v1";
 
@@ -64,6 +65,28 @@ pub fn closed(code: u16, reason: &str) -> Option<Fault> {
         close::PROTOCOL => Fault::new("Kild did not understand kild-tcp", or("They speak different versions."), "Update kild-tcp."),
         _ => Fault::new("The connection was closed", or(&format!("The other side closed it with code {code}.")), "Connect again.").kind(Kind::Retry),
     })
+}
+
+/// What the info document says about the service. Its words are Kild's; ours
+/// stand in when it sent none.
+pub fn service(state: &str, title: &str, detail: &str) -> Up {
+    let s = match state {
+        "" => return Up::Unknown,
+        "running" | "asleep" => return Up::Yes,
+        "starting" => Service::Starting,
+        "not_listening" => Service::Silent,
+        "waking" => Service::Waking,
+        "deploying" => Service::Deploying,
+        "no_replica" => Service::NoReplica,
+        "paused" => Service::Paused,
+        "failed" => Service::Failed,
+        "crashed" => Service::Crashed,
+        "stopped" => Service::Stopped,
+        _ => Service::Other,
+    };
+    let or = |given: &str, own: &str| Some(clean(given, SHOWN)).filter(|g| !g.is_empty()).unwrap_or_else(|| own.to_owned());
+    let f = Fault::new(or(title, "The service does not answer"), or(detail, "Its page in Kild says why."), "");
+    Up::No(f.kind(Kind::Target).service(s))
 }
 
 /// What a refusal before the upgrade means: Kild's problem documents, or an
@@ -152,6 +175,29 @@ mod tests {
                 assert_eq!((f.what.as_str(), f.why.as_str()), ("T", "D"), "{code}");
             }
         }
+    }
+
+    #[test]
+    fn service_states() {
+        let fx: Value = serde_json::from_str(include_str!("../testdata/protocol.json")).unwrap();
+        let mut seen = Vec::new();
+        for (state, up) in fx["states"].as_object().unwrap() {
+            match service(state, "T", "D") {
+                Up::Yes => assert_eq!(up, true, "{state}"),
+                Up::No(f) => {
+                    assert_eq!((up, f.kind, f.what.as_str(), f.why.as_str()), (&Value::Bool(false), Kind::Target, "T", "D"), "{state}");
+                    assert!(f.service != Some(Service::Other) && !seen.contains(&f.service), "{state} has no word of its own");
+                    seen.push(f.service);
+                }
+                Up::Unknown => panic!("{state}"),
+            }
+        }
+        assert_eq!(service("", "", ""), Up::Unknown, "an older Kild says nothing");
+        // A newer one says something new.
+        let Up::No(f) = service("on_fire", "It burns", "Call\u{1b}[2J someone.") else { panic!() };
+        assert_eq!((f.service, f.what.as_str(), f.why.as_str()), (Some(Service::Other), "It burns", "Call[2J someone."));
+        let Up::No(f) = service("on_fire", "", "") else { panic!() };
+        assert!(!f.what.is_empty() && !f.why.is_empty());
     }
 
     #[test]

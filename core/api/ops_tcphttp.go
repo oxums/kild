@@ -83,9 +83,11 @@ func (s *Server) initTCPAddresses() {
 		Reserved: func() string {
 			return "/" + strings.Trim(edge.SetReservedPath.Get(s.cfg, config.Instance), "/")
 		},
-		Chain:  s.edge.Chain,
-		Used:   s.tcpUsed,
-		Resync: s.deploy.ResyncRoutes,
+		Chain:   s.edge.Chain,
+		Used:    s.tcpUsed,
+		State:   s.tcpState,
+		Refused: s.deploy.PortRefused,
+		Resync:  s.deploy.ResyncRoutes,
 		Changed: func(envID, id string) {
 			s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicEnv(envID), "tcphttp.updated", id, nil))
 		},
@@ -153,6 +155,59 @@ func (s *Server) tcpMember(ctx context.Context, envID, userID, method string) (b
 	return err == nil, err
 }
 
+// tcpState is how the service behind a public TCP port is, for kild-tcp: the
+// same truth its card shows. A failed deployment counts only when nothing else serves.
+func (s *Server) tcpState(ctx context.Context, m deploy.RouteMeta, port int) string {
+	one := func(f store.DeploymentFilter) *domain.Deployment {
+		f.EnvironmentID, f.ResourceID = m.EnvironmentID, m.ResourceID
+		list, err := s.st.ListDeployments(ctx, f, store.Page{Limit: 1})
+		if err != nil || len(list.Items) == 0 {
+			return nil
+		}
+		return list.Items[0]
+	}
+	d := one(store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping}})
+	if d == nil {
+		if d = one(store.DeploymentFilter{Latest: true}); d == nil {
+			return tcphttp.StateStopped
+		}
+	}
+	switch d.State {
+	case domain.DeployActive:
+	case domain.DeploySleeping:
+		if s.deploy.Waking(d.ID) {
+			return tcphttp.StateWaking
+		}
+		return tcphttp.StateAsleep
+	case domain.DeployPaused:
+		return tcphttp.StatePaused
+	case domain.DeployFailed:
+		return tcphttp.StateFailed
+	case domain.DeployCrashed:
+		return tcphttp.StateCrashed
+	case domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying:
+		return tcphttp.StateDeploying
+	default:
+		return tcphttp.StateStopped
+	}
+	if s.deploy.Restarting(m.ResourceID) {
+		return tcphttp.StateStarting
+	}
+	snap := deploy.ReadSnapshot(d)
+	switch s.deploy.PortState(d.ID, tcphttp.PortOf(snap.Resource, port)) {
+	case deploy.PortStarting:
+		return tcphttp.StateStarting
+	case deploy.PortRefusing:
+		return tcphttp.StateNotListening
+	}
+	for _, p := range s.deploy.RoutePorts(m.ResourceID) {
+		if p.Kind == "tcp" && p.Port == port && p.State == deploy.PortNoReplica {
+			return tcphttp.StateNoReplica
+		}
+	}
+	return tcphttp.StateRunning
+}
+
 // tcpUsed writes a connection that ended to the service's HTTP log, with
 // gate=tcp: request metrics and analytics leave those out, since one line
 // stands for hours, not a request.
@@ -217,7 +272,7 @@ func (s *Server) registerTCPAddresses() {
 		Summary: "Open a TCP address (WebSocket)",
 		Description: "The address itself, here on Kild's own host; one with a name of its own answers the same at that name's root. Upgrade with the subprotocol kild-tcp.v1 to open one TCP " +
 			"connection to the service's port. Binary messages both ways: a type byte (0 data, 1 end of this direction), then the bytes. Close codes: 1000 done, 1012 Kild restarts (connect again), " +
-			"4001 access denied, 4002 the service does not answer, 4003 the address was switched off or revoked, 4004 idle. When the service has an access policy, send Authorization: Bearer with " +
+			"4001 access denied, 4002 the service does not answer (the info document's state says why), 4003 the address was switched off or revoked, 4004 idle. When the service has an access policy, send Authorization: Bearer with " +
 			"a session (OAuth device grant, RFC 8628, at the info document's device and token paths) or a machine token. Requests with an Origin header are refused. Refusals before the upgrade are " +
 			"problems: 401 sign_in_required, 403 access_denied or browser, 404 not_found, 410 address_disabled, 426 upgrade_required, 429 too_many_connections, 503 target_down. " +
 			"Without an upgrade, Accept: application/json answers the info document.",

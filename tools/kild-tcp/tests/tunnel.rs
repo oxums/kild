@@ -6,7 +6,7 @@ use kild_tcp::address::Address;
 use kild_tcp::net::{Net, Stream, reach};
 use kild_tcp::store::{Session, Settings, Store, Token, localhost};
 use kild_tcp::tunnel::{Options, State, Status, TokenSource, Tunnel};
-use kild_tcp::{Kind, Secret, proxy, signin};
+use kild_tcp::{Kind, Secret, Service, proxy, signin};
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::PathBuf;
@@ -438,6 +438,96 @@ async fn closes() {
     }
 }
 
+/// A newer Kild, which says how its service is: `state` answers the info, and
+/// `ws` plays the upgrades.
+async fn telling<F: Future<Output = ()> + Send + 'static>(state: Arc<Mutex<&'static str>>, ws: impl Fn(Req) -> F + Send + Sync + 'static) -> SocketAddr {
+    server(move |r| {
+        if r.header("upgrade").is_some() {
+            return Box::pin(ws(r));
+        }
+        let doc = PUBLIC.replace('}', &format!(r#","state":"{}","title":"What","detail":"Why"}}"#, state.lock().unwrap()));
+        Box::pin(async move { r.answer(200, &doc).await })
+    })
+    .await
+}
+
+fn down(s: &Status, as_: Service) -> bool {
+    matches!(&s.state, State::Down(f) if f.kind == Kind::Target && f.service == Some(as_))
+}
+
+#[tokio::test]
+async fn the_service_starts_crashes_and_comes_back() {
+    let state = Arc::new(Mutex::new("starting"));
+    let at = telling(state.clone(), |r| async {
+        let mut ws = r.upgrade().await;
+        ws.send(close(4002, "Nothing listens.")).await.unwrap();
+        while next(&mut ws).await.is_some() {}
+    })
+    .await;
+    // Known before anybody connects; one that tries anyway makes it no worse.
+    let t = start(address(at), 0, quick(), token(None));
+    let s = until(&t, |s| down(s, Service::Starting)).await;
+    let local = s.local.unwrap();
+    assert!(rest(&mut TcpStream::connect(local).await.unwrap()).await.is_err());
+    assert!(down(&t.status(), Service::Starting), "{:?}", t.status().state);
+    *state.lock().unwrap() = "running";
+    until(&t, |s| s.state == State::Listening).await; // nobody connected
+
+    // A connection finds it down first, and Kild says what it is.
+    *state.lock().unwrap() = "crashed";
+    assert!(rest(&mut TcpStream::connect(local).await.unwrap()).await.is_err());
+    until(&t, |s| down(s, Service::Crashed)).await;
+    *state.lock().unwrap() = "asleep";
+    until(&t, |s| s.state == State::Listening).await; // the next connection wakes it
+
+    // Kild knows of nothing: only a connection that gets through ends it, as with an older one.
+    *state.lock().unwrap() = "running";
+    assert!(rest(&mut TcpStream::connect(local).await.unwrap()).await.is_err());
+    until(&t, |s| matches!(&s.state, State::Down(f) if f.service.is_none() && f.why == "Nothing listens.")).await;
+}
+
+#[tokio::test]
+async fn a_connection_that_waits_for_a_wake() {
+    let state = Arc::new(Mutex::new("asleep"));
+    let (waking, up) = (state.clone(), Arc::new(Notify::new()));
+    let gate = up.clone();
+    let at = telling(state.clone(), move |r| {
+        let (waking, gate) = (waking.clone(), gate.clone());
+        async move {
+            let mut ws = r.upgrade().await;
+            *waking.lock().unwrap() = "waking";
+            gate.notified().await;
+            ws.send(data(b"hello")).await.unwrap();
+            echo(ws).await;
+        }
+    })
+    .await;
+    let (t, local) = open(at).await;
+    let mut c = TcpStream::connect(local).await.unwrap();
+    until(&t, |s| down(s, Service::Waking)).await;
+    *state.lock().unwrap() = "running";
+    up.notify_one();
+    let mut b = [0; 5];
+    c.read_exact(&mut b).await.unwrap();
+    assert_eq!(&b, b"hello");
+    until(&t, |s| s.state == State::Listening).await;
+}
+
+#[tokio::test]
+async fn a_protected_service_tells_who_may_connect() {
+    let at = server(|r| {
+        let doc = match r.header("authorization") {
+            Some("Bearer good") => PROTECTED.replace('}', r#","state":"not_listening","title":"T","detail":"D"}"#),
+            _ => PROTECTED.to_owned(),
+        };
+        Box::pin(async move { r.answer(200, &doc).await })
+    })
+    .await;
+    let t = start(address(at), 0, quick(), token(Some("good")));
+    until(&t, |s| down(s, Service::Silent)).await;
+    until(&start(address(at), 0, quick(), token(None)), |s| matches!(s.state, State::SignInNeeded(_))).await;
+}
+
 #[tokio::test]
 async fn a_restart_passes_by_itself() {
     let (infos, back) = (Arc::new(AtomicUsize::new(0)), Arc::new(Notify::new()));
@@ -623,7 +713,7 @@ async fn the_whole_sign_in() {
     let local = until(&t, |s| matches!(s.state, State::SignInNeeded(_))).await.local.unwrap();
 
     let net = net(at);
-    let info = net.info().await.unwrap();
+    let info = net.info(None).await.unwrap();
     let mut shown = None;
     let session = signin::sign_in(&net, &info, |p| shown = Some(p.clone())).await.unwrap();
     let shown = shown.unwrap();
@@ -648,7 +738,7 @@ async fn the_whole_sign_in() {
 async fn a_denied_and_a_cancelled_sign_in() {
     let (at, _) = protected(|_| (400, r#"{"error":"access_denied","error_description":"x"}"#)).await;
     let net = net(at);
-    let info = net.info().await.unwrap();
+    let info = net.info(None).await.unwrap();
     let f = signin::sign_in(&net, &info, |_| {}).await.unwrap_err();
     assert_eq!(f.what, "The sign-in was denied");
 
@@ -758,14 +848,14 @@ async fn proxies_that_refuse() {
         ("SSH-2.0-x\r\n", "", "hung up"),
     ] {
         let (at, _asked) = connect_proxy(nowhere, Some(answer)).await;
-        let f = behind(&format!("http://{user}{at}")).info().await.unwrap_err().to_string();
+        let f = behind(&format!("http://{user}{at}")).info(None).await.unwrap_err().to_string();
         assert!(f.contains(says) && !f.contains("hunter2"), "{answer}: {f}");
     }
 }
 
 #[tokio::test]
 async fn other_redirects_are_not_followed() {
-    let f = net(redirect("https://127.0.0.1/tcp/pg-1".into()).await).info().await.unwrap_err();
+    let f = net(redirect("https://127.0.0.1/tcp/pg-1".into()).await).info(None).await.unwrap_err();
     assert!(f.what.contains("elsewhere") && f.fix.contains("https://127.0.0.1/tcp/pg-1"), "{f}");
     for to in ["https://127.0.0.1.example.com/tcp/pg-1", "https://127.0.0.1/tcp/pg-2", "https://127.0.0.1/login", "http://127.0.0.1:1/tcp/pg-1", "/tcp/pg-1"] {
         let f = reach(&address(redirect(to.into()).await), None, &quick()).await.err().unwrap();
@@ -821,7 +911,7 @@ async fn certificates() {
         Address::parse(&format!("https://localhost:{}/tcp/pg-1", at.port())).unwrap()
     };
     let ask = async |a: &Address, ca: Option<&std::path::Path>| match Net::with(a, ca, proxy::Settings::default(), &quick()) {
-        Ok(n) => n.info().await.map_err(|f| f.to_string()),
+        Ok(n) => n.info(None).await.map_err(|f| f.to_string()),
         Err(f) => Err(f.to_string()),
     };
 

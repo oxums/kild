@@ -5,7 +5,7 @@ use kild_tcp::address::Address;
 use kild_tcp::net::{Info, Net, reach};
 use kild_tcp::store::{self, Config, Saved, Session, Settings, Store};
 use kild_tcp::tunnel::{Options, State, Status, Tunnel};
-use kild_tcp::{Fault, Kind, human, signin, update, version};
+use kild_tcp::{Fault, Kind, Service, human, signin, update, version};
 use lexopt::ValueExt;
 use std::collections::VecDeque;
 use std::io::{IsTerminal, Write};
@@ -786,8 +786,10 @@ fn tell(p: &mut Port, s: &Status, screen: &mut Screen) -> bool {
         p.announced = true;
         screen.clear();
         out(&if std::io::stdout().is_terminal() { format!("{name} is on {}", shown(at)) } else { format!("{name}\t{}\t{}", shown(at), p.address) });
-    } else if s.state == State::Listening && matches!(before, State::Down(_)) {
-        screen.say(&format!("{name} works again."));
+    } else if s.state == State::Listening
+        && let State::Down(f) = before
+    {
+        screen.say(&format!("{name} {}.", if f.service.is_some_and(Service::coming) { "is up" } else { "works again" }));
     }
     match &s.state {
         State::Down(f) => screen.say(&format!("{name}: {f}")),

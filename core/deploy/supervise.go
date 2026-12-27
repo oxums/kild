@@ -118,6 +118,7 @@ func (e *Engine) Supervise(ctx context.Context) error {
 		}
 		e.sweepOrphans(ctx, c, byDep, active)
 	}
+	e.listen.forget(func(id string) bool { return active[id] != nil })
 	return nil
 }
 
@@ -142,6 +143,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		}
 	}
 	e.trackReady(ctx, d, &snap, byID)
+	e.watchListen(ctx, c, d, &snap, byID) // does the app answer on its ports? (listen.go)
 	healthy := 0
 	for i := range e.replicasOf(d.ID, cfg) {
 		wid := workloadID(d.ID, i)
@@ -191,11 +193,17 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 	// A deployment that ran long enough since its last restart starts its count again.
 	if healthy == e.replicasOf(d.ID, cfg) && d.Attempt > 0 && time.Since(d.UpdatedAt) > setRestartReset.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)) {
 		cur := *d
-		cur.Attempt, cur.Message = 0, "Running"
+		cur.Attempt = 0
+		if !saysListen(cur.Message) {
+			cur.Message = "Running"
+		}
 		return e.st.UpdateDeploymentProgress(ctx, &cur)
 	}
 	return nil
 }
+
+// msgRestarted starts the message of a deployment whose replica was restarted by itself.
+const msgRestarted = "Restarted: "
 
 // autoRestart restarts one replica after its backoff, counting the restart on the deployment.
 func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, w *containerv1.Workload, reason string) error {
@@ -235,7 +243,7 @@ func (e *Engine) autoRestart(ctx context.Context, c containerv1connect.Container
 		return err
 	}
 	attempt := d.Attempt + 1
-	msg := fmt.Sprintf("Restarted: %s %s (restart %d)", replicaName(w), reason, attempt)
+	msg := fmt.Sprintf(msgRestarted+"%s %s (restart %d)", replicaName(w), reason, attempt)
 	e.logs(d.ResourceID, d.ID, "system", msg)
 	return e.st.Tx(ctx, func(tx store.Tx) error {
 		cur := *d

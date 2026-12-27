@@ -3,7 +3,7 @@
 // big springy Copy button of the shown-once secret.
 import { AlertTriangle, Apple, Check, Copy, GitBranch, Grid2x2, KeyRound, Monitor, SquareTerminal } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode, type Ref } from "react";
 import { ApiError } from "@/api/api";
 import { writeClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/cn";
@@ -199,12 +199,13 @@ export function useCopy(text: string, what: string, onCopied?: () => void) {
 }
 
 /** The labelled Copy button of a secret: icon and label morph to a green "Copied". Fixed width, so nothing shifts. */
-export function CopyPill({ text, what, onCopied, className, primary }: { text: string; what: string; onCopied?: () => void; className?: string; primary?: boolean }) {
+export function CopyPill({ text, what, onCopied, className, primary, ref }: { text: string; what: string; onCopied?: () => void; className?: string; primary?: boolean; ref?: Ref<HTMLButtonElement> }) {
   const { copied, run } = useCopy(text, what, onCopied);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   return (
     <button
+      ref={ref}
       type="button"
       onClick={() => void run()}
       aria-label={`Copy ${what}`}

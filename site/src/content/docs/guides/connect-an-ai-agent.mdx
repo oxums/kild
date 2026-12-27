@@ -203,26 +203,39 @@ Errors such as `'read_only' is not recognized as an internal or external command
 
 `self signed certificate`, `unable to verify the first certificate` or `fetch failed` mean that the agent does not trust Kild's certificate. This happens with local names such as `kild.localhost` or `kild.internal`, whose certificates come from Kild's own authority.
 
-1. Download the certificate: the page offers it, and it is at `https://<your Kild>/v1/ingress/local-ca.crt`.
-2. Trust it on your computer: see the commands under a service's domain, or your system's settings.
-3. Agents that run on Node.js also need its path:
+1. Press **Download certificate** on the page and move the file, `kild-local-ca.crt`, to your home folder. It is also at `https://<your Kild>/v1/ingress/local-ca.crt`.
+2. Run these two lines. The first makes your system trust it. The second is for agents that run on Node.js: they have a list of their own and need to be told where the file is.
 
 <Tabs>
-<TabItem label="macOS and Linux">
+<TabItem label="macOS">
 
 ```sh
-export NODE_EXTRA_CA_CERTS=~/kild-local-ca.crt
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain ~/kild-local-ca.crt
+echo 'export NODE_EXTRA_CA_CERTS=~/kild-local-ca.crt' >> ~/.zshrc
 ```
+
+</TabItem>
+<TabItem label="Linux">
+
+```sh
+sudo cp ~/kild-local-ca.crt /usr/local/share/ca-certificates/ && sudo update-ca-certificates
+echo 'export NODE_EXTRA_CA_CERTS=~/kild-local-ca.crt' >> ~/.bashrc
+```
+
+On Fedora and Arch the first line is `sudo trust anchor ~/kild-local-ca.crt`.
 
 </TabItem>
 <TabItem label="Windows (PowerShell)">
 
 ```powershell
+certutil -user -addstore Root "$HOME\kild-local-ca.crt"
 [Environment]::SetEnvironmentVariable('NODE_EXTRA_CA_CERTS', "$HOME\kild-local-ca.crt", 'User')
 ```
 
 </TabItem>
 </Tabs>
+
+3. Open a new terminal and start the agent again. Claude Desktop on macOS does not read your shell's profile: add `"NODE_EXTRA_CA_CERTS": "/Users/you/kild-local-ca.crt"` beside `KILD_AUTH` in its configuration.
 
 A name with a public certificate avoids all of this: set `server.public_url` to it.
 

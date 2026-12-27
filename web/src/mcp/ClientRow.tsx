@@ -8,7 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Ban, Check, ChevronDown, Copy, Ellipsis, ExternalLink, FileText, KeyRound, Link2, Plus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
 import { projectsQuery } from "@/api/queries";
 import { router } from "@/app/router";
@@ -118,7 +118,7 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
             </span>
             <span className="flex min-w-0 items-center gap-1.5 text-2xs text-fg-subtle">
               {used && <span className="size-1.5 shrink-0 rounded-full bg-live" aria-hidden />}
-              <Truncated>{used ? `Connected, last used ${ago(Date.parse(used.lastUsedAt!), now)}` : mine?.length ? "Has a token, not used yet" : HOW[way.kind]}</Truncated>
+              <Truncated>{used ? `Connected, last used ${ago(Date.parse(used.lastUsedAt!), now)}` : mine?.length ? "Has a token, not used yet" : c.id === "other" ? "Address and header" : HOW[way.kind]}</Truncated>
             </span>
           </span>
         </button>
@@ -214,9 +214,9 @@ function SaveVariable({ client: c, system, envVar }: { client: Client; system: S
 function secretHint(c: Client, s: Secret, kind: "command" | "link" | "file", envVar: string, fresh: boolean): string {
   if (s === "ask") return "Run it, and when it asks, copy the token above and paste it. So it is not in your shell's history, only in the agent's own settings.";
   if (s === "env") return kind === "link" ? `The link holds the address and the name ${envVar}, never the token.` : `It only names ${envVar}: the token is neither in it nor in your shell's history.`;
-  const put = fresh ? "Your new token is already in it." : c.id === "other" ? "Put your token where it says so." : "Put your token where it says so, or create one above and it is filled in.";
+  const put = fresh ? "Your new token is already in it." : "Put your token where it says so, or create one above and it is filled in.";
   if (kind === "command") return `${put} Your shell keeps the command in its history, the token with it: choose this only on a computer that is yours alone.`;
-  return `${put} The token stays in that file, so don't share or commit it.`;
+  return `${put} ${c.id === "other" ? "Whoever has the token can do what it may, so don't share or commit it." : "The token stays in that file, so don't share or commit it."}`;
 }
 
 function FileBlock({ client: c, o }: { client: Client; o: McpOptions }) {
@@ -297,12 +297,15 @@ function TokenStep({ client: c, choices, fresh, onMade }: { client: Client; choi
   const lives = presets.some((p) => p.ms === def) ? presets : [...presets, { ms: def, label: shortDuration(def) }].sort((a, b) => a.ms - b.ms);
   const [problem, setProblem] = useState<Problem | null>(null);
   const rights = ACCESS.find((a) => a.value === access)!;
+  // The button that made it is gone then, and the focus with it: Copy, the next step, takes it. Not when the row opens again.
+  const justMade = useRef(false);
 
   const create = async () => {
     setProblem(null);
     try {
       const t = await tokensApi.create({ type, name: tokenName(c, project?.name), projectId: project?.id, scopes: rights.scopes, expiresAt: new Date(Date.now() + life).toISOString() });
       putTokens(qc, t.token);
+      justMade.current = true;
       onMade(t);
     } catch (e) {
       const p = problemOf(e);
@@ -322,7 +325,15 @@ function TokenStep({ client: c, choices, fresh, onMade }: { client: Client; choi
           <motion.div key="made" initial={{ opacity: 0, y: reduce ? 0 : 6, scale: reduce ? 1 : 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} className="flex flex-col gap-1.5">
             <div className="flex h-11 items-center gap-2 rounded-md bg-bg/70 pr-1.5 pl-3 shadow-[0_0_0_1px_var(--color-line-strong)]">
               <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-fg select-all">{fresh.secret}</code>
-              <CopyPill text={fresh.secret} what="token" primary />
+              <CopyPill
+                text={fresh.secret}
+                what="token"
+                primary
+                ref={(el) => {
+                  if (el && justMade.current) el.focus();
+                  justMade.current = false;
+                }}
+              />
             </div>
             <p className="text-warning">Shown once: it is gone when you leave this page. Expires {fullDate(fresh.token.expiresAt)}.</p>
           </motion.div>

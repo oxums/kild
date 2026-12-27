@@ -180,7 +180,7 @@ function Tools({ info, access, error, onRetry }: { info: McpInfo | undefined; ac
   const more = info.operations - info.tools.length;
   return (
     <Disclosure label={`${info.tools.length} tools${info.mode === "curated" && more > 0 ? `, and ${info.operations} operations it can search` : ""}`}>
-      <ul className="flex max-h-56 flex-col overflow-y-auto overscroll-contain" aria-label="Tools">
+      <ul className="flex max-h-[210px] flex-col overflow-y-auto overscroll-contain" aria-label="Tools">
         {info.tools.map((t) => (
           <li key={t.name} className="flex min-w-0 items-center gap-2 py-0.5">
             <span className={cn("size-1.5 shrink-0 rounded-full", t.readOnly ? "bg-live" : "bg-building")} aria-hidden />
@@ -228,9 +228,12 @@ function Notices({ info, origin, lost }: { info: McpInfo | undefined; origin: st
       title: "Your agent may not trust this address",
       body: `${host} has a certificate from Kild's own authority. Trust it on this computer, and start agents that run on Node.js with NODE_EXTRA_CA_CERTS set to the downloaded file.`,
       action: (
-        <a href={ca!.certificateUrl} download={CA_FILE} className={buttonVariants({ size: "sm" })}>
-          Download certificate
-        </a>
+        <>
+          <DocsLink href={`${GUIDE}#certificate-errors`}>How</DocsLink>
+          <a href={ca!.certificateUrl} download={CA_FILE} className={buttonVariants({ size: "sm" })}>
+            Download certificate
+          </a>
+        </>
       ),
     });
   if (where !== "unknown")

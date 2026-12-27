@@ -100,7 +100,7 @@ it("says so when the address names a project that is gone", async () => {
 
 it("a token used for another project does not count as connected", async () => {
   const project = server.state.projects[0]!.id;
-  const used = { id: "tok_1", name: "Claude Code · other", type: "prj", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: new Date().toISOString(), expiresAt: "2999-01-01T00:00:00Z" } as const;
+  const used = { id: "tok_1", name: "Claude Code for other", type: "prj", createdAt: "2026-01-01T00:00:00Z", lastUsedAt: new Date().toISOString(), expiresAt: "2999-01-01T00:00:00Z" } as const;
   tokens = [{ ...used, projectId: "prj_other" }];
   await draw({ project });
   expect(row("claude-code").textContent).not.toContain("Connected");
@@ -124,6 +124,7 @@ it("revokes the agent's token from its menu, and shows its secret no more", asyn
   await draw();
   await click(button("claude-code", "Create token"));
   expect(row("claude-code").textContent).toContain("kild_pat_SECRET");
+  expect(document.activeElement?.getAttribute("aria-label")).toBe("Copy token"); // the button that had the focus is gone
   await click(row("claude-code").querySelector<HTMLElement>('button[aria-label="More for Claude Code"]')!);
   const item = [...document.querySelectorAll<HTMLElement>("[role=menuitem]")].find((m) => m.textContent?.includes("Revoke its token"))!;
   await act(async () => item.click());

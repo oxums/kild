@@ -149,7 +149,7 @@ describe("the token", () => {
   });
   it("is named after the client, so its row finds it again", () => {
     const c = get("claude-code");
-    expect(tokenName(c, "shop")).toBe("Claude Code · shop");
+    expect(tokenName(c, "shop")).toBe("Claude Code for shop");
     expect(isTokenOf(c, tokenName(c, "shop")) && isTokenOf(c, "Claude Code")).toBe(true);
     expect(isTokenOf(c, "Claude Code Review") || isTokenOf(c, "Codex")).toBe(false);
     expect(tokenName(c, "x".repeat(300))).toHaveLength(200);

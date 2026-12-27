@@ -399,6 +399,6 @@ export const ACCESS: { value: Access; label: string; hint: string; scopes?: stri
   { value: "all", label: "Everything", hint: "Deploys, applies and deletes wherever you may, without asking you in Kild." },
 ];
 
-/** What a token for this client is called: how its row finds it again to say when it was last used. */
-export const tokenName = (c: Client, project?: string) => [c.label, project].filter(Boolean).join(" · ").slice(0, 200);
-export const isTokenOf = (c: Client, name: string) => name === c.label || name.startsWith(`${c.label} · `);
+/** What a token for this client is called: how its row finds it again to say when it was last used. Revoking asks for it, so a keyboard must have every sign in it. */
+export const tokenName = (c: Client, project?: string) => [c.label, project].filter(Boolean).join(" for ").slice(0, 200);
+export const isTokenOf = (c: Client, name: string) => name === c.label || name.startsWith(`${c.label} for `);

@@ -222,6 +222,7 @@ type writer struct {
 	deps    map[string]Deployment
 	news    []news
 	touched []string
+	floods  map[string]*flood                             // by service
 	recent  func(issue string, n int64, last int64) int64 // counts the last ten minutes
 }
 
@@ -272,19 +273,18 @@ func (w *writer) save(g *group) error {
 	}
 	fresh, other := false, false
 	if id == "" {
-		made, err := w.num(`SELECT COUNT(*) FROM issues WHERE service = ? AND made >= ? AND other = 0`, g.service, w.now-w.now%hourMs)
+		f, err := w.flood(g.service)
 		if err != nil {
 			return err
 		}
-		other = made >= int64(w.set.newMax)
-		if other {
-			err := w.tx.QueryRowContext(w.ctx, `SELECT id FROM issues WHERE service = ? AND other = 1`, g.service).Scan(&id)
-			if err != nil && !errors.Is(err, sql.ErrNoRows) {
-				return err
-			}
+		if other = f.made >= int64(w.set.newMax); other {
+			id = f.other
 		}
 		if id == "" {
 			if err := w.room(); err != nil {
+				return err
+			}
+			if f, err = w.flood(g.service); err != nil { // room may have removed some
 				return err
 			}
 			id, fresh = domain.NewID("iss"), true
@@ -299,7 +299,10 @@ func (w *writer) save(g *group) error {
 				id, g.service, g.env, Rules, other, w.now, g.first, g.last, firstDep); err != nil {
 				return err
 			}
-			if !other {
+			if other {
+				f.other = id
+			} else {
+				f.made++
 				if err := w.exec(`INSERT INTO prints (service, fp, issue) VALUES (?, ?, ?) ON CONFLICT (service, fp) DO UPDATE SET issue = excluded.issue, frames = 0`, g.service, fp, id); err != nil {
 					return err
 				}
@@ -307,6 +310,33 @@ func (w *writer) save(g *group) error {
 		}
 	}
 	return w.count(id, g, fresh)
+}
+
+// flood is how many issues a service got this hour, and its "Other errors" entry.
+type flood struct {
+	made  int64
+	other string
+}
+
+// flood reads them once per save: a flood has a thousand errors that each ask.
+func (w *writer) flood(service string) (*flood, error) {
+	if f := w.floods[service]; f != nil {
+		return f, nil
+	}
+	f := &flood{}
+	var err error
+	if f.made, err = w.num(`SELECT COUNT(*) FROM issues WHERE service = ? AND made >= ? AND other = 0`, service, w.now-w.now%hourMs); err != nil {
+		return nil, err
+	}
+	err = w.tx.QueryRowContext(w.ctx, `SELECT id FROM issues WHERE service = ? AND other = 1`, service).Scan(&f.other)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if w.floods == nil {
+		w.floods = map[string]*flood{}
+	}
+	w.floods[service] = f
+	return f, nil
 }
 
 // room makes place for a new issue in a project that has issues.max of them.
@@ -340,6 +370,7 @@ func (w *writer) strings(q string, args ...any) ([]string, error) {
 }
 
 func (w *writer) remove(ids []string) error {
+	w.floods = nil // what they counted may be gone
 	for part := range slices.Chunk(ids, 500) {
 		in, args := list(part)
 		for _, q := range []string{`DELETE FROM issues WHERE id IN `, `DELETE FROM hours WHERE issue IN `, `DELETE FROM events WHERE issue IN `,

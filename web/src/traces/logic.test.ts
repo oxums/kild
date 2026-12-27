@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildWaterfall, fmtUs, parentIndex, selfTimeUs, ticks, traceQuerySuggestions, visibleRows } from "./logic";
+import { buildWaterfall, filterValue, fmtUs, parentIndex, selfTimeUs, ticks, traceQuerySuggestions, visibleRows } from "./logic";
 import { matches, tokens } from "./mock";
 import type { Span } from "./types";
 
@@ -131,6 +131,11 @@ describe("traceQuerySuggestions", () => {
   it("quotes names with spaces and offers seen services", () => {
     expect(traceQuerySuggestions("name=", seen)).toEqual(['name="GET /orders"', "name=db.query"]);
     expect(traceQuerySuggestions("service=a", seen)).toEqual(["service=api"]);
+  });
+  it("writes values as the server's filter reads them back", () => {
+    // core/telemetry/query, quoted: \" is a quote, backslashes elsewhere are themselves
+    expect(["GET", "C:\\new dir", 'say "hi"', "C:\\a b\\", "f(x)", 'x\\"', ""].map(filterValue)).toEqual(["GET", '"C:\\new dir"', '"say \\"hi\\""', '"C:\\a b\\\\"', '"f(x)"', '"x\\\\\\""', '""']);
+    expect(traceQuerySuggestions("name=", { names: ['say "hi"'], services: [] })).toEqual(['name="say \\"hi\\""']);
   });
   it("offers nothing once a term is complete", () => {
     expect(traceQuerySuggestions("status=error", seen)).toEqual([]);

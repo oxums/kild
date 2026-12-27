@@ -161,6 +161,12 @@ const SPAN_KEYS = ["name=", "kind=", "status=", "service=", "@http.route=", "@ht
 const SPAN_VALUES: Record<string, readonly string[]> = { kind: ["server", "client", "internal", "producer", "consumer"], status: ["error", "ok"] };
 
 /**
+ * A value as the log and trace filter reads it back (core/telemetry/query,
+ * quote): \" is a quote, and backslashes count only before one or at the end.
+ */
+export const filterValue = (v: string) => (/^[^\s"()]+$/.test(v) ? v : `"${v.replace(/(\\*)("|$)/g, (_, back: string, q: string) => back + back + (q && '\\"'))}"`);
+
+/**
  * Completions for the trace filter's last term: a key, or a value for kind=, status=, name= and
  * service= (from the traces on screen). Each is the whole query with that term completed.
  */
@@ -174,7 +180,7 @@ export function traceQuerySuggestions(q: string, seen: { names: readonly string[
   const opts =
     eq < 0
       ? SPAN_KEYS
-      : [...new Set(key === "name" ? seen.names : key === "service" ? seen.services : (SPAN_VALUES[key] ?? []))].filter(Boolean).map((v) => `${key}=${/[\s"]/.test(v) ? `"${v.replaceAll('"', "")}"` : v}`);
+      : [...new Set(key === "name" ? seen.names : key === "service" ? seen.services : (SPAN_VALUES[key] ?? []))].filter(Boolean).map((v) => `${key}=${filterValue(v)}`);
   const t = term.toLowerCase();
   return opts.filter((o) => o.toLowerCase().startsWith(t) && o.toLowerCase() !== t).map((o) => head + o);
 }

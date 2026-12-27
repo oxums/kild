@@ -28,7 +28,7 @@ import { SpinnerScan } from "@/ui/spinners";
 import { Tip } from "@/ui/tooltip";
 import { telemetry } from "./api";
 import { errText } from "./http";
-import { buildWaterfall, fmtUs, parentIndex, selfTimeUs, ticks, visibleRows, type Row } from "./logic";
+import { buildWaterfall, filterValue, fmtUs, parentIndex, selfTimeUs, ticks, visibleRows, type Row } from "./logic";
 import { LogRows, useProjectEnv, useServiceColor } from "./parts";
 import { useObsSetting } from "./settings";
 import type { Span } from "./types";
@@ -461,7 +461,7 @@ function SpanDetails({ row, traceStartUs, selfUs, names, projectId, onClose }: {
           {Object.entries(s.attributes ?? {})
             .sort(([a], [b]) => a.localeCompare(b))
             .map(([k, v]) => (
-              <KV key={k} k={k} v={v} onFilter={() => void navigate({ to: "/p/$projectId/traces", params: { projectId }, search: { q: `@${k}=${/\s/.test(v) ? `"${v}"` : v}` } })} />
+              <KV key={k} k={k} v={v} onFilter={() => void navigate({ to: "/p/$projectId/traces", params: { projectId }, search: { q: `@${k}=${filterValue(v)}` } })} />
             ))}
         </Section>
         <Section title="Events" count={s.events?.length ?? 0}>

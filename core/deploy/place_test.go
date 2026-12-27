@@ -553,6 +553,19 @@ func TestFailedWhere(t *testing.T) {
 		t.Fatalf("got %q (%q)", s.Node, s.NodeName)
 	}
 
+	// A service runs where its volume is. Its pre-deploy command mounts none, so it may run elsewhere, and there it failed.
+	c.world.set("deploy.fake.task_runtime", 50)
+	c.world.set("placement.image_locality_weight", 0)
+	c.service(map[string]any{"placement": map[string]any{"nodes": []string{"fra"}}}, true)
+	c.waitState(c.deploy("has its volume on fra").ID, domain.DeployActive, 15*time.Second)
+	vols := c.doc.Resources[c.resID].Volumes
+	c.service(map[string]any{"preDeployCommand": "bun run migrate; exit 3"}, false)
+	c.doc.Resources[c.resID].Volumes = vols
+	d = c.waitState(c.deploy("migrates").ID, domain.DeployFailed, 15*time.Second)
+	if s := deploy.ReadSnapshot(d); s.Node != placement.Server || !strings.Contains(d.Message, "exited with code 3") {
+		t.Fatalf("its command ran on the server, got %q: %s", s.Node, d.Message)
+	}
+
 	// The only machine is written down too: when another one joins, it is still known that it was this one.
 	alone := newCluster(t)
 	alone.one = true

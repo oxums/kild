@@ -47,6 +47,7 @@ type taskResult struct {
 	TimedOut bool
 	Took     time.Duration
 	Tail     []string // last lines of output, for error messages
+	Node     string   // the machine it ran on, "" when that is not known
 }
 
 // ok reports a clean exit.
@@ -55,7 +56,7 @@ func (r taskResult) ok() bool { return !r.Failed && !r.TimedOut && r.ExitCode ==
 // errTaskSetup marks failures before the run started (retried by the caller's job).
 var errTaskSetup = errors.New("task setup")
 
-func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapshot, t task) (taskResult, error) {
+func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapshot, t task) (out taskResult, err error) {
 	c, err := e.comps.Container(snap.Bindings[KindContainer])
 	if err != nil {
 		return taskResult{}, err
@@ -74,6 +75,10 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 	}
 	started := time.Now()
 	defer func() {
+		if e.fleet.On() {
+			at, _ := e.fleet.Book.At(t.ID)
+			out.Node = at.Node
+		}
 		if ctx.Err() == nil { // else the next server takes the run over where it is
 			if err := e.forgetPlaces(ctx, d.ID, func(wid string) bool { return wid != t.ID }); err != nil {
 				e.log.Warn("forgetting where a run was", "workload", t.ID, "err", err)
@@ -159,7 +164,7 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 			}
 		}
 	}
-	out := taskResult{ExitCode: w.ExitCode, Failed: w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: w.Message,
+	out = taskResult{ExitCode: w.ExitCode, Failed: w.State == containerv1.WorkloadState_WORKLOAD_STATE_FAILED, Message: w.Message,
 		TimedOut: timedOut, Took: time.Since(started)}
 	out.Tail = e.tail(context.WithoutCancel(ctx), c, handle)
 	if e.redact != nil { // it goes into the deployment's message and the run's record

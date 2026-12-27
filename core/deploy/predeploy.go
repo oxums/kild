@@ -10,6 +10,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/logmark"
+	"github.com/lu2000luk/kild/core/placement"
 )
 
 // The pre-deploy command (Railway's "pre-deploy command", Heroku's release
@@ -58,7 +59,7 @@ func (e *Engine) preDeploy(ctx context.Context, d *domain.Deployment, snap *Snap
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Running the pre-deploy command (up to %s): %s", limit, cmd)))
 	r, err := e.runTask(ctx, d, snap, task{ID: d.ID + "-predeploy", Kind: "predeploy", Command: cmd, Limit: limit, NoMounts: true})
 	if errors.Is(err, errTaskSetup) {
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Could not prepare the pre-deploy command: "+strings.TrimPrefix(err.Error(), errTaskSetup.Error()+": "))
+		_, ferr := e.failOn(ctx, d, placement.Server, domain.DeployFailed, "Could not prepare the pre-deploy command: "+strings.TrimPrefix(err.Error(), errTaskSetup.Error()+": "))
 		return d, false, ferr
 	}
 	if err != nil {
@@ -66,7 +67,7 @@ func (e *Engine) preDeploy(ctx context.Context, d *domain.Deployment, snap *Snap
 	}
 	if !r.ok() {
 		msg := preDeployFailure(cmd, r, limit)
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, msg)
+		_, ferr := e.failOn(ctx, d, r.Node, domain.DeployFailed, msg) // not always where its replicas go: it has no volume
 		return d, false, ferr
 	}
 	e.logs(d.ResourceID, d.ID, "system", r.describe("predeploy"))

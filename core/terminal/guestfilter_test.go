@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"context"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -59,15 +61,19 @@ func TestGuestFilter(t *testing.T) {
 // new owner reads a clean replay from the start.
 func TestHandOver(t *testing.T) {
 	var ended []string
+	type key struct{}
+	ana := context.WithValue(t.Context(), key{}, "Ana's")
 	s := &Session{ID: "sh_1", Owner: "guest:1", notify: make(chan struct{}), done: make(chan struct{}),
-		hooks: &GuestHooks{Changed: func() {}, Ended: func(why, by string, _ int32) { ended = append(ended, why+" "+by) },
+		hooks: &GuestHooks{Changed: func() {}, Ended: func(ctx context.Context, why, by string, _ int32) {
+			ended = append(ended, fmt.Sprint(why, " ", by, " ", ctx.Value(key{})))
+		},
 			Describe: func(why, by string) (string, string) { return by + " took over", why }}}
 	a, err := s.attach("guest:1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.buf, s.end = []byte("hi\x1b[6n"), 900
-	if !s.HandOver(t.Context(), "usr_ana", "Ana") {
+	if !s.HandOver(ana, "usr_ana", "Ana") {
 		t.Fatal("refused")
 	}
 	if k := <-a.kick; k.reason != "claimed" || k.by != "Ana" || k.title != "Ana took over" {
@@ -88,11 +94,11 @@ func TestHandOver(t *testing.T) {
 	if _, err := s.attach("usr_ana"); err != nil {
 		t.Error(err)
 	}
-	if s.HandOver(t.Context(), "usr_bob", "Bob") || len(ended) != 1 || ended[0] != "claimed Ana" {
+	if s.HandOver(t.Context(), "usr_bob", "Bob") || len(ended) != 1 || ended[0] != "claimed Ana Ana's" {
 		t.Errorf("twice, or reported as %v", ended)
 	}
 	s.timeUp() // the old limit no longer counts
-	if s.EndGuest("revoked", "Bo") {
+	if s.EndGuest(t.Context(), "revoked", "Bo") {
 		t.Error("the guest's end reached the owner's shell")
 	}
 	if s.reasonSet() {

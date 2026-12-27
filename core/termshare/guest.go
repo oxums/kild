@@ -277,7 +277,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 		Workload: wl, Chain: t.Chain, Cols: in.Cols, Rows: in.Rows, Source: v.Client, AuditCtx: l.ctx, Shell: shell, Until: ends,
 		Guest: &terminal.GuestHooks{
 			Changed:  func() { s.o.Changed(l.ctx, g.EnvironmentID, g.ID) },
-			Ended:    func(why, by string, _ int32) { <-ready; s.ended(l, why, by) },
+			Ended:    func(ctx context.Context, why, by string, _ int32) { <-ready; s.ended(ctx, l, why, by) },
 			Explain:  func(why string, code int32) string { return s.explain(l, why, code) },
 			Describe: func(why, by string) (string, string) { return Describe(why, by, g) },
 			Warn:     setWarn.Get(s.o.Config, config.Instance),
@@ -299,7 +299,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 	s.o.Changed(ctx, g.EnvironmentID, g.ID)
 	// Revoked while the shell was starting: Revoke did not see this session yet.
 	if sh, err := get[TerminalShare](ctx, s.o.Store, KindShare, sh.ID); err == nil && sh.RevokedAt != nil && !sh.KeepSessions {
-		ses.EndGuest("revoked", sh.RevokedBy)
+		ses.EndGuest(ctx, "revoked", sh.RevokedBy)
 	}
 	return &TerminalJoined{SessionToken: token, Service: g.ResourceName, Maker: g.MakerName, Replica: g.Replica, EndsAt: g.EndsAt}, nil
 }
@@ -456,20 +456,17 @@ func (s *Service) Attach(ctx context.Context, token string) (*terminal.Session, 
 	return nil, "", problem(410, "session_over", title, detail)
 }
 
-// ended closes a session's record. It runs once per session.
-func (s *Service) ended(l *live, why, by string) {
+// ended closes a session's record. It runs once per session. who is of the person who
+// ended or claimed it, or of the guest.
+func (s *Service) ended(who context.Context, l *live, why, by string) {
 	if why == "server shutting down" {
 		why = "restarted"
 	}
 	s.mu.Lock()
 	delete(s.live, l.g.ID)
 	delete(s.fresh, l.attempt)
-	who := l.ctx
-	if by != "" && l.byCtx != nil {
-		who = l.byCtx
-	}
 	s.mu.Unlock()
-	ctx, cancel := context.WithTimeout(who, 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(who), 10*time.Second)
 	defer cancel()
 	l.release()
 	g := *l.g
@@ -621,7 +618,7 @@ func (s *Service) Check(ctx context.Context) {
 			}
 		}
 		if why != "" {
-			l.ses.EndGuest(why, "")
+			l.ses.EndGuest(ctx, why, "")
 			continue
 		}
 		_, last := l.ses.Activity()

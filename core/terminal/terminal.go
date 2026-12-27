@@ -102,7 +102,8 @@ type Session struct {
 	done       chan struct{}
 	exitCode   int32
 	reason     string // why it ended: exited, idle, detached, max_duration, closed, error
-	by         string // who ended it, when a person did
+	by         string // guests: who of the team ended it
+	byCtx      context.Context
 	filter     oscFilter
 	strict     *guestFilter // guests: an allow list instead of filter
 	until      time.Time    // guests: when the session ends whatever happens
@@ -116,7 +117,8 @@ type GuestHooks struct {
 	// Changed: a client attached or left.
 	Changed func()
 	// Ended is called once: the shell is gone, or somebody took it over ("claimed").
-	Ended func(reason, by string, code int32)
+	// ctx is of who did it (by), or of who opened the session when nobody did.
+	Ended func(ctx context.Context, reason, by string, code int32)
 	// Explain may replace the reason of a shell that ended by itself, before anybody hears it.
 	Explain func(reason string, code int32) string
 	// Describe says a reason in words, for the guest.
@@ -544,7 +546,10 @@ func (s *Session) finish(reason string, code int32) {
 	close(s.done)
 	close(s.notify)
 	s.notify = make(chan struct{})
-	why, by := s.reason, s.by
+	why, by, who := s.reason, s.by, s.byCtx
+	if by == "" {
+		who = s.AuditCtx
+	}
 	hooks = s.hooks // a hand-over takes them
 	if s.untilTimer != nil {
 		s.untilTimer.Stop()
@@ -555,31 +560,29 @@ func (s *Session) finish(reason string, code int32) {
 	delete(s.m.sessions, s.ID)
 	s.m.mu.Unlock()
 	if hooks != nil {
-		hooks.Ended(why, by, code)
+		hooks.Ended(who, why, by, code)
 		return
 	}
 	s.m.audit(s, "closed", why)
 }
 
 // End stops the shell (the backend kills it) for reason.
-func (s *Session) End(reason string) { s.EndBy(reason, "") }
-
-// EndBy is End by a person, whose name the client is told.
-func (s *Session) EndBy(reason, by string) {
+func (s *Session) End(reason string) {
 	s.mu.Lock()
 	if s.reason == "" {
-		s.reason, s.by = reason, by
+		s.reason = reason
 	}
 	s.mu.Unlock()
 	s.stop(reason)
 }
 
-// EndGuest is EndBy for a guest's session only. False: it is over, or somebody took it over just now.
-func (s *Session) EndGuest(reason, by string) bool {
+// EndGuest is End for a guest's session only. False: it is over, or somebody took it over just now.
+// by is who of the team did it, whose name the guest is told ("": nobody), and ctx theirs for the audit entry.
+func (s *Session) EndGuest(ctx context.Context, reason, by string) bool {
 	s.mu.Lock()
 	ok := s.hooks != nil && s.reason == ""
 	if ok {
-		s.reason, s.by = reason, by
+		s.reason, s.by, s.byCtx = reason, by, context.WithoutCancel(ctx)
 	}
 	s.mu.Unlock()
 	if ok {
@@ -603,7 +606,7 @@ func (s *Session) stop(reason string) {
 }
 
 // timeUp ends a guest's session at its limit, unless somebody took it over just now.
-func (s *Session) timeUp() { s.EndGuest("time_up", "") }
+func (s *Session) timeUp() { s.EndGuest(context.Background(), "time_up", "") }
 
 // Input sends keystrokes to the shell.
 func (s *Session) Input(p []byte) error {
@@ -740,7 +743,7 @@ func (s *Session) HandOver(ctx context.Context, owner, name string) bool {
 	s.lastInput = time.Now()
 	s.detachedAt = s.lastInput
 	s.mu.Unlock()
-	hooks.Ended("claimed", name, -1)
+	hooks.Ended(ctx, "claimed", name, -1)
 	return true
 }
 

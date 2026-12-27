@@ -171,7 +171,6 @@ const (
 type live struct {
 	g       *TerminalGuest
 	ctx     context.Context // who joined, for the audit log
-	byCtx   context.Context // who ended or claimed it, when somebody of the team did
 	ses     *terminal.Session
 	guest   *auth.Principal // workspace shares: checked again and again
 	attempt string
@@ -566,10 +565,7 @@ func (s *Service) Revoke(ctx context.Context, id, by string, keep bool) (*Termin
 	n := 0
 	if !keep {
 		for _, l := range s.running(func(l *live) bool { return l.g.ShareID == id }) {
-			s.mu.Lock()
-			l.byCtx = context.WithoutCancel(ctx)
-			s.mu.Unlock()
-			if l.ses.EndGuest("revoked", by) {
+			if l.ses.EndGuest(ctx, "revoked", by) {
 				n++
 			}
 		}
@@ -593,12 +589,11 @@ func (s *Service) running(ok func(*live) bool) []*live {
 
 var errOver = problem(409, "session_over", "That session is over", "The guest left, or somebody ended it or took it over a moment ago.")
 
-// find is the running session somebody of the team is about to end or claim.
-func (s *Service) find(ctx context.Context, id string) (*live, error) {
+// find is a running session.
+func (s *Service) find(id string) (*live, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if l := s.live[id]; l != nil {
-		l.byCtx = context.WithoutCancel(ctx)
 		return l, nil
 	}
 	return nil, errOver
@@ -606,11 +601,11 @@ func (s *Service) find(ctx context.Context, id string) (*live, error) {
 
 // End disconnects a guest for good.
 func (s *Service) End(ctx context.Context, id, by string) error {
-	l, err := s.find(ctx, id)
+	l, err := s.find(id)
 	if err != nil {
 		return err
 	}
-	if !l.ses.EndGuest("ended", by) {
+	if !l.ses.EndGuest(ctx, "ended", by) {
 		return errOver
 	}
 	return nil
@@ -618,7 +613,7 @@ func (s *Service) End(ctx context.Context, id, by string) error {
 
 // Claim hands a guest's session to u, for whom it is an ordinary shell from now on.
 func (s *Service) Claim(ctx context.Context, id string, u *domain.User) (*terminal.Session, error) {
-	l, err := s.find(ctx, id)
+	l, err := s.find(id)
 	if err != nil {
 		return nil, err
 	}

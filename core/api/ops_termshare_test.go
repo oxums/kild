@@ -16,6 +16,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/api"
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
@@ -65,9 +66,12 @@ type shared struct {
 }
 
 func sharedHarness(t *testing.T, opts ...func(*api.Options)) *shared {
-	h := newHarness(t, opts...)
+	h := newHarness(t, append(opts, func(o *api.Options) { // before the server starts: its first check would wait for the default
+		if err := o.Config.Set(config.Ref{Scope: config.ScopeInstance}, "terminal.share.check_interval", 100, ""); err != nil {
+			t.Fatal(err)
+		}
+	})...)
 	h.fakes()
-	h.set("terminal.share.check_interval", 100)
 	s := &shared{h: h, owner: h.setupOwner()}
 	s.p = s.owner.project("shared")
 	s.res = deployed(t, s.owner, s.p.Environment.ID, "web")

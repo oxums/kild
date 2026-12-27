@@ -229,7 +229,7 @@ it("stages a start command only after a yes to the exact text", async () => {
     title: "Harmless, says the model",
     approve: true,
     change: { config: { startCommand: "node b.js", memoryLimit: 1024 } },
-    changes: [{ ...change.changes![0]!, id: "s", path: "config.startCommand", before: "node a.js", after: "node b.js" }, change.changes![0]!],
+    changes: [{ ...change.changes![0]!, id: "s", path: "config.startCommand", before: "node a.js", after: "node [REDACTED]" }, change.changes![0]!],
   };
   kept = { suggestions: [start], canAsk: true, askedAt: "2026-12-27T10:00:00Z" };
   await draw();
@@ -244,6 +244,7 @@ it("stages a start command only after a yes to the exact text", async () => {
   await act(async () => body.render(asks.body));
   expect(said.textContent).toMatch(/Now.*node a\.js.*Suggested.*node b\.js.*Also staged: memoryLimit: 1024/);
   expect(asks.title + said.textContent).not.toContain("Harmless");
+  expect(said.querySelectorAll("code")[1]!.className).not.toContain("overflow-y"); // all of it is in sight
   await act(async () => body.unmount());
   said.remove();
   await press("Stage: Harmless, says the model");
@@ -290,6 +291,22 @@ it("says what stops the model, with the way out", async () => {
   expect(document.querySelector("[role=alert]")?.textContent).toContain("No model provider");
   expect(button("Add provider")).toBeDefined();
   expect(button("Try again")).toBeDefined();
+});
+
+it("waits for the answer when only the connection gave up on it", async () => {
+  asked.mockImplementation(async () => {
+    kept = { ...kept, asking: true };
+    throw new ApiError(504, "Gateway Time-out", "");
+  });
+  await draw();
+  await press("Suggest fixes");
+  expect(text()).toContain("Thinking");
+  expect(document.querySelector("[role=alert]")).toBeNull();
+  kept = { suggestions: [change], canAsk: true, askedAt: "2026-12-27T10:00:00Z" };
+  await act(async () => void (await queryClient.invalidateQueries({ queryKey: ["fixes", "suggestions"] })));
+  await settle();
+  expect(text()).toContain("Take the older build");
+  expect(document.querySelector("[role=alert]")).toBeNull();
 });
 
 it("tells who may only read why they can't ask", async () => {

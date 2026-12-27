@@ -93,20 +93,23 @@ function useSuggest(d: Deployment, at: FixPlace, on: boolean) {
     refetchInterval: (x) => (x.state.data?.asking ? poll : false),
   });
   const [asking, setAsking] = useState(false);
-  const [error, setError] = useState<ApiError>();
+  const [failed, setFailed] = useState<{ e: ApiError; after?: string }>();
   const thinking = asking || !!q.data?.asking;
+  // A proxy can give up on a long answer while the model goes on: the answer that comes then takes the error away.
+  const error = !thinking && failed?.after === q.data?.askedAt ? failed?.e : undefined;
   const no = q.data?.canAsk === false && "You can't change this service, so you can't ask for fixes";
   const has = !!q.data && (q.data.suggestions.length > 0 || !!q.data.none);
   const ask = async () => {
     if (thinking || no) return;
     setAsking(true);
-    setError(undefined);
+    setFailed(undefined);
     try {
       const v = await fixesApi.suggest(d.id, askedWith(at));
       queryClient.setQueriesData({ queryKey: keyOf(d.id) }, v);
       suggested.add(d.id);
     } catch (e) {
-      setError(e instanceof ApiError ? e : new ApiError(0, "The question did not get through", e instanceof Error ? e.message : String(e)));
+      setFailed({ e: e instanceof ApiError ? e : new ApiError(0, "The question did not get through", e instanceof Error ? e.message : String(e)), after: q.data?.askedAt });
+      await queryClient.invalidateQueries({ queryKey: keyOf(d.id) }); // is it still being written?
     }
     setAsking(false);
     void queryClient.invalidateQueries({ queryKey: keyOf(d.id) });
@@ -244,12 +247,13 @@ function stageFix(d: Deployment, patch: ResourcePatch) {
 }
 
 /**
- * A yes to the command a model wrote and Kild would run. It shows the command
- * itself and Kild's words, and nothing the model says about it.
+ * A yes to the command a model wrote and Kild would run. It shows what would be
+ * staged to the letter, with Kild's words and nothing the model says about it.
  */
-function approve(changes: StagedChange[], schema?: JsonSchema) {
+function approve(s: FixSuggestionView, changes: StagedChange[], schema?: JsonSchema) {
   const c = changes.find((x) => x.path === "config.startCommand");
   if (!c) return Promise.resolve(true); // it is staged like this already
+  const command = s.change?.config?.startCommand;
   const rest = changes.filter((x) => x !== c);
   return confirm({
     approve: true,
@@ -258,20 +262,21 @@ function approve(changes: StagedChange[], schema?: JsonSchema) {
     body: (
       <div className="flex flex-col gap-3">
         <StartCommand label="Now" command={c.before} />
-        <StartCommand label="Suggested" command={c.after} fresh />
-        <p>{c.after ? "A model wrote this command. Once you deploy, it runs in the service and can read its variables and secrets." : "Once you deploy, the image decides what runs."}</p>
+        <StartCommand label="Suggested" command={command} fresh />
+        <p>{command ? "A model wrote this command. Once you deploy, it runs in the service and can read its variables and secrets." : "Once you deploy, the image decides what runs."}</p>
         {rest.length > 0 && <p className="text-xs [overflow-wrap:anywhere]">Also staged: {changeWords(rest, schema)}</p>}
       </div>
     ),
   });
 }
 
+/** The suggested one is never cut: what it does can stand at its end. */
 function StartCommand({ label, command, fresh }: { label: string; command: unknown; fresh?: boolean }) {
   return (
     <div className="flex flex-col gap-1">
       <span className={cn("text-2xs font-medium", fresh ? "text-accent" : "text-fg-subtle")}>{label}</span>
       {typeof command === "string" && command ? (
-        <code className={cn("block max-h-40 overflow-y-auto rounded-md bg-canvas px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap select-text", fresh ? "text-fg shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_45%,transparent)]" : "text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]")}>{command}</code>
+        <code className={cn("block rounded-md bg-canvas px-2.5 py-2 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap select-text", fresh ? "text-fg shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent)_45%,transparent)]" : "max-h-40 overflow-y-auto text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]")}>{command}</code>
       ) : (
         <span className="px-2.5 py-1.5 text-xs shadow-[inset_0_0_0_1px_var(--color-line)] rounded-md">The image&apos;s own command</span>
       )}
@@ -308,7 +313,7 @@ function Suggestion({ s, id: key, index, d, at, mark }: { s: FixSuggestionView; 
     if (await stageFix(d, undoPatch(was))) mark("ready");
   };
   const take = async () => {
-    if (s.approve && !(await approve(changes, schema))) return;
+    if (s.approve && !(await approve(s, changes, schema))) return;
     undos.set(key, changes);
     setBefore(changes);
     setOpen(true); // all of what was staged, with Undo beside it

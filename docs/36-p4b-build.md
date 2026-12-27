@@ -128,7 +128,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 2 | `buildnodes` (D391) | One machine builds for another, also for another processor; the image gets there by itself; a button for emulation | nothing; `answers` merged, because both change `core/api/ops_nodes.go` |
 | 2 | `kql` (D392) | The query language is called kQL and can stack, overlay and compare graphs | nothing |
 | 2 | `buildlimits` (D393) | CPU and memory of a build, for the whole server and per project | nothing |
-| 2 | `cacheview` (D395) | A build cache screen that shows every layer, and rules for how long and where layers are kept | `buildnodes`; the owner's choice of a prototype |
+| 2 | `cacheview` (D395) | A build cache screen that shows every layer, and rules for how long and where layers are kept | `buildnodes` |
 | 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
 | 3 | `vmdisplay` (D396) | Open display: the screen of a virtual machine in the browser | `incus` |
@@ -925,11 +925,11 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 
 #### `cacheview`: see the build cache, and decide what stays (D395)
 
-**State.** Asked for by the owner on 2026-12-27. Planned, not built: they choose between four prototypes first.
+**State.** Asked for by the owner on 2026-12-27. They saw four prototypes and chose all of them, as tabs of one page that opens on the Map (2026-12-27). Built after `buildnodes`.
 
 **What is missing today.** The screen (`web/src/cache/`) knows bytes per service and no layers. BuildKit does know every record: id, parents, size, kind, description, last use, times used, shared, in use, reclaimable [bk-du], and it deletes by id, kind, age and parents [bk-prune]. Depot's screen for this lists entries with their layers, filters and deletes in bulk [depot-cache], and shows per step how often it was reused and how long it took [depot-insights].
 
-**The four views** (tabs of one page, or fewer, as the owner chooses)
+**The four views** (tabs of one page, each with an address of its own)
 
 | View | Answers | What a person does there |
 |---|---|---|
@@ -937,6 +937,8 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 | B Services | Why was my build slow? | The steps of a service as a stack, each with its size and the last builds as cells (reused or run again). The step where the last build broke is marked with the file that changed. How long to keep is set per step |
 | C Clean up | What can go, and what does it cost? | Layers on a time line by last use. A line is dragged; what is right of it goes away, with the space it frees and which builds get slower. Once, or every day |
 | D Rules | How is it kept from now on? | One tank per kind of layer with a limit to drag, rules read as sentences in order, and where layers are kept (each machine, shared registry, S3) |
+
+The prototypes, with invented numbers: [Map](ui/cache/cache-A-map.png), [Services](ui/cache/cache-B-services.png), [Clean up](ui/cache/cache-C-cleanup.png), [Rules](ui/cache/cache-D-rules.png).
 
 **Kinds.** Base images, system packages, dependencies, build folders (`RUN --mount=type=cache`), app layers, source copies. BuildKit's own types are only `regular`, `exec.cachemount`, `source.local`, `source.git.checkout`, `frontend` and `internal` [bk-prune]; the finer kinds come from the step's command by a table in one place (`apt-get install`, `bun install`, `go mod download`…), which can be extended by a setting. Unknown commands are "app layers", never guessed further.
 

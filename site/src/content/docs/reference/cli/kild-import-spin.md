@@ -28,6 +28,7 @@ kild import spin <repository | spin.toml | folder | -> [flags]
   kild import spin github.com/acme/shop --dry-run
   kild import spin github.com/acme/mono --path apps/shop --set region=eu
   kild import spin ./spin.toml --skip component/admin --apply
+  kild import spin github.com/acme/shop --failures .
 ```
 
 ## Flags
@@ -37,6 +38,7 @@ kild import spin <repository | spin.toml | folder | -> [flags]
 | `--apply` | `bool` | `false` | apply and deploy the draft right away |
 | `--branch` | `string` | none | the repository's branch (default: its default branch) |
 | `--dry-run` | `bool` | `false` | only show what would happen |
+| `--failures` | `string` | none | save what could not be imported as a text file, to do by hand later: a file, or a folder for the default name |
 | `--path` | `string` | none | the spin.toml or its folder in the repository (default: the root) |
 | `--set` | `stringArray` | none | a variable of the application NAME=value (repeat) |
 | `--skip` | `stringArray` | none | leave out this row, e.g. component/admin or database/postgres (repeat; default: as at the last import) |

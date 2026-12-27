@@ -9500,6 +9500,22 @@ export type ImageWarning = {
     resourceId?: string;
 };
 
+export type ImportFailures = {
+    fileName: string;
+    text: string;
+};
+
+export type ImportFailuresInput = {
+    /**
+     * The day in the file and its name, like 2026-12-27; default today on the server.
+     */
+    date?: string;
+    /**
+     * Of a Spin import: its report. Of the others: from, project and notes of the preview's result, and its unmapped as failed. Add what staging refused to failed, and what was skipped to leftOut.
+     */
+    report: ImportReport;
+};
+
 export type ImportInput = {
     caprover?: CapRoverInput;
     from: 'railway' | 'heroku' | 'caprover';
@@ -9510,6 +9526,26 @@ export type ImportInput = {
 export type ImportPreview = {
     plan: TemplatePlan;
     result: Result;
+};
+
+export type ImportReport = {
+    /**
+     * What was not carried over. The part of item before the first ": " is the service or resource it belongs to.
+     */
+    failed?: Array<Unmapped>;
+    from: 'railway' | 'heroku' | 'caprover' | 'spin';
+    /**
+     * What the user chose not to import.
+     */
+    leftOut?: Array<string>;
+    /**
+     * What was imported and needs a look.
+     */
+    notes?: Array<string>;
+    /**
+     * The project's name on the other platform.
+     */
+    project?: string;
 };
 
 export type ImportStageInput = {
@@ -16568,6 +16604,10 @@ export type Result = {
      */
     notes: Array<string> | null;
     /**
+     * The project's name on the other platform, when it has one.
+     */
+    project?: string;
+    /**
      * The Kild template (Compose + x-kild). Edit it before staging if you like.
      */
     source: string;
@@ -19140,6 +19180,10 @@ export type SpinImportPreview = {
      */
     notes: Array<string>;
     planHash: string;
+    /**
+     * What did not come along, what to check and what was left out: POST /v1/imports/failures makes a text file of it.
+     */
+    report: ImportReport;
     rows: Array<SpinImportRow>;
     /**
      * Of the manifest: 1 or 2.
@@ -35755,6 +35799,31 @@ export type GetImageSbomResponses = {
 };
 
 export type GetImageSbomResponse = GetImageSbomResponses[keyof GetImageSbomResponses];
+
+export type ImportFailuresTextData = {
+    body: ImportFailuresInput;
+    path?: never;
+    query?: never;
+    url: '/v1/imports/failures';
+};
+
+export type ImportFailuresTextErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ImportFailuresTextError = ImportFailuresTextErrors[keyof ImportFailuresTextErrors];
+
+export type ImportFailuresTextResponses = {
+    /**
+     * OK
+     */
+    200: ImportFailures;
+};
+
+export type ImportFailuresTextResponse = ImportFailuresTextResponses[keyof ImportFailuresTextResponses];
 
 export type ImportSpinData = {
     body: SpinImportInputWritable;

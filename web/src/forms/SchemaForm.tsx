@@ -48,7 +48,6 @@ import { Truncated } from "@/ui/tooltip";
 import type { PublishCheck } from "@/publishing/api";
 import { CheckList } from "@/publishing/Checks";
 import { ReleaseField } from "@/release/ReleaseField";
-import { AnalyticsField } from "@/analytics/AnalyticsField";
 import { PlacementField, ReplicasFromRegions } from "@/nodes/Placement";
 import { regionSum } from "@/nodes/placement-logic";
 
@@ -359,8 +358,6 @@ function SchemaField({
     );
 
   if (spec.widget === "release") return <ReleaseField value={value} onChange={onChange} readOnly={readOnly} resourceId={context?.resourceId} />;
-
-  if (spec.widget === "analytics") return <AnalyticsField value={value} label={label} />;
 
   if (spec.widget === "staticProxy")
     return (

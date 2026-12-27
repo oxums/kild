@@ -90,8 +90,7 @@ func (s *Server) checkAnalyticsConfig(cfg map[string]any) error {
 	return nil
 }
 
-// The service form's Analytics field: the web widget "analytics" shows a
-// summary and opens the Analytics tab, where the filters are edited.
+// Edited in the Analytics tab, so the settings form does not show it.
 var analyticsProp = x{"x-kild-impact": "none", "type": "object", "title": "Analytics",
 	"description": "Which requests count in analytics: presets that keep known bots out, an exclude list and an always-count list (D38).",
 	"properties": x{
@@ -101,7 +100,7 @@ var analyticsProp = x{"x-kild-impact": "none", "type": "object", "title": "Analy
 		"presets":     x{"type": "array", "items": x{"type": "object"}},
 		"off":         x{"type": "boolean"},
 	},
-	"x-ui": x{"widget": "analytics", "group": "Networking", "order": 9, "docs": docs + "#analytics"}}
+	"x-ui": x{"hidden": true, "docs": docs + "#analytics"}}
 
 func init() { serviceSchema = withProps(serviceSchema, map[string]any{"analytics": analyticsProp}) }
 

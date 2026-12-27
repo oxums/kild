@@ -15,10 +15,13 @@ export function toItem(root: string, e: FileEntry): TreeItem<FileEntry> {
 export function decorationOf(e: FileEntry): TreeDecoration {
   const badges = [e.mount === "volume" && "volume", e.mount === "file" && "mount", e.sealed && "sealed", e.special && "special"].filter(Boolean) as string[];
   const meta = [e.isDir ? "" : bytes(e.size, 1), ago(e.modifiedMs)].filter(Boolean).join(" · ");
+  const color = (b: string) => (b === "sealed" ? "var(--color-warning)" : b === "special" ? "var(--color-fg-faint)" : "var(--color-accent)");
+  // No-break spaces: each part is its own flex item, where a plain space at the edge is dropped.
+  const parts = [...badges.map((b) => ({ text: b, color: color(b) })), { text: meta, color: "var(--color-fg-subtle)" }].flatMap((p, i) => (i ? [{ text: "\u00a0·\u00a0", color: "var(--color-fg-faint)" }, p] : [p]));
   return {
-    text: [...badges, meta].join("  "),
+    text: [...badges, meta].join(" · "),
     title: `${e.modeText} · uid ${e.uid} gid ${e.gid} · ${new Date(e.modifiedMs).toLocaleString()}${e.isLink ? ` · → ${e.linkTarget}` : ""}${e.persistent ? " · survives redeploys" : ""}`,
-    parts: [...badges.map((b) => ({ text: `${b}  `, color: b === "sealed" ? "var(--color-warning)" : b === "special" ? "var(--color-fg-faint)" : "var(--color-accent)" })), { text: meta, color: "var(--color-fg-subtle)" }],
+    parts,
   };
 }
 

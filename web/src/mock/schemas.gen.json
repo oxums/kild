@@ -822,9 +822,7 @@
         "x-kild-impact": "none",
         "x-ui": {
           "docs": "20-service-settings.md#analytics",
-          "group": "Networking",
-          "order": 9,
-          "widget": "analytics"
+          "hidden": true
         }
       },
       "architecture": {
@@ -2855,9 +2853,7 @@
         "x-kild-impact": "none",
         "x-ui": {
           "docs": "20-service-settings.md#analytics",
-          "group": "Networking",
-          "order": 9,
-          "widget": "analytics"
+          "hidden": true
         }
       },
       "autoDeploy": {

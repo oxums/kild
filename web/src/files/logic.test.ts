@@ -179,7 +179,8 @@ describe("tree rows", () => {
   });
   it("puts badges before size and age", () => {
     const d = decorationOf(fe("data", { isDir: true, mount: "volume", modifiedMs: Date.now(), persistent: true }));
-    expect(d.text).toBe("volume  just now");
+    expect(d.text).toBe("volume · just now");
+    expect(d.parts?.map((p) => p.text)).toEqual(["volume", "\u00a0·\u00a0", "just now"]);
     expect(d.title).toMatch(/survives redeploys/);
     expect(decorationOf(fe("a.txt", { size: 2048, modifiedMs: Date.now() })).text).toBe("2.0kb · just now");
   });

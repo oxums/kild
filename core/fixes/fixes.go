@@ -22,6 +22,10 @@ import (
 type Step struct {
 	Text    string `json:"text,omitempty" doc:"What to do, or for whom the command is (\"Debian / Ubuntu\")."`
 	Command string `json:"command,omitempty" doc:"A command to run as is (copy button in the dashboard)."`
+	Check   string `json:"check,omitempty" doc:"The id of the check that does what this command does, when Kild can run it itself (POST /v1/fixes/checks/{id}/run): it only reads, is quick and changes nothing."`
+	Root    bool   `json:"root,omitempty" doc:"The check needs root. The kild agent of the machine runs it, without a password."`
+	Port    string `json:"port,omitempty" doc:"The port the check looks at: its run needs it."`
+	Manual  string `json:"manual,omitempty" doc:"Why Kild does not run this command itself, as the end of a sentence: it installs packages."`
 }
 
 // Hint says what a failure is, why it happens and how to fix it.
@@ -60,6 +64,7 @@ func mustAdd(front bool, ps ...Pattern) {
 			panic(err)
 		}
 		p.re = regexp.MustCompile("(?i)" + p.Match)
+		decide(&p)
 		out = append(out, p)
 	}
 	mu.Lock()
@@ -125,7 +130,11 @@ func fill(h Hint, m []string) Hint {
 	h.Title, h.Why = r.Replace(h.Title), r.Replace(h.Why)
 	steps := make([]Step, len(h.Steps))
 	for i, s := range h.Steps {
-		steps[i] = Step{Text: r.Replace(s.Text), Command: r.Replace(s.Command)}
+		s.Text, s.Command, s.Port = r.Replace(s.Text), r.Replace(s.Command), r.Replace(s.Port)
+		if s.Port != "" && !validPort(s.Port) { // the error's text is not to be trusted
+			s.Check, s.Root, s.Port = "", false, ""
+		}
+		steps[i] = s
 	}
 	h.Steps = steps
 	return h

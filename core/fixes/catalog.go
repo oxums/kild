@@ -499,7 +499,8 @@ var builtin = []Pattern{
 			do("Check that the server reaches the internet", "ping -c 3 1.1.1.1"),
 		),
 	}},
-	{Match: `dial tcp (\S+):(\d+): [^\n]*(i/o timeout|connection refused|no route to host|network is unreachable)`, Hint: Hint{
+	// The host goes into a command people paste into a shell, and anybody can write a log line: only what an address may hold.
+	{Match: `dial tcp ([\w.:%\[\]-]+):(\d+): [^\n]*(i/o timeout|connection refused|no route to host|network is unreachable)`, Hint: Hint{
 		Code: "network_unreachable", Title: "Could not connect to {1} port {2}",
 		Why: "Nothing answered at {1}:{2}: the program there is down or listens on another port, a firewall drops the traffic, this server has no internet, or it needs a proxy that is not set.",
 		Steps: steps(

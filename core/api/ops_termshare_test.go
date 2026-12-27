@@ -692,3 +692,11 @@ func TestDemotedAdminIsOut(t *testing.T) {
 		t.Fatalf("%+v", b)
 	}
 }
+
+// TestGuestPageInAnyCase: the web app's router takes /Join for /join, so its headers come with both.
+func TestGuestPageInAnyCase(t *testing.T) {
+	h := newHarness(t, func(o *api.Options) { o.Web = fstest.MapFS{"index.html": {Data: []byte("<!doctype html>")}} })
+	if res, _ := h.client().raw(http.MethodGet, "/Join", nil); !strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src 'self'") {
+		t.Fatalf("%v", res.Header)
+	}
+}

@@ -256,7 +256,7 @@ func (s *Server) registerWeb() {
 		// An app on a subdomain gets the session cookie into a frame too, and could lay a page over Approve.
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		if name == "join" { // a guest's terminal (D402): its address holds a token, and nothing may sit on or in the page
+		if strings.EqualFold(name, "join") { // the web app's router takes any case; a guest's terminal (D402): its address holds a token, and nothing may sit on or in the page
 			h := w.Header()
 			h.Set("Content-Security-Policy", guest)
 			h.Set("X-Frame-Options", "DENY")

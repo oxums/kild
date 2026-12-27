@@ -1,6 +1,10 @@
 # CI for Kild. Every step calls a `just` recipe, so CI runs exactly what `just check`
 # runs on a laptop, with the tool versions pinned in mise.toml.
 #
+# A push tests what changed since the last green run on master (scripts/ci-changes.sh), on Linux amd64. Everything,
+# with Windows, arm64 and riscv64 as well, runs once a week and by hand, for example before a release:
+#   gh workflow run ci.yml -f full=true
+#
 # Repository variables (Settings → Secrets and variables → Actions → Variables):
 #   KILD_BUF_BREAKING_ENFORCE  "true" makes `buf breaking` fail the build. Unset while
 #                              contracts are unstable (P0): breaking changes only warn.
@@ -10,7 +14,14 @@ on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    - cron: "23 3 * * 1"
   workflow_dispatch:
+    inputs:
+      full:
+        description: Test everything, not only what changed since the last green run on master
+        type: boolean
+        default: false
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -28,8 +39,53 @@ defaults:
     shell: bash # Git Bash on Windows, same as the justfile's shell
 
 jobs:
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # to find the last green run
+    outputs:
+      full: ${{ steps.parts.outputs.full }}
+      go: ${{ steps.parts.outputs.go }}
+      windows: ${{ steps.parts.outputs.windows }}
+      web: ${{ steps.parts.outputs.web }}
+      kildtcp: ${{ steps.parts.outputs.kildtcp }}
+      root: ${{ steps.parts.outputs.root }}
+      kvm: ${{ steps.parts.outputs.kvm }}
+      nodes: ${{ steps.parts.outputs.nodes }}
+      pitr: ${{ steps.parts.outputs.pitr }}
+      pgupgrade: ${{ steps.parts.outputs.pgupgrade }}
+      pgha: ${{ steps.parts.outputs.pgha }}
+      kubernetes: ${{ steps.parts.outputs.kubernetes }}
+      presets: ${{ steps.parts.outputs.presets }}
+      sql: ${{ steps.parts.outputs.sql }}
+      wake: ${{ steps.parts.outputs.wake }}
+      terraform: ${{ steps.parts.outputs.terraform }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Compared with the last green run, not with the push before: a part that failed, or whose run a newer push
+      # replaced, is tested again until it is green.
+      - name: Parts to test
+        id: parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL: ${{ github.event_name == 'schedule' || inputs.full }}
+        run: |
+          sh scripts/ci-changes.sh --self-test
+          base=
+          if [ "$FULL" != true ]; then
+            base=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=master&status=success&per_page=1" --jq '.workflow_runs[0].head_sha // ""')
+          fi
+          sh scripts/ci-changes.sh "$base" | tee -a "$GITHUB_OUTPUT"
+
   go:
     name: go (${{ matrix.os }}, ${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
     strategy:
       fail-fast: false
       matrix: # the tests in parts, side by side: together they took 20 minutes and starved each other. The API's in two halves by name
@@ -39,12 +95,9 @@ jobs:
           - { os: ubuntu-latest, part: core, packages: '^[^/]+/[^/]+/[^/]+/core/', but: '/core/api(/|$)' }
           - { os: ubuntu-latest, part: rest, packages: ., but: '^[^/]+/[^/]+/[^/]+/core/' }
           - { os: ubuntu-latest, part: lint }
-          - { os: windows-latest, part: api A-M, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-run ^Test[A-M]" }
-          - { os: windows-latest, part: api N-Z, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-skip ^Test[A-M]" }
-          - { os: windows-latest, part: rest, packages: ., but: '^[^/]+/[^/]+/[^/]+/core/api(/|$)' }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
-    steps:
+    steps: &go-steps
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
       - name: Cache Go modules and build cache
@@ -61,9 +114,9 @@ jobs:
       - name: Build
         if: matrix.part == 'lint' || (runner.os == 'Windows' && matrix.part == 'rest')
         run: just build-go
-      # riscv64 (experimental): it compiles and passes vet. riscv.yml runs the tests as riscv64 programs.
+      # riscv64 (experimental): it compiles and passes vet. riscv.yml runs the tests as riscv64 programs, by hand.
       - name: Build and vet for riscv64
-        if: matrix.part == 'lint'
+        if: matrix.part == 'lint' && needs.changes.outputs.full == 'true'
         run: just build-riscv64
       - name: The release's file check refuses what it should
         if: matrix.part == 'lint'
@@ -77,13 +130,31 @@ jobs:
           PACKAGES: ${{ matrix.packages }}
           BUT: ${{ matrix.but || '^$' }}
           ARGS: ${{ matrix.args }}
-          TEST: ${{ runner.os == 'Linux' && 'test-race' || 'test-go' }} # the race detector needs cgo, which Windows runners lack a compiler for
+          CGO_ENABLED: ${{ runner.os == 'Linux' && '1' || '' }}
+          RACE: ${{ runner.os == 'Linux' && '-race' || '' }} # it needs cgo, which Windows runners lack a compiler for
+        # `just test-race` and `just test-go`, without just: on Windows it and go are .cmd files in front of the programs,
+        # and those cut a command line off after 8191 characters, in the middle of the list of packages.
         run: |
           packages=$(go list ./... | grep -E "$PACKAGES" | grep -vE "$BUT")
-          just "$TEST" -timeout 20m $ARGS $packages
+          "$(mise which go)" test $RACE -timeout 20m $ARGS $packages
       - name: Lint
         if: matrix.part == 'lint' # lint results do not depend on the OS; vet still compiles Windows code above
         run: just lint-go
+
+  go-windows:
+    name: go (${{ matrix.os }}, ${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, part: api A-M, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-run ^Test[A-M]" }
+          - { os: windows-latest, part: api N-Z, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-skip ^Test[A-M]" }
+          - { os: windows-latest, part: rest, packages: ., but: '^[^/]+/[^/]+/[^/]+/core/api(/|$)' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps: *go-steps
 
   proto:
     name: contracts and codegen
@@ -121,10 +192,12 @@ jobs:
 
   web:
     name: web (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     # Every step checks for web/package.json, so this job passes before the web app exists.
@@ -157,6 +230,8 @@ jobs:
   # release.yml builds it for every system whenever tools/kild-tcp changes.
   kild-tcp:
     name: kild-tcp (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.kildtcp == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -194,10 +269,12 @@ jobs:
   # project quotas. scripts/test-root.sh prepares the runner and cleans up, here and on a laptop.
   linux-root:
     name: linux root (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.root == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:
@@ -229,12 +306,16 @@ jobs:
   # c/microvm (D357) with real Firecracker VMs, in parts of its own that run side by side.
   linux-kvm:
     name: linux kvm
+    needs: changes
+    if: needs.changes.outputs.kvm == 'true'
     uses: ./.github/workflows/kvm.yml
 
   # A real server and a real node, as two containers that boot systemd: join, a sandbox there, a crashed
   # server, a cut link, drain and remove. scripts/two-nodes.sh does it all, here and on a laptop with Docker.
   two-nodes:
     name: two nodes
+    needs: changes
+    if: needs.changes.outputs.nodes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -257,6 +338,8 @@ jobs:
   # out of their environments, a 50 MB answer, one-way UDP and a dead server; then a real server and a real node.
   mesh:
     name: mesh
+    needs: changes
+    if: needs.changes.outputs.nodes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -282,6 +365,8 @@ jobs:
   # while the server is stopped, and the node powered off under load, which may cost only the requests in flight.
   placement:
     name: placement
+    needs: changes
+    if: needs.changes.outputs.nodes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -304,10 +389,12 @@ jobs:
   # is killed twenty times during writes, the database stops, crashes and outlives a blocked destination.
   pitr:
     name: pitr (${{ matrix.image }}, ${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.pitr == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest"]') }}
         image: ["postgres:13", "postgres:13-alpine", "postgres:19"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -332,10 +419,12 @@ jobs:
   # with a crash in the middle, compared, and taken back.
   pgupgrade:
     name: pgupgrade (${{ matrix.group }}, ${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.pgupgrade == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest"]') }}
         group: ["13 to 14-16", "13 to 17-19", "14 to 15-17", "14 to 18-19", "15 to 16-18", "15-16 to 17-19", "16-17 to 18-19", "12 and 18", "Alpine and Debian", "extensions"]
         include:
           - { group: "13 to 14-16", pairs: "postgres:13=postgres:14 postgres:13=postgres:15 postgres:13=postgres:16" }
@@ -373,6 +462,8 @@ jobs:
   # since the primary last said how far it was. A part that fails prints the logs of every member, voter and proxy.
   pgha:
     name: pgha (${{ matrix.part }}, ${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.pgha == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -403,6 +494,8 @@ jobs:
   # (20 minutes on a slow runner without a cache), so it is a job of its own and the clusters do not wait for it.
   kubernetes-unit:
     name: kubernetes (unit)
+    needs: changes
+    if: needs.changes.outputs.kubernetes == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -432,6 +525,8 @@ jobs:
   # gets only the rights it asks for, then both conformance suites run.
   kubernetes:
     name: kubernetes (${{ matrix.version }})
+    needs: changes
+    if: needs.changes.outputs.kubernetes == 'true'
     strategy:
       fail-fast: false
       matrix: # the images of kind v0.33.0
@@ -475,10 +570,12 @@ jobs:
   # by a schedule and by a queue, with streamed and cut answers, odd file names, 5 MB of files and SIGTERM.
   presets:
     name: presets (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.presets == 'true'
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:
@@ -501,6 +598,8 @@ jobs:
   # cancelling, limits and types. The switch stays off until its review is read (docs/10), and until this is green.
   sql:
     name: sql (${{ matrix.image }})
+    needs: changes
+    if: needs.changes.outputs.sql == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -527,6 +626,8 @@ jobs:
   # containerd's half is TestWakeLive in linux-root.
   wake-docker:
     name: wake (docker)
+    needs: changes
+    if: needs.changes.outputs.wake == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -549,6 +650,8 @@ jobs:
   # Pulumi against `kild dev`, which has only fake components. No account, no registry.
   terraform:
     name: terraform (${{ matrix.part }})
+    needs: changes
+    if: needs.changes.outputs.terraform == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -582,7 +685,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

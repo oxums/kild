@@ -10,7 +10,7 @@ name: sdks
 
 on:
   push:
-    branches: [master, 'check/**'] # check/: finished work, before it goes to master
+    branches: [master]
     paths: &paths
       - .github/workflows/sdks.yml
       - sdk/BEHAVIOUR.md
@@ -27,7 +27,6 @@ on:
       - test/conformance/**
       - cmd/kild/cli_components_new*.go
       - scripts/test-sdks.sh
-      - justfile
   pull_request:
     paths: *paths
   workflow_dispatch:
@@ -59,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     steps:

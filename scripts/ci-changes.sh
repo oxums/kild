@@ -1,0 +1,63 @@
+#!/bin/sh
+# Which parts of ci.yml have something to test: those whose code changed since the last green run on master.
+# Prints one line per part, name=true or name=false, for $GITHUB_OUTPUT.
+#
+#   sh scripts/ci-changes.sh <commit>     compare with that commit
+#   sh scripts/ci-changes.sh              everything
+#   sh scripts/ci-changes.sh --self-test
+set -eu
+
+# A part and the files it tests. What only a full run does (Windows, arm64, riscv64) has no line here.
+parts() {
+	cat <<'P'
+go ^(core|cmd|plugins|proto|gen|test|sdk/go)/|^go\.(mod|sum)$|^mise\.toml$
+windows _windows(_test)?\.go$|^cmd/kild-shim/
+web ^(web|assets)/|^mise\.toml$
+kildtcp ^tools/kild-tcp/
+root ^core/(agent|mesh)/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
+kvm ^plugins/container/microvm/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
+nodes ^core/(agent|nodes|mesh|placement)/|^core/deploy/(volume_)?place|^plugins/network/|^proto/kild/node/|^scripts/two-nodes\.sh$
+pitr ^core/pitr/
+pgupgrade ^core/pgupgrade/
+pgha ^core/pgha/|^images/postgres-ha/
+kubernetes ^plugins/container/kubernetes/|^sdk/go/|^test/conformance/|^scripts/test-kubernetes\.sh$
+presets ^plugins/function/source/
+sql ^core/dataapi/|^scripts/test-sql\.sh$
+wake ^plugins/container/docker/|^core/deploy/(wake|sleep)
+terraform ^sdk/terraform/|^core/iac/|^core/api/ops_iac|^scripts/test-terraform\.sh$
+P
+}
+
+# files on stdin; "all" as the first argument: everything
+decide() {
+	files=$(cat)
+	echo "full=$([ "${1:-}" = all ] && echo true || echo false)"
+	parts | while read -r name re; do
+		if [ "${1:-}" = all ] || printf '%s\n' "$files" | grep -qE "$re"; then echo "$name=true"; else echo "$name=false"; fi
+	done
+}
+
+if [ "${1:-}" = --self-test ]; then
+	t() { # files, the parts they start
+		got=$(printf '%b' "$1" | decide | sed -n 's/=true$//p' | xargs)
+		[ "$got" = "$2" ] || { echo "ci-changes: $1 starts '$got', not '$2'" >&2; exit 1; }
+	}
+	t 'docs/01-decisions.md\n' ''
+	t 'web/src/app.tsx\n' 'web'
+	t 'core/pitr/retention.go\ndocs/a.md\n' 'go pitr'
+	t 'core/deploy/wake.go\n' 'go wake'
+	t 'plugins/container/microvm/vm.go\n' 'go kvm'
+	t 'tools/kild-tcp/src/main.rs\n' 'kildtcp'
+	t 'core/update/swap_windows.go\n' 'go windows'
+	[ "$(decide all </dev/null | grep -c '=false')" = 0 ] || { echo "ci-changes: 'all' leaves something out" >&2; exit 1; }
+	echo "ci-changes: ok"
+	exit 0
+fi
+
+base=${1:-}
+if [ -z "$base" ] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
+	echo "ci-changes: no commit to compare with, so everything runs" >&2
+	decide all </dev/null
+else
+	git diff --name-only --no-renames "$base" HEAD | decide # no-renames: a file that moved away counts too
+fi

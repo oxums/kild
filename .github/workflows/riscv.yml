@@ -1,7 +1,7 @@
 # Kild on riscv64 (experimental, D378): the tests of what cares about the machine, every program Kild
-# downloads, and the installer, all as riscv64 programs. ci.yml only compiles and vets for it.
+# downloads, and the installer, all as riscv64 programs. ci.yml compiles and vets for it in its full runs, once a week.
 #
-#   changes to the files below, every night, by hand
+#   by hand (`gh workflow run riscv.yml`), before a stable release or after a change to what cares about the machine
 #     go         the tests of the packages in scripts/test-riscv64.sh. Its summary counts what is skipped, with reasons
 #     helpers    each program starts with --version, or is refused with the reason
 #     installer  scripts/install.sh in a riscv64 Ubuntu container
@@ -20,44 +20,12 @@ name: riscv
 
 on:
   push:
-    branches: [master, "check/riscv**"]
-    paths: &paths
-      - .github/workflows/riscv.yml
-      - .goreleaser.yaml
-      - mise.toml
-      - scripts/check-riscv-runner.sh
-      - scripts/test-root.sh
-      - scripts/install.sh
-      - scripts/test-install.sh
-      - scripts/test-riscv64.sh
-      - core/agent/**
-      - core/component/**
-      - core/deploy/arch.go
-      - core/doctor/**
-      - core/helpers/**
-      - core/image/**
-      - core/initsys/**
-      - core/registry/**
-      - core/secrets/**
-      - core/slowhost/**
-      - core/store/sqlite/**
-      - core/update/**
-      - plugins/builder/internal/bk/**
-      - plugins/container/container/**
-      - plugins/hostreq/**
-      - plugins/network/bridge/**
-      - plugins/telemetry/victoria/**
-      - plugins/volume/dir/**
-      - go.mod
-  pull_request:
-    paths: *paths
-  schedule:
-    - cron: "41 2 * * *"
+    branches: ["check/riscv**"]
   workflow_dispatch:
 
 concurrency:
   group: riscv-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -132,7 +100,7 @@ jobs:
   root:
     name: root (real hardware)
     needs: guard
-    if: vars.KILD_RISCV_RUNNER != '' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: vars.KILD_RISCV_RUNNER != '' && github.event_name == 'workflow_dispatch'
     runs-on: ${{ vars.KILD_RISCV_RUNNER }}
     continue-on-error: true
     timeout-minutes: 90

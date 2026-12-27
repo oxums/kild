@@ -1,15 +1,15 @@
 ---
 title: Publishing releases
-description: How Kild releases are built on Blacksmith, signed, and published to a Cloudflare R2 bucket that the installer and the self-updater read — the one-time setup and how to cut a release.
+description: How Kild releases are built on GitHub's runners, signed, and published to a Cloudflare R2 bucket that the installer and the self-updater read — the one-time setup and how to cut a release.
 sidebar:
   order: 9
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-This page is for whoever publishes Kild (or a fork of it). Pushing a `v*` tag runs `.github/workflows/release.yml` on a Blacksmith runner. The workflow builds [kild-tcp](/guides/tcp-over-https/) for each system, then everything else with GoReleaser, signs the checksums with cosign (keyless, through GitHub's OIDC token), and uploads everything to an R2 bucket. `install.sh` and every instance's self-updater read that bucket.
+This page is for whoever publishes Kild (or a fork of it). Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds [kild-tcp](/guides/tcp-over-https/) for each system, then everything else with GoReleaser, signs the checksums with cosign (keyless, through GitHub's OIDC token), and uploads everything to an R2 bucket. `install.sh` and every instance's self-updater read that bucket.
 
-CI (`.github/workflows/ci.yml`) stays on GitHub-hosted runners, and so do the macOS and Windows builds of kild-tcp. Those are free for a public repository; a private one pays for them by the minute, macOS the most.
+Every workflow uses GitHub's own runners. Those are free for a public repository; a private one pays for them by the minute, macOS the most.
 
 ## What ends up in the bucket
 
@@ -34,34 +34,32 @@ The binaries know the bucket's URL, because it is built into them. An instance i
 
 <Steps>
 
-1. **Put the repository in a GitHub organization.** Blacksmith only runs jobs for organizations, not personal accounts. Create one (github.com → your avatar → **Your organizations** → **New organization**, the free plan is enough), then move the repository: **Settings** → **General** → **Danger Zone** → **Transfer ownership**.
+1. **Put the repository in a GitHub organization.** Optional: a personal account works too. Create one (github.com → your avatar → **Your organizations** → **New organization**, the free plan is enough), then move the repository: **Settings** → **General** → **Danger Zone** → **Transfer ownership**.
 
    Moving the repository changes the identity cosign signs with. Set `REPO` at the top of `scripts/install.sh`, and the defaults of `update.github.repo` and `update.cosign.identity` in `core/update/settings.go`, to the new `org/kild` before your first release.
 
-2. **Connect Blacksmith.** Sign in at [app.blacksmith.sh](https://app.blacksmith.sh) with GitHub and install the Blacksmith GitHub App on the organization, with access to the `kild` repository. Nothing else is needed: the workflow already asks for `blacksmith-4vcpu-ubuntu-2404`, and its `-arm` twin for kild-tcp.
+2. **Create the R2 bucket.** In the Cloudflare dashboard, open **R2 Object Storage** → **Create bucket**. Name it, for example, `kild-releases`, and keep the default location.
 
-3. **Create the R2 bucket.** In the Cloudflare dashboard, open **R2 Object Storage** → **Create bucket**. Name it, for example, `kild-releases`, and keep the default location.
-
-4. **Give the bucket a public address.** Open the bucket → **Settings** → **Custom Domains** → **Add**, and enter a subdomain of a domain that is on Cloudflare, for example `dl.example.com`. Wait until the status is **Active**.
+3. **Give the bucket a public address.** Open the bucket → **Settings** → **Custom Domains** → **Add**, and enter a subdomain of a domain that is on Cloudflare, for example `dl.example.com`. Wait until the status is **Active**.
 
    The `r2.dev` development URL also works for a first try, but Cloudflare rate-limits it and doesn't cache it, so use a custom domain for real releases.
 
-5. **Create an API token for the workflow.** Go back to **R2 Object Storage** → **API** → **Manage API tokens** → **Create API token**.
+4. **Create an API token for the workflow.** Go back to **R2 Object Storage** → **API** → **Manage API tokens** → **Create API token**.
    - **Permissions:** Object Read & Write
    - **Specify bucket(s):** Apply to specific buckets only, and choose `kild-releases`
    - **TTL:** Forever, or a date you'll remember to renew
 
    Create it. Copy the **Access Key ID** and the **Secret Access Key** now; Cloudflare doesn't show the secret again. Also note your **Account ID**: it's in the S3 endpoint shown on the same page, `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`.
 
-6. **Give the values to GitHub.** In the repository, open **Settings** → **Secrets and variables** → **Actions**.
+5. **Give the values to GitHub.** In the repository, open **Settings** → **Secrets and variables** → **Actions**.
 
    On the **Variables** tab, add:
 
    | Name | Value |
    |---|---|
-   | `KILD_DOWNLOAD_URL` | `https://dl.example.com` (your domain from step 4, no trailing `/`). A path puts the release in that folder of the bucket: `https://cdn.example.com/kild` uploads to `kild/` |
+   | `KILD_DOWNLOAD_URL` | `https://dl.example.com` (your domain from step 3, no trailing `/`). A path puts the release in that folder of the bucket: `https://cdn.example.com/kild` uploads to `kild/` |
    | `R2_BUCKET` | `kild-releases` |
-   | `R2_ACCOUNT_ID` | the Account ID from step 5 |
+   | `R2_ACCOUNT_ID` | the Account ID from step 4 |
    | `KILD_KEEP_STABLE`, `KILD_KEEP_BETA`, `KILD_KEEP_NIGHTLY` | optional: how many releases of each channel stay in the bucket (default 3, 1 and 1). Older ones are deleted after each release, along with their `releases.json` entries; a version a `<channel>.txt` names is always kept |
 
    On the **Secrets** tab, add:
@@ -132,17 +130,17 @@ VictoriaMetrics, VictoriaLogs, VictoriaTraces and Grype publish no riscv64 build
 
 | What you see | Why | Fix |
 |---|---|---|
-| The job waits forever at "Waiting for a runner" | The Blacksmith app can't reach the repository, or the repository isn't in an organization | Steps 1 and 2 above; in Blacksmith, check the app's repository access |
-| `Not set: variable:KILD_DOWNLOAD_URL …` | A variable or secret is missing or misspelled | Step 6; then **Re-run jobs** |
+| A macOS job is cancelled after 15 minutes with "The job was not acquired by Runner" | GitHub had no free Mac. Nothing was published | **Re-run failed jobs** |
+| `Not set: variable:KILD_DOWNLOAD_URL …` | A variable or secret is missing or misspelled | Step 5; then **Re-run jobs** |
 | `bin/kild-tcp has no kild-tcp_…` | A kild-tcp archive was not built or handed over | **Re-run failed jobs**. The archives are kept for 7 days; after that, **Re-run all jobs** |
 | `check-release: dist has no …`, `… does not have … with its sum` or `… has no package like …`, in the step "SHA256SUMS covers every build of kild" | A build of `kild`, its CLI or its packages is missing, for example the one for riscv64. Nothing was uploaded | Look at the GoReleaser step, then **Re-run all jobs**. The expected files are listed in `scripts/check-release.sh` |
 | `check-release: the program in … is not one for 64-bit RISC-V` | The archive for riscv64 holds a program for another processor. Nothing was uploaded | Look at `goarch` in `.goreleaser.yaml`, then tag again |
 | `dist/SHA256SUMS does not cover kild-tcp_…` | GoReleaser ran without the archives, or they changed after it | **Re-run all jobs** |
-| `An error occurred (AccessDenied)` while uploading | The token has no write access to this bucket | Create the token again with Object Read & Write on this bucket (step 5) |
-| `… is not reachable: is public access on for the bucket` | The bucket has no public address, or `KILD_DOWNLOAD_URL` doesn't match it | Step 4; the variable must be the custom domain exactly |
+| `An error occurred (AccessDenied)` while uploading | The token has no write access to this bucket | Create the token again with Object Read & Write on this bucket (step 4) |
+| `… is not reachable: is public access on for the bucket` | The bucket has no public address, or `KILD_DOWNLOAD_URL` doesn't match it | Step 3; the variable must be the custom domain exactly |
 | The installer says the signature doesn't match | The repository moved but `REPO`/`update.cosign.identity` still name the old one | Step 1's second paragraph, then release again |
 | A wrong release went out | — | Within 48 hours no stable instance has it yet: delete its entry from `releases.json` and put the previous version back in `stable.txt` (Cloudflare dashboard → bucket → the files → upload the edited ones), so new installs don't get it either. Instances that already updated stay on it: roll them back with **Settings › Updates** → **Roll back**, or `sudo kild update rollback` |
 
 <Aside>
-Pull requests and pushes to `master` that touch the release setup build a snapshot of every artifact on Blacksmith, so you can check a change to `.goreleaser.yaml` before tagging. Nothing is signed or published; only the kild-tcp archives stay attached to the run, for 7 days. The master builds also keep the Go, bun and Rust caches warm: a tag's run can only restore caches saved on the default branch, so releases build from a warm cache.
+Pull requests and pushes to `master` that touch the release setup build a snapshot of every artifact, and so does a run once a week, so you can check a change to `.goreleaser.yaml` before tagging. Nothing is signed or published; only the kild-tcp archives stay attached to the run, for 7 days. The builds on `master` also keep the Go and Rust caches warm: a tag's run can only restore caches saved on the default branch.
 </Aside>

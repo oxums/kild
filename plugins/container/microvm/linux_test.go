@@ -28,6 +28,7 @@ import (
 
 	"golang.org/x/sys/unix"
 
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	"github.com/lu2000luk/kild/plugins/volume/cow"
 )
 
@@ -126,7 +127,7 @@ func TestCgroupEnd(t *testing.T) {
 			defer func() { _ = f.Close() }()
 			in := sleeper(t, &syscall.SysProcAttr{UseCgroupFD: true, CgroupFD: int(f.Fd())})
 			if old {
-				c.killEach()
+				cgroup.KillEach(string(c))
 				deadline := time.Now().Add(5 * time.Second)
 				for startTime(in) != 0 && time.Now().Before(deadline) {
 					time.Sleep(5 * time.Millisecond)

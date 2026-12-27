@@ -47,6 +47,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/telemetry/cgroup"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	filesv1 "github.com/lu2000luk/kild/gen/kild/files/v1"
@@ -176,7 +177,7 @@ func onVMs(t *testing.T, change map[string]any, f func(v vmTest)) {
 func leftovers(t *testing.T) {
 	t.Helper()
 	find := func() (left []string) {
-		for _, p := range []string{filepath.Join("/run/containerd/runc", kvmNamespace, "*"), filepath.Join("/run/kild-microvm", "*", "*"), filepath.Join(cgroupRoot, kvmCgroup, "*", "cgroup.procs")} {
+		for _, p := range []string{filepath.Join("/run/containerd/runc", kvmNamespace, "*"), filepath.Join("/run/kild-microvm", "*", "*"), filepath.Join(cgroup.Root, kvmCgroup, "*", "cgroup.procs")} {
 			m, _ := filepath.Glob(p)
 			left = append(left, m...)
 		}

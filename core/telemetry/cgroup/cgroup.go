@@ -32,7 +32,8 @@ type Sample struct {
 	IOReadBytes      uint64 // cumulative, all devices
 	IOWriteBytes     uint64 // cumulative, all devices
 	Pids             uint64
-	OOMKills         uint64  // cumulative
+	OOMKills         uint64  // cumulative, also when the whole machine had no memory left
+	OOMs             uint64  // cumulative times the cgroup was at its own limit and nothing could be freed
 	MemoryHighBytes  uint64  // memory.high in force; 0: none ("max")
 	MemoryHighEvents uint64  // cumulative times over memory.high (memory.events high)
 	MemoryPressure   float64 // memory PSI some avg10, percent
@@ -123,7 +124,7 @@ func parse(files map[string]string, t time.Time) Sample {
 	s.MemoryLimitBytes = single(files["memory.max"])
 	s.IOReadBytes, s.IOWriteBytes = ioStat(files["io.stat"])
 	s.Pids = single(files["pids.current"])
-	s.OOMKills = keyed(files["memory.events"])["oom_kill"]
+	s.OOMKills, s.OOMs = keyed(files["memory.events"])["oom_kill"], keyed(files["memory.events"])["oom"]
 	s.MemoryHighBytes = single(files["memory.high"])
 	s.MemoryHighEvents = keyed(files["memory.events"])["high"]
 	s.MemoryPressure = psiSome(files["memory.pressure"])

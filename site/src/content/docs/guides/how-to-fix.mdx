@@ -63,7 +63,7 @@ Secrets that Kild recognises are masked before anything is sent: the values of s
 - the tag of the image
 - variables, to a number, a word, a folder for data, or the address of another service of this environment
 
-**Everything else stays as it is**: the image itself, every command (the start command too), secrets, volumes, domains and other services. The same goes for a variable that could load code, open a door, send your data elsewhere or switch your app to development, such as `LD_PRELOAD`, `AUTH_ENABLED`, `S3_BUCKET` or `FLASK_ENV`. When one of these is the fix, the model writes down what to set, and you set it yourself.
+**Everything else stays as it is**: the image itself, every command (the start command too), secrets, volumes, domains and other services. The same goes for a variable that could load code, open a door, delete data, send it elsewhere or switch your app to development, such as `LD_PRELOAD`, `AUTH_ENABLED`, `RESET_DB`, `S3_BUCKET` or `FLASK_ENV`. When one of these is the fix, the model writes down what to set, and you set it yourself.
 
 Kild tries every change before you see it, with your own rights and without staging it, and leaves out what does not work.
 

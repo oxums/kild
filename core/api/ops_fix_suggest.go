@@ -569,9 +569,9 @@ func fixUnfit(doc *domain.Document, id string, c *assistant.FixChange) string {
 			return "the variable " + k + " is a secret, which only a person sets." + byHand
 		}
 		if reGuarded.MatchString(k) {
-			return "the variable " + k + " may decide what code runs, who is trusted or who gets in, which only a person changes." + byHand
+			return "the variable " + k + " may decide what code runs, who gets in, what everybody can see or what is deleted, which only a person changes." + byHand
 		}
-		if reStage.MatchString(k) && (v == nil || !strings.HasPrefix(strings.ToLower(*v), "prod")) {
+		if reStage.MatchString(k) && (v == nil || !strings.HasPrefix(strings.ToLower(*v), "prod")) || v != nil && reDevelop.MatchString(*v) && !reLogName.MatchString(k) {
 			return "the variable " + k + " may switch the app to development, which can open pages that show or run code to everybody. Only production fits here." + byHand
 		}
 		if v == nil {
@@ -581,7 +581,7 @@ func fixUnfit(doc *domain.Document, id string, c *assistant.FixChange) string {
 			return "what " + k + " is now was not shown to you in full, so you can't replace it." + byHand
 		}
 		if !fixValue(doc, res, k, *v) {
-			return "the value of " + k + " has to be a number, a switch, a word, the address of a service of this environment (http://api:3000), a reference under the same name (${{ Postgres." + k + " }}), or an absolute path when the name ends in _DIR, _PATH or _FILE." + byHand
+			return "the value of " + k + " has to be a number, a switch, a word, the address of a service of this environment (http://api:3000), a reference under the same name (${{ Postgres." + k + " }}), or an absolute path when the name ends in _DIR, _PATH or _FILE (what people can open or download: in a folder such as public or uploads). It can't give every right, open something to everybody, or name an account at another service." + byHand
 		}
 	}
 	return ""
@@ -592,16 +592,33 @@ var fixFolders = []string{"rootDirectory", "dockerfilePath", "staticDir"}
 var (
 	reFixFolder = regexp.MustCompile(`^/?(?:[\w@][\w.@+-]*/)*[\w@][\w.@+-]*/?$`)
 	reFixPath   = regexp.MustCompile(`^/(?:[\w~-][\w.~-]*/?)*$`)
-	reOutput    = regexp.MustCompile(`(?:^|/)(?:_?site|dist|build|out|output|public|www|html|static|browser|client|docs|export)(?:/|$)`)
-	// reGuarded are variables that load code, send traffic elsewhere, or guard a door.
-	reGuarded = regexp.MustCompile(`(?i)^(?:ld|dyld)_|^(?:node|gem|lua|gconv)_path$|^php_ini|proxy|registr|auth|log_?in|sign_?(?:in|up)|passw|tls|ssl|cert|verify|secur|csrf|cors|admin|trust|allow|debug|unsafe|anonym|guest|permission|access|sandbox|privileg|safe|strict|protect|encrypt|hmac|captcha|rate_?limit|firewall|(?:white|block)_?list|introspect|playground|swagger|(?:^|_)(?:sso|saml|oidc|ldap|mfa|2fa|t?otp|jwt)(?:_|$)`)
+	// reOutput is a folder made for everybody to read, and reServed are the variables that name one.
+	reOutput = regexp.MustCompile(`(?:^|/)(?:_?site|dist|build|out|output|public|www|html|static|static_?files|assets|media|uploads?|downloads?|docs|export)(?:/|$)`)
+	reServed = regexp.MustCompile(`(?i)web|www|docs?_|document|static|public|serve|html|site|asset|media|upload|download|share`)
+	// reGuarded are the names a person changes, whatever the value.
+	reGuarded = regexp.MustCompile(`(?i)` + strings.Join([]string{
+		// It loads code, or takes traffic and packages from elsewhere.
+		`^(?:ld|dyld)_|^(?:node|gem|lua|gconv)_path$|^php_ini|proxy|registr`,
+		// It says who gets in, and how often somebody may try.
+		`auth|log_?in|sign_?(?:in|up)|passw|admin|allow|anonym|guest|permission|access|captcha|invit|firewall|(?:white|block)_?list|rate_?limit|throttl|lockout`,
+		`(?:^|_)(?:sso|saml|oidc|ldap|mfa|2fa|t?otp|jwt|acls?)(?:_|$)`,
+		// It guards something.
+		`tls|ssl|cert|verify|secur|csrf|cors|samesite|trust|safe|strict|protect|priv|sandbox|danger|bypass|check$|encrypt|hmac|bcrypt|scrypt|argon|pbkdf|salt|rounds$|read_?only`,
+		// It opens what is for developers, or shows something to everybody.
+		`debug|inspect|introspect|playground|graphiql|swagger|console|pprof|developm|(?:^|_)(?:dev|demo|jmx)(?:_|$)|visibil|expos|(?:^|_)public$`,
+		// It deletes data.
+		`drop|reset|wipe|purge|truncat|delet|erase|destroy|clean|fresh|overwrit|data_?loss|synchroni|(?:^|_)(?:sync|alter|force|ddl)(?:_|$)|seed|retention`,
+	}, "|"))
 	// reStage are the names by which frameworks tell development from production.
 	reStage = regexp.MustCompile(`(?i)(?:^|_)env(?:ironment)?$|profiles_active$`)
-	// rePower is who may do everything, and reUserName where the number 0 means the same.
-	rePower    = regexp.MustCompile(`(?i)^(?:root|admin|administrator|superuser)$`)
+	// reDevelop is the same as a value (GIN_MODE=debug), and reLogName where it only makes a log longer.
+	reDevelop = regexp.MustCompile(`(?i)^(?:dev(?:el(?:op(?:ment)?)?)?|debug)$`)
+	reLogName = regexp.MustCompile(`(?i)log|level|verbos`)
+	// rePower is who may do everything, or everybody. reUserName is where the number 0 means the first of them.
+	rePower    = regexp.MustCompile(`(?i)^(?:root|admin|administrator|superuser|public(?:-read(?:-write)?)?|everyone|anyone|world)$`)
 	reUserName = regexp.MustCompile(`(?i)(?:^|_)p?[ug]id$|(?:user|group)(?:_?id)?$`)
 	// reOutside name a place at somebody else's service: there one word is enough to send everything to a stranger.
-	reOutside = regexp.MustCompile(`(?i)bucket|account|tenant|channel|topic|chat_?id`)
+	reOutside = regexp.MustCompile(`(?i)bucket|account|tenant|channel|topic|project|organi[sz]ation|(?:^|_)org(?:_|$)|workspace|merchant|wallet|paypal|chat_?id|_id$`)
 	// reFlagName take flags or a command: there one word can run something (-rdebug, env).
 	reFlagName = regexp.MustCompile(`(?i)(?:opts?|options|args?|flags?)$|cmd|command|shell|exec|script|editor|pager`)
 	// rePathName are places of data, and reCodePath those among them that a program runs or takes its settings from.
@@ -618,7 +635,8 @@ func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
 		// Under another name it could end up where people read it, such as in a page (NEXT_PUBLIC_…).
 		return len(refs) == 1 && refs[0].Start == 0 && refs[0].End == len(v) && refs[0].NS != "" && strings.EqualFold(refs[0].Key, name)
 	}
-	if reOutside.MatchString(name) || rePower.MatchString(v) || strings.Trim(v, "-0") == "" && reUserName.MatchString(name) {
+	user := reUserName.MatchString(name)
+	if reOutside.MatchString(name) && !user || rePower.MatchString(v) || strings.Trim(v, "-0") == "" && user {
 		return false
 	}
 	if reNumbers.MatchString(v) {
@@ -641,7 +659,7 @@ func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
 	case fixHost(doc, res, host):
 		return true
 	case strings.HasPrefix(v, "/"):
-		return rePlainPath.MatchString(v) && rePathName.MatchString(name) && !reCodePath.MatchString(name)
+		return rePlainPath.MatchString(v) && rePathName.MatchString(name) && !reCodePath.MatchString(name) && (!reServed.MatchString(name) || reOutput.MatchString(v))
 	}
 	return rePlainWords.MatchString(v) && !strings.ContainsAny(v, ".:/") // with one of these it could be anybody's address
 }

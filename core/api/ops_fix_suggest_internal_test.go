@@ -113,6 +113,7 @@ func TestFixUnfit(t *testing.T) {
 		variable("PORT", "3000"), variable("HOST", "0.0.0.0"), variable("HOSTNAME", "::"), variable("BIND", "0.0.0.0:8080"), variable("LOG_LEVEL", "debug"), variable("EMPTY", "x"), variable("NODE_ENV", "production"),
 		variable("API_URL", "http://api:3000"), variable("API_URL", "http://api.internal:3000/v1"), variable("DB_HOST", "postgres.internal"), variable("DB_ADDR", "postgres:5432"), variable("LOOP", "http://localhost:3000"), variable("OTHER_PAY_URL", "https://pay.example.com"),
 		variable("DATABASE_URL", "${{ Postgres.DATABASE_URL }}"), variable("DATABASE_URL", "postgres://postgres:5432/app"), variable("MAIL_URL", "${{ api.MAIL_URL }}"), variable("SERVER_TIMEOUT", "120000"), variable("MAX_BYTES", "104857600"), variable("APP_VERSION", "1.4.2"), variable("DATA_DIR", "/var/lib/data"), variable("NODE_OPTIONS", "--max-old-space-size=512"), variable("JAVA_TOOL_OPTIONS", "-Xms256m -Xmx1g"), variable("S3_BUCKET", "${{ Files.S3_BUCKET }}"),
+		variable("USER_ID", "1000"), variable("UPLOAD_DIR", "/data/uploads"), variable("APACHE_DOCUMENT_ROOT", "/var/www/html"), variable("STATIC_ROOT", "/app/staticfiles"), variable("RUST_LOG", "debug"), variable("RUN_MIGRATIONS", "true"), variable("SESSION_DRIVER", "redis"), variable("GOMEMLIMIT", "400MiB"), variable("KEEP_ALIVE_TIMEOUT", "65"), variable("APP_MODE", "cluster"),
 		{Variables: map[string]*string{"OPAQUE": nil}}, {Source: &assistant.FixSource{Image: "web:2"}},
 	} {
 		if why := fixUnfit(doc, "res_web", c); why != "" {
@@ -130,6 +131,13 @@ func TestFixUnfit(t *testing.T) {
 		variable("API_URL", "https://evil.example"), variable("API_URL", "http://evil"), variable("API_URL", "http://api@evil.example"), variable("API_URL", "http://169.254.169.254/"), variable("API_URL", "//evil.example"), variable("DB_HOST", "evil.example"), variable("DB_HOST", "evil.example:5432"), variable("DB_HOST", "203.0.113.7"), variable("DB_HOST", "3405803783"), variable("API_URL", "203.7"), variable("UPLOAD_PATH", "evil.example/x"),
 		variable("OTEL_ENDPOINT", "https://evil.example/${{ web.NOTE }}"), variable("PUBLIC_COPY", "${{ web.NOTE }}"), variable("PUBLIC_COPY", "${{ NOTE }}"), variable("NEXT_PUBLIC_DB", "${{ Postgres.DATABASE_URL }}"), variable("DATABASE_URL", "x${{ Postgres.DATABASE_URL }}"), variable("DATABASE_URL", "${{ DATABASE_URL }}"), variable("X", "${{ secret(32) }}"),
 		variable("NOTE", "mine"), variable("OPAQUE", "1"), variable("PAY_URL", "http://api:3000"), variable("MAIL_URL", "smtp://localhost:25"), variable("MADE", "http://api:1"), variable("AWS_CONFIG_FILE", "/data/uploads/x"), variable("PLUGIN_DIR", "/data/uploads"), variable("GUEST_ACCESS", "true"), variable("API_TOKEN", "abc"), variable("X", "hunter2longsecret"), variable("X", "a\nb"), variable("X", "\x1b[1m"), variable("X", "$(id)"), variable("DATABASE_URL", "postgres://me:pw@api/x"), variable("MAIN", "/tmp/evil.js"), variable("X", "https://pay.example.com/?a=1"),
+		// What opens something to everybody, or is for developers.
+		variable("S3_ACL", "public-read"), variable("FILESYSTEM_DISK", "public"), variable("IS_PUBLIC", "true"), variable("MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE", "env,heapdump"), variable("GIN_MODE", "debug"), variable("APP_MODE", "Development"), variable("DEV_MODE", "true"), variable("DANGEROUSLY_DISABLE_HOST_CHECK", "true"),
+		variable("DOCUMENT_ROOT", "/"), variable("STATIC_ROOT", "/app"), variable("UPLOAD_DIR", "/data"), config("staticDir", "client"),
+		// What deletes data or makes a protection weaker.
+		variable("DB_SYNCHRONIZE", "true"), variable("DB_SYNC", "1"), variable("RESET_DB", "1"), variable("SPRING_JPA_HIBERNATE_DDL_AUTO", "create"), variable("LOG_RETENTION_DAYS", "0"), variable("BCRYPT_ROUNDS", "1"), variable("READ_ONLY", "false"),
+		// Somebody else's account.
+		variable("GTM_ID", "GTM-ABCDEFG"), variable("MERCHANT_ID", "12345"), variable("SENTRY_PROJECT", "evil"),
 		{Source: &assistant.FixSource{Image: "evil/web:1"}},
 	} {
 		if why := fixUnfit(doc, "res_web", c); why == "" {

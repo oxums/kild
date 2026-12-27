@@ -77,6 +77,7 @@ export function Heatmap({
     if (!group) return;
     const self = {};
     const leave = group.join(self, () => setAxisW(group.width));
+    // oxlint-disable-next-line react/set-state-in-effect -- the width all graphs of the group agree on, before they are painted
     setAxisW(group.fit(self, AXIS_NEED));
     return () => {
       leave();

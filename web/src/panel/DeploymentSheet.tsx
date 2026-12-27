@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/api";
-import { qk, useEnvironmentView, useResource } from "@/api/queries";
+import { qk, useResource } from "@/api/queries";
 import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
 import { ago, duration } from "@/lib/format";
@@ -104,7 +104,6 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);
   const memoryFix = outOfMemory(why);
-  const projectId = useEnvironmentView(d.environmentId).data?.environment.projectId;
   const resource = useResource(d.environmentId, d.resourceId);
   const found = useNewErrors(d, resource?.kind !== "static"); // a static site runs nothing that could print one
   // With several machines the replicas say where they are.

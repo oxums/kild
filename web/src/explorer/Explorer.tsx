@@ -51,6 +51,11 @@ export interface ExplorerSearch {
 }
 
 const zoomFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
+/** The place of every part, counted through all graphs. */
+const numbered = (graphs: string[][]) => {
+  let n = 0;
+  return graphs.map((parts) => parts.map(() => n++));
+};
 
 const HISTORY = "kild.query.history";
 const readList = <T,>(k: string): T[] => {
@@ -236,8 +241,7 @@ export function Explorer({
   const texts = (near ? typed : asked).map((p) => p.text);
   // a query that failed as a whole has no graphs, but its text can still be changed
   const failed = !r && !!res.error;
-  let nth = 0;
-  const groups = failed ? graphTexts(ran).map((t) => t.map(() => nth++)) : graphs.map((g) => g.parts);
+  const groups = failed ? numbered(graphTexts(ran)) : graphs.map((g) => g.parts);
   const total = groups.flat().length;
   // the answer is still the one of the query before: no edits by place
   const stale: string | false = (!r && !failed) || res.isPlaceholderData || texts.length !== total ? "The graphs are still loading" : false;

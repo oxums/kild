@@ -12,6 +12,7 @@ import (
 	"golang.org/x/net/dns/dnsmessage"
 
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
+	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
 // Egress (D89): an allow-listed workload on a WireGuard path gets its sets,
@@ -125,6 +126,40 @@ func TestEgressPolicyChangesWhileRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	inOrder("Internet access off", "ct mark and 0xff != 5 ct state established,related jump eg_cut", "eg_cut meta l4proto tcp reject with tcp reset")
+}
+
+// The rules a restart brings back are not new: nothing is ended (an update of Kild
+// leaves open connections alone). One range more to block, set meanwhile, is.
+func TestRestartEndsNothing(t *testing.T) {
+	mem, dir, ctx := newMem(), t.TempDir(), context.Background()
+	start := func(deny ...string) *network {
+		t.Helper()
+		n, err := newNetwork(&sdk.Env{Logger: sdk.NewLogger(&strings.Builder{}, "error"), StateDir: dir}, mem)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(n.close)
+		if err := n.configure(ctx, hostConfig(map[string]any{"egressDeny": deny})); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	n := start("203.0.113.0/24")
+	if _, err := n.EnsureNetwork(ctx, connect.NewRequest(&networkv1.EnsureNetworkRequest{Spec: &networkv1.NetworkSpec{Id: "env-a", EnvironmentId: "env-a", Ipv4: true}})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := n.Attach(ctx, connect.NewRequest(&networkv1.AttachRequest{NetworkId: "env-a", WorkloadId: "api-1"})); err != nil {
+		t.Fatal(err)
+	}
+	n.close()
+	start("203.0.113.0/24").close()
+	if strings.Contains(mem.script, "ct mark and 0xff") {
+		t.Fatal("a restart with the same rules looks at every open connection again")
+	}
+	start("203.0.113.0/24", "198.51.100.0/24")
+	if !strings.Contains(mem.script, "ct mark and 0xff != 1") {
+		t.Fatal("a range that was blocked while it was down stays open for connections from before")
+	}
 }
 
 func TestAnswersFor(t *testing.T) {

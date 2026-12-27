@@ -203,11 +203,19 @@ type network struct {
 	pathWG   map[string]*networkv1.WireGuardPath // egress path id → its newest content
 	hosts    map[string][]*networkv1.EgressPath  // holder → its host paths (hostpaths.go)
 	prefix   string                              // the prefix the saved state was built with
+	rules    *ownRules                           // what the workloads run under, also from before a restart; nil: not known
 	broken   error                               // last reconcile failure, reported by Health
 	counters countersCache
 	mesh     meshState // the private network between nodes (mesh.go)
 	stop     chan struct{}
 	stopOnce sync.Once
+}
+
+// ownRules are the machine's own say in what workloads reach.
+type ownRules struct {
+	Egress bool     `json:"egress"`
+	Deny   []string `json:"deny,omitempty"`
+	Allow  []string `json:"allow,omitempty"`
 }
 
 var prefixRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,8}$`)
@@ -257,17 +265,16 @@ func (n *network) configure(ctx context.Context, raw json.RawMessage) error {
 	if n.prefix != "" && c.NamePrefix != n.prefix && len(n.nets) > 0 {
 		return fmt.Errorf("namePrefix cannot change from %q to %q while %d networks exist: delete them first, or set namePrefix back to %q", n.prefix, c.NamePrefix, len(n.nets), n.prefix)
 	}
-	if n.prefix != "" { // not the first configuration
-		if was := n.cfg.Get(); was.Egress && !c.Egress || lost(c.EgressDeny, was.EgressDeny) || lost(was.EgressAllow, c.EgressAllow) {
-			for _, as := range n.atts {
-				as.cut = as.cut%255 + 1
-			}
+	own := &ownRules{c.Egress, c.EgressDeny, c.EgressAllow}
+	if was := n.rules; was != nil && (was.Egress && !own.Egress || lost(own.Deny, was.Deny) || lost(was.Allow, own.Allow)) {
+		for _, as := range n.atts {
+			as.cut = as.cut%255 + 1
 		}
 	}
 	if _, err := n.cfg.Set(raw); err != nil {
 		return err
 	}
-	n.prefix = c.NamePrefix
+	n.prefix, n.rules = c.NamePrefix, own
 	n.broken = n.reconcile(ctx)
 	if n.broken != nil {
 		return n.broken
@@ -336,6 +343,7 @@ type persisted struct {
 	Networks    []savedNet     `json:"networks"`
 	Attachments []savedAtt     `json:"attachments"`
 	Paths       map[string]int `json:"paths,omitempty"` // egress path id → index (D89)
+	Rules       *ownRules      `json:"rules,omitempty"`
 	// hostpaths.go
 	HostPaths   []json.RawMessage          `json:"hostPaths,omitempty"`   // SetHostPathsRequest per holder (D341)
 	PathConfigs map[string]json.RawMessage `json:"pathConfigs,omitempty"` // egress path id → its newest WireGuardPath
@@ -364,7 +372,7 @@ func (n *network) load() error {
 	if err := json.Unmarshal(data, &p); err != nil {
 		return fmt.Errorf("the saved network state %s is damaged (%w): restore it from a backup, or move it away to start empty (every bridge and namespace with the prefix is then removed)", path, err)
 	}
-	n.prefix, n.nextSeq = p.Prefix, p.NextSeq
+	n.prefix, n.nextSeq, n.rules = p.Prefix, p.NextSeq, p.Rules
 	for id, i := range p.Paths {
 		n.paths[id] = i
 	}
@@ -408,7 +416,7 @@ func (n *network) save() error {
 	if path == "" {
 		return nil
 	}
-	p := persisted{Prefix: n.prefix, NextSeq: n.nextSeq, Paths: n.paths}
+	p := persisted{Prefix: n.prefix, NextSeq: n.nextSeq, Paths: n.paths, Rules: n.rules}
 	for _, ns := range n.sortedNets() {
 		raw, _ := protojson.Marshal(ns.nw)
 		sn := savedNet{Network: raw, Index: ns.index, Old: ns.old}

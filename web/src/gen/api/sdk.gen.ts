@@ -11261,7 +11261,7 @@ export const pauseResource = <ThrowOnError extends boolean = false>(options: Opt
 /**
  * States of a service's public TCP and UDP ports
  *
- * Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, or an error, with what the router saw. Live: routes.status events on the environment's topic.
+ * Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, its name behind Cloudflare's proxy, closed on purpose, or an error, with what the router saw. Live: routes.status events on the environment's topic.
  */
 export const listResourcePorts = <ThrowOnError extends boolean = false>(options: Options<ListResourcePortsData, ThrowOnError>): RequestResult<ListResourcePortsResponses, ListResourcePortsErrors, ThrowOnError> => (options.client ?? client).get<ListResourcePortsResponses, ListResourcePortsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

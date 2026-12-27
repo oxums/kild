@@ -1025,6 +1025,21 @@ How often running deployments are checked against what the backends report (exit
 | Scopes | instance |
 | Environment | `KILD_DEPLOY_SUPERVISE_INTERVAL` |
 
+### `deploy.supervise.silent_interval`
+
+**Ask a silent port again** · _advanced_
+
+How often Kild asks a port of a service that is Not answering whether something listens there by now, once it has been silent for longer than the health check timeout. Until then it asks at every supervisor pass. Set very low, the questions count as traffic: a service that sleeps when idle then stays awake.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_DEPLOY_SUPERVISE_SILENT_INTERVAL` |
+
 ## deploy.teardown
 
 ### `deploy.teardown.overlap`

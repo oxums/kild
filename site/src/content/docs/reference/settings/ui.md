@@ -3497,6 +3497,20 @@ Components the kild agent runs send no live updates, so while one is starting or
 | Scopes | instance, user |
 | Environment | `KILD_UI_COMPONENTS_AGENT_POLL` |
 
+### `ui.components.settings_rows`
+
+**Components listed in Settings** · _advanced, visible to the dashboard_
+
+How many components Settings shows, one of each type. The Components page has them all.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Range | 1 – 50 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_COMPONENTS_SETTINGS_ROWS` |
+
 ### `ui.components.usage_preview`
 
 **Names in “in use” reasons** · _advanced, visible to the dashboard_

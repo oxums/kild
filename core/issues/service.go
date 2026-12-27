@@ -104,9 +104,7 @@ type Service struct {
 	bytes   int
 	places  map[string]place
 	marks   map[string]marker
-	told    map[string]told     // service → notifications this hour
-	heard   map[[2]string]heard // deployment and replica
-	drained time.Time
+	told    map[string]told // service → notifications this hour
 	swept   time.Time
 	toSweep []string // projects, one per step
 	saved   time.Time
@@ -154,7 +152,7 @@ func New(o Options) *Service {
 		o.Chain = chainOf
 	}
 	s := &Service{o: o, now: o.Now, batch: map[string]map[string]*group{}, places: map[string]place{}, marks: map[string]marker{},
-		minutes: map[string]*[10]minute{}, told: map[string]told{}, heard: map[[2]string]heard{}, problems: map[string]IssueProblem{}, dropped: map[string]uint64{},
+		minutes: map[string]*[10]minute{}, told: map[string]told{}, problems: map[string]IssueProblem{}, dropped: map[string]uint64{},
 		pending: map[string]map[string]struct{}{}, saidAt: map[string]time.Time{}}
 	s.start, s.before = s.now().UnixMilli(), map[string]map[[2]string]int64{}
 	s.q.wake = make(chan struct{}, 1)
@@ -393,10 +391,6 @@ func (s *Service) drain() {
 		s.mu.Unlock()
 	}
 	s.j.lim = s.limits(s.j.lim.settleTo)
-	s.drained = s.now()
-	if len(s.heard) > heardMax {
-		maps.DeleteFunc(s.heard, func(_ [2]string, h heard) bool { return s.drained.Sub(h.at) >= heardFor })
-	}
 	s.used = nil // the queue has them now
 	for _, lines := range chunks {
 		for i := range lines {
@@ -427,55 +421,13 @@ func (s *Service) rescue(resource string) {
 // read takes one line.
 func (s *Service) read(l Line) {
 	defer s.rescue(l.Resource)
-	switch {
-	case s.twice(&l): // counted from its other source
-	case l.exc != nil:
-		f := s.j.fromStack(l, s.redact(l.Resource, l.exc.Type), s.redact(l.Resource, l.exc.Message), s.redact(l.Resource, l.Text))
-		f.exc = nil
-		s.found(f)
-	default:
+	if l.exc == nil {
 		s.j.add(l)
+		return
 	}
-}
-
-// heard is how far a replica's output came in, by the clock of its own machine.
-type heard struct {
-	at          time.Time // when its newest line came
-	read, given int64     // the newest line of the log collector, and of the deploy (Line.Since)
-}
-
-// heardFor is how long a replica is remembered once there are heardMax of them:
-// longer than one takes that hangs while it starts.
-const (
-	heardFor = 10 * time.Minute
-	heardMax = 10_000
-)
-
-// twice reports whether a line was read already: the deploy hands over what a
-// replica printed, and the log collector may follow the same replica. Whoever
-// comes first wins, for all lines handed over together: those of one
-// millisecond cannot be told apart one by one. A later run of the same replica
-// has later lines.
-func (s *Service) twice(l *Line) bool {
-	if l.Deployment == "" || l.exc != nil {
-		return false
-	}
-	k := [2]string{l.Deployment, l.Replica}
-	h := s.heard[k]
-	if l.Since > 0 {
-		if h.read >= l.Since {
-			return true
-		}
-		h.given = max(h.given, l.TimeMs)
-	} else {
-		if h.given >= l.TimeMs {
-			return true
-		}
-		h.read = max(h.read, l.TimeMs)
-	}
-	h.at = s.drained
-	s.heard[k] = h
-	return false
+	f := s.j.fromStack(l, s.redact(l.Resource, l.exc.Type), s.redact(l.Resource, l.exc.Message), s.redact(l.Resource, l.Text))
+	f.exc = nil
+	s.found(f)
 }
 
 func (s *Service) limits(settleTo time.Time) limits {

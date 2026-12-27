@@ -282,7 +282,8 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					}
 					return domain.DeployFailed, "Could not start: the backend reported a failure without saying why. Check the deploy logs above, the image name and that the registry is reachable.", nil
 				case containerv1.WorkloadState_WORKLOAD_STATE_EXITED:
-					said := e.lastWords(ctx, c, d, snap, w) // before cleanup deletes it with its output
+					e.readLogs(ctx, snap.Bindings[KindContainer], w) // its own lines first, then what is said about them
+					said := e.lastWords(ctx, c, d, snap, w)          // before cleanup deletes it with its output
 					if w.OomKilled {
 						return domain.DeployCrashed, oomText(w, cfg.MemoryLimit) + " while starting." + said + " Raise memoryLimit (or Kill at) in Settings → Resources.", nil
 					}
@@ -541,6 +542,7 @@ func (e *Engine) stopWorkloads(ctx context.Context, d *domain.Deployment, snap *
 			return err
 		}
 	}
+	e.readLogs(ctx, cid, ws...)
 	for _, w := range ws {
 		if _, err := c.Delete(ctx, connect.NewRequest(&containerv1.DeleteRequest{Handle: w.Handle})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 			return err

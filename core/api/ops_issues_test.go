@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -203,6 +204,13 @@ func TestIssueFromLog(t *testing.T) {
 		if _, got := c.owner.raw("GET", path, nil); bytes.Contains(got, []byte("settings)")) || !bytes.Contains(got, []byte("simulateCrash is on [REDACTED])")) {
 			t.Errorf("%s has a sealed value, or not what was printed: %s", what, got)
 		}
+	}
+
+	// The replica was deleted right after its crash, and what it printed is in the log, once. What Kild says about it quotes it.
+	var said []logLine
+	c.owner.ok("GET", "/v1/resources/"+c.res+"/logs?streams=stderr&q=simulated", nil, &said)
+	if n := len(slices.DeleteFunc(slices.Clone(said), func(l logLine) bool { return !strings.HasPrefix(l.Text, "Error: simulated crash") })); n != 1 {
+		t.Errorf("what it printed is there %d times: %+v", n, said)
 	}
 
 	h.api.PrintFunctionLog(c.res, c.deployment, functions.LogLine{Text: "RangeError: out of range", Level: "error"}, functions.LogLine{Text: "    at total (/app/cart.ts:7:3)", Level: "error"})

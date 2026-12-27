@@ -26,13 +26,13 @@ You find them in three places:
 | An OpenTelemetry log record with the level error, but without `exception.type` or `exception.message` | No |
 | The word "error" in an ordinary line | No |
 
-The output of cron jobs and pre-deploy commands is read too, however short they run. Lines Kild writes itself and the output of builds are not.
+The output of cron jobs and pre-deploy commands is read too, and that of a service that crashes again and again, however short they run. Lines Kild writes itself and the output of builds are not.
 
 Some loggers write an error in a form of their own that says neither a level nor a type Kild knows: the recovery handlers of gin, chi and echo in Go, Sinatra in Ruby, the `simple` format of winston in Node, and the `fail:` lines of .NET's console logger. An error from them is listed only when a readable stack trace is part of it. The same goes for an error whose type has a name Kild cannot know as one, such as `NoSuchKey: ...` or `com.shop.PaymentDeclined: ...`: it needs the level error, or a name that ends in `Error` or `Exception`. Sidekiq writes the errors of its jobs with the level WARN; add `warn` to `issues.levels` to list them. To be sure, let the logger write JSON, one line per error, with the stack in a field: every logger can, and it also keeps the lines of two errors apart.
 
 Secrets are masked before the text is kept, the same way as in the logs: the values of sealed variables, those of variables whose name says so (such as `API_TOKEN`), and passwords, keys and tokens in the forms Kild knows. The values are recognised in JSON, in a URL and in Base64 too, and line by line when they have several. A secret your app changes in another way is not. For anything else, write regular expressions into `logs.share.redact.patterns`, one per line.
 
-Of an error that OpenTelemetry sends, and of a crash while starting, Kild can keep more of the text than the log shows, up to 16 KB (`issues.events.max_bytes`).
+Of an error that OpenTelemetry sends, Kild can keep more of the text than the log shows, up to 16 KB (`issues.events.max_bytes`).
 
 ## When two errors are the same
 
@@ -190,7 +190,7 @@ You may read the errors of this environment, but not change them. That needs the
 |---|---|---|
 | **This error is gone**, or **Error not found** (`issue_not_found`) | It was deleted, merged into another one, or not seen for longer than `issues.retention`. Or you may not read the logs of its environment | Look for it in the list. After a merge, open the one it was merged into |
 | **Not in the logs** | OpenTelemetry reported it, so no line was printed. Or its deployment is gone, and its logs with it | Read it in the error: the newest 50 occurrences keep their text |
-| **Show in logs** opens an empty log | The lines are older than the log goes back, or a cron job or pre-deploy command ended before its log was read | The same |
+| **Show in logs** opens an empty log | The lines are older than the log goes back | The same |
 | **That time has passed** (`until_is_past`) | The time until which to ignore it is not in the future | Choose a later one, or ignore it forever |
 | **Only for ignored errors** (`needs_ignored`), **Only for resolved errors** (`needs_resolved`) | In the API, `ignoreUntil` and `ignoreCount` go with the status `ignored`, and `resolvedIn` with `resolved` | Send the status with them |
 | **Not a deployment of this service** (`not_its_deployment`) | `resolvedIn` is the id of another service's deployment, or of one that is gone | Send `running`, `next`, or an id that `kild deployments` lists |

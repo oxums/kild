@@ -69,7 +69,8 @@ type Collector struct {
 	OnStats func(labels map[string]string, s Stats)
 	// Since says where a workload's stream was last collected up to (zero:
 	// from the start), so a restarted server neither repeats nor loses lines.
-	Since func(ctx context.Context, labels map[string]string, stream string) time.Time
+	// created is when the workload was made, by the clock that dates its lines.
+	Since func(ctx context.Context, labels map[string]string, stream string, created time.Time) time.Time
 	// Deployment turns an access log's deployment id into workload labels.
 	Deployment func(ctx context.Context, id string) (map[string]string, bool)
 	// Serves reports whether a router serves that deployment for that route;
@@ -82,12 +83,31 @@ type Collector struct {
 	OnTraffic func(network string, t time.Time, wires []*networkv1.WireSample)
 
 	mu      sync.Mutex
-	tasks   map[string]context.CancelFunc
-	listErr map[string]bool              // instance → its last List failed (logged once)
-	labels  map[string]map[string]string // instance/handle → labels
-	cpuLim  map[string]float64           // instance/handle → cores its spec allows (0: none)
-	marks   map[string]map[string]*mark  // instance/handle → stream → watermark
+	pass    int              // counts what discover did
+	tasks   map[string]*task // nil: not running
+	listErr map[string]bool  // instance → its last List failed (logged once)
+	loads   map[string]*load // instance/handle → what is known of it
 	started time.Time
+}
+
+// task is a stream that is followed.
+type task struct {
+	cancel context.CancelFunc
+	done   chan struct{} // closed when it ended
+	pass   int           // the last pass that wanted it
+}
+
+// load is what is known of a workload for as long as its backend lists it.
+//
+// shortcut: those of an instance that is gone for good stay until the server
+// restarts (under 1 kB each); forget them with the instance if nodes ever come and go by the thousand.
+type load struct {
+	inst   string
+	labels map[string]string
+	cpuLim float64          // cores its spec allows (0: none)
+	marks  map[string]*mark // stream → watermark; nil: nothing was read yet
+	ended  int64            // the exit (finished_at_ms) up to which all is read; -1: none
+	pass   int              // the last pass that listed it
 }
 
 // mark is a stream's resume point: lines before ms are old; at ms, n were seen.
@@ -120,17 +140,17 @@ func serving(s component.State) bool {
 // Run discovers and follows until ctx ends.
 func (c *Collector) Run(ctx context.Context) {
 	c.mu.Lock()
-	c.tasks, c.labels, c.marks, c.started = map[string]context.CancelFunc{}, map[string]map[string]string{}, map[string]map[string]*mark{}, time.Now()
-	c.listErr, c.cpuLim = map[string]bool{}, map[string]float64{}
+	c.tasks, c.loads, c.listErr, c.started = map[string]*task{}, map[string]*load{}, map[string]bool{}, time.Now()
 	c.mu.Unlock()
 	for {
 		c.discover(ctx)
 		select {
 		case <-ctx.Done():
 			c.mu.Lock()
-			for _, cancel := range c.tasks {
-				cancel()
+			for _, t := range c.tasks {
+				t.cancel()
 			}
+			c.tasks = nil
 			c.mu.Unlock()
 			return
 		case <-time.After(setDiscoverEvery.Get(c.Config, config.Instance)):
@@ -138,29 +158,95 @@ func (c *Collector) Run(ctx context.Context) {
 	}
 }
 
-// start runs f as task key unless it is already running. The task removes
-// itself when f returns.
-func (c *Collector) start(ctx context.Context, key string, f func(ctx context.Context)) {
+// start runs f as task key unless it is already running, and returns the one
+// that runs (nil: the collector does not). The task removes itself when f returns.
+func (c *Collector) start(ctx context.Context, key string, f func(ctx context.Context)) *task {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, ok := c.tasks[key]; ok {
-		return
+	if t := c.tasks[key]; t != nil || c.tasks == nil {
+		return t
 	}
 	tctx, cancel := context.WithCancel(ctx)
-	c.tasks[key] = cancel
+	t := &task{cancel: cancel, done: make(chan struct{}), pass: c.pass}
+	c.tasks[key] = t
 	go func() {
 		defer func() {
 			c.mu.Lock()
 			delete(c.tasks, key)
 			c.mu.Unlock()
 			cancel()
+			close(t.done)
 		}()
 		f(tctx)
 	}()
+	return t
+}
+
+// know notes that a backend has a workload; nil: it is not one of Kild's.
+func (c *Collector) know(inst, handle string, w *containerv1.Workload) *load {
+	if len(handle) > maxHandle {
+		return nil
+	}
+	lb := w.GetSpec().GetLabels()
+	if c.Labels != nil {
+		lb = c.Labels(inst, lb)
+	}
+	if lb = sandboxLabels(lb); lb[LabelResource] == "" {
+		return nil
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.tasks == nil {
+		return nil
+	}
+	l := c.loads[inst+"/"+handle]
+	if l == nil {
+		l = &load{inst: inst, ended: -1}
+		c.loads[inst+"/"+handle] = l
+	}
+	l.labels, l.cpuLim, l.pass = lb, float64(w.GetSpec().GetResources().GetCpuMillis())/1000, c.pass
+	return l
+}
+
+// unread reports whether a workload exited and printed what nobody read yet.
+func (c *Collector) unread(l *load, w *containerv1.Workload) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED && l.ended != w.FinishedAtMs
+}
+
+// ReadToEnd reads what a workload printed before it exited, as far as nobody
+// did, and returns when all of it is in the log, or ctx ends. The deploy engine
+// calls it before it deletes a workload, which takes its output along: a
+// replica in a crash loop or a short run is mostly gone before the next pass.
+func (c *Collector) ReadToEnd(ctx context.Context, inst, handle string, w *containerv1.Workload) {
+	l := c.know(inst, handle, w)
+	if l == nil || !c.unread(l, w) {
+		return
+	}
+	conn, err := c.Host.Conn(inst)
+	if err != nil {
+		return
+	}
+	cl := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL)
+	for i := 0; i < 2 && c.unread(l, w); i++ { // the first may be one that began before the exit
+		t := c.start(context.WithoutCancel(ctx), "logs/"+inst+"/"+handle, func(ctx context.Context) { c.follow(ctx, l, handle, w, cl) })
+		if t == nil {
+			return
+		}
+		select {
+		case <-t.done:
+		case <-ctx.Done(): // it goes on for as long as the backend sends
+			return
+		}
+	}
 }
 
 func (c *Collector) discover(ctx context.Context) {
-	want := map[string]bool{}
+	c.mu.Lock()
+	c.pass++
+	c.mu.Unlock()
+	want, listed := map[string]bool{}, map[string]bool{} // tasks, and the instances that said what they run
 	for _, s := range c.Host.List() {
 		if !serving(s.State) {
 			continue
@@ -195,6 +281,7 @@ func (c *Collector) discover(ctx context.Context) {
 			if wasFailing {
 				c.Log.Info("listing workloads works again", "instance", s.ID)
 			}
+			listed[s.ID] = true
 			// A sandbox has one workload. A node can list any number under one id, and each one followed costs a stream.
 			boxes := map[string]*containerv1.Workload{}
 			for _, w := range res.Msg.Workloads {
@@ -203,30 +290,18 @@ func (c *Collector) discover(ctx context.Context) {
 				}
 			}
 			for _, w := range res.Msg.Workloads {
-				lb := w.GetSpec().GetLabels()
-				if id := lb[labelSandbox]; id != "" && boxes[id] != w || len(w.Handle) > maxHandle {
+				if id := w.GetSpec().GetLabels()[labelSandbox]; id != "" && boxes[id] != w {
 					continue
 				}
-				if c.Labels != nil {
-					lb = c.Labels(s.ID, lb)
+				l := c.know(s.ID, w.Handle, w)
+				if l == nil {
+					continue
 				}
-				lb = sandboxLabels(lb)
-				if lb[LabelResource] == "" {
-					continue // not a Kild workload
-				}
-				hk := s.ID + "/" + w.Handle
-				c.mu.Lock()
-				c.labels[hk] = lb
-				c.cpuLim[hk] = float64(w.GetSpec().GetResources().GetCpuMillis()) / 1000
-				unseen := c.marks[hk] == nil
-				c.mu.Unlock()
-				key := "logs/" + hk
+				key := "logs/" + s.ID + "/" + w.Handle
 				want[key] = true // listed in any state: let a follower drain to the end
 				// One that exited between two passes is read once: what it printed before it died.
-				if st := w.State; st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STARTING ||
-					st == containerv1.WorkloadState_WORKLOAD_STATE_EXITED && unseen {
-					handle := w.Handle
-					c.start(ctx, key, func(ctx context.Context) { c.follow(ctx, hk, handle, lb, cl) })
+				if st := w.State; st == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || st == containerv1.WorkloadState_WORKLOAD_STATE_STARTING || c.unread(l, w) {
+					c.start(ctx, key, func(ctx context.Context) { c.follow(ctx, l, w.Handle, w, cl) })
 				}
 			}
 		case "network":
@@ -248,16 +323,17 @@ func (c *Collector) discover(ctx context.Context) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	for key, cancel := range c.tasks {
-		if !want[key] {
-			cancel() // instance stopped, or workload deleted
+	for key, t := range c.tasks {
+		switch {
+		case want[key]:
+			t.pass = c.pass
+		case !strings.HasPrefix(key, "logs/") || t.pass < c.pass-1: // the log of a deleted workload ends by itself, after its last lines
+			t.cancel() // instance stopped, or workload deleted
 		}
 	}
-	for hk := range c.labels {
-		if !want["logs/"+hk] {
-			delete(c.labels, hk)
-			delete(c.cpuLim, hk)
-			delete(c.marks, hk)
+	for hk, l := range c.loads {
+		if listed[l.inst] && l.pass < c.pass { // an instance that does not answer now still has them later
+			delete(c.loads, hk)
 		}
 	}
 }
@@ -273,6 +349,7 @@ func runs(w *containerv1.Workload) bool {
 const (
 	labelSandbox    = "kild.sandbox"
 	labelSandboxEnv = "kild.sandbox.environment"
+	labelCron       = "kild.cron" // a run (core/deploy)
 )
 
 // sandboxLabels gives a sandbox's workload the resource labels (the sandbox
@@ -304,18 +381,26 @@ var streamName = map[containerv1.LogStream]string{
 // follow streams one workload's logs from its resume point until the stream
 // ends (the workload exited or was deleted) or fails; the next discovery pass
 // resumes a workload that is still running.
-func (c *Collector) follow(ctx context.Context, hk, handle string, lb map[string]string, cl containerv1connect.ContainerServiceClient) {
+func (c *Collector) follow(ctx context.Context, l *load, handle string, w *containerv1.Workload, cl containerv1connect.ContainerServiceClient) {
 	c.mu.Lock()
-	marks := c.marks[hk]
+	lb, marks := l.labels, l.marks
 	fresh := marks == nil
 	if fresh {
 		marks = map[string]*mark{}
-		c.marks[hk] = marks
+		l.marks = marks
 	}
+	// What was made after the collector started has nothing in the log yet, and need not wait for the store.
+	// Up to a minute later it may be older, by the clock of another machine. Not a run: nothing in the log
+	// tells those of one schedule apart, so what a new one would find there is another's.
+	created, from := time.UnixMilli(w.CreatedAtMs), c.started
+	if lb[labelCron] == "" {
+		from = from.Add(time.Minute)
+	}
+	fresh = fresh && created.Before(from)
 	c.mu.Unlock()
 	if fresh && c.Since != nil {
 		for _, st := range []string{"stdout", "stderr", "system"} {
-			if t := c.Since(ctx, lb, st); !t.IsZero() {
+			if t := c.Since(ctx, lb, st, created); !t.IsZero() {
 				marks[st] = &mark{ms: t.UnixMilli(), n: 1 << 30} // unknown count at that ms: drop ties
 			}
 		}
@@ -355,8 +440,16 @@ func (c *Collector) follow(ctx context.Context, hk, handle string, lb map[string
 			c.OnLog(lb, Line{Time: time.UnixMilli(e.TimeMs), Stream: name, Text: e.Text})
 		}
 	}
-	if err := stream.Err(); err != nil && ctx.Err() == nil {
-		c.Log.Debug("log stream ended", "handle", handle, "err", err)
+	if err := stream.Err(); err != nil {
+		if ctx.Err() == nil {
+			c.Log.Debug("log stream ended", "handle", handle, "err", err)
+		}
+		return
+	}
+	if w.State == containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
+		c.mu.Lock()
+		l.ended = w.FinishedAtMs
+		c.mu.Unlock()
 	}
 }
 
@@ -423,8 +516,11 @@ func (c *Collector) stats(ctx context.Context, inst string, cl containerv1connec
 			}
 			for _, w := range msg.Stats {
 				c.mu.Lock()
-				lb := c.labels[inst+"/"+w.Handle]
-				lim := c.cpuLim[inst+"/"+w.Handle]
+				var lb map[string]string
+				var lim float64
+				if l := c.loads[inst+"/"+w.Handle]; l != nil {
+					lb, lim = l.labels, l.cpuLim
+				}
 				c.mu.Unlock()
 				if lb == nil {
 					continue // not discovered yet, or not a Kild workload

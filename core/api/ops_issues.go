@@ -25,7 +25,6 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
-	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/issues"
@@ -130,26 +129,6 @@ func (s *Server) registerIssues() {
 		}
 	})
 	s.registerIssuesAPI()
-}
-
-// lastOutput hands over what a workload printed that the deploy is about to
-// delete: a replica that exited while starting, a scheduled run, a pre-deploy
-// command. The log collector mostly comes too late for it, and the copy in the
-// deploy logs is Kild's own. When the collector did read that workload, these
-// lines are skipped (issues.Line.Since).
-func (s *Server) lastOutput(resourceID, deploymentID, replica string, lines []deploy.OutputLine) {
-	svc := s.issues().svc
-	if svc == nil || len(lines) == 0 {
-		return
-	}
-	stderr := config.UILogsStderrLevel.Get(s.cfg, config.Instance)
-	batch := make([]issues.Line, len(lines))
-	for i, l := range lines {
-		t := s.redactLine(resourceID, l.Text)
-		batch[i] = issues.Line{Resource: resourceID, Deployment: deploymentID, Replica: replica, Stream: l.Stream, Text: t, Level: detectLevel(l.Stream, t, stderr),
-			TimeMs: l.TimeMs, Since: max(lines[0].TimeMs, 1)}
-	}
-	svc.Offer(batch...)
 }
 
 func (s *Server) startIssues(ctx context.Context) {

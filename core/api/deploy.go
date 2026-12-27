@@ -10,6 +10,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	livev1 "github.com/lu2000luk/kild/gen/kild/live/v1"
 	"github.com/lu2000luk/kild/sdk/go/sim"
 )
@@ -48,7 +49,11 @@ func (s *Server) newEngine() *deploy.Engine {
 			}
 			return s.logs.redact(resID, text)
 		},
-		LastOutput: s.lastOutput, // to the error reader (ops_issues.go, D375)
+		ReadLog: func(ctx context.Context, instance, handle string, w *containerv1.Workload) { // set once telemetry is wired
+			if s.obs != nil && s.obs.coll != nil {
+				s.obs.coll.ReadToEnd(ctx, instance, handle, w)
+			}
+		},
 		Events: func(ctx context.Context, tx store.Tx, kind string, d *domain.Deployment) ([]domain.Event, error) {
 			st, err := s.statusEvent(ctx, tx, d.EnvironmentID, d.ResourceID)
 			if err != nil {

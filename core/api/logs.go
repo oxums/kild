@@ -196,20 +196,6 @@ func (b *logBuffer) lines(ctx context.Context, resourceID string, after uint64, 
 	return out
 }
 
-// newest is the time of the newest kept line of a deployment's stream (zero: none in memory).
-func (b *logBuffer) newest(resourceID, deploymentID, stream string) time.Time {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if r := b.res[resourceID]; r != nil {
-		for i := len(r.lines) - 1; i >= 0; i-- {
-			if l := r.lines[i]; l.DeploymentId == deploymentID && l.Stream == stream {
-				return time.UnixMilli(l.TimeMs)
-			}
-		}
-	}
-	return time.Time{}
-}
-
 // backfill answers the live hub's Backfill hook for resource.<id>.logs topics.
 func (b *logBuffer) backfill(ctx context.Context, topic string, fromSeq uint64) []domain.Event {
 	id, ok := strings.CutPrefix(topic, "resource.")

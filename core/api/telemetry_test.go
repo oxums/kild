@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/telemetry"
 	_ "github.com/lu2000luk/kild/plugins/telemetry/fake" // o/fake: the store logs are shipped to
 )
 
@@ -51,5 +52,28 @@ func TestLogHistoryFromTelemetryStore(t *testing.T) {
 	owner.ok("GET", base+"?q=health+check&streams=system", nil, &hc)
 	if len(hc) != 1 || hc[0].Text != "Health check passed" {
 		t.Fatalf("filtered history: %+v", hc)
+	}
+
+	// After a restart the collector goes on where it stopped with each replica. Neither another
+	// one's lines nor what Kild says about it on the same stream are its own.
+	lb := func(replica string) map[string]string {
+		return map[string]string{telemetry.LabelResource: resID, telemetry.LabelDeployment: "dep_x", telemetry.LabelReplica: replica}
+	}
+	at := time.Now().Add(-time.Minute).Truncate(time.Millisecond)
+	h.api.CollectedLine(lb("0"), "stderr", at, "Error: first")
+	h.api.CollectedLine(lb("1"), "stderr", at.Add(2*time.Hour), "Error: its clock is ahead")
+	h.api.PrintLog(resID, "dep_x", "stderr", false, "The process exited with code 1.")
+	for deadline := time.Now().Add(10 * time.Second); h.api.CollectedSince(lb("1"), "stderr", at).IsZero(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the lines never arrived in the store")
+		}
+	}
+	for _, c := range []struct {
+		replica, stream string
+		created, want   time.Time
+	}{{"0", "stderr", at, at}, {"1", "stderr", at, at.Add(2 * time.Hour)}, {"2", "stderr", at, time.Time{}}, {"0", "stdout", at, time.Time{}}, {"0", "stderr", at.Add(2 * time.Hour), time.Time{}}} {
+		if got := h.api.CollectedSince(lb(c.replica), c.stream, c.created); !got.Equal(c.want) {
+			t.Errorf("replica %s, %s: %v, want %v", c.replica, c.stream, got, c.want)
+		}
 	}
 }

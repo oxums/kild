@@ -167,7 +167,7 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 			out.Tail[i] = e.redact(d.ResourceID, t)
 		}
 	}
-	e.output(context.WithoutCancel(ctx), c, d, w, 0)
+	e.readLogs(context.WithoutCancel(ctx), snap.Bindings[KindContainer], w)
 	_, _ = c.Delete(context.WithoutCancel(ctx), connect.NewRequest(&containerv1.DeleteRequest{Handle: handle}))
 	return out, nil
 }

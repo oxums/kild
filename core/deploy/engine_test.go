@@ -376,6 +376,7 @@ type spy struct {
 	builds  []*builderv1.BuildRequest     // every Build call (build_test.go)
 	scopes  []*buildcachev1.Scope         // every cache Resolve call
 	onBuild func(*builderv1.BuildRequest) // called before each Build reaches the builder
+	onApply func(*containerv1.WorkloadSpec)
 }
 
 func (s *spy) Container(id string) (containerv1connect.ContainerServiceClient, error) {
@@ -449,6 +450,9 @@ type spyContainer struct {
 }
 
 func (c *spyContainer) Apply(ctx context.Context, req *connect.Request[containerv1.ApplyRequest]) (*connect.Response[containerv1.ApplyResponse], error) {
+	if c.s.onApply != nil {
+		c.s.onApply(req.Msg.Spec)
+	}
 	res, err := c.ContainerServiceClient.Apply(ctx, req)
 	if err == nil {
 		c.s.mu.Lock()

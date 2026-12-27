@@ -434,18 +434,24 @@ func (s *Server) collectedLine(lb map[string]string, l telemetry.Line) {
 	s.logs.appendAt(lb[telemetry.LabelResource], lb[telemetry.LabelDeployment], l.Stream, l.Time, m, l.Text)
 }
 
-func (s *Server) collectedSince(ctx context.Context, lb map[string]string, stream string) time.Time {
-	res, dep := lb[telemetry.LabelResource], lb[telemetry.LabelDeployment]
-	if t := s.logs.newest(res, dep, stream); !t.IsZero() {
-		return t
-	}
+// collectedSince is when the newest line was printed that the log has of a
+// replica, by the clock of its machine. What Kild itself says about a replica
+// in the same streams names none.
+func (s *Server) collectedSince(ctx context.Context, lb map[string]string, stream string, created time.Time) time.Time {
 	c, ok := s.telemetryClient()
 	if !ok {
 		return time.Time{}
 	}
+	q := storeQuery(lb[telemetry.LabelResource], &logFilter{deploymentID: lb[telemetry.LabelDeployment], streams: map[string]bool{stream: true}})
+	if r := lb[telemetry.LabelReplica]; r != "" {
+		q += " " + telemetry.KeyReplica + "=" + strconv.Quote(r)
+	}
 	ctx, cancel := context.WithTimeout(ctx, setHistoryTimeout.Get(s.cfg, config.Instance))
 	defer cancel()
-	r, err := c.SearchLogs(ctx, connect.NewRequest(&telemetryv1.SearchLogsRequest{Query: storeQuery(res, &logFilter{deploymentID: dep, streams: map[string]bool{stream: true}}), Limit: 1}))
+	// From about when it was made, so that a new replica does not cost a search through all logs of its
+	// service, and into the future: the clock of another machine can be ahead, or was set back.
+	r, err := c.SearchLogs(ctx, connect.NewRequest(&telemetryv1.SearchLogsRequest{Query: q, Limit: 1,
+		StartMs: max(created.Add(-time.Hour).UnixMilli(), 0), EndMs: time.Now().Add(48 * time.Hour).UnixMilli()}))
 	if err != nil || len(r.Msg.Records) == 0 {
 		return time.Time{}
 	}

@@ -94,10 +94,15 @@ func (e *Engine) Supervise(ctx context.Context) error {
 			continue // the backend is down or restarting: nothing is known, so nothing is changed
 		}
 		byDep := map[string][]*containerv1.Workload{}
+		var replicas []*containerv1.Workload
 		for _, w := range res.Msg.Workloads {
-			id := w.Spec.GetLabels()[LabelDeployment]
-			byDep[id] = append(byDep[id], w)
+			lb := w.Spec.GetLabels()
+			byDep[lb[LabelDeployment]] = append(byDep[lb[LabelDeployment]], w)
+			if active[lb[LabelDeployment]] != nil && lb[LabelCron] == "" {
+				replicas = append(replicas, w)
+			}
 		}
+		e.readLogs(ctx, ci.ID, replicas...) // before what is said about an exit, and before a restart deletes it
 		for _, d := range byInstance[ci.ID] {
 			if err := e.superviseDeployment(ctx, c, d, byDep[d.ID]); err != nil && ctx.Err() == nil {
 				e.log.Warn("supervise deployment", "deployment", d.ID, "err", err)

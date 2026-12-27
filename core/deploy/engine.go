@@ -50,6 +50,7 @@ import (
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
 // Job kinds.
@@ -145,10 +146,10 @@ type Options struct {
 	// Redact, when set, masks secrets in a workload's output before it is
 	// quoted in a deployment's message (the log lines are masked by Logs).
 	Redact func(resourceID, text string) string
-	// LastOutput, when set, gets what a workload printed that the engine is about to
-	// delete, not redacted: a replica that exited while starting, a scheduled run, a
-	// pre-deploy command. The log collector is mostly too late for them. It must not block.
-	LastOutput func(resourceID, deploymentID, replica string, lines []OutputLine)
+	// ReadLog, when set, has the log collector read what a workload that exited printed,
+	// to its end or until ctx ends: the engine is about to delete it, and its output with
+	// it. instance and handle are those of the machine it ran on.
+	ReadLog func(ctx context.Context, instance, handle string, w *containerv1.Workload)
 	// Fleet is where services run once there are other machines (D356); nil: only here.
 	Fleet *Fleet
 	// Isolator builds in microVMs (builder.isolation, D359).
@@ -181,7 +182,7 @@ type Engine struct {
 	pulls      map[string]*pullTracker            // deployment id → its image pull (pull.go)
 	onPull     func(envID string, p PullState)
 	redact     func(resourceID, text string) string
-	lastOutput func(resourceID, deploymentID, replica string, lines []OutputLine)
+	readLog    func(ctx context.Context, instance, handle string, w *containerv1.Workload)
 
 	routes      routeSync
 	lb          lbState      // replicas out of rotation (lb.go)
@@ -209,7 +210,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, lastOutput: o.LastOutput, fleet: o.Fleet, isolator: o.Isolator, untrusted: o.Untrusted,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, untrusted: o.Untrusted,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	e.routes.kick = make(chan struct{}, 1)
 	// Every deployment created or moved resyncs the routes (coalesced): the

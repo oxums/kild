@@ -1,14 +1,26 @@
 package api
 
 import (
+	"context"
 	"time"
 
 	"github.com/lu2000luk/kild/core/functions"
+	"github.com/lu2000luk/kild/core/telemetry"
 )
 
 // PrintLog puts lines in a service's log: what the app printed, or Kild's own words about it.
 func (s *Server) PrintLog(resourceID, deploymentID, stream string, app bool, texts ...string) {
 	s.logs.appendAt(resourceID, deploymentID, stream, time.Time{}, logMeta{app: app}, texts...)
+}
+
+// CollectedLine puts a line in the log as the collector does it for a workload with these labels.
+func (s *Server) CollectedLine(labels map[string]string, stream string, at time.Time, text string) {
+	s.collectedLine(labels, telemetry.Line{Time: at, Stream: stream, Text: text})
+}
+
+// CollectedSince is where the collector goes on with a stream after a restart.
+func (s *Server) CollectedSince(labels map[string]string, stream string, created time.Time) time.Time {
+	return s.collectedSince(context.Background(), labels, stream, created)
 }
 
 // PrintFunctionLog is what one run of a function printed.

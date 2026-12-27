@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -13,10 +14,12 @@ import (
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
-// A replica that dies while starting is usually gone before the log
-// collector's next discovery pass, and the deploy deletes it right after:
-// its output would be lost. The deploy copies its last lines into the
-// deploy logs and quotes the end of them in the crash message.
+// A replica that dies while starting, one in a crash loop and a short run are
+// usually gone before the log collector's next discovery pass, and what they
+// printed is deleted with them. So the engine has the collector read them to the
+// end first (readLogs). A crash while starting is explained where it is looked
+// for, too: its last lines are copied into the deploy logs, and the end of them
+// is quoted in the crash message.
 
 var (
 	setCrashTail = config.NewInt("deploy.crash.tail_lines", 30,
@@ -26,43 +29,40 @@ var (
 		config.Desc("Output quoted in a crash message", "How many characters of a replica's last output the deployment's crash message quotes. 0: none."),
 		config.Range(0, 4000), scoped)
 	setCrashTailTimeout = config.NewDuration("deploy.crash.tail_timeout", 3*time.Second,
-		config.Desc("Reading a crashed replica's output", "How long the deploy waits for the container backend to return a crashed replica's last lines."),
+		config.Desc("Reading an exited replica's output", "How long Kild waits for the rest of what a replica, a scheduled run or a pre-deploy command printed before it exited. Then it goes on and deletes it."),
 		config.UnitOf("ms"), config.Range(100, 60_000), config.IsAdvanced())
 )
-
-// lastOutputLines is how much of it Options.LastOutput gets: a stack trace is
-// often longer than what the deploy logs show.
-const lastOutputLines = 500
-
-// OutputLine is a line a workload printed, as its backend kept it.
-type OutputLine struct {
-	Stream string // stdout or stderr
-	Text   string
-	TimeMs int64 // by the clock of the machine it ran on
-}
 
 type logsClient interface {
 	Logs(context.Context, *connect.Request[containerv1.LogsRequest]) (*connect.ServerStreamForClient[containerv1.LogsResponse], error)
 }
 
-// output reads what a workload that exited printed (best effort), and gives
-// it to Options.LastOutput: it is deleted next, with its output.
-func (e *Engine) output(ctx context.Context, c logsClient, d *domain.Deployment, w *containerv1.Workload, n int) []OutputLine {
-	if e.lastOutput != nil {
-		n = max(n, lastOutputLines)
+// readLogs has the log collector read to the end what those of ws printed that
+// exited (Options.ReadLog), all at once: after an outage many have. What it read
+// before costs nothing.
+func (e *Engine) readLogs(ctx context.Context, inst string, ws ...*containerv1.Workload) {
+	if e.readLog == nil {
+		return
 	}
-	if n <= 0 {
-		return nil
+	ctx, cancel := context.WithTimeout(ctx, setCrashTailTimeout.Get(e.cfg, config.Instance))
+	defer cancel()
+	var wg sync.WaitGroup
+	for _, w := range ws {
+		if w.State != containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
+			continue
+		}
+		id, handle := inst, w.Handle
+		if node, raw := on(w.Handle); node != "" {
+			_, name, _ := ParseAgentID(inst)
+			id, handle = AgentID(node, name), raw
+		}
+		wg.Go(func() { e.readLog(ctx, id, handle, w) })
 	}
-	lines := e.outputTail(ctx, c, w.Handle, n)
-	if e.lastOutput != nil && len(lines) > 0 {
-		e.lastOutput(d.ResourceID, d.ID, w.GetSpec().GetLabels()[LabelReplica], lines)
-	}
-	return lines
+	wg.Wait()
 }
 
 // outputTail reads the last n lines a workload wrote to stdout and stderr (best effort).
-func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n int) []OutputLine {
+func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n int) []string {
 	ctx, cancel := context.WithTimeout(ctx, setCrashTailTimeout.Get(e.cfg, config.Instance))
 	defer cancel()
 	// Ask for more than n: the backend's own lines (pulled, started, exited) count against the tail.
@@ -71,18 +71,14 @@ func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n 
 		return nil
 	}
 	defer func() { _ = st.Close() }()
-	var out []OutputLine
+	var out []string
 	for st.Receive() {
 		for _, l := range st.Msg().Entries {
-			stream := "stdout"
-			switch l.Stream {
-			case containerv1.LogStream_LOG_STREAM_SYSTEM:
+			if l.Stream == containerv1.LogStream_LOG_STREAM_SYSTEM {
 				continue
-			case containerv1.LogStream_LOG_STREAM_STDERR:
-				stream = "stderr"
 			}
 			if t := strings.TrimRight(l.Text, "\r\n"); strings.TrimSpace(t) != "" {
-				out = append(out, OutputLine{Stream: stream, Text: t, TimeMs: l.TimeMs})
+				out = append(out, t)
 			}
 		}
 	}
@@ -95,14 +91,10 @@ func (e *Engine) outputTail(ctx context.Context, c logsClient, handle string, n 
 func (e *Engine) lastWords(ctx context.Context, c logsClient, d *domain.Deployment, snap *Snapshot, w *containerv1.Workload) string {
 	chain := e.chain(snap.ProjectID, d.EnvironmentID)
 	n := setCrashTail.Get(e.cfg, chain)
-	printed := e.output(ctx, c, d, w, n)
 	if n <= 0 {
 		return ""
 	}
-	var lines []string
-	for _, l := range printed[max(0, len(printed)-n):] {
-		lines = append(lines, l.Text)
-	}
+	lines := e.outputTail(ctx, c, w.Handle, n)
 	who := lowerFirst(replicaName(w))
 	if len(lines) == 0 {
 		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("%s printed nothing before it exited with code %d.", replicaName(w), w.ExitCode))

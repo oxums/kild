@@ -50,6 +50,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/logmark"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/vars"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
@@ -543,7 +544,7 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 }
 
 func (e *Engine) insert(ctx context.Context, tx store.Tx, envID, resID, id string, revision int64, snap *Snapshot, rollbackOf, digest string) (*domain.Deployment, error) {
-	snap.TriggeredByName = ""
+	snap.TriggeredByName, snap.Node, snap.NodeName = "", "", "" // a rollback's are those of the old one
 	if actor := store.Actor(ctx); strings.HasPrefix(actor, domain.PrefixUser+"_") {
 		if us, err := tx.GetUsers(ctx, []string{actor}); err == nil && us[actor] != nil {
 			snap.TriggeredByName = firstOf(us[actor].Name, us[actor].Email)
@@ -749,12 +750,56 @@ func (e *Engine) transition(ctx context.Context, d *domain.Deployment, to domain
 
 // fail ends a deployment with a reason, logged as the last line.
 func (e *Engine) fail(ctx context.Context, d *domain.Deployment, to domain.DeploymentState, msg string) (*domain.Deployment, error) {
+	return e.failOn(ctx, d, "", to, msg)
+}
+
+// failOn is fail when it is known which machine it failed on. "": where all of
+// it was, if that is one machine. Its replicas lose their places next, and why
+// it failed may have to be looked for on that machine (D399).
+func (e *Engine) failOn(ctx context.Context, d *domain.Deployment, node string, to domain.DeploymentState, msg string) (*domain.Deployment, error) {
+	if e.fleet.On() {
+		if node == "" {
+			switch all := e.nodesOf(d.ID); len(all) {
+			case 0:
+				node = placement.Server // it had no place yet: it failed while it was checked or built, which is done here
+			case 1:
+				node = all[0]
+			}
+		}
+		if err := e.saveNode(ctx, d.ID, node); err != nil {
+			e.log.Warn("write down which machine it failed on", "deployment", d.ID, "node", node, "err", err)
+		}
+	}
 	line := msg
 	if to == domain.DeployCrashed {
 		line = logmark.Killed(msg)
 	}
 	e.logs(d.ResourceID, d.ID, "stderr", line)
 	return e.transition(ctx, d, to, d.Step, msg)
+}
+
+func (e *Engine) saveNode(ctx context.Context, id, node string) error {
+	if node == "" {
+		return nil
+	}
+	return e.st.Tx(ctx, func(tx store.Tx) error {
+		d, err := tx.GetDeployment(ctx, id)
+		if err != nil {
+			return err
+		}
+		snap := ReadSnapshot(d)
+		snap.Node, snap.NodeName = node, ""
+		for _, n := range e.fleet.List() {
+			if n.ID == node && node != placement.Server {
+				snap.NodeName = n.Name
+			}
+		}
+		raw, err := json.Marshal(&snap)
+		if err != nil {
+			return err
+		}
+		return tx.SetDeploymentSnapshot(ctx, id, raw)
+	})
 }
 
 // publish emits a deployment's events without a state change (restart flags).

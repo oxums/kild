@@ -527,6 +527,33 @@ func TestPlacementOneNode(t *testing.T) {
 	}
 }
 
+// TestFailedWhere: a deployment that failed says on which machine, because that
+// is where to look for the reason (D399). A rollback to it starts without that.
+func TestFailedWhere(t *testing.T) {
+	t.Parallel()
+	c := newCluster(t, "fra")
+	c.service(map[string]any{"placement": map[string]any{"nodes": []string{"fra"}}}, false)
+	c.boot(nil)
+	good := c.waitState(c.deploy("good").ID, domain.DeployActive, 15*time.Second)
+	if s := deploy.ReadSnapshot(good); s.Node != "" {
+		t.Fatalf("it runs, so its places say where: %q", s.Node)
+	}
+	c.service(map[string]any{"simulateCrash": true, "placement": map[string]any{"nodes": []string{"fra"}}}, false)
+	d := c.waitState(c.deploy("crashes").ID, domain.DeployCrashed, 15*time.Second)
+	if s := deploy.ReadSnapshot(d); s.Node != "nd_fra" || s.NodeName != "fra" {
+		t.Fatalf("it failed on fra, got %q (%q)", s.Node, s.NodeName)
+	}
+	if on := c.on(d.ID); on != "" {
+		t.Fatalf("its places are gone, so only the snapshot knows: %s", on)
+	}
+	// It is not made anywhere: what is wrong with it is found by the server.
+	c.service(map[string]any{"healthcheckPath": "/health", "replicas": 2}, true)
+	d = c.waitState(c.deploy("refused").ID, domain.DeployFailed, 15*time.Second)
+	if s := deploy.ReadSnapshot(d); s.Node != placement.Server || s.NodeName != "" {
+		t.Fatalf("got %q (%q)", s.Node, s.NodeName)
+	}
+}
+
 // TestNodeLossReplacement (edge 3): a machine is cut off under load, and its
 // replica starts elsewhere after lost_after.
 func TestNodeLossReplacement(t *testing.T) {

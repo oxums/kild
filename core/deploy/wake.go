@@ -410,7 +410,7 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 		e.cleanup(context.WithoutCancel(ctx), d, &snap) // also a replica that failed: the next try would find it as it is
 		f.Again = setWakeAgain.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
 		if f.Reason == "crash" || f.Reason == "health" {
-			_, _ = e.fail(ctx, d, domain.DeployCrashed, msgNotAwake+f.Error())
+			_, _ = e.failOn(ctx, d, snap.Node, domain.DeployCrashed, msgNotAwake+f.Error())
 			return nil, f
 		}
 		e.logs(d.ResourceID, d.ID, "stderr", msgNotAwake+f.Error())

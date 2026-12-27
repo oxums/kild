@@ -109,7 +109,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	}
 	if to != domain.DeployActive {
 		e.cleanup(context.WithoutCancel(ctx), d, snap)
-		_, err := e.fail(ctx, d, to, msg)
+		_, err := e.failOn(ctx, d, snap.Node, to, msg)
 		return err
 	}
 	if cfg.HealthcheckPath != "" && snap.Port > 0 && snap.Resource.Kind == domain.KindService {
@@ -237,7 +237,8 @@ func (e *Engine) attachAs(ctx context.Context, d *domain.Deployment, snap *Snaps
 }
 
 // waitReady polls the replicas until all run and pass their health check,
-// one exits or fails, or the health check timeout passes.
+// one exits or fails, or the health check timeout passes. snap.Node is then
+// the machine of the replica that failed, or that was not ready.
 func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (domain.DeploymentState, string, error) {
 	timeout, prep := e.healthTimeout(snap), e.prepareTimeout(snap)
 	// Pulling and preparing an image is not part of the health check: its
@@ -252,6 +253,12 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 	defer e.endPull(d, snap, pw.t)
 	pulling, stage := false, ""
 	moved, was := time.Now(), "" // when it last got further
+	snap.Node = ""
+	if e.fleet.On() {
+		if all := e.nodesOf(d.ID); len(all) == 1 {
+			snap.Node = all[0]
+		}
+	}
 	for {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err != nil && !unavailable(err) {
@@ -274,9 +281,15 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 				}
 			}
 			ready, running, said = 0, 0, ""
+			late := false
 			for _, w := range res.Msg.Workloads {
 				if w.Spec.GetLabels()[LabelCron] != "" {
 					continue
+				}
+				if e.fleet.On() && (!late || stopped(w)) { // the first that is not ready, or the one that failed
+					node, _ := on(w.Handle)
+					snap.Node = nodeName(node)
+					late = w.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || w.Health == containerv1.Health_HEALTH_UNHEALTHY || w.Health == containerv1.Health_HEALTH_STARTING
 				}
 				if Silent(w) {
 					if err := e.lostNode(w); err != nil {

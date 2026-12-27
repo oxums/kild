@@ -172,6 +172,8 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			healthy++
 			continue
 		}
+		node, _ := on(w.Handle)
+		snap.Node = nodeName(node) // if this is what ends it
 		policy := cfg.restartPolicy()
 		clean := stopped(w) && w.ExitCode == 0 && !w.OomKilled
 		switch {
@@ -272,7 +274,7 @@ func replicaName(w *containerv1.Workload) string {
 // crash ends a running deployment whose restart policy gave up.
 func (e *Engine) crash(ctx context.Context, d *domain.Deployment, snap *Snapshot, msg string) error {
 	e.releaseCrashed(ctx, d, msg) // a crashing new version: its share goes to 0 first (release_drive.go)
-	if _, err := e.fail(ctx, d, domain.DeployCrashed, msg); err != nil {
+	if _, err := e.failOn(ctx, d, snap.Node, domain.DeployCrashed, msg); err != nil {
 		return err
 	}
 	e.rememberNodes(ctx, d) // where its image is, for the prunes

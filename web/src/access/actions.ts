@@ -2,12 +2,13 @@
 // shell/actions.ts): Share… opens the share dialog, Access… the service's
 // Access tab, Default access policies… Settings at the open project's scope
 // (everywhere without one). accessMenu puts the first two in a canvas service's context menu.
-import { Layers, Share2, ShieldCheck } from "lucide-react";
+import { Layers, Share2, ShieldCheck, UserRoundPlus } from "lucide-react";
 import { actionItem, registerActions, type ActionCtx } from "@/actions/registry";
 import { router } from "@/app/router";
 import { canvasHandle } from "@/canvas/handle";
 import { resourceOf } from "@/canvas/ops";
 import type { MenuEntry } from "@/ui/menu-types";
+import { openTermShare } from "@/termshare/store";
 import { openShare } from "./share-store";
 
 const envOf = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId;
@@ -31,6 +32,20 @@ registerActions([
     run: (c) => {
       const envId = envOf(c);
       if (envId) openShare({ envId, resourceId: c.targets[0]!, port: c.subject?.port ? Number(c.subject.port) : undefined });
+    },
+  },
+  {
+    id: "service.share_terminal",
+    title: "Share terminal…",
+    group: "Service",
+    icon: UserRoundPlus,
+    keywords: ["share", "terminal", "shell", "guest", "invite", "ssh", "support", "tmate", "link"],
+    when: (c) => c.targets.length > 0,
+    disabled: (c) => only(c, ["service", "database"], "services and databases have a terminal to share"),
+    run: (c) => {
+      const envId = envOf(c);
+      const r = envId ? resourceOf(envId, c.targets[0]!) : undefined;
+      if (r) openTermShare({ envId: r.environmentId, resourceId: r.id, name: r.name });
     },
   },
   {

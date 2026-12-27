@@ -6,20 +6,20 @@ import { useSyncExternalStore } from "react";
 import { SshDialog } from "@/shell-tab/SshDialog";
 
 // The id stays after closing, so the dialog keeps its content while it animates out.
-let state = { id: "", open: false };
+let state: { id: string; open: boolean; share?: () => void } = { id: "", open: false };
 const subs = new Set<() => void>();
 const set = (next: typeof state) => {
   state = next;
   subs.forEach((f) => f());
 };
 
-/** Opens the dialog for a sandbox. */
-export const openSandboxSsh = (id: string) => set({ id, open: true });
+/** Opens the dialog for a sandbox; share opens Share terminal for it (a dev box has none). */
+export const openSandboxSsh = (id: string, share?: () => void) => set({ id, open: true, share });
 
 export function SandboxSshHost() {
   const s = useSyncExternalStore(
     (f) => (subs.add(f), () => void subs.delete(f)),
     () => state,
   );
-  return <SshDialog open={s.open} onOpenChange={(o) => !o && set({ ...s, open: false })} resourceId={s.id} kind="sandbox" />;
+  return <SshDialog open={s.open} onOpenChange={(o) => !o && set({ ...s, open: false })} resourceId={s.id} kind="sandbox" onShare={s.share && (() => (set({ ...s, open: false }), s.share?.()))} />;
 }

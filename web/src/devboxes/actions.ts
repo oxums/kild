@@ -2,7 +2,7 @@
 // buttons, the keyboard and the palette (nav.devboxes, devboxes.new): each
 // confirms what is dangerous, updates the cache from the answer and explains
 // failures with the server's what/why/fix.
-import { Code2, Copy, Hammer, KeyRound, Laptop, Play, Plus, Square, SquareTerminal, Trash2 } from "lucide-react";
+import { Code2, Copy, Hammer, KeyRound, Laptop, Play, Plus, Square, SquareTerminal, Trash2, UserRoundPlus } from "lucide-react";
 import { createElement } from "react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { ApiError } from "@/api/api";
@@ -179,6 +179,7 @@ export function devboxMenu(b: Devbox, me: Me, openShell: () => void, onGone?: ()
     { kind: "item", label: "Open shell", icon: SquareTerminal, shortcut: ["t"], disabled: c.shell, onSelect: openShell },
     { kind: "item", label: "Copy SSH command", icon: Copy, disabled: c.ssh, onSelect: () => void copySsh(b) },
     { kind: "item", label: "SSH, VS Code and JetBrains…", icon: KeyRound, disabled: c.ssh, onSelect: () => openSandboxSsh(b.id) },
+    { kind: "item", label: "Share terminal…", icon: UserRoundPlus, disabled: "A dev box holds its owner's own sign-ins, so a guest can't be let in. Share a service or a sandbox instead.", onSelect: () => {} },
     { kind: "separator" },
     b.state === "stopped"
       ? { kind: "item", label: "Start", icon: Play, shortcut: ["s"], disabled: c.start, onSelect: () => void startDevbox(b).catch(swallow) }

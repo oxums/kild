@@ -3,7 +3,7 @@
 // a Run view or its details, and the snapshots new sandboxes start from.
 // Every row has a context menu with the primary actions; every action is
 // also a button. Booting shows loading.dev's trace spinner (CLAUDE.md).
-import { Boxes, Camera, ChartSpline, Clock, Copy, FolderSync, Hand, HeartPulse, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Boxes, Camera, ChartSpline, Clock, Copy, FolderSync, Hand, HeartPulse, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2, UserRoundPlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
 import { ago, bytes } from "@/lib/format";
@@ -25,7 +25,7 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import type { Sandbox, SandboxSnapshot } from "./api";
-import { addSandboxTime, canResumeFiles, copy, deleteSandbox, keepAliveSandbox, pauseSandbox, resumeFiles, resumeSandbox, sandboxMenu, snapshotMenu, snapshotSandbox, toggleHold } from "./actions";
+import { addSandboxTime, canResumeFiles, copy, deleteSandbox, keepAliveSandbox, pauseSandbox, resumeFiles, resumeSandbox, sandboxMenu, shareSandbox, snapshotMenu, snapshotSandbox, toggleHold } from "./actions";
 import { BootLine, BootSpinner } from "./Booting";
 import { CreateDialog } from "./CreateDialog";
 import { EmptySnapshots } from "./EmptySnapshots";
@@ -316,7 +316,8 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
           Snapshot
         </Button>
         <DropdownMenu align="end" entries={extendEntries} trigger={<IconButton label={c.extend || "Timeout: keep alive, add time, hold"} size="icon-sm" icon={Clock} disabled={!!c.extend} />} />
-        <IconButton label="Connect via SSH" size="icon-sm" icon={KeyRound} onClick={() => openSandboxSsh(s.id)} />
+        <IconButton label="Connect via SSH" size="icon-sm" icon={KeyRound} onClick={() => openSandboxSsh(s.id, () => shareSandbox(s))} />
+        <IconButton label={c.exec || "Share terminal"} size="icon-sm" icon={UserRoundPlus} disabled={!!c.exec} onClick={() => shareSandbox(s)} />
         <IconButton label="Delete" size="icon-sm" icon={Trash2} onClick={() => deleteSandbox(s).then((gone) => gone && onGone(), () => {})} />
       </header>
       <Tabs<SandboxTab>

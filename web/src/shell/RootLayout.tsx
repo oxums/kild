@@ -6,6 +6,7 @@ import { loadSettings } from "@/app/boot";
 import { ShareHost } from "@/access/ShareDialog";
 import { ReconnectPill } from "@/live/ReconnectPill";
 import { ThemeDialog } from "@/theme/ThemePicker";
+import { TermShareHost } from "@/termshare/TermShareDialog";
 import { ConfirmHost } from "@/ui/confirm";
 import { ContextMenuHost } from "@/ui/context-menu";
 import { Toaster } from "@/ui/toast";
@@ -33,6 +34,7 @@ export function RootLayout() {
       <MockBadge />
       <ContextMenuHost />
       <ShareHost />
+      <TermShareHost />
       <ConfirmHost />
       <Toaster />
     </TooltipProvider>

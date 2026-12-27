@@ -7,7 +7,7 @@
 // the left with the controls pinned right, and every state (connecting,
 // reconnecting, ended, detached, error, find) is an overlay on the terminal.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, Clipboard, ClipboardPaste, Copy, Eraser, KeyRound, MoreHorizontal, Play, Plug, Power, RotateCcw, Search, SquareTerminal, TextSelect, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Clipboard, ClipboardPaste, Copy, Eraser, KeyRound, MoreHorizontal, Play, Plug, Power, RotateCcw, Search, SquareTerminal, TextSelect, UserRoundPlus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import type { Resource } from "@/api/types";
@@ -31,6 +31,8 @@ import { copyText } from "@/panel/CopyButton";
 import { replicaPlace } from "@/nodes/placement-logic";
 import { usePlaces } from "@/nodes/placement-queries";
 import { openTerminal, type TerminalView } from "./terminal";
+import { useTermShares } from "@/termshare/api";
+import { openTermShare } from "@/termshare/store";
 
 /** Shortcuts: browser-terminal conventions (GNOME Terminal / Windows Terminal on Linux and Windows, Terminal.app on macOS). */
 export const shellKeys = {
@@ -91,15 +93,34 @@ export function ShellTab({ envId, resource: r }: { envId: string; resource: Reso
       ) : (
         <Console key={r.id} envId={envId} r={r} replicas={q.data} replica={replica} onReplica={setReplica} onSsh={() => setSsh(true)} />
       )}
-      <SshDialog open={ssh} onOpenChange={setSsh} resourceId={r.id} />
+      <SshDialog open={ssh} onOpenChange={setSsh} resourceId={r.id} onShare={shareBlocked(r) ? undefined : () => (setSsh(false), shareTerminal(envId, r))} />
     </div>
+  );
+}
+
+/** Why a guest can't be let into this resource's terminal; false when one can. */
+const shareBlocked = (r: Resource) => (r.kind === "vm" ? "A machine has one console, which everybody in it shares, so it can't be given to a guest" : false);
+const shareTerminal = (envId: string, r: Resource) => openTermShare({ envId, resourceId: r.id, name: r.name });
+
+/** Opens Share terminal; a small green mark while guests are in there. */
+function ShareButton({ envId, resource: r }: { envId: string; resource: Resource }) {
+  const blocked = shareBlocked(r);
+  const guests = (useTermShares(envId, !blocked).data?.sessions ?? []).filter((g) => g.resourceId === r.id && !g.endedAt).length;
+  const spring = useSpring("bouncy");
+  return (
+    <span className="relative">
+      <IconButton label={blocked || (guests ? `Share terminal: ${guests} ${guests === 1 ? "guest is" : "guests are"} in there` : "Share terminal")} icon={UserRoundPlus} size="icon-sm" disabled={!!blocked} onClick={() => shareTerminal(envId, r)} />
+      <AnimatePresence>
+        {guests > 0 && <motion.span key="g" aria-hidden initial={{ scale: 0 }} animate={{ scale: 1 }} exit={{ scale: 0 }} transition={spring} className="pointer-events-none absolute top-0.5 right-0.5 size-1.5 rounded-full bg-live shadow-[0_0_0_2px_var(--color-surface)]" />}
+      </AnimatePresence>
+    </span>
   );
 }
 
 function Shell({ skeleton, toolbar, children }: { skeleton?: boolean; toolbar?: ReactNode; children?: ReactNode }) {
   return (
     <>
-      <div className="flex h-8 shrink-0 items-center gap-2">{toolbar ?? (skeleton && <div className="h-6 w-28 rounded-full bg-surface" />)}</div>
+      <div className="@container flex h-8 shrink-0 items-center gap-2">{toolbar ?? (skeleton && <div className="h-6 w-28 rounded-full bg-surface" />)}</div>
       <div className="k-term relative min-h-0 flex-1 overflow-hidden rounded-[12px] bg-bg shadow-[0_0_0_1px_var(--color-line)]">{children}</div>
     </>
   );
@@ -273,6 +294,7 @@ function Console({ envId, r, replicas, replica, onReplica, onSsh }: { envId: str
     { kind: "item", label: "Copy CLI command", icon: SquareTerminal, onSelect: () => void copyText(cliShell(r.id), "the CLI command") },
     { kind: "item", label: "Copy SSH command", icon: Clipboard, onSelect: () => void copySsh() },
     { kind: "item", label: "SSH access…", icon: KeyRound, onSelect: onSsh },
+    { kind: "item", label: "Share terminal…", icon: UserRoundPlus, disabled: shareBlocked(r), onSelect: () => shareTerminal(envId, r) },
   ];
   const onContextMenu = useContextMenu(menu);
 
@@ -298,24 +320,29 @@ function Console({ envId, r, replicas, replica, onReplica, onSsh }: { envId: str
   };
   const toolbar = (
     <>
-      <StatusPill snap={snap} onReconnect={() => s?.resume()} />
-      <div className="flex-1" />
+      <StatusPill snap={snap} multi={multi} onReconnect={() => s?.resume()} />
       {multi && (
-        <div className="h-7 rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+        <div className="h-7 shrink-0 rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
           <Select<string>
             variant="bare"
             aria-label="Replica"
-            className="min-w-28 text-[12px]"
+            className="min-w-22 text-[12px]"
             value={String(snap.replica ?? replica ?? 0)}
             onChange={(v) => pickReplica(Number(v))}
             items={replicas.replicas.map((x) => ({ value: String(x.index), label: `Replica ${x.index}`, hint: [on(x.index), x.healthy ? undefined : "unhealthy"].filter(Boolean).join(", ") || undefined }))}
           />
         </div>
       )}
-      <IconButton label="Find" shortcut={shellKeys.find} icon={Search} size="icon-sm" onClick={() => setFind((f) => !f)} />
-      <IconButton label="SSH access" icon={KeyRound} size="icon-sm" onClick={onSsh} />
-      <Sessions currentId={snap.sessionId} />
-      <DropdownMenu align="end" trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" />} entries={menu()} />
+      <div className="flex shrink-0 items-center gap-0.5">
+        {/* Too narrow for all: Find steps aside, it is in the menus and on its shortcut. */}
+        <span className={cn("flex", multi && "@max-[480px]:hidden")}>
+          <IconButton label="Find" shortcut={shellKeys.find} icon={Search} size="icon-sm" onClick={() => setFind((f) => !f)} />
+        </span>
+        <IconButton label="SSH access" icon={KeyRound} size="icon-sm" onClick={onSsh} />
+        <ShareButton envId={envId} resource={r} />
+        <Sessions currentId={snap.sessionId} />
+        <DropdownMenu align="end" trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" />} entries={menu()} />
+      </div>
     </>
   );
 
@@ -347,28 +374,29 @@ const toneText: Record<Tone, string> = { live: "text-live", building: "text-buil
 function Pill({ tone, label, spinner, children }: { tone: Tone; label: string; spinner?: ReactNode; children?: ReactNode }) {
   const spring = useSpring("bouncy");
   return (
-    <output aria-live="polite" data-testid="shell-status" className="flex h-7 items-center gap-2 rounded-full bg-surface pr-3 pl-2.5 text-[12px] text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
-      <span className="grid size-3.5 place-items-center">
+    <output aria-live="polite" data-testid="shell-status" className="mr-auto flex h-7 min-w-0 items-center gap-1.5 rounded-full bg-surface px-2.5 text-[12px] text-fg-muted shadow-[0_0_0_1px_var(--color-line)]">
+      <span className="grid size-3.5 shrink-0 place-items-center">
         <AnimatePresence mode="popLayout" initial={false}>
           <motion.span key={spinner ? "spin" : tone} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring} className="grid place-items-center">
             {spinner ?? <span className={cn("size-2 rounded-full", toneDot[tone], tone === "live" && "shadow-[0_0_8px_var(--color-live)]")} />}
           </motion.span>
         </AnimatePresence>
       </span>
-      <span className="whitespace-nowrap text-fg">{label}</span>
+      <span title={label} className="truncate text-fg">{label}</span>
       {children}
     </output>
   );
 }
 
-function StatusPill({ snap, onReconnect }: { snap: ShellSnapshot; onReconnect(): void }) {
+// The shell and replica step aside when the panel is too narrow for them and the buttons (the replica picker says one of them anyway).
+function StatusPill({ snap, multi, onReconnect }: { snap: ShellSnapshot; multi: boolean; onReconnect(): void }) {
   switch (snap.phase) {
     case "connecting":
       return <Pill tone="building" label={snap.sessionId ? "Resuming…" : "Starting a shell…"} spinner={<SpinnerTrace size={14} className="text-building" />} />;
     case "open":
       return (
         <Pill tone="live" label="Connected">
-          <span className="font-mono text-[11px] whitespace-nowrap text-fg-subtle">
+          <span className={cn("hidden font-mono text-[11px] whitespace-nowrap text-fg-subtle", multi ? "@min-[600px]:inline" : "@min-[460px]:inline")}>
             {snap.shell}
             {snap.replica !== undefined && ` · replica ${snap.replica}`}
           </span>
@@ -377,7 +405,7 @@ function StatusPill({ snap, onReconnect }: { snap: ShellSnapshot; onReconnect():
     case "reconnecting":
       return (
         <Pill tone="restarting" label="Reconnecting…" spinner={<SpinnerAtom size={14} className="text-restarting" />}>
-          <button type="button" onClick={onReconnect} className="text-[11px] text-accent hover:underline">
+          <button type="button" onClick={onReconnect} className="shrink-0 text-[11px] whitespace-nowrap text-accent hover:underline">
             Retry now
           </button>
         </Pill>
@@ -471,7 +499,7 @@ function Overlays({ snap, hasOutput, bootError, onNew, onResume, onSsh }: { snap
             exit={{ opacity: 0, scale: reduce ? 1 : 0.98, transition: { duration: 0.12 } }}
             className="pointer-events-none absolute inset-0 grid place-items-center p-6"
           >
-            <div className="pointer-events-auto">{card}</div>
+            <div className="pointer-events-auto grid min-w-0 justify-items-center">{card}</div>
           </motion.div>
         )}
       </AnimatePresence>

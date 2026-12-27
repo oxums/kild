@@ -1,7 +1,7 @@
 // Sandbox operations shared by the context menus, the toolbar and the
 // keyboard: each confirms what is dangerous, updates the cache from the
 // answer and explains failures with the server's what/why/fix.
-import { Camera, Clock, Copy, FolderSync, Hand, HeartPulse, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2 } from "lucide-react";
+import { Camera, Clock, Copy, FolderSync, Hand, HeartPulse, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2, UserRoundPlus } from "lucide-react";
 import { createElement } from "react";
 import { ApiError } from "@/api/api";
 import { getSetting } from "@/settings/store";
@@ -13,6 +13,7 @@ import { BackendMessage } from "./BackendMessage";
 import { addedLabel, can, filesRemain, messageParts, minutesLabel, parseMinutes } from "./logic";
 import { dropSandbox, dropSnapshot, putSandbox, putSnapshot } from "./queries";
 import { openSandboxSsh } from "./SandboxSsh";
+import { openTermShare } from "@/termshare/store";
 
 export async function pauseSandbox(s: Sandbox) {
   await toast.promise(sandboxesApi.pause(s.id), {
@@ -192,6 +193,9 @@ export const copy = (text: string, what: string) =>
     () => toast({ title: "Couldn't copy", description: "The browser blocked clipboard access. Allow it for this site in the address bar's site settings.", tone: "danger" }),
   );
 
+/** Invites a guest into its terminal (D402). */
+export const shareSandbox = (s: Sandbox) => openTermShare({ envId: s.environmentId, resourceId: s.id, name: s.name });
+
 /** The context menu of a sandbox: the primary actions first. */
 export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info" | "ports") => void): MenuEntry[] {
   if (s.state === "lost")
@@ -206,7 +210,8 @@ export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info" 
     { kind: "item", label: "Open terminal", icon: SquareTerminal, disabled: c.exec, onSelect: () => open("terminal") },
     { kind: "item", label: "Run a command…", icon: TerminalSquare, disabled: c.exec, onSelect: () => open("run") },
     { kind: "item", label: s.ports?.length ? `Ports (${s.ports.length} exposed)…` : "Expose a port…", icon: Plug, onSelect: () => open("ports") },
-    { kind: "item", label: "Connect via SSH…", icon: KeyRound, onSelect: () => openSandboxSsh(s.id) },
+    { kind: "item", label: "Connect via SSH…", icon: KeyRound, onSelect: () => openSandboxSsh(s.id, () => shareSandbox(s)) },
+    { kind: "item", label: "Share terminal…", icon: UserRoundPlus, disabled: c.exec, onSelect: () => shareSandbox(s) },
     { kind: "separator" },
     s.state === "paused"
       ? { kind: "item", label: "Resume", icon: Play, onSelect: () => void resumeSandbox(s).catch(() => {}) }

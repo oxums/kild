@@ -49,6 +49,12 @@ var samples = []struct{ text, code string }{
 	{`it crashed (exit code 127)`, "command_not_found"},
 	{`it was killed by the kernel for using too much memory (OOMKilled)`, "oom_killed"},
 	{`container exited with exit code 137`, "oom_killed"},
+	{`process "/bin/sh -c npm run build" did not complete successfully: exit code: 137. The build ran out of memory, and the kernel ended one of its processes. It may have 1 GiB (builder.limits.memory, set for the project prj_a)`, "build_out_of_memory"},
+	{`exit code: 137. The build's microVM ran out of memory, and its kernel ended a process to free some. It has 4 GiB (builder.microvm.memory)`, "build_out_of_memory"},
+	{`exit code: 137. This machine ran out of memory, and the kernel ended one of the build's processes to free some. No limit of the build was the reason.`, "build_machine_out_of_memory"},
+	{`the kild agent did not put this build under its limits within 15s (builder.limits.stop_timeout), so nothing was built. See what it does: kild doctor`, "build_limit_not_held"},
+	{`this build may have at most 1 GiB of memory (builder.limits.memory), and nothing here can hold it to that, so nothing was built: the builder runs on another machine`, "build_limit_not_held"},
+	{`this build was not put under its limits within 30s (daemonStartSeconds), so nothing was built. Is the kild agent running? kild doctor says`, "build_limit_not_held"},
 	{`fork: retry: Resource temporarily unavailable`, "pids_limit"},
 	{`RuntimeError: can't start new thread`, "pids_limit"},
 

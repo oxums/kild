@@ -20,6 +20,9 @@ var (
 // microvms is the guide about c/microvm; its Troubleshooting has every message.
 const microvms = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/microvms.mdx"
 
+// buildLimits is the guide about what a build may use; its Troubleshooting has every message.
+const buildLimits = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-limits.mdx"
+
 const warm = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/warm-sandboxes.mdx"
 
 // platformGuide says how to find an image for this CPU, and what else to do.
@@ -312,6 +315,31 @@ var builtin = []Pattern{
 		Steps: steps(
 			do("Read the line above in the logs: it names the command"),
 			do("Install it in the image, or fix its name in the start command"),
+		),
+	}},
+	{Match: `The build(?:'s microVM)? ran out of memory`, Hint: Hint{
+		Code: "build_out_of_memory", Title: "The build needed more memory than it may have", Docs: buildLimits + "#the-build-ran-out-of-memory",
+		Why: "All steps of a build have one limit together. When they reach it, the kernel ends the process that uses the most, instead of making everything else on this machine slow.",
+		Steps: steps(
+			do("Raise the limit for the project: the message has the command, and Settings › Builds has the slider"),
+			do("Or make the build use less: fewer parallel jobs (make -j2, GOMAXPROCS=2, cargo build -j 2) or a smaller heap (NODE_OPTIONS=--max-old-space-size=1024)"),
+		),
+	}},
+	{Match: `This machine ran out of memory, and the kernel ended one of the build's processes`, Hint: Hint{
+		Code: "build_machine_out_of_memory", Title: "The server ran out of memory during a build", Docs: buildLimits + "#this-machine-ran-out-of-memory",
+		Why: "The build was within its limit, or had none, but all programs on this machine together needed more than there is. The kernel ended one of the build's.",
+		Steps: steps(
+			do("See what uses the memory", "free -h && ps -eo pid,comm,rss --sort=-rss | head -n 15"),
+			do("Let fewer builds run at the same time: Parallel builds of the builder in Settings › Components"),
+			do("Give builds a limit below what is free, so that a build ends before the machine is full: Settings › Builds"),
+		),
+	}},
+	{Match: `nothing here can hold it to that, so nothing was built|not put (?:this build )?under its limits within|the agent only limits builds of a server`, Hint: Hint{
+		Code: "build_limit_not_held", Title: "This server cannot hold a build to its limit", Docs: buildLimits + "#nothing-here-can-hold-it-to-that",
+		Why: "A limit needs a cgroup of the build's own, which the kild agent makes, and a BuildKit that Kild starts itself. Without them Kild does not build at all, because a limit that does nothing is worse than none.",
+		Steps: steps(
+			do("Fix what the message names. Is the agent running and as new as the server?", "kild doctor"),
+			do("Or build without a limit: the message ends with the command"),
 		),
 	}},
 	{Match: `OOMKilled|oom[- ]?kill|killed by the kernel for using too much memory|exit (code|status):? 137\b|out of memory: kill`, Hint: Hint{

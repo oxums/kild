@@ -33,4 +33,10 @@ if [ -f "$data/pg_hba.conf" ]; then
 	} >"$data/pg_hba.conf.kild"
 	mv -f "$data/pg_hba.conf.kild" "$data/pg_hba.conf"
 fi
+
+# Nothing else runs in this container yet, so the locks of a Postgres that was
+# killed name a process of an earlier start. Numbers repeat with every start:
+# within 3 seconds Patroni took a thread of its own for that Postgres, waited
+# for it for good, and killed itself when it was told to stop it.
+rm -f "$data/postmaster.pid" /var/run/postgresql/.s.PGSQL.*
 exec patroni "$conf"

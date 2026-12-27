@@ -566,6 +566,42 @@ func TestMeetScriptDies(t *testing.T) {
 	}
 }
 
+// A member that was killed starts without the locks of its last Postgres: Patroni
+// would look for that process, and find another one with its number. With a shell.
+func TestEntrypointForgetsTheLastPostgres(t *testing.T) {
+	t.Parallel()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("there is no shell here")
+	}
+	script, err := os.ReadFile(filepath.Join("..", "..", "images", "postgres-ha", "kild-ha-entrypoint"))
+	must(t, err)
+	dir := t.TempDir()
+	for _, d := range []string{"data", "run"} {
+		must(t, os.Mkdir(filepath.Join(dir, d), 0o700))
+	}
+	stale := []string{"data/postmaster.pid", "run/.s.PGSQL.5432", "run/.s.PGSQL.5432.lock"}
+	for _, f := range append([]string{"patroni.yml", "data/PG_VERSION", "data/postmaster.opts"}, stale...) {
+		must(t, os.WriteFile(filepath.Join(dir, f), []byte("x"), 0o600))
+	}
+	// exec runs programs, not functions, so its last line is called without it.
+	body := strings.NewReplacer("/etc/kild-ha/", "./", "/var/run/postgresql", "run", "exec patroni", "patroni").Replace(string(script))
+	cmd := exec.Command(sh, "-c", `python3() { echo data; echo postgres; }; id() { echo 999; }; patroni() { ls -A data run; }; `+body, "entrypoint", "postgres")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	if !strings.Contains(string(out), "PG_VERSION") || !strings.Contains(string(out), "postmaster.opts") {
+		t.Fatalf("data is gone, or it did not start: %s", out)
+	}
+	for _, f := range stale {
+		if strings.Contains(string(out), filepath.Base(f)) {
+			t.Errorf("%s is still there when Patroni starts:\n%s", f, out)
+		}
+	}
+}
+
 // Which programs scriptMark takes for work, with a shell and a /proc of files.
 func TestMarkScript(t *testing.T) {
 	t.Parallel()

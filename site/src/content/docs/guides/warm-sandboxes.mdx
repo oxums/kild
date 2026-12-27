@@ -133,8 +133,9 @@ A build's log has a line "Building in a microVM (2 vCPUs, 4 GiB), ready in … s
 
 | Setting | Default | What it limits |
 |---|---|---|
-| `builder.microvm.memory` | 4 GiB | One build. A project can set its own |
-| `builder.microvm.cpu` | 2 vCPUs | One build. A project can set its own |
+| `builder.limits.memory`, `builder.limits.cpu` | not set | One build, in a microVM or not. A project can set its own. See [Limits for builds](/guides/build-limits/) |
+| `builder.microvm.memory` | 4 GiB | One build in a microVM, where `builder.limits.memory` is not set |
+| `builder.microvm.cpu` | 2 vCPUs | One build in a microVM, where `builder.limits.cpu` is not set |
 | `builder.microvm.max_memory` | 60% of the machine | All builds together, for the whole server. A build that does not fit waits its turn, and its log says "Waiting for other builds" |
 | `builder.microvm.max_upload` | 20 GiB | What one build may send to Kild's registry: its image and its cache. 0: no limit |
 
@@ -228,7 +229,7 @@ Each of these ends with the command that builds without a microVM. The build the
 | You see | Why | Fix |
 |---|---|---|
 | **Waiting for other builds** | Not an error: their microVMs have the memory | Wait, or raise `builder.microvm.max_memory` |
-| **The build's microVM ran out of memory** | A step needed more than `builder.microvm.memory` | Raise it as the message says, or let the build do less at a time |
+| **The build's microVM ran out of memory** | A step needed more than the build may have | Raise the setting that the message names, or let the build do less at a time |
 | **The build wanted to send more than …**, **the build sent more than builder.microvm.max_upload allows** | Its image or its cache is larger than one build may send | Make them smaller: a `.dockerignore`, several stages. Or raise the setting |
 | **pull access denied**, **401 Unauthorized** for a base image, in a preview of a fork | Builds of forks get no logins | Use a public base image, or build that branch in your own repository |
 | **is a link that leads out of the source**, **it must lead to a file of the same repository** | A link in the repository points outside of it. Kild does not follow it, in no build | Replace the link by the file or folder itself |

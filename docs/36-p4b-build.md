@@ -957,6 +957,52 @@ The prototypes, with invented numbers: [Map](ui/cache/cache-A-map.png), [Service
 
 ### Wave 3
 
+#### `buildlimits`: how much a build may use (D393)
+
+**State.** Built 2026-12-27. The guide is `guides/build-limits.mdx`.
+
+**What was found.** BuildKit has options for the limits of a step, and they do nothing on nearly every server: without root it drops them [bk-rootless-src], and Railpack's frontend does not pass them on. They are also part of a step's cache key when they come from the frontend, and they count per step and not per build. Limits on the BuildKit that all builds share would be shared too, so one build could still starve another.
+
+**Design.**
+
+- A build with a limit gets a BuildKit of its own, in the cgroup `/kild-builds/<install>.<build>` with `memory.max`, `memory.swap.max 0`, `cpu.max` and `pids.max` [cgroup-v2]. Its processes are in `daemon/` below it, and rootful steps in `buildkit/`, because a cgroup with children may have no processes itself.
+- The builder starts it behind a gate and sends the event `Hold` with its process id. The server has the cgroup made by the kild agent (`LimitBuild`), or makes it itself when it is root. The builder then reads `/proc/<pid>/cgroup`, `memory.max` and `cpu.max`, and only opens the gate when they are right. So no part of a build runs without its limits, whoever made a mistake.
+- One place works out the limits: `build.LimitsFor(cfg, chain, machine, vm)`. The machine's size is an input, for the build machines of D391.
+- When the kernel ended a process (`memory.events`), the deployment's message says so, names the setting and where it is set, and has the command for a larger value. The sheet of a failed deployment has a button that does it and deploys again.
+- Left out: CPU weight (without a limit it needs the same cgroup of its own, so every build would lose the shared cache for it), swap (with swap a build over its limit makes the machine slow, which is what the limit is there to prevent), and limits per step. The number of processes is an advanced setting, because without it a build could use up the machine's.
+
+**Who starts builds.** All go through `Engine.Isolate` or, for Kild's own code, `Engine.limited`:
+
+| Caller | For | Limits of |
+|---|---|---|
+| `core/deploy/build.go` `build` | Services, workers, cron jobs, static sites, previews, database images made from a Dockerfile | The environment |
+| `core/deploy/files_build.go` `BuildFiles`, from `core/functions/compile.go` | Functions that need compiling | The environment |
+| the same, from `core/functions/toolchains.go` | The compilers for functions, which are Kild's own | The server |
+| `core/api/ops_devboxes.go` `devboxBuild` | Dev boxes | The environment |
+
+**Edge cases.** In brackets the test.
+
+1. No limit anywhere: the builder gets the same request as before (`TestBuildLimits` in `core/deploy`).
+2. Inheritance, a project that sets "no limit", the server's bound over it, no limit under a bound, more than the machine has, a machine whose size is not known, less than BuildKit needs, a microVM with and without a limit (`TestLimitsFor`).
+3. A bound that cannot be read (`instance.yaml`): refused, not ignored (`TestLimitsRefuseBadServerValues`).
+4. A builder that knows no limits, somebody else's BuildKit, `--config` in its arguments, not Linux (`TestBuildLimits`, `TestLimitsProblem`, `TestValidateLimits`).
+5. No agent, an agent that fails or hangs: the reason is in the message, and not that the builder waited (`TestLimiter`). An older agent (`TestOlderAgent`).
+6. The cgroup is there and has not the limits (`TestCheckLimits`).
+7. Out of memory with a failed build, and with one that went on (`TestLimiter`); a real one (`TestLimitedBuildRootful`, `TestLimitedBuildRootless`).
+8. The server is killed while a build runs: its BuildKit ends with it, and what is left is ended before the next build with limits. Builds of another Kild on the same machine are left alone (`TestLeftover`, and for real in `TestLimitedBuildRootful`).
+9. An id or a process that is not a build's: the agent is root and refuses it. The process has to be of the user at the other end of the agent's socket, and that is asked right before it is moved (`TestBuildsRefuse`, `TestLimitBuildRefuses`).
+10. A CI builder (`TestBuildLimitsElsewhere`).
+11. The whole machine has no memory left and the build was within its limit, or had none: the message does not blame the limit (`TestLimiter`).
+12. An upper bound with microVMs whose size nobody chose, on a small machine: they still shrink (`TestIsolatedMemory`).
+13. A limit in `instance.yaml` or an environment variable: the message names that place and no command that would be refused (`TestLockedLimits`). `8GB` in a variable is refused (`TestLimitsRefuseBadServerValues`).
+14. Somebody changes the limit while a build is tried again: the next try has the new one (`TestBuildLimits`).
+15. A repository names its own frontend (`# syntax=`) and Kild runs as root: a frontend can put its steps into another cgroup, so only Docker's and Railpack's may run (`TestRootfulLimits`). Rootless it cannot.
+16. Two builds with other S3 cache keys: a build with limits has a key file of its own and waits for nobody (`TestS3KeysPerDaemon`).
+
+**Proof.** `just test-root builds`, in the CI job `linux-root`: a real BuildKit, as root and as a user, holds four busy processes to half a vCPU and ends a step that takes more memory than its build may have, with the message from above.
+
+**Cite in commits.** [bk-rootless-src], [cgroup-v2], [coolify-limits], [do-oom], [nng-sliders], [baymard-sliders].
+
 #### `workflows2`: more languages, more ways to start, fairness (D382)
 
 **Scope.** What docs/17 asks of workflows beyond the first package: the Python and Go SDKs, starting from a queue message and from a webhook, limits per key and per time, and undoing steps when a run fails. Out: SDKs in other languages (the protocol and the recorded conversations are public, so anybody can write one), a visual editor.
@@ -1380,6 +1426,12 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [launchd] | Opened 2026-12-27 | Agents run while the person is logged in, daemons from the start: developer.apple.com, "Creating Launch Daemons and Agents" (archived) |
 | [win-awake] | Opened 2026-12-27 | `SetThreadExecutionState`: learn.microsoft.com |
 | [inhibit] | Opened 2026-12-27 | `systemd-inhibit`: freedesktop.org. macOS has `caffeinate` (read on ss64.com, not Apple's own page) |
+| [bk-rootless-src] | Opened | The source of BuildKit v0.35.2, `util/rootless/specconv/specconv_linux.go`: a rootless worker drops the resources and the cgroup path of a step |
+| [cgroup-v2] | Search | docs.kernel.org/6.15/admin-guide/cgroup-v2.html: `memory.max`, `memory.events`, `cpu.max`, `cgroup.kill`, no processes in inner nodes |
+| [coolify-limits] | Search | coolify.io/docs/applications/configuration/resource-limits (0 is no limit) and /docs/troubleshoot/server/crash-during-build (what a build without a limit does to a small server) |
+| [do-oom] | Search | DigitalOcean App Platform on builds that run out of memory |
+| [nng-sliders] | Search | nngroup.com/articles/gui-slider-controls: a slider alone is hard to set exactly |
+| [baymard-sliders] | Search | baymard.com/blog/slider-interfaces: offer a text field beside it |
 
 Seen in search results only and not used for a decision: Datadog's regression rules, Intel's generator of CDI files, Vercel's workflow "World" adapters. The release pages used for the riscv64 list were read through GitHub's API.
 

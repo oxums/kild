@@ -362,7 +362,7 @@ The reason is in the deployment. When a VM fell over, the last lines of its cons
 | **make the VM's network device** | The module `tun` is missing | `sudo modprobe tun` |
 | **connect the VM to its network** | The module for forwarding is missing | `sudo modprobe nft_fwd_netdev && echo nft_fwd_netdev \| sudo tee /etc/modules-load.d/kild-vm.conf`. If the module does not exist, install your system's full kernel package and not a reduced cloud one |
 | **allow … open files (noFile in the c/microvm settings)** | **Open files limit** is higher than the VM's kernel allows | Lower it. 1048576 is the default |
-| **limit the VM (…). Is the … controller on?** | The kernel does not offer a limit | `cat /sys/fs/cgroup/cgroup.controllers` must list it. In a container or a VPS, its host decides |
+| **limit the VM: … Is the … controller on?** | The kernel does not offer a limit | `cat /sys/fs/cgroup/cgroup.controllers` must list it. In a container or a VPS, its host decides |
 | **this VM speaks version … of the guest protocol** | The VM started with another version of Kild | `kild service restart <service>` |
 | **Firecracker ended with an error**, **the VM's monitor ended without a word** | Firecracker failed or was killed | `sudo dmesg \| tail -50`: often the machine ran out of memory. The messages below help in a report |
 
@@ -381,7 +381,7 @@ The reason is in the deployment. When a VM fell over, the last lines of its cons
 | **the VM's kernel did not answer for …** | The VM hung, or the machine was overloaded for 30 seconds. Kild switched it off and starts it again | Look at the machine's load. Raise **Silence before a VM counts as dead** (`guestTimeoutMs`) if the machine often stalls |
 | **the VM did not end within … after it was asked to** | The service did not stop in its grace period, or a disk did not answer | Raise the service's stop grace period, so that it can save its data |
 | **the volume … did not unmount** | Something still wrote when the VM stopped | The next start repairs the disk. Raise **Shutdown timeout** (`unmountTimeoutMs`) if it happens again |
-| **the VM's processes did not end within …** | They wait for a disk that does not answer | `sudo dmesg \| tail -50`, and check the disk |
+| **end the VM: the processes in it did not end within …** | They wait for a disk that does not answer | `sudo dmesg \| tail -50`, and check the disk |
 | **a microVM's processors and memory are fixed while it runs** | A limit was changed on a running service | Deploy, which starts a new VM |
 | A sandbox starts cold every time, or cannot be paused or resumed | Its message says why: a new kernel, no space, another processor | [Warm sandboxes](/guides/warm-sandboxes/#sandboxes-start-cold) |
 | **the VM stopped answering in the middle of it**, or **the VM did not answer within … It may be very busy** | A shell command, a file, a forwarded port or the metrics took too long. Deleting a large folder goes on inside the VM meanwhile | Look again in a moment. If it happens often, raise the setting that the message names, such as **Request timeout** (`requestTimeoutMs`) |

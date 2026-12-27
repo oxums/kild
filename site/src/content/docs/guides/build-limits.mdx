@@ -1,0 +1,145 @@
+---
+title: Limits for builds
+description: How much CPU and memory one build may use, for the whole server or for one project. The upper bound no project gets past, builds in microVMs, builds on GitHub Actions, and what each message means.
+sidebar:
+  order: 24
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+A build can take every processor and all the memory of the machine that also runs your services. A limit stops that: the build gets slower, or it ends and says why, and everything else keeps running as before.
+
+**Nothing is limited until you set a limit.** An update of Kild does not change that.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+## Set a limit
+
+<Steps>
+
+1. Open **Settings › Builds**. The first line says what one build gets now, and how much this machine has.
+
+2. Move the slider of **Memory of one build** or **CPU of one build**. For a value between two steps, type it: `6 GB`, `1.5`. At the far end of the slider is **No limit**.
+
+3. The next build has it. Its log says so: "This build may use at most 2 vCPUs (builder.limits.cpu) and 4 GiB of memory (builder.limits.memory)".
+
+</Steps>
+
+For one project, choose **Set for a project…** on the same page. In a service's **Settings › Build** the last line says what its builds may use, with a link to the project's limits.
+
+With the CLI:
+
+```sh
+kild config set builder.limits.memory 4294967296                               # 4 GiB, for the whole server
+kild config set builder.limits.cpu 2 --scope project --id prj_…                # for one project
+kild config reset builder.limits.cpu --scope project --id prj_…                # back to what it inherits
+```
+
+`GET /v1/build/limits?projectId=prj_…` answers with what a build of that project gets, which setting decides, and how much the machine has.
+
+| Setting | What it limits | Where |
+|---|---|---|
+| `builder.limits.memory` | Memory of one build, in bytes. 0: no limit | Server, workspace, project, environment |
+| `builder.limits.cpu` | vCPUs of one build. 0: no limit | Server, workspace, project, environment |
+| `builder.limits.max_memory` | The most memory a project may give a build. 0: no upper bound | Server |
+| `builder.limits.max_cpu` | The most CPU a project may give a build. 0: no upper bound | Server |
+
+The nearest one counts: the environment's before the project's, the project's before the workspace's, and the server's last.
+
+**The upper bound.** Whoever may change a project's settings can also raise its limit. With `builder.limits.max_memory` and `builder.limits.max_cpu` you say how far. A build that asks for more gets the upper bound and a note in its log. A build without a limit of its own gets the upper bound too.
+
+### What a good limit is
+
+- **Memory:** leave enough for what runs on the machine. On one with 8 GB, 3 or 4 GB is a good start. The last line of a build with a limit says what it needed: "The build used at most 2.1 GiB of 4 GiB of memory, and 1.4 vCPUs of 2 on average".
+- **CPU:** one vCPU less than the machine has keeps your services quick while something builds.
+- The limit is for **one** build. How many run at the same time is **Parallel builds** in the builder's settings (**Settings › Components**), 2 unless you change it. Two builds with 4 GB each may take 8 GB.
+
+## What happens at the limit
+
+- **CPU:** the build gets slower. Nothing fails.
+- **Memory:** Linux ends the largest process of the build, and the deployment fails with [The build ran out of memory](#the-build-ran-out-of-memory). What ran before the deployment keeps running. The deployment has a button that raises the limit and deploys again. A build with a memory limit gets no swap: swapping would slow down the whole machine.
+
+## Good to know
+
+- **The first build after you set a limit is slower.** Normally all builds share one BuildKit. A build with a limit gets a BuildKit of its own, which has a cache of its own and starts with an empty one. The builds after it find the cache again. These caches use disk space too: one for each build that runs at the same time, each up to the builder's **Daemon cache limit**.
+- **The limit covers BuildKit and every step of the build.** Fetching the source and reading it to make a plan happen before that and are not in it.
+- **It counts for every build on this machine:** services, previews, functions and dev boxes. What Kild builds for itself, such as the compilers for functions, has the server's limits and not a project's.
+
+### Builds in microVMs
+
+A [build in a microVM](/guides/warm-sandboxes/#builds-in-a-microvm) always has a size, because a virtual machine needs one:
+
+1. `builder.limits.memory` and `builder.limits.cpu`, if they are set.
+2. Otherwise `builder.microvm.memory` and `builder.microvm.cpu`, which are 4 GiB and 2 vCPUs unless you changed them.
+
+The upper bound counts for both. If you had set `builder.microvm.*` before, nothing changes until you set a limit.
+
+### Builds on other machines
+
+<Aside>
+[GitHub Actions, GitLab CI and Forgejo Actions](/guides/gitlab-ci-and-forgejo-actions/) build on machines of their own. No limit from Kild reaches them. Pick a smaller or a larger runner there instead.
+</Aside>
+
+## What it needs
+
+Limits use the cgroups of Linux, which only root may make. If Kild's server runs as another user, which is how the installer sets it up, the kild agent on the same machine does it. There is nothing to install.
+
+If a build has a limit and Kild cannot hold it to that, the build **fails and says why**. It never runs without the limit you set.
+
+## Troubleshooting
+
+### The build ran out of memory
+
+The whole message is "The build ran out of memory, and the kernel ended one of its processes. It may have … (builder.limits.memory). Raise it, for example to …". Before it is the step that failed, often with `exit code: 137` or `Killed`.
+
+- **Raise the limit.** The failed deployment has a button for that: it doubles the limit where it is set (for the project, if it is the server's) and deploys again. Or run the command in the message.
+- **Or let the build do less at a time.** `make -j2` instead of `make -j`, `cargo build -j 2`, `GOMAXPROCS=2`, or for Node.js a smaller heap: `NODE_OPTIONS=--max-old-space-size=1024`.
+- The message says "**That is all this machine has**": the limit is as large as the machine. Build on a larger one, for example with [GitHub Actions](/guides/gitlab-ci-and-forgejo-actions/).
+- The message says "**That is the most this server gives a build (builder.limits.max_memory)**": an administrator set an upper bound and can raise it.
+
+"**Warning: the build went on, but one of its processes was ended**" is the same, except that the build did not notice. The image was made, but something may be missing in it. Check it, or raise the limit and deploy again.
+
+### This machine ran out of memory
+
+"This machine ran out of memory, and the kernel ended one of the build's processes to free some. No limit of the build was the reason." The build had less than its limit, or no limit for memory, but everything on the machine together needed more than there is. A larger limit makes this worse.
+
+- Let fewer builds run at the same time: **Parallel builds** in the builder's settings (**Settings › Components**).
+- See what else uses the memory: `ps -eo pid,comm,rss --sort=-rss | head`.
+- Give builds a limit below what is usually free. Then a build that needs more ends before the machine is full.
+
+### Nothing here can hold it to that
+
+"this build may have at most …, and nothing here can hold it to that, so nothing was built: …". The end of the message has the command that removes the limit. What comes after the colon is the reason:
+
+| You see | Why | Fix |
+|---|---|---|
+| **the builder … knows no limits** | This builder does not use BuildKit, or it is from somebody else and does not know limits | Pick Dockerfile, Railpack or Nixpacks in the service's **Settings › Build** |
+| **this builder uses the BuildKit at … (buildkitAddress)** | You run that BuildKit yourself, so Kild cannot limit it | Clear **BuildKit daemon** in **Settings › Components**, and Kild starts its own. Or limit that BuildKit where you start it |
+| **daemonExtraArgs gives BuildKit a --config of its own** | Kild has to write the build's limits into that file | Remove `--config` from **Extra daemon flags** in the builder's settings |
+| **limits need cgroups, which only Linux has** | Kild runs on Windows or macOS | Run Kild on Linux, or build without a limit |
+| **limits need cgroups, which only root may make … it has no kild agent to do it** | The server does not run as root, and there is no agent to ask | Install Kild with the installer, which sets the agent up. `kild doctor` shows whether it runs |
+| **the kild agent on this machine is older than this server** | The agent was not updated with the server | Install the same version of Kild again, then restart the agent with the command in the message |
+| **this machine has no unified cgroups (cgroup v2)** | An old system, or one that was told to use the old cgroups | Start its kernel with `systemd.unified_cgroup_hierarchy=1` |
+| **this server has nothing to do it with** | Kild was started without the part that sets limits, such as in a test | Start Kild normally |
+| **the agent only limits builds of a server on this machine that does not run as root**, **process … is of the user …** | The agent only touches processes of the user who runs Kild's server. The server and its builder run as different users | Run both as the same user, which the installer does |
+| **the build's process … is not on this machine** | The builder ended before it was limited, or it runs in a container that has its own process numbers | Deploy again. If the server runs in a container, give it the machine's process numbers (`--pid=host`) |
+| **make the cgroup: …**, **cgroup.procs: …** | Something keeps the agent from changing `/sys/fs/cgroup`: it does not run as root, or it runs in a container with a read-only `/sys` | Run the agent as the installer sets it up. `systemctl status kild-agent` |
+| **memory.max = …**, **cpu.max = …**, **Is the … controller on?** | The kernel was built or started without this kind of limit. Some systems for the Raspberry Pi leave memory out | Look at `cat /sys/fs/cgroup/cgroup.controllers`. For a Raspberry Pi, add `cgroup_enable=memory cgroup_memory=1` to the kernel's command line and restart |
+
+### Other messages
+
+| You see | Why | Fix |
+|---|---|---|
+| **… asks for …, and this server gives a build … at most (builder.limits.max_…)** | The project wants more than the server's upper bound. The build runs with the upper bound | Nothing, or ask an administrator to raise it |
+| **… is …, and this machine has …, so the build may use all of it** | The limit is larger than the machine, so it limits nothing | Set a smaller one |
+| **BuildKit does not work with less than …, so the build gets that** | The limit is under 512 MiB or 0.25 vCPUs | Set at least that much |
+| **builder.limits.\* does not count for this build. It builds on the machines of …** | GitHub Actions, GitLab CI or Forgejo Actions builds this service | Nothing. Set the size of the runner there |
+| **the component was still unavailable after …**, **the kild agent is not reachable** | The agent does not run | `sudo systemctl start kild-agent`, then look at `kild doctor` and deploy again |
+| **the kild agent did not put this build under its limits within …**, **this build was not put under its limits within …** | The agent did not answer in time, or the machine is very busy | Look at `kild doctor`. If the agent runs, deploy again, or raise `builder.limits.stop_timeout` and **Daemon start timeout** in the builder's settings |
+| **ask the builder … whether it takes limits: …** | The builder does not answer. The reason is behind the colon | Look at the builder in **Settings › Components** and restart it |
+| **… is not an allowed gateway source** | Kild's server runs as root, and the first line of the Dockerfile (`# syntax=…`) names somebody else's frontend. That one could go around the limits | Use `docker/dockerfile` there, or build without a limit |
+| **the build's cgroup … has memory.max …**, **has cpu.max …** | Another program changed the build's limits while it started | Find what manages the cgroups of this machine besides systemd, and leave `/sys/fs/cgroup/kild-builds` to Kild |
+| **builder.limits.… is … in instance.yaml, which is not a value it takes** | A typing error in the settings file. Without the limit you meant, nothing is built | Correct it there and restart Kild. Memory is in bytes: `4294967296` |
+| **the environment variable KILD_BUILDER_LIMITS_… is …, and … takes a plain number** | A unit such as `8GB` in the variable | Write the number alone, memory in bytes: `8589934592` |
+| **what is left of a build with limits could not be ended** (in the server's log) | A process of a build that ended still waits for a disk | Kild tries again before the next build. If it stays, look at the disk with `dmesg` |
+| The first build with a limit takes much longer | Its cache is empty, see [Good to know](#good-to-know) | Nothing. The next ones are quick again |

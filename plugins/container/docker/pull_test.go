@@ -40,6 +40,14 @@ func TestPullFold(t *testing.T) {
 	}
 }
 
+// Docker's words for a registry that knows no tokens, like the one of AWS.
+func TestExplainPullNoLogin(t *testing.T) {
+	const host = "123456789012.dkr.ecr.eu-central-1.amazonaws.com"
+	if got := explainPull(host+"/app:1", errors.New(`Head "https://`+host+`/v2/app/manifests/1": no basic auth credentials`)).Error(); !strings.Contains(got, "Add a login for "+host) {
+		t.Error(got)
+	}
+}
+
 func TestExplainPullPlatform(t *testing.T) {
 	for _, msg := range []string{
 		"no matching manifest for linux/riscv64 in the manifest list entries",

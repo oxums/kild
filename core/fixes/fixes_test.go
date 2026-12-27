@@ -75,6 +75,7 @@ var samples = []struct{ text, code string }{
 	{`Error response from daemon: pull access denied for kild/private, repository does not exist or may require 'docker login': denied: requested access to the resource is denied`, "registry_unauthorized"},
 	{`the registry refused access to ghcr.io/acme/api:1.2. Add a login for ghcr.io in Settings → Registries, and check that it can read this repository: denied`, "registry_unauthorized"},
 	{`Error response from daemon: Head "https://ghcr.io/v2/acme/api/manifests/1.2": denied`, "registry_unauthorized"},
+	{`Head "https://123456789012.dkr.ecr.eu-central-1.amazonaws.com/v2/app/manifests/1": no basic auth credentials`, "registry_unauthorized"},
 	{`failed to resolve reference "ghcr.io/acme/api:1.2": failed to authorize: failed to fetch anonymous token: unexpected status from GET request to https://ghcr.io/token: 401 Unauthorized`, "registry_unauthorized"},
 	{`failed to resolve reference "docker.io/library/nginx:1.99": docker.io/library/nginx:1.99: not found`, "image_not_found"},
 	{`manifest for nginx:1.99 not found: manifest unknown: manifest unknown`, "image_not_found"},

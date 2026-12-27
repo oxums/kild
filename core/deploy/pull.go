@@ -245,7 +245,7 @@ func pullReason(msg string) string {
 		return "rate_limit"
 	case has("no space left", "disk filled", "disk is full", "free on the disk"):
 		return "no_space"
-	case has("unauthorized", "denied", "authentication required", "refused access", "401", "403"):
+	case has("unauthorized", "denied", "authentication required", "basic auth credentials", "refused access", "401", "403"):
 		return "auth"
 	case has("not found", "manifest unknown", "name unknown"):
 		return "not_found"

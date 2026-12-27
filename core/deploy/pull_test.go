@@ -94,6 +94,7 @@ func TestPullReason(t *testing.T) {
 		"pull x: manifest unknown. Check the image name and tag":                         "not_found",
 		"the registry refused access to x: 403 Forbidden":                                "auth",
 		"pull x: unauthorized: authentication required":                                  "auth",
+		`pull x: Head "https://x/v2/a/manifests/1": no basic auth credentials`:           "auth",
 		"x has no linux/riscv64 image (the registry offers other architectures only)":    "platform",
 		"the registry rate-limited pulls of x: toomanyrequests":                          "rate_limit",
 		"the disk filled up while pulling x: no space left on device":                    "no_space",

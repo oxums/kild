@@ -451,7 +451,7 @@ var builtin = []Pattern{
 		),
 		Docs: platformGuide,
 	}},
-	{Match: `pull access denied|the registry refused access to|requested access to the resource is denied|insufficient_scope|(from registry|/v2/)[^\n]*: denied|(pull|fetch|resolv|registry|manifest|token)[^\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)`, Hint: Hint{
+	{Match: `pull access denied|no basic auth credentials|the registry refused access to|requested access to the resource is denied|insufficient_scope|(from registry|/v2/)[^\n]*: denied|(pull|fetch|resolv|registry|manifest|token)[^\n]*(401 Unauthorized|403 Forbidden|unauthorized|authentication required)`, Hint: Hint{
 		Code: "registry_unauthorized", Title: "The registry refused the pull",
 		Why: "The image is private and no login for its registry is set, the login cannot read this repository, or the name is wrong (Docker Hub answers \"access denied\" for images that do not exist).",
 		Steps: steps(

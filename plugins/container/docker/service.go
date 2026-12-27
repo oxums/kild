@@ -581,7 +581,8 @@ func explainPull(ref string, err error) error {
 	case strings.Contains(msg, "HTTP response to HTTPS client"):
 		return fmt.Errorf("pull %s: %w. The registry speaks plain HTTP: add its host to \"insecure-registries\" in /etc/docker/daemon.json and restart Docker, "+
 			"or for Podman add [[registry]] location=\"<host>\" insecure=true to /etc/containers/registries.conf", ref, err)
-	case strings.Contains(msg, "unauthorized") || strings.Contains(msg, "denied") || strings.Contains(msg, "authentication required"):
+	case strings.Contains(msg, "unauthorized") || strings.Contains(msg, "denied") || strings.Contains(msg, "authentication required") ||
+		strings.Contains(msg, "no basic auth credentials"): // AWS, and a registry with a password file
 		return fmt.Errorf("pull %s: %w. Add a login for %s in Settings → Registries", ref, err, hostOf(ref))
 	case strings.Contains(msg, "no matching manifest"): // before "not found", which Docker's containerd image store says here too
 		return fmt.Errorf("pull %s: %w. The image has no build for this architecture: pick an image that does, or set the service's architecture", ref, err)

@@ -2,8 +2,7 @@
 // the fastest first, what deletes last. What cannot be done now stays in place
 // with the reason, so nothing jumps.
 import { Bot, Check, ClipboardCopy, EyeOff, Link2, Merge, PanelRightOpen, RotateCcw, ScrollText, Split, Trash2, UserRound, UserRoundCheck } from "lucide-react";
-import { silencePresets } from "@/monitors/queries";
-import { getSetting } from "@/settings/store";
+import type { silencePresets } from "@/monitors/queries";
 import { numList } from "@/traces/settings";
 import type { MenuEntry } from "@/ui/menu-types";
 import { MAX_COUNT, noEdit, noLogs, noMerge } from "./logic";
@@ -17,6 +16,10 @@ export interface IssueUi {
   keys: boolean;
   me: IssuePerson | undefined;
   people: IssuePerson[];
+  /** How long an error can be ignored with one click. */
+  waits: ReturnType<typeof silencePresets>;
+  /** For how many more times: ui.issues.ignore_counts. */
+  counts: number[];
   /** Asks how long or how often. */
   askIgnore(list: IssueView[]): void;
   /** Asks which other ones. */
@@ -25,8 +28,7 @@ export interface IssueUi {
 
 const sep: MenuEntry = { kind: "separator" };
 const key = (ui: IssueUi, k: string) => (ui.keys ? [k] : undefined);
-/** From ui.issues.ignore_counts. */
-const counts = () => numList(getSetting("ui.issues.ignore_counts")).filter((n) => Number.isInteger(n) && n > 0 && n <= MAX_COUNT);
+export const countsOf = (setting: string) => numList(setting).filter((n) => Number.isInteger(n) && n > 0 && n <= MAX_COUNT);
 
 export const resolveEntries = (list: IssueView[], ui: IssueUi): MenuEntry[] => [
   { kind: "item", label: "In the running deployment", icon: Check, shortcut: key(ui, "e"), onSelect: () => void ops.resolve(ui.projectId, list) },
@@ -36,9 +38,9 @@ export const resolveEntries = (list: IssueView[], ui: IssueUi): MenuEntry[] => [
 export const ignoreEntries = (list: IssueView[], ui: IssueUi): MenuEntry[] => [
   { kind: "item", label: "Forever", icon: EyeOff, shortcut: key(ui, "i"), onSelect: () => void ops.ignore(ui.projectId, list) },
   sep,
-  ...silencePresets().map((p): MenuEntry => ({ kind: "item", label: `For ${p.label}`, onSelect: () => void ops.ignore(ui.projectId, list, { until: Date.now() + p.seconds * 1000 }) })),
+  ...ui.waits.map((p): MenuEntry => ({ kind: "item", label: `For ${p.label}`, onSelect: () => void ops.ignore(ui.projectId, list, { until: Date.now() + p.seconds * 1000 }) })),
   sep,
-  ...counts().map((n): MenuEntry => ({ kind: "item", label: `Until ${n.toLocaleString("en-US")} more`, onSelect: () => void ops.ignore(ui.projectId, list, { count: n }) })),
+  ...ui.counts.map((n): MenuEntry => ({ kind: "item", label: `Until ${n.toLocaleString("en-US")} more`, onSelect: () => void ops.ignore(ui.projectId, list, { count: n }) })),
   { kind: "item", label: "Choose…", onSelect: () => ui.askIgnore(list) },
 ];
 

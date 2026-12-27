@@ -90,6 +90,7 @@ function Actions({ i, ui, onClose }: { i: IssueView; ui: IssueUi; onClose(): voi
   const list = [i];
   return (
     <>
+      {/* store-read-ok: i is what the menu looks up, from the query this sheet follows, so it changes with it */}
       <MoreButton name={nameOf(i)} entries={issueMenu(i, ui, undefined, onClose)} />
       <Button
         size="sm"

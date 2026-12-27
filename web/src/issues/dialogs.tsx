@@ -9,6 +9,7 @@ import { Checkbox } from "@/envs/parts";
 import { useMembers } from "@/team/queries";
 import { useDebounced } from "@/templates/queries";
 import { useOpenKey } from "@/traces/parts";
+import { silencePresets } from "@/monitors/queries";
 import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
@@ -17,7 +18,7 @@ import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { issuesApi } from "./api";
 import { compact, errors, MAX_COUNT, MAX_QUERY, nameOf, placeOf, STATUS_LABEL, titleOf } from "./logic";
-import type { IssueUi } from "./menus";
+import { countsOf, type IssueUi } from "./menus";
 import { ik } from "./queries";
 import * as ops from "./ops";
 import type { IssueView } from "./types";
@@ -35,6 +36,8 @@ export function useIssueUi(projectId: string, keys = false): { ui: IssueUi; dial
     me: user && person(user.id, user.name, user.email, user.avatarUrl),
     // Somebody may be a member of the workspace and of the project.
     people: [...new Map(members.filter((m) => !m.disabled).map((m) => [m.userId, person(m.userId, m.name, m.email, m.avatarUrl)])).values()],
+    waits: silencePresets(useSetting("ui.monitors.silence_presets")),
+    counts: countsOf(useSetting("ui.issues.ignore_counts")),
     askIgnore: setIgnoring,
     askMerge: setMerging,
   };

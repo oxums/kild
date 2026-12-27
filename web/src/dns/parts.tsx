@@ -25,34 +25,38 @@ export function recordMenu(r: DnsRec, zone?: string): MenuEntry[] {
   ];
 }
 
-/** Records as a compact table: type, name, value, TTL, copy. `zone` set: names are relative to it (shown as written, full name on hover). Fixed columns, so nothing moves as values arrive. */
+const ttlCell = "@max-[22rem]:hidden";
+
+/** Records as a compact table: type, name, value, TTL, copy. `zone` set: names are relative to it (shown as written, full name on hover). Fixed columns, so nothing moves as values arrive. A narrow panel leaves out the TTL: the value is what people type at their provider. */
 export function RecordList({ records, zone, badge, className }: { records: DnsRec[]; zone?: string; badge?: (r: DnsRec) => ReactNode; className?: string }) {
   return (
-    <table className={cn("w-full table-fixed rounded-xs bg-bg/60 text-2xs", className)}>
-      <colgroup>
-        <col className="w-14" />
-        <col className="w-[38%]" />
-        <col />
-        <col className="w-12" />
-        <col className="w-8" />
-      </colgroup>
-      <thead className="text-left text-fg-subtle">
-        <tr>
-          <th className="px-2 pt-1 font-normal">Type</th>
-          <th className="pr-2 pt-1 font-normal">Name</th>
-          <th className="pr-2 pt-1 font-normal">Value</th>
-          <th className="pr-1 pt-1 text-right font-normal">TTL</th>
-          <th className="pt-1 font-normal">
-            <span className="sr-only">Copy</span>
-          </th>
-        </tr>
-      </thead>
-      <tbody>
-        {records.map((r, i) => (
-          <RecordRow key={`${r.type}:${r.name}:${r.data}:${i}`} r={r} zone={zone} badge={badge?.(r)} />
-        ))}
-      </tbody>
-    </table>
+    <div className="@container">
+      <table className={cn("w-full table-fixed rounded-xs bg-bg/60 text-2xs", className)}>
+        <colgroup>
+          <col className="w-14" />
+          <col className="w-[38%]" />
+          <col />
+          <col className={cn("w-12", ttlCell)} />
+          <col className="w-8" />
+        </colgroup>
+        <thead className="text-left text-fg-subtle">
+          <tr>
+            <th className="px-2 pt-1 font-normal">Type</th>
+            <th className="pr-2 pt-1 font-normal">Name</th>
+            <th className="pr-2 pt-1 font-normal">Value</th>
+            <th className={cn("pr-1 pt-1 text-right font-normal", ttlCell)}>TTL</th>
+            <th className="pt-1 font-normal">
+              <span className="sr-only">Copy</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {records.map((r, i) => (
+            <RecordRow key={`${r.type}:${r.name}:${r.data}:${i}`} r={r} zone={zone} badge={badge?.(r)} />
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
@@ -82,7 +86,7 @@ function RecordRow({ r, zone, badge }: { r: DnsRec; zone?: string; badge?: React
           <span className="block truncate font-mono text-fg-muted">{r.data}</span>
         </Tip>
       </td>
-      <td className="pr-1 text-right text-fg-subtle tabular">{r.ttl ? `${r.ttl}s` : "auto"}</td>
+      <td className={cn("pr-1 text-right text-fg-subtle tabular", ttlCell)}>{r.ttl ? `${r.ttl}s` : "auto"}</td>
       {/* oxlint-disable-next-line jsx-a11y/control-has-associated-label -- the copy button inside carries its label */}
       <td className="opacity-60 transition-opacity duration-150 group-hover/rec:opacity-100">
         <CopyButton text={r.data} what="record value" />

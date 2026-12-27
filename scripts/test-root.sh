@@ -6,7 +6,7 @@
 # and WireGuard, btrfs, ZFS, project quotas and cgroups. CI (job linux-root) and a developer run the same:
 #
 #   just test-root               everything
-#   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs builds
+#   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs builds checks
 #   just test-kvm                the groups microvm-*, which are not in "everything": they build a kernel first
 #
 # What is missing is installed with the commands Kild shows its users (plugins/hostreq, printed by
@@ -50,12 +50,12 @@ case $DIR in
 /*/*) ;;
 *) die "KILD_TEST_ROOT_DIR is '$DIR', and this script deletes that directory: name an absolute path below another directory, e.g. /var/lib/kild-test-root" ;;
 esac
-[ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs builds
+[ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs builds checks
 for g in "$@"; do
 	case $g in
-	container | net | mesh | btrfs | zfs | quota | obs | builds) ;;
+	container | net | mesh | btrfs | zfs | quota | obs | builds | checks) ;;
 	microvm-host | microvm-start | microvm-suite | microvm-failures | microvm-state | microvm-snapshots | microvm-builds) ;;
-	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs builds, and microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
+	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs builds checks, and microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
 	esac
 done
 if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
@@ -329,6 +329,13 @@ group_builds() {
 	userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)
 	[ "$userns" != 1 ] || { : >"$DIR/userns" && sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0; } # cleanup turns it on again
 	run "$pkg" "$tests" env KILD_TEST_BUILD_LIMITS="$BUILDER" "$DIR/bin/builds.test" -test.v -test.run "^($(echo "$tests" | tr ' ' '|'))\$" -test.timeout "$TIMEOUT"
+}
+
+# The checks of "How to fix" (D399): run as nobody, and gone with the request that asked for them.
+group_checks() {
+	tests="TestCheckRunsAsNobody TestCheckEndsWithItsRequest"
+	build "$DIR/bin/agent.test" core/agent || return
+	run core/agent "$tests" "$DIR/bin/agent.test" -test.v -test.run "^($(echo "$tests" | tr ' ' '|'))\$" -test.timeout "$TIMEOUT"
 }
 
 # Virtual machines (D357), in parts that CI runs side by side (.github/workflows/kvm.yml).

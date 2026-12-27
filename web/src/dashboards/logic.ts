@@ -77,6 +77,11 @@ export function seriesColor(paletteSetting: string, panelColor: string | undefin
   return order[i]?.hex ?? "#8b8b90";
 }
 
+const CLASS_COLOR: Record<string, string> = { "1xx": "teal", "2xx": "green", "3xx": "blue", "4xx": "orange", "5xx": "red", other: "purple" };
+
+/** The colour of an HTTP status class, the same in every chart: 5xx is red. Undefined when the palette has no colour of that name. */
+export const classColor = (paletteSetting: string, cls: string) => parsePalette(paletteSetting).find((c) => c.name === CLASS_COLOR[cls])?.hex;
+
 /** A result's time range and step: align() fills it, with 0 where a series has no point. */
 export interface Grid {
   startMs: number;

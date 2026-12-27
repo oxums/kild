@@ -107,7 +107,7 @@ export function PanelBody({
     return panel.kind === "pie" ? <Donut rows={rows} unit={panel.unit} fmt={fmt} /> : <SeriesTable rows={rows} fmt={fmt} />;
   }
   const data = align(series) as unknown as uPlot.AlignedData;
-  return <PanelChart kind={isTimeKind(panel.kind) ? panel.kind : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" />;
+  return <PanelChart kind={isTimeKind(panel.kind) ? panel.kind : "line"} data={data} series={ps} fmt={fmt} bytes={panel.unit === "bytes"} syncKey={syncKey} className="h-full" />;
 }
 
 /** How a query panel's kind shows its result (ResultView falls back when the result can't). */

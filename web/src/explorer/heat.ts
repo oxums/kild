@@ -136,6 +136,15 @@ export function fmtMs(v: number): string {
   return `${+(v / 3_600_000).toPrecision(3)}h`;
 }
 
+function scaled(v: number, base: number, units: string[]): string {
+  let i = 0;
+  while (Math.abs(v) >= base && i < units.length - 1) {
+    v /= base;
+    i++;
+  }
+  return `${+v.toPrecision(3)} ${units[i]}`;
+}
+
 /** A value in the result's unit. */
 export function fmtUnit(v: number | null | undefined, unit?: string): string {
   if (v == null || !Number.isFinite(v)) return "–";
@@ -147,15 +156,10 @@ export function fmtUnit(v: number | null | undefined, unit?: string): string {
     case "%":
       return `${+v.toPrecision(3)}%`;
     case "B":
-    case "bytes": {
-      const u = ["B", "KiB", "MiB", "GiB", "TiB"];
-      let i = 0;
-      while (Math.abs(v) >= 1024 && i < u.length - 1) {
-        v /= 1024;
-        i++;
-      }
-      return `${+v.toPrecision(3)} ${u[i]}`;
-    }
+    case "bytes":
+      return scaled(v, 1024, ["B", "KiB", "MiB", "GiB", "TiB"]);
+    case "B/s": // traffic counts in thousands, as in the network charts
+      return scaled(v, 1000, ["B/s", "kB/s", "MB/s", "GB/s", "TB/s"]);
   }
   const n = Math.abs(v) >= 1000 ? Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(v) : `${+v.toPrecision(3)}`;
   return unit && unit !== "1" ? `${n} ${unit}` : n;

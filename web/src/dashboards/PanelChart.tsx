@@ -30,13 +30,17 @@ const timeFmt = new Intl.DateTimeFormat(undefined, { month: "short", day: "numer
 const tickTime = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const tickDay = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const DAY = 86_400_000;
+/** How wide a label of axis i is drawn, px. */
+const labelWidth = (u: uPlot, i: number, text: string) => {
+  const { font } = u.axes[i]!;
+  u.ctx.font = String(Array.isArray(font) ? font[0] : font);
+  return u.ctx.measureText(text).width / devicePixelRatio;
+};
 // The y axis is as wide as its longest label (a fixed width clipped "0.75 req/s").
 const fitAxis = (u: uPlot, values: string[] | null, i: number, cycle: number) => {
   const a = u.axes[i] as uPlot.Axis & { _size?: number };
   if (cycle > 1 && a._size) return a._size;
-  const longest = (values ?? []).reduce((m, v) => (v.length > m.length ? v : m), "");
-  u.ctx.font = String(Array.isArray(a.font) ? a.font[0] : a.font);
-  return Math.ceil(8 + u.ctx.measureText(longest).width / devicePixelRatio);
+  return Math.ceil(8 + labelWidth(u, i, (values ?? []).reduce((m, v) => (v.length > m.length ? v : m), "")));
 };
 /** Y ticks drop a long unit they all share ("0.75 requests/s" reads "0.75"); the legend keeps it. */
 export function tickLabels(splits: number[], fmt: (v: number) => string): string[] {
@@ -51,6 +55,8 @@ export function isolated(ys: ArrayLike<number | null | undefined>, i0 = 0, i1 = 
   for (let i = i0; i <= i1; i++) if (ys[i] != null && ys[i - 1] == null && ys[i + 1] == null) out.push(i);
   return out;
 }
+// Sizes read in steps of 1024, so their axis does too: 256 MiB, 512 MiB, 1 GiB, not 191, 381, 572 MiB.
+const BYTE_STEPS = Array.from({ length: 60 }, (_, i) => 2 ** i);
 // The dashes of the first, second and third earlier time, so two of them can be told apart.
 const DASHES = [[6, 4], [2, 3], [10, 3, 2, 3]];
 const dashOf = (past: number) => DASHES[(past - 1) % DASHES.length]!;
@@ -61,13 +67,21 @@ function drawn(kind: TimeKind, data: uPlot.AlignedData, now: number) {
   const s = stack(data.slice(0, now + 1) as (number | null)[][]);
   return { data: [...s.data, ...data.slice(now + 1)], bands: s.bands };
 }
-const timeTicks = (_u: uPlot, splits: number[], _i: number, _s: number, incr: number) => splits.map((v) => (incr >= DAY ? tickDay : tickTime).format(v));
+// A time that would run over the chart's edge is left out, not cut ("04:40 P").
+const timeTicks = (u: uPlot, splits: number[], i: number, _s: number, incr: number) =>
+  splits.map((v) => {
+    const t = (incr >= DAY ? tickDay : tickTime).format(v);
+    const x = u.valToPos(v, "x", true) / devicePixelRatio;
+    const half = labelWidth(u, i, t) / 2;
+    return x < half || x + half > u.width ? "" : t;
+  });
 
 export function PanelChart({
   kind,
   data,
   series,
   fmt,
+  bytes = false,
   syncKey,
   className,
   lead,
@@ -81,6 +95,8 @@ export function PanelChart({
   data: uPlot.AlignedData;
   series: PanelSeries[];
   fmt: (v: number) => string;
+  /** The values are sizes in bytes. */
+  bytes?: boolean;
   syncKey?: string;
   className?: string;
   /** At the start of the legend's row: the graph's name. */
@@ -170,7 +186,7 @@ export function PanelChart({
         },
         axes: [
           { ...axis, space: 80, size: () => (ticksRef.current ? 20 : 4), values: (...a) => (ticksRef.current ? timeTicks(...a) : a[1].map(() => "")) },
-          { ...axis, size: group ? (u, values, i, cycle) => (cycle > 1 ? group.width : group.fit(self, fitAxis(u, values, i, 0))) : fitAxis, space: 24, values: (_u, splits) => tickLabels(splits, fmtRef.current) },
+          { ...axis, size: group ? (u, values, i, cycle) => (cycle > 1 ? group.width : group.fit(self, fitAxis(u, values, i, 0))) : fitAxis, space: 24, incrs: bytes && kind !== "indexed" ? BYTE_STEPS : undefined, values: (_u, splits) => tickLabels(splits, fmtRef.current) },
         ],
         series: [
           {},
@@ -226,7 +242,7 @@ export function PanelChart({
       u.destroy();
       plot.current = null;
     };
-  }, [kind, colors, labels, pasts, inked, now, past, sync, syncKey, showLegend, theme, group, zooms, dragMin]);
+  }, [kind, colors, labels, pasts, inked, now, past, sync, syncKey, showLegend, theme, group, zooms, dragMin, bytes]);
 
   useEffect(() => {
     plot.current?.setData(drawn(kind, data, now).data as uPlot.AlignedData);
@@ -260,7 +276,7 @@ export function PanelChart({
                 ref={(n) => {
                   values.current[k] = n;
                 }}
-                className="truncate text-right @min-[5rem]:min-w-[6ch] font-mono text-fg tabular-nums"
+                className={cn("truncate text-right font-mono text-fg tabular-nums", kind === "indexed" ? "@min-[5rem]:min-w-[3ch]" : "@min-[5rem]:min-w-[6ch]")}
               />
             </span>
           ))}

@@ -10,7 +10,7 @@ import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { ChartStep, Donut, SeriesTable } from "@/dashboards/Breakdown";
 import type { AxisGroup } from "@/dashboards/axisGroup";
-import { align, seriesColor, summarize, withSpan, zeroGrid } from "@/dashboards/logic";
+import { align, classColor, seriesColor, summarize, withSpan, zeroGrid } from "@/dashboards/logic";
 import { PanelChart } from "@/dashboards/PanelChart";
 import { useSetting } from "@/settings/store";
 import { useObsSetting } from "@/traces/settings";
@@ -129,6 +129,7 @@ function View({
   const palette = useObsSetting("ui.dashboards.palette");
   const zero = useSetting("ui.metrics.zero_fill");
   const fmt = (v: number) => fmtUnit(v, r.unit);
+  const bytes = r.unit === "B";
   const lineColor = (k: LineKey) => seriesColor(palette, undefined, LINE_KEYS.indexOf(k), LINE_KEYS.length);
 
   if (r.kind === "histogram") {
@@ -139,7 +140,7 @@ function View({
     if (v === "number") return <StatsRow r={r} />;
     const shown = lines.length ? lines : (["p50"] as LineKey[]);
     const data = [g.times, ...shown.map((k) => line(g, k))] as unknown as uPlot.AlignedData;
-    return <PanelChart kind="line" data={data} series={shown.map((k) => ({ label: k, color: lineColor(k) }))} fmt={fmt} syncKey={syncKey} className="h-full" {...shared} />;
+    return <PanelChart kind="line" data={data} series={shown.map((k) => ({ label: k, color: lineColor(k) }))} fmt={fmt} bytes={bytes} syncKey={syncKey} className="h-full" {...shared} />;
   }
   if (v === "rows") return <Rows r={r} names={names} height={height} />;
   if (v === "number") return <Numbers r={r} names={names} named={!!shared.lead} />;
@@ -148,7 +149,10 @@ function View({
   const several = all.some((s) => (s.part ?? 0) !== (all[0]?.part ?? 0));
   const backs = [...new Set(all.map((s) => s.compareMs ?? 0))].filter(Boolean).sort((a, b) => a - b);
   const order = colorAt ?? colorOrder([r.series]);
-  const ps = all.map((s) => ({ label: seriesLabel(s, all, names), color: seriesColor(palette, undefined, order.get(seriesId(s, several)) ?? order.size, order.size), past: s.compareMs ? backs.indexOf(s.compareMs) + 1 : undefined }));
+  // status classes look as they do in the request charts (5xx is red), where a graph has no other lines
+  const classes = !several && all.every((s) => s.labels.http_status_class && Object.keys(s.labels).length === 1);
+  const colorOf = (s: ResultSeries) => (classes && classColor(palette, s.labels.http_status_class!)) || seriesColor(palette, undefined, order.get(seriesId(s, several)) ?? order.size, order.size);
+  const ps = all.map((s) => ({ label: seriesLabel(s, all, names), color: colorOf(s), past: s.compareMs ? backs.indexOf(s.compareMs) + 1 : undefined }));
   if (v === "pie" || v === "table") {
     // a donut shows the shares of one time, so what was before is left out
     const rows = summarize(all.map((s, i) => ({ ...ps[i]!, points: s.points })).filter((s) => v === "table" || !s.past));
@@ -161,7 +165,7 @@ function View({
     if (s.compareMs) own[i + 1] = own[i + 1]!.map((y, k) => ((own[0][k] ?? 0) < from ? null : y));
   });
   const data = (span ? withSpan(own, span) : own) as unknown as uPlot.AlignedData;
-  return <PanelChart kind={v === "bar" || v === "stacked" || v === "step" || v === "indexed" ? v : "line"} data={data} series={ps} fmt={fmt} syncKey={syncKey} className="h-full" {...shared} />;
+  return <PanelChart kind={v === "bar" || v === "stacked" || v === "step" || v === "indexed" ? v : "line"} data={data} series={ps} fmt={fmt} bytes={bytes} syncKey={syncKey} className="h-full" {...shared} />;
 }
 
 /** The palette's order over all graphs: a service has one colour everywhere, and lines without labels go on through the palette. */

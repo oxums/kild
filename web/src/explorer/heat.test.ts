@@ -92,6 +92,7 @@ describe("formatting", () => {
   it("formats by unit", () => {
     expect(fmtUnit(null)).toBe("–");
     expect(fmtUnit(2048, "B")).toBe("2 KiB");
+    expect([fmtUnit(0, "B/s"), fmtUnit(1_200_000, "B/s")]).toEqual(["0 B/s", "1.2 MB/s"]);
     expect(fmtUnit(12.5, "%")).toBe("12.5%");
     expect(fmtUnit(3, "req/s")).toBe("3 req/s");
   });

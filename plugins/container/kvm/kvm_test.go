@@ -734,7 +734,7 @@ func TestVmGoesOffAndOnByItself(t *testing.T) {
 	eventually(t, "joined again", func() bool {
 		return f.net.joined() > n && f.net.where(tapOf(in.Name)) == "in /run/netns/kild-1"
 	})
-	f.set(func() { f.halt(in); f.emit(lifecycle("instance-shutdown", in.Name)) })
+	f.set(func() { f.halt(in); in.lag = 2; f.emit(lifecycle("instance-shutdown", in.Name)) }) // Incus tells before it has tidied up
 	eventually(t, "shut down from inside", func() bool { return current(t, c).Vm.StopReason == containerv1.VmStopReason_VM_STOP_REASON_GUEST })
 	box(t, f, c)
 	f.set(func() {

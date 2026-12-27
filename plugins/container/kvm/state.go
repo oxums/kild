@@ -516,6 +516,11 @@ func (b *backend) refresh(ctx context.Context, cl *client, handle, action string
 	}
 	defer unlock()
 	in, m, err := b.get(ctx, cl, handle)
+	// Incus tells of a shutdown before its own work on it ends, and says until
+	// then that the machine runs (onStop and statusCode in driver_qemu.go).
+	for n := 0; action == "instance-shutdown" && err == nil && in.on() && n < 20 && sleep(ctx, 100*time.Millisecond); n++ {
+		in, m, err = b.get(ctx, cl, handle)
+	}
 	if isMissing(err) {
 		b.unwire(ctx, handle, "")
 		b.gone(handle)

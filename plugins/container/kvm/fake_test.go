@@ -44,6 +44,7 @@ type fakeInstance struct {
 	instance
 	agent    bool
 	ignores  bool // it does not shut down when asked
+	lag      int  // so many more answers say that it runs, although it is off
 	frozen   bool // its writes are held
 	attached bool
 	console  chan string // what the machine writes on it
@@ -562,7 +563,11 @@ func (f *fakeIncus) serveInstances(w http.ResponseWriter, r *http.Request, seg [
 func (in *fakeInstance) view() instance {
 	v := in.instance
 	v.Config, v.Devices, v.Snapshots = maps.Clone(in.Config), maps.Clone(in.Devices), slices.Clone(in.Snapshots)
-	if in.on() {
+	if in.lag > 0 {
+		in.lag--
+		v.StatusCode = statusRunning
+	}
+	if v.on() {
 		v.State = &instanceState{Pid: 42, Processes: -1}
 		if in.agent {
 			v.State.Processes = 30

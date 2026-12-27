@@ -178,9 +178,9 @@ function Form({ req, limits, onMade }: { req: TermShareRequest; limits: Terminal
   );
 }
 
-/** What to know before the link goes out. */
+/** What to know before the link goes out. The plain warning colour is only 3.9:1 on the light theme's white. */
 const Warn = ({ children }: { children: ReactNode }) => (
-  <p className="flex gap-1.5 px-1 text-xs text-pretty text-warning">
+  <p className="flex gap-1.5 px-1 text-xs text-pretty text-[color-mix(in_oklab,var(--color-warning)_80%,var(--color-fg))]">
     <TriangleAlert size={13} className="mt-px shrink-0" aria-hidden />
     <span className="min-w-0">{children}</span>
   </p>

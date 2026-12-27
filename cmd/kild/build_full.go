@@ -7,6 +7,7 @@ package main
 
 import (
 	"github.com/lu2000luk/kild/core/agent"
+	"github.com/lu2000luk/kild/core/component/index"
 	"github.com/lu2000luk/kild/core/config"
 )
 
@@ -15,3 +16,16 @@ const slimBuild = false
 
 // agentStateDir is agent.state.dir for the local doctor checks.
 func agentStateDir(cfg *config.Resolver) string { return agent.StateDir(cfg) }
+
+// indexBuiltins names Kild's own components: an index must not borrow their names.
+func indexBuiltins() ([]index.Named, error) {
+	infos, err := builtinInfos()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]index.Named, len(infos))
+	for i, in := range infos {
+		out[i] = index.Named{ID: in.ID, Name: in.DisplayName}
+	}
+	return out, nil
+}

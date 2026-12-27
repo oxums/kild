@@ -726,13 +726,9 @@ func runIndexCheck(ctx context.Context, dir, previous string, packages bool) err
 	if err != nil {
 		return err
 	}
-	infos, err := builtinInfos()
+	builtins, err := indexBuiltins()
 	if err != nil {
 		return err
-	}
-	builtins := make([]index.Named, len(infos))
-	for i, in := range infos {
-		builtins[i] = index.Named{ID: in.ID, Name: in.DisplayName}
 	}
 	found, err := index.Check(ctx, dir, index.CheckOptions{Builtins: builtins, Previous: prev, Packages: packages})
 	if err != nil {

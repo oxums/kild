@@ -143,11 +143,11 @@ func (s *Server) registerRelease() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, head, r, err := s.resource(ctx, p, authz.Read, in.ID)
+			e, _, doc, r, err := s.resourceOrStaged(ctx, p, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			caps := s.routerCapsFor(ctx, e, head.Document, r)
+			caps := s.routerCapsFor(ctx, e, doc, r)
 			lim := deploy.ReleaseLimitsFor(s.cfg, e.ProjectID, e.ID)
 			return &struct{ Body ReleaseSupport }{ReleaseSupport{Strategies: deploy.Strategies(r, caps), Router: caps.Name,
 				MaxSteps: lim.MaxSteps, MinStepMs: lim.MinStep.Milliseconds(), Notice: releaseNotice}}, nil

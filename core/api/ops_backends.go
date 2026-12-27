@@ -19,7 +19,6 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/auth"
-	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -696,7 +695,7 @@ func (s *Server) registerBackends() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, pr, _, _, err := s.resource(ctx, p, authz.Read, in.ID)
+			e, pr, _, _, err := s.resourceOrStaged(ctx, p, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}

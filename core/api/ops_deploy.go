@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -28,6 +29,9 @@ type resourceIn struct {
 func (s *Server) resource(ctx context.Context, p *auth.Principal, act authz.Action, id string) (*domain.Environment, *domain.Project, *domain.Revision, *domain.Resource, error) {
 	envID, err := s.index.env(ctx, id)
 	if err != nil {
+		if s.stagedIn(ctx, p, id) != "" {
+			return nil, nil, nil, nil, fmt.Errorf("resource %s: %w: it is staged but not deployed yet, and this needs one that is. Deploy your changes first", id, store.ErrNotFound)
+		}
 		return nil, nil, nil, nil, fmt.Errorf("resource %s: %w", id, store.ErrNotFound)
 	}
 	e, pr, err := s.Authz.Env(ctx, p, act, envID)
@@ -43,6 +47,51 @@ func (s *Server) resource(ctx context.Context, p *auth.Principal, act authz.Acti
 		return nil, nil, nil, nil, fmt.Errorf("resource %s: %w", id, store.ErrNotFound)
 	}
 	return e, pr, head, r, nil
+}
+
+// stagedIn is the environment in which the caller has staged a resource that
+// was never deployed, or "".
+func (s *Server) stagedIn(ctx context.Context, p *auth.Principal, id string) string {
+	drafts, err := s.st.ListDrafts(ctx, p.User.ID)
+	if err != nil {
+		return ""
+	}
+	for _, cs := range drafts {
+		for _, c := range cs.Patches {
+			if c.ResourceID == id {
+				return cs.EnvironmentID
+			}
+		}
+	}
+	return ""
+}
+
+// resourceOrStaged is resource for reading what a service could be set to: one
+// that is only staged comes from the caller's draft, so its settings can be
+// filled in before the first deploy.
+func (s *Server) resourceOrStaged(ctx context.Context, p *auth.Principal, id string) (*domain.Environment, *domain.Project, *domain.Document, *domain.Resource, error) {
+	e, pr, head, r, err := s.resource(ctx, p, authz.Read, id)
+	if err == nil {
+		return e, pr, head.Document, r, nil
+	}
+	envID := ""
+	if errors.Is(err, store.ErrNotFound) {
+		envID = s.stagedIn(ctx, p, id)
+	}
+	if envID == "" {
+		return nil, nil, nil, nil, err
+	}
+	if e, pr, err = s.Authz.Env(ctx, p, authz.Read, envID); err != nil {
+		return nil, nil, nil, nil, err
+	}
+	doc, err := s.draftOrHead(ctx, p, e)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	if r = doc.Resources[id]; r == nil {
+		return nil, nil, nil, nil, fmt.Errorf("resource %s: %w", id, store.ErrNotFound)
+	}
+	return e, pr, doc, r, nil
 }
 
 func (s *Server) registerDeploy() {

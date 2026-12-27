@@ -68,7 +68,6 @@ export function WafTab({ envId, resource }: { envId: string; resource: Resource 
         <span className="text-danger">
           <SettingText text={`Couldn't read the firewall: ${errorText(view.error)}`} />
         </span>
-        <span className="text-xs text-fg-muted">A new service has one once its first change is applied.</span>
         <Button size="sm" onClick={() => view.refetch()}>
           Try again
         </Button>

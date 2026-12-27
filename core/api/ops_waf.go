@@ -248,7 +248,7 @@ func (s *Server) wafView(ctx context.Context, id string) (*WAFView, error) {
 	if err != nil {
 		return nil, err
 	}
-	e, pr, _, r, err := s.resource(ctx, p, authz.Read, id)
+	e, pr, _, r, err := s.resourceOrStaged(ctx, p, id)
 	if err != nil {
 		return nil, err
 	}

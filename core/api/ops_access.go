@@ -249,7 +249,7 @@ func (s *Server) registerSvcAccess() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, pr, _, r, err := s.resource(ctx, p, authz.Read, in.ID)
+			e, pr, _, r, err := s.resourceOrStaged(ctx, p, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}

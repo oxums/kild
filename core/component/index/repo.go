@@ -189,8 +189,12 @@ func Check(ctx context.Context, dir string, o CheckOptions) ([]Finding, error) {
 		if i := slices.IndexFunc(names, func(o string) bool { return alike(d.Publishers[o].Name, p.Name) || alike(o, id) }); i >= 0 {
 			bad(file, "%s (%q) reads like publishers/%s.json (%q). Two publishers need names people can tell apart", id, p.Name, names[i], d.Publishers[names[i]].Name)
 		}
-		if set.Name != OfficialName && (PassesForKild(p.Name) || PassesForKild(id)) {
-			bad(file, "%s (%q) would pass for Kild itself. Take another name", id, p.Name)
+		if PassesForKild(p.Name) || PassesForKild(id) {
+			if set.Name == OfficialName { // Kild itself is in there: the reviewer tells who it is
+				warn(file, "%s (%q) passes for Kild itself. Make sure that its key is Kild's own", id, p.Name)
+			} else {
+				bad(file, "%s (%q) would pass for Kild itself. Take another name", id, p.Name)
+			}
 		}
 		names = append(names, id)
 	}
@@ -219,8 +223,12 @@ func Check(ctx context.Context, dir string, o CheckOptions) ([]Finding, error) {
 		} else if other := lookalikeName(e.ID, e.Name, named); other != "" {
 			warn(file, "its name %q reads like that of %s, by somebody else. Make sure it is not meant to be mistaken for it", e.Name, other)
 		}
-		if _, short := split(e.ID); set.Name != OfficialName && (PassesForKild(e.Name) || PassesForKild(short)) {
-			bad(file, "its name (%q, %s) would pass for Kild itself. Take another one", e.Name, e.ID)
+		if _, short := split(e.ID); PassesForKild(e.Name) || PassesForKild(short) {
+			if set.Name == OfficialName {
+				warn(file, "its name (%q, %s) passes for Kild itself. Make sure that its publisher %s is Kild", e.Name, e.ID, e.Publisher)
+			} else {
+				bad(file, "its name (%q, %s) would pass for Kild itself. Take another one", e.Name, e.ID)
+			}
 		}
 	}
 	for i, r := range d.Revoked {

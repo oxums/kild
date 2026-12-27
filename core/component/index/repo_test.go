@@ -126,6 +126,15 @@ func TestIndexNames(t *testing.T) {
 			t.Errorf("%s: %+v, want %q", name, found, c.says)
 		}
 	}
+	// In Kild's own index one of them is Kild: the reviewer is told of each.
+	ours := entry("n/official")
+	ours.Name, ours.Kind, ours.Publisher = "Harbor", "ingress", "acme"
+	own := folder(t, map[string]any{"settings.json": Settings{Name: OfficialName, ValidDays: 30}, "components/n/official.json": ours,
+		"publishers/acme.json": Publisher{Name: "K1LD Team", Key: signer(t).Key.String()}})
+	if found, err := Check(context.Background(), own, CheckOptions{Builtins: builtins}); err != nil || len(found) != 2 || !found[0].Warning || !found[1].Warning ||
+		!strings.Contains(found[0].Text, "its key is Kild's own") || !strings.Contains(found[1].Text, "its publisher acme is Kild") {
+		t.Errorf("%+v %v", found, err)
+	}
 	dir := folder(t, map[string]any{"settings.json": Settings{Name: "kild-index", ValidDays: 30}})
 	if found, err := Check(context.Background(), dir, CheckOptions{}); err != nil || len(found) != 1 || !strings.Contains(found[0].Text, "passes for Kild's own index") {
 		t.Errorf("%+v %v", found, err)

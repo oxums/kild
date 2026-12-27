@@ -386,6 +386,7 @@ type spy struct {
 	onBuild func(*builderv1.BuildRequest)   // called before each Build reaches the builder
 	onSpec  func(*containerv1.WorkloadSpec) // called with each Apply's spec
 	onApply func() error                    // a refusal of the backend, before each Apply reaches it
+	vmLists atomic.Int64                    // how often the engine looked at the virtual machines
 }
 
 func (s *spy) Container(id string) (containerv1connect.ContainerServiceClient, error) {
@@ -478,6 +479,13 @@ func (c *spyContainer) Apply(ctx context.Context, req *connect.Request[container
 		c.s.mu.Unlock()
 	}
 	return res, err
+}
+
+func (c *spyContainer) List(ctx context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
+	if req.Msg.Labels[deploy.LabelVM] != "" {
+		defer c.s.vmLists.Add(1)
+	}
+	return c.ContainerServiceClient.List(ctx, req)
 }
 
 func (c *spyContainer) Stop(ctx context.Context, req *connect.Request[containerv1.StopRequest]) (*connect.Response[containerv1.StopResponse], error) {

@@ -487,9 +487,11 @@ func TestVmHalfMade(t *testing.T) {
 		f.add(instance{Name: "kild-tmp-aa", Config: map[string]string{keyTemporary: "true"}})
 		f.add(instance{Name: "kild-tmp-bb", Config: map[string]string{keyTemporary: "true", keyWorkload: wid}})
 		f.add(instance{Name: "mine", Config: map[string]string{keyTemporary: "true"}})
-		f.start(nil)
+		b, _ := f.start(nil)
 		eventually(t, "the copy is deleted", func() bool { return len(f.sent("DELETE", "/instances/")) > 0 })
-		time.Sleep(20 * time.Millisecond)
+		if err := b.sync(t.Context(), b.cl.Load()); err != nil {
+			t.Fatal(err)
+		}
 		if d := f.sent("DELETE", ""); len(d) != 1 || d[0].Path != "/instances/kild-tmp-aa" {
 			t.Errorf("deleted %v", d)
 		}
@@ -1232,8 +1234,8 @@ func TestListVmImages(t *testing.T) {
 	}
 	b.images.mu.Lock()
 	b.images.http.Transport = roundTrip(func(*http.Request) (*http.Response, error) { return nil, errors.New("no such host") })
+	b.images.at = time.Time{} // it is time to read it again
 	b.images.mu.Unlock()
-	time.Sleep(10 * time.Millisecond)
 	if got := names(); !slices.Equal(got, want) {
 		t.Errorf("the last list is not used: %q", got)
 	}
@@ -1426,7 +1428,7 @@ func TestIncusHangs(t *testing.T) {
 	f.set(func() { f.hang = "/" })
 	_, err := c.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: in.Name}))
 	wantErr(t, err, connect.CodeUnavailable, "it hangs")
-	time.Sleep(500 * time.Millisecond) // the look at all machines gives up, and connects again
+	eventually(t, "the look at all machines gives up", func() bool { return !f.followed() })
 	n := f.net.joined()
 	f.set(func() { f.hang = ""; f.reboot(in) }) // which nobody heard
 	eventually(t, "it is followed again", func() bool { return f.net.joined() > n })
@@ -1578,18 +1580,17 @@ func TestVmLeftoverSnapshot(t *testing.T) {
 // nobody's shutdown: who watches it has to try again.
 func TestVmStartFailsAfterItsShutdown(t *testing.T) {
 	f := newFake(t)
-	_, c := f.start(nil)
+	b, c := f.start(nil)
 	in := box(t, f, c)
 	f.set(func() { f.startErr = "Cannot allocate memory" })
 	_, err := apply(t, c, spec(func(s *containerv1.WorkloadSpec) { s.Resources.CpuMillis = 4000 }))
 	wantErr(t, err, connect.CodeResourceExhausted)
-	time.Sleep(100 * time.Millisecond) // until its shutdown was heard
+	b.refresh(t.Context(), b.cl.Load(), in.Name, "instance-shutdown") // that shutdown is heard of now
 	if w := current(t, c); w.State != exited || w.Vm.StopReason != containerv1.VmStopReason_VM_STOP_REASON_UNSPECIFIED || in.on() {
 		t.Errorf("%v", w)
 	}
 	f.set(func() { f.startErr = "" })
 	box(t, f, c)
-	time.Sleep(50 * time.Millisecond)
 	f.set(func() { f.halt(in); f.emit(lifecycle("instance-shutdown", in.Name)) })
 	eventually(t, "the next one is from inside", func() bool { return current(t, c).Vm.StopReason == containerv1.VmStopReason_VM_STOP_REASON_GUEST })
 }

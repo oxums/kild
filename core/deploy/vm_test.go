@@ -97,6 +97,15 @@ func (w *world) eventually(what string, ok func() bool) {
 	w.t.Fatalf("never: %s (machine %v)", what, w.machine())
 }
 
+// looked waits until the engine has looked at its machines n more times, and so
+// has done what it does about what it saw before the last one. Without a running
+// machine it only looks every vm.sweep_interval.
+func (w *world) looked(n int64) {
+	w.t.Helper()
+	from := w.spy.vmLists.Load()
+	w.eventually("the engine looks at its machines", func() bool { return w.spy.vmLists.Load() >= from+n })
+}
+
 // TestVmRollbackKeepsDisk: redeploys, other sizes and a rollback all change the
 // same machine; its disk stays, also at a size the older settings do not have.
 func TestVmRollbackKeepsDisk(t *testing.T) {
@@ -190,7 +199,7 @@ func TestVmNeverStartsEmpty(t *testing.T) {
 func TestVmStopTimeout(t *testing.T) {
 	t.Parallel()
 	const image = "fake/ignores-stop"
-	w := newVMWorld(t, image, nil)
+	w := newVMWorld(t, image, map[string]any{"vm.sweep_interval": 1000})
 	v1 := w.up("v1")
 	running := func() {
 		t.Helper()
@@ -218,7 +227,7 @@ func TestVmStopTimeout(t *testing.T) {
 	if m := w.machine(); d.State != domain.DeployPaused || d.Message != "Stopped by Ada" || m.State != containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
 		t.Fatalf("forced: deployment %s %q, machine %s", d.State, d.Message, m.State)
 	}
-	time.Sleep(300 * time.Millisecond) // a few supervise passes
+	w.looked(2)
 	if m := w.machine(); m.State != containerv1.WorkloadState_WORKLOAD_STATE_EXITED {
 		t.Fatalf("a stopped machine was started again: %s", m.State)
 	}
@@ -278,7 +287,7 @@ func TestVmDeleteGrace(t *testing.T) {
 	}
 	gone()
 	w.waitState(v1.ID, domain.DeployRemoved, 10*time.Second)
-	time.Sleep(1500 * time.Millisecond) // a sweep
+	w.looked(2)
 	if m := w.machine(); m == nil || m.Handle != first {
 		t.Fatalf("machine %v, want %s kept for the grace", m, first)
 	}
@@ -369,7 +378,7 @@ func TestVmUnknownIsLeftAlone(t *testing.T) {
 	t.Parallel()
 	w := newVMWorld(t, "debian/13/cloud", map[string]any{"vm.sweep_interval": 1000, "vm.delete_grace": 0})
 	w.other("res_strange", nil)
-	time.Sleep(2500 * time.Millisecond) // two sweeps
+	w.looked(3)
 	if m := w.machine(); m == nil || m.State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING || m.Vm.RetiredAtMs != 0 {
 		t.Fatalf("%v", m)
 	}
@@ -389,7 +398,7 @@ func TestVmRestoredWaitsForItsChangeset(t *testing.T) {
 	w.other("res_restored", map[string]string{"kild.backup": r.ID})
 	kept := func(when string) {
 		t.Helper()
-		time.Sleep(2500 * time.Millisecond)
+		w.looked(3)
 		if m := w.machine(); m == nil || m.Vm.RetiredAtMs != 0 {
 			t.Fatalf("%s: %v", when, m)
 		}
@@ -405,7 +414,7 @@ func TestVmRestoredWaitsForItsChangeset(t *testing.T) {
 // TestVmStartAfterItVanished: Start and Restart do not make an empty machine either.
 func TestVmStartAfterItVanished(t *testing.T) {
 	t.Parallel()
-	w := newVMWorld(t, "debian/13/cloud", nil)
+	w := newVMWorld(t, "debian/13/cloud", map[string]any{"vm.sweep_interval": 1000})
 	d := w.up("v1")
 	_, err := w.engine().StopVM(w.ctx, w.env.ID, w.resID, "Ada", false, nil)
 	must(t, err)
@@ -416,7 +425,7 @@ func TestVmStartAfterItVanished(t *testing.T) {
 	if _, err := w.engine().ResumeResource(w.ctx, w.env.ID, w.resID, nil); err == nil {
 		t.Error("started")
 	}
-	time.Sleep(300 * time.Millisecond)
+	w.looked(2)
 	if m := w.machine(); m != nil {
 		t.Fatalf("an empty machine was made in its place for %s: %v", d.ID, m)
 	}
@@ -442,7 +451,7 @@ func TestVmRebootIsNoCrash(t *testing.T) {
 	_, err = c.Signal(w.ctx, connect.NewRequest(&containerv1.SignalRequest{Handle: w.machine().Handle, Signal: "KILL"}))
 	must(t, err)
 	w.eventually("it is off", func() bool { return w.machine().State != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING })
-	time.Sleep(500 * time.Millisecond)
+	w.looked(3)
 	d, err = w.st.GetDeployment(w.ctx, d.ID)
 	must(t, err)
 	if m := w.machine(); d.State != domain.DeployActive || d.Attempt != 0 || m.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING {

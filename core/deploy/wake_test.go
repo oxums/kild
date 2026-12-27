@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,11 +81,12 @@ func TestWakePageSaysTheStep(t *testing.T) {
 	w.boot(nil)
 	d, addr := w.asleep()
 	began := time.Now()
+	var here atomic.Bool // the image; the test says when, so a busy machine misses no step
 	w.reports(func(list []*containerv1.Workload) {
 		for _, x := range list {
-			if since := time.Since(began); since < 600*time.Millisecond {
+			if !here.Load() {
 				x.State, x.Health = containerv1.WorkloadState_WORKLOAD_STATE_CREATING, containerv1.Health_HEALTH_UNSPECIFIED
-				x.Pull = &containerv1.ImagePull{Phase: "downloading", StartedAtMs: began.UnixMilli(), Layers: []*containerv1.PullLayer{{Id: "a", Status: "downloading", Current: uint64(since.Milliseconds()), Total: 1000}}}
+				x.Pull = &containerv1.ImagePull{Phase: "downloading", StartedAtMs: began.UnixMilli(), Layers: []*containerv1.PullLayer{{Id: "a", Status: "downloading", Current: 400, Total: 1000}}}
 			}
 		}
 	})
@@ -104,6 +106,7 @@ func TestWakePageSaysTheStep(t *testing.T) {
 			t.Fatal("no pull with progress on the page")
 		}
 	}
+	here.Store(true)
 	w.waitState(d.ID, domain.DeployActive, 5*time.Second)
 	w.spy.mu.Lock()
 	defer w.spy.mu.Unlock()

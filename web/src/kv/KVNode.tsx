@@ -1,17 +1,17 @@
 // A key-value card on the canvas, in the service card's visual language
 // (docs/18-ui-design.md): icon and name in Cal Sans with the store chip, then
-// how many keys it holds and their size (or its store's problem), a JetBrains
-// Mono footer with the namespace count and the store version, and its biggest
+// how many keys it holds and their size (or its store's problem), a status
+// line with the namespace count, and its biggest
 // namespaces as bars on the right edge. Its size never depends on loaded
-// data: every line has a fixed height, numbers sit in fixed-width tabular
-// boxes and roll with a spring, and the bars' box is always there.
-import { GitCommitVertical, Layers } from "lucide-react";
+// data: every line has a fixed height, numbers are left-aligned and roll
+// with a spring, and the bars' box is always there.
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { useCanvasEnv, useCanvasResource, useIsStaged } from "@/canvas/ctx";
 import { startRename, useIsRenaming } from "@/canvas/handle";
 import { NodeIcon } from "@/canvas/NodeIcon";
 import { rename } from "@/canvas/ops";
+import { cn } from "@/lib/cn";
 import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
@@ -69,7 +69,7 @@ export function KVNode({ id }: { id: string }) {
   return (
     <div className="k-node group/node" data-staged={staged || undefined} data-tone={v && !v.problem ? "live" : v?.problem ? "crashed" : "old"} style={{ width }}>
       <div className="k-card relative" style={{ height }}>
-        <div className="flex h-6 items-center gap-2 pr-20">
+        <div className="flex h-6 items-center gap-2 pr-14">
           <NodeIcon icon={r.icon} name={r.name} size={20} />
           {renaming ? (
             <RenameInput envId={envId} id={id} name={r.name} />
@@ -78,36 +78,34 @@ export function KVNode({ id }: { id: string }) {
               {r.name}
             </span>
           )}
-          {v && <StoreBadge store={v.store} />}
+          {v && v.store !== "builtin" && <StoreBadge store={v.store} />}
         </div>
-        <div className="mt-1 h-4 truncate pr-20 text-xs leading-4 text-fg-subtle">
+        <div className="mt-1 mr-14 h-4 truncate text-xs leading-4 text-fg-subtle">
           {v?.problem ? (
             <span className="text-danger" title={v.problem}>
               {v.problem}
             </span>
           ) : missing ? (
-            "Not deployed · deploy to create"
+            "Deploy to create it"
           ) : !s ? (
-            q.isError ? <span className="text-danger">Couldn't load: open it to see why</span> : <Skeleton className="mt-0.5 h-3 w-32" />
+            q.isError ? <span className="text-danger">Couldn't load</span> : <Skeleton className="mt-0.5 h-3 w-24" />
+          ) : s.keys === 0 ? (
+            "Empty"
           ) : (
-            <span className="inline-flex items-baseline gap-1 font-mono text-2xs" title="Counts include expired keys the sweeper has not removed yet">
-              <Tick value={compact(s.keys)} className="min-w-[4ch] justify-items-end text-fg-muted" />
-              <span className="font-sans text-fg-faint">{s.keys === 1 ? "key" : "keys"} ·</span>
-              <Tick value={bytes(s.sizeBytes)} className="min-w-[6ch] justify-items-end text-fg-muted" />
+            <span className="inline-flex h-4 items-center gap-1" title="Counts include expired keys the sweeper has not removed yet">
+              <Tick value={compact(s.keys)} className="text-fg-muted" /> {s.keys === 1 ? "key" : "keys"}
+              <span aria-hidden>·</span>
+              <Tick value={bytes(s.sizeBytes)} className="text-fg-muted" />
             </span>
           )}
         </div>
-        <div id={`k-status-${id}`} className="absolute right-20 bottom-3 left-3.5 flex h-4 items-center justify-between gap-2 font-mono text-2xs tabular">
-          <span className="inline-flex items-center gap-1" title={v ? `${spaces} namespaces with keys` : undefined}>
-            <Layers size={11} aria-hidden className="shrink-0 text-fg-faint" />
-            <Tick value={v ? String(spaces) : "–"} className="min-w-[2ch] text-fg-muted" />
-          </span>
-          <span className="inline-flex items-center gap-1" title={s ? `Store version ${s.version}: every write moves it` : undefined}>
-            <GitCommitVertical size={11} aria-hidden className="shrink-0 text-fg-faint" />
-            <Tick value={s ? compact(s.version) : "–"} className="min-w-[4ch] justify-items-end text-fg-muted" />
+        <div id={`k-status-${id}`} className="absolute right-16 bottom-3 left-3.5 flex h-4 items-center gap-1.5 text-xs leading-4 whitespace-nowrap">
+          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full transition-colors duration-[calc(200ms*var(--k-dur,1))]", v?.problem ? "bg-crashed" : v ? "bg-live" : "bg-old")} />
+          <span className={cn("truncate", v?.problem ? "text-danger" : v ? "text-live" : "text-fg-subtle")} title={s ? `Store version ${s.version}: every write moves it` : undefined}>
+            {missing ? "Not deployed" : !v ? "Key-value store" : v.problem ? "Not ready" : spaces > 1 ? `${spaces} namespaces` : "Ready"}
           </span>
         </div>
-        <div className="absolute top-3.5 right-3.5 bottom-3.5 flex w-14 items-center" title="Largest namespaces">
+        <div className="absolute top-3.5 right-3.5 bottom-3.5 flex w-9 items-center" title="Largest namespaces">
           <NamespaceBars namespaces={v?.namespaces ?? []} className="w-full" />
         </div>
         <AnimatePresence>

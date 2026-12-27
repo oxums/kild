@@ -90,7 +90,7 @@ export function BucketNode({ id }: { id: string }) {
             </span>
           )}
         </div>
-        <div className="mt-1 h-4 truncate pr-14 text-xs leading-4 text-fg-subtle">
+        <div className="mt-1 mr-14 h-4 truncate text-xs leading-4 text-fg-subtle">
           {loading ? <Skeleton className="mt-0.5 h-3 w-36" /> : deleted ? `Deleted · restores until ${until}` : b ? <span className="font-mono text-2xs">{b.s3Name}</span> : "Not deployed · deploy to create"}
         </div>
         {/* Usage against the max, right under the S3 name: scaled (composite-only), only when a max is set; nothing below it is in flow, so it never shifts anything. */}

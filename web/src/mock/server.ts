@@ -1255,8 +1255,9 @@ export class MockServer implements MockHub {
     if (!c || !c.enabled) return;
     const reason = pick(["Process exited: signal: killed", "Health check failed 3 times", "panic: runtime error: index out of range"]);
     c.lastError = reason;
-    this.setComponentState(c.id, "backoff", `${reason}. Restarting in 2s`);
-    this.later(2000, () => c.enabled && this.boot(c.id));
+    c.nextRetryAt = new Date(Date.now() + 5000).toISOString();
+    this.setComponentState(c.id, "backoff", reason);
+    this.later(5000, () => c.enabled && this.boot(c.id));
   }
 
   private crashLoop(): void {

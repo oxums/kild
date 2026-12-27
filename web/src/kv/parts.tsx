@@ -78,23 +78,21 @@ export function StoreBadge({ store, className }: { store: string; className?: st
   );
 }
 
-/** Up to `max` namespaces as bars sized by their key counts; each bar's width springs (transform, never layout) when counts change. */
+/** Up to `max` namespaces as bars sized by their key counts (nothing for fewer than two: there is nothing to compare); each bar's width springs (transform, never layout) when counts change. */
 export function NamespaceBars({ namespaces, max = 4, className }: { namespaces: readonly KVNamespace[]; max?: number; className?: string }) {
   const spring = useSpring("gentle");
-  const top = [...namespaces].sort((a, b) => b.keys - a.keys).slice(0, max);
+  const top = namespaces.filter((n) => n.keys > 0).toSorted((a, b) => b.keys - a.keys).slice(0, max);
   const most = Math.max(1, ...top.map((n) => n.keys));
   return (
     <div className={cn("flex flex-col justify-center gap-1", className)} aria-hidden>
-      {Array.from({ length: max }, (_, i) => {
-        const n = top[i];
-        return (
-          <Tip key={i} content={n ? `${nsLabel(n.name)} · ${n.keys.toLocaleString()} keys` : undefined}>
+      {top.length > 1 &&
+        top.map((n) => (
+          <Tip key={n.name} content={`${nsLabel(n.name)} · ${n.keys.toLocaleString()} keys`}>
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-tint/[0.05]">
-              <motion.div className="h-full w-full origin-left rounded-full bg-accent/60" initial={false} animate={{ scaleX: n ? Math.max(0.04, n.keys / most) : 0 }} transition={spring} />
+              <motion.div className="h-full w-full origin-left rounded-full bg-accent/60" initial={false} animate={{ scaleX: Math.max(0.04, n.keys / most) }} transition={spring} />
             </div>
           </Tip>
-        );
-      })}
+        ))}
     </div>
   );
 }

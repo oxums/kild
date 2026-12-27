@@ -90,6 +90,7 @@ export function createMockKV(server: MockServer, now: () => number = Date.now): 
     if (s) return s;
     const t = now();
     s = { version: 0, spaces: new Map(), generation: 0, published: 0 };
+    if (/empty/i.test(r.name)) return stores.set(r.id, s), s; // the state right after a deploy
     const json = (v: unknown) => enc.encode(JSON.stringify(v));
     const plans = ["free", "pro", "team"];
     for (let i = 1; i <= 140; i++) put(s, "", `user/${i}`, json({ id: i, name: `User ${i}`, email: `user${i}@example.com`, plan: plans[i % 3], seats: (i % 5) + 1, flags: { beta: i % 4 === 0 } }), "application/json", 0);

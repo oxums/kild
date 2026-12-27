@@ -92,12 +92,12 @@ export function VMNode({ id }: { id: string }) {
         </div>
         {problem ? (
           <Tip content={problem.tip}>
-            <p className="mt-1 h-4 truncate pr-14 text-xs leading-4 text-crashed">{problem.label}</p>
+            <p className="mt-1 mr-14 h-4 truncate text-xs leading-4 text-crashed">{problem.label}</p>
           </Tip>
         ) : links.length ? (
           <DomainLine links={links} name={r.name} />
         ) : (
-          <p className="mt-1 h-4 truncate pr-14 text-xs leading-4 text-fg-subtle" title={about}>
+          <p className="mt-1 mr-14 h-4 truncate text-xs leading-4 text-fg-subtle" title={about}>
             {systemName(r.source?.image)}
           </p>
         )}

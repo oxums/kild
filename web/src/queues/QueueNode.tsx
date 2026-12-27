@@ -1,13 +1,13 @@
 // A queue card on the canvas, in the service card's visual language
 // (docs/18-ui-design.md): icon and name in Cal Sans, then what it holds
-// (ready · in flight) or its storage problem, a JetBrains Mono footer with the
-// oldest waiting message's age and how many consumers it has, a red
-// dead-letter badge by the name when any wait, and the depth graph on the
-// right edge. The numbers proven to matter in queue consoles (SQS, Pub/Sub:
+// (ready · in flight) or its storage problem, a status line with how many
+// consumers it has and the oldest waiting message's age, and the depth graph
+// on the right edge. Dead letters, when there are any, take the place of what
+// is in flight, in red. The numbers proven to matter in queue consoles (SQS, Pub/Sub:
 // backlog and oldest age; Cloudflare: consumers). Its size never depends on
-// loaded data: every line has a fixed height, numbers sit in fixed-width
-// tabular boxes and roll with a spring, and the graph's box is always there.
-import { Clock, Users } from "lucide-react";
+// loaded data: every line has a fixed height, numbers are left-aligned and
+// roll with a spring, and the graph's box is always there.
+import { Clock } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import { useCanvasEnv, useCanvasResource, useIsStaged } from "@/canvas/ctx";
@@ -77,7 +77,7 @@ export function QueueNode({ id }: { id: string }) {
   return (
     <div className="k-node group/node" data-staged={staged || undefined} data-tone={v && !v.problem ? "live" : v?.problem ? "crashed" : "old"} style={{ width }}>
       <div className="k-card relative" style={{ height }}>
-        <div className="flex h-6 items-center gap-2 pr-20">
+        <div className="flex h-6 items-center gap-2 pr-14">
           <NodeIcon icon={r.icon} name={r.name} size={20} />
           {renaming ? (
             <RenameInput envId={envId} id={id} name={r.name} />
@@ -86,52 +86,50 @@ export function QueueNode({ id }: { id: string }) {
               {r.name}
             </span>
           )}
-          <AnimatePresence initial={false}>
-            {dead > 0 && (
-              <motion.span
-                key="dead"
-                title={`${dead} dead ${dead === 1 ? "letter" : "letters"}: delivery failed too often. Retry them from the menu or the Dead tab.`}
-                className="inline-flex h-5 shrink-0 items-center gap-1 rounded-full bg-danger/15 px-1.5 font-mono text-2xs text-danger"
-                initial={{ scale: 0.6, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                exit={{ scale: 0.6, opacity: 0, transition: { duration: 0.12 } }}
-                transition={spring}
-              >
-                <Tick value={compact(dead)} className="min-w-[2ch] justify-items-end" />
-                <span className="font-sans">dead</span>
-              </motion.span>
-            )}
-          </AnimatePresence>
         </div>
-        <div className="mt-1 h-4 truncate pr-20 text-xs leading-4 text-fg-subtle">
+        <div className="mt-1 mr-14 h-4 truncate text-xs leading-4 text-fg-subtle">
           {v?.problem ? (
             <span className="text-danger" title={v.problem}>
               {v.problem}
             </span>
           ) : missing ? (
-            "Not deployed · deploy to create"
+            "Deploy to create it"
           ) : !s ? (
-            q.isError ? <span className="text-danger">Couldn't load: open it to see why</span> : <Skeleton className="mt-0.5 h-3 w-32" />
+            q.isError ? <span className="text-danger">Couldn't load</span> : <Skeleton className="mt-0.5 h-3 w-24" />
+          ) : s.ready + s.inflight + dead === 0 ? (
+            "Empty"
           ) : (
-            <span className="inline-flex items-baseline gap-1 font-mono text-2xs">
-              <Tick value={compact(s.ready)} className="min-w-[4ch] justify-items-end text-fg-muted" />
-              <span className="font-sans text-fg-faint">ready ·</span>
-              <Tick value={compact(s.inflight)} className="min-w-[4ch] justify-items-end text-fg-muted" />
-              <span className="font-sans text-fg-faint">in flight</span>
+            <span className="inline-flex h-4 items-center gap-1" title={`${s.ready.toLocaleString()} waiting for a consumer, ${s.inflight.toLocaleString()} being worked on, ${dead.toLocaleString()} given up on after too many tries (the Dead tab retries them)`}>
+              <Tick value={compact(s.ready)} className="text-fg-muted" /> ready
+              {(dead > 0 || s.inflight > 0) && <span aria-hidden>·</span>}
+              {/* One line has room for two: the dead ones need somebody, those in flight don't. */}
+              {dead > 0 ? (
+                <span className="inline-flex items-center gap-1 text-danger">
+                  <Tick value={compact(dead)} /> dead
+                </span>
+              ) : (
+                s.inflight > 0 && (
+                  <>
+                    <Tick value={compact(s.inflight)} className="text-fg-muted" /> in flight
+                  </>
+                )
+              )}
             </span>
           )}
         </div>
-        <div id={`k-status-${id}`} className="absolute right-20 bottom-3 left-3.5 flex h-4 items-center justify-between gap-2 font-mono text-2xs tabular">
-          <span className="inline-flex items-center gap-1" title={s ? (s.ready ? "Age of the oldest message waiting for a consumer" : "Nothing waits") : undefined}>
-            <Clock size={11} aria-hidden className={cn("shrink-0 transition-[color] duration-[calc(200ms*var(--k-dur,1))] ease-out", old ? "text-warning" : "text-fg-faint")} />
-            <Tick value={s ? (s.ready ? ageShort(s.oldestAgeMs) : "none") : "–"} className={cn("min-w-[4ch] transition-[color] duration-[calc(200ms*var(--k-dur,1))] ease-out", old ? "text-warning" : "text-fg-muted")} />
+        <div id={`k-status-${id}`} className="absolute right-16 bottom-3 left-3.5 flex h-4 items-center gap-1.5 text-xs leading-4 whitespace-nowrap">
+          <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full transition-colors duration-[calc(200ms*var(--k-dur,1))]", v?.problem ? "bg-crashed" : consumers > 0 ? "bg-live" : s?.ready ? "bg-warning" : "bg-old")} />
+          <span className={cn("truncate", consumers > 0 ? "text-live" : s?.ready ? "text-warning" : "text-fg-subtle")} title={v ? `${v.consumers.length} pull clients · ${v.push.length} push targets · ${v.functions.length} functions` : undefined}>
+            {missing ? "Not deployed" : !v ? "Queue" : consumers ? `${consumers} consumer${consumers === 1 ? "" : "s"}` : "No consumers"}
           </span>
-          <span className="inline-flex items-center gap-1" title={v ? `${v.consumers.length} pull clients · ${v.push.length} push targets · ${v.functions.length} functions` : undefined}>
-            <Users size={11} aria-hidden className="shrink-0 text-fg-faint" />
-            <Tick value={v ? String(consumers) : "–"} className="min-w-[2ch] justify-items-end text-fg-muted" />
-          </span>
+          {s && s.ready > 0 && (
+            <span className={cn("inline-flex shrink-0 items-center gap-1 tabular transition-colors duration-[calc(200ms*var(--k-dur,1))]", old ? "text-warning" : "text-fg-subtle")} title="Age of the oldest message waiting for a consumer">
+              <Clock size={11} aria-hidden />
+              <Tick value={ageShort(s.oldestAgeMs)} />
+            </span>
+          )}
         </div>
-        <div className="absolute top-3.5 right-3.5 bottom-3.5 flex w-14 items-center" title="Messages ready, recent samples">
+        <div className="absolute top-3.5 right-3.5 bottom-3.5 flex w-9 items-center" title="Messages ready, recent samples">
           <DepthSpark values={metrics?.map((m) => m.ready) ?? []} points={points} className="h-10 w-full" />
         </div>
         <AnimatePresence>

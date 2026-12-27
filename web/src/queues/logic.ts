@@ -190,6 +190,6 @@ export function sparkPath(values: readonly number[], points: number, w: number, 
   const v = values.slice(-n);
   const pad = Array<number>(n - v.length).fill(v[0] ?? 0);
   const all = [...pad, ...v];
-  const max = Math.max(1, ...all);
+  const max = Math.max(4, ...all); // one message that waits is not a full queue
   return all.map((y, i) => `${i ? "L" : "M"}${+((i / (n - 1)) * w).toFixed(2)} ${+(h - 1 - (y / max) * (h - 2)).toFixed(2)}`).join(" ");
 }

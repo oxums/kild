@@ -52,7 +52,8 @@ type egressApply struct {
 	changed bool
 	running bool // a pass for a change is on its way
 	next    time.Time
-	late    map[string]string // machines without the newest rules of their own, and why
+	policy  func(ctx context.Context, projectID, envID string, r *domain.Resource) (*networkv1.EgressPolicy, error) // EgressPolicy as it was at Start: a second server in one process sets it again
+	late    map[string]string                                                                                       // machines without the newest rules of their own, and why
 	rules   func(ctx context.Context, up map[string]bool) map[string]string
 	has     map[string]string                   // workload → the policy its network was last known to apply (egressKey)
 	pending map[string]map[string]EgressPending // project → machine
@@ -114,7 +115,7 @@ type egressAnswer struct {
 	err error
 }
 
-func (m egressAsk) want(ctx context.Context, node string, x egressAt) (string, error) {
+func (m egressAsk) want(ctx context.Context, e *Engine, node string, x egressAt) (string, error) {
 	var own struct {
 		Config struct{ EgressMode, EgressAllow json.RawMessage }
 	}
@@ -122,7 +123,7 @@ func (m egressAsk) want(ctx context.Context, node string, x egressAt) (string, e
 	k := strings.Join([]string{x.snap.ProjectID, x.d.EnvironmentID, x.snap.Resource.Bindings["egress"], string(own.Config.EgressMode), string(own.Config.EgressAllow)}, "\x00")
 	a, ok := m[k]
 	if !ok {
-		pol, err := EgressPolicy(OnNode(ctx, node), x.snap.ProjectID, x.d.EnvironmentID, x.snap.Resource)
+		pol, err := e.egress.policy(OnNode(ctx, node), x.snap.ProjectID, x.d.EnvironmentID, x.snap.Resource)
 		a = egressAnswer{egressKey(pol), err}
 		m[k] = a
 	}
@@ -139,7 +140,7 @@ type egressAt struct {
 
 // applyEgress is one pass over the running deployments, when one is due.
 func (e *Engine) applyEgress(ctx context.Context, active map[string]*domain.Deployment) {
-	if EgressPolicy == nil {
+	if e.egress.policy == nil {
 		return
 	}
 	e.egress.mu.Lock()
@@ -215,7 +216,7 @@ func (e *Engine) applyEgress(ctx context.Context, active map[string]*domain.Depl
 						e.egress.mu.Lock()
 						was, known := e.egress.has[x.wid] // unknown: Kild started while it was away
 						e.egress.mu.Unlock()
-						now, err := ask.want(ctx, p.node, x)
+						now, err := ask.want(ctx, e, p.node, x)
 						return known && err == nil && was == now
 					}), "It is not connected. It gets the policy as soon as it is back; until then its services run under the one they had.")
 					return
@@ -273,7 +274,7 @@ func (e *Engine) applyEgressAt(ctx context.Context, node, instance string, at []
 		}
 		is := egressKey(a.Egress)
 		e.egress.note(x.wid, is)
-		want, err := ask.want(ctx, node, x)
+		want, err := ask.want(ctx, e, node, x)
 		if err != nil {
 			left, errs = append(left, x), append(errs, err)
 			continue

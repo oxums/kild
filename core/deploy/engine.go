@@ -251,6 +251,7 @@ func (e *Engine) Start(ctx context.Context) {
 			e.log.Error("reading which machine runs what", "err", err)
 		}
 	}
+	e.egress.policy = EgressPolicy
 	e.startActivator()
 	e.loadReleases(ctx)
 	e.wg.Add(3)

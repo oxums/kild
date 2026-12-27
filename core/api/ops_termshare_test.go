@@ -194,19 +194,17 @@ func TestShareTerminal(t *testing.T) {
 	if b := bye(t, s.enter(j.SessionToken)); b.Type != "error" || b.ErrorCode != "session_over" || b.Title != "The shell has ended" {
 		t.Fatalf("after the end %+v", b)
 	}
-	var audit struct {
-		Items []struct{ Action string }
-	}
-	s.owner.ok("GET", "/v1/audit?limit=100", nil, &audit)
 	seen := map[string]bool{}
-	for _, e := range audit.Items {
-		seen[e.Action] = true
-	}
-	for _, a := range []string{"shell.share.created", "shell.share.used", "shell.share.ended"} {
-		if !seen[a] {
-			t.Fatalf("no audit entry %s in %+v", a, audit.Items)
+	eventually(t, "the audit entries", func() bool { // the end is noted right after it is saved
+		var audit struct {
+			Items []struct{ Action string }
 		}
-	}
+		s.owner.ok("GET", "/v1/audit?limit=100", nil, &audit)
+		for _, e := range audit.Items {
+			seen[e.Action] = true
+		}
+		return seen["shell.share.created"] && seen["shell.share.used"] && seen["shell.share.ended"]
+	})
 	if seen["shell.opened"] {
 		t.Fatal("a guest's shell is also logged as the maker's")
 	}

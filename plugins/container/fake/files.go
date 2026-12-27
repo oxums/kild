@@ -103,7 +103,7 @@ func (b *backend) PortForward(ctx context.Context, stream *connect.BidiStream[co
 	if start == nil || start.Port == 0 || start.Port > 65535 {
 		return connect.NewError(connect.CodeInvalidArgument, errors.New("the first PortForward message must be start with a port"))
 	}
-	_, st, err := b.look(start.Handle)
+	w, st, err := b.look(start.Handle)
 	if err != nil {
 		return err
 	}

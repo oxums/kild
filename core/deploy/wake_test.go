@@ -333,8 +333,12 @@ func TestUsualWakeTime(t *testing.T) {
 		}
 	})
 	defer w.reports(nil)
-	if _, _, body := openPage(t, w.activatorAddr()); !strings.Contains(body, "This usually takes about 8s.") {
-		t.Fatal("no usual time on the page")
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(20 * time.Millisecond) { // a page 30 ms after the first request can be too early
+		if _, _, body := openPage(t, w.activatorAddr()); strings.Contains(body, "This usually takes about 8s.") {
+			break
+		} else if time.Now().After(end) {
+			t.Fatalf("no usual time on the page: %s", body)
+		}
 	}
 }
 

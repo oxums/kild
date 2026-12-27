@@ -51,6 +51,9 @@ func TestObservabilityThroughAPI(t *testing.T) {
 	p := owner.project("obs")
 	pid := p.Project.ID
 	resID := deployedService(t, owner, p.Environment.ID)
+	changes := "/v1/environments/" + p.Environment.ID + "/changeset"
+	owner.ok("POST", changes+"/changes", map[string]any{"op": "update", "resourceId": resID, "patch": map[string]any{"sealedVariables": map[string]any{"KEY": "span-secret"}}}, nil)
+	owner.ok("POST", changes+"/apply", map[string]any{"deploy": false}, nil)
 
 	// ---- OTLP in ----
 	var vars struct {
@@ -79,7 +82,8 @@ func TestObservabilityThroughAPI(t *testing.T) {
 			{TraceId: traceID, SpanId: root, Name: "GET /orders", Kind: tracepb.Span_SPAN_KIND_SERVER, StartTimeUnixNano: now - 5e6, EndTimeUnixNano: now,
 				Attributes: []*commonpb.KeyValue{otlpStr("http.route", "/orders")}},
 			{TraceId: traceID, SpanId: child, ParentSpanId: root, Name: "SELECT orders", Kind: tracepb.Span_SPAN_KIND_CLIENT, StartTimeUnixNano: now - 4e6, EndTimeUnixNano: now - 1e6,
-				Status: &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "deadlock"}},
+				Status:     &tracepb.Status{Code: tracepb.Status_STATUS_CODE_ERROR, Message: "deadlock"},
+				Attributes: []*commonpb.KeyValue{otlpStr("db.query.text", "SELECT 1 -- span-secret")}},
 		}}},
 	}}}
 	body, _ := proto.Marshal(td)
@@ -130,11 +134,15 @@ func TestObservabilityThroughAPI(t *testing.T) {
 		Spans []struct {
 			Name, ParentSpanID, Kind, StatusMessage string
 			Error                                   bool
+			Attributes                              map[string]string
 		}
 	}
 	owner.ok("GET", "/v1/projects/"+pid+"/traces/"+id, nil, &trace)
 	if len(trace.Spans) != 2 || trace.Spans[0].Name != "GET /orders" || trace.Spans[1].ParentSpanID == "" || !trace.Spans[1].Error || trace.Spans[1].StatusMessage != "deadlock" || trace.Spans[0].Kind != "server" {
 		t.Fatalf("trace %+v", trace)
+	}
+	if got := trace.Spans[1].Attributes["db.query.text"]; got != "SELECT 1 -- [REDACTED]" {
+		t.Errorf("a secret in a span: %q", got)
 	}
 	other := owner.project("other")
 	owner.fails(404, "not_found", "GET", "/v1/projects/"+other.Project.ID+"/traces/"+id, nil)

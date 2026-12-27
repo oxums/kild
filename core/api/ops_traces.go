@@ -32,6 +32,7 @@ import (
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/otlp"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry"
 	"github.com/lu2000luk/kild/core/telemetry/query"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -70,7 +71,7 @@ func (s *Server) initObsP2() {
 	s.obs2 = o
 	o.exporters = &otlp.Exporters{Config: s.cfg, Logger: s.log.With("area", "export")}
 	s.obs.pipe.Tap = o.exporters
-	o.receiver = &otlp.Receiver{Sink: s.obs.pipe, Config: s.cfg, Logger: s.log, Key: func() []byte { return o.key },
+	o.receiver = &otlp.Receiver{Sink: maskedSink{s.obs.pipe, s}, Config: s.cfg, Logger: s.log, Key: func() []byte { return o.key },
 		Check: func(ctx context.Context, c otlp.Claims) error {
 			env, err := s.index.env(ctx, c.Service)
 			if err != nil || env != c.Environment {
@@ -82,6 +83,44 @@ func (s *Server) initObsP2() {
 		Notifier: alertNotifier{s}, Points: s.obs.pipe.Metrics,
 		Publish: func(ctx context.Context, evs ...domain.Event) error { return s.bus.Publish(ctx, evs...) }}
 	deploy.WorkloadEnv = s.otelEnv
+}
+
+// maskedSink masks an environment's secrets in what its services send over
+// OpenTelemetry. Only the values it knows: the patterns for others cost too much
+// for every attribute of every span.
+type maskedSink struct {
+	*telemetry.Pipeline
+	s *Server
+}
+
+func (m maskedSink) Log(r *telemetryv1.LogRecord) bool {
+	k := m.s.redactorOf(r.Labels[telemetry.KeyEnvironment])
+	r.Body, _ = k.known(r.Body)
+	k.knownIn(r.Attributes)
+	return m.Pipeline.Log(r)
+}
+
+func (m maskedSink) Spans(spans ...*telemetryv1.Span) {
+	for _, sp := range spans {
+		k := m.s.redactorOf(sp.Labels[telemetry.KeyEnvironment])
+		sp.Name, _ = k.known(sp.Name)
+		sp.StatusMessage, _ = k.known(sp.StatusMessage)
+		k.knownIn(sp.Attributes)
+		k.knownIn(sp.Resource)
+		for _, e := range sp.Events {
+			e.Name, _ = k.known(e.Name)
+			k.knownIn(e.Attributes)
+		}
+	}
+	m.Pipeline.Spans(spans...)
+}
+
+func (r *redactor) knownIn(m map[string]string) {
+	for k, v := range m {
+		if masked, n := r.known(v); n > 0 {
+			m[k] = masked
+		}
+	}
 }
 
 // tokenKey reads telemetry.otlp.token_key, generating and storing one on first start.

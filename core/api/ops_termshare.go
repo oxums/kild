@@ -377,13 +377,9 @@ func (s *Server) registerTermShare() {
 
 	// ---- the guest's side ----
 
-	visitor := func(ctx context.Context, client string) (termshare.Visitor, error) {
+	visitor := func(ctx context.Context, client string) termshare.Visitor {
 		r := requestFrom(ctx)
-		v := termshare.Visitor{Principal: principalFrom(ctx), Address: s.clientIP(r), UserAgent: r.UserAgent(), Client: client}
-		if wait := s.termShares.Limited(v.Address); wait > 0 {
-			return v, s.fail(&auth.RateLimitError{RetryAfter: wait, What: "terminal link attempts"})
-		}
-		return v, nil
+		return termshare.Visitor{Principal: principalFrom(ctx), Address: s.clientIP(r), UserAgent: r.UserAgent(), Client: client}
 	}
 	type lookIn struct {
 		Body struct {
@@ -393,15 +389,10 @@ func (s *Server) registerTermShare() {
 	huma.Register(s.api, huma.Operation{OperationID: "look-terminal-invite", Method: http.MethodPost, Path: "/v1/terminal-guest/look", Tags: tags, Security: public,
 		Summary: "What a terminal link opens",
 		Description: "For the page a guest sees first. Costs no use of the link. A link for a workspace names its service and maker only to members. " +
-			"An unknown token answers 404; a real one that is over answers 410 and says why. Limited per address (terminal.share.rate.count)."},
+			"An unknown token answers 404; a real one that is over answers 410 and says why. Failures are limited per address (terminal.share.rate.count)."},
 		func(ctx context.Context, in *lookIn) (*struct{ Body termshare.TerminalInvite }, error) {
-			v, err := visitor(ctx, "")
+			out, err := s.termShares.Look(ctx, in.Body.Token, visitor(ctx, ""))
 			if err != nil {
-				return nil, err
-			}
-			out, err := s.termShares.Look(ctx, in.Body.Token, v)
-			if err != nil {
-				s.termShares.Failed(v.Address)
 				return nil, s.fail(err)
 			}
 			return &struct{ Body termshare.TerminalInvite }{*out}, nil
@@ -419,19 +410,14 @@ func (s *Server) registerTermShare() {
 	huma.Register(s.api, huma.Operation{OperationID: "join-terminal", Method: http.MethodPost, Path: "/v1/terminal-guest/join", Tags: tags, Security: public,
 		Summary: "Open a shared terminal",
 		Description: "Spends one use of the link, starts the shell and answers a session token, which opens the socket of this one session. If the shell does not start, the use is given back. " +
-			"Limited per address (terminal.share.rate.count)."},
+			"Failures are limited per address (terminal.share.rate.count)."},
 		func(ctx context.Context, in *joinIn) (*struct{ Body termshare.TerminalJoined }, error) {
 			client := in.Body.Client
 			if client == "" {
 				client = "web"
 			}
-			v, err := visitor(ctx, client)
+			out, err := s.termShares.Join(ctx, termshare.JoinInput{Token: in.Body.Token, Attempt: in.Body.Attempt, Cols: in.Body.Cols, Rows: in.Body.Rows}, visitor(ctx, client))
 			if err != nil {
-				return nil, err
-			}
-			out, err := s.termShares.Join(ctx, termshare.JoinInput{Token: in.Body.Token, Attempt: in.Body.Attempt, Cols: in.Body.Cols, Rows: in.Body.Rows}, v)
-			if err != nil {
-				s.termShares.Failed(v.Address)
 				return nil, s.fail(err)
 			}
 			return &struct{ Body termshare.TerminalJoined }{*out}, nil
@@ -439,7 +425,8 @@ func (s *Server) registerTermShare() {
 
 	s.mux.HandleFunc("GET /v1/terminal-guest/socket", func(w http.ResponseWriter, r *http.Request) {
 		s.access.terms.ServeGuest(w, r, originHosts(s.origins), s.termShares.AuthWait(), func(token string) (*terminal.Session, string, error) {
-			return s.termShares.Attach(r.Context(), token)
+			ses, owner, err := s.termShares.Attach(r.Context(), token, s.clientIP(r))
+			return ses, owner, s.shellErr(err)
 		})
 	})
 	s.api.OpenAPI().AddOperation(&huma.Operation{OperationID: "guest-terminal", Method: http.MethodGet, Path: "/v1/terminal-guest/socket", Tags: tags, Security: public,

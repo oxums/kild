@@ -44,39 +44,58 @@ func network(address string) string {
 	return a.String()
 }
 
-// Limited says how long an address must wait after too many failures, 0 when it may go on.
-func (s *Service) Limited(address string) time.Duration {
+// limited refuses an address that failed too often: with the link of this id, or without a real one ("").
+// Kept apart, so strangers at the same address (an office, a proxy) lock out nobody who has a link that works.
+func (s *Service) limited(address, id string) error {
 	mx, win := setRateCount.Get(s.o.Config, config.Instance), setRateWindow.Get(s.o.Config, config.Instance)
 	now := s.o.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if w := s.rates[network(address)]; w != nil && w.n >= mx && now.Sub(w.start) < win {
-		return w.start.Add(win).Sub(now)
+	if w := s.rates[network(address)+" "+id]; w != nil && w.n >= mx && now.Sub(w.start) < win {
+		return &auth.RateLimitError{RetryAfter: w.start.Add(win).Sub(now), What: "terminal link attempts"}
 	}
-	return 0
+	return nil
 }
 
-// Failed counts a link that did not work against its address. People who open
-// a real link do not count: a whole office may share one address.
-func (s *Service) Failed(address string) {
+// failed counts a failure for limited.
+func (s *Service) failed(address, id string) {
 	win := setRateWindow.Get(s.o.Config, config.Instance)
-	address = network(address)
+	key := network(address) + " " + id
 	now := s.o.Now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.rates) > 10_000 { // drop finished windows so the map stays small
+	if now.Sub(s.swept) >= win { // drop finished windows so the map stays small
+		s.swept = now
 		for k, w := range s.rates {
 			if now.Sub(w.start) >= win {
 				delete(s.rates, k)
 			}
 		}
 	}
-	w := s.rates[address]
+	w := s.rates[key]
 	if w == nil || now.Sub(w.start) >= win {
 		w = &window{start: now}
-		s.rates[address] = w
+		s.rates[key] = w
 	}
 	w.n++
+}
+
+// enter finds a share that still gives sessions, for somebody who did not fail too often.
+func (s *Service) enter(ctx context.Context, token, address string) (*TerminalShare, error) {
+	sh, err := s.shareOf(ctx, s.o.Store, token)
+	if errors.Is(err, errUnknown) {
+		if wait := s.limited(address, ""); wait != nil {
+			return nil, wait
+		}
+		s.failed(address, "")
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := over(sh, s.o.Now()); err != nil {
+		return nil, err
+	}
+	return sh, s.limited(address, sh.ID)
 }
 
 // shareOf finds the share of a token. Whoever does not hold a real one learns nothing.
@@ -121,14 +140,16 @@ type TerminalInvite struct {
 }
 
 // Look says what a token opens. It costs no use, so a preview that opens the link harms nobody.
-func (s *Service) Look(ctx context.Context, token string, v Visitor) (*TerminalInvite, error) {
-	sh, err := s.shareOf(ctx, s.o.Store, token)
+func (s *Service) Look(ctx context.Context, token string, v Visitor) (_ *TerminalInvite, err error) {
+	sh, err := s.enter(ctx, token, v.Address)
 	if err != nil {
 		return nil, err
 	}
-	if err := over(sh, s.o.Now()); err != nil {
-		return nil, err
-	}
+	defer func() {
+		if err != nil {
+			s.failed(v.Address, sh.ID)
+		}
+	}()
 	out := &TerminalInvite{State: "ready", Audience: sh.Audience}
 	if v.Principal != nil {
 		out.SignedInAs = nameOf(v.Principal.User)
@@ -213,7 +234,7 @@ const attemptMin = 16
 
 // Join spends one use of a share and starts a shell. If the shell does not
 // start, the use is given back.
-func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJoined, error) {
+func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (_ *TerminalJoined, err error) {
 	hash := domain.HashSecret(strings.TrimSpace(in.Token))
 	attempt := ""
 	if len(in.Attempt) >= attemptMin {
@@ -228,13 +249,16 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (*TerminalJ
 		}
 		defer done()
 	}
-	sh, err := s.shareOf(ctx, s.o.Store, in.Token)
+	sh, err := s.enter(ctx, in.Token, v.Address)
 	if err != nil {
 		return nil, err
 	}
-	if err := over(sh, s.o.Now()); err != nil {
-		return nil, err
-	}
+	id := sh.ID
+	defer func() {
+		if err != nil {
+			s.failed(v.Address, id)
+		}
+	}()
 	if err := s.admit(ctx, sh, v); err != nil {
 		return nil, err
 	}
@@ -433,7 +457,7 @@ func (s *Service) giveBack(id, guestID string) {
 func (s *Service) AuthWait() time.Duration { return setAuthWait.Get(s.o.Config, config.Instance) }
 
 // Attach finds the running session of a session token, or says why it is over.
-func (s *Service) Attach(ctx context.Context, token string) (*terminal.Session, string, error) {
+func (s *Service) Attach(ctx context.Context, token, address string) (*terminal.Session, string, error) {
 	hash := domain.HashSecret(token)
 	id := recordID("tgs", hash)
 	s.mu.Lock()
@@ -444,8 +468,12 @@ func (s *Service) Attach(ctx context.Context, token string) (*terminal.Session, 
 		return l.ses, owner(id), nil
 	}
 	s.mu.Unlock()
+	if err := s.limited(address, ""); err != nil {
+		return nil, "", err
+	}
 	g, err := get[TerminalGuest](ctx, s.o.Store, KindGuest, id)
 	if errors.Is(err, store.ErrNotFound) || err == nil && !same(g.Hash, hash) {
+		s.failed(address, "")
 		return nil, "", problem(404, "session_unknown", "This terminal is closed", "Its session ended, and Kild no longer knows why. Ask the person who invited you for a new link.")
 	}
 	if err != nil {

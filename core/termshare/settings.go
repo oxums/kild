@@ -51,7 +51,7 @@ var (
 		config.Range(1, 1000), scopes, config.GroupOf(group))
 
 	setRateCount = config.NewInt("terminal.share.rate.count", 30,
-		config.Desc("Failed links per address", "How many terminal links that do not work one address (one /64 network for IPv6) may try within terminal.share.rate.window. Links that work do not count."),
+		config.Desc("Failed links per address", "How often one address (one /64 network for IPv6) may fail within terminal.share.rate.window: with tokens that do not exist, and with each real link that opens nothing right now. Others at the same address still get in with a link that works."),
 		config.Range(1, 100_000), config.GroupOf(group), config.IsAdvanced())
 	setRateWindow = config.NewDuration("terminal.share.rate.window", time.Minute,
 		config.Desc("Failed link window", "The window for terminal.share.rate.count."),

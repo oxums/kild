@@ -197,7 +197,8 @@ type Service struct {
 	starting map[string]int           // joins between counting and a running shell, by environment
 	fresh    map[string]*fresh        // by attempt
 	joining  map[string]chan struct{} // by attempt: closed when that join is through
-	rates    map[string]*window
+	rates    map[string]*window       // by address and link
+	swept    time.Time                // rates, last
 }
 
 type window struct {

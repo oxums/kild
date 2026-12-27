@@ -612,7 +612,7 @@ func TestRestartIsExplained(t *testing.T) {
 	defer cancel()
 	go next.Run(ctx)
 	eventually(t, "the open record closed", func() bool { l := s.list("ended=true"); return l.Sessions[0].Reason == "restarted" })
-	_, _, err := next.Attach(ctx, j.SessionToken)
+	_, _, err := next.Attach(ctx, j.SessionToken, "")
 	if err == nil || !strings.Contains(err.Error(), "Kild was restarted") {
 		t.Fatalf("%v", err)
 	}
@@ -699,4 +699,26 @@ func TestGuestPageInAnyCase(t *testing.T) {
 	if res, _ := h.client().raw(http.MethodGet, "/Join", nil); !strings.Contains(res.Header.Get("Content-Security-Policy"), "default-src 'self'") {
 		t.Fatalf("%v", res.Header)
 	}
+}
+
+// TestStrangersLockNobodyOut: guesses are limited, but a guest with a real link or session who comes from
+// the same address (an office, a proxy) still gets in.
+func TestStrangersLockNobodyOut(t *testing.T) {
+	s := sharedHarness(t)
+	s.h.set("terminal.share.rate.count", 3)
+	made := s.share(s.owner, map[string]any{"audience": "everyone", "maxUses": 3})
+	j := s.join(s.h.client(), made.Token)
+	stranger, _ := domain.NewSecret("tgs")
+	for range 3 {
+		if b := bye(t, s.enter(stranger)); b.ErrorCode != "session_unknown" {
+			t.Fatalf("%+v", b)
+		}
+	}
+	if b := bye(t, s.enter(stranger)); b.ErrorCode != "rate_limited" {
+		t.Fatalf("session tokens can be tried for ever: %+v", b)
+	}
+	s.h.client().fails(429, "rate_limited", "POST", "/v1/terminal-guest/look", map[string]any{"token": "x"})
+	readUntil(t, s.enter(j.SessionToken), ":/app# ")
+	s.h.client().ok("POST", "/v1/terminal-guest/look", map[string]any{"token": made.Token}, nil)
+	s.join(s.h.client(), made.Token)
 }

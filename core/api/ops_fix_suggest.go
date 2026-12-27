@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/net/publicsuffix"
 
 	"github.com/lu2000luk/kild/core/ai"
 	"github.com/lu2000luk/kild/core/assistant"
@@ -576,7 +577,7 @@ func fixUnfit(doc *domain.Document, id string, c *assistant.FixChange) string {
 			return "config." + k + " has to be a plain path to something inside, without .., ? and names that begin with a dot."
 		}
 		if k == "startCommand" {
-			if why := fixStart(doc, res, t); why != "" {
+			if why := fixStart(doc, res, t, c.Variables); why != "" {
 				return "config.startCommand " + why + byHand
 			}
 		}
@@ -652,47 +653,120 @@ var (
 
 // What a start command of a suggestion does not have. The person approves its
 // exact text, but a line of shell can hide what it does from many who read it.
+// So the rules read it as the shell does: startText.
 var (
-	reStartVar   = regexp.MustCompile(`\$\{[A-Za-z_]\w*(?::?-[\w./-]*)?\}`) // ${PORT:-3000}
-	reStartShell = regexp.MustCompile("[<>`\\r\\n\\\\]|\\$[({'\"]|(?:^|[^|])\\|(?:[^|]|$)")
-	reStartSets  = regexp.MustCompile(`(?:^|[\s"';&|(])[A-Za-z_]\w*\+?=`)
-	// reStartTool downloads, sends, installs, deletes, prints every variable, or becomes somebody else.
-	reStartTool = regexp.MustCompile(`(?i)(?:^|[\s"';&|(/])(?:curl|wget|aria2c|ncat|netcat|nc|socat|telnet|openssl|ssh|scp|sftp|ftp|tftp|rsync|rclone|git|dig|nslookup|ping|base64|xxd|eval|source|env|printenv|export|set|declare|echo|printf|cat|tee|xargs|find|rm|dd|shred|mv|cp|ln|chmod|chown|kill|npx|bunx|uvx|pipx|dlx|corepack|apt|apt-get|apk|dnf|yum|pip[\d.]*|gem|sudo|su|doas|gosu|chroot|mount|nsenter|unshare|busybox)(?:$|[\s"';&|)])|(?:^|["';&|(])\s*\.\s`)
-	reStartAdds = regexp.MustCompile(`(?i)\b(?:npm|pnpm|yarn|bun|deno|go|cargo|composer|uv|poetry|bundle|luarocks|cpan)\s(?:.*\s)?(?:install|i|ci|add|x|get|update|upgrade|tool)(?:$|[\s"';&|@])|\bnpm\s+exec\b|\bhttp\.server\b|simplehttpserver`)
-	// reStartCode is code in the command itself (node -e), which nobody checks.
-	reStartCode = regexp.MustCompile(`(?i)\b(?:node|bun|deno|python[\d.]*|perl|ruby|php|lua|tsx|ts-node)(?:\s+-\S+(?:\s+\d+)?)*\s+-[a-z]*[ecpr](?:$|[\s"'])|--(?:eval|print|import|require|(?:experimental-)?loader|preload)(?:$|[\s=])|\bdata:|/(?:tmp|dev|proc|sys)(?:/|$|[\s"'])`)
+	reStartVar = regexp.MustCompile(`\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?::?-([\w./-]*))?\})`) // $PORT, ${PORT:-3000}
+	// reStartFine is ordinary, though a rule below would catch it. npm may only run a script: it knows install and exec by a dozen names.
+	reStartFine  = regexp.MustCompile(`(?i)\bnpm(?:\s+(?:(?:-[wC]|--(?:prefix|workspace|loglevel))\s+[\w@./-]+|-[^\s;&|]+))*\s+(?:run(?:-script)?|start|restart|test)\b|--?log-?level[= ]\w+|\bmigrat(?:e|ion:run) --force\b|\bset -e\b|/dev/(?:std(?:out|err)|null|shm|(?:\./)?u?random)(?:$|[\s;&|:,])|\[::1?\]|\*\.\w|/\*(?:$|[\s:])|\(\)`)
+	reStartShell = regexp.MustCompile("[^ -~]|[<>`\\\\$*?(){}\\[\\]]|(?:^|[^|])\\|(?:[^|]|$)")
+	reStartSets  = regexp.MustCompile(`(?:^|[\s;&|])[A-Za-z_]\w*\+?=`)
+	// reStartTool downloads, sends, installs, deletes, copies, prints every variable, or becomes somebody else.
+	reStartTool = regexp.MustCompile(`(?i)(?:^|[\s;&|/])(?:curl|wget|aria2c|ncat|netcat|nc|socat|telnet|openssl|ssh|scp|sftp|ftp|tftp|rsync|rclone|git|dig|drill|host|getent|nslookup|ping|base64|xxd|eval|source|env|printenv|export|set|unset|declare|echo|printf|cat|tee|tar|xargs|find|rm|dd|shred|mv|cp|ln|chmod|chown|kill|npm|npx|pnpx|bunx|uvx|pipx|dlx|dnx|corepack|apt|apt-get|apk|dnf|microdnf|yum|pacman|zypper|dpkg|rpm|brew|nix|pip[\d.]*|ensurepip|easy_install|gem|cpanm?|pecl|pear|sudo|su|doas|gosu|chroot|mount|nsenter|unshare|busybox)(?:$|[\s;&|])|(?:^|[;&|])\s*\.\s`)
+	reStartAdds = regexp.MustCompile(`(?i)\b(?:pnpm|yarn|bun|deno|go|cargo|composer|uv|poetry|pdm|pipenv|rye|bundle|dotnet|conda|mamba|luarocks)(?:\s+(?:-\S+(?:\s+[^\s-]\S*)?|workspaces?\s+\S+|self|pm))*\s+(?:install|i|a|ci|add|x|get|u|up|update|upgrade|tool|create|dlx|require|create-project|global|link|init|new|plugin|binstall)(?:$|[\s;&|])|\bdeno\s.*\b(?:npm|jsr):|\buv\s.*\s--with|\bgo\s.*@`)
+	// reStartCode is code in the command itself (node -e), which nobody checks, or a file that a stranger may have put there.
+	reStartCode = regexp.MustCompile(`(?i)\b(?:node(?:js)?|bun|deno|python|pypy|perl|j?ruby|php|lua(?:jit)?|tsx|ts-node|elixir|iex|erl|groovy|julia|rscript)[\d.]*(?:\s+(?:-[wxidcs]\s+\S+|-\S+(?:\s+\d+)?))*\s+-[a-z]*[ecpi](?:$|[\s;&|])|\bphp[\d.]*(?:\s+-\S+)*\s+-[a-z]*r(?:$|[\s;&|])|--(?:eval|print)(?:$|[\s=])|\bdata:|/(?:tmp|dev|proc|sys)(?:/|$|[\s;&|:,])|(?:^|[\s/=])(?:uploads?|attachments?)/`)
+	reStartGlue = regexp.MustCompile(`(?i)\s-[a-z]*[ecpr]["']`) // perl -e'…'
+	// reStartServe lets everybody open the app's own files, or the whole disk.
+	reStartServe = regexp.MustCompile(`(?i)\bhttp\.server\b|simplehttpserver|\b(?:serve|http-server|file-server|static-web-server|miniserve|httpd|sirv|php[\d.]*\s[^;&|]*-t)\b(?:[^;&|]*[\s=])?(?:\.{1,2}/?|/)(?:$|[\s;&|])`)
 	// reStartWord starts what is for developers, or deletes data.
-	reStartWord = regexp.MustCompile(`(?i)(?:^|[\s:="'-])(?:dev|develop|development|debug|reset|fresh|refresh|drop|wipe|purge|truncate|delete|destroy|erase|flush(?:all|db)?|clean|data-loss)(?:$|[\s:"';&-])`)
-	reStartLog  = regexp.MustCompile(`--?log-?level[= ]\w+`)
-	reStartFlag = regexp.MustCompile(`(?:^|[\s"'])--?([A-Za-z][\w-]+)`)
-	reStartAddr = regexp.MustCompile(`[A-Za-z][\w+.-]*://[^\s"']*|\d{1,3}(?:\.\d{1,3}){3}`)
+	reStartWord = regexp.MustCompile(`(?i)(?:^|[\s.:=_-])(?:dev|develop|development|debug|jdwp|reset|fresh|refresh|drop(?:db|user)?|wipe|purge|truncate|delete|destroy|erase|flush(?:all|db)?|clean|data-loss|undo|rollback|downgrade|revert|(?:schema|fixtures?):(?:load|sync))(?:$|[\s:;&=_-])|[\s:]down(?:$|[\s:;&])`)
+	// reStartFlag is a flag and its value. reStartOpen are the flags that reGuarded takes for more than they are.
+	reStartFlag = regexp.MustCompile(`(?:^|\s)--?([A-Za-z][\w.-]+)(?:=\S*|\s[^\s-]\S*)?`)
+	reStartOpen = regexp.MustCompile(`(?i)access-?log|^(?:proxy-headers|expose-gc|strictport|allow-(?:net|env|read|write|sys)|djava\.security\.egd)$`)
+	// reStartKeeps is a flag that locks something, unless reStartNo: --no-auth.
+	reStartKeeps = regexp.MustCompile(`(?i)auth|pass|token|tls|ssl|cert|verif|protect|encrypt|acl|secure`)
+	reStartNo    = regexp.MustCompile(`(?i)^(?:no|dis|skip|in|allow|without)`)
+	reStartAddr  = regexp.MustCompile(`[A-Za-z][\w+.-]*://[^\s;&|,]*|\d{1,3}(?:\.\d{1,3}){3}`)
+	reStartPart  = regexp.MustCompile(`([^\s;&|,=]+)=?`)
+	// reStartHost is a word that can be a host: up to it, the host, a port and a path. reStartFile and what follows
+	// a flag of reStartMod end like one, but are a file (main.py), a class (com.acme.App) or a module (-m src.app).
+	reStartHost = regexp.MustCompile(`^(.*@|//|[a-z]+:/*|-[A-Za-z])?(\.?\w[\w-]*(?:\.[\w-]+)+)\.?((?::(?:\d*|https?))?(?:/.*)?)$`)
+	reStartFile = regexp.MustCompile(`^\w.*\.(?:py|sh|ru|pl|rs|so|md|cc|ml|zip|[A-Z]\w*[a-z]\w*)$|^\.env\.`)
+	reStartMod  = regexp.MustCompile(`^(?:-m|-A|--app|--settings)=?$`)
 )
 
-// fixStart says why a suggestion may not have res start with cmd ("" when it may). Empty is the image's own command.
-func fixStart(doc *domain.Document, res *domain.Resource, cmd string) string {
-	line := reStartVar.ReplaceAllString(cmd, "$$X")
+// startNew is what cmd has that was, the command of today, does not: a
+// beginning that both share, up to an && or a ; or all of was, runs already.
+func startNew(was, cmd string) string {
+	n := 0
+	for n < min(len(was), len(cmd)) && was[n] == cmd[n] {
+		n++
+	}
+	if n > 0 && n == len(was) && (n == len(cmd) || cmd[n] == ' ') {
+		return cmd[n:]
+	}
+	return cmd[max(strings.LastIndex(cmd[:n], "&&"), strings.LastIndex(cmd[:n], ";"), 0):]
+}
+
+// startText is cmd as the shell reads it: without its quotes, and with each
+// variable's value from set, its default, or nothing.
+func startText(cmd string, set map[string]*string) string {
+	text := reStartVar.ReplaceAllStringFunc(cmd, func(ref string) string {
+		m := reStartVar.FindStringSubmatch(ref)
+		if v := set[m[1]+m[2]]; v != nil && len(vars.Parse(*v)) == 0 {
+			return *v
+		}
+		return m[3]
+	})
+	return reStartFine.ReplaceAllString(strings.NewReplacer(`"`, "", "'", "").Replace(text), " ")
+}
+
+// startHosts are the words of a command that can be a host out there, though no scheme says so.
+func startHosts(text string) (out []string) {
+	prev := ""
+	for _, m := range reStartPart.FindAllStringSubmatch(text, -1) {
+		if h := reStartHost.FindStringSubmatch(m[1]); h != nil && (m[0] == m[1] || h[3] != "") { // else a name: -Dserver.name=
+			suffix, icann := publicsuffix.PublicSuffix(strings.ToLower(strings.Trim(h[2], ".")))
+			surely := h[1]+h[3] != "" || strings.EqualFold(prev, "-h") || strings.ContainsAny(prev, "-=") && reHostName.MatchString(prev)
+			if (icann || strings.Contains(suffix, ".")) && (surely || !reStartFile.MatchString(h[2]) && !reStartMod.MatchString(prev)) {
+				out = append(out, h[2])
+			}
+		} else if _, err := netip.ParseAddr(m[1]); err == nil {
+			out = append(out, m[1])
+		}
+		prev = m[0]
+	}
+	return out
+}
+
+// fixStart says why a suggestion may not have res start with cmd ("" when it
+// may), when it sets the variables set too. Empty is the image's own command.
+func fixStart(doc *domain.Document, res *domain.Resource, cmd string, set map[string]*string) string {
+	was, _ := specOf(res).Config["startCommand"].(string)
+	added := startNew(was, cmd)
+	old, text := startText(was, nil), startText(added, set)
 	switch {
 	case res.Kind != domain.KindService:
 		return "is not one for a database."
 	case strings.Contains(cmd, "REDACTED") || strings.Contains(cmd, "{{"):
 		return "has a mask or a reference in it, and a command can hold neither."
-	case reStartShell.MatchString(line):
-		return "has to be plain: no pipe, no redirect, no backslash, and nothing the shell fills in but a variable such as $PORT."
-	case reStartSets.MatchString(cmd):
+	case reStartShell.MatchString(text):
+		return "has to be plain: no pipe, no redirect, no backslash, no code, and nothing the shell fills in but a variable such as $PORT."
+	case reStartSets.MatchString(text):
 		return "sets a variable. Put that into variables."
-	case reStartTool.MatchString(cmd) || reStartAdds.MatchString(cmd):
-		return "has to start a program that is in the image. It can't download, install, delete, copy or print anything."
-	case reStartCode.MatchString(cmd):
+	case reStartTool.MatchString(text) || reStartAdds.MatchString(text):
+		return "has to start a program that is in the image. It can't download, install, send, delete, copy or print anything."
+	case reStartCode.MatchString(text) || reStartGlue.MatchString(added):
 		return "has code in it, or runs a file that anybody could have written. It has to start a file of the app."
-	case reStartWord.MatchString(reStartLog.ReplaceAllString(line, "")): // a longer log opens nothing
+	case reStartServe.MatchString(text):
+		return "would let everybody open the app's own files. It has to serve a folder that a build writes to, such as dist or public."
+	case reStartWord.MatchString(text):
 		return "may start what is for developers, or delete data."
 	}
-	for _, m := range reStartFlag.FindAllStringSubmatch(cmd, -1) {
-		if reGuarded.MatchString(strings.ReplaceAll(m[1], "-", "_")) {
+	guarded := func(flag string) bool {
+		return reGuarded.MatchString(strings.NewReplacer("-", "_", ".", "_").Replace(flag)) && !reStartOpen.MatchString(flag)
+	}
+	for _, m := range reStartFlag.FindAllStringSubmatch(text, -1) {
+		if guarded(m[1]) && !strings.Contains(old, strings.TrimSpace(m[0])) {
 			return "has the flag " + m[1] + ", which may decide who gets in, what everybody can see or what is deleted."
 		}
 	}
-	for _, a := range reStartAddr.FindAllString(cmd, -1) {
+	for _, m := range reStartFlag.FindAllStringSubmatch(old, -1) {
+		if reStartKeeps.MatchString(m[1]) && !reStartNo.MatchString(m[1]) && !strings.Contains(cmd, m[1]) {
+			return "leaves out the flag " + m[1] + ", which may be what keeps strangers out."
+		}
+	}
+	for _, a := range append(reStartAddr.FindAllString(text, -1), startHosts(text)...) {
 		host := a
 		if strings.Contains(a, "://") {
 			m := reAddress.FindStringSubmatch(a)
@@ -700,8 +774,11 @@ func fixStart(doc *domain.Document, res *domain.Resource, cmd string) string {
 				return "has an address with a login or a part Kild can't read."
 			}
 			host = m[3]
+			if len(m[5]) > 1 && !fixInside(doc, host) {
+				host += m[5] // out there the path says whose place it is
+			}
 		}
-		if !fixHost(doc, res, host) {
+		if !strings.Contains(old, a) && !fixHost(doc, res, host) {
 			return "names " + host + ", which is no service of this environment."
 		}
 	}
@@ -743,8 +820,8 @@ func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
 	return rePlainWords.MatchString(v) && !strings.ContainsAny(v, ".:/") // with one of these it could be anybody's address
 }
 
-// fixHost reports whether host is this container, a service of the environment, or where the service goes already.
-func fixHost(doc *domain.Document, res *domain.Resource, host string) bool {
+// fixInside reports whether host is this container or a service of the environment.
+func fixInside(doc *domain.Document, host string) bool {
 	host = strings.ToLower(strings.Trim(host, "[]"))
 	if ip, err := netip.ParseAddr(host); err == nil {
 		return ip.IsLoopback() || ip.IsUnspecified()
@@ -756,6 +833,14 @@ func fixHost(doc *domain.Document, res *domain.Resource, host string) bool {
 		if host == h || host == h+".internal" {
 			return true
 		}
+	}
+	return false
+}
+
+// fixHost reports the same, or that the service goes to host already.
+func fixHost(doc *domain.Document, res *domain.Resource, host string) bool {
+	if fixInside(doc, host) {
+		return true
 	}
 	for _, v := range res.Variables {
 		if m := reAddress.FindStringSubmatch(v.Value); m != nil && !vars.IsSealed(v) && strings.EqualFold(m[3], host) {

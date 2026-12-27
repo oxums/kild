@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -461,6 +462,9 @@ func (f *fakeIncus) serveInstances(w http.ResponseWriter, r *http.Request, seg [
 			f.fail(w, 400, f.patchErr)
 			return
 		}
+		if f.forbids(w, name, stringMap(body["config"])) {
+			return
+		}
 		merge(in.Config, stringMap(body["config"]))
 		maps.Copy(in.Devices, deviceMap(body["devices"]))
 		f.reply(w, nil)
@@ -577,6 +581,20 @@ func (in *fakeInstance) view() instance {
 	return v
 }
 
+// lowLevel is what a restricted project forbids (isVMLowLevelOptionForbidden in
+// internal/server/project/permissions.go).
+var lowLevel = regexp.MustCompile(`^(boot\.host_shutdown_.*|limits\.memory\.(hugepages|oom_priority)|raw\..*|security\.selinux\..*)$`)
+
+func (f *fakeIncus) forbids(w http.ResponseWriter, name string, config map[string]string) bool {
+	for k := range config {
+		if lowLevel.MatchString(k) {
+			f.fail(w, 500, fmt.Sprintf("Use of low-level config %q on virtual-machine %q of project \"kild\" is forbidden", k, name))
+			return true
+		}
+	}
+	return false
+}
+
 func (f *fakeIncus) serveCreate(w http.ResponseWriter, body map[string]any) {
 	name, _ := body["name"].(string)
 	src, _ := body["source"].(map[string]any)
@@ -594,6 +612,9 @@ func (f *fakeIncus) serveCreate(w http.ResponseWriter, body map[string]any) {
 				made.Devices[n] = maps.Clone(d)
 			}
 		}
+	}
+	if f.forbids(w, name, stringMap(body["config"])) {
+		return
 	}
 	merge(made.Config, stringMap(body["config"]))
 	f.async(w, f.op(name, desc, f.createHold, func(*fakeOp) error {
@@ -614,11 +635,15 @@ func (f *fakeIncus) serveImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := r.Header.Get("X-Incus-name")
-	c := maps.Clone(f.imported)
+	c, set := maps.Clone(f.imported), map[string]string{}
 	for kv := range strings.FieldsSeq(r.Header.Get("X-Incus-config")) {
 		k, v, _ := strings.Cut(kv, "=")
-		c[k] = v
+		set[k] = v
 	}
+	if f.forbids(w, name, set) {
+		return
+	}
+	maps.Copy(c, set)
 	f.async(w, f.op(name, "Creating instance", nil, func(*fakeOp) error {
 		m := machine{Handle: tempPrefix + "1", Pool: r.Header.Get("X-Incus-pool"), Disk: 20 * gib}
 		f.instances[name] = &fakeInstance{instance: instance{Name: name, Type: typeVM, StatusCode: statusStopped, Config: c, Devices: m.devices(), CreatedAt: time.Now()}, agent: true}

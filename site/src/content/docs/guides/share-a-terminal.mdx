@@ -32,7 +32,7 @@ In a shell, every variable and secret of the service can be read, and what someb
    | **Link works for** | 1 hour | How long the link can be used. Sessions that are open already go on after it |
    | **Session lasts** | 1 hour | How long each session lasts, counted from when it is opened |
 
-4. Press the button. The link is copied for you, and the same dialog shows the command for the Kild CLI. Send either one: both use the same link, and both count against the same limit.
+4. Press **Create link**. The link is copied for you, and the same dialog shows the command for the Kild CLI. Send either one: both use the same link, and both count against the same limit.
 
 </Steps>
 
@@ -47,6 +47,8 @@ kild shell share api --uses 5 --label "the support call"
 ```
 
 `--replica 1` picks a replica, and `--json` prints the link, the command and the limits for scripts. The API does the same: `POST /v1/resources/{id}/terminal-shares`.
+
+A link ends together with the API token it was made with: when that token is revoked or expires, and when it was rotated and its grace period (`tokens.rotate.grace`) is over. The guests who came through the link are disconnected then. So give a script a token that lives as long as its links. The CLI's own sign-in from `kild link` renews itself: links you make with it stay until `kild logout`. Links from the dashboard depend on no token.
 
 ## What your guest does
 
@@ -83,9 +85,9 @@ The dialog lists the links that wait to be used and the guests who are in, live.
 
 - **Claiming** opens the terminal in a new tab with everything that is on its screen. It goes on as your own shell, without the guest's time limit; only `terminal.max_duration` still counts, from when the guest opened it. The guest is disconnected for good and told who took over.
 - **Revoking** a link asks whether guests who came through it should be disconnected too. If not, they stay until their own time is up.
-- **Ending** a session stops the shell and everything running in it. If the link has uses left, the guest can open a new session. Revoke the link as well to keep them out.
+- **Ending** a session stops the shell and what runs in it, except for what the guest cut loose from it (`nohup`, `setsid`, `tmux`). If the link has uses left, the guest can open a new session. Revoke the link as well to keep them out.
 
-A session also ends by itself when the person who made the link can no longer open a shell there, or when a guest from the workspace signs out or leaves it.
+A session also ends by itself when the person who made the link can no longer open a shell there, when the API token the link was made with ends, or when a guest from the workspace signs out or leaves it.
 
 ## What can be shared
 
@@ -125,7 +127,8 @@ A guest who types nothing for `terminal.idle_timeout` (30 minutes) is disconnect
 | **This link has expired** | The time to join is over | Make a new link with a longer **Link works for** |
 | **This link was withdrawn** | Somebody revoked it | Make a new link |
 | **This link is for members of another workspace** | It is a **Workspace** link, and the account that is signed in is not a member | Sign in with the right account, invite them to the workspace, or make a link for **Everyone** |
-| **This link no longer works** | The person who made it can no longer open a shell there | Somebody else of the team makes a new link |
+| **This link no longer works** | The person who made it can no longer open a shell there, or the API token it was made with was revoked, rotated or has expired. The **Share terminal** dialog and `kild shell shares` say which of the two | Make a new link. If the maker has no access any more, somebody else of the team makes it |
+| **This invitation is no longer valid** | The same, while the guest was in | The same |
 | **Terminals are switched off there** | `terminal.enabled`, `terminal.share.enabled` or `terminal.share.everyone` was turned off after the link was made | The team sees which one in the **Share terminal** dialog, with the command that turns it on |
 | **… has no terminal to open right now** | The service is stopped, asleep or starting, or its image has no shell. The use was not spent | Open the service's own **Shell** tab: it says what is wrong and how to fix it |
 | **Too many guests right now** | `terminal.share.max_sessions` guests are in. The use was not spent | End a session, or `kild config set terminal.share.max_sessions 40` |
@@ -137,8 +140,17 @@ A guest who types nothing for `terminal.idle_timeout` (30 minutes) is disconnect
 | **… took over this terminal** | Somebody of the team claimed the session | Ask them; the shell goes on in their window |
 | **The terminal was cut off** | The connection between Kild and the container broke | Try again. If it keeps happening, `kild doctor` on the server says what is wrong with the container backend |
 | **Couldn't connect to the shell** | The page loads, but its WebSocket never opens: a proxy in between blocks it | Try another network. In front of Kild, nginx needs `proxy_http_version 1.1` and the `Upgrade` and `Connection` headers |
-| *too many failed terminal link attempts* | 30 links that do not work were tried from this address within a minute (`terminal.share.rate.count`) | Wait a minute. Behind your own proxy, set `server.http.trust_forwarded`, or all visitors count as one address |
+| *too many failed terminal link attempts* | 30 links that do not work were tried from this address within a minute (`terminal.share.rate.count`). A link that works still opens for everybody else there | Wait a minute. Behind a proxy or a tunnel, all visitors have one address until `kild config set server.http.trust_forwarded true` lets Kild read their own from `X-Forwarded-For`. Turn it on only when every request comes through that proxy |
 | **Kild was restarted** | Terminals do not outlive a restart or an update of Kild | Open the link again if it has uses left, or make a new one |
+
+### It runs, but something is off
+
+| What happens | Why | Fix |
+|---|---|---|
+| The connection drops again and again when nobody types, and comes back | A proxy on the way closes quiet connections. Kild sends a sign of life every 25 seconds, and that one waits less | In the browser: `kild config set ui.terminal.ping_interval 10s`. In the CLI: `KILD_CLI_TERMINAL_PING_INTERVAL=10s`, or `"cli.terminal.ping_interval": "10s"` under `settings` in [`cli.json`](/guides/configuration/#cli-settings) |
+| Copying inside vim or tmux does not reach the guest's clipboard, and links in the output are plain text | What programs print passes a filter on its way to a guest. It takes out what would write to a clipboard or hide an address behind a link | Select the text in the terminal and copy it |
+| The guest is in, but does not see what you see | They have a shell of their own, not a view of yours | Press **Claim** to go on in theirs. With several replicas, `--replica` picks the one the link leads to |
+| Something the guest started still runs after the session | It was cut loose from the shell (`nohup`, `setsid`, `tmux`), so that it outlives the terminal | Restart the service: `kild service api restart`. If you no longer trust the guest, change the service's secrets too, because they could read them |
 
 ### In the CLI
 

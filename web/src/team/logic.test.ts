@@ -29,7 +29,7 @@ describe("safeRedirect", () => {
     expect(safeRedirect("/invite")).toBe("/invite");
   });
   it("refuses other origins and tricks", () => {
-    for (const bad of ["https://evil.com", "//evil.com", "/\\evil.com", "javascript:alert(1)", "evil", "/a\nb", "", undefined]) expect(safeRedirect(bad as string)).toBe("/");
+    for (const bad of ["https://evil.com", "//evil.com", "/\\evil.com", "/.//evil.com", "/a/..//evil.com?x=1", "/.\\\\evil.com", "javascript:alert(1)", "evil", "/a\nb", "", undefined]) expect(safeRedirect(bad as string)).toBe("/");
   });
   it("drops the fragment", () => expect(safeRedirect("/invite#token=x")).toBe("/invite"));
   it("builds start urls", () => {

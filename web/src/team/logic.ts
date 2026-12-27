@@ -117,7 +117,8 @@ export function safeRedirect(path: string | null | undefined, fallback = "/"): s
   if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\") || /[\r\n\t]/.test(path)) return fallback;
   try {
     const u = new URL(path, "http://k.invalid");
-    if (u.origin !== "http://k.invalid") return fallback;
+    // "/.//host" is a path here, and what is left of it without the dot is another site.
+    if (u.origin !== "http://k.invalid" || u.pathname.startsWith("//")) return fallback;
     return u.pathname + u.search;
   } catch {
     return fallback;

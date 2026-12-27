@@ -641,7 +641,7 @@ func (s *Service) Run(ctx context.Context) {
 		case <-time.After(setCheck.Get(s.o.Config, config.Instance)):
 		}
 		s.Check(ctx)
-		if now := s.o.Now(); now.Sub(pruned) > time.Hour {
+		if now := s.o.Now(); now.Sub(pruned) > setPruneEvery.Get(s.o.Config, config.Instance) {
 			pruned = now
 			s.prune(ctx)
 		}

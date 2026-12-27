@@ -68,6 +68,9 @@ var (
 	setKeep = config.NewDuration("terminal.share.keep_ended", 7*24*time.Hour,
 		config.Desc("Keep ended links", "How long ended terminal links and sessions are remembered: for the list, and to tell somebody with an old link what happened to it."),
 		config.UnitOf("ms"), config.Range(0, 365*dayMs), config.GroupOf(group), config.IsAdvanced())
+	setPruneEvery = config.NewDuration("terminal.share.prune_interval", time.Hour,
+		config.Desc("Ended link cleanup interval", "How often terminal links and sessions that ended longer ago than terminal.share.keep_ended are removed."),
+		config.UnitOf("ms"), config.Range(minuteMs, 7*dayMs), config.GroupOf(group), config.IsAdvanced())
 	setAuthWait = config.NewDuration("terminal.share.auth_timeout", 10*time.Second,
 		config.Desc("Guest connection timeout", "A guest's connection that does not present its session token within this time is closed."),
 		config.UnitOf("ms"), config.Range(1000, 300_000), config.GroupOf(group), config.IsAdvanced())

@@ -29,7 +29,7 @@ import { Select } from "@/ui/select";
 import { SpinnerFill, SpinnerTrace } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { toast } from "@/ui/toast";
-import { Tip, Truncated } from "@/ui/tooltip";
+import { Tip } from "@/ui/tooltip";
 import { sandboxesApi, type PortExpose, type Sandbox, type SandboxPort, type SandboxPortList } from "./api";
 import { copy } from "./actions";
 import { curlFor, listenHint, openUrl, parseDomain, parsePort, portLabel, portTone, suggestions } from "./ports-logic";
@@ -332,7 +332,7 @@ function AddPort({ s, pubs, defaultPublic, full, onExpose, children }: { s: Sand
       </div>
       <div className="grid items-center *:col-start-1 *:row-start-1 *:transition-[opacity,visibility] *:duration-[calc(160ms*var(--k-dur,1))]">
         <div className={cn("min-w-0", problem && "invisible opacity-0")}>{children}</div>
-        <p role={problem ? "alert" : undefined} className={cn("truncate px-1 text-2xs text-danger", !problem && "invisible opacity-0")} title={problem}>
+        <p role={problem ? "alert" : undefined} className={cn("px-1 text-2xs text-pretty text-danger", !problem && "invisible opacity-0")}>
           {problem}
         </p>
       </div>
@@ -380,9 +380,10 @@ function PortRow({ s, p, token, listening, pubs }: { s: Sandbox; p: SandboxPort;
             </Tip>
           </div>
           {p.domain && <DomainLine p={p} />}
-          <Truncated as="p" className={cn("text-2xs", p.state === "error" ? "text-danger" : hint ? "text-warning" : "text-fg-subtle")}>
+          {/* In full: what is wrong here ends with how to fix it. */}
+          <p className={cn("text-2xs [overflow-wrap:anywhere]", p.state === "error" ? "text-danger" : hint ? "text-warning" : "text-fg-subtle")}>
             <span className={toneText[tone]}>{portLabel[p.state]}</span> · {status}
-          </Truncated>
+          </p>
         </div>
         <IconButton label="Copy URL" size="icon-sm" icon={Copy} onClick={() => copy(p.url, "URL")} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
         <IconButton label={p.state === "ready" ? "Open in browser" : `It is ${portLabel[p.state].toLowerCase()}`} size="icon-sm" icon={ExternalLink} disabled={p.state !== "ready"} onClick={() => void window.open(openUrl(p, token), "_blank", "noopener")} />

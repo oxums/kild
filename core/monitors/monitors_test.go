@@ -371,6 +371,7 @@ func TestQueryPanels(t *testing.T) {
 		{"line", "metric cpu ; metric memory", true},
 		{"line", "metric cpu ; http rollup histogram(total_duration) ; http", true}, // each takes what fits
 		{"line", "metric cpu | compare 1d", true},
+		{"line", "metric host_cpu_percent | max by node", true}, // who may read it is checked when the panel is shown
 		{"stat", "metric cpu | compare 1d", true},
 		{"stat", "metric cpu ; metric memory", false},
 		{"stat", "metric memory & metric memory_limit", false},

@@ -108,7 +108,7 @@ func (s *Service) NormalizeDashboard(d *Dashboard) error {
 		}
 		switch p.Signal {
 		case "query":
-			kinds, err := ql.Kinds(p.Query, ql.Options{})
+			kinds, err := ql.Kinds(p.Query, ql.Options{Admin: true}) // host_*: who may read it is checked when the panel is shown
 			if err != nil {
 				return invalid("%s: query: %v", where, err)
 			}

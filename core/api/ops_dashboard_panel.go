@@ -19,7 +19,7 @@ import (
 
 // defaultPanelKind is how a query is shown when no kind is asked for, as the explorer would.
 func defaultPanelKind(query string) string {
-	kinds, _ := ql.Kinds(query, ql.Options{})
+	kinds, _ := ql.Kinds(query, ql.Options{Admin: true})
 	if len(kinds) == 0 {
 		return "line"
 	}
@@ -85,7 +85,7 @@ func (s *Server) registerDashboardPanel(tags []string) {
 				if big {
 					pn.H = 4
 				}
-				if ks, err := ql.Kinds(pn.Query, ql.Options{}); err == nil {
+				if ks, err := ql.Kinds(pn.Query, ql.Options{Admin: true}); err == nil {
 					pn.H = min(12, pn.H+2*(len(ks)-1))
 				}
 			}

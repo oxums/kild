@@ -37,23 +37,23 @@ import (
 )
 
 var (
-	setMCPMode = config.NewEnum("mcp.tools.mode", "curated", []string{"curated", "operations"}, config.GroupOf("AI"),
+	setMCPMode = config.NewEnum("mcp.tools.mode", "curated", []string{"curated", "operations"}, config.GroupOf("MCP"),
 		config.Desc("Tool set", "curated: the operations in mcp.tools.core plus search-operations and call-operation, which reach every other one (keeps the agent's context small). operations: every API operation as its own tool. A client can pick with ?tools=curated or ?tools=operations."))
 	setMCPCore = config.NewString("mcp.tools.core",
 		"list-projects,list-environments,get-environment-view,list-environment-deployments,get-deployment,resource-logs,search-project-logs,"+
 			"query-telemetry,get-telemetry-query-schema,resource-variables,get-changeset,stage-change,discard-change,apply-changeset,"+
 			"list-templates,deploy-template,redeploy-resource,rollback-deployment,explain-error,list-issues,get-issue",
-		config.GroupOf("AI"),
+		config.GroupOf("MCP"),
 		config.Desc("Curated tools", "Operations offered as their own tools in curated mode (comma-separated operation ids, as in the API reference). Every other operation stays reachable through search-operations and call-operation."))
-	setMCPSearchLimit = config.NewInt("mcp.search.limit", 5, config.Range(1, 50), config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPSearchLimit = config.NewInt("mcp.search.limit", 5, config.Range(1, 50), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Search results", "How many operations search-operations returns, each with its input schema, unless the agent asks for another number."))
-	setMCPWaitMax = config.NewDuration("mcp.wait.max", 50*time.Second, config.UnitOf("ms"), config.Range(0, 600_000), config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPWaitMax = config.NewDuration("mcp.wait.max", 50*time.Second, config.UnitOf("ms"), config.Range(0, 600_000), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Longest wait", "The longest check-deployment waits for a deployment to settle in one call. Keep it under your MCP clients' tool timeout; the agent calls again to keep waiting."))
-	setMCPWaitInterval = config.NewDuration("mcp.wait.interval", 2*time.Second, config.UnitOf("ms"), config.Range(200, 60_000), config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPWaitInterval = config.NewDuration("mcp.wait.interval", 2*time.Second, config.UnitOf("ms"), config.Range(200, 60_000), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Wait poll interval", "How often check-deployment looks at a deployment while it waits."))
-	setMCPDocsURL = config.NewString("mcp.docs_url", "https://github.com/oxums/kild/blob/master/site/src/content/docs/", config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPDocsURL = config.NewString("mcp.docs_url", "https://github.com/oxums/kild/blob/master/site/src/content/docs/", config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Docs for agents", "Where the MCP server's instructions and tool descriptions link Kild's docs, so an agent can look things up: the docs site (https://docs.example.com/, pages as path/ and llms-full.txt) or its Markdown sources (a GitHub …/blob/<branch>/site/src/content/docs/ address). Empty: no links."))
-	setMCPDiagnoseLines = config.NewInt("mcp.diagnose.log_lines", 30, config.Range(0, 1000), config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPDiagnoseLines = config.NewInt("mcp.diagnose.log_lines", 30, config.Range(0, 1000), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Error lines in a diagnosis", "How many of a failed deployment's newest error and warning lines check-deployment returns (0: none)."))
 )
 
@@ -661,7 +661,7 @@ func statusFix(status int, code string) string {
 	case code == "confirmation_required":
 		return "this needs the user's confirmation: ask them, then call again with the confirmation the detail names."
 	case status == http.StatusUnauthorized:
-		return "the token expired or was revoked: create a new one in Settings → Tokens and update the client's Authorization header."
+		return "the token expired or was revoked: create a new one in Settings → MCP server and update the client's Authorization header."
 	case status == http.StatusForbidden:
 		return "this token's roles or scopes do not allow it (a token with the stage scope stages but never applies; ?read_only only reads). Ask the user to do it in the dashboard, or to connect with a token that may."
 	case status == http.StatusNotFound:

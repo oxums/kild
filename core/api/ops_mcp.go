@@ -12,6 +12,8 @@ package api
 // tags; "all" for everything; default mcp.default_groups), ?read_only=true
 // (GET operations only), ?project=<id> (the token acts as if bound to that
 // project) and ?tools=curated|operations (mcp.tools.mode; ops_mcp_tools.go).
+// ?options=project:<id>,read_only,operations is all of them in one parameter:
+// on Windows an & breaks a command that ends in a .cmd shim (npm's), quoted or not.
 
 import (
 	"bytes"
@@ -39,19 +41,19 @@ import (
 )
 
 var (
-	setMCPEnabled = config.NewBool("mcp.enabled", true, config.GroupOf("AI"),
+	setMCPEnabled = config.NewBool("mcp.enabled", true, config.GroupOf("MCP"),
 		config.Desc("MCP server", "Kild's API as MCP tools at /mcp, for Claude Code, Claude Desktop and other agents. Callers use a Kild token; its scopes decide what the tools may do."))
 	setMCPGroups = config.NewString("mcp.default_groups",
 		"Projects,Environments,Canvas,Changes,Templates,Deployments,Variables,Observability,Databases,Previews,Activity,Sandboxes,Functions,Coding",
-		config.GroupOf("AI"),
+		config.GroupOf("MCP"),
 		config.Desc("Default tool groups", "API tags offered as tools when the client does not ask with ?groups= (comma-separated; all: every operation). Fewer tools keep agents focused."))
-	setMCPMaxBody = config.NewInt("mcp.max_body", 1<<20, config.Range(1024, 64<<20), config.UnitOf("B"), config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPMaxBody = config.NewInt("mcp.max_body", 1<<20, config.Range(1024, 64<<20), config.UnitOf("B"), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("MCP request size", "Largest JSON-RPC request /mcp accepts."))
-	setMCPResultMax = config.NewInt("mcp.result.max_bytes", 200<<10, config.Range(1024, 64<<20), config.UnitOf("B"), config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPResultMax = config.NewInt("mcp.result.max_bytes", 200<<10, config.Range(1024, 64<<20), config.UnitOf("B"), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("MCP result size", "Longer tool results are cut (the agent is told how to ask for less)."))
-	setMCPOrigins = config.NewString("mcp.allowed_origins", "", config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPOrigins = config.NewString("mcp.allowed_origins", "", config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Allowed browser origins", "Web pages, besides this instance's own, that may call /mcp from a browser (comma-separated origins such as https://app.example.com; * for any). MCP clients send no Origin; other browser requests are refused, as the MCP transport requires against DNS rebinding."))
-	setMCPTTL = config.NewDuration("mcp.tools.ttl", 5*time.Minute, config.UnitOf("ms"), config.Range(0, 24*3_600_000), config.GroupOf("AI"), config.IsAdvanced(),
+	setMCPTTL = config.NewDuration("mcp.tools.ttl", 5*time.Minute, config.UnitOf("ms"), config.Range(0, 24*3_600_000), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Tool list freshness", "How long clients may cache the tool list (ttlMs)."))
 )
 
@@ -508,6 +510,51 @@ const mcpCuratedInstructions = " Start with list-projects and get-environment-vi
 	"(get-telemetry-query-schema first). For anything else (domains, databases, backups, volumes, sandboxes, functions, cron…) find the operation with " +
 	"search-operations and run it with call-operation. Lists are cut to fit: narrow them with filters rather than paging through everything."
 
+// expandMCPOptions sets the parameters ?options= stands for; an explicit one
+// wins. It returns the first word it does not know.
+func expandMCPOptions(q url.Values) string {
+	for _, o := range strings.Split(q.Get("options"), ",") {
+		o = strings.TrimSpace(o)
+		key, val := "", ""
+		switch id, project := strings.CutPrefix(o, "project:"); {
+		case o == "":
+			continue
+		case project && id != "":
+			key, val = "project", id
+		case o == "read_only":
+			key, val = "read_only", "true"
+		case o == "curated", o == "operations":
+			key, val = "tools", o
+		default:
+			return o
+		}
+		if !q.Has(key) {
+			q.Set(key, val)
+		}
+	}
+	return ""
+}
+
+// newMCPBackend is a connection with these query parameters; an empty tools
+// or groups takes the setting's.
+func (s *Server) newMCPBackend(p *auth.Principal, r *http.Request, tools, groups string, readOnly bool) *mcpBackend {
+	b := &mcpBackend{s: s, p: p, r: r, readOnly: readOnly, mode: tools, explicitGroups: groups != ""}
+	if tools == "" {
+		b.mode = setMCPMode.Get(s.cfg, config.Instance)
+	}
+	if groups == "" {
+		groups = setMCPGroups.Get(s.cfg, config.Instance)
+	}
+	if !strings.EqualFold(strings.TrimSpace(groups), "all") {
+		for _, g := range strings.Split(groups, ",") {
+			if g = strings.TrimSpace(g); g != "" {
+				b.groups = append(b.groups, g)
+			}
+		}
+	}
+	return b
+}
+
 func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	if !setMCPEnabled.Get(s.cfg, config.Instance) {
 		writeProblem(w, http.StatusNotFound, "not_found", "MCP server is off", "An administrator turned it off: kild config set mcp.enabled true.")
@@ -521,37 +568,25 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="kild"`)
 		writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Token required",
-			"Connect with a Kild token: create one in Settings → Tokens (scope stage lets an agent stage but never apply), then send Authorization: Bearer kild_pat_….")
+			"Connect with a Kild token: Settings → MCP server (/settings/mcp) makes one for your agent and the command that uses it; the agent then sends Authorization: Bearer kild_pat_….")
 		return
 	}
 	p, err := s.Auth.Authenticate(r)
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="kild", error="invalid_token"`)
-		writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Token not accepted", err.Error()+". Create a new token in Settings → Tokens.")
+		writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Token not accepted", err.Error()+". Create a new token in Settings → MCP server (/settings/mcp).")
 		return
 	}
 	q := r.URL.Query()
-	b := &mcpBackend{s: s, p: p, r: r, readOnly: q.Get("read_only") == "true" || q.Get("read_only") == "1", mode: setMCPMode.Get(s.cfg, config.Instance)}
-	switch m := q.Get("tools"); m {
-	case "":
-	case "curated", "operations":
-		b.mode = m
-	default:
+	if bad := expandMCPOptions(q); bad != "" {
+		writeProblem(w, http.StatusBadRequest, "invalid_options", "Unknown option", fmt.Sprintf("?options= has %q: it takes project:<id>, read_only, curated and operations, separated by commas.", bad))
+		return
+	}
+	if m := q.Get("tools"); m != "" && m != "curated" && m != "operations" {
 		writeProblem(w, http.StatusBadRequest, "invalid_tools", "Unknown tool set", fmt.Sprintf("?tools=%s is not a tool set: use ?tools=curated (the common jobs plus search-operations and call-operation) or ?tools=operations (every operation as a tool), or leave it out for mcp.tools.mode.", m))
 		return
 	}
-	groups := q.Get("groups")
-	b.explicitGroups = groups != ""
-	if groups == "" {
-		groups = setMCPGroups.Get(s.cfg, config.Instance)
-	}
-	if !strings.EqualFold(strings.TrimSpace(groups), "all") {
-		for _, g := range strings.Split(groups, ",") {
-			if g = strings.TrimSpace(g); g != "" {
-				b.groups = append(b.groups, g)
-			}
-		}
-	}
+	b := s.newMCPBackend(p, r, q.Get("tools"), q.Get("groups"), q.Get("read_only") == "true" || q.Get("read_only") == "1")
 	if b.readOnly {
 		b.p = narrowed(p, tokenIDOr(p, "mcp"), true, time.Hour)
 	}
@@ -611,7 +646,64 @@ func tokenIDOr(p *auth.Principal, def string) string {
 	return def
 }
 
+// MCPInfo is what a connection to /mcp would offer, for the page that
+// connects an agent (web/src/mcp) and other apps that do.
+type MCPInfo struct {
+	Enabled    bool          `json:"enabled" doc:"mcp.enabled: off, /mcp answers 404."`
+	PublicURL  string        `json:"publicUrl" doc:"server.public_url; empty: use the address you reach Kild at. The endpoint is this plus /mcp."`
+	Mode       string        `json:"mode" enum:"curated,operations" doc:"The tool set: as asked, else mcp.tools.mode."`
+	Tools      []MCPToolInfo `json:"tools" nullable:"false" doc:"The tools a connection lists, in order."`
+	Operations int           `json:"operations" doc:"API operations a connection can call at all: as tools of their own, or in curated mode through search-operations and call-operation."`
+}
+
+type MCPToolInfo struct {
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	ReadOnly    bool   `json:"readOnly"`
+	Destructive bool   `json:"destructive"`
+}
+
+func (s *Server) mcpInfo(ctx context.Context, p *auth.Principal, tools string, readOnly bool) (MCPInfo, error) {
+	b := s.newMCPBackend(p, nil, tools, "", readOnly)
+	out := MCPInfo{Enabled: setMCPEnabled.Get(s.cfg, config.Instance), PublicURL: s.publicURL(), Mode: b.mode, Tools: []MCPToolInfo{}}
+	list, err := b.Tools(ctx)
+	if err != nil {
+		return out, err
+	}
+	for _, t := range list {
+		i := MCPToolInfo{Name: t.Name, Title: t.Title}
+		if a := t.Annotations; a != nil {
+			i.ReadOnly, i.Destructive = a.ReadOnlyHint, a.DestructiveHint
+		}
+		out.Tools = append(out.Tools, i)
+	}
+	for id := range s.opTools() {
+		if b.callable(id) != nil {
+			out.Operations++
+		}
+	}
+	return out, nil
+}
+
 func (s *Server) registerMCP() {
+	type mcpInfoIn struct {
+		Tools    string `query:"tools" enum:"curated,operations" doc:"The tool set, as ?tools= on /mcp; default mcp.tools.mode."`
+		ReadOnly bool   `query:"readOnly" doc:"As ?read_only=true on /mcp: only tools that read."`
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "get-mcp-info", Method: http.MethodGet, Path: "/v1/mcp", Tags: []string{"MCP"},
+		Summary: "What the MCP server offers", Description: "Whether /mcp is on, the address agents reach it at, and the tools a connection with these choices lists. " +
+			"What a tool may do is up to the agent's token: its roles, project and scopes."},
+		func(ctx context.Context, in *mcpInfoIn) (*struct{ Body MCPInfo }, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out, err := s.mcpInfo(ctx, p, in.Tools, in.ReadOnly)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body MCPInfo }{out}, nil
+		})
 	s.mux.HandleFunc("/mcp", s.serveMCP)
 	s.api.OpenAPI().AddOperation(&huma.Operation{OperationID: "mcp", Method: http.MethodPost, Path: "/mcp", Tags: []string{"MCP"},
 		Summary: "MCP server (Streamable HTTP)",
@@ -619,12 +711,14 @@ func (s *Server) registerMCP() {
 			"Authenticate with Authorization: Bearer <Kild token>: tools act with that token's roles and scopes (a token with the stage scope stages but never applies). " +
 			"Query: tools (curated: the common jobs plus search-operations, call-operation and check-deployment; operations: every operation as a tool; default mcp.tools.mode), " +
 			"groups (API tags, comma-separated, or all; default mcp.default_groups), read_only=true (GET operations only), project=<id> (act as if the token were bound to that project). " +
+			"options is the same choices in one parameter, e.g. options=project:<id>,read_only,operations, for shells where & in an address breaks the command. " +
 			"Deleting tools need confirm: true. Long lists are cut to their first items with a note on how to get the rest; failures say what happened, why and the fix.",
 		Parameters: []*huma.Param{
 			{Name: "tools", In: "query", Schema: &huma.Schema{Type: "string", Enum: []any{"curated", "operations"}}},
 			{Name: "groups", In: "query", Schema: &huma.Schema{Type: "string"}},
 			{Name: "read_only", In: "query", Schema: &huma.Schema{Type: "boolean"}},
-			{Name: "project", In: "query", Schema: &huma.Schema{Type: "string"}}},
+			{Name: "project", In: "query", Schema: &huma.Schema{Type: "string"}},
+			{Name: "options", In: "query", Schema: &huma.Schema{Type: "string"}}},
 		RequestBody: &huma.RequestBody{Required: true, Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: "object", Description: "One JSON-RPC 2.0 message."}}}},
 		Responses:   map[string]*huma.Response{"200": {Description: "JSON-RPC response", Content: map[string]*huma.MediaType{"application/json": {Schema: &huma.Schema{Type: "object"}}}}}})
 }

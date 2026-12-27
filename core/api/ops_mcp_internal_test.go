@@ -3,12 +3,14 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 )
 
@@ -104,5 +106,62 @@ func TestAssistantPrincipal(t *testing.T) {
 	readOnly := &auth.Principal{User: user.User, Token: &domain.Token{ID: "tok", Type: domain.TokenPersonal, Scopes: []string{"read"}}}
 	if authz.Decide(editor, assistantPrincipal(readOnly, "c", "add-dashboard-panel"), authz.Edit, proj) {
 		t.Fatal("a read-only token stays read-only")
+	}
+}
+
+// GET /v1/mcp says exactly what a connection with the same choices lists.
+func TestMCPInfo(t *testing.T) {
+	s, p := mcpOwner(t)
+	def, err := s.mcpInfo(t.Context(), p, "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := toolNames(t, curated(s, p)); !def.Enabled || def.Mode != "curated" || len(def.Tools) != len(want) || def.Tools[0].Name != want[0] || def.Tools[0].Title == "" {
+		t.Fatalf("default: %+v, want the tools %v", def, want)
+	}
+	if def.Operations <= len(def.Tools) {
+		t.Fatalf("%d operations with %d tools: search-operations reaches more", def.Operations, len(def.Tools))
+	}
+	ro, _ := s.mcpInfo(t.Context(), p, "curated", true)
+	if len(ro.Tools) >= len(def.Tools) || ro.Operations >= def.Operations {
+		t.Fatalf("read only: %d tools and %d operations, no fewer than %d and %d", len(ro.Tools), ro.Operations, len(def.Tools), def.Operations)
+	}
+	for _, x := range ro.Tools {
+		if !x.ReadOnly && x.Name != toolCall {
+			t.Errorf("read only offers %s", x.Name)
+		}
+	}
+	all, _ := s.mcpInfo(t.Context(), p, "operations", false)
+	if all.Mode != "operations" || len(all.Tools) != all.Operations {
+		t.Fatalf("operations: %s, %d tools for %d operations", all.Mode, len(all.Tools), all.Operations)
+	}
+	if err := s.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "mcp.enabled", false, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if off, _ := s.mcpInfo(t.Context(), p, "", false); off.Enabled {
+		t.Fatal("mcp.enabled off is not reported")
+	}
+}
+
+func TestMCPOptions(t *testing.T) {
+	for in, want := range map[string]string{
+		"": "",
+		"options=project:prj_1,read_only,operations": "project=prj_1&read_only=true&tools=operations",
+		"options=read_only,+curated,":                "read_only=true&tools=curated",
+		"options=read_only&read_only=false":          "read_only=false", // an explicit parameter wins
+	} {
+		q, _ := url.ParseQuery(in)
+		if bad := expandMCPOptions(q); bad != "" {
+			t.Errorf("%s: refused %q", in, bad)
+		}
+		q.Del("options")
+		if got := q.Encode(); got != want {
+			t.Errorf("%s = %s, want %s", in, got, want)
+		}
+	}
+	for _, in := range []string{"project:", "readonly", "read_only,write"} {
+		if expandMCPOptions(url.Values{"options": {in}}) == "" {
+			t.Errorf("%s: must be refused, or a typo silently widens what the agent may do", in)
+		}
 	}
 }

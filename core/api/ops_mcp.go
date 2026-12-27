@@ -74,6 +74,11 @@ type opCatalog struct {
 	order []string
 }
 
+// resets take back a choice, not a thing. What that deletes along the way only
+// their own answer says (askDeletes), so an agent gets that one to show, and not
+// just "this deletes".
+var resets = []string{"reset-setting", "reset-backup-policy"}
+
 var schemaRef = regexp.MustCompile(`"#/components/schemas/([^"]+)"`)
 
 // opTools builds the catalog from the OpenAPI document once (after register).
@@ -152,7 +157,7 @@ func buildOpTool(method, path string, op *huma.Operation, defs map[string]*huma.
 			return nil // uploads and other raw bodies are not tools
 		}
 	}
-	if method == http.MethodDelete {
+	if method == http.MethodDelete && !slices.Contains(resets, op.OperationID) {
 		props["confirm"] = map[string]any{"type": "boolean", "description": "Must be true: this deletes. Without it the call only explains what it would delete."}
 	}
 	schema := map[string]any{"type": "object", "properties": props}
@@ -432,7 +437,7 @@ func (b *mcpBackend) Call(ctx context.Context, name string, args json.RawMessage
 	if t == nil {
 		return nil, &mcp.UnknownToolError{Name: name}
 	}
-	if t.method == http.MethodDelete {
+	if t.method == http.MethodDelete && !slices.Contains(resets, name) {
 		var c struct {
 			Confirm bool `json:"confirm"`
 		}

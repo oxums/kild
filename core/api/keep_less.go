@@ -46,7 +46,9 @@ func (s *Server) settingDeletes(ctx context.Context, ref config.Ref, key string,
 	case key == dr.SetExportKeep.Key && s.iex != nil:
 		return one(s.iex.Less(ctx, dr.SetExportKeep.Get(now, config.Instance)))
 	case key == update.SetKeepBackups.Key:
-		return one(update.Less(s.dataDir, update.SetKeepBackups.Get(now, config.Instance)))
+		if n := update.SetKeepBackups.Get(now, config.Instance); n < update.SetKeepBackups.Get(s.cfg, config.Instance) {
+			return one(update.Less(s.dataDir, n))
+		}
 	}
 	return nil, nil
 }

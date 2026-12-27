@@ -149,6 +149,38 @@ func TestMCPSearchOperations(t *testing.T) {
 	}
 }
 
+// An agent that takes a setting back sees what that deletes before it says yes,
+// as a person does. More to keep is never a question.
+func TestMCPResetSaysWhatGoes(t *testing.T) {
+	s, p := mcpOwner(t)
+	b := curated(s, p)
+	b.groups = nil // ?groups=all: settings are not among the default ones
+	s.dataDir = t.TempDir()
+	dir := filepath.Join(s.dataDir, "backups")
+	must(t, os.Mkdir(dir, 0o700))
+	for i := range 7 {
+		must(t, os.WriteFile(filepath.Join(dir, fmt.Sprintf("kild-0.%d.0.db", i)), []byte("x"), 0o600))
+	}
+	call := func(name, args string) *mcp.Result {
+		t.Helper()
+		res, err := b.Call(t.Context(), toolCall, json.RawMessage(`{"name":"`+name+`","arguments":{"scope":"instance","key":"update.backups.keep"`+args+`}}`))
+		must(t, err)
+		return res
+	}
+	if res := call("set-setting", `,"body":{"value":10}`); res.IsError {
+		t.Fatalf("10: %s", res.Text)
+	}
+	if res := call("reset-setting", ""); !res.IsError || !strings.Contains(res.Text, "This deletes 2 copies of the database") {
+		t.Fatalf("back to 5: %s", res.Text)
+	}
+	if res := call("reset-setting", `,"confirm":true`); res.IsError {
+		t.Fatalf("back to 5, with a yes: %s", res.Text)
+	}
+	if res := call("set-setting", `,"body":{"value":6}`); res.IsError {
+		t.Fatalf("5 to 6 keeps one more: %s", res.Text)
+	}
+}
+
 func TestMCPCallOperation(t *testing.T) {
 	s, p := mcpOwner(t)
 	b := curated(s, p)

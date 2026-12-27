@@ -59,6 +59,7 @@ func TestJoinTerminal(t *testing.T) {
 	loadedConfig = &cliConfig{} // not this machine's
 	defer func() { cf, loadedConfig = old, saved }()
 	cf.server, cf.token, cf.timeout = "", "", 5e9
+	t.Setenv("KILD_CLI_TERMINAL_PING_INTERVAL", "20ms")
 	var dials atomic.Int32
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/terminal-guest/look", func(w http.ResponseWriter, _ *http.Request) {
@@ -91,6 +92,9 @@ func TestJoinTerminal(t *testing.T) {
 			_ = conn.Write(r.Context(), websocket.MessageBinary, []byte("hello"))
 			_ = conn.Close(websocket.StatusGoingAway, "")
 			return
+		}
+		if _, b, err := conn.Read(r.Context()); err != nil || string(b) != `{"type":"ping"}` {
+			t.Errorf("a quiet connection says %s, %v", b, err)
 		}
 		say(fmt.Sprintf(`{"type":"session","offset":5,"resumed":true,"endsMs":%d,"warnMs":300000}`, time.Now().Add(2*time.Minute+30*time.Second).UnixMilli()))
 		time.Sleep(100 * time.Millisecond)

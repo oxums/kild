@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/url"
 	"os"
@@ -499,10 +500,18 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys 
 		atLineStart, tilde := true, false
 		resize := time.NewTicker(500 * time.Millisecond) // shortcut: polls the size (no SIGWINCH on Windows), fine for a human resizing
 		defer resize.Stop()
+		every, err := time.ParseDuration(cliSetting("cli.terminal.ping_interval", "25s"))
+		if err != nil || every <= 0 {
+			every = math.MaxInt64 // 0: never
+		}
+		ping := time.NewTicker(every) // proxies drop a quiet connection: nginx after 60 s, Cloudflare after 100
+		defer ping.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case <-ping.C:
+				_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`))
 			case <-resize.C:
 				if !tty {
 					continue

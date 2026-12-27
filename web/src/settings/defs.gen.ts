@@ -473,7 +473,6 @@ export interface SettingValues {
   "ui.pull.linger": number;
   "ui.query.add_graphs": string;
   "ui.query.ai_note_duration": number;
-  "ui.query.ai_suggestions": string;
   "ui.query.autorun_delay": number;
   "ui.query.chart_height": number;
   "ui.query.check_delay": number;
@@ -7631,18 +7630,6 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "ms",
     "client": true,
     "advanced": true
-  },
-  {
-    "key": "ui.query.ai_suggestions",
-    "kind": "string",
-    "default": "Make it a heatmap|Group by service|Only 5xx|Compare with a day ago",
-    "title": "AI request suggestions",
-    "description": "One-click requests under the spark button's prompt, separated by |. Empty shows none.",
-    "group": "ui.query",
-    "scopes": [
-      "user"
-    ],
-    "client": true
   },
   {
     "key": "ui.query.autorun_delay",

@@ -6915,19 +6915,6 @@ How long the note under the query bar stays after the spark button changed the q
 | Scopes | instance, user |
 | Environment | `KILD_UI_QUERY_AI_NOTE_DURATION` |
 
-### `ui.query.ai_suggestions`
-
-**AI request suggestions** · _visible to the dashboard_
-
-One-click requests under the spark button's prompt, separated by |. Empty shows none.
-
-| | |
-|---|---|
-| Type | `string` |
-| Default | `"Make it a heatmap|Group by service|Only 5xx|Compare with a day ago"` |
-| Scopes | instance, user |
-| Environment | `KILD_UI_QUERY_AI_SUGGESTIONS` |
-
 ### `ui.query.autorun_delay`
 
 **Run after typing stops** · _visible to the dashboard_

@@ -231,7 +231,7 @@ POST /v1/projects/{id}/telemetry/query/write
 
 Operation id `write-telemetry-query` · token or session
 
-Asks the model once for a query in kQL, Kild's query language: what the query bar's spark button does. Send the request in plain words and the query now in the bar, so "make it a heatmap" or "only 5xx" changes that query. The model gets the kQL reference (assistant.query.docs_bytes), the schema, and tools that check a query, test-run it over the last hour of this project, and search the docs. The answer is a query that passed the check, the view to draw it in when the request asked for one, and a one-line explanation; or no query and the reason, when the request cannot be one. No conversation is stored. It needs the assistant (assistant.enabled) and a model provider (Settings → AI → Providers), counts toward the workspace's token limit, and takes assistant.query.model (empty: ai.model), assistant.query.timeout and assistant.query.max_turns.
+Asks the model once for a query in kQL, Kild's query language: what the query bar's spark button does. Send the request in plain words and the query now in the bar, so "make it a heatmap" or "only 5xx" changes that query. The model gets the kQL reference (assistant.query.docs_bytes), the schema, and tools that test-run a query over the last hour of this project, and search the docs. The answer is a query that passed the check, the view to draw it in when the request asked for one, and a one-line explanation; or no query and the reason, when the request cannot be one. No conversation is stored. It needs the assistant (assistant.enabled) and a model provider (Settings → AI → Providers), counts toward the workspace's token limit, and takes assistant.query.instance and assistant.query.model (empty: the assistant's), assistant.query.effort, assistant.query.fast (the provider's fast tier), assistant.query.timeout and assistant.query.max_turns.
 
 ### Parameters
 
@@ -261,6 +261,7 @@ Asks the model once for a query in kQL, Kild's query language: what the query ba
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `explanation` | `string` | yes | One line: what the query shows or what changed; or why there is no query. |
+| `fast` | `boolean` |  | The provider's fast tier answered (assistant.query.fast). |
 | `kind` | `string` |  | What the query returns: rows, traces, spans, counter, updown, gauge or histogram; for several graphs one each, separated by commas. |
 | `model` | `string` |  |  |
 | `query` | `string` | yes | The checked query; empty when the request could not become one (explanation says why). |

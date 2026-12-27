@@ -724,7 +724,11 @@ type StreamRequest struct {
 	User   string `protobuf:"bytes,8,opt,name=user,proto3" json:"user,omitempty"` // an opaque per-user id for the provider's abuse tracking
 	// The provider's own web search; unset or not enabled, or a model or
 	// provider without one: the request is built exactly as without it.
-	WebSearch     *WebSearch `protobuf:"bytes,9,opt,name=web_search,json=webSearch,proto3" json:"web_search,omitempty"`
+	WebSearch *WebSearch `protobuf:"bytes,9,opt,name=web_search,json=webSearch,proto3" json:"web_search,omitempty"`
+	// Ask for the provider's fast tier (OpenAI's Fast mode, Claude's fast mode,
+	// priority inference). A provider, model or key without one answers at
+	// standard speed: this never makes a request fail.
+	Fast          bool `protobuf:"varint,10,opt,name=fast,proto3" json:"fast,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -820,6 +824,13 @@ func (x *StreamRequest) GetWebSearch() *WebSearch {
 		return x.WebSearch
 	}
 	return nil
+}
+
+func (x *StreamRequest) GetFast() bool {
+	if x != nil {
+		return x.Fast
+	}
+	return false
 }
 
 type WebSearch struct {
@@ -1010,6 +1021,7 @@ type Done struct {
 	Usage         *Usage `protobuf:"bytes,3,opt,name=usage,proto3" json:"usage,omitempty"`
 	Refusal       string `protobuf:"bytes,4,opt,name=refusal,proto3" json:"refusal,omitempty"` // stop_reason refusal: the provider's explanation
 	Model         string `protobuf:"bytes,5,opt,name=model,proto3" json:"model,omitempty"`     // the model that answered (a fallback may differ)
+	Fast          bool   `protobuf:"varint,6,opt,name=fast,proto3" json:"fast,omitempty"`      // the fast tier answered, at its higher price
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1077,6 +1089,13 @@ func (x *Done) GetModel() string {
 		return x.Model
 	}
 	return ""
+}
+
+func (x *Done) GetFast() bool {
+	if x != nil {
+		return x.Fast
+	}
+	return false
 }
 
 type StreamResponse struct {
@@ -1384,7 +1403,7 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x04data\x18\v \x01(\fR\x04data\"J\n" +
 	"\aMessage\x12\x12\n" +
 	"\x04role\x18\x01 \x01(\tR\x04role\x12+\n" +
-	"\acontent\x18\x02 \x03(\v2\x11.kild.ai.v1.BlockR\acontent\"\xb0\x02\n" +
+	"\acontent\x18\x02 \x03(\v2\x11.kild.ai.v1.BlockR\acontent\"\xc4\x02\n" +
 	"\rStreamRequest\x12\x14\n" +
 	"\x05model\x18\x01 \x01(\tR\x05model\x12\x16\n" +
 	"\x06system\x18\x02 \x01(\tR\x06system\x12/\n" +
@@ -1396,7 +1415,9 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\aapi_key\x18\a \x01(\tR\x06apiKey\x12\x12\n" +
 	"\x04user\x18\b \x01(\tR\x04user\x124\n" +
 	"\n" +
-	"web_search\x18\t \x01(\v2\x15.kild.ai.v1.WebSearchR\twebSearch\"\x92\x01\n" +
+	"web_search\x18\t \x01(\v2\x15.kild.ai.v1.WebSearchR\twebSearch\x12\x12\n" +
+	"\x04fast\x18\n" +
+	" \x01(\bR\x04fast\"\x92\x01\n" +
 	"\tWebSearch\x12\x18\n" +
 	"\aenabled\x18\x01 \x01(\bR\aenabled\x12\x19\n" +
 	"\bmax_uses\x18\x02 \x01(\rR\amaxUses\x12'\n" +
@@ -1408,14 +1429,15 @@ const file_kild_ai_v1_ai_proto_rawDesc = "" +
 	"\x11cache_read_tokens\x18\x03 \x01(\x04R\x0fcacheReadTokens\x12,\n" +
 	"\x12cache_write_tokens\x18\x04 \x01(\x04R\x10cacheWriteTokens\"\x1f\n" +
 	"\tTextDelta\x12\x12\n" +
-	"\x04text\x18\x01 \x01(\tR\x04text\"\xaf\x01\n" +
+	"\x04text\x18\x01 \x01(\tR\x04text\"\xc3\x01\n" +
 	"\x04Done\x12-\n" +
 	"\amessage\x18\x01 \x01(\v2\x13.kild.ai.v1.MessageR\amessage\x12\x1f\n" +
 	"\vstop_reason\x18\x02 \x01(\tR\n" +
 	"stopReason\x12'\n" +
 	"\x05usage\x18\x03 \x01(\v2\x11.kild.ai.v1.UsageR\x05usage\x12\x18\n" +
 	"\arefusal\x18\x04 \x01(\tR\arefusal\x12\x14\n" +
-	"\x05model\x18\x05 \x01(\tR\x05model\"\xd4\x01\n" +
+	"\x05model\x18\x05 \x01(\tR\x05model\x12\x12\n" +
+	"\x04fast\x18\x06 \x01(\bR\x04fast\"\xd4\x01\n" +
 	"\x0eStreamResponse\x12+\n" +
 	"\x04text\x18\x01 \x01(\v2\x15.kild.ai.v1.TextDeltaH\x00R\x04text\x12.\n" +
 	"\btool_use\x18\x02 \x01(\v2\x11.kild.ai.v1.BlockH\x00R\atoolUse\x12&\n" +

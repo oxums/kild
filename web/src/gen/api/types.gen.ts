@@ -7282,6 +7282,10 @@ export type FixSource = {
 
 export type FixSuggestionView = {
     /**
+     * The change sets the command the service starts with, and a model wrote it. Show the person config.startCommand before and after, and stage it only when they approve that exact text.
+     */
+    approve?: boolean;
+    /**
      * The change. Stage it with POST /v1/environments/{id}/changeset/changes: op update, this deployment's resourceId, and this as patch.
      */
     change?: FixChange;
@@ -12406,6 +12410,10 @@ export type LoopEvent = {
      * On error: a stable code the UI can act on (no_provider: none is set up; spend_limit: a spend limit is reached, the text says which).
      */
     code?: string;
+    /**
+     * The provider's fast tier answered.
+     */
+    fast?: boolean;
     input?: unknown;
     isError?: boolean;
     model?: string;
@@ -15981,6 +15989,10 @@ export type QueryAnswer = {
      * One line: what the query shows or what changed; or why there is no query.
      */
     explanation: string;
+    /**
+     * The provider's fast tier answered (assistant.query.fast).
+     */
+    fast?: boolean;
     /**
      * What the query returns: rows, traces, spans, counter, updown, gauge or histogram; for several graphs one each, separated by commas.
      */

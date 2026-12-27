@@ -432,6 +432,15 @@ export declare type StreamRequest = Message$1<"kild.ai.v1.StreamRequest"> & {
    * @generated from field: kild.ai.v1.WebSearch web_search = 9;
    */
   webSearch?: WebSearch | undefined;
+
+  /**
+   * Ask for the provider's fast tier (OpenAI's Fast mode, Claude's fast mode,
+   * priority inference). A provider, model or key without one answers at
+   * standard speed: this never makes a request fail.
+   *
+   * @generated from field: bool fast = 10;
+   */
+  fast: boolean;
 };
 
 /**
@@ -560,6 +569,13 @@ export declare type Done = Message$1<"kild.ai.v1.Done"> & {
    * @generated from field: string model = 5;
    */
   model: string;
+
+  /**
+   * the fast tier answered, at its higher price
+   *
+   * @generated from field: bool fast = 6;
+   */
+  fast: boolean;
 };
 
 /**

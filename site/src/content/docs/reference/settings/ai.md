@@ -188,6 +188,21 @@ How long Test connection (and checking a key you add) waits for a provider's API
 | Scopes | instance |
 | Environment | `KILD_AI_PROVIDERS_TEST_TIMEOUT` |
 
+### `ai.spend.fast_factor`
+
+**Price of the fast tier** · _advanced_
+
+How much more a request costs when the provider's fast tier answered it, as a multiple of the model's price, for the spend shown and the dollar limits. Claude and GPT cost 2×, Gemini 1.75× to 2×.
+
+| | |
+|---|---|
+| Type | `float` |
+| Default | `2` |
+| Unit | × |
+| Range | 1 – 20 |
+| Scopes | instance, workspace |
+| Environment | `KILD_AI_SPEND_FAST_FACTOR` |
+
 ### `ai.spend.monthly_tokens`
 
 **Monthly token limit**

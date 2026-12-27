@@ -505,6 +505,45 @@ How much of the kQL reference page is sent with each spark request (providers wi
 | Scopes | instance, workspace, project |
 | Environment | `KILD_ASSISTANT_QUERY_DOCS_BYTES` |
 
+### `assistant.query.effort`
+
+**Query writer: effort**
+
+How hard the model thinks before it writes a query. Low answers soonest. Empty: the assistant's effort (ai.effort).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"low"` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_EFFORT` |
+
+### `assistant.query.fast`
+
+**Query writer: fast tier**
+
+Ask for the provider's fast tier: Fast mode at OpenAI and Anthropic, priority inference at Gemini, the priority tier and the quickest provider at OpenRouter. Queries arrive sooner and cost about twice as much per token. A model or key without one answers at its usual speed and price.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_FAST` |
+
+### `assistant.query.instance`
+
+**Query writer: provider**
+
+The provider the query bar's spark button asks. Empty: the same as the assistant (ai.instance).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ASSISTANT_QUERY_INSTANCE` |
+
 ### `assistant.query.max_request_length`
 
 **Query writer request length** · _advanced_
@@ -535,9 +574,9 @@ Most model turns one spark request may take: each check, test run or docs search
 
 ### `assistant.query.model`
 
-**Query writer model**
+**Query writer: model**
 
-The model the query bar's spark button asks, by its id at the provider. A small, fast model answers sooner. Empty: the assistant's model (ai.model).
+The model the query bar's spark button asks. A small, fast model answers sooner. Empty: the assistant's model (ai.model), or the provider's default when the query writer has a provider of its own.
 
 | | |
 |---|---|

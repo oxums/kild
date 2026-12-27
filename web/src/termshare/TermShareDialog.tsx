@@ -207,7 +207,7 @@ function FormSkeleton() {
 
 function Off({ reason }: { reason?: string }) {
   return (
-    <div role="status" className="flex gap-2.5 rounded-lg bg-surface-2 px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
+    <output className="flex gap-2.5 rounded-lg bg-surface-2 px-3.5 py-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
       <Info size={15} className="mt-0.5 shrink-0 text-fg-subtle" aria-hidden />
       <div>
         <p className="font-medium text-fg">Sharing terminals is off here</p>
@@ -215,7 +215,7 @@ function Off({ reason }: { reason?: string }) {
           <SettingText text={reason ?? "An admin can turn it on: terminal.share.enabled."} />
         </p>
       </div>
-    </div>
+    </output>
   );
 }
 

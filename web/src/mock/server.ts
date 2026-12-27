@@ -700,7 +700,7 @@ export class MockServer implements MockHub {
       commitSha: o.commitSha ?? (r.source?.repo ? Math.random().toString(16).slice(2, 9) : undefined),
       repoUrl: r.source?.repo ? `https://${r.source.repo}` : undefined,
       node: "server-1",
-      containerBackend: "agent:container",
+      containerBackend: r.kind === "vm" ? "agent:kvm" : "agent:container",
     };
     if (o.skipBuild || !r.source?.repo) d.step = "skip-build";
     // A newer deployment supersedes older ones still in flight.

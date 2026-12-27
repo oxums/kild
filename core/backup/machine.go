@@ -103,8 +103,11 @@ func machineFailed(what string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return err
 	}
-	if connect.CodeOf(err) == connect.CodeResourceExhausted {
-		return problemf("disk_full", "Not enough disk space to "+what+" the machine", connectMsg(err), "Free space in the storage pool that the component uses, or make the pool larger, then try again.", err)
+	switch connect.CodeOf(err) {
+	case connect.CodeResourceExhausted:
+		return problemf("disk_full", "Not enough disk space to "+what+" the machine", connectMsg(err), "Free space where the reason says, or make that disk or pool larger, then try again.", err)
+	case connect.CodeDataLoss: // Incus cannot unpack what passed the checksum: it was written like that
+		return problemf("backup_corrupt", "The backup object is damaged", connectMsg(err), damagedFix, err)
 	}
 	return problemf("machine_failed", "Could not "+what+" the machine", connectMsg(err), "See Settings → Components → Virtual machines, and `journalctl -u incus` on the server, then try again.", err)
 }

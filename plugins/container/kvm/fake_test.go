@@ -645,6 +645,9 @@ func (f *fakeIncus) serveImport(w http.ResponseWriter, r *http.Request) {
 	}
 	maps.Copy(c, set)
 	f.async(w, f.op(name, "Creating instance", nil, func(*fakeOp) error {
+		if f.importErr != "" {
+			return errors.New(f.importErr)
+		}
 		m := machine{Handle: tempPrefix + "1", Pool: r.Header.Get("X-Incus-pool"), Disk: 20 * gib}
 		f.instances[name] = &fakeInstance{instance: instance{Name: name, Type: typeVM, StatusCode: statusStopped, Config: c, Devices: m.devices(), CreatedAt: time.Now()}, agent: true}
 		return nil

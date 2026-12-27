@@ -185,11 +185,13 @@ func ReadHeaderFrom(ctx context.Context, dest Destination, key string) (*Header,
 	return ReadHeader(body)
 }
 
+// damagedFix is what helps when a backup itself is damaged.
+const damagedFix = "Restore an older backup (kild backup list). If several are damaged, test the destination (kild backup destinations test <name>) for a failing disk or a proxy that alters uploads."
+
 func corrupt(err error) error {
 	var p *Problem
 	if errors.As(err, &p) || !errors.Is(err, ErrCorrupt) && !errors.Is(err, gzip.ErrHeader) && !errors.Is(err, gzip.ErrChecksum) {
 		return err
 	}
-	return problemf("backup_corrupt", "The backup object is damaged", err.Error()+".",
-		"Restore an older backup (kild backup list). If several are damaged, test the destination (kild backup destinations test <name>) for a failing disk or a proxy that alters uploads.", err)
+	return problemf("backup_corrupt", "The backup object is damaged", err.Error()+".", damagedFix, err)
 }

@@ -1107,6 +1107,18 @@ func TestVmImportCutShort(t *testing.T) {
 	go func() { _, _ = w.Write(make([]byte, 1000)); _ = w.CloseWithError(errors.New("the store went away")) }()
 	_, err := b.importVM(t.Context(), b.cl.Load(), &containerv1.ImportVmStart{WorkloadId: wid}, r)
 	wantErr(t, err, connect.CodeAborted, "broke off", "the store went away")
+	// Incus gets all there is, and that is half of one.
+	for said, want := range map[string]string{
+		`Create instance from backup: Error starting unpack: Failed to run: tar --zstd -xf - -C /x: exit status 2 (/*stdin*\ : Read error (39) : premature end)`:  "cut off or damaged",
+		`Create instance from backup: Error starting unpack: Failed to run: tar --zstd -xf - -C /x: exit status 2 (tar (child): zstd: Cannot exec: No such file)`: "apt-get install -y zstd",
+		`Create instance from backup: Error starting unpack: Failed to run: tar --zstd -xf - -C /x: exit status 2 (tar: root.img: No space left on device)`:       "storage is full",
+	} {
+		f.set(func() { f.importErr = said })
+		_, err := importVM(t, c, 1, false)
+		if err == nil || !strings.Contains(err.Error(), want) || !strings.Contains(err.Error(), said) {
+			t.Errorf("%v, want %q and what Incus said", err, want)
+		}
+	}
 	if len(f.instances) != 0 || current(t, c) != nil {
 		t.Error("something of it is left")
 	}

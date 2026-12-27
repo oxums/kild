@@ -368,6 +368,10 @@ var known = []struct {
 }{
 	{[]string{"no space left", "not enough space", "out of space", "insufficient free space", "quota exceeded", "insufficient data space"}, connect.CodeResourceExhausted,
 		"Incus' storage is full (%s). Free space on it, or make it larger: `sudo incus storage list` shows the pools, `sudo incus storage info <pool>` what is left. " + guide + "#troubleshooting"},
+	{[]string{"executable file not found", "cannot exec"}, connect.CodeFailedPrecondition,
+		"Incus misses a program on this server (%s). Install the one it names with the system's package manager, then try again. Backups of machines need zstd: sudo apt-get install -y zstd"},
+	{[]string{"error starting unpack", "backup file info", "backup is missing", "backup file is missing", "unsupported compression"}, connect.CodeDataLoss,
+		"The machine in this backup cannot be unpacked, because the backup is cut off or damaged. Nothing of it was kept, and no other machine was touched. Restore an earlier backup. Incus said: %s"},
 	{[]string{"vhost_vsock"}, connect.CodeFailedPrecondition,
 		"Incus cannot run virtual machines yet: the kernel's module vhost_vsock is not loaded (%s). Load it now and at every start, and have Incus look again: " +
 			"sudo modprobe vhost_vsock && echo vhost_vsock | sudo tee /etc/modules-load.d/vhost_vsock.conf && sudo systemctl restart incus"},

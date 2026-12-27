@@ -459,8 +459,8 @@ func (r *realHost) life() {
 	}
 	if _, err := send(archive.Bytes()[:archive.Len()/2]); err == nil {
 		r.Error("half an archive was taken")
-	} else {
-		r.Logf("half an archive: %v", err)
+	} else if !strings.Contains(err.Error(), "cut off or damaged") {
+		r.Errorf("half an archive: %v", err)
 	}
 	w, err = send(archive.Bytes())
 	if err != nil {

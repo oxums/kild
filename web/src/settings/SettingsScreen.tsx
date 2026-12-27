@@ -125,6 +125,8 @@ interface GroupMeta {
   preview?: (ctx: PreviewContext) => ReactNode;
   /** Settings the card edits in place: their rows are not listed, a search hit shows the card, and a #key link reveals the card's control (marked data-setting). */
   covers?: readonly string[];
+  /** Settings listed above the card instead of below it: the switch that decides whether the rest of the page does anything. */
+  first?: readonly string[];
 }
 
 interface PreviewContext {
@@ -232,6 +234,7 @@ const GROUPS: Record<string, GroupMeta> = {
     icon: ShieldAlert,
     blurb: "Vulnerability scans of every built or pulled image with Syft and Grype, the policy that warns or blocks, and the project's ignores. Nothing downloads until scanning is on or you click.",
     preview: (ctx) => <ScanSettingsCard scope={ctx.scope} />,
+    first: ["scan.enabled"],
   },
   Access: {
     title: "Service access",
@@ -758,7 +761,8 @@ export function SettingsScreen({
             const rows = coveredHits.length ? all.filter((r) => !m.covers!.includes(r.def.key)) : all;
             const focus = new Set(searching ? coveredHits.map((r) => r.def.key) : []);
             if (target && m.covers?.includes(target)) focus.add(target);
-            const basic = searching ? rows : rows.filter((r) => !r.def.advanced);
+            const lead = searching || !m.first ? [] : rows.filter((r) => m.first!.includes(r.def.key));
+            const basic = searching ? rows : rows.filter((r) => !r.def.advanced && !lead.includes(r));
             const adv = searching ? [] : rows.filter((r) => r.def.advanced);
             const showAdv = advanced.has(g);
             return (
@@ -778,6 +782,11 @@ export function SettingsScreen({
                 </header>
                 {m.blurb && !searching && <p className="mb-3 text-xs text-fg-subtle">{m.blurb}</p>}
                 <div className="overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]">
+                  {lead.map((r) => (
+                    <div key={r.def.key} className="border-b border-line">
+                      <Row def={r.def} hit={r.hit} scope={scope} />
+                    </div>
+                  ))}
                   {m.preview && (!searching || (g === "ui.security" && securityHit) || pageHits.has(g) || coveredHits.length > 0) && (
                     <div className={cn("empty:hidden", (basic.length > 0 || (adv.length > 0 && showAdv)) && "border-b border-line")}>{m.preview({ scope, onScopeChange, focus })}</div>
                   )}

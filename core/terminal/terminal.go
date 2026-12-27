@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"strings"
 	"sync"
 	"time"
@@ -90,6 +91,7 @@ type Session struct {
 	chain  config.Chain
 	stream *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse]
 	cancel context.CancelFunc
+	gone   chan struct{} // closed after done, once the shell is gone from the container too
 	// sending holds one token while a message is on its way to the shell. That can be for ever:
 	// a program that does not read what is typed keeps the stream full.
 	sending chan struct{}
@@ -185,6 +187,14 @@ func (m *Manager) Close() {
 	for _, s := range all {
 		s.End("server shutting down")
 	}
+	limit := time.After(5 * time.Second) // a machine that does not answer keeps nobody from stopping
+	for _, s := range all {
+		select {
+		case <-s.gone:
+		case <-limit:
+			return
+		}
+	}
 }
 
 // StartParams describe a new session.
@@ -238,7 +248,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (*Session, error) {
 	s := &Session{ID: newID(), Owner: p.Owner, OwnerName: p.OwnerName, EnvID: p.EnvID, ProjectID: p.ProjectID, ResourceID: p.ResourceID,
 		ResourceName: p.ResName, Replica: p.Workload.Replica.Index, Handle: p.Workload.Replica.Handle, Shell: shell, Source: p.Source,
 		Started: now, m: m, chain: p.Chain, stream: stream, cancel: cancel, sending: make(chan struct{}, 1), notify: make(chan struct{}), done: make(chan struct{}),
-		lastInput: now, detachedAt: now, AuditCtx: p.AuditCtx}
+		gone: make(chan struct{}), lastInput: now, detachedAt: now, AuditCtx: p.AuditCtx}
 	if s.AuditCtx == nil {
 		s.AuditCtx = context.Background()
 	}
@@ -281,12 +291,21 @@ type Recv struct {
 }
 
 // OpenShell starts the first of shells the image has. Its output arrives on
-// the channel, which closes after the stream ends.
+// the channel, which closes after the stream ends, and after a terminal's program
+// that the caller left (ctx) has been ended too.
 func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, cols, rows uint32, env map[string]string, probe time.Duration) (
 	*connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse], <-chan Recv, string, error) {
 	var last error
-	if wl.VM() && tty { // its serial console, which everybody who opens it shares (D368)
+	id := ""
+	switch {
+	case !tty:
+	case wl.VM(): // its serial console, which everybody who opens it shares (D368)
 		shells = [][]string{nil}
+	default:
+		id = newID()
+		with := map[string]string{idVar: id}
+		maps.Copy(with, env)
+		env = with
 	}
 	for _, cmd := range shells {
 		// A missing shell shows as a start error or (crun, runc) as an exit with
@@ -309,10 +328,20 @@ func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, c
 		msgs := make(chan Recv, 64)
 		go func() {
 			defer close(msgs)
+			ended, alone := false, false
 			for {
 				m, err := stream.Receive()
+				if x, ok := m.GetMsg().(*containerv1.ExecResponse_ExitCode); ok {
+					ended, alone = x.ExitCode >= 0, x.ExitCode < 0 // -1: the backend is out of it, the program maybe not
+				}
+				// Asked before the reader hears of err, and leaves. A stream that broke by itself is no
+				// reason to end the program: a VM that is saved cuts it, and the program goes on after.
+				alone = alone || ctx.Err() != nil
 				msgs <- Recv{m, err}
 				if err != nil {
+					if id != "" && alone && !ended {
+						hangUp(ctx, wl, id)
+					}
 					return
 				}
 			}
@@ -510,6 +539,9 @@ func (s *Session) pump(msgs <-chan Recv) {
 		}
 	}
 	s.finish(reason, code)
+	for range msgs { // until the shell is gone
+	}
+	close(s.gone)
 }
 
 func (s *Session) reasonSet() bool {
@@ -582,7 +614,7 @@ func (s *Session) finish(reason string, code int32) {
 	s.m.audit(s, "closed", why)
 }
 
-// End stops the shell (the backend kills it) for reason.
+// End stops the shell (the backend kills it, or hangUp) for reason.
 func (s *Session) End(reason string) {
 	s.mu.Lock()
 	if s.reason == "" {

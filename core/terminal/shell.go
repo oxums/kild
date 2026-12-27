@@ -166,7 +166,7 @@ func (m *Manager) Shells(ctx context.Context, wl *Workload, chain config.Chain, 
 	for i, f := range fallbacks {
 		list[i] = f[0]
 	}
-	if out, err := detectOutput(ctx, wl, probe); err == nil {
+	if out, err := runSh(ctx, wl, probe, detectScript); err == nil {
 		list = ParseShells(out, list)
 	} // no /bin/sh, or the check failed: terminal.shells alone, as before
 	shells = make([][]string, 0, len(list)+1)
@@ -239,14 +239,14 @@ func imageCommand(ctx context.Context, wl *Workload, probe time.Duration) []stri
 	return nil
 }
 
-// detectOutput runs detectScript in wl (stdout only), within probe.
-func detectOutput(ctx context.Context, wl *Workload, probe time.Duration) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, probe)
+// runSh runs a script in wl and returns what it printed (stdout only), within limit.
+func runSh(ctx context.Context, wl *Workload, limit time.Duration, script string, args ...string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	stream := wl.Backend.Exec(ctx)
 	defer func() { _ = stream.CloseResponse() }()
 	if err := stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
-		Handle: wl.Replica.Handle, Command: []string{"/bin/sh", "-c", detectScript}}}}); err != nil {
+		Handle: wl.Replica.Handle, Command: append([]string{"/bin/sh", "-c", script}, args...)}}}); err != nil {
 		return "", sendErr(stream, err)
 	}
 	_ = stream.CloseRequest()
@@ -265,7 +265,7 @@ func detectOutput(ctx context.Context, wl *Workload, probe time.Duration) (strin
 			if x.ExitCode == 126 || x.ExitCode == 127 {
 				return "", errShellMissing
 			}
-			return out.String(), nil // cat or id may fail; what was printed still counts
+			return out.String(), nil // a part of it may fail (cat, id); what was printed still counts
 		}
 	}
 }

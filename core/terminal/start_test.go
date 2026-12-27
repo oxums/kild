@@ -27,7 +27,7 @@ func TestStartSaysWhy(t *testing.T) {
 			t.Errorf("%v: %v", shells, err)
 		}
 	}
-	if _, err := detectOutput(t.Context(), wl, time.Second); err == nil || !strings.Contains(err.Error(), "unreachable since") {
+	if _, err := runSh(t.Context(), wl, time.Second, detectScript); err == nil || !strings.Contains(err.Error(), "unreachable since") {
 		t.Errorf("finding the shells: %v", err)
 	}
 }

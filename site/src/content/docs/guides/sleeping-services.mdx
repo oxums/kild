@@ -1,0 +1,119 @@
+---
+title: Sleeping services
+description: Services that stop when nobody uses them and start again with the next request. What a visitor sees while one wakes, what makes a wake slow, how images are kept, and what to do when one does not wake.
+sidebar:
+  order: 29
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A service with **Sleep when idle** on stops after a while without traffic. Its containers are deleted, so it uses no memory and no CPU. Its volumes, variables, domains and deployment stay. The next request or TCP connection wakes it.
+
+Turn it on in **Settings › Resources** of the service. **Sleep after** sets how long it has to be quiet (`deploy.sleep.idle_timeout`, 10 minutes, unless the service has its own).
+
+To put it to sleep or wake it by hand, right-click its card and choose **Sleep now** or **Wake now**, or:
+
+```sh
+kild sleep web
+kild wake web      # returns once it serves, or after deploy.sleep.wake_timeout
+```
+
+API: `POST /v1/resources/{id}/sleep` and `POST /v1/resources/{id}/wake`. A wake that takes longer than `deploy.sleep.wake_timeout` answers `504 still_waking` and goes on.
+
+## What a visitor sees
+
+A service that wakes within `deploy.sleep.page_after` (5 seconds) answers as if it had been awake. If it takes longer, a browser that opens a page of it gets the page titled **Starting**. It looks like the page of a build: it counts down, loads again every 5 seconds (`router.pages.deploying_retry`) and shows the service as soon as it answers. It says what it waits for:
+
+| The page says | Meaning |
+|---|---|
+| Waiting for a machine with room | No machine can run it now: the one with its volume is away, or all are full |
+| Pulling the image of web: 45 MB of 120 MB | The image is not on the machine any more |
+| It is starting again | Its containers start |
+| It runs again and gets ready to answer | Its health check does not pass yet |
+
+"This usually takes about 8s" is the middle of its last ten wakes. Wakes that had to pull the image do not count.
+
+Loading the page again never starts the service a second time: all visitors wait for the same wake, and it goes on when they leave. The page is a `503` with `Retry-After` that nobody may store, so search engines and proxies keep nothing of it.
+
+Only a browser that opens a page gets this page. Everything else waits for the answer: API calls, images and scripts, forms, uploads, WebSockets and TCP connections are held for up to `deploy.sleep.wake_timeout` (1 minute) and then answered by the service, with nothing lost. After that they get a plain `503` with `Retry-After` and one sentence that says why, and the service goes on starting. A form that waited in vain gets a page which says that it was not sent.
+
+**Kild Access, maintenance mode and the firewall come first.** Somebody who may not open the service does not wake it either, and is not told that it sleeps.
+
+**Your own page.** If you set a Waking page in the service's **Router** tab or for the project, visitors get yours. Kild makes it load again by itself too, unless it has a refresh of its own or `router.pages.auto_retry` is off. Why a wake failed is always told on Kild's page.
+
+## When it does not wake
+
+The page then says **Still asleep**, with a reason in one sentence and a **Try again** button, and stops loading by itself. Visitors never see settings, image names or logs. Somebody who came through Kild Access with their Kild account, and has access to the service, also gets **Open the deploy logs**.
+
+The service stays asleep and the next request tries again, but not within `deploy.sleep.retry_after` (30 seconds) of the failure. **Wake now** tries at once. If the process starts and then exits, or never passes its health check, the service is **Crashed**, as after a deploy.
+
+In the dashboard the card shows each step too ("Pulling 42%", "Waiting for a machine…"), and the panel says why a wake failed, with a button to the logs.
+
+## Images of sleeping services
+
+A sleeping service has no container, so nothing holds its image. Kild keeps it all the same: **Prune unused** in **Settings › Build cache** and `kild agent images prune` leave the images of sleeping, paused, starting and crashed services alone, on the server and on every node. The list of images shows them as **Kept for web (sleeping)**.
+
+There is one exception. When the disk is still below the free space floor (`image.pull.min_free_gib`, 2 GiB) after everything else was removed, nothing could be pulled any more. A prune then also removes needed images, oldest first, until there is room. To never do that, turn off `image.gc.needed_when_full` on that machine.
+
+<Aside type="caution">
+Kild cannot hold back other programs. `docker image prune -a` and `docker system prune -a` remove every image without a container, also those of sleeping services. Use `docker image prune` without `-a`. Kubernetes removes unused images when a node's disk fills up. Such a service pulls its image again when it wakes, and the page shows it.
+</Aside>
+
+A wake never asks the registry while the image is on the machine, also when `pullPolicy` of the Docker component is `always`. To run a newer image of the same tag, deploy.
+
+## Make it wake faster
+
+Most of a wake is the service's own start.
+
+1. Look at the deploy logs: "Awake in 3.2s" is the whole wait.
+2. **Give it a health check that says when it is ready**, not one that is slow itself. While a service starts, Kild asks often (`healthDefaults.firstMs` of the container component), so it is seen soon after it is ready.
+3. **Without a health check** it gets its first request as soon as it listens on its port, or after `deploy.sleep.listen_wait` (10 seconds).
+4. **Docker** needs version 25 or newer for the quick first checks. Older versions and Podman wait a whole interval (`deploy.health.probe_interval`, 2 seconds) before the first one.
+5. If it takes long to start whatever you do, raise **Sleep after**, or turn off **Sleep when idle**.
+
+## Settings
+
+| Setting | Default | What it does |
+|---|---|---|
+| `deploy.sleep.idle_timeout` | 10 min | Quiet time before it sleeps |
+| `deploy.sleep.page_after` | 5 s | A browser waits this long before it gets the Starting page |
+| `router.pages.deploying_retry` | 5 s | How often the Starting page loads again |
+| `deploy.sleep.wake_timeout` | 1 min | How long other requests are held |
+| `deploy.sleep.retry_after` | 30 s | After a failed wake, requests get its reason for this long before one tries again (at least 10 s) |
+| `deploy.sleep.machine_wait` | 10 min | How long a wake waits for a machine |
+| `deploy.sleep.listen_wait` | 10 s | Without a health check: how long it waits for the port |
+| `deploy.start.prepare_timeout` | 30 min | How long pulling the image may take |
+| `pullStallMs` (container component) | 2 min | A pull that receives nothing for this long is ended |
+| `image.gc.needed_when_full` (on the machine) | on | A full disk may take needed images last |
+
+## Troubleshooting
+
+**"It is still starting after 1m0s"** Nothing failed: the command or the API call stopped waiting, and the wake goes on. The card of the service shows its step. Raise `deploy.sleep.wake_timeout` to wait longer.
+
+The reason is in the deploy logs of the service, after "Could not wake up:", and in its panel.
+
+**"No machine could run it within 10m0s: …"** The rest of the line says what is in the way. A volume lives on one machine: if that is away, bring it back (`kild nodes list`), or restore a backup of the volume elsewhere. If all machines are full, lower the memory limit of a service or add a machine.
+
+**"The registry refused access to …"** The image was pruned, and the registry's login is gone or was changed. Add the login again, then **Wake now**. Until then the service cannot start on this machine.
+
+**"… was not found in its registry"** The tag was deleted. Deploy the service with a tag that exists.
+
+**"The disk filled up while pulling …" or "not pulling …: only 0.4 GiB free"** Free some space: `kild agent images prune` removes what no service needs, and `df -h` shows what else is there. Then **Wake now**.
+
+**"The download stalled: nothing arrived for 2m0s"** The registry or the network in between stopped answering. Try again. If the connection is just very slow, raise `pullStallMs` of the container component in **Settings › Components**.
+
+**"Exited with code 1 while starting" (Crashed)** The service started and stopped. Its own output is in the runtime logs. If it worked before it slept, look for something it kept outside of its volume: everything else is gone when it sleeps.
+
+**The health check never passes (Crashed)** Open **Settings › Deploy** and check the path. If the service just needs longer, raise the health check timeout.
+
+**It wakes all the time.** Something sends requests: an uptime check, a crawler or another service. The router's logs show who. Bytes below `deploy.sleep.idle_bytes` per check count as quiet.
+
+**It never sleeps.** An open connection with traffic (a WebSocket, a database client that pings) keeps it awake. Services on Kubernetes never sleep by themselves, because Kild does not see their traffic.
+
+**The page keeps saying "gets ready to answer".** The process runs and does not answer. Look at its runtime logs, and check that it listens on `0.0.0.0` and on the port of its domain.
+
+**The page does not load again by itself.** `router.pages.auto_retry` is off for this service, its project or the server.
+
+**A script or an app gets a page instead of JSON.** Only requests that look like a browser opening a page get it. Send `Accept: application/json`, and the request is held until the service answers.
+
+**A visitor sees "It sleeps on a schedule".** The environment has a sleep schedule, and requests do not wake its services. Turn on **Wakes on request** for this service in the schedule.

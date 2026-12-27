@@ -134,7 +134,7 @@ stateDiagram-v2
 | `building` | The builder is producing an image |
 | `deploying` | Starting the new version and running its health check |
 | `active` | Serving traffic |
-| `sleeping` | Scaled to zero, wakes on request (serverless mode, being built) |
+| `sleeping` | Stopped while nobody uses it; the next request wakes it ([Sleeping services](/guides/sleeping-services/)) |
 | `draining` | Replaced: takes no new requests, finishes in-flight ones |
 | `removed` | Stopped and gone |
 | `failed` | The build or deploy failed |

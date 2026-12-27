@@ -201,7 +201,7 @@ func (s *Server) tcpState(ctx context.Context, m deploy.RouteMeta, port int) str
 		return tcphttp.StateNotListening
 	}
 	for _, p := range s.deploy.RoutePorts(m.ResourceID) {
-		if p.Kind == "tcp" && p.Port == port && p.State == deploy.PortNoReplica {
+		if p.Kind == "tcp" && p.Port == port && p.NoReplica() {
 			return tcphttp.StateNoReplica
 		}
 	}

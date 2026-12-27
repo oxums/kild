@@ -2,13 +2,16 @@ package deploy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/domain"
 	ingressv1 "github.com/lu2000luk/kild/gen/kild/ingress/v1"
 )
 
@@ -105,6 +108,30 @@ func TestNameRawPorts(t *testing.T) {
 	}
 	if len(tables["caddy"].L4Routes) != 1 {
 		t.Error("the router got them too")
+	}
+}
+
+// "Connect with that app" would be wrong for a port that is closed.
+func TestClosedPortHasNoName(t *testing.T) {
+	e := &Engine{cfg: config.NewResolver(config.NewMemStore(), nil)}
+	snap := &Snapshot{Resource: &domain.Resource{Kind: domain.KindService, Spec: json.RawMessage(`{"config":{"domains":[
+		{"kind":"tcp","host":"db.example.com","port":5432,"publicPort":23000,"closed":true},{"kind":"tcp","host":"mc.example.com","port":25565,"publicPort":23001}]}}`)}}
+	if got := e.portHosts(snap, "r", "env", nil); len(got) != 1 || got["r:tcp:23001"] != "mc.example.com" {
+		t.Errorf("%v", got)
+	}
+}
+
+// A closed port still knows who is behind it, for the service's HTTP addresses:
+// which deployment to ask, and that nothing runs there.
+func TestClosedPortKnowsItsReplicas(t *testing.T) {
+	for _, eps := range [][]*ingressv1.Endpoint{nil, {{Address: "10.0.0.2:5432", DeploymentId: "d1"}}} {
+		tables := map[string]*ingressv1.RouteSnapshot{"n_caddy": {L4Routes: []*ingressv1.L4Route{{Id: "r:tcp:23000", Protocol: "tcp", Port: 23000, ResourceId: "r", Endpoints: eps}}}}
+		infos, statuses := closeRoutes(tables, map[string]RouteMeta{"r": {closed: map[int]portSay{23000: {closed: true}}}})
+		in := infos["r:tcp:23000"]
+		p := portOf(in, statuses[0], time.Now(), phaseUnknown, time.Time{})
+		if p.State != PortClosed || p.NoReplica() != (len(eps) == 0) || len(p.deployments) != len(eps) || len(eps) > 0 && (p.deployments[0] != "d1" || in.appPort != 5432) {
+			t.Errorf("%d replicas: %+v, port %d", len(eps), p, in.appPort)
+		}
 	}
 }
 

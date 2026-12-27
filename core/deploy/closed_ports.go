@@ -49,10 +49,8 @@ func closeRoutes(tables map[string]*ingressv1.RouteSnapshot, meta map[string]Rou
 			if r.Protocol != "tcp" || r.ServerName != "" || !m.closed[int(r.Port)].closed {
 				return false
 			}
-			in := routeInfo{resID: r.ResourceId, envID: m.EnvironmentID, kind: "tcp", port: int(r.Port), router: rid, proxyProto: r.ProxyProtocol, closed: true}
-			for _, e := range r.Endpoints {
-				in.upstreams = append(in.upstreams, e.Address)
-			}
+			in := l4Info(rid, r, m)
+			in.closed = true
 			shut[r.Id] = in
 			statuses = append(statuses, &ingressv1.RouteStatus{RouteId: r.Id, State: ingressv1.RouteState_ROUTE_STATE_READY, UpstreamHealthy: len(in.upstreams) > 0})
 			return true

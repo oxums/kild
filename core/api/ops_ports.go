@@ -589,7 +589,7 @@ func (s *Server) registerPorts() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-resource-ports", Method: http.MethodGet, Path: "/v1/resources/{id}/ports", Tags: tags,
 		Summary:     "States of a service's public TCP and UDP ports",
-		Description: "Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, or an error, with what the router saw. Live: routes.status events on the environment's topic."},
+		Description: "Listening, no running replica, asleep (UDP), starting (the app does not listen yet), the app not answering, its name behind Cloudflare's proxy, closed on purpose, or an error, with what the router saw. Live: routes.status events on the environment's topic."},
 		func(ctx context.Context, in *resourceIn) (*portsOut, error) {
 			p, err := me(ctx)
 			if err != nil {

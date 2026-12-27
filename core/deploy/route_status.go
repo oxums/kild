@@ -103,21 +103,27 @@ func routeInfos(tables map[string]*ingressv1.RouteSnapshot, meta map[string]Rout
 			out[rt.Id] = routeInfo{resID: rt.ResourceId, envID: meta[rt.ResourceId].EnvironmentID, kind: "http", port: port, router: rid}
 		}
 		for _, rt := range t.L4Routes {
-			in := routeInfo{resID: rt.ResourceId, envID: meta[rt.ResourceId].EnvironmentID, kind: rt.Protocol, port: int(rt.Port), router: rid,
-				asleep: meta[rt.ResourceId].Sleeping, proxyProto: rt.ProxyProtocol, host: meta[rt.ResourceId].PortHosts[rt.Id]}
-			for _, e := range rt.Endpoints {
-				in.upstreams = append(in.upstreams, e.Address)
-				if !slices.Contains(in.deployments, e.DeploymentId) {
-					in.deployments = append(in.deployments, e.DeploymentId)
-				}
-				if _, p, err := net.SplitHostPort(e.Address); err == nil && rt.Protocol == "tcp" {
-					in.appPort, _ = strconv.Atoi(p)
-				}
-			}
+			in := l4Info(rid, rt, meta[rt.ResourceId])
+			in.asleep, in.host = meta[rt.ResourceId].Sleeping, meta[rt.ResourceId].PortHosts[rt.Id]
 			out[rt.Id] = in
 		}
 	}
 	return out
+}
+
+// l4Info is a public port and the replicas its route sends connections to.
+func l4Info(router string, rt *ingressv1.L4Route, m RouteMeta) routeInfo {
+	in := routeInfo{resID: rt.ResourceId, envID: m.EnvironmentID, kind: rt.Protocol, port: int(rt.Port), router: router, proxyProto: rt.ProxyProtocol}
+	for _, e := range rt.Endpoints {
+		in.upstreams = append(in.upstreams, e.Address)
+		if !slices.Contains(in.deployments, e.DeploymentId) {
+			in.deployments = append(in.deployments, e.DeploymentId)
+		}
+		if _, p, err := net.SplitHostPort(e.Address); err == nil && rt.Protocol == "tcp" {
+			in.appPort, _ = strconv.Atoi(p)
+		}
+	}
+	return in
 }
 
 // routerStatuses is what a router reports after an apply: the response's, or
@@ -321,6 +327,12 @@ func (e *Engine) RoutePorts(resID string) []RoutePort {
 
 // Upstreams are the endpoint addresses behind a port (for a connection test).
 func (p RoutePort) Upstreams() []string { return p.upstreams }
+
+// NoReplica: nobody runs behind the port. A closed one says so only here: its
+// state is that it is closed, and the service's HTTP addresses still need a replica.
+func (p RoutePort) NoReplica() bool {
+	return p.State == PortNoReplica || p.State == PortClosed && p.Endpoints == 0
+}
 
 // Host is the name people connect to a port by.
 func (p RoutePort) Host() string { return p.host }

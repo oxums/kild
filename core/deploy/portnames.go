@@ -78,10 +78,11 @@ func l4ID(resID, kind string, publicPort int) string {
 
 // portHosts are the names people connect to a service's public ports by: L4 route
 // id → host. have are those of its newer deployment that serves beside this one.
+// Nobody connects to a closed port by its name (closed_ports.go).
 func (e *Engine) portHosts(snap *Snapshot, resID, envID string, have map[string]string) map[string]string {
 	out := maps.Clone(have)
 	for _, dm := range specOf(snap.Resource).Config.Domains {
-		if dm.Kind != "tcp" && dm.Kind != "udp" || dm.PublicPort == 0 {
+		if dm.Kind != "tcp" && dm.Kind != "udp" || dm.PublicPort == 0 || dm.Closed {
 			continue
 		}
 		id := l4ID(resID, dm.Kind, dm.PublicPort)

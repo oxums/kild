@@ -1,6 +1,6 @@
 // Fetch for the P3 sources REST seams (imports, status page, forge sources):
 // the session cookie, an Idempotency-Key on every POST, RFC 9457 problems → ApiError.
-// shortcut: hand-written calls, live only (no ?mock=1 data); swap for the generated sdk once `bun run gen:api` has these operations.
+// shortcut: hand-written calls, live only (?mock=1 has the imports in mock.ts); swap for the generated sdk once `bun run gen:api` has these operations.
 import { ApiError } from "@/api/api";
 import { toApiError } from "@/api/http";
 

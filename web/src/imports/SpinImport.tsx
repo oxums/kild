@@ -11,6 +11,9 @@ import { Disclosure } from "@/ui/disclosure";
 import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { toast } from "@/ui/toast";
+import { CopyButton } from "@/panel/CopyButton";
+import type { ImportReport } from "./api";
+import { failureItems, failuresText } from "./failures";
 import { GROUPS, rowsOf, sentence, type SpinPreview, type SpinRow, type SpinSource } from "./spin";
 
 /** The API's limit on the request's text; imports.spin.max_bytes is usually lower and says so itself. */
@@ -94,8 +97,8 @@ export function SpinForm({ value, onChange }: { value: SpinSource; onChange(s: S
 const ICONS = { function: Boxes, kv: Table2, database: Database, variable: Variable, other: CircleSlash };
 const ACTIONS: Record<SpinRow["action"], string> = { create: "New", update: "Update", unchanged: "Unchanged", skip: "Left out", none: "" };
 
-export function SpinPreviewView({ p, values, busy, onValue, onToggle }: { p: SpinPreview; values: Record<string, string>; busy: boolean; onValue(k: string, v: string): void; onToggle(key: string): void }) {
-  const row = (r: SpinRow) => <Row key={r.key} r={r} value={r.value ? (values[r.value.variable] ?? "") : ""} busy={busy} onValue={onValue} onToggle={onToggle} />;
+export function SpinPreviewView({ p, report, values, busy, onValue, onToggle }: { p: SpinPreview; report: ImportReport; values: Record<string, string>; busy: boolean; onValue(k: string, v: string): void; onToggle(key: string): void }) {
+  const row = (r: SpinRow) => <Row key={r.key} r={r} report={report} value={r.value ? (values[r.value.variable] ?? "") : ""} busy={busy} onValue={onValue} onToggle={onToggle} />;
   return (
     <div className="flex flex-col gap-4" aria-busy={busy || undefined}>
       {GROUPS.map((g) => {
@@ -103,8 +106,9 @@ export function SpinPreviewView({ p, values, busy, onValue, onToggle }: { p: Spi
         if (!rows.length && !variables.length) return null;
         return (
           <section key={g.id} aria-labelledby={`spin-${g.id}`}>
-            <h3 id={`spin-${g.id}`} className={cn("mb-1.5 text-xs font-medium", g.id === "becomes" ? "text-fg-muted" : "text-warning")}>
+            <h3 id={`spin-${g.id}`} className={cn("mb-1.5 text-xs font-medium", g.id === "becomes" ? "text-fg-muted" : "text-warning", g.id === "lost" && "flex items-center gap-1")}>
               {g.title} <span className="tabular-nums text-fg-faint">{rows.length + variables.length}</span>
+              {g.id === "lost" && <CopyButton text={failuresText(report)} what="the failures as text" className="-my-1 ml-auto" />}
             </h3>
             {rows.length > 0 && (
               <ul className="flex flex-col divide-y divide-line rounded-md shadow-[0_0_0_1px_var(--color-line)]">
@@ -134,7 +138,7 @@ export function SpinPreviewView({ p, values, busy, onValue, onToggle }: { p: Spi
   );
 }
 
-function Row({ r, value, busy, onValue, onToggle }: { r: SpinRow; value: string; busy: boolean; onValue(k: string, v: string): void; onToggle(key: string): void }) {
+function Row({ r, report, value, busy, onValue, onToggle }: { r: SpinRow; report: ImportReport; value: string; busy: boolean; onValue(k: string, v: string): void; onToggle(key: string): void }) {
   const spring = useSpring("snappy");
   const Icon = r.value?.secret ? KeyRound : ICONS[r.kind];
   const out = r.action === "skip";
@@ -145,6 +149,7 @@ function Row({ r, value, busy, onValue, onToggle }: { r: SpinRow; value: string;
     ...(r.optional ? [{ kind: "item" as const, label: toggle, icon: out ? Check : CircleSlash, disabled: busy ? ("Reading the application" as const) : (false as const), onSelect: () => onToggle(r.key) }, { kind: "separator" as const }] : []),
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => copy(r.title) },
     { kind: "item", label: "Copy how to fix it", icon: Copy, disabled: r.fix ? false : "Nothing to fix", onSelect: () => copy(r.fix ?? "") },
+    ...(r.group === "lost" ? [{ kind: "separator" as const }, ...failureItems(report)] : []),
   ]);
   const id = `spin-value-${r.value?.variable}`;
   return (

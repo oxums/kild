@@ -1,6 +1,7 @@
 // Importing a Spin application (core/api/ops_imports_spin.go, D367): the types and the logic of its dialog.
 // The types are by hand, as those of the other imports: only what the dialog reads.
 import { bootMode } from "@/app/boot";
+import type { ImportReport } from "./api";
 import { call } from "./http";
 
 export type SpinGroup = "becomes" | "needs" | "lost";
@@ -31,6 +32,7 @@ export interface SpinPreview {
   rows: SpinRow[];
   notes: string[];
   applied: boolean;
+  report: ImportReport;
 }
 
 export interface SpinSource {

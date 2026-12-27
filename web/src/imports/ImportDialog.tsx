@@ -3,7 +3,7 @@
 // map, with the fix for each), then stage it in your draft. Nothing deploys
 // until the changeset is applied, so staging needs no confirmation.
 import { useQuery } from "@tanstack/react-query";
-import { AlertTriangle, ArrowRight, Boxes, Check, Code2, Database, Download, GitBranch, Globe, Info, Package } from "lucide-react";
+import { AlertTriangle, ArrowRight, Boxes, Check, Code2, Database, Download, FileDown, GitBranch, Globe, Info, Package } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
 import { ApiError } from "@/api/api";
@@ -12,15 +12,16 @@ import { queryClient } from "@/app/queryClient";
 import { DocsLink } from "@/forms/widgets/common";
 import { useSpring } from "@/lib/motion";
 import { cn } from "@/lib/cn";
+import { CopyButton } from "@/panel/CopyButton";
 import { errorText } from "@/panel/ops";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Field, Input, Textarea } from "@/ui/input";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
-import { toast } from "@/ui/toast";
 import { useContextMenu } from "@/ui/context-menu";
-import { importsApi, type ImportFrom, type ImportInput, type ImportPreview, type PlanResource } from "./api";
+import { importsApi, type ImportFrom, type ImportInput, type ImportPreview, type ImportReport, type PlanResource } from "./api";
+import { downloadFailures, failureItems, failuresText, notesOf, reportOf, stagedToast, withRefusal } from "./failures";
 import { canRead, emptySource, missing, skipped, spinApi, spinBody, summary, toggled, valuesFor, type SpinPreview } from "./spin";
 import { SpinForm, SpinPreviewView } from "./SpinImport";
 
@@ -49,6 +50,7 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [skip, setSkip] = useState<string[]>([]);
   const [error, setError] = useState("");
+  const [refused, setRefused] = useState(""); // why the last staging of this preview was turned down
   const [spin, setSpin] = useState(emptySource);
   const [spinPlan, setSpinPlan] = useState<SpinPreview | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -60,10 +62,13 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
   const set = (k: string) => (e: { target: { value: string } }) => setFields((f) => ({ ...f, [k]: e.target.value }));
   const envItems = (projects?.environments ?? []).map((e) => ({ value: e.id, label: `${projects?.projects.find((p) => p.id === e.projectId)?.name ?? "?"} · ${e.name}` }));
 
+  const report = spinPlan ? withRefusal(spinPlan.report, refused) : preview ? withRefusal(reportOf(preview, skip), refused) : null;
+
   /** skip undefined: as at the last import. */
   const readSpin = async (skip?: string[]) => {
     const turn = ++reads.current;
     setError("");
+    setRefused("");
     setReading(true);
     try {
       const p = await spinApi.preview(spinBody(envId, spin, spinPlan ? valuesFor(spinPlan, values) : {}, skip));
@@ -86,14 +91,15 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
     if (!spinPlan) return;
     const skip = skipped(spinPlan);
     try {
-      await spinApi.apply(spinBody(envId, spin, valuesFor(spinPlan, values), skip), spinPlan.planHash);
+      const done = await spinApi.apply(spinBody(envId, spin, valuesFor(spinPlan, values), skip), spinPlan.planHash);
       await queryClient.invalidateQueries({ queryKey: qk.env(envId) });
-      toast({ tone: "success", title: `Staged ${spinPlan.app}: ${summary(spinPlan, values)}`, description: "It is in your draft. Review the changeset and apply it to deploy." });
+      stagedToast(`Staged ${spinPlan.app}: ${summary(spinPlan, values)}`, "It is in your draft. Review the changeset and apply it to deploy.", done.report);
       onOpenChange(false);
       setSpinPlan(null);
       setValues({});
     } catch (e) {
       if (e instanceof ApiError && e.code === "import_changed") await readSpin(skip); // show what it is now, then say why
+      else setRefused(errorText(e));
       setError(errorText(e));
     }
   };
@@ -101,6 +107,7 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
   const run = async () => {
     if (from === "spin") return readSpin();
     setError("");
+    setRefused("");
     try {
       setPreview(await importsApi.preview(envId, inputOf(from, fields)));
       setSkip([]);
@@ -113,10 +120,11 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
     try {
       const out = await importsApi.stage(envId, preview.result, skip);
       await queryClient.invalidateQueries({ queryKey: qk.env(envId) });
-      toast({ tone: "success", title: `Staged ${Object.keys(out.ids).length} resources`, description: "They are in your draft. Review the changeset and apply it to deploy." });
+      stagedToast(`Staged ${Object.keys(out.ids).length} resources`, "They are in your draft. Review the changeset and apply it to deploy.", reportOf(preview, skip));
       onOpenChange(false);
       setPreview(null);
     } catch (e) {
+      setRefused(errorText(e));
       setError(errorText(e));
     }
   };
@@ -131,6 +139,17 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
     </Field>
   );
 
+  // At the start of the footer: it moves nothing when it comes, and stays in view while the list scrolls.
+  const failuresButton = !!report?.failed.length && (
+    <Button variant="ghost" icon={FileDown} className="mr-auto -ml-3" onClick={() => downloadFailures(report)}>
+      {/* On a phone the whole label would wrap the footer. */}
+      <span className="sm:hidden" aria-hidden>
+        Failures
+      </span>
+      <span className="max-sm:sr-only">Download failures</span>
+    </Button>
+  );
+
   return (
     <Dialog
       open={open}
@@ -141,6 +160,7 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
       footer={
         spinPlan ? (
           <>
+            {failuresButton}
             <Button variant="ghost" onClick={leaveSpin}>
               Back
             </Button>
@@ -150,6 +170,7 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
           </>
         ) : preview ? (
           <>
+            {failuresButton}
             <Button variant="ghost" onClick={() => setPreview(null)}>
               Back
             </Button>
@@ -171,11 +192,11 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
               <b className="font-medium text-fg">{spinPlan.app}</b> ·{" "}
               {missing(spinPlan, values).length ? `Fill in ${missing(spinPlan, values).join(", ")} to import it` : summary(spinPlan, values) || "Nothing to stage: it is all here already, left out, or cannot run"}
             </output>
-            <SpinPreviewView p={spinPlan} values={values} busy={reading} onValue={(k, v) => setValues((all) => ({ ...all, [k]: v }))} onToggle={(key) => readSpin(toggled(skipped(spinPlan), key))} />
+            <SpinPreviewView p={spinPlan} report={report!} values={values} busy={reading} onValue={(k, v) => setValues((all) => ({ ...all, [k]: v }))} onToggle={(key) => readSpin(toggled(skipped(spinPlan), key))} />
           </motion.div>
         ) : preview ? (
           <motion.div key="preview" initial={{ opacity: 0, x: 12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 12 }} transition={spring}>
-            <PreviewView p={preview} skip={skip} onSkip={setSkip} />
+            <PreviewView p={preview} report={report!} skip={skip} onSkip={setSkip} />
           </motion.div>
         ) : (
           <motion.div key="form" initial={{ opacity: 0, x: -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -12 }} transition={spring} className="flex flex-col gap-3">
@@ -257,9 +278,10 @@ export function ImportDialog({ open, onOpenChange, envId: initialEnv }: { open: 
   );
 }
 
-function PreviewView({ p, skip, onSkip }: { p: ImportPreview; skip: string[]; onSkip(s: string[]): void }) {
+function PreviewView({ p, report, skip, onSkip }: { p: ImportPreview; report: ImportReport; skip: string[]; onSkip(s: string[]): void }) {
   const [showSource, setShowSource] = useState(false);
-  const notes = [...p.result.notes, ...p.plan.notes.filter((n) => !p.result.notes.includes(n))];
+  const notes = notesOf(p);
+  const menu = useContextMenu(() => failureItems(report));
   return (
     <div className="flex flex-col gap-4">
       <section>
@@ -271,9 +293,10 @@ function PreviewView({ p, skip, onSkip }: { p: ImportPreview; skip: string[]; on
         </ul>
       </section>
       {p.result.unmapped.length > 0 && (
-        <section>
+        <section onContextMenu={menu}>
           <h3 className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-warning">
             <AlertTriangle size={12} aria-hidden /> Not carried over ({p.result.unmapped.length})
+            <CopyButton text={failuresText(report)} what="the failures as text" className="-my-1 ml-auto" />
           </h3>
           <ul className="flex flex-col gap-2">
             {p.result.unmapped.map((u, i) => (

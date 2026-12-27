@@ -4,7 +4,7 @@ import { canRead, emptySource, missing, rowsOf, sentence, skipped, spinBody, sum
 const row = (r: Partial<SpinRow> & { key: string }): SpinRow => ({ group: "becomes", kind: "function", title: r.key, action: "create", notes: [], optional: false, ...r });
 const variable = (name: string, v: Partial<NonNullable<SpinRow["value"]>>, r: Partial<SpinRow> = {}) =>
   row({ key: `variable/${name}`, kind: "variable", value: { variable: name, secret: false, required: false, filled: false, ...v }, ...r });
-const plan = (...rows: SpinRow[]): SpinPreview => ({ app: "shop", version: 2, planHash: "h", rows, notes: [], applied: false });
+const plan = (...rows: SpinRow[]): SpinPreview => ({ app: "shop", version: 2, planHash: "h", rows, notes: [], applied: false, report: { from: "spin", failed: [], notes: [], leftOut: [] } });
 
 describe("a Spin import", () => {
   it("sends one source, no empty value, and no skip list until the user has one", () => {

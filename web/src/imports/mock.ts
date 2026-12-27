@@ -3,6 +3,7 @@
 // but it is not put on the canvas. In the repository field: "private", "slow" and "changed" show their errors, "many"
 // an application with 60 components, and "none" one that cannot run here.
 import { ApiError } from "@/api/api";
+import type { importsApi, ImportReport } from "./api";
 import type { spinApi, SpinPreview, SpinRow } from "./spin";
 
 type Body = { environmentId: string; repository?: { url: string }; manifest?: string; values: Record<string, string>; skip?: string[] };
@@ -66,7 +67,12 @@ function plan(b: Body, apply: boolean): SpinPreview {
     return r.key === "component/api" ? { ...next, action: "update", notes: ["Changed here since the last import, and kept: LOG_LEVEL."] } : { ...next, action: before.includes(r.key) ? "create" : "unchanged" };
   });
   if (apply) staged.set(id, skip);
-  return { app, version: 2, commit: b.repository ? "4f1c2ab" : undefined, planHash: `${id}:${skip.join()}`, rows, notes: NOTES, applied: apply };
+  const report: ImportReport = {
+    from: "spin", project: app, notes: NOTES,
+    failed: rows.filter((r) => r.group === "lost").map((r) => ({ item: r.title, why: `${r.reason}. Fix: ${r.fix}.` })),
+    leftOut: rows.filter((r) => r.action === "skip").map((r) => r.title),
+  };
+  return { app, version: 2, commit: b.repository ? "4f1c2ab" : undefined, planHash: `${id}:${skip.join()}`, rows, notes: NOTES, applied: apply, report };
 }
 
 export const mockSpin: typeof spinApi = {
@@ -78,5 +84,38 @@ export const mockSpin: typeof spinApi = {
     await wait(500);
     if (/changed/.test(b.repository?.url ?? "")) throw new ApiError(409, "It changed since you looked", "The application, one of its components or this environment is not what the preview showed. Nothing was staged: look at the preview again, then import.", "import_changed");
     return plan(b, true);
+  },
+};
+
+/** The other platforms: one Railway project, whatever is typed. A project id with "refused" is turned down at staging, "clean" has no failures. */
+let refuse = false;
+export const mockImports: typeof importsApi = {
+  async preview(_env, input) {
+    await wait(700);
+    const id = input.railway?.projectId ?? "";
+    refuse = id.includes("refused");
+    const resource = (key: string, r: object) => ({ key, name: key, kind: "service", ...r });
+    return {
+      result: {
+        from: input.from, project: "shop", source: "services:\n  api:\n    build:\n      context: https://github.com/acme/api.git\n",
+        notes: ["api: Railway region europe-west4 is not carried over (Kild runs on your nodes)"],
+        unmapped: id.includes("clean") ? [] : [
+          { item: "Postgres: data", why: "A new postgres database is created with a generated password; Railway's data is not copied. Fix: dump it from Railway (e.g. pg_dump \"$DATABASE_PUBLIC_URL\" > dump.sql) and restore it into Kild's database (its Backups tab › Restore, or psql)." },
+          { item: "api: build command", why: "Kild has no separate build command: its builders (Railpack, Dockerfile) detect the build. Fix: put `npm run build` in the package's build script or a Dockerfile." },
+          { item: "api: domain api.acme.com", why: "Custom domains are added after the import, so DNS can be checked. Fix: add api.acme.com in the service's Networking tab, then point its DNS record at Kild." },
+        ],
+      },
+      plan: { resources: [resource("api", { git: { repo: "acme/api" }, domains: [{ kind: "port", port: 3000 }] }), resource("Postgres", { kind: "database", image: "postgres:17" })], notes: [] },
+    };
+  },
+  async stage(_env, _result, skip) {
+    await wait(500);
+    if (refuse) throw new ApiError(403, "The database quota is full", "Importing the database Postgres needs one more than the project may have. Delete one, or have an admin raise the quota.", "quota_full");
+    return { ids: Object.fromEntries(["api", "Postgres"].filter((k) => !skip.includes(k)).map((k) => [k, k])) };
+  },
+  /** A stand-in: the real text is written by the server (core/imports/report.go). */
+  async failures(r, date) {
+    await wait(200);
+    return { fileName: `kild-import-${r.from}-${r.project}-${date}.txt`, text: `${r.failed.map((f, i) => `${i + 1}. [ ] ${f.item}\n        ${f.why}`).join("\n")}\n` };
   },
 };

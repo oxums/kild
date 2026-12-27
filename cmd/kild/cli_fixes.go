@@ -5,6 +5,7 @@ package main
 // command. Maps onto /v1/fixes/checks.
 
 import (
+	"cmp"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -60,6 +61,7 @@ the server or on any node, without signing in there. Each reads, is quick and ch
 					Title    string   `json:"title"`
 					Root     bool     `json:"root,omitempty"`
 					Port     bool     `json:"port,omitempty"`
+					OneOf    bool     `json:"oneOf,omitempty"`
 					Commands []string `json:"commands"`
 				} `json:"checks"`
 			}
@@ -75,7 +77,11 @@ the server or on any node, without signing in there. Each reads, is quick and ch
 				if c.Root {
 					as = "root"
 				}
-				rows = append(rows, []string{c.ID, c.Title, as, stdout.paint(rDim, strings.ReplaceAll(strings.Join(c.Commands, "; "), "{1}", "<port>"))})
+				between := "; "
+				if c.OneOf { // which one, only that machine knows
+					between = " or "
+				}
+				rows = append(rows, []string{c.ID, c.Title, as, stdout.paint(rDim, strings.ReplaceAll(strings.Join(c.Commands, between), "{1}", "<port>"))})
 			}
 			table(stdout, []string{"CHECK", "LOOKS AT", "RUNS AS", "STARTS"}, rows)
 			if !out.Machine.CanRun {
@@ -89,8 +95,9 @@ the server or on any node, without signing in there. Each reads, is quick and ch
 	check := where(&cobra.Command{
 		Use: "check <check>", Short: "Run one check on a machine and print what it says", Args: cobra.ExactArgs(1),
 		Long: `Runs one check of kild fixes checks through the kild agent of the machine, which needs no password. It
-prints the output, and below it the line that matters. The exit code is 0 when the check ran, whatever
-it found. Each run is noted in the audit log.`,
+prints the output, and below it the line that matters. The exit code is 0 when the check ran to its end,
+whatever it found, and 1 when a program it needs is not installed or it took too long. Each run is noted
+in the audit log.`,
 		Example: `  kild fixes check cpu
   kild fixes check disk-space --node berlin-1
   kild fixes check listeners-port --port 8080
@@ -122,45 +129,61 @@ it found. Each run is noted in the audit log.`,
 			if port != 0 {
 				body["port"] = port
 			}
-			var out struct {
-				Check     string   `json:"check"`
-				Commands  []string `json:"commands"`
-				Line      string   `json:"line"`
-				Output    string   `json:"output"`
-				ExitCode  int      `json:"exitCode,omitempty"`
-				Truncated bool     `json:"truncated,omitempty"`
-				TimedOut  bool     `json:"timedOut,omitempty"`
-				Missing   string   `json:"missing,omitempty"`
-				Masked    int      `json:"masked,omitempty"`
-				Node      string   `json:"node"`
-				NodeName  string   `json:"nodeName"`
-				At        string   `json:"at"`
-			}
+			var out checkRun
 			if err := c.do(cmd.Context(), http.MethodPost, "/v1/fixes/checks/"+url.PathEscape(args[0])+"/run", nil, body, &out); err != nil {
 				return err
 			}
-			if flagJSON {
-				return printJSON(out)
-			}
-			if out.Output != "" {
-				stdout.printf("%s\n", out.Output)
-			}
-			switch {
-			case out.Missing != "":
-				stderr.step("missing", gWarn, out.Missing)
-			case out.TimedOut:
-				stderr.step("ended", gWarn, "It took longer than fixes.checks.timeout. This is what it printed until then.")
-			case out.ExitCode != 0:
-				stderr.step("failed", gWarn, "It ended with exit code "+strconv.Itoa(out.ExitCode)+".")
-			}
-			if out.Line != "" {
-				stderr.step("in short", gInfo, out.Line)
-			}
-			stderr.note("", "On "+out.NodeName+": "+strings.Join(out.Commands, "; "))
-			return nil
+			return out.print()
 		},
 	})
 	check.Flags().IntVar(&port, "port", 0, "the port to look at, for a check that needs one")
 	group.AddCommand(check)
 	return group
+}
+
+// checkRun is what a check printed.
+type checkRun struct {
+	Check     string   `json:"check"`
+	Commands  []string `json:"commands"`
+	Line      string   `json:"line"`
+	Output    string   `json:"output"`
+	ExitCode  int      `json:"exitCode,omitempty"`
+	Truncated bool     `json:"truncated,omitempty"`
+	TimedOut  bool     `json:"timedOut,omitempty"`
+	Missing   string   `json:"missing,omitempty"`
+	Masked    int      `json:"masked,omitempty"`
+	Node      string   `json:"node"`
+	NodeName  string   `json:"nodeName"`
+	At        string   `json:"at"`
+}
+
+// print writes the output to stdout and what to know about it to stderr. The
+// error is the exit code, so that a script sees when there is no answer.
+func (r *checkRun) print() error {
+	var end error
+	if r.Missing != "" || r.TimedOut {
+		end = exitCode(1)
+	}
+	if flagJSON {
+		return cmp.Or(printJSON(r), end)
+	}
+	if r.Output != "" {
+		stdout.printf("%s\n", fixes.Clean([]byte(r.Output))) // a machine wrote it: nothing in it drives this terminal
+	}
+	switch {
+	case r.Missing != "":
+		stderr.step("missing", gWarn, sanitize(r.Missing))
+	case r.TimedOut:
+		stderr.step("ended", gWarn, "It took longer than fixes.checks.timeout. This is what it printed until then.")
+	case r.ExitCode != 0:
+		stderr.step("failed", gWarn, "It ended with exit code "+strconv.Itoa(r.ExitCode)+".")
+	}
+	if r.Truncated {
+		stderr.step("cut", gWarn, "There was more than fixes.checks.max_output_bytes.")
+	}
+	if r.Line != "" {
+		stderr.step("in short", gInfo, sanitize(r.Line))
+	}
+	stderr.note("", sanitize("On "+r.NodeName+": "+strings.Join(r.Commands, "; ")))
+	return end
 }

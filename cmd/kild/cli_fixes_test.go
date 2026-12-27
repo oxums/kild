@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 // The output is what a pipe gets; the line that matters, and what went wrong, stand beside it.
@@ -29,7 +31,8 @@ func TestFixesCommand(t *testing.T) {
 		t.Errorf("checks: %v", err)
 	}
 	list["machine"] = obj{"name": "berlin-1", "canRun": false, "code": "node_unreachable", "why": "berlin-1 has not answered for 4 minutes."}
-	if _, errs, err := run(false, "checks", "--node", "berlin-1"); err != nil || !strings.Contains(errs, "4 minutes") {
+	list["checks"] = []obj{{"id": "clock", "title": "Clock", "oneOf": true, "commands": []string{"timedatectl status", "date -u"}}}
+	if out, errs, err := run(false, "checks", "--node", "berlin-1"); err != nil || !strings.Contains(errs, "4 minutes") || !strings.Contains(out, "timedatectl status or date -u") {
 		t.Errorf("a machine that is away: %v", err)
 	}
 
@@ -47,9 +50,26 @@ func TestFixesCommand(t *testing.T) {
 		t.Errorf("as JSON: %v", err)
 	}
 
-	cpu["missing"], cpu["output"] = "lscpu is not installed on this machine. Install it: sudo apt install util-linux", ""
-	if out, errs, err := run(false, "check", "cpu"); err != nil || out != "" || !strings.Contains(errs, "sudo apt install util-linux") {
+	// What a machine printed does not drive the terminal it is shown in.
+	cpu["output"], cpu["line"], cpu["nodeName"] = "a\x1b]0;title\x07\x1b[2J\nb", "\x1b[31mred", "x\x1b[1m"
+	if out, errs, err := run(false, "check", "cpu"); err != nil || out != "a\nb\n" || strings.Contains(out+errs, "\x1b[2J") || strings.Contains(errs, "\x1b[31m") {
+		t.Errorf("escape sequences: %v, %q", err, out)
+	}
+
+	// A script sees that there is no answer. (The whole command would end the test's process with its exit code.)
+	show := func(json bool, r checkRun) (out, errs string, err error) {
+		t.Helper()
+		return runPlacement(t.Context(), t, f, json, false, &cobra.Command{Use: "print", RunE: func(*cobra.Command, []string) error { return r.print() }})
+	}
+	missing := checkRun{Missing: "lscpu is not installed on this machine. Install it: sudo apt install util-linux"}
+	if out, errs, err := show(false, missing); err != exitCode(1) || out != "" || !strings.Contains(errs, "sudo apt install util-linux") {
 		t.Errorf("not installed: %v", err)
+	}
+	if out, _, err := show(true, missing); err != exitCode(1) || !strings.Contains(out, `"missing"`) {
+		t.Errorf("not installed, as JSON: %v", err)
+	}
+	if out, errs, err := show(false, checkRun{TimedOut: true, Truncated: true, Output: "before"}); err != exitCode(1) || out != "before\n" || !strings.Contains(errs, "fixes.checks.timeout") || !strings.Contains(errs, "max_output_bytes") {
+		t.Errorf("too slow: %v", err)
 	}
 	var ce *cliError
 	if _, _, err := run(false, "check"); !errors.As(err, &ce) || ce.Code != "usage" {

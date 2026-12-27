@@ -319,8 +319,9 @@ function Lost({ envId, p, asked }: { envId: string; p: MovePlan; asked?: string 
   const [typed, setTyped] = useState("");
   const what = moving(p);
   const volume = p.volumes.find((v) => v.id === p.volumeId)?.name ?? volumeNames(p);
+  // `target &&`, not `target!`, in the handlers: the React Compiler takes the latter as proof that there is one and reads it while rendering.
   const there = (variant: "primary" | "danger") => (
-    <Button variant={variant} size={variant === "danger" ? "sm" : undefined} className="self-start" disabled={!off || !target} onClick={() => start({ to: target!.node, data: "there", sourceIsOff: true })}>
+    <Button variant={variant} size={variant === "danger" ? "sm" : undefined} className="self-start" disabled={!off || !target} onClick={() => target && start({ to: target.node, data: "there", sourceIsOff: true })}>
       Start on {target?.name ?? "another node"}
     </Button>
   );
@@ -386,7 +387,7 @@ function Lost({ envId, p, asked }: { envId: string; p: MovePlan; asked?: string 
                   <Field label={`Type ${volume} to confirm`} htmlFor="k-move-empty">
                     <Input id="k-move-empty" mono value={typed} placeholder={volume} spellCheck={false} autoComplete="off" onChange={(e) => setTyped(e.target.value.trim())} />
                   </Field>
-                  <Button size="sm" variant="danger" className="self-start" disabled={typed !== volume || !target} onClick={() => start({ to: target!.node, data: "empty" }, typed)}>
+                  <Button size="sm" variant="danger" className="self-start" disabled={typed !== volume || !target} onClick={() => target && start({ to: target.node, data: "empty" }, typed)}>
                     Start empty on {target?.name ?? "another node"}
                   </Button>
                 </form>

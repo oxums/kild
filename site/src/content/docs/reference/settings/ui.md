@@ -649,6 +649,19 @@ Open the service panel of a service you just added.
 | Scopes | instance, user |
 | Environment | `KILD_UI_ADD_OPEN_AFTER` |
 
+### `ui.add.open_function`
+
+**Open a new function's code** · _visible to the dashboard_
+
+Open the Code tab of a function you just added, also when Open after adding is off: writing it is what comes next.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ADD_OPEN_FUNCTION` |
+
 ### `ui.add.paste_jump`
 
 **Jump on paste** · _visible to the dashboard_

@@ -158,7 +158,7 @@ Shared buffers, and memory for each index build, of the servers that work on the
 
 **Rehearsal valid for**
 
-An upgrade needs a rehearsal that is not older than this, so that its time estimate still means something. The upgrade itself always copies the data again.
+An upgrade needs a rehearsal that is not older than this, so that its time estimate still means something. The upgrade itself always copies the data again. Whoever starts one can choose to do without a rehearsal.
 
 | | |
 |---|---|
@@ -243,7 +243,7 @@ How long a rehearsal, or an upgrade, may take in all. After it everything is und
 
 **Longest stop of an upgrade**
 
-When the database has been stopped for longer than this and the new version is not ready, Kild gives up and starts the old one again. 0: three times what the rehearsal took, at least 10 minutes.
+When the database has been stopped for longer than this and the new version is not ready, Kild gives up and starts the old one again. 0: three times what the rehearsal took, at least 10 minutes. Without a rehearsal: as long as pgupgrade.timeout.
 
 | | |
 |---|---|

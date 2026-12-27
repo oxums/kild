@@ -601,6 +601,6 @@ Syncs the routes, then connects to the public port on this host (127.0.0.1 and :
 | `kind` | `"tcp" \| "udp"` | yes |  |
 | `message` | `string` | yes | What is happening, why, and how to fix it. |
 | `port` | `integer (int64)` | yes |  |
-| `state` | `"listening" \| "no_replica" \| "asleep" \| "refusing" \| "error" \| "not_running"` | yes | The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port. |
+| `state` | `"listening" \| "no_replica" \| "asleep" \| "refusing" \| "closed" \| "error" \| "not_running"` | yes | The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port. |
 | `status` | `RoutePort` |  |  |
 

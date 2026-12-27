@@ -582,6 +582,7 @@ Removes its own policy so it follows the backup.* defaults again; returns the in
 |---|---|---|---|---|
 | `envId` | path | `string` | yes |  |
 | `resourceId` | path | `string` | yes |  |
+| `confirm` | query | `boolean` |  | Required when the defaults keep less than its own policy, and so delete backups: the answer says which (428). |
 
 ### Responses
 
@@ -663,6 +664,7 @@ Replaces its policy. Fields left empty take the backup.* defaults at the time of
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `confirmDelete` | `boolean` |  | Required when the retention keeps less than now, and so deletes backups: the answer says which (428). |
 | `destinationId` | `string` |  |  |
 | `enabled` | `boolean` | yes |  |
 | `method` | `"auto" \| "dump" \| "archive" \| "snapshot"` |  |  |
@@ -758,6 +760,7 @@ On: checks the running database first and changes nothing when something is miss
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `confirm` | `string` |  | Only asked for (428) when the database has replication slots of its own: Kild's limit on the kept log applies to them too. Any text. |
+| `confirmDelete` | `boolean` |  | Required when a shorter window deletes moments that can be restored now: the answer says how much (428). |
 | `destinationId` | `string` |  | Empty: the one in use, else the default destination. Another one starts a new archive there. |
 | `enabled` | `boolean` | yes |  |
 | `windowMs` | `integer (int64)` |  | How far back it can be restored. Left out: as it is now. 0: pitr.window. Moments older than a shorter window are deleted. |

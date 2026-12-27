@@ -1729,7 +1729,7 @@ export const getChangeRequest = <ThrowOnError extends boolean = false>(options: 
 /**
  * Approve and apply a change request
  *
- * Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. Send the version of the request you looked at, so that nothing that was added since is applied with it.
+ * Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. When the environment needs no approval any more (approvalOff), the right to change it is enough, for its author too. Send the version of the request you looked at, so that nothing that was added since is applied with it.
  */
 export const approveChangeRequest = <ThrowOnError extends boolean = false>(options: Options<ApproveChangeRequestData, ThrowOnError>): RequestResult<ApproveChangeRequestResponses, ApproveChangeRequestErrors, ThrowOnError> => (options.client ?? client).post<ApproveChangeRequestResponses, ApproveChangeRequestErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -2700,7 +2700,7 @@ export const getDatabaseUpgrade = <ThrowOnError extends boolean = false>(options
 /**
  * Upgrade a Postgres database to a newer major version, with its data
  *
- * Start with rehearse, then run. The live volume is never written to: everything happens on a second one, and only when a comparison finds no difference does the database point at it. The old volume is kept for pgupgrade.revert.window. run and revert answer 428 with what will happen until confirm is the database's name, and 409 when there is no rehearsal, or something else works with the database. A newer version can't go back to an older one that it never came from (pg_downgrade).
+ * Start with rehearse, then run. The live volume is never written to: everything happens on a second one, and only when a comparison finds no difference does the database point at it. The old volume is kept for pgupgrade.revert.window. run and revert answer 428 with what will happen until confirm is the database's name, and 409 when there is no rehearsal (skipRehearsal does without one), or something else works with the database. A newer version can't go back to an older one that it never came from (pg_downgrade).
  */
 export const upgradeDatabase = <ThrowOnError extends boolean = false>(options: Options<UpgradeDatabaseData, ThrowOnError>): RequestResult<UpgradeDatabaseResponses, UpgradeDatabaseErrors, ThrowOnError> => (options.client ?? client).post<UpgradeDatabaseResponses, UpgradeDatabaseErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -8621,7 +8621,7 @@ export const getProjectEgress = <ThrowOnError extends boolean = false>(options: 
 /**
  * Change a project's egress policy
  *
- * Sets egress.mode, egress.allow and egress.instance at project scope (audited). Running services pick the change up when they next deploy or restart. Switching to an allow-list cuts every destination not listed: list what the services need first.
+ * Sets egress.mode, egress.allow and egress.instance at project scope (audited). Running services get the change within seconds, without a restart: connections that an allow-list does not cover are closed. A node that is not connected gets it as soon as it is back; `pending` names those. Open connections to a listed name break once at the switch, and work again when the program looks the name up; one that keeps an address needs a restart. Sandboxes and dev boxes get the change with their next start, and a node whose agent is older than this release does not close open connections until it is updated. Switching to an allow-list cuts every destination not listed: list what the services need first.
  */
 export const updateProjectEgress = <ThrowOnError extends boolean = false>(options: Options<UpdateProjectEgressData, ThrowOnError>): RequestResult<UpdateProjectEgressResponses, UpdateProjectEgressErrors, ThrowOnError> => (options.client ?? client).put<UpdateProjectEgressResponses, UpdateProjectEgressErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -8776,7 +8776,7 @@ export const iacApply = <ThrowOnError extends boolean = false>(options: Options<
 /**
  * Plan a project file
  *
- * Read-only: what applying the file would add, change and remove in each of its environments, field by field, with the head revision each was planned against and a hash for apply. Secrets are shown as «secret». Invalid files answer 422 with every problem and its line. Needs read access to the environments.
+ * Read-only: what applying the file would add, change and remove in each of its environments, field by field, with the head revision each was planned against and a hash for apply. Secrets are shown as «secret». Invalid files answer 422 with every problem and its line. warnings name what apply would refuse, such as a domain or a public port that another service has. Needs read access to the environments.
  */
 export const iacPlan = <ThrowOnError extends boolean = false>(options: Options<IacPlanData, ThrowOnError>): RequestResult<IacPlanResponses, IacPlanErrors, ThrowOnError> => (options.client ?? client).post<IacPlanResponses, IacPlanErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -10338,7 +10338,7 @@ export const deleteAccessToken = <ThrowOnError extends boolean = false>(options:
 /**
  * Container backends a resource can run on
  *
- * Its own binding (bindings.backend, your draft when you have one), the default it inherits and where that comes from, the backend its serving deployment runs on, and every container backend instance with whether it can run this resource (usable, or reason with the fix) and what switching to it means (warnings). Bind one by staging an update with patch.bindings.backend (null or "" returns to the default); it takes effect with the next deploy.
+ * Its own binding (bindings.backend, your draft when you have one), the default it inherits and where that comes from, the backend its serving deployment runs on, and every container backend instance with whether it can run this resource (usable, or reason with the fix) and what switching to it means (warnings). Bind one by staging an update with patch.bindings.backend (null or "" returns to the default); it takes effect with the next deploy. Each backend lists the volume drivers it can mount from (drivers); bind one with patch.bindings.volumeDriver.
  */
 export const listResourceBackends = <ThrowOnError extends boolean = false>(options: Options<ListResourceBackendsData, ThrowOnError>): RequestResult<ListResourceBackendsResponses, ListResourceBackendsErrors, ThrowOnError> => (options.client ?? client).get<ListResourceBackendsResponses, ListResourceBackendsErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

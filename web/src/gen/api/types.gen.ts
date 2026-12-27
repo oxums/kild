@@ -1545,6 +1545,10 @@ export type BackendChoices = {
      */
     bound?: string;
     /**
+     * The volume driver it names (bindings.volumeDriver, your draft); empty: Kild picks the one that fits its backend.
+     */
+    boundDriver?: string;
+    /**
      * What it runs on when it binds none.
      */
     default: BackendDefault;
@@ -1560,6 +1564,10 @@ export type BackendChoices = {
      * The instance its serving deployment runs on; empty when nothing runs.
      */
     serving?: string;
+    /**
+     * The volume driver the data of its volumes is with; empty when it has none yet.
+     */
+    servingDriver?: string;
 };
 
 export type BackendDefault = {
@@ -1587,6 +1595,14 @@ export type BackendOption = {
      * The component's own description.
      */
     description?: string;
+    /**
+     * The volume driver it gets on this backend when it names none.
+     */
+    driver?: string;
+    /**
+     * The volume drivers this backend can mount from; empty when it keeps volumes itself. Bind one with patch.bindings.volumeDriver (null or "": Kild picks).
+     */
+    drivers: Array<DriverOption>;
     enabled: boolean;
     /**
      * Lucide icon name the component declares.
@@ -2697,7 +2713,7 @@ export type CaptureRule = {
      */
     keepAge?: number;
     /**
-     * Recordings kept; 0: inspector.keep.count.
+     * Recordings kept; 0: inspector.keep.count. After a lower number, those over it stay until they reach their age.
      */
     keepCount?: number;
     /**
@@ -2783,6 +2799,10 @@ export type CaptureSummary = {
 };
 
 export type CaptureUrlInput = {
+    /**
+     * Required when a lower keepCount deletes stored requests: the answer says how many (428).
+     */
+    confirmDelete?: boolean;
     /**
      * Milliseconds; 0: inspector.keep.age.
      */
@@ -2956,6 +2976,10 @@ export type ChangeInBody = {
 
 export type ChangeRequestView = {
     /**
+     * Open drafts: the environment needs no approval any more. Whoever may change it applies this with approve, its author too, or takes it back with DELETE.
+     */
+    approvalOff?: boolean;
+    /**
      * Who approved so far.
      */
     approvals?: Array<Approval> | null;
@@ -2966,7 +2990,7 @@ export type ChangeRequestView = {
     author?: AuthorView;
     authorId: string;
     /**
-     * You may approve or reject it (manage rights, and not its author).
+     * You may approve or reject it (manage rights, and not its author); with approvalOff: you may apply it.
      */
     canDecide: boolean;
     /**
@@ -2991,7 +3015,7 @@ export type ChangeRequestView = {
      */
     deploymentIds?: Array<string> | null;
     /**
-     * Open requests, single reads: what approving would change.
+     * Open drafts, single reads: what approving would change. An added resource has everything it is made with, values of variables masked.
      */
     diff?: DocumentDiff;
     environmentId: string;
@@ -3030,6 +3054,10 @@ export type ChangeRequestView = {
      */
     revision?: number;
     /**
+     * Deploy approvals, open, single reads: the names of the services it lets start.
+     */
+    services?: Array<string> | null;
+    /**
      * The source provider instance that reports it (GitHub check run).
      */
     source?: string;
@@ -3040,7 +3068,7 @@ export type ChangeRequestView = {
     trigger?: string;
     updatedAt: string;
     /**
-     * With diff: send it when approving, so that only what you looked at is applied.
+     * Open requests, single reads: send it when approving, so that only what you looked at is approved.
      */
     version?: string;
 };
@@ -3969,6 +3997,10 @@ export type ComponentView = {
     tier?: string;
     updatedAt: string;
     version?: string;
+    /**
+     * Only in the answer to making it the default: what that means for what runs now.
+     */
+    warning?: string;
 };
 
 export type ComponentWasmSandbox = {
@@ -5691,6 +5723,10 @@ export type DevboxPrebuilds = {
 export type DevboxView = {
     devbox: Devbox;
     /**
+     * The place in the guide that explains why its setup failed or a port cannot be reached (docs.base_url).
+     */
+    docs?: string;
+    /**
      * Only for its owner: whether you can push from it (your git credential for its host), and the fix when not.
      */
     git?: DevboxGitPush;
@@ -6004,6 +6040,31 @@ export type DriftOutBody = {
     items: Array<DnsManaged> | null;
 };
 
+export type DriverOption = {
+    /**
+     * e.g. v/dir, v/zfs, v/image.
+     */
+    component: string;
+    id: string;
+    name: string;
+    /**
+     * Why it can't, and how to fix that.
+     */
+    reason?: string;
+    /**
+     * The component's display name.
+     */
+    title?: string;
+    /**
+     * It can keep this resource's volumes; staging it is refused otherwise.
+     */
+    usable: boolean;
+    /**
+     * It can, but switching to it has consequences worth knowing first.
+     */
+    warnings: Array<string>;
+};
+
 export type DupInBody = {
     /**
      * staged: the copy arrives as your staged changes in the new environment (review, then deploy). apply: applied at once. deploy: applied and every service deployed.
@@ -6129,6 +6190,25 @@ export type EgressPathView = {
     ready: boolean;
 };
 
+export type EgressPending = {
+    /**
+     * The node's name.
+     */
+    name: string;
+    /**
+     * Id of the node, server for the server's own machine.
+     */
+    node: string;
+    /**
+     * Ids of the services that do not have it yet.
+     */
+    services: Array<string>;
+    /**
+     * What it waits for.
+     */
+    why: string;
+};
+
 export type EgressSetupView = {
     /**
      * What to do with the script and its output.
@@ -6177,6 +6257,10 @@ export type EgressUsage = {
 
 export type EgressView = {
     allow: Array<string> | null;
+    /**
+     * A change is on its way to the running services: seconds.
+     */
+    applying: boolean;
     checkUrl: string;
     /**
      * Egress component instance; empty: straight out through this host (e/direct).
@@ -6184,6 +6268,10 @@ export type EgressView = {
     instance: string;
     instances: Array<EgressInstanceView> | null;
     mode: 'open' | 'allowlist';
+    /**
+     * Nodes with services of this project that still run under an older policy, and why.
+     */
+    pending: Array<EgressPending>;
     projectId: string;
     /**
      * Per setting key: default, file, env or override, and the scope it came from.
@@ -9738,6 +9826,10 @@ export type IndexDetail = {
      */
     newestVersion?: string;
     /**
+     * It is not Kild's, and its name, its publisher's or its index's sounds as if it were.
+     */
+    notKild?: boolean;
+    /**
      * From Kild's own index.
      */
     official: boolean;
@@ -9885,6 +9977,10 @@ export type IndexItem = {
      * The newest version in the index, when it is not latest.
      */
     newestVersion?: string;
+    /**
+     * It is not Kild's, and its name, its publisher's or its index's sounds as if it were.
+     */
+    notKild?: boolean;
     /**
      * From Kild's own index.
      */
@@ -13899,6 +13995,10 @@ export type PolicyInBody = {
 };
 
 export type PolicyInBody1 = {
+    /**
+     * Required when the retention keeps less than now, and so deletes backups: the answer says which (428).
+     */
+    confirmDelete?: boolean;
     destinationId?: string;
     enabled: boolean;
     method?: 'auto' | 'dump' | 'archive' | 'snapshot';
@@ -14049,7 +14149,7 @@ export type PortTest = {
     /**
      * The port's state after a fresh route sync (deploy.RoutePort.state); not_running: no running deployment has this port.
      */
-    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'error' | 'not_running';
+    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'closed' | 'error' | 'not_running';
     status?: RoutePort;
 };
 
@@ -14528,6 +14628,10 @@ export type Problem = {
      * For invalid_query on a telemetry query: each error with its place in the query, why, how to fix it and corrected queries.
      */
     diagnostics?: Array<Diagnostic> | null;
+    /**
+     * The place in Kild's guide that explains this error (docs.base_url).
+     */
+    docs?: string;
     /**
      * Optional list of individual error details
      */
@@ -15209,6 +15313,10 @@ export type PutPitrInBody = {
      * Only asked for (428) when the database has replication slots of its own: Kild's limit on the kept log applies to them too. Any text.
      */
     confirm?: string;
+    /**
+     * Required when a shorter window deletes moments that can be restored now: the answer says how much (428).
+     */
+    confirmDelete?: boolean;
     /**
      * Empty: the one in use, else the default destination. Another one starts a new archive there.
      */
@@ -16239,6 +16347,10 @@ export type Resolved = {
     ref?: Ref;
     source: string;
     value?: unknown;
+    /**
+     * Only in the answer to a change that was saved: what it means for what runs now.
+     */
+    warning?: string;
 };
 
 export type ResolvedVariable = {
@@ -16343,7 +16455,7 @@ export type ResourceHa = {
 
 export type ResourcePatch = {
     /**
-     * Binding edits, aspect → component instance id; null or "" returns that aspect to the default. Only backend (the container backend of a service, database or cron job) can be set: an instance GET /v1/resources/{id}/backends lists as usable. Takes effect with the next deploy.
+     * Binding edits, aspect → component instance id; null or "" returns that aspect to the default. Two can be set, on a service, database or cron job: backend (its container backend) and volumeDriver (where its volumes are kept; Kild picks the one that fits the backend when you name none). GET /v1/resources/{id}/backends lists the instances that are usable. Takes effect with the next deploy.
      */
     bindings?: {
         [key: string]: string | null;
@@ -17131,9 +17243,9 @@ export type RoutePort = {
      */
     router: string;
     /**
-     * listening: open, the app answered or nothing tried yet; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); refusing: open, but the app refused the last connection; error: not open, or the router can't be reached.
+     * listening: open, the app answered or nothing tried yet; closed: closed on purpose, only the service's HTTP addresses reach it; no_replica: open, nothing running behind it; asleep: a sleeping service's UDP port (UDP can't wake it); refusing: open, but the app refused the last connection; error: not open, or the router can't be reached.
      */
-    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'error';
+    state: 'listening' | 'no_replica' | 'asleep' | 'refusing' | 'closed' | 'error';
 };
 
 export type RouterError = {
@@ -18637,7 +18749,7 @@ export type SetInBody = {
 
 export type SetInBody1 = {
     /**
-     * Required for settings marked dangerous.
+     * Required for settings marked dangerous, and for a number of things to keep that deletes some of what is kept now: the answer says what (428).
      */
     confirm?: boolean;
     value: unknown;
@@ -18676,6 +18788,10 @@ export type SetupInBody = {
 };
 
 export type SetupStatusBody = {
+    /**
+     * Letters in a kild link code (auth.cli.user_code_length), for the page where it is typed.
+     */
+    codeLength: number;
     setupComplete: boolean;
 };
 
@@ -21051,7 +21167,7 @@ export type TokenDevice = {
      */
     os: string;
     /**
-     * Of a peer: when the person signed in there.
+     * When the person signed in. Renewals keep it.
      */
     since?: string;
     /**
@@ -21968,7 +22084,7 @@ export type UpgradeActInBody = {
      */
     confirm?: string;
     /**
-     * plan, rehearse: the new version's image, repository:tag. run: left out, the rehearsed one.
+     * plan, rehearse: the new version's image, repository:tag. run: left out, the rehearsed one; with skipRehearsal, the new one.
      */
     image?: string;
     /**
@@ -21979,6 +22095,10 @@ export type UpgradeActInBody = {
      * revert: back up the new version's data first.
      */
     saveFirst?: boolean;
+    /**
+     * run: upgrade to image without a rehearsal. Then nobody knows how long writes stop, nor whether the data loads into the new version, until it is tried with the database stopped. The 428 says so. Does nothing when a rehearsal of that image is still valid.
+     */
+    skipRehearsal?: boolean;
 };
 
 export type UpgradeActOutBody = {
@@ -22037,6 +22157,10 @@ export type UpgradePlan = {
      */
     needBytes: number;
     sizeBytes: number;
+    /**
+     * With run and skipRehearsal: after this long with writes stopped, the old version starts again.
+     */
+    skipLimitMs: number;
     /**
      * 0: the image's tag does not say; the rehearsal finds out.
      */
@@ -28907,6 +29031,10 @@ export type ResetSettingData = {
     };
     query?: {
         id?: string;
+        /**
+         * Required when the value that applies then keeps less, and so deletes some of what is kept now: the answer says what (428).
+         */
+        confirm?: boolean;
     };
     url: '/v1/config/{scope}/{key}';
 };
@@ -30281,7 +30409,12 @@ export type ResetBackupPolicyData = {
         envId: string;
         resourceId: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Required when the defaults keep less than its own policy, and so delete backups: the answer says which (428).
+         */
+        confirm?: boolean;
+    };
     url: '/v1/environments/{envId}/resources/{resourceId}/backup-policy';
 };
 
@@ -37831,6 +37964,12 @@ export type ListTokensResponse = ListTokensResponses[keyof ListTokensResponses];
 
 export type CreateTokenData = {
     body: TokenInBody;
+    headers?: {
+        /**
+         * For a repeat of a request whose answer got lost. The answer is never kept, so the repeat makes another token, and revokes the one of the first request if nobody has used it.
+         */
+        'Idempotency-Key'?: string;
+    };
     path?: never;
     query?: never;
     url: '/v1/me/tokens';

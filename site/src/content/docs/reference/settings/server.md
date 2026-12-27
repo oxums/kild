@@ -94,6 +94,38 @@ Which init system manages the kild services on this host. It decides the command
 | Scopes | instance |
 | Environment | `KILD_SERVER_INIT` |
 
+## server.lock
+
+### `server.lock.beat`
+
+**Data folder sign of life** · _needs restart, advanced_
+
+How often the server writes into the data folder that it still runs. A server on another machine that shares the folder watches this for two and a half times as long before it takes over, because some shared disks do not pass on locks.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 1000 – 300000 |
+| Scopes | instance |
+| Environment | `KILD_SERVER_LOCK_BEAT` |
+
+### `server.lock.wait`
+
+**Wait for the data folder** · _needs restart, advanced_
+
+How long a starting server waits for another one to let go of the data folder, as in a restart, before it refuses to start.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_SERVER_LOCK_WAIT` |
+
 ## server.public_url
 
 ### `server.public_url`

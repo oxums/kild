@@ -414,14 +414,14 @@ Component instance (kv/redis…) new key-value resources keep their keys in when
 
 **Longest key**
 
-Longest key in bytes (UTF-8). Longer keys are refused (400).
+Longest key in bytes (UTF-8). Longer keys are refused (400); keys that are stored already stay. The data API carries keys in the address, so a proxy in front of Kild has to take addresses that long.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `512` |
+| Default | `2048` |
 | Unit | bytes |
-| Range | 16 – 4096 |
+| Range | 16 – 8192 |
 | Scopes | instance |
 | Environment | `KILD_KV_KEY_MAX_BYTES` |
 

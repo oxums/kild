@@ -22,6 +22,7 @@ export interface SettingValues {
   "ui.add.default_tag": string;
   "ui.add.height": number;
   "ui.add.open_after": boolean;
+  "ui.add.open_function": boolean;
   "ui.add.paste_jump": boolean;
   "ui.add.plan_delay": number;
   "ui.add.remember_last": boolean;
@@ -903,6 +904,18 @@ export const settingDefs: readonly SettingDef[] = [
     "default": false,
     "title": "Open after adding",
     "description": "Open the service panel of a service you just added.",
+    "group": "ui.add",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.add.open_function",
+    "kind": "bool",
+    "default": true,
+    "title": "Open a new function's code",
+    "description": "Open the Code tab of a function you just added, also when Open after adding is off: writing it is what comes next.",
     "group": "ui.add",
     "scopes": [
       "user"

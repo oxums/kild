@@ -53,11 +53,12 @@ An open request carries the diff approving it would apply.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `approvalOff` | `boolean` |  | Open drafts: the environment needs no approval any more. Whoever may change it applies this with approve, its author too, or takes it back with DELETE. |
 | `approvals` | `Approval[]` |  | Who approved so far. |
 | `approvers` | `AuthorView[]` |  | Who approved so far, in order (deploy gates: several approvals). |
 | `author` | `AuthorView` |  |  |
 | `authorId` | `string` | yes |  |
-| `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author). |
+| `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author); with approvalOff: you may apply it. |
 | `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided; those of now where it is read with its diff. |
 | `changesetId` | `string` | yes |  |
 | `commitSha` | `string` |  | Deploy approvals: the commit being deployed, when it came from git. |
@@ -67,7 +68,7 @@ An open request carries the diff approving it would apply.
 | `decider` | `AuthorView` |  |  |
 | `deploy` | `boolean` | yes | The author asked for changed resources to be deployed once approved. |
 | `deploymentIds` | `string[]` |  | Deploy approvals: the deployments it lets start. |
-| `diff` | `DocumentDiff` |  | Open requests, single reads: what approving would change. |
+| `diff` | `DocumentDiff` |  | Open drafts, single reads: what approving would change. An added resource has everything it is made with, values of variables masked. |
 | `environmentId` | `string` | yes |  |
 | `expiresAt` | `string (date-time)` |  | An open request lapses then. |
 | `id` | `string` | yes |  |
@@ -79,11 +80,12 @@ An open request carries the diff approving it would apply.
 | `required` | `integer (int64)` |  | Approvals needed; 0 or 1: one. |
 | `resourceIds` | `string[]` |  | Deploy approvals: the services, in the same order. |
 | `revision` | `integer (int64)` |  | The revision approving it created. |
+| `services` | `string[]` |  | Deploy approvals, open, single reads: the names of the services it lets start. |
 | `source` | `string` |  | The source provider instance that reports it (GitHub check run). |
 | `state` | `"open" \| "approved" \| "rejected" \| "withdrawn" \| "expired"` | yes |  |
 | `trigger` | `string` |  | Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback). |
 | `updatedAt` | `string (date-time)` | yes |  |
-| `version` | `string` |  | With diff: send it when approving, so that only what you looked at is applied. |
+| `version` | `string` |  | Open requests, single reads: send it when approving, so that only what you looked at is approved. |
 
 ## Approve and apply a change request
 
@@ -93,7 +95,7 @@ POST /v1/change-requests/{id}/approve
 
 Operation id `approve-change-request` · token or session
 
-Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. Send the version of the request you looked at, so that nothing that was added since is applied with it.
+Applies the author's draft as a new revision (and deploys what changed when the author asked). Needs manage rights on the environment; authors cannot approve their own requests. When the environment needs no approval any more (approvalOff), the right to change it is enough, for its author too. Send the version of the request you looked at, so that nothing that was added since is applied with it.
 
 ### Parameters
 
@@ -158,11 +160,12 @@ The author keeps their draft, can change it and ask again.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `approvalOff` | `boolean` |  | Open drafts: the environment needs no approval any more. Whoever may change it applies this with approve, its author too, or takes it back with DELETE. |
 | `approvals` | `Approval[]` |  | Who approved so far. |
 | `approvers` | `AuthorView[]` |  | Who approved so far, in order (deploy gates: several approvals). |
 | `author` | `AuthorView` |  |  |
 | `authorId` | `string` | yes |  |
-| `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author). |
+| `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author); with approvalOff: you may apply it. |
 | `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided; those of now where it is read with its diff. |
 | `changesetId` | `string` | yes |  |
 | `commitSha` | `string` |  | Deploy approvals: the commit being deployed, when it came from git. |
@@ -172,7 +175,7 @@ The author keeps their draft, can change it and ask again.
 | `decider` | `AuthorView` |  |  |
 | `deploy` | `boolean` | yes | The author asked for changed resources to be deployed once approved. |
 | `deploymentIds` | `string[]` |  | Deploy approvals: the deployments it lets start. |
-| `diff` | `DocumentDiff` |  | Open requests, single reads: what approving would change. |
+| `diff` | `DocumentDiff` |  | Open drafts, single reads: what approving would change. An added resource has everything it is made with, values of variables masked. |
 | `environmentId` | `string` | yes |  |
 | `expiresAt` | `string (date-time)` |  | An open request lapses then. |
 | `id` | `string` | yes |  |
@@ -184,11 +187,12 @@ The author keeps their draft, can change it and ask again.
 | `required` | `integer (int64)` |  | Approvals needed; 0 or 1: one. |
 | `resourceIds` | `string[]` |  | Deploy approvals: the services, in the same order. |
 | `revision` | `integer (int64)` |  | The revision approving it created. |
+| `services` | `string[]` |  | Deploy approvals, open, single reads: the names of the services it lets start. |
 | `source` | `string` |  | The source provider instance that reports it (GitHub check run). |
 | `state` | `"open" \| "approved" \| "rejected" \| "withdrawn" \| "expired"` | yes |  |
 | `trigger` | `string` |  | Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback). |
 | `updatedAt` | `string (date-time)` | yes |  |
-| `version` | `string` |  | With diff: send it when approving, so that only what you looked at is applied. |
+| `version` | `string` |  | Open requests, single reads: send it when approving, so that only what you looked at is approved. |
 
 ## Delete an environment
 
@@ -417,11 +421,12 @@ For protected environments with Require approval on. Your draft stays yours (you
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `approvalOff` | `boolean` |  | Open drafts: the environment needs no approval any more. Whoever may change it applies this with approve, its author too, or takes it back with DELETE. |
 | `approvals` | `Approval[]` |  | Who approved so far. |
 | `approvers` | `AuthorView[]` |  | Who approved so far, in order (deploy gates: several approvals). |
 | `author` | `AuthorView` |  |  |
 | `authorId` | `string` | yes |  |
-| `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author). |
+| `canDecide` | `boolean` | yes | You may approve or reject it (manage rights, and not its author); with approvalOff: you may apply it. |
 | `changes` | `integer (int64)` | yes | Staged changes when it was requested or decided; those of now where it is read with its diff. |
 | `changesetId` | `string` | yes |  |
 | `commitSha` | `string` |  | Deploy approvals: the commit being deployed, when it came from git. |
@@ -431,7 +436,7 @@ For protected environments with Require approval on. Your draft stays yours (you
 | `decider` | `AuthorView` |  |  |
 | `deploy` | `boolean` | yes | The author asked for changed resources to be deployed once approved. |
 | `deploymentIds` | `string[]` |  | Deploy approvals: the deployments it lets start. |
-| `diff` | `DocumentDiff` |  | Open requests, single reads: what approving would change. |
+| `diff` | `DocumentDiff` |  | Open drafts, single reads: what approving would change. An added resource has everything it is made with, values of variables masked. |
 | `environmentId` | `string` | yes |  |
 | `expiresAt` | `string (date-time)` |  | An open request lapses then. |
 | `id` | `string` | yes |  |
@@ -443,11 +448,12 @@ For protected environments with Require approval on. Your draft stays yours (you
 | `required` | `integer (int64)` |  | Approvals needed; 0 or 1: one. |
 | `resourceIds` | `string[]` |  | Deploy approvals: the services, in the same order. |
 | `revision` | `integer (int64)` |  | The revision approving it created. |
+| `services` | `string[]` |  | Deploy approvals, open, single reads: the names of the services it lets start. |
 | `source` | `string` |  | The source provider instance that reports it (GitHub check run). |
 | `state` | `"open" \| "approved" \| "rejected" \| "withdrawn" \| "expired"` | yes |  |
 | `trigger` | `string` |  | Deploy approvals: what started the deployments (manual, push, update, iac, assistant, schedule, rollback). |
 | `updatedAt` | `string (date-time)` | yes |  |
-| `version` | `string` |  | With diff: send it when approving, so that only what you looked at is applied. |
+| `version` | `string` |  | Open requests, single reads: send it when approving, so that only what you looked at is approved. |
 
 ## The environment document
 

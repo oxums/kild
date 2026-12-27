@@ -148,7 +148,7 @@ POST /v1/databases/{id}/upgrade
 
 Operation id `upgrade-database` · token or session
 
-Start with rehearse, then run. The live volume is never written to: everything happens on a second one, and only when a comparison finds no difference does the database point at it. The old volume is kept for pgupgrade.revert.window. run and revert answer 428 with what will happen until confirm is the database's name, and 409 when there is no rehearsal, or something else works with the database. A newer version can't go back to an older one that it never came from (pg_downgrade).
+Start with rehearse, then run. The live volume is never written to: everything happens on a second one, and only when a comparison finds no difference does the database point at it. The old volume is kept for pgupgrade.revert.window. run and revert answer 428 with what will happen until confirm is the database's name, and 409 when there is no rehearsal (skipRehearsal does without one), or something else works with the database. A newer version can't go back to an older one that it never came from (pg_downgrade).
 
 ### Parameters
 
@@ -166,9 +166,10 @@ Start with rehearse, then run. The live volume is never written to: everything h
 |---|---|---|---|
 | `action` | `"plan" \| "rehearse" \| "run" \| "revert" \| "stop" \| "keep"` | yes | plan: look, change nothing. rehearse: do all of it on a copy of the running database, measure it, and delete the copy. run: stop writes, do it again on a fresh copy, compare, switch. revert: go back to the old version and its data. stop: end what runs; the old version goes on. keep: delete the old version's volume now. |
 | `confirm` | `string` |  | run, revert, keep: the database's name. |
-| `image` | `string` |  | plan, rehearse: the new version's image, repository:tag. run: left out, the rehearsed one. |
+| `image` | `string` |  | plan, rehearse: the new version's image, repository:tag. run: left out, the rehearsed one; with skipRehearsal, the new one. |
 | `method` | `"dump" \| "pg_upgrade" \| ""` |  | dump: dump and restore, works between any two images. pg_upgrade: faster for large databases, the images have to be built alike. Left out: Kild chooses (pgupgrade.dump_max_bytes). |
 | `saveFirst` | `boolean` |  | revert: back up the new version's data first. |
+| `skipRehearsal` | `boolean` |  | run: upgrade to image without a rehearsal. Then nobody knows how long writes stop, nor whether the data loads into the new version, until it is tried with the database stopped. The 428 says so. Does nothing when a rehearsal of that image is still valid. |
 
 ### Responses
 

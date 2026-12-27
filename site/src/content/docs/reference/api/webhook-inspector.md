@@ -55,6 +55,7 @@ An unguessable address on Kild's own URL that records every request and forwards
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `confirmDelete` | `boolean` |  | Required when a lower keepCount deletes stored requests: the answer says how many (428). |
 | `keepAge` | `integer (int64)` |  | Milliseconds; 0: inspector.keep.age. |
 | `keepCount` | `integer (int64)` |  |  |
 | `name` | `string` |  |  |
@@ -125,6 +126,7 @@ The address stays the same; rotate changes it.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `confirmDelete` | `boolean` |  | Required when a lower keepCount deletes stored requests: the answer says how many (428). |
 | `keepAge` | `integer (int64)` |  | Milliseconds; 0: inspector.keep.age. |
 | `keepCount` | `integer (int64)` |  |  |
 | `name` | `string` |  |  |

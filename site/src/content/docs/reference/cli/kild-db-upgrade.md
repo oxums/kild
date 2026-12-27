@@ -15,6 +15,9 @@ everything is done on a copy while the database keeps running, compared, and mea
 comparison finds no difference. The old volume is never written to, and it is kept
 for a while so that --back can return to it.
 
+--image with --skip-rehearsal upgrades at once. Then nobody knows beforehand how long
+writes stop, or whether the data loads into the new version.
+
 Without a flag it shows where the database stands and what to type next.
 Ctrl+C stops following; what runs on the server continues.
 
@@ -48,6 +51,7 @@ kild db upgrade [database] [flags]
 | `--run` | `bool` | `false` | do the upgrade that was rehearsed (asks first; writes stop meanwhile) |
 | `--save-first` | `bool` | `false` | with --back: back up the newer data first |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
+| `--skip-rehearsal` | `bool` | `false` | with --image: upgrade at once, without trying it on a copy (says what that costs, asks first) |
 | `--stop` | `bool` | `false` | end the rehearsal or upgrade that runs; what ran before goes on |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |

@@ -167,7 +167,7 @@ After a volume was moved, its old copy stays closed on the machine it came from 
 | | |
 |---|---|
 | Type | `duration` (milliseconds) |
-| Default | `604800000` |
+| Default | `86400000` |
 | Unit | ms |
 | Range | 0 – 31536000000 |
 | Scopes | instance |

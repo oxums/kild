@@ -468,19 +468,3 @@ The limit of each etcd container.
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_PGHA_VOTER_MEMORY` |
 
-## pgha.watchdog
-
-### `pgha.watchdog`
-
-**Watchdog** · _advanced_
-
-A device that restarts a machine whose primary froze. auto: used where the container has one. required: a member without one never becomes primary. Kild's containers have no such device today, so auto means none, and the page says so.
-
-| | |
-|---|---|
-| Type | `enum` |
-| Default | `"auto"` |
-| Options | `auto`, `required`, `off` |
-| Scopes | instance, workspace, project, environment |
-| Environment | `KILD_PGHA_WATCHDOG` |
-

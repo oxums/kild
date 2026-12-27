@@ -26,6 +26,7 @@ kild tcp [service] [flags]
   kild tcp list
   kild tcp off postgres-7k2xq9ab
   kild tcp revoke postgres-7k2xq9ab
+  kild tcp close-port postgres
 ```
 
 ## Flags
@@ -57,8 +58,10 @@ kild tcp [service] [flags]
 | Command | What it does |
 |---|---|
 | [`kild tcp client`](/reference/cli/kild-tcp-client/) | Where to download kild-tcp, the program that opens these addresses |
+| [`kild tcp close-port`](/reference/cli/kild-tcp-close-port/) | Close a public TCP port, so only the service's HTTP addresses reach it (asks first) |
 | [`kild tcp list`](/reference/cli/kild-tcp-list/) | TCP addresses in the environment (or of one service), newest first |
 | [`kild tcp off`](/reference/cli/kild-tcp-off/) | Refuse everyone and close open connections, until switched on again |
 | [`kild tcp on`](/reference/cli/kild-tcp-on/) | Let clients in again |
+| [`kild tcp open-port`](/reference/cli/kild-tcp-open-port/) | Open a closed public TCP port again (asks first) |
 | [`kild tcp revoke`](/reference/cli/kild-tcp-revoke/) | Delete an address and close its connections (asks first; --yes for scripts) |
 

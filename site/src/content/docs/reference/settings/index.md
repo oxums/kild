@@ -44,7 +44,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`docs`](/reference/settings/docs/) | 3 |
 | [`doctor`](/reference/settings/doctor/) | 13 |
 | [`domains`](/reference/settings/domains/) | 1 |
-| [`egress`](/reference/settings/egress/) | 9 |
+| [`egress`](/reference/settings/egress/) | 10 |
 | [`envs`](/reference/settings/envs/) | 19 |
 | [`events`](/reference/settings/events/) | 6 |
 | [`files`](/reference/settings/files/) | 8 |
@@ -75,7 +75,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`peers`](/reference/settings/peers/) | 25 |
-| [`pgha`](/reference/settings/pgha/) | 30 |
+| [`pgha`](/reference/settings/pgha/) | 29 |
 | [`pgupgrade`](/reference/settings/pgupgrade/) | 15 |
 | [`pitr`](/reference/settings/pitr/) | 26 |
 | [`placement`](/reference/settings/placement/) | 27 |
@@ -94,7 +94,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`sandbox`](/reference/settings/sandbox/) | 48 |
 | [`scan`](/reference/settings/scan/) | 18 |
 | [`secrets`](/reference/settings/secrets/) | 1 |
-| [`server`](/reference/settings/server/) | 9 |
+| [`server`](/reference/settings/server/) | 11 |
 | [`share`](/reference/settings/share/) | 5 |
 | [`sources`](/reference/settings/sources/) | 5 |
 | [`sshgw`](/reference/settings/sshgw/) | 18 |
@@ -112,7 +112,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 635 |
+| [`ui`](/reference/settings/ui/) | 636 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

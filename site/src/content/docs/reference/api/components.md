@@ -77,6 +77,7 @@ Its readme and every version with its permissions, what changed and whether it r
 | `lookalike` | `string` |  | A built-in or official component whose name this one could be mistaken for. |
 | `name` | `string` | yes |  |
 | `newestVersion` | `string` |  | The newest version in the index, when it is not latest. |
+| `notKild` | `boolean` |  | It is not Kild's, and its name, its publisher's or its index's sounds as if it were. |
 | `official` | `boolean` | yes | From Kild's own index. |
 | `operation` | `IndexOperation` |  | The installation that runs now, or how the last one ended. |
 | `publisher` | `string` | yes |  |
@@ -443,6 +444,7 @@ Validates the config, stores the instance and starts it. Invalid config answers 
 | `tier` | `string` |  | Published support tier: official, verified, community or experimental. |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `string` |  |  |
+| `warning` | `string` |  | Only in the answer to making it the default: what that means for what runs now. |
 
 ## Drain, stop and delete a component instance
 
@@ -623,6 +625,7 @@ Validates, then reconfigures live or restarts, as the component supports. A reje
 | `tier` | `string` |  | Published support tier: official, verified, community or experimental. |
 | `updatedAt` | `string (date-time)` | yes |  |
 | `version` | `string` |  |  |
+| `warning` | `string` |  | Only in the answer to making it the default: what that means for what runs now. |
 
 ## Kill the instance's process, as a crash would
 

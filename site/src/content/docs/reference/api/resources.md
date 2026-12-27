@@ -17,7 +17,7 @@ GET /v1/resources/{id}/backends
 
 Operation id `list-resource-backends` · token or session
 
-Its own binding (bindings.backend, your draft when you have one), the default it inherits and where that comes from, the backend its serving deployment runs on, and every container backend instance with whether it can run this resource (usable, or reason with the fix) and what switching to it means (warnings). Bind one by staging an update with patch.bindings.backend (null or "" returns to the default); it takes effect with the next deploy.
+Its own binding (bindings.backend, your draft when you have one), the default it inherits and where that comes from, the backend its serving deployment runs on, and every container backend instance with whether it can run this resource (usable, or reason with the fix) and what switching to it means (warnings). Bind one by staging an update with patch.bindings.backend (null or "" returns to the default); it takes effect with the next deploy. Each backend lists the volume drivers it can mount from (drivers); bind one with patch.bindings.volumeDriver.
 
 ### Parameters
 
@@ -34,10 +34,12 @@ Its own binding (bindings.backend, your draft when you have one), the default it
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `bound` | `string` |  | The resource's own binding (your draft); empty: it inherits the default. |
+| `boundDriver` | `string` |  | The volume driver it names (bindings.volumeDriver, your draft); empty: Kild picks the one that fits its backend. |
 | `default` | `BackendDefault` | yes | What it runs on when it binds none. |
 | `kubectl` | `string` |  | It runs in a Kubernetes cluster: the command that opens a shell in it with your own kubeconfig. |
 | `options` | `BackendOption[]` | yes | Every container backend instance: the server's, then the kild agent's. |
 | `serving` | `string` |  | The instance its serving deployment runs on; empty when nothing runs. |
+| `servingDriver` | `string` |  | The volume driver the data of its volumes is with; empty when it has none yet. |
 
 ## Run a command in a service's replica
 

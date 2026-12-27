@@ -9,7 +9,7 @@ sidebar:
 
 Approve a change request or a waiting deploy
 
-Counts your approval. When it is the last one needed, drafts are applied and waiting deploys start.
+Shows what the request changes and asks first; --yes, or no terminal, skips the question. Your approval is for what was shown: when its author, or Terraform, adds something meanwhile, nothing is approved. When yours is the last one needed, drafts are applied and waiting deploys start. If the environment needs no approval any more, this applies the changes.
 
 ## Usage
 

@@ -175,6 +175,7 @@ Operation id `get-setup` · **no authentication**
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `codeLength` | `integer (int64)` | yes | Letters in a kild link code (auth.cli.user_code_length), for the page where it is typed. |
 | `setupComplete` | `boolean` | yes |  |
 
 ## Create the owner account

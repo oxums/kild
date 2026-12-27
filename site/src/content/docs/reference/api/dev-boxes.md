@@ -102,6 +102,7 @@ With its setup log. For its owner, ports carry openUrl (the URL with the token a
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `devbox` | `Devbox` | yes |  |
+| `docs` | `string` |  | The place in the guide that explains why its setup failed or a port cannot be reached (docs.base_url). |
 | `git` | `DevboxGitPush` |  | Only for its owner: whether you can push from it (your git credential for its host), and the fix when not. |
 | `log` | `string[]` | yes | The newest devbox.log.max_lines lines of its setup. |
 | `owner` | `boolean` | yes | You own it: ports carry openUrl, and its editor, shells and SSH are yours. |

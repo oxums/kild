@@ -35,6 +35,12 @@ Operation id `create-token` · token or session
 
 Needs a signed-in session, or a personal token with every scope (the new one cannot outlive it). Lifetimes are capped per type (tokens.project.max_lifetime, tokens.deploy.max_lifetime, auth.token.max_lifetime); limits and the scope catalog: GET /v1/token-options.
 
+### Parameters
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `Idempotency-Key` | header | `string` |  | For a repeat of a request whose answer got lost. The answer is never kept, so the repeat makes another token, and revokes the one of the first request if nobody has used it. |
+
 ### Request body
 
 `application/json`

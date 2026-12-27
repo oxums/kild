@@ -54,6 +54,23 @@ Names ("api.stripe.com", "*.github.com") and address ranges ("203.0.113.0/24") e
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_EGRESS_ALLOW` |
 
+## egress.apply
+
+### `egress.apply.interval`
+
+**Check running services** · _advanced_
+
+How often every machine is asked whether its running services have their project's current outbound policy. A change is applied at once; this catches what was missed, such as a gateway with new keys.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_EGRESS_APPLY_INTERVAL` |
+
 ## egress.call
 
 ### `egress.call.timeout`

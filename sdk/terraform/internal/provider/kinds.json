@@ -719,6 +719,10 @@
    "domains": {
     "items": {
      "properties": {
+      "closed": {
+       "description": "TCP ports: the router does not listen on the public port, which stays this service's. Only the service's HTTP addresses (kild-tcp) reach it.",
+       "type": "boolean"
+      },
       "exposure": {
        "description": "Tunnel domains (D88): the exposure instance (n/cf or n/ts) that publishes host, with no public port.",
        "type": "string"

@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
@@ -189,8 +190,12 @@ func (c *call) signIn(ctx context.Context) *reply {
 	id, u, err := c.s.Linked(ctx, c.instance, c.in.UserId)
 	switch {
 	case errors.Is(err, ErrUnlinked):
+		command := c.prefix + "link"
+		if c.platform == "slack" && c.in.Kind == "button" { // a press does not tell which commands the app has
+			command += " (or /kild link, when your Slack app has only that command)"
+		}
 		return say("info", "Link your Kild account first",
-			fmt.Sprintf("This %s account is not linked to a Kild account, so Kild does not know what you may do. Run %slink: it answers with a one-time link only you see.", platformName(c.platform), c.prefix))
+			fmt.Sprintf("This %s account is not linked to a Kild account, so Kild does not know what you may do. Run %s: it answers with a one-time link only you see.", platformName(c.platform), command))
 	case err != nil:
 		return c.failed(err)
 	case u.DisabledAt != nil:
@@ -467,7 +472,11 @@ func (c *call) resolve(ctx context.Context, service, environment string, wantRes
 		case 1:
 			return &target{project: byID[cands[0].ProjectID], env: cands[0]}, nil
 		}
-		return nil, oops("Which one?", "%q is in several projects: %s. Say project/environment.", at.env, envNames(cands, byID))
+		ts := make([]*target, len(cands))
+		for i, e := range cands {
+			ts[i] = &target{project: byID[e.ProjectID], env: e}
+		}
+		return nil, c.whichOne(at.env, ts)
 	}
 	found, err := c.find(ctx, cands, byID, name)
 	if err != nil {
@@ -479,8 +488,7 @@ func (c *call) resolve(ctx context.Context, service, environment string, wantRes
 	case 1:
 		return found[0], nil
 	}
-	where := targetNames(found)
-	return nil, oops("Which one?", "%q is in several places: %s. Say which, e.g. %s%s %s.", name, strings.Join(where, ", "), c.prefix, c.verb, where[0])
+	return nil, c.whichOne(name, found)
 }
 
 // nowhere explains why no service called name is where a command says.
@@ -527,22 +535,27 @@ func (t *target) path() string {
 	return p
 }
 
-// targetNames are project/environment/service, or ids where two are called the same.
-func targetNames(ts []*target) []string {
+// whichOne asks to say which of several targets is meant, with one to copy:
+// by its ids where the names would not tell it apart or hold a space (typed
+// arguments end at one).
+func (c *call) whichOne(typed string, ts []*target) error {
 	n := map[string]int{}
-	name := func(t *target) string { return t.project.Name + "/" + t.env.Name + "/" + t.resName }
+	name := func(t *target) string {
+		return strings.TrimSuffix(t.project.Name+"/"+t.env.Name+"/"+t.resName, "/")
+	}
 	for _, t := range ts {
 		n[name(t)]++
 	}
-	var out []string
+	var where []string
+	example := ""
 	for _, t := range ts {
-		if n[name(t)] > 1 {
-			out = append(out, t.path())
-		} else {
-			out = append(out, name(t))
+		w, say := name(t), name(t)
+		if n[w] > 1 || strings.ContainsFunc(w, unicode.IsSpace) {
+			w, say = w+" ("+t.path()+")", t.path()
 		}
+		where, example = append(where, w), cmp.Or(example, say)
 	}
-	return out
+	return oops("Which one?", "%q is in several places: %s. Say which, e.g. %s%s %s.", typed, strings.Join(where, ", "), c.prefix, c.verb, example)
 }
 
 func targetPlaces(ts []*target) []string {
@@ -676,7 +689,8 @@ type confirmRec struct {
 	Instance  string    `json:"instance"`
 	ChatUser  string    `json:"chatUser"`
 	Verb      string    `json:"verb"`
-	Args      string    `json:"args"` // the target's ids (target.path); names as typed in records from before D398
+	Args      string    `json:"args"`             // the target's ids (target.path); names as typed in records from before D398
+	Prefix    string    `json:"prefix,omitempty"` // how the command was typed: the button's answer may name it
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
@@ -738,7 +752,7 @@ func (r *reply) withLink(l string) *reply {
 func (c *call) askConfirm(ctx context.Context, verb string, t *target) *reply {
 	nonce := domain.NewID("cfm")
 	life := SetConfirmLifetime.Get(c.s.Config, config.Instance)
-	rec := confirmRec{Instance: c.instance, ChatUser: c.in.UserId, Verb: verb, Args: t.path(), ExpiresAt: c.s.Now().UTC().Add(life)}
+	rec := confirmRec{Instance: c.instance, ChatUser: c.in.UserId, Verb: verb, Args: t.path(), Prefix: c.prefix, ExpiresAt: c.s.Now().UTC().Add(life)}
 	if err := c.s.Store.PutRecord(ctx, &store.Record{Kind: KindConfirm, ID: nonce, Data: jsonRaw(rec)}); err != nil {
 		return c.failed(err)
 	}
@@ -767,6 +781,7 @@ func (c *call) confirmed(ctx context.Context, nonce string, yes bool) *reply {
 	if rec.Instance != c.instance || rec.ChatUser != c.in.UserId {
 		return private(say("warning", "Not yours to confirm", "Only the person who ran the command can confirm it. Run it yourself if you need it."))
 	}
+	c.prefix = cmp.Or(rec.Prefix, c.prefix)
 	if err := c.s.Store.DeleteRecord(ctx, KindConfirm, nonce); err != nil {
 		return private(c.failed(err))
 	}

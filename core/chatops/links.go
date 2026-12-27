@@ -1,6 +1,7 @@
 package chatops
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -44,6 +45,8 @@ type linkReq struct {
 	TeamID       string    `json:"teamId,omitempty"`
 	TeamName     string    `json:"teamName,omitempty"`
 	ExpiresAt    time.Time `json:"expiresAt"`
+	// CommandPrefix is how the link command was typed.
+	CommandPrefix string `json:"commandPrefix,omitempty"`
 }
 
 // LinkView is what the confirmation page shows: who asks, from where.
@@ -126,7 +129,7 @@ func (s *Service) startLink(ctx context.Context, instance, platform string, in *
 	token := base64.RawURLEncoding.EncodeToString(b)
 	life := SetLinkLifetime.Get(s.Config, config.Instance)
 	req := linkReq{Instance: instance, Platform: platform, ChatUserID: in.UserId, ChatUserName: in.UserName, TeamID: in.TeamId, TeamName: in.TeamName,
-		ExpiresAt: s.Now().UTC().Add(life)}
+		ExpiresAt: s.Now().UTC().Add(life), CommandPrefix: prefix}
 	if err := s.Store.PutRecord(ctx, &store.Record{Kind: KindLinkReq, ID: hashToken(token), Data: jsonRaw(req)}); err != nil {
 		return nil, err
 	}
@@ -150,7 +153,7 @@ func (s *Service) ViewLink(ctx context.Context, token string) (*LinkView, error)
 		return nil, err
 	}
 	return &LinkView{Platform: req.Platform, Instance: req.Instance, ChatUserID: req.ChatUserID, ChatUserName: req.ChatUserName, TeamName: req.TeamName, ExpiresAt: req.ExpiresAt,
-		CommandPrefix: s.prefix(ctx, req.Instance, nil)}, nil
+		CommandPrefix: cmp.Or(req.CommandPrefix, s.prefix(ctx, req.Instance, nil))}, nil
 }
 
 func (s *Service) linkReq(ctx context.Context, ops store.Ops, token string) (*linkReq, error) {

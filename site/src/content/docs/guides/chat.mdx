@@ -109,6 +109,9 @@ From the API: `GET` and `PUT /v1/projects/{id}/chat/subscriptions`.
 - **The commands do not show on Discord**: press **Test** in Settings › Chat, which registers them, then restart Discord. Check that the bot was invited with the scope **applications.commands**.
 - **Discord still shows `/kild`**: the app remembers old commands. Restart it. Running the old one changes nothing and says which commands there are now.
 - **No suggestions on Discord**: you see only what your account can see. When Kild takes longer than `chat.suggest.wait`, none show; type the name instead.
+- **"Not in that environment"**: the service exists, but not in the environment you gave. Nothing was done. Leave the environment out, or use the one the answer names.
+- **"Which one?"**: the name is in several places. Copy the example from the answer, or pick a suggestion on Discord.
+- **"Nothing called that"** or **"No such service"**: check the spelling with `/status` (Slack: `/kild-status`). You only find what your account can see, and in a channel that follows a project a bare name is looked for in that project: write `project/environment/service` for another one.
 - **Another bot has the same command**: set **Command prefix** in the bot's component settings, then press **Test**.
 - **Slack says "not a valid command"**: paste the app manifest from the setup guide into your app again, and check that **Command prefix** is the one in it.
 - **"Kild has no public address"**: set `server.public_url` (see above).

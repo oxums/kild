@@ -3,7 +3,9 @@ package chatops
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -13,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/store"
+	chatv1 "github.com/lu2000luk/kild/gen/kild/chat/v1"
 	"github.com/lu2000luk/kild/plugins/chat/fake"
 )
 
@@ -44,7 +47,7 @@ func (w *world) env(p *domain.Project, name string, resources map[string]domain.
 	doc, ids := domain.NewDocument(), map[string]string{}
 	for n, k := range resources {
 		ids[n] = domain.NewID("res")
-		doc.Resources[ids[n]] = &domain.Resource{Kind: k, Name: n, Hostname: n}
+		doc.Resources[ids[n]] = &domain.Resource{Kind: k, Name: n, Hostname: strings.ToLower(strings.ReplaceAll(n, " ", "-"))}
 	}
 	e := &domain.Environment{ProjectID: p.ID, Name: name}
 	must(w.t, w.st.CreateEnvironment(w.ctx, e, doc))
@@ -182,10 +185,43 @@ func TestCommandPrefix(t *testing.T) {
 	has(t, "help", text(w.reply("i1").Message), "/status [service", "\n/deploy <service>", "/unlink")
 	w.signed(fake.Request{Type: "command", ID: "i2", User: who("eve"), Channel: fake.Who{ID: "ops"}, Text: "status", Prefix: "/kild "}, w.now())
 	has(t, "shared command", text(w.reply("i2").Message), "Run /kild link:")
-	v, err := w.svc.ViewLink(w.ctx, w.linkToken("eve"))
+	// What a button or the link page says later is in the form that was typed.
+	shared := func(id, text string) *fake.Reply {
+		w.signed(fake.Request{Type: "command", ID: id, User: who("ada"), Channel: fake.Who{ID: "ops"}, Text: text, Prefix: "/kild "}, w.now())
+		return w.reply(id)
+	}
+	u, err := url.Parse(shared("i3", "link").Message.Link)
 	must(t, err)
-	if v.CommandPrefix != "/" {
+	v, err := w.svc.ViewLink(w.ctx, u.Query().Get("token"))
+	must(t, err)
+	if v.CommandPrefix != "/kild " {
 		t.Fatalf("the link page is told %q", v.CommandPrefix)
+	}
+	_, err = w.svc.ConfirmLink(w.ctx, w.ada, u.Query().Get("token"))
+	must(t, err)
+	yes := shared("i4", "deploy web").Message.Buttons[0].ActionId
+	w.advance(6 * time.Minute)
+	w.press("p1", "ada", yes)
+	has(t, "expired", text(w.reply("p1").Message), "Run /kild deploy again")
+}
+
+// Two projects may have the same name: the answer gives ids that work.
+func TestSameNames(t *testing.T) {
+	w := newWorld(t, nil)
+	w.link("ada", w.ada)
+	w.api.h = func(*domain.User, string, string, any) (int, any) { return 200, map[string]string{} }
+	twin := w.project(w.ada, "shop")
+	e, ids := w.env(twin, "production", map[string]domain.ResourceKind{"web": domain.KindService, "Web app": domain.KindService})
+	w.cmd("i1", "ada", "wake shop/production")
+	has(t, "environment", text(w.reply("i1").Message), "Which one?", twin.ID+"/"+e.ID, "e.g. /wake prj_")
+	w.cmd("i2", "ada", "wake "+twin.ID+"/"+e.ID)
+	has(t, "by its ids", text(w.reply("i2").Message), "is waking up")
+	w.cmd("i3", "ada", "deploy web")
+	has(t, "service", text(w.reply("i3").Message), "Which one?", twin.ID+"/"+e.ID+"/"+ids["web"])
+
+	names, _ := w.suggested("ada", "deploy", "service", map[string]string{"service": "web"})
+	if len(names) != 3 || names[0] == names[1] || names[1] == names[2] || names[0] == names[2] {
+		t.Fatalf("suggestions called the same must be told apart: %q", names)
 	}
 }
 
@@ -267,6 +303,32 @@ type slowStore struct {
 func (s slowStore) ListProjects(ctx context.Context, f store.ProjectFilter, p store.Page) (store.List[*domain.Project], error) {
 	<-s.release // does not even stop when the wait is over
 	return s.Store.ListProjects(ctx, f, p)
+}
+
+type brokenStore struct{ store.Store }
+
+func (brokenStore) ListProjects(context.Context, store.ProjectFilter, store.Page) (store.List[*domain.Project], error) {
+	return store.List[*domain.Project]{}, errors.New("disk on fire")
+}
+
+func TestSuggestFails(t *testing.T) {
+	w := newWorld(t, nil)
+	w.link("ada", w.ada)
+	st := w.svc.Store
+	w.svc.Store = brokenStore{st}
+	if names, _ := w.suggested("ada", "deploy", "service", nil); len(names) != 0 {
+		t.Fatalf("a failing store: %q, want none", names)
+	}
+	has(t, "log", w.logs.String(), "chat suggestions failed", "disk on fire")
+	w.svc.Store = st
+	ctx, cancel := context.WithCancel(w.ctx)
+	cancel() // the platform hung up
+	empty := Answer{Status: 200, Body: []byte("none")}
+	in := &chatv1.Interaction{UserId: "u-ada", Text: "deploy", Focus: "service"}
+	if a := w.svc.suggest(ctx, w.cl, inst, in, empty, time.Now().Add(time.Second)); string(a.Body) != "none" {
+		t.Fatalf("a request that is gone: %s", a.Body)
+	}
+	w.svc.Wait()
 }
 
 func TestSuggestInTime(t *testing.T) {

@@ -96,7 +96,7 @@ var schema = []byte(`{
       "description": "api.slack.com/apps › your app › Basic Information › App Credentials › Signing Secret. Kild refuses every request it cannot verify with it.",
       "x-ui": {"group": "App", "order": 2, "widget": "password"}},
     "commandPrefix": {"type": "string", "default": "kild-", "maxLength": 24, "title": "Command prefix",
-      "description": "Put before every command's name: kild- gives /kild-status, /kild-deploy and so on. Slack has a /status of its own, so an empty prefix hides that one. Up to 23 lower-case letters, digits, - or _. After a change, paste the app manifest from the setup guide in Settings › Chat into your app again.", "x-ui": {"group": "Commands", "order": 3}},
+      "description": "Put before every command's name: kild- gives /kild-status, /kild-deploy and so on. Slack has a /status of its own, so without a prefix that one never reaches Kild; enter / for none. Up to 23 lower-case letters, digits, - or _. After a change, paste the app manifest from the setup guide in Settings › Chat into your app again.", "x-ui": {"group": "Commands", "order": 3}},
     "commandName": {"type": "string", "default": "/kild", "title": "Single command",
       "description": "An app set up before every command had its own name has one that takes the rest as text, such as /kild status api. It still works under this name.", "x-ui": {"group": "Commands", "order": 4, "advanced": true}},
     "emojiInfo": {"type": "string", "default": "ℹ️", "title": "Info emoji",

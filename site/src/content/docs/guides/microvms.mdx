@@ -383,7 +383,7 @@ The reason is in the deployment. When a VM fell over, the last lines of its cons
 | **the volume … did not unmount** | Something still wrote when the VM stopped | The next start repairs the disk. Raise **Shutdown timeout** (`unmountTimeoutMs`) if it happens again |
 | **the VM's processes did not end within …** | They wait for a disk that does not answer | `sudo dmesg \| tail -50`, and check the disk |
 | **a microVM's processors and memory are fixed while it runs** | A limit was changed on a running service | Deploy, which starts a new VM |
-| A sandbox starts cold every time, or cannot be paused or resumed | Its message says why: a new kernel, no space, another processor | [Warm sandboxes](/guides/warm-sandboxes/#when-something-is-wrong) |
+| A sandbox starts cold every time, or cannot be paused or resumed | Its message says why: a new kernel, no space, another processor | [Warm sandboxes](/guides/warm-sandboxes/#sandboxes-start-cold) |
 | **the VM stopped answering in the middle of it**, or **the VM did not answer within … It may be very busy** | A shell command, a file, a forwarded port or the metrics took too long. Deleting a large folder goes on inside the VM meanwhile | Look again in a moment. If it happens often, raise the setting that the message names, such as **Request timeout** (`requestTimeoutMs`) |
 | **the VM does not answer**, **the connection to the VM ended** | The service has just stopped | Look at its log |
 | **nothing answers on 127.0.0.1:… inside the workload** | The app does not listen on that port | Check the port, and that the app listens on `0.0.0.0` |

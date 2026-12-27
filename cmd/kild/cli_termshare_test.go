@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -110,6 +111,27 @@ func TestJoinTerminal(t *testing.T) {
 	b, _ := io.ReadAll(told)
 	if s := string(b); !strings.Contains(s, "this session ends in 2 min") || !strings.Contains(s, "[kild] Ada ended this session. Bye.") {
 		t.Fatalf("%q", s)
+	}
+}
+
+// Whoever is cut off inside htop gets their own screen, cursor and mouse back.
+func TestScreenRestored(t *testing.T) {
+	var out bytes.Buffer
+	s := &modeKeeper{w: &out, tty: true}
+	for _, b := range []string{"$ htop\r\n\x1b[?1049h\x1b[?2", "5l\x1b[?1000;1006h", "\x1b[?2004h\x1b[?2004l"} {
+		_, _ = s.Write([]byte(b))
+	}
+	out.Reset()
+	s.restore()
+	s.restore()
+	if want := "\x1b[?1000l\x1b[0m\x1b[?1006l\x1b[0m\x1b[?1049l\x1b[0m\x1b[?25h\x1b[0m"; out.String() != want {
+		t.Fatalf("%q, want %q", out.String(), want)
+	}
+	out.Reset()
+	plain := &modeKeeper{w: &out}
+	_, _ = plain.Write([]byte("\x1b[?1049h"))
+	if plain.restore(); out.String() != "\x1b[?1049h" {
+		t.Fatalf("a pipe got %q", out.String())
 	}
 }
 

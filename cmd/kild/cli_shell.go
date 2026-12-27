@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -293,6 +296,8 @@ func runTerminal(ctx context.Context, c *apiClient, session string, reconnects i
 	dial func(ctx context.Context, session string, offset int64, cols, rows int) (*websocket.Conn, *http.Response, error)) (int32, error) {
 	in, out := os.Stdin, os.Stdout
 	tty := term.IsTerminal(in.Fd()) && term.IsTerminal(out.Fd())
+	scr := &modeKeeper{w: out, tty: tty}
+	defer scr.restore()
 	cols, rows := 80, 24
 	if tty {
 		if w, h, err := term.GetSize(out.Fd()); err == nil {
@@ -351,7 +356,7 @@ func runTerminal(ctx context.Context, c *apiClient, session string, reconnects i
 		}
 		resuming = false
 		conn.SetReadLimit(4 << 20)
-		code, done, err := pumpShell(ctx, conn, out, keys, &session, &offset, cols, rows, tty, nl)
+		code, done, err := pumpShell(ctx, conn, scr, keys, &session, &offset, cols, rows, tty, nl)
 		_ = conn.CloseNow()
 		if done || err != nil {
 			return code, err
@@ -365,8 +370,47 @@ func runTerminal(ctx context.Context, c *apiClient, session string, reconnects i
 	}
 }
 
+// modeKeeper is this terminal. It remembers the modes that programs over there switched ("\x1b[?1049h": the second
+// screen, "\x1b[?1003h": the mouse), to put them back when the session ends under vim or htop: taken over, out of time.
+type modeKeeper struct {
+	w    io.Writer
+	tty  bool
+	mode map[string]bool
+	tail []byte // may be the start of a sequence
+}
+
+var reMode = regexp.MustCompile("\x1b\\[\\?([0-9;]+)([hl])")
+
+func (s *modeKeeper) Write(b []byte) (int, error) {
+	if s.tty {
+		seen := append(s.tail, b...)
+		for _, m := range reMode.FindAllSubmatch(seen, -1) {
+			for n := range strings.SplitSeq(string(m[1]), ";") {
+				if s.mode == nil {
+					s.mode = map[string]bool{"7": true, "25": true} // on in every terminal: wrapping, the cursor
+				}
+				s.mode[n] = m[2][0] == 'h'
+			}
+		}
+		s.tail = nil
+		if i := bytes.LastIndexByte(seen, 0x1b); i >= 0 && len(seen)-i < 64 {
+			s.tail = bytes.Clone(seen[i:])
+		}
+	}
+	return s.w.Write(b)
+}
+
+func (s *modeKeeper) restore() {
+	for _, n := range slices.Sorted(maps.Keys(s.mode)) {
+		if usual := n == "7" || n == "25"; s.mode[n] != usual {
+			_, _ = fmt.Fprintf(s.w, "\x1b[?%s%s\x1b[0m", n, map[bool]string{true: "h", false: "l"}[usual])
+		}
+	}
+	s.mode = nil
+}
+
 // pumpShell copies one connection. done: the session is over (exit, ended, error); otherwise reconnect.
-func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-chan []byte, session *string, offset *int64, cols, rows int, tty bool, nl string) (int32, bool, error) {
+func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys <-chan []byte, session *string, offset *int64, cols, rows int, tty bool, nl string) (int32, bool, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
@@ -423,6 +467,7 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out io.Writer, keys <-
 					_, _ = fmt.Fprintf(os.Stderr, "[kild] older output was dropped while you were away%s", nl)
 				}
 			case "exit":
+				out.restore() // before the words below: they would go with the second screen
 				code := int32(0)
 				if m.Code != nil {
 					code = *m.Code

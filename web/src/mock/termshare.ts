@@ -5,7 +5,8 @@
 //   ?mockTerm=empty|many|error|slow|off|members   the dialog and its list
 //   /join?mock=1#kild_tsh_demo_<what>_1           the guest's page, with <what> one of
 //     everyone, workspace, member (of another workspace), revoked, used, expired, blocked, unknown, full, slow, offline,
-//     short (a session about to end), claimed, ended, revoking, idle, redeployed (ends a few seconds after it opened)
+//     short (a session about to end), claimed, ended, revoking, idle, redeployed (ends a few seconds after it opened),
+//     busy (the server can't look the session up a few seconds after it opened)
 // A guest joins a few seconds after a link is made, so the list can be seen moving.
 import { ApiError } from "@/api/api";
 import { getSetting } from "@/settings/store";
@@ -49,7 +50,7 @@ function seed(m: string | null): { shares: TerminalShareView[]; sessions: Termin
   ];
   if (m === "many")
     for (let i = 0; i < 12; i++) {
-      shares.push(share({ audience: i % 2 ? "everyone" : "workspace", maxUses: 10, uses: i, label: i % 3 ? undefined : `A label long enough that it cannot possibly fit into one line of the dialog, number ${i}`, expiresAt: at((i + 1) * 5 * HOUR), blocked: i === 4 ? "maker_lost_access" : undefined }));
+      shares.push(share({ audience: i % 2 ? "everyone" : "workspace", maxUses: 10, uses: i, label: i % 3 ? undefined : `A label long enough that it cannot possibly fit into one line of the dialog, number ${i}`, expiresAt: at((i + 1) * 5 * HOUR), blocked: ({ 4: "maker_lost_access", 7: "token_ended" } as Record<number, string>)[i] }));
       sessions.push(guest({ shareId: shares.at(-1)!.id, name: i % 2 ? "Guest" : "Bartholomew Featherstonehaugh-Cholmondeley", endsAt: at((i + 1) * 31 * MIN), idleSince: i % 4 === 3 ? at(-9 * MIN) : undefined, audience: i % 2 ? "everyone" : "workspace" }));
     }
   return { shares, sessions };
@@ -156,6 +157,7 @@ const ENDS: Record<string, [string, string, string]> = {
   ended: ["ended", "Ada Lovelace ended this session", "The shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
   revoking: ["revoked", "Ada Lovelace withdrew the invitation", "The shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
   idle: ["idle", "Closed for inactivity", "Nothing was typed for a long time, so the shell was stopped. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
+  busy: ["unavailable", "Kild can't look your terminal up", "The server has a problem of its own right now; your shell may still be there. Try again in a minute, or tell the person who invited you."],
   redeployed: ["redeployed", "Web app was deployed again", "The container this terminal was in was replaced by a new one, and the shell ended with it. To go on, open the link again if it has uses left, or ask Ada Lovelace for a new one."],
 };
 
@@ -182,7 +184,7 @@ export const guestSocket: SocketFactory = (url) => {
       if (end)
         setTimeout(
           () => {
-            outer.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: end[0] === "claimed" ? "detached" : "exit", reason: end[0], title: end[1], detail: end[2] }) }));
+            outer.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ type: end[0] === "claimed" ? "detached" : end[0] === "unavailable" ? "error" : "exit", reason: end[0], errorCode: end[0], title: end[1], detail: end[2] }) }));
             inner!.onmessage = null;
           },
           kind === "short" ? Math.max(0, Number(ends) - Date.now()) : 3500,

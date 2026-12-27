@@ -294,8 +294,10 @@ function Over({ snap, bootError, again, onAgain, onResume, onCopyAll }: { snap: 
       </Card>
     );
   } else if (snap.phase === "error") {
+    // No answer at all has no words of the server; everything else is said in them.
+    const lost = !!snap.startedMs && snap.problem?.code === "reconnect_timeout";
     node = (
-      <Card icon={TriangleAlert} title={snap.startedMs ? "Lost the connection" : (snap.problem?.title ?? "Couldn't connect")} text={(!snap.startedMs && snap.problem?.detail) || "The server did not answer for a while. Check your network, then reconnect: the shell waits a little for you."}>
+      <Card icon={TriangleAlert} title={lost ? "Lost the connection" : (snap.problem?.title ?? "Couldn't connect")} text={(!lost && snap.problem?.detail) || "The server did not answer for a while. Check your network, then reconnect: the shell waits a little for you."}>
         <Button size="sm" variant="primary" icon={RotateCcw} onClick={onResume} autoFocus>
           Reconnect
         </Button>

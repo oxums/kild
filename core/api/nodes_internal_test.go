@@ -1,11 +1,15 @@
 package api
 
 import (
+	"context"
 	"maps"
+	"strconv"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/placement"
 	"github.com/lu2000luk/kild/core/sandbox"
+	"github.com/lu2000luk/kild/core/store"
 )
 
 // TestNodeStartsWithServersRules: what the server blocks is blocked on a new
@@ -50,5 +54,42 @@ func TestNodeWritesOnlyItsOwnLogs(t *testing.T) {
 	}
 	if got := s.workloadLabels(deploy.AgentID("", "container"), claim); !maps.Equal(got, claim) {
 		t.Errorf("the server's own machine: %v", got)
+	}
+}
+
+// rows is a database that knows where services run.
+type rows struct {
+	placement.Ops
+	all []store.Placement
+}
+
+func (r rows) Placements(context.Context) ([]store.Placement, error)     { return r.all, nil }
+func (r rows) VolumeLeases(context.Context) ([]store.VolumeLease, error) { return nil, nil }
+
+// TestNodeServiceLogs: a service's replicas and its runs on a node have logs. Every
+// run carries the label of replica 0, and is none.
+func TestNodeServiceLogs(t *testing.T) {
+	row := func(dep string, replica int, node string) store.Placement {
+		return store.Placement{Workload: dep + strconv.Itoa(replica), DeploymentID: dep, EnvironmentID: "env_1", ResourceID: "svc_" + dep, Replica: replica, Node: node, Backend: "container"}
+	}
+	book := placement.NewBook(rows{all: []store.Placement{row("web", 0, "nd_1"), row("web", 1, "nd_2"), row("cron", -1, "nd_1")}})
+	if err := book.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{fleet: &deploy.Fleet{Book: book}, obs: &obs{projects: map[string]string{"env_1": "prj_1"}}}
+	for _, c := range []struct{ dep, replica, cron, want string }{
+		{"web", "0", "", "svc_web 0 "}, {"web", "1", "", ""}, {"web", "0", "1", ""}, {"cron", "0", "1", "svc_cron  1"}, {"cron", "0", "", ""}, {"other", "0", "", ""},
+	} {
+		lb := map[string]string{deploy.LabelDeployment: c.dep, deploy.LabelReplica: c.replica, deploy.LabelResource: "svc_victim"}
+		if c.cron != "" {
+			lb[deploy.LabelCron] = c.cron
+		}
+		got := ""
+		if x := s.workloadLabels(deploy.AgentID("nd_1", "container"), lb); x != nil {
+			got = x[deploy.LabelResource] + " " + x[deploy.LabelReplica] + " " + x[deploy.LabelCron]
+		}
+		if got != c.want {
+			t.Errorf("%+v: %q", c, got)
+		}
 	}
 }

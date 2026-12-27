@@ -320,16 +320,17 @@ func (w nodeWork) moveAway(ctx context.Context, node string) error {
 // placedLabels are the labels of a service's workload on a node, from what this
 // server placed there; nil when it placed no such thing.
 func (s *Server) placedLabels(node string, lb map[string]string) map[string]string {
+	run := lb[deploy.LabelCron] != "" // a scheduled run or a pre-deploy command, which is nobody's replica whatever its label says
 	for _, r := range s.fleet.Book.Of(lb[deploy.LabelDeployment]) {
-		if r.Node != node || r.Replica >= 0 && lb[deploy.LabelReplica] != strconv.Itoa(r.Replica) || r.Replica < 0 && lb[deploy.LabelReplica] != "" {
+		if r.Node != node || run != (r.Replica < 0) || !run && lb[deploy.LabelReplica] != strconv.Itoa(r.Replica) {
 			continue
 		}
 		out := map[string]string{deploy.LabelManaged: "1", deploy.LabelProject: s.projectOf(context.Background(), r.EnvironmentID), deploy.LabelEnvironment: r.EnvironmentID,
 			deploy.LabelResource: r.ResourceID, deploy.LabelDeployment: r.DeploymentID}
-		if r.Replica >= 0 {
-			out[deploy.LabelReplica] = strconv.Itoa(r.Replica)
-		} else if lb[deploy.LabelCron] != "" {
+		if run {
 			out[deploy.LabelCron] = "1"
+		} else {
+			out[deploy.LabelReplica] = strconv.Itoa(r.Replica)
 		}
 		return out
 	}

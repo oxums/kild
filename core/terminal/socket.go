@@ -221,14 +221,8 @@ func (m *Manager) run(ctx context.Context, conn *websocket.Conn, p SocketParams,
 		}
 		select {
 		case <-s.Done():
-			d, n, _, _, ok := s.readFor(a, offset, frame)
-			if !ok {
-				continue // it changed hands first; the top of the loop says so
-			}
-			if len(d) > 0 { // flush what the shell printed last
-				offset = n
-				_ = conn.Write(ctx, websocket.MessageBinary, d)
-				continue
+			if d, _, _, _, ok := s.readFor(a, offset, frame); !ok || len(d) > 0 {
+				continue // it changed hands first, or the shell printed something last: the top of the loop sends it
 			}
 			code, reason := s.Exit()
 			end := ServerMsg{Type: "exit", ID: hello.ID, Code: &code, Reason: reason, Offset: offset}

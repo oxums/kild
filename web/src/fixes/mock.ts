@@ -151,7 +151,10 @@ export const mockFixes: Omit<FixesApi, "catalog"> = {
     await sleep(scene === "slow" ? 8000 : 700, signal);
     if (scene === "went_away")
       throw new ApiError(502, "The machine went away", "The connection to server-1 ended while the check ran. A check changes nothing, so once the machine is back (Settings › Nodes) you can simply run it again. Or run the command there yourself and paste what it prints.", "node_went_away");
-    if (scene === "missing") return outputOf(at, c, { exitCode: 127, missing: `${c.command.replace(/^sudo /, "").split(" ")[0]} is not installed on this machine. Install it: sudo apt install util-linux` });
+    if (scene === "missing") {
+      const program = c.command.replace(/^sudo /, "").split(" ")[0];
+      return outputOf(at, c, { output: `${program}: not installed`, line: `${program}: not installed`, exitCode: 127, missing: `${program} is not installed on this machine. Install it: sudo apt install util-linux` });
+    }
     return outputOf(at, c, PRINTS[c.check!] ?? { output: "The demo has no output for this one.", line: "The demo has no output for this one." });
   },
   async read(at, c, text) {

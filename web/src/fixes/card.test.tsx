@@ -101,6 +101,17 @@ it("runs a check, shows its line and code, and opens the rest", async () => {
   expect(document.querySelector("[role=dialog] pre")?.textContent).toBe("Model name: Xeon");
 });
 
+it("says what is not installed, and how to install it", async () => {
+  // As the agent sends it: the output says it too, without the command that installs it.
+  ran.mockResolvedValue({ check: "cpu", line: "lscpu: not installed", output: "lscpu: not installed", missing: "lscpu is not installed on this machine. Install it: sudo apt install util-linux", at: "2026-12-27T10:00:00Z", nodeName: "server-1", exitCode: 127 });
+  await draw();
+  await press("Run on server-1");
+  expect(text()).toContain("lscpu is not installed");
+  expect(text()).not.toContain("exit code");
+  await press("View");
+  expect(document.querySelector("[role=dialog]")?.textContent).toContain("sudo apt install util-linux");
+});
+
 it("is copy and paste for everybody who is no admin", async () => {
   await draw("user");
   expect(button(/^Run/)).toBeUndefined();

@@ -207,7 +207,7 @@ function Strip({
                 {phase === "done" && out && (
                   <>
                     <Printed out={out} />
-                    {!!out.exitCode && (
+                    {!!out.exitCode && (out.timedOut || !out.missing) && (
                       <span className="shrink-0 rounded-full bg-warning/12 px-1.5 text-2xs leading-4 text-warning tabular">{out.timedOut ? "took too long" : `exit code ${out.exitCode}`}</span>
                     )}
                     <Button size="xs" variant="ghost" onClick={onView}>
@@ -227,7 +227,7 @@ function Strip({
 
 /** The one line of an output that matters. */
 function Printed({ out }: { out: FixOutput }) {
-  if (out.missing && !out.output) return <Reason icon={TriangleAlert} tone="text-warning" short={`${out.missing.split(" is not installed")[0]} is not installed`} detail={out.missing} grow />;
+  if (out.missing) return <Reason icon={TriangleAlert} tone="text-warning" short={`${out.missing.split(" is not installed")[0]} is not installed`} detail={out.missing} grow />;
   const Icon = out.pasted ? ClipboardPaste : Terminal;
   return (
     <>
@@ -290,8 +290,8 @@ function OutputDialog({ open, onOpenChange, c, out: now }: { open: boolean; onOp
   if (!out) return null;
   const notes = [
     out.timedOut && "It took too long and was ended (fixes.checks.timeout). This is what it printed until then.",
-    !!out.exitCode && !out.timedOut && `It ended with exit code ${out.exitCode}, which usually means that it failed.`,
-    out.output && out.missing,
+    !!out.exitCode && !out.timedOut && !out.missing && `It ended with exit code ${out.exitCode}, which usually means that it failed.`,
+    out.missing,
     out.truncated && `There was more. The rest was cut (${out.pasted ? "fixes.paste.max_bytes" : "fixes.checks.max_output_bytes"}).`,
     !!out.masked && (out.masked === 1 ? "One secret in it is masked." : `${out.masked} secrets in it are masked.`),
   ].filter((x): x is string => !!x);

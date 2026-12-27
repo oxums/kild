@@ -594,8 +594,13 @@ func TestMetricPlan(t *testing.T) {
 	admin.Admin = true
 	run(t, f, admin, "metric host_memory{node=a}", time.Hour)
 	run(t, f, opts(), "metric kild_info rollup last by version", time.Hour)
-	if q := f.metrics[0].Query + " | " + f.metrics[1].Query; q != `"host_memory" node=a | "kild_info"` {
-		t.Errorf("the instance's metrics have no project, so they are read unscoped: %s", q)
+	if q := f.metrics[0].Query + " | " + f.metrics[1].Query; q != `"host_memory" project!=* node=a | "kild_info" project!=*` {
+		t.Errorf("the instance's metrics have no project, unlike an app's own by the same name: %s", q)
+	}
+	f.metrics = nil
+	run(t, f, opts(), "metric CPU ; metric queueDepth", time.Hour)
+	if q := []string{f.metrics[0].Query, f.metrics[1].Query}; !slices.Contains(q, `"cpu" project=p1`) || !slices.Contains(q, `"queueDepth" project=p1`) {
+		t.Errorf("case of the names: %q", q)
 	}
 	f.metrics = nil
 	run(t, f, opts(), "metric my_jobs_total | rate", time.Hour)

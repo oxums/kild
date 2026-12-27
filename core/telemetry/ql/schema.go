@@ -244,7 +244,7 @@ const (
 
 func metricByName(n string) (Metric, bool) {
 	for _, m := range metrics {
-		if m.Name == n {
+		if strings.EqualFold(m.Name, n) { // CPU is cpu; an app's own name keeps its case
 			if m.stored == "" {
 				m.stored = m.Name
 			}

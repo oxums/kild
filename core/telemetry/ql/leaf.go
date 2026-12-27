@@ -425,7 +425,9 @@ func (rn *runner) metric(ctx context.Context, l *leaf, next *Stage) (*value, err
 	sel := []query.Term{{Value: l.metric.stored}}
 	if l.metric.scope == "" {
 		sel = append(sel, rn.o.Scope...)
-	} // the instance's own metrics have no project: read unscoped (admins only for scopeAdmin, checked when compiling)
+	} else { // the instance's own metrics have no project, unlike what an app may send by the same name (admins only for scopeAdmin, checked when compiling)
+		sel = append(sel, query.Term{Key: "project", Op: "!=*"})
+	}
 	sel = append(sel, l.filter...)
 	filter := (&query.Filter{Terms: sel}).String()
 	// The store's point at T covers (T-w, T]; ours at t covers [t, t+step): ask one step later and shift back.

@@ -6,11 +6,12 @@ import { useId } from "react";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { rovingKeys } from "@/ui/roving";
+import { Say } from "@/ui/tooltip";
 import type { Choice } from "./logic";
 
 export function PresetField({
   label,
-  hint,
+  more,
   choices,
   value,
   onChange,
@@ -21,7 +22,8 @@ export function PresetField({
   numeric,
 }: {
   label: string;
-  hint: string;
+  /** What it counts, on hover. */
+  more: string;
   choices: Choice[];
   /** The value in effect. */
   value: number;
@@ -41,12 +43,9 @@ export function PresetField({
   const thumb = <motion.span layoutId={`preset-${id}`} transition={spring} className="absolute inset-0 -z-10 rounded-full bg-surface-3 shadow-[0_1px_0_#ffffff0d_inset,0_0_0_1px_var(--color-line)]" />;
   return (
     <div>
-      <div className="flex min-h-10 items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <div id={`${id}-l`} className="text-[13px] text-fg">
-            {label}
-          </div>
-          <div className="text-2xs text-pretty text-fg-subtle">{hint}</div>
+      <div className="flex min-h-8 items-center gap-3">
+        <div id={`${id}-l`} className="flex min-w-0 flex-1 text-[13px] text-fg">
+          <Say more={more}>{label}</Say>
         </div>
         <div className={cn("flex shrink-0 items-center rounded-full bg-surface-2 p-0.5 shadow-[0_0_0_1px_var(--color-line)] transition-shadow duration-150", error && "shadow-[0_0_0_1px_color-mix(in_oklab,var(--color-danger)_65%,transparent)]")}>
           <div role="radiogroup" tabIndex={-1} aria-labelledby={`${id}-l`} className="flex" onKeyDown={(e) => rovingKeys(e, choices, value, onChange)}>

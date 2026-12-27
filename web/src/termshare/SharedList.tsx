@@ -80,7 +80,7 @@ export function SharedList({ resourceId, q }: { resourceId: string; q: UseQueryR
             {!guests.length && !links.length && (
               <motion.p key="empty" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex h-12 items-center gap-2.5 text-xs text-fg-subtle">
                 <Terminal size={15} aria-hidden />
-                Nothing is shared here yet. Links and guests show up here, live.
+                Nothing is shared here yet.
               </motion.p>
             )}
           </AnimatePresence>

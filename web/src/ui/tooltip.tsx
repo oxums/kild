@@ -52,6 +52,18 @@ export function Tip({
   );
 }
 
+/** A few words; the whole sentence on hover, and for screen readers. */
+export function Say({ children, more, className }: { children: ReactNode; more: string; className?: string }) {
+  return (
+    <Tip content={more}>
+      <span className={cn("min-w-0 truncate", className)}>
+        {children}
+        <span className="sr-only">. {more}</span>
+      </span>
+    </Tip>
+  );
+}
+
 /**
  * Text cut off with an ellipsis (or a line clamp) that shows itself whole on
  * hover — only when it is actually cut off. For errors and messages in rows:

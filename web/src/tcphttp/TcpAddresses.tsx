@@ -34,7 +34,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { SwapLabel } from "@/ui/swap-label";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
-import { Tip } from "@/ui/tooltip";
+import { Say, Tip } from "@/ui/tooltip";
 import { tcpHttpApi, tcpKey, tcpListQuery, type useTcpAddresses } from "./api";
 import { detectPlatform, guessPlatform, platformLabel, plural, shortUrl, usageLine } from "./logic";
 import { addressMenu, makeAddress, revokeAddress, saveNote, switchAddress } from "./ops";
@@ -46,18 +46,6 @@ const popupClass = cn(
 );
 const card = "rounded-sm bg-surface-2 shadow-[0_0_0_1px_var(--color-line)]";
 const link = "k-ring rounded-xs text-fg underline decoration-line-strong underline-offset-2 outline-none transition-colors duration-150 hover:decoration-fg";
-
-/** A few words; the whole sentence on hover, and for screen readers. */
-function Say({ children, more, className }: { children: ReactNode; more: string; className?: string }) {
-  return (
-    <Tip content={more}>
-      <span className={cn("min-w-0 truncate", className)}>
-        {children}
-        <span className="sr-only">. {more}</span>
-      </span>
-    </Tip>
-  );
-}
 
 interface Closing {
   closed: boolean;

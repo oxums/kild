@@ -88,8 +88,6 @@ export const timeChoices = (text: string, fallback: string, max: number): Choice
     .filter((s) => s <= max)
     .map((value) => ({ label: timeText(value), value }));
 
-export const uses = (n: number) => (n === 1 ? "1 use" : `${n} uses`);
-
 /** A browser and system in words: "Chrome on macOS". Good enough to recognise a person, not to trust. */
 export function clientOf(g: Pick<TerminalGuestView, "client" | "userAgent">): string {
   if (g.client === "cli") return "kild CLI";

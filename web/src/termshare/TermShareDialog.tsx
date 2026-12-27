@@ -1,17 +1,18 @@
 // Share terminal (D402): who gets in, how often, for how long, then one link
 // for browsers and for `kild join`, and below it everything that is shared now.
 //
-// Modelled on what is known to work: a share sheet's two audiences with what
-// each means spelled out (Google Docs, Warp's session sharing), tmate's one
-// line for each way in, and Primer's copy pattern (the tick springs in where
-// the icon was, said politely to screen readers). A link is a bearer token, so
-// it starts with the narrow choice, one use and one hour.
+// Modelled on what is known to work: a share sheet's two audiences (Google
+// Docs, Warp's session sharing), tmate's one line for each way in, and Primer's
+// copy pattern (the tick springs in where the icon was, said politely to screen
+// readers). A link is a bearer token, so it starts with the narrow choice, one
+// use and one hour. A line stands here only when somebody needs it to decide or
+// to act; the sentence behind a word is its tooltip (Say).
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Globe, Info, Link2, Plus, SquareTerminal, TriangleAlert, UsersRound, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { durationWords } from "@/access/logic";
 import { ErrorNote } from "@/envs/parts";
+import { Reveal } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copyText } from "@/panel/CopyButton";
@@ -24,9 +25,9 @@ import { Dialog } from "@/ui/dialog";
 import { Input } from "@/ui/input";
 import { rovingKeys } from "@/ui/roving";
 import { Skeleton } from "@/ui/skeleton";
-import { Tip } from "@/ui/tooltip";
+import { Say, Tip } from "@/ui/tooltip";
 import { termShareApi, termShareKey, useTermShares, type TerminalShareLimits, type TerminalShareList, type TerminalShareView } from "./api";
-import { commandOf, linkOf, parseTime, timeChoices, timeError, timeText, uses as usesWords, usesChoices, usesError } from "./logic";
+import { commandOf, linkOf, parseTime, timeChoices, timeError, timeText, usesChoices, usesError } from "./logic";
 import { PresetField } from "./PresetField";
 import { SharedList } from "./SharedList";
 import { closeTermShare, keepLink, useTermShareRequest, type TermShareRequest } from "./store";
@@ -53,7 +54,7 @@ function TermShareDialog({ req, open }: { req: TermShareRequest; open: boolean }
   else view = { key: "loading", node: <FormSkeleton /> };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && closeTermShare()} title="Share terminal" description={`Let a guest into a shell in ${req.name}, in a browser or with the Kild CLI.`}>
+    <Dialog open={open} onOpenChange={(o) => !o && closeTermShare()} title="Share terminal" description={<span className="wrap-anywhere">{req.name}</span>}>
       <div className="flex flex-col gap-4">
         <AutoHeight>
           <Swap k={view.key}>{view.node}</Swap>
@@ -67,9 +68,9 @@ function TermShareDialog({ req, open }: { req: TermShareRequest; open: boolean }
 // ---------------------------------------------------------------- who, how often, how long
 
 type Audience = "workspace" | "everyone";
-const AUDIENCES: { value: Audience; label: string; sub: string; icon: LucideIcon }[] = [
-  { value: "workspace", label: "Workspace", sub: "Members, signed in", icon: UsersRound },
-  { value: "everyone", label: "Everyone", sub: "No account needed", icon: Globe },
+const AUDIENCES: { value: Audience; label: string; more: string; icon: LucideIcon }[] = [
+  { value: "workspace", label: "Workspace", more: "Members only, signed in. In there they can read all secrets, whatever their role.", icon: UsersRound },
+  { value: "everyone", label: "Everyone", more: "Whoever has the link. No account needed.", icon: Globe },
 ];
 
 function AudienceSwitch({ value, onChange, everyone }: { value: Audience; onChange(a: Audience): void; everyone: boolean }) {
@@ -81,7 +82,7 @@ function AudienceSwitch({ value, onChange, everyone }: { value: Audience; onChan
       {items.map((a) => {
         const on = a.value === value;
         return (
-          <Tip key={a.value} content={a.disabled}>
+          <Tip key={a.value} content={a.disabled ?? a.more}>
             <button
               type="button"
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a button with role=radio is the APG radio-group pattern
@@ -90,16 +91,14 @@ function AudienceSwitch({ value, onChange, everyone }: { value: Audience; onChan
               aria-disabled={!!a.disabled || undefined}
               tabIndex={on ? 0 : -1}
               onClick={() => !a.disabled && onChange(a.value)}
-              className={cn("k-ring relative isolate flex h-12 min-w-0 items-center gap-2.5 rounded-md px-3 text-left outline-none transition-[color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:not-aria-disabled:scale-[0.98]", on ? "text-fg" : "text-fg-muted hover:not-aria-disabled:text-fg", a.disabled && "cursor-not-allowed opacity-45")}
+              className={cn("k-ring relative isolate flex h-9 min-w-0 items-center justify-center gap-2 rounded-md px-3 text-[13px] font-medium outline-none transition-[color,scale] duration-[calc(160ms*var(--k-dur,1))] ease-out active:not-aria-disabled:scale-[0.98]", on ? "text-fg" : "text-fg-muted hover:not-aria-disabled:text-fg", a.disabled && "cursor-not-allowed opacity-45")}
             >
               {on && <motion.span layoutId={`aud-${id}`} transition={spring} className="absolute inset-0 -z-10 rounded-md bg-surface-3 shadow-[0_1px_0_#ffffff10_inset,0_1px_3px_color-mix(in_oklab,var(--color-shadow)_30%,transparent)]" />}
               <motion.span animate={{ scale: on ? 1.1 : 1 }} transition={spring} className={cn("shrink-0 transition-colors duration-150", on && "text-accent")}>
-                <a.icon size={17} strokeWidth={1.8} aria-hidden />
+                <a.icon size={16} strokeWidth={1.8} aria-hidden />
               </motion.span>
-              <span className="min-w-0">
-                <span className="block truncate text-[13px] leading-4 font-medium">{a.label}</span>
-                <span className="block truncate text-2xs text-fg-subtle">{a.sub}</span>
-              </span>
+              {a.label}
+              <span className="sr-only">. {a.disabled ?? a.more}</span>
             </button>
           </Tip>
         );
@@ -107,11 +106,6 @@ function AudienceSwitch({ value, onChange, everyone }: { value: Audience; onChan
     </div>
   );
 }
-
-const SAYS: Record<Audience, string> = {
-  workspace: "They sign in with their Kild account first.",
-  everyone: "Whoever has the link gets in.",
-};
 
 /** A number with presets: the preset picked, or what is typed. */
 function useChoice(initial: number, choices: { value: number }[], show: (n: number) => string) {
@@ -160,24 +154,22 @@ function Form({ req, limits, onMade }: { req: TermShareRequest; limits: Terminal
 
   return (
     <form className="flex flex-col gap-2.5" onSubmit={(e) => e.preventDefault()}>
-      <AudienceSwitch value={audience} onChange={setAudience} everyone={limits.everyone} />
-      {/* Both sentences share one cell, so the longer one keeps its room. */}
-      <div className="grid px-1 text-xs text-fg-muted" aria-live="polite">
-        {AUDIENCES.map((a) => (
-          <p key={a.value} aria-hidden={a.value !== audience} className={cn("flex gap-1.5 text-pretty transition-[opacity,translate,filter] duration-[calc(200ms*var(--k-dur,1))] ease-out [grid-area:1/1]", a.value !== audience && "translate-y-0.5 opacity-0 blur-[2px]")}>
-            <Info size={13} className="mt-px shrink-0 text-fg-subtle" aria-hidden />
-            <span className="min-w-0 [overflow-wrap:anywhere]">
-              {SAYS[a.value]} In a shell, all variables and secrets of {req.name} can be read.
-            </span>
-          </p>
-        ))}
+      <div aria-live="polite">
+        <AudienceSwitch value={audience} onChange={setAudience} everyone={limits.everyone} />
+        <Reveal show={audience === "everyone"}>
+          <div className="pt-2">
+            <Warn>
+              Whoever has the link can read all secrets of <span className="wrap-anywhere">{req.name}</span>.
+            </Warn>
+          </div>
+        </Reveal>
       </div>
       <div className="flex flex-col gap-1.5">
-        <PresetField numeric label="Max uses" hint="One session each" choices={usesList} value={uses.value} onChange={uses.pick} text={uses.text} onText={uses.type} placeholder="Other" error={usesErr} />
-        <PresetField label="Link works for" hint="Time to open it" choices={lifeList} value={life.value} onChange={life.pick} text={life.text} onText={life.type} placeholder="Other" error={lifeErr} />
-        <PresetField label="Session lasts" hint="Then it is stopped" choices={sessList} value={sess.value} onChange={sess.pick} text={sess.text} onText={sess.type} placeholder="Other" error={sessErr} />
+        <PresetField numeric label="Max uses" more="How many sessions the link gives. Opening the page costs none." choices={usesList} value={uses.value} onChange={uses.pick} text={uses.text} onText={uses.type} placeholder="Other" error={usesErr} />
+        <PresetField label="Link works for" more="How long it can be opened. A session that is open by then goes on." choices={lifeList} value={life.value} onChange={life.pick} text={life.text} onText={life.type} placeholder="Other" error={lifeErr} />
+        <PresetField label="Session lasts" more="Each one, from when it is opened. Then its shell is stopped." choices={sessList} value={sess.value} onChange={sess.pick} text={sess.text} onText={sess.type} placeholder="Other" error={sessErr} />
       </div>
-      <Input aria-label="Note" placeholder="Who is it for? Only your team sees this (optional)" maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} />
+      <Input aria-label="Note" placeholder="Note for your team (optional)" maxLength={200} value={label} onChange={(e) => setLabel(e.target.value)} />
       <ErrorNote text={error} />
       <Button type="submit" size="lg" variant="primary" icon={Link2} className="w-full" disabled={!!(usesErr || lifeErr || sessErr)} onClick={create}>
         Create link
@@ -186,18 +178,27 @@ function Form({ req, limits, onMade }: { req: TermShareRequest; limits: Terminal
   );
 }
 
+/** What to know before the link goes out. */
+const Warn = ({ children }: { children: ReactNode }) => (
+  <p className="flex gap-1.5 px-1 text-xs text-pretty text-warning">
+    <TriangleAlert size={13} className="mt-px shrink-0" aria-hidden />
+    <span className="min-w-0">{children}</span>
+  </p>
+);
+
 /** As tall as the form, so nothing moves when it arrives. */
 function FormSkeleton() {
   return (
     <div className="flex flex-col gap-2.5" aria-busy>
-      <Skeleton className="h-14 w-full rounded-lg" />
-      <Skeleton className="h-8 w-4/5" />
-      {[0, 1, 2].map((i) => (
-        <div key={i} className="flex h-10 items-center justify-between">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-8 w-48 rounded-full" />
-        </div>
-      ))}
+      <Skeleton className="h-11 w-full rounded-lg" />
+      <div className="flex flex-col gap-1.5">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="flex h-8 items-center justify-between">
+            <Skeleton className="h-4 w-24" />
+            <Skeleton className="h-8 w-48 rounded-full" />
+          </div>
+        ))}
+      </div>
       <Skeleton className="h-8 w-full" />
       <Skeleton className="h-9 w-full" />
     </div>
@@ -226,35 +227,26 @@ interface Made {
   copied: boolean;
 }
 
-function Ready({ made: { share: s, link, copied }, onAgain }: { made: Made; onAgain(): void }) {
+function Ready({ made: { link, copied }, onAgain }: { made: Made; onAgain(): void }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   return (
     <div className="flex flex-col gap-2.5">
-      <div className="flex items-center gap-3">
-        <motion.span initial={{ scale: reduce ? 1 : 0.5, rotate: reduce ? 0 : -25 }} animate={{ scale: 1, rotate: 0 }} transition={spring} className="grid size-9 shrink-0 place-items-center rounded-full bg-live/15 text-live">
-          <Check size={17} strokeWidth={2.6} aria-hidden />
+      <div className="flex items-center gap-2.5" aria-live="polite">
+        <motion.span initial={{ scale: reduce ? 1 : 0.5, rotate: reduce ? 0 : -25 }} animate={{ scale: 1, rotate: 0 }} transition={spring} className="grid size-7 shrink-0 place-items-center rounded-full bg-live/15 text-live">
+          <Check size={15} strokeWidth={2.6} aria-hidden />
         </motion.span>
-        <div className="min-w-0 flex-1" aria-live="polite">
-          <p className="font-medium text-fg">{copied ? "Link copied, ready to send" : "The link is ready"}</p>
-          <p className="text-xs text-pretty text-fg-muted">
-            {s.audience === "everyone" ? "Everyone" : "Members only"}, {usesWords(s.maxUses)}, to open within {durationWords((Date.parse(s.expiresAt) - Date.parse(s.createdAt)) / 1000)}. {s.maxUses === 1 ? "The session lasts" : "Each session lasts"} {durationWords(s.sessionSeconds)}.
-          </p>
-        </div>
+        <Say more="Kild keeps no copy of it. Once this page is reloaded, only a new link helps." className="font-medium text-fg">
+          {copied ? "Link copied, ready to send" : "The link is ready"}
+        </Say>
       </div>
       <CopyLine icon={Globe} title="Web terminal" text={link} what="the link" done={copied} focus />
-      {/^(localhost|127\.|\[::1\])/.test(new URL(link).hostname) && (
-        <p role="note" className="flex gap-1.5 px-1 text-xs text-pretty text-warning">
-          <TriangleAlert size={13} className="mt-px shrink-0" aria-hidden />
-          <span>
-            <SettingText text="This link opens on this computer only. Set server.public_url to the address others reach this Kild at, then make a new link." />
-          </span>
-        </p>
-      )}
       <CopyLine icon={SquareTerminal} title="Kild CLI" text={commandOf(link)} what="the command" />
-      <p className="px-1 text-xs text-pretty text-fg-subtle">
-        Shown only now: Kild keeps no copy. <code className="font-mono text-fg-muted">kild join</code> alone asks for the link, which keeps it out of the shell's history. Plain ssh does not work for guests.
-      </p>
+      {/^(localhost|127\.|\[::1\])/.test(new URL(link).hostname) && (
+        <Warn>
+          <SettingText text="This link opens on this computer only. Set server.public_url to the address others reach this Kild at, then make a new link." />
+        </Warn>
+      )}
       <Button size="lg" icon={Plus} className="w-full" onClick={onAgain}>
         Make another link
       </Button>

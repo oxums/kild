@@ -421,6 +421,9 @@ func (d *driver) grow(ctx context.Context, volume string, size uint64) (*dir.Met
 			again = c
 			return false, nil
 		}
+		if c.Status.Phase == corev1.ClaimPending { // it is being bound just now, and refused until it is: change looks again
+			return false, apierrors.NewConflict(corev1.Resource("persistentvolumeclaims"), c.Name, errors.New("its storage is being bound"))
+		}
 		class, err := k.class(ctx, ptr.Deref(c.Spec.StorageClassName, ""))
 		if err != nil {
 			return false, err

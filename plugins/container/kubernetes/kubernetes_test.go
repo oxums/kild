@@ -1213,8 +1213,13 @@ func TestCsiLateBindingAndGrow(t *testing.T) { // pin 9
 	if err != nil || g.Msg.Volume.Lease.GetGeneration() != a.Msg.Lease.Generation {
 		t.Errorf("the lease did not survive: %v %v", g, err)
 	}
+	// In the moment of being bound the cluster refuses any change: it waits.
+	was = w.claim("vol_1", func(c *corev1.PersistentVolumeClaim) { c.Status.Phase, c.Spec.VolumeName = corev1.ClaimPending, "pv" }).UID
+	if err := grow("vol_1", 3<<30); connect.CodeOf(err) != connect.CodeAborted || size("vol_1") != 2<<30 {
+		t.Errorf("grow while being bound: %v", err)
+	}
 	// Bound: grown in place.
-	was = w.claim("vol_1", bound).UID
+	w.claim("vol_1", bound)
 	if err := grow("vol_1", 3<<30); err != nil {
 		t.Fatal(err)
 	}

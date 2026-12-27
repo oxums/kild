@@ -294,7 +294,9 @@ func (s *store) SearchTraces(ctx context.Context, req *connect.Request[telemetry
 		byTrace[sp.TraceId] = append(byTrace[sp.TraceId], sp)
 	}
 	for _, spans := range byTrace {
-		out.Traces = append(out.Traces, query.Summarize(spans))
+		if t := f.Summarize(spans); t != nil { // past maxTraceSpans the spans that matched can be missing
+			out.Traces = append(out.Traces, t)
+		}
 	}
 	sort.Slice(out.Traces, func(i, j int) bool {
 		a, b := out.Traces[i], out.Traces[j]

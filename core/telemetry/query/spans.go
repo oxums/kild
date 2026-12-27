@@ -1,6 +1,7 @@
 package query
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -39,9 +40,17 @@ func StartUs(s *telemetryv1.Span) int64 {
 	return s.StartMs * 1000
 }
 
-// Summarize builds a trace's summary from its spans (any order). The root is
-// the span with no parent in the set, earliest first.
-func Summarize(spans []*telemetryv1.Span) *telemetryv1.TraceSummary {
+// Summarize builds the summary of a trace f found from the trace's spans (any
+// order), or nil without any. A trace can pass through several projects: only
+// spans of the project and environment f names count, so nobody reads the names
+// of another project's services. The root is the span with no parent in the
+// set, earliest first.
+func (f *Filter) Summarize(spans []*telemetryv1.Span) *telemetryv1.TraceSummary {
+	for _, k := range []string{"project", "environment"} {
+		if v := LabelValue(f.Terms, k); v != "" {
+			spans = slices.DeleteFunc(slices.Clone(spans), func(s *telemetryv1.Span) bool { return s.Labels[k] != v })
+		}
+	}
 	if len(spans) == 0 {
 		return nil
 	}

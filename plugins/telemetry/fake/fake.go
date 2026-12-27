@@ -557,7 +557,7 @@ func (s *store) SearchTraces(_ context.Context, req *connect.Request[telemetryv1
 	s.mu.Unlock()
 	out := &telemetryv1.SearchTracesResponse{}
 	for id := range hit {
-		out.Traces = append(out.Traces, query.Summarize(byTrace[id]))
+		out.Traces = append(out.Traces, f.Summarize(byTrace[id]))
 	}
 	sort.Slice(out.Traces, func(i, j int) bool {
 		a, b := out.Traces[i], out.Traces[j]

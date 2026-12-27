@@ -26,8 +26,17 @@ func TestMatchSpanAndSummarize(t *testing.T) {
 	if f, _ := Parse("status=error @db.system=postgres"); !f.MatchSpan(child) {
 		t.Error("child should match status=error and its attribute")
 	}
-	s := Summarize([]*telemetryv1.Span{child, root})
+	s := (&Filter{}).Summarize([]*telemetryv1.Span{child, root})
 	if s.RootName != "GET /orders" || s.DurationUs != 7000 || s.Spans != 2 || !s.Error || len(s.Services) != 2 || s.StartMs != 1 {
+		t.Fatalf("summary = %+v", s)
+	}
+	// a trace that passes through two projects tells each only about its own spans
+	other := &telemetryv1.Span{TraceId: "t", SpanId: "c", Name: "GET /secret", Service: "theirs", StartUs: 500, DurationUs: 9000, Error: true, Labels: map[string]string{"project": "p2"}}
+	f, _ := Parse("project=p1")
+	if s := f.Summarize([]*telemetryv1.Span{other, root}); s.RootName != "GET /orders" || s.Spans != 1 || s.Error || len(s.Services) != 1 || s.DurationUs != 5000 {
+		t.Fatalf("summary = %+v", s)
+	}
+	if s := f.Summarize([]*telemetryv1.Span{other}); s != nil {
 		t.Fatalf("summary = %+v", s)
 	}
 }

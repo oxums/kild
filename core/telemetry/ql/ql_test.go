@@ -24,6 +24,8 @@ type fakeStore struct {
 	onStats func(*telemetryv1.LogStatsRequest) []*telemetryv1.Series
 	onMet   func(*telemetryv1.QueryMetricsRequest) []*telemetryv1.Series
 	rows    []*telemetryv1.LogRecord
+	traces  []*telemetryv1.SearchTracesRequest
+	spans   []*telemetryv1.Span
 	err     error
 }
 
@@ -59,12 +61,15 @@ func (f *fakeStore) SearchLogs(_ context.Context, r *telemetryv1.SearchLogsReque
 	return &telemetryv1.SearchLogsResponse{Records: f.rows}, nil
 }
 
-func (f *fakeStore) SearchTraces(context.Context, *telemetryv1.SearchTracesRequest) (*telemetryv1.SearchTracesResponse, error) {
+func (f *fakeStore) SearchTraces(_ context.Context, r *telemetryv1.SearchTracesRequest) (*telemetryv1.SearchTracesResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.traces = append(f.traces, r)
 	return &telemetryv1.SearchTracesResponse{}, nil
 }
 
 func (f *fakeStore) GetTrace(context.Context, *telemetryv1.GetTraceRequest) (*telemetryv1.GetTraceResponse, error) {
-	return &telemetryv1.GetTraceResponse{}, nil
+	return &telemetryv1.GetTraceResponse{Spans: f.spans}, nil
 }
 
 var now = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -715,5 +720,27 @@ func TestNewlinesAreSpace(t *testing.T) {
 	b, err2 := Kinds(many, opts())
 	if err != nil || err2 != nil || !slices.Equal(a, b) {
 		t.Fatalf("kinds %q (%v) and %q (%v)", a, err, b, err2)
+	}
+}
+
+// A trace can pass through other projects and environments: their spans stay theirs.
+func TestSpansStayInScope(t *testing.T) {
+	sp := func(name, project, env string) *telemetryv1.Span {
+		return &telemetryv1.Span{TraceId: "t", SpanId: name, Name: name, Labels: map[string]string{"project": project, "environment": env}}
+	}
+	f := &fakeStore{spans: []*telemetryv1.Span{sp("mine", "p1", "e1"), sp("staging", "p1", "e2"), sp("theirs", "p2", "e1")}}
+	names := func(o Options) (out string) {
+		for _, x := range run(t, f, o, "spans{trace_id=t}", time.Hour).Spans {
+			out += x.Name + " "
+		}
+		return out
+	}
+	o := opts()
+	if got := names(o); got != "mine staging " {
+		t.Errorf("the project sees %q", got)
+	}
+	o.Scope = append(o.Scope, query.Term{Key: "environment", Op: "=", Value: "e1"})
+	if got := names(o); got != "mine " {
+		t.Errorf("the environment sees %q", got)
 	}
 }

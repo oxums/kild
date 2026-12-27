@@ -406,11 +406,10 @@ func (rn *runner) spans(ctx context.Context, l *leaf) (*value, error) {
 		return nil, rn.storeErr(err, l)
 	}
 	rn.step(rn.what(l), "GetTrace", "", "trace_id="+id, len(res.Spans), began)
-	project := query.LabelValue(rn.o.Scope, "project")
 	out := &Rows{}
 	for _, sp := range res.Spans {
-		if project != "" && sp.Labels["project"] != project {
-			continue // another project's spans of the same trace
+		if !query.MatchLabels(rn.o.Scope, sp.Labels) {
+			continue // another project's or environment's spans of the same trace
 		}
 		out.spans = append(out.spans, SpanOut{TraceID: sp.TraceId, SpanID: sp.SpanId, ParentSpanID: sp.ParentSpanId, Name: sp.Name, Service: sp.Service,
 			StartUs: query.StartUs(sp), DurationUs: sp.DurationUs, Error: sp.Error})

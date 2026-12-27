@@ -14,11 +14,12 @@ export function DropdownMenu({
   side = "bottom",
 }: {
   trigger: ReactElement;
-  entries: MenuEntry[];
+  /** A function is asked as the menu opens. Pass one when the entries read what React does not see (actionItem): a render would keep its first answer. */
+  entries: MenuEntry[] | (() => MenuEntry[]);
   align?: "start" | "center" | "end";
   side?: "top" | "bottom" | "left" | "right";
 }) {
-  const { el, open, close, triggerRef } = useMenuTrigger(trigger, side, align);
+  const { el, open, close, triggerRef } = useMenuTrigger(trigger, side, align, typeof entries === "function" ? entries : undefined);
   return (
     <>
       {el}
@@ -27,7 +28,7 @@ export function DropdownMenu({
           {open && (
             <MenuPopup
               anchor={open.anchor}
-              entries={entries}
+              entries={typeof entries === "function" ? (open.entries ?? []) : entries}
               keyboard={open.keyboard}
               focusLast={open.last}
               onClose={close}

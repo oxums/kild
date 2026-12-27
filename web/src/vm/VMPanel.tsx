@@ -247,7 +247,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
         </Button>
         <IconButton label={restartWhy ? `Restart · ${restartWhy}` : "Restart"} icon={RotateCcw} size="icon-sm" variant="secondary" disabled={!!restartWhy} onClick={() => void restart(envId, id)} />
         <IconButton label={snapWhy ? `Snapshot · ${snapWhy}` : "Take a snapshot"} icon={Camera} size="icon-sm" variant="secondary" disabled={!!snapWhy} onClick={() => newSnapshot(id)} />
-        <DropdownMenu entries={entries()} align="end" trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" variant="ghost" />} />
+        <DropdownMenu entries={entries} align="end" trigger={<IconButton label="More" icon={MoreHorizontal} size="icon-sm" variant="ghost" />} />
       </div>
     </header>
   );

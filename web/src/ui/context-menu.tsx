@@ -781,18 +781,21 @@ export interface TriggerOpen {
   keyboard: boolean;
   last: boolean;
   anchor: Anchor;
+  /** What `get` answered. */
+  entries?: MenuEntry[];
 }
 
 /**
  * Wires a trigger element to a popup menu: mouse press opens it (and
  * press-drag-release selects), Enter/Space/ArrowDown/ArrowUp open it focused.
+ * `get` is asked for the entries as it opens.
  */
-export function useMenuTrigger(trigger: ReactElement, side: Side, align: Align) {
+export function useMenuTrigger(trigger: ReactElement, side: Side, align: Align, get?: () => MenuEntry[]) {
   const [open, setOpen] = useState<TriggerOpen | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
   const show = (keyboard: boolean, last = false) => {
     const r = triggerRef.current?.getBoundingClientRect();
-    if (r) setOpen({ keyboard, last, anchor: { kind: "rect", rect: r, side, align, gap: 4 } });
+    if (r) setOpen({ keyboard, last, entries: get?.(), anchor: { kind: "rect", rect: r, side, align, gap: 4 } });
   };
   const close = () => {
     setOpen(null);

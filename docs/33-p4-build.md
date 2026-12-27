@@ -137,11 +137,11 @@ Everything in [28-p3-build.md](28-p3-build.md) "Owners", "Generated code" and "P
 
 ### Fixed numbers and names
 
-Decisions are reserved one per package. A package that needs a second takes the next free one from D372 and adds it here. A migration number is used only if the feature needs a table, for SQLite, Postgres and MySQL together.
+Decisions are reserved one per package. A package that needs a second takes the next free one from D373 and adds it here. A migration number is used only if the feature needs a table, for SQLite, Postgres and MySQL together.
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D350 `nodes`, D351 `pitr`, D352 `iacts`, D353 `mesh`, D354 `automations`, D355 `wasm2`, D356 `placement`, D357 `microvm`, D358 `wasm3`, D359 `snapshots`, D360 `pgha`, D361 `presets`, D362 `index`, D363 `wasm4`, D364 `pgupgrade`, D365 `kubernetes`, D366 `sdks`, D367 `wasm5`, D368 `incus`, D369 `ecf`, D370 PVM dropped, D371 dev boxes on nodes | each |
+| Decisions | D350 `nodes`, D351 `pitr`, D352 `iacts`, D353 `mesh`, D354 `automations`, D355 `wasm2`, D356 `placement`, D357 `microvm`, D358 `wasm3`, D359 `snapshots`, D360 `pgha`, D361 `presets`, D362 `index`, D363 `wasm4`, D364 `pgupgrade`, D365 `kubernetes`, D366 `sdks`, D367 `wasm5`, D368 `incus`, D369 `ecf`, D370 PVM dropped, D371 dev boxes on nodes, D372 registry logins | each |
 | Migrations | 00016 `placements`, `volume_leases` | `placement` |
 | | 00017 and up: free, take the next one | whoever needs a table |
 | New contracts | `proto/kild/node/v1` (server and agent, join and renew) | `nodes` |

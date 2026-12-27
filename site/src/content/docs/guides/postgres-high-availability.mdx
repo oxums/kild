@@ -194,7 +194,7 @@ kild config set pgha.image 'registry.example.com/postgres-ha:{major}'
 - **`BASE` is the image your database runs now**, for example `pgvector/pgvector:pg18-trixie`. Then the extensions are in it, and text sorts as before. The plan's message has the line with your image in it, ready to copy.
 - It has to be based on Debian and run the same major version. An Alpine image does not work.
 - `{major}` stands for the version, so one setting serves databases on several versions. Build and push one image for each.
-- Every machine of the group pulls the image. If your registry wants a login, an admin puts it into **Registry logins** of the container runtime (**Settings**, **Components**).
+- Every machine of the group pulls the image. If your registry wants a login, [add it](/guides/private-registries/) in **Settings › Registries**.
 
 Kild starts the image and looks into it before it changes anything.
 

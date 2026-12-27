@@ -1,0 +1,174 @@
+---
+title: Private images and registry logins
+description: Let Kild pull private images from GitHub, Docker Hub, GitLab, Hugging Face, Quay, Google Cloud, AWS, Azure and your own registry. Which token each needs, logins for one project alone, and what each message means.
+sidebar:
+  order: 9
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Public images need nothing. For a private one, give Kild a login for its registry once. Services, builds, sandboxes, functions, image scans and update checks all use it.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+## Add a login
+
+<Steps>
+
+1. Open **Settings › Registries** and press **Add a login**.
+
+2. Pick the registry. The line below says what it needs, and the link next to it opens the page that makes the token. On GitHub, GitLab and Hugging Face the form there is filled in already.
+
+3. Enter the user name and paste the token: it is checked at once. Then choose under **Used by** who gets it.
+
+4. Press **Add login**. Kild asks the registry before it saves anything, also when you typed the token. **Check** asks without saving.
+
+</Steps>
+
+From the terminal it is one command. It asks for the token without showing it:
+
+```sh
+kild registry add registry.example.com:5000 --username ci
+```
+
+In a script, pipe the token in. It is never an argument, because arguments stay in the shell's history:
+
+```sh
+echo "$TOKEN" | kild registry add ghcr.io --username octocat --stdin
+```
+
+The next pull uses the login. Nothing has to be restarted. A deployment that failed because there was no login has a button **Add a login for …** in its details, and offers to deploy again afterwards.
+
+### All logins of your computer at once
+
+Paste a whole `~/.docker/config.json` into the token field, or run:
+
+```sh
+kild registry add --docker-config ~/.docker/config.json
+```
+
+Every login in it is added. If the file says `credsStore`, Docker keeps the passwords somewhere else and the file has none: add the logins one by one.
+
+## GitHub
+
+GitHub's registry is `ghcr.io`. There are two ways:
+
+- **Connect GitHub**: press the button, enter the code on GitHub's page, done. Kild gets the right to read packages and nothing else, and renews the sign-in by itself. In the terminal: `kild registry add --github`. A login that you made with a token for the same images is never replaced: remove it first, or limit one of the two to a path.
+- **A classic token** with the box `read:packages`. [This link](https://github.com/settings/tokens/new?description=Kild%20registry&scopes=read:packages) opens the page with the box ticked. Fine-grained tokens do not work: GitHub's registry does not take them.
+
+In an organization with single sign-on, the token also has to be allowed for it: **Configure SSO** next to the token on GitHub.
+
+The [GitHub App](/guides/github-app/) that Kild deploys repositories with cannot do this alone, though it seems it should: GitHub's registry refuses the tokens of Apps. Kild tries it anyway and remembers the answer for `registry.github.app_retry_after`, so it starts working by itself on the day GitHub allows it. An App made by an older Kild may lack the permission **Packages: read**. Nothing is broken by that; you can add it on the App's page on GitHub.
+
+`registry.github.client_id` is the app that **Connect GitHub** signs in with. The default is Kild's own. If you would rather use your own, register an OAuth app on GitHub, turn on **Enable Device Flow** and put its client ID there. It has no secret to store. Empty the setting, and the button is gone.
+
+## What the other registries need
+
+| Registry | User | Token |
+|---|---|---|
+| Docker Hub (`docker.io`) | Your Docker ID, or the organization's name for an organization's token | A personal access token with **Repo Read-only**. A free account already raises the pull limit |
+| GitLab (`registry.gitlab.com`, or your own) | Your user name, or the deploy token's name | A token with `read_registry` |
+| Hugging Face (`cr.hf.co`) | Your user name | An access token of the type **Read**. [This link](https://huggingface.co/settings/tokens/new?tokenType=read&displayName=kild-registry) opens the form filled in |
+| Quay (`quay.io`) | A robot account, like `acme+kild` | Its token |
+| Google Cloud (`…-docker.pkg.dev`) | `_json_key` | The whole JSON key file of a service account with the role **Artifact Registry Reader** |
+| AWS ECR (`….dkr.ecr.….amazonaws.com`) | An access key ID | Its secret access key. The user needs the policy `AmazonEC2ContainerRegistryPullOnly` |
+| Azure (`….azurecr.io`) | A token's name, or an application ID | Its password. The scope map `_repositories_pull` or the role **AcrPull** is enough |
+| Any other | As for `docker login` | A password or token. One that may only read is enough |
+
+ECR's own logins end after 12 hours. Give Kild the access key, not the output of `aws ecr get-login-password`: Kild makes a new login from the key whenever it needs one.
+
+## For everybody, a workspace or one project
+
+A login belongs to one of three places:
+
+- **Every project of this Kild**: open the settings as usual.
+- **A workspace** or **one project**: choose it under **Used by** when you add the login from that project, or use `--workspace` or `--project` in the terminal.
+
+The nearest one that fits is used: the project's, then the workspace's, then Kild's own. If a login is refused, Kild does not try the next one, so you see what is wrong.
+
+<Aside type="caution">
+Whoever may deploy in a place can pull everything its logins may read. Do not put a login for all of Kild if only one project should see the images.
+</Aside>
+
+For two logins at the same registry, open **More** and fill in **Only for images under**, for example `acme/private`. The longest path that fits is used.
+
+### Images that are already on a machine
+
+A machine keeps the images it has pulled. If two projects run on it and one of them pulled a private image, the other can start that same image by its exact name without a login of its own. Kild never uses one project's login to pull for another. When projects must not see each other's images, let them run on [different nodes](/guides/nodes/).
+
+The same goes for the pull-through cache of Kild's registry, which every project shares: it uses only the logins for all of Kild.
+
+## Change or remove a login
+
+The pencil in the row replaces the token, the user or the path. Leave the token empty to keep it. Pulls that are running finish with the old one.
+
+Removing asks first and lists the services that use the login. They keep running. But a service that has to pull its image again, after sleeping, on another machine or in a new deployment, cannot until there is another login.
+
+```sh
+kild registry ls
+kild registry check ghcr.io/acme/api:1.2 --project shop
+kild registry rm ghcr.io
+```
+
+## Logins in the old settings
+
+Before there was this list, logins were a Docker `config.json` in the settings of the container component (**Registry logins**) and in `registry.mirror.logins`. They go on working, and come after the logins of the list. If you have some, **Settings › Registries** offers **Move them here**. A setting is emptied only when all of its logins have arrived.
+
+One login stays with the Kubernetes component: the one for [the address of Kild's own registry](/guides/kubernetes/#images).
+
+## What happens to the token
+
+It is encrypted with Kild's master key, like every other secret. No page and no API shows it again; the list has only its last characters. Kild sends it to the registry it was saved for and to that registry's own sign-in service, never to another host, also when an answer redirects elsewhere. Code from a fork is built without any of your logins.
+
+<Aside type="caution">
+There is one way around that: a build reads base images through the pull-through cache, and the cache uses the logins for all of Kild. So a stranger's Dockerfile can name a private image that such a login may read. Put the login on a workspace or a project, which the cache never uses, or set `builder.isolation.untrusted` to `microvm`: builds in a microVM do not reach the cache when the code comes from a fork.
+</Aside>
+
+Every change is in the [audit log](/reference/api/audit/) as `registry.login.added`, `changed`, `connected` or `removed`.
+
+## Troubleshooting
+
+### When you check or save
+
+| You see | Why | Fix |
+|---|---|---|
+| **… refused this login** | The user name or the token is wrong, or the token has ended or was revoked | Make a new token with the link in the sheet. On GitHub the user is the account that made the token |
+| **The token may not read packages** | The token is right, but a box is missing | Make a new one with `read:packages` |
+| **GitHub's registry does not take this kind of token** | It is a fine-grained token (`github_pat_…`) | Make a [classic token](https://github.com/settings/tokens/new?description=Kild%20registry&scopes=read:packages) |
+| **There is no image …** | The login works. The registry has no such name or tag | Check the image's name. The login is saved all the same |
+| **This login cannot read …** | The login works, but not for this image, or there is no such image. Registries do not say which | Check the name, then the rights of the account. On GitHub: the package's page, **Package settings**, **Manage access**. With single sign-on: **Configure SSO** next to the token |
+| **… takes no more questions for now** | The registry's request limit is used up | Wait, or press **Save it without a check** |
+| **… could not be asked** | The registry did not answer, or it is at a private or reserved address, where Kild asks nobody by itself | Check the name and the network with the `curl` line in the message. For a registry of your own at a private address, an admin adds the entry in the message to `registry.mirror.upstreams` |
+| **… asks for no login** | Everybody may read this registry | You need no login. Kild cannot tell whether the token is right |
+| **There is a login for … here already** | One place holds one login for the same images | Change that one, or limit one of the two to a path |
+| **Somebody else changed this login just now** | Two people edited it at the same time. Nothing was saved | Open it again and look at it as it is now |
+| **AWS is busy** | AWS takes no more questions for now | Try again in a minute |
+| **Not a registry** | The text is no host name | Write it as in front of an image: `ghcr.io`, `registry.example.com:5000` |
+| **This is Kild's own registry** | Kild signs in to it by itself | Nothing to do |
+| **This key may not get a login for ECR** | The AWS user lacks a policy | Give it `AmazonEC2ContainerRegistryPullOnly` |
+| **AWS refused this access key** | The key ID or the secret is wrong, or the key is switched off | Make a new access key in IAM |
+| **The Docker config cannot be read**, **No logins in this Docker config** | The file has no passwords in it, or was cut off | Run `docker login <host>` and look for `auths` in the file. With `credsStore`, add the logins one by one |
+| **Too many registry logins here**, **Too many registry logins in this file** | The limit is `registry.login.max` | Remove what nobody uses, or raise the setting |
+
+### When you connect GitHub
+
+| You see | Why | Fix |
+|---|---|---|
+| There is no **Connect GitHub** button | `registry.github.client_id` is empty | `kild config reset registry.github.client_id` brings back Kild's own app. Or use a token |
+| **The code ran out** | It was not entered in time | **Start again** |
+| **GitHub was told no** | Somebody pressed Cancel on GitHub's page | **Start again** |
+| **Connect GitHub is turned off for this app** | Your own OAuth app has the device flow off | Turn on **Enable Device Flow** in the app's settings on GitHub |
+| **GitHub does not know this app** | `registry.github.client_id` names no app | Copy the client ID again from the app's page |
+| **GitHub does not answer**, **GitHub did not renew this sign-in** | GitHub is down, busy, or this server has no way to it. The sign-in is still there | Wait. Kild tries again by itself, at most every `registry.login.retry_after` |
+| **GitHub signed you in, but its registry does not take this sign-in** | GitHub promises its registry only for classic tokens | Use a classic token |
+| **The sign-in with GitHub ended** | It was revoked on GitHub, or not used for months | Open the login and press **Connect again** |
+
+### When a deployment fails
+
+| You see | Why | Fix |
+|---|---|---|
+| **The registry refused the pull**, `denied`, `unauthorized` | There is no login, or it may not read the image | Press **Add a login for …** or **Change the login for …** under the message |
+| **The registry rate-limited pulls**, `toomanyrequests` | Docker Hub limits pulls without an account | Add a login for `docker.io`. A free account is enough |
+| It worked yesterday, and the service does not wake up today | The token has ended, or the login was removed. The machine had to pull the image again | `kild registry check <image> --project <project>` says which |
+| `this code comes from a fork, so its build gets no registry logins` | A stranger's Dockerfile could send your logins anywhere | Build it from a branch of your own repository |
+| `registry.mirror.logins is set in Kild's config file or its environment` (after **Move them here**) | A setting in the file or the environment can only be changed there | Take it out there and restart Kild |

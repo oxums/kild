@@ -183,11 +183,11 @@ In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_S
 
 | Reason | What to do |
 |---|---|
-| `The registry asks for a login, or has no such image` | Registries say the same for both. Check the name, or add a login to `registry.mirror.logins` |
+| `The registry asks for a login, or has no such image` | Registries say the same for both. Check the name, or [add a login](/guides/private-registries/) |
 | `The registry has no such image or tag` | Check the name and the tag |
 | `It is not the name of an image` | Write it as in a Dockerfile: `postgres:17`, `ghcr.io/owner/app:1.2` |
 | `The registry has it, but it does not say which CPU it is for` | It is a Helm chart or another file, or its makers left it out. Ask them |
-| `The registry's request limit is used up for now` | Wait. A login in `registry.mirror.logins`, also a free one, gets a higher limit |
+| `The registry's request limit is used up for now` | Wait. [A login](/guides/private-registries/), also a free one, gets a higher limit |
 | `Kild asks no registry on a private address` | So that nobody in a project can make the server call into your network. An admin can allow a registry: add it to `registry.mirror.upstreams` |
 | `Kild asks through its own registry, and that is off` | `kild config set registry.enabled true`, then `sudo systemctl restart kild` |
 | `The registry did not answer` | Check the server's connection. Kild asks again after `images.platforms.retry_after` |

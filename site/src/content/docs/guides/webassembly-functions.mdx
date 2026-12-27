@@ -217,7 +217,7 @@ curl --fail-with-body -X POST -H "Authorization: Bearer $KILD_TOKEN" \
   "https://kild.example.com/v1/resources/$FUNCTION_ID/redeploy"
 ```
 
-A private registry needs a login. An admin adds it to `registry.mirror.logins`, in the format of Docker's `config.json`. It then works for every project on the server. A registry at a private address also has to be in `registry.mirror.upstreams`: Kild fetches nothing else from the local network for a function.
+A private registry needs [a login](/guides/private-registries/), for all of Kild or for this project alone. A registry at a private address also has to be in `registry.mirror.upstreams`: Kild fetches nothing else from the local network for a function.
 
 ### Import a Spin app
 
@@ -680,7 +680,7 @@ A **501** "No fetch handler", "No scheduled handler" or "No queue handler" from 
 | "The repository did not answer within `imports.spin.read_timeout`", or it needs too much of the server's disk | The repository is slow or large | Take the components from a registry, or an admin raises `imports.spin.read_timeout` or `imports.spin.max_disk` |
 | "it redirects more than 5 times" | The address leads to another one again and again | Use the address it ends at, or an admin raises `imports.spin.max_redirects` |
 | "more than the … allowed" components, variables or bytes | The application is larger than an import may be | Split it, or an admin raises the setting in the message: `imports.spin.max_components`, `imports.spin.max_entries` or `imports.spin.max_bytes` |
-| "… wants a login and Kild has none that works" | The component is in a private registry | An admin adds the login to `registry.mirror.logins`, or make the package public |
+| "… wants a login and Kild has none that works" | The component is in a private registry | [Add a login](/guides/private-registries/), or make the package public |
 | "its source is a download without a sha256 digest", "the file is not the one the manifest names" | Kild takes a download only when the file says which one it has to be | Add or correct `digest = "sha256:…"`. If the file changed and you do not know why, find out first |
 | "Its registry, package or version is not one Kild can read", "its source names no registry" | The source is incomplete | Write it like `{ registry = "ghcr.io", package = "acme:app", version = "1.0.0" }` |
 | "A value is missing" | The application requires a variable and the file has none | Fill it in under **Needs a value**, or add `--set name=value` in a terminal |

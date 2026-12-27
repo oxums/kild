@@ -149,11 +149,7 @@ The first command lists the volumes of Kild. The second says under **Used By** w
 
 ## Images
 
-Images from public registries need nothing. For a private one, add its login to **Registry logins** of the component, as a Docker `config.json`. If you use Docker on your computer, run `docker login <host>` and take `~/.docker/config.json`; if that has no password in it (`credsStore`), write it yourself:
-
-```json
-{"auths": {"ghcr.io": {"username": "me", "password": "<token>"}}}
-```
+Images from public registries need nothing. For a private one, [add a login](/guides/private-registries/) in **Settings › Registries**. Kild hands it to the cluster as a pull secret in the project's namespace, for that image only.
 
 **Images that Kild builds** are in Kild's own registry, which listens only on Kild's server (`registry.listen`, `127.0.0.1:5100`). The nodes of a cluster cannot fetch them from there. To run services that are built from a repository:
 
@@ -163,7 +159,11 @@ Images from public registries need nothing. For a private one, add its login to 
 
 2. Put an address with HTTPS in front of `127.0.0.1:5100`, with a proxy on Kild's server. For example with Caddy on another port than Kild's router: `registry.example.com:5443 { reverse_proxy 127.0.0.1:5100 }`. Open that port for the addresses of your nodes only, if you can.
 
-3. In the component, set **Address of Kild's registry** to `registry.example.com:5443`, and add the login to **Registry logins** under the same name.
+3. In the component, set **Address of Kild's registry** to `registry.example.com:5443`, and add its login to **Registry logins** of the component, under the same name:
+
+   ```json
+   {"auths": {"registry.example.com:5443": {"username": "kild", "password": "<registry.auth.password>"}}}
+   ```
 
 </Steps>
 
@@ -340,10 +340,10 @@ The two files are in `plugins/container/kubernetes/dist`. They are not signed, s
 |---|---|---|
 | **this image runs as root** | The cluster allows no root | Set **Run as user** to a number that is not 0, for example `1000`. If the image cannot run without root, set **Pod security** to `baseline` |
 | **only believes a number**, **takes a user only as a number** | The image, or **Run as user**, has a name instead | The message has a command that prints the number |
-| **could not ask the registry which user this image runs as** | Only a warning. The registry did not answer, or wants a login | If the service then does not start, set **Run as user**. For a private image, add **Registry logins** |
+| **could not ask the registry which user this image runs as** | Only a warning. The registry did not answer, or wants a login | If the service then does not start, set **Run as user**. For a private image, [add a login](/guides/private-registries/) |
 | **the image is built for …, and the cluster's nodes are …**, **no node of the cluster is …** | Wrong processor | Build the image for the nodes' processor |
 | **this image is in Kild's own registry** | The nodes cannot fetch what Kild builds | [Give the registry an address](#images) |
-| **Could not pull the image**, **The image cannot be used** | The registry refused, the nodes do not reach it, or the name is wrong | The end of the message says which. For a private image, add **Registry logins** |
+| **Could not pull the image**, **The image cannot be used** | The registry refused, the nodes do not reach it, or the name is wrong | The end of the message says which. For a private image, [add a login](/guides/private-registries/) |
 | **Could not start** | The node could not start the process. The text after it is the node's own | Check the start command, and that the image has that program |
 | **No node can take it yet** | No node has that much free memory or CPU, or none fits | Lower the limits of the service, lower **Memory set aside**, or add a node |
 | **the cluster refused it: …**, **The cluster refused the pod** | A policy or webhook of the cluster said no. The text after it is its own | Change what it names, or ask who runs the cluster |

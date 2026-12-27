@@ -178,6 +178,48 @@ func TestRedaction(t *testing.T) {
 	}
 }
 
+// Where a secret stands that no "password=" gives away, and what only looks like one and stays readable.
+func TestRedactionShapes(t *testing.T) {
+	r := &redactor{mask: "[X]", patterns: tokenPatterns}
+	fake := strings.Repeat("aB3", 14)
+	for in, want := range map[string]string{
+		"REDIS_URL=redis://:hunter2@cache:6379/0":     "REDIS_URL=redis://:[X]@cache:6379/0",
+		"postgres://app:p/w#1@db:5432/app":            "postgres://app:[X]@db:5432/app", // people forget to escape it
+		"postgres://app:p@ss@db:5432/app":             "postgres://app:[X]@db:5432/app",
+		"redis://:p@ss/w@rd@db/0":                     "redis://:[X]@db/0",
+		"https://" + fake + "@git.example.com/x":      "https://[X]@git.example.com/x",
+		"server --requirepass hunter2 --port 1":       "server --requirepass [X] --port 1",
+		`["redis-server","--requirepass","hunter2"]`:  `["redis-server","--requirepass","[X]"]`,
+		`{"body":"{\"pass\":\"hunter2\",\"a\":1}"}`:   `{"body":"{\"pass\":\"[X]",\"a\":1}"}`,
+		"PGPASS=hunter2 MYSQL_PW=hunter2":             "PGPASS=[X] MYSQL_PW=[X]",
+		"https://hooks.slack.com/services/T0/B0/x ok": "https://hooks.slack.com/services/[X] ok",
+		"https://discord.com/api/webhooks/123/abc":    "https://discord.com/api/webhooks/[X]",
+		"glpat-" + fake: "[X]", "npm_" + fake: "[X]", "whsec_" + fake: "[X]", "SG." + fake[:22] + "." + fake: "[X]", "bot 123456789:" + fake[:35]: "bot [X]",
+
+		"GET http://localhost:4873/@types/node 200":              "",
+		"GET https://registry.npmjs.org/@types/node":             "",
+		"http://[::1]:3000/@x":                                   "",
+		"ssh://git@github.com/x/y":                               "",
+		"npm_config_user_agent=npm/10 npm_lifecycle_event=start": "",
+		"--- PASS: TestCart (0.00s) PASS=3 FAIL=1":               "",
+		"usage: app --token <token> --auth-file /etc/x":          "",
+		"tests pass: all of them, mail me@x.y":                   "",
+	} {
+		if want == "" {
+			want = in
+		}
+		if got, _ := r.redact(in); got != want {
+			t.Errorf("%s\n got %s\nwant %s", in, got, want)
+		}
+	}
+	// Go writes & < > into JSON as numbers.
+	s := &Server{cfg: config.NewResolver(nil, nil)}
+	doc := &domain.Document{Resources: map[string]*domain.Resource{"r": {Variables: map[string]domain.Variable{"NOTE": {Value: "a&b<c>d-e", Sealed: true}}}}}
+	if got, n := s.newRedactor(doc).redact(string(mustJSON(map[string]string{"run": "x a&b<c>d-e"}))); n != 1 || got != `{"run":"x [REDACTED]"}` {
+		t.Errorf("in JSON: %s", got)
+	}
+}
+
 func TestFirstURLAndLimiter(t *testing.T) {
 	for body, want := range map[string]string{
 		"https://paste.rs/abc\n":                   "https://paste.rs/abc",

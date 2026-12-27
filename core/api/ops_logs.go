@@ -230,25 +230,37 @@ func enabledProviders(cfg *config.Resolver) []*shareProvider {
 // ---- redaction ----
 
 // tokenPatterns are common credential shapes. Group 1, when present, is the
-// part kept (the "password=" before a value); otherwise the whole match is masked.
+// part kept (the "password=" before a value); otherwise the whole match is
+// masked. Every log line is held against each of them, so none of them starts
+// with a part that matches anything, and those that can start with fixed text.
 var tokenPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`), // first: private_key="-----BEGIN…" is a match for the names below, up to its first space
 	regexp.MustCompile(`(?i)(\b(?:bearer|basic)\s+)[A-Za-z0-9._~+/=-]{8,}`),
-	// The last part: a bare "pass" also stands in a test's output (PASS: TestCart), so only before a quote.
-	regexp.MustCompile(`(?i)(\b[\w-]*(?:token|secret|passw(?:or)?d|passphrase|pwd|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|authorization|auth|credential)s?["']?\s*[:=]\s*["']?|\b(?:[\w-]*[_-])?pass["']?\s*[:=]\s*["'])[^\s"'&,;]{4,}`),
+	// Also as \"password\":\"…\" in a text inside JSON. The last part: a bare "pass" also stands in a test's output (PASS: TestCart), so only before a quote or as in PGPASS=….
+	regexp.MustCompile(`(?i)((?:token|secret|passw(?:or)?d|passphrase|pwd|_pw|(?:api|access|private)[_-]?key|authorization|auth|credential)s?(?:\\*["'])?\s*[:=]\s*(?:\\*["'])?|pass=["']?|(?:\b|[_-])pass(?:\\*["'])?\s*[:=]\s*\\*["'])[^\s"'&,;]{4,}`),
+	regexp.MustCompile(`(?i)((?:^|[\s"'])--?[\w-]*(?:token|secret|pass|passw(?:or)?d|passphrase|pwd|auth|api-?key|credential)s?(?:\s+|\\*["']\s*,\s*)\\*["']?)[^\s"'<\[({$/\\-][^\s"']{3,}`), // a flag and its value: --requirepass …
 	regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}`), // JWT
-	regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_\w{20,})`),        // GitHub
-	regexp.MustCompile(`\b(?:AKIA|ASIA)[0-9A-Z]{16}\b`),                              // AWS access key id
-	regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`),                             // Slack
-	regexp.MustCompile(`\b[rs]k_(?:live|test)_[A-Za-z0-9]{10,}`),                     // Stripe
-	regexp.MustCompile(`\bsk-[A-Za-z0-9_-]{20,}`),                                    // OpenAI-style
-	regexp.MustCompile(`\bAIza[0-9A-Za-z_-]{30,}`),                                   // Google API key
-	regexp.MustCompile(`\bkild_[a-z]+_[A-Za-z0-9_-]{16,}`),                           // Kild tokens
-	regexp.MustCompile(`([a-z][a-z0-9+.-]*://[^\s:/@]+:)[^\s@/]+(@)`),                // user:password@ in URLs (groups 1 and 2 kept)
+	regexp.MustCompile(`\b(?:` + strings.Join([]string{
+		`gh[pousr]_[A-Za-z0-9]{20,}`, `github_pat_\w{20,}`, `glpat-[\w-]{20,}`, // GitHub, GitLab
+		`(?:AKIA|ASIA)[0-9A-Z]{16}\b`,                                       // AWS access key id
+		`xox[abprs]-[A-Za-z0-9-]{10,}`,                                      // Slack
+		`[rs]k_(?:live|test)_[A-Za-z0-9]{10,}`, `whsec_[A-Za-z0-9+/=]{20,}`, // Stripe
+		`sk-[A-Za-z0-9_-]{20,}`,          // OpenAI-style
+		`AIza[0-9A-Za-z_-]{30,}`,         // Google API key
+		`(?:npm|hf)_[A-Za-z0-9]{30,}`,    // npm, Hugging Face
+		`SG\.[\w-]{16,}\.[\w-]{16,}`,     // SendGrid
+		`\d{8,10}:[\w-]{35}\b`,           // a Telegram bot
+		`kild_[a-z]+_[A-Za-z0-9_-]{16,}`, // Kild tokens
+	}, "|") + `)`),
+	regexp.MustCompile(`(://hooks\.slack\.com/\w+/|://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/)[^\s"'<>]+`),
+	regexp.MustCompile(`(://)[^\s:/@"'<>\[]{16,}(@)`), // token@ in URLs (groups 1 and 2 kept)
+	// user:password@ in URLs, the user may be missing. People forget to escape a password, so it may hold @ and /.
+	// shortcut: one that begins like a port and a path (12/…) is taken for them, tell them apart when somebody has one.
+	regexp.MustCompile(`(://[^\s:/@]*:)(?:[^\s/"'<>\]]*[^\d\s/"'<>\]][^\s/"'<>\]]*/[^\s"'<>]*|[^\s/"'<>]+|[^\s@/]+)(@)`),
 }
 
 // reSecretName marks variables that hold secrets even when not sealed.
-var reSecretName = regexp.MustCompile(`(?i)(secret|token|passw|passphrase|pwd|(^|_)(key|pass)($|_)|api_?key|private|credential|auth|dsn|signing|salt)`)
+var reSecretName = regexp.MustCompile(`(?i)(secret|token|passw|passphrase|pwd|pass($|_)|(^|_)(key|pw|pin)($|_)|api_?key|private|credential|auth|dsn|signing|salt)`)
 
 // reNoSecret is a small number or a plain address, as in TOKEN_EXPIRY=3600 and AUTH_URL=https://example.com.
 var reNoSecret = regexp.MustCompile(`^(\d{1,5}|https?://[\w.-]+(:\d+)?/?)$`)
@@ -319,8 +331,8 @@ func (s *Server) newRedactor(doc *domain.Document, more ...string) *redactor {
 		if len(plain) < minLen || strings.EqualFold(plain, "true") || strings.EqualFold(plain, "false") {
 			return
 		}
-		quoted := strconv.Quote(plain)
-		forms := []string{v, plain, quoted[1 : len(quoted)-1], url.QueryEscape(plain), base64.RawStdEncoding.EncodeToString([]byte(plain))}
+		quoted, asJSON := strconv.Quote(plain), string(mustJSON(plain)) // the second also writes & < > as \u0026…
+		forms := []string{v, plain, quoted[1 : len(quoted)-1], asJSON[1 : len(asJSON)-1], url.QueryEscape(plain), base64.RawStdEncoding.EncodeToString([]byte(plain))}
 		// A log has a private key line by line, also one kept in a single line with \n in it.
 		// Short lines, such as a bracket, are no secret.
 		if lines := strings.Split(strings.ReplaceAll(plain, `\n`, "\n"), "\n"); len(lines) > 1 {

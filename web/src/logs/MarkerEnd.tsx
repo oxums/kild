@@ -1,10 +1,10 @@
-// What a marked log line draws: the skull a [kild:killed] line starts with, and
+// What a marked log line draws: the skull or check mark a [kild:killed] or [kild:done] line starts with, and
 // the end slot of a timed marker: a step's spinner and stopwatch, a wait's
 // countdown (a spinner past zero), a health check's time-left bar. The slot
 // has a fixed width, so nothing on the line moves as numbers tick or the
 // widget comes and goes. Only running markers tick, each on its own timer
 // (ui.logs.marker_tick); a finished one is computed from line timestamps.
-import { Skull } from "lucide-react";
+import { CircleCheck, Skull } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/cn";
@@ -80,8 +80,9 @@ function Bar({ fraction, left }: { fraction: number; left: number }) {
   );
 }
 
-/** The skull a [kild:killed] line starts with. */
-export function KilledIcon({ start }: { start: number }) {
+/** What a [kild:killed] or [kild:done] line starts with: a skull, a check mark. */
+export function MarkerIcon({ kind, start }: { kind: "killed" | "done"; start: number }) {
+  const Icon = kind === "killed" ? Skull : CircleCheck;
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const [fresh] = useState(() => serverNow() - start < FRESH_MS);
@@ -91,10 +92,9 @@ export function KilledIcon({ start }: { start: number }) {
       animate={{ opacity: 1, scale: 1, rotate: 0 }}
       transition={spring}
       className="mr-1 inline-block align-[-2px] select-none"
-      title="Killed"
-      aria-hidden // the line's own text says what was killed and why
+      aria-hidden // the line's own text says it
     >
-      <Skull size={12} strokeWidth={2} />
+      <Icon size={12} strokeWidth={2} />
     </motion.span>
   );
 }

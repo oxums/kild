@@ -819,6 +819,7 @@ func (e *Engine) step(ctx context.Context, d *domain.Deployment, snap *Snapshot)
 		if img == "" {
 			return true, nil // failed and recorded
 		}
+		e.buildDone(d)
 		_, err = e.storeImageAndMove(ctx, d, img)
 		return false, err
 	case domain.DeployDeploying:

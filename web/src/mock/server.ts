@@ -789,7 +789,7 @@ export class MockServer implements MockHub {
             return;
           }
           x.buildFinishedAt = new Date().toISOString();
-          this.pushLogs(x.resourceId, [{ stream: "build", text: `Build finished in ${secs}s`, deploymentId: x.id }]);
+          this.pushLogs(x.resourceId, [{ stream: "build", text: `[kild:done]Build succeeded in ${secs}s`, deploymentId: x.id }]);
           this.setDeployment(x, "deploying", "Starting container");
           this.drive(id);
         });

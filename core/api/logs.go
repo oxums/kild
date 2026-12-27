@@ -35,7 +35,7 @@ var (
 		config.Desc("Log lines sent on subscribe", "How many recent lines a client gets when it opens a resource's logs."),
 		config.Range(0, 100_000))
 	setLogMarkers = config.NewEnum("logs.markers.scope", "all", []string{"all", "kild", "off"},
-		config.Desc("Who can use log line markers", "A line that starts with a [kild:…] marker ([kild:red], [kild:step], [kild:estimated_wait:30], [kild:healthcheck:300], [kild:killed]) is drawn with it and the tag is taken out of the text. "+
+		config.Desc("Who can use log line markers", "A line that starts with a [kild:…] marker ([kild:red], [kild:step], [kild:estimated_wait:30], [kild:healthcheck:300], [kild:killed], [kild:done]) is drawn with it and the tag is taken out of the text. "+
 			"all: any line, so apps can mark their own output. kild: only Kild's deploy lines and the build logs; a running app's marker stays visible as plain text, so it cannot pass for Kild. off: no line."))
 )
 

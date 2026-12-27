@@ -9,6 +9,7 @@ describe("parseMarker", () => {
     expect(parseMarker("blue")).toEqual({ kind: "color", color: "blue" });
     expect(parseMarker("step")).toEqual({ kind: "step" });
     expect(parseMarker("killed")).toEqual({ kind: "killed" });
+    expect(parseMarker("done")).toEqual({ kind: "done" });
     expect(parseMarker("estimated_wait:30")).toEqual({ kind: "wait", seconds: 30 });
     expect(parseMarker("estimated_wait:1.5")).toEqual({ kind: "wait", seconds: 1.5 });
     expect(parseMarker("healthcheck")).toEqual({ kind: "healthcheck" });
@@ -17,7 +18,7 @@ describe("parseMarker", () => {
   });
 
   it("ignores what core/logmark rejects", () => {
-    for (const m of ["", "magenta", "step:3", "estimated_wait", "estimated_wait:", "estimated_wait:-1", "estimated_wait:1e3", "healthcheck:a", "healthcheck:1/b", "red:1", "toString", "__proto__"])
+    for (const m of ["", "magenta", "step:3", "done:1", "estimated_wait", "estimated_wait:", "estimated_wait:-1", "estimated_wait:1e3", "healthcheck:a", "healthcheck:1/b", "red:1", "toString", "__proto__"])
       expect(parseMarker(m), m).toBeUndefined();
   });
 
@@ -43,6 +44,17 @@ describe("markerEnds", () => {
     expect(ends.get(wait)).toBe(Infinity); // nothing after it: still running
     expect(ends.has(other)).toBe(false);
     expect(ends.has(next)).toBe(false);
+  });
+
+  it("ends every open line of the deployment at a done line, in any stream", () => {
+    const build = line(1, 1000, "step", "build");
+    const system = line(2, 1500, "step");
+    const otherDep = line(3, 1600, "step", "system", "d2");
+    const ends = markerEnds([build, system, otherDep, line(4, 4200, "done", "build")]);
+    expect(ends.get(build)).toBe(4200);
+    expect(ends.get(system)).toBe(4200);
+    expect(ends.get(otherDep)).toBe(Infinity);
+    expect(ends.size).toBe(3); // the done line has no timer of its own
   });
 
   it("freezes the last step at the deployment's end", () => {

@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -116,6 +117,24 @@ func TestBuildRequest(t *testing.T) {
 	_, digest, _ := strings.Cut(d.ImageDigest, "@")
 	if digest == "" || !protect("any", digest) || protect("any", "sha256:0000") {
 		t.Fatalf("protect %q", d.ImageDigest)
+	}
+}
+
+// TestBuildEndsWithDone: the last build line says how long it took and ends
+// the steps still open.
+func TestBuildEndsWithDone(t *testing.T) {
+	w := newWorld(t)
+	sink := &logSink{}
+	w.bootWithLog(sink)
+	w.waitState(w.deploy("first").ID, domain.DeployActive, 10*time.Second)
+	last := ""
+	for _, l := range strings.Split(sink.all(), "\n") {
+		if strings.HasPrefix(l, "build ") {
+			last = l
+		}
+	}
+	if !regexp.MustCompile(`^build \[kild:done\]Build succeeded in (\d+h)?(\d+m)?\d+s$`).MatchString(last) {
+		t.Fatalf("last build line %q", last)
 	}
 }
 

@@ -211,6 +211,14 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	return img, nil
 }
 
+// buildDone writes the last line of a build that worked, which ends every step
+// still open in the log. d is as it was read when the build started: UpdatedAt
+// is when it began, also after a restart of the server in the middle of it.
+func (e *Engine) buildDone(d *domain.Deployment) {
+	took := max(time.Since(d.UpdatedAt).Round(time.Second), time.Second)
+	e.logs(d.ResourceID, d.ID, "build", logmark.Done("Build succeeded in "+took.String()))
+}
+
 // Isolate runs a build where builder.isolation wants it (D359): run as it is,
 // or in a microVM that req then names. Everything that asks a builder for an
 // image goes through here: when a microVM is asked for and there is none, the

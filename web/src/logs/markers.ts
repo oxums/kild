@@ -30,6 +30,7 @@ export type Marker =
   | { kind: "wait"; seconds: number }
   | { kind: "healthcheck"; left?: number; total?: number }
   | { kind: "killed" }
+  | { kind: "done" } // finished work, such as a build: green, ends whatever still ran
   | { kind: "ci" }; // an external CI run's state: "label · status · url[ · job url]" (b/gl, b/fj)
 
 const num = (s: string | undefined) => (s !== undefined && /^\d{1,9}(?:\.\d+)?$/.test(s) ? Number(s) : undefined); // core/logmark: the same rule
@@ -41,6 +42,7 @@ export function parseMarker(m: string | undefined): Marker | undefined {
   switch (name) {
     case "step":
     case "killed":
+    case "done":
     case "ci":
       return arg === undefined ? { kind: name } : undefined;
     case "estimated_wait": {
@@ -77,7 +79,7 @@ const timed = (m: Marker | undefined) => m?.kind === "step" || m?.kind === "wait
 
 /**
  * When each timed marker line ended: the time of the next line of its stream
- * and deployment, else `ended` (the deployment is over), else Infinity (still
+ * and deployment, or of a "done" line of its deployment in any stream, else `ended` (the deployment is over), else Infinity (still
  * running). Lines without a timed marker are not in the map.
  */
 export function markerEnds(lines: readonly LogEntry[], ended?: number): Map<LogEntry, number> {
@@ -85,12 +87,13 @@ export function markerEnds(lines: readonly LogEntry[], ended?: number): Map<LogE
   const open = new Map<string, LogEntry>(); // the last line per stream, when it is timed
   for (const l of lines) {
     const key = `${l.deploymentId}\u0000${l.stream}`;
-    const p = open.get(key);
-    if (p) {
+    const m = markerOf(l);
+    for (const [k, p] of open) {
+      if (k !== key && !(m?.kind === "done" && p.deploymentId === l.deploymentId)) continue;
       ends.set(p, Math.max(p.timeMs, l.timeMs));
-      open.delete(key);
+      open.delete(k);
     }
-    if (timed(markerOf(l))) open.set(key, l);
+    if (timed(m)) open.set(key, l);
   }
   for (const l of open.values()) ends.set(l, ended === undefined ? Infinity : Math.max(l.timeMs, ended));
   return ends;

@@ -9,6 +9,7 @@
 //	[kild:healthcheck:300]          yellow, a bar of the 300 s left, hidden by the next line
 //	[kild:healthcheck:240/300]      the same, 240 s left of a 300 s budget
 //	[kild:killed]                   dark red with a skull
+//	[kild:done]                     green with a check mark; ends every timed line of its deployment that is still open
 //	[kild:ci]                       a CI run a builder waits for (b/gl, b/fj): "label · status · run URL[ · job URL]"
 //
 // Like GitHub Actions' ::workflow commands:: and TeamCity's ##teamcity[…]
@@ -51,7 +52,7 @@ func Parse(line string) (marker, text string) {
 func valid(m string) bool {
 	name, arg, hasArg := strings.Cut(m, ":")
 	switch name {
-	case "step", "killed", "ci":
+	case "step", "killed", "done", "ci":
 		return !hasArg
 	case "estimated_wait":
 		return hasArg && seconds(arg)
@@ -102,6 +103,9 @@ func CI(label, status, runURL, jobURL string) string {
 
 // Killed marks a line that reports a process killed or crashed.
 func Killed(line string) string { return mark("killed", line) }
+
+// Done marks the last line of finished work, such as a build: no step before it runs on.
+func Done(line string) string { return mark("done", line) }
 
 // Color marks a line with one of Colors.
 func Color(color, line string) string { return mark(color, line) }

@@ -16,6 +16,8 @@ func TestParse(t *testing.T) {
 		{"[kild:healthcheck]Waiting", "healthcheck", "Waiting"},
 		{"[kild:killed]  two spaces", "killed", " two spaces"},
 		{"[kild:ci] pipeline #4 · running · https://g/p/4", "ci", "pipeline #4 · running · https://g/p/4"},
+		{"[kild:done]Build succeeded in 1m12s", "done", "Build succeeded in 1m12s"},
+		{"[kild:done:3]x", "", "[kild:done:3]x"},
 		{"[kild:ci:x]y", "", "[kild:ci:x]y"},
 		// Not markers: kept as they are.
 		{"[kild:magenta]x", "", "[kild:magenta]x"},

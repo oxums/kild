@@ -51,7 +51,7 @@ import { ShareDialog, noLines, useShareProviders, type ShareRequest } from "./Sh
 import { useLogFilter } from "./store";
 import { colorize, type Span } from "./colorize";
 import { Highlighted } from "./Highlighted";
-import { KilledIcon, MarkerEnd } from "./MarkerEnd";
+import { MarkerEnd, MarkerIcon } from "./MarkerEnd";
 import { MARKER_COLORS, markerEnds, markerOf, type Marker } from "./markers";
 import { parseWafLine } from "@/router/waf";
 import { wafEntries } from "@/router/wafMenu";
@@ -485,7 +485,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
                         </button>
                       )}
                       <span className={cn("transition-colors duration-300", wrap ? "min-w-0 break-all whitespace-pre-wrap" : "whitespace-pre", (mk && markerClass(mk, l === lastStep && end === Infinity)) || (l.stream === "system" ? "text-fg-muted" : st.text))}>
-                        {mk?.kind === "killed" && <KilledIcon start={l.timeMs} />}
+                        {(mk?.kind === "killed" || mk?.kind === "done") && <MarkerIcon kind={mk.kind} start={l.timeMs} />}
                         <Highlighted text={l.text} tints={tinted && !mk ? tintsOf(l) : NO_TINTS} ranges={ranges[it.index]!} current={curMatch && curMatch[0] === it.index ? curMatch[1] : -1} />
                       </span>
                       {mk && end !== undefined && <MarkerEnd marker={mk} start={l.timeMs} end={end} />}
@@ -600,6 +600,8 @@ function markerClass(m: Marker, runningStep: boolean): string | undefined {
       return "text-warning";
     case "ci":
       return "text-accent";
+    case "done":
+      return "font-medium text-live";
     case "killed":
       return "font-medium text-[color-mix(in_oklab,var(--color-crashed)_72%,black)]";
   }

@@ -24,6 +24,7 @@ echo "[kild:green] Migrations done"
 | `[kild:estimated_wait:30]` | A countdown from 30 seconds at the end of the line. At 0 a spinner takes its place. The next line hides it. |
 | `[kild:healthcheck:300]` | A yellow line with a bar of the time left (300 seconds) at the end, until the next line. `[kild:healthcheck:240/300]` means 240 seconds left of a 300-second budget. |
 | `[kild:killed]` | A dark red line with a skull at the start. |
+| `[kild:done]` | A green line with a check mark at the start. It also stops every stopwatch and countdown of the deployment that still runs. Kild ends each build that worked with one: `Build succeeded in 1m12s`. |
 | `[kild:ci]` | A blue line naming an external CI run: `label · state · pipeline link · job link`. The GitLab CI and Forgejo Actions builders write one each time the run changes; the deployment page shows the newest as a card. |
 
 ## Rules
@@ -32,7 +33,7 @@ echo "[kild:green] Migrations done"
 - One space after the marker is dropped, so `[kild:step] Build` and `[kild:step]Build` look the same.
 - Seconds are whole or decimal numbers (`30`, `2.5`).
 - A marker Kild doesn't know (`[kild:magenta]`, `[kild:step:3]`) stays in the line as plain text, so a typo is easy to spot.
-- "The next line" is the next line of the same stream (stdout, stderr) and deployment. Durations come from the lines' timestamps, so opening an old log shows each step's final time, not a running clock.
+- "The next line" is the next line of the same stream (stdout, stderr) and deployment; a `[kild:done]` line counts for all streams of its deployment. Durations come from the lines' timestamps, so opening an old log shows each step's final time, not a running clock.
 
 ## Settings
 

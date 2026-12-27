@@ -293,6 +293,7 @@ func (e *Engine) fetchIsolate(ctx context.Context, d *domain.Deployment, snap *S
 		_, err := e.fail(ctx, d, domain.DeployFailed, fail)
 		return true, err
 	}
+	e.buildDone(d)
 	snap.Resource = r
 	raw, err := json.Marshal(snap)
 	if err != nil {

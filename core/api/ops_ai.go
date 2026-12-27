@@ -141,8 +141,10 @@ func (s *Server) aiScope(ctx context.Context, p *auth.Principal, envID, projectI
 // whatever assistant.tools lists: they change nothing but the caller's draft.
 // Defence in depth over the stage-only credential, since a few operations
 // check the instance role alone.
-var assistantWrites = []string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function",
-	"query-telemetry", "validate-telemetry-query", "try-router-rules"} // POSTs that only read
+var assistantWrites = append([]string{"stage-change", "discard-change", "discard-changeset", "render-template", "deploy-template", "stage-function", "check-function"}, readingPosts...)
+
+// readingPosts are POSTs that only read: MCP clients are told so.
+var readingPosts = []string{"query-telemetry", "validate-telemetry-query", "try-router-rules"}
 
 // assistantDirect are writes that are not deploys, so the assistant makes
 // them itself (D156), with the user's own permissions rather than the

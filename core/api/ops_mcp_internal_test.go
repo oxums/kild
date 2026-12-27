@@ -3,7 +3,6 @@ package api
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -127,7 +126,7 @@ func TestMCPInfo(t *testing.T) {
 		t.Fatalf("read only: %d tools and %d operations, no fewer than %d and %d", len(ro.Tools), ro.Operations, len(def.Tools), def.Operations)
 	}
 	for _, x := range ro.Tools {
-		if !x.ReadOnly && x.Name != toolCall {
+		if !x.ReadOnly || x.Destructive {
 			t.Errorf("read only offers %s", x.Name)
 		}
 	}
@@ -143,25 +142,30 @@ func TestMCPInfo(t *testing.T) {
 	}
 }
 
+// The address can only narrow what a token may do: whatever is unclear is
+// refused or read as the narrower of the two.
 func TestMCPOptions(t *testing.T) {
-	for in, want := range map[string]string{
-		"": "",
-		"options=project:prj_1,read_only,operations": "project=prj_1&read_only=true&tools=operations",
-		"options=read_only,+curated,":                "read_only=true&tools=curated",
-		"options=read_only&read_only=false":          "read_only=false", // an explicit parameter wins
+	for in, want := range map[string]mcpOptions{
+		"": {},
+		"project=prj_1&read_only=1&tools=operations&groups=Canvas": {project: "prj_1", readOnly: true, tools: "operations", groups: "Canvas"},
+		"options=project:prj_1,read_only,operations":               {project: "prj_1", readOnly: true, tools: "operations"},
+		"options=read_only,+curated,":                              {readOnly: true, tools: "curated"},
+		"options=read_only&options=project:prj_1":                  {readOnly: true, project: "prj_1"},
+		"options=read_only&read_only=false":                        {readOnly: true},
+		"read_only=false&read_only=true":                           {readOnly: true},
+		"read_only=yes":                                            {readOnly: true},
+		"read_only=0":                                              {},
+		"project=&options=project:prj_1":                           {project: "prj_1"},
+		"project=prj_1&options=project:prj_1":                      {project: "prj_1"},
 	} {
-		q, _ := url.ParseQuery(in)
-		if bad := expandMCPOptions(q); bad != "" {
-			t.Errorf("%s: refused %q", in, bad)
-		}
-		q.Del("options")
-		if got := q.Encode(); got != want {
-			t.Errorf("%s = %s, want %s", in, got, want)
+		if got, err := parseMCPOptions(in); err != nil || got != want {
+			t.Errorf("%s = %+v, %v, want %+v", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"project:", "readonly", "read_only,write"} {
-		if expandMCPOptions(url.Values{"options": {in}}) == "" {
-			t.Errorf("%s: must be refused, or a typo silently widens what the agent may do", in)
+	for _, in := range []string{"options=project:", "options=readonly", "options=read_only,write", "options=project:a,project:b", "project=a&options=project:b",
+		"project=a&project=b", "options=curated,operations", "options=read_only;project:a", "project=a&x=%zz"} {
+		if got, err := parseMCPOptions(in); err == nil {
+			t.Errorf("%s must be refused, got %+v", in, got)
 		}
 	}
 }

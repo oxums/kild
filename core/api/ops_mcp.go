@@ -203,7 +203,7 @@ func buildOpTool(method, path string, op *huma.Operation, defs map[string]*huma.
 		desc = string(r[:1499]) + "…"
 	}
 	t.tool = mcp.Tool{Name: op.OperationID, Title: op.Summary, Description: desc, InputSchema: raw,
-		Annotations: &mcp.Annotations{Title: op.Summary, ReadOnlyHint: method == http.MethodGet, DestructiveHint: method == http.MethodDelete,
+		Annotations: &mcp.Annotations{Title: op.Summary, ReadOnlyHint: method == http.MethodGet || slices.Contains(readingPosts, op.OperationID), DestructiveHint: method == http.MethodDelete,
 			IdempotentHint: method == http.MethodGet || method == http.MethodPut || method == http.MethodDelete}}
 	return t
 }
@@ -510,29 +510,67 @@ const mcpCuratedInstructions = " Start with list-projects and get-environment-vi
 	"(get-telemetry-query-schema first). For anything else (domains, databases, backups, volumes, sandboxes, functions, cron…) find the operation with " +
 	"search-operations and run it with call-operation. Lists are cut to fit: narrow them with filters rather than paging through everything."
 
-// expandMCPOptions sets the parameters ?options= stands for; an explicit one
-// wins. It returns the first word it does not know.
-func expandMCPOptions(q url.Values) string {
-	for _, o := range strings.Split(q.Get("options"), ",") {
-		o = strings.TrimSpace(o)
-		key, val := "", ""
-		switch id, project := strings.CutPrefix(o, "project:"); {
-		case o == "":
-			continue
-		case project && id != "":
-			key, val = "project", id
-		case o == "read_only":
-			key, val = "read_only", "true"
-		case o == "curated", o == "operations":
-			key, val = "tools", o
-		default:
-			return o
+// mcpOptions are a connection's query parameters. They only narrow what the
+// token may do, so what can't be read or contradicts itself is refused: a typo
+// must not give an agent more than was meant.
+type mcpOptions struct {
+	project, tools, groups string
+	readOnly               bool
+}
+
+// parseMCPOptions reads the query of /mcp: project, read_only, tools and
+// groups, and ?options=project:<id>,read_only,operations, which holds the
+// first three in one parameter without an & (npm's .cmd shims on Windows
+// break a command at one).
+func parseMCPOptions(raw string) (mcpOptions, error) {
+	var o mcpOptions
+	q, err := url.ParseQuery(raw)
+	if err != nil {
+		return o, fmt.Errorf("the address's parameters can't be read (%v): separate them with & and copy the address again from Settings → MCP server", err)
+	}
+	set := func(name string, dst *string, v string) error {
+		if v == "" || v == *dst {
+			return nil
 		}
-		if !q.Has(key) {
-			q.Set(key, val)
+		if *dst != "" {
+			return fmt.Errorf("the address asks for %s %q and %q: keep one", name, *dst, v)
+		}
+		*dst = v
+		return nil
+	}
+	for _, v := range q["project"] {
+		if err := set("project", &o.project, v); err != nil {
+			return o, err
 		}
 	}
-	return ""
+	for _, v := range q["tools"] {
+		if err := set("tools", &o.tools, v); err != nil {
+			return o, err
+		}
+	}
+	for _, v := range q["read_only"] {
+		o.readOnly = o.readOnly || (v != "false" && v != "0")
+	}
+	for _, w := range strings.Split(strings.Join(q["options"], ","), ",") {
+		w = strings.TrimSpace(w)
+		id, project := strings.CutPrefix(w, "project:")
+		switch {
+		case w == "":
+		case project && id != "":
+			err = set("project", &o.project, id)
+		case w == "read_only":
+			o.readOnly = true
+		case w == "curated", w == "operations":
+			err = set("tools", &o.tools, w)
+		default:
+			err = fmt.Errorf("?options= has %q: it takes project:<id>, read_only, curated and operations, separated by commas", w)
+		}
+		if err != nil {
+			return o, err
+		}
+	}
+	o.groups = q.Get("groups")
+	return o, nil
 }
 
 // newMCPBackend is a connection with these query parameters; an empty tools
@@ -577,20 +615,20 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Token not accepted", err.Error()+". Create a new token in Settings → MCP server (/settings/mcp).")
 		return
 	}
-	q := r.URL.Query()
-	if bad := expandMCPOptions(q); bad != "" {
-		writeProblem(w, http.StatusBadRequest, "invalid_options", "Unknown option", fmt.Sprintf("?options= has %q: it takes project:<id>, read_only, curated and operations, separated by commas.", bad))
+	o, err := parseMCPOptions(r.URL.RawQuery)
+	if err != nil {
+		writeProblem(w, http.StatusBadRequest, "invalid_options", "The address has an option Kild can't use", err.Error()+".")
 		return
 	}
-	if m := q.Get("tools"); m != "" && m != "curated" && m != "operations" {
+	if m := o.tools; m != "" && m != "curated" && m != "operations" {
 		writeProblem(w, http.StatusBadRequest, "invalid_tools", "Unknown tool set", fmt.Sprintf("?tools=%s is not a tool set: use ?tools=curated (the common jobs plus search-operations and call-operation) or ?tools=operations (every operation as a tool), or leave it out for mcp.tools.mode.", m))
 		return
 	}
-	b := s.newMCPBackend(p, r, q.Get("tools"), q.Get("groups"), q.Get("read_only") == "true" || q.Get("read_only") == "1")
+	b := s.newMCPBackend(p, r, o.tools, o.groups, o.readOnly)
 	if b.readOnly {
 		b.p = narrowed(p, tokenIDOr(p, "mcp"), true, time.Hour)
 	}
-	if proj := q.Get("project"); proj != "" {
+	if proj := o.project; proj != "" {
 		t := domain.Token{ID: tokenIDOr(p, "mcp"), Type: domain.TokenProject, UserID: p.User.ID, ExpiresAt: time.Now().Add(time.Hour)}
 		if b.p.Token != nil {
 			t = *b.p.Token
@@ -673,7 +711,7 @@ func (s *Server) mcpInfo(ctx context.Context, p *auth.Principal, tools string, r
 	for _, t := range list {
 		i := MCPToolInfo{Name: t.Name, Title: t.Title}
 		if a := t.Annotations; a != nil {
-			i.ReadOnly, i.Destructive = a.ReadOnlyHint, a.DestructiveHint
+			i.ReadOnly, i.Destructive = readOnly || a.ReadOnlyHint, a.DestructiveHint && !readOnly
 		}
 		out.Tools = append(out.Tools, i)
 	}

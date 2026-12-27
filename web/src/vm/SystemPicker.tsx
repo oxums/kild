@@ -55,7 +55,7 @@ export function SystemPicker({ envId, value, onChange }: { envId: string; value:
       </div>
     );
   if (isUnavailable(q.error)) return <Unavailable error={q.error as Error & { detail?: string }} again={async () => !(await q.refetch()).isError} />;
-  if (q.isError) return <Problem error={q.error} onRetry={() => q.refetch()} />;
+  if (q.isError && !q.data) return <Problem error={q.error} onRetry={() => q.refetch()} />; // a list from before is good enough
   if (!cloud.length && !other.length)
     return (
       <EmptyState

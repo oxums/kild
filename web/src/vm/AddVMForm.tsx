@@ -49,7 +49,7 @@ export function AddVMForm({ envId, view, draft, set }: FormProps) {
   }, [images.data, mine.isPending]);
 
   // Without a system nothing below can be chosen for one.
-  const none = isUnavailable(images.error) || images.data?.length === 0;
+  const none = isUnavailable(images.error) || (!images.isPending && !images.data?.length);
   const name = vmName(draft, (view?.resources ?? []).map((r) => r.name));
   return (
     <div className="mb-3 flex flex-col gap-5">

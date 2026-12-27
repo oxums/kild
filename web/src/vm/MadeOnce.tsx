@@ -4,6 +4,7 @@
 import { Lock } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Resource } from "@/api/types";
+import { isMade } from "./logic";
 import { Quiet } from "./parts";
 import { useVM } from "./queries";
 
@@ -14,7 +15,7 @@ interface Made {
 
 export function useMadeOnce(envId: string, r: Resource): Made {
   const v = useVM(envId, r.kind === "vm" ? r.id : "").data;
-  if (!v || v.state === "none" || v.state === "creating") return { slots: {} };
+  if (r.kind !== "vm" || !isMade(r.status, v)) return { slots: {} };
   return {
     locked: { keys: ["image", "sshKeys", "cloudInit", "staticAddress"], why: "Read once, when the machine was made" },
     slots: {

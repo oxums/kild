@@ -76,6 +76,18 @@
     "code": "exec_format"
   },
   {
+    "text": "Exited with code 132 while starting. Check the deploy logs above; a start command or missing variable is the usual cause.",
+    "code": "illegal_instruction"
+  },
+  {
+    "text": "Illegal instruction (core dumped)",
+    "code": "illegal_instruction"
+  },
+  {
+    "text": "Exited with code 1 while starting. Its last output: “listening on 132”.",
+    "code": ""
+  },
+  {
     "text": "failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec: \"nodee\": executable file not found in $PATH: unknown",
     "code": "exec_not_found"
   },
@@ -161,6 +173,10 @@
   },
   {
     "text": "pull docker.io/library/foo:latest: no match for platform in manifest: not found",
+    "code": "image_platform_missing"
+  },
+  {
+    "text": "Dockerfile line 2, FROM node:24 AS build: node:24 has no riscv64 build. Start FROM an image that has one, or set the service's architecture to one that this image has",
     "code": "image_platform_missing"
   },
   {

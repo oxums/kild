@@ -17,7 +17,7 @@ from protobuf import DescService
 
 from . import container_pb
 from ...files.v1.files_pb import FilesRequest, FilesResponse, ReadFileRequest, ReadFileResponse, WriteFileRequest, WriteFileResponse
-from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ListRequest, ListResponse, LogsRequest, LogsResponse, PortForwardRequest, PortForwardResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, WatchRequest, WatchResponse
+from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, ExportVmRequest, ExportVmResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ImportVmRequest, ImportVmResponse, ListRequest, ListResponse, ListVmImagesRequest, ListVmImagesResponse, LogsRequest, LogsResponse, PortForwardRequest, PortForwardResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, WatchRequest, WatchResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -146,6 +146,26 @@ class ContainerService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    async def list_vm_images(self, request: ListVmImagesRequest, ctx: RequestContext[ListVmImagesRequest, ListVmImagesResponse], /) -> ListVmImagesResponse:
+        """
+        Capabilities.vm: the machines of a "vm" resource (D368). Exec without a
+        command is the machine's serial console, one for everybody who opens it.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def export_vm(self, request: ExportVmRequest, ctx: RequestContext[ExportVmRequest, ExportVmResponse], /) -> AsyncIterator[ExportVmResponse]:
+        """
+        A whole machine as one archive, taken from a snapshot. Only Kild's own
+        archives go back in: core/backup seals them.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def import_vm(self, request: AsyncIterator[ImportVmRequest], ctx: RequestContext[ImportVmRequest, ImportVmResponse], /) -> ImportVmResponse:
+        """
+        Makes a new, stopped machine from such an archive. Never writes into one that exists.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -266,6 +286,26 @@ class ContainerServiceSync(Protocol):
         Tells the backend which templates the core still wants, and how many ready
         copies of each, and answers how they are. A template that is not named and
         that nothing uses is deleted. Only with capabilities.warm_pool (D359).
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def list_vm_images(self, request: ListVmImagesRequest, ctx: RequestContext[ListVmImagesRequest, ListVmImagesResponse], /) -> ListVmImagesResponse:
+        """
+        Capabilities.vm: the machines of a "vm" resource (D368). Exec without a
+        command is the machine's serial console, one for everybody who opens it.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def export_vm(self, request: ExportVmRequest, ctx: RequestContext[ExportVmRequest, ExportVmResponse], /) -> Iterator[ExportVmResponse]:
+        """
+        A whole machine as one archive, taken from a snapshot. Only Kild's own
+        archives go back in: core/backup seals them.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def import_vm(self, request: Iterator[ImportVmRequest], ctx: RequestContext[ImportVmRequest, ImportVmResponse], /) -> ImportVmResponse:
+        """
+        Makes a new, stopped machine from such an archive. Never writes into one that exists.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

@@ -707,6 +707,8 @@ POST /v1/components/{id}/test
 
 Operation id `test-component` · token or session
 
+Also for the components that the kild agent runs.
+
 ### Parameters
 
 | Name | In | Type | Required | Description |

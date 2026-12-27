@@ -1593,6 +1593,129 @@
   },
   "type": "object"
  },
+ "vm": {
+  "properties": {
+   "cloudInit": {
+    "description": "User data for the first start: a #cloud-config document or a script that starts with #!.",
+    "maxLength": 65536,
+    "title": "Cloud-init",
+    "type": "string"
+   },
+   "cpuLimit": {
+    "default": 2,
+    "maximum": 64,
+    "minimum": 1,
+    "title": "Processors",
+    "type": "integer"
+   },
+   "domains": {
+    "items": {
+     "properties": {
+      "exposure": {
+       "type": "string"
+      },
+      "host": {
+       "type": "string"
+      },
+      "kind": {
+       "enum": [
+        "generated",
+        "custom",
+        "tcp",
+        "udp",
+        "tunnel"
+       ],
+       "type": "string"
+      },
+      "port": {
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "publicPort": {
+       "maximum": 65535,
+       "minimum": 1,
+       "type": "integer"
+      },
+      "targetPort": {
+       "description": "The port inside the machine this domain reaches. 0 or absent: 80.",
+       "maximum": 65535,
+       "minimum": 0,
+       "type": "integer"
+      },
+      "via": {
+       "type": "string"
+      }
+     },
+     "type": "object"
+    },
+    "title": "Public domains",
+    "type": "array"
+   },
+   "egressAllow": {
+    "description": "Names (api.stripe.com, *.github.com) and address ranges (203.0.113.0/24). A new machine needs its package servers here to install anything.",
+    "items": {
+     "maxLength": 253,
+     "type": "string"
+    },
+    "maxItems": 256,
+    "title": "Allowed destinations",
+    "type": "array"
+   },
+   "egressMode": {
+    "default": "inherit",
+    "enum": [
+     "inherit",
+     "open",
+     "allowlist"
+    ],
+    "title": "Outbound connections",
+    "type": "string"
+   },
+   "image": {
+    "description": "A system of the image server, such as debian/13/cloud. Names that end in /cloud take SSH keys and cloud-init.",
+    "title": "System",
+    "type": "string"
+   },
+   "memoryLimit": {
+    "default": 2147483648,
+    "maximum": 274877906944,
+    "minimum": 268435456,
+    "title": "Memory",
+    "type": "integer"
+   },
+   "simulateCrash": {
+    "default": false,
+    "description": "Fake backend only: the machine stops after starting.",
+    "title": "Simulate a crash",
+    "type": "boolean"
+   },
+   "sizeBytes": {
+    "default": 21474836480,
+    "maximum": 8796093022208,
+    "minimum": 1073741824,
+    "title": "Disk",
+    "type": "integer"
+   },
+   "sshKeys": {
+    "description": "Public keys that may sign in as the system's own user (debian, ubuntu, alpine…), one per entry.",
+    "items": {
+     "maxLength": 16384,
+     "type": "string"
+    },
+    "maxItems": 50,
+    "title": "SSH keys",
+    "type": "array"
+   },
+   "staticAddress": {
+    "default": false,
+    "description": "Write the address into the system through cloud-init. For systems that ask for none (DHCP) themselves.",
+    "title": "Static address",
+    "type": "boolean"
+   }
+  },
+  "type": "object"
+ },
  "volume": {
   "properties": {
    "sizeBytes": {

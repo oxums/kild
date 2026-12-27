@@ -35,6 +35,7 @@ The components built into the `kild` binary, generated from each component's own
 | [`c/docker`](/reference/components/c-docker/) | container | Runs workloads on an existing Docker or Podman daemon over its API socket. Optional; c/container stays the default. |
 | [`c/fake`](/reference/components/c-fake/) | container | Runs pretend workloads in memory, with live logs and metrics. For dev mode, UI work and tests. |
 | [`c/gvisor`](/reference/components/c-gvisor/) | container | Runs workloads inside gVisor sandboxes (runsc): a user-space kernel between them and the host, no KVM needed. Pause, resume and snapshots through checkpoints. For untrusted code and Kild's sandboxes. |
+| [`c/kvm`](/reference/components/c-kvm/) | container | Runs whole virtual machines (Debian, Ubuntu, Fedora and others) with a disk of their own, on the Incus that you install on this server. For services, use c/container. |
 | [`c/microvm`](/reference/components/c-microvm/) | container | Runs each service in a virtual machine of its own, with its own kernel, on Firecracker. The strongest isolation. Needs a Linux machine with KVM. Starts in about a second and uses some more memory than a container. Volumes come from v/image. |
 | [`dns/cloudflare`](/reference/components/dns-cloudflare/) | dns | Records in your Cloudflare zones: custom domains set up for you, wildcard certificates through DNS-01. |
 | [`dns/digitalocean`](/reference/components/dns-digitalocean/) | dns | Records in your DigitalOcean domains: custom domains set up for you, wildcard certificates through DNS-01. |
@@ -123,6 +124,7 @@ Every component has a published tier, computed from where it comes from and the 
 | `c/docker` | official |
 | `c/fake` | official |
 | `c/gvisor` | official |
+| `c/kvm` | official |
 | `c/microvm` | official |
 | `dns/cloudflare` | official |
 | `dns/digitalocean` | official |

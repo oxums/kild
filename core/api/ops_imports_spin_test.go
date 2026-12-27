@@ -177,6 +177,14 @@ func TestSpinSecretVariables(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Fatal(err)
 	}
+	if notes := strings.Join(p.Report.Notes, "\n"); len(p.Report.LeftOut) != 0 || !strings.Contains(notes, "api_key: it has no value yet") || strings.Contains(notes, "db_url") {
+		t.Errorf("the report: %+v", p.Report)
+	}
+	var out api.SpinImportPreview
+	owner.ok("POST", "/v1/imports/spin", map[string]any{"environmentId": env, "manifest": spinApp, "skip": []string{"database/postgres", "component/api"}}, &out)
+	if !slices.Contains(out.Report.LeftOut, "api") {
+		t.Errorf("left out: %+v", out.Report)
+	}
 	key := spinRow(t, &p, "variable/api_key")
 	if key.Group != "needs" || !key.Value.Secret || key.Value.Required || key.Value.Filled || !strings.Contains(strings.Join(key.Notes, " "), "default") {
 		t.Fatalf("a secret without a value: %+v %+v", key, key.Value)
@@ -321,6 +329,16 @@ func TestSpinImportRefuses(t *testing.T) {
 			t.Errorf("%s: %+v", name, r)
 		}
 		owner.fails(422, "import_failed", "POST", "/v1/imports/spin", map[string]any{"environmentId": env, "manifest": manifest(c.source), "apply": true, "planHash": p.PlanHash})
+		var f api.ImportFailures
+		owner.ok("POST", "/v1/imports/failures", map[string]any{"report": p.Report, "date": "2026-12-27"}, &f)
+		if f.FileName != "kild-import-spin-a-2026-12-27.txt" || !strings.Contains(f.Text, "1. [ ] the component (line ") || !strings.Contains(f.Text, "By hand: ") {
+			t.Errorf("%s: %s\n%s", name, f.FileName, f.Text)
+		}
+	}
+	bare := map[string]any{"report": map[string]any{"from": "railway"}}
+	owner.ok("POST", "/v1/imports/failures", bare, nil)
+	if h.client().do("POST", "/v1/imports/failures", bare, nil).StatusCode != 401 {
+		t.Error("the text file is made without a sign-in")
 	}
 	owner.fails(422, "import_failed", "POST", "/v1/imports/spin", map[string]any{"environmentId": env})
 	owner.fails(422, "import_failed", "POST", "/v1/imports/spin", map[string]any{"environmentId": env, "manifest": manifest(`"x.wasm"`), "values": map[string]string{"nope": "1"}})

@@ -64,9 +64,42 @@ type ImportStageInput struct {
 	Skip     []string                  `json:"skip,omitempty" doc:"Service keys to leave out."`
 }
 
+// ImportFailuresInput is the report of an import, as the previews give it.
+type ImportFailuresInput struct {
+	Report imports.ImportReport `json:"report" doc:"Of a Spin import: its report. Of the others: from, project and notes of the preview's result, and its unmapped as failed. Add what staging refused to failed, and what was skipped to leftOut."`
+	Date   string               `json:"date,omitempty" format:"date" doc:"The day in the file and its name, like 2026-12-27; default today on the server."`
+}
+
+// ImportFailures is the report as a text file.
+type ImportFailures struct {
+	FileName string `json:"fileName"`
+	Text     string `json:"text"`
+}
+
 func (s *Server) registerImports() {
 	tags := []string{"Imports"}
 	s.registerSpinImport(tags) // ops_imports_spin.go
+	type failuresIn struct {
+		Body ImportFailuresInput
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "import-failures-text", Method: http.MethodPost, Path: "/v1/imports/failures", Tags: tags, MaxBodyBytes: 8 << 20,
+		Summary: "Write an import's failures as a text file",
+		Description: "Turns the report of an import into a plain text to-do list: what was not carried over, by service, each with the reason and how to do it by hand, then what to check and what was left out. " +
+			"Values written in line (KEY=value, logins in addresses) are blanked. Stores nothing."},
+		func(ctx context.Context, in *failuresIn) (*struct{ Body ImportFailures }, error) {
+			if _, err := me(ctx); err != nil {
+				return nil, s.fail(err)
+			}
+			day := time.Now()
+			if in.Body.Date != "" {
+				var err error
+				if day, err = time.Parse(time.DateOnly, in.Body.Date); err != nil {
+					return nil, s.fail(problem(http.StatusUnprocessableEntity, "import_date", "That is not a date", "date is a day like 2026-12-27. Leave it out for today."))
+				}
+			}
+			name, text := in.Body.Report.Text(day)
+			return &struct{ Body ImportFailures }{ImportFailures{name, text}}, nil
+		})
 	type previewIn struct {
 		ID   string `path:"id" doc:"Environment id."`
 		Body ImportInput

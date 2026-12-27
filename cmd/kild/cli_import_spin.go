@@ -4,14 +4,18 @@ package main
 // spin.toml, over POST /v1/imports/spin.
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
+
+	"github.com/lu2000luk/kild/core/imports"
 )
 
 type apiSpinImport struct {
@@ -36,13 +40,14 @@ type apiSpinImport struct {
 			Filled   bool `json:"filled"`
 		} `json:"value"`
 	} `json:"rows"`
-	Notes   []string `json:"notes"`
-	Applied bool     `json:"applied"`
+	Notes   []string             `json:"notes"`
+	Applied bool                 `json:"applied"`
+	Report  imports.ImportReport `json:"report"`
 }
 
 func spinImportCmd() *cobra.Command {
 	var sets, skip []string
-	var branch, path string
+	var branch, path, failures string
 	var dry, apply bool
 	c := &cobra.Command{
 		Use:   "spin <repository | spin.toml | folder | ->",
@@ -53,7 +58,7 @@ no counterpart in Kild, then stages it in your draft. Import a repository
 enough when they come from a registry or an address. Importing again updates what the
 last import made. Secrets start empty: fill them in on the dashboard, so they do not
 end up in your shell's history.`,
-		Example: "  kild import spin github.com/acme/shop --dry-run\n  kild import spin github.com/acme/mono --path apps/shop --set region=eu\n  kild import spin ./spin.toml --skip component/admin --apply",
+		Example: "  kild import spin github.com/acme/shop --dry-run\n  kild import spin github.com/acme/mono --path apps/shop --set region=eu\n  kild import spin ./spin.toml --skip component/admin --apply\n  kild import spin github.com/acme/shop --failures .",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			values, err := parseSets(sets)
@@ -92,6 +97,11 @@ end up in your shell's history.`,
 			if !flagJSON {
 				printSpinImport(&out)
 			}
+			if failures != "" {
+				if err := saveFailures(failures, out.Report); err != nil {
+					return err
+				}
+			}
 			if !dry {
 				var missing []string
 				for _, r := range out.Rows {
@@ -104,6 +114,12 @@ end up in your shell's history.`,
 				}
 				body["apply"], body["planHash"] = true, out.PlanHash
 				if err := cl.do(cmd.Context(), http.MethodPost, "/v1/imports/spin", nil, body, &out); err != nil {
+					if failures != "" { // the refusal belongs in the file too
+						out.Report.Failed = append(out.Report.Failed, imports.Unmapped{Item: "Staging", Why: "Kild refused it, so nothing was staged. " + err.Error()})
+						if serr := saveFailures(failures, out.Report); serr != nil {
+							return errors.Join(err, serr)
+						}
+					}
 					return err
 				}
 			}
@@ -130,9 +146,27 @@ end up in your shell's history.`,
 	c.Flags().StringVar(&path, "path", "", "the spin.toml or its folder in the repository (default: the root)")
 	c.Flags().StringArrayVar(&sets, "set", nil, "a variable of the application NAME=value (repeat)")
 	c.Flags().StringArrayVar(&skip, "skip", nil, "leave out this row, e.g. component/admin or database/postgres (repeat; default: as at the last import)")
+	c.Flags().StringVar(&failures, "failures", "", "save what could not be imported as a text file, to do by hand later: a file, or a folder for the default name")
 	c.Flags().BoolVar(&dry, "dry-run", false, "only show what would happen")
 	c.Flags().BoolVar(&apply, "apply", false, "apply and deploy the draft right away")
 	return c
+}
+
+// saveFailures writes the to-do list of an import to a file, or into a folder under its own name.
+func saveFailures(to string, r imports.ImportReport) error {
+	if len(r.Failed) == 0 {
+		fmt.Fprintln(os.Stderr, "Nothing failed, so no file was written.")
+		return nil
+	}
+	name, text := r.Text(time.Now())
+	if fi, err := os.Stat(to); err == nil && fi.IsDir() {
+		to = filepath.Join(to, name)
+	}
+	if err := os.WriteFile(to, []byte(text), 0o644); err != nil {
+		return &cliError{What: "The list of failures was not saved.", Why: err.Error(), Fix: "Give --failures a file in a folder that exists and that you may write to.", Code: "import_failures_file"}
+	}
+	fmt.Fprintf(os.Stderr, "What could not be imported is in %s (%d to do).\n", to, len(r.Failed))
+	return nil
 }
 
 // spinCommand is the import again, with a place for each missing value.

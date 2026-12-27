@@ -36,6 +36,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/flags"
 	"github.com/lu2000luk/kild/core/functions"
+	"github.com/lu2000luk/kild/core/imports"
 	"github.com/lu2000luk/kild/core/imports/spin"
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/store"
@@ -115,14 +116,17 @@ type SpinImportRow struct {
 
 // SpinImportPreview is what the application becomes.
 type SpinImportPreview struct {
-	App       string          `json:"app"`
-	Version   int             `json:"version" doc:"Of the manifest: 1 or 2."`
-	Commit    string          `json:"commit,omitempty"`
-	PlanHash  string          `json:"planHash"`
-	Rows      []SpinImportRow `json:"rows" nullable:"false"`
-	Notes     []string        `json:"notes" nullable:"false" doc:"About the file as a whole."`
-	Applied   bool            `json:"applied"`
-	Changeset *ChangesetView  `json:"changeset,omitempty" doc:"With apply: your draft."`
+	App      string          `json:"app"`
+	Version  int             `json:"version" doc:"Of the manifest: 1 or 2."`
+	Commit   string          `json:"commit,omitempty"`
+	PlanHash string          `json:"planHash"`
+	Rows     []SpinImportRow `json:"rows" nullable:"false"`
+	Notes    []string        `json:"notes" nullable:"false" doc:"About the file as a whole."`
+	Applied  bool            `json:"applied"`
+
+	Report imports.ImportReport `json:"report" doc:"What did not come along, what to check and what was left out: POST /v1/imports/failures makes a text file of it."`
+
+	Changeset *ChangesetView `json:"changeset,omitempty" doc:"With apply: your draft."`
 }
 
 // flagSpin switches the import. What was imported stays and runs on.
@@ -294,8 +298,51 @@ func (im *spinImport) plan(ctx context.Context) error {
 	if err := im.rows(ctx); err != nil {
 		return err
 	}
+	im.out.Report = spinReport(&im.out)
 	im.out.PlanHash = im.hash(raw, im.doc, nil)
 	return nil
+}
+
+// spinReport is the rows a person still has something to do about.
+func spinReport(p *SpinImportPreview) imports.ImportReport {
+	r := imports.ImportReport{From: "spin", Project: p.App, Failed: []imports.Unmapped{}, Notes: []string{}, LeftOut: []string{}}
+	for _, row := range p.Rows {
+		note := func(s string) { r.Notes = append(r.Notes, row.Title+": "+s) }
+		switch {
+		case row.Action == "skip":
+			r.LeftOut = append(r.LeftOut, row.Title)
+		case row.Group == "lost":
+			item := row.Title
+			if row.Kind == "function" {
+				item += ": the component"
+			}
+			if row.Line > 0 {
+				item += fmt.Sprintf(" (line %d of spin.toml)", row.Line)
+			}
+			why := row.Reason + " Fix: " + row.Fix
+			if row.Check != nil {
+				for _, m := range row.Check.Missing {
+					why += " " + sentence(strings.Join(slices.DeleteFunc([]string{m.Name, m.Cause, m.Fix}, func(s string) bool { return s == "" }), ": "))
+				}
+			}
+			r.Failed = append(r.Failed, imports.Unmapped{Item: item, Why: why})
+		case row.Group == "needs":
+			note("it has no value yet. Give it one under Shared variables.")
+		case row.Kind == "variable": // its notes are the file's description of it
+		default:
+			if row.Check != nil && (row.Check.State == checkUnread || row.Check.State == checkLogin) {
+				note(row.Check.Text)
+			}
+			if row.Action == "create" && (row.Kind == "kv" || row.Kind == "database") {
+				note("it starts empty. Copy the data yourself if you need it.")
+			}
+			for _, n := range row.Notes {
+				note(n)
+			}
+		}
+	}
+	r.Notes = append(r.Notes, p.Notes...)
+	return r
 }
 
 // sentence is an error as the text of a problem.

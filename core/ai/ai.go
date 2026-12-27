@@ -394,8 +394,47 @@ type Loop struct {
 	Spent func(ctx context.Context, a Amount)
 }
 
+// notRun answers a tool call that was never run; every provider refuses a
+// conversation in which one has no result.
+func notRun(call *aiv1.Block) *aiv1.Block {
+	return &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT, ToolUseId: call.Id, IsError: true, Text: "Not run: the answer ended before this call was made."}
+}
+
+// mend answers the tool calls of msgs that have no result, so a conversation
+// an answer broke off in can go on. The results go into the next user message,
+// ahead of its text as providers want it: callers key what they know about a
+// message by its index, so none may move.
+func mend(msgs []*aiv1.Message) []*aiv1.Message {
+	answered := map[string]bool{}
+	for _, m := range msgs {
+		for _, b := range m.Content {
+			if b.Type == aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT {
+				answered[b.ToolUseId] = true
+			}
+		}
+	}
+	var open []*aiv1.Block
+	for _, m := range msgs {
+		if m.Role == "user" && len(open) > 0 {
+			m.Content = append(open, m.Content...)
+			open = nil
+		}
+		for _, b := range m.Content {
+			if b.Type == aiv1.BlockType_BLOCK_TYPE_TOOL_USE && !answered[b.Id] {
+				open = append(open, notRun(b))
+			}
+		}
+	}
+	if len(open) > 0 {
+		msgs = append(msgs, &aiv1.Message{Role: "user", Content: open})
+	}
+	return msgs
+}
+
 // Run turns until the model stops asking for tools, a limit, or an error
-// (also emitted). Returns the last stop reason.
+// (also emitted). Returns the last stop reason. However it ends, l.Messages
+// can be continued: every tool call has a result, and what the model said
+// before it was stopped or failed is kept.
 func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 	emit := func(e LoopEvent) {
 		e.At = s.Now().UTC()
@@ -444,6 +483,7 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		search = WebSearch(s.Config, l.Chain)
 	}
 	stop := ""
+	l.Messages = mend(l.Messages)
 	for turn := 0; turn < maxTurns; turn++ {
 		if err := meter.check(ctx); err != nil {
 			return fail(err)
@@ -455,8 +495,17 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		}
 		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
 			MaxTokens: uint32(max(SetMaxTokens.Get(s.Config, l.Chain), 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search} //nolint:gosec // ranged
-		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), emit)
+		var said strings.Builder
+		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), func(e LoopEvent) {
+			if e.Type == "text" {
+				said.WriteString(e.Text)
+			}
+			emit(e)
+		})
 		if err != nil {
+			if text := strings.TrimSpace(said.String()); text != "" {
+				l.Messages = append(l.Messages, &aiv1.Message{Role: "assistant", Content: []*aiv1.Block{{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: text}}})
+			}
 			return fail(fmt.Errorf("model provider %s: %w", id, err))
 		}
 		if alerts := meter.add(context.WithoutCancel(ctx), done.Usage, done.Model, model); s.OnAlert != nil {
@@ -484,6 +533,11 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 			}
 		}
 		if stop != "tool_use" || len(calls) == 0 {
+			for _, call := range calls { // cut off at the length limit: its arguments may be incomplete
+				r := notRun(call)
+				emit(LoopEvent{Type: "tool_result", ToolID: call.Id, Tool: call.Name, Result: r.Text, IsError: true})
+			}
+			l.Messages = mend(l.Messages)
 			return stop, nil
 		}
 		results := &aiv1.Message{Role: "user"}

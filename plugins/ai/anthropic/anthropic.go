@@ -31,6 +31,7 @@
 package anthropic
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -342,6 +343,7 @@ func firstNZ(a, b uint64) uint64 {
 // provider's raw blocks unchanged.
 func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 	out := make([]sdkai.BetaMessageParam, 0, len(in))
+	unrun := unansweredServerTools(in)
 	for i, m := range in {
 		blocks := make([]json.RawMessage, 0, len(m.Content))
 		for _, b := range m.Content {
@@ -352,8 +354,8 @@ func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 			var v any
 			switch b.Type {
 			case aiv1.BlockType_BLOCK_TYPE_TEXT:
-				if b.Text == "" {
-					continue // the API refuses empty text blocks
+				if strings.TrimSpace(b.Text) == "" {
+					continue // the API refuses blank text blocks
 				}
 				v = map[string]any{"type": "text", "text": b.Text}
 			case aiv1.BlockType_BLOCK_TYPE_TOOL_USE:
@@ -388,6 +390,12 @@ func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 		if m.Role != "user" && m.Role != "assistant" {
 			return nil, fmt.Errorf("message %d: role %q, want user or assistant", i, m.Role)
 		}
+		if len(unrun[i]) > 0 {
+			blocks = answerServerTools(blocks, unrun[i])
+		}
+		if len(blocks) == 0 {
+			continue // a refused or stopped turn without a word: the API refuses empty messages, and joins what is around it
+		}
 		raw, err := json.Marshal(map[string]any{"role": m.Role, "content": blocks})
 		if err != nil {
 			return nil, err
@@ -399,6 +407,89 @@ func messages(in []*aiv1.Message) ([]sdkai.BetaMessageParam, error) {
 
 // tools builds the tool list; cc, when set, is the cache breakpoint on the
 // last tool (tools are raw JSON overrides, so it goes into that JSON).
+// rawBlock is what matching server tools with their results needs of a block.
+type rawBlock struct {
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	ToolUseID string          `json:"tool_use_id"`
+	Caller    json.RawMessage `json:"caller"`
+}
+
+// unansweredServerTools finds, per message, the server tools (web search) that
+// never ran and never will. When Claude asks for one next to a tool of Kild's,
+// or pauses its turn, the API runs it on the next request, and only if that
+// brings nothing but tool results. Once the person stopped the answer and
+// wrote something else the turn is over, and the API answers 400 to the whole
+// conversation until the call has a result. A turn still open is left alone.
+func unansweredServerTools(in []*aiv1.Message) map[int][]rawBlock {
+	closed := -1 // the last user message that says something of its own
+	for i, m := range in {
+		if m.Role == "user" && slices.ContainsFunc(m.Content, func(b *aiv1.Block) bool { return b.Type != aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT }) {
+			closed = i
+		}
+	}
+	uses, answered := map[int][]rawBlock{}, map[string]bool{}
+	for i, m := range in {
+		for _, b := range m.Content {
+			if b.Provider != provider || !bytes.Contains(b.Raw, []byte("tool")) {
+				continue
+			}
+			var r rawBlock
+			if json.Unmarshal(b.Raw, &r) != nil {
+				continue
+			}
+			if r.Type == "server_tool_use" && i < closed {
+				uses[i] = append(uses[i], r)
+			} else if r.ToolUseID != "" {
+				answered[r.ToolUseID] = true
+			}
+		}
+	}
+	for i := range uses {
+		uses[i] = slices.DeleteFunc(uses[i], func(r rawBlock) bool { return answered[r.ID] })
+	}
+	return uses
+}
+
+// answerServerTools gives each unrun server tool the error result the API
+// itself uses for a tool it could not run. It goes right behind the call, or
+// behind the message's last thinking block: those are bound to what came
+// before them, so nothing may be put in front of one.
+func answerServerTools(blocks []json.RawMessage, unrun []rawBlock) []json.RawMessage {
+	at := map[string]int{}
+	thought := -1
+	for i, raw := range blocks {
+		var r rawBlock
+		_ = json.Unmarshal(raw, &r)
+		switch r.Type {
+		case "server_tool_use":
+			at[r.ID] = i
+		case "thinking", "redacted_thinking":
+			thought = i
+		}
+	}
+	behind := map[int][]json.RawMessage{}
+	for _, u := range unrun {
+		kind := u.Name + "_tool_result"
+		if strings.HasPrefix(u.Name, "tool_search_tool") {
+			kind = "tool_search_tool_result"
+		}
+		res := map[string]any{"type": kind, "tool_use_id": u.ID, "content": map[string]any{"type": kind + "_error", "error_code": "unavailable"}}
+		if len(u.Caller) > 0 {
+			res["caller"] = u.Caller
+		}
+		raw, _ := json.Marshal(res)
+		i := max(at[u.ID], thought)
+		behind[i] = append(behind[i], raw)
+	}
+	out := make([]json.RawMessage, 0, len(blocks)+len(unrun))
+	for i, raw := range blocks {
+		out = append(append(out, raw), behind[i]...)
+	}
+	return out
+}
+
 func tools(in []*aiv1.Tool, cc *sdkai.BetaCacheControlEphemeralParam) []sdkai.BetaToolUnionParam {
 	out := make([]sdkai.BetaToolUnionParam, 0, len(in))
 	for i, t := range in {

@@ -35,15 +35,22 @@ type provider struct {
 	toolCall *aiv1.Block
 	silent   time.Duration
 	hang     bool
+	say      string // said before hanging
+	cut      bool   // the first turn ends at the length limit, inside its tool call
 }
 
 func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRequest], st *connect.ServerStream[aiv1.StreamResponse]) error {
 	p.mu.Lock()
 	p.reqs = append(p.reqs, req.Msg.Messages)
 	p.full = append(p.full, req.Msg)
-	n, silent, hang, tc := len(p.reqs), p.silent, p.hang, p.toolCall
+	n, silent, hang, tc, say, cut := len(p.reqs), p.silent, p.hang, p.toolCall, p.say, p.cut
 	p.mu.Unlock()
 	if hang {
+		if say != "" {
+			if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: say}}}); err != nil {
+				return err
+			}
+		}
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -60,6 +67,9 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 		}
 		msg.Content = append(msg.Content, tc)
 		stop = "tool_use"
+		if cut {
+			stop = "max_tokens"
+		}
 	} else {
 		msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_TEXT, Text: "answer " + string(rune('0'+n))})
 		if err := st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Text{Text: &aiv1.TextDelta{Text: "answer"}}}); err != nil {

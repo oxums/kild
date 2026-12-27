@@ -58,6 +58,8 @@ var (
 		config.Desc("Conversations kept", "Each person's most recent conversations are kept; older ones are deleted (pinned ones are kept)."))
 	SetMaxMessages = config.NewInt("assistant.history.max_messages", 400, config.Range(10, 100_000), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Longest conversation", "A conversation with more messages than this asks you to start a new one, so it stays inside the model's context."))
+	SetStopWait = config.NewDuration("assistant.stop.wait", 15*time.Second, config.Range(0, 300_000), config.UnitOf("ms"), config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Wait for a stopped answer", "A message sent right after Stop waits this long for the stopped answer to be put away (a tool it was running may need a moment). 0 refuses it at once."))
 )
 
 // Flag lists SetEnabled on the platform's Flags page (core/flags, D100).
@@ -164,14 +166,20 @@ type Service struct {
 	Now    func() time.Time // nil: time.Now (tests set it)
 
 	mu   sync.Mutex
-	busy map[string]bool
+	busy map[string]*exchange // conversation id → the answer being written
+}
+
+// exchange is one answer in progress; done closes when it is stored.
+type exchange struct {
+	ctx  context.Context // canceled: stopped, it only has to be put away
+	done chan struct{}
 }
 
 func New(s *Service) *Service {
 	if s.Log == nil {
 		s.Log = slog.Default()
 	}
-	s.busy = map[string]bool{}
+	s.busy = map[string]*exchange{}
 	return s
 }
 
@@ -179,6 +187,53 @@ var (
 	ErrBusy     = errors.New("this conversation is still answering: wait for it, or stop it, before sending another message")
 	ErrNotFound = fmt.Errorf("%w: no such conversation (it may have been deleted)", store.ErrNotFound)
 )
+
+// stopGrace is how long a Stop may take to get here: it travels on its own
+// connection, so a message sent right after it can arrive first.
+const stopGrace = time.Second
+
+// begin claims a conversation for one answer; end gives it back. One that is
+// being stopped is waited for (assistant.stop.wait), any other is ErrBusy.
+func (s *Service) begin(ctx context.Context, id string) (end func(), err error) {
+	busy := fmt.Errorf("%w: %v", store.ErrConflict, ErrBusy)
+	wait := SetStopWait.Get(s.Config, config.Instance)
+	limit, grace := time.NewTimer(wait), time.NewTimer(min(wait, stopGrace))
+	defer limit.Stop()
+	defer grace.Stop()
+	for {
+		s.mu.Lock()
+		cur := s.busy[id]
+		if cur == nil {
+			mine := &exchange{ctx: ctx, done: make(chan struct{})}
+			s.busy[id] = mine
+			s.mu.Unlock()
+			return func() {
+				s.mu.Lock()
+				delete(s.busy, id)
+				s.mu.Unlock()
+				close(mine.done)
+			}, nil
+		}
+		s.mu.Unlock()
+		if cur.ctx.Err() == nil {
+			select {
+			case <-cur.ctx.Done():
+			case <-cur.done:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-grace.C:
+				return nil, busy
+			}
+		}
+		select {
+		case <-cur.done:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-limit.C:
+			return nil, busy
+		}
+	}
+}
 
 func newID() string {
 	b := make([]byte, 10)
@@ -392,6 +447,7 @@ func ViewOf(c *Conversation) ConversationView {
 	v := ConversationView{ID: c.ID, Title: c.Title, ProjectID: c.ProjectID, EnvironmentID: c.EnvironmentID, Pinned: c.Pinned, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
 	msgs, _ := Decode(c)
 	where := map[string][2]int{} // tool id → item, tool index
+	answered := map[string]bool{}
 	for i, m := range msgs {
 		if m.Role == "assistant" {
 			it := ConversationItem{Role: "assistant", Text: ai.Text(m), Model: c.Models[i], TookMs: c.Took[i], Usage: c.Usage[i]}
@@ -401,6 +457,7 @@ func ViewOf(c *Conversation) ConversationView {
 					where[b.Id] = [2]int{len(v.Items), len(it.Tools)}
 					it.Tools = append(it.Tools, ConversationTool{ID: b.Id, Name: b.Name, Input: json.RawMessage(b.Input)})
 				case aiv1.BlockType_BLOCK_TYPE_SERVER_TOOL_RESULT: // in the same message as its use, or a paused turn before
+					answered[b.ToolUseId] = true
 					if at, ok := where[b.ToolUseId]; ok {
 						tools := it.Tools
 						if at[0] != len(v.Items) {
@@ -446,6 +503,7 @@ func ViewOf(c *Conversation) ConversationView {
 				}
 				text += b.Text
 			case aiv1.BlockType_BLOCK_TYPE_TOOL_RESULT:
+				answered[b.ToolUseId] = true
 				if at, ok := where[b.ToolUseId]; ok {
 					tc := &v.Items[at[0]].Tools[at[1]]
 					tc.Result, tc.IsError = b.Text, b.IsError
@@ -454,6 +512,12 @@ func ViewOf(c *Conversation) ConversationView {
 		}
 		if text != "" || len(c.Attachments[i]) > 0 {
 			v.Items = append(v.Items, ConversationItem{Role: "user", Text: stripContext(text), Attachments: c.Attachments[i]})
+		}
+	}
+	for id, at := range where { // a web search the answer was stopped before
+		if !answered[id] {
+			tc := &v.Items[at[0]].Tools[at[1]]
+			tc.Result, tc.IsError = "Stopped before it answered.", true
 		}
 	}
 	return v
@@ -497,23 +561,28 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 		}
 		c = &Conversation{ID: newID(), Title: strings.ReplaceAll(title, "\n", " "), UserID: in.UserID, WorkspaceID: in.WorkspaceID,
 			ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, CreatedAt: now}
+	} else if _, err := s.Get(ctx, in.UserID, in.ConversationID); err != nil {
+		return nil, err
 	} else {
-		var err error
-		if c, err = s.Get(ctx, in.UserID, in.ConversationID); err != nil {
+		end, err := s.begin(ctx, in.ConversationID)
+		if err != nil {
+			return nil, err
+		}
+		defer end()
+		if c, err = s.Get(ctx, in.UserID, in.ConversationID); err != nil { // again: the answer before this one may just have been stored
 			return nil, err
 		}
 	}
 	if len(c.Messages) >= SetMaxMessages.Get(s.Config, in.Chain) {
 		return nil, fmt.Errorf("%w: this conversation reached assistant.history.max_messages; start a new one (its context would no longer fit)", store.ErrInvalid)
 	}
-	s.mu.Lock()
-	if s.busy[c.ID] {
-		s.mu.Unlock()
-		return nil, fmt.Errorf("%w: %v", store.ErrConflict, ErrBusy)
+	if in.ConversationID == "" { // no one knows its id yet
+		end, err := s.begin(ctx, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		defer end()
 	}
-	s.busy[c.ID] = true
-	s.mu.Unlock()
-	defer func() { s.mu.Lock(); delete(s.busy, c.ID); s.mu.Unlock() }()
 	if in.Started != nil {
 		in.Started(c)
 	}
@@ -595,7 +664,11 @@ func (s *Service) Send(ctx context.Context, in Chat) (*Conversation, error) {
 		}}
 	began := time.Now()
 	_, runErr := s.AI.Run(ctx, loop)
-	if n := len(loop.Messages) - 1; n >= len(msgs) && loop.Messages[n].Role == "assistant" {
+	n := len(loop.Messages) - 1
+	for n >= len(msgs) && loop.Messages[n].Role != "assistant" { // stopped or cut off in a tool call: its result comes last
+		n--
+	}
+	if n >= len(msgs) {
 		if c.Took == nil {
 			c.Took = map[int]int64{}
 		}

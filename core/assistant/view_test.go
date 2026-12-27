@@ -44,4 +44,8 @@ func TestViewShowsServerTools(t *testing.T) {
 	if tc := it.Tools[1]; tc.Result != res2.Text || !tc.IsError {
 		t.Errorf("second search %+v", tc)
 	}
+	v = ViewOf(&Conversation{Messages: encode(append(msgs[:2:2], ai.UserText("stop")))}) // stopped before the second one ran
+	if tc := v.Items[1].Tools[1]; !tc.IsError || tc.Result == "" {
+		t.Errorf("stopped search %+v", tc)
+	}
 }

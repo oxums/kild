@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -107,15 +108,15 @@ func replicaID(d *domain.Deployment, snap *Snapshot, i int) string {
 // pickVM finds what runs r's machine: its binding, deploy.instance.vm, the
 // server's own c/kvm, the agent's, or the fake backend where that is all there is.
 func (e *Engine) pickVM(ctx context.Context, chain config.Chain, r *domain.Resource) (string, string, error) {
-	if id := r.Bindings[aspects[KindContainer]]; id != "" {
-		return id, FromResource, nil
-	}
-	if id := setVMInstance.Get(e.cfg, chain); id != "" {
-		return id, FromSetting, nil
-	}
 	list, err := e.comps.Instances(ctx, KindContainer)
 	if err != nil {
 		return "", "", err
+	}
+	if id := r.Bindings[aspects[KindContainer]]; id != "" {
+		return id, FromResource, runsVMs(list, id, "the machine's binding (bindings."+aspects[KindContainer]+")")
+	}
+	if id := setVMInstance.Get(e.cfg, chain); id != "" {
+		return id, FromSetting, runsVMs(list, id, "the setting deploy.instance.vm")
 	}
 	agent, fake := false, ""
 	for _, ci := range list {
@@ -133,6 +134,18 @@ func (e *Engine) pickVM(ctx context.Context, chain config.Chain, r *domain.Resou
 		return AgentID("", vmInstance), FromOnly, nil
 	}
 	return fake, FromOnly, nil
+}
+
+// runsVMs refuses a backend that is known to run something else. One that is
+// not in the list was deleted or is away, and what asks it says so.
+func runsVMs(list []*domain.ComponentInstance, id, by string) error {
+	_, name, agent := ParseAgentID(id)
+	if agent && name != vmInstance || slices.ContainsFunc(list, func(ci *domain.ComponentInstance) bool {
+		return ci.ID == id && ci.Component != ComponentVM && ci.Component != "c/fake"
+	}) {
+		return fmt.Errorf("%w: %s names %s, which runs no virtual machines; only c/kvm does. Clear it, and Kild takes the c/kvm of this server", store.ErrInvalid, by, id)
+	}
+	return nil
 }
 
 // NoVMs explains a machine that nothing here can run.
@@ -877,17 +890,14 @@ func (e *Engine) vmOf(ctx context.Context, envID, resID string) (*domain.Deploym
 // VMDeployment is the deployment a machine is on, running or stopped; else the
 // last one, which failed or crashed. nil: it was never deployed.
 func (e *Engine) VMDeployment(ctx context.Context, envID, resID string) (*domain.Deployment, error) {
-	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID}, store.Page{Limit: 20})
-	if err != nil {
-		return nil, err
-	}
-	for _, d := range list.Items {
-		if d.State == domain.DeployActive || d.State == domain.DeployPaused {
-			return d, nil
+	for _, states := range [][]domain.DeploymentState{{domain.DeployActive, domain.DeployPaused}, nil} { // any number of failed ones may be newer
+		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID, States: states}, store.Page{Limit: 1})
+		if err != nil {
+			return nil, err
 		}
-	}
-	if len(list.Items) > 0 {
-		return list.Items[0], nil
+		if len(list.Items) > 0 {
+			return list.Items[0], nil
+		}
 	}
 	return nil, nil
 }

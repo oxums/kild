@@ -329,6 +329,37 @@ func TestVmDoesNotSleep(t *testing.T) {
 	}
 }
 
+// A machine is on the deployment that runs, however many newer ones failed.
+func TestVmBehindManyFailures(t *testing.T) {
+	t.Parallel()
+	w := newVMWorld(t, "debian/13/cloud", nil)
+	v1 := w.up("v1")
+	w.vm("alpine/3.23/cloud", 2, 20, nil) // refused: it keeps its system
+	for range 21 {
+		w.waitState(w.deploy("v2").ID, domain.DeployFailed, 15*time.Second)
+	}
+	d, err := w.engine().VMDeployment(w.ctx, w.env.ID, w.resID)
+	must(t, err)
+	if d == nil || d.ID != v1.ID {
+		t.Fatalf("it is said to be on %+v, want %s", d, v1.ID)
+	}
+	_, err = w.engine().StopVM(w.ctx, w.env.ID, w.resID, "Ada", false, nil)
+	must(t, err)
+}
+
+// A setting that names what runs containers is refused at once, and not by a container backend that misses an image.
+func TestVmOnAnotherBackend(t *testing.T) {
+	t.Parallel()
+	w := newVMWorld(t, "debian/13/cloud", map[string]any{"deploy.instance.vm": "agent:container"})
+	err := w.st.Tx(w.ctx, func(tx store.Tx) error {
+		_, err := w.engine().Create(w.ctx, tx, deploy.Request{Project: w.proj, Env: w.env, Doc: w.doc, Revision: 1, Resource: w.resID, Title: "v1"})
+		return err
+	})
+	if !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), "deploy.instance.vm names agent:container") || !strings.Contains(err.Error(), "only c/kvm does") {
+		t.Errorf("%v", err)
+	}
+}
+
 // Force off does not wait for a restart that waits for the machine to shut down.
 func TestVmForceOffWhileBusy(t *testing.T) {
 	t.Parallel()

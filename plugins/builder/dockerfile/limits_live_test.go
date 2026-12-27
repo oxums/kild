@@ -220,7 +220,7 @@ func limitedBuild(t *testing.T, on, as string) {
 		if err == nil {
 			t.Fatal("a step took more memory than its build may have, and the build went on")
 		}
-		for _, want := range []string{"The build ran out of memory", "512 MiB (builder.limits.memory)", "kild config set builder.limits.memory 1073741824"} {
+		for _, want := range []string{"The build ran out of memory", "512 MiB (builder.limits.memory)", "builder.limits.memory: 1073741824 in instance.yaml"} { // where the test sets it
 			if !strings.Contains(err.Error(), want) {
 				t.Errorf("%q does not say %q", err, want)
 			}

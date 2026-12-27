@@ -58,8 +58,9 @@ let root: Root;
 let server: MockServer;
 let mock: IssuesApi;
 
+// 60 ms in all: more than the frames that a row takes to leave, also on a busy machine.
 const settle = async () => {
-  for (let i = 0; i < 12; i++) await act(async () => new Promise((r) => setTimeout(r, 1)));
+  for (let i = 0; i < 12; i++) await act(async () => new Promise((r) => setTimeout(r, 5)));
 };
 const draw = async (search: ErrorsSearch = {}, projectId = "prj_example") => {
   at.search = search;

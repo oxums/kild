@@ -13,7 +13,7 @@ import (
 )
 
 func init() {
-	var arch string
+	var arch, project string
 	cmd := &cobra.Command{
 		Use:   "platforms <image>",
 		Short: "Which CPU architectures an image has builds for",
@@ -31,6 +31,17 @@ func init() {
 			if arch != "" {
 				q.Set("architecture", arch)
 			}
+			if project != "" {
+				s, err := newScope(cmd)
+				if err != nil {
+					return err
+				}
+				p, err := s.project(project)
+				if err != nil {
+					return err
+				}
+				q.Set("projectId", p.ID)
+			}
 			var out struct {
 				Ref       string   `json:"ref"`
 				Known     bool     `json:"known"`
@@ -47,7 +58,7 @@ func init() {
 			}
 			if !out.Known {
 				return &cliError{What: "Nobody could tell what " + args[0] + " is built for", Why: strings.TrimSuffix(out.Reason, ".") + ".",
-					Fix: "Check the name and the tag. Logins for private registries are in the setting registry.mirror.logins, and kild config set changes it.", Code: "platforms_unknown"}
+					Fix: "Check the name and the tag. A private image needs a login for its registry:", Cmd: "kild registry add <host>", Code: "platforms_unknown"}
 			}
 			for _, p := range out.Platforms {
 				stdout.printf("%s\n", p)
@@ -59,6 +70,7 @@ func init() {
 		},
 	}
 	cmd.Flags().StringVar(&arch, "arch", "", "the architecture it has to run on: amd64, arm64 or riscv64")
+	cmd.Flags().StringVar(&project, "project", "", "read a private image with this project's registry logins")
 	_ = cmd.RegisterFlagCompletionFunc("arch", cobra.FixedCompletions([]string{"amd64", "arm64", "riscv64"}, cobra.ShellCompDirectiveNoFileComp))
 	root.AddCommand(cmd)
 }

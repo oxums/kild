@@ -34,6 +34,8 @@ type Machine struct {
 	Arch     atomic.Value                              // the processor its checks name
 	Login    atomic.Pointer[nodev1.SetRegistryRequest] // what it was given for the server's image registry
 
+	Check func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) // nil: an agent from before checks
+
 	agentv1connect.UnimplementedAgentServiceHandler
 	t     testing.TB
 	ident *link.Identity
@@ -270,6 +272,17 @@ func (m *Machine) PutComponent(_ context.Context, r *connect.Request[agentv1.Put
 		ci = m.add(r.Msg.Name, r.Msg.Component)
 	}
 	return connect.NewResponse(&agentv1.PutComponentResponse{Component: ci}), nil
+}
+
+func (m *Machine) RunCheck(ctx context.Context, r *connect.Request[agentv1.RunCheckRequest]) (*connect.Response[agentv1.RunCheckResponse], error) {
+	if m.Check == nil {
+		return m.UnimplementedAgentServiceHandler.RunCheck(ctx, r)
+	}
+	res, err := m.Check(ctx, r.Msg)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(res), nil
 }
 
 func (m *Machine) ListImages(context.Context, *connect.Request[agentv1.ListImagesRequest]) (*connect.Response[agentv1.ListImagesResponse], error) {

@@ -103,6 +103,7 @@ type Agent struct {
 	images *imageService
 	remote *remote       // the connection to the server this machine joined, if it did
 	builds cgroup.Builds // builds of the server that have limits (builds.go)
+	checks running       // checks that run now (checks.go)
 }
 
 // Run starts the agent and blocks until ctx ends. Workloads keep running after it returns.

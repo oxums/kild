@@ -53,6 +53,21 @@ func distro(pkg string, withBrew bool) []require.Recipe {
 	return out
 }
 
+// Package is a program with the package it comes from on each family of
+// distributions; "" where there is none.
+func Package(program, deb, rpm, alpine, arch string) require.Requirement {
+	r := require.Requirement{Name: program, Binaries: []string{program}}
+	for _, x := range []struct {
+		pkg    string
+		recipe func(string) require.Recipe
+	}{{deb, apt}, {rpm, dnf}, {alpine, apk}, {arch, pacman}} {
+		if x.pkg != "" {
+			r.Recipes = append(r.Recipes, x.recipe(x.pkg))
+		}
+	}
+	return r
+}
+
 // uname is the release-asset architecture name: x86_64 → amd64, aarch64 → arm64.
 const uname = `$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')`
 

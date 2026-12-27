@@ -62,6 +62,30 @@ service AgentService {
   rpc LimitBuild(LimitBuildRequest) returns (LimitBuildResponse);
   // Ends every process of the build and removes its cgroup. Fine to repeat.
   rpc EndBuild(EndBuildRequest) returns (EndBuildResponse);
+
+  // ---- checks (D399) ----
+  // Runs one check: a look at this machine that only reads, to find out why
+  // something failed. The request names it; which program that starts is in the
+  // agent's own list (core/fixes), so no caller can make it run anything else.
+  // FailedPrecondition: turned off here, or it needs root and the agent is not.
+  // Aborted: this check runs here already. Cancelling the call ends the program.
+  rpc RunCheck(RunCheckRequest) returns (RunCheckResponse);
+}
+
+message RunCheckRequest {
+  string id = 1; // "cpu", "disk-space"
+  uint32 port = 2; // for a check about a port
+  int64 timeout_ms = 3; // 0, or more than the agent allows: what it allows (a minute)
+  int64 max_output_bytes = 4; // the same (1 MiB)
+}
+
+message RunCheckResponse {
+  repeated string commands = 1; // what ran, as a person would type it
+  bytes output = 2; // as the programs wrote it, so not always valid text
+  int32 exit_code = 3; // of the first program that failed; -1: it was ended
+  bool truncated = 4; // there was more than max_output_bytes
+  bool timed_out = 5;
+  string missing = 6; // a program is not installed: which, and the command that installs it
 }
 
 message LimitBuildRequest {

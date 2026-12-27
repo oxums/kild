@@ -79,7 +79,7 @@ function StatusLine({ text, tone }: { text: string; tone: "muted" | "warn" | "da
   const spring = useSpring("snappy");
   const reduce = useReduce();
   return (
-    <div className="relative h-4 min-w-0 flex-1 overflow-hidden text-2xs leading-4" aria-live="polite">
+    <div className="relative h-4 min-w-0 grow overflow-hidden text-2xs leading-4" aria-live="polite">
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span
           key={text}

@@ -112,6 +112,8 @@ type Spec struct {
 	// wires build their body as a map) and says whether it did; false: this
 	// instance or model has none, and body is untouched. nil: never.
 	WebSearch func(c *Config, model string, ws *aiv1.WebSearch, body map[string]any) bool
+	// Fast asks for the provider's fast tier in a request body.
+	Fast func(c *Config, body map[string]any)
 	// Migrate upgrades a stored config to Info.ConfigVersion (nil: none needed).
 	Migrate func(ctx context.Context, from uint32, cfg json.RawMessage) (json.RawMessage, []string, error)
 }
@@ -186,6 +188,7 @@ type adapter struct {
 	cfg    sdk.Config[Config]
 	cat    kit.Catalog
 	unread kit.Unread
+	fast   kit.Fast
 }
 
 // Factory builds a component from a spec.
@@ -317,6 +320,26 @@ type turn struct {
 	effort string
 	cl     *kit.Client
 	tag    string // Block.provider of raw blocks this protocol replays
+}
+
+// post sends body, on the provider's fast tier when req asks for it and the
+// provider has one for the model.
+func (a *adapter) post(ctx context.Context, t *turn, req *aiv1.StreamRequest, path string, body map[string]any) (*http.Response, error) {
+	raw, _ := json.Marshal(body)
+	key := req.ApiKey
+	if key == "" {
+		key = t.c.APIKey
+	}
+	return kit.TryFast(&a.fast, req.Fast && a.spec.Fast != nil, t.cl.Base, key, t.model, func(fast bool) (*http.Response, error) {
+		if !fast {
+			return t.cl.Do(ctx, http.MethodPost, path, raw, t.model)
+		}
+		a.spec.Fast(&t.c, body)
+		quick, _ := json.Marshal(body)
+		once := *t.cl
+		once.Retries = 0 // standard speed now beats the fast tier later
+		return once.Do(ctx, http.MethodPost, path, quick, t.model)
+	})
 }
 
 // webSearch adds the provider's web search to body when the request asks for it.

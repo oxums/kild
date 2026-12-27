@@ -13,7 +13,7 @@ import { parseScope, targetOf } from "../links";
 import { settingDef } from "../store";
 import { writeSetting } from "../screen-write";
 import { aiApi, aiKeys, type AIProvider } from "./api";
-import { putProvider } from "./hooks";
+import { PREFIX, putProvider, type Use } from "./hooks";
 import { deletedWhat } from "./logic";
 
 export const refreshAi = (qc: QueryClient) => Promise.all([qc.invalidateQueries({ queryKey: aiKeys.all }), qc.invalidateQueries({ queryKey: qk.components })]);
@@ -45,9 +45,9 @@ export async function setDefaultProvider(qc: QueryClient, p: AIProvider) {
   await refreshAi(qc);
 }
 
-/** Writes ai.instance (or ai.coding.instance) at the scope Settings is editing. */
-export async function pickProviderHere(qc: QueryClient, p: AIProvider, scope: string | undefined, coding = false) {
-  const key = coding ? "ai.coding.instance" : "ai.instance";
+/** Writes the use's provider setting (ai.instance…) at the scope Settings is editing. */
+export async function pickProviderHere(qc: QueryClient, p: AIProvider, scope: string | undefined, use: Use = "assistant") {
+  const key = `${PREFIX[use]}instance`;
   const def = settingDef(key);
   if (!def) {
     toast({ title: "The AI settings haven't loaded yet", description: "Wait a moment and try again, or reload the page.", tone: "danger" });
@@ -55,14 +55,14 @@ export async function pickProviderHere(qc: QueryClient, p: AIProvider, scope: st
   }
   const at = targetOf(def, parseScope(scope));
   if (await writeSetting(key, p.id, undefined, at))
-    toast({ title: `${coding ? "Coding tasks" : "The assistant"} now use${coding ? "" : "s"} ${p.name}`, description: at.scope === "instance" ? "For everyone on this instance." : `For this ${at.scope}.`, tone: "success" });
+    toast({ title: `${{ assistant: "The assistant now uses", coding: "Coding tasks now use", query: "The query writer now uses" }[use]} ${p.name}`, description: at.scope === "instance" ? "For everyone on this instance." : `For this ${at.scope}.`, tone: "success" });
   await qc.invalidateQueries({ queryKey: [...aiKeys.all, "providers"] });
 }
 
 export async function deleteProvider(qc: QueryClient, p: AIProvider) {
   const ok = await confirm({
     title: `Delete ${p.name}?`,
-    body: `${deletedWhat(p.ownKeyCount)} Settings that pick it (ai.instance, ai.coding.instance) fall back to the default provider${p.isDefault ? "; as it is the default now, pick another default afterwards" : ""}.`,
+    body: `${deletedWhat(p.ownKeyCount)} Settings that pick it (ai.instance, ai.coding.instance, assistant.query.instance) fall back to the default provider${p.isDefault ? "; as it is the default now, pick another default afterwards" : ""}.`,
     confirmLabel: "Delete",
     danger: true,
     typeToConfirm: p.name,

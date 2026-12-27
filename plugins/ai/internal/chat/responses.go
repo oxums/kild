@@ -116,6 +116,7 @@ type respEvent struct {
 	Message     string          `json:"message"`
 	Response    *struct {
 		Model             string `json:"model"`
+		Tier              string `json:"service_tier"`
 		Status            string `json:"status"`
 		IncompleteDetails *struct {
 			Reason string `json:"reason"`
@@ -205,8 +206,7 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 		body["include"] = append(inc, "web_search_call.action.sources")
 	}
 	a.cacheParams(c, req.System, body)
-	raw, _ := json.Marshal(body)
-	res, err := t.cl.Do(ctx, http.MethodPost, "/responses", raw, t.model)
+	res, err := a.post(ctx, t, req, "/responses", body)
 	if err != nil {
 		return err
 	}
@@ -214,7 +214,7 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 	items := map[int]json.RawMessage{}
 	var streamed, refusal strings.Builder
 	usage := &aiv1.Usage{}
-	answered, status, reason := t.model, "", ""
+	answered, status, reason, fast := t.model, "", "", false
 	calls := 0
 	err = kit.SSE(res.Body, func(_, data string) error {
 		var ev respEvent
@@ -271,6 +271,7 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 			if r.Model != "" {
 				answered = r.Model
 			}
+			fast = kit.IsFast(r.Tier)
 			status = r.Status
 			if r.IncompleteDetails != nil {
 				reason = r.IncompleteDetails.Reason
@@ -336,7 +337,7 @@ func (a *adapter) streamResponses(ctx context.Context, t *turn, req *aiv1.Stream
 			msg.Content = append(msg.Content, &aiv1.Block{Type: aiv1.BlockType_BLOCK_TYPE_OPAQUE, Raw: raw, Provider: t.tag})
 		}
 	}
-	done := &aiv1.Done{Message: msg, Usage: usage, Model: answered, StopReason: "end_turn"}
+	done := &aiv1.Done{Message: msg, Usage: usage, Model: answered, Fast: fast, StopReason: "end_turn"}
 	switch {
 	case calls > 0:
 		done.StopReason = "tool_use"

@@ -293,5 +293,5 @@ func (p *provider) Stream(ctx context.Context, req *connect.Request[aiv1.StreamR
 		stop = "tool_use"
 	}
 	usage := &aiv1.Usage{InputTokens: estimate.Tokens(req.Msg.System, req.Msg.Messages, req.Msg.Tools), OutputTokens: uint64(len(turn.Text)/4 + 1)} //nolint:gosec // non-negative
-	return st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Done{Done: &aiv1.Done{Message: msg, StopReason: stop, Usage: usage, Model: c.Model}}})
+	return st.Send(&aiv1.StreamResponse{Event: &aiv1.StreamResponse_Done{Done: &aiv1.Done{Message: msg, StopReason: stop, Usage: usage, Model: c.Model, Fast: req.Msg.Fast}}})
 }

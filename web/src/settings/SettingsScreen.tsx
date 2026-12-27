@@ -154,7 +154,7 @@ const GROUPS: Record<string, GroupMeta> = {
   AI: {
     title: "AI",
     icon: Bot,
-    blurb: "The providers the assistant and coding tasks ask, which model and effort they use here, and how many tokens they may spend. Add several providers, also of one type, each with its own base URL and key.",
+    blurb: "The providers the assistant, coding tasks and the query writer ask, which model and effort they use here, and how many tokens they may spend. Add several providers, also of one type, each with its own base URL and key.",
     preview: (ctx) => <AiProvidersCard {...ctx} />,
     covers: AI_CHOICE_KEYS,
   },

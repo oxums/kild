@@ -110,6 +110,38 @@ func TestWriteQueryCPUAndRAM(t *testing.T) {
 	}
 }
 
+// The query writer asks quickly by default: fast tier, little thinking, no web
+// search. Its model and provider are the assistant's until it has its own.
+func TestWriteQueryChoice(t *testing.T) {
+	s, p, cfg, ctx := setup(t)
+	turn := func(set ...string) *aiv1.StreamRequest {
+		t.Helper()
+		for i := 0; i < len(set); i += 2 {
+			var v any = set[i+1]
+			if v == "false" {
+				v = false
+			}
+			if err := cfg.Set(config.Ref{Scope: config.ScopeInstance}, set[i], v, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		p.full, p.toolCall = nil, setQuery(`{"query":"http","explanation":"x"}`)
+		if _, err := s.WriteQuery(ctx, ask(func(string) ([]string, string) { return []string{"rows"}, "" })); err != nil {
+			t.Fatal(err)
+		}
+		return p.full[0]
+	}
+	if r := turn("ai.model", "big", "ai.effort", "high"); r.Model != "big" || r.Effort != "low" || !r.Fast || r.WebSearch != nil {
+		t.Fatalf("by default: model %q, effort %q, fast %v, web search %v", r.Model, r.Effort, r.Fast, r.WebSearch)
+	}
+	if r := turn("assistant.query.model", "small", "assistant.query.effort", "", "assistant.query.fast", "false"); r.Model != "small" || r.Effort != "high" || r.Fast {
+		t.Fatalf("its own model, the assistant's effort, not fast: %q %q %v", r.Model, r.Effort, r.Fast)
+	}
+	if r := turn("assistant.query.model", "", "assistant.query.instance", "cmp_other"); r.Model != "" || r.Effort != "" {
+		t.Fatalf("another provider has its own default model and effort: %q %q", r.Model, r.Effort)
+	}
+}
+
 func TestWriteQueryLimits(t *testing.T) {
 	s, _, _, ctx := setup(t)
 	in := ask(nil)

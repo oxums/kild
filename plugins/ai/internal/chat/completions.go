@@ -138,6 +138,7 @@ type annotation struct {
 
 type chunk struct {
 	Model   string `json:"model"`
+	Tier    string `json:"service_tier"`
 	Choices []struct {
 		Delta struct {
 			Content   string `json:"content"`
@@ -195,8 +196,7 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 	if a.spec.Body != nil {
 		a.spec.Body(c, t.model, body)
 	}
-	raw, _ := json.Marshal(body)
-	res, err := t.cl.Do(ctx, http.MethodPost, "/chat/completions", raw, t.model)
+	res, err := a.post(ctx, t, req, "/chat/completions", body)
 	if err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 	calls := map[int]*aiv1.Block{}
 	var reasoning []map[string]any
 	var links []kit.Link
-	stop, answered := "", t.model
+	stop, answered, fast := "", t.model, false
 	usage := &aiv1.Usage{}
 	err = kit.SSE(res.Body, func(_, data string) error {
 		if data == "[DONE]" {
@@ -222,6 +222,7 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 		if ch.Model != "" {
 			answered = ch.Model
 		}
+		fast = fast || kit.IsFast(ch.Tier)
 		if ch.Usage != nil {
 			usage.InputTokens, usage.OutputTokens = ch.Usage.PromptTokens, ch.Usage.CompletionTokens
 			if ch.Usage.Details != nil {
@@ -319,7 +320,7 @@ func (a *adapter) streamChat(ctx context.Context, t *turn, req *aiv1.StreamReque
 		}
 		msg.Content = append(msg.Content, b)
 	}
-	done := &aiv1.Done{Message: msg, Usage: usage, Model: answered, StopReason: map[string]string{
+	done := &aiv1.Done{Message: msg, Usage: usage, Model: answered, Fast: fast, StopReason: map[string]string{
 		"stop": "end_turn", "tool_calls": "tool_use", "function_call": "tool_use", "length": "max_tokens", "content_filter": "refusal", "": "end_turn"}[stop]}
 	if done.StopReason == "" {
 		done.StopReason = stop

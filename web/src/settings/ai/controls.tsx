@@ -1,6 +1,6 @@
 // The AI settings' controls (def.widget): provider picker, model combobox and
-// effort segments. Settings → AI shows them inside the Assistant and Coding
-// tasks cards (ChoiceCards.tsx, `wide`); a setting row renders them too.
+// effort segments. Settings → AI shows them inside the Assistant, Coding
+// tasks and Query writer cards (ChoiceCards.tsx, `wide`); a setting row renders them too.
 //
 // The model field is the WAI-ARIA APG "editable combobox with list autocomplete"
 // (w3.org/WAI/ARIA/apg/patterns/combobox): free text is always allowed (a model
@@ -22,7 +22,7 @@ import type { Change } from "../screen-controls";
 import type { SettingDef } from "../types";
 import type { AIModel } from "./api";
 import { InstanceLogo } from "@/components/InstanceLogo";
-import { isCoding, useAiProviders, useSelectedProvider, useStringSetting } from "./hooks";
+import { PREFIX, useAiProviders, useOf, useSelectedProvider, useStringSetting } from "./hooks";
 import { contextLabel, defaultProvider, effortOptions, matchModel, modelEffortLevels, pickProvider, providerOptions, selectedModel, sortModels } from "./logic";
 
 interface Props {
@@ -49,8 +49,7 @@ function ProviderControl({ def, value, onChange, scope, wide }: Props) {
   const v = typeof value === "string" ? value : "";
   if (!q.data) return q.isPending ? <Loading /> : <span className="text-xs text-fg-subtle">Providers didn't load</span>;
   const items = q.data.items;
-  const coding = isCoding(def.key);
-  const inherit = coding ? { label: "Same as assistant", provider: pickProvider(items, assistant) } : { label: "Default", provider: defaultProvider(items) };
+  const inherit = useOf(def.key) !== "assistant" ? { label: "Same as assistant", provider: pickProvider(items, assistant) } : { label: "Default", provider: defaultProvider(items) };
   const opts = providerOptions(items, v, inherit);
   return (
     <Select
@@ -73,10 +72,10 @@ function ProviderControl({ def, value, onChange, scope, wide }: Props) {
 function ModelControl({ def, value, onChange, id, scope, wide }: Props) {
   const q = useAiProviders(scope);
   const density = useSetting("ui.menu.density");
-  const coding = isCoding(def.key);
-  const provider = useSelectedProvider(q.data?.items, coding);
+  const use = useOf(def.key);
+  const provider = useSelectedProvider(q.data?.items, use);
   const assistantModel = useStringSetting("ai.model");
-  const assistantProvider = useSelectedProvider(q.data?.items, false);
+  const assistantProvider = useSelectedProvider(q.data?.items, "assistant");
   const v = typeof value === "string" ? value : "";
   const [text, setText] = useState<string | null>(null);
   // Enter on a highlighted suggestion is the list's; Enter on free text commits it.
@@ -88,7 +87,7 @@ function ModelControl({ def, value, onChange, id, scope, wide }: Props) {
   };
   if (q.isPending) return <Loading />;
   const models = sortModels(provider?.models ?? []);
-  const sameAsAssistant = coding && provider?.id === assistantProvider?.id;
+  const sameAsAssistant = use !== "assistant" && provider?.id === assistantProvider?.id;
   const inherited = sameAsAssistant && assistantModel ? assistantModel : provider?.defaultModel;
   const placeholder = sameAsAssistant ? `Same as assistant${inherited ? ` (${inherited})` : ""}` : inherited ? `Default (${inherited})` : "Provider default";
   const byId = new Map(models.map((m) => [m.id, m]));
@@ -198,18 +197,18 @@ function ModelRow({ m, id }: { m?: AIModel; id: string }) {
 
 function EffortControl({ def, value, onChange, scope }: Props) {
   const q = useAiProviders(scope);
-  const coding = isCoding(def.key);
-  const provider = useSelectedProvider(q.data?.items, coding);
-  const assistantProvider = useSelectedProvider(q.data?.items, false);
+  const use = useOf(def.key);
+  const provider = useSelectedProvider(q.data?.items, use);
+  const assistantProvider = useSelectedProvider(q.data?.items, "assistant");
   const assistantModel = useStringSetting("ai.model");
-  const codingModel = useStringSetting("ai.coding.model");
+  const ownModel = useStringSetting(`${PREFIX[use]}model`);
   const spring = useSpring("snappy");
   const v = typeof value === "string" ? value : "";
   if (q.isPending) return <Loading />;
-  const same = coding && provider?.id === assistantProvider?.id;
+  const same = use !== "assistant" && provider?.id === assistantProvider?.id;
   const label = same ? "Same" : "Default";
   // The model this scope asks, as the model picker resolves it; its levels drive the segments.
-  const modelId = coding ? codingModel || (same ? assistantModel : "") : assistantModel;
+  const modelId = ownModel || (same ? assistantModel : "");
   const model = selectedModel(provider, modelId);
   const levels = modelEffortLevels(provider, modelId);
   const modelHasNone = !!model?.effortLevels && !levels.length;
@@ -219,7 +218,7 @@ function EffortControl({ def, value, onChange, scope }: Props) {
     label: o.label,
     title: o.value ? (o.value === provider?.defaultEffort ? `${o.label} (the provider's default)` : undefined) : same ? "The assistant's effort (ai.effort)" : `The provider's own${provider?.defaultEffort ? `: ${provider.defaultEffort}` : ""}`,
   }));
-  const none = !levels.length && !v;
+  const none = !levels.length && v === (def.default ?? "");
   // A new level set (another model or provider) springs in; the h-8 row keeps the setting row's height.
   return (
     <div className="flex h-8 items-center">

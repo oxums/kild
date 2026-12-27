@@ -172,6 +172,32 @@ func must(t *testing.T, err error) {
 }
 
 // A caller's own limit (automations): asked before every turn, told what each cost.
+// A turn the fast tier answered costs ai.spend.fast_factor times as much, for
+// the caller's budget and in the month's spend.
+func TestFastTierCostsMore(t *testing.T) {
+	s, cfg, ctx := newService(t)
+	must(t, s.SetBudget(ctx, "ai/fake", ai.ProviderBudget{Prices: map[string]ai.Price{"fake-1": {Input: 1_000_000, Output: 1_000_000}}}))
+	cost := func(fast bool) (n uint64) {
+		l := &ai.Loop{Chain: config.Instance, WorkspaceID: "ws_1", System: "test", Fast: fast, Messages: []*aiv1.Message{ai.UserText("hello")},
+			Spent: func(_ context.Context, a ai.Amount) { n += a.CostMicros }}
+		if _, err := s.Run(ctx, l); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	usual := cost(false)
+	if fast := cost(true); usual == 0 || fast != 2*usual {
+		t.Fatalf("fast costs %d µ$ and usual %d, want twice as much", fast, usual)
+	}
+	must(t, cfg.Set(config.Ref{Scope: config.ScopeInstance}, "ai.spend.fast_factor", 3.0, ""))
+	if fast := cost(true); fast != 3*usual {
+		t.Fatalf("with a factor of 3 fast costs %d µ$, usual %d", fast, usual)
+	}
+	if u, err := s.Spend(ctx, "ws_1"); err != nil || u.CostMicros != 6*usual {
+		t.Fatalf("the month's spend is %+v (%v), want 6 times %d", u, err, usual)
+	}
+}
+
 func TestLoopCheckAndSpent(t *testing.T) {
 	s, _, ctx := newService(t)
 	if _, model, priced, err := s.Priced(ctx, config.Instance); err != nil || priced || model != "fake-1" {

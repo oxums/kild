@@ -151,6 +151,10 @@ message StreamRequest {
   // The provider's own web search; unset or not enabled, or a model or
   // provider without one: the request is built exactly as without it.
   WebSearch web_search = 9;
+  // Ask for the provider's fast tier (OpenAI's Fast mode, Claude's fast mode,
+  // priority inference). A provider, model or key without one answers at
+  // standard speed: this never makes a request fail.
+  bool fast = 10;
 }
 
 message WebSearch {
@@ -178,6 +182,7 @@ message Done {
   Usage usage = 3;
   string refusal = 4; // stop_reason refusal: the provider's explanation
   string model = 5; // the model that answered (a fallback may differ)
+  bool fast = 6; // the fast tier answered, at its higher price
 }
 
 message StreamResponse {

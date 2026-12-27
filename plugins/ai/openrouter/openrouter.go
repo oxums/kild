@@ -14,6 +14,10 @@
 //     models get top-level cache_control, and prompt_cache_key (a hash of the
 //     system prompt and tools) keeps turns on the same provider's cache;
 //   - GET /key proves the key (the model list is public);
+//   - fast requests ask for the priority service tier and the provider with
+//     the highest throughput, what the :nitro suffix does
+//     (openrouter.ai/docs/guides/features/service-tiers); where no provider has
+//     a priority tier, the request runs and costs as usual;
 //   - web search is the openrouter:web_search server tool
 //     (openrouter.ai/docs/guides/features/server-tools/web-search, which
 //     replaces the deprecated web plugin and :online), on every model: native
@@ -150,7 +154,23 @@ func Spec() *chat.Spec {
 		PromptCache: true,
 		CacheKey:    true,
 		WebSearch:   webSearch,
+		Fast:        fast,
 	}
+}
+
+// fast asks for the priority tier and the quickest provider, unless the
+// instance has an order of its own.
+func fast(c *chat.Config, b map[string]any) {
+	b["service_tier"] = "priority"
+	if c.ProviderSort != "" || len(c.ProviderOrder) > 0 {
+		return
+	}
+	p, _ := b["provider"].(map[string]any)
+	if p == nil {
+		p = map[string]any{}
+		b["provider"] = p
+	}
+	p["sort"] = "throughput"
 }
 
 // webSearch adds the openrouter:web_search server tool, last.

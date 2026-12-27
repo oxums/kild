@@ -46,6 +46,7 @@ import (
 	sdkai "github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
 	"github.com/anthropics/anthropic-sdk-go/v2/packages/param"
+	"github.com/anthropics/anthropic-sdk-go/v2/packages/ssestream"
 
 	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 	"github.com/lu2000luk/kild/gen/kild/ai/v1/aiv1connect"
@@ -163,6 +164,7 @@ type adapter struct {
 	cfg    sdk.Config[Config]
 	cat    kit.Catalog
 	unread kit.Unread
+	fast   kit.Fast
 }
 
 // New is the Factory.
@@ -593,7 +595,20 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		return err
 	}
 	cl := a.client(c, req.Msg.ApiKey)
-	stream := cl.Beta.Messages.NewStreaming(ctx, p)
+	// Fast mode (platform.claude.com/docs/en/build-with-claude/fast-mode) has
+	// a rate limit of its own and refuses models without it.
+	stream, _ := kit.TryFast(&a.fast, req.Msg.Fast, c.BaseURL, firstOf(req.Msg.ApiKey, c.APIKey), string(p.Model), func(fast bool) (*ssestream.Stream[sdkai.BetaRawMessageStreamEventUnion], error) {
+		q, opts := p, []option.RequestOption(nil)
+		if fast {
+			q.Speed = sdkai.BetaMessageNewParamsSpeedFast
+			opts = append(opts, option.WithMaxRetries(0))
+		}
+		st := cl.Beta.Messages.NewStreaming(ctx, q, opts...)
+		if err := st.Err(); err != nil {
+			return st, kitError(err, c, string(p.Model))
+		}
+		return st, nil
+	})
 	// The one 400 the API asks to tell by its text, and to answer by leaving the
 	// thinking out (docs: preserved-thinking/fix-bound-to-a-different-conversation).
 	if err := stream.Err(); err != nil && strings.Contains(err.Error(), "bound to a different conversation") && a.unread.Refused(req.Msg.Messages, isThinking) {
@@ -652,7 +667,7 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	if err := stream.Err(); err != nil {
 		return kit.Connect(kitError(err, c, string(p.Model)))
 	}
-	done := &aiv1.Done{Message: &aiv1.Message{Role: "assistant"}, StopReason: string(acc.StopReason), Model: string(acc.Model),
+	done := &aiv1.Done{Message: &aiv1.Message{Role: "assistant"}, StopReason: string(acc.StopReason), Model: string(acc.Model), Fast: acc.Usage.Speed == sdkai.BetaUsageSpeedFast,
 		Usage: &aiv1.Usage{InputTokens: u64(acc.Usage.InputTokens), OutputTokens: u64(acc.Usage.OutputTokens),
 			CacheReadTokens: u64(acc.Usage.CacheReadInputTokens), CacheWriteTokens: u64(acc.Usage.CacheCreationInputTokens)}}
 	if acc.StopReason == "refusal" {

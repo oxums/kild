@@ -1,8 +1,8 @@
-// Settings → AI: what the assistant and coding tasks ask (provider, model,
-// effort), edited right in their cards. The six ai.* / ai.coding.* settings
-// have no rows of their own (SettingsScreen `covers`): a search hit shows
-// these cards with the matching control marked, and a #ai.model link reveals
-// and focuses that control.
+// Settings → AI: what the assistant, coding tasks and the query writer ask
+// (provider, model, effort), edited right in their cards. Those settings have
+// no rows of their own (SettingsScreen `covers`): a search hit shows these
+// cards with the matching control marked, and a #ai.model link reveals and
+// focuses that control.
 //
 // Research it follows:
 // - Zed (zed.dev/docs/ai/agent-settings): one agent.default_model, and
@@ -16,7 +16,7 @@
 //   edit where you read, no separate form further down.
 // - NN/g progressive disclosure (nngroup.com/articles/progressive-disclosure):
 //   coding tasks' three controls only open once they differ from the assistant.
-import { Bot, Code2, Link2, Plus, Power, RotateCcw, RotateCw } from "lucide-react";
+import { Bot, Code2, Link2, Plus, Power, RotateCcw, RotateCw, Sparkles, Zap } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -36,14 +36,19 @@ import type { AIProviders } from "./api";
 import { setProviderEnabled } from "./actions";
 import { InstanceLogo } from "@/components/InstanceLogo";
 import { AiWidget } from "./controls";
-import { useStringSetting } from "./hooks";
+import { PREFIX, useStringSetting, type Use } from "./hooks";
 import { pickProvider } from "./logic";
 
-const ASSISTANT = ["ai.instance", "ai.model", "ai.effort"] as const;
-const CODING = ["ai.coding.instance", "ai.coding.model", "ai.coding.effort"] as const;
+const USES: Record<Use, { title: string; icon: typeof Bot; same: string }> = {
+  assistant: { title: "Assistant", icon: Bot, same: "" },
+  coding: { title: "Coding tasks", icon: Code2, same: "Coding tasks use the assistant's provider, model and effort" },
+  query: { title: "Query writer", icon: Sparkles, same: "The query writer uses the assistant's provider and model" },
+};
+const FAST = "assistant.query.fast";
+const keysOf = (use: Use) => [`${PREFIX[use]}instance`, `${PREFIX[use]}model`, `${PREFIX[use]}effort`] as const;
 const LABELS = ["Provider", "Model", "Effort"] as const;
 /** The settings these cards edit (SettingsScreen lists no rows for them). */
-export const AI_CHOICE_KEYS: readonly string[] = [...ASSISTANT, ...CODING];
+export const AI_CHOICE_KEYS: readonly string[] = [...keysOf("assistant"), ...keysOf("coding"), ...keysOf("query"), FAST];
 
 /**
  * Where key is written from this screen, and whether it is set right there (so Reset applies).
@@ -61,48 +66,51 @@ export function ChoiceCards({ data, scope, focus, onAdd, onFix }: { data: AIProv
   if (!data.items.length) return null;
   return (
     <div className="mx-4 mb-3 flex flex-col gap-2">
-      <ChoiceCard data={data} scope={scope} focus={focus} onAdd={onAdd} onFix={onFix} />
-      <ChoiceCard coding data={data} scope={scope} focus={focus} onAdd={onAdd} onFix={onFix} />
+      <ChoiceCard use="assistant" data={data} scope={scope} focus={focus} onAdd={onAdd} onFix={onFix} />
+      <ChoiceCard use="coding" data={data} scope={scope} focus={focus} onAdd={onAdd} onFix={onFix} />
+      <ChoiceCard use="query" data={data} scope={scope} focus={focus} onAdd={onAdd} onFix={onFix} />
     </div>
   );
 }
 
-function ChoiceCard({ coding = false, data, scope, focus, onAdd, onFix }: { coding?: boolean; data: AIProviders; scope?: string; focus?: ReadonlySet<string>; onAdd(): void; onFix(): void }) {
+function ChoiceCard({ use, data, scope, focus, onAdd, onFix }: { use: Use; data: AIProviders; scope?: string; focus?: ReadonlySet<string>; onAdd(): void; onFix(): void }) {
   const qc = useQueryClient();
   const spring = useSpring("gentle");
-  const keys = coding ? CODING : ASSISTANT;
+  const keys = keysOf(use);
+  const follows = use !== "assistant"; // has a "Same as assistant"
   const inst = useStringSetting("ai.instance");
   const model = useStringSetting("ai.model");
   const effort = useStringSetting("ai.effort");
-  const cInst = useStringSetting("ai.coding.instance");
-  const cModel = useStringSetting("ai.coding.model");
-  const cEffort = useStringSetting("ai.coding.effort");
-  // "Same as assistant" is every coding setting empty; switching it off opens the controls before anything is written.
+  const ownInst = useStringSetting(keys[0]);
+  const ownModel = useStringSetting(keys[1]);
+  const ownEffort = useStringSetting(keys[2]);
+  const effortDef = useSettingDef(keys[2]);
+  // "Same as assistant" is nothing of its own set (the query writer thinks less by default); switching it off opens the controls before anything is written.
   const [choosing, setChoosing] = useState(false);
-  const same = coding && !cInst && !cModel && !cEffort;
+  const same = follows && !ownInst && !ownModel && ownEffort === (effortDef?.default ?? "");
   const marked = keys.filter((k) => focus?.has(k));
-  const open = !coding || !same || choosing || marked.length > 0;
+  const open = !same || choosing || marked.length > 0;
 
-  const a = pickProvider(data.items, inst);
-  const p = coding ? pickProvider(data.items, cInst || inst) : a;
-  const sameProvider = p?.id === a?.id;
-  const shownModel = coding ? cModel || (sameProvider ? model : "") || p?.defaultModel : model || a?.defaultModel;
-  const shownEffort = coding ? cEffort || (sameProvider ? effort : "") || p?.defaultEffort : effort || a?.defaultEffort;
-  const id = coding ? cInst || inst : inst;
+  const id = ownInst || inst;
+  const p = pickProvider(data.items, id);
+  const sameProvider = p?.id === pickProvider(data.items, inst)?.id;
+  const shownModel = ownModel || (sameProvider ? model : "") || p?.defaultModel;
+  const shownEffort = ownEffort || (sameProvider ? effort : "") || p?.defaultEffort;
   const problem = !p ? (id ? `The picked provider (${id}) doesn't exist any more: pick another below.` : "No provider is on: turn one on, or add one.") : !p.enabled ? `${p.name} is off.` : p.available ? undefined : p.problem;
 
   const setSame = (on: boolean) => {
     if (!on) return setChoosing(true);
     setChoosing(false);
-    for (const k of CODING) {
+    for (const k of keys) {
       const { def, r, at, here, value } = placeOf(k, scope);
-      if (!def || !at || !value) continue;
-      void (here ? resetSetting(k, at) : writeSetting(k, "", r, at));
+      const own = def?.default ?? "";
+      if (!def || !at || value === own) continue;
+      void (here ? resetSetting(k, at) : writeSetting(k, own, r, at));
     }
   };
 
   const menu = useContextMenu((): MenuEntry[] => [
-    ...(coding
+    ...(follows
       ? ([
           { kind: "item", label: "Same as assistant", icon: Bot, checked: !open, onSelect: () => setSame(open) },
           { kind: "separator" },
@@ -116,19 +124,21 @@ function ChoiceCard({ coding = false, data, scope, focus, onAdd, onFix }: { codi
     ...keys.map((k, i): MenuEntry => ({ kind: "item", label: `Copy link to ${LABELS[i]!.toLowerCase()} (${k})`, icon: Link2, onSelect: () => void copy(location.origin + settingPath(k, scope), "link") })),
   ]);
 
-  const Icon = coding ? Code2 : Bot;
+  const { icon: Icon, title, same: sameLabel } = USES[use];
+  const sameId = `ai-${use}-same`;
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every action is also a control in the card
     <div onContextMenu={menu} className="rounded-md bg-surface-2 px-3 py-2.5 shadow-[0_0_0_1px_var(--color-line)]">
       <div className="flex h-6 items-center gap-2">
         <span className="flex items-center gap-1.5 text-2xs font-medium tracking-wide text-fg-subtle uppercase">
-          <Icon size={11} aria-hidden /> {coding ? "Coding tasks" : "Assistant"}
+          <Icon size={11} aria-hidden /> {title}
         </span>
         <span className="flex-1" />
-        {coding && (
-          <label htmlFor="ai-coding-same" className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted select-none">
+        {use === "query" && <FastSwitch scope={scope} marked={!!focus?.has(FAST)} />}
+        {follows && (
+          <label htmlFor={sameId} className="flex cursor-pointer items-center gap-2 text-xs text-fg-muted select-none">
             Same as assistant
-            <Switch id="ai-coding-same" checked={!open} onCheckedChange={setSame} aria-label="Coding tasks use the assistant's provider, model and effort" />
+            <Switch id={sameId} checked={!open} onCheckedChange={setSame} aria-label={sameLabel} />
           </label>
         )}
       </div>
@@ -185,6 +195,32 @@ function ChoiceCard({ coding = false, data, scope, focus, onAdd, onFix }: { codi
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+/** The query writer's fast tier: on or off, in the card's head so it is there however the model is chosen. */
+function FastSwitch({ scope, marked }: { scope?: string; marked: boolean }) {
+  const r = useResolvedSetting(FAST);
+  const d = useSettingDef(FAST);
+  const { def, at, value } = placeOf(FAST, scope, r, d);
+  if (!def || !at) return null;
+  const id = `setting-${FAST}`;
+  return (
+    <Tip content={r?.locked ? `Locked: ${r.locked}` : "The provider's fast tier: sooner, at about twice the price per token. Models without one answer as usual."}>
+      <label
+        data-setting={FAST}
+        htmlFor={id}
+        className={cn(
+          "mr-2 flex cursor-pointer items-center gap-2 rounded-sm px-1.5 text-xs text-fg-muted transition-[background-color,box-shadow] duration-300 select-none",
+          marked && "bg-accent/[0.06] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-accent),transparent_65%)]",
+        )}
+      >
+        <span className="flex items-center gap-1">
+          <Zap size={11} aria-hidden className={cn("transition-[color,fill] duration-200", value === true ? "fill-current text-warning" : "text-fg-subtle")} /> Fast
+        </span>
+        <Switch id={id} checked={value === true} disabled={!!r?.locked} onCheckedChange={(v) => void writeSetting(FAST, v, r, at)} aria-label={def.title} />
+      </label>
+    </Tip>
   );
 }
 

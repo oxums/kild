@@ -36,14 +36,17 @@ export function useNumberSetting(key: string, fallback: number): number {
   return typeof v === "number" ? v : fallback;
 }
 
-/** ai.coding.* settings fall back to the assistant's; this says which family a key belongs to. */
-export const isCoding = (key: string) => key.startsWith("ai.coding.");
+/** What asks a model. Coding tasks and the query writer fall back to the assistant's choice. */
+export type Use = "assistant" | "coding" | "query";
+/** Each use's settings: <prefix>instance, <prefix>model and <prefix>effort. */
+export const PREFIX: Record<Use, string> = { assistant: "ai.", coding: "ai.coding.", query: "assistant.query." };
+export const useOf = (key: string): Use => (key.startsWith(PREFIX.coding) ? "coding" : key.startsWith(PREFIX.query) ? "query" : "assistant");
 
-/** The provider the assistant (or coding tasks) asks at this scope, as the settings resolve now. */
-export function useSelectedProvider(items: readonly AIProvider[] | undefined, coding: boolean): AIProvider | undefined {
+/** The provider a use asks at this scope, as the settings resolve now. */
+export function useSelectedProvider(items: readonly AIProvider[] | undefined, use: Use): AIProvider | undefined {
   const assistant = useStringSetting("ai.instance");
-  const code = useStringSetting("ai.coding.instance");
-  return items && pickProvider(items, coding ? code || assistant : assistant);
+  const own = useStringSetting(`${PREFIX[use]}instance`);
+  return items && pickProvider(items, own || assistant);
 }
 
 /** Puts a fresh provider view (from a test or key change) into every cached providers list. */

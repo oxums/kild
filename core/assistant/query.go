@@ -22,8 +22,14 @@ import (
 )
 
 var (
-	SetQueryModel = config.NewString("assistant.query.model", "", scoped, config.GroupOf("AI"),
-		config.Desc("Query writer model", "The model the query bar's spark button asks, by its id at the provider. A small, fast model answers sooner. Empty: the assistant's model (ai.model)."))
+	SetQueryInstance = config.NewString("assistant.query.instance", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-provider"),
+		config.Desc("Query writer: provider", "The provider the query bar's spark button asks. Empty: the same as the assistant (ai.instance)."))
+	SetQueryModel = config.NewString("assistant.query.model", "", scoped, config.GroupOf("AI"), config.WidgetOf("ai-model"),
+		config.Desc("Query writer: model", "The model the query bar's spark button asks. A small, fast model answers sooner. Empty: the assistant's model (ai.model), or the provider's default when the query writer has a provider of its own."))
+	SetQueryEffort = config.NewString("assistant.query.effort", "low", scoped, config.GroupOf("AI"), config.WidgetOf("ai-effort"),
+		config.Desc("Query writer: effort", "How hard the model thinks before it writes a query. Low answers soonest. Empty: the assistant's effort (ai.effort)."))
+	SetQueryFast = config.NewBool("assistant.query.fast", true, scoped, config.GroupOf("AI"),
+		config.Desc("Query writer: fast tier", "Ask for the provider's fast tier: Fast mode at OpenAI and Anthropic, priority inference at Gemini, the priority tier and the quickest provider at OpenRouter. Queries arrive sooner and cost about twice as much per token. A model or key without one answers at its usual speed and price."))
 	SetQueryTimeout = config.NewDuration("assistant.query.timeout", 45*time.Second, scoped, config.UnitOf("ms"), config.Range(5000, 600_000), config.StepOf(1000), config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Query writer timeout", "How long the query bar's spark button waits for the model to write a query before it gives up."))
 	SetQueryMaxTurns = config.NewInt("assistant.query.max_turns", 6, scoped, config.Range(1, 30), config.GroupOf("AI"), config.IsAdvanced(),
@@ -41,8 +47,8 @@ const querySystem = `You write queries in kQL, Kild's telemetry query language (
 
 How you work:
 - The user message holds the query now in the bar (may be empty), the view it is drawn in, and the request. A request such as "make it a heatmap", "only 5xx" or "per service" changes the current query: keep everything it does not ask to change.
-- Finish by calling set_query once with the full query, and a one-line explanation (under 120 characters, plain words, no Markdown) of what it shows or what you changed. set_query checks the query: when it answers with problems, fix them and call it again.
-- Use check_query to try a draft, run_query to see whether a query returns data (the last hour), and search_docs when the reference below does not answer something. Most requests need only set_query.
+- The user is waiting: call set_query in your first turn, with the full query and a one-line explanation (under 120 characters, plain words, no Markdown) of what it shows or what you changed. set_query checks the query: when it answers with problems, fix them and call it again.
+- Most requests need only set_query. Use run_query only when the request depends on what the data holds (the last hour), and search_docs only when the reference below does not answer something.
 - One query can hold several graphs, so a request for two things at once is always possible: never refuse it and never drop one of them.
   - Different units (CPU and memory, requests and latency): separate the queries with ; and they stand under each other on one time axis. "cpu and ram in one graph" is metric cpu | sum as "CPU" ; metric memory | sum as "Memory".
   - The same kind of unit: join them with & to draw them in one graph, as in metric memory | max as "Memory" & metric memory_limit | max as "Limit". Never use & for different units.
@@ -90,6 +96,7 @@ type QueryAnswer struct {
 	Kind        string         `json:"kind,omitempty" doc:"What the query returns: rows, traces, spans, counter, updown, gauge or histogram; for several graphs one each, separated by commas."`
 	Explanation string         `json:"explanation" doc:"One line: what the query shows or what changed; or why there is no query."`
 	Model       string         `json:"model,omitempty"`
+	Fast        bool           `json:"fast,omitempty" doc:"The provider's fast tier answered (assistant.query.fast)."`
 	Usage       *ai.TokenUsage `json:"usage,omitempty"`
 }
 
@@ -103,7 +110,6 @@ const queryArg = `{"type":"object","properties":{"query":{"type":"string","descr
 var queryTools = []*aiv1.Tool{
 	queryTool("set_query", "Put the final query into the user's query bar. It is checked first: problems come back for you to fix; otherwise it is accepted and you are done.",
 		`{"type":"object","properties":{"query":{"type":"string","description":"The whole query."},"viz":{"type":"string","description":"The view to draw it in, only when the request asks for one: line, bar, stacked, step, indexed, pie, table, number, heatmap, histogram or rows. For several graphs one each, separated by commas."},"explanation":{"type":"string","description":"One line, under 120 characters: what the query shows or what you changed."}},"required":["query","explanation"]}`),
-	queryTool("check_query", "Check a query without running it: the kind of result it returns, or each problem with how to fix it.", queryArg),
 	queryTool("run_query", "Run a query over the last hour of this project and get a short summary: the result kind, how many series or rows, the labels and a few values.", queryArg),
 	queryTool("search_docs", "Search Kild's documentation; returns the best matching sections with a snippet.",
 		`{"type":"object","properties":{"q":{"type":"string","description":"Words to look for."}},"required":["q"]}`),
@@ -140,7 +146,9 @@ func (s *Service) WriteQuery(ctx context.Context, in QueryAsk) (*QueryAnswer, er
 	out := &QueryAnswer{Usage: &ai.TokenUsage{}}
 	var said strings.Builder
 	l := &ai.Loop{Chain: in.Chain, WorkspaceID: in.WorkspaceID, UserID: in.UserID, System: system, Tools: queryTools,
-		Model: SetQueryModel.Get(s.Config, in.Chain), MaxTurns: SetQueryMaxTurns.Get(s.Config, in.Chain),
+		Instance: SetQueryInstance.Get(s.Config, in.Chain), Model: SetQueryModel.Get(s.Config, in.Chain),
+		Effort: SetQueryEffort.Get(s.Config, in.Chain), Fast: SetQueryFast.Get(s.Config, in.Chain), NoWebSearch: true,
+		MaxTurns: SetQueryMaxTurns.Get(s.Config, in.Chain),
 		Messages: []*aiv1.Message{ai.UserText("<current_query>\n" + in.Current + "\n</current_query>\n<current_view>" + viz + "</current_view>\n<request>\n" + req + "\n</request>")},
 		Emit: func(e ai.LoopEvent) {
 			switch e.Type {
@@ -148,7 +156,7 @@ func (s *Service) WriteQuery(ctx context.Context, in QueryAsk) (*QueryAnswer, er
 				said.WriteString(e.Text)
 			case "turn":
 				out.Usage.Add(e.Usage)
-				out.Model = e.Model
+				out.Model, out.Fast = e.Model, e.Fast
 			}
 		},
 		Exec: func(ctx context.Context, call *aiv1.Block) (string, bool) {
@@ -167,23 +175,13 @@ func (s *Service) WriteQuery(ctx context.Context, in QueryAsk) (*QueryAnswer, er
 				return in.SearchDocs(ctx, a.Q)
 			case "run_query":
 				return in.Run(ctx, a.Query)
-			case "check_query", "set_query":
+			case "set_query":
 				if a.Query == "" {
 					return "query is empty: pass the whole query.", true
 				}
 				kinds, problems := in.Check(ctx, a.Query)
 				if problems != "" {
 					return problems, true
-				}
-				if call.Name == "check_query" {
-					if len(kinds) == 1 {
-						return "OK. It returns " + kinds[0] + "; views: " + strings.Join(VizFor(kinds[0]), ", ") + ".", false
-					}
-					said := fmt.Sprintf("OK. It draws %d graphs.", len(kinds))
-					for i, k := range kinds {
-						said += fmt.Sprintf(" Graph %d returns %s; views: %s.", i+1, k, strings.Join(VizFor(k), ", "))
-					}
-					return said, false
 				}
 				a.Viz = strings.ReplaceAll(a.Viz, " ", "")
 				if a.Viz != "" {
@@ -207,7 +205,7 @@ func (s *Service) WriteQuery(ctx context.Context, in QueryAsk) (*QueryAnswer, er
 				accepted()
 				return "Accepted.", false
 			}
-			return "There is no tool " + call.Name + ": use set_query, check_query, run_query or search_docs.", true
+			return "There is no tool " + call.Name + ": use set_query, run_query or search_docs.", true
 		}}
 	_, err := s.AI.Run(loopCtx, l)
 	switch {

@@ -147,10 +147,10 @@ func (s *Server) registerQueryWriter() {
 	huma.Register(s.api, huma.Operation{OperationID: "write-telemetry-query", Method: http.MethodPost, Path: "/v1/projects/{id}/telemetry/query/write", Tags: []string{"Observability"},
 		Summary: "Write a telemetry query from plain words",
 		Description: "Asks the model once for a query in kQL, Kild's query language: what the query bar's spark button does. Send the request in plain words and the query now in the bar, so \"make it a heatmap\" or \"only 5xx\" changes that query. " +
-			"The model gets the kQL reference (assistant.query.docs_bytes), the schema, and tools that check a query, test-run it over the last hour of this project, and search the docs. " +
+			"The model gets the kQL reference (assistant.query.docs_bytes), the schema, and tools that test-run a query over the last hour of this project, and search the docs. " +
 			"The answer is a query that passed the check, the view to draw it in when the request asked for one, and a one-line explanation; or no query and the reason, when the request cannot be one. " +
 			"No conversation is stored. It needs the assistant (assistant.enabled) and a model provider (Settings → AI → Providers), counts toward the workspace's token limit, " +
-			"and takes assistant.query.model (empty: ai.model), assistant.query.timeout and assistant.query.max_turns."},
+			"and takes assistant.query.instance and assistant.query.model (empty: the assistant's), assistant.query.effort, assistant.query.fast (the provider's fast tier), assistant.query.timeout and assistant.query.max_turns."},
 		func(ctx context.Context, in *writeIn) (*writeOut, error) {
 			p, _, err := s.projectScope(ctx, authz.Read, in.ID, in.Body.Environment)
 			if err != nil {

@@ -344,6 +344,7 @@ type LoopEvent struct {
 	IsError    bool            `json:"isError,omitempty"`
 	StopReason string          `json:"stopReason,omitempty"`
 	Model      string          `json:"model,omitempty"`
+	Fast       bool            `json:"fast,omitempty" doc:"The provider's fast tier answered."`
 	Usage      *TokenUsage     `json:"usage,omitempty"`
 	At         time.Time       `json:"at"`
 }
@@ -386,8 +387,12 @@ type Loop struct {
 	MaxTurns int
 	// Coding: use the coding tasks' provider, model and effort (ai.coding.*).
 	Coding bool
-	// Model overrides the scope's model (ai.model) when set.
-	Model string
+	// Instance, Model and Effort override the scope's (ai.instance, ai.model,
+	// ai.effort) when set. On another provider than the scope's, an empty Model
+	// or Effort is that provider's own.
+	Instance, Model, Effort string
+	// Fast asks for the provider's fast tier, where the model has one: sooner, at a higher price.
+	Fast bool
 	// MaxTokens overrides ai.turn.max_tokens when > 0. NoWebSearch: this request reads text of strangers, so it may not look up what they name.
 	MaxTokens   int
 	NoWebSearch bool
@@ -457,12 +462,18 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		return "error", err
 	}
 	id, err := s.ProviderFor(ctx, l.Chain, l.Coding)
+	_, model, effort := Choice(s.Config, l.Chain, l.Coding)
+	if l.Instance != "" && l.Instance != id {
+		id, model, effort, err = l.Instance, "", "", nil
+	}
 	if err != nil {
 		return fail(err)
 	}
-	_, model, effort := Choice(s.Config, l.Chain, l.Coding)
 	if l.Model != "" {
 		model = l.Model
+	}
+	if l.Effort != "" {
+		effort = l.Effort
 	}
 	c, err := s.Client(id)
 	if err != nil {
@@ -501,7 +512,7 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 			}
 		}
 		req := &aiv1.StreamRequest{Model: model, System: l.System, Messages: l.Messages, Tools: l.Tools,
-			MaxTokens: uint32(max(maxTokens, 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search} //nolint:gosec // ranged
+			MaxTokens: uint32(max(maxTokens, 0)), Effort: effort, ApiKey: key, User: l.UserID, WebSearch: search, Fast: l.Fast} //nolint:gosec // ranged
 		var said strings.Builder
 		done, err := s.turn(ctx, c, req, SetIdleTimeout.Get(s.Config, l.Chain), func(e LoopEvent) {
 			if e.Type == "text" {
@@ -515,13 +526,13 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 			}
 			return fail(fmt.Errorf("model provider %s: %w", id, err))
 		}
-		if alerts := meter.add(context.WithoutCancel(ctx), done.Usage, done.Model, model); s.OnAlert != nil {
+		if alerts := meter.add(context.WithoutCancel(ctx), done, model); s.OnAlert != nil {
 			for _, a := range alerts {
 				s.OnAlert(context.WithoutCancel(ctx), a)
 			}
 		}
 		if l.Spent != nil {
-			a := meter.amount(done.Usage, done.Model, model)
+			a := meter.amount(done, model)
 			if u := done.Usage; u.GetInputTokens()+u.GetCacheReadTokens()+u.GetCacheWriteTokens() == 0 { // no turn reads nothing: the provider did not say, so the cost is not known
 				a.Unpriced = max(a.Unpriced, 1)
 			}
@@ -529,7 +540,7 @@ func (s *Service) Run(ctx context.Context, l *Loop) (string, error) {
 		}
 		l.Messages = append(l.Messages, done.Message)
 		stop = done.StopReason
-		emit(LoopEvent{Type: "turn", StopReason: stop, Model: done.Model, Usage: Tokens(done.Usage), Text: done.Refusal})
+		emit(LoopEvent{Type: "turn", StopReason: stop, Model: done.Model, Fast: done.Fast, Usage: Tokens(done.Usage), Text: done.Refusal})
 		if stop == "pause_turn" { // a server-side tool paused the turn: continue it
 			continue
 		}

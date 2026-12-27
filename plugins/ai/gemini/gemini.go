@@ -165,8 +165,9 @@ func ptr[T any](v T) *T { return &v }
 
 type adapter struct {
 	aiv1connect.UnimplementedAIServiceHandler
-	cfg sdk.Config[Config]
-	cat kit.Catalog
+	cfg  sdk.Config[Config]
+	cat  kit.Catalog
+	fast kit.Fast
 }
 
 // New is the Factory.
@@ -512,6 +513,7 @@ type chunk struct {
 		Cached     uint64 `json:"cachedContentTokenCount"`
 	} `json:"usageMetadata"`
 	ModelVersion string `json:"modelVersion"`
+	Tier         string `json:"serviceTier"`
 	Error        *struct {
 		Code    int    `json:"code"`
 		Message string `json:"message"`
@@ -553,7 +555,17 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(c.RequestTimeoutSecs)*time.Second)
 	defer cancel()
 	cl := a.client(&c, req.Msg.ApiKey)
-	res, err := cl.Do(ctx, http.MethodPost, "/models/"+url.PathEscape(model)+":streamGenerateContent?alt=sse", raw, model)
+	// Priority inference (ai.google.dev/gemini-api/docs/priority-inference):
+	// Google runs what is over its limit at standard speed and price.
+	res, err := kit.TryFast(&a.fast, req.Msg.Fast, c.BaseURL, firstOf(req.Msg.ApiKey, c.APIKey), model, func(fast bool) (*http.Response, error) {
+		send, once := raw, *cl
+		if fast {
+			body["serviceTier"] = "priority"
+			send, _ = json.Marshal(body)
+			once.Retries = 0
+		}
+		return once.Do(ctx, http.MethodPost, "/models/"+url.PathEscape(model)+":streamGenerateContent?alt=sse", send, model)
+	})
 	if err != nil {
 		return kit.Connect(err)
 	}
@@ -576,7 +588,7 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		text.Reset()
 		sig = ""
 	}
-	usage := &aiv1.Usage{}
+	usage, tier := &aiv1.Usage{}, res.Header.Get("x-gemini-service-tier")
 	finish, finishMsg, blocked, answered := "", "", "", model
 	calls := 0
 	var queries []string
@@ -592,6 +604,9 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 		}
 		if ch.ModelVersion != "" {
 			answered = ch.ModelVersion
+		}
+		if ch.Tier != "" {
+			tier = ch.Tier
 		}
 		if ch.Usage != nil {
 			usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens = ch.Usage.Prompt, ch.Usage.Candidates+ch.Usage.Thoughts, ch.Usage.Cached
@@ -695,7 +710,7 @@ func (a *adapter) Stream(ctx context.Context, req *connect.Request[aiv1.StreamRe
 			}
 		}
 	}
-	done := &aiv1.Done{Message: &aiv1.Message{Role: "assistant", Content: blocks}, Usage: usage, Model: answered, StopReason: "end_turn"}
+	done := &aiv1.Done{Message: &aiv1.Message{Role: "assistant", Content: blocks}, Usage: usage, Model: answered, Fast: kit.IsFast(tier), StopReason: "end_turn"}
 	switch {
 	case blocked != "":
 		done.StopReason, done.Refusal = "refusal", fmt.Sprintf("Gemini blocked the prompt (%s). Rephrase it, or loosen Safety filter on this ai/gemini instance.", blocked)

@@ -42,6 +42,8 @@ var (
 		config.Desc("Monthly dollar limit per person", "US dollars each member may spend on AI per calendar month (UTC) in this workspace; overrides per person in Settings → AI → Spend. 0: no limit."))
 	SetOwnKeyCounts = config.NewBool("ai.spend.own_key_counts", false, wsScope, config.GroupOf("AI"), config.IsAdvanced(),
 		config.Desc("Own keys count towards personal limits", "Requests someone makes with their own API key count towards their personal limit too. They never count towards the workspace or provider limits, since that person pays for them."))
+	SetFastFactor = config.NewFloat("ai.spend.fast_factor", 2, wsScope, config.Range(1, 20), config.StepOf(0.25), config.UnitOf("×"), config.GroupOf("AI"), config.IsAdvanced(),
+		config.Desc("Price of the fast tier", "How much more a request costs when the provider's fast tier answered it, as a multiple of the model's price, for the spend shown and the dollar limits. Claude and GPT cost 2×, Gemini 1.75× to 2×."))
 	SetNotifyPercent = config.NewInt("ai.spend.notify_percent", 80, wsScope, config.Range(0, 100), config.UnitOf("%"), config.ZeroMeans("Only when a limit is reached"), config.GroupOf("AI"),
 		config.Desc("Warn at", "Tell workspace admins (and the person, for a personal limit) once a month when usage passes this share of a limit, and again when it is reached. 0: only when it is reached."))
 )
@@ -523,26 +525,31 @@ func (m *meter) alerts(notified *[]string, key string, used Amount, l Limit, a S
 	return out
 }
 
-// amount is what one model turn used and cost. models: the one that answered,
-// then the one asked (a dated snapshot id may have no price).
-func (m *meter) amount(us *aiv1.Usage, models ...string) Amount {
+// amount is what one model turn used and cost, priced as the model that
+// answered, else the one asked (a dated snapshot id may have no price).
+func (m *meter) amount(done *aiv1.Done, asked string) Amount {
+	us := done.GetUsage()
 	amt := Amount{Tokens: us.GetInputTokens() + us.GetOutputTokens(), Unpriced: us.GetInputTokens() + us.GetOutputTokens()}
-	for _, model := range models {
+	for _, model := range []string{done.GetModel(), asked} {
 		if p, src := m.s.PriceFor(m.component, m.cfg, m.budget.Prices, model); model != "" && src != "none" {
 			amt.CostMicros, amt.Unpriced = p.Cost(us, m.component != "ai/anthropic"), 0
+			if done.GetFast() {
+				amt.CostMicros = uint64(math.Ceil(float64(amt.CostMicros) * SetFastFactor.Get(m.s.Config, m.chain)))
+			}
 			break
 		}
 	}
 	return amt
 }
 
-// add records one model turn and returns the alerts it set off (models as for amount).
-func (m *meter) add(ctx context.Context, us *aiv1.Usage, models ...string) []SpendAlert {
+// add records one model turn and returns the alerts it set off (asked as for amount).
+func (m *meter) add(ctx context.Context, done *aiv1.Done, asked string) []SpendAlert {
+	us := done.GetUsage()
 	if us == nil {
 		return nil
 	}
 	month, _ := m.s.month()
-	amt := m.amount(us, models...)
+	amt := m.amount(done, asked)
 	// shortcut: one process-wide lock around read-modify-write; several servers sharing a database can undercount slightly. Upgrade to an atomic counter row if exact multi-server accounting matters.
 	m.s.spend.Lock()
 	defer m.s.spend.Unlock()

@@ -791,3 +791,27 @@ func TestEndIsSavedLater(t *testing.T) {
 		return len(l.Sessions) == 1 && l.Sessions[0].Reason == "exited"
 	})
 }
+
+// TestKilledCommandIsNoStop: a shell that passes on the status of a command that was killed (137, 143) has
+// exited; its service did not stop.
+func TestKilledCommandIsNoStop(t *testing.T) {
+	s := sharedHarness(t)
+	made := s.share(s.owner, map[string]any{"audience": "everyone", "maxUses": 2})
+	for _, code := range []string{"137", "143"} {
+		conn := s.enter(s.join(s.h.client(), made.Token).SessionToken)
+		readUntil(t, conn, ":/app# ")
+		say(conn, "exit "+code+"\r")
+		if b := bye(t, conn); b.Reason != "exited" {
+			t.Fatalf("%s: %+v", code, b)
+		}
+	}
+	var sb struct{ ID string }
+	s.owner.ok("POST", "/v1/environments/"+s.p.Environment.ID+"/sandboxes?wait=true", map[string]any{"name": "z", "image": "example/dev:zsh"}, &sb)
+	s.owner.ok("POST", "/v1/resources/"+sb.ID+"/terminal-shares", map[string]any{"audience": "everyone"}, &made)
+	conn := s.enter(s.join(s.h.client(), made.Token).SessionToken)
+	readUntil(t, conn, ":/app# ")
+	s.owner.ok("POST", "/v1/sandboxes/"+sb.ID+"/pause", map[string]any{}, nil)
+	if b := bye(t, conn); b.Reason != "stopped" {
+		t.Fatalf("a sandbox that was paused: %+v", b)
+	}
+}

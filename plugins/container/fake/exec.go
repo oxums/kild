@@ -121,9 +121,11 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 					return err
 				}
 				text, code := b.run(w, strings.TrimSpace(string(line)))
+				_, status, _ := strings.Cut(strings.TrimSpace(string(line)), " ")
 				line = line[:0]
 				if code == -1 {
-					return exit(0)
+					n, _ := strconv.Atoi(status) // exit 3
+					return exit(int32(n))        //nolint:gosec // exit codes fit
 				}
 				if text != "" {
 					if err := out(strings.ReplaceAll(text, "\n", nl)); err != nil {

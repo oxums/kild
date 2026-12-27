@@ -299,7 +299,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (_ *Termina
 		return nil, err
 	}
 
-	l := &live{g: g, ctx: context.WithoutCancel(ctx), guest: v.Principal, attempt: attempt, release: release}
+	l := &live{g: g, ctx: context.WithoutCancel(ctx), wl: wl, guest: v.Principal, attempt: attempt, release: release}
 	ready := make(chan struct{}) // the shell may end before it is listed
 	ses, err := s.o.Terminals.Start(ctx, terminal.StartParams{Owner: owner(g.ID), OwnerName: g.Name, EnvID: g.EnvironmentID, ProjectID: g.ProjectID, ResourceID: g.ResourceID, ResName: t.Name,
 		Workload: wl, Chain: t.Chain, Cols: in.Cols, Rows: in.Rows, Source: v.Client, AuditCtx: l.ctx, Shell: shell, Until: ends,
@@ -542,24 +542,36 @@ func (s *Service) save(ctx context.Context, g *TerminalGuest) bool {
 	return err == nil
 }
 
-// explain tells a shell that somebody left from one whose container went away.
+// explain tells a shell that somebody left from one whose container went away. Both may end with 137 or
+// 143: a shell also passes on the status of a last command that was killed.
 func (s *Service) explain(l *live, why string, code int32) string {
 	if why == "exited" && code >= 0 && code != 137 && code != 143 {
 		return why
 	}
-	if l.g.DeploymentID == "" { // a sandbox
-		return "stopped"
-	}
 	ctx, cancel := context.WithTimeout(l.ctx, 5*time.Second)
 	defer cancel()
-	serving, err := s.o.Store.ServingDeployments(ctx, l.g.EnvironmentID)
-	if err != nil {
-		return why
+	if l.g.DeploymentID != "" { // not a sandbox
+		serving, err := s.o.Store.ServingDeployments(ctx, l.g.EnvironmentID)
+		if err != nil {
+			return why
+		}
+		if d := serving[l.g.ResourceID]; d == nil {
+			return "stopped"
+		} else if d.ID != l.g.DeploymentID {
+			return "redeployed"
+		}
 	}
-	if d := serving[l.g.ResourceID]; d != nil && d.ID != l.g.DeploymentID {
-		return "redeployed"
+	for range 8 { // two seconds: a container that stops ends its shells first
+		runs, err := l.wl.RunsSince(ctx, l.g.StartedAt)
+		if err != nil && why != "exited" {
+			return why // the backend is away, and took the connection with it
+		}
+		if !runs {
+			return "stopped"
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
-	return "stopped"
+	return why
 }
 
 // Describe says why a session ended, to its guest.

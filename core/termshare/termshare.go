@@ -172,6 +172,7 @@ type live struct {
 	g       *TerminalGuest
 	ctx     context.Context // who joined, for the audit log
 	ses     *terminal.Session
+	wl      *terminal.Workload
 	guest   *auth.Principal // workspace shares: checked again and again
 	attempt string
 	idle    bool

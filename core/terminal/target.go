@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"time"
 
 	"connectrpc.com/connect"
 
@@ -130,6 +131,24 @@ func (w *Workloads) Find(ctx context.Context, envID string, res *domain.Resource
 	}
 	return nil, problem(404, "no_replica", fmt.Sprintf("No replica %d", replica),
 		fmt.Sprintf("%s runs %d replica(s) right now: %s. Pick one of those.", name, len(out.Replicas), replicaList(out.Replicas)))
+}
+
+// RunsSince reports whether the replica still runs in the container it had at t.
+func (w *Workload) RunsSince(ctx context.Context, t time.Time) (bool, error) {
+	labels := w.Find
+	if labels == nil {
+		labels = map[string]string{deploy.LabelDeployment: w.DeploymentID}
+	}
+	list, err := w.Backend.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: labels}))
+	if err != nil {
+		return false, err
+	}
+	for _, x := range list.Msg.Workloads {
+		if x.Handle == w.Replica.Handle {
+			return x.State == containerv1.WorkloadState_WORKLOAD_STATE_RUNNING && x.StartedAtMs <= t.UnixMilli(), nil
+		}
+	}
+	return false, nil
 }
 
 func replicaList(rs []Replica) string {

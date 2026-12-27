@@ -160,9 +160,6 @@ func (m *Manager) run(ctx context.Context, conn *websocket.Conn, p SocketParams,
 		return
 	}
 	defer s.detach(a)
-	if resumed && p.Cols > 0 && p.Rows > 0 {
-		_ = s.Resize(p.Cols, p.Rows) // the new window may differ
-	}
 	_, start, truncated, _ := s.Read(p.Offset, 0)
 	replica := s.Replica
 	hello := ServerMsg{Type: "session", ID: s.ID, Replica: &replica, Shell: s.Shell, Resumed: resumed,
@@ -180,7 +177,12 @@ func (m *Manager) run(ctx context.Context, conn *websocket.Conn, p SocketParams,
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	go m.readLoop(ctx, cancel, conn, s, a)
+	go func() {
+		if resumed && p.Cols > 0 && p.Rows > 0 {
+			_ = s.resize(ctx, a, p.Cols, p.Rows) // the new window may differ
+		}
+		m.readLoop(ctx, cancel, conn, s, a)
+	}()
 	offset := start
 	frame := setFrame.Get(m.cfg, config.Instance)
 	bye := func(why kicked) {
@@ -251,11 +253,8 @@ func (m *Manager) readLoop(ctx context.Context, cancel context.CancelFunc, conn 
 		if err != nil {
 			return
 		}
-		if !s.holds(a) {
-			return // kicked: nothing it still sends reaches the shell
-		}
 		if typ == websocket.MessageBinary {
-			if err := s.Input(data); err != nil {
+			if err := s.input(ctx, a, data); err != nil {
 				return
 			}
 			continue
@@ -266,11 +265,11 @@ func (m *Manager) readLoop(ctx context.Context, cancel context.CancelFunc, conn 
 		}
 		switch msg.Type {
 		case "resize":
-			_ = s.Resize(msg.Cols, msg.Rows)
+			_ = s.resize(ctx, a, msg.Cols, msg.Rows)
 		case "ping":
 			writeJSON(ctx, conn, m, ServerMsg{Type: "pong"})
 		case "close":
-			s.End("closed")
+			s.leave(a)
 		}
 	}
 }

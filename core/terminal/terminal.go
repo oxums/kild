@@ -90,7 +90,9 @@ type Session struct {
 	chain  config.Chain
 	stream *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse]
 	cancel context.CancelFunc
-	sendMu sync.Mutex
+	// sending holds one token while a message is on its way to the shell. That can be for ever:
+	// a program that does not read what is typed keeps the stream full.
+	sending chan struct{}
 
 	mu         sync.Mutex
 	buf        []byte // the newest replay bytes
@@ -235,7 +237,7 @@ func (m *Manager) Start(ctx context.Context, p StartParams) (*Session, error) {
 	now := time.Now()
 	s := &Session{ID: newID(), Owner: p.Owner, OwnerName: p.OwnerName, EnvID: p.EnvID, ProjectID: p.ProjectID, ResourceID: p.ResourceID,
 		ResourceName: p.ResName, Replica: p.Workload.Replica.Index, Handle: p.Workload.Replica.Handle, Shell: shell, Source: p.Source,
-		Started: now, m: m, chain: p.Chain, stream: stream, cancel: cancel, notify: make(chan struct{}), done: make(chan struct{}),
+		Started: now, m: m, chain: p.Chain, stream: stream, cancel: cancel, sending: make(chan struct{}, 1), notify: make(chan struct{}), done: make(chan struct{}),
 		lastInput: now, detachedAt: now, AuditCtx: p.AuditCtx}
 	if s.AuditCtx == nil {
 		s.AuditCtx = context.Background()
@@ -592,9 +594,12 @@ func (s *Session) EndGuest(ctx context.Context, reason, by string) bool {
 }
 
 func (s *Session) stop(reason string) {
-	s.sendMu.Lock()
-	_ = s.stream.CloseRequest()
-	s.sendMu.Unlock()
+	select {
+	case s.sending <- struct{}{}:
+		_ = s.stream.CloseRequest()
+		<-s.sending
+	default: // a message is stuck: no end waits for it, cancel frees it
+	}
 	s.cancel()
 	go func() { // the pump finishes when the stream ends; make sure it does
 		select {
@@ -608,24 +613,50 @@ func (s *Session) stop(reason string) {
 // timeUp ends a guest's session at its limit, unless somebody took it over just now.
 func (s *Session) timeUp() { s.EndGuest(context.Background(), "time_up", "") }
 
-// Input sends keystrokes to the shell.
-func (s *Session) Input(p []byte) error {
+// input sends a client's keystrokes to the shell.
+func (s *Session) input(ctx context.Context, a *attachment, p []byte) error {
 	s.mu.Lock()
-	s.lastInput = time.Now()
+	if s.attached == a {
+		s.lastInput = time.Now()
+	}
 	s.mu.Unlock()
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
-	return s.stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: append([]byte(nil), p...)}})
+	return s.send(ctx, a, &containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: append([]byte(nil), p...)}})
 }
 
-// Resize changes the terminal size.
-func (s *Session) Resize(cols, rows uint32) error {
+// resize changes the terminal size for a client.
+func (s *Session) resize(ctx context.Context, a *attachment, cols, rows uint32) error {
 	if cols == 0 || rows == 0 || cols > 1000 || rows > 1000 {
 		return fmt.Errorf("terminal size %dx%d is out of range (1-1000)", cols, rows)
 	}
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
-	return s.stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Resize{Resize: &containerv1.Resize{Cols: cols, Rows: rows}}})
+	return s.send(ctx, a, &containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Resize{Resize: &containerv1.Resize{Cols: cols, Rows: rows}}})
+}
+
+// send passes on what a client sent when it is its turn, unless the client left (ctx) or
+// another one took its place meanwhile: what a guest typed must not reach the shell once it is somebody else's.
+func (s *Session) send(ctx context.Context, a *attachment, m *containerv1.ExecRequest) error {
+	select {
+	case s.sending <- struct{}{}:
+		defer func() { <-s.sending }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if !s.holds(a) {
+		return errTakenOver
+	}
+	return s.stream.Send(m)
+}
+
+// leave ends the session for a client, if it is still its own.
+func (s *Session) leave(a *attachment) {
+	s.mu.Lock()
+	mine := s.attached == a
+	if mine && s.reason == "" {
+		s.reason = "closed"
+	}
+	s.mu.Unlock()
+	if mine {
+		s.stop("closed")
+	}
 }
 
 // Done is closed when the session has ended.

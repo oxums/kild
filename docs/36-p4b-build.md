@@ -1060,7 +1060,7 @@ Because a card given to a virtual machine disappears from the host, the question
 
 #### `buildmachine`: any computer builds for the instance (D397)
 
-**State.** Asked for by the owner on 2026-12-27, for the next milestone. Not started. The commands, the two questions, "online only while it runs" and renaming and unregistering from the UI are the owner's. The rest is this plan's.
+**State.** Asked for by the owner on 2026-12-27, for the next milestone. Not started. The commands, the two questions, "online only while it runs", renaming and unregistering from the UI, no build cache on the machine by default and `clear` are the owner's. The rest is this plan's.
 
 **Scope.** `kild buildmachine` turns a computer (a desktop, a spare server, a Mac) into a machine of the instance that only builds. It needs no root, no open port and no server on it. It is in Build Lists and in **Build elsewhere** like every other machine of `buildnodes`, and never runs services, databases or sandboxes. This is the "building on somebody's laptop" that D391 left out. Out: machines shared by several instances at once, macOS or Windows apps as a build result (the images are Linux images).
 
@@ -1070,8 +1070,9 @@ Because a card given to a virtual machine disappears from the host, the question
 |---|---|
 | `kild buildmachine` | The first time: asks, registers, starts. After that: starts without a question. Runs until Ctrl+C |
 | `kild buildmachine install-service` | Runs it in the background from now on, also after a restart of the computer. `uninstall-service` goes back |
-| `kild buildmachine unregister` | Takes this computer out of the instance, removes the service, its key and, when asked, its build cache |
-| `kild buildmachine status` | Name, instance, online or not, what it builds now, last builds, disk used by the cache |
+| `kild buildmachine clear` | Removes the build cache and everything builds left behind, and says how much space came back |
+| `kild buildmachine unregister` | Takes this computer out of the instance, removes the service and its key, and runs `clear` |
+| `kild buildmachine status` | Name, instance, online or not, what it builds now, last builds, disk used |
 | `kild buildmachine help` | All of this with examples; the same as `--help` |
 
 **The first run.**
@@ -1098,7 +1099,7 @@ Install as a service?     Yes / No            (No: it builds only while this com
 
 **Online and offline.** A machine that is not running is normal here, not a fault: grey, "Not running", with the last time it was seen and the command that starts it. No alert, no notification, no entry in the doctor. A build never waits for it: a machine that is away is left out and the next one is used, as D391 says. One that vanishes during a build counts as lost after the time nodes have today.
 
-**In the UI.** Settings › Nodes gets a group **Build machines** under the servers. Each is a row with its system, processor, state ("Building shop / api", "Ready", "Not running") and last builds. Its page and its context menu have: Rename (in place), Use for builds (picks a Build List), Pause, Limits, Unregister. **Add a build machine** shows the two commands to copy (install the CLI, then `kild buildmachine`) and turns into the new machine the moment it connects. Unregister asks, names the lists it leaves and the build it is doing. An open `kild buildmachine` then ends with "desk-pc was unregistered by Anna in the dashboard", and an installed service removes itself, now or when the computer is next online.
+**In the UI.** Settings › Nodes gets a group **Build machines** under the servers. Each is a row with its system, processor, state ("Building shop / api", "Ready", "Not running") and last builds. Its page and its context menu have: Rename (in place), Use for builds (picks a Build List), Pause, Limits, Keep build cache, Clear, Unregister. **Add a build machine** shows the two commands to copy (install the CLI, then `kild buildmachine`) and turns into the new machine the moment it connects. Unregister asks, names the lists it leaves and the build it is doing. An open `kild buildmachine` then ends with "desk-pc was unregistered by Anna in the dashboard", and an installed service removes itself, now or when the computer is next online.
 
 **Use for builds.** Registering puts the machine into no list by itself: a computer that somebody closes at night would change where production is built. The command's last line and a card in the UI offer it with one click or `kild builds use`.
 
@@ -1114,6 +1115,11 @@ Install as a service?     Yes / No            (No: it builds only while this com
   - The small CLI may not link server code (D175). The CLI only registers, watches and prints; the builder is a helper that is downloaded at the first run, checked like the updates.
 - **The service.** No administrator needed where the system allows it: a user unit of systemd with lingering, so that it runs without a login [loginctl]; with root a system unit, or OpenRC, runit and SysVinit through `core/initsys`. macOS: a LaunchAgent, which runs while the person is logged in [launchd], as Docker Desktop does. Windows: start at logon in the person's own session, not a Windows service, because Docker Desktop and WSL belong to a person (F16). `install-service` says in one line when it will run: "from the start of the computer" or "while you are logged in".
 - **Being a good guest.** By default half of the processors and memory, one build at a time, low priority. The computer is kept awake only while it builds [win-awake] [inhibit]. On battery it takes no new build. A build stops before the disk is full. Each is a setting, per machine in the UI.
+- **No build cache stays on the machine**, unless somebody turns it on for this machine (`kild buildmachine --cache`, or **Keep build cache** in the UI). This wins over what the Build List says for its machines.
+  - After each build, also a failed, cancelled or broken off one, the layers, the source and the temporary files are gone. At its start it removes what a crash left.
+  - It still reads and writes the *shared* cache of the instance when the list says Share, so builds are not slow for that reason. Without a shared cache each build starts from nothing and downloads its base images again; the machine's page says so next to the switch, with the measured times.
+  - **Auto** counts no fresh local cache for such a machine.
+- **`clear`** removes the cache, sources, half uploads, stopped containers and volumes of Kild's builder and builder versions that are no longer used. It touches only what Kild made, by label and folder, never the images, volumes or cache of another program, and never prunes Docker. It lists what goes with the sizes; the machine stays registered and the next build works. In the UI it asks and names the size. `--dry-run` only lists. During a build it asks: wait for it, or give it back.
 - **The home network stays closed.** Code of a build runs on somebody's computer. It may reach the internet, and not the private addresses of the network the computer is in, nor the computer itself, unless an admin turns that on (F18). Builds that need a microVM, such as previews from forks, never go there.
 - **Rights.** Instance admins register machines for the instance. Workspace admins may do it for their own workspace when `build.machines.workspaces` is on (off by default); such a machine never gets another workspace's builds. Registering, renaming, unregistering and changes of limits are audited.
 - **Versions.** The helper follows the server's version between two builds. A CLI that is too old says so with the update command, and the machine is left out with "needs an update".
@@ -1137,13 +1143,17 @@ Install as a service?     Yes / No            (No: it builds only while this com
 | A proxy closes quiet connections | Signs of life every 30 seconds |
 | Two machines and a server that restarts | They connect again at different moments |
 | The disk is full, or the cache is | It clears its own cache first, then says how much is missing |
+| Killed or without power during a build | The next start, or `clear`, removes what stayed |
+| `clear` while Docker is not running | It removes the files, says what is left in Docker and that the same command finishes it later. `unregister` does the same and does not hang |
+| `clear` cannot remove something | The rest is removed; the message names the path and the reason |
+| Keep build cache is turned off | The cache that is there goes after the running build |
 | Windows on ARM, Apple silicon, an x64 image wanted | Emulation, as for every machine (D391); an Intel Mac is refused (D389) |
 
-**Interfaces.** `POST /v1/build-machines` (register, with `node:create`), then the machine is a node with `kind: "build"` in `GET /v1/nodes`, `PATCH` and `DELETE /v1/nodes/{id}`; the live topic of nodes. `kild nodes` lists them in a group of their own. MCP and the assistant read them and rename or unregister with approval.
+**Interfaces.** `POST /v1/build-machines` (register, with `node:create`), then the machine is a node with `kind: "build"` in `GET /v1/nodes`, `PATCH` and `DELETE /v1/nodes/{id}`; the live topic of nodes. `kild nodes` lists them in a group of their own. MCP and the assistant read them and rename, clear or unregister with approval. `POST /v1/nodes/{id}/build-cache/clear` is the button in the UI.
 
-**Settings.** `build.machines.enabled` (on), `build.machines.workspaces` (off), `build.machines.cpu_percent` and `.memory_percent` (50), `.concurrency` (1), `.on_battery` (off), `.keep_awake` (on), `.lan` (off), `.cache_max` (20 GB), `.stop_timeout` (30 minutes to finish a build after Ctrl+C). They inherit, and a machine can have its own.
+**Settings.** `build.machines.enabled` (on), `build.machines.workspaces` (off), `build.machines.cpu_percent` and `.memory_percent` (50), `.concurrency` (1), `.on_battery` (off), `.keep_awake` (on), `.lan` (off), `.cache` (off: nothing is kept), `.cache_max` (20 GB, when it is on), `.stop_timeout` (30 minutes to finish a build after Ctrl+C). They inherit, and a machine can have its own.
 
-**Proof in CI.** `two-nodes`: a second machine registers without root, builds, is killed, and is unregistered from both sides; port 7443 is closed in one run, so that the https way is used, through a proxy that ends TLS. Windows and Apple runners: register, the service is installed and removed, and all texts, with a fake container engine, because those runners have no Linux containers. Not provable there: Docker Desktop itself. It needs one try each by a person on Windows and on a Mac.
+**Proof in CI.** `two-nodes`: a second machine registers without root, builds, leaves no file, container or volume behind after a build, is killed, is cleared, and is unregistered from both sides, with a foreign container and volume that must still be there; port 7443 is closed in one run, so that the https way is used, through a proxy that ends TLS. Windows and Apple runners: register, the service is installed and removed, and all texts, with a fake container engine, because those runners have no Linux containers. Not provable there: Docker Desktop itself. It needs one try each by a person on Windows and on a Mac.
 
 **Order of work.** (1) the tunnel over https, useful for all nodes at once; (2) register, run and unregister on Linux; (3) UI; (4) the service; (5) macOS and Windows with the container. One builder at `high`, `max` for the network rule and rights, then a fresh review at `max`.
 

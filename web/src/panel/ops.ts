@@ -6,6 +6,7 @@ import type { Changeset, EnvironmentView, Resource, StagedChange } from "@/api/t
 import { queryClient } from "@/app/queryClient";
 import { withGroups } from "@/data/ha/delete";
 import { machinesKept } from "@/vm/kept";
+import { writeClipboard } from "@/lib/clipboard";
 import { slugLabel } from "@/lib/dns";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
@@ -159,7 +160,7 @@ export function restage(envId: string, c: StagedChange) {
 
 export async function copy(text: string, what: string) {
   try {
-    await navigator.clipboard.writeText(text);
+    await writeClipboard(text);
     toast({ title: `Copied ${what}`, tone: "success", duration: 1600 });
   } catch {
     toast({ title: `Couldn't copy ${what}`, description: "The browser blocked clipboard access.", tone: "danger" });

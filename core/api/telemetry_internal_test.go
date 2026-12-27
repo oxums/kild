@@ -60,6 +60,9 @@ func TestCollectedTraffic(t *testing.T) {
 	if _, _, ok := s.wireSample("env", "resA", "resB", t0.Add(time.Hour)); ok {
 		t.Fatal("stale rates should not be used")
 	}
+	if got := s.workloadResource(t.Context(), deploy.VMWorkload("resC")); got != "resC" {
+		t.Errorf("a virtual machine's traffic is given to %q", got)
+	}
 }
 
 // listAgent is an agent whose component list answers list, or fails with err.

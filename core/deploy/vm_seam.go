@@ -93,6 +93,9 @@ var ErrVMIgnored = errors.New("the machine did not shut down")
 // VMWorkload is the workload id of a vm resource's machine.
 func VMWorkload(resID string) string { return resID + "-vm" }
 
+// VMResource is the other way round; ok is false for any other workload.
+func VMResource(workload string) (resID string, ok bool) { return strings.CutSuffix(workload, "-vm") }
+
 func isVM(snap *Snapshot) bool {
 	return snap != nil && snap.Resource != nil && snap.Resource.Kind == domain.KindVM
 }

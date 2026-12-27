@@ -49,7 +49,8 @@ func (s *Service) Run(ctx context.Context) {
 }
 
 // owners maps each deployment that may run workloads to its service, in one
-// paged query (no query per workload).
+// paged query (no query per workload). A machine's workload is named after its
+// resource, so that is there too.
 func (s *Service) owners(ctx context.Context) (map[string]owner, error) {
 	out := map[string]owner{}
 	for page := (store.Page{Limit: 500}); ; {
@@ -59,7 +60,12 @@ func (s *Service) owners(ctx context.Context) (map[string]owner, error) {
 			return nil, err
 		}
 		for _, d := range list.Items {
-			out[d.ID] = owner{project: deploy.ReadSnapshot(d).ProjectID, env: d.EnvironmentID, resource: d.ResourceID}
+			snap := deploy.ReadSnapshot(d)
+			o := owner{project: snap.ProjectID, env: d.EnvironmentID, resource: d.ResourceID}
+			out[d.ID] = o
+			if snap.Resource != nil && snap.Resource.Kind == domain.KindVM {
+				out[deploy.VMWorkload(d.ResourceID)] = o
+			}
 		}
 		if list.Next == "" {
 			return out, nil

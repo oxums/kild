@@ -1,11 +1,38 @@
 package egress
 
 import (
+	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
 )
+
+// running answers which deployments run, and nothing else.
+type running struct {
+	store.Store
+	list []*domain.Deployment
+}
+
+func (r running) ListDeployments(context.Context, store.DeploymentFilter, store.Page) (store.List[*domain.Deployment], error) {
+	return store.List[*domain.Deployment]{Items: r.list}, nil
+}
+
+// What a virtual machine sends is counted too: its workload has the name of its resource, not of a deployment.
+func TestOwnersKnowMachines(t *testing.T) {
+	snap, err := json.Marshal(deploy.Snapshot{ProjectID: "prj_1", Resource: &domain.Resource{Kind: domain.KindVM}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{st: running{list: []*domain.Deployment{{ID: "dep_1", EnvironmentID: "env_1", ResourceID: "res_1", Snapshot: snap}}}}
+	owners, err := s.owners(t.Context())
+	if got, want := owners[deploymentOf(deploy.VMWorkload("res_1"))], (owner{"prj_1", "env_1", "res_1"}); err != nil || got != want {
+		t.Errorf("%v %v, want %v", got, err, want)
+	}
+}
 
 func TestSummarise(t *testing.T) {
 	h := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)

@@ -556,8 +556,11 @@ func (s *Server) deploymentLabels(ctx context.Context, id string) (map[string]st
 }
 
 // workloadResource maps a network workload id (the deploy engine's
-// "<deployment>-<replica>") to its resource.
+// "<deployment>-<replica>", or a machine's) to its resource.
 func (s *Server) workloadResource(ctx context.Context, workloadID string) string {
+	if id, ok := deploy.VMResource(workloadID); ok {
+		return id
+	}
 	dep := workloadID
 	if i := strings.LastIndexByte(workloadID, '-'); i > 0 {
 		dep = workloadID[:i]

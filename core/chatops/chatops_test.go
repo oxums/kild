@@ -476,10 +476,13 @@ func TestPermissionChecked(t *testing.T) {
 	}
 	w.link("off", w.off)
 	w.press("p2", "off", "approve:crq_1")
-	has(t, "disabled", text(w.reply("p2").Message), "disabled", "root")
+	has(t, "disabled", text(w.reply("p2").Message), "The Kild account off", "disabled", "root")
 	w.link("bob", w.bob)
 	w.press("p3", "bob", "approve:crq_1")
-	has(t, "forbidden", text(w.reply("p3").Message), "Forbidden", "approver role", "bob@example.com")
+	has(t, "forbidden", text(w.reply("p3").Message), "Forbidden", "approver role", "for the account bob.")
+	if got := text(w.reply("p3").Message); strings.Contains(got, "@example.com") {
+		t.Fatalf("the whole channel reads this, so no e-mail address: %s", got)
+	}
 	if got := w.api.seen("bob POST"); len(got) != 1 {
 		t.Fatalf("the press must run as the presser: %v", w.api.calls)
 	}

@@ -185,6 +185,9 @@ func (s *Server) chatInstances(ctx context.Context) ([]ChatInstance, error) {
 		case !isPublicURL(base):
 			v.NeedsPublicURL = true
 			v.PublicURLHelp = base + " is a private address, so Discord and Slack cannot reach it. Publish Kild on a public name (Settings › Publishing) and set server.public_url to it."
+		case strings.HasPrefix(base, "http://"):
+			v.NeedsPublicURL = true
+			v.PublicURLHelp = base + " has no certificate, and Discord and Slack only call https addresses. Publish Kild with one (Settings › Publishing) and set server.public_url to its https:// address."
 		}
 		if base != "" {
 			v.InteractionsURL = base + "/v1/chat/" + url.PathEscape(in.ID) + "/interactions"

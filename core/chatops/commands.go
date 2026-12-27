@@ -201,7 +201,7 @@ func (c *call) signIn(ctx context.Context) *reply {
 	case u.DisabledAt != nil:
 		return say("critical", "Your Kild account is disabled",
 			fmt.Sprintf("The Kild account %s linked to this chat account was disabled on %s, so it can do nothing. Ask an instance admin (%s) to enable it in Settings › Team, or run %sunlink.",
-				u.Email, u.DisabledAt.UTC().Format("2 Jan 2006"), c.s.admins(ctx), c.prefix))
+				u.Name, u.DisabledAt.UTC().Format("2 Jan 2006"), c.s.admins(ctx), c.prefix))
 	}
 	c.ident, c.user = id, u
 	return nil
@@ -265,7 +265,7 @@ func (c *call) failed(err error) *reply {
 	if errors.As(err, &ae) {
 		r := say("critical", ae.Title, ae.Detail)
 		if ae.Status == http.StatusForbidden && c.user != nil {
-			r.msg.Text = strings.TrimSpace(r.msg.Text + "\nKild refused this for your account " + c.user.Email + ". Ask a project owner to give you the role it needs (Project › Team).")
+			r.msg.Text = strings.TrimSpace(r.msg.Text + "\nKild refused this for the account " + c.user.Name + ". Ask a project owner to give you the role it needs (Project › Team).")
 		}
 		return r
 	}
@@ -688,7 +688,7 @@ func (c *call) status(ctx context.Context, a args) *reply {
 	return &reply{msg: m}
 }
 
-// ---- deploy, rollback, sleep, wake (dangerous: confirmed on protected environments) ----
+// ---- deploy, rollback, sleep, wake (all but wake: confirmed on protected environments) ----
 
 // confirmRec is a waiting confirmation (record chat.confirm).
 type confirmRec struct {
@@ -710,7 +710,7 @@ func (c *call) dangerous(ctx context.Context, verb string, a args, confirmed boo
 	if verb == "rollback" { // it asks once it knows what it goes back to
 		return c.rollback(ctx, t, confirmed)
 	}
-	if !confirmed && t.env.Protected && SetProductionConfirm.Get(c.s.Config, config.Instance) {
+	if verb != "wake" && !confirmed && t.env.Protected && SetProductionConfirm.Get(c.s.Config, config.Instance) {
 		return c.askConfirm(ctx, verb, t, nil)
 	}
 	switch verb {

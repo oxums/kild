@@ -234,9 +234,9 @@ How many of its last output lines (stdout and stderr) are copied into the deploy
 
 ### `deploy.crash.tail_timeout`
 
-**Reading a crashed replica's output** · _advanced_
+**Reading an exited replica's output** · _advanced_
 
-How long the deploy waits for the container backend to return a crashed replica's last lines.
+How long Kild waits for the rest of what a replica, a scheduled run or a pre-deploy command printed before it exited. Then it goes on and deletes it.
 
 | | |
 |---|---|

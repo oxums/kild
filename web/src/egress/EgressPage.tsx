@@ -91,6 +91,7 @@ function Reach({ v }: { v: EgressView }) {
       {rows.length > 0 && (
         <motion.div
           key="reach"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a list, which <output> may not hold
           role="status"
           initial={reduce ? { opacity: 0 } : { opacity: 0, height: 0, marginBottom: -24 }}
           animate={{ opacity: 1, height: "auto", marginBottom: 0 }}
@@ -101,6 +102,7 @@ function Reach({ v }: { v: EgressView }) {
           <ul className="flex flex-col gap-2 rounded-[14px] bg-surface-2 p-4 shadow-[inset_0_0_0_1px_var(--color-line)]">
             {rows.map((p) =>
               p ? (
+                // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu only copies the text
                 <li
                   key={p.node}
                   className="flex items-start gap-3 text-xs"

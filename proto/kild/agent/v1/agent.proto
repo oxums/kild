@@ -47,7 +47,32 @@ service AgentService {
   // component each requirement found or not. Only components the agent runs, from their own declarations;
   // it looks programs up and runs a declared version check, never a command the caller sent.
   rpc CheckRequirements(CheckRequirementsRequest) returns (CheckRequirementsResponse);
+
+  // ---- limits for builds (D393) ----
+  // Builds run as the server's user, which may not make cgroups. LimitBuild
+  // makes /kild-builds/<id> with the limits and moves the process there; ends
+  // what is left of builds that are not in live.
+  rpc LimitBuild(LimitBuildRequest) returns (LimitBuildResponse);
+  // Ends every process of the build and removes its cgroup. Fine to repeat.
+  rpc EndBuild(EndBuildRequest) returns (EndBuildResponse);
 }
+
+message LimitBuildRequest {
+  string id = 1; // letters, digits, ".", "_" and "-"
+  uint32 pid = 2; // never a process of root
+  uint32 cpu_millis = 3; // 0: no limit
+  uint64 memory_bytes = 4; // 0: no limit; with one the build gets no swap
+  uint32 pids = 5; // 0: no limit
+  repeated string live = 6; // the ids of all builds the server has running
+}
+
+message LimitBuildResponse {}
+
+message EndBuildRequest {
+  string id = 1;
+}
+
+message EndBuildResponse {}
 
 message Check {
   string name = 1; // "containerd", "cgroup v2", "crun"

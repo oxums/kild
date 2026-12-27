@@ -41,6 +41,12 @@ message Capabilities {
   bool provenance = 7;
   bool detect = 8;
   bool isolation = 9; // takes BuildRequest.isolation (D359)
+  // Holds a build to BuildResources.cpu_millis and memory_bytes (D393): it
+  // takes part in Hold below. A builder that does not say so never gets them.
+  bool limits = 10;
+  // limits is false although the builder knows them: why, and the way out
+  // ("buildkitAddress is set, ..."). For people.
+  string limits_problem = 11;
 }
 
 message GetCapabilitiesRequest {}
@@ -111,10 +117,15 @@ message SecretMount {
   string value = 3; // resolved by the core before the call; never logged, never in the image
 }
 
+// BuildResources is what one build may have, all its steps together.
 message BuildResources {
-  uint32 cpu_millis = 1;
-  uint64 memory_bytes = 2;
+  uint32 cpu_millis = 1; // 0: no limit
+  uint64 memory_bytes = 2; // 0: no limit
   uint32 timeout_ms = 3;
+  // The cgroup that holds the build to the two above, from the root of the
+  // hierarchy ("/kild-builds/dep_1"). Set with either of them. The core makes
+  // it: see Hold.
+  string cgroup = 4;
 }
 
 message ValidateRequest {
@@ -220,6 +231,15 @@ message BaseImage {
   string digest = 2; // sha256:… when pinned in the Dockerfile
 }
 
+// Hold asks the core to put a process of the builder into
+// BuildResources.cgroup, in a cgroup "daemon" below it: moving a process there
+// takes root, which a builder does not have. Everything the build runs is a
+// child of that process and stays in there. The builder looks at the process's
+// own cgroup until it is there with its limits, and builds nothing before.
+message Hold {
+  uint32 pid = 1;
+}
+
 message BuildResponse {
   int64 time_ms = 1;
   oneof event {
@@ -228,6 +248,7 @@ message BuildResponse {
     StepFinished step_finished = 4;
     BuildResult result = 5;
     StepProgress progress = 6;
+    Hold hold = 7; // only when the request has a cgroup
   }
 }
 

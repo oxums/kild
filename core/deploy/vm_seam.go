@@ -285,7 +285,7 @@ func (e *Engine) startVM(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		}
 		size = 0
 	}
-	net, _, err := e.attachAs(ctx, d, snap, VMWorkload(d.ResourceID), aliasesFor(snap, 0, true))
+	net, _, err := e.attachAs(ctx, d, snap, VMWorkload(d.ResourceID), aliasesFor(snap, 0, true), false)
 	if err != nil {
 		return "", err
 	}

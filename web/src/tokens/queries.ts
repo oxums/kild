@@ -23,10 +23,12 @@ export function useTokens() {
 /**
  * Keeps the token list live: a token's first use shows at once (token.used
  * comes for the first one only), and tokens made or revoked elsewhere. After a
- * lost connection the list is read again, for what was missed.
+ * lost connection, and on coming back to this window from the agent, the list
+ * is read again: later uses have no event.
  */
 export function useTokensLive() {
   const qc = useQueryClient();
+  useQuery({ queryKey: tk.list, queryFn: () => tokensApi.list(), refetchOnWindowFocus: "always" });
   const status = useLiveStatus();
   const was = useRef(status);
   useEffect(() => {

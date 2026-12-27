@@ -2,14 +2,15 @@
 // fastest way in on the row itself, and below it, opened, the four steps with
 // what to do and a line that turns green when the agent has connected.
 //
-// Research: the connect pages of Supabase, Sentry, Neon and Clerk (pick the
-// client, one copyable block, the choices as switches that change it), and
-// Sentry's agent setup guide ("setup isn't done until a real event has reached
-// Sentry and the user has seen it"), so the last step waits for the token's
-// first use instead of ending at the copy. Rows open on their own and never
-// close each other: closing one above would move the button under the pointer.
+// Research: Supabase's MCP page (pick the project and the client; the address
+// carries the choices), Sentry's (scope it to one project), Clerk's and Neon's
+// installers (one command per agent), and Sentry's agent setup guide ("setup
+// isn't done until a real event has reached Sentry and the user has seen it"),
+// so the last step waits for the token's first use instead of ending at the
+// copy. Rows open on their own and never close each other: closing one above
+// would move the button under the pointer.
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CloudOff, LockOpen, PowerOff, ShieldAlert, type LucideIcon } from "lucide-react";
+import { ArrowLeft, CloudOff, FolderX, LockOpen, PowerOff, ShieldAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { projectsQuery } from "@/api/queries";
@@ -59,42 +60,45 @@ export function McpPage() {
   const setting = useSetting("ui.tokens.mcp_client");
   const name = safeName(useSetting("ui.tokens.mcp_name"));
   const envVar = safeEnvVar(useSetting("ui.tokens.mcp_env_var"));
+  const startAccess = useSetting("ui.tokens.mcp_access");
   const [system, setSystem] = useState<System>(() => systemGuess());
-  const [access, setAccess] = useState<Access>("stage");
+  const [picked, setAccess] = useState<Access>();
+  const access = picked ?? startAccess;
   const [allOperations, setAllOperations] = useState(false);
-  const project = dir?.projects.find((p) => p.id === search.project);
+  const found = dir?.projects.find((p) => p.id === search.project);
+  // Until the list is here the address is taken at its word: a token must not end up wider than asked.
+  const project = found ?? (search.project && !dir ? { id: search.project, name: search.project } : undefined);
   const q = useMcpInfo({ allOperations, readOnly: access === "read" });
 
   // The asked for or last used one leads and is open. Decided once: rows never move while the page is used.
   const [first] = useState<ClientId>(() => [search.client, lastClient(), setting].find(isClient) ?? "claude-code");
   const list = useMemo(() => [...CLIENTS].sort((a, b) => Number(b.id === first) - Number(a.id === first)), [first]);
   const [open, setOpen] = useState<ReadonlySet<ClientId>>(() => new Set([first]));
-  // The palette while the page is open: its client opens and comes into view.
+  // The palette while the page is open: its client opens (actions.ts brings it into view).
   const [asked, setAsked] = useState(search.client);
   if (search.client !== asked) {
     setAsked(search.client);
     if (isClient(search.client) && !open.has(search.client)) setOpen(new Set([...open, search.client]));
   }
-  useEffect(() => {
-    if (search.client && search.client !== first) document.getElementById(`mcp-${search.client}`)?.scrollIntoView({ block: "nearest" });
-  }, [search.client, first]);
 
   const toggle = (id: ClientId, on: boolean) => {
     const next = new Set(open);
     if (on) next.add(id);
     else next.delete(id);
     setOpen(next);
-    if (!on) return;
+    // A closed row leaves the address, so that asking for it again opens it.
+    if (!on) return void navigate({ search: (s) => ({ ...s, client: s.client === id ? undefined : s.client }), replace: true });
     try {
       localStorage.setItem(LAST_CLIENT, id);
     } catch {
       // storage is blocked: the choice lasts for this visit
     }
-    setAsked(id);
     void navigate({ search: (s) => ({ ...s, client: id }), replace: true });
   };
 
   const origin = endpointOrigin(location.origin, q.data?.publicUrl);
+  // mcp.tools.mode gives everybody every operation already; what was kept from before a switch does not say so.
+  const always = !allOperations && !q.isPlaceholderData && q.data?.mode === "operations";
   const choices: Choices = { origin, system, project, access, allOperations, name, envVar, toolsOff: q.data?.enabled === false };
 
   return (
@@ -111,7 +115,7 @@ export function McpPage() {
         Your agent works with Kild through its MCP server: it sees your projects, reads logs and metrics, finds out why a deployment failed, and prepares changes for you. Pick the agent you use.
       </p>
 
-      <Notices info={q.data} origin={origin} />
+      <Notices info={q.data} origin={origin} lost={dir && !found ? search.project : undefined} />
 
       <section aria-label="What the agent gets" className={cn(card, "mb-4")}>
         <div className="grid gap-x-6 gap-y-3 px-4 py-3 sm:grid-cols-2">
@@ -139,10 +143,10 @@ export function McpPage() {
             </div>
           </Choice>
           <Choice label="Tools">
-            <Tip content="Every operation of Kild's API as a tool of its own instead of the short list with a search. It fills much more of the agent's context.">
+            <Tip content={always ? "On for every agent: mcp.tools.mode is operations." : "Every operation of Kild's API as a tool of its own instead of the short list with a search. It fills much more of the agent's context."}>
               {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is inside */}
-              <label className="flex h-8 w-fit cursor-pointer items-center gap-2 text-[13px] text-fg select-none">
-                <Switch checked={allOperations} onCheckedChange={setAllOperations} aria-label="Every operation as a tool" />
+              <label className={cn("flex h-8 w-fit items-center gap-2 text-[13px] text-fg select-none", !always && "cursor-pointer")}>
+                <Switch checked={allOperations || always} disabled={always} onCheckedChange={setAllOperations} aria-label="Every operation as a tool" />
                 Every operation as a tool
               </label>
             </Tip>
@@ -192,13 +196,15 @@ function Tools({ info, access, error, onRetry }: { info: McpInfo | undefined; ac
 
 // ---------------------------------------------------------------- what stands in the way
 
-function Notices({ info, origin }: { info: McpInfo | undefined; origin: string }) {
+function Notices({ info, origin, lost }: { info: McpInfo | undefined; origin: string; lost?: string }) {
   const admin = useIsAdmin();
   const https = origin.startsWith("https:");
   const ca = useLocalCa(https).data;
   const host = new URL(origin).hostname;
   const where = reach(origin);
   const items: { key: string; icon: LucideIcon; tone: "warn" | "quiet"; title: string; body: string; action?: ReactNode }[] = [];
+  if (lost)
+    items.push({ key: "lost", icon: FolderX, tone: "warn", title: "The project in this address wasn't found", body: `${lost} was deleted, or you can't see it. So the agent gets all your projects: choose the one it is for under Project first.` });
   if (info && !info.enabled)
     items.push({
       key: "off",

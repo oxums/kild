@@ -59,6 +59,13 @@ export function quote(system: System, s: string): string {
   return `'${s.replaceAll("'", system === "powershell" ? "''" : "'\\''")}'`;
 }
 
+/**
+ * What was pasted is checked before it is used: whoever copied this very
+ * command last has it on the clipboard, not the token.
+ */
+const NOT_A_TOKEN = "That is not a Kild token (it starts with kild_). Copy the token, then run this again.";
+const ifTokenSh = (then: string) => `case "$T" in kild_*) ${then};; *) echo '${NOT_A_TOKEN}';; esac`;
+const ifTokenPs = (then: string) => `if ($t -like 'kild_*') { ${then} } else { '${NOT_A_TOKEN}' }`;
 const PS_ASK = "[Net.NetworkCredential]::new('', (Read-Host 'Kild token' -AsSecureString)).Password";
 /** A PowerShell line for cmd: it must hold no double quote. Bypass: npm's claude.ps1 and codex.ps1 don't run otherwise. */
 const viaPowerShell = (line: string) => `powershell -NoProfile -ExecutionPolicy Bypass -Command "${line}"`;
@@ -68,8 +75,8 @@ function command(o: McpOptions, args: (string | { q: string })[], prefix: string
   const line = (sys: System) => args.map((a) => (typeof a === "string" ? a : quote(sys, a.q))).join(" ");
   const end = tail && ` ${tail}`;
   if (o.secret !== "ask") return `${line(o.system)} ${quote(o.system, prefix + (o.secret === "env" && ref ? ref(o.envVar) : (o.token ?? PLACEHOLDER)))}${end}`;
-  if (!windows(o.system)) return `printf 'Kild token: '; read -rs T; echo; ${line(o.system)} "${prefix}$T"${end}; unset T`;
-  const ps = `$t = ${PS_ASK}; ${line("powershell")} ('${prefix}' + $t)${end}`;
+  if (!windows(o.system)) return `printf 'Kild token: '; read -rs T; echo; ${ifTokenSh(`${line(o.system)} "${prefix}$T"${end}`)}; unset T`;
+  const ps = `$t = ${PS_ASK}; ${ifTokenPs(`${line("powershell")} ('${prefix}' + $t)${end}`)}`;
   return o.system === "cmd" ? viaPowerShell(ps) : `${ps}; Remove-Variable t`;
 }
 
@@ -77,16 +84,24 @@ function command(o: McpOptions, args: (string | { q: string })[], prefix: string
  * Asks for the token and keeps it as the variable, for this terminal and new
  * ones. On macOS and Linux in a file of its own that only you can read, named
  * from the shell's profile: profiles end up in dotfile repositories. On Windows
- * as a user variable. Running it again replaces the token.
+ * as a user variable. Running it again replaces the token. The line starts on a
+ * new one, as a profile may not end with a newline; bash on macOS opens login
+ * shells, which read .bash_profile or else .profile, never .bashrc.
  */
 export function saveCommand(system: System, envVar: string): string {
   if (windows(system)) {
-    const ps = `$t = ${PS_ASK}; [Environment]::SetEnvironmentVariable('${envVar}', $t, 'User')`;
-    return system === "cmd" ? viaPowerShell(ps) : `${ps}; $env:${envVar} = $t; Remove-Variable t`;
+    const save = `[Environment]::SetEnvironmentVariable('${envVar}', $t, 'User')`;
+    const ask = `$t = ${PS_ASK}; `;
+    return system === "cmd" ? viaPowerShell(ask + ifTokenPs(save)) : `${ask}${ifTokenPs(`${save}; $env:${envVar} = $t`)}; Remove-Variable t`;
   }
-  const f = `.${envVar.toLowerCase()}`;
-  return `printf 'Kild token: '; read -rs ${envVar}; echo; if [ -n "$${envVar}" ]; then export ${envVar}; (umask 077; printf 'export ${envVar}=%s\\n' "$${envVar}" > ~/${f}); rc=~/.bashrc; case "$SHELL" in *zsh) rc=~/.zshrc;; esac; grep -qs '${f}' "$rc" || echo '. ~/${f}' >> "$rc"; fi`;
+  const f = savedIn(system, envVar).slice(2);
+  const bash = system === "mac" ? `rc=~/.bash_profile; [ -f "$rc" ] || rc=~/.profile` : "rc=~/.bashrc";
+  const save = `export ${envVar}="$T"; (umask 077; printf 'export ${envVar}=%s\\n' "$T" > ~/${f}); ${bash}; case "$SHELL" in *zsh) rc=~/.zshrc;; esac; grep -qs '${f}' "$rc" || printf '\\n. ~/${f}\\n' >> "$rc"`;
+  return `printf 'Kild token: '; read -rs T; echo; ${ifTokenSh(save)}; unset T`;
 }
+
+/** Where saveCommand keeps the token. */
+export const savedIn = (system: System, envVar: string) => (windows(system) ? "your Windows user variables" : `~/.${envVar.toLowerCase()}`);
 
 export type ClientId = "claude-code" | "codex" | "cursor" | "vscode" | "gemini" | "claude-desktop" | "opencode" | "windsurf" | "zed" | "cline" | "junie" | "warp" | "goose" | "other";
 
@@ -138,7 +153,8 @@ export const CLIENTS: Client[] = [
     logo: "claude-code",
     secrets: ["ask", "env", "inline"],
     command: (o) => command(o, ["claude mcp add --transport http --scope user", o.name, { q: mcpUrl(o) }, "--header"], "Authorization: Bearer ", dollar),
-    file: (o) => ({ path: ".mcp.json in your project, for everyone who works on it", code: servers(o, { type: "http", url: mcpUrl(o), headers: bearer(o, dollar) }) }),
+    // The file is part of a repository, so it names the variable whatever was chosen.
+    file: (o) => ({ path: ".mcp.json", open: "in your project's folder, for everyone who works on it", code: servers(o, { type: "http", url: mcpUrl(o), headers: bearer({ ...o, secret: "env" }, dollar) }) }),
     then: "Start a new session. /mcp lists it with its tools.",
   },
   {
@@ -175,8 +191,8 @@ export const CLIENTS: Client[] = [
     logo: "vscode",
     secrets: ["env", "inline"],
     link: (o) => `vscode:mcp/install?${encodeURIComponent(JSON.stringify({ name: o.name, type: "http", url: mcpUrl(o), headers: bearer(o, envRef) }))}`,
-    file: (o) => ({ path: windows(o.system) ? "%USERPROFILE%\\.copilot\\mcp-config.json" : "~/.copilot/mcp-config.json", code: servers(o, { type: "http", url: mcpUrl(o), headers: bearer(o, dollar), tools: ["*"] }) }),
-    then: "MCP: List Servers in the Command Palette shows it. Copilot CLI reads the same file.",
+    file: (o) => ({ path: windows(o.system) ? "%USERPROFILE%\\.copilot\\mcp-config.json" : "~/.copilot/mcp-config.json", open: "Copilot CLI reads it too", code: servers(o, { type: "http", url: mcpUrl(o), headers: bearer(o, dollar), tools: ["*"] }) }),
+    then: "MCP: List Servers in the Command Palette shows it.",
   },
   {
     // github.com/google-gemini/gemini-cli docs/tools/mcp-server.md and docs/reference/configuration.md
@@ -190,7 +206,7 @@ export const CLIENTS: Client[] = [
     then: "Start a new session. /mcp lists it with its tools.",
   },
   {
-    // github.com/geelen/mcp-remote README (no space after the colon: Claude Desktop on Windows does not escape it);
+    // github.com/geelen/mcp-remote README (--no-oauth: a refused token is an error, not a browser sign-in; no space after the colon: Claude Desktop on Windows does not escape it);
     // the paths: modelcontextprotocol.io/docs/develop/connect-local-servers
     id: "claude-desktop",
     label: "Claude Desktop",
@@ -207,7 +223,7 @@ export const CLIENTS: Client[] = [
       open: "Settings › Developer › Edit Config",
       code: servers(o, {
         command: "npx",
-        args: ["-y", "mcp-remote", mcpUrl(o), "--header", "Authorization:${KILD_AUTH}", ...(o.origin.startsWith("http:") ? ["--allow-http"] : [])],
+        args: ["-y", "mcp-remote", mcpUrl(o), "--header", "Authorization:${KILD_AUTH}", "--no-oauth", ...(o.origin.startsWith("http:") ? ["--allow-http"] : [])],
         env: { KILD_AUTH: `Bearer ${token(o)}` },
       }),
     }),
@@ -333,6 +349,9 @@ export const isClient = (v: unknown): v is ClientId => CLIENTS.some((c) => c.id 
 /** The way the token is handed over: the chosen one, else the client's best. */
 export const secretFor = (c: Client, want: Secret): Secret => (c.secrets.includes(want) ? want : c.secrets[0]!);
 
+/** What its file holds: a file can't ask, and Claude Code's is in a repository. A variable where it reads one, else the token itself. */
+export const fileSecret = (c: Client, s: Secret): Secret => (s === "inline" && c.id !== "claude-code" ? "inline" : c.secrets.includes("env") ? "env" : "inline");
+
 /** A client's fastest way in with these options. */
 export function primary(c: Client, o: McpOptions): { kind: "command"; text: string } | { kind: "link"; href: string } | { kind: "file"; text: string } {
   if (c.link && o.secret === "env") return { kind: "link", href: c.link(o) };
@@ -355,7 +374,7 @@ export function systemGuess(nav: { userAgent?: string; platform?: string } = nav
 
 /** The address agents get: this page's, unless it was opened over plain http and Kild has an https address (server.public_url). */
 export function endpointOrigin(here: string, publicUrl: string | undefined): string {
-  return here.startsWith("http:") && publicUrl?.startsWith("https:") ? publicUrl.replace(/\/+$/, "") : here;
+  return here.startsWith("http:") && publicUrl?.startsWith("https:") && URL.canParse(publicUrl) ? publicUrl.replace(/\/+$/, "") : here;
 }
 
 /** loopback: this computer only. private: this network only. Everything else may be public; nothing here can tell. */
@@ -377,7 +396,7 @@ export function reach(origin: string): "loopback" | "private" | "unknown" {
 export const ACCESS: { value: Access; label: string; hint: string; scopes?: string[] }[] = [
   { value: "read", label: "Read only", scopes: ["read"], hint: "Sees projects, services, logs, metrics and variables you may see. Changes nothing." },
   { value: "stage", label: "Prepare changes", scopes: ["read", "stage"], hint: "Reads, and puts changes in your draft. Nothing goes live until you apply it in Kild." },
-  { value: "all", label: "Everything", hint: "Everything you may do here: deploy, apply and delete, without asking you in Kild." },
+  { value: "all", label: "Everything", hint: "Deploys, applies and deletes wherever you may, without asking you in Kild." },
 ];
 
 /** What a token for this client is called: how its row finds it again to say when it was last used. */

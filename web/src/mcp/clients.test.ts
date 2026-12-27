@@ -1,7 +1,7 @@
 // What each client gets, against its own documentation (opened 2026-12-27; the
 // pages are noted in clients.ts). A format that changes there changes here.
 import { describe, expect, it } from "vitest";
-import { CLIENTS, endpointOrigin, isTokenOf, mcpUrl, primary, quote, reach, safeEnvVar, safeName, saveCommand, secretFor, systemGuess, tokenName, type ClientId, type McpOptions } from "./clients";
+import { CLIENTS, endpointOrigin, fileSecret, isTokenOf, mcpUrl, primary, quote, reach, safeEnvVar, safeName, saveCommand, secretFor, systemGuess, tokenName, type ClientId, type McpOptions } from "./clients";
 
 const base: McpOptions = { origin: "https://kild.example.com/", system: "mac", secret: "env", name: "kild", envVar: "KILD_MCP_TOKEN" };
 const url = "https://kild.example.com/mcp";
@@ -10,6 +10,9 @@ const cmd = (id: ClientId, o: Partial<McpOptions> = {}) => get(id).command!({ ..
 const file = (id: ClientId, o: Partial<McpOptions> = {}) => get(id).file({ ...base, ...o });
 const parsed = (id: ClientId, o: Partial<McpOptions> = {}) => JSON.parse(file(id, o).code) as unknown;
 const SECRET = "kild_pat_abc123";
+// What is pasted is checked: the clipboard often still holds the command.
+const NOT_SH = "echo 'That is not a Kild token (it starts with kild_). Copy the token, then run this again.'";
+const NOT_PS = "else { 'That is not a Kild token (it starts with kild_). Copy the token, then run this again.' }";
 
 describe("the endpoint", () => {
   it("has only the options that are on", () => {
@@ -29,9 +32,9 @@ describe("commands, per shell", () => {
     expect(cmd("claude-code")).toBe(`claude mcp add --transport http --scope user kild '${url}' --header 'Authorization: Bearer \${KILD_MCP_TOKEN}'`);
     expect(cmd("claude-code", { system: "powershell" })).toBe(cmd("claude-code"));
     expect(cmd("claude-code", { system: "cmd" })).toBe(`claude mcp add --transport http --scope user kild "${url}" --header "Authorization: Bearer \${KILD_MCP_TOKEN}"`);
-    expect(cmd("claude-code", { secret: "ask" })).toBe(`printf 'Kild token: '; read -rs T; echo; claude mcp add --transport http --scope user kild '${url}' --header "Authorization: Bearer $T"; unset T`);
+    expect(cmd("claude-code", { secret: "ask" })).toBe(`printf 'Kild token: '; read -rs T; echo; case "$T" in kild_*) claude mcp add --transport http --scope user kild '${url}' --header "Authorization: Bearer $T";; *) ${NOT_SH};; esac; unset T`);
     expect(cmd("claude-code", { secret: "ask", system: "powershell" })).toBe(
-      `$t = [Net.NetworkCredential]::new('', (Read-Host 'Kild token' -AsSecureString)).Password; claude mcp add --transport http --scope user kild '${url}' --header ('Authorization: Bearer ' + $t); Remove-Variable t`,
+      `$t = [Net.NetworkCredential]::new('', (Read-Host 'Kild token' -AsSecureString)).Password; if ($t -like 'kild_*') { claude mcp add --transport http --scope user kild '${url}' --header ('Authorization: Bearer ' + $t) } ${NOT_PS}; Remove-Variable t`,
     );
     expect(cmd("claude-code", { secret: "inline", token: SECRET })).toBe(`claude mcp add --transport http --scope user kild '${url}' --header 'Authorization: Bearer ${SECRET}'`);
   });
@@ -52,7 +55,7 @@ describe("commands, per shell", () => {
     expect(cmd("opencode")).toBe(`opencode mcp add kild --global --url '${url}' --header 'Authorization=Bearer {env:KILD_MCP_TOKEN}'`);
   });
   it("Cline has no variables", () => {
-    expect(cmd("cline", { secret: "ask" })).toBe(`printf 'Kild token: '; read -rs T; echo; cline mcp add kild '${url}' --transport http --header "Authorization: Bearer $T" --yes; unset T`);
+    expect(cmd("cline", { secret: "ask" })).toBe(`printf 'Kild token: '; read -rs T; echo; case "$T" in kild_*) cline mcp add kild '${url}' --transport http --header "Authorization: Bearer $T" --yes;; *) ${NOT_SH};; esac; unset T`);
     expect(get("cline").secrets).not.toContain("env");
   });
 });
@@ -70,7 +73,7 @@ describe("files", () => {
   it("OpenCode", () => expect(parsed("opencode")).toMatchObject({ mcp: { servers: { kild: { type: "remote", url, oauth: false, headers: headers("{env:KILD_MCP_TOKEN}") } } } }));
   it("Claude Desktop, through mcp-remote", () => {
     const o = { secret: "inline", token: SECRET } as const;
-    expect(parsed("claude-desktop", o)).toEqual({ mcpServers: { kild: { command: "npx", args: ["-y", "mcp-remote", url, "--header", "Authorization:${KILD_AUTH}"], env: { KILD_AUTH: `Bearer ${SECRET}` } } } });
+    expect(parsed("claude-desktop", o)).toEqual({ mcpServers: { kild: { command: "npx", args: ["-y", "mcp-remote", url, "--header", "Authorization:${KILD_AUTH}", "--no-oauth"], env: { KILD_AUTH: `Bearer ${SECRET}` } } } });
     expect(file("claude-desktop", { ...o, origin: "http://10.0.0.5:8080" }).code).toContain("--allow-http");
     expect(file("claude-desktop", { system: "linux" }).path).toBe("~/.config/Claude/claude_desktop_config.json");
     expect(file("claude-desktop", { system: "cmd" }).path).toBe("%APPDATA%\\Claude\\claude_desktop_config.json");
@@ -122,13 +125,22 @@ describe("the token", () => {
         }
   });
   it("is asked for, not written, when it is saved as a variable", () => {
-    expect(saveCommand("mac", "KILD_MCP_TOKEN")).toBe(
-      `printf 'Kild token: '; read -rs KILD_MCP_TOKEN; echo; if [ -n "$KILD_MCP_TOKEN" ]; then export KILD_MCP_TOKEN; (umask 077; printf 'export KILD_MCP_TOKEN=%s\\n' "$KILD_MCP_TOKEN" > ~/.kild_mcp_token); rc=~/.bashrc; case "$SHELL" in *zsh) rc=~/.zshrc;; esac; grep -qs '.kild_mcp_token' "$rc" || echo '. ~/.kild_mcp_token' >> "$rc"; fi`,
-    );
+    const sh = (rc: string) =>
+      `printf 'Kild token: '; read -rs T; echo; case "$T" in kild_*) export KILD_MCP_TOKEN="$T"; (umask 077; printf 'export KILD_MCP_TOKEN=%s\\n' "$T" > ~/.kild_mcp_token); ${rc}; case "$SHELL" in *zsh) rc=~/.zshrc;; esac; grep -qs '.kild_mcp_token' "$rc" || printf '\\n. ~/.kild_mcp_token\\n' >> "$rc";; *) ${NOT_SH};; esac; unset T`;
+    expect(saveCommand("linux", "KILD_MCP_TOKEN")).toBe(sh("rc=~/.bashrc"));
+    expect(saveCommand("mac", "KILD_MCP_TOKEN")).toBe(sh('rc=~/.bash_profile; [ -f "$rc" ] || rc=~/.profile'));
     expect(saveCommand("powershell", "KILD_MCP_TOKEN")).toBe(
-      "$t = [Net.NetworkCredential]::new('', (Read-Host 'Kild token' -AsSecureString)).Password; [Environment]::SetEnvironmentVariable('KILD_MCP_TOKEN', $t, 'User'); $env:KILD_MCP_TOKEN = $t; Remove-Variable t",
+      `$t = [Net.NetworkCredential]::new('', (Read-Host 'Kild token' -AsSecureString)).Password; if ($t -like 'kild_*') { [Environment]::SetEnvironmentVariable('KILD_MCP_TOKEN', $t, 'User'); $env:KILD_MCP_TOKEN = $t } ${NOT_PS}; Remove-Variable t`,
     );
     expect(saveCommand("cmd", "X").slice(1, -1).split('"')).toHaveLength(2);
+  });
+  it("never goes into Claude Code's file, which is in a repository", () => {
+    const c = get("claude-code");
+    expect(c.file({ ...base, secret: "inline", token: SECRET }).code).not.toContain(SECRET);
+    expect(fileSecret(c, "inline")).toBe("env");
+    expect(fileSecret(get("gemini"), "ask")).toBe("env");
+    expect(fileSecret(get("cline"), "ask")).toBe("inline");
+    expect(fileSecret(get("codex"), "inline")).toBe("inline");
   });
   it("falls back to a way the client has", () => {
     expect(secretFor(get("codex"), "ask")).toBe("env");
@@ -160,7 +172,7 @@ describe("the address", () => {
   it("prefers https when the page was opened without it", () => {
     expect(endpointOrigin("http://10.0.0.5:8080", "https://kild.example.com/")).toBe("https://kild.example.com");
     expect(endpointOrigin("https://kild.lan", "https://kild.example.com")).toBe("https://kild.lan");
-    expect(endpointOrigin("http://10.0.0.5:8080", "")).toBe("http://10.0.0.5:8080");
+    for (const none of ["", "https://", undefined]) expect(endpointOrigin("http://10.0.0.5:8080", none)).toBe("http://10.0.0.5:8080");
   });
   it("knows what a cloud agent can't reach", () => {
     for (const h of ["http://localhost:8080", "http://127.0.0.1", "http://[::1]:80", "https://kild.localhost"]) expect(reach(h), h).toBe("loopback");

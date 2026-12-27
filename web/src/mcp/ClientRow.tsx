@@ -9,14 +9,14 @@ import { Link } from "@tanstack/react-router";
 import { Check, ChevronDown, Copy, Ellipsis, ExternalLink, FileText, KeyRound, Link2, Plus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
-import type { Project } from "@/api/types";
+import { ApiError } from "@/api/api";
 import { router } from "@/app/router";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { tokensApi } from "@/tokens/api";
-import { ago, defaultExpiry, expiryChoices, fullDate, maxLifetime, parsePresets, tokenState } from "@/tokens/logic";
+import { ago, defaultExpiry, expiryChoices, fullDate, maxLifetime, parsePresets, shortDuration, tokenState } from "@/tokens/logic";
 import { CodeBlock, CopyPill, PassMark, ProblemCard, problemOf, useCopy, useNow, type Problem } from "@/tokens/parts";
 import { putTokens, useTokenOptions, useTokens } from "@/tokens/queries";
 import type { NewToken, Token } from "@/tokens/types";
@@ -29,13 +29,13 @@ import { FitSegmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { SwapLabel } from "@/ui/swap-label";
 import { Tip, Truncated } from "@/ui/tooltip";
-import { ACCESS, isTokenOf, mcpUrl, primary, saveCommand, secretFor, tokenName, type Access, type Client, type McpOptions, type Secret, type System } from "./clients";
+import { ACCESS, fileSecret, isTokenOf, mcpUrl, primary, saveCommand, savedIn, secretFor, tokenName, type Access, type Client, type McpOptions, type Secret, type System } from "./clients";
 import { ClientLogo } from "./logos";
 
 export interface Choices {
   origin: string;
   system: System;
-  project?: Project;
+  project?: { id: string; name: string };
   access: Access;
   allOperations: boolean;
   name: string;
@@ -53,12 +53,13 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
   const { origin, system, project, access, allOperations, name, envVar } = choices;
   const spring = useSpring("snappy");
   const now = useNow();
-  const [want, setWant] = useState<Secret>(useSetting("ui.tokens.mcp_secret"));
+  const start = useSetting("ui.tokens.mcp_secret");
+  const [want, setWant] = useState<Secret>();
   const [made, setMade] = useState<Record<string, NewToken>>({});
   const what = `${project?.id ?? ""} ${access}`;
   const fresh = made[what];
 
-  const secret = secretFor(c, want);
+  const secret = secretFor(c, want ?? start);
   const o: McpOptions = { origin, system, secret, projectId: project?.id, readOnly: access === "read", allOperations, name, envVar, token: fresh?.secret };
   const way = primary(c, o);
   const file = c.file(o);
@@ -67,7 +68,9 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
   const noun = way.kind === "command" ? `${c.label} command` : `${c.label} configuration`;
   const copied = useCopy(text, noun, () => onOpen(true));
 
-  const mine = useTokens().data?.filter((t) => isTokenOf(c, t.name) && tokenState(t, now) === "active");
+  // Only tokens this address takes: a token counts as used even when it is refused for another project.
+  const fits = (t: Token) => !project || (!t.environmentId && (!t.projectId || t.projectId === project.id));
+  const mine = useTokens().data?.filter((t) => isTokenOf(c, t.name) && tokenState(t, now) === "active" && fits(t));
   const used = mine?.filter((t) => t.lastUsedAt).sort((a, b) => Date.parse(b.lastUsedAt!) - Date.parse(a.lastUsedAt!))[0];
 
   const entries = (): MenuEntry[] => [
@@ -78,7 +81,7 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
     ...(c.id === "other" ? [] : [{ kind: "item" as const, label: "Copy file path", icon: FileText, onSelect: () => void copy(file.path, "path") }]),
     { kind: "item", label: "Copy address", icon: Link2, onSelect: () => void copy(url, "address") },
     { kind: "separator" },
-    { kind: "item", label: fresh ? "Copy its token" : "Create a token…", icon: fresh ? KeyRound : Plus, onSelect: () => (onOpen(true), fresh && void copy(fresh.secret, "token")) },
+    ...(fresh ? [{ kind: "item" as const, label: "Copy its token", icon: KeyRound, onSelect: () => void copy(fresh.secret, "token") }] : open ? [] : [{ kind: "item" as const, label: "Create a token…", icon: Plus, onSelect: () => onOpen(true) }]),
     { kind: "item", label: "All API tokens", icon: KeyRound, onSelect: () => void router.navigate({ to: "/tokens" }) },
   ];
   const menu = useContextMenu(entries);
@@ -106,7 +109,7 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
           </span>
         </button>
         {way.kind === "link" ? (
-          <a href={way.href} onClick={() => onOpen(true)} className={cn(buttonVariants({ size: "md" }), WIDE)}>
+          <a href={way.href} aria-label={`Add to ${c.label}`} onClick={() => onOpen(true)} className={cn(buttonVariants({ size: "md" }), WIDE)}>
             <ExternalLink aria-hidden strokeWidth={1.9} />
             <span>
               Add<span className="hidden sm:inline"> to {c.label}</span>
@@ -128,8 +131,7 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
               </Step>
               {secret === "env" && (
                 <Step n={2} title={`Save it as ${envVar}`}>
-                  <p>Run this in {system === "mac" ? "Terminal" : system === "linux" ? "a terminal" : system === "cmd" ? "Command Prompt" : "PowerShell"} and paste the token when it asks. Then open {c.label} again, so that it sees the variable.</p>
-                  <CodeBlock code={saveCommand(system, envVar)} what="command that saves the token" wrap />
+                  <SaveVariable client={c} system={system} envVar={envVar} />
                 </Step>
               )}
               <Step n={secret === "env" ? 3 : 2} title={way.kind === "link" ? `Add Kild to ${c.label}` : way.kind === "command" ? "Run the command" : c.id === "other" ? "Connect with this address and header" : "Add Kild to its configuration"}>
@@ -156,11 +158,18 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
                 {way.kind !== "file" && (
                   <Disclosure label={way.kind === "link" ? `Nothing opened? Use the file` : "Or use the file"}>
                     <FileBlock client={c} o={{ ...o, secret: fileSecret(c, secret) }} />
+                    {fileSecret(c, secret) === "inline" && <p>The token is in these lines, so don't share or commit the file.</p>}
+                    {fileSecret(c, secret) !== secret && fileSecret(c, secret) === "env" && (
+                      <>
+                        <p>The file only names {envVar}, so save the token as that first:</p>
+                        <SaveVariable client={c} system={system} envVar={envVar} />
+                      </>
+                    )}
                   </Disclosure>
                 )}
               </Step>
               <Step n={secret === "env" ? 4 : 3} title="See that it works" last>
-                <Connected client={c} token={fresh ? (mine?.find((t) => t.id === fresh.token.id) ?? fresh.token) : used} waiting={!!fresh} off={choices.toolsOff} now={now} />
+                <Connected client={c} token={fresh ? (mine?.find((t) => t.id === fresh.token.id) ?? fresh.token) : used} waiting={!!fresh || !!mine?.length} off={choices.toolsOff} now={now} />
                 <p>{c.then}</p>
               </Step>
             </ol>
@@ -173,14 +182,24 @@ export function ClientRow({ client: c, open, onOpen, choices }: { client: Client
 
 /** One width for every row's button, so they line up. */
 const WIDE = "sm:w-[168px]";
-const HOW = { command: "One command", link: "One click", file: "A few lines in its configuration" } as const;
+const HOW = { command: "One command", link: "One click", file: "Configuration file" } as const;
 
-/** A file can't ask for the token: there it is a variable where the agent reads one, else the token itself. */
-const fileSecret = (c: Client, s: Secret): Secret => (s === "ask" ? (c.secrets.includes("env") ? "env" : "inline") : s);
+const SHELL: Record<System, string> = { mac: "Terminal", linux: "a terminal", powershell: "PowerShell", cmd: "Command Prompt" };
+
+function SaveVariable({ client: c, system, envVar }: { client: Client; system: System; envVar: string }) {
+  return (
+    <>
+      <p>
+        Run this in {SHELL[system]}. When it asks, copy the token above and paste it. It is kept in {savedIn(system, envVar)}, for your account only. Then {system === "cmd" ? "open a new Command Prompt and " : ""}start {c.id === "other" ? "the agent" : c.label} again, so that it sees the variable.
+      </p>
+      <CodeBlock code={saveCommand(system, envVar)} what="command that saves the token" wrap />
+    </>
+  );
+}
 
 function secretHint(c: Client, s: Secret, kind: "command" | "link" | "file", envVar: string, fresh: boolean): string {
-  if (s === "ask") return "It asks for the token: copy it above and paste it there. So it is not in your shell's history, only in the agent's own settings.";
-  if (s === "env") return kind === "link" ? `The link holds the address and the name ${envVar}, never the token.` : `It only names ${envVar}, so the token is in no file and no shell history.`;
+  if (s === "ask") return "Run it, and when it asks, copy the token above and paste it. So it is not in your shell's history, only in the agent's own settings.";
+  if (s === "env") return kind === "link" ? `The link holds the address and the name ${envVar}, never the token.` : `It only names ${envVar}: the token is neither in it nor in your shell's history.`;
   const put = fresh ? "Your new token is already in it." : c.id === "other" ? "Put your token where it says so." : "Put your token where it says so, or create one above and it is filled in.";
   if (kind === "command") return `${put} Your shell keeps the command in its history, the token with it: choose this only on a computer that is yours alone.`;
   return `${put} The token stays in that file, so don't share or commit it.`;
@@ -195,7 +214,7 @@ function FileBlock({ client: c, o }: { client: Client; o: McpOptions }) {
         {f.open && <span className="text-fg-subtle"> · {f.open}</span>}
       </p>
       <CodeBlock code={f.code} what={`${c.label} configuration`} maxHeight={280} wrap />
-      {f.code.startsWith("{") && <p className="text-2xs text-fg-subtle">If the file already has content, add only the “{o.name}” part beside the others.</p>}
+      {/^(\{|extensions:)/.test(f.code) && <p className="text-2xs text-fg-subtle">If the file already has content, add only the “{o.name}” part beside the others.</p>}
     </div>
   );
 }
@@ -245,7 +264,8 @@ function Step({ n, title, last, children }: { n: number; title: string; last?: b
 
 // ---------------------------------------------------------------- the token
 
-const MAY: Record<Access, string> = { read: "It can only read.", stage: "It prepares changes; you apply them.", all: "It may do everything you may." };
+/** A project's token never manages the project (core/authz: no Manage or Update). */
+const may = (access: Access, project: boolean) => ({ read: "It can only read.", stage: "It prepares changes; you apply them.", all: project ? "It may do what you may there, except manage the project and its members." : "It may do everything you may." })[access];
 
 function TokenStep({ client: c, choices, fresh, onMade }: { client: Client; choices: Choices; fresh?: NewToken; onMade(t: NewToken): void }) {
   const { project, access } = choices;
@@ -260,7 +280,7 @@ function TokenStep({ client: c, choices, fresh, onMade }: { client: Client; choi
   const def = defaultExpiry(useSetting("ui.tokens.default_expiry"), max);
   const [picked, setPicked] = useState<number>();
   const life = picked ?? def;
-  const lives = presets.some((p) => p.ms === life) ? presets : [...presets, { ms: life, label: "Default" }].sort((a, b) => a.ms - b.ms);
+  const lives = presets.some((p) => p.ms === def) ? presets : [...presets, { ms: def, label: shortDuration(def) }].sort((a, b) => a.ms - b.ms);
   const [problem, setProblem] = useState<Problem | null>(null);
   const rights = ACCESS.find((a) => a.value === access)!;
 
@@ -271,14 +291,17 @@ function TokenStep({ client: c, choices, fresh, onMade }: { client: Client; choi
       putTokens(qc, t.token);
       onMade(t);
     } catch (e) {
-      setProblem(problemOf(e));
+      const p = problemOf(e);
+      // The usual reason here, and the general advice (ask for manage access) is not the way out.
+      if (project && e instanceof ApiError && e.status === 403) setProblem({ ...p, why: `A token for one project needs the right to deploy in ${project.name}, and you don't have it.`, fix: "Choose “All your projects” under Project: that token can do no more than you. Or ask a project admin for the deployer role." });
+      else setProblem(p);
     }
   };
 
   return (
     <>
       <p>
-        {project ? <>Works in <b className="font-medium text-fg-muted">{project.name}</b> only.</> : "Works in all your projects."} {MAY[access]}
+        {project ? <>Works in <b className="font-medium text-fg-muted">{project.name}</b> only.</> : "Works in all your projects."} {may(access, !!project)}
       </p>
       <AnimatePresence initial={false} mode="popLayout">
         {fresh ? (
@@ -303,7 +326,7 @@ function TokenStep({ client: c, choices, fresh, onMade }: { client: Client; choi
               </Tip>
             </div>
             <p>
-              Have one already? Use it instead: what it may do is up to that token. <Link to="/tokens" className="text-fg-muted underline decoration-fg-faint underline-offset-2 hover:text-fg">Your tokens</Link>
+              Have one already? Use it instead: what it may do is up to that token{project ? ", and one for another project is refused" : ""}. <Link to="/tokens" className="text-fg-muted underline decoration-fg-faint underline-offset-2 hover:text-fg">Your tokens</Link>
             </p>
           </motion.div>
         )}
@@ -317,15 +340,21 @@ function TokenStep({ client: c, choices, fresh, onMade }: { client: Client; choi
 function Connected({ client: c, token, waiting, off, now }: { client: Client; token?: Token; waiting: boolean; off: boolean; now: number }) {
   const at = token?.lastUsedAt;
   const spring = useSpring("bouncy");
-  const label = at ? `Connected, last used ${ago(Date.parse(at), now)}` : waiting ? (off ? "The MCP server is off, so it can't connect yet" : `Waiting for ${c.id === "other" ? "the agent" : c.label} to connect…`) : "Create its token here and this turns green once it connects";
+  const label = at ? "Connected" : waiting ? (off ? "The MCP server is off, so it can't connect yet" : `Waiting for ${c.id === "other" ? "the agent" : c.label} to connect…`) : "Turns green once it connects";
   return (
-    <output aria-live="polite" className={cn("flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-[background-color,color] duration-300", at ? "bg-live/10 text-live" : "bg-surface-2 text-fg-muted")}>
+    <div className={cn("flex h-9 items-center gap-2.5 rounded-md px-3 text-[13px] transition-[background-color,color] duration-300", at ? "bg-live/10 text-live" : "bg-surface-2 text-fg-muted")}>
       <AnimatePresence initial={false} mode="popLayout">
         <motion.span key={at ? "y" : "n"} initial={{ opacity: 0, scale: 0.6 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.6 }} transition={spring} className="grid size-[18px] shrink-0 place-items-center">
           {at ? <PassMark pass /> : <span className={cn("size-2 rounded-full", waiting && !off ? "animate-pulse bg-building" : "bg-fg-faint")} />}
         </motion.span>
       </AnimatePresence>
-      <Truncated>{label}</Truncated>
-    </output>
+      {/* The time ticks, so it is outside what screen readers announce. */}
+      <span className="flex min-w-0">
+        <output aria-live="polite" className="flex min-w-0">
+          <Truncated>{label}</Truncated>
+        </output>
+        {at && <span className="shrink-0 whitespace-pre">, last used {ago(Date.parse(at), now)}</span>}
+      </span>
+    </div>
   );
 }

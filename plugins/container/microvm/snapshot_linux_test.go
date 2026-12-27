@@ -273,7 +273,7 @@ func TestSnapshotCorrupt(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.WriteAt([]byte("x"), 1<<20+3); err != nil {
+		if _, err := f.WriteAt([]byte("changed!"), 1<<20+3); err != nil {
 			t.Fatal(err)
 		}
 		_ = f.Close()

@@ -11449,6 +11449,20 @@ export type Item = {
     time: string;
 };
 
+export type JoinInBody = {
+    /**
+     * At least 16 random characters you made up. If the answer gets lost, ask again with the same ones: you get the same session, and no second use is spent.
+     */
+    attempt?: string;
+    client?: 'web' | 'cli';
+    cols?: number;
+    rows?: number;
+    /**
+     * The token of the link (kild_tsh_…).
+     */
+    token: string;
+};
+
 export type JoinToken = {
     expiresAt: string;
     id: string;
@@ -12402,6 +12416,13 @@ export type Look = {
      */
     reason: string;
     region?: string;
+};
+
+export type LookInBody = {
+    /**
+     * The token of the link (kild_tsh_…).
+     */
+    token: string;
 };
 
 export type LoopEvent = {
@@ -21730,6 +21751,247 @@ export type TemplateView = {
      * Format version (x-kild.version); 0 for plain Compose.
      */
     version: number;
+};
+
+export type TerminalClaimed = {
+    replica: number;
+    resourceId: string;
+    /**
+     * Resume it like any shell: the session parameter of the shell or sandbox terminal socket.
+     */
+    sessionId: string;
+};
+
+export type TerminalGuestView = {
+    address: string;
+    audience: 'workspace' | 'everyone';
+    client: 'web' | 'cli';
+    /**
+     * A client is attached; false while the guest reconnects.
+     */
+    connected: boolean;
+    deploymentId?: string;
+    endedAt?: string;
+    /**
+     * Name of who ended or claimed it.
+     */
+    endedBy?: string;
+    endsAt: string;
+    environmentId: string;
+    /**
+     * Never returned by the API.
+     */
+    hash?: string;
+    id: string;
+    /**
+     * Set when nothing was typed for terminal.share.idle_after.
+     */
+    idleSince?: string;
+    /**
+     * The label of its link.
+     */
+    label?: string;
+    live: boolean;
+    makerId?: string;
+    makerName?: string;
+    /**
+     * The person's name, or Guest.
+     */
+    name: string;
+    projectId: string;
+    /**
+     * Why it ended: exited, closed, idle, detached, max_duration, time_up, revoked, ended, claimed, shell_off, share_off, everyone_off, maker_lost_access, token_ended, guest_lost_access, service_gone, redeployed, stopped, restarted.
+     */
+    reason?: string;
+    replica: number;
+    resourceId: string;
+    resourceName: string;
+    shareId: string;
+    startedAt: string;
+    userAgent?: string;
+    /**
+     * Set when the guest was signed in.
+     */
+    userId?: string;
+    workspaceId?: string;
+};
+
+export type TerminalInvite = {
+    audience: 'workspace' | 'everyone';
+    /**
+     * Who invites. Absent unless state is ready.
+     */
+    maker?: string;
+    /**
+     * What the terminal is in. Absent unless state is ready.
+     */
+    service?: string;
+    /**
+     * How long the session will last.
+     */
+    sessionSeconds?: number;
+    signedInAs?: string;
+    /**
+     * ready: join works. sign_in: the link is for members of a workspace, and nobody is signed in. not_member: whoever is signed in is no member.
+     */
+    state: 'ready' | 'sign_in' | 'not_member';
+};
+
+export type TerminalJoined = {
+    endsAt: string;
+    maker: string;
+    replica: number;
+    service: string;
+    /**
+     * Opens the terminal socket of this session, and nothing else.
+     */
+    sessionToken: string;
+};
+
+export type TerminalShareCreate = {
+    /**
+     * workspace: guests sign in and must be members. everyone: whoever has the link. Default: terminal.share.default_audience.
+     */
+    audience?: 'workspace' | 'everyone';
+    /**
+     * Who it is for. Only your team sees it.
+     */
+    label?: string;
+    /**
+     * How long it can be used; 0: terminal.share.default_lifetime.
+     */
+    lifetimeSeconds?: number;
+    /**
+     * Sessions it gives; 0: terminal.share.default_uses.
+     */
+    maxUses?: number;
+    /**
+     * The replica guests get; absent: the first running one.
+     */
+    replica?: number;
+    /**
+     * How long each session lasts; 0: terminal.share.default_session_lifetime.
+     */
+    sessionSeconds?: number;
+};
+
+export type TerminalShareCreated = {
+    /**
+     * The link without this Kild's address.
+     */
+    path: string;
+    share: TerminalShareView;
+    /**
+     * Shown this once; Kild keeps a hash.
+     */
+    token: string;
+    /**
+     * The link for browsers, and for kild join. Absent when server.public_url is not set: put the address you reach this Kild at before path.
+     */
+    url?: string;
+};
+
+export type TerminalShareLimits = {
+    defaultAudience: 'workspace' | 'everyone';
+    defaultLifetimeSeconds: number;
+    defaultSessionSeconds: number;
+    defaultUses: number;
+    /**
+     * New links can be made here.
+     */
+    enabled: boolean;
+    /**
+     * Links for everyone are allowed.
+     */
+    everyone: boolean;
+    maxLifetimeSeconds: number;
+    maxSessionSeconds: number;
+    maxUses: number;
+    /**
+     * Why not.
+     */
+    reason?: string;
+};
+
+export type TerminalShareList = {
+    limits: TerminalShareLimits;
+    /**
+     * Guests in a terminal now; with ended also those who were.
+     */
+    sessions: Array<TerminalGuestView>;
+    /**
+     * Links that can still be used; with ended also the others.
+     */
+    shares: Array<TerminalShareView>;
+};
+
+export type TerminalShareRevoked = {
+    /**
+     * Running sessions it ended.
+     */
+    ended: number;
+};
+
+export type TerminalShareView = {
+    audience: 'workspace' | 'everyone';
+    /**
+     * Why a pending link would not let anybody in right now.
+     */
+    blocked?: string;
+    createdAt: string;
+    createdBy: string;
+    createdByName: string;
+    environmentId: string;
+    /**
+     * It gives no session after this.
+     */
+    expiresAt: string;
+    /**
+     * Never returned by the API.
+     */
+    hash?: string;
+    id: string;
+    /**
+     * Revoked, but sessions it had given went on.
+     */
+    keepSessions?: boolean;
+    /**
+     * Who it is for. Guests never see it.
+     */
+    label?: string;
+    /**
+     * Sessions it gives.
+     */
+    maxUses: number;
+    projectId: string;
+    /**
+     * The replica guests get; absent: the first running one.
+     */
+    replica?: number;
+    /**
+     * A service, database or sandbox.
+     */
+    resourceId: string;
+    resourceName: string;
+    revokedAt?: string;
+    /**
+     * Name of who revoked it.
+     */
+    revokedBy?: string;
+    /**
+     * How long each session lasts.
+     */
+    sessionSeconds: number;
+    state: 'pending' | 'used_up' | 'expired' | 'revoked';
+    /**
+     * The API token it was made with: it ends with that.
+     */
+    tokenId?: string;
+    /**
+     * Sessions it gave so far.
+     */
+    uses: number;
+    workspaceId: string;
 };
 
 export type TestInBody = {
@@ -35269,6 +35531,45 @@ export type RenderTemplateResponses = {
 
 export type RenderTemplateResponse = RenderTemplateResponses[keyof RenderTemplateResponses];
 
+export type ListTerminalSharesData = {
+    body?: never;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Only this service, database or sandbox.
+         */
+        resource?: string;
+        /**
+         * Also what is over, for terminal.share.keep_ended.
+         */
+        ended?: boolean;
+    };
+    url: '/v1/environments/{id}/terminal-shares';
+};
+
+export type ListTerminalSharesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListTerminalSharesError = ListTerminalSharesErrors[keyof ListTerminalSharesErrors];
+
+export type ListTerminalSharesResponses = {
+    /**
+     * OK
+     */
+    200: TerminalShareList;
+};
+
+export type ListTerminalSharesResponse = ListTerminalSharesResponses[keyof ListTerminalSharesResponses];
+
 export type VariableCatalogData = {
     body?: never;
     path: {
@@ -46885,6 +47186,36 @@ export type CreateTcpAddressResponses = {
 
 export type CreateTcpAddressResponse = CreateTcpAddressResponses[keyof CreateTcpAddressResponses];
 
+export type CreateTerminalShareData = {
+    body: TerminalShareCreate;
+    path: {
+        /**
+         * Service, database or sandbox id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/resources/{id}/terminal-shares';
+};
+
+export type CreateTerminalShareErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreateTerminalShareError = CreateTerminalShareErrors[keyof CreateTerminalShareErrors];
+
+export type CreateTerminalShareResponses = {
+    /**
+     * Created
+     */
+    201: TerminalShareCreated;
+};
+
+export type CreateTerminalShareResponse = CreateTerminalShareResponses[keyof CreateTerminalShareResponses];
+
 export type UploadSourceData = {
     body?: never;
     headers?: {
@@ -50484,6 +50815,161 @@ export type GetTemplateResponses = {
 };
 
 export type GetTemplateResponse = GetTemplateResponses[keyof GetTemplateResponses];
+
+export type JoinTerminalData = {
+    body: JoinInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/terminal-guest/join';
+};
+
+export type JoinTerminalErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type JoinTerminalError = JoinTerminalErrors[keyof JoinTerminalErrors];
+
+export type JoinTerminalResponses = {
+    /**
+     * OK
+     */
+    200: TerminalJoined;
+};
+
+export type JoinTerminalResponse = JoinTerminalResponses[keyof JoinTerminalResponses];
+
+export type LookTerminalInviteData = {
+    body: LookInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/terminal-guest/look';
+};
+
+export type LookTerminalInviteErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type LookTerminalInviteError = LookTerminalInviteErrors[keyof LookTerminalInviteErrors];
+
+export type LookTerminalInviteResponses = {
+    /**
+     * OK
+     */
+    200: TerminalInvite;
+};
+
+export type LookTerminalInviteResponse = LookTerminalInviteResponses[keyof LookTerminalInviteResponses];
+
+export type GuestTerminalData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/terminal-guest/socket';
+};
+
+export type EndTerminalGuestData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: the guest's shell and everything running in it are stopped.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/terminal-shares/sessions/{id}';
+};
+
+export type EndTerminalGuestErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type EndTerminalGuestError = EndTerminalGuestErrors[keyof EndTerminalGuestErrors];
+
+export type EndTerminalGuestResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type EndTerminalGuestResponse = EndTerminalGuestResponses[keyof EndTerminalGuestResponses];
+
+export type ClaimTerminalGuestData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/terminal-shares/sessions/{id}/claim';
+};
+
+export type ClaimTerminalGuestErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ClaimTerminalGuestError = ClaimTerminalGuestErrors[keyof ClaimTerminalGuestErrors];
+
+export type ClaimTerminalGuestResponses = {
+    /**
+     * OK
+     */
+    200: TerminalClaimed;
+};
+
+export type ClaimTerminalGuestResponse = ClaimTerminalGuestResponses[keyof ClaimTerminalGuestResponses];
+
+export type RevokeTerminalShareData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * Required: the link stops working at once.
+         */
+        confirm?: boolean;
+        /**
+         * Let guests who are already in go on until their own end. Default: they are disconnected.
+         */
+        keepSessions?: boolean;
+    };
+    url: '/v1/terminal-shares/{id}';
+};
+
+export type RevokeTerminalShareErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevokeTerminalShareError = RevokeTerminalShareErrors[keyof RevokeTerminalShareErrors];
+
+export type RevokeTerminalShareResponses = {
+    /**
+     * OK
+     */
+    200: TerminalShareRevoked;
+};
+
+export type RevokeTerminalShareResponse = RevokeTerminalShareResponses[keyof RevokeTerminalShareResponses];
 
 export type TokenOptionsData = {
     body?: never;

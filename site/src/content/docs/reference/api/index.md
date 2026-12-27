@@ -102,6 +102,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Settings](/reference/api/settings/) | 5 |
 | [Setup](/reference/api/setup/) | 2 |
 | [Share links](/reference/api/share-links/) | 4 |
+| [Shared terminals](/reference/api/shared-terminals/) | 8 |
 | [Shell](/reference/api/shell/) | 7 |
 | [Single sign-on](/reference/api/single-sign-on/) | 13 |
 | [Sources](/reference/api/sources/) | 10 |
@@ -124,4 +125,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-888 operations in all.
+896 operations in all.

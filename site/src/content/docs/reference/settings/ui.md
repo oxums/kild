@@ -8383,6 +8383,47 @@ How often the list of your open shell sessions refreshes while it is shown.
 | Scopes | instance, user |
 | Environment | `KILD_UI_TERMINAL_SESSIONS_REFRESH` |
 
+## ui.terminal_share
+
+### `ui.terminal_share.lifetime_presets`
+
+**Terminal link times** · _advanced, visible to the dashboard_
+
+The times to join Share terminal offers, comma-separated (m, h, d). Longer than terminal.share.max_lifetime is left out.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"15m,1h,1d"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TERMINAL_SHARE_LIFETIME_PRESETS` |
+
+### `ui.terminal_share.session_presets`
+
+**Guest session lengths** · _advanced, visible to the dashboard_
+
+The session lengths Share terminal offers, comma-separated (m, h, d). Longer than terminal.share.max_session_lifetime is left out.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"30m,1h,4h"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TERMINAL_SHARE_SESSION_PRESETS` |
+
+### `ui.terminal_share.uses_presets`
+
+**Terminal link uses** · _advanced, visible to the dashboard_
+
+The numbers of uses Share terminal offers, comma-separated. More than terminal.share.max_uses is left out.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"1,3,10"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_TERMINAL_SHARE_USES_PRESETS` |
+
 ## ui.theme
 
 ### `ui.theme.color`

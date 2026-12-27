@@ -593,6 +593,9 @@ export interface SettingValues {
   "ui.terminal.renderer": "dom" | "webgl";
   "ui.terminal.scrollback": number;
   "ui.terminal.sessions_refresh": number;
+  "ui.terminal_share.lifetime_presets": string;
+  "ui.terminal_share.session_presets": string;
+  "ui.terminal_share.uses_presets": string;
   "ui.theme.color": "grey" | "blue" | "aqua" | "green" | "viridian" | "citron" | "orange" | "apricot" | "rose" | "pink" | "fuchsia" | "violet" | "custom";
   "ui.theme.custom_color": string;
   "ui.theme.dark": "kild" | "oled" | "nord" | "dracula" | "tokyo-night" | "catppuccin-mocha" | "catppuccin-macchiato" | "catppuccin-frappe" | "gruvbox-dark" | "rose-pine" | "solarized-dark" | "one-dark" | "everforest-dark" | "kanagawa" | "espresso";
@@ -9408,6 +9411,45 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 1000,
     "max": 300000,
     "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.terminal_share.lifetime_presets",
+    "kind": "string",
+    "default": "15m,1h,1d",
+    "title": "Terminal link times",
+    "description": "The times to join Share terminal offers, comma-separated (m, h, d). Longer than terminal.share.max_lifetime is left out.",
+    "group": "ui.terminal_share",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.terminal_share.session_presets",
+    "kind": "string",
+    "default": "30m,1h,4h",
+    "title": "Guest session lengths",
+    "description": "The session lengths Share terminal offers, comma-separated (m, h, d). Longer than terminal.share.max_session_lifetime is left out.",
+    "group": "ui.terminal_share",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.terminal_share.uses_presets",
+    "kind": "string",
+    "default": "1,3,10",
+    "title": "Terminal link uses",
+    "description": "The numbers of uses Share terminal offers, comma-separated. More than terminal.share.max_uses is left out.",
+    "group": "ui.terminal_share",
+    "scopes": [
+      "user"
+    ],
     "client": true,
     "advanced": true
   },

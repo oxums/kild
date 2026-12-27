@@ -291,6 +291,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild issues resolve`](/reference/cli/kild-issues-resolve/) | Mark errors as fixed: they come back when a newer deployment still has them |
 | [`kild issues show`](/reference/cli/kild-issues-show/) | One error: its newest stack trace, where it came from and what Kild knows about it |
 | [`kild issues split`](/reference/cli/kild-issues-split/) | These are different: tell an error's occurrences apart by one more stack frame |
+| [`kild join`](/reference/cli/kild-join/) | Open a terminal somebody shared with you |
 | [`kild link`](/reference/cli/kild-link/) | Link this CLI to a Kild instance and sign in through the browser |
 | [`kild list`](/reference/cli/kild-list/) | Everything you can see: projects, environments and resources with their state |
 | [`kild login`](/reference/cli/kild-login/) | Sign in again to a linked instance (or the local one on a server) |
@@ -482,6 +483,10 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild share list`](/reference/cli/kild-share-list/) | Share links in the environment (or of one service), newest first |
 | [`kild share revoke`](/reference/cli/kild-share-revoke/) | Stop a link at once (asks first; --yes for scripts) |
 | [`kild shell`](/reference/cli/kild-shell/) | Open a terminal in a running service or sandbox |
+| [`kild shell claim`](/reference/cli/kild-shell-claim/) | Take over a guest's terminal: you go on in it, the guest is disconnected for good (asks first) |
+| [`kild shell revoke`](/reference/cli/kild-shell-revoke/) | Withdraw a terminal link, or disconnect one guest (asks first; --yes for scripts) |
+| [`kild shell share`](/reference/cli/kild-shell-share/) | Invite a guest into a terminal of a service, with a link |
+| [`kild shell shares`](/reference/cli/kild-shell-shares/) | Terminal links that wait to be used, and guests who are in a terminal now |
 | [`kild sleep`](/reference/cli/kild-sleep/) | Put a running service to sleep now; the next request wakes it |
 | [`kild snapshots`](/reference/cli/kild-snapshots/) | Volume snapshots: list, take, restore, clone, delete |
 | [`kild snapshots clone`](/reference/cli/kild-snapshots-clone/) | Make an independent copy of a snapshot as a new volume (staged) |

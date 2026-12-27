@@ -33,8 +33,8 @@ func TestBucketAccessConfig(t *testing.T) {
 		{map[string]any{"cors": []any{map[string]any{"allowedOrigins": []any{"*"}}}}, "no allowed method"},
 		{map[string]any{"cors": []any{map[string]any{"allowedOrigins": "*", "allowedMethods": []any{"GET"}}}}, "config.cors"},
 		{map[string]any{"publicPrefixes": []any{"/assets/"}}, "leading slash"},
-		{map[string]any{"publicPrefixes": []any{""}}, "config.publicPrefixes"},
-		{map[string]any{"publicList": "yes"}, "config.publicList"},
+		{map[string]any{"publicPrefixes": []any{""}}, "publicPrefixes.0 must have at least 1 character."},
+		{map[string]any{"publicList": "yes"}, "Public listing is"},
 	} {
 		err := s.checkConfig(domain.KindBucket, c.cfg)
 		if !errors.Is(err, store.ErrInvalid) || !strings.Contains(err.Error(), c.want) {

@@ -100,7 +100,7 @@ export function toApiError(err: unknown, res: Response | undefined): unknown {
   }
   const p: Problem = typeof err === "object" && err !== null ? (err as Problem) : {};
   let detail = p.detail ?? (typeof err === "string" && err.trim() && err.length < 300 ? err.trim() : undefined);
-  const fields = (p.errors ?? []).map((e) => e.message).filter(Boolean);
+  const fields = (p.errors ?? []).map((e) => e.message).filter((m) => m && !p.detail?.includes(m)); // a config error's detail already has them
   if (fields.length) detail = [detail, ...fields].filter(Boolean).join(" · ");
   const retry = p.retryAfterSeconds ?? (Number(res.headers.get("Retry-After")) || undefined);
   const e = new ApiError(p.status ?? res.status, p.title ?? (res.statusText || `Request failed (${res.status})`), detail, p.code, retry, (p as { hint?: FixHint }).hint ?? undefined);

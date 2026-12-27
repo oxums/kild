@@ -696,6 +696,7 @@ func (s *Server) fail(err error) error {
 	var rl *auth.RateLimitError
 	var mbe *http.MaxBytesError
 	var ice *component.InvalidConfigError
+	var cfe *configError
 	switch {
 	case errors.As(err, &ce):
 		p := problem(409, "changeset_conflict", "Changes clash with a newer revision",
@@ -736,6 +737,10 @@ func (s *Server) fail(err error) error {
 		return problem(404, "not_found", "Not found", err.Error())
 	case errors.Is(err, store.ErrConflict):
 		return problem(409, "conflict", "Conflict", err.Error())
+	case errors.As(err, &cfe):
+		p := problem(422, "invalid", "Not valid", err.Error())
+		p.Errors = cfe.fields
+		return p
 	case errors.Is(err, store.ErrInvalid):
 		return problem(422, "invalid", "Not valid", err.Error())
 	case errors.Is(err, context.Canceled):

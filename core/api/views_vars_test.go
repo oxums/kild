@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -50,6 +51,31 @@ func TestCheckConfig(t *testing.T) {
 	}
 	if err := checkConfig(domain.KindService, map[string]any{"domains": []any{gen("a.example.com", 0), map[string]any{"kind": "custom", "host": "A.example.com", "targetPort": 9001.0}}}); err == nil {
 		t.Error("a host listed twice was accepted")
+	}
+}
+
+// A refused value reads as a sentence, with the field's path and value kept for programs.
+func TestConfigErrorIsPlain(t *testing.T) {
+	for _, c := range []struct {
+		cfg  map[string]any
+		want string
+	}{
+		{map[string]any{"cpuLimit": 0.05}, "CPU limit is 0.05 vCPU. It goes from 0.25 to 32 in steps of 0.25."},
+		{map[string]any{"memoryLimit": 1 << 20}, "Memory limit is 1 MiB. It goes from 64 MiB to 16 GiB."},
+		{map[string]any{"healthcheckTimeout": 0}, "Health check timeout is 0 s. It goes from 1 to 3600."},
+		{map[string]any{"replicas": "two"}, `Replicas is "two". It must be a whole number.`},
+		{map[string]any{"healthcheckPath": "health"}, `Health check path is "health". It must look like "/health".`},
+		{map[string]any{"domains": []any{map[string]any{"kind": "custom", "host": "a.example.com", "targetPort": 70000.0}}}, "domains.0.targetPort is 70000. It goes from 0 to 65535."},
+	} {
+		err := checkConfig(domain.KindService, c.cfg)
+		if err == nil || err.Error() != c.want+" Change the value and stage it again." {
+			t.Errorf("%v: %v", c.cfg, err)
+		}
+	}
+	var p *Problem
+	err := (&Server{}).fail(checkConfig(domain.KindService, map[string]any{"cpuLimit": 0.05}))
+	if !errors.As(err, &p) || p.Code != "invalid" || p.Status != 422 || len(p.Errors) != 1 || p.Errors[0].Location != "config.cpuLimit" || p.Errors[0].Value != 0.05 {
+		t.Fatalf("%+v", err)
 	}
 }
 

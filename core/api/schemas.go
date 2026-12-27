@@ -3,7 +3,12 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
+
+	"github.com/danielgtaylor/huma/v2"
+	"github.com/dustin/go-humanize"
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
@@ -11,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/insight"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/superuser"
+	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/sdk/go/schema"
 )
 
@@ -343,11 +349,163 @@ func checkConfig(k domain.ResourceKind, cfg map[string]any) error {
 	if len(errs) == 0 {
 		return nil
 	}
-	msgs := make([]string, len(errs))
-	for i, e := range errs {
-		msgs[i] = "config" + strings.ReplaceAll(e.Path, "/", ".") + ": " + e.Message
+	out := &configError{}
+	seen := map[string]bool{}
+	for _, e := range errs {
+		if seen[e.Path] { // one sentence says all a field accepts
+			continue
+		}
+		seen[e.Path] = true
+		v := valueAt(set, e.Path)
+		out.fields = append(out.fields, &huma.ErrorDetail{Location: "config" + strings.ReplaceAll(e.Path, "/", "."), Message: fieldText(schemaAt(sc.Doc(), e.Path), e, v), Value: v})
 	}
-	return fmt.Errorf("%w: %s. Fix the value (Settings shows the allowed range) and stage the change again", store.ErrInvalid, strings.Join(msgs, "; "))
+	return out
+}
+
+// configError is a config its schema refuses: sentences for people, and each
+// field's path and value for programs (problem.errors, Server.fail).
+type configError struct{ fields []*huma.ErrorDetail }
+
+func (e *configError) Unwrap() error { return store.ErrInvalid }
+func (e *configError) Error() string {
+	var sb strings.Builder
+	for _, f := range e.fields {
+		sb.WriteString(f.Message + " ")
+	}
+	return sb.String() + "Change the value and stage it again."
+}
+
+// valueAt is the value a JSON pointer names (nil: none).
+func valueAt(v any, ptr string) any {
+	for _, part := range strings.Split(ptr, "/")[1:] {
+		switch t := v.(type) {
+		case map[string]any:
+			v = t[part]
+		case []any:
+			i, err := strconv.Atoi(part)
+			if err != nil || i < 0 || i >= len(t) {
+				return nil
+			}
+			v = t[i]
+		default:
+			return nil
+		}
+	}
+	return v
+}
+
+// fieldText says what a field was given and what it takes: "CPU limit is 0.05
+// vCPU. It goes from 0.25 to 32 in steps of 0.25."
+func fieldText(f map[string]any, e *componentv1.FieldError, v any) string {
+	name, _ := f["title"].(string)
+	if name == "" {
+		name = strings.ReplaceAll(strings.TrimPrefix(e.Path, "/"), "/", ".")
+	}
+	ui, _ := f["x-ui"].(map[string]any)
+	unit, _ := ui["unit"].(string)
+	size := func(v any) string { // a number as the form shows it, without a unit of its own
+		n, ok := v.(float64)
+		if !ok {
+			return shortJSON(v)
+		}
+		switch ui["widget"] {
+		case "bytes":
+			return exactBytes(n)
+		case "rate":
+			return exactBytes(n) + "/s"
+		}
+		return strconv.FormatFloat(n, 'f', -1, 64)
+	}
+	given := name + " is " + shortJSON(v)
+	switch e.Code {
+	case "minimum", "maximum", "multipleOf":
+		given = name + " is " + size(jsonNumber(v))
+		if unit != "" {
+			given += " " + unit
+		}
+		lo, hi, step := f["minimum"], f["maximum"], f["multipleOf"]
+		takes := "It "
+		switch {
+		case lo != nil && hi != nil:
+			takes += "goes from " + size(lo) + " to " + size(hi)
+		case lo != nil:
+			takes += "must be at least " + size(lo)
+		case hi != nil:
+			takes += "can be at most " + size(hi)
+		default:
+			takes += "goes"
+		}
+		if step != nil {
+			takes += " in steps of " + size(step)
+		}
+		return given + ". " + takes + "."
+	case "enum":
+		list, _ := f["enum"].([]any)
+		words := make([]string, len(list))
+		for i, o := range list {
+			words[i] = shortJSON(o)
+		}
+		return given + ". It can be " + strings.Join(words, ", ") + "."
+	case "type":
+		if want, ok := map[any]string{"integer": "a whole number", "number": "a number", "string": "text", "boolean": "true or false", "array": "a list", "object": "a group of fields"}[f["type"]]; ok {
+			return given + ". It must be " + want + "."
+		}
+	case "pattern":
+		like, _ := ui["placeholder"].(string)
+		if ex, ok := f["examples"].([]any); ok && len(ex) > 0 {
+			like, _ = ex[0].(string)
+		}
+		if like != "" {
+			return given + ". It must look like " + strconv.Quote(like) + "."
+		}
+	case "minLength", "maxLength", "minItems", "maxItems":
+		what, most := "characters", "at most"
+		if strings.HasSuffix(e.Code, "Items") {
+			what = "entries"
+		}
+		if strings.HasPrefix(e.Code, "min") {
+			most = "at least"
+		}
+		if f[e.Code] == 1.0 {
+			what = map[string]string{"characters": "character", "entries": "entry"}[what]
+		}
+		return fmt.Sprintf("%s must have %s %v %s.", name, most, f[e.Code], what)
+	}
+	if name == "" {
+		name = "The configuration"
+	}
+	return name + ": " + e.Message + "."
+}
+
+// jsonNumber is v as JSON would read it: Go callers give ints too.
+func jsonNumber(v any) any {
+	var out any
+	if json.Unmarshal(mustJSON(v), &out) != nil {
+		return v
+	}
+	return out
+}
+
+func shortJSON(v any) string {
+	r := []rune(string(mustJSON(v)))
+	if len(r) > 60 {
+		return string(r[:60]) + "…"
+	}
+	return string(r)
+}
+
+// exactBytes is a size in the largest unit that does not round it.
+func exactBytes(n float64) string {
+	if n >= 0 {
+		for _, f := range []func(uint64) string{humanize.IBytes, humanize.Bytes} {
+			if s := strings.Replace(f(uint64(n)), ".0 ", " ", 1); n == math.Trunc(n) {
+				if back, err := humanize.ParseBytes(s); err == nil && float64(back) == n {
+					return s
+				}
+			}
+		}
+	}
+	return strconv.FormatFloat(n, 'f', -1, 64) + " bytes"
 }
 
 // checkConfig is checkConfig plus the limits that are settings: an inline

@@ -8,8 +8,6 @@ import type { SshInfo } from "./api";
  * it under, and a CLI that hasn't linked it yet signs in through the browser first (D184).
  */
 export const cliShell = (resourceId: string, origin = location.origin) => `kild ${origin} shell ${resourceId}`;
-/** Links this instance to the CLI once; after it, `kild <id> <command>` works too. */
-export const cliLink = (origin = location.origin) => `kild link ${origin}`;
 
 export interface SshVariants {
   ssh: string;

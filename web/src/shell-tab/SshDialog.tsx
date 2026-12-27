@@ -2,11 +2,11 @@
 // what most people came for, one line that opens a shell; the other uses sit
 // behind tabs by what one wants to do (Railway leads with its CLI's shell,
 // GitHub Codespaces has one way per tool). Below: how to log in and the
-// host key to check once. Commands wrap instead of being cut off.
+// host key to check once. Commands wrap instead of being cut off. A few words
+// say what each one is for; the sentence behind them is their tooltip (Say).
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, UserRoundPlus } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { cn } from "@/lib/cn";
 import { CopyButton } from "@/panel/CopyButton";
 import { AutoHeight, Swap } from "@/screens/authorize-parts";
 import { SettingText } from "@/settings/SettingLink";
@@ -17,16 +17,16 @@ import { Disclosure } from "@/ui/disclosure";
 import { Textarea } from "@/ui/input";
 import { FitSegmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
-import { Truncated } from "@/ui/tooltip";
+import { Say, Tip, Truncated } from "@/ui/tooltip";
 import { shellApi, type SshInfo } from "./api";
-import { cliLink, cliShell, sshVariants, type SshVariants } from "./ssh";
+import { cliShell, sshVariants, type SshVariants } from "./ssh";
 
 type Kind = "service" | "sandbox";
 
 export function SshDialog({ open, onOpenChange, resourceId, kind = "service", onShare }: { open: boolean; onOpenChange(o: boolean): void; resourceId: string; kind?: Kind; /** Opens Share terminal, where a guest can be let in. */ onShare?(): void }) {
   const q = useQuery({ queryKey: ["shell", "ssh", resourceId], queryFn: () => shellApi.ssh(resourceId), enabled: open });
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title="SSH access" description={`Reach this ${kind} from your own terminal, editor or file manager.`}>
+    <Dialog open={open} onOpenChange={onOpenChange} title="SSH access">
       {q.data ? (
         <Body info={q.data} kind={kind} resourceId={resourceId} onShare={onShare} />
       ) : q.isError ? (
@@ -71,9 +71,7 @@ function Body({ info, kind, resourceId, onShare }: { info: SshInfo; kind: Kind; 
         <Swap k={want}>
           <div className="flex flex-col gap-3">
             {want === "shell" && (
-              <Command text={cliShell(resourceId)} what="the CLI command" lead>
-                With the Kild CLI. It runs over HTTPS like this page, so no SSH port has to be open. The first run links this instance to your CLI through the browser (or run <Mono>{cliLink()}</Mono> once).
-              </Command>
+              <Command label="Kild CLI" more="It runs over HTTPS like this page, so no SSH port has to be open. The first run signs your CLI in through the browser." text={cliShell(resourceId)} what="the CLI command" />
             )}
             {want !== "shell" && !v && !off && <p className="text-fg-muted">There is no ssh command for this {kind} yet. Try again in a moment.</p>}
             {off}
@@ -82,27 +80,32 @@ function Body({ info, kind, resourceId, onShare }: { info: SshInfo; kind: Kind; 
         </Swap>
       </AutoHeight>
       <Keys info={info} />
-      <div className="flex flex-col gap-2.5 border-t border-line pt-3">
-        <Disclosure label="Check the host key on the first connection">
-          <p className="text-pretty text-fg-muted">The first time, ssh shows a fingerprint. It must be this one:</p>
-          <Command text={info.fingerprint || "Not known yet: the SSH gateway has not started."} what="the fingerprint" plain />
-          {info.knownHosts && (
-            <>
-              <p className="pt-1 text-pretty text-fg-muted">
-                Or add this line to <Mono>~/.ssh/known_hosts</Mono> and ssh never asks:
-              </p>
-              <Command text={info.knownHosts} what="the known_hosts line" plain />
-            </>
-          )}
+      <div className="relative border-t border-line pt-3">
+        <Disclosure label="Host key fingerprint">
+          <div className="flex flex-col gap-2.5 pt-1">
+            <Command label="The first time, ssh asks whether this is right" text={info.fingerprint || "Not known yet: the SSH gateway has not started."} what="the fingerprint" plain />
+            {info.knownHosts && (
+              <Command
+                label={
+                  <>
+                    Or add this to <Mono>~/.ssh/known_hosts</Mono>, and it never asks
+                  </>
+                }
+                text={info.knownHosts}
+                what="the known_hosts line"
+                plain
+              />
+            )}
+          </div>
         </Disclosure>
         {onShare && (
-          <p className="flex flex-wrap items-center gap-x-1.5 text-xs text-fg-subtle">
-            For somebody without access: guests can't use ssh.
-            <button type="button" onClick={onShare} className="k-ring inline-flex items-center gap-1 rounded-xs text-accent outline-none hover:underline">
+          <Tip content="For somebody without access. Guests can't use ssh.">
+            <button type="button" onClick={onShare} className="k-ring absolute top-3 right-0 inline-flex items-center gap-1 rounded-xs text-xs text-accent outline-none hover:underline">
               <UserRoundPlus size={12} aria-hidden />
               Share terminal
+              <span className="sr-only">. For somebody without access. Guests can't use ssh.</span>
             </button>
-          </p>
+          </Tip>
         )}
       </div>
     </div>
@@ -112,45 +115,53 @@ function Body({ info, kind, resourceId, onShare }: { info: SshInfo; kind: Kind; 
 function Ways({ want, v, kind }: { want: Want; v: SshVariants; kind: Kind }) {
   switch (want) {
     case "shell":
-      return (
-        <Command text={v.ssh} what="the ssh command">
-          With plain ssh.
-        </Command>
-      );
+      return <Command label="ssh" more="It logs in with one of your keys below, or asks for a password: that is a Kild API token." text={v.ssh} what="the ssh command" />;
     case "forward":
       return (
-        <Command text={v.forward} what="the port-forward command" lead>
-          Then open <Mono>localhost:8080</Mono> for the {kind}'s port 3000. Change both numbers to what you need.
-        </Command>
+        <Command
+          label={
+            <>
+              Your <Mono>localhost:8080</Mono> opens its port 3000
+            </>
+          }
+          more={`While it runs. Change both numbers to the ports you need: 3000 is the ${kind}'s.`}
+          text={v.forward}
+          what="the port-forward command"
+        />
       );
     case "files":
       return (
         <>
-          <Command text={v.scp} what="the scp command" lead>
-            Copies one file into the {kind}.
-          </Command>
-          <Command text={v.sftp} what="the sftp command">
-            Browse, get and put files.
-          </Command>
+          <Command label="One file" more={`Copies file.txt from your computer into the ${kind}. Swap the two ends to copy it back.`} text={v.scp} what="the scp command" />
+          <Command label="Browse files" more="Look around with ls and cd, fetch with get, send with put." text={v.sftp} what="the sftp command" />
         </>
       );
     case "editor":
       return (
-        <Command text={v.config} what="the ssh config entry" lead plain>
-          Add it to <Mono>~/.ssh/config</Mono>. Then <Mono>ssh {v.alias}</Mono> works, and VS Code's Remote-SSH lists {v.alias} under Connect to Host.
-        </Command>
+        <Command
+          label={
+            <>
+              Add this to <Mono>~/.ssh/config</Mono>
+            </>
+          }
+          more={`Then ssh ${v.alias} works, and VS Code's Remote-SSH lists it under Connect to Host.`}
+          text={v.config}
+          what="the ssh config entry"
+          plain
+        />
       );
   }
 }
 
 const Mono = ({ children }: { children: ReactNode }) => <code className="font-mono text-[0.95em] break-words text-fg-muted">{children}</code>;
 
-/** A command to copy, over what it does. plain: not something to run, so without the prompt. */
-function Command({ text, what, lead, plain, children }: { text: string; what: string; lead?: boolean; plain?: boolean; children?: ReactNode }) {
+/** A command to copy, under what it is for. plain: not something to run, so without the prompt. */
+function Command({ label, more, text, what, plain }: { label: ReactNode; more?: string; text: string; what: string; plain?: boolean }) {
   return (
     <div>
-      <div className={cn("flex items-start gap-1 rounded-md bg-bg pr-1.5 shadow-[inset_0_0_0_1px_var(--color-line)]", lead ? "py-2.5 pl-3.5" : "py-1.5 pl-3")}>
-        <code className={cn("min-w-0 flex-1 font-mono [overflow-wrap:anywhere] whitespace-pre-wrap text-fg", lead ? "text-[13px] leading-6" : "text-xs leading-6")}>
+      <div className="mb-1 flex px-0.5 text-xs text-fg-muted">{more ? <Say more={more}>{label}</Say> : <span className="min-w-0">{label}</span>}</div>
+      <div className="flex items-start gap-1 rounded-md bg-bg py-1.5 pr-1.5 pl-3 shadow-[inset_0_0_0_1px_var(--color-line)]">
+        <code className="min-w-0 flex-1 font-mono text-xs leading-6 [overflow-wrap:anywhere] whitespace-pre-wrap text-fg">
           {!plain && <span className="pr-2 text-fg-subtle select-none">$</span>}
           <span className="select-all">
             {plain
@@ -166,7 +177,6 @@ function Command({ text, what, lead, plain, children }: { text: string; what: st
         </code>
         <CopyButton text={text} what={what} />
       </div>
-      {children && <p className="mt-1.5 px-0.5 text-xs text-pretty text-fg-subtle">{children}</p>}
     </div>
   );
 }
@@ -185,8 +195,8 @@ function Keys({ info }: { info: SshInfo }) {
   return (
     <section aria-labelledby="ssh-keys-h" className="border-t border-line pt-3">
       <div className="flex min-h-7 items-center justify-between gap-3">
-        <h3 id="ssh-keys-h" className="font-medium text-fg">
-          Your public keys
+        <h3 id="ssh-keys-h" className="flex min-w-0 font-medium text-fg">
+          <Say more="ssh logs you in with one of them. Without a key, a Kild API token (Settings → API tokens) works as the password, handy for CI.">Your public keys</Say>
         </h3>
         {draft === null && (
           <Button size="sm" onClick={() => setDraft(info.keys.map((k) => k.line).join("\n"))}>
@@ -194,7 +204,6 @@ function Keys({ info }: { info: SshInfo }) {
           </Button>
         )}
       </div>
-      <p className="mt-0.5 text-xs text-pretty text-fg-subtle">ssh logs you in with one of them. Without a key, a Kild API token (Settings → API tokens) works as the password, handy for CI.</p>
       <AutoHeight>
         <Swap k={draft === null ? "list" : "edit"}>
           {draft === null ? (
@@ -211,8 +220,8 @@ function Keys({ info }: { info: SshInfo }) {
                 ))}
               </ul>
             ) : (
-              <p className="mt-2 text-pretty text-fg-muted">
-                None yet. Run <Mono>kild save-ssh-key</Mono> on your computer, or paste its <Mono>~/.ssh/id_ed25519.pub</Mono> here (make one with <Mono>ssh-keygen -t ed25519</Mono>).
+              <p className="mt-1 text-xs text-pretty text-fg-subtle">
+                None yet. Run <Mono>kild save-ssh-key</Mono> on your computer, or add one here.
               </p>
             )
           ) : (
@@ -223,7 +232,7 @@ function Keys({ info }: { info: SshInfo }) {
                 if (!save.isPending) save.mutate(draft);
               }}
             >
-              <Textarea aria-label="Public keys, one per line" value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} spellCheck={false} placeholder="ssh-ed25519 AAAA… you@laptop" mono autoFocus />
+              <Textarea aria-label="Public keys, one per line" value={draft} onChange={(e) => setDraft(e.target.value)} rows={4} spellCheck={false} placeholder={"ssh-ed25519 AAAA… you@laptop\n\nIt is in ~/.ssh/id_ed25519.pub.\nNone there? ssh-keygen -t ed25519 makes one."} mono autoFocus />
               {err && (
                 <p role="alert" className="text-pretty text-danger">
                   {err.message}

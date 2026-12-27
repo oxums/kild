@@ -27,6 +27,9 @@ export interface ShellSnapshot {
   exitCode?: number | null;
   reason?: string;
   problem?: ShellProblem;
+  /** A guest's session (termshare, D402) ends then; it is warned `warnMs` before. */
+  endsMs?: number;
+  warnMs?: number;
 }
 
 /** The part of WebSocket the session uses, so tests and the mock backend can stand in. */
@@ -67,6 +70,11 @@ export interface ShellOptions {
   base?: string;
   /** The socket's path instead of the service shell's (a sandbox: /v1/sandboxes/{id}/terminal). */
   path?: string;
+  /**
+   * A guest's session token (D402). It is the first message on the socket, never part of its address,
+   * and it alone names the session: there is no id, and nothing to restart when it is over.
+   */
+  auth?: string;
   random?: () => number;
   now?: () => number;
 }
@@ -96,6 +104,10 @@ export function backoff(delays: number[], attempt: number, random: () => number 
 }
 
 const enc = new TextEncoder();
+/** Stands in for the id a guest's session does not have. */
+const GUEST = "guest";
+/** The server's words for a guest (title, detail), when it sent any. */
+const words = (m: Record<string, unknown>): ShellProblem | undefined => (typeof m.title === "string" && m.title ? { title: m.title, detail: typeof m.detail === "string" ? m.detail : undefined } : undefined);
 const final: ReadonlySet<ShellPhase> = new Set(["ended", "detached", "error", "closed"]);
 
 export class ShellSession {
@@ -113,7 +125,8 @@ export class ShellSession {
 
   constructor(o: ShellOptions) {
     this.o = o;
-    if (o.sessionId) this.snap.sessionId = o.sessionId;
+    if (o.auth) this.snap.sessionId = GUEST;
+    else if (o.sessionId) this.snap.sessionId = o.sessionId;
   }
 
   get state(): ShellSnapshot {
@@ -131,7 +144,10 @@ export class ShellSession {
     this.gotError = false;
     const { cols, rows, replica } = this.o;
     const session = this.snap.sessionId;
-    const url = shellUrl(this.o.base ?? location.href, this.o.resourceId, { cols, rows, replica, session, offset: session ? this.offset : undefined }, this.o.path);
+    const base = this.o.base ?? location.href;
+    const url = this.o.auth
+      ? new URL(this.o.path ?? "/", base).href.replace(/^http/, "ws")
+      : shellUrl(base, this.o.resourceId, { cols, rows, replica, session, offset: session ? this.offset : undefined }, this.o.path);
     if (this.snap.phase !== "reconnecting") this.set({ phase: "connecting", problem: undefined, exitCode: undefined, reason: undefined });
     let ws: SocketLike;
     try {
@@ -140,6 +156,7 @@ export class ShellSession {
       return this.fail({ code: "socket", title: "Couldn't open the terminal socket", detail: `${e instanceof Error ? e.message : String(e)}. Reload the page; if it keeps failing, check that the browser allows WebSockets to this address.` });
     }
     ws.binaryType = "arraybuffer";
+    if (this.o.auth) ws.onopen = () => ws.send(JSON.stringify({ type: "auth", token: this.o.auth, offset: this.offset, cols: this.o.cols, rows: this.o.rows }));
     ws.onmessage = (ev) => this.onMessage(ev.data);
     ws.onclose = (ev) => this.onClose(ev);
     ws.onerror = () => {}; // a close always follows; it carries the details
@@ -236,6 +253,8 @@ export class ShellSession {
           replica: typeof m.replica === "number" ? m.replica : this.snap.replica,
           shell: typeof m.shell === "string" && m.shell ? m.shell : this.snap.shell,
           startedMs: typeof m.startedMs === "number" ? m.startedMs : this.snap.startedMs,
+          endsMs: typeof m.endsMs === "number" ? m.endsMs : this.snap.endsMs,
+          warnMs: typeof m.warnMs === "number" ? m.warnMs : this.snap.warnMs,
           resumed: !!m.resumed,
           attempt: 0,
           problem: undefined,
@@ -246,13 +265,15 @@ export class ShellSession {
       }
       case "exit":
         this.stopTimers();
-        return this.set({ phase: "ended", exitCode: typeof m.code === "number" ? m.code : null, reason: typeof m.reason === "string" ? m.reason : undefined });
+        return this.set({ phase: "ended", exitCode: typeof m.code === "number" ? m.code : null, reason: typeof m.reason === "string" ? m.reason : undefined, problem: words(m) });
       case "detached":
         this.stopTimers();
         return this.set({ phase: "detached", reason: typeof m.reason === "string" ? m.reason : undefined });
       case "error":
         this.gotError = true;
         this.stopTimers();
+        // A guest came back too late: the server says what became of the session.
+        if (this.o.auth && (m.errorCode === "session_over" || m.errorCode === "session_unknown")) return this.set({ phase: "ended", exitCode: null, reason: m.errorCode, problem: words(m) });
         if (m.errorCode === "session_ended" && this.snap.sessionId) {
           this.detachSocket();
           // A remembered session from an earlier visit that is gone: just start a fresh shell.

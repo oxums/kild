@@ -53,6 +53,7 @@ export function terminalPageUrl(projectId: string, envId: string, id: string, se
 export function SandboxTerminal({
   id,
   name,
+  path,
   popOut,
   sessionId,
   standalone,
@@ -60,6 +61,8 @@ export function SandboxTerminal({
 }: {
   id: string;
   name: string;
+  /** The terminal's socket; default: a sandbox's. */
+  path?: string;
   /** Where Open in a new tab goes: the sandbox's project and environment. Undefined: no such button. */
   popOut?: { projectId: string; envId: string };
   /** Attach to this session (handed over by Open in a new tab) instead of the one this tab remembers. */
@@ -96,7 +99,7 @@ export function SandboxTerminal({
             scrollback: terminalSetting("ui.terminal.scrollback"),
             cursorBlink: terminalSetting("ui.terminal.cursor_blink"),
             renderer: terminalSetting("ui.terminal.renderer") === "webgl" ? "webgl" : "dom",
-            label: `Terminal in sandbox ${name}`,
+            label: `Terminal in ${name}`,
             onData: (d) => s?.send(d),
             onResize: (c, r) => s?.resize(c, r),
             onSelect: (text) => {
@@ -109,7 +112,7 @@ export function SandboxTerminal({
         setView(t);
         s = new ShellSession({
           resourceId: id,
-          path: terminalPath(id),
+          path: path ?? terminalPath(id),
           factory,
           cols: t.cols,
           rows: t.rows,

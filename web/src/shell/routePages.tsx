@@ -2,12 +2,13 @@
 // Each is the route's own component, so the router's Suspense handles loading.
 import { useEffect } from "react";
 import { setAppContext } from "@/app/context";
-import { componentRoute, metricsRoute, sandboxesRoute, sandboxTerminalRoute, setupRoute } from "@/app/router";
+import { componentRoute, metricsRoute, sandboxesRoute, sandboxTerminalRoute, serviceTerminalRoute, setupRoute } from "@/app/router";
 import { ComponentPage } from "@/screens/ComponentPage";
 import { MetricsPage } from "@/screens/MetricsPage";
 import { SandboxesPage } from "@/sandboxes/SandboxesPage";
 import { SandboxTerminalPage } from "@/sandboxes/TerminalPage";
 import { SetupScreen } from "@/screens/Setup";
+import { ServiceTerminalPage } from "@/termshare/ServiceTerminalPage";
 
 export function SetupRoute() {
   return <SetupScreen token={setupRoute.useSearch().token} />;
@@ -44,6 +45,11 @@ export function SandboxesRoute() {
 export function SandboxTerminalRoute() {
   const { projectId, envId, sandboxId } = sandboxTerminalRoute.useParams();
   return <SandboxTerminalPage projectId={projectId} envId={envId} id={sandboxId} session={sandboxTerminalRoute.useSearch().session} />;
+}
+
+export function ServiceTerminalRoute() {
+  const { projectId, envId, resourceId } = serviceTerminalRoute.useParams();
+  return <ServiceTerminalPage projectId={projectId} envId={envId} id={resourceId} session={serviceTerminalRoute.useSearch().session} />;
 }
 
 export function ComponentRoute() {

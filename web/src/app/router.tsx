@@ -104,6 +104,14 @@ export const sandboxTerminalRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell/routePages"), "SandboxTerminalRoute"),
 });
 
+// A service's terminal filling the tab: where a claimed guest session goes on (D402).
+export const serviceTerminalRoute = createRoute({
+  getParentRoute: () => bareRoute,
+  path: "/p/$projectId/e/$envId/services/$resourceId/terminal",
+  validateSearch: (s: Record<string, unknown>): { session?: string } => ({ session: str(s.session) }),
+  component: lazyRouteComponent(() => import("@/shell/routePages"), "ServiceTerminalRoute"),
+});
+
 const indexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
@@ -410,6 +418,13 @@ export const sshAuthorizeRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell-tab/SshAuthorizePage"), "SshAuthorizePage"),
 });
 
+/** A guest's terminal (public, D402). The link's token is after the #, so it is in no request; the page takes it out of the address. */
+export const joinRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/join",
+  component: lazyRouteComponent(() => import("@/termshare/JoinPage"), "JoinPage"),
+});
+
 /** The link command from Discord or Slack (public: signs in inline first). ?token= is the one-time link token. */
 export const chatLinkRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -526,8 +541,9 @@ const routeTree = rootRoute.addChildren([
   inviteRoute,
   cliAuthorizeRoute,
   sshAuthorizeRoute,
+  joinRoute,
   chatLinkRoute,
-  bareRoute.addChildren([sandboxTerminalRoute]),
+  bareRoute.addChildren([sandboxTerminalRoute, serviceTerminalRoute]),
   appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, errorsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, instancesRoute, mcpRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 

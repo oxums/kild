@@ -5,7 +5,7 @@
 // title says which sandbox and shell it is, so several stay tellable apart.
 import { Boxes, LayoutDashboard } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import type { ShellPhase, ShellSnapshot } from "@/shell-tab/protocol";
@@ -37,22 +37,44 @@ export function SandboxTerminalPage({ projectId, envId, id, session }: { project
   const list = useSandboxes(envId);
   const s = list.data?.find((x) => x.id === id);
   const [snap, setSnap] = useState<ShellSnapshot>();
+
+  const dashboard = `/p/${encodeURIComponent(projectId)}/e/${encodeURIComponent(envId)}/sandboxes?sb=${encodeURIComponent(id)}&pane=terminal`;
+  return (
+    <TerminalFrame mark={s ? <StateMark s={s} /> : <span className="size-3.5" />} name={s?.name ?? "Sandbox"} snap={snap} dashboard={dashboard}>
+      {list.error ? (
+        <EmptyState icon={Boxes} title="Couldn't load the sandbox" body={errText(list.error)} />
+      ) : !list.data ? (
+        <div className="grid h-full place-items-center">
+          <SpinnerTrace size={20} className="text-building" />
+        </div>
+      ) : !s ? (
+        <EmptyState icon={Boxes} title="This sandbox is gone" body="It was deleted, maybe by its timeout, or it isn't in this environment. Open the dashboard to start another one." />
+      ) : can(s).exec ? (
+        <Waiting s={s} />
+      ) : (
+        <SandboxTerminal id={s.id} name={s.name} sessionId={session} standalone onSnapshot={setSnap} />
+      )}
+    </TerminalFrame>
+  );
+}
+
+/** A tab that is one terminal: the slim header over it, for sandboxes and for services (termshare/ServiceTerminalPage.tsx). */
+export function TerminalFrame({ mark, name, snap, dashboard, children }: { mark: ReactNode; name: string; snap?: ShellSnapshot; dashboard: string; children: ReactNode }) {
   const bouncy = useSpring("bouncy");
   const shell = shellName(snap?.phase === "open" ? snap.shell : undefined);
   const conn = snap ? CONN[snap.phase] : undefined;
 
   useEffect(() => {
     const was = document.title;
-    document.title = [s?.name ?? "Sandbox", shell, "Terminal", "Kild"].filter(Boolean).join(" · ");
+    document.title = [name, shell, "Terminal", "Kild"].filter(Boolean).join(" · ");
     return () => void (document.title = was);
-  }, [s?.name, shell]);
+  }, [name, shell]);
 
-  const dashboard = `/p/${encodeURIComponent(projectId)}/e/${encodeURIComponent(envId)}/sandboxes?sb=${encodeURIComponent(id)}&pane=terminal`;
   return (
     <div className="flex h-dvh flex-col bg-bg">
       <header className="flex h-9 shrink-0 items-center gap-2 border-b border-line/60 pr-1.5 pl-3 text-xs">
-        {s ? <StateMark s={s} /> : <span className="size-3.5" />}
-        <h1 className="min-w-0 truncate font-display text-[13px] font-semibold text-fg">{s?.name ?? "Sandbox"}</h1>
+        {mark}
+        <h1 className="min-w-0 truncate font-display text-[13px] font-semibold text-fg">{name}</h1>
         {/* Fixed slots: the shell and the connection spring in without moving the name. */}
         <AnimatePresence initial={false} mode="popLayout">
           {shell && (
@@ -72,21 +94,7 @@ export function SandboxTerminalPage({ projectId, envId, id, session }: { project
         )}
         <IconButton label="Open in the dashboard" icon={LayoutDashboard} size="icon-sm" tipSide="bottom" onClick={() => void window.open(dashboard, "_blank", "noopener")} />
       </header>
-      <main className="relative min-h-0 flex-1">
-        {list.error ? (
-          <EmptyState icon={Boxes} title="Couldn't load the sandbox" body={errText(list.error)} />
-        ) : !list.data ? (
-          <div className="grid h-full place-items-center">
-            <SpinnerTrace size={20} className="text-building" />
-          </div>
-        ) : !s ? (
-          <EmptyState icon={Boxes} title="This sandbox is gone" body="It was deleted, maybe by its timeout, or it isn't in this environment. Open the dashboard to start another one." />
-        ) : can(s).exec ? (
-          <Waiting s={s} />
-        ) : (
-          <SandboxTerminal id={s.id} name={s.name} sessionId={session} standalone onSnapshot={setSnap} />
-        )}
-      </main>
+      <main className="relative min-h-0 flex-1">{children}</main>
     </div>
   );
 }

@@ -28,7 +28,7 @@ Built so far: `riscv` (D378) on 2026-12-23. Its CI jobs `riscv.yml` and `victori
 
 ### The owner's answers (2026-12-23)
 
-They win over the recommended defaults above.
+They win over the recommended defaults above. Q10 to Q12 were answered on 2026-12-27.
 
 | About | Answer |
 |---|---|
@@ -40,6 +40,9 @@ They win over the recommended defaults above.
 | Q7 old workflow versions | 3 days by default, at least 1 hour, at most 1 year. A version with a run in progress is never deleted |
 | Q8 errors | On from the start |
 | Q9 CouchDB | One server only, marked as experimental |
+| Q10 who builds after the update | Yes: only the server, until other machines are allowed |
+| Q11 nobody can build | An active pool with a strategy (Round robin, More resources available in real amounts, Auto as default) and any number of fallbacks in order. When all fail, the build fails with **Build elsewhere**, which picks a machine directly and has checkboxes to clear the build cache afterwards and to ignore it. A setting clears the build cache automatically or shares it |
+| Q12 the emulation button | Yes: Kild's own checked copy of QEMU |
 | `e/cf` (D369) | Dropped |
 | Phone layout | Not needed. 800 px stays the smallest width |
 
@@ -787,7 +790,7 @@ CLI: `kild workflows list|runs|show|start|send|cancel|pause|retry`; `kild workfl
 
 #### `buildnodes`: one machine builds for another (D391)
 
-**State.** Planned on 2026-12-27, not started. The owner asked for it: node 1 is ARM and runs production, node 2 is x64; the build should happen on node 2, and the finished image should get to node 1 by itself. The same between machines of one kind, so that a build never slows production down.
+**State.** Planned on 2026-12-27 and agreed the same day, with the owner's own design for how a machine is chosen (pool, fallbacks, caches). Not started. The owner asked for it: node 1 is ARM and runs production, node 2 is x64; the build should happen on node 2, and the finished image should get to node 1 by itself. The same between machines of one kind, so that a build never slows production down.
 
 **Scope.** Every build of Kild (services, previews, functions, dev boxes, sandbox templates) can run on any machine of the instance that is allowed to build. Kild picks the machine, builds for the processor the result will run on, brings the image to where it runs, and switches only then. When no machine of that processor may build, another one builds under emulation. A button prepares a machine for *running* other processors' images. Out: machines that are not part of the instance (rented build services), one image for several processors at once, building on somebody's laptop.
 
@@ -805,22 +808,32 @@ CLI: `kild workflows list|runs|show|start|send|cancel|pause|retry`; `kild workfl
 **Design.**
 
 - **What a machine is for.** Each machine, the server included, has one choice on its page, in its context menu, and when it is joined: **Services and builds**, **Services only**, **Builds only**. It is not the same as closing a node for new work, which is for maintenance and ends again.
-- **Build on**, in a service's build settings, inherited from environment, project and workspace: **Automatic**, **Where it runs**, or a machine by name. Under it one line says what would happen now: "Builds on node-2 for ARM, emulated. Slower than on an ARM machine." Once the service was built both ways, it shows the two measured times instead.
+- **Where builds run**, on the page for build settings, for the whole instance; workspace, project, environment and service inherit it or have their own.
+  - **Active pool**: the machines that share the builds, and below them how the next one is picked: **Auto** (default), **More resources available** or **Round robin**.
+  - **Fallbacks**: any number of machines, in order, added with a plus and moved by dragging or from the context menu. A machine can be in the pool or a fallback, not both.
+  - One line under it says what would happen now: "The next build runs on node-2, for ARM with emulation: most free memory and processor." Once a service was built both ways, it shows the measured times.
+  - Without any choice the pool is the server alone, which is what happens today.
+- **When everything failed**, the build fails, and the deployment has a button **Build elsewhere**. It opens a menu with every machine, what it has free, its processor, and why it was not used. Below are two checkboxes: **Clear build cache afterwards** and **Ignore build cache**. One click on a machine starts the build there. It is also in the deployment's context menu, for every build and not only failed ones.
+- **Build cache**, one choice next to it: **Keep on the machine**, **Share between machines**, **Clear automatically** after each build. Share is the default once the pool has two machines, Keep before that.
 - **While it builds**, the deployment names the machine and its processor in the steps it already has: Building on node-2 (for ARM, emulated), Sending to node-1 with `84 of 210 MB`, Starting. Numbers are tabular and rows keep their height.
 - **Why here?** opens the same list as for replicas (D356): every machine with the reason why it was picked or not.
 - **Preparing a machine to run other processors' images.** On the machine's page: "Runs: ARM. Can also run x64 with emulation" and **Turn on**. Where Kild cannot do it, the button's place shows the exact command for that system with Copy, and Check again. The same offer appears where the need appears: at a service whose image exists only for another processor. **Turn off** names the services that would stop working and asks.
 - A person with one machine sees none of this except the emulation button.
 
-**How the machine is chosen.** One pure function next to `placement.Decide`, tested by a table. A machine is left out, each time with a sentence, when it is away, closed, set to Services only, too old, lacks the builder or the emulator, or has less free disk or memory than a build needs. Of the rest, the first that fits wins:
+**How the machine is chosen.** One pure function next to `placement.Decide`, tested by a table.
 
-1. the machine named in **Build on**
-2. Builds only, same processor
-3. Services and builds, same processor, not running this service
-4. Services and builds, same processor, running this service
-5. Builds only, emulated
-6. Services and builds, emulated
+A machine is left out, each time with a sentence, when it is away, closed, set to Services only, too old, lacks the builder or the emulator, or has less free disk or memory than a build needs. Then:
 
-Within a step: fewest builds running, then the one that built this service last (its cache is warm), then the most free memory. A machine set to **Services only** is never used, not even when nothing else is left.
+1. The pool, by its strategy:
+   - **Round robin**: the one after the last one used. The position is kept, so a restart does not begin at the first again.
+   - **More resources available**: free memory and free processor in their real amounts, never as a share of the machine. 8 GB free of 64 beats 3 GB free of 4. To add gigabytes and processors, each is divided by the most that any machine in the pool has free, and the two are averaged.
+   - **Auto**: the average of three numbers from 0 to 1: the resources above; the build cache (1 right after a build of this service there, falling to 0 over `build.nodes.cache_fresh`, half of it when only the shared cache is there); and the processor (1 for the right one, 0 with emulation). The weights are settings.
+2. The fallbacks, in their order.
+3. Nothing left: the build fails with the list of reasons and **Build elsewhere**.
+
+A machine that is only busy is no reason to go on to a fallback: the build waits in the queue for its pool, and shows its place. The next machine is tried when one could not start the build or was lost during it. **An error in the code or the Dockerfile fails the build at once**, because it would fail everywhere. The deployment lists what was tried: "node-2: disk full. server: built."
+
+A machine set to **Services only** is never picked by itself and cannot be put into a pool or a fallback without changing that first. In **Build elsewhere** it is listed with the reason, and an admin can still choose it after a confirmation that names the services running there.
 
 **Engineering.**
 
@@ -834,7 +847,7 @@ Within a step: fewest builds running, then the one that built this service last 
 - **The emulation button.** The agent runs as root, but still runs no command that somebody sent it. It gets one new call that takes a processor name from a fixed list and nothing else: download the pinned static QEMU (the release archives of `tonistiigi/binfmt`, which carry provenance), check its checksum, put it in Kild's own folder, register it with the kernel (`binfmt_misc`, flag `F`, so that containers find it), start one tiny program of that processor as proof. No package manager, the same on every distribution. The kernel forgets the registration at a reboot, so the agent repeats it at its start. A handler that somebody else registered is used and never changed or removed. Turning it off removes only Kild's.
 - **Not possible** (no root agent, inside LXC or another container, `binfmt_misc` missing or read-only, kernel older than 4.8): the refusal says which, and shows the command for that system.
 - **Isolation.** A build that has to run in a microVM (D359), such as a preview from a fork, goes only to a machine that can do that. Otherwise it stays on the server, as today.
-- **Caches.** Each machine keeps BuildKit's own. The shared cache of the instance is offered to nodes through the same right per build, limited to the scope the build has today.
+- **Caches.** *Keep*: each machine has BuildKit's own. *Share*: the layers also go to the instance's cache (`b/registry` exists), offered to nodes through the same right per build and limited to the scope the build has today; preview builds of forks never write into it. *Clear automatically*: the caches of this build are removed after it, also when it failed or was cancelled. BuildKit cannot remove the cache of one build while another runs, so each service gets a cache namespace of its own there, or the clearing waits until the machine has no build; the builder decides by what BuildKit really offers. **Ignore build cache** builds without reading any cache and still writes one, unless it is cleared afterwards.
 - **Limits.** Builds at once per machine; processor and memory of all builds together, so that services on the same machine keep room; both cascade.
 - **Old nodes.** An agent that does not know builders is left out with "needs an update", and an old server never asks for one.
 
@@ -842,9 +855,13 @@ Within a step: fewest builds running, then the one that built this service last 
 
 | Case | What happens |
 |---|---|
-| The build machine goes away in the middle | The build fails over once to the next machine and says so; the half upload is removed. A second loss fails the deployment |
+| The build machine goes away in the middle | The next machine of the pool, then the fallbacks, each at most once; the half upload is removed |
 | It comes back and finishes the old build | Its right to upload is gone, so nothing is overwritten |
-| No machine may build | The deployment waits with the reason for `build.nodes.wait`, then fails and offers **Build on another machine** |
+| Pool and fallbacks all failed | The build fails with one line per machine and **Build elsewhere** |
+| All machines of the pool are busy | The build waits in the queue. It does not jump to a fallback |
+| Two builds start in the same moment | Each counts the other as running, so they do not both land on the machine that was freest |
+| A machine of the pool is removed or renamed | It leaves the lists; an empty pool falls back to the server, and the page says so |
+| Clear build cache while another build uses the same cache | The other build is not disturbed; the cache goes when it ends |
 | The destination is away when the image is ready | The image stays; the deployment waits as for any replica |
 | Disk full on the build machine, the server or the destination | Says which of the three, how much is missing, and what to clean |
 | The base image has no version for this processor | Before the build, with the name of the image and the processors it has |
@@ -857,20 +874,20 @@ Within a step: fewest builds running, then the one that built this service last 
 | Cancel | Reaches the machine, ends its processes, frees the place |
 | The server restarts during a build | The deployment ends as interrupted, as today, and the node stops the orphan |
 
-**Interfaces.** `GET` and `PATCH /v1/nodes/{id}` with `role`; `POST` and `DELETE /v1/nodes/{id}/emulation/{arch}` (`node:update`); `GET /v1/services/{id}/build-machine` answers "where would it build". CLI: `kild nodes role node-1 services`, `kild nodes emulation node-1 add amd64`, `kild deploy --build-on node-2`. The project file has `build.on`. MCP reads all of it, and changes a role only with approval.
+**Interfaces.** `GET` and `PATCH /v1/nodes/{id}` with `role`; `POST` and `DELETE /v1/nodes/{id}/emulation/{arch}` (`node:update`); `GET /v1/services/{id}/build-machine` answers "where would it build". CLI: `kild nodes role node-1 services`, `kild nodes emulation node-1 add amd64`, `kild builds pool add node-2`, `kild builds fallback add node-3`, `kild builds strategy auto`, `kild deploy --build-on node-2 --ignore-cache --clear-cache`. The API has the same as one document, `GET` and `PUT /v1/build-machines`, for each level. The project file has `build.pool`, `build.fallbacks`, `build.strategy` and `build.cache`. MCP reads all of it, and changes a role only with approval.
 
-**Settings.** `build.node` (Automatic), `build.nodes.wait` (10 minutes), `build.nodes.concurrency` (1 per machine), `build.nodes.cpu_percent` and `build.nodes.memory_percent` (50 where services run, 90 for Builds only), `build.nodes.min_free_disk` (5 GB), `build.nodes.idle_timeout` (10 minutes), `build.nodes.upload_max` (10 GB), `build.nodes.emulate` (on), `node.emulation.mirror`.
+**Settings.** `build.nodes.pool` (the server), `build.nodes.fallbacks` (none), `build.nodes.strategy` (`auto`), `build.nodes.weight.resources`, `.cache` and `.architecture` (1 each), `build.nodes.cache_fresh` (7 days), `build.cache.mode` (`keep`, `share`, `clear`), `build.nodes.concurrency` (1 per machine), `build.nodes.cpu_percent` and `build.nodes.memory_percent` (50 where services run, 90 for Builds only), `build.nodes.min_free_disk` (5 GB), `build.nodes.idle_timeout` (10 minutes), `build.nodes.upload_max` (10 GB), `build.nodes.emulate` (on), `node.emulation.mirror`.
 
 **Proof in CI.** `two-nodes`: a build on the node, deployed on the server, and the other way round, with the node killed in the middle. `linux-root`: the emulation button on x64 and on ARM runners, a reboot played by clearing the handlers, a foreign handler left alone. An emulated build of a small Go, Node and Python app for ARM on x64 and for x64 on ARM. Hostile uploads against the registry with Go tests. Not provable there: speed on real hardware and builds over a slow line; the guide says so.
 
-**Order of work**, each part useful alone: (1) emulators for builds, so that the server builds for every processor without setup; (2) the emulation button; (3) builders on nodes, the right to upload, sending; (4) choosing, roles, "Why here?" and the settings. About one builder at `high` for 1, 2 and 4 and `max` for the upload right in 3, then a fresh review at `max`.
+**Order of work**, each part useful alone: (1) emulators for builds, so that the server builds for every processor without setup; (2) the emulation button; (3) builders on nodes, the right to upload, sending; (4) pool, strategies, fallbacks, **Build elsewhere**, caches, "Why here?" and the settings. About one builder at `high` for 1, 2 and 4 and `max` for the upload right in 3, then a fresh review at `max`.
 
 **Guide.** `guides/build-machines.mdx`: pick what a machine is for, the ARM and x64 example of the owner step by step, what is slower and why, making a Dockerfile cross-compile, what a build machine gets to see, Troubleshooting with every message.
 
 **Research behind it.**
 
 - Docker names three ways to build for another processor: emulation, machines of that processor, cross-compiling. It calls emulation the easiest and "much slower" for compiling, and says official BuildKit releases bundle QEMU [docker-mp] [bk-mp]. That gives the order above.
-- Coolify and Dokploy have build servers. Both need an outside registry, which Kild has built in. Coolify asks for the same processor on both sides, and builds on the destination only when the team allowed it [coolify-bs] [dokploy-bs]. That is why **Services only** is never overruled here.
+- Coolify and Dokploy have build servers. Both need an outside registry, which Kild has built in. Coolify asks for the same processor on both sides, and builds on the destination only when the team allowed it [coolify-bs] [dokploy-bs]. That is why nothing is ever built on a **Services only** machine by itself.
 - The kernel's `F` flag opens the emulator when it is registered, so it is found inside a container [binfmt].
 - .NET does not support being run in QEMU [dotnet-qemu]. Reports of Go and Node crashing under it exist [qemu-go], so a crash gets an explanation of its own.
 - An upload puts layers first and the manifest last, and may ask to take layers from another repository [oci-push]. The right per build has to refuse the second.

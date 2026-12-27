@@ -25,6 +25,7 @@ package ql
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // Node is a parsed expression.
@@ -197,7 +198,8 @@ func (p *parser) word() string {
 		j++
 	}
 	if j == p.i && p.i < len(p.src) {
-		return p.src[p.i : p.i+1]
+		_, n := utf8.DecodeRuneInString(p.src[p.i:])
+		return p.src[p.i : p.i+n]
 	}
 	return p.src[p.i:j]
 }
@@ -343,7 +345,10 @@ func (p *parser) primary() (Node, bool, error) {
 			if err := p.graphInside(open); err != nil {
 				return nil, false, err
 			}
-			return nil, false, &Error{Diags: []Diagnostic{diag("E_SYNTAX", open, open+1, "a ( is not closed", "Add the ) that closes it.", Fix{"Close it", strings.TrimRight(p.q, " \n\t") + ")"})}}
+			if matching(p.src, open) >= 0 && p.i < len(p.src) {
+				return nil, false, errf("E_SYNTAX", p.i, p.wordEnd(), "Remove it, or put it in a | stage.", "unexpected %q", p.word())
+			}
+			return nil, false, &Error{Diags: []Diagnostic{diag("E_SYNTAX", open, open+1, "a ( is not closed", "Add the ) that closes it.", Fix{"Close it", p.close(")")})}}
 		}
 		p.i++
 		return x, true, nil
@@ -353,6 +358,19 @@ func (p *parser) primary() (Node, bool, error) {
 	}
 	pl, err := p.pipeline()
 	return pl, false, err
+}
+
+// close is the query with a bracket added at the end of the part being read.
+func (p *parser) close(b string) string {
+	end := nextSep(p.src, p.i)
+	return strings.TrimRight(p.q[:end], " \n\t") + b + spaceBefore(p.q[end:])
+}
+
+func spaceBefore(rest string) string {
+	if rest == "" {
+		return ""
+	}
+	return " " + rest
 }
 
 func (p *parser) number() (*Number, error) {
@@ -755,7 +773,7 @@ func (p *parser) fexpr(closer byte, depth int) (FNode, error) {
 		p.ws()
 		if p.i >= len(p.src) {
 			return nil, &Error{Diags: []Diagnostic{diag("E_FILTER_SYNTAX", start-1, start, "the filter is not closed", "Add "+string(closer)+".",
-				Fix{"Close it", strings.TrimRight(p.q, " \n\t") + string(closer)})}}
+				Fix{"Close it", p.close(string(closer))})}}
 		}
 		c := p.src[p.i]
 		if c == closer && depth == 0 || c == ')' && depth > 0 {

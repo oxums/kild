@@ -390,4 +390,9 @@ func TestQueryPanels(t *testing.T) {
 	if err := s.NormalizeDashboard(d); err == nil {
 		t.Error("a heatmap of a metric filter was accepted")
 	}
+	// a number panel whose saved query gained a graph must not stop its dashboard from being saved
+	d = &Dashboard{Name: "d", Panels: []Panel{{Title: "p", Kind: "stat", Signal: "query", SavedQuery: "qry_1", Query: "metric cpu ; metric memory"}}}
+	if err := s.NormalizeDashboard(d); err != nil || strings.Join(d.Panels[0].Views, ",") != "stat,stat" {
+		t.Errorf("%v %v", err, d.Panels[0].Views)
+	}
 }

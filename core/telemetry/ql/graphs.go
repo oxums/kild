@@ -40,11 +40,24 @@ type part struct {
 
 func (pt *part) text(q string) string { return q[pt.pos:pt.end] }
 
+// What no setting can raise. The parser calls itself for every open
+// parenthesis, and Go ends the whole server when a stack is full, so a text
+// is refused before it is read; the settings stop far earlier.
+const (
+	hardLength = 100_000 // the most telemetry.query.max_length can be
+	hardParts  = 256
+	hardFixes  = 8 // a fix holds the whole text, so only the first broken parts get theirs
+)
+
 // split reads the parts of a query. plain says it uses none of kQL's symbols.
 // Separators are found by the parser itself, so a ; or & in quotes, comments
 // or an unquoted filter value (http{query:a=1&b=2}) never splits. After a
 // part that does not parse, reading goes on at the next separator.
 func split(q string) (parts []*part, plain bool, err error) {
+	if len(q) > hardLength {
+		return nil, false, errf("E_QUERY_TOO_LONG", hardLength, len(q), "Shorten it.", "the query is %d characters; no query may have more than %d", len(q), hardLength)
+	}
+	broken := 0
 	p := &parser{q: q, src: stripComments(q)}
 	p.ws()
 	if p.i >= len(p.src) {
@@ -56,12 +69,16 @@ func split(q string) (parts []*part, plain bool, err error) {
 		if p.i >= len(p.src) && sep >= 0 && p.src[sep] == ';' {
 			return parts, false, nil // a ; at the end is harmless
 		}
+		if len(parts) == hardParts {
+			return nil, false, errf("E_TOO_MANY_GRAPHS", p.i, len(q), "Remove some.", "the query has more than %d parts", hardParts)
+		}
 		pt := &part{pos: p.i, stmt: stmt}
 		parts = append(parts, pt)
 		if err := p.part(pt, sep); err != nil {
 			if !errors.As(err, &pt.err) {
 				return nil, false, err
 			}
+			pt.err.fixless(&broken)
 			p.i = nextSep(p.src, pt.pos)
 		}
 		pt.end = pt.pos + len(strings.TrimRight(p.src[pt.pos:p.i], " \t\r\n"))
@@ -80,6 +97,15 @@ func split(q string) (parts []*part, plain bool, err error) {
 }
 
 func isSep(c byte) bool { return c == ';' || c == '&' }
+
+// fixless counts broken parts, and takes the fixes from those past the first few.
+func (e *Error) fixless(broken *int) {
+	if *broken++; *broken > hardFixes {
+		for i := range e.Diags {
+			e.Diags[i].Fixes = nil
+		}
+	}
+}
 
 // part reads one part up to its separator. sep is the separator before it (-1: none).
 func (p *parser) part(pt *part, sep int) error {
@@ -160,7 +186,7 @@ func (p *parser) name() (string, error) {
 	d := diag("E_SYNTAX", as, max(end, as+2), "a name needs quotes", `Write it like as "Memory".`)
 	if s := strings.TrimSpace(p.src[p.i:end]); s != "" {
 		d.End = p.i + len(s)
-		d.Fixes = []Fix{{"Add the quotes", replace(p.q, p.i, p.i+len(s), `"`+s+`"`)}}
+		d.Fixes = []Fix{{"Add the quotes", replace(p.q, p.i, p.i+len(s), `"`+strings.TrimSpace(strings.Trim(s, "'\u2018\u2019\u201c\u201d"))+`"`)}}
 	}
 	return "", &Error{Diags: []Diagnostic{d}}
 }
@@ -341,7 +367,7 @@ func check(q string, o *Options) (*checked, error) {
 	}
 	ck := &checked{q: q, plain: plain}
 	var failed []Diagnostic
-	sources := 0
+	sources, broken := 0, 0
 	for _, pt := range parts {
 		cp := &cpart{part: pt}
 		ck.parts = append(ck.parts, cp)
@@ -349,6 +375,9 @@ func check(q string, o *Options) (*checked, error) {
 			err := cp.compile(q, o, &sources)
 			if err != nil && !errors.As(err, &pt.err) {
 				return nil, err
+			}
+			if pt.err != nil {
+				pt.err.fixless(&broken)
 			}
 		}
 		if pt.err != nil {
@@ -394,6 +423,9 @@ func (cp *cpart) compile(q string, o *Options, sources *int) error {
 		}
 		c.sources = past.sources
 		walk(px, func(l *leaf) { l.offsetMs += ms })
+		if ranked(px) && rankedLast(px, false) { // top 5: the past of today's five (join keeps those), not the past's own five
+			unrank(px)
+		}
 		cp.past = append(cp.past, px)
 	}
 	cp.x = x
@@ -404,9 +436,16 @@ func plural(kind string) string {
 	return map[string]string{KindHistogram: "a histogram", KindRows: "a list of events", "traces": "a list of traces", "spans": "a list of spans"}[kind]
 }
 
+// isConstant is a number without a unit: a line at that height, in whatever the graph counts.
+func isConstant(x cnode) bool {
+	n, ok := x.(*numNode)
+	return ok && n.t.unit.Name == ""
+}
+
 // sharesScale says whether two parts can be drawn on one axis.
-func sharesScale(a, b typ) bool {
-	return numeric(a.kind) && numeric(b.kind) && a.unit.Dim == b.unit.Dim && a.unit.Per == b.unit.Per
+func sharesScale(a, b cnode) bool {
+	s, t := a.typ(), b.typ()
+	return numeric(s.kind) && numeric(t.kind) && (isConstant(a) || isConstant(b) || s.unit.Dim == t.unit.Dim && s.unit.Per == t.unit.Per)
 }
 
 // group makes the graphs: parts joined by & that share a scale are one. A
@@ -424,7 +463,7 @@ func (ck *checked) group() {
 			if p := ck.parts[k]; p.x != nil {
 				at = slices.IndexFunc(gs, func(g []int) bool {
 					first := ck.scaleOf(g)
-					return first == nil || sharesScale(first.x.typ(), p.x.typ())
+					return first == nil || sharesScale(first.x, p.x)
 				})
 				if at < 0 && len(gs) > 0 && odd == nil {
 					odd = p
@@ -456,14 +495,17 @@ func (ck *checked) group() {
 	}
 }
 
-// scaleOf is the part that set a graph's scale: its first one without an error.
-func (ck *checked) scaleOf(g []int) *cpart {
+// scaleOf is the part that set a graph's scale: its first one without an
+// error, and a bare number only when there is nothing else.
+func (ck *checked) scaleOf(g []int) (first *cpart) {
 	for _, i := range g {
-		if ck.parts[i].x != nil {
+		if x := ck.parts[i].x; x != nil && !isConstant(x) {
 			return ck.parts[i]
+		} else if x != nil && first == nil {
+			first = ck.parts[i]
 		}
 	}
-	return nil
+	return first
 }
 
 // query is the text of one graph, which runs by itself.
@@ -531,10 +573,14 @@ func Several(q string) int {
 // One refuses a query with several parts or compare where one number is
 // needed. who needs it ("a monitor watches"), and fix says what to do for
 // the others ("Make a monitor for each."). A query that does not parse
-// passes: the check that follows explains it.
+// passes, for the check that follows explains it; one that is too big to be
+// read does not.
 func One(q, who, fix string) error {
 	parts, _, err := split(q)
 	if err != nil {
+		if len(q) > hardLength || len(q) > hardParts && strings.Contains(err.Error(), "E_TOO_MANY_GRAPHS") {
+			return err
+		}
 		return nil
 	}
 	first := parts[0]
@@ -634,7 +680,7 @@ func Run(ctx context.Context, b Backend, o Options, r Request) (*Result, error) 
 	if err := ctx.Err(); errors.Is(err, context.Canceled) {
 		return nil, err
 	}
-	res, err := ck.join(&o, reads)
+	res, err := ck.join(&o, reads, f.g)
 	if err != nil {
 		return nil, err
 	}
@@ -657,6 +703,8 @@ func runAll(ctx context.Context, b Backend, o *Options, r Request, f frame, ck *
 				<-slots
 			}()
 			var warns []Diagnostic
+			f := f
+			f.pos, f.endPos = ck.parts[rd.part].pos, ck.parts[rd.part].end
 			if rd.back == 0 {
 				warns = ck.parts[rd.part].warns
 			}
@@ -672,7 +720,7 @@ func runAll(ctx context.Context, b Backend, o *Options, r Request, f frame, ck *
 
 // join makes one answer of the reads. The first graph that could be read is
 // also the answer's own series, for clients that know no graphs.
-func (ck *checked) join(o *Options, reads []*read) (*Result, error) {
+func (ck *checked) join(o *Options, reads []*read, grid grid) (*Result, error) {
 	room := o.MaxSeries
 	var hard error
 	errs := map[int][]Diagnostic{}
@@ -697,8 +745,14 @@ func (ck *checked) join(o *Options, reads []*read) (*Result, error) {
 			fail(i, p.err)
 		}
 	}
-	for _, rd := range reads { // this moment's lines first, so compare never takes their room
+	failed := map[int]bool{}           // parts without a line from now
+	today := map[int]map[string]bool{} // the lines a ranked part has now
+	for _, rd := range reads {         // this moment's lines first, so compare never takes their room
 		pt := ck.parts[rd.part]
+		if rd.back > 0 && failed[rd.part] {
+			rd.res, rd.err = nil, nil // the line itself failed: its past alone says nothing
+			continue
+		}
 		var e *Error
 		if rd.back > 0 && errors.As(rd.err, &e) && e.Diags[0].Code == "E_RANGE_BEFORE_RETENTION" {
 			rd.err = nil
@@ -706,12 +760,24 @@ func (ck *checked) join(o *Options, reads []*read) (*Result, error) {
 		}
 		if rd.err != nil {
 			fail(rd.part, rd.err)
+			failed[rd.part] = failed[rd.part] || rd.back == 0
 			continue
+		}
+		if ranked(pt.x) && len(pt.past) > 0 {
+			if rd.back == 0 {
+				today[rd.part] = map[string]bool{}
+				for _, s := range rd.res.Series {
+					today[rd.part][labelKey(s.Labels, keysIn(s.Labels))] = true
+				}
+			} else {
+				rd.res.Series = slices.DeleteFunc(rd.res.Series, func(s SeriesOut) bool { return !today[rd.part][labelKey(s.Labels, keysIn(s.Labels))] })
+			}
 		}
 		n := len(rd.res.Series) + len(rd.res.Heat)
 		if o.MaxSeries > 0 && n > room && len(reads) > 1 {
 			fail(rd.part, errf("E_SERIES_LIMIT", pt.pos, pt.end, "Group by fewer labels, keep the largest (| top 5), use fewer graphs, or raise telemetry.query.max_series.",
 				"the graphs of this query make more than %d lines together", o.MaxSeries))
+			failed[rd.part] = failed[rd.part] || rd.back == 0
 			rd.res = nil
 			continue
 		}
@@ -727,28 +793,25 @@ func (ck *checked) join(o *Options, reads []*read) (*Result, error) {
 		first := ck.scaleOf(g)
 		for _, i := range g {
 			out.Errors = append(out.Errors, errs[i]...)
-			var labels map[string]bool
 			for _, rd := range reads {
 				if rd.part != i || rd.res == nil {
 					continue
 				}
 				p := ck.parts[i]
-				if rd.back == 0 && ranked(rd.x) && len(p.past) > 0 { // top 5: the past of these five, not the past's five
-					labels = map[string]bool{}
-					for _, s := range rd.res.Series {
-						labels[labelKey(s.Labels, keysIn(s.Labels))] = true
-					}
-				}
 				series := rd.res.Series[:0:0]
 				for _, s := range rd.res.Series {
-					if rd.back > 0 && labels != nil && !labels[labelKey(s.Labels, keysIn(s.Labels))] {
-						continue
-					}
 					s.Part, s.CompareMs, s.Name = i, rd.back, p.name
 					if s.Name == "" && len(g) > 1 {
 						s.Name = p.title(ck.q)
 					}
-					if from, to := p.x.typ().unit, first.x.typ().unit; from.F != to.F && from.F != 0 && to.F != 0 {
+					if _, ok := p.x.(*numNode); ok && len(s.Points) == 1 { // a number is a line over the whole time, not a point
+						v := s.Points[0][1]
+						s.Points = make([][2]float64, grid.n)
+						for k := range s.Points {
+							s.Points[k] = [2]float64{float64(grid.t(k)), v}
+						}
+					}
+					if from, to := p.x.typ().unit, first.x.typ().unit; !isConstant(p.x) && from.F != to.F && from.F != 0 && to.F != 0 {
 						for k := range s.Points {
 							s.Points[k][1] = convert(s.Points[k][1], from, to)
 						}
@@ -757,16 +820,16 @@ func (ck *checked) join(o *Options, reads []*read) (*Result, error) {
 				}
 				rd.res.Series = series
 				if out.Result == nil {
-					if rd.back > 0 {
-						continue // the line itself failed: its past alone says nothing
-					}
 					res := *rd.res
+					if p != first && numeric(first.x.typ().kind) {
+						res.Unit = first.x.typ().unit.String() // that part failed, or comes later; the values are in its unit all the same
+					}
 					out.Result = &res
 				} else {
 					out.Result.join(rd.res)
 				}
 			}
-			if out.Result != nil && first.x.typ().unit.Dim == "count" && ck.parts[i].x != nil && ck.parts[i].x.typ().unit.Name != first.x.typ().unit.Name {
+			if out.Result != nil && first.x.typ().unit.Dim == "count" && ck.parts[i].x != nil && !isConstant(ck.parts[i].x) && ck.parts[i].x.typ().unit.Name != first.x.typ().unit.Name {
 				u := first.x.typ().unit
 				u.Name = "" // requests and lines on one axis: neither word is right
 				out.Result.Unit = u.String()
@@ -826,6 +889,47 @@ func ranked(n cnode) bool {
 		return ranked(n.l) || ranked(n.r)
 	}
 	return false
+}
+
+// rankedLast reports whether every top and bottom of n comes after what adds
+// lines together, so leaving it out only leaves more lines. agg: something
+// after n adds them together.
+func rankedLast(n cnode, agg bool) bool {
+	switch n := n.(type) {
+	case *stagedNode:
+		for _, s := range slices.Backward(n.stages) {
+			switch s.Name {
+			case "sum", "avg", "min", "max", "merge", "count_series":
+				agg = true
+			case "top", "bottom":
+				if agg {
+					return false
+				}
+			}
+		}
+		return rankedLast(n.x, agg)
+	case *binNode:
+		return rankedLast(n.l, agg) && rankedLast(n.r, agg)
+	}
+	return true
+}
+
+// unrank leaves top and bottom out.
+func unrank(n cnode) {
+	switch n := n.(type) {
+	case *stagedNode:
+		stages, types := n.stages, n.types
+		n.stages, n.types = nil, nil
+		for i, s := range stages {
+			if s.Name != "top" && s.Name != "bottom" {
+				n.stages, n.types = append(n.stages, s), append(n.types, types[i])
+			}
+		}
+		unrank(n.x)
+	case *binNode:
+		unrank(n.l)
+		unrank(n.r)
+	}
 }
 
 // join adds another line's answer to a graph's.

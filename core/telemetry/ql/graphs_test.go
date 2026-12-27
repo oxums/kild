@@ -283,6 +283,132 @@ func TestCompareKeepsTheRankedLines(t *testing.T) {
 			t.Fatalf("a line that is not in the graph today: %+v", s.Labels)
 		}
 	}
+
+	// today's first was second yesterday: it still has its dashed line
+	f = &fakeStore{onStats: func(r *telemetryv1.LogStatsRequest) []*telemetryv1.Series {
+		a, b := 9.0, 5.0
+		if r.EndMs <= now.UnixMilli()-day+3_600_000 {
+			a, b = 5, 9
+		}
+		return []*telemetryv1.Series{{Name: "v", Labels: map[string]string{"@path": "/a"}, Points: []*telemetryv1.Point{{TimeMs: r.StartMs, Value: a}}},
+			{Name: "v", Labels: map[string]string{"@path": "/b"}, Points: []*telemetryv1.Point{{TimeMs: r.StartMs, Value: b}}}}
+	}}
+	got := runQ(t, f, opts(), "http rollup count by path | top 1 | compare 1d").Graphs[0].Result.Series
+	if len(got) != 2 || got[1].CompareMs != day || got[1].Labels["path"] != "/a" || got[1].Points[0][1] != 5 {
+		t.Fatalf("%+v", got)
+	}
+	// the sum of the past's own first stays that: without top it would be the sum of all
+	got = runQ(t, f, opts(), "http rollup count by path | top 1 | sum | compare 1d").Graphs[0].Result.Series
+	if len(got) != 2 || got[1].Points[0][1] != 9 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// A text nobody should send is refused before it is read: deep nesting would end the server.
+func TestHugeTexts(t *testing.T) {
+	for q, code := range map[string]string{
+		strings.Repeat("(", hardLength):            "E_SYNTAX",
+		strings.Repeat("(", 1_000_000):             "E_QUERY_TOO_LONG",
+		"http" + strings.Repeat("(", hardLength-4): "E_FILTER_SYNTAX",
+		strings.Repeat(";", 4000):                  "E_TOO_MANY_GRAPHS",
+		strings.Repeat("metric cpu & ", 300) + "5": "E_TOO_MANY_GRAPHS",
+	} {
+		if _, err := Kinds(q, Options{}); codeOf(err) != code {
+			t.Errorf("%.20s…: %.200v, want %s", q, err, code)
+		}
+		err := One(q, "a monitor watches", "")
+		if big := code != "E_SYNTAX" && code != "E_FILTER_SYNTAX"; (err != nil) != big {
+			t.Errorf("One(%.20s…): %.200v", q, err)
+		}
+	}
+	n := 0
+	for _, d := range Validate(strings.Repeat("&", 200), Options{}) {
+		n += len(d.Fixes)
+	}
+	if n != hardFixes {
+		t.Errorf("%d fixes, each as long as the query", n)
+	}
+}
+
+// failMetric answers like the store, but one metric cannot be read.
+type failMetric struct {
+	*fakeStore
+	name string
+	past bool // only what is not from the past
+}
+
+func (f failMetric) QueryMetrics(ctx context.Context, r *telemetryv1.QueryMetricsRequest) (*telemetryv1.QueryMetricsResponse, error) {
+	if strings.Contains(r.Query, f.name) && !(f.past && r.EndMs < now.UnixMilli()-3_600_000) {
+		return nil, errors.New("no")
+	}
+	return f.fakeStore.QueryMetrics(ctx, r)
+}
+
+func TestFirstLineFails(t *testing.T) {
+	f := &fakeStore{onMet: levels(map[string][]float64{"memory": {1 << 30}, "memory_limit": {2 << 30}})}
+	run := func(b Backend, q string) *Result {
+		r, err := Run(context.Background(), b, opts(), Request{Query: q, Start: now.Add(-time.Hour), End: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	// the values are in the first part's unit, and so is the name of the unit
+	r := run(failMetric{f, `"memory"`, false}, "metric memory | to GiB & metric memory_limit")
+	if g := r.Graphs[0].Result; g.Unit != "GiB" || r.Unit != "GiB" || g.Series[0].Points[0][1] != 2 {
+		t.Fatalf("%q %v", g.Unit, g.Series)
+	}
+	// a line that failed leaves no dashed line behind, also beside another
+	r = run(failMetric{f, `"memory_limit"`, true}, "metric memory & metric memory_limit | compare 1d")
+	if s := r.Graphs[0].Result.Series; len(s) != 1 || s[0].Part != 0 || len(r.Graphs[0].Errors) != 1 {
+		t.Fatalf("%+v %+v", s, r.Graphs[0].Errors)
+	}
+}
+
+// A bare number is a line across the graph, in the graph's unit.
+func TestNumberIsALine(t *testing.T) {
+	f := &fakeStore{onMet: levels(map[string][]float64{"cpu_percent": {50}, "cpu": {1}})}
+	for _, q := range []string{"metric cpu_percent & 80", "80 & metric cpu_percent", "metric cpu & 80"} {
+		r := runQ(t, f, opts(), q)
+		if len(r.Graphs) != 1 || len(r.Warnings) != 0 || r.Unit == "" {
+			t.Fatalf("%q: %+v %+v", q, r.Graphs, r.Warnings)
+		}
+		i := slices.IndexFunc(r.Series, func(s SeriesOut) bool { return len(s.Points) > 0 && s.Points[0][1] == 80 })
+		if i < 0 || len(r.Series[i].Points) < 60 || r.Series[i].Points[59][1] != 80 {
+			t.Fatalf("%q: %+v", q, r.Series)
+		}
+	}
+	if r := runQ(t, f, opts(), "5"); len(r.Series[0].Points) != 1 {
+		t.Fatal("a number alone answers as before")
+	}
+}
+
+func TestErrorsStayInTheirPart(t *testing.T) {
+	o := opts()
+	o.LogsRetention = 30 * time.Minute
+	q := "metric cpu ; logs rollup count"
+	r, err := Run(context.Background(), &fakeStore{onStats: constant(1), onMet: levels(map[string][]float64{"cpu": {1}})}, o, Request{Query: q, Start: now.Add(-3 * time.Hour), End: now.Add(-2 * time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := r.Graphs[1].Errors[0]; q[d.Start:d.End] != "logs rollup count" {
+		t.Fatalf("%+v", d)
+	}
+	for q, want := range map[string]string{
+		"(metric cpu | sum foo ; metric memory": "(metric cpu | sum foo) ; metric memory",
+		"(metric cpu ; metric memory":           "(metric cpu) ; metric memory",
+		"metric cpu as 'CPU' ; metric memory":   `metric cpu as "CPU" ; metric memory`,
+	} {
+		if ds := Validate(q, opts()); len(ds) != 1 || len(ds[0].Fixes) == 0 || ds[0].Fixes[0].Query != want {
+			t.Errorf("%q: %+v", q, ds)
+		}
+	}
+	if d := Validate("(metric cpu | sum foo) ; metric memory", opts())[0]; !strings.Contains(d.Message, `unexpected "foo"`) {
+		t.Errorf("the bracket is closed: %+v", d)
+	}
+	if d := Validate("metric größe{a=b}", opts())[0]; strings.Contains(d.Message, `\x`) {
+		t.Errorf("half a character: %+v", d)
+	}
 }
 
 func TestOneGraphFails(t *testing.T) {

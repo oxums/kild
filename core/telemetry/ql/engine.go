@@ -98,8 +98,9 @@ type runner struct {
 
 // frame is the time of an answer: one grid for every graph of a query.
 type frame struct {
-	start, end time.Time
-	g          grid
+	start, end  time.Time
+	g           grid
+	pos, endPos int // the text an error is about
 }
 
 // newFrame picks the range and the step; metrics says some part reads metrics.
@@ -126,11 +127,11 @@ func newFrame(o *Options, r *Request, metrics bool) frame {
 	step = max(step, time.Second)
 	s := start.UnixMilli()
 	if r.Whole {
-		return frame{start, end, grid{start: s, step: end.UnixMilli() - s, n: 1}}
+		return frame{start: start, end: end, g: grid{start: s, step: end.UnixMilli() - s, n: 1}, endPos: len(r.Query)}
 	}
 	st := step.Milliseconds()
 	s = s / st * st
-	return frame{start, end, grid{start: s, step: st, n: int((end.UnixMilli() - s + st - 1) / st)}}
+	return frame{start: start, end: end, g: grid{start: s, step: st, n: int((end.UnixMilli() - s + st - 1) / st)}, endPos: len(r.Query)}
 }
 
 // runOne runs one checked expression over f. back is how much earlier every
@@ -143,7 +144,7 @@ func runOne(ctx context.Context, b Backend, o *Options, r Request, f frame, cn c
 	if ret := o.LogsRetention; ret > 0 && rn.readsLogs(cn) {
 		oldest := o.now().Add(-ret).UnixMilli() + back
 		if end.UnixMilli() <= oldest {
-			return nil, errf("E_RANGE_BEFORE_RETENTION", 0, len(r.Query), "Pick a more recent range, or keep logs longer (o/victoria: logsRetentionDays).", "the range ends before the oldest log kept (%s ago)", fmtDur(ret))
+			return nil, errf("E_RANGE_BEFORE_RETENTION", f.pos, f.endPos, "Pick a more recent range, or keep logs longer (o/victoria: logsRetentionDays).", "the range ends before the oldest log kept (%s ago)", fmtDur(ret))
 		}
 		if rn.g.start < oldest && !r.Whole && back > 0 {
 			rn.warns = append(rn.warns, diag("W_RANGE_CLAMPED", 0, 0, "the line from "+fmtMs(back)+" earlier starts before the oldest log kept ("+fmtDur(ret)+" ago), so its first points are missing", "Keep logs longer in the store's settings, or compare with a time nearer to now."))
@@ -152,7 +153,7 @@ func runOne(ctx context.Context, b Backend, o *Options, r Request, f frame, cn c
 		}
 	}
 	if ret := o.MetricsRetention; ret > 0 && back > 0 && !rn.readsLogs(cn) && end.UnixMilli() <= o.now().Add(-ret).UnixMilli()+back {
-		return nil, errf("E_RANGE_BEFORE_RETENTION", 0, len(r.Query), "Compare with a time nearer to now.", "the range ends before the oldest metric kept (%s ago)", fmtDur(ret))
+		return nil, errf("E_RANGE_BEFORE_RETENTION", f.pos, f.endPos, "Compare with a time nearer to now.", "the range ends before the oldest metric kept (%s ago)", fmtDur(ret))
 	}
 	v, err := rn.eval(ctx, cn)
 	if err != nil {

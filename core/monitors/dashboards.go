@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -111,11 +112,16 @@ func (s *Service) NormalizeDashboard(d *Dashboard) error {
 			if err != nil {
 				return invalid("%s: query: %v", where, err)
 			}
-			if n := ql.Several(p.Query); p.Kind == "stat" && n > 1 && len(p.Views) == 0 {
+			n := ql.Several(p.Query)
+			if p.Kind == "stat" && n > 1 && len(p.Views) == 0 && p.SavedQuery != "" {
+				// the saved query gained a graph since: a number for each, so the dashboard can still be saved
+				p.Views = slices.Repeat([]string{"stat"}, len(kinds))
+			}
+			if p.Kind == "stat" && n > 1 && len(p.Views) == 0 {
 				return invalid("%s: a number panel shows one number, and this query has %d parts, so it is unclear which one. Keep one of them, make a panel for each, or show this query as a line panel", where, n)
 			}
 			if len(kinds) == 1 {
-				if ql.Several(p.Query) == 1 {
+				if n == 1 {
 					p.Views = nil
 				} else { // lines joined by & keep theirs: it says that one number for each is meant
 					p.Views = p.Views[:min(1, len(p.Views))]

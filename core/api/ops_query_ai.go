@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -34,7 +35,7 @@ var setQueryWriterSeries = config.NewInt("assistant.query.sample_series", 8,
 type QueryWriteInput struct {
 	Request     string `json:"request" minLength:"1" maxLength:"20000" doc:"What the query should show, or how to change the current one, in plain words: \"p95 latency by service\", \"make it a heatmap\", \"only 5xx\". Longest: assistant.query.max_request_length."`
 	Query       string `json:"query,omitempty" maxLength:"100000" doc:"The query now in the bar, so a request can refer to it. Empty: write one from scratch."`
-	Viz         string `json:"viz,omitempty" enum:"line,bar,stacked,step,pie,table,number,heatmap,histogram,rows," doc:"The view the current query is drawn in."`
+	Viz         string `json:"viz,omitempty" pattern:"^[a-z,]*$" maxLength:"1000" doc:"The view the current query is drawn in: line, bar, stacked, step, indexed, pie, table, number, heatmap, histogram or rows. For a query with several graphs one each, in their order: line,heatmap."`
 	Environment string `json:"environment,omitempty" doc:"Only this environment (its settings apply). Default: every environment of the project."`
 }
 
@@ -72,6 +73,19 @@ func labelsText(l map[string]string) string {
 // back, and the first few series or rows.
 func resultSummary(r *ql.Result, sample int) string {
 	var sb strings.Builder
+	if len(r.Graphs) > 0 {
+		fmt.Fprintf(&sb, "%d graphs, under each other on one time axis", len(r.Graphs))
+		for i, g := range r.Graphs {
+			fmt.Fprintf(&sb, "\n\ngraph %d %s: %s", i+1, g.Name, g.Query)
+			if len(g.Errors) > 0 {
+				sb.WriteString("\nerror " + strings.TrimSpace(diagText(g.Errors)))
+			}
+			if g.Result != nil {
+				sb.WriteString("\n" + resultSummary(g.Result, sample))
+			}
+		}
+		return sb.String()
+	}
 	fmt.Fprintf(&sb, "kind %s", r.Kind)
 	if r.Unit != "" {
 		sb.WriteString(", unit " + r.Unit)
@@ -102,7 +116,10 @@ func resultSummary(r *ql.Result, sample int) string {
 			if i == sample {
 				break
 			}
-			sb.WriteString("\n" + labelsText(se.Labels))
+			sb.WriteString("\n" + strings.TrimSpace(se.Name+" "+labelsText(se.Labels)))
+			if se.CompareMs > 0 {
+				fmt.Fprintf(&sb, " (%s earlier)", time.Duration(se.CompareMs)*time.Millisecond)
+			}
 			if n := len(se.Points); n > 0 {
 				fmt.Fprintf(&sb, ": %d points, last %g", n, se.Points[n-1][1])
 			} else {
@@ -129,8 +146,8 @@ func (s *Server) registerQueryWriter() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "write-telemetry-query", Method: http.MethodPost, Path: "/v1/projects/{id}/telemetry/query/write", Tags: []string{"Observability"},
 		Summary: "Write a telemetry query from plain words",
-		Description: "Asks the model once for a query in Kild's query language: what the query bar's spark button does. Send the request in plain words and the query now in the bar, so \"make it a heatmap\" or \"only 5xx\" changes that query. " +
-			"The model gets the Query language reference (assistant.query.docs_bytes), the schema, and tools that check a query, test-run it over the last hour of this project, and search the docs. " +
+		Description: "Asks the model once for a query in kQL, Kild's query language: what the query bar's spark button does. Send the request in plain words and the query now in the bar, so \"make it a heatmap\" or \"only 5xx\" changes that query. " +
+			"The model gets the kQL reference (assistant.query.docs_bytes), the schema, and tools that check a query, test-run it over the last hour of this project, and search the docs. " +
 			"The answer is a query that passed the check, the view to draw it in when the request asked for one, and a one-line explanation; or no query and the reason, when the request cannot be one. " +
 			"No conversation is stored. It needs the assistant (assistant.enabled) and a model provider (Settings → AI → Providers), counts toward the workspace's token limit, " +
 			"and takes assistant.query.model (empty: ai.model), assistant.query.timeout and assistant.query.max_turns."},
@@ -152,16 +169,16 @@ func (s *Server) registerQueryWriter() {
 				return nil, s.fail(err)
 			}
 			ask := assistant.QueryAsk{Chain: chain, UserID: p.User.ID, Request: in.Body.Request, Current: in.Body.Query, Viz: in.Body.Viz,
-				Check: func(_ context.Context, q string) (string, string) {
-					kind, err := ql.Kind(q, o)
+				Check: func(_ context.Context, q string) ([]string, string) {
+					kinds, err := ql.Kinds(q, o)
 					var qe *ql.Error
 					switch {
 					case errors.As(err, &qe):
-						return "", diagText(qe.Diags)
+						return nil, diagText(qe.Diags)
 					case err != nil:
-						return "", err.Error()
+						return nil, err.Error()
 					}
-					return kind, ""
+					return kinds, ""
 				},
 				Run: func(ctx context.Context, q string) (string, bool) {
 					res, err := s.runQuery(ctx, in.ID, "", QueryInput{Query: q, Environment: in.Body.Environment})
@@ -185,7 +202,7 @@ func (s *Server) registerQueryWriter() {
 						return "The docs index could not be read: " + err.Error(), true
 					}
 					if len(hits) == 0 {
-						return "No page matches. Try other words; the reference in your instructions covers the query language.", false
+						return "No page matches. Try other words; the reference in your instructions covers kQL.", false
 					}
 					var sb strings.Builder
 					for _, h := range hits {

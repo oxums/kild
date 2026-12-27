@@ -3,6 +3,7 @@ package monitors
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -33,9 +34,11 @@ const GridColumns = 12
 type Panel struct {
 	ID     string `json:"id" doc:"Stable within the dashboard."`
 	Title  string `json:"title" maxLength:"120"`
-	Kind   string `json:"kind" enum:"line,area,bar,stacked,step,pie,table,stat,logs,traces,heatmap,histogram" doc:"line, area, bar, stacked (stacked area) and step chart a series over time; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup)."`
-	Signal string `json:"signal" enum:"metrics,logs,traces,query" doc:"metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query (the query language, D155)."`
+	Kind   string `json:"kind" enum:"line,area,bar,stacked,step,indexed,pie,table,stat,logs,traces,heatmap,histogram" doc:"line, area, bar, stacked (stacked area) and step chart a series over time; indexed starts every line at 100 to compare their form, and draws the lines of all graphs of a query as one; pie (a donut) and table break the series down by their labels; stat shows the latest value; logs and traces list matching records; heatmap and histogram show a distribution (signal query with a histogram rollup)."`
+	Signal string `json:"signal" enum:"metrics,logs,traces,query" doc:"metrics: Query is a metric query. logs: Query is a log filter; charts count matching lines. traces: Query filters spans. query: Query is a telemetry query in kQL; it may hold several graphs, which share the panel's height."`
 	Query  string `json:"query"`
+	// Views: signal query panels with several graphs (D392).
+	Views []string `json:"views,omitempty" nullable:"false" maxItems:"64" enum:"line,area,bar,stacked,step,indexed,pie,table,stat,logs,traces,heatmap,histogram," doc:"signal query with several graphs: how each is shown, in their order. An empty or missing one takes kind, or what fits its result."`
 	// SavedQuery: signal query panels may follow a saved query (core/queries, D280).
 	SavedQuery string `json:"savedQuery,omitempty" doc:"signal query: a saved query to follow by id. Its current text replaces query on every save, and editing the saved query updates this panel."`
 	Aggregate  string `json:"aggregate,omitempty" enum:"sum,avg,max,min,none" doc:"metrics: how series are combined per step (by GroupBy). Default sum."`
@@ -102,26 +105,42 @@ func (s *Service) NormalizeDashboard(d *Dashboard) error {
 		if p.Title == "" {
 			where = "panel " + p.ID
 		}
-		if p.Signal == "query" {
-			kind, err := ql.Kind(p.Query, ql.Options{})
+		switch {
+		case p.Signal == "query":
+			kinds, err := ql.Kinds(p.Query, ql.Options{})
 			if err != nil {
 				return invalid("%s: query: %v", where, err)
 			}
-			dist := kind == ql.KindHistogram
-			switch {
-			case (p.Kind == "heatmap" || p.Kind == "histogram") && !dist:
-				return invalid("%s: a %s panel needs a histogram rollup, like: http rollup histogram(total_duration)", where, p.Kind)
-			case dist && p.Kind != "heatmap" && p.Kind != "histogram" && p.Kind != "stat":
-				return invalid("%s: this query gives a histogram: show it as a heatmap or histogram, or read a number from it (| p95)", where)
-			case kind == ql.KindRows || kind == "traces" || kind == "spans":
-				if p.Kind != "logs" && p.Kind != "traces" {
-					return invalid("%s: this query lists %s: show it as a logs panel, or roll it up (rollup count)", where, kind)
+			if n := ql.Several(p.Query); p.Kind == "stat" && n > 1 && len(p.Views) == 0 {
+				return invalid("%s: a number panel shows one number, and this query has %d parts, so it is unclear which one. Keep one of them, make a panel for each, or show this query as a line panel", where, n)
+			}
+			if len(kinds) == 1 {
+				if ql.Several(p.Query) == 1 {
+					p.Views = nil
+				} else { // lines joined by & keep theirs: it says that one number for each is meant
+					p.Views = p.Views[:min(1, len(p.Views))]
+				}
+				if err := checkView(p.Kind, kinds[0], where); err != nil {
+					return err
+				}
+				break
+			}
+			if len(p.Views) > len(kinds) { // the query lost a graph since
+				p.Views = p.Views[:len(kinds)]
+			}
+			for g, v := range p.Views {
+				if v == "" {
+					continue // kind, or what fits its result: the web app decides (dashboards/logic.ts)
+				}
+				if err := checkView(v, kinds[g], fmt.Sprintf("%s: graph %d", where, g+1)); err != nil {
+					return err
 				}
 			}
-		} else {
+		default:
 			if p.Kind == "heatmap" || p.Kind == "histogram" {
 				return invalid("%s: a %s panel needs signal query", where, p.Kind)
 			}
+			p.Views = nil
 			if err := checkPanelFilter(p, where); err != nil {
 				return err
 			}
@@ -137,6 +156,22 @@ func (s *Service) NormalizeDashboard(d *Dashboard) error {
 		}
 		if p.X < 0 || p.Y < 0 || p.X+p.W > GridColumns || p.H > 12 {
 			return invalid("%s: it must fit the %d-column grid (x+w ≤ %d, h ≤ 12)", where, GridColumns, GridColumns)
+		}
+	}
+	return nil
+}
+
+// checkView checks that a view can draw what a query (or one graph of it) returns.
+func checkView(view, kind, where string) error {
+	dist := kind == ql.KindHistogram
+	switch {
+	case (view == "heatmap" || view == "histogram") && !dist:
+		return invalid("%s: a %s panel needs a histogram rollup, like: http rollup histogram(total_duration)", where, view)
+	case dist && view != "heatmap" && view != "histogram" && view != "stat":
+		return invalid("%s: this query gives a histogram: show it as a heatmap or histogram, or read a number from it (| p95)", where)
+	case kind == ql.KindRows || kind == "traces" || kind == "spans":
+		if view != "logs" && view != "traces" {
+			return invalid("%s: this query lists %s: show it as a logs panel, or roll it up (rollup count)", where, kind)
 		}
 	}
 	return nil

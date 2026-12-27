@@ -319,7 +319,7 @@ func TestMCPDocsLinks(t *testing.T) {
 	}
 	s, p := mcpOwner(t)
 	b := curated(s, p)
-	if in := b.docsInstructions(); !strings.Contains(in, "Query language (RailQL) "+src+"reference/query-language.mdx") || strings.Contains(in, "llms-full") {
+	if in := b.docsInstructions(); !strings.Contains(in, "Query language (kQL) "+src+"reference/query-language.mdx") || strings.Contains(in, "llms-full") {
 		t.Errorf("instructions: %s", in)
 	}
 	tools, _ := b.Tools(t.Context())

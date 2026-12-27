@@ -169,7 +169,7 @@ var mcpDocs = []struct{ key, title, file string }{
 	{"concepts", "Concepts", "concepts.mdx"},
 	{"golden", "First deploy", "getting-started/golden-path.mdx"},
 	{"install", "Install", "getting-started/install.mdx"},
-	{"ql", "Query language (RailQL)", "reference/query-language.mdx"},
+	{"ql", "Query language (kQL)", "reference/query-language.mdx"},
 	{"api", "API reference", "reference/api/index.md"},
 	{"settings", "Settings reference", "reference/settings/index.md"},
 	{"cli", "CLI reference", "reference/cli/index.md"},

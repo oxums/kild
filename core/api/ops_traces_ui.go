@@ -35,6 +35,8 @@ var (
 	_ = config.NewInt("ui.dashboards.row_height", 80, obsUI("dashboards",
 		config.Desc("Dashboard row height", "Height of one row of the dashboard grid; panel heights are counted in rows."),
 		config.Range(40, 200), config.UnitOf("px"))...)
+	_ = config.NewInt("ui.dashboards.graph_min_height", 96, obsUI("dashboards",
+		config.Desc("Smallest graph in a panel", "A panel's height is shared by the graphs of its query. When each would get less than this, the panel scrolls instead."), config.UnitOf("px"), config.Range(48, 400), config.IsAdvanced())...)
 	_ = config.NewString("ui.dashboards.refresh_presets", "0, 10, 30, 60, 300", obsUI("dashboards",
 		config.Desc("Auto-refresh choices", "The refresh intervals offered on a dashboard, in seconds, comma-separated; 0 is off."), config.IsAdvanced())...)
 	_ = config.NewInt("ui.dashboards.list_limit", 30, obsUI("dashboards",

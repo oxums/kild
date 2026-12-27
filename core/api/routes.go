@@ -78,7 +78,7 @@ func (s *Server) register() {
 	s.registerCache()           // build cache usage, pull-through cache, image updates (ops_cache.go)
 	s.registerImages()          // the node's pulled images: disk use, prune unused (ops_images.go)
 	s.registerTraces()          // traces, telemetry queries, OTLP variables (ops_traces.go)
-	s.registerQuery()           // the query language: run, check, schema (ops_query.go, D155)
+	s.registerQuery()           // kQL, the query language: run, check, schema (ops_query.go, D155)
 	s.registerQueryWriter()     // the spark button: a query from plain words (ops_query_ai.go, D166)
 	s.registerMonitors()        // monitors and alerts (ops_monitors.go)
 	s.registerDashboards()      // dashboards (ops_monitors_dashboards.go)

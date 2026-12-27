@@ -128,7 +128,7 @@ type BlueGreenConfig struct {
 type AnalysisSpec struct {
 	Metric     string   `json:"metric"`               // error_rate | latency | restarts | query
 	Percentile float64  `json:"percentile,omitempty"` // latency: 50 to 99.9 (default 95)
-	Query      string   `json:"query,omitempty"`      // query: a query in the query language (D155), grouped by deployment
+	Query      string   `json:"query,omitempty"`      // query: a kQL query (D155), grouped by deployment
 	SavedQuery string   `json:"savedQuery,omitempty"` // query: or a saved query's id (core/queries, D280), read when the analysis runs
 	Threshold  *float64 `json:"threshold,omitempty"`  // how much worse than the old version it may be (see thresholdOf)
 	Max        *float64 `json:"max,omitempty"`        // an absolute ceiling, whatever the old version does

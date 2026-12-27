@@ -7,13 +7,14 @@ import (
 
 	"github.com/lu2000luk/kild/core/assistant"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/telemetry/ql"
 	aiv1 "github.com/lu2000luk/kild/gen/kild/ai/v1"
 )
 
-func ask(check func(q string) (string, string)) assistant.QueryAsk {
+func ask(check func(q string) ([]string, string)) assistant.QueryAsk {
 	return assistant.QueryAsk{Chain: config.Instance, UserID: "usr_test", Request: "draw the spread of latency", Current: "http rollup histogram(total_duration) | p95", Viz: "line",
 		Reference: "REFERENCE-PAGE", Schema: `{"sources":[]}`,
-		Check:      func(_ context.Context, q string) (string, string) { return check(q) },
+		Check:      func(_ context.Context, q string) ([]string, string) { return check(q) },
 		Run:        func(context.Context, string) (string, bool) { return "histogram, 1 series", false },
 		SearchDocs: func(context.Context, string) (string, bool) { return "no hits", false }}
 }
@@ -28,7 +29,7 @@ func setQuery(input string) *aiv1.Block {
 func TestWriteQueryAccepts(t *testing.T) {
 	s, p, _, ctx := setup(t)
 	p.toolCall = setQuery(`{"query":" http rollup histogram(total_duration) ","viz":"heatmap","explanation":"Dropped p95 so the histogram draws as a heatmap."}`)
-	a, err := s.WriteQuery(ctx, ask(func(string) (string, string) { return "histogram", "" }))
+	a, err := s.WriteQuery(ctx, ask(func(string) ([]string, string) { return []string{"histogram"}, "" }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,14 +60,16 @@ func TestWriteQueryRejects(t *testing.T) {
 	for name, tc := range map[string]struct {
 		input, kind, problems, want string
 	}{
-		"problems":   {`{"query":"htp rollup count","explanation":"x"}`, "", "E_UNKNOWN_SOURCE: there is no source htp. Use http.", "E_UNKNOWN_SOURCE"},
-		"wrong view": {`{"query":"http rollup count","viz":"heatmap","explanation":"x"}`, "counter", "", "not as heatmap"},
-		"empty":      {`{"query":"  ","explanation":"x"}`, "counter", "", "query is empty"},
+		"problems":              {`{"query":"htp rollup count","explanation":"x"}`, "", "E_UNKNOWN_SOURCE: there is no source htp. Use http.", "E_UNKNOWN_SOURCE"},
+		"wrong view":            {`{"query":"http rollup count","viz":"heatmap","explanation":"x"}`, "counter", "", "not as heatmap"},
+		"wrong view of a graph": {`{"query":"metric cpu ; http","viz":"line,bar","explanation":"x"}`, "updown,rows", "", "Graph 2 returns rows"},
+		"too many views":        {`{"query":"metric cpu","viz":"line,bar","explanation":"x"}`, "updown", "", "one view for each graph"},
+		"empty":                 {`{"query":"  ","explanation":"x"}`, "counter", "", "query is empty"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s, p, _, ctx := setup(t)
 			p.toolCall = setQuery(tc.input)
-			a, err := s.WriteQuery(ctx, ask(func(string) (string, string) { return tc.kind, tc.problems }))
+			a, err := s.WriteQuery(ctx, ask(func(string) ([]string, string) { return strings.Split(tc.kind, ","), tc.problems }))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,6 +81,32 @@ func TestWriteQueryRejects(t *testing.T) {
 				t.Fatalf("the model was told what is wrong: %+v", res)
 			}
 		})
+	}
+}
+
+// The owner's case: "cpu and ram in one graph" is one query with two graphs,
+// and the prompt says so, never that it cannot be done.
+func TestWriteQueryCPUAndRAM(t *testing.T) {
+	s, p, _, ctx := setup(t)
+	q := `metric cpu | sum as "CPU" ; metric memory | sum as "Memory"`
+	p.toolCall = setQuery(`{"query":"metric cpu | sum as \"CPU\" ; metric memory | sum as \"Memory\"","viz":"line, line","explanation":"CPU and memory on one time axis."}`)
+	in := ask(func(q string) ([]string, string) { // the real checker, as the API binds it
+		ks, err := ql.Kinds(q, ql.Options{})
+		if err != nil {
+			return nil, err.Error()
+		}
+		return ks, ""
+	})
+	in.Request = "i want a graph with both ram and cpu"
+	a, err := s.WriteQuery(ctx, in)
+	if err != nil || a.Query != q || a.Viz != "line,line" || a.Kind != "updown,updown" {
+		t.Fatalf("%v %+v", err, a)
+	}
+	sys := p.full[0].System
+	for _, want := range []string{"kQL", "never refuse it", q, "Never use & for different units", "| compare 1d"} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("the prompt lacks %q", want)
+		}
 	}
 }
 

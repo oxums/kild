@@ -1393,6 +1393,9 @@ func (s *Server) registerLogMetrics() {
 			if err := s.checkMetric(ctx, m); err != nil {
 				return nil, s.fail(err)
 			}
+			if line, err := ql.CompileLine(m.Query, "", nil, ql.Options{}); err == nil {
+				m.Query = line.Query // without what a rollup cannot follow: a name, a comment, a ; at the end
+			}
 			q := previewQuery(m)
 			rng := queries.SetPreviewRange.Get(s.cfg, config.Instance)
 			now := time.Now()

@@ -67,7 +67,7 @@ type SavedQuery struct {
 	ID          string    `json:"id" readOnly:"true"`
 	Name        string    `json:"name" minLength:"1" maxLength:"120"`
 	Description string    `json:"description,omitempty" maxLength:"1000"`
-	Query       string    `json:"query" minLength:"1" doc:"A query in the query language (D155)."`
+	Query       string    `json:"query" minLength:"1" doc:"A query in kQL, Kild's query language. It may hold several graphs (metric cpu ; metric memory)."`
 	Share       string    `json:"share" enum:"private,project,workspace" doc:"private: only its owner. project: everyone who can read the project. workspace: every member of the workspace, in each of its projects."`
 	ProjectID   string    `json:"projectId" doc:"The project it was saved in: the one it is shared with when share is project."`
 	WorkspaceID string    `json:"workspaceId" readOnly:"true"`

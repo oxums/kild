@@ -1,7 +1,7 @@
 package api
 
-// Telemetry queries (D155): the RailQL-compatible language of
-// core/telemetry/ql over the active telemetry store. The explorer, dashboard
+// Telemetry queries (D155, D392): kQL, the language of core/telemetry/ql,
+// over the active telemetry store. The explorer, dashboard
 // panels of signal "query", query monitors and the assistant all run here.
 
 import (
@@ -27,7 +27,11 @@ var (
 	setQueryRows = config.NewInt("telemetry.query.max_rows", 500,
 		config.Desc("Rows per query", "Most events a query without a rollup lists."), config.Range(1, 10_000), config.IsAdvanced())
 	setQuerySources = config.NewInt("telemetry.query.max_sources", 8,
-		config.Desc("Sources per query", "Most sources one query may combine with arithmetic; each is a store query."), config.Range(1, 64), config.IsAdvanced())
+		config.Desc("Sources per query", "Most sources one query may read, over all of its graphs; each is a store query, and so is each time | compare names."), config.Range(1, 64), config.IsAdvanced())
+	setQueryGraphs = config.NewInt("telemetry.query.max_graphs", 6,
+		config.Desc("Graphs per query", "Most graphs one query may draw (metric cpu ; metric memory draws two). They share the other limits of a query: sources, rows, series and time."), config.Range(1, 64), config.IsAdvanced())
+	setQueryParallel = config.NewInt("telemetry.query.parallel", 3,
+		config.Desc("Reads at the same time", "How many store queries one query with several graphs runs at the same time; the rest wait their turn."), config.Range(1, 32), config.IsAdvanced())
 	setQueryLength = config.NewInt("telemetry.query.max_length", 4000,
 		config.Desc("Query length", "Longest query, in characters."), config.Range(100, 100_000), config.IsAdvanced())
 	setQueryPoints = config.NewInt("telemetry.query.points", 300,
@@ -90,6 +94,8 @@ func (s *Server) qlOptions(ctx context.Context, projectID, envID string, c telem
 		MaxRows:    setQueryRows.Get(s.cfg, config.Instance),
 		MaxSources: setQuerySources.Get(s.cfg, config.Instance),
 		MaxLength:  setQueryLength.Get(s.cfg, config.Instance),
+		MaxGraphs:  setQueryGraphs.Get(s.cfg, config.Instance),
+		Parallel:   setQueryParallel.Get(s.cfg, config.Instance),
 		Points:     setQueryPoints.Get(s.cfg, config.Instance),
 		MinStep:    setQueryMinStep.Get(s.cfg, config.Instance), MetricsMinStep: setQueryMetricsMinStep.Get(s.cfg, config.Instance),
 		Preaggregated: telemetry.RequestMetricsOn(s.cfg),
@@ -155,7 +161,7 @@ func queryProblem(e *ql.Error) error {
 
 // QueryInput is one run of a query.
 type QueryInput struct {
-	Query       string `json:"query" minLength:"1" doc:"A query: source{filter} rollup fn(field) by label over window | stage. Reference: GET /v1/telemetry/query/schema, or the Query language page of the docs."`
+	Query       string `json:"query" minLength:"1" doc:"A kQL query: source{filter} rollup fn(field) by label over window | stage. Several graphs in one query: A ; B. Reference: GET /v1/telemetry/query/schema, or the kQL page of the docs."`
 	Environment string `json:"environment,omitempty" doc:"Only this environment. Default: every environment of the project."`
 	Start       int64  `json:"start,omitempty" doc:"Milliseconds since the epoch. Default: an hour before end."`
 	End         int64  `json:"end,omitempty" doc:"Milliseconds since the epoch. Default: now."`
@@ -213,8 +219,10 @@ func (s *Server) registerQuery() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "query-telemetry", Method: http.MethodPost, Path: "/v1/projects/{id}/telemetry/query", Tags: tags,
 		Summary: "Run a telemetry query",
-		Description: "Runs a query in Kild's query language (RailQL-compatible: Railway queries over http, logs, build_logs, spans, traces and metrics paste in and work) over the project's telemetry. " +
+		Description: "Runs a query in kQL, Kild's query language (a superset of RailQL: Railway queries over http, logs, build_logs, spans, traces and metrics paste in and work) over the project's telemetry. " +
 			"Examples: `http rollup count by http_status_class | rate`, `http{service=api} rollup histogram(total_duration) | p95`, `((http{http_status>=500} rollup count) / (http rollup count)) | to %`, `logs{level=error} rollup count by service`, `metric memory | sum by service`. " +
+			"One query can hold several graphs: `metric cpu ; metric memory` puts them under each other on one time axis (different units need this), `metric memory & metric memory_limit` puts both lines in one graph, " +
+			"`as \"Memory\"` names one, and `| compare 1d, 7d` adds the same line from a day and a week earlier. Such a query answers with graphs, one entry each with its own result or its errors; the fields beside it repeat the first graph. They share the limits of one query. " +
 			"The result is series, a histogram (buckets, a heatmap and a summary row), or rows, with the plan (the store queries it ran, LogsQL or MetricsQL, step, series, time). " +
 			"A query that cannot run answers 422 with diagnostics: what is wrong, why, how to fix it, and corrected queries. For live charts run it again about once per step."},
 		func(ctx context.Context, in *queryIn) (*queryOut, error) {
@@ -267,7 +275,7 @@ func (s *Server) registerQuery() {
 		Body ql.SchemaView
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "get-telemetry-query-schema", Method: http.MethodGet, Path: "/v1/telemetry/query/schema", Tags: tags,
-		Summary: "Describe the query language", Description: "Sources with their fields, built-in metrics, rollups, stages, units, every error and warning code, and example queries: what autocomplete and the help panel show."},
+		Summary: "Describe kQL, the query language", Description: "Sources with their fields, built-in metrics, rollups, stages, how several graphs combine, units, every error and warning code, and example queries: what autocomplete and the help panel show."},
 		func(ctx context.Context, _ *struct{}) (*schemaOut, error) {
 			if _, err := me(ctx); err != nil {
 				return nil, s.fail(err)

@@ -77,7 +77,7 @@ type Monitor struct {
 	EnvironmentID string `json:"environmentId,omitempty" doc:"Only this environment's data. Empty: every environment of the project."`
 	ServiceID     string `json:"serviceId,omitempty" doc:"Only this service's data (resource id). Empty: the whole project."`
 	Name          string `json:"name" minLength:"1" maxLength:"120"`
-	Kind          string `json:"kind" enum:"metric,logs,absence,uptime,cron,query" doc:"query: a threshold on a telemetry query (the query language: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron)."`
+	Kind          string `json:"kind" enum:"metric,logs,absence,uptime,cron,query" doc:"query: a threshold on a telemetry query (kQL: p95 latency, 5xx share, anything that gives numbers), run over the window. metric: a threshold on a metric query. logs: a threshold on the number of matching log lines in the window. absence: fires when a query has no data for the window. uptime: an HTTP, TCP, DNS or certificate check (checkType). cron: a scheduled job missed, ran late, failed, ran too long or unusually long (settings in cron)."`
 
 	SavedQuery string   `json:"savedQuery,omitempty" doc:"query: a saved query (core/queries) to follow by id. Its current text replaces query on every save, and editing the saved query updates this monitor."`
 	Query      string   `json:"query,omitempty" doc:"query: a telemetry query, like http{service=api} rollup histogram(total_duration) | p95 or ((http{http_status>=500} rollup count) / (http rollup count)) | to %. Otherwise Kild filter syntax. metric: \"cpu\", \"memory service=…\". logs: \"level>=error\", \"\\\"timed out\\\"\". The project (and environment and service, when set) is always added."`
@@ -320,10 +320,14 @@ func (s *Service) Normalize(m *Monitor) error {
 		}
 	case "query":
 		def(&m.Across, "each")
-		kind, err := ql.Kind(m.Query, ql.Options{})
+		if err := ql.One(m.Query, "a monitor watches", "Make a monitor for each of the others."); err != nil {
+			return invalid("query: %v", err)
+		}
+		kinds, err := ql.Kinds(m.Query, ql.Options{})
 		if err != nil {
 			return invalid("query: %v", err)
 		}
+		kind := kinds[0]
 		if kind == ql.KindHistogram || kind == ql.KindRows || kind == "traces" || kind == "spans" {
 			return invalid("a query monitor needs numbers, and this query gives %s: roll it up (rollup count) or read a number from the histogram (| p95)", kind)
 		}

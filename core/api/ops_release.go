@@ -2,7 +2,7 @@ package api
 
 // Blue-green and canary releases (D196, core/deploy/release*.go): the
 // rollout of a deployment, its actions, the strategies a service can use,
-// and the metrics its analysis reads (the query language, D155).
+// and the metrics its analysis reads (kQL, D155).
 
 import (
 	"context"
@@ -21,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/telemetry/ql"
 )
 
 // RolloutView is a release as the rollout bar shows it.
@@ -246,6 +247,11 @@ func (s *Server) checkReleaseConfig(cfg map[string]any) error {
 	if err := remarshal(raw, &rc); err != nil {
 		return fmt.Errorf("%w: config.release: %v. Write it as {\"strategy\": \"canary\", \"steps\": [{\"weight\": 5, \"duration\": 600}]}", store.ErrInvalid, err)
 	}
+	for i, a := range rc.Analysis {
+		if err := oneReleaseQuery(a.Query); a.Metric == deploy.MetricQuery && err != nil {
+			return fmt.Errorf("%w: config.release.analysis.%d.query: %v", store.ErrInvalid, i, err)
+		}
+	}
 	errs := deploy.ValidateRelease(rc, deploy.ReleaseBounds) // the project's limits: checkReleaseStage
 	if len(errs) == 0 {
 		return nil
@@ -255,6 +261,11 @@ func (s *Server) checkReleaseConfig(cfg map[string]any) error {
 		msgs[i] = fe.Error()
 	}
 	return fmt.Errorf("%w: %s", store.ErrInvalid, strings.Join(msgs, "; "))
+}
+
+// oneReleaseQuery refuses a query with several graphs: the check reads one number per version.
+func oneReleaseQuery(q string) error {
+	return ql.One(q, "a release check compares", "Add a check for each of the others.")
 }
 
 // releaseNotify sends a release's news through core/notify.
@@ -335,6 +346,9 @@ func (s *Server) releaseAnalyze(ctx context.Context, r *deploy.Rollout, a deploy
 			if q, err = s.savedQueryText(ctx, a.SavedQuery, r.ProjectID, "", true); err != nil {
 				return deploy.Sample{}, deploy.Sample{}, err
 			}
+		}
+		if err := oneReleaseQuery(q); err != nil { // a saved query may have grown graphs since
+			return deploy.Sample{}, deploy.Sample{}, err
 		}
 		if values, err = byDep(q); err != nil {
 			return deploy.Sample{}, deploy.Sample{}, err

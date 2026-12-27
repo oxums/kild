@@ -19,7 +19,11 @@ import (
 
 // defaultPanelKind is how a query is shown when no kind is asked for, as the explorer would.
 func defaultPanelKind(query string) string {
-	switch k, _ := ql.Kind(query, ql.Options{}); k {
+	kinds, _ := ql.Kinds(query, ql.Options{})
+	if len(kinds) == 0 {
+		return "line"
+	}
+	switch kinds[0] { // the first graph's; the others take their own (monitors.NormalizeDashboard)
 	case ql.KindHistogram:
 		return "heatmap"
 	case ql.KindRows:
@@ -34,15 +38,16 @@ func (s *Server) registerDashboardPanel(tags []string) {
 	type in struct {
 		ID   string `path:"id" doc:"Project id."`
 		Body struct {
-			Dashboard string `json:"dashboard,omitempty" maxLength:"120" doc:"A custom dashboard's id, or its name (case ignored). When no dashboard you may see has it, a new one is made with this name (empty: \"Queries\")."`
-			Shared    bool   `json:"shared,omitempty" doc:"Only when a new dashboard is made: share it with the project (needs edit permission). Otherwise it is private to you."`
-			Title     string `json:"title" minLength:"1" maxLength:"120" doc:"The panel's title."`
-			Query     string `json:"query" minLength:"1" doc:"A telemetry query (the query language; check it with validate-telemetry-query first)."`
-			Kind      string `json:"kind,omitempty" enum:"line,area,bar,stacked,step,pie,table,stat,logs,traces,heatmap,histogram" doc:"How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line."`
-			Unit      string `json:"unit,omitempty" enum:"none,percent,bytes,bps,ms,s,cores,count" doc:"How values are formatted."`
-			Color     string `json:"color,omitempty" doc:"A palette name (blue, green, orange, purple, red, teal, yellow, pink); empty for automatic."`
-			W         int    `json:"w,omitempty" minimum:"0" maximum:"12" doc:"Width in grid columns (of 12). Default 12 for heatmaps, logs and traces, else 6."`
-			H         int    `json:"h,omitempty" minimum:"0" maximum:"12" doc:"Height in grid rows. Default 4 for heatmaps, logs and traces, else 3."`
+			Dashboard string   `json:"dashboard,omitempty" maxLength:"120" doc:"A custom dashboard's id, or its name (case ignored). When no dashboard you may see has it, a new one is made with this name (empty: \"Queries\")."`
+			Shared    bool     `json:"shared,omitempty" doc:"Only when a new dashboard is made: share it with the project (needs edit permission). Otherwise it is private to you."`
+			Title     string   `json:"title" minLength:"1" maxLength:"120" doc:"The panel's title."`
+			Query     string   `json:"query" minLength:"1" doc:"A telemetry query in kQL (check it with validate-telemetry-query first). CPU and memory in one panel: metric cpu ; metric memory."`
+			Kind      string   `json:"kind,omitempty" enum:"line,area,bar,stacked,step,indexed,pie,table,stat,logs,traces,heatmap,histogram" doc:"How it is shown. Default: heatmap for a histogram rollup, logs for rows, traces for traces and spans, else line."`
+			Views     []string `json:"views,omitempty" nullable:"false" maxItems:"64" enum:"line,area,bar,stacked,step,indexed,pie,table,stat,logs,traces,heatmap,histogram," doc:"For a query with several graphs: how each is shown, in their order. An empty or missing one takes kind, or what fits its result."`
+			Unit      string   `json:"unit,omitempty" enum:"none,percent,bytes,bps,ms,s,cores,count" doc:"How values are formatted."`
+			Color     string   `json:"color,omitempty" doc:"A palette name (blue, green, orange, purple, red, teal, yellow, pink); empty for automatic."`
+			W         int      `json:"w,omitempty" minimum:"0" maximum:"12" doc:"Width in grid columns (of 12). Default 12 for heatmaps, logs and traces, else 6."`
+			H         int      `json:"h,omitempty" minimum:"0" maximum:"12" doc:"Height in grid rows. Default 4 for heatmaps, logs and traces, else 3, and 2 more for each further graph of the query."`
 		}
 	}
 	type out struct {
@@ -64,7 +69,7 @@ func (s *Server) registerDashboardPanel(tags []string) {
 				return nil, s.fail(err)
 			}
 			b := in.Body
-			pn := monitors.Panel{Title: strings.TrimSpace(b.Title), Kind: b.Kind, Signal: "query", Query: strings.TrimSpace(b.Query), Unit: b.Unit, Color: b.Color, W: b.W, H: b.H}
+			pn := monitors.Panel{Title: strings.TrimSpace(b.Title), Kind: b.Kind, Signal: "query", Query: strings.TrimSpace(b.Query), Views: b.Views, Unit: b.Unit, Color: b.Color, W: b.W, H: b.H}
 			if pn.Kind == "" {
 				pn.Kind = defaultPanelKind(pn.Query)
 			}
@@ -79,6 +84,9 @@ func (s *Server) registerDashboardPanel(tags []string) {
 				pn.H = 3
 				if big {
 					pn.H = 4
+				}
+				if ks, err := ql.Kinds(pn.Query, ql.Options{}); err == nil {
+					pn.H = min(12, pn.H+2*(len(ks)-1))
 				}
 			}
 			want := strings.TrimSpace(b.Dashboard)

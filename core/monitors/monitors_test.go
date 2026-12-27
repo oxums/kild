@@ -334,7 +334,7 @@ func TestNormalize(t *testing.T) {
 func TestQueryMonitor(t *testing.T) {
 	s, tel, _ := newService(nil)
 	ctx := context.Background()
-	for _, q := range []string{"http rollup count", "http rollup histogram(total_duration)", "http{http_status>=500}", "htp rollup count"} {
+	for _, q := range []string{"http rollup count", "http rollup histogram(total_duration)", "http{http_status>=500}", "htp rollup count", "metric cpu | sum ; metric memory | sum", "metric cpu | sum | compare 1d"} {
 		err := s.Normalize(&Monitor{Name: "x", Kind: "query", Query: q})
 		if ok := q == "http rollup count"; (err == nil) != ok {
 			t.Errorf("%q: %v", q, err)
@@ -368,6 +368,13 @@ func TestQueryPanels(t *testing.T) {
 		{"histogram", "http{method=GET} rollup histogram(total_duration)", true},
 		{"line", "http rollup histogram(total_duration) | p95", true},
 		{"stat", "http rollup histogram(total_duration)", true},
+		{"line", "metric cpu ; metric memory", true},
+		{"line", "metric cpu ; http rollup histogram(total_duration) ; http", true}, // each takes what fits
+		{"line", "metric cpu | compare 1d", true},
+		{"stat", "metric cpu | compare 1d", true},
+		{"stat", "metric cpu ; metric memory", false},
+		{"stat", "metric memory & metric memory_limit", false},
+		{"line", "metric cpu ; htp", false},
 		{"logs", "http{http_status>=500}", true},
 		{"heatmap", "http rollup count", false},
 		{"line", "http rollup histogram(total_duration)", false},

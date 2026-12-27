@@ -182,6 +182,80 @@ func TestSaveValidates(t *testing.T) {
 	}
 }
 
+// CPU and memory in one query (D392), from the API down to the store: two
+// graphs with their own units, and the places that need one number say what
+// to do instead, also when a query they follow grows a second graph.
+func TestSeveralGraphs(t *testing.T) {
+	h := newHarness(t)
+	owner := h.setupOwner()
+	a := owner.project("alpha")
+	base := "/v1/projects/" + a.Project.ID
+	defer api.SetQueryBackend(&recordingStore{})()
+	q := `metric cpu as "CPU" ; metric memory as "Memory"`
+	var res struct {
+		Unit   string
+		Graphs []struct {
+			Name   string
+			Parts  []int
+			Result struct{ Unit string }
+		}
+	}
+	owner.ok("POST", base+"/telemetry/query", map[string]any{"query": q}, &res)
+	if len(res.Graphs) != 2 || res.Graphs[0].Name != "CPU" || res.Graphs[1].Result.Unit != "B" || res.Unit != "cores" || res.Graphs[1].Parts[0] != 1 {
+		t.Fatalf("%+v", res)
+	}
+	var check struct {
+		OK          bool
+		Diagnostics []struct{ Code string }
+	}
+	setFlag(t, h, "telemetry.query.max_graphs", 1)
+	owner.ok("POST", base+"/telemetry/query/validate", map[string]any{"query": q}, &check)
+	if check.OK || check.Diagnostics[0].Code != "E_TOO_MANY_GRAPHS" {
+		t.Fatalf("%+v", check)
+	}
+	setFlag(t, h, "telemetry.query.max_graphs", 6)
+
+	pb := owner.fails(422, "", "POST", base+"/monitors", map[string]any{"name": "Both", "kind": "query", "query": q, "op": ">", "threshold": 1})
+	if !strings.Contains(pb.Detail, "a monitor watches one number, and this query has 2 parts") || !strings.Contains(pb.Detail, "Make a monitor for each") {
+		t.Fatalf("monitor: %s", pb.Detail)
+	}
+	pb = owner.fails(422, "", "POST", base+"/dashboards/panels", map[string]any{"title": "Both", "query": q, "kind": "stat"})
+	if !strings.Contains(pb.Detail, "a number panel shows one number") {
+		t.Fatalf("stat: %s", pb.Detail)
+	}
+	pb = owner.fails(422, "", "POST", "/v1/environments/"+a.Environment.ID+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{
+		"name": "api", "kind": "service", "source": map[string]string{"image": "nginx:1"}, "position": map[string]float64{"x": 1, "y": 1},
+		"config": map[string]any{"release": map[string]any{"strategy": "blue-green", "analysis": []any{map[string]any{"metric": "query", "query": q}}}}}})
+	if !strings.Contains(pb.Detail, "a release check compares one number") {
+		t.Fatalf("release: %s", pb.Detail)
+	}
+	var added struct {
+		Panel struct {
+			Kind  string
+			Views []string
+			H     int
+		}
+	}
+	owner.ok("POST", base+"/dashboards/panels", map[string]any{"title": "Both", "query": q, "views": []string{"line", "indexed"}}, &added)
+	if added.Panel.Kind != "line" || len(added.Panel.Views) != 2 || added.Panel.H != 5 {
+		t.Fatalf("%+v", added)
+	}
+
+	saved := owner.save("Traffic", "http rollup count", "project", a.Project.ID)
+	owner.ok("POST", base+"/monitors", map[string]any{"name": "Follows", "kind": "query", "savedQuery": saved.ID, "op": ">", "threshold": 1}, nil)
+	var upd struct{ Warnings []string }
+	owner.ok("PATCH", "/v1/queries/"+saved.ID, map[string]any{"query": q}, &upd)
+	if len(upd.Warnings) != 1 || !strings.Contains(upd.Warnings[0], "one number") {
+		t.Fatalf("the monitor that follows it: %v", upd.Warnings)
+	}
+	if text, err := h.api.SavedQueryText(context.Background(), saved.ID, a.Project.ID); err != nil || text != q {
+		t.Fatalf("the saved query keeps both graphs: %q %v", text, err)
+	}
+	// a name or a ; at the end does not break the preview of a log metric
+	owner.ok("POST", base+"/log-metrics/preview", map[string]any{"query": "logs{level=error} ;"}, nil)
+	owner.fails(422, "", "POST", base+"/log-metrics/preview", map[string]any{"query": "logs{level=error} ; logs"})
+}
+
 func setFlag(t *testing.T, h *harness, key string, v any) {
 	t.Helper()
 	if err := h.cfg.Set(config.Ref{Scope: config.ScopeInstance}, key, v, ""); err != nil {

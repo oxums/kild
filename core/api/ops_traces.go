@@ -33,6 +33,7 @@ import (
 	"github.com/lu2000luk/kild/core/otlp"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry"
+	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/telemetry/query"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	telemetryv1 "github.com/lu2000luk/kild/gen/kild/telemetry/v1"
@@ -212,6 +213,10 @@ func (t monitorTelemetry) QueryMetrics(ctx context.Context, q string, start, end
 }
 
 func (t monitorTelemetry) Query(ctx context.Context, m *monitors.Monitor, start, end time.Time) ([]*telemetryv1.Series, string, error) {
+	// checked on save too, but a query that was saved before, or changed since, must not watch just its first graph
+	if err := ql.One(m.Query, "a monitor watches", "Make a monitor for each of the others."); err != nil {
+		return nil, "", err
+	}
 	res, err := t.s.runQuery(ctx, m.ProjectID, m.ServiceID, QueryInput{Query: m.Query, Environment: m.EnvironmentID, Start: start.UnixMilli(), End: end.UnixMilli(), Whole: true})
 	if err != nil {
 		return nil, "", err

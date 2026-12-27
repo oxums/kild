@@ -58,9 +58,9 @@ var (
 		config.Desc("Tool list freshness", "How long clients may cache the tool list (ttlMs)."))
 )
 
-// Never tools: sign-in and credential plumbing, streams and sockets, and the
-// assistant itself (no recursion).
-var mcpNeverTags = []string{"Auth", "Token federation", "Single sign-on", "Superuser setup", "Tokens", "Live", "Shell", "Assistant", "MCP"}
+// Never tools: sign-in and credential plumbing (a terminal link is a key too), streams
+// and sockets, and the assistant itself (no recursion).
+var mcpNeverTags = []string{"Auth", "Token federation", "Single sign-on", "Superuser setup", "Tokens", "Live", "Shell", "Shared terminals", "Assistant", "MCP"}
 
 // Nor these: a person presses Run, never a model (D399).
 var mcpNeverOps = []string{"run-fix-check"}

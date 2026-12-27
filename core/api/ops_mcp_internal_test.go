@@ -49,6 +49,11 @@ func TestOpToolCatalog(t *testing.T) {
 			t.Errorf("%s is not a tool", id)
 		}
 	}
+	for _, id := range []string{"create-token", "list-shell-sessions", "create-terminal-share", "claim-terminal-guest", "join-terminal"} {
+		if cat[id] != nil {
+			t.Errorf("%s is a tool", id)
+		}
+	}
 	for id, op := range cat {
 		for _, tag := range op.tags {
 			if slices.Contains(mcpNeverTags, tag) {

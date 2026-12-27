@@ -3,7 +3,7 @@ import type { ComponentInstance, Resource } from "@/api/types";
 import { mockBackends } from "./backends";
 
 const component = (id: string, more: Partial<ComponentInstance> = {}) =>
-  ({ id, name: id, component: id, kind: id.split("/")[0], enabled: true, isDefault: id === "c/container", state: "serving", ...more }) as ComponentInstance;
+  ({ id, name: id, component: id, kind: id.startsWith("c/") ? "container" : "volume", enabled: true, isDefault: id === "c/container", state: "serving", ...more }) as ComponentInstance;
 const service = (volumes: unknown[]) => ({ id: "res_1", kind: "service", name: "api", volumes }) as unknown as Resource;
 const reason = (list: ComponentInstance[], r: Resource) => mockBackends(list, r).options.find((o) => o.component === "c/microvm")!.reason;
 

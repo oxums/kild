@@ -53,7 +53,7 @@ KILD_MASTER_KEY set to it. The dashes are optional.
 
 /** shortcut: the mock has no explicit bindings, so every resource inherits the default container backend, network, builder and ingress. */
 export function componentUsageOf(server: MockServer, c: ComponentInstance) {
-  const all = c.isDefault && ["c", "net", "b", "ingress"].includes(c.kind) ? Object.values(server.state.resources).flat() : [];
+  const all = c.isDefault && ["container", "network", "builder", "ingress"].includes(c.kind) ? Object.values(server.state.resources).flat() : [];
   return { count: all.length, resources: all.slice(0, 20).map((r) => ({ id: r.id, name: r.name, environmentId: r.environmentId, inherited: true })) };
 }
 

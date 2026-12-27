@@ -19,6 +19,12 @@ export function revealAndFlash(el: HTMLElement, focus?: HTMLElement | null, outs
   const reduce = reduceMotion(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
   focus?.focus({ preventScroll: true });
+  flash(el, outset);
+}
+
+/** The light alone, for an element already in view. */
+export function flash(el: HTMLElement, outset = false) {
+  const reduce = reduceMotion(typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches);
   const ms = getSetting("ui.settings.highlight_duration") / getSetting("ui.motion.speed");
   if (ms <= 0) return;
   const frame = (pct: number, tint: number) =>

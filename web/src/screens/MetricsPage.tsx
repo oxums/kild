@@ -88,6 +88,7 @@ export function MetricsPage({
   envId,
   tab,
   focus,
+  onFocused,
   explorer = {},
   onExplorer = () => undefined,
 }: {
@@ -96,6 +97,8 @@ export function MetricsPage({
   tab?: "dashboards";
   /** Right-sizing: the service whose suggestions open first (D214). */
   focus?: string;
+  /** The suggestions are in view and the page has settled, or the person scrolled. */
+  onFocused?(): void;
   /** The query explorer's query, range and view, from the address. */
   explorer?: ExplorerSearch;
   onExplorer?(patch: ExplorerSearch): void;
@@ -213,7 +216,7 @@ export function MetricsPage({
         </div>
       )}
       {tab !== "dashboards" && <LogExplorer resources={resources} />}
-      {tab !== "dashboards" && <SizingSection envId={envId} focus={focus} />}
+      {tab !== "dashboards" && <SizingSection envId={envId} focus={focus} onFocused={onFocused} />}
     </div>
   );
 }
@@ -316,7 +319,7 @@ function LogExplorer({ resources }: { resources: Resource[] }) {
           />
         )}
       </header>
-      <div style={{ height }}>
+      <div style={{ minHeight: height }}>
         {r ? (
           <ServiceLogs key={r.id} r={r} />
         ) : (

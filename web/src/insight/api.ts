@@ -3,6 +3,7 @@
 // what / why / fix. Live: insight.updated on env.<id>.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTopic } from "@/live/LiveProvider";
+import { bootMode } from "@/app/boot";
 import { enc, get, send } from "@/envs/api";
 import type {
   CapacityView,
@@ -55,11 +56,18 @@ export interface FitInput {
   nodeId?: string;
 }
 
+let mock: Promise<ReturnType<typeof import("./mock").mockInsight>> | undefined;
+/** The in-browser demo's list (?mock=1), or undefined: the rest of right-sizing needs a server and says so. */
+const demo = () => (bootMode() === "mock" ? (mock ??= import("./mock").then((m) => m.mockInsight())) : undefined);
+
 export const insightApi = {
-  list: (envId: string, refresh = false) => get<SuggestionList>(`/v1/environments/${enc(envId)}/suggestions${refresh ? "?refresh=true" : ""}`),
+  list: async (envId: string, refresh = false) => (await demo())?.list(envId) ?? get<SuggestionList>(`/v1/environments/${enc(envId)}/suggestions${refresh ? "?refresh=true" : ""}`),
   stage: (id: string, value?: number) => send<StagedSuggestion>("POST", `/v1/suggestions/${enc(id)}/stage`, value === undefined ? {} : { value }),
-  dismiss: (id: string, body: { forGood?: boolean; days?: number }) => send<InsightDismissal>("POST", `/v1/suggestions/${enc(id)}/dismiss`, body),
-  undismiss: (id: string) => send<void>("DELETE", `/v1/suggestions/${enc(id)}/dismiss`),
+  dismiss: async (id: string, body: { forGood?: boolean; days?: number }) => (await demo())?.dismiss(id) ?? send<InsightDismissal>("POST", `/v1/suggestions/${enc(id)}/dismiss`, body),
+  undismiss: async (id: string) => {
+    const d = await demo();
+    return d ? d.undismiss(id) : send<void>("DELETE", `/v1/suggestions/${enc(id)}/dismiss`);
+  },
   capacity: () => get<CapacityView>("/v1/capacity"),
   fit: (body: FitInput) => send<FitView>("POST", "/v1/capacity/fit", body),
   forecast: () => get<ForecastView>("/v1/capacity/forecast"),

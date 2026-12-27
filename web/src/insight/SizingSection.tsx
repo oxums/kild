@@ -7,13 +7,14 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Cpu, Gauge, Layers, MemoryStick, MoonStar, MoreHorizontal, RefreshCw, Skull } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type MouseEvent } from "react";
 import { ApiError } from "@/api/api";
 import { Problem } from "@/data/parts";
 import { openReview } from "@/envs/review";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
+import { flash } from "@/settings/flash";
 import { Button } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { openContextMenu } from "@/ui/context-menu";
@@ -22,6 +23,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
 import { insightApi, insightKey, useSuggestions, type InsightSuggestion, type SuggestionList } from "./api";
+import { holdInView } from "./hold";
 import { changeText, copyText, dimLabel, evidenceText, sortSuggestions, sparkPath, sparkY, suggestionMenu } from "./logic";
 
 const dimIcon = { memory: MemoryStick, cpu: Cpu, replicas: Layers, sleep: MoonStar } as const;
@@ -118,7 +120,7 @@ function Row({ sg, envId, list, refresh, open, onToggle }: { sg: InsightSuggesti
     );
   const onMenu = (e: MouseEvent) => openContextMenu(e, menu);
   return (
-    <motion.li layout={!reduce} transition={spring} className="rounded-md" onContextMenu={onMenu}>
+    <motion.li layout={!reduce} transition={spring} data-sizing={sg.resourceId} className="rounded-md" onContextMenu={onMenu}>
       <div className="group flex h-12 items-center gap-3 rounded-md px-2.5 hover:bg-tint/[0.04]">
         <span className={cn("grid size-7 shrink-0 place-items-center rounded-sm", sg.oom ? "bg-danger/10 text-danger" : "bg-tint/[0.05] text-fg-muted")}>
           <Icon size={15} strokeWidth={1.8} />
@@ -189,11 +191,17 @@ function Row({ sg, envId, list, refresh, open, onToggle }: { sg: InsightSuggesti
   );
 }
 
-/** The section: list, notes and dismissed ones. focus: a resource whose rows open first (from the card chip). */
-export function SizingSection({ envId, focus }: { envId: string; focus?: string }) {
+/** The section: list, notes and dismissed ones. focus: a resource whose rows open and are scrolled to (from the card chip; "*": the section), then onFocused. */
+export function SizingSection({ envId, focus, onFocused }: { envId: string; focus?: string; onFocused?(): void }) {
   const qc = useQueryClient();
   const q = useSuggestions(envId);
   const [open, setOpen] = useState<string | undefined>(() => (focus ? `${envId}~${focus}~` : undefined));
+  const [focusSeen, setFocusSeen] = useState(focus);
+  if (focus !== focusSeen) {
+    // asked for again, or for another service, with the page open
+    setFocusSeen(focus);
+    if (focus) setOpen(`${envId}~${focus}~`);
+  }
   const refresh = () => void qc.invalidateQueries({ queryKey: insightKey.env(envId) });
   const recompute = async () => {
     const fresh = await insightApi.list(envId, true);
@@ -203,9 +211,12 @@ export function SizingSection({ envId, focus }: { envId: string; focus?: string 
   const rows = list ? sortSuggestions(list.suggestions ?? []) : [];
   const ref = useRef<HTMLElement>(null);
   const focused = !!focus && !!list;
+  const ended = useEffectEvent(() => onFocused?.());
   useEffect(() => {
-    if (focused) ref.current?.scrollIntoView({ block: "start", behavior: "smooth" });
-  }, [focused]);
+    if (!focused) return;
+    const mine = () => [...(ref.current?.querySelectorAll<HTMLElement>("[data-sizing]") ?? [])].filter((el) => el.dataset.sizing === focus);
+    return holdInView(() => mine()[0] ?? ref.current, { loading: () => qc.isFetching() > 0, onArrive: () => mine().forEach((el) => flash(el)), onEnd: ended });
+  }, [focused, focus, qc]);
   // Turned off for this project (features.insight): the section is not there at all.
   if (q.error instanceof ApiError && q.error.code === "feature_off") return null;
   return (

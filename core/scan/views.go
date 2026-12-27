@@ -31,6 +31,9 @@ func (s *Service) View(ctx context.Context, d *domain.Deployment, projectID stri
 	chain := s.chain(ctx, projectID)
 	v := &DeploymentScan{Enabled: SetEnabled.Get(s.o.Config, config.Instance), Policy: SetPolicy.Get(s.o.Config, chain),
 		Severity: SetSeverity.Get(s.o.Config, chain), State: StateNone, Ignored: map[string]Ignore{}}
+	if v.Problem = machine(d); v.Problem != nil {
+		return v, nil
+	}
 	u, err := s.UseOf(ctx, d.ID)
 	if err != nil {
 		return nil, err
@@ -117,7 +120,7 @@ func (s *Service) Environment(ctx context.Context, envID, projectID string) (*En
 	now := s.o.Now()
 	seen := map[string]bool{}
 	for _, d := range l.Items { // newest first: one row per service
-		if seen[d.ResourceID] {
+		if seen[d.ResourceID] || machine(d) != nil {
 			continue
 		}
 		seen[d.ResourceID] = true

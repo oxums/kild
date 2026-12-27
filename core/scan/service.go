@@ -450,12 +450,24 @@ func human(n int64) string {
 
 // Rescan queues a new scan of what deployment d runs.
 func (s *Service) Rescan(ctx context.Context, d *domain.Deployment) (*Report, error) {
+	if p := machine(d); p != nil {
+		return nil, p
+	}
 	snap := deploy.ReadSnapshot(d)
 	img := imageOf(d, &snap)
 	if img == "" {
 		return nil, &Problem{What: "this deployment has no image yet", Why: "it has not been built or pulled", Fix: "wait for it to build, then scan it"}
 	}
 	return s.Ensure(ctx, d, &snap, img, true)
+}
+
+// machine says why a virtual machine has no scan; nil for everything else.
+func machine(d *domain.Deployment) *Problem {
+	if r := deploy.ReadSnapshot(d).Resource; r == nil || r.Kind != domain.KindVM {
+		return nil
+	}
+	return &Problem{What: "a virtual machine is not scanned", Why: "Kild scans container images, and a machine's system changes from inside",
+		Fix: "keep the system up to date on its console or over SSH; on Debian and Ubuntu: sudo apt-get update && sudo apt-get upgrade"}
 }
 
 func imageOf(d *domain.Deployment, snap *deploy.Snapshot) string {

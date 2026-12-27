@@ -393,6 +393,24 @@ func TestDailyLeavesForksOut(t *testing.T) {
 	}
 }
 
+// A virtual machine runs no container image: it is not counted as one that was
+// not scanned, and who asks reads why.
+func TestMachineIsNotScanned(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	d, _ := dep("d1")
+	d.State = domain.DeployActive
+	d.Snapshot, _ = json.Marshal(deploy.Snapshot{ProjectID: "p1", Image: "debian/13/cloud", Resource: &domain.Resource{Kind: domain.KindVM}})
+	h.st.deps = append(h.st.deps, d)
+	if env, err := h.s.Environment(ctx, "env1", "p1"); err != nil || len(env.Services) != 0 {
+		t.Errorf("%+v %v", env, err)
+	}
+	_, err := h.s.Rescan(ctx, d)
+	if v, verr := h.s.View(ctx, d, "p1"); verr != nil || v.Problem == nil || err == nil || err.Error() != v.Problem.Error() || !strings.Contains(err.Error(), "apt-get upgrade") {
+		t.Errorf("%v %v", err, verr)
+	}
+}
+
 func TestScanGateWaits(t *testing.T) {
 	h := newHarness(t)
 	ctx := context.Background()

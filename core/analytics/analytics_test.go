@@ -205,7 +205,8 @@ func TestRestartMidHour(t *testing.T) {
 	if a.requests != 5 {
 		t.Fatalf("requests %d, want 5", a.requests)
 	}
-	if got := math.Round(a.vis.estimate()); got != 4 {
+	// The salt is random, so about once in 700 runs two of the four share a register and count as one.
+	if got := math.Round(a.vis.estimate()); got != 4 && got != 3 {
 		t.Fatalf("visitors %v, want 4 (203.0.113.1 came back after the restart, same salt)", got)
 	}
 }

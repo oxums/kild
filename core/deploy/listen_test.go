@@ -238,7 +238,10 @@ func TestReleaseOfASilentVersion(t *testing.T) {
 	app := newApps(t, "8080")
 	w, v1 := newRelWorld(t, map[string]any{"deploy.health.timeout": 1000})
 	sink := &logSink{}
-	w.logs, w.rs.backend = sink.add, w.inst["c"]
+	w.logs = sink.add
+	w.rs.mu.Lock()
+	w.rs.backend = w.inst["c"]
+	w.rs.mu.Unlock()
 	w.restart()
 	app.stop("8080")
 	w.doc.Resources[w.resID].Spec = []byte(`{"source":{"image":"example/web:2"},"config":{"domains":[{"host":"` + host + `","targetPort":8080}],"release":{"strategy":"blue-green","blueGreen":{"keep":60}}}}`)

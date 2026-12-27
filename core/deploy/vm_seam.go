@@ -733,20 +733,23 @@ func (e *Engine) leaveVM(ctx context.Context, d *domain.Deployment, snap *Snapsh
 // was made, its environment's lifetime ended, or its preview was closed. It
 // would run on otherwise with nobody to look after it.
 func (e *Engine) offUnowned(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
-	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, Unfinished: true}, store.Page{Limit: 100})
-	if err != nil {
-		return err
+	if owned, err := e.vmOwned(ctx, d.EnvironmentID, d.ResourceID); err != nil || owned {
+		return err // it goes on with that one
 	}
-	for _, o := range list.Items {
-		if o.State != domain.DeployDraining {
-			return nil // it goes on with that one
-		}
-	}
-	err = e.stopVM(ctx, d, snap, false)
+	err := e.stopVM(ctx, d, snap, false)
 	if errors.Is(err, ErrVMIgnored) && d.State == domain.DeployDraining {
 		err = e.stopVM(ctx, d, snap, true)
 	}
 	return err
+}
+
+// vmOwned reports whether a deployment has the machine of a resource, or is about to.
+func (e *Engine) vmOwned(ctx context.Context, envID, resID string) (bool, error) {
+	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: envID, ResourceID: resID, Unfinished: true}, store.Page{Limit: 100})
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(list.Items, func(d *domain.Deployment) bool { return d.State != domain.DeployDraining }), nil
 }
 
 func humanizeFor(d time.Duration) string {
@@ -846,6 +849,10 @@ func (e *Engine) sweepVM(ctx context.Context, c containerv1connect.ContainerServ
 	}
 	if !gone {
 		if at != 0 && stopped(w) { // the deletion was taken back: the next one counts from its own day
+			// A deployment takes the mark off itself, and may have started the machine since w was listed.
+			if owned, err := e.vmOwned(ctx, lb[LabelEnvironment], lb[LabelResource]); err != nil || owned {
+				return
+			}
 			if _, err := c.Stop(ctx, connect.NewRequest(&containerv1.StopRequest{Handle: w.Handle})); err != nil {
 				e.log.Warn("keep a machine whose deletion was taken back (tried again)", "handle", w.Handle, "err", err)
 			}

@@ -35,8 +35,11 @@ type relSpy struct {
 }
 
 func (s *relSpy) Instances(ctx context.Context, kind string) ([]*domain.ComponentInstance, error) {
-	if s.backend != "" {
-		return supervised{s.spy, s.backend}.Instances(ctx, kind)
+	s.mu.Lock()
+	backend := s.backend
+	s.mu.Unlock()
+	if backend != "" {
+		return supervised{s.spy, backend}.Instances(ctx, kind)
 	}
 	return s.spy.Instances(ctx, kind)
 }

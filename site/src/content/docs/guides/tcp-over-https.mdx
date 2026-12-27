@@ -189,6 +189,7 @@ kild-tcp has a few settings of its own (timeouts, `max_connections`, `update_che
 | kild-tcp says | Why | Fix |
 |---|---|---|
 | WebSockets do not get through | A proxy on the way removes the `Upgrade` header | Ask for WebSockets to this host, or try another network. In front of Kild, nginx needs `proxy_http_version 1.1` and the `Upgrade`/`Connection` headers |
+| … sends visitors elsewhere | The address redirects to another host or page, often the sign-in of a proxy in front of Kild. From `http://` to `https://` on the same address kild-tcp switches by itself | Let the proxy pass `/tcp/` through, or copy the address again from Kild |
 | Port 5432 is in use on this machine | Another program listens there, often a local Postgres | The message names a free one: `--port 5433` |
 | Port 5432 is reserved | Windows keeps it, usually for Hyper-V or WSL | Another `--port` |
 | The certificate of … is not trusted | A private authority, or a proxy that opens HTTPS | `--ca <file>` with the authority's certificate |

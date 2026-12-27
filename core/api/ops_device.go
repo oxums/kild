@@ -8,11 +8,9 @@ import (
 	"net/http"
 	"reflect"
 	"strconv"
-	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/tokens"
 )
@@ -195,9 +193,5 @@ func (s *Server) dashboardBase(r *http.Request) string {
 	if u := s.publicURL(); u != "" {
 		return u
 	}
-	scheme := "http"
-	if r.TLS != nil || (setTrustForwarded.Get(s.cfg, config.Instance) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")) {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
+	return baseOf(r)
 }

@@ -243,15 +243,7 @@ func (s *Server) deployPush(ctx context.Context, t build.Target, ev *sourcev1.So
 }
 
 func (s *Server) publicBase(ctx context.Context) string {
-	if u := strings.TrimRight(setPublicURL.Get(s.cfg, config.Instance), "/"); u != "" {
-		return u
-	}
-	r := requestFrom(ctx)
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-	return scheme + "://" + r.Host
+	return s.dashboardBase(requestFrom(ctx))
 }
 
 func isPublicURL(base string) bool {

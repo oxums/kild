@@ -5,14 +5,14 @@
 use crate::model::free_port;
 use crate::system::{self, System};
 use kild_tcp::address::Address;
-use kild_tcp::net::Net;
+use kild_tcp::net::reach;
 use kild_tcp::store::{self, Config, Saved, Settings, Store};
 use kild_tcp::tunnel::{self, Options, Status, Tunnel};
 use kild_tcp::{Fault, signin, update};
 use std::collections::HashMap;
 use std::io;
 use std::net::IpAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -91,11 +91,6 @@ pub struct Work {
     signing: HashMap<String, (u64, JoinHandle<()>)>,
     turn: u64,
     adding: Option<JoinHandle<()>>,
-}
-
-async fn reach(address: &Address, ca: Option<&Path>, settings: &Settings) -> Result<Net, Fault> {
-    let (a, ca, s) = (address.clone(), ca.map(Path::to_owned), settings.clone());
-    tokio::task::spawn_blocking(move || Net::new(&a, ca.as_deref(), &s)).await.unwrap_or_else(|e| Err(bug(&e)))
 }
 
 fn bug(e: &dyn std::fmt::Display) -> Fault {
@@ -225,8 +220,7 @@ impl Work {
         let (turn, post, store, name) = (self.turn, self.post.clone(), self.store.clone(), key.clone());
         let task = self.rt.spawn(async move {
             let done = async {
-                let net = reach(&address, ca.as_deref(), &settings).await?;
-                let info = net.info().await?;
+                let (net, info) = reach(&address, ca.as_deref(), &settings).await?;
                 if !info.sign_in {
                     return Ok(()); // public by now
                 }
@@ -235,7 +229,7 @@ impl Work {
                     post.send(Msg::Code { address: name.clone(), turn, url: p.url.clone(), code: p.code.clone(), opened });
                 };
                 let session = signin::sign_in(&net, &info, show).await?;
-                store.save_session(&address, session)
+                store.save_session(&net.address, session)
             }
             .await;
             post.send(Msg::Signed { address: name, turn, done });
@@ -263,8 +257,8 @@ impl Work {
         let (post, store) = (self.post.clone(), self.store.clone());
         self.adding = Some(self.rt.spawn(async move {
             let done = async {
-                let info = reach(&address, None, &settings).await?.info().await?;
-                tokio::task::spawn_blocking(move || save_new(&store, &address, &info.name, info.port)).await.unwrap_or_else(|e| Err(bug(&e)))
+                let (net, info) = reach(&address, None, &settings).await?;
+                tokio::task::spawn_blocking(move || save_new(&store, &net.address, &info.name, info.port)).await.unwrap_or_else(|e| Err(bug(&e)))
             };
             let done = done.await;
             post.send(Msg::Added(done));

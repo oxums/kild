@@ -185,12 +185,11 @@ func (s *Server) tcpUsed(a *tcphttp.Address, deployment string, c tcphttp.Conn, 
 // serveTCPAddress is the path form, /tcp/<id> on Kild's own address.
 func (s *Server) serveTCPAddress(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	v := tcphttp.Visit{ID: id, Base: tcphttp.PathPrefix + id, ClientIP: auth.RemoteIP(r), HTTPS: r.TLS != nil}
+	v := tcphttp.Visit{ID: id, Base: tcphttp.PathPrefix + id, ClientIP: auth.RemoteIP(r), HTTPS: askedHTTPS(r)}
 	v.Path = strings.TrimPrefix(r.URL.Path, v.Base)
 	if setTrustForwarded.Get(s.cfg, config.Instance) {
 		// The nearest proxy's word, not the first entry, which a client can write.
 		v.ClientIP = tcphttp.LastForwarded(r)
-		v.HTTPS = v.HTTPS || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 	}
 	if u, err := url.Parse(s.publicURL()); err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, r.Host) {
 		v.HTTPS = true // a proxy ends TLS and does not say so

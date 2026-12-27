@@ -2,7 +2,7 @@
 //! stdout; stdout that is no terminal gets tab-separated fields.
 
 use kild_tcp::address::Address;
-use kild_tcp::net::Net;
+use kild_tcp::net::{Info, Net, reach};
 use kild_tcp::store::{self, Config, Saved, Session, Settings, Store};
 use kild_tcp::tunnel::{Options, State, Status, Tunnel};
 use kild_tcp::{Fault, Kind, human, signin, update, version};
@@ -10,7 +10,7 @@ use lexopt::ValueExt;
 use std::collections::VecDeque;
 use std::io::{IsTerminal, Write};
 use std::net::{IpAddr, SocketAddr};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -359,22 +359,17 @@ fn warn_unencrypted(address: &Address) {
     }
 }
 
-async fn reach(address: &Address, ca: Option<&Path>, settings: &Settings) -> Result<Net, Fault> {
-    let (a, ca, s) = (address.clone(), ca.map(Path::to_owned), settings.clone());
-    tokio::task::spawn_blocking(move || Net::new(&a, ca.as_deref(), &s))
-        .await
-        .unwrap_or_else(|e| Err(Fault::new("kild-tcp could not start", format!("{e}."), "Report this as a bug in kild-tcp.")))
-}
-
 fn absolute(ca: &Option<PathBuf>) -> Option<PathBuf> {
     ca.as_ref().map(|p| std::path::absolute(p).unwrap_or_else(|_| p.clone()))
 }
 
 async fn open(a: &Args, store: Store, config: &Config) -> Result<ExitCode, Stop> {
     let (address, saved) = target(config, &a.words[0])?;
-    warn_unencrypted(&address);
     let ca = a.ca.clone().or_else(|| saved.as_ref()?.ca.clone());
-    let info = reach(&address, ca.as_deref(), &config.settings).await?.info().await?;
+    let (net, info) = reach(&address, ca.as_deref(), &config.settings).await?;
+    let address = net.address;
+    warn_unencrypted(&address);
+    let saved = saved.or_else(|| config.addresses.iter().find(|s| s.address == address.to_string()).cloned()); // typed as http, saved as https
     let entry = Saved {
         address: address.to_string(),
         name: saved.as_ref().map_or(info.name, |s| s.name.clone()),
@@ -418,12 +413,14 @@ async fn up(a: &Args, store: Store, config: &Config) -> Result<ExitCode, Stop> {
 }
 
 async fn add(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop> {
-    let address = Address::parse(&a.words[0])?;
-    warn_unencrypted(&address);
+    let mut address = Address::parse(&a.words[0])?;
     let old = config.addresses.iter().find(|s| s.address == address.to_string());
     let ca = absolute(&a.ca).or_else(|| old?.ca.clone());
-    let info = match reach(&address, ca.as_deref(), &config.settings).await?.info().await {
-        Ok(i) => Some(i),
+    let info = match reach(&address, ca.as_deref(), &config.settings).await {
+        Ok((net, i)) => {
+            address = net.address;
+            Some(i)
+        }
         Err(f) if f.kind == Kind::Retry && (a.port.is_some() || old.is_some()) => {
             eprintln!("Saved without a look at it, since it can't be reached now.\n{f}");
             None
@@ -435,6 +432,7 @@ async fn add(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop>
             return Err(f.into());
         }
     };
+    warn_unencrypted(&address);
     let (port, taken) = store.update(|c| {
         let old = c.addresses.iter().find(|s| s.address == address.to_string()).cloned();
         let bind = a.bind.or(old.as_ref().map(|s| s.bind)).unwrap_or_else(store::localhost);
@@ -501,12 +499,12 @@ fn remove(a: &Args, store: &Store) -> Result<ExitCode, Stop> {
 
 async fn login(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop> {
     let (address, saved) = target(config, &a.words[0])?;
-    warn_unencrypted(&address);
     let ca = a.ca.clone().or_else(|| saved?.ca);
-    let net = reach(&address, ca.as_deref(), &config.settings).await?;
+    let (net, info) = reach(&address, ca.as_deref(), &config.settings).await?;
+    warn_unencrypted(&net.address);
     let show = prompt(None, !a.no_browser);
     let done = tokio::select! {
-        r = sign_in(&net, store, show) => r?,
+        r = sign_in(&net, &info, store, show) => r?,
         () = interrupted() => {
             eprintln!("Cancelled.");
             return Ok(ExitCode::FAILURE);
@@ -545,12 +543,11 @@ fn logout(a: &Args, store: &Store, config: &Config) -> Result<ExitCode, Stop> {
 // ---- signing in ----
 
 /// Signs in and keeps the session. None: the service is public.
-async fn sign_in(net: &Net, store: &Store, show: impl FnOnce(&signin::Prompt)) -> Result<Option<Session>, Fault> {
-    let info = net.info().await?;
+async fn sign_in(net: &Net, info: &Info, store: &Store, show: impl FnOnce(&signin::Prompt)) -> Result<Option<Session>, Fault> {
     if !info.sign_in {
         return Ok(None);
     }
-    let session = signin::sign_in(net, &info, show).await?;
+    let session = signin::sign_in(net, info, show).await?;
     store.save_session(&net.address, session.clone())?;
     Ok(Some(session))
 }
@@ -695,7 +692,10 @@ async fn serve(entries: Vec<(Address, Saved)>, store: Store, settings: &Settings
             let (p, store, settings) = (&ports[i] as &Port, store.clone(), settings.clone());
             let (address, ca, show) = (p.address.clone(), p.entry.ca.clone(), prompt(Some(p.entry.name.clone()), browser));
             signing.spawn(async move {
-                let r = async { sign_in(&reach(&address, ca.as_deref(), &settings).await?, &store, show).await };
+                let r = async {
+                    let (net, info) = reach(&address, ca.as_deref(), &settings).await?;
+                    sign_in(&net, &info, &store, show).await
+                };
                 (i, r.await)
             });
         }

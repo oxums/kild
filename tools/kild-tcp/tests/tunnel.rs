@@ -3,7 +3,7 @@
 
 use futures_util::{SinkExt, StreamExt};
 use kild_tcp::address::Address;
-use kild_tcp::net::{Net, Stream};
+use kild_tcp::net::{Net, Stream, reach};
 use kild_tcp::store::{Session, Settings, Store, Token, localhost};
 use kild_tcp::tunnel::{Options, State, Status, TokenSource, Tunnel};
 use kild_tcp::{Kind, Secret, proxy, signin};
@@ -764,15 +764,24 @@ async fn proxies_that_refuse() {
 }
 
 #[tokio::test]
-async fn redirects_are_not_followed() {
-    let at = server(|mut r| {
+async fn other_redirects_are_not_followed() {
+    let f = net(redirect("https://127.0.0.1/tcp/pg-1".into()).await).info().await.unwrap_err();
+    assert!(f.what.contains("elsewhere") && f.fix.contains("https://127.0.0.1/tcp/pg-1"), "{f}");
+    for to in ["https://127.0.0.1.example.com/tcp/pg-1", "https://127.0.0.1/tcp/pg-2", "https://127.0.0.1/login", "http://127.0.0.1:1/tcp/pg-1", "/tcp/pg-1"] {
+        let f = reach(&address(redirect(to.into()).await), None, &quick()).await.err().unwrap();
+        assert!(f.what.contains("elsewhere") && f.why.contains(to) && f.fix.contains("in a browser"), "{to}: {f}");
+    }
+}
+
+/// A server that sends everybody somewhere else.
+async fn redirect(to: String) -> SocketAddr {
+    server(move |mut r| {
+        let answer = format!("HTTP/1.1 301 X\r\nLocation: {to}\r\nContent-Length: 0\r\n\r\n");
         Box::pin(async move {
-            let _ = r.s.write_all(b"HTTP/1.1 301 X\r\nLocation: https://127.0.0.1/tcp/pg-1\r\nContent-Length: 0\r\n\r\n").await;
+            let _ = r.s.write_all(answer.as_bytes()).await;
         })
     })
-    .await;
-    let f = net(at).info().await.unwrap_err();
-    assert!(f.what.contains("elsewhere") && f.fix.contains("https://127.0.0.1/tcp/pg-1"), "{f}");
+    .await
 }
 
 // ---- TLS ----
@@ -818,6 +827,13 @@ async fn certificates() {
 
     let good = serve("localhost", 2100).await;
     assert_eq!(ask(&good, Some(&file)).await.unwrap().name, "postgres");
+    // The same address over http, sent to https by a proxy in front of Kild.
+    let http = redirect(good.to_string()).await;
+    let http = Address::parse(&format!("http://localhost:{}/tcp/pg-1", http.port())).unwrap();
+    let (net, info) = reach(&http, Some(&file), &quick()).await.unwrap();
+    assert_eq!((net.address, info.name.as_str()), (good.clone(), "postgres"));
+    let f = reach(&http, None, &quick()).await.err().unwrap().to_string();
+    assert!(f.contains("--ca"), "https is checked like any other: {f}");
     let f = ask(&good, None).await.unwrap_err();
     assert!(f.contains("--ca"), "{f}"); // untrusted, or a machine without any authority
     let f = ask(&serve("other.example.com", 2100).await, Some(&file)).await.unwrap_err();

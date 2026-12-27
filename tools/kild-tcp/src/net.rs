@@ -1,7 +1,8 @@
 //! The way to an address: TCP (through an HTTP proxy where the machine has
 //! one), TLS, and just enough HTTP/1.1 for the info document, the sign-in and
-//! the WebSocket upgrade. A redirect is never followed: the sign-in must not
-//! reach a host nobody typed.
+//! the WebSocket upgrade. The only redirect it follows is from http to https on
+//! the same host and path (`reach`): the sign-in must not reach a host nobody
+//! typed.
 
 use crate::address::Address;
 use crate::proxy::{self, Proxy};
@@ -59,6 +60,27 @@ pub struct Net {
     pub settings: Settings,
     proxies: proxy::Settings,
     tls: Option<TlsConnector>,
+    /// The same address over https, once the http one has sent us there.
+    https: OnceLock<Address>,
+}
+
+/// Finds the way to an address and asks what it is. An http address that only
+/// sends its visitors to https becomes the https one, so use and save
+/// `net.address` from here on, not the one given.
+pub async fn reach(address: &Address, ca: Option<&Path>, settings: &Settings) -> Result<(Net, Info), Fault> {
+    async fn find(a: Address, ca: Option<&Path>, settings: &Settings) -> Result<Net, Fault> {
+        let (ca, s) = (ca.map(Path::to_owned), settings.clone());
+        tokio::task::spawn_blocking(move || Net::new(&a, ca.as_deref(), &s))
+            .await
+            .unwrap_or_else(|e| Err(Fault::new("kild-tcp could not start", format!("{e}."), "Report this as a bug in kild-tcp.")))
+    }
+    let mut net = find(address.clone(), ca, settings).await?;
+    let mut info = net.info().await;
+    if let Some(https) = net.https.get().cloned() {
+        net = find(https, ca, settings).await?;
+        info = net.info().await;
+    }
+    info.map(|i| (net, i))
 }
 
 struct Head {
@@ -89,7 +111,7 @@ impl Net {
 
     pub fn with(address: &Address, ca: Option<&Path>, proxies: proxy::Settings, settings: &Settings) -> Result<Net, Fault> {
         let tls = if address.secure { Some(tls(ca)?) } else { None };
-        Ok(Net { address: address.clone(), settings: settings.clone(), proxies, tls })
+        Ok(Net { address: address.clone(), settings: settings.clone(), proxies, tls, https: OnceLock::new() })
     }
 
     /// Opens a connection to the address's host, ready for HTTP.
@@ -230,11 +252,10 @@ impl Net {
         };
         if (300..400).contains(&head.status) {
             let to = clean(head.get("location").unwrap_or("somewhere else"), 200);
-            let own = format!("https://{}", self.address.host);
-            let fix = if !self.address.secure && to.to_ascii_lowercase().starts_with(&own) {
-                format!("Use the https address: {own}{}", self.address.base)
-            } else {
-                "Open that page in a browser to see what it wants, or copy the address again from Kild.".to_owned()
+            let own = |a: &Address| a.secure && !self.address.secure && a.host == self.address.host && a.base == self.address.base;
+            let fix = match head.get("location").and_then(|l| Address::parse(l).ok()).filter(own) {
+                Some(a) => format!("Use the https address: {}", self.https.get_or_init(|| a)),
+                None => "Open that page in a browser to see what it wants, or copy the address again from Kild.".to_owned(),
             };
             return Err(Fault::new(
                 format!("{} sends visitors elsewhere", self.address),

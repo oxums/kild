@@ -87,7 +87,7 @@ type GitHubURLs struct {
 	Choices           []AddressChoice `json:"choices" doc:"Addresses this server is known at, to pick from."`
 }
 
-// requestBase is the address this request came to: https when TLS or the tunnel door ended it.
+// requestBase is the address this request came to.
 func requestBase(ctx context.Context) string {
 	r := requestFrom(ctx)
 	if r == nil {
@@ -98,10 +98,26 @@ func requestBase(ctx context.Context) string {
 
 func baseOf(r *http.Request) string {
 	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+	if askedHTTPS(r) {
 		scheme = "https"
 	}
 	return scheme + "://" + r.Host
+}
+
+// askedHTTPS is whether the visitor used https, for addresses shown back to
+// them; never for trust. Behind two proxies (Cloudflare, then Caddy) the inner
+// one overwrites X-Forwarded-Proto with its own http, so what Cloudflare and
+// the browser itself say counts too.
+func askedHTTPS(r *http.Request) bool {
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") || strings.Contains(r.Header.Get("Cf-Visitor"), `"https"`) {
+		return true
+	}
+	for _, h := range []string{"Origin", "Referer"} {
+		if u, err := url.Parse(r.Header.Get(h)); err == nil && u.Scheme == "https" && strings.EqualFold(u.Host, r.Host) {
+			return true
+		}
+	}
+	return false
 }
 
 func reachOf(base string) string {

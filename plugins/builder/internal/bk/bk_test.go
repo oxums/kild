@@ -278,6 +278,88 @@ func TestValidateSourceAndCache(t *testing.T) {
 	}
 }
 
+// A build under limits must not run when its cgroup does not have them.
+func TestCheckLimits(t *testing.T) {
+	r := &builderv1.BuildResources{Cgroup: "/kild-builds/a", MemoryBytes: 1 << 30, CpuMillis: 1500}
+	for _, c := range []struct{ memory, cpu, want string }{
+		{"1073741824", "150000 100000", ""},
+		{"1073737728", "150000 100000", ""}, // the kernel's whole pages
+		{"max", "150000 100000", "memory.max"},
+		{"2147483648", "150000 100000", "memory.max"},
+		{"", "150000 100000", "memory.max"},
+		{"1073741824", "max 100000", "cpu.max"},
+		{"1073741824", "", "cpu.max"},
+	} {
+		if err := checkLimits(r, c.memory, c.cpu); (err == nil) != (c.want == "") || err != nil && !strings.Contains(err.Error(), c.want) {
+			t.Errorf("memory %q, cpu %q: %v", c.memory, c.cpu, err)
+		}
+	}
+	if err := checkLimits(&builderv1.BuildResources{Cgroup: "/kild-builds/a", CpuMillis: 1000}, "max", "100000 100000"); err != nil {
+		t.Errorf("no memory limit was asked for: %v", err)
+	}
+}
+
+func TestLimitsProblem(t *testing.T) {
+	for want, c := range map[string]Config{
+		"":                {Rootless: "always", DaemonExtraArgs: []string{"--config=/x"}}, // nothing to write for a rootless one
+		"buildkitAddress": {BuildkitAddress: "tcp://10.0.0.5:1234"},
+		"--config":        {Rootless: "never", DaemonExtraArgs: []string{"--config", "/x"}},
+	} {
+		if got := c.limitsProblem("linux"); (got == "") != (want == "") || !strings.Contains(got, want) {
+			t.Errorf("%+v: %q, want %q", c, got, want)
+		}
+	}
+	if got := (&Config{}).limitsProblem("windows"); !strings.Contains(got, "only Linux has") {
+		t.Errorf("%q", got)
+	}
+}
+
+// A build with limits has a daemon and a key file of its own, so it waits for no other build's keys.
+func TestS3KeysPerDaemon(t *testing.T) {
+	a, b := filepath.Join(t.TempDir(), "keys"), filepath.Join(t.TempDir(), "keys")
+	for file, key := range map[string]string{a: "one", b: "two"} {
+		release, err := gateOf(file).acquire(t.Context(), file, "kild", map[string]string{"access_key_id": key}, func() { t.Error("it waits") })
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer release()
+		if got, _ := os.ReadFile(file); !strings.Contains(string(got), "aws_access_key_id = "+key) {
+			t.Errorf("%s has %q", file, got)
+		}
+	}
+	if gateOf(a) != gateOf(a) {
+		t.Error("two builds of one daemon do not see each other")
+	}
+}
+
+// The toml of a rootful daemon with limits, read back with BuildKit's own names.
+func TestRootfulLimits(t *testing.T) {
+	got := rootfulLimits("/kild-builds/a.b", []string{"ghcr.io/railwayapp/railpack-frontend:v1@sha256:x"})
+	for _, want := range []string{"[worker.oci]\n  defaultCgroupParent = \"/kild-builds/a.b\"", "[frontend.\"gateway.v0\"]\n  allowedRepositories = [\"docker/dockerfile\",\"docker/dockerfile-upstream\",\"ghcr.io/railwayapp/railpack-frontend:v1@sha256:x\"]"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%s\nhas not %s", got, want)
+		}
+	}
+}
+
+// Limits that nobody holds the build to are refused, not ignored. A microVM has its own.
+func TestValidateLimits(t *testing.T) {
+	b := &Builder{Conf: func() *Config { return &Config{} }}
+	req := &builderv1.BuildRequest{BuildId: "a", Source: &builderv1.Source{DockerfileInline: "FROM scratch"}, Resources: &builderv1.BuildResources{MemoryBytes: 1 << 30}}
+	refused := func() bool { return strings.Contains(fmt.Sprint(b.validate(req)), "needs the cgroup") }
+	if !refused() {
+		t.Error("a limit without a cgroup was taken")
+	}
+	req.Resources.Cgroup = "/kild-builds/a"
+	if refused() {
+		t.Error("a limit with a cgroup was refused")
+	}
+	req.Resources.Cgroup, req.Isolation = "", &builderv1.Isolation{Address: "unix:///x"}
+	if refused() {
+		t.Error("a microVM needs no cgroup")
+	}
+}
+
 // The real failure from the installed unit: buildctl said only "exit code: 1"; the cause was in buildkitd.log.
 func TestDaemonErrorsExplainExitCode(t *testing.T) {
 	log := filepath.Join(t.TempDir(), "buildkitd.log")

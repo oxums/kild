@@ -268,6 +268,8 @@ func hint(msg string) string {
 		return msg + ". The registry refused the push: is the embedded registry running (registry.enabled, registry.listen)?"
 	case strings.Contains(msg, "server gave HTTP response to HTTPS client"):
 		return msg + ". The registry speaks plain HTTP: turn registryInsecure on"
+	case strings.Contains(msg, "is not an allowed gateway source"):
+		return msg + ". The first line of the Dockerfile (# syntax=) names a frontend that could go around the build's limits. Use docker/dockerfile there, or build without a limit (builder.limits.cpu, builder.limits.memory)"
 	case strings.Contains(msg, "no space left"):
 		return msg + ". The build host's disk is full: prune build caches or set workDir to a larger disk"
 	case strings.Contains(msg, "context canceled"):

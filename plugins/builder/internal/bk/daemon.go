@@ -7,10 +7,12 @@ import (
 	"fmt"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/plugins/hostreq"
+	"io"
 	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -138,7 +140,7 @@ func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, release
 		}
 	}
 	if !running {
-		if err := d.start(ctx, c, work, bin, t, toml); err != nil {
+		if err := d.start(ctx, c, work, bin, t, toml, nil); err != nil {
 			return t, err
 		}
 		if err := os.WriteFile(filepath.Join(work, "buildkitd.spec"), []byte(spec), 0o640); err != nil {
@@ -150,12 +152,14 @@ func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, release
 	return t, nil
 }
 
-func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools, toml string) error {
+// start starts a daemon that keeps its state in work. With hold it is one for a
+// single build: it runs nothing before hold returned and ends with this process.
+func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools, toml string, hold func(pid int) error) error {
 	_ = os.Remove(strings.TrimPrefix(t.Addr, "unix://")) // a stale socket from a dead daemon
 	args := []string{filepath.Join(bin, "buildkitd"), "--addr", t.Addr, "--root", filepath.Join(work, "root"),
 		"--containerd-worker=false", "--oci-worker=true", "--oci-worker-gc=true",
 		"--oci-worker-gc-keepstorage=" + strconv.Itoa(max(512, c.DaemonKeepStorageMB))}
-	rootless := c.Rootless == "always" || (c.Rootless != "never" && !isRoot())
+	rootless := c.rootless()
 	if rootless {
 		if err := rootlessReady(); err != nil {
 			return err
@@ -187,18 +191,51 @@ func (d *Daemon) start(ctx context.Context, c *Config, work, bin string, t Tools
 	if err != nil {
 		return fmt.Errorf("open %s: %w", logPath, diskHint(err))
 	}
-	defer func() { _ = logf.Close() }()       // the child keeps its own descriptor
+	defer func() { _ = logf.Close() }() // the child keeps its own descriptor
+	if hold != nil {
+		args = append([]string{"/bin/sh", "-c", `read -r _ && exec "$@"`, "kild-build"}, args...) // waits for a line, or ends when there is none
+	}
 	cmd := exec.Command(args[0], args[1:]...) //nolint:gosec // pinned, verified binaries
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "AWS_SHARED_CREDENTIALS_FILE="+filepath.Join(aws, "credentials"))
 	cmd.Stdout, cmd.Stderr = logf, logf
-	detach(cmd)
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("start buildkitd: %w", err)
+	exited := make(chan error, 1)
+	var gate io.WriteCloser
+	if hold == nil {
+		detach(cmd)
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("start buildkitd: %w", err)
+		}
+		go func() { exited <- cmd.Wait() }()
+	} else {
+		if gate, err = cmd.StdinPipe(); err != nil {
+			return fmt.Errorf("start buildkitd: %w", err)
+		}
+		attach(cmd)
+		started := make(chan error, 1)
+		go func() {
+			runtime.LockOSThread() // its end is the thread's that started it (prctl(2), PR_SET_PDEATHSIG)
+			defer runtime.UnlockOSThread()
+			err := cmd.Start()
+			started <- err
+			if err == nil {
+				exited <- cmd.Wait()
+			}
+		}()
+		if err := <-started; err != nil {
+			return fmt.Errorf("start buildkitd: %w", err)
+		}
 	}
 	pid := cmd.Process.Pid
 	_ = os.WriteFile(filepath.Join(work, "buildkitd.pid"), []byte(strconv.Itoa(pid)), 0o640) // for operators and cleanup
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
+	if hold != nil {
+		if err = hold(pid); err == nil {
+			_, err = gate.Write([]byte("\n"))
+		}
+		_ = gate.Close() // without the line it ends here
+		if err != nil {
+			return err
+		}
+	}
 	if d.Log != nil {
 		d.Log.Info("started BuildKit daemon", "pid", pid, "addr", t.Addr, "rootless", rootless, "version", helperBuildKit.Version)
 	}

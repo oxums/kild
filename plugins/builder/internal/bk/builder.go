@@ -40,6 +40,16 @@ type BaseReporter interface {
 	BaseImages(j *Job) []*builderv1.BaseImage
 }
 
+// Gateways is a Frontend that runs as an image (gateway.v0).
+type Gateways interface{ Gateways() []string }
+
+func (b *Builder) frontends() []string {
+	if g, ok := b.FE.(Gateways); ok {
+		return g.Gateways()
+	}
+	return nil
+}
+
 // Job is one build in progress.
 type Job struct {
 	Req      *builderv1.BuildRequest
@@ -87,8 +97,10 @@ func (b *Builder) Platforms() []string {
 }
 
 func (b *Builder) GetCapabilities(context.Context, *connect.Request[builderv1.GetCapabilitiesRequest]) (*connect.Response[builderv1.GetCapabilitiesResponse], error) {
+	problem := b.Conf().limitsProblem(runtime.GOOS)
 	return connect.NewResponse(&builderv1.GetCapabilitiesResponse{Capabilities: &builderv1.Capabilities{
 		Languages: b.FE.Languages(), Platforms: b.Platforms(), CacheImport: true, CacheExport: true, Secrets: true, Detect: true, Isolation: true,
+		Limits: problem == "", LimitsProblem: problem,
 	}}), nil
 }
 
@@ -114,6 +126,9 @@ func (b *Builder) validate(req *builderv1.BuildRequest) *componentv1.Diagnostics
 	}
 	if req.Isolation != nil && !strings.HasPrefix(req.Isolation.Address, "unix:///") {
 		bad("/isolation/address", "invalid", fmt.Sprintf("%q is not the address of a unix socket (unix:///...)", req.Isolation.Address))
+	}
+	if r := req.Resources; req.Isolation == nil && r.GetCgroup() == "" && (r.GetCpuMillis() > 0 || r.GetMemoryBytes() > 0) {
+		bad("/resources/cgroup", "required", "a build with limits needs the cgroup that has them")
 	}
 	if req.ImageRef != "" {
 		if _, _, _, err := SplitRef(req.ImageRef); err != nil {
@@ -266,6 +281,16 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 			}
 			if t.Note != "" {
 				log(t.Note)
+			}
+			return err
+		}
+		if res := r.GetResources(); res.GetCgroup() != "" {
+			t, done, err := b.Daemon.Limited(ctx, c, b.Env.StateDir, res, b.frontends(), func(pid int) {
+				emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Hold{Hold: &builderv1.Hold{Pid: uint32(pid)}}}) //nolint:gosec // a pid
+			})
+			j.Tools, inFlight = t, done
+			if err == nil {
+				log("BuildKit " + helperBuildKit.Version + ", started for this build alone")
 			}
 			return err
 		}

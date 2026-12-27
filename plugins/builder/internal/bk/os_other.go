@@ -15,8 +15,10 @@ var errLinuxOnly = errors.New("BuildKit builds run on Linux only, and this is " 
 
 func isRoot() bool                     { return false }
 func detach(*exec.Cmd)                 {}
+func attach(*exec.Cmd)                 {}
 func group(*exec.Cmd)                  {}
 func lockFile(string) (func(), error)  { return nil, errLinuxOnly }
+func tryLock(string) (func(), error)   { return nil, errLinuxOnly }
 func freeBytes(string) (uint64, error) { return 0, errLinuxOnly }
 func daemonAlive(int) bool             { return false }
 func processAlive(int) bool            { return false }

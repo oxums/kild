@@ -84,6 +84,9 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 
 type frontend struct{ cfg *sdk.Config[Config] }
 
+// Gateways implements bk.Gateways.
+func (f *frontend) Gateways() []string { return []string{f.cfg.Get().FrontendImage} }
+
 func (f *frontend) Languages() []string {
 	return []string{"node", "python", "go", "php", "java", "ruby", "rust", "elixir", "deno", "gleam", "dotnet", "cpp", "shell", "static"}
 }

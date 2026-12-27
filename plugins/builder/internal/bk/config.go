@@ -88,7 +88,7 @@ const SharedSchema = `
     "mirrorUpstreams": {"type": "array", "items": {"type": "string", "minLength": 1}, "default": [], "uniqueItems": true, "title": "Cached upstreams",
       "description": "Registries pulled through the cache (docker.io, ghcr.io…). Empty: the registry's default list (registry.mirror.upstreams).", "x-ui": {"group": "Daemon", "order": 20, "widget": "tags", "advanced": true}},
     "maxParallel": {"type": "integer", "default": 2, "minimum": 1, "maximum": 64, "title": "Parallel builds",
-      "description": "Builds beyond this wait for a slot.", "x-ui": {"group": "Limits", "order": 20}},
+      "description": "Builds beyond this wait for a slot. How much CPU and memory one build may use is builder.limits.cpu and builder.limits.memory in Settings, for the server or a project.", "x-ui": {"group": "Limits", "order": 20}},
     "buildTimeoutSeconds": {"type": "integer", "default": 3600, "minimum": 30, "maximum": 86400, "title": "Build timeout",
       "description": "Default when a build request sets none.", "x-ui": {"group": "Limits", "order": 21, "unit": "s"}},
     "gitTimeoutSeconds": {"type": "integer", "default": 300, "minimum": 10, "maximum": 7200, "title": "Clone timeout", "x-ui": {"group": "Limits", "order": 22, "unit": "s"}},
@@ -131,6 +131,11 @@ func (c *Config) workDir(stateDir string) string {
 		return filepath.Join(filepath.Dir(stateDir), "_buildkit")
 	}
 	return filepath.Join(os.TempDir(), "kild-buildkit")
+}
+
+// rootless says whether the daemon Kild starts runs without root.
+func (c *Config) rootless() bool {
+	return c.Rootless == "always" || (c.Rootless != "never" && !isRoot())
 }
 
 // daemonStart is daemonStartSeconds, longer on a slow server.

@@ -40,7 +40,7 @@ const specVersion = "v2"
 
 // daemonSpec is the buildkitd.toml for this config and the spec it hashes to.
 func (c *Config) daemonSpec() (toml, spec string) {
-	if c.Mirrors && !slices.ContainsFunc(c.DaemonExtraArgs, func(a string) bool { return a == "--config" || strings.HasPrefix(a, "--config=") }) {
+	if c.Mirrors && !slices.ContainsFunc(c.DaemonExtraArgs, ownConfig) {
 		file := map[string]any{"registry.mirror.prefix": c.MirrorPrefix}
 		if len(c.MirrorUpstreams) > 0 {
 			ups := make([]any, 0, len(c.MirrorUpstreams))
@@ -170,7 +170,7 @@ func cacheSecrets(ctx context.Context, t Tools, cd *buildcachev1.CacheDescriptor
 		if os.Getenv("AWS_ACCESS_KEY_ID") != "" {
 			warn("Kild's environment sets AWS_ACCESS_KEY_ID, which BuildKit prefers over the S3 cache's keys; unset it in the kild service if the cache is refused")
 		}
-		release, err = awsGate.acquire(ctx, t.AWSCreds, t.AWSProfile, s3Key, func() { warn("waiting for a build that uses other S3 cache keys") })
+		release, err = gateOf(t.AWSCreds).acquire(ctx, t.AWSCreds, t.AWSProfile, s3Key, func() { warn("waiting for a build that uses other S3 cache keys") })
 		if err != nil {
 			return nil, nil, func() {}, err
 		}
@@ -232,7 +232,12 @@ type credGate struct {
 	free chan struct{}
 }
 
-var awsGate credGate
+var awsGates sync.Map // by file: the shared daemon has one, and each daemon of a build with limits
+
+func gateOf(file string) *credGate {
+	g, _ := awsGates.LoadOrStore(file, &credGate{})
+	return g.(*credGate)
+}
 
 func (g *credGate) acquire(ctx context.Context, file, profile string, sec map[string]string, waiting func()) (func(), error) {
 	for k, v := range sec {

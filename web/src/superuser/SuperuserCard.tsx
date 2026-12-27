@@ -5,7 +5,7 @@
 // copied or opened, and kept in this component's state: never in the query
 // cache, storage, URLs or toasts. Command sources run only on Run.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronRight, Eye, EyeOff, ExternalLink, KeyRound, Pin, Play, RefreshCw, ScrollText, ShieldAlert, SquareTerminal, Variable, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ChevronRight, Eye, EyeOff, ExternalLink, KeyRound, Link2, LockKeyhole, Pin, Play, RefreshCw, ScrollText, ShieldAlert, SquareTerminal, User, Variable, X, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Resource } from "@/api/types";
@@ -13,14 +13,16 @@ import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton, copyText } from "@/panel/CopyButton";
 import { clearSuperuserRequest, superuserRequested, useSignal } from "@/panel/panel-store";
+import { AutoHeight } from "@/screens/authorize-parts";
 import { errText } from "@/traces/http";
 import { Button, IconButton, buttonVariants, useBusy } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerClassic } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
+import { Tip } from "@/ui/tooltip";
 import { superuserApi, superuserKey, type SuperuserSourceView, type SuperuserView } from "./api";
-import { MASK, problemOf, safeUrl } from "./logic";
+import { hintOf, MASK, problemOf, safeUrl } from "./logic";
 import { setSuperuserHidden, useSuperuserHidden } from "./seen";
 
 const TYPE_ICON: Record<string, LucideIcon> = { env: Variable, logs: ScrollText, command: SquareTerminal, value: Pin };
@@ -35,6 +37,7 @@ const STATUS_LABEL: Record<SuperuserSourceView["status"], string> = { found: "Fo
 
 type Field = "url" | "user" | "password";
 const FIELD_LABEL: Record<Field, string> = { url: "Link", user: "User", password: "Password" };
+const FIELD_ICON: Record<Field, LucideIcon> = { url: Link2, user: User, password: LockKeyhole };
 
 export function SuperuserCard({ resource }: { resource: Resource }) {
   const rid = resource.id;
@@ -54,6 +57,8 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
   const [answer, setAnswer] = useState<SuperuserView | null>(null);
   const [shown, setShown] = useState(false);
   const [runs, setRuns] = useState<Record<number, { ok: boolean; reason?: string }>>({});
+  // null: open by itself while nothing is found.
+  const [openSources, setOpenSources] = useState<boolean | null>(null);
   const inflight = useRef<Promise<SuperuserView> | null>(null);
 
   // "Superuser setup…" from the canvas or palette: scroll here and flash.
@@ -106,6 +111,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
     setAnswer(null);
     setShown(false);
     setRuns({});
+    setOpenSources(null);
     return q.refetch();
   };
 
@@ -183,6 +189,8 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
   ]);
 
   const problem = q.error ? problemOf(q.error) : null;
+  const sourcesOpen = openSources ?? !status?.found;
+  const hint = hintOf(view?.hint);
 
   return (
     <AnimatePresence initial={false}>
@@ -197,7 +205,7 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
       exit={{ opacity: 0, y: reduce ? 0 : -6, scale: reduce ? 1 : 0.98, transition: { duration: 0.15 } }}
       transition={spring}
       onContextMenu={menu}
-      className="relative mb-4 rounded-[14px] border border-line bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)] px-3.5 py-3 outline-none shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]"
+      className="relative mb-3 rounded-[12px] border border-line bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)] px-2.5 py-1.5 outline-none shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]"
     >
       {/* the flash: a ring that fades out, replayed per request */}
       {flash > 0 && (
@@ -210,40 +218,52 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
           className="pointer-events-none absolute -inset-px rounded-[inherit] ring-2 ring-accent"
         />
       )}
-      <header className="flex h-7 items-center gap-2">
-        <span className="grid size-6 shrink-0 place-items-center rounded-full bg-accent/12 text-accent">
-          <KeyRound size={13} strokeWidth={2.2} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-[13px] font-medium text-fg">{title}</h3>
+      <header className="flex items-start gap-1.5">
+        <KeyRound size={13} strokeWidth={2.2} aria-hidden className="mt-[5.5px] shrink-0 text-accent" />
+        <h3 className="min-w-0 flex-1 py-0.5 text-[13px] leading-5 font-medium break-words text-fg">{title}</h3>
+        <div className="-mr-1 flex shrink-0">
+          {sources.length > 0 && (
+            <Tip content={`${sourcesOpen ? "Hide" : "Show"} where it comes from`}>
+              <button
+                type="button"
+                aria-label={`Where it comes from: ${sources.length} ${sources.length === 1 ? "source" : "sources"}`}
+                aria-expanded={sourcesOpen}
+                onClick={() => setOpenSources(!sourcesOpen)}
+                className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "size-6")}
+              >
+                <motion.span initial={false} animate={{ rotate: sourcesOpen ? 90 : 0 }} transition={spring} className="grid place-items-center">
+                  <ChevronRight aria-hidden strokeWidth={1.9} />
+                </motion.span>
+              </button>
+            </Tip>
+          )}
+          {appHost && (
+            <Tip content="Open app">
+              <a href={`https://${appHost}`} target="_blank" rel="noopener noreferrer" aria-label="Open app" className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "size-6")}>
+                <ExternalLink aria-hidden strokeWidth={1.9} />
+              </a>
+            </Tip>
+          )}
+          <IconButton label="Refresh" size="icon-sm" icon={RefreshCw} onClick={refresh} className={cn("size-6", q.isFetching && "[&_svg]:animate-spin")} />
+          <IconButton label="Hide (Settings › Show superuser info brings it back)" size="icon-sm" icon={X} onClick={hide} className="size-6" />
         </div>
-        {appHost && (
-          <a href={`https://${appHost}`} target="_blank" rel="noopener noreferrer" className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "text-fg-subtle")}>
-            Open app
-            <ExternalLink aria-hidden strokeWidth={1.9} />
-          </a>
-        )}
-        <IconButton label="Refresh" size="icon-sm" icon={RefreshCw} onClick={refresh} className={cn(q.isFetching && "[&_svg]:animate-spin")} />
-        <IconButton label="Hide (Settings › Show superuser info brings it back)" size="icon-sm" icon={X} onClick={hide} />
       </header>
 
-      {/* Fixed-height body states, so loading → loaded doesn't jump much. */}
-      <div className="mt-2 min-h-[52px]">
+      {/* Loading is as tall as a login; anything else springs to its height. */}
+      <AutoHeight>
         {q.isPending ? (
-          <div className="flex flex-col gap-1.5" aria-busy>
-            <div className="h-[26px] animate-pulse rounded-sm bg-tint/[0.05]" />
-            <div className="h-[26px] animate-pulse rounded-sm bg-tint/[0.05]" />
-          </div>
+          <div className="mt-0.5 h-12 animate-pulse rounded-sm bg-tint/[0.05]" aria-busy />
         ) : problem ? (
           <Notice icon={ShieldAlert} tone="danger" title={problem.title}>
             {problem.detail}
             {problem.retryAfter ? ` Try again in ${problem.retryAfter} s.` : ""}
           </Notice>
         ) : view?.found ? (
-          <div className="flex flex-col gap-1">
+          <dl className="mt-0.5 rounded-sm bg-tint/[0.035]">
             {fields.map((f) => (
               <ValueRow
                 key={f}
+                icon={FIELD_ICON[f]}
                 label={FIELD_LABEL[f]}
                 value={answer?.[f] ?? (f === "user" ? status?.user : undefined)}
                 hidden={f === "user" ? !(answer?.user ?? status?.user) : !answer || (f === "password" && !shown)}
@@ -252,27 +272,38 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
                   f === "password" ? (
                     <EyeToggle shown={shown} onToggle={toggleShown} />
                   ) : f === "url" ? (
-                    <IconButton label="Open setup link" size="icon-sm" icon={ExternalLink} onClick={openLink} />
+                    <Button size="xs" variant={isUrl ? "primary" : "ghost"} aria-label="Open setup link" className="h-5" onClick={openLink}>
+                      Open
+                    </Button>
                   ) : null
                 }
               />
             ))}
-            {isUrl && fields.includes("url") && (
-              <Button size="sm" variant="primary" icon={ExternalLink} className="mt-1.5 self-start" onClick={openLink}>
-                Open setup link
-              </Button>
-            )}
-          </div>
+          </dl>
         ) : (
           <Notice icon={AlertTriangle} tone="warning" title="Nothing found yet">
-            {view?.reason}
+            {view?.reason?.replace(/^Nothing found yet\.\s*/, "")}
           </Notice>
         )}
-        {view?.note && <p className="mt-2 text-xs text-fg-muted">{view.note}</p>}
-        {view?.hint && <p className="mt-2 text-xs text-fg-subtle">{view.hint}</p>}
-      </div>
+        {!problem && view?.note && <p className="mt-1 text-xs leading-4 text-pretty text-fg-muted">{view.note}</p>}
+        {!problem && view?.found && hint && <p className="mt-1 text-xs leading-4 text-pretty text-fg-subtle">{hint}</p>}
+      </AutoHeight>
 
-      {sources.length > 0 && <Sources key={status?.found ? "found" : "missing"} sources={sources} runs={runs} open={!status?.found} onRun={run} />}
+      <AnimatePresence initial={false}>
+        {sources.length > 0 && sourcesOpen && (
+          <motion.ul
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={spring}
+            className="-mx-1 overflow-hidden px-1"
+          >
+            {sources.map((s) => (
+              <SourceRow key={s.index} s={s} run={runs[s.index]} said={view?.found ? undefined : view?.reason} onRun={run} />
+            ))}
+          </motion.ul>
+        )}
+      </AnimatePresence>
     </motion.section>
       )}
     </AnimatePresence>
@@ -281,23 +312,26 @@ export function SuperuserCard({ resource }: { resource: Resource }) {
 
 function Notice({ icon: Icon, tone, title, children }: { icon: LucideIcon; tone: "danger" | "warning"; title: string; children: ReactNode }) {
   return (
-    <div role={tone === "danger" ? "alert" : "status"} className={cn("flex gap-2 rounded-sm px-2.5 py-2 text-xs", tone === "danger" ? "bg-danger/8" : "bg-warning/8")}>
-      <Icon size={14} className={cn("mt-px shrink-0", tone === "danger" ? "text-danger" : "text-warning")} />
-      <div className="min-w-0">
-        <p className="font-medium text-fg">{title}</p>
-        {children && <p className="mt-0.5 text-fg-muted">{children}</p>}
-      </div>
+    <div role={tone === "danger" ? "alert" : "status"} className={cn("mt-0.5 flex gap-1.5 rounded-sm px-2 py-1 text-xs leading-4", tone === "danger" ? "bg-danger/8" : "bg-warning/8")}>
+      <Icon size={13} aria-hidden className={cn("mt-[1.5px] shrink-0", tone === "danger" ? "text-danger" : "text-warning")} />
+      <p className="min-w-0 text-pretty break-words text-fg-muted">
+        <span className="font-medium text-fg">{title}.</span> {children}
+      </p>
     </div>
   );
 }
 
-function ValueRow({ label, value, hidden, copy, extra }: { label: string; value?: string; hidden: boolean; copy: () => Promise<string>; extra?: ReactNode }) {
+/** One value on one row; only one too long for the panel wraps, so all of it can be read. */
+function ValueRow({ icon: Icon, label, value, hidden, copy, extra }: { icon: LucideIcon; label: string; value?: string; hidden: boolean; copy: () => Promise<string>; extra?: ReactNode }) {
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   return (
-    <div className="flex h-[26px] items-center gap-2 rounded-sm bg-tint/[0.035] pr-0.5 pl-2.5">
-      <span className="w-16 shrink-0 text-2xs text-fg-subtle">{label}</span>
-      <span className="relative min-w-0 flex-1 overflow-hidden">
+    <div className="flex min-h-6 items-start gap-1.5 pl-2">
+      <dt title={label} className="grid h-6 shrink-0 place-items-center text-fg-subtle">
+        <Icon size={12} aria-hidden />
+        <span className="sr-only">{label}</span>
+      </dt>
+      <dd className="relative min-w-0 flex-1 py-1">
         <AnimatePresence initial={false} mode="popLayout">
           <motion.span
             key={hidden ? "mask" : "value"}
@@ -305,14 +339,23 @@ function ValueRow({ label, value, hidden, copy, extra }: { label: string; value?
             animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
             exit={{ opacity: 0, y: reduce ? 0 : -4, filter: reduce ? "none" : "blur(3px)" }}
             transition={spring}
-            className={cn("block truncate font-mono text-xs", hidden ? "tracking-wider text-fg-faint" : "text-fg select-all")}
+            className={cn("block font-mono text-xs leading-4 break-all", hidden ? "tracking-wider text-fg-subtle" : "text-fg select-all")}
           >
-            {hidden ? MASK : value}
+            {hidden ? (
+              <>
+                <span aria-hidden>{MASK}</span>
+                <span className="sr-only">hidden</span>
+              </>
+            ) : (
+              value
+            )}
           </motion.span>
         </AnimatePresence>
-      </span>
-      {extra}
-      <CopyButton text={copy} what={label.toLowerCase()} />
+      </dd>
+      <div className="flex h-6 shrink-0 items-center">
+        {extra}
+        <CopyButton text={copy} what={label.toLowerCase()} />
+      </div>
     </div>
   );
 }
@@ -347,67 +390,22 @@ function EyeToggle({ shown, onToggle }: { shown: boolean; onToggle: () => Promis
   );
 }
 
-function Sources({
-  sources,
-  runs,
-  open: initial,
-  onRun,
-}: {
-  sources: SuperuserSourceView[];
-  runs: Record<number, { ok: boolean; reason?: string }>;
-  open: boolean;
-  onRun: (s: SuperuserSourceView) => Promise<void>;
-}) {
-  const [open, setOpen] = useState(initial);
-  const spring = useSpring("bouncy");
-  const reduce = useReduce();
-  return (
-    <div className="mt-2 border-t border-line pt-1.5">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="k-ring -mx-1 inline-flex h-6 items-center gap-1 rounded-full px-2 text-2xs font-medium text-fg-subtle outline-none transition-[color,background-color,scale] duration-150 ease-out hover:bg-tint/[0.05] hover:text-fg-muted active:scale-[0.96]"
-      >
-        <motion.span animate={{ rotate: open ? 90 : 0 }} transition={spring} className="grid place-items-center">
-          <ChevronRight size={12} />
-        </motion.span>
-        {sources.length} {sources.length === 1 ? "source" : "sources"}
-      </button>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.ul
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={reduce ? { duration: 0 } : spring}
-            className="-mx-1 overflow-hidden px-1"
-          >
-            {sources.map((s) => (
-              <SourceRow key={s.index} s={s} run={runs[s.index]} onRun={onRun} />
-            ))}
-          </motion.ul>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function SourceRow({ s, run, onRun }: { s: SuperuserSourceView; run?: { ok: boolean; reason?: string }; onRun: (s: SuperuserSourceView) => Promise<void> }) {
+/** said: the reason the card shows already, not repeated here. */
+function SourceRow({ s, run, said, onRun }: { s: SuperuserSourceView; run?: { ok: boolean; reason?: string }; said?: string; onRun: (s: SuperuserSourceView) => Promise<void> }) {
   const { busy, spinning, track } = useBusy();
   const status: SuperuserSourceView["status"] = run ? (run.ok ? "found" : "error") : s.status;
   const reason = run ? run.reason : s.reason;
   const Icon = TYPE_ICON[s.type] ?? Pin;
   return (
-    <li className="flex items-start gap-2 py-1.5">
-      <Icon size={13} className="mt-0.5 shrink-0 text-fg-subtle" />
+    <li className="flex items-start gap-1.5 pt-1 pl-1">
+      <Icon size={12} aria-hidden className="mt-1.5 shrink-0 text-fg-subtle" />
       <div className="min-w-0 flex-1">
-        <div className="flex h-[18px] items-center gap-1.5">
-          <span className="truncate text-xs text-fg">{s.label}</span>
+        <div className="flex min-h-6 flex-wrap items-center gap-x-1.5">
+          <span className="min-w-0 text-xs leading-4 [overflow-wrap:anywhere] text-fg">{s.label}</span>
           <span className={cn("size-1.5 shrink-0 rounded-full transition-colors duration-300", STATUS_DOT[status])} />
           <span className="shrink-0 text-2xs text-fg-subtle">{STATUS_LABEL[status]}</span>
         </div>
-        {reason && status !== "manual" && <p className="mt-0.5 text-2xs text-fg-muted">{reason}</p>}
+        {reason && reason !== said && status !== "manual" && <p className="text-2xs text-fg-muted">{reason}</p>}
       </div>
       {s.type === "command" && (
         <Button

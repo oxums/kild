@@ -29,7 +29,6 @@ services:
       superuser:
         title: Grafana admin login
         kind: credentials
-        hint: 'Set on the first start only. After you change the password in Grafana, this one no longer works.'
         from:
           - env: { user: GF_SECURITY_ADMIN_USER, password: GF_SECURITY_ADMIN_PASSWORD }
       domains:

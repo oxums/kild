@@ -50,7 +50,6 @@ services:
       superuser:
         title: MediaWiki admin login
         kind: credentials
-        hint: 'Created by the first start. After you change the password in the wiki (Special:ChangePassword), this one no longer works.'
         from:
           - env: { user: MW_ADMIN_USER, password: MW_ADMIN_PASSWORD }
       domains:

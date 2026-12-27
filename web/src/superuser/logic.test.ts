@@ -3,7 +3,7 @@ import { ApiError } from "@/api/api";
 import { parseJsonField, sameJson } from "@/forms/json";
 import { createMockSuperuser } from "@/mock/superuser";
 import { mockServer, startMock, stopMock } from "@/mock/index";
-import { hasSuperuserSetup, problemOf, safeUrl, showSuperuser } from "./logic";
+import { hasSuperuserSetup, hintOf, problemOf, safeUrl, showSuperuser } from "./logic";
 
 describe("superuser logic", () => {
   it("opens only http(s) links", () => {
@@ -19,6 +19,13 @@ describe("superuser logic", () => {
     expect(hasSuperuserSetup({ superuserSetup: { kind: "url", from: [] } })).toBe(false);
     expect(hasSuperuserSetup({})).toBe(false);
     expect(hasSuperuserSetup(undefined)).toBe(false);
+  });
+
+  it("leaves out that the login is only the first one, and keeps what signing in needs", () => {
+    expect(hintOf("Set on the first start only. After you change the password in Grafana, this one no longer works.")).toBe("");
+    expect(hintOf("Signs in to the management UI and AMQP. Created on the first start only: later changes are made in the UI (Admin › Users).")).toBe("Signs in to the management UI and AMQP.");
+    expect(hintOf("Sign in to the dashboard at /_/.")).toBe("Sign in to the dashboard at /_/.");
+    expect(hintOf(undefined)).toBe("");
   });
 
   it("doesn't retry answers that won't change", () => {

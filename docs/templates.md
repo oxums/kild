@@ -224,7 +224,7 @@ A name can't be an input's. Values are made again on every render, so the previe
 
 ## Superuser setup
 
-Many apps need a first admin: a setup page anyone can claim until someone does (Ghost, n8n, Strapi), a default login (Umami), credentials from variables (MinIO, a database), or a one-time link the app prints when it starts (PocketBase). `x-kild.superuser` on a service says where to find it; it is stored as the service's `config.superuserSetup` (D77), so it can be edited in Settings › Superuser setup and added to any service, template or not. The service panel's Deployments tab shows it as a card: **Open setup link** for a link, the user and a masked password with copy buttons for a login, and **Run** for a command.
+Many apps need a first admin: a setup page anyone can claim until someone does (Ghost, n8n, Strapi), a default login (Umami), credentials from variables (MinIO, a database), or a one-time link the app prints when it starts (PocketBase). `x-kild.superuser` on a service says where to find it; it is stored as the service's `config.superuserSetup` (D77), so it can be edited in Settings › Superuser setup and added to any service, template or not. The service panel's Deployments tab shows it as a card: **Open** for a link, the user and a masked password with copy buttons for a login, and **Run** for a command. Do not write in `hint` that the login is only the first one: the card leaves such sentences out, and the user guide says it once for all apps.
 
 ```yaml
 x-kild:

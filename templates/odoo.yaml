@@ -44,7 +44,7 @@ services:
       superuser:
         title: Odoo administrator
         kind: credentials
-        hint: 'Set when the database was first created. The database manager (/web/database/manager) asks for ODOO_MASTER_PASSWORD, in the Variables tab.'
+        hint: 'The database manager (/web/database/manager) asks for ODOO_MASTER_PASSWORD, in the Variables tab.'
         from:
           - env: { user: ODOO_ADMIN_EMAIL, password: ODOO_ADMIN_PASSWORD }
       domains:

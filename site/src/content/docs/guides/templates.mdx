@@ -19,6 +19,12 @@ Open **Templates** (`/templates`). Every bundled template is a card with its ser
 
 A link to a template that doesn't exist (renamed, removed, or private to another workspace) shows the closest matches instead.
 
+## The first login
+
+If a template's app has an admin login or a setup page, the **Deployments** tab of its service shows it in a small card: copy the user and the password, show the password, or open the setup link. The arrow in the card shows where Kild found it. Right-click the card for the same actions.
+
+Most apps read this login on their first start only. If you change the password in the app, the card keeps showing the first one.
+
 ## Save an environment as a template
 
 Right-click the environment and pick **Save as template…**:
@@ -44,6 +50,16 @@ kild templates export --save --title "Shop"
 ```
 
 The file goes to standard output (or `-o`); the secrets with their keys, the warnings and what was not included go to standard error. `--save` keeps it in the project's workspace.
+
+## Troubleshooting
+
+**The app refuses the password in the card.** It was changed in the app, or the app was first started with another one: most apps take the login from the variables only once. Use the password you set in the app. If you lost it, reset it with the app's own command in the **Shell** tab.
+
+**"Nothing found yet"** The app has not printed its link or login, or a variable is empty. The card says which. Deploy the service, or set the variable and redeploy, then press **Refresh**.
+
+**"… is sealed (write-only)"** Kild never shows a sealed value. Use the value you sealed, or set a new one as a plain variable and redeploy.
+
+**The card is gone.** Somebody hid it in this browser. Turn on **Show superuser info** in the service's **Settings**.
 
 ## Settings
 

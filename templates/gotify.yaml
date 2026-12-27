@@ -30,7 +30,6 @@ services:
       superuser:
         title: Gotify admin
         kind: credentials
-        hint: 'Sign in at this service''s address. The login is created on first start only: after changing the password in the web UI, this card shows the old one.'
         from:
           - env: { user: GOTIFY_DEFAULTUSER_NAME, password: GOTIFY_DEFAULTUSER_PASS }
       domains:

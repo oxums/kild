@@ -28,7 +28,7 @@ services:
       superuser:
         title: RabbitMQ admin login
         kind: credentials
-        hint: 'Signs in to the management UI and AMQP. Created on the first start only: later changes are made in the UI (Admin › Users).'
+        hint: 'Signs in to the management UI and AMQP.'
         from:
           - env: { user: RABBITMQ_DEFAULT_USER, password: RABBITMQ_DEFAULT_PASS }
       domains:

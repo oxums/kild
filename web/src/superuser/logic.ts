@@ -37,5 +37,16 @@ export function problemOf(e: unknown): { title: string; detail: string; retryAft
   return { title: "Couldn't load the superuser setup", detail: e instanceof Error ? e.message : String(e), final: false };
 }
 
+/**
+ * The setup's hint without the sentences saying that the login is only the first one: services made
+ * from older templates still have them, and the guide has the fact (site: guides/templates).
+ */
+export function hintOf(hint: string | undefined): string {
+  return (hint ?? "")
+    .split(/(?<=\.)\s+/)
+    .filter((s) => !/\bon (the )?first start only\b|\bno longer works\b|^Created by the first start\b|^Set when the database was first created\b/i.test(s))
+    .join(" ");
+}
+
 /** Masked stand-in for a hidden value: a fixed width, so revealing doesn't reflow the row much. */
 export const MASK = "••••••••••••";

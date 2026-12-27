@@ -53,7 +53,7 @@ services:
       superuser:
         title: GitLab root login
         kind: credentials
-        hint: 'Sign in as root with this password, set on the first start; change it in GitLab (User settings › Password) afterwards. The first start takes 5 to 10 minutes.'
+        hint: 'The first start takes 5 to 10 minutes.'
         from:
           - env: { user: GITLAB_ROOT_USER, password: GITLAB_ROOT_PASSWORD }
       domains:

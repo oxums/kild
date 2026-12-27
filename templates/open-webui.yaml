@@ -47,7 +47,6 @@ services:
       superuser:
         title: Open WebUI admin
         kind: credentials
-        hint: 'Sign in with this email and password. It is created on the first start only; change the password in Settings › Account afterwards.'
         from:
           - env: { user: WEBUI_ADMIN_EMAIL, password: WEBUI_ADMIN_PASSWORD }
       domains:

@@ -108,7 +108,7 @@ func TestFixUnfit(t *testing.T) {
 		return &assistant.FixChange{Variables: map[string]*string{k: &v}}
 	}
 	for _, c := range []*assistant.FixChange{
-		config("staticDir", "dist"), config("staticDir", "apps/web/dist/"), config("rootDirectory", "/apps/@web"), config("rootDirectory", nil), config("dockerfilePath", "docker/Dockerfile.prod"),
+		config("staticDir", "dist"), config("staticDir", "apps/web/dist/"), config("staticDir", "dist/shop/browser"), config("builder", "static"), variable("PUID", "1000"), variable("WORKERS", "0"), variable("PROCESSOR_COUNT", "4"), variable("DB_USER", "app"), config("rootDirectory", "/apps/@web"), config("rootDirectory", nil), config("dockerfilePath", "docker/Dockerfile.prod"),
 		config("healthcheckPath", "/"), config("healthcheckPath", "/api/v1/health-z"), config("healthcheckPath", ""), config("memoryLimit", 1024.0),
 		variable("PORT", "3000"), variable("HOST", "0.0.0.0"), variable("HOSTNAME", "::"), variable("BIND", "0.0.0.0:8080"), variable("LOG_LEVEL", "debug"), variable("EMPTY", "x"), variable("NODE_ENV", "production"),
 		variable("API_URL", "http://api:3000"), variable("API_URL", "http://api.internal:3000/v1"), variable("DB_HOST", "postgres.internal"), variable("DB_ADDR", "postgres:5432"), variable("LOOP", "http://localhost:3000"), variable("OTHER_PAY_URL", "https://pay.example.com"),
@@ -120,7 +120,7 @@ func TestFixUnfit(t *testing.T) {
 		}
 	}
 	for _, c := range []*assistant.FixChange{
-		config("staticDir", "."), config("staticDir", "/"), config("staticDir", ".git"), config("staticDir", "dist/../.."), config("rootDirectory", "../.."), config("dockerfilePath", "a/.hidden/Dockerfile"), config("dockerfilePath", "a b"),
+		config("staticDir", "."), config("staticDir", "/"), config("staticDir", ".git"), config("staticDir", "src"), config("staticDir", "server/config"), variable("PUID", "0"), variable("GID", "00"), variable("RUN_USER", "0"), variable("USER", "root"), variable("X_ROLE", "Admin"), variable("STRICT_MODE", "off"), variable("CAPTCHA", "off"), variable("ADMIN_2FA", "0"), variable("OIDC_ONLY", "false"), config("staticDir", "dist/../.."), config("rootDirectory", "../.."), config("dockerfilePath", "a/.hidden/Dockerfile"), config("dockerfilePath", "a b"),
 		config("healthcheckPath", "/reset?confirm=1"), config("healthcheckPath", "/../admin"), config("healthcheckPath", "//evil.example/"), config("healthcheckPath", "http://evil.example/"),
 		variable("LD_PRELOAD", "libevil"), variable("LD_LIBRARY_PATH", "/tmp"), variable("PATH", "/tmp"), variable("PYTHONPATH", "/tmp"), variable("NODE_PATH", "/tmp"), variable("BASH_ENV", "/tmp/x"), variable("PHPRC", "/tmp"), variable("PHP_INI_SCAN_DIR", "/tmp"),
 		variable("NODE_OPTIONS", "--import=data:text/javascript,1"), variable("NODE_OPTIONS", "--require /tmp/x.js"), variable("RUBYOPT", "-r/tmp/x"), variable("RUBYOPT", "-rdebug"), variable("PERL5OPT", "-MCGI"), variable("GIT_SSH_COMMAND", "env"), variable("EDITOR", "sh"), variable("JAVA_TOOL_OPTIONS", "-javaagent:/tmp/x.jar"), variable("JAVA_TOOL_OPTIONS", "-Xmx1g -XX:OnError=id"),

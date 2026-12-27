@@ -559,6 +559,9 @@ func fixUnfit(doc *domain.Document, id string, c *assistant.FixChange) string {
 		if t != "" && (k == "healthcheckPath" && !reFixPath.MatchString(t) || slices.Contains(fixFolders, k) && !reFixFolder.MatchString(t)) {
 			return "config." + k + " has to be a plain path to something inside, without .., ? and names that begin with a dot."
 		}
+		if k == "staticDir" && t != "" && !reOutput.MatchString(t) {
+			return "config.staticDir has to be a folder that a build writes to, such as dist, build, out or public: everybody can read what is in it." + byHand
+		}
 	}
 	for k, v := range c.Variables {
 		cur, exists := res.Variables[k]
@@ -589,10 +592,14 @@ var fixFolders = []string{"rootDirectory", "dockerfilePath", "staticDir"}
 var (
 	reFixFolder = regexp.MustCompile(`^/?(?:[\w@][\w.@+-]*/)*[\w@][\w.@+-]*/?$`)
 	reFixPath   = regexp.MustCompile(`^/(?:[\w~-][\w.~-]*/?)*$`)
+	reOutput    = regexp.MustCompile(`(?:^|/)(?:_?site|dist|build|out|output|public|www|html|static|browser|client|docs|export)(?:/|$)`)
 	// reGuarded are variables that load code, send traffic elsewhere, or guard a door.
-	reGuarded = regexp.MustCompile(`(?i)^(?:ld|dyld)_|^(?:node|gem|lua|gconv)_path$|^php_ini|proxy|registr|auth|log_?in|sign_?(?:in|up)|passw|tls|ssl|cert|verify|secur|csrf|cors|admin|trust|allow|debug|unsafe|anonym|guest|permission|access|sandbox|privileg`)
+	reGuarded = regexp.MustCompile(`(?i)^(?:ld|dyld)_|^(?:node|gem|lua|gconv)_path$|^php_ini|proxy|registr|auth|log_?in|sign_?(?:in|up)|passw|tls|ssl|cert|verify|secur|csrf|cors|admin|trust|allow|debug|unsafe|anonym|guest|permission|access|sandbox|privileg|safe|strict|protect|encrypt|hmac|captcha|rate_?limit|firewall|(?:white|block)_?list|introspect|playground|swagger|(?:^|_)(?:sso|saml|oidc|ldap|mfa|2fa|t?otp|jwt)(?:_|$)`)
 	// reStage are the names by which frameworks tell development from production.
 	reStage = regexp.MustCompile(`(?i)(?:^|_)env(?:ironment)?$|profiles_active$`)
+	// rePower is who may do everything, and reUserName where the number 0 means the same.
+	rePower    = regexp.MustCompile(`(?i)^(?:root|admin|administrator|superuser)$`)
+	reUserName = regexp.MustCompile(`(?i)(?:^|_)p?[ug]id$|(?:user|group)(?:_?id)?$`)
 	// reOutside name a place at somebody else's service: there one word is enough to send everything to a stranger.
 	reOutside = regexp.MustCompile(`(?i)bucket|account|tenant|channel|topic|chat_?id`)
 	// reFlagName take flags or a command: there one word can run something (-rdebug, env).
@@ -611,7 +618,7 @@ func fixValue(doc *domain.Document, res *domain.Resource, name, v string) bool {
 		// Under another name it could end up where people read it, such as in a page (NEXT_PUBLIC_…).
 		return len(refs) == 1 && refs[0].Start == 0 && refs[0].End == len(v) && refs[0].NS != "" && strings.EqualFold(refs[0].Key, name)
 	}
-	if reOutside.MatchString(name) {
+	if reOutside.MatchString(name) || rePower.MatchString(v) || strings.Trim(v, "-0") == "" && reUserName.MatchString(name) {
 		return false
 	}
 	if reNumbers.MatchString(v) {

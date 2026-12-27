@@ -32,7 +32,7 @@ func TestDecisions(t *testing.T) {
 					t.Errorf("%s: %q names the check %q, which is not in core/fixes/checks.go", p.Code, s.Command, d.check)
 				}
 				usedChecks[d.check] = true
-				if strings.Contains(s.Command, "{") && !(c.Port && strings.Contains(s.Command, ":{1}'") && strings.Count(s.Command, "{") == 1) {
+				if strings.Contains(s.Command, "{") && (!c.Port || !strings.Contains(s.Command, ":{1}'") || strings.Count(s.Command, "{") != 1) {
 					t.Errorf("%s: %q takes text from the error: only a port number may become part of what Kild runs", p.Code, s.Command)
 				}
 			}

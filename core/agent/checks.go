@@ -220,7 +220,7 @@ func runProgram(ctx context.Context, path string, argv []string, root bool, stdo
 	cmd.WaitDelay = checkGrace
 	isolateCheck(cmd, root)
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintf(stderr, "%s could not be started: %v\n", argv[0], err)
+		_, _ = fmt.Fprintf(stderr, "%s could not be started: %v\n", argv[0], err)
 		return 126
 	}
 	lowestPriority(cmd.Process.Pid)

@@ -386,7 +386,7 @@ func plainValue(v string) string {
 		if m[2] != "" {
 			m[2] = "…@"
 		}
-		if len(m[5]) > 1 && !(reInside.MatchString(m[3]) && rePlainPath.MatchString(m[5])) {
+		if len(m[5]) > 1 && (!reInside.MatchString(m[3]) || !rePlainPath.MatchString(m[5])) {
 			m[5] = m[5][:1] + "…"
 		}
 		return strings.Join(m[1:], "")

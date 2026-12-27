@@ -342,6 +342,17 @@ func TestSuggestFixesWho(t *testing.T) {
 		t.Errorf("nonsense: %+v", got)
 	}
 
+	// Nothing to show and no reason either: an answer of its own, and nothing is remembered as if it were one.
+	h.set("assistant.fixes.max_turns", 1)
+	m.say(`{"suggestions":[]}`)
+	if p := c.owner.fails(422, "fixes_not_written", "POST", path, map[string]any{}); !strings.Contains(p.Detail, "Ask again") {
+		t.Errorf("no answer: %q", p.Detail)
+	}
+	kept := suggested{}
+	if c.owner.ok("GET", path, nil, &kept); kept.None != got.None || kept.Asking {
+		t.Errorf("after no answer: %+v, before it %+v", kept, got)
+	}
+
 	c.owner.ok("PUT", "/v1/config/project/assistant.enabled?id="+c.p.Project.ID, map[string]any{"value": false}, nil)
 	if p := c.owner.fails(422, "assistant_off", "POST", path, map[string]any{}); !strings.Contains(p.Detail, "assistant.enabled") {
 		t.Errorf("off: %q", p.Detail)

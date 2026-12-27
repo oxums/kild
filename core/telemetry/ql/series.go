@@ -55,6 +55,9 @@ type value struct {
 	stats     *Stats // exact summary of a histogram, when the store gave one
 }
 
+// plain is a number without a unit.
+func (v *value) plain() bool { return v.scalar != nil && v.unit.Name == "" }
+
 func nan() float64 { return math.NaN() }
 
 func newSeries(labels map[string]string, n int) *series {

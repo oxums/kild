@@ -350,7 +350,7 @@ Rules worth knowing:
 
 **Parentheses.** A side that has stages must be in parentheses, because `A | rate / B` could apply `rate` to `A` or to the result. It gives `E_PAREN_PIPELINE` with both readings as fixes: `(A | rate) / (B)` or `(A / B) | rate`. Stages after a parenthesised expression apply to the result.
 
-**Units.** Adding or subtracting needs the same kind of unit (`E_UNIT_MISMATCH`); the right side is converted to the left side's unit. Dividing two values of the same kind gives a ratio, which `| to %` turns into a percentage.
+**Units.** Adding or subtracting needs the same kind of unit (`E_UNIT_MISMATCH`); the right side is converted to the left side's unit, so `1GiB + 512MiB` is 1.5 GiB. A number without a unit is in the unit of the other side: `(metric cpu_percent) - 20` takes off 20 percentage points. Dividing two values of the same kind gives a ratio, which `| to %` turns into a percentage.
 
 ## Units
 

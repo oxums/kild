@@ -439,8 +439,8 @@ func plural(kind string) string {
 
 // isConstant is a number without a unit: a line at that height, in whatever the graph counts.
 func isConstant(x cnode) bool {
-	n, ok := x.(*numNode)
-	return ok && n.t.unit.Name == ""
+	t := x.typ()
+	return t.kind == "number" && t.unit.Name == ""
 }
 
 // sharesScale says whether two parts can be drawn on one axis.
@@ -809,7 +809,7 @@ func (ck *checked) join(o *Options, reads []*read, grid grid) (*Result, error) {
 					if s.Name == "" && len(g) > 1 {
 						s.Name = p.title(ck.q)
 					}
-					if _, ok := p.x.(*numNode); ok && len(s.Points) == 1 { // a number is a line over the whole time, not a point
+					if p.x.typ().kind == "number" && len(s.Points) == 1 { // a number is a line over the whole time, not a point
 						v := s.Points[0][1]
 						s.Points = make([][2]float64, grid.n)
 						for k := range s.Points {

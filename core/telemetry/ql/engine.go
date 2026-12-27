@@ -257,14 +257,14 @@ func (rn *runner) eval(ctx context.Context, n cnode) (*value, error) {
 // binary pairs series by labels (one side's labels a subset of the other's) and applies op.
 func (rn *runner) binary(n *binNode, l, r *value) (*value, error) {
 	out := &value{kind: n.t.kind, unit: n.t.unit, labels: n.t.labels}
+	conv := 1.0 // right side in the left side's unit; what is added to a plain number, or it to, has its own already
+	if (n.op == '/' || n.op != '*' && !l.plain() && !r.plain()) && sameDim(l.unit, r.unit) && r.unit.F != 0 {
+		conv = r.unit.F / l.unit.F
+	}
 	if l.scalar != nil && r.scalar != nil {
-		x := arith(n.op, *l.scalar, *r.scalar)
+		x := arith(n.op, *l.scalar, *r.scalar*conv)
 		out.scalar = &x
 		return out, nil
-	}
-	conv := 1.0
-	if (n.op == '+' || n.op == '-' || n.op == '/') && sameDim(l.unit, r.unit) && r.unit.F != 0 {
-		conv = r.unit.F / l.unit.F // right side in the left side's unit
 	}
 	if l.scalar != nil || r.scalar != nil {
 		ss, k, left := r.s, *orZero(l.scalar), true
@@ -275,7 +275,7 @@ func (rn *runner) binary(n *binNode, l, r *value) (*value, error) {
 			o := newSeries(s.labels, rn.g.n)
 			for i, x := range s.v {
 				if left {
-					o.v[i] = arith(n.op, k, x)
+					o.v[i] = arith(n.op, k, x*conv)
 				} else {
 					o.v[i] = arith(n.op, x, k*conv)
 				}
@@ -404,7 +404,9 @@ func (rn *runner) result(v *value, t typ) *Result {
 	}
 	if v.scalar != nil {
 		res.Kind = KindGauge
-		res.Series = append(res.Series, SeriesOut{Labels: map[string]string{}, Points: [][2]float64{{float64(rn.g.start), *v.scalar}}})
+		if x := *v.scalar; !math.IsNaN(x) && !math.IsInf(x, 0) { // 1/0 is no number, and JSON has none for it
+			res.Series = append(res.Series, SeriesOut{Labels: map[string]string{}, Points: [][2]float64{{float64(rn.g.start), x}}})
+		}
 		return res
 	}
 	for _, s := range v.s {

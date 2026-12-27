@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -380,6 +381,33 @@ func TestNumberIsALine(t *testing.T) {
 	}
 	if r := runQ(t, f, opts(), "5"); len(r.Series[0].Points) != 1 {
 		t.Fatal("a number alone answers as before")
+	}
+	// arithmetic of numbers is a number too
+	if r := runQ(t, f, opts(), "metric cpu_percent & 100 - 20"); len(r.Graphs) != 1 || len(r.Series) != 2 || r.Series[1].Points[59][1] != 80 {
+		t.Fatalf("%+v", r.Graphs)
+	}
+	f.onMet = levels(map[string][]float64{"cpu_percent": {40}, "memory": {1 << 29}})
+	for q, want := range map[string]struct {
+		v    float64
+		unit string
+	}{
+		"1GiB + 512MiB": {1.5, "GiB"}, "1h - 30min": {0.5, "h"}, "1GiB / 512MiB": {2, "1"},
+		// a plain number is in the other side's unit, as in | - 20; one with a unit is converted
+		"(metric cpu_percent) - 20": {20, "%"}, "100 - (metric cpu_percent)": {60, "%"}, "(metric cpu_percent) - 0.2": {39.8, "%"},
+		"1GiB - (metric memory)": {0.5, "GiB"}, "(metric memory) + 1GiB": {3 << 29, "B"}, "(metric memory) % 1kB": {1 << 29 % 1000, "B"}, "(metric cpu_percent) / 2": {0.2, "1"},
+	} {
+		if r := runQ(t, f, opts(), q); r.Unit != want.unit || math.Abs(r.Series[0].Points[0][1]-want.v) > 1e-9 {
+			t.Errorf("%s = %v %s, want %v %s", q, r.Series[0].Points[0][1], r.Unit, want.v, want.unit)
+		}
+	}
+	if b, err := json.Marshal(runQ(t, f, opts(), "metric cpu ; 1/0 ; 0/0")); err != nil {
+		t.Fatal(string(b), err)
+	}
+	if ds := Validate("5 + (metric cpu)", opts()); len(ds) != 0 {
+		t.Fatalf("%+v", ds)
+	}
+	if ds := Validate("(metric memory) + 5s", opts()); len(ds) != 1 || ds[0].Code != "E_UNIT_MISMATCH" {
+		t.Fatalf("%+v", ds)
 	}
 	// a point a second since 1970 would be 1.8 billion of them a line
 	long := Request{Query: "1 & 2", Start: time.UnixMilli(1), End: now, Step: time.Second}

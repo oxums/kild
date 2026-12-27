@@ -245,11 +245,11 @@ func (c *compiler) binary(b *Binary) (cnode, error) {
 	}
 	switch b.Op {
 	case '+', '-':
-		if lt.unit.Dim != "" && rt.unit.Dim != "" && !sameDim(lt.unit, rt.unit) && rt.kind != "number" {
+		if lt.unit.Dim != "" && rt.unit.Dim != "" && !sameDim(lt.unit, rt.unit) && !isConstant(l) && !isConstant(r) {
 			return nil, errf("E_UNIT_MISMATCH", b.Pos, b.End, "Add values of the same kind.", "%s and %s cannot be added", orNone(lt.unit.String()), orNone(rt.unit.String()))
 		}
 		out.unit = lt.unit
-		if lt.kind == "number" {
+		if isConstant(l) {
 			out.unit = rt.unit
 		}
 		if lt.kind != "number" && rt.kind != "number" {

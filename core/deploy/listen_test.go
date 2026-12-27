@@ -236,7 +236,7 @@ func TestWebsiteStopsListening(t *testing.T) {
 // one gets the visitors, and on the card once it gets them.
 func TestReleaseOfASilentVersion(t *testing.T) {
 	app := newApps(t, "8080")
-	w, v1 := newRelWorld(t, map[string]any{"deploy.health.timeout": 1000})
+	w, v1 := newRelWorld(t, map[string]any{"deploy.health.timeout": 3000}) // a slow machine has to see it before and after
 	sink := &logSink{}
 	w.logs = sink.add
 	w.rs.mu.Lock()

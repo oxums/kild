@@ -46,25 +46,13 @@ import (
 // answers for them).
 
 const (
-	msgStarting = "Starting: "
-	msgSilent   = "Not answering: "
+	msgStarting = domain.SaysStarting
+	msgSilent   = domain.SaysSilent
 )
 
 // saysListen reports whether a message is one of listen.go's.
 func saysListen(msg string) bool {
 	return strings.HasPrefix(msg, msgStarting) || strings.HasPrefix(msg, msgSilent)
-}
-
-// ListenWord is the state of an active deployment that takes no connections, in a word:
-// "starting" or "not answering"; "" for any other.
-func ListenWord(state domain.DeploymentState, msg string) string {
-	switch {
-	case state != domain.DeployActive || !saysListen(msg):
-		return ""
-	case strings.HasPrefix(msg, msgStarting):
-		return "starting"
-	}
-	return "not answering"
 }
 
 type listenPhase int

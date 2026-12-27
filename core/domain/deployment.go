@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -32,6 +33,26 @@ func (s DeploymentState) Terminal() bool {
 		return true
 	}
 	return false
+}
+
+// An active deployment whose app takes no connections says so first in its
+// message (core/deploy/listen.go).
+const (
+	SaysStarting = "Starting: "
+	SaysSilent   = "Not answering: "
+)
+
+// ListenWord is the state of such a deployment in a word: "starting" or
+// "not answering"; "" for any other.
+func ListenWord(state DeploymentState, msg string) string {
+	switch {
+	case state != DeployActive:
+	case strings.HasPrefix(msg, SaysStarting):
+		return "starting"
+	case strings.HasPrefix(msg, SaysSilent):
+		return "not answering"
+	}
+	return ""
 }
 
 var (

@@ -1091,7 +1091,7 @@ func CommentBody(p *Preview, doc *domain.Document, latest map[string]*domain.Dep
 }
 
 func stateWord(s domain.DeploymentState, msg string) string {
-	switch deploy.ListenWord(s, msg) { // it runs, and nothing listens on its port
+	switch domain.ListenWord(s, msg) { // it runs, and nothing listens on its port
 	case "starting":
 		return "⏳ Starting"
 	case "not answering":

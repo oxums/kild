@@ -9,7 +9,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 )
 
@@ -42,7 +41,7 @@ func stateGlyph(state string) glyph {
 // shownState is the state in words and its glyph. A deployment that is active while nothing
 // listens on its port says so in its message (core/deploy/listen.go, D400).
 func shownState(state, message string) (string, glyph) {
-	switch w := deploy.ListenWord(domain.DeploymentState(state), message); w {
+	switch w := domain.ListenWord(domain.DeploymentState(state), message); w {
 	case "":
 		return state, stateGlyph(state)
 	case "starting":

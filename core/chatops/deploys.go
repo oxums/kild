@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/envs"
 	"github.com/lu2000luk/kild/core/store"
@@ -119,7 +118,7 @@ func (s *Service) deploymentMessage(ctx context.Context, t *target, d *domain.De
 	if t.machine && d.State == domain.DeployPaused {
 		w.word = "off"
 	}
-	switch l := deploy.ListenWord(d.State, d.Message); l { // it runs, and nothing listens on its port
+	switch l := domain.ListenWord(d.State, d.Message); l { // it runs, and nothing listens on its port
 	case "":
 	case "starting":
 		w.word, w.severity = l, "info"

@@ -253,7 +253,7 @@ func TestReleaseOfASilentVersion(t *testing.T) {
 	}
 	w.act(v2.ID, deploy.ActSwitch)
 	w.says(v2.ID, "Not answering: ")
-	if d, _ := w.st.GetDeployment(w.ctx, v1.ID); deploy.ListenWord(d.State, d.Message) != "" {
+	if d, _ := w.st.GetDeployment(w.ctx, v1.ID); domain.ListenWord(d.State, d.Message) != "" {
 		t.Errorf("the old version says %q", d.Message)
 	}
 	if s := sink.all(); strings.Contains(s, "listens now") || strings.Count(s, "Nothing listens on port 8080, ") != 1 {

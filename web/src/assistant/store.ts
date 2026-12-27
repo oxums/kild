@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { queryClient } from "@/app/queryClient";
 import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
-import { assistantApi, type Attachment, type ConversationView } from "./api";
+import { assistantApi, type Attachment, type ConversationView, type StreamLine } from "./api";
 import { filesOf, kindOf, shrinkImage, type Draft } from "./attachments";
 import { applyLine, itemsOf, pageOf, type ItemUI } from "./logic";
 
@@ -29,15 +29,29 @@ export interface AssistantState {
   dragging: boolean;
   /** What the user pointed the assistant at (a failed deployment...), sent with each message as context until removed. */
   lookingAt?: string;
+  /** Chats left while they were answering: they go on, and opening one shows the answer as it is written. */
+  away: { id: string; title: string }[];
 }
 
-let st: AssistantState = { open: false, items: [], streaming: false, draft: "", focus: 0, minimized: false, expanded: false, drafts: [], dragging: false };
-let ctl: AbortController | null = null;
+/** An answer on its way. The server stores it when it ends and stops it when the request closes, so the request stays open when another chat is opened. */
+interface Run {
+  ctl: AbortController;
+  id?: string;
+  title?: string;
+  items: ItemUI[];
+}
+
+let st: AssistantState = { open: false, items: [], streaming: false, draft: "", focus: 0, minimized: false, expanded: false, drafts: [], dragging: false, away: [] };
+/** The answer of the chat on screen. */
+let run: Run | null = null;
+const left = new Set<Run>();
 const subs = new Set<() => void>();
 const set = (patch: Partial<AssistantState>) => {
   st = { ...st, ...patch };
   subs.forEach((f) => f());
 };
+
+const showAway = () => set({ away: [...left].flatMap((r) => (r.id ? [{ id: r.id, title: r.title ?? "New chat" }] : [])) });
 
 export const qks = { list: ["assistant", "conversations"] as const, status: (env?: string, project?: string) => ["assistant", "status", env ?? "", project ?? ""] as const };
 
@@ -113,9 +127,19 @@ export function removeDraft(key: string) {
   set({ drafts: st.drafts.filter((x) => x.key !== key) });
 }
 
-/** Starts an empty conversation (the current one stays in the list). */
+/** Takes the chat off the screen; an answer on its way goes on. */
+function leave() {
+  if (!run) return;
+  run.title = st.title;
+  left.add(run);
+  run = null;
+  set({ streaming: false });
+  showAway();
+}
+
+/** Starts an empty conversation (the current one stays in the list, still answering if it was). */
 export function newConversation() {
-  if (st.streaming) stop();
+  leave();
   set({ conversationId: undefined, title: undefined, items: [], open: true, minimized: false, focus: st.focus + 1, lookingAt: undefined });
 }
 
@@ -133,7 +157,14 @@ export function askAssistant(text: string, lookingAt: string, where: { environme
 }
 
 export async function loadConversation(id: string) {
-  if (st.streaming) stop();
+  leave();
+  const back = [...left].find((r) => r.id === id);
+  if (back) {
+    left.delete(back);
+    run = back;
+    set({ conversationId: id, title: back.title, items: back.items, streaming: true, open: true, minimized: false });
+    return showAway();
+  }
   set({ conversationId: id, open: true, minimized: false });
   const v = await assistantApi.get(id);
   if (st.conversationId === id) set({ title: v.title, items: itemsOf(v) });
@@ -141,8 +172,8 @@ export async function loadConversation(id: string) {
 
 /** Stops the model; what it said so far is kept. */
 export function stop() {
-  ctl?.abort();
-  ctl = null;
+  run?.ctl.abort();
+  run = null;
   const last = st.items[st.items.length - 1];
   const empty = last?.role === "assistant" && !last.text && !last.tools.length && !last.error;
   set({ streaming: false, ...(empty ? { items: st.items.slice(0, -1) } : {}) });
@@ -150,7 +181,10 @@ export function stop() {
 
 /** Called when a conversation was deleted or renamed elsewhere in the panel. */
 export function forget(id: string) {
-  if (st.conversationId === id) newConversation();
+  for (const r of left) if (r.id === id) r.ctl.abort();
+  if (st.conversationId !== id) return;
+  if (st.streaming) stop();
+  newConversation();
 }
 
 export function renamed(v: ConversationView) {
@@ -167,28 +201,36 @@ export async function send(text: string, where: { environmentId?: string; projec
   const fromComposer = !again;
   const attachments = again ?? st.drafts.flatMap((d) => (d.status === "ready" && d.att ? [d.att] : []));
   if ((!text && !attachments.length) || st.streaming) return;
-  ctl = new AbortController();
-  const mine = ctl;
+  const mine: Run = { ctl: new AbortController(), id: st.conversationId, title: st.title, items: [] };
   if (fromComposer) st.drafts.forEach((d) => d.preview && URL.revokeObjectURL(d.preview));
   const user: ItemUI = { role: "user", text, tools: [], ...(attachments.length ? { attachments } : {}) };
   // The empty answer shows "Thinking" at once: a model may think or write a tool call for a while before anything streams.
   set({ items: [...st.items, user, { role: "assistant", text: "", tools: [] }], streaming: true, draft: "", ...(fromComposer ? { drafts: [] } : {}) });
+  mine.items = st.items;
+  run = mine;
+  // Into the chat on screen, or kept with a chat that was left.
+  const show = (l: StreamLine) => {
+    mine.items = applyLine(mine.items, l);
+    if (run === mine) set({ items: mine.items });
+  };
   try {
     const ids = attachments.map((a) => a.id);
     const page = pageOf(document.title, window.location.pathname);
     const body = { text, conversationId: st.conversationId, ...where, page, ...(st.lookingAt ? { selection: st.lookingAt } : {}), ...(ids.length ? { attachments: ids } : {}) };
     await assistantApi.send(body, (l) => {
-      if (ctl !== mine) return;
-      if (l.type === "started") return set({ conversationId: l.conversation.id, title: st.title ?? l.conversation.title });
-      set({ items: applyLine(st.items, l) });
-    }, mine.signal);
+      if (l.type !== "started") return show(l);
+      mine.id = l.conversation.id;
+      mine.title ??= l.conversation.title;
+      if (run === mine) set({ conversationId: mine.id, title: st.title ?? mine.title });
+      else showAway();
+    }, mine.ctl.signal);
   } catch (e) {
-    if (ctl === mine) set({ items: applyLine(st.items, { type: "error", text: e instanceof Error ? e.message : String(e), at: new Date().toISOString() }) });
+    show({ type: "error", text: e instanceof Error ? e.message : String(e), at: new Date().toISOString() });
   } finally {
-    if (ctl === mine) {
-      ctl = null;
+    if (run === mine) {
+      run = null;
       set({ streaming: false });
-    }
+    } else if (left.delete(mine)) showAway();
     void queryClient.invalidateQueries({ queryKey: qks.list });
     void queryClient.invalidateQueries({ queryKey: ["assistant", "status"] });
   }

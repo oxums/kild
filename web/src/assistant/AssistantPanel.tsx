@@ -1,7 +1,7 @@
 // The assistant panel (docs/10 "Assistant", D106), shaped like Linear's
 // agent panel: a card that drops down from the top bar's agent button over any
-// screen (it never blocks the canvas); minimize folds it back into the button
-// and expand makes it full height.
+// screen (it never blocks the canvas); plus starts a new chat, expand makes it
+// full height, and Minimize (chat options) folds it back into the button.
 // Replies stream in as plain text with Copy / Answer again / Reply under
 // them; each tool call is one compact chip that expands to its input and
 // result. The assistant can stage changes but never apply them, which the
@@ -78,9 +78,10 @@ async function pin(v: ConversationView, pinned: boolean) {
   }
 }
 
-/** Other conversations, newest first, each with its own actions. */
-function recentEntries(list: ConversationView[], current?: string): MenuEntry[] {
-  const out: MenuEntry[] = list.slice(0, 30).map((v) => ({
+/** Other conversations, newest first, each with its own actions; before them the ones still answering. */
+function recentEntries(list: ConversationView[], away: { id: string; title: string }[], current?: string): MenuEntry[] {
+  const busy: MenuEntry[] = away.map((v) => ({ kind: "item", label: `Answering: ${v.title}`, onSelect: () => void loadConversation(v.id) }));
+  const rest: MenuEntry[] = list.filter((v) => !away.some((a) => a.id === v.id)).slice(0, 30).map((v) => ({
     kind: "submenu",
     label: (v.pinned ? "📌 " : "") + v.title,
     items: [
@@ -90,6 +91,7 @@ function recentEntries(list: ConversationView[], current?: string): MenuEntry[] 
       { kind: "item", label: "Delete…", icon: Trash2, danger: true, onSelect: () => void deleteConversation(v) },
     ],
   }));
+  const out = [...busy, ...rest];
   return out.length ? out : [{ kind: "label", label: "No chats yet" }];
 }
 
@@ -252,7 +254,8 @@ export function AssistantPanel() {
     { kind: "item", label: "New chat", icon: MessageSquarePlus, onSelect: newConversation },
     { kind: "item", label: "Rename…", icon: Pencil, disabled: s.conversationId ? false : "Send a message first", onSelect: () => setRenaming(true) },
     ...(current ? [current.pinned ? { kind: "item" as const, label: "Unpin", icon: PinOff, onSelect: () => void pin(current, false) } : { kind: "item" as const, label: "Pin", icon: Pin, onSelect: () => void pin(current, true) }] : []),
-    { kind: "submenu", label: "Recent chats", icon: History, items: recentEntries(list.data ?? [], s.conversationId) },
+    { kind: "submenu", label: "Recent chats", icon: History, items: recentEntries(list.data ?? [], s.away, s.conversationId) },
+    { kind: "item", label: "Minimize", icon: Minus, onSelect: () => setMinimized(true) },
     { kind: "separator" },
     { kind: "item", label: "Delete chat…", icon: Trash2, danger: true, disabled: s.conversationId ? false : "Nothing to delete", onSelect: () => void deleteConversation({ id: s.conversationId!, title }) },
   ];
@@ -360,7 +363,7 @@ export function AssistantPanel() {
             )}
             {!renaming && <DropdownMenu entries={headerEntries()} trigger={<IconButton label="Chat options" icon={MoreHorizontal} size="icon-sm" />} />}
             <div className="flex-1" />
-            <IconButton label="Minimize" icon={Minus} size="icon-sm" onClick={() => setMinimized(true)} />
+            <IconButton label="New chat" icon={Plus} size="icon-sm" onClick={newConversation} />
             <IconButton label={s.expanded ? "Shrink" : "Expand"} icon={s.expanded ? Minimize2 : Maximize2} size="icon-sm" onClick={toggleExpanded} />
             <IconButton label="Close" shortcut={["mod", "j"]} icon={X} size="icon-sm" onClick={closeAssistant} />
           </header>

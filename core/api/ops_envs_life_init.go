@@ -232,7 +232,7 @@ func (s *Server) wakeEnv(ctx context.Context, env *domain.Environment, ids []str
 		if d == nil || d.State != domain.DeploySleeping || (ids != nil && !slices.Contains(ids, d.ID)) {
 			continue
 		}
-		if _, err := s.deploy.WakeResource(ctx, env.ID, id); err != nil {
+		if _, err := s.deploy.WakeNow(ctx, env.ID, id); err != nil {
 			failed = append(failed, fmt.Sprintf("%s: %v", head.Document.Resources[id].Name, err))
 			continue
 		}

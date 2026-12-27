@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"runtime"
@@ -309,8 +310,7 @@ func (e *Engine) healthCheck(r *domain.Resource, snap *Snapshot, cfg settings) *
 		IntervalMs:    uint32(setProbeInterval.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds()),
 		TimeoutMs:     uint32(setProbeTimeout.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds()),
 		StartPeriodMs: uint32(e.healthTimeout(snap).Milliseconds()),
-		Retries:       1,
-	}
+	} // Retries: the component's own default, unless it keeps running (below)
 	switch {
 	case path != "" && snap.Port > 0 && r.Kind == domain.KindService:
 		h.Probe = &containerv1.HealthCheck_Http{Http: &containerv1.HttpProbe{Path: path, Port: uint32(snap.Port)}}
@@ -325,16 +325,23 @@ func (e *Engine) healthCheck(r *domain.Resource, snap *Snapshot, cfg settings) *
 		// it is restarted only when livenessChecks is on.
 		h.Continuous = true
 		h.IntervalMs = uint32(setReadinessEvery.Get(e.cfg, e.chain(snap.ProjectID, "")).Milliseconds())
-		h.Retries = uint32(max(1, int(cfg.LivenessThreshold)))
+		h.Retries = cfg.livenessFails()
 	}
 	if cfg.LivenessChecks {
 		h.Continuous = true
-		if cfg.LivenessInterval > 0 {
-			h.IntervalMs = uint32(seconds(cfg.LivenessInterval).Milliseconds())
-		}
-		h.Retries = uint32(max(1, int(cfg.LivenessThreshold)))
+		h.IntervalMs = uint32(seconds(cmp.Or(max(cfg.LivenessInterval, 0), 30)).Milliseconds()) // unset: what its form shows (livenessInterval)
+		h.Retries = cfg.livenessFails()
 	}
 	return h
+}
+
+// livenessFails is how many checks in a row fail before a replica counts as
+// unhealthy; unset: 3, which its form shows (livenessThreshold).
+func (c settings) livenessFails() uint32 {
+	if c.LivenessThreshold < 1 {
+		return 3
+	}
+	return uint32(c.LivenessThreshold)
 }
 
 func imageOf(ref string) *containerv1.Image {

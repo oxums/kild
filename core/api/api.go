@@ -358,6 +358,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startSandboxes()       // sandbox timeouts (ops_sandbox.go, D90)
 	s.startAI(ctx)           // coding tasks: recover interrupted ones (ops_ai.go)
 	s.startPeers(ctx)        // watching other instances (ops_peers.go, D377)
+	s.startImageKeeper(ctx)  // what no prune may take, told to every node (ops_images.go, D373)
 	s.startAutomations(ctx)  // after startAI: interrupted runs are tried again (ops_automations.go, D354)
 	s.startDevboxes(ctx)     // dev boxes: interrupted setups, the idle probe (ops_devboxes.go, D292)
 	// Queue reconcile, metrics and push delivery (ops_queues.go, D207).

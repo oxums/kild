@@ -388,6 +388,8 @@ type spy struct {
 	onApply func() error                    // a refusal of the backend, before each Apply reaches it
 	limits  *builderv1.Capabilities         // what the builder says it can, instead of its own answer
 	vmLists atomic.Int64                    // how often the engine looked at the virtual machines
+	onList  func([]*containerv1.Workload)   // may change what the backend reports (wake_test.go)
+	applied []*containerv1.ApplyRequest
 }
 
 func (s *spy) Container(id string) (containerv1connect.ContainerServiceClient, error) {
@@ -475,6 +477,7 @@ func (c *spyContainer) Apply(ctx context.Context, req *connect.Request[container
 	res, err := c.ContainerServiceClient.Apply(ctx, req)
 	if err == nil {
 		c.s.mu.Lock()
+		c.s.applied = append(c.s.applied, req.Msg)
 		c.s.handles[res.Msg.Workload.GetHandle()] = req.Msg.Spec.WorkloadId
 		delete(c.s.dead, req.Msg.Spec.WorkloadId)
 		c.s.mu.Unlock()
@@ -483,10 +486,17 @@ func (c *spyContainer) Apply(ctx context.Context, req *connect.Request[container
 }
 
 func (c *spyContainer) List(ctx context.Context, req *connect.Request[containerv1.ListRequest]) (*connect.Response[containerv1.ListResponse], error) {
-	if req.Msg.Labels[deploy.LabelVM] != "" {
-		defer c.s.vmLists.Add(1)
+	res, err := c.ContainerServiceClient.List(ctx, req)
+	c.s.mu.Lock()
+	f := c.s.onList
+	c.s.mu.Unlock()
+	if err == nil && f != nil {
+		f(res.Msg.Workloads)
 	}
-	return c.ContainerServiceClient.List(ctx, req)
+	if req.Msg.Labels[deploy.LabelVM] != "" {
+		c.s.vmLists.Add(1)
+	}
+	return res, err
 }
 
 func (c *spyContainer) Stop(ctx context.Context, req *connect.Request[containerv1.StopRequest]) (*connect.Response[containerv1.StopResponse], error) {

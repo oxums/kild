@@ -1,9 +1,11 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"sort"
@@ -18,6 +20,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/image"
 	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/sandbox"
 	"github.com/lu2000luk/kild/core/store"
@@ -37,10 +40,16 @@ var setImagesTimeout = config.NewDuration("cache.images.timeout", 30*time.Second
 	config.Desc("Image store timeout", "How long listing the node's images, or removing one of them, may take before Kild gives up."),
 	config.UnitOf("ms"), config.Range(1000, 10*60*1000), config.IsAdvanced())
 
+var setImagesKeepEvery = config.NewDuration("cache.images.keep_every", time.Minute,
+	config.Desc("Tell machines which images to keep", "How often every machine hears which images sleeping, paused and starting services need, so that no prune there removes them. Only sent when the list changed."),
+	config.UnitOf("ms"), config.Range(1000, 24*60*60*1000), config.IsAdvanced())
+
 // agentImages is the agent connection's image store (*agent.Client).
 type agentImages interface {
 	Images(ctx context.Context) ([]*agentv1.Image, error)
 	RemoveImage(ctx context.Context, ref, namespace string) error
+	KeepImages(ctx context.Context, refs []string) error
+	PruneImages(ctx context.Context, minAge time.Duration, dryRun bool) (*agentv1.PruneImagesResponse, error)
 }
 
 // NodeImage is one pulled image.
@@ -52,6 +61,16 @@ type NodeImage struct {
 	InUse     bool           `json:"inUse" doc:"A workload references it; pruning keeps it."`
 	Namespace string         `json:"namespace,omitempty" doc:"The containerd namespace it is in when not the agent's own: a c/gvisor instance's, where sandboxes run. Pass it to DELETE."`
 	Sandboxes []ImageSandbox `json:"sandboxes,omitempty" doc:"The sandboxes that run from it."`
+	NeededBy  []ImageNeeded  `json:"neededBy,omitempty" doc:"Services that nothing runs of now and that start from it again: sleeping, paused, starting or crashed ones. Pruning keeps it."`
+}
+
+// ImageNeeded is a service that starts from an image although nothing runs from it now.
+type ImageNeeded struct {
+	ResourceID    string                 `json:"resourceId"`
+	Name          string                 `json:"name"`
+	ProjectID     string                 `json:"projectId"`
+	EnvironmentID string                 `json:"environmentId"`
+	State         domain.DeploymentState `json:"state"`
 }
 
 // ImageSandbox is a sandbox that runs from an image.
@@ -68,7 +87,7 @@ type NodeImages struct {
 	TotalBytes  int64       `json:"totalBytes"`
 	InUseBytes  int64       `json:"inUseBytes"`
 	UnusedBytes int64       `json:"unusedBytes"`
-	Unused      int         `json:"unused" doc:"Images no workload uses."`
+	Unused      int         `json:"unused" doc:"Images no workload uses and no service needs: what pruning removes."`
 	Stale       bool        `json:"stale,omitempty" doc:"The node did not answer in time, so this is its last answer."`
 }
 
@@ -94,6 +113,93 @@ func (s *Server) localImages() (agentImages, error) {
 		return nil, problem(http.StatusServiceUnavailable, "no_agent", "Image store unavailable", "This server's agent connection can't list images. Restart kild so it reconnects: sudo systemctl restart kild.")
 	}
 	return ai, nil
+}
+
+// neededImages are the images on a machine ("": the server's own) that no prune takes.
+func (s *Server) neededImages(ctx context.Context, node string) ([]deploy.ImageNeed, error) {
+	list, err := s.deploy.NeededImages(ctx)
+	return slices.DeleteFunc(list, func(n deploy.ImageNeed) bool { return !n.On(cmp.Or(node, nodes.ServerID)) }), err
+}
+
+func imageRefs(needs []deploy.ImageNeed) []string {
+	out := make([]string, 0, len(needs))
+	for _, n := range needs {
+		out = append(out, n.Image)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// neededBy are the services among needs that start from an image.
+func neededBy(needs []deploy.ImageNeed, ref, digest string) (out []ImageNeeded) {
+	for _, n := range needs {
+		if image.Kept([]string{n.Image})(ref, digest) && !slices.ContainsFunc(out, func(x ImageNeeded) bool { return x.ResourceID == n.ResourceID }) {
+			out = append(out, ImageNeeded{ResourceID: n.ResourceID, Name: n.Name, ProjectID: n.ProjectID, EnvironmentID: n.EnvironmentID, State: n.State})
+		}
+	}
+	return out
+}
+
+// startImageKeeper tells every machine which images it must keep, for the
+// prunes that do not go through the server (kild agent images prune).
+func (s *Server) startImageKeeper(ctx context.Context) {
+	if s.deploy == nil || s.agent == nil && s.nodes == nil {
+		return
+	}
+	s.wg.Go(func() {
+		sent := map[string]string{}
+		for {
+			s.keepImages(ctx, sent)
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(setImagesKeepEvery.Get(s.cfg, config.Instance)):
+			}
+		}
+	})
+}
+
+func (s *Server) keepImages(ctx context.Context, sent map[string]string) {
+	needs, err := s.deploy.NeededImages(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			s.log.Warn("which images services need", "err", err)
+		}
+		return
+	}
+	to := map[string]agentImages{}
+	if ai, ok := s.agent.(agentImages); ok {
+		to[nodes.ServerID] = ai
+	}
+	if s.nodes != nil {
+		list, err := s.nodes.List(ctx)
+		if err != nil && ctx.Err() == nil {
+			s.log.Warn("which images services need: listing the nodes", "err", err)
+		}
+		for _, n := range list {
+			if n.Server || n.State == "joining" || n.State == "unreachable" {
+				continue
+			}
+			to[n.ID] = agent.Over(s.nodes.Client(n.ID))
+		}
+	}
+	for node, ai := range to {
+		refs := imageRefs(slices.DeleteFunc(slices.Clone(needs), func(n deploy.ImageNeed) bool { return !n.On(node) }))
+		key := strings.Join(refs, "\n")
+		if was, ok := sent[node]; ok && was == key {
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, setImagesTimeout.Get(s.cfg, config.Instance))
+		err := ai.KeepImages(cctx, refs)
+		cancel()
+		switch {
+		case err == nil:
+			sent[node] = key
+		case connect.CodeOf(err) == connect.CodeUnimplemented: // an older agent: asked again until it is updated
+		case ctx.Err() == nil:
+			s.log.Debug("tell a machine which images to keep (tried again)", "node", node, "err", err)
+		}
+	}
 }
 
 // imageErr explains an agent failure.
@@ -148,7 +254,7 @@ func (s *Server) imageSandboxes(ctx context.Context, list []*agentv1.Image, node
 	}
 }
 
-func toNodeImages(list []*agentv1.Image, sandboxes map[string]ImageSandbox) NodeImages {
+func toNodeImages(list []*agentv1.Image, sandboxes map[string]ImageSandbox, needs []deploy.ImageNeed) NodeImages {
 	out := NodeImages{Images: make([]NodeImage, 0, len(list))}
 	for _, im := range list {
 		// Sizes are the node's word: bounded so that no sum leaves what a browser counts exactly.
@@ -158,12 +264,15 @@ func toNodeImages(list []*agentv1.Image, sandboxes map[string]ImageSandbox) Node
 				n.Sandboxes = append(n.Sandboxes, sb)
 			}
 		}
+		if !n.InUse {
+			n.NeededBy = neededBy(needs, im.Ref, im.Digest)
+		}
 		if im.CreatedAtMs > 0 {
 			n.CreatedAt = time.UnixMilli(im.CreatedAtMs).UTC().Format(time.RFC3339)
 		}
 		out.Images = append(out.Images, n)
 		out.TotalBytes += n.SizeBytes
-		if n.InUse {
+		if n.InUse || len(n.NeededBy) > 0 {
 			out.InUseBytes += n.SizeBytes
 		} else {
 			out.UnusedBytes += n.SizeBytes
@@ -207,7 +316,11 @@ func (s *Server) registerImages() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			out := toNodeImages(list, sbx)
+			needs, err := s.neededImages(ctx, node)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			out := toNodeImages(list, sbx, needs)
 			out.Stale = stale
 			return &struct{ Body NodeImages }{out}, nil
 		})
@@ -226,7 +339,8 @@ func (s *Server) registerImages() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "prune-node-images", Method: http.MethodPost, Path: "/v1/cache/images/prune", Tags: tags,
 		Summary: "Remove every image no workload uses",
-		Description: "Keeps images a service or sandbox uses and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. " +
+		Description: "Keeps images a service or sandbox uses, those a sleeping, paused or starting service needs, and those pulled within cache.images.prune_min_age. Rolling back to a removed image pulls it again. " +
+			"When the machine's disk is still too full to pull anything after that, needed images go too, oldest first (its image.gc.needed_when_full). " +
 			"It lists what goes first, then removes the images one by one: each step is sent as an " + eventImagesPrune + " event (ImagePruneProgress) on the instance topic, to admins. " +
 			"One prune runs at a time on each machine (409 prune_running); it carries on if the request is closed."},
 		func(ctx context.Context, in *pruneIn) (*pruneOut, error) {
@@ -243,7 +357,11 @@ func (s *Server) registerImages() {
 			}
 			defer imagePruning.Delete(node)
 			ctx = context.WithoutCancel(ctx)
-			res, err := pruneImages(ctx, st, setImagesPruneAge.Get(s.cfg, config.Instance), setImagesTimeout.Get(s.cfg, config.Instance), in.Body.DryRun,
+			needs, err := s.neededImages(ctx, node)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			res, err := pruneImages(ctx, st, imageRefs(needs), setImagesPruneAge.Get(s.cfg, config.Instance), setImagesTimeout.Get(s.cfg, config.Instance), in.Body.DryRun,
 				func(pr ImagePruneProgress) {
 					pr.Node = node
 					s.bus.PublishEphemeral(store.NewEvent(ctx, domain.TopicInstance, eventImagesPrune, pr.ID, pr))
@@ -267,12 +385,15 @@ func (s *Server) registerImages() {
 			if err := s.mirrorAdmin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
-			st, _, err := s.imageStore(in.Node)
+			st, node, err := s.imageStore(in.Node)
 			if err != nil {
 				return nil, err
 			}
 			if strings.TrimSpace(in.Ref) == "" {
 				return nil, problem(http.StatusUnprocessableEntity, "invalid", "No image named", "Pass ?ref= with the image reference, as GET /v1/cache/images lists it.")
+			}
+			if err := s.imageFree(ctx, st, node, in.Ref); err != nil {
+				return nil, err
 			}
 			ctx, cancel := context.WithTimeout(ctx, setImagesTimeout.Get(s.cfg, config.Instance))
 			defer cancel()
@@ -281,6 +402,33 @@ func (s *Server) registerImages() {
 			}
 			return nil, nil
 		})
+}
+
+// imageFree refuses an image that a service which does not run now starts from again.
+func (s *Server) imageFree(ctx context.Context, st agentImages, node, ref string) error {
+	needs, err := s.neededImages(ctx, node)
+	if err != nil {
+		return s.fail(err)
+	}
+	if len(needs) == 0 {
+		return nil
+	}
+	lctx, cancel := context.WithTimeout(ctx, setImagesTimeout.Get(s.cfg, config.Instance))
+	defer cancel()
+	list, err := st.Images(lctx) // its digest: a service may name it by that
+	if err != nil {
+		return imageErr(err)
+	}
+	for _, im := range list {
+		if im.Ref != ref {
+			continue
+		}
+		if by := neededBy(needs, im.Ref, im.Digest); len(by) > 0 {
+			return problem(http.StatusConflict, "image_needed", "A service still needs this image",
+				fmt.Sprintf("%s is %s and starts from it again; without it, that start would first pull it. Delete that service or deploy it with another image first, or run kild agent images rm %s on the machine to remove it all the same.", by[0].Name, by[0].State, ref))
+		}
+	}
+	return nil
 }
 
 // eventImagesPrune is the kind of the instance-topic events a running prune sends.
@@ -314,7 +462,8 @@ type prunedImages struct {
 // one, sending progress before each and at the end. An image that got used
 // meanwhile is skipped (the agent refuses it); another failure stops the
 // prune with what was removed so far kept. timeout bounds each agent call.
-func pruneImages(ctx context.Context, st agentImages, minAge, timeout time.Duration, dryRun bool, send func(ImagePruneProgress)) (prunedImages, error) {
+// needed are kept too, unless the agent finds its disk still full at the end.
+func pruneImages(ctx context.Context, st agentImages, needed []string, minAge, timeout time.Duration, dryRun bool, send func(ImagePruneProgress)) (prunedImages, error) {
 	lctx, cancel := context.WithTimeout(ctx, timeout)
 	list, err := st.Images(lctx)
 	cancel()
@@ -324,8 +473,13 @@ func pruneImages(ctx context.Context, st agentImages, minAge, timeout time.Durat
 	out := prunedImages{Removed: []string{}}
 	pr := ImagePruneProgress{ID: domain.NewID("imgprune"), State: "running"}
 	var todo []*agentv1.Image
+	kept, held := image.Kept(needed), false
 	for _, im := range list {
 		if im.InUse || time.Since(time.UnixMilli(im.CreatedAtMs)) < minAge {
+			continue
+		}
+		if kept(im.Ref, im.Digest) {
+			held = true
 			continue
 		}
 		todo = append(todo, im)
@@ -359,6 +513,24 @@ func pruneImages(ctx context.Context, st agentImages, minAge, timeout time.Durat
 		}
 		pr.Done++
 		pr.DoneBytes += int64(im.SizeBytes)
+	}
+	if held { // the agent knows its disk; one that does not know the list yet would take them all
+		kctx, cancel := context.WithTimeout(ctx, timeout)
+		err := st.KeepImages(kctx, needed)
+		if err == nil {
+			var res *agentv1.PruneImagesResponse
+			if res, err = st.PruneImages(kctx, minAge, false); err == nil {
+				out.Removed = append(out.Removed, res.Removed...)
+				out.ReclaimedBytes += int64(res.ReclaimedBytes) //nolint:gosec // an estimate of a disk's content
+			}
+		}
+		cancel()
+		if err != nil && connect.CodeOf(err) != connect.CodeUnimplemented {
+			e := imageErr(err)
+			pr.State, pr.Current, pr.Error = "failed", "", problemText(e)
+			send(pr)
+			return out, e
+		}
 	}
 	if len(todo) > 0 {
 		pr.State, pr.Current = "done", ""

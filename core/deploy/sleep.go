@@ -13,7 +13,6 @@ import (
 	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
 )
@@ -24,7 +23,7 @@ import (
 // volumes, variables and the deployment itself stay. The next request or
 // TCP connection wakes it: the activator holds it, the engine starts the
 // replicas from the same snapshot, waits for health, goes Sleeping → Active,
-// moves the routes back and the held traffic is replayed.
+// replays the held traffic and moves the routes back (wake.go).
 //
 // Idle detection is Railway's App Sleeping rule (no packets for the window,
 // docs.railway.com/reference/app-sleeping) measured with net/*'s per-workload
@@ -43,7 +42,7 @@ var (
 	setSleepNoise = config.NewInt("deploy.sleep.idle_bytes", 4096,
 		config.Desc("Idle traffic threshold", "Bytes in and out per idle check that still count as idle (DNS lookups, probes)."), config.UnitOf("bytes"), config.Range(0, 1<<30), scoped, config.IsAdvanced())
 	setWakeTimeout = config.NewDuration("deploy.sleep.wake_timeout", time.Minute,
-		config.Desc("Wake wait", "How long a request is held while its sleeping service starts. Past it the client gets 503 with Retry-After."),
+		config.Desc("Wake wait", "How long a request is held while its sleeping service starts. Past it the client gets 503 with Retry-After, and the service goes on starting. A browser gets the Starting page sooner (deploy.sleep.page_after)."),
 		config.UnitOf("ms"), config.Range(1000, 3_600_000), scoped)
 	setMaxHeld = config.NewInt("deploy.sleep.max_held", 1000,
 		config.Desc("Requests held while waking", "Per port of a sleeping service; more get 503 at once."), config.Range(1, 1_000_000), config.IsAdvanced())
@@ -58,17 +57,13 @@ type sleepState struct {
 	seen   map[string]*idleSeen // deployment → counters
 	locks  map[string]*sync.Mutex
 	waking map[string]*wakeCall
+	failed map[string]wakeFailure // deployment → why its last wake failed, for retry_after
 	rr     atomic.Uint64
 }
 
 type idleSeen struct {
 	bytes  uint64
 	active time.Time
-}
-
-type wakeCall struct {
-	done chan struct{}
-	err  error
 }
 
 func (s *sleepState) lock(depID string) *sync.Mutex {
@@ -107,6 +102,7 @@ func (e *Engine) startActivator() {
 		Label:   e.targetName,
 		Log:     e.log.With("area", "activator"),
 		Traffic: func(k activator.Key) { e.sleep.touch(k.Deployment) },
+		Status:  e.wakeStatus, Page: e.wakePage, PageAfter: e.wakePageAfter, Link: e.wakeLink,
 		ServerTiming: func(k activator.Key) bool { // a wake only, so one read is fine
 			d, err := e.st.GetDeployment(context.Background(), k.Deployment)
 			if err != nil {
@@ -128,6 +124,7 @@ func (e *Engine) targetName(k activator.Key) string {
 }
 
 func (e *Engine) idleLoop(ctx context.Context) {
+	e.resumeWakes(store.WithActor(ctx, "system"))
 	for sleep(ctx, setSleepCheck.Get(e.cfg, config.Instance)) {
 		if err := e.CheckIdle(ctx); err != nil && ctx.Err() == nil {
 			e.log.Warn("idle check", "err", err)
@@ -252,6 +249,7 @@ func (e *Engine) Sleep(ctx context.Context, d *domain.Deployment, msg string) er
 	if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
 		return ctx.Err()
 	}
+	e.rememberNodes(ctx, d)
 	return e.stopWorkloads(ctx, d, &snap, nil)
 }
 
@@ -274,12 +272,24 @@ func (e *Engine) SleepResource(ctx context.Context, envID, resID string) (*domai
 }
 
 // WakeResource wakes a resource's sleeping deployment and waits until it serves.
+// One that failed to a moment ago answers with the reason (deploy.sleep.retry_after).
 func (e *Engine) WakeResource(ctx context.Context, envID, resID string) (*domain.Deployment, error) {
+	return e.wakeResource(ctx, envID, resID, false)
+}
+
+// WakeNow is WakeResource for a person who asks for it: it always tries.
+func (e *Engine) WakeNow(ctx context.Context, envID, resID string) (*domain.Deployment, error) {
+	return e.wakeResource(ctx, envID, resID, true)
+}
+
+func (e *Engine) wakeResource(ctx context.Context, envID, resID string, now bool) (*domain.Deployment, error) {
 	d, err := e.serving(ctx, envID, resID, domain.DeploySleeping)
 	if err != nil {
 		return nil, err
 	}
-	if err := e.wakeOnce(ctx, d.ID); err != nil {
+	wctx, cancel := context.WithTimeout(ctx, setWakeTimeout.Get(e.cfg, e.chain(ReadSnapshot(d).ProjectID, envID)))
+	defer cancel()
+	if err := e.wakeOnce(wctx, d.ID, now); err != nil {
 		return nil, err
 	}
 	return e.st.GetDeployment(ctx, d.ID)
@@ -301,7 +311,7 @@ func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error
 	if err := e.wakeAllowed(ctx, k.Deployment); err != nil { // sleep schedules (wake_guard.go)
 		return "", err
 	}
-	if err := e.wakeOnce(ctx, k.Deployment); err != nil {
+	if err := e.wakeOnce(ctx, k.Deployment, false); err != nil {
 		return "", err
 	}
 	d, err := e.st.GetDeployment(ctx, k.Deployment)
@@ -327,99 +337,4 @@ func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error
 		}
 	}
 	return "", errors.New("the service woke but none of its replicas has an address yet")
-}
-
-// wakeOnce wakes a deployment, one wake for all callers; each caller waits
-// up to its own deadline, the wake itself up to the health check timeout.
-func (e *Engine) wakeOnce(ctx context.Context, depID string) error {
-	e.sleep.mu.Lock()
-	if e.sleep.waking == nil {
-		e.sleep.waking = map[string]*wakeCall{}
-	}
-	call := e.sleep.waking[depID]
-	if call == nil {
-		call = &wakeCall{done: make(chan struct{})}
-		e.sleep.waking[depID] = call
-		go func() {
-			call.err = e.wake(store.WithActor(context.Background(), "system"), depID)
-			e.sleep.mu.Lock()
-			delete(e.sleep.waking, depID)
-			e.sleep.mu.Unlock()
-			close(call.done)
-		}()
-	}
-	e.sleep.mu.Unlock()
-	select {
-	case <-call.done:
-		return call.err
-	case <-ctx.Done():
-		return fmt.Errorf("still starting after %s", setWakeTimeout.Get(e.cfg, config.Instance))
-	}
-}
-
-// wake starts a sleeping deployment's replicas from its snapshot and moves it back to Active.
-func (e *Engine) wake(ctx context.Context, depID string) error {
-	l := e.sleep.lock(depID)
-	l.Lock()
-	defer l.Unlock()
-	d, err := e.st.GetDeployment(ctx, depID)
-	if err != nil {
-		return err
-	}
-	switch d.State {
-	case domain.DeployActive:
-		return nil
-	case domain.DeploySleeping:
-	default:
-		return fmt.Errorf("its deployment is %s now (replaced or removed); retry to reach the current one", d.State)
-	}
-	snap := ReadSnapshot(d)
-	ctx, cancel := context.WithTimeout(ctx, e.healthTimeout(&snap)+time.Minute)
-	defer cancel()
-	start := time.Now()
-	e.sleep.touch(d.ID)
-	cur := *d
-	cur.Message = "Waking up: a request is waiting"
-	if err := e.st.UpdateDeploymentProgress(ctx, &cur); err == nil {
-		d = &cur
-		e.publish(ctx, d)
-	}
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Waking up: traffic arrived while it slept"))
-	c, err := e.comps.Container(snap.Bindings[KindContainer])
-	if err != nil {
-		return err
-	}
-	n := specOf(snap.Resource).Config.replicas()
-	if held, err := e.place(ctx, d, &snap, n); err != nil || held != "" { // on any machine that has room now, not where it slept
-		if held != "" {
-			err = errors.New(held)
-		}
-		return err
-	}
-	if msg, err := e.startReplicas(ctx, c, d, &snap, n); err != nil || msg != "" {
-		if msg != "" {
-			_, _ = e.fail(ctx, d, domain.DeployCrashed, "Could not wake up: "+msg)
-			return errors.New(msg)
-		}
-		return err
-	}
-	to, msg, err := e.waitReady(ctx, c, d, &snap, n)
-	if err != nil {
-		return err
-	}
-	if to != domain.DeployActive {
-		e.cleanup(context.WithoutCancel(ctx), d, &snap)
-		_, _ = e.fail(ctx, d, domain.DeployCrashed, "Could not wake up: "+msg)
-		return errors.New(msg)
-	}
-	took := time.Since(start).Round(100 * time.Millisecond)
-	if _, err := e.transition(ctx, d, domain.DeployActive, "", fmt.Sprintf("Running (woke up in %s)", took)); err != nil {
-		return err
-	}
-	e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Awake in %s: serving the requests that waited", took))
-	e.sleep.touch(d.ID)
-	if err := e.syncRoutes(ctx, ""); err != nil {
-		e.log.Warn("routes after waking (the route loop retries)", "deployment", d.ID, "err", err)
-	}
-	return nil
 }

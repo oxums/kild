@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/audit"
+	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
@@ -391,5 +394,21 @@ func (s *Server) sleepWakeGuard(ctx context.Context, envID, resID string) error 
 	if err != nil || !sch.Enabled || !sch.Asleep || sch.Awake(time.Now()) || slices.Contains(sch.WakeOnRequest, resID) || slices.Contains(sch.Exclude, resID) {
 		return nil // no schedule, or it allows the wake: fail open, a missing record must never strand a service
 	}
-	return fmt.Errorf("this service is asleep on its environment's sleep schedule and does not wake on requests. %s, or allow wake-on-request for it in the schedule", wakeHint(sch))
+	return &activator.Failure{Reason: "schedule", Visitor: "It sleeps on a schedule and wakes by itself when that says so.",
+		Err: fmt.Errorf("this service is asleep on its environment's sleep schedule and does not wake on requests. %s, or allow wake-on-request for it in the schedule", wakeHint(sch))}
+}
+
+// wakeLink is where a visitor whom Kild Access signed in with their Kild account
+// reads why a service did not wake (deploy.WakeLink, D373): its deployment's
+// logs in the dashboard. Nobody else gets it, nor somebody without access.
+func (s *Server) wakeLink(ctx context.Context, userID, projectID, envID, resID, depID string) string {
+	base := notify.DashboardURL(s.cfg)
+	if base == "" {
+		return ""
+	}
+	u, err := s.st.GetUser(ctx, userID)
+	if err != nil || !s.can(ctx, &auth.Principal{User: u}, authz.Read, envID) {
+		return ""
+	}
+	return base + "/p/" + url.PathEscape(projectID) + "/e/" + url.PathEscape(envID) + "?" + url.Values{"sel": {resID}, "dep": {depID + ":runtime"}}.Encode()
 }

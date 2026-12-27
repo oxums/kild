@@ -100,6 +100,7 @@ func TestPullReason(t *testing.T) {
 		"not pulling x: only 0.4 GiB free on the disk holding /var/lib/containerd":       "no_space",
 		"cannot resolve the registry host for x: dial tcp: lookup ghcr.io: no such host": "network",
 		"pull x: Get https://r/v2/: net/http: TLS handshake timeout":                     "network",
+		"pull x: the download stalled: nothing arrived for 2m0s (at 3.0 of 9.0 MB)":      "stalled",
 		"the registry's TLS certificate for x is not trusted: x509: unknown authority":   "tls",
 		"something else": "other",
 	} {

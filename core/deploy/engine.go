@@ -75,6 +75,9 @@ var (
 	setPrepareTimeout = config.NewDuration("deploy.start.prepare_timeout", 30*time.Minute,
 		config.Desc("Image preparation timeout", "How long pulling an image and preparing its files may take before a deployment fails. The health check timeout starts once the container runs."),
 		config.UnitOf("ms"), config.Range(10_000, 24*3_600_000), scoped)
+	setPollFirst = config.NewDuration("deploy.health.poll_first", 50*time.Millisecond,
+		config.Desc("First status polls", "Right after something changed on a starting deployment its state is read this often; the reads then get rarer, up to deploy.health.poll_interval. It is what makes a fast start, and a wake, look fast."),
+		config.UnitOf("ms"), config.Range(10, 60_000), config.IsAdvanced())
 	setProbeInterval = config.NewDuration("deploy.health.probe_interval", 2*time.Second,
 		config.Desc("Health probe interval", "How often the backend calls a starting deployment's health check path."),
 		config.UnitOf("ms"), config.Range(100, 600_000), scoped, config.IsAdvanced())
@@ -207,8 +210,9 @@ type Engine struct {
 	vmSwept     time.Time  // its last sweepVMs
 	vmWork      sync.Map   // what the pass still works on, by deployment or handle
 	vmStarting  atomic.Int32
-	vmOff       sync.Map // when a machine was first seen off, by deployment
-	vmUnknown   sync.Map // handles that were told to be another Kild's
+	vmOff       sync.Map        // when a machine was first seen off, by deployment
+	vmUnknown   sync.Map        // handles that were told to be another Kild's
+	ctx         context.Context // ends with Stop; a wake outlives the request that started it
 	stop        context.CancelFunc
 	wg          sync.WaitGroup
 }
@@ -250,6 +254,7 @@ func New(o Options) *Engine {
 // Start runs the supervisor and the route sync loop.
 func (e *Engine) Start(ctx context.Context) {
 	ctx, e.stop = context.WithCancel(ctx)
+	e.ctx = ctx
 	if e.fleet != nil {
 		if err := e.fleet.Book.Load(ctx); err != nil { // tried again by every supervisor pass; nothing starts until then
 			e.log.Error("reading which machine runs what", "err", err)
@@ -596,6 +601,9 @@ func (e *Engine) Teardown(ctx context.Context, tx store.Tx, envID, resID string)
 		}
 	}
 	e.routes.request()
+	if err := tx.DeleteRecord(ctx, recordWakes, resID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	return nil
 }
 

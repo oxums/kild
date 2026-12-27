@@ -165,7 +165,7 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 				reason = fmt.Sprintf("exited with code %d", w.ExitCode)
 			}
 		case cfg.LivenessChecks && w.Health == containerv1.Health_HEALTH_UNHEALTHY:
-			reason = fmt.Sprintf("failed its liveness check %d times in a row", max(1, int(cfg.LivenessThreshold)))
+			reason = fmt.Sprintf("failed its liveness check %d times in a row", cfg.livenessFails())
 		default:
 			healthy++
 			continue
@@ -267,6 +267,7 @@ func (e *Engine) crash(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if _, err := e.fail(ctx, d, domain.DeployCrashed, msg); err != nil {
 		return err
 	}
+	e.rememberNodes(ctx, d) // where its image is, for the prunes
 	e.cleanup(ctx, d, snap)
 	e.releaseRemoved(ctx, d)
 	return nil

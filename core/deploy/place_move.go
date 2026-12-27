@@ -1174,10 +1174,10 @@ func (e *Engine) moveStop(ctx context.Context, m *Move) error {
 	}
 	if err == nil {
 		unlock := func() {}
-		if d != nil { // a request may be waking it up: that ends first, or finds the volume held
-			l := e.sleep.lock(d.ID)
-			l.Lock()
-			unlock = l.Unlock
+		if d != nil { // a request may be waking it up, or waiting for this machine: that ends first, or finds the volume held
+			if unlock, err = e.lockAwake(ctx, d.ID); err != nil {
+				return err
+			}
 		}
 		err = hold(placement.LeaseHeld)
 		unlock()

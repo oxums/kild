@@ -100,7 +100,7 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 		return nil, fmt.Errorf("%w: it has no running deployment to pause; deploy it first", store.ErrConflict)
 	}
 	d := list.Items[0]
-	unlock, err := e.lockCut(ctx, d, force) // one pause, sleep or wake of a deployment at a time
+	unlock, err := e.lockCut(ctx, d, force) // one pause, sleep or wake of a deployment at a time; a wake ends for it
 	if err != nil {
 		return nil, err
 	}
@@ -143,6 +143,7 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 	if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
 		return nil, ctx.Err()
 	}
+	e.rememberNodes(ctx, d)
 	if err := e.stopWorkloads(context.WithoutCancel(ctx), d, &snap, nil); err != nil {
 		return nil, fmt.Errorf("paused, but stopping its replicas failed (the next try stops them): %w", err)
 	}

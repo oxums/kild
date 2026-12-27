@@ -244,7 +244,7 @@ func (e *Engine) CheckSelf(ctx context.Context, via, host string) error {
 	if err != nil {
 		return err
 	}
-	tables, meta, err := e.routeTables(ctx)
+	tables, meta, _, err := e.routeTables(ctx)
 	if err != nil {
 		return err
 	}

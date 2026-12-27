@@ -739,7 +739,7 @@ func (s *Server) registerSleep() {
 			return &struct{ Body DeploymentView }{deploymentView(d)}, nil
 		})
 	huma.Register(s.api, huma.Operation{OperationID: "wake-resource", Method: http.MethodPost, Path: "/v1/resources/{id}/wake", Tags: tags,
-		Summary: "Wake a sleeping service", Description: "Starts its replicas from the same deployment and answers once it serves (up to deploy.sleep.wake_timeout)."},
+		Summary: "Wake a sleeping service", Description: "Starts its replicas from the same deployment and answers once it serves. After deploy.sleep.wake_timeout it answers 504 still_waking, and the wake goes on."},
 		func(ctx context.Context, in *resourceIn) (*struct{ Body DeploymentView }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -749,7 +749,10 @@ func (s *Server) registerSleep() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			d, err := s.deploy.WakeResource(ctx, e.ID, in.ID)
+			d, err := s.deploy.WakeNow(ctx, e.ID, in.ID)
+			if errors.Is(err, deploy.ErrStillWaking) {
+				return nil, s.fail(problem(http.StatusGatewayTimeout, "still_waking", "It is still waking up", "It is "+err.Error()+". The wake goes on, and its card shows each step. Raise deploy.sleep.wake_timeout to wait longer for the answer."))
+			}
 			if err != nil {
 				return nil, s.fail(problem(http.StatusConflict, "wake_failed", "Could not wake it", err.Error()+". Open its deploy logs for the reason."))
 			}

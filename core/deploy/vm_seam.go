@@ -395,8 +395,7 @@ func (e *Engine) lockCut(ctx context.Context, d *domain.Deployment, force bool) 
 			return nil, err
 		}
 	}
-	l.Lock()
-	return l.Unlock, nil
+	return e.lockAwake(ctx, d.ID)
 }
 
 // machines lists every machine of a backend, or an environment's. An error

@@ -137,12 +137,22 @@ func plannedStart(dockerfile string) time.Duration {
 // says that nobody listens yet; anything else is not this check's to judge
 // (a backend whose addresses the server does not reach). It asks for up to
 // one poll interval, so a fast start is seen at once.
-func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int) bool {
+//
+// It asks a service without a health check too while that is being woken, for
+// deploy.sleep.listen_wait (ran: how long it runs): the requests that woke it
+// are waiting, and it may never listen there.
+func (e *Engine) listening(ctx context.Context, d *domain.Deployment, snap *Snapshot, n int, ran time.Duration) bool {
 	if snap.Foreign { // a listener of ours answers for it, so a connection says nothing (foreign.go)
 		return true
 	}
-	if snap.Port == 0 || plannedStart(specOf(snap.Resource).Config.DockerfileInline) == 0 {
+	cfg := specOf(snap.Resource).Config
+	if snap.Port == 0 {
 		return true
+	}
+	if plannedStart(cfg.DockerfileInline) == 0 {
+		if cfg.HealthcheckPath != "" || cfg.HealthcheckCommand != "" || !e.isWaking(d.ID) || ran >= min(setListenWait.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID)), e.healthTimeout(snap)/2) { // it counts as up before that timeout ends it
+			return true
+		}
 	}
 	addrs, err := e.attachments(ctx, snap.Bindings[KindNetwork])
 	if err != nil {

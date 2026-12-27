@@ -38,6 +38,7 @@ import (
 func (s *Server) initRouter() {
 	s.edge = edge.New(s.st, s.cfg, s.p2.notify, s.log)
 	deploy.DecorateRoutes = s.edge.Decorate
+	deploy.WakePage, deploy.WakeLink = s.edge.WakePage, s.wakeLink
 	checkRouterConfig = s.checkRouterConfig
 }
 

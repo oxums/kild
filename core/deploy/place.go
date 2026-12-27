@@ -231,6 +231,14 @@ func (e *Engine) keeps(d *domain.Deployment, snap *Snapshot) int64 {
 // imageNodes are the machines that ran this image for the service before.
 // shortcut: only the service's own last deployment is looked at, not what every machine has pulled; ask the agents for their images when that costs real pull time.
 func (e *Engine) imageNodes(ctx context.Context, d *domain.Deployment, snap *Snapshot) map[string]bool {
+	if d.State == domain.DeploySleeping { // it is woken: where it went to sleep
+		on := e.wakesOf(ctx, d.ResourceID).Nodes
+		out := map[string]bool{placement.Server: len(on) == 0}
+		for _, n := range on {
+			out[n] = true
+		}
+		return out
+	}
 	old, err := e.serving(ctx, d.EnvironmentID, d.ResourceID, domain.DeployActive)
 	if err != nil || old.ID == d.ID {
 		return nil

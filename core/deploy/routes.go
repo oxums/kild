@@ -76,15 +76,16 @@ func (e *Engine) routeLoop(ctx context.Context) {
 
 // RouteTables computes every router's route table (for tests and diagnostics).
 func (e *Engine) RouteTables(ctx context.Context) (map[string]*ingressv1.RouteSnapshot, error) {
-	tables, _, err := e.routeTables(ctx)
+	tables, _, _, err := e.routeTables(ctx)
 	return tables, err
 }
 
-// routeTables is RouteTables with where each routed resource lives.
-func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSnapshot, map[string]RouteMeta, error) {
+// routeTables is RouteTables with where each routed resource lives, and the
+// activator's targets the tables name.
+func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSnapshot, map[string]RouteMeta, map[activator.Key]bool, error) {
 	routers, err := e.comps.Instances(ctx, KindIngress)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	tables := map[string]*ingressv1.RouteSnapshot{}
 	exposures := map[string]bool{} // enabled exposures (D88, exposures.go)
@@ -99,7 +100,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployActive, domain.DeployDraining, domain.DeploySleeping, domain.DeployPaused,
 			domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying}}, page)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		deps = append(deps, list.Items...)
 		if list.Next == "" {
@@ -138,7 +139,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 		nid := snap.Bindings[KindNetwork]
 		if _, ok := addrs[nid]; !ok && nid != "" {
 			if addrs[nid], err = e.attachments(ctx, nid); err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 		}
 		e.addRoutes(tables[rid], d, &snap, addrs[nid], activators, ups)
@@ -177,7 +178,7 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	for page := (store.Page{Limit: 500}); ; {
 		list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{States: []domain.DeploymentState{domain.DeployFailed, domain.DeployCrashed}, Latest: true}, page)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		for _, d := range list.Items {
 			if _, ok := meta[d.ResourceID]; ok {
@@ -229,15 +230,12 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	e.functionRuleTargets(tables, fnIDs)                   // rules that route to an isolate function name it (function_seam.go)
 	exposeRoutes(tables, exposures)                        // tunnel domains: the exposure gets its routes, decorated as on the router
 	e.tokenExposures(tables, exposures)                    // each exposure's token for the router (D140, publish.go)
-	if e.sleep.act != nil {
-		e.sleep.act.Retain(activators)
-	}
 	e.idleForwards(setForwardIdle.Get(e.cfg, config.Instance))
 	for _, t := range tables {
 		sort.Slice(t.HttpRoutes, func(i, j int) bool { return t.HttpRoutes[i].Id < t.HttpRoutes[j].Id })
 		sort.Slice(t.L4Routes, func(i, j int) bool { return t.L4Routes[i].Id < t.L4Routes[j].Id })
 	}
-	return tables, meta, nil
+	return tables, meta, activators, nil
 }
 
 func (e *Engine) attachments(ctx context.Context, nid string) (map[string]string, error) {
@@ -391,7 +389,7 @@ func (e *Engine) addRoutes(t *ingressv1.RouteSnapshot, d *domain.Deployment, sna
 func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	e.routes.mu.Lock()
 	defer e.routes.mu.Unlock()
-	tables, meta, err := e.routeTables(ctx)
+	tables, meta, activators, err := e.routeTables(ctx)
 	if err != nil {
 		return err
 	}
@@ -407,6 +405,7 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	infos := routeInfos(tables, meta)
 	maps.Copy(infos, shut)
 	var errs []error
+	behind := false // a router keeps its old table
 	for id, t := range tables {
 		in, err := e.comps.Ingress(id)
 		if err != nil { // not running, or gone: its routes must not look served
@@ -435,6 +434,7 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 			}
 		}
 		if err != nil {
+			behind = true
 			err = fmt.Errorf("router %s: %w", id, err)
 			if id != need && need != "" {
 				e.log.Warn("sync routes", "err", err)
@@ -445,9 +445,15 @@ func (e *Engine) syncRoutes(ctx context.Context, need string) error {
 	}
 	if e.routers != nil {
 		if err := e.syncNodeRouters(ctx, others, tables, meta); err != nil && ctx.Err() == nil {
+			behind = true
 			e.log.Warn("sending the routers on nodes their routes (tried again soon)", "err", err)
 		}
 	}
 	e.noteRouteErrors(ctx, infos, statuses)
+	// Only now: until a router has its new table it still sends traffic to the
+	// activator, and one that did not get it goes on doing so.
+	if e.sleep.act != nil && !behind {
+		e.sleep.act.Retain(activators)
+	}
 	return errors.Join(errs...)
 }

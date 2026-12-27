@@ -3,11 +3,13 @@ package api
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/deploy"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 )
 
@@ -17,7 +19,7 @@ func TestToNodeImages(t *testing.T) {
 		{Ref: "b", SizeBytes: 30},
 		{Ref: "c", SizeBytes: 20, CreatedAtMs: 1},
 		{Ref: "box", SizeBytes: 5, InUse: true, Namespace: "kild-gvisor", Workloads: []string{"sandbox_1", "dep_x"}},
-	}, map[string]ImageSandbox{"sandbox_1": {ID: "sandbox_1", Name: "scratch"}})
+	}, map[string]ImageSandbox{"sandbox_1": {ID: "sandbox_1", Name: "scratch"}}, nil)
 	if v.TotalBytes != 65 || v.InUseBytes != 15 || v.UnusedBytes != 50 || v.Unused != 2 {
 		t.Fatalf("totals %+v", v)
 	}
@@ -32,10 +34,19 @@ func TestToNodeImages(t *testing.T) {
 type fakeImages struct {
 	list    []*agentv1.Image
 	removed []string
+	kept    []string // KeepImages
+	last    []string // what a full disk makes the agent take
 	fail    map[string]error
 }
 
 func (f *fakeImages) Images(context.Context) ([]*agentv1.Image, error) { return f.list, nil }
+func (f *fakeImages) KeepImages(_ context.Context, refs []string) error {
+	f.kept = refs
+	return nil
+}
+func (f *fakeImages) PruneImages(context.Context, time.Duration, bool) (*agentv1.PruneImagesResponse, error) {
+	return &agentv1.PruneImagesResponse{Removed: f.last}, nil
+}
 func (f *fakeImages) RemoveImage(_ context.Context, ref, ns string) error {
 	if err := f.fail[ref]; err != nil {
 		return err
@@ -54,7 +65,7 @@ func TestPruneImagesProgress(t *testing.T) {
 		{Ref: "box", SizeBytes: 300, CreatedAtMs: old, Namespace: "kild-gvisor"},
 	}, fail: map[string]error{"raced": connect.NewError(connect.CodeFailedPrecondition, errors.New("in use"))}}
 	var got []ImagePruneProgress
-	res, err := pruneImages(context.Background(), f, time.Minute, time.Second, false, func(p ImagePruneProgress) { got = append(got, p) })
+	res, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, false, func(p ImagePruneProgress) { got = append(got, p) })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,12 +79,37 @@ func TestPruneImagesProgress(t *testing.T) {
 
 	f.fail["a"] = connect.NewError(connect.CodeUnavailable, errors.New("containerd down"))
 	got = nil
-	if _, err := pruneImages(context.Background(), f, time.Minute, time.Second, false, func(p ImagePruneProgress) { got = append(got, p) }); err == nil || got[len(got)-1].State != "failed" || got[len(got)-1].Error == "" {
+	if _, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, false, func(p ImagePruneProgress) { got = append(got, p) }); err == nil || got[len(got)-1].State != "failed" || got[len(got)-1].Error == "" {
 		t.Fatalf("failure: err %v, progress %+v", err, got)
 	}
 
 	f.removed = nil
-	if res, err := pruneImages(context.Background(), f, time.Minute, time.Second, true, func(ImagePruneProgress) { t.Fatal("dry run sent progress") }); err != nil || len(res.Removed) != 3 || len(f.removed) != 0 {
+	if res, err := pruneImages(context.Background(), f, nil, time.Minute, time.Second, true, func(ImagePruneProgress) { t.Fatal("dry run sent progress") }); err != nil || len(res.Removed) != 3 || len(f.removed) != 0 {
 		t.Fatalf("dry run %+v %v %v", res, err, f.removed)
+	}
+}
+
+// Sleeping services' images stay, by reference in any spelling and by digest; only the agent's
+// own look at a full disk takes them.
+func TestPruneKeepsNeededImages(t *testing.T) {
+	old := time.Now().Add(-time.Hour).UnixMilli()
+	list := []*agentv1.Image{
+		{Ref: "docker.io/grafana/grafana:latest", Digest: "sha256:1", SizeBytes: 7, CreatedAtMs: old},
+		{Ref: "docker.io/library/app:2", Digest: "sha256:2", CreatedAtMs: old},
+		{Ref: "docker.io/library/old:1", Digest: "sha256:3", CreatedAtMs: old},
+	}
+	needs := []deploy.ImageNeed{{Image: "grafana/grafana", ResourceID: "r1", Name: "grafana", State: "sleeping"}, {Image: "sha256:2", ResourceID: "r2", Name: "app", State: "paused"}}
+	f := &fakeImages{list: list}
+	res, err := pruneImages(context.Background(), f, imageRefs(needs), time.Minute, time.Second, false, func(ImagePruneProgress) {})
+	if err != nil || !slices.Equal(res.Removed, []string{"docker.io/library/old:1"}) || len(f.kept) != 2 {
+		t.Fatalf("removed %v, told the agent to keep %v, err %v", res.Removed, f.kept, err)
+	}
+	f = &fakeImages{list: list, last: []string{"docker.io/grafana/grafana:latest"}}
+	if res, _ = pruneImages(context.Background(), f, imageRefs(needs), time.Minute, time.Second, false, func(ImagePruneProgress) {}); len(res.Removed) != 2 {
+		t.Fatalf("a full disk: removed %v", res.Removed)
+	}
+	v := toNodeImages(list, nil, needs)
+	if v.Unused != 1 || v.InUseBytes != 7 || v.Images[0].NeededBy[0].Name != "grafana" {
+		t.Fatalf("listed %+v", v)
 	}
 }

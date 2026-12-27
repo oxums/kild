@@ -63,7 +63,7 @@ type PullState struct {
 	StartedAt     time.Time   `json:"startedAt"`
 	FinishedAt    *time.Time  `json:"finishedAt,omitempty"`
 	Error         string      `json:"error,omitempty" doc:"Phase failed: what happened, why, and how to fix it."`
-	Reason        string      `json:"reason,omitempty" enum:"auth,not_found,platform,rate_limit,no_space,network,tls,other" doc:"Phase failed: the kind of failure."`
+	Reason        string      `json:"reason,omitempty" enum:"auth,not_found,platform,rate_limit,no_space,stalled,network,tls,other" doc:"Phase failed: the kind of failure."`
 }
 
 // PullLayer is one filesystem layer of a pull.
@@ -237,6 +237,8 @@ func pullReason(msg string) string {
 		return false
 	}
 	switch {
+	case has("the download stalled"): // image.Stalled; it may name a registry that says anything
+		return "stalled"
 	case has("no match for platform", "no matching manifest", "other architectures only"):
 		return "platform"
 	case has("toomanyrequests", "rate-limit", "rate limit"):

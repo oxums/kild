@@ -10,7 +10,9 @@ import (
 	"connectrpc.com/connect"
 	"github.com/dustin/go-humanize"
 
+	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/activity"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
@@ -249,6 +251,7 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 	pw := e.watchPull(d, snap)
 	defer e.endPull(d, snap, pw.t)
 	pulling, stage := false, ""
+	moved, was := time.Now(), "" // when it last got further
 	for {
 		res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 		if err != nil && !unavailable(err) {
@@ -311,11 +314,22 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 					}
 				}
 			}
-			if ready >= n && e.listening(ctx, d, snap, n) {
-				return domain.DeployActive, "", nil
-			}
 			if running >= n && deadline.IsZero() {
 				deadline = time.Now().Add(timeout)
+			}
+			switch st, _ := pw.t.state(); {
+			case pulling && st.Phase != PullResolving: // resolving may turn out to be here already
+				e.wakeStep(ctx, d, activator.StepPull, st.DoneBytes, st.TotalBytes)
+			case running >= n:
+				e.wakeStep(ctx, d, activator.StepHealth, 0, 0)
+			case !pulling:
+				e.wakeStep(ctx, d, activator.StepStart, 0, 0)
+			}
+			if ready >= n && e.listening(ctx, d, snap, n, timeout-time.Until(deadline)) {
+				return domain.DeployActive, "", nil
+			}
+			if now := fmt.Sprint(running, ready, pulling, stage); now != was {
+				moved, was = time.Now(), now
 			}
 		}
 		if deadline.IsZero() {
@@ -364,7 +378,8 @@ func (e *Engine) waitReady(ctx context.Context, c containerv1connect.ContainerSe
 				e.logs(d.ResourceID, d.ID, "system", logmark.Step(note)) // no-op when Health marked it
 			}
 		}
-		if !sleep(ctx, e.poll(snap)) {
+		// A tenth of the wait so far: a quick start is seen at once, a slow one costs few reads.
+		if !sleep(ctx, min(e.poll(snap), max(setPollFirst.Get(e.cfg, config.Instance), time.Since(moved)/10))) {
 			return "", "", ctx.Err()
 		}
 	}
@@ -468,6 +483,7 @@ func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 		}
 	}
 	snap := ReadSnapshot(d)
+	e.stopWake(ctx, d.ID) // it would start what is stopped here
 	if err := e.callHook(ctx, "draining", d.ID); err != nil {
 		return err
 	}
@@ -726,6 +742,7 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 		return err.Error(), nil
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Starting %d replica(s) of %s", n, image)))
+	waking := e.isWaking(d.ID)
 	for i := range n {
 		net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
 		if err != nil {
@@ -744,7 +761,7 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 			}
 		}
 		err = retryUnavailable(ctx, e.retry(snap), func() error {
-			_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+			_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: waking}))
 			return err
 		})
 		if connect.CodeOf(err) == connect.CodeInvalidArgument || connect.CodeOf(err) == connect.CodeFailedPrecondition {

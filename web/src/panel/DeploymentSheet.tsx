@@ -30,7 +30,7 @@ import { SpinnerScan } from "@/ui/spinners";
 import { listenLook, StatusLine } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import { Tip } from "@/ui/tooltip";
-import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab, type SheetTab } from "./panel-store";
+import { closeDeployment, openDeployment, useDeploymentSheet, useSheetHost, type LogTab, type SheetTab } from "./panel-store";
 import { useProjectOf } from "@/images/platforms";
 import { LoginButton, loginFailure } from "@/registries/LoginOffer";
 import { FixHint } from "@/fixes/FixHint";
@@ -52,6 +52,7 @@ import { DeploymentReplicas } from "@/nodes/Replicas";
 import { NewBadge, useNewErrors } from "@/issues/NewBadge";
 
 export function DeploymentSheet() {
+  useSheetHost();
   const open = useDeploymentSheet();
   // Keep the last content while the sheet animates out.
   const [shown, setShown] = useState(open);

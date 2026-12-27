@@ -6,9 +6,8 @@ import { actionItem } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
-import { canvasHandle } from "@/canvas/handle";
 import { copyText } from "@/panel/CopyButton";
-import { getPanel, openDeployment } from "@/panel/panel-store";
+import { openDeployment } from "@/panel/panel-store";
 import { refreshContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { cannotPromote, type HaMember, type HaState } from "./ha-logic";
@@ -51,10 +50,7 @@ function logsItem(envId: string, id: string): MenuEntry {
     label: "Logs",
     icon: FileText,
     disabled: deployment ? false : "It has no deployment yet",
-    onSelect: () => {
-      if (!getPanel()) canvasHandle.get()?.openResource(id, "deployments");
-      openDeployment(id, deployment!, "runtime");
-    },
+    onSelect: () => openDeployment(id, deployment!, "runtime"),
   };
 }
 

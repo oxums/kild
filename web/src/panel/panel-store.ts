@@ -1,6 +1,7 @@
 // State shared between the service panel, its tabs and the actions registered
 // for the palette and context menus (kept outside React so actions can reach it).
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { canvasHandle } from "@/canvas/handle";
 
 export interface PanelHandle {
   envId: string;
@@ -35,7 +36,18 @@ export function usePanel() {
   return useSyncExternalStore(sub, getPanel);
 }
 
+/** How many panels that can show the deployment page are open. */
+let hosts = 0;
+export function useSheetHost() {
+  useEffect(() => {
+    hosts++;
+    return () => void hosts--;
+  }, []);
+}
+
+/** The page lives in the service's panel, so without one that opens first. */
 export function openDeployment(resourceId: string, deploymentId: string, tab?: SheetTab) {
+  if (!hosts) canvasHandle.get()?.openResource(resourceId, "deployments");
   sheet = { resourceId, deploymentId, tab };
   emit();
 }

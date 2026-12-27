@@ -89,6 +89,26 @@ describe("mock runtime", () => {
     await expect(settle(rt.sleep("res_digest"))).rejects.toMatchObject({ status: 400 });
   });
 
+  it("shows every step of a wake in turn", async () => {
+    const { rt, server } = setup();
+    const said = new Set<string>();
+    const wake = async () => {
+      await settle(rt.sleep("res_bot"));
+      let end: unknown;
+      const p = rt.wake("res_bot").then((d) => (end = d), (e: unknown) => (end = e));
+      for (let i = 0; i < 2000 && !end; i++) {
+        await vi.advanceTimersByTimeAsync(100);
+        said.add(server.headResource("res_bot")?.status?.message ?? "");
+      }
+      await p;
+      return end;
+    };
+    for (let i = 0; i < 3; i++) expect(await wake()).toMatchObject({ state: "active" });
+    expect(await wake()).toMatchObject({ code: "wake_failed" });
+    for (const s of ["pulling its image", "waiting for a machine", "starting", "waiting for its health check"]) expect([...said].some((m) => m.startsWith(`Waking up: ${s}`))).toBe(true);
+    expect(server.headResource("res_bot")?.status).toMatchObject({ state: "sleeping", message: expect.stringMatching(/^Could not wake up: the disk filled up/) });
+  });
+
   it("pauses, keeps a new deploy paused, and resumes it", async () => {
     const { rt, server } = setup();
     const paused = await settle(rt.pause("res_bot"));

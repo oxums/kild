@@ -12,6 +12,7 @@ import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullStatusLabel } from "@/lib/pull-format";
+import { isWakingMessage, wakeFailure, wakeLabel, wakeStep } from "@/lib/wake";
 import { usePull } from "@/live/pull";
 import { writeSetting } from "@/settings/screen-write";
 import { useSetting } from "@/settings/store";
@@ -189,7 +190,7 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
 }
 
 function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: boolean }) {
-  const tone = stateTone(d.state);
+  const tone = wakeFailure(d.state, d.message) ? "crashed" : isWakingMessage(d.state, d.message) ? "building" : stateTone(d.state);
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const subject = { resourceId: d.resourceId, deploymentId: d.id, envId };
@@ -286,7 +287,9 @@ function useNow(active: boolean): number {
 export function StatusText({ d, detail }: { d: Deployment; detail?: boolean }) {
   const now = useNow(IN_PROGRESS.has(d.state));
   // While its image is pulled (D83): "(12s) Pulling 42%" instead of "Deploying...".
-  const pulling = pullStatusLabel(usePull(d.state === "deploying" && d.step !== "predeploy" ? d.id : undefined));
+  const pull = usePull(d.state === "sleeping" || (d.state === "deploying" && d.step !== "predeploy") ? d.id : undefined);
+  if (isWakingMessage(d.state, d.message)) return <>{detail ? wakeStep(d.message, pull) : wakeLabel(d.message, pull)}</>;
+  const pulling = d.state === "deploying" ? pullStatusLabel(pull) : undefined;
   if (pulling && !detail) return <>{`${statusDetail(d, now)} ${pulling}`}</>;
   return <>{detail ? statusDetail(d, now) : statusText(d, now)}</>;
 }
@@ -305,9 +308,10 @@ export function statusDetail(d: Deployment, now: number): string {
       return `${ago(d.finishedAt ?? d.updatedAt, now)}${d.message ? ` · ${d.message}` : ""}`;
     case "cancelled":
       return ago(d.finishedAt ?? d.updatedAt, now);
+    case "sleeping":
+      return wakeFailure(d.state, d.message) ? d.message! : "";
     case "queued":
     case "draining":
-    case "sleeping":
     case "skipped":
       return "";
     case "paused":
@@ -344,7 +348,7 @@ export function statusText(d: Deployment, now: number): string {
     case "draining":
       return "Draining...";
     case "sleeping":
-      return "Sleeping";
+      return wakeFailure(d.state, d.message) ? d.message! : "Sleeping";
     case "paused":
       return d.message || "Paused";
     default:

@@ -18,7 +18,7 @@ const format: RouterFormat = {
   builtinPages: {
     upstreamError: builtin("{{status}}", "{{service}} could not answer. Try again in a moment."),
     deploying: builtin("{{service}} is starting", "Try again in {{retry_after}} seconds."),
-    waking: builtin("{{service}} is waking up", "Reload in a few seconds."),
+    waking: builtin("Starting", "{{service}} was asleep after a while without traffic and is starting again."),
     maintenance: builtin("{{service}} is down for maintenance", "Back shortly. Try again in {{retry_after}} seconds."),
     failed: builtin("Deploy failed", "The latest deploy of {{service}} failed. Its owner can open the deploy's logs in Kild."),
     crashed: builtin("Crashed", "{{service}} stopped: its process exited and was not restarted. Its owner can open its logs in Kild, then deploy again."),

@@ -1,6 +1,7 @@
 // Run now, Stop, Sleep now and Wake now: one behaviour for the canvas menu,
 // the palette, the panel buttons and the cron tab. Each says what happened in
 // a toast; failures carry the server's what/why/fix (errorText).
+import { ApiError } from "@/api/api";
 import { qk } from "@/api/queries";
 import type { Deployment, EnvironmentView, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
@@ -88,18 +89,20 @@ export async function sleepNow(envId: string, id: string): Promise<void> {
 export async function wakeNow(envId: string, id: string): Promise<void> {
   const name = nameOf(envId, id);
   const before = resource(envId, id)?.status;
-  // "Waking…" at once; the call answers only once it serves.
-  patchStatus(envId, id, { message: "Waking up: you asked it to" });
+  // "Waking…" at once; the call answers only once it serves, and the server's steps replace this.
+  const ours = "Waking up: you asked it to";
+  patchStatus(envId, id, { message: ours });
   const t0 = Date.now();
   try {
     const d = await toast.promise(runtime.wake(id), {
       loading: `Waking ${name}…`,
       success: (woke) => ({ title: `${name} is awake`, description: woke.message || `Serving again after ${duration(Date.now() - t0)}.` }),
-      error: (e) => ({ title: `Couldn't wake ${name}`, description: errorText(e) }),
+      error: (e) => ({ title: e instanceof ApiError && e.code === "still_waking" ? `${name} is still waking up` : `Couldn't wake ${name}`, description: errorText(e) }),
     });
     putDeployment(d);
   } catch {
-    if (before) patchStatus(envId, id, { message: before.message });
+    // Unless the server said meanwhile why it failed.
+    if (before && resource(envId, id)?.status?.message === ours) patchStatus(envId, id, { message: before.message });
   }
 }
 

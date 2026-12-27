@@ -41,6 +41,8 @@ interface State {
 
 let instance: CacheApi | null = null;
 
+const isUnused = (i: NodeImage) => !i.inUse && !i.neededBy?.length;
+
 export function mockCache(): CacheApi {
   return (instance ??= createMockCache());
 }
@@ -77,6 +79,8 @@ function createMockCache(): CacheApi {
   const env0 = server.state.environments[0];
   st.images.push(
     { ref: "cr.hf.co/lu2000luk/boxes:base-alpine", digest: digest("box-alpine"), sizeBytes: 96 * MB, createdAt: iso(now - 3 * H), inUse: true, namespace: "kild-gvisor", sandboxes: env0 ? [{ id: "sandbox_mock1", name: "scratch", projectId: env0.projectId, environmentId: env0.id }] : [] },
+    // A sleeping service's image: nothing runs from it, and a prune keeps it (D373).
+    { ref: "docker.io/grafana/grafana:12.3.1", digest: digest("grafana"), sizeBytes: 612 * MB, createdAt: iso(now - 9 * 24 * H), inUse: false, neededBy: env0 ? [{ resourceId: "res_api", name: "api", projectId: env0.projectId, environmentId: env0.id, state: "sleeping" }] : [] },
     { ref: "docker.io/library/python:3.13", digest: digest("box-python"), sizeBytes: 1020 * MB, createdAt: iso(now - 5 * 24 * H), inUse: false, namespace: "kild-gvisor" },
   );
 
@@ -245,13 +249,13 @@ function createMockCache(): CacheApi {
       await sleep(250);
       const images = [...at(node)].sort((a, b) => b.sizeBytes - a.sizeBytes);
       const sum = (xs: NodeImage[]) => xs.reduce((n, x) => n + x.sizeBytes, 0);
-      const unused = images.filter((i) => !i.inUse);
+      const unused = images.filter(isUnused);
       return clone({ images, totalBytes: sum(images), inUseBytes: sum(images) - sum(unused), unusedBytes: sum(unused), unused: unused.length, ...(node && { stale: node === "node_attic" }) });
     },
     async pruneImages(node) {
       // As the server: count what goes, then remove one by one, sending images.prune progress (bigger images take longer).
       await sleep(500);
-      const gone = at(node).filter((i) => !i.inUse);
+      const gone = at(node).filter(isUnused);
       const p: ImagePruneProgress = { id: `imgprune_${Date.now().toString(36)}`, state: "running", total: gone.length, done: 0, totalBytes: gone.reduce((n, x) => n + x.sizeBytes, 0), doneBytes: 0, node };
       const emit = () => server.publish("instance", "images.prune", p.id, { case: "json", value: jsonBytes(p) }, false);
       for (const im of gone) {
@@ -272,6 +276,8 @@ function createMockCache(): CacheApi {
       await sleep(250);
       const im = at(node).find((i) => i.ref === ref && (i.namespace ?? "") === (namespace ?? ""));
       if (!im) throw fail(404, "Image not found", "It was already removed; refresh the list.", "image_not_found");
+      if (im.neededBy?.length)
+        throw fail(409, "A service still needs this image", `${im.neededBy[0]!.name} is ${im.neededBy[0]!.state} and starts from it again; without it, that start would first pull it. Delete that service or deploy it with another image first, or run kild agent images rm ${ref} on the machine to remove it all the same.`, "image_needed");
       if (im.inUse)
         throw fail(409, "Image in use", "A service or sandbox still runs from this image, and removing it would break that. Redeploy the service onto another image or delete the sandbox, then remove the image. Prune unused skips images in use.", "image_in_use");
       drop(im, node);

@@ -1,6 +1,8 @@
 // Shapes of the build cache, pull-through cache and image update API
 // (core/api/ops_cache.go, core/registry/mirror.go, core/autoupdate).
 
+import type { DeploymentState } from "@/api/types";
+
 export interface CacheInstance {
   id: string;
   /** bc/local, bc/registry, bc/s3, bc/none… */
@@ -110,6 +112,8 @@ export interface NodeImage {
   namespace?: string;
   /** The sandboxes that run from it. */
   sandboxes?: ImageSandbox[];
+  /** Services that do not run now and start from it again; pruning keeps it. */
+  neededBy?: { resourceId: string; name: string; projectId: string; environmentId: string; state: DeploymentState }[];
 }
 
 export interface ImageSandbox {

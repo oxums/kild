@@ -158,7 +158,7 @@ export interface ImagePull {
   finishedAtMs?: number;
   /** Phase failed: what happened, why, and the fix. */
   error?: string;
-  reason?: "auth" | "not_found" | "platform" | "rate_limit" | "no_space" | "network" | "tls" | "other";
+  reason?: "auth" | "not_found" | "platform" | "rate_limit" | "no_space" | "stalled" | "network" | "tls" | "other";
 }
 
 export type ResourceKind = "service" | "function" | "database" | "bucket" | "volume" | "sandbox" | "cron" | "static" | "queue" | "kv" | "vm";

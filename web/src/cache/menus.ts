@@ -41,6 +41,7 @@ export function serviceMenu(projectId: string, s: CacheServiceUsage): MenuEntry[
 
 export function imageMenu(im: NodeImage, node?: string): MenuEntry[] {
   const sbx = im.sandboxes ?? [];
+  const needed = im.neededBy ?? [];
   const inUse = sbx.length ? `Sandbox ${sbx.map((x) => x.name || x.id).join(", ")} runs it: delete the sandbox first` : "A service or sandbox runs it";
   return [
     ...sbx.map((x): MenuEntry => ({
@@ -49,11 +50,17 @@ export function imageMenu(im: NodeImage, node?: string): MenuEntry[] {
       icon: Box,
       onSelect: () => void router.navigate({ to: "/p/$projectId/e/$envId/sandboxes", params: { projectId: x.projectId, envId: x.environmentId }, search: { sb: x.id } }),
     })),
-    ...(sbx.length ? [sep] : []),
+    ...needed.map((x): MenuEntry => ({
+      kind: "item",
+      label: `Open ${x.name}`,
+      icon: Box,
+      onSelect: () => void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: x.projectId, envId: x.environmentId }, search: { sel: x.resourceId } }),
+    })),
+    ...(sbx.length || needed.length ? [sep] : []),
     { kind: "item", label: "Copy reference", icon: ClipboardCopy, onSelect: () => void ops.copy(im.ref, "image reference") },
     { kind: "item", label: "Copy digest", icon: Fingerprint, disabled: im.digest ? false : "No digest", onSelect: () => void ops.copy(im.digest, "digest") },
     sep,
-    { kind: "item", label: "Remove image…", icon: Trash2, danger: true, disabled: im.inUse ? inUse : false, onSelect: () => void ops.removeImage(im.ref, im.sizeBytes, im.namespace, node) },
+    { kind: "item", label: "Remove image…", icon: Trash2, danger: true, disabled: im.inUse ? inUse : needed.length ? `${needed[0]!.name} starts from it again` : false, onSelect: () => void ops.removeImage(im.ref, im.sizeBytes, im.namespace, node) },
   ];
 }
 

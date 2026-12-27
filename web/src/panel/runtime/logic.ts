@@ -2,6 +2,7 @@
 // is shown on the disabled menu entry, palette row and button).
 import type { DeploymentState, Resource } from "@/api/types";
 import { heldByGroup } from "@/data/ha/parts";
+import { isWakingMessage } from "@/lib/wake";
 import { stateLabel } from "@/ui/status";
 
 /** The service's cron schedule, or "" when it runs always-on. */
@@ -13,7 +14,7 @@ export const scheduleOf = (r: Resource | undefined): string => {
 export const isCron = (r: Resource | undefined) => r?.kind === "service" && !!scheduleOf(r);
 
 /** Sleeping, and a wake is under way (the server's "Waking up: …" message, or ours while Wake now waits). */
-export const isWaking = (r: Resource | undefined) => r?.status?.state === "sleeping" && /^waking/i.test(r.status.message ?? "");
+export const isWaking = (r: Resource | undefined) => isWakingMessage(r?.status?.state, r?.status?.message);
 
 export function cannotRunCron(r: Resource | undefined): string | false {
   if (!r) return "Select a service first";

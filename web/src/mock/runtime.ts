@@ -4,6 +4,10 @@
 // serverless Sleep now / Wake now on the serving deployment with the server's
 // messages. Runs live in memory (a reload forgets them, like a fresh history).
 //
+// Wakes go through every step in turn (D373), one more with each wake of a service:
+// quick, then its image was pruned and is pulled, then it waits for a machine, then it
+// fails (a full disk) and stays asleep with the reason.
+//
 // Try the failure paths: a cron service whose start command contains "fail"
 // exits 1; one with "slow" runs past a short cronTimeout and is timed out.
 import { ApiError } from "@/api/api";
@@ -36,6 +40,7 @@ const OUTPUT = [
 export function createMockRuntime(server: MockServer): RuntimeApi {
   const runs = new Map<string, CronRun[]>();
   const timers = new Map<string, ReturnType<typeof setTimeout>>(); // run id → finish timer
+  const wakes = new Map<string, number>(); // resource id → wakes so far
   const armed = new Map<string, ReturnType<typeof setTimeout>>(); // resource id → next firing
 
   const head = (rid: string) => {
@@ -208,9 +213,29 @@ export function createMockRuntime(server: MockServer): RuntimeApi {
       const d = serving(rid, "sleeping");
       if (!d) throw new ApiError(409, "Not sleeping", "The service has no sleeping deployment to wake.", "conflict");
       const t0 = Date.now();
-      server.setDeployment(d, "sleeping", "Waking up: a request is waiting");
+      const nth = wakes.get(rid) ?? 0;
+      wakes.set(rid, nth + 1);
+      const step = async (text: string, ms: number) => {
+        if (d.state !== "sleeping") return;
+        server.setDeployment(d, "sleeping", `Waking up: ${text}`);
+        await sleep(ms);
+      };
       server.pushLogs(rid, [{ stream: "system", text: "Waking up: traffic arrived while it slept", deploymentId: d.id }]);
-      await sleep(900 + Math.random() * 1200);
+      if (nth % 4 === 2) {
+        server.pushLogs(rid, [{ stream: "system", text: "[kild:step]Waiting for a machine: every machine that can run it is full", deploymentId: d.id }]);
+        await step("waiting for a machine that can run it", 3000);
+      }
+      if (nth % 4 === 1 || nth % 4 === 3) {
+        server.setDeployment(d, "sleeping", "Waking up: pulling its image");
+        const failed = await server.pullToWake(d, String(head(rid).source?.image || "ghcr.io/acme/web:main"), nth % 4 === 3);
+        if (failed && d.state === "sleeping") {
+          server.pushLogs(rid, [{ stream: "stderr", text: `Could not wake up: ${failed}`, deploymentId: d.id }]);
+          server.setDeployment(d, "sleeping", `Could not wake up: ${failed}`);
+          throw new ApiError(409, "Could not wake it", `${failed}. Open its deploy logs for the reason.`, "wake_failed");
+        }
+      }
+      await step("starting", 450 + Math.random() * 500);
+      await step("waiting for its health check", 450 + Math.random() * 500);
       if (d.state !== "sleeping") throw new ApiError(409, "Could not wake it", `Its deployment is ${d.state} now (replaced or removed); retry to reach the current one. Open its deploy logs for the reason.`, "wake_failed");
       const took = ((Date.now() - t0) / 1000).toFixed(1);
       server.setDeployment(d, "active", `Running (woke up in ${took}s)`);

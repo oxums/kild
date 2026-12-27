@@ -32,6 +32,7 @@ import { SpinnerFill } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SwapLabel } from "@/ui/swap-label";
+import { stateLabel } from "@/ui/status";
 import { Tip, Truncated } from "@/ui/tooltip";
 import { capPct, defaultShell, hitColor, hitTone, mirrorHitRate, prunePct, quotaRecent, renderSetup, sortUsage, toolHits, type ToolShell } from "./logic";
 import { imageMenu, projectMenu, serviceMenu, toolMenu, upstreamMenu } from "./menus";
@@ -657,7 +658,7 @@ function ImageRow({ im, first, node }: { im: NodeImage; first: boolean; node?: s
       {!first && <Divider />}
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
       <div className={rowCls} onContextMenu={menu}>
-        <span className={cn("grid size-7 shrink-0 place-items-center rounded-md bg-surface-3", im.inUse ? "text-live" : "text-fg-subtle")}>
+        <span className={cn("grid size-7 shrink-0 place-items-center rounded-md bg-surface-3", im.inUse || im.neededBy?.length ? "text-live" : "text-fg-subtle")}>
           <Package size={14} />
         </span>
         <div className="min-w-0 flex-1">
@@ -673,7 +674,8 @@ function ImageRow({ im, first, node }: { im: NodeImage; first: boolean; node?: s
             )}
           </div>
           <div className="truncate text-2xs text-fg-subtle">
-            {im.inUse ? <span className="text-live">In use</span> : "Unused"}
+            {im.inUse ? <span className="text-live">In use</span> : im.neededBy?.length ? <span className="text-live">Kept</span> : "Unused"}
+            {im.neededBy?.length ? ` for ${im.neededBy.map((x) => `${x.name} (${stateLabel(x.state).replace(/…$/, "").toLowerCase()})`).join(", ")}` : ""}
             {im.sandboxes?.length ? ` by ${im.sandboxes.length === 1 ? "sandbox" : "sandboxes"} ${im.sandboxes.map((x) => x.name || x.id).join(", ")}` : ""}
             {im.createdAt && ` · pulled ${ago(im.createdAt)}`}
           </div>

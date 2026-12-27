@@ -32,6 +32,7 @@ import { closeDeployment, openDeployment, useDeploymentSheet, type LogTab, type 
 import { FixHint } from "@/fixes/FixHint";
 import { DeploymentDiff } from "./DeploymentDiff";
 import { fixPermissions, permHintVolume } from "./volume-perms";
+import { wakeFailure } from "@/lib/wake";
 import { StatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
@@ -97,7 +98,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   };
   const act = (id: string) => () => runAction(id, { subject }) as Promise<unknown> | undefined;
   // A failure's reason, shown as its own callout under the status.
-  const why = (d.state === "failed" || d.state === "crashed") && d.message ? d.message : "";
+  const why = (d.state === "failed" || d.state === "crashed" || wakeFailure(d.state, d.message)) && d.message ? d.message : "";
   const hint = permHintVolume(d.message);
   const runnerFix = runnerFixOf(why);
   const memoryFix = outOfMemory(why);
@@ -131,7 +132,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             </p>
           </div>
         )}
-        {why && (
+        {why && d.state !== "sleeping" && (
           <div className="col-span-2 -mt-1">
             <Button size="xs" variant="ghost" icon={Stethoscope} onClick={act("deployment.diagnose")}>
               Diagnose with the assistant

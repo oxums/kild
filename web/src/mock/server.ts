@@ -876,6 +876,22 @@ export class MockServer implements MockHub {
     return true;
   }
 
+  /** The pull of a wake whose image was pruned; the reason when it fails. Three times as fast as a deploy's. */
+  async pullToWake(d: Deployment, image: string, fail: boolean): Promise<string | undefined> {
+    const sim = newPullSim(d.id, d.resourceId, image, fail);
+    const tick = 400;
+    this.pushLogs(d.resourceId, [{ stream: "system", text: `Pulling ${image}`, deploymentId: d.id }]);
+    for (;;) {
+      const p = stepPull(sim, tick * 3);
+      if (p.phase === "failed") Object.assign(p, { reason: "no_space", error: `the disk filled up while pulling ${image}. Free space with \`kild agent images prune\` and retry: no space left on device` });
+      this.pulls.set(d.id, p);
+      this.publish(`env.${d.environmentId}`, "deployment.pull", d.id, { case: "pull", value: pullEvent(p) }, false);
+      if (p.phase === "failed") return p.error;
+      if (p.phase === "done") return undefined;
+      await new Promise((r) => setTimeout(r, tick));
+    }
+  }
+
   /**
    * Like core/deploy/predeploy.go: with a preDeployCommand, a deploying deployment
    * first runs it (step "predeploy"); a command containing "fail" fails the

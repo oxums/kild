@@ -5,6 +5,7 @@ import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullStatusLabel } from "@/lib/pull-format";
+import { isWakingMessage, wakeFailure, wakeLabel } from "@/lib/wake";
 import { usePull } from "@/live/pull";
 import { SpinnerClassic } from "./spinners";
 import { Tip } from "./tooltip";
@@ -148,12 +149,12 @@ export function serviceStatus(status: Resource["status"] | undefined, notDeploye
   const restarting = !!status.restarting;
   // Serverless: a sleeping deployment being woken (the server's "Waking up: …" message) reads as in progress.
   // Paused: the same while Resume waits for it to serve ("Resuming: …").
-  const waking = (status.state === "sleeping" && /^waking/i.test(status.message ?? "")) || (status.state === "paused" && /^resuming/i.test(status.message ?? ""));
+  const waking = isWakingMessage(status.state, status.message) || (status.state === "paused" && /^resuming/i.test(status.message ?? ""));
   return {
     state: status.state,
     // Failed because a dependency failed (D80): name it, so the card says which one to fix.
-    label: restarting ? "Restarting…" : waking ? (status.state === "paused" ? "Resuming…" : "Waking…") : status.state === "failed" && status.blockedBy ? `${status.blockedBy} failed` : stateLabel(status.state),
-    tone: restarting ? "restarting" : waking ? "building" : stateTone(status.state),
+    label: restarting ? "Restarting…" : waking ? (status.state === "paused" ? "Resuming…" : wakeLabel(status.message, undefined)) : wakeFailure(status.state, status.message) ? "Couldn't wake up" : status.state === "failed" && status.blockedBy ? `${status.blockedBy} failed` : stateLabel(status.state),
+    tone: restarting ? "restarting" : waking ? "building" : wakeFailure(status.state, status.message) ? "crashed" : stateTone(status.state),
     lastDeployFailed: !!status.lastDeployFailed,
     restarting,
   };
@@ -182,8 +183,8 @@ export function ServiceStatus({
 }) {
   const known = serviceStatus(status, notDeployedLabel);
   const s: ServiceStatusInfo = waits?.status && known.tone === "live" ? { ...known, state: "unknown", label: waits.status, tone: "old" } : known;
-  // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83).
-  const pulling = pullStatusLabel(usePull(status?.state === "deploying" ? status.deploymentId : undefined));
+  // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83) or "Waking…" (D373).
+  const pulling = pullStatusLabel(usePull(status?.state === "deploying" || isWakingMessage(status?.state, status?.message) ? status?.deploymentId : undefined));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const pill: { key: string; label: string; tip: string; calm?: boolean } | null = s.lastDeployFailed

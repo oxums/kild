@@ -78,6 +78,7 @@ const failures: Record<NonNullable<ImagePull["reason"]>, string> = {
   platform: "No build for this server's architecture",
   rate_limit: "The registry rate-limited the pull",
   no_space: "Out of disk space",
+  stalled: "The download stalled",
   network: "Can't reach the registry",
   tls: "The registry's certificate isn't trusted",
   other: "The pull failed",

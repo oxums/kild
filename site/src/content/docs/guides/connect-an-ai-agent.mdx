@@ -134,8 +134,8 @@ These parameters narrow a connection. The page sets them for you.
 |---|---|
 | `project=<id>` | The agent works in this project only |
 | `read_only=1` | Only tools that read |
-| `tools=operations` | Every operation of the API as its own tool, about 160, instead of the short list with a search. It uses much more of the agent's context |
-| `groups=Canvas,Changes` | Only these groups of operations |
+| `tools=operations` | Every operation the agent can reach as its own tool, more than 150, instead of the short list with a search. It uses much more of the agent's context |
+| `groups=Canvas,Changes` | Other groups of operations than the [default ones](#the-agent-says-that-kild-cant-do-something); `groups=all` for all of them |
 | `options=project:<id>,read_only,operations` | The first three in one parameter. Use it on Windows: an `&` in an address breaks the command for agents that npm installed |
 
 Rights come from the token, not from the address: an address can only take away. One that contradicts itself, such as two projects, is refused. So is one with an empty `project=` or a name that is not in this table: the agent would otherwise get more than you meant.
@@ -209,6 +209,15 @@ A name with a public certificate avoids all of this: set `server.public_url` to 
 
 - With `groups=` in the address, or `mcp.default_groups` set, check the names: a group that does not exist gives no tools when every operation is a tool, and only the search otherwise.
 - Some agents ask before they use a new server's tools: look for a prompt, or for the server in the agent's own list.
+
+### The agent says that Kild can't do something
+
+An agent finds Kild's operations by group. By default it has projects, environments, changes, templates, deployments, variables, logs and metrics, databases, previews, sandboxes and functions. Volumes, backups, DNS, notifications and the rest are left out, so that agents stay focused. When it looks for one of those, Kild tells it the group and how to add it:
+
+- For this agent: put `groups=all` in its address.
+- For every agent: an admin adds the group to **Default tool groups** (`mcp.default_groups`) in **Settings › MCP server**.
+
+This gives no new rights: the token still decides.
 
 ### It can't apply a change
 

@@ -166,6 +166,19 @@ func TestMCPSearchOperations(t *testing.T) {
 	if res, _ := b.Call(t.Context(), toolSearch, json.RawMessage(`{"query":42}`)); !res.IsError {
 		t.Error("bad arguments must be a tool error, not a crash")
 	}
+	// An operation in a group the connection does not have is named with the way to get it, never as if Kild had none.
+	const q, call = `{"query":"take volume snapshot"}`, `{"name":"take-volume-snapshot"}`
+	for name, args := range map[string]string{toolSearch: q, toolCall: call} {
+		if res, _ := b.Call(t.Context(), name, json.RawMessage(args)); !strings.Contains(res.Text, "is in the group Volumes") || !strings.Contains(res.Text, `,Coding,Volumes"`) {
+			t.Errorf("%s: %s", name, res.Text)
+		}
+		if res, _ := ro.Call(t.Context(), name, json.RawMessage(args)); strings.Contains(res.Text, "take-volume-snapshot is in the group") {
+			t.Errorf("read_only: another group would not make this write possible: %s", res.Text)
+		}
+	}
+	if res, _ := b.Call(t.Context(), toolSearch, json.RawMessage(`{"query":"create project"}`)); strings.Contains(res.Text, "is in the group") {
+		t.Errorf("a good match needs no hint: %s", res.Text)
+	}
 }
 
 // An agent that takes a setting back sees what that deletes before it says yes,

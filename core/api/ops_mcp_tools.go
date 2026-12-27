@@ -38,13 +38,13 @@ import (
 
 var (
 	setMCPMode = config.NewEnum("mcp.tools.mode", "curated", []string{"curated", "operations"}, config.GroupOf("MCP"),
-		config.Desc("Tool set", "curated: the operations in mcp.tools.core plus search-operations and call-operation, which reach every other one (keeps the agent's context small). operations: every API operation as its own tool. A client can pick with ?tools=curated or ?tools=operations."))
+		config.Desc("Tool set", "curated: the operations in mcp.tools.core plus search-operations and call-operation, which reach every other one of the connection's groups (keeps the agent's context small). operations: every API operation as its own tool. A client can pick with ?tools=curated or ?tools=operations."))
 	setMCPCore = config.NewString("mcp.tools.core",
 		"list-projects,list-environments,get-environment-view,list-environment-deployments,get-deployment,resource-logs,search-project-logs,"+
 			"query-telemetry,get-telemetry-query-schema,resource-variables,get-changeset,stage-change,discard-change,apply-changeset,"+
 			"list-templates,deploy-template,redeploy-resource,rollback-deployment,explain-error,list-issues,get-issue",
 		config.GroupOf("MCP"),
-		config.Desc("Curated tools", "Operations offered as their own tools in curated mode (comma-separated operation ids, as in the API reference). Every other operation stays reachable through search-operations and call-operation."))
+		config.Desc("Curated tools", "Operations offered as their own tools in curated mode (comma-separated operation ids, as in the API reference). Every other operation of the connection's groups (mcp.default_groups) stays reachable through search-operations and call-operation."))
 	setMCPSearchLimit = config.NewInt("mcp.search.limit", 5, config.Range(1, 50), config.GroupOf("MCP"), config.IsAdvanced(),
 		config.Desc("Search results", "How many operations search-operations returns, each with its input schema, unless the agent asks for another number."))
 	setMCPWaitMax = config.NewDuration("mcp.wait.max", 50*time.Second, config.UnitOf("ms"), config.Range(0, 600_000), config.GroupOf("MCP"), config.IsAdvanced(),
@@ -69,10 +69,10 @@ const (
 func metaTools() []mcp.Tool {
 	return []mcp.Tool{
 		{Name: toolSearch, Title: "Find an API operation",
-			Description: "Searches every Kild API operation this connection may call that is not already a tool: deleting and renaming resources, domains, " +
-				"databases and backups, volumes, sandboxes, functions, cron, previews, notifications, teams and more. Returns the best matches with their " +
-				"input schema; call one with call-operation. Search with a few words for the job (\"add custom domain\", \"restore backup\"); an empty " +
-				"query lists the groups and how many operations each has.",
+			Description: "Searches every Kild API operation this connection may call that is not already a tool: renaming and deleting projects and environments, " +
+				"pausing and restarting services, databases, previews, sandboxes, functions, templates and more. Returns the best matches with their " +
+				"input schema; call one with call-operation. Search with a few words for the job (\"rename project\", \"query database\"); an empty " +
+				"query lists the groups and how many operations each has. It says so when a better match is in a group this connection does not have.",
 			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{` +
 				`"query":{"type":"string","description":"Words for the job, or an operation id. Empty: list the groups."},` +
 				`"group":{"type":"string","description":"Only this group (an API tag such as Domains, Databases, Volumes)."},` +
@@ -90,7 +90,7 @@ func metaTools() []mcp.Tool {
 				"request body under \"body\". It runs with this connection's token, so its roles and scopes decide (a token with the stage scope stages but " +
 				"never applies). Operations that delete need \"confirm\": true in the arguments, once the user agreed.",
 			InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["name"],"properties":{` +
-				`"name":{"type":"string","description":"The operation's name (operation id), e.g. add-domain."},` +
+				`"name":{"type":"string","description":"The operation's name (operation id), e.g. update-project."},` +
 				`"arguments":{"type":"object","description":"Its arguments, as its input schema in search-operations describes."}}}`),
 			Annotations: &mcp.Annotations{Title: "Call an API operation", DestructiveHint: true}},
 		{Name: toolCheck, Title: "Check a deployment",
@@ -358,12 +358,18 @@ func (b *mcpBackend) search(args json.RawMessage) *mcp.Result {
 		score int
 	}
 	var hits []scored
+	var beyond scored // the best match in a group this connection does not have
 	for _, id := range ids {
 		t := cat[id]
-		if b.callable(id) == nil || !inGroup(t) {
+		if !inGroup(t) {
 			continue
 		}
-		if sc := opScore(id, t, words); sc > 0 {
+		sc := opScore(id, t, words)
+		if b.callable(id) == nil {
+			if sc > beyond.score && b.otherGroup(id) {
+				beyond = scored{id, sc}
+			}
+		} else if sc > 0 {
 			hits = append(hits, scored{id, sc})
 		}
 	}
@@ -386,6 +392,9 @@ func (b *mcpBackend) search(args json.RawMessage) *mcp.Result {
 	if out.Matched == 0 {
 		note = "No operation matches. Try other words, or an empty query to list the groups."
 	}
+	if beyond.id != "" && (len(hits) == 0 || beyond.score > hits[0].score) {
+		note += " " + b.howToReach(beyond.id)
+	}
 	return jsonResult(out, note)
 }
 
@@ -400,7 +409,10 @@ func (b *mcpBackend) callOperation(ctx context.Context, args json.RawMessage) (*
 		return toolError("call-operation needs {\"name\": \"<operation id>\", \"arguments\": {…}}: find the name and its arguments with search-operations."), nil
 	}
 	if in.Name == toolCall {
-		return toolError("call-operation calls API operations, not itself: pass the operation's name, e.g. {\"name\": \"add-domain\", \"arguments\": {…}}."), nil
+		return toolError("call-operation calls API operations, not itself: pass the operation's name, e.g. {\"name\": \"update-project\", \"arguments\": {…}}."), nil
+	}
+	if b.callable(in.Name) == nil && b.otherGroup(in.Name) {
+		return toolError(b.howToReach(in.Name)), nil
 	}
 	if b.callable(in.Name) == nil {
 		return toolError(fmt.Sprintf("There is no operation %q this connection may call. Find the right name with search-operations (this connection: %s).", in.Name, b.describe())), nil
@@ -410,6 +422,23 @@ func (b *mcpBackend) callOperation(ctx context.Context, args json.RawMessage) (*
 		a = json.RawMessage(`{}`)
 	}
 	return b.Call(ctx, in.Name, a)
+}
+
+// otherGroup: only this connection's groups keep it from the operation.
+func (b *mcpBackend) otherGroup(id string) bool {
+	t, all := b.s.opTools()[id], *b
+	all.groups, all.explicitGroups = nil, false
+	return t != nil && b.callable(id) == nil && all.allowed(t)
+}
+
+// howToReach says how to give the connection the group of an operation.
+func (b *mcpBackend) howToReach(id string) string {
+	group := strings.Join(b.s.opTools()[id].tags, ",")
+	if b.explicitGroups {
+		return fmt.Sprintf("%s is in the group %s, which groups= in this connection's address leaves out. The user can add it there.", id, group)
+	}
+	return fmt.Sprintf("%s is in the group %s, which connections do not have by default. The user can put groups=all in this connection's address, "+
+		"or an administrator can add the group for every connection: kild config set mcp.default_groups %q.", id, group, strings.Join(append(slices.Clone(b.groups), group), ","))
 }
 
 // describe says what narrows this connection, for messages.

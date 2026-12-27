@@ -143,7 +143,7 @@ export function McpPage() {
             </div>
           </Choice>
           <Choice label="Tools">
-            <Tip content={always ? "On for every agent: mcp.tools.mode is operations." : "Every operation of Kild's API as a tool of its own instead of the short list with a search. It fills much more of the agent's context."}>
+            <Tip content={always ? "On for every agent: mcp.tools.mode is operations." : "Every operation it can reach as a tool of its own instead of the short list with a search. It fills much more of the agent's context."}>
               {/* oxlint-disable-next-line jsx-a11y/label-has-associated-control -- the switch is inside */}
               <label className={cn("flex h-8 w-fit items-center gap-2 text-[13px] text-fg select-none", !always && "cursor-pointer")}>
                 <Switch checked={allOperations || always} disabled={always} onCheckedChange={setAllOperations} aria-label="Every operation as a tool" />

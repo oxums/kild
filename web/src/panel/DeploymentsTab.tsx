@@ -39,6 +39,7 @@ const toneVar: Record<StateTone, string> = {
   building: "var(--color-building)",
   restarting: "var(--color-restarting)",
   paused: "var(--color-paused)",
+  sleeping: "var(--color-warning)", // the full yellow for the border and glow; text has --color-sleeping
   queued: "var(--color-queued)",
   crashed: "var(--color-crashed)",
   old: "var(--color-old)",
@@ -231,16 +232,16 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
         "group relative isolate flex min-h-[62px] cursor-default items-center gap-3 overflow-hidden rounded-[14px] px-4 py-2.5 outline-none",
         "border-2 border-[color-mix(in_oklab,var(--tone)_72%,transparent)] bg-[color-mix(in_oklab,var(--color-bg),var(--color-canvas)_50%)]",
         "shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]",
-        "transition-[border-color,box-shadow,background-color] duration-[calc(300ms*var(--k-dur,1))] ease-out",
+        "transition-[--tone,box-shadow,background-color] duration-[calc(300ms*var(--k-dur,1))] ease-out",
         "hover:bg-canvas focus-visible:ring-2 focus-visible:ring-accent/60",
         tone === "old" && "border-[color-mix(in_oklab,var(--tone)_45%,transparent)] shadow-[inset_0_1px_0_color-mix(in_oklab,var(--color-tint)_3%,transparent)]",
       )}
     >
-      {/* The state colour's glow drifts like smoke along the bottom edge (ui.css .k-smoke; still with reduced motion or ui.deployments.glow_motion off). */}
-      {tone !== "old" && <span aria-hidden className={cn("k-smoke", !glowMotion && "k-smoke-still")} />}
+      {/* The state colour's glow drifts like smoke along the bottom edge (ui.css .k-smoke; still with reduced motion or ui.deployments.glow_motion off). Asleep it is fainter: calm, and yellow text on it stays readable. */}
+      {tone !== "old" && <span aria-hidden className={cn("k-smoke transition-opacity duration-[calc(300ms*var(--k-dur,1))]", !glowMotion && "k-smoke-still", tone === "sleeping" && "opacity-70 in-data-[theme=light]:opacity-45")} />}
       <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] leading-5 text-fg">{d.title || `Deployment #${d.revision}`}</div>
-        <div className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular", toneText[tone], tone === "old" && "text-fg-subtle")}>
+        <div className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], tone === "old" && "text-fg-subtle")}>
           <StatusText d={d} />
         </div>
       </div>

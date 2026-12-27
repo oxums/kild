@@ -81,6 +81,8 @@
   --color-accent: var(--k-accent, #4d94f5);
   --color-danger: var(--k-crashed, #f26b6b);
   --color-warning: #f5c451;
+  /* A sleeping service: every palette's own yellow. themes.css darkens it for text on light. */
+  --color-sleeping: var(--color-warning);
 
   /* Theme-relative tints (P2b): hover washes and hairlines (bg-tint/8), dialog
      scrims (bg-scrim/45), text on filled accent or danger (text-on-accent),

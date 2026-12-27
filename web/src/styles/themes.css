@@ -60,6 +60,7 @@
   --color-accent: color-mix(in oklab, var(--k-accent, #4d94f5) var(--k-light-mix, 72%), black);
   --color-danger: color-mix(in oklab, var(--k-crashed, #f26b6b) var(--k-light-mix, 72%), black);
   --color-warning: color-mix(in oklab, #f5c451 var(--k-light-mix, 72%), black);
+  --color-sleeping: color-mix(in oklab, var(--color-warning) 80%, black); /* 4.5:1 as text on every light palette */
   --color-queued: #6a6a72;
   --color-old: #8a8a92;
   /* White selection rings vanish on white: the light theme selects in the accent, like macOS. */

@@ -10,14 +10,15 @@ import { usePull } from "@/live/pull";
 import { SpinnerClassic } from "./spinners";
 import { Tip } from "./tooltip";
 
-export type StateTone = "live" | "building" | "restarting" | "paused" | "queued" | "crashed" | "old";
+export type StateTone = "live" | "building" | "restarting" | "paused" | "sleeping" | "queued" | "crashed" | "old";
 type S = DeploymentState | "unknown";
 
 export function stateTone(state: S): StateTone {
   switch (state) {
     case "active":
-    case "sleeping":
       return "live";
+    case "sleeping":
+      return "sleeping";
     case "paused":
       return "paused";
     case "queued":
@@ -60,6 +61,7 @@ export const toneText: Record<StateTone, string> = {
   building: "text-building",
   restarting: "text-restarting",
   paused: "text-paused",
+  sleeping: "text-sleeping",
   queued: "text-queued",
   crashed: "text-crashed",
   old: "text-old",
@@ -69,6 +71,7 @@ const toneBg: Record<StateTone, string> = {
   building: "bg-building",
   restarting: "bg-restarting",
   paused: "bg-paused",
+  sleeping: "bg-sleeping",
   queued: "bg-queued",
   crashed: "bg-crashed",
   old: "bg-old",
@@ -106,7 +109,7 @@ export function StatusLine({
 }) {
   const tone = toneOverride ?? stateTone(state);
   return (
-    <span className={cn("inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs", toneText[tone], className)}>
+    <span className={cn("inline-flex min-w-0 items-center gap-1.5 font-mono text-2xs transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], className)}>
       <span className="grid size-3 shrink-0 place-items-center">
         {tone === "building" || tone === "restarting" || tone === "queued" ? (
           <SpinnerClassic size={12} />
@@ -182,7 +185,7 @@ export function ServiceStatus({
   waits?: { label: string; tip: string; status?: string };
 }) {
   const known = serviceStatus(status, notDeployedLabel);
-  const s: ServiceStatusInfo = waits?.status && known.tone === "live" ? { ...known, state: "unknown", label: waits.status, tone: "old" } : known;
+  const s: ServiceStatusInfo = waits?.status && (known.tone === "live" || known.tone === "sleeping") ? { ...known, state: "unknown", label: waits.status, tone: "old" } : known;
   // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83) or "Waking…" (D373).
   const pulling = pullStatusLabel(usePull(status?.state === "deploying" || isWakingMessage(status?.state, status?.message) ? status?.deploymentId : undefined));
   const spring = useSpring("bouncy");

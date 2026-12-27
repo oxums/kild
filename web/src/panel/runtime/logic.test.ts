@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Resource } from "@/api/types";
-import { cannotPause, cannotResume, cannotRunCron, cannotSleep, cannotWake, isWaking, pauseButtonOf, pausedNote } from "./logic";
+import { cannotPause, cannotResume, cannotRunCron, cannotSleep, cannotWake, isWaking, pauseButtonOf, pausedNote, restOf } from "./logic";
 
 const svc = (o: Partial<Resource> = {}): Resource => ({
   id: "r",
@@ -77,5 +77,14 @@ describe("pause and resume", () => {
     expect(pausedNote(landed)).toBe(landed);
     expect(pausedNote(undefined)).toMatch(/^Paused\. /);
     expect(pausedNote("Stopped by Ada", true)).toBe("Stopped by Ada. It stays off, also after a new deployment, until you start it.");
+  });
+});
+
+describe("restOf", () => {
+  it("keeps the whole reason after the word the strip shows itself", () => {
+    expect(restOf("Sleeping: no traffic for 10m. The next request wakes it", "Sleeping")).toBe(": no traffic for 10m. The next request wakes it.");
+    expect(restOf("Sleeping on the environment's schedule. The schedule or Wake now wakes it", "Sleeping")).toBe(" on the environment's schedule. The schedule or Wake now wakes it.");
+    expect(restOf("the next request wakes it", "Sleeping")).toBe(": the next request wakes it.");
+    expect(restOf("Paused by Ada", "Paused")).toBe(" by Ada.");
   });
 });

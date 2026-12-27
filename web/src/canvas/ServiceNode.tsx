@@ -213,7 +213,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
   const isVolume = r.kind === "volume";
   const note = cardNote(places.volumes, places.replicas);
   const known = r.status ? serviceStatus(r.status).tone : "old";
-  const tone = known === "live" && note?.status && !isGroup(r) ? "old" : known;
+  const tone = (known === "live" || known === "sleeping") && note?.status && !isGroup(r) ? "old" : known;
   const own = <ServiceStatus status={r.status} notDeployedLabel="Not deployed" className="font-sans text-xs" problem={r.routeErrors?.[0]?.message} waits={note} />;
 
   return (

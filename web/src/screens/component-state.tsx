@@ -89,6 +89,7 @@ const tones: Record<StateTone, string> = {
   building: "bg-building/12 text-building",
   restarting: "bg-restarting/12 text-restarting",
   paused: "bg-paused/12 text-paused",
+  sleeping: "bg-sleeping/12 text-sleeping",
   queued: "bg-tint/[0.06] text-queued",
   crashed: "bg-crashed/12 text-crashed",
   old: "bg-tint/[0.06] text-fg-muted",

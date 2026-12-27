@@ -345,7 +345,7 @@ func (s *Server) reconcileOne(ctx context.Context, now time.Time, sch *envs.Slee
 		}
 		slept, f := s.sleepEnv(ctx, e, func(resID string, d *domain.Deployment) bool {
 			return slices.Contains(sch.Exclude, resID) || slices.Contains(sch.Slept, d.ID)
-		}, "Sleeping on the environment's schedule. "+wakeHint(sch))
+		}, "Sleeping on the environment's schedule. The schedule or Wake now wakes it")
 		failed = f
 		if len(slept) > 0 {
 			sch.Slept, changed = append(sch.Slept, slept...), true

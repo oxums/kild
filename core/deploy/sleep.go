@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -195,7 +196,7 @@ func (e *Engine) CheckIdle(ctx context.Context) error {
 		if idleFor < after || stepping || e.Restarting(d.ResourceID) || (e.sleep.act != nil && e.sleep.act.Held(d.ID) > 0) {
 			continue
 		}
-		if err := e.Sleep(ctx, d, fmt.Sprintf("Sleeping: no traffic for %s. The next request wakes it", idleFor.Round(time.Second))); err != nil {
+		if err := e.Sleep(ctx, d, fmt.Sprintf("Sleeping: no traffic for %s. The next request wakes it", strings.Replace(idleFor.Round(time.Second).String(), "m0s", "m", 1))); err != nil {
 			e.log.Warn("put to sleep", "deployment", d.ID, "err", err)
 		}
 	}
@@ -265,7 +266,7 @@ func (e *Engine) SleepResource(ctx context.Context, envID, resID string) (*domai
 	if snap := ReadSnapshot(d); specOf(snap.Resource).Config.CronSchedule != "" {
 		return nil, fmt.Errorf("%w: a cron service has no process to put to sleep; it runs only on its schedule", store.ErrInvalid)
 	}
-	if err := e.Sleep(ctx, d, "Sleeping (put to sleep by hand). The next request wakes it"); err != nil {
+	if err := e.Sleep(ctx, d, "Sleeping: put to sleep by hand. The next request wakes it"); err != nil {
 		return nil, err
 	}
 	return e.st.GetDeployment(ctx, d.ID)

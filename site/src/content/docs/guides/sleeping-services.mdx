@@ -86,11 +86,26 @@ Most of a wake is the service's own start.
 | `pullStallMs` (container component) | 2 min | A pull that receives nothing for this long is ended |
 | `image.gc.needed_when_full` (on the machine) | on | A full disk may take needed images last |
 
+## In the dashboard
+
+A sleeping service is **yellow** with a moon, on its card and on its deployment. It is not a problem and nothing waits for you. While it wakes, a spinner takes the place of the moon; then it is green again.
+
+The strip above the tabs of its panel says why it sleeps, and has **Wake now**:
+
+| It says | Why | To change it |
+|---|---|---|
+| **no traffic for 10m** | **Sleep when idle** is on | Raise **Sleep after**, or turn it off, in **Settings › Resources** |
+| **put to sleep by hand** | Somebody used **Sleep now** or `kild sleep` | **Wake now** |
+| **on the environment's schedule** | The environment has a sleep schedule | Change the schedule, or exclude the service from it |
+| **the environment was put to sleep** | Somebody put the whole environment to sleep | Wake the environment |
+| **the environment's lifetime ended** | It is a temporary environment | Extend its lifetime |
+| **the host ran low on memory** | Kild stopped it before the system would have killed something | Raise its **Memory priority**. How much memory was left is in its deploy logs and in the activity |
+
 ## Troubleshooting
 
 **"It is still starting after 1m0s"** Nothing failed: the command or the API call stopped waiting, and the wake goes on. The card of the service shows its step. Raise `deploy.sleep.wake_timeout` to wait longer.
 
-The reason is in the deploy logs of the service, after "Could not wake up:", and in its panel.
+**"Couldn't wake up: …"** The strip in the panel has the whole reason and how to fix it, and **Logs** opens the deploy logs, where it follows "Could not wake up:". Fix it, then **Try again**; the next request tries again too.
 
 **"No machine could run it within 10m0s: …"** The rest of the line says what is in the way. A volume lives on one machine: if that is away, bring it back (`kild nodes list`), or restore a backup of the volume elsewhere. If all machines are full, lower the memory limit of a service or add a machine.
 

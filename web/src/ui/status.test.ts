@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { DeploymentState } from "@/api/types";
-import { serviceStatus, stateLabel, stateTone } from "./status";
+import { serviceStatus, stateLabel, stateTone, toneText } from "./status";
 
 describe("stateTone", () => {
   const cases: [DeploymentState, string][] = [
-    ["active", "live"], ["sleeping", "live"], ["paused", "paused"],
+    ["active", "live"], ["sleeping", "sleeping"], ["paused", "paused"],
     ["queued", "queued"], ["waiting", "queued"], ["building", "building"], ["deploying", "building"],
     ["failed", "crashed"], ["crashed", "crashed"],
     ["removed", "old"], ["skipped", "old"], ["cancelled", "old"], ["draining", "old"],
@@ -36,6 +36,13 @@ describe("serviceStatus", () => {
     expect(stateLabel("paused")).toBe("Paused");
     expect(serviceStatus({ state: "paused", deploymentId: "d1", message: "Paused by Ada", since })).toMatchObject({ label: "Paused", tone: "paused" });
     expect(serviceStatus({ state: "paused", deploymentId: "d1", message: "Resuming: starting its replicas", since })).toMatchObject({ label: "Resuming…", tone: "building" });
+  });
+  it("shows a sleeping service yellow, not green or as in progress, until it wakes", () => {
+    const s = (message?: string) => serviceStatus({ state: "sleeping", deploymentId: "d1", message, since });
+    expect(s("Sleeping: no traffic for 10m. The next request wakes it")).toMatchObject({ label: "Sleeping", tone: "sleeping" });
+    expect(toneText[s().tone]).toBe("text-sleeping");
+    expect(s("Waking up: starting").tone).toBe("building");
+    expect(s("Could not wake up: the disk filled up").tone).toBe("crashed");
   });
   it("reads only the flags, never the message text", () => {
     expect(serviceStatus({ state: "active", deploymentId: "d1", message: "Latest deployment failed", since })).toMatchObject({ lastDeployFailed: false });

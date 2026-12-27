@@ -256,9 +256,11 @@ func (e *Engine) relieve(ctx context.Context, why string) error {
 	}
 	msg := fmt.Sprintf("Stopped %s to protect the host's other services: %s. It was %s, using %s. The next request wakes it; set its memoryPriority higher to keep it running.",
 		name, why, reason, humanBytes(c.use))
-	if err := e.Sleep(ctx, c.d, "Sleeping: "+msg); err != nil {
+	// Short: the panel shows all of it. The numbers are in the logs, the activity and the notification.
+	if err := e.Sleep(ctx, c.d, "Sleeping: the host ran low on memory. The next request wakes it; a higher memory priority keeps it running"); err != nil {
 		return err
 	}
+	e.logs(c.d.ResourceID, c.d.ID, "system", msg)
 	e.log.Warn("memory pressure: put a service to sleep", "deployment", c.d.ID, "service", name, "why", why)
 	if err := e.st.Tx(context.WithoutCancel(ctx), func(tx store.Tx) error {
 		return tx.Emit(activity.Event(ctx, c.snap.ProjectID, activity.Entry{Kind: "memory.pressure", EnvironmentID: c.d.EnvironmentID, ResourceID: c.d.ResourceID,

@@ -16,6 +16,13 @@ export const isCron = (r: Resource | undefined) => r?.kind === "service" && !!sc
 /** Sleeping, and a wake is under way (the server's "Waking up: …" message, or ours while Wake now waits). */
 export const isWaking = (r: Resource | undefined) => isWakingMessage(r?.status?.state, r?.status?.message);
 
+/** A status message after the word the strip shows itself: "Sleeping: no traffic" gives ": no traffic.", another text all of it after a colon. */
+export function restOf(message: string | undefined, lead: string): string {
+  const m = (message ?? "").trim();
+  const rest = m.toLowerCase().startsWith(lead.toLowerCase()) ? m.slice(lead.length) : m && `: ${m}`;
+  return /[.!?]$/.test(rest) ? rest : `${rest}.`;
+}
+
 export function cannotRunCron(r: Resource | undefined): string | false {
   if (!r) return "Select a service first";
   if (!isCron(r)) return "Not a cron job: set a schedule in Settings › Schedule";

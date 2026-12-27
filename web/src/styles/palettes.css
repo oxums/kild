@@ -386,6 +386,7 @@
   --color-paused: var(--k-paused, #e8692f);
   --color-staged: var(--k-staged, #b58900);
   --color-warning: #b58900;
+  --color-sleeping: color-mix(in oklab, var(--color-warning) 85%, white); /* 4.5:1 as text on its glow */
   --color-term-cyan: #2aa198;
   --color-term-pink: #d33682;
 }

@@ -249,6 +249,7 @@ const toneColor: Record<StateTone, string> = {
   building: "var(--color-building)",
   restarting: "var(--color-restarting)",
   paused: "var(--color-paused)",
+  sleeping: "var(--color-sleeping)",
   queued: "var(--color-queued)",
   crashed: "var(--color-crashed)",
   old: "var(--color-old)",

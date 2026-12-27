@@ -438,6 +438,12 @@ input[type="number"]::-webkit-outer-spin-button {
   }
 }
 
+/* Registered, so a change of state glides from one colour to the next in everything mixed from it. */
+@property --tone {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: transparent;
+}
 /* Deployment cards: the state colour (--tone) as smoke drifting along the bottom
    edge. Two blurred layers on different loops; only transform animates, so it
    stays on the compositor (animation-performance). */

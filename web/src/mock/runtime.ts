@@ -205,7 +205,7 @@ export function createMockRuntime(server: MockServer): RuntimeApi {
       if (scheduleOf(r)) throw new ApiError(400, "Can't sleep a cron job", "A cron service has no process to put to sleep; it runs only on its schedule.", "invalid");
       const d = serving(rid, "active");
       if (!d) throw new ApiError(409, "Not running", "The service has no active deployment to put to sleep. Deploy it, or wait for the current deploy to finish.", "conflict");
-      server.setDeployment(d, "sleeping", "Sleeping (put to sleep by hand). The next request wakes it");
+      server.setDeployment(d, "sleeping", "Sleeping: put to sleep by hand. The next request wakes it");
       server.pushLogs(rid, [{ stream: "system", text: "Put to sleep by hand: routes moved to the activator, replicas stopped", deploymentId: d.id }]);
       return clone(d);
     },

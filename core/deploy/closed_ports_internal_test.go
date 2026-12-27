@@ -49,7 +49,7 @@ func TestClosedPorts(t *testing.T) {
 		if len(statuses) != 1 {
 			t.Fatalf("%s: statuses %v", c.name, statuses)
 		}
-		p := portOf(infos["r:tcp:23000"], statuses[0], time.Now())
+		p := portOf(infos["r:tcp:23000"], statuses[0], time.Now(), phaseStarting, time.Time{}) // closed, whatever the app says
 		if p.State != PortClosed || p.Endpoints != 1 || len(p.Upstreams()) != 1 {
 			t.Errorf("%s: port %+v", c.name, p)
 		}

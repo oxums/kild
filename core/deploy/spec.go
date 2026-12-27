@@ -265,16 +265,23 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 		spec.Ports = []*containerv1.Port{{Name: "http", Port: uint32(snap.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP}}
 	}
 	httpPorts := map[int]bool{snap.Port: true}
+	raw := map[string]bool{} // two public ports may lead to one port of the app
+	addRaw := func(kind string, port int, proto containerv1.Protocol) {
+		if name := kind + "-" + strconv.Itoa(port); port > 0 && !raw[name] {
+			raw[name] = true
+			spec.Ports = append(spec.Ports, &containerv1.Port{Name: name, Port: uint32(port), Protocol: proto})
+		}
+	}
 	for _, dm := range cfg.Domains {
 		if p := dm.TargetPort; dm.Kind != "tcp" && dm.Kind != "udp" && p > 0 && !httpPorts[p] { // a domain's own target port (D73)
 			httpPorts[p] = true
 			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "http-" + strconv.Itoa(p), Port: uint32(p), Protocol: containerv1.Protocol_PROTOCOL_TCP})
 		}
-		if dm.Kind == "tcp" && dm.Port > 0 {
-			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "tcp-" + strconv.Itoa(dm.Port), Port: uint32(dm.Port), Protocol: containerv1.Protocol_PROTOCOL_TCP})
-		}
-		if dm.Kind == "udp" && dm.Port > 0 {
-			spec.Ports = append(spec.Ports, &containerv1.Port{Name: "udp-" + strconv.Itoa(dm.Port), Port: uint32(dm.Port), Protocol: containerv1.Protocol_PROTOCOL_UDP})
+		switch dm.Kind {
+		case "tcp":
+			addRaw("tcp", dm.Port, containerv1.Protocol_PROTOCOL_TCP)
+		case "udp":
+			addRaw("udp", dm.Port, containerv1.Protocol_PROTOCOL_UDP)
 		}
 	}
 	noCopy := !setCopyUp.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))

@@ -242,7 +242,8 @@ func TestDomainTargetPorts(t *testing.T) {
 	w.boot(nil)
 	w.setSpec(`{"source":{"repo":"github.com/acme/web","branch":"main"},
 		"config":{"domains":[{"kind":"generated","host":"` + host + `","port":8080},
-		{"kind":"custom","host":"console.test","targetPort":9001},{"kind":"custom","host":"api.test","targetPort":8080}]}}`)
+		{"kind":"custom","host":"console.test","targetPort":9001},{"kind":"custom","host":"api.test","targetPort":8080},
+		{"kind":"tcp","port":7000,"publicPort":17000},{"kind":"tcp","port":7000,"publicPort":17001}]}}`) // two public ports to one port of the app
 	w.waitState(w.deploy("v1").ID, domain.DeployActive, 15*time.Second)
 	tables, err := w.engine().RouteTables(w.ctx)
 	must(t, err)

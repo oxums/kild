@@ -24,7 +24,7 @@ func TestRouterUnreachable(t *testing.T) {
 		t.Fatalf("want a status per route, got %v", st)
 	}
 	for _, s := range st {
-		if s.State != ingressv1.RouteState_ROUTE_STATE_ERROR || !strings.Contains(s.Message, "can't reach the router n_caddy") || !strings.Contains(s.Message, "kild logs component n_caddy") {
+		if s.State != ingressv1.RouteState_ROUTE_STATE_ERROR || !strings.Contains(s.Message, "can't reach the router n_caddy") || !strings.Contains(s.Message, "journalctl -u kild") {
 			t.Fatalf("unreachable router status %v", s)
 		}
 	}

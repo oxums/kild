@@ -143,7 +143,7 @@ func routerStatuses(ctx context.Context, router string, t *ingressv1.RouteSnapsh
 // unreachable marks every route of a router ERROR: Kild can't reach it.
 func unreachable(router string, t *ingressv1.RouteSnapshot, cause error) []*ingressv1.RouteStatus {
 	msg := fmt.Sprintf("Kild can't reach the router %s (%v), so it can't tell whether this is served. The router keeps serving its last table while it runs. "+
-		"Check it in Settings › Components (is it running?) and its logs: `kild logs component %s`.", router, cause, router)
+		"Check it in Settings › Components (is it running?); the server's log says more: journalctl -u kild.", router, cause)
 	var out []*ingressv1.RouteStatus
 	for _, rt := range t.GetHttpRoutes() {
 		out = append(out, &ingressv1.RouteStatus{RouteId: rt.Id, State: ingressv1.RouteState_ROUTE_STATE_ERROR, Message: msg})

@@ -139,7 +139,7 @@ export function Explorer({
   const graphs = r ? graphsOf(r) : [];
   const vizs = vizList(graphs, search.viz);
   const several = graphs.length > 1;
-  const together = isJoined(graphs, search.viz);
+  const together = r ? isJoined(graphs, search.viz) : search.viz === "indexed" && graphsIn(ran) > 1;
   const viz: Viz = vizs[0] ?? "line";
   /** The views as an address or a dashboard panel keeps them. */
   const vizNow = together ? "indexed" : several ? vizParam(graphs, vizs) : viz;

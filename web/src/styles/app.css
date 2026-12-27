@@ -27,6 +27,12 @@
   descent-override: 24%;
   line-gap-override: 0%;
 }
+/* Windows' mono font is narrower (0.55em, JetBrains Mono 0.6em): a query broke onto a second line, and the page jumped, when the font came. */
+@font-face {
+  font-family: "JetBrains Mono Fallback";
+  src: local("Consolas");
+  size-adjust: 109.1%;
+}
 
 /*
  * Design tokens. Every colour in components comes from here. The values that
@@ -37,7 +43,7 @@
 @theme {
   --font-display: "Cal Sans", "Cal Sans Fallback", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono Fallback", ui-monospace, SFMono-Regular, Menlo, monospace;
 
   /* Surfaces, darkest to lightest. */
   --color-bg: #0f0f10;

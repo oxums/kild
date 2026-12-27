@@ -43,6 +43,7 @@ This folder is the plan. Nothing here is built yet.
 | [34-function-services-security.md](34-function-services-security.md) | Function tokens and SQL over HTTP: threat model, the attack list with its tests, the security review and its findings, what stays open. Read it before turning on `dataapi.sql.enabled` |
 | [35-microvm-security.md](35-microvm-security.md) | `c/microvm`: threat model, each attack with what stops it and its test, what stays open, what to do before strangers run code on it |
 | [36-p4b-build.md](36-p4b-build.md) | The second wave of Phase 4 (P4b): audit of what exists, nine owner questions with defaults, what each check can prove without GPU or riscv64 machines, three waves, reserved numbers, seams with the P4c builders and one builder brief per package with its edge cases and sources |
+| [37-share-terminal.md](37-share-terminal.md) | Share terminal: a guest in a shell through a link or `kild join`. Records, routes, settings, events, and each threat with the test that pins it |
 
 ## Conventions
 

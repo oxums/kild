@@ -2068,6 +2068,17 @@
       "status": "active",
       "issue": "P4b issues",
       "go": "TestIssuesOpenTelemetry"
+    },
+    {
+      "id": "runtime.wake-steps",
+      "title": "Waking a sleeping service says each step and ends: the status and the deploy logs name what it waits for and how long it took, two wakes at once are one, and every limit of it is a setting",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P4",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P4b wake",
+      "go": "TestWakeSteps",
+      "note": "The Waking page itself is tested in core/activator and, behind Kild Access with the embedded Caddy, in plugins/ingress/caddy: kild dev's fake ingress routes no traffic. A pulled image and the prune need a real backend."
     }
   ]
 }

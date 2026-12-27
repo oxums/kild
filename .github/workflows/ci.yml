@@ -521,6 +521,28 @@ jobs:
       - name: Attack, cancel, limit, convert
         run: just test-sql ${{ matrix.image }}
 
+  # Waking a sleeping service on a real Docker daemon (D373): how long it takes, and an image that is gone.
+  # containerd's half is TestWakeLive in linux-root.
+  wake-docker:
+    name: wake (docker)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-wake-${{ hashFiles('go.sum') }}
+          restore-keys: go-wake-
+      - name: Sleep, wake, and wake without the image
+        run: just test-wake-docker
+
   # The Terraform provider (D376): its own tests against Kild's API in memory, then the real OpenTofu, Terraform and
   # Pulumi against `kild dev`, which has only fake components. No account, no registry.
   terraform:
@@ -558,7 +580,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
+    needs: [go, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

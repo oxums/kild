@@ -227,7 +227,7 @@ group_container() {
 		return
 	fi
 	pull_images
-	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive TestShiftOwnershipFinishesAnInterruptedWalk" \
+	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive TestWakeLive TestShiftOwnershipFinishesAnInterruptedWalk" \
 		env KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_C_CONTAINER="$DIR/bin/c-container" "$DIR/bin/container.test" -test.v -test.timeout "$TIMEOUT" && return
 	echo "-- the end of this containerd's log"
 	tail -n 50 "$DIR/containerd.log"

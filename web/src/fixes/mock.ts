@@ -177,4 +177,5 @@ export const mockFixes: Omit<FixesApi, "catalog"> = {
   },
 };
 
+// oxlint-disable-next-line no-underscore-dangle -- the documented dev hook name
 if (typeof window !== "undefined" && window.__kildMock) window.__kildMock.fixes = (s = "") => void (scene = s);

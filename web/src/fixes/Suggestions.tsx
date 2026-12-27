@@ -129,7 +129,7 @@ function Suggestions({ d, at, s }: { d: Deployment; at: FixPlace; s: Suggest }) 
   const outputs = usePrinted(at).length;
   const { data, thinking, has, error } = s;
   const open = thinking || has || !!error || s.waiting;
-  const reads = s.no ? `${s.no}.` : `The model reads the failure, its log${outputs ? `, the settings and ${outputs === 1 ? "the output" : `the ${outputs} outputs`} above` : " and the settings"}. Secrets Kild recognises are masked.`;
+  const reads = s.no ? `${s.no}.` : `The model reads the failure, log${outputs ? `, settings and ${outputs === 1 ? "output" : `${outputs} outputs`} above` : " and settings"}. Secrets Kild recognises are masked.`;
   const phase = thinking ? "thinking" : has || error ? "done" : "idle";
   const keep = useKeepFocus(phase, true); // on "Ask again" a second Enter would ask, and pay, again
   return (

@@ -251,12 +251,7 @@ function Reason({ icon: Icon, tone = "text-fg-subtle", short, detail, grow }: { 
         openOnHover
         delay={delay}
         closeDelay={120}
-        render={
-          <button
-            type="button"
-            className={cn("k-ring flex h-6 min-w-0 cursor-default items-center gap-1.5 rounded-xs px-1 text-left text-fg-muted transition-colors duration-150 hover:text-fg data-popup-open:text-fg", grow && "flex-1")}
-          />
-        }
+        className={cn("k-ring flex h-6 min-w-0 cursor-default items-center gap-1.5 rounded-xs px-1 text-left text-fg-muted transition-colors duration-150 hover:text-fg data-popup-open:text-fg", grow && "flex-1")}
       >
         <Icon size={12} aria-hidden className={cn("shrink-0", tone)} />
         <span className="truncate underline decoration-fg-subtle/50 decoration-dotted underline-offset-[3px]">{short}</span>

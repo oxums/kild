@@ -47,8 +47,8 @@ export function explain(text: string | null | undefined, list: Compiled = builti
       code: p.code,
       title: fill(p.title),
       why: fill(p.why),
-      steps: (p.steps ?? []).map(({ text, command, port, ...s }) => {
-        const step: FixStep = { ...(text && { text: fill(text) }), ...(command && { command: fill(command) }), ...s };
+      steps: (p.steps ?? []).map(({ text: words, command, port, ...s }) => {
+        const step: FixStep = { ...(words && { text: fill(words) }), ...(command && { command: fill(command) }), ...s };
         if (!port) return step;
         const at = fill(port);
         if (validPort(at)) return { ...step, port: at };

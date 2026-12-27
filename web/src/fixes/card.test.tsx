@@ -96,7 +96,7 @@ it("runs a check, shows its line and code, and opens the rest", async () => {
   expect(text()).toContain("x86-64-v2, no AVX2");
   expect(text()).toContain("exit code 3");
   expect(text()).not.toContain("Model name: Xeon");
-  expect(text()).toContain("the settings and the output above"); // what a model would read now
+  expect(text()).toContain("settings and output above"); // what a model would read now
   await press("View");
   expect(document.querySelector("[role=dialog] pre")?.textContent).toBe("Model name: Xeon");
 });

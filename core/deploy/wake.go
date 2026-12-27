@@ -381,9 +381,6 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 	e.sleep.mu.Lock()
 	call.st.Usual = usual
 	e.sleep.mu.Unlock()
-	e.mu.Lock()
-	delete(e.pulls, d.ID) // the last start's, or it would tell why this one failed
-	e.mu.Unlock()
 	failedBefore := strings.HasPrefix(d.Message, msgNotAwake)
 	e.sleep.touch(d.ID)
 	e.wakeMessage(ctx, d, stepWaking, msgWaking+stepText(activator.Status{}))
@@ -440,9 +437,17 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 }
 
 // start gives d a machine and starts it there. nil: it serves.
+//
+// Its image is nearly always on that machine, so the first try looks up no
+// login: making one can wait for GitHub or AWS, also when they are down. An
+// image that is gone and is not for everybody is asked for once more, as a
+// deploy does it.
 func (e *Engine) start(ctx context.Context, d *domain.Deployment, snap *Snapshot) *activator.Failure {
 	n := specOf(snap.Resource).Config.replicas()
-	for {
+	for here := !snap.Foreign; ; { // the nodes of a cluster want the login for an image they have too
+		e.mu.Lock()
+		delete(e.pulls, d.ID) // the last start's, or it would tell why this one failed
+		e.mu.Unlock()
 		if f := e.awaitMachine(ctx, d, snap, n); f != nil { // on any machine that has room now, not where it slept
 			return f
 		}
@@ -457,7 +462,7 @@ func (e *Engine) start(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		})
 		var msg string
 		if err == nil {
-			msg, err = e.startReplicas(ctx, c, d, snap, n)
+			msg, err = e.startReplicas(ctx, c, d, snap, n, here)
 		}
 		to := domain.DeployActive
 		if err == nil && msg == "" {
@@ -474,6 +479,12 @@ func (e *Engine) start(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			return nil
 		}
 		reason := e.wakeReason(d.ID, to)
+		if st, _ := e.Pull(d.ID); here && reason == "pull" && slices.Contains([]string{"auth", "not_found", "rate_limit"}, st.Reason) {
+			here = false
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step("Its image is not on the machine any more: asking its registry again, with the login there is for it"))
+			e.cleanup(context.WithoutCancel(ctx), d, snap) // the next try would find the replica as it is
+			continue
+		}
 		return &activator.Failure{Reason: reason, Visitor: visitorText(reason), Err: errors.New(msg)}
 	}
 }

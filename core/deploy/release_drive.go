@@ -161,7 +161,7 @@ func (e *Engine) scaleUp(ctx context.Context, r *Rollout, n int) (string, error)
 	if held, err := e.place(ctx, d, &snap, n); err != nil || held != "" {
 		return held, err
 	}
-	if msg, err := e.startReplicas(ctx, c, d, &snap, n); err != nil || msg != "" {
+	if msg, err := e.startReplicas(ctx, c, d, &snap, n, false); err != nil || msg != "" {
 		return msg, err
 	}
 	e.setReplicas(d.ID, n) // the supervisor keeps n from now on

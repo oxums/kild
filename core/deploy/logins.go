@@ -29,6 +29,8 @@ const labelSandboxEnv = "kild.sandbox.environment"
 // loginClient gives every workload the login its image needs, here and nowhere
 // else, so that no caller can forget it. The login travels beside the spec: it
 // is not part of what a backend compares, keeps or shows.
+//
+// A request with an empty login gets none: a wake asks first without (wake.go).
 type loginClient struct {
 	containerv1connect.ContainerServiceClient
 	logins Logins

@@ -51,6 +51,11 @@ func TestLoginClient(t *testing.T) {
 			t.Errorf("%v: %v", l, backend.req)
 		}
 	}
+	// A wake starts what is on the machine: nobody is asked for a login.
+	wake := &containerv1.ApplyRequest{Spec: &containerv1.WorkloadSpec{Image: &containerv1.Image{Ref: "ghcr.io/acme/x"}}, ImageAuth: &containerv1.ImageAuth{}}
+	if _, err := c.Apply(t.Context(), connect.NewRequest(wake)); err != nil || backend.req.GetImageAuth().GetPassword() != "" {
+		t.Errorf("a wake: %v, %v", backend.req, err)
+	}
 	if got := strings.Join(logins.asked, "|"); got != "prj_1 env_1 ghcr.io/acme/x| env_2 ghcr.io/acme/x|  ghcr.io/acme/x" {
 		t.Errorf("asked %q", got)
 	}

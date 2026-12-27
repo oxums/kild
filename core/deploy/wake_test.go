@@ -111,9 +111,40 @@ func TestWakePageSaysTheStep(t *testing.T) {
 		t.Fatalf("%d starts for two replicas", len(w.spy.applied))
 	}
 	for _, a := range w.spy.applied {
-		if !a.PreferLocalImage {
-			t.Fatal("a wake may ask the registry although the image is there")
+		if !a.PreferLocalImage || a.ImageAuth == nil {
+			t.Fatal("a wake may ask the registry, or for its login, although the image is there")
 		}
+	}
+}
+
+// The image of a private service is gone from the machine: the same wake asks
+// again with the login, which it did not look up while the image could be there.
+func TestWakeAsksAgainWithTheLogin(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.boot(nil)
+	d, _ := w.asleep()
+	w.reports(func(list []*containerv1.Workload) {
+		w.spy.mu.Lock()
+		defer w.spy.mu.Unlock()
+		for _, a := range w.spy.applied {
+			if a.ImageAuth == nil {
+				return
+			}
+		}
+		for _, x := range list {
+			x.State, x.Health, x.Message = containerv1.WorkloadState_WORKLOAD_STATE_FAILED, containerv1.Health_HEALTH_UNSPECIFIED, "the registry refused access to x: denied"
+			x.Pull = &containerv1.ImagePull{Phase: "failed", Error: x.Message}
+		}
+	})
+	if _, err := w.engine().WakeNow(w.ctx, w.env.ID, w.resID); err != nil {
+		t.Fatal(err)
+	}
+	w.waitState(d.ID, domain.DeployActive, 5*time.Second)
+	w.spy.mu.Lock()
+	defer w.spy.mu.Unlock()
+	if a := w.spy.applied; len(a) != 4 || a[1].ImageAuth == nil || a[2].ImageAuth != nil || a[2].PreferLocalImage {
+		t.Fatalf("%d starts: %v", len(a), a)
 	}
 }
 
@@ -196,6 +227,9 @@ func TestWakeGoesOnAfterARestart(t *testing.T) {
 	w.waitMessage(d.ID, "Waking up: ")
 	w.kill()
 	w.reports(nil)
+	if err, f := <-waits, (*activator.Failure)(nil); !errors.As(err, &f) || f.Reason != "gone" {
+		t.Fatalf("a page that waits would not load again: %v", err)
+	}
 	if got, err := w.st.GetDeployment(w.ctx, d.ID); err != nil || got.State != domain.DeploySleeping {
 		t.Fatalf("after the crash: %+v %v", got, err)
 	}
@@ -227,9 +261,6 @@ func TestPauseEndsAWake(t *testing.T) {
 	if err := <-got; err == nil {
 		t.Fatal("the wake says it worked")
 	}
-	if err, f := <-waits, (*activator.Failure)(nil); !errors.As(err, &f) || f.Reason != "gone" {
-		t.Fatalf("a page that waits would not load again: %v", err)
-	}
 	w.reports(nil)
 	if n := len(w.workloads(d.ID)); n != 0 {
 		t.Fatalf("%d replicas of a paused service", n)
@@ -252,6 +283,24 @@ func TestWakePageOfASchedule(t *testing.T) {
 	})
 	if code, h, body := openPage(t, addr); code != 503 || h.Get("X-Kild-Wake") != "failed" || !strings.Contains(body, "It sleeps on a schedule.") || strings.Contains(body, "deploy logs") || w.starts() != 0 {
 		t.Fatalf("%d %v, %d starts", code, h, w.starts())
+	}
+}
+
+// What goes wrong inside Kild is for the owner's logs, not for whoever asked.
+func TestWakeHidesInternals(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.boot(nil)
+	_, addr := w.asleep()
+	w.engine().SetWakeGuard(func(context.Context, string, string) error {
+		return errors.New("dial unix /run/kild/agent.sock: connection refused")
+	})
+	res, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + addr + "/api")
+	must(t, err)
+	b, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != 503 || strings.Contains(string(b), "agent.sock") || !strings.Contains(string(b), "could not be started") {
+		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 }
 
@@ -283,24 +332,6 @@ func TestUsualWakeTime(t *testing.T) {
 	defer w.reports(nil)
 	if _, _, body := openPage(t, w.activatorAddr()); !strings.Contains(body, "This usually takes about 8s.") {
 		t.Fatal("no usual time on the page")
-	}
-}
-
-// What goes wrong inside Kild is for the owner's logs, not for whoever asked.
-func TestWakeHidesInternals(t *testing.T) {
-	t.Parallel()
-	w := newWorld(t)
-	w.boot(nil)
-	_, addr := w.asleep()
-	w.engine().SetWakeGuard(func(context.Context, string, string) error {
-		return errors.New("dial unix /run/kild/agent.sock: connection refused")
-	})
-	res, err := (&http.Client{Timeout: 10 * time.Second}).Get("http://" + addr + "/api")
-	must(t, err)
-	b, _ := io.ReadAll(res.Body)
-	_ = res.Body.Close()
-	if res.StatusCode != 503 || strings.Contains(string(b), "agent.sock") || !strings.Contains(string(b), "could not be started") {
-		t.Fatalf("%d %s", res.StatusCode, b)
 	}
 }
 

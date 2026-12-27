@@ -75,7 +75,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 			return err
 		}
 	}
-	if msg, err := e.startReplicas(ctx, c, d, snap, n); err != nil || msg != "" {
+	if msg, err := e.startReplicas(ctx, c, d, snap, n, false); err != nil || msg != "" {
 		if msg != "" {
 			_, ferr := e.fail(ctx, d, domain.DeployFailed, msg)
 			return ferr
@@ -96,7 +96,7 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		if ok, err := placed(); err != nil || !ok {
 			return err
 		}
-		if msg, err := e.startReplicas(ctx, c, d, snap, n); err != nil {
+		if msg, err := e.startReplicas(ctx, c, d, snap, n, false); err != nil {
 			return err
 		} else if msg != "" {
 			_, err := e.fail(ctx, d, domain.DeployFailed, msg)
@@ -130,8 +130,8 @@ func (e *Engine) callHook(ctx context.Context, step, id string) error {
 }
 
 // validate asks the backend for errors before anything starts (contract Validate).
-func (e *Engine) validate(ctx context.Context, c containerv1connect.ContainerServiceClient, spec *containerv1.WorkloadSpec) string {
-	res, err := c.Validate(ctx, connect.NewRequest(&containerv1.ValidateRequest{Spec: spec}))
+func (e *Engine) validate(ctx context.Context, c containerv1connect.ContainerServiceClient, spec *containerv1.WorkloadSpec, login *containerv1.ImageAuth) string {
+	res, err := c.Validate(ctx, connect.NewRequest(&containerv1.ValidateRequest{Spec: spec, ImageAuth: login}))
 	if err != nil {
 		return "" // Apply reports it
 	}
@@ -730,8 +730,9 @@ func (e *Engine) detachOne(ctx context.Context, snap *Snapshot, attID string) {
 }
 
 // startReplicas applies n replicas of d. msg: why the deployment cannot run
-// (the caller fails it); err: retry.
-func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int) (string, error) {
+// (the caller fails it); err: retry. here: its image is on the machine, so
+// neither its registry is asked nor whoever makes the login for that (start).
+func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.ContainerServiceClient, d *domain.Deployment, snap *Snapshot, n int, here bool) (string, error) {
 	image := firstOf(d.ImageDigest, snap.Image)
 	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
 	if err != nil {
@@ -742,7 +743,10 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 		return err.Error(), nil
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Starting %d replica(s) of %s", n, image)))
-	waking := e.isWaking(d.ID)
+	var login *containerv1.ImageAuth // nil: looked up (logins.go)
+	if here {
+		login = &containerv1.ImageAuth{}
+	}
 	for i := range n {
 		net, _, err := e.attach(ctx, d, snap, workloadID(d.ID, i), i)
 		if err != nil {
@@ -756,12 +760,12 @@ func (e *Engine) startReplicas(ctx context.Context, c containerv1connect.Contain
 			return err.Error() + ". Check the volume driver in Settings → Components and deploy again.", nil
 		}
 		if i == 0 {
-			if msg := e.validate(ctx, c, spec); msg != "" {
+			if msg := e.validate(ctx, c, spec, login); msg != "" {
 				return msg, nil
 			}
 		}
 		err = retryUnavailable(ctx, e.retry(snap), func() error {
-			_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: waking}))
+			_, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec, PreferLocalImage: here, ImageAuth: login}))
 			return err
 		})
 		if connect.CodeOf(err) == connect.CodeInvalidArgument || connect.CodeOf(err) == connect.CodeFailedPrecondition {

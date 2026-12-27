@@ -295,7 +295,7 @@ func (e *Engine) startVM(ctx context.Context, d *domain.Deployment, snap *Snapsh
 	} else {
 		e.logs(d.ResourceID, d.ID, "system", logmark.Step("Applying the settings to the machine. Its disk stays as it is"))
 	}
-	if why := e.validate(ctx, c, spec); why != "" {
+	if why := e.validate(ctx, c, spec, nil); why != "" {
 		return why, nil
 	}
 	if err := e.st.PutRecord(ctx, &store.Record{Kind: recordVM, ID: d.ResourceID, Data: json.RawMessage(`{}`)}); err != nil {

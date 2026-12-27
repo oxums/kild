@@ -296,7 +296,7 @@ func TestFixCheckUnrecorded(t *testing.T) {
 	ag := &checkAgent{}
 	h := newHarness(t, func(o *api.Options) { o.Agent = ag })
 	owner := h.setupOwner()
-	db, err := sql.Open("sqlite", filepath.Join(h.dir, "k.db"))
+	db, err := sql.Open("sqlite", filepath.Join(h.dir, "k.db")+"?_pragma=busy_timeout(5000)") // the server writes too
 	if err != nil {
 		t.Fatal(err)
 	}

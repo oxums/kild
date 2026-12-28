@@ -13,7 +13,7 @@ const group = "Instances"
 
 var (
 	SetEnabled = config.NewBool("peers.enabled", true, config.GroupOf(group),
-		config.Desc("Other instances", "The Instances page: a list of your other Kild instances with their state, alerts and updates. Nothing is asked of anybody until you add one. Off: the page is gone and nothing is watched; what was added stays."))
+		config.Desc("Other instances", "The Instances page: a list of your other Kild instances with their state, alerts and updates. Nothing is asked of anybody until you add one. Off: the page is gone, nothing is watched, and nobody signs in on one of them with an account of another; what was added stays."))
 	setPrivate = config.NewBool("peers.private_addresses", false, config.GroupOf(group),
 		config.Desc("Instances in your own network", "Let this server ask instances at private addresses (10.x, 172.16.x, 192.168.x, a tailnet), also over plain http. Leave it off when nobody you add lives there: whoever may add instances could make the server ask machines in its network. Loopback and cloud metadata addresses are always refused."),
 		config.IsDangerous())

@@ -46,6 +46,7 @@ import (
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/peers"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/store"
 )
@@ -79,8 +80,11 @@ type Store interface {
 	ListSSOIdentities(ctx context.Context, userID string) ([]*domain.SSOIdentity, error)
 	PutSSOIdentity(ctx context.Context, i *domain.SSOIdentity) error // upsert; empty tokens keep the stored ones
 	DeleteSSOIdentity(ctx context.Context, providerID, subject string) error
+	ListSSOProviderIdentities(ctx context.Context, providerID string) ([]*domain.SSOIdentity, error)
 	MarkSSOSession(ctx context.Context, sessionID, providerID string) error
-	SSOSessionProvider(ctx context.Context, sessionID string) (string, error) // ErrNotFound: not an SSO session
+	ListSSOSessions(ctx context.Context, providerID string) ([]*domain.Session, error)
+	DeleteSSOSessions(ctx context.Context, providerID, userID, exceptID string) (int, error) // userID "": of everybody
+	SSOSessionProvider(ctx context.Context, sessionID string) (string, error)                // ErrNotFound: not an SSO session
 	GetSSOPolicy(ctx context.Context) (*domain.SSOPolicy, error)
 	PutSSOPolicy(ctx context.Context, p *domain.SSOPolicy) error
 }
@@ -113,6 +117,19 @@ type Options struct {
 	// opens its sealed config); nil: GitHub sign-in is unavailable.
 	GitHubApp func(ctx context.Context, instanceID string) (*GitHubApp, error)
 	Now       func() time.Time
+	// Peers talks to the main instance (main.go); nil: there can be none.
+	Peers *peers.Service
+	// Issues says whether this instance signs people in on others: it follows none then.
+	Issues func() bool
+	// OnConnected runs after somebody connected their account to the one they have on the main instance,
+	// maybe instead of another there. nil: nothing.
+	OnConnected func(ctx context.Context, u *domain.User, there string, replaced bool)
+	// OnEnded runs after sessions that came through the main instance ended: what they still have open
+	// ends now and not at its next look. nil: nothing.
+	OnEnded func()
+	// OnMain runs when it changed whether people sign in here through a main instance: "used", "off",
+	// "cut_off", or "ended", which was the main instance itself. by is who did it here. nil: nothing.
+	OnMain func(ctx context.Context, what, name, by string)
 }
 
 // Service runs sign-ins and holds pending flows.
@@ -125,13 +142,24 @@ type Service struct {
 	ghApp  func(ctx context.Context, instanceID string) (*GitHubApp, error)
 	now    func() time.Time
 
-	mu    sync.Mutex
-	flows map[string]*flow // state → flow
+	peers       *peers.Service
+	issues      func() bool
+	onConnected func(ctx context.Context, u *domain.User, there string, replaced bool)
+	onEnded     func()
+	onMain      func(ctx context.Context, what, name, by string)
+	asking      sync.Mutex // one question to the main instance at a time
+
+	mu       sync.Mutex
+	flows    map[string]*flow    // state → flow
+	arrivals map[string]*arrival // cookie → who came through the main instance and is not signed in yet
+	last     lastHello
+	logout   logoutKeys
 }
 
 type flow struct {
 	provider, verifier, nonce, redirect, redirectURI string
 	linkUser                                         string // set: link the identity to this signed-in user instead of signing in
+	epoch                                            string // of the main instance, when it is that (main.go)
 	expires                                          time.Time
 }
 
@@ -143,12 +171,16 @@ type GitHubApp struct {
 }
 
 func New(o Options) *Service {
-	s := &Service{st: o.Store, cfg: o.Config, auth: o.Auth, authz: o.Authz, client: o.HTTPClient, ghApp: o.GitHubApp, now: o.Now, flows: map[string]*flow{}}
+	s := &Service{st: o.Store, cfg: o.Config, auth: o.Auth, authz: o.Authz, client: o.HTTPClient, ghApp: o.GitHubApp, now: o.Now,
+		peers: o.Peers, issues: o.Issues, onConnected: o.OnConnected, onEnded: o.OnEnded, onMain: o.OnMain, flows: map[string]*flow{}, arrivals: map[string]*arrival{}}
 	if s.cfg == nil {
 		s.cfg = config.NewResolver(nil, nil)
 	}
 	if s.now == nil {
 		s.now = time.Now
+	}
+	if s.onMain == nil {
+		s.onMain = func(context.Context, string, string, string) {}
 	}
 	return s
 }
@@ -229,6 +261,10 @@ func (s *Service) SetSSOOnly(ctx context.Context, p *auth.Principal, on bool) (*
 		} else if err != nil {
 			return nil, err
 		}
+		if prov == domain.SSOMain {
+			return nil, problem(409, "sso_session_required", "Sign in with a provider of your own first",
+				"You came in through the main instance. That is another machine which may be off, so it cannot be the only way in. Add an identity provider (Team → Single sign-on), sign in with it, then turn SSO-only on.")
+		}
 		if pv, err := st.GetSSOProvider(ctx, prov); err != nil || !pv.Enabled {
 			return nil, problem(409, "provider_disabled", "That provider is off",
 				"The provider you signed in with is disabled or deleted. Enable it (Team → Single sign-on) and sign in with it again.")
@@ -270,7 +306,7 @@ func (s *Service) SessionSSO(ctx context.Context, sessionID string) bool {
 		return false
 	}
 	prov, err := st.SSOSessionProvider(ctx, sessionID)
-	if err != nil {
+	if err != nil || prov == domain.SSOMain {
 		return false
 	}
 	pv, err := st.GetSSOProvider(ctx, prov)
@@ -319,7 +355,14 @@ type ProviderInput struct {
 	Enabled          bool
 }
 
-func secretAD(id string) string { return "sso/" + id + "/client_secret" }
+func secretAD(id string) string {
+	if id == domain.SSOMain {
+		// Not the name of the others: a Kild from before the main instance existed would take that row for an
+		// ordinary provider and believe the addresses it names. It cannot open this.
+		return "peer.main/client_secret"
+	}
+	return "sso/" + id + "/client_secret"
+}
 
 func (s *Service) admin(ctx context.Context, p *auth.Principal) error {
 	return s.authz.Check(ctx, p, authz.Manage, authz.Resource{Kind: authz.KindInstance})
@@ -335,10 +378,28 @@ func (s *Service) Providers(ctx context.Context, p *auth.Principal) ([]*domain.S
 		return nil, err
 	}
 	list, err := st.ListSSOProviders(ctx)
-	if list == nil {
-		list = []*domain.SSOProvider{}
+	return withoutMain(list), err
+}
+
+// withoutMain drops the main instance from a list of providers: it has its own page, its own button on
+// the sign-in page, and it never counts as a way in that this instance can rely on.
+func withoutMain(list []*domain.SSOProvider) []*domain.SSOProvider {
+	out := []*domain.SSOProvider{}
+	for _, p := range list {
+		if p.ID != domain.SSOMain {
+			out = append(out, p)
+		}
 	}
-	return list, err
+	return out
+}
+
+// notMain refuses the ordinary way to set up the one provider that has its own.
+func notMain(id string) error {
+	if id != domain.SSOMain {
+		return nil
+	}
+	return problem(409, "main_provider", "That is the main instance",
+		"Sign-in through another Kild is set up on the Instances page, with a setup code from that Kild. It has no group mappings and gives nobody rights here. Open Instances, or run: kild peers main status")
 }
 
 // PublicProvider is what the sign-in page shows.
@@ -356,7 +417,7 @@ func (s *Service) Public(ctx context.Context) ([]PublicProvider, error) {
 		return out, nil
 	}
 	list, err := st.ListSSOProviders(ctx)
-	for _, p := range list {
+	for _, p := range withoutMain(list) {
 		if p.Enabled {
 			out = append(out, PublicProvider{ID: p.ID, Name: p.Name, Kind: p.Kind})
 		}
@@ -377,6 +438,9 @@ func (s *Service) validate(ctx context.Context, in *ProviderInput) error {
 		u, err := url.Parse(in.Issuer)
 		if err != nil || u.Host == "" || (u.Scheme != "https" && !isLoopback(u.Hostname())) {
 			return fmt.Errorf("%w: the issuer must be an https:// URL (http:// only for localhost), e.g. https://accounts.google.com", store.ErrInvalid)
+		}
+		if strings.HasSuffix(strings.ToLower(strings.TrimRight(u.Path, "/")), IssuerPath) {
+			return notMain(domain.SSOMain) // here it would match people by address and could map groups to roles
 		}
 	case domain.SSOGitHub:
 		ci, err := s.st.GetComponentInstance(ctx, in.SourceInstanceID)
@@ -471,6 +535,9 @@ func (s *Service) UpdateProvider(ctx context.Context, p *auth.Principal, id stri
 	if err := s.admin(ctx, p); err != nil {
 		return nil, err
 	}
+	if err := notMain(id); err != nil {
+		return nil, err
+	}
 	if err := s.validate(ctx, &in); err != nil {
 		return nil, err
 	}
@@ -532,7 +599,7 @@ func (s *Service) keepsOne(ctx context.Context, ts Store, removing string) error
 	if err != nil {
 		return err
 	}
-	for _, x := range list {
+	for _, x := range withoutMain(list) {
 		if x.Enabled && x.ID != removing {
 			return nil
 		}
@@ -544,6 +611,9 @@ func (s *Service) keepsOne(ctx context.Context, ts Store, removing string) error
 // DeleteProvider removes a provider and its linked identities.
 func (s *Service) DeleteProvider(ctx context.Context, p *auth.Principal, id string) error {
 	if err := s.admin(ctx, p); err != nil {
+		return err
+	}
+	if err := notMain(id); err != nil {
 		return err
 	}
 	return s.st.Tx(ctx, func(tx store.Tx) error {
@@ -631,6 +701,12 @@ func (s *Service) Start(ctx context.Context, r *http.Request, providerID, redire
 	if err != nil {
 		return "", "", err
 	}
+	if providerID == domain.SSOMain {
+		// Connecting needs this instance's password in a POST from our own page (main.go): this request
+		// needs only a cookie, and another site can send somebody's browser here.
+		return "", "", problem(409, "main_provider", "That is the main instance",
+			"Sign in through it with the button on the sign-in page. To connect your account to it, sign in that way once: Kild asks for your password for this instance and connects the two.")
+	}
 	pv, err := st.GetSSOProvider(ctx, providerID)
 	if err != nil || !usable(pv, linkUserID != "") {
 		return "", "", problem(404, "provider_not_found", "Sign-in option not available", "This sign-in option was removed or turned off. Reload the sign-in page.")
@@ -646,6 +722,17 @@ func (s *Service) Start(ctx context.Context, r *http.Request, providerID, redire
 	if err != nil {
 		return "", "", err
 	}
+	if err := s.begin(state, f); err != nil {
+		return "", "", err
+	}
+	return authURL, state, nil
+}
+
+// FlowTTL is how long a sign-in may take: its cookies live that long.
+func (s *Service) FlowTTL() time.Duration { return setFlowTTL.Get(s.cfg, config.Instance) }
+
+// begin remembers a sign-in under way.
+func (s *Service) begin(state string, f *flow) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	now := s.now()
@@ -656,11 +743,11 @@ func (s *Service) Start(ctx context.Context, r *http.Request, providerID, redire
 			}
 		}
 		if len(s.flows) >= setFlowMax.Get(s.cfg, config.Instance) {
-			return "", "", problem(503, "too_many_sign_ins", "Too many sign-ins in progress", "Try again in a minute (sso.flow.max_pending).")
+			return problem(503, "too_many_sign_ins", "Too many sign-ins in progress", "Try again in a minute (sso.flow.max_pending).")
 		}
 	}
 	s.flows[state] = f
-	return authURL, state, nil
+	return nil
 }
 
 func (s *Service) take(state, cookie string) (*flow, error) {
@@ -704,6 +791,7 @@ type Result struct {
 	Cookie    string
 	Redirect  string
 	Created   bool
+	Arrival   string // instead of a session: the person says who they are here first (main_signin.go)
 }
 
 // Callback finishes a sign-in from the provider's redirect. key is the
@@ -722,8 +810,8 @@ func (s *Service) Callback(ctx context.Context, key string, q url.Values, cookie
 		return nil, err
 	}
 	pv, err := st.GetSSOProvider(ctx, f.provider)
-	if err != nil || !usable(pv, f.linkUser != "") {
-		return nil, problem(404, "provider_not_found", "Sign-in option not available", "This sign-in option was removed or turned off while you signed in.")
+	if err != nil || pv.ID == domain.SSOMain || !usable(pv, f.linkUser != "") {
+		return nil, errGone()
 	}
 	if want := map[bool]string{true: GitHubKey, false: pv.ID}[pv.Kind == domain.SSOGitHub]; key != want {
 		return nil, problem(400, "sso_mixup", "Sign-in could not be completed", "The answer came back to a different provider than the one the sign-in started with. Start again.")
@@ -743,6 +831,23 @@ func (s *Service) Callback(ctx context.Context, key string, q url.Values, cookie
 	}
 	res.Redirect = f.redirect
 	return res, nil
+}
+
+func errGone() *Problem {
+	return problem(404, "provider_not_found", "Sign-in option not available", "This sign-in option was removed or turned off while you signed in.")
+}
+
+// unchanged reads the provider again where the sign-in takes effect: it was read before waiting for the
+// provider's answer, and somebody may have turned it off or given it another issuer since.
+func unchanged(ctx context.Context, ts Store, pv *domain.SSOProvider, linking bool) error {
+	now, err := ts.GetSSOProvider(ctx, pv.ID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
+	if err != nil || !usable(now, linking) || now.Kind != pv.Kind || now.Issuer != pv.Issuer || now.ClientID != pv.ClientID {
+		return errGone()
+	}
+	return nil
 }
 
 func truncate(s string, n int) string {
@@ -782,6 +887,9 @@ func (s *Service) signIn(ctx context.Context, pv *domain.SSOProvider, c *Claims,
 	res := &Result{}
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		ts, _ := ssoStore(tx)
+		if err := unchanged(ctx, ts, pv, false); err != nil {
+			return err
+		}
 		var u *domain.User
 		id, err := ts.GetSSOIdentity(ctx, pv.ID, c.Subject)
 		switch {
@@ -797,6 +905,12 @@ func (s *Service) signIn(ctx context.Context, pv *domain.SSOProvider, c *Claims,
 				if !c.EmailVerified || !setLinkByEmail.Get(s.cfg, config.Instance) {
 					return problem(409, "sso_unverified_link", "Sign in with your password once",
 						"An account with "+email+" exists, but the provider did not confirm the address is verified (or linking by email is off), so it cannot be linked automatically. Sign in with your password and link the provider under your account settings, or ask an admin.")
+				}
+				if unproven, err := addressUnproven(ctx, tx, existing.ID); err != nil {
+					return err
+				} else if unproven {
+					return problem(409, "address_not_checked", "Somebody made an account with your address",
+						"The account with "+email+" was made by somebody who came through the main instance, and nobody checked that the address is theirs. If that was you, sign in with the password you chose and connect "+pv.Name+" on your account page. If it was not, ask an admin here to delete that account (Team, Users), and sign in again.")
 				}
 				u = existing
 			} else if !errors.Is(err, store.ErrNotFound) {
@@ -847,6 +961,9 @@ func (s *Service) link(ctx context.Context, pv *domain.SSOProvider, c *Claims, u
 	res := &Result{}
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		ts, _ := ssoStore(tx)
+		if err := unchanged(ctx, ts, pv, true); err != nil {
+			return err
+		}
 		u, err := tx.GetUser(ctx, userID)
 		if err != nil {
 			return err
@@ -857,6 +974,11 @@ func (s *Service) link(ctx context.Context, pv *domain.SSOProvider, c *Claims, u
 		}
 		if err := ts.PutSSOIdentity(ctx, c.identity(pv.ID, u.ID, strings.ToLower(c.Email))); err != nil {
 			return err
+		}
+		if c.EmailVerified && strings.EqualFold(c.Email, u.Email) { // now somebody checked it
+			if err := tx.DeleteRecord(ctx, KindUnproven, u.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+				return err
+			}
 		}
 		res.Principal = &auth.Principal{User: u}
 		ctx := store.WithActor(ctx, u.ID)
@@ -891,12 +1013,18 @@ func (s *Service) Unlink(ctx context.Context, p *auth.Principal, providerID stri
 			if id.ProviderID != providerID {
 				continue
 			}
-			if u.PasswordHash == "" && len(ids) == 1 {
+			// The main instance is no way in to rely on, so it is never the one that is left.
+			if u.PasswordHash == "" && !slices.ContainsFunc(ids, func(o *domain.SSOIdentity) bool { return o.ProviderID != providerID && o.ProviderID != domain.SSOMain }) {
 				return problem(409, "last_sign_in", "This is your only way to sign in",
-					"Your account has no password and no other linked provider. Ask an admin to set a password for you first.")
+					"Your account has no password and no other linked provider. Connect another provider first, then disconnect this one.")
 			}
 			if err := ts.DeleteSSOIdentity(ctx, id.ProviderID, id.Subject); err != nil {
 				return err
+			}
+			if providerID == domain.SSOMain { // what came through it ends with it
+				if err := auth.EndMainSessions(ctx, tx, u.ID); err != nil {
+					return err
+				}
 			}
 			return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "auth.identity_unlinked", TargetKind: "sso_provider", TargetID: providerID,
 				Meta: map[string]any{"subject": id.Subject, "login": id.Login}})
@@ -945,6 +1073,9 @@ func applyMappings(ctx context.Context, tx store.Tx, pv *domain.SSOProvider, u *
 		}
 		if len(changes) > 0 {
 			if err := tx.UpdateUser(ctx, u); err != nil {
+				return nil, err
+			}
+			if err := auth.EndMainSessions(ctx, tx, u.ID); err != nil {
 				return nil, err
 			}
 		}

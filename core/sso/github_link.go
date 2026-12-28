@@ -64,7 +64,7 @@ func (s *Service) GitHubAppRemovable(ctx context.Context, instanceID string) err
 		return err
 	}
 	bound := false
-	for _, pv := range list {
+	for _, pv := range withoutMain(list) {
 		if pv.Kind == domain.SSOGitHub && pv.SourceInstanceID == instanceID {
 			bound = bound || pv.Enabled
 		} else if pv.Enabled {

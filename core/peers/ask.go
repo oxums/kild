@@ -37,6 +37,9 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Title + ": " + e.Detail }
 
+// CodeOf is the code of an error of this package, "unreachable" for any other.
+func CodeOf(err error) string { return codeOf(err) }
+
 // Problem is the API's self-explaining error hook.
 func (e *Error) Problem() (int, string, string, string) { return e.Status, e.Code, e.Title, e.Detail }
 
@@ -250,8 +253,29 @@ func (s *Service) ask(ctx context.Context, base string, q question) error {
 	if res.StatusCode == http.StatusUnauthorized {
 		return errSignedOut(base)
 	}
-	return fail(502, "refused", "The other instance refused", "%s answered: %s. %s", base, clean(p.Title, 200), clean(p.Detail, 400))
+	code := "refused"
+	if res.StatusCode == http.StatusNotFound {
+		code = "no_route" // a Kild of another version, more often than not
+	}
+	return fail(502, code, "The other instance refused", "%s answered: %s. %s", base, clean(p.Title, 200), clean(p.Detail, 400))
 }
+
+// Ask sends one question to the Kild at base. Signing people in across instances (core/sso, core/peerauth)
+// goes through it too, so that there is one set of rules for talking to another one.
+func (s *Service) Ask(ctx context.Context, method, base, path string, in, out any) error {
+	return s.ask(ctx, base, question{method: method, path: path, in: in, out: out})
+}
+
+// Client is for what speaks HTTP to the Kild at base itself, like a token request. The same rules hold.
+func (s *Service) Client(base string) *http.Client {
+	return s.client(strings.HasPrefix(base, "http://"))
+}
+
+// Clean is another machine's words, safe to keep and show.
+func Clean(v string, n int) string { return clean(v, n) }
+
+// IsInstance says whether v is the id of an instance.
+func IsInstance(v string) bool { return reInstance.MatchString(v) }
 
 func notKild(base, status string, b []byte) error {
 	said := firstWords(b)

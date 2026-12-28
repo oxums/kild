@@ -225,13 +225,8 @@ func (m *Manager) create(ctx context.Context, q Request, l *backup.Live, w *work
 
 // free fails when another job works on the database.
 func (m *Manager) free(ctx context.Context, tx store.Tx, l *backup.Live, w *work) error {
-	var busy *store.Restore
-	if err := each(ctx, tx, l.EnvironmentID, func(r *store.Restore) bool {
-		if r.TargetResourceID == l.ResourceID && open(r) {
-			busy = r
-		}
-		return busy == nil
-	}); err != nil {
+	busy, err := running(ctx, tx, l.EnvironmentID, l.ResourceID, func(*work) bool { return true })
+	if err != nil {
 		return err
 	}
 	if busy != nil {

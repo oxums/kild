@@ -895,6 +895,9 @@ func (s *Server) registerVolumeMoves(tags []string) {
 						return nil, s.fail(err)
 					}
 				}
+				if err := s.backupService().Busy(ctx, t.env.ID, b.ResourceID); err != nil {
+					return nil, s.fail(err)
+				}
 				// Last: the choice counts for the next restore of the volume, so nothing refused above may leave it behind.
 				if err := s.deploy.RestoreTo(ctx, t.env.ID, t.resID, to); err != nil {
 					return nil, s.fail(err)

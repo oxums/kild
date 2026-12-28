@@ -231,7 +231,7 @@ func (s *Service) swapMachine(ctx context.Context, r *store.Restore, w *restoreW
 	raw, _ := json.Marshal(doc.Resources[r.TargetResourceID])
 	_ = json.Unmarshal(raw, &nv)
 	nv.Hostname = ""
-	nv.Name = uniqueName(doc, fmt.Sprintf("%s (restored %s)", nv.Name, ShortID(r.BackupID)))
+	nv.Name = fmt.Sprintf("%s (restored %s)", nv.Name, ShortID(r.BackupID))
 	spec := map[string]any{}
 	_ = json.Unmarshal(nv.Spec, &spec)
 	cfg, _ := spec["config"].(map[string]any)
@@ -252,14 +252,11 @@ func (s *Service) swapMachine(ctx context.Context, r *store.Restore, w *restoreW
 		if _, err := readyRestore(ctx, tx, r.ID); err != nil {
 			return err
 		}
-		cs, err := tx.OpenChangeset(ctx, r.TargetEnvironmentID, author)
+		cs, next, err := StageSwap(ctx, tx, r.TargetEnvironmentID, author, doc, NewVolume{ID: w.VolResID, Volume: &nv})
 		if err != nil {
 			return err
 		}
-		val, _ := json.Marshal(nv)
-		if _, err := tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: w.VolResID, Op: domain.PatchPut, Value: val}); err != nil {
-			return err
-		}
+		nv.Name = next.Resources[w.VolResID].Name
 		r.State, r.ChangesetID = store.RestoreSwapped, cs.ID
 		if err := tx.UpdateRestore(ctx, r); err != nil {
 			return err

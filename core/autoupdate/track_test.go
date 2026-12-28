@@ -2,6 +2,7 @@ package autoupdate
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,7 +80,7 @@ func tagSetup(t *testing.T, p Policy) (*Engine, *fakeHost) {
 
 // A minor-track update in auto mode: saved first (snapshot, then a backup job),
 // applied as a changeset, deployed, and on a crash rolled back with the
-// document reverted and what was saved restored.
+// document reverted and, once the rollback runs, what was saved restored.
 func TestTagUpdateSaveRollbackRestore(t *testing.T) {
 	e, f := tagSetup(t, Policy{Mode: ModeAuto, Track: TrackMinor, Before: BeforeBoth, Soak: time.Minute, Rollback: true, Restore: true})
 	now := time.Now()
@@ -104,8 +105,23 @@ func TestTagUpdateSaveRollbackRestore(t *testing.T) {
 	f.deps["dep1"].State = domain.DeployCrashed
 	e.Tick(ctx(), now.Add(3*time.Minute))
 	st = e.Status("e", "r")
-	if st.Status != StatusRolledBack || f.rollbacks != 1 || f.restores != 1 || f.svcs[0].Image != "app:1.2.3" || st.Skipped[0] != "1.3.0" {
-		t.Fatalf("rolled back %+v image %s restores %d", st, f.svcs[0].Image, f.restores)
+	if st.Status != StatusRolledBack || f.rollbacks != 1 || f.svcs[0].Image != "app:1.2.3" || st.Skipped[0] != "1.3.0" || !strings.HasSuffix(st.Error, willRestore) {
+		t.Fatalf("rolled back %+v image %s", st, f.svcs[0].Image)
+	}
+
+	// Kild starts again meanwhile. Nothing else happens to the service until the rollback runs.
+	e = New(f, e.cfg, e.path, nil)
+	e.Tick(ctx(), now.Add(4*time.Minute))
+	if _, err := e.Apply(ctx(), "e", "r"); f.restores != 0 || !errors.Is(err, ErrBusy) {
+		t.Fatalf("restored %d times beside the rollback; apply: %v", f.restores, err)
+	}
+	f.deps["rb"].State = domain.DeployActive
+	for i := range 2 {
+		e.Tick(ctx(), now.Add(time.Duration(5+i)*time.Minute))
+	}
+	st = e.Status("e", "r")
+	if f.restores != 1 || st.DeploymentID != "" || st.Target != "" || !strings.HasSuffix(st.Error, " restored") || strings.Contains(st.Error, willRestore) || st.History[0].Action != "restored" {
+		t.Fatalf("restored %d times: %+v", f.restores, st)
 	}
 }
 

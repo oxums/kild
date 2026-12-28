@@ -265,17 +265,33 @@ func each(ctx context.Context, st store.Ops, envID string, do func(*store.Restor
 	}
 }
 
-// Busy is the open run that has stopped, or is about to stop, a database:
-// until it ends nobody else may start it. nil: none.
-func (m *Manager) Busy(ctx context.Context, st store.Ops, envID, resID string) (*store.Restore, error) {
+// running is the open run of a database that fits. nil: none.
+func running(ctx context.Context, st store.Ops, envID, resID string, fits func(*work) bool) (*store.Restore, error) {
 	var busy *store.Restore
 	err := each(ctx, st, envID, func(r *store.Restore) bool {
-		if r.TargetResourceID == resID && open(r) && workOf(r).StopIntent {
+		if r.TargetResourceID == resID && open(r) && fits(workOf(r)) {
 			busy = r
 		}
 		return busy == nil
 	})
 	return busy, err
+}
+
+// Busy is the open run that has stopped, or is about to stop, a database:
+// until it ends nobody else may start it. nil: none.
+func (m *Manager) Busy(ctx context.Context, st store.Ops, envID, resID string) (*store.Restore, error) {
+	return running(ctx, st, envID, resID, func(w *work) bool { return w.StopIntent })
+}
+
+// Changing refuses to put other data in a database's place while it goes to
+// another version or back. A rehearsal changes nothing.
+func (m *Manager) Changing(ctx context.Context, st store.Ops, envID, resID string) error {
+	r, err := running(ctx, st, envID, resID, func(w *work) bool { return w.Mode != ModeRehearsal })
+	if err != nil || r == nil {
+		return err
+	}
+	return backup.NewProblem("upgrade_running", r.TargetResourceName+" is being upgraded", "Run "+r.ID+" takes it to another Postgres version, and data restored now would be made for the version before.",
+		"Wait for it, or stop it: kild db upgrade "+r.TargetResourceName+" --stop. Then try again.", store.ErrConflict)
 }
 
 // change reads a record again and changes it in the same write.

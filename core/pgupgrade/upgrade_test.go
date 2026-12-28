@@ -1132,7 +1132,11 @@ func TestUpgradeGates(t *testing.T) {
 	must(t, err)
 	bs.Items[0].State = store.BackupFailed
 	must(t, r.st.UpdateBackup(r.ctx, bs.Items[0]))
+	must(t, r.m.Changing(r.ctx, r.st, r.env.ID, r.db)) // a rehearsal changes nothing
 	r.started()
+	if err := r.m.Changing(r.ctx, r.st, r.env.ID, r.db); problemCode(err) != "upgrade_running" || !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("a restore may start: %v", err)
+	}
 	code("upgrade_running", ActRun, sure)
 	code("upgrade_running", ActRehearse, image("postgres:17"))
 	r.set("pgupgrade.enabled", false)

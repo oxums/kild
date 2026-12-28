@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -13,6 +13,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
@@ -183,6 +184,10 @@ func (s *Server) findSnapshot(ctx context.Context, t *volumeTarget, id string) (
 // clone) and stages the matching volume resource into the caller's draft;
 // with replace, the service using the old volume gets the new one at the same path.
 func (s *Server) stageVolumeFrom(ctx context.Context, t *volumeTarget, sn *volumev1.VolumeSnapshot, name string, restore, replace bool) (string, error) {
+	pr, err := me(ctx)
+	if err != nil {
+		return "", err
+	}
 	newID := domain.NewID(domain.PrefixResource)
 	if name = strings.TrimSpace(name); name == "" {
 		verb := "copy"
@@ -191,12 +196,30 @@ func (s *Server) stageVolumeFrom(ctx context.Context, t *volumeTarget, sn *volum
 		}
 		name = fmt.Sprintf("%s (%s %s)", t.res.Name, verb, time.UnixMilli(sn.CreatedAtMs).UTC().Format("Jan 2 15:04"))
 	}
+	nr := *t.res
+	nr.Name, nr.Hostname, nr.Volumes, nr.VolumeGroup = name, "", nil, ""
+	nv := backup.NewVolume{ID: newID, Volume: &nr}
+	if replace {
+		nv.Old = t.resID
+	}
+	stage := func(tx store.Tx) error {
+		_, _, err := backup.StageSwap(ctx, tx, t.env.ID, pr.User.ID, t.doc, nv)
+		return err
+	}
+	tried := errors.New("tried") // and taken back: what is in the way is said before the volume is made
+	if err := s.st.Tx(ctx, func(tx store.Tx) error {
+		if err := stage(tx); err != nil {
+			return err
+		}
+		return tried
+	}); !errors.Is(err, tried) {
+		return "", err
+	}
 	// Size 0: the driver sizes it as the snapshotted volume was, which a configured size smaller than that would fail.
 	spec := &volumev1.VolumeSpec{VolumeId: deploy.VolumeKey(t.env.ID, newID),
 		Labels: map[string]string{deploy.LabelProject: t.env.ProjectID, deploy.LabelEnvironment: t.env.ID, deploy.LabelResource: newID, "kild/from-snapshot": sn.SnapshotId}}
 	ctx2, cancel := context.WithTimeout(ctx, setSnapshotTimeout.Get(s.cfg, config.Instance))
 	defer cancel()
-	var err error
 	if restore {
 		_, err = t.driver.Restore(ctx2, connect.NewRequest(&volumev1.RestoreRequest{SnapshotId: sn.SnapshotId, Spec: spec}))
 	} else {
@@ -205,34 +228,7 @@ func (s *Server) stageVolumeFrom(ctx context.Context, t *volumeTarget, sn *volum
 	if err != nil {
 		return "", problem(http.StatusBadGateway, "volume_driver", "The volume driver could not make the volume", connectMsg(err))
 	}
-	nr := *t.res
-	nr.Name, nr.Hostname, nr.Volumes, nr.VolumeGroup = name, "", nil, ""
-	raw, _ := json.Marshal(&nr)
-	err = s.st.Tx(ctx, func(tx store.Tx) error {
-		if err := s.stagePatch(ctx, tx, t.env, domain.Patch{ResourceID: newID, Op: domain.PatchPut, Value: raw}); err != nil {
-			return err
-		}
-		if !replace {
-			return nil
-		}
-		for id, o := range t.doc.Resources {
-			changed := false
-			atts := make([]domain.VolumeAttachment, len(o.Volumes))
-			for i, va := range o.Volumes {
-				if va.Volume == t.resID {
-					va.Volume, changed = newID, true
-				}
-				atts[i] = va
-			}
-			if changed {
-				if err := s.stagePatch(ctx, tx, t.env, domain.Patch{ResourceID: id, Op: domain.PatchUpdate, Value: mustJSON(map[string]any{"volumes": atts})}); err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := s.st.Tx(ctx, stage); err != nil {
 		// shortcut: the driver volume stays behind if staging fails; it is labelled kild/from-snapshot for cleanup.
 		return "", err
 	}

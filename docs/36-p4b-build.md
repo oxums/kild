@@ -86,8 +86,8 @@ Decided and nothing to build: coding agents may change `package.json` and simila
 What the audit found that changes the plan:
 
 - **docs/01 is wrong about one riscv64 fact.** The section on architectures says the Victoria trio publishes riscv64 builds. The pinned releases (VictoriaMetrics 1.158.0, VictoriaLogs 1.56.0) have none, and the code already refuses. Caddy, BuildKit and Syft do have them; Grype and Firecracker do not. Checked against the release assets on 2026-12-23. `riscv` corrects the sentence.
-- **Restoring two volumes of one service loses one of them.** `Swap` (`core/backup/restore.go`) and `stageVolumeFrom` (`core/api/ops_snapshots.go`) write the service's whole list of volumes from the last applied document, not from the draft. When both restores are swapped in before a deploy, the second replaces the first one's change. Found by reading; `timetravel` starts with a test for it.
-- **`StartRestore` does not look for a running deployment, version upgrade or volume move.** The high-availability and upgrade packages do check for an open restore. `timetravel` closes the other direction.
+- **Restoring two volumes of one service loses one of them.** `Swap` (`core/backup/restore.go`) and `stageVolumeFrom` (`core/api/ops_snapshots.go`) write the service's whole list of volumes from the last applied document, not from the draft. When both restores are swapped in before a deploy, the second replaces the first one's change. Found by reading; `timetravel` starts with a test for it. **Fixed 2026-12-28** with `backup.SwapVolumes` (F2).
+- **`StartRestore` does not look for a running deployment, version upgrade or volume move.** The high-availability and upgrade packages do check for an open restore. `timetravel` closes the other direction. **Closed 2026-12-28** (`core/backup/busy.go`).
 - **The word "fleet" is taken** by the machines of one instance (`deploy.Fleet`, `core/deploy/place_fleet.go`). In code, settings and the API this feature is called `peers`; on screen it is "Instances".
 
 ## What can be proven, and where
@@ -595,6 +595,8 @@ The doctor gets one row "What works on this machine" for experimental architectu
 
 #### `timetravel`: everything back to one point (D379)
 
+**State.** Started 2026-12-28, in three parts. **Part 1, the first commit, is built**: `backup.SwapVolumes` and `StageSwap` (`core/backup/swappatch.go`) are the one way a restored volume gets into a draft, and `Service.Busy` (`core/backup/busy.go`) is what a restore does not start beside. A deployment that only waits for an approval or a window does not count, because it changes nothing and can wait for days; a lost machine lifts the check, because the restore is the way out. Two things came along: an automatic update that is rolled back restores what it saved when the rollback is over, where it used to try at once and could not; and a copied database waits for its first deployment. Not started: the server side (part 2) and the interface (part 3).
+
 **Scope.** For an environment that turns it on, Kild takes points on a schedule: a snapshot of every volume and a copy of every KV store, at the same moment. Then the whole environment, settings and data, can go back to a point, or to any second for a Postgres with point-in-time recovery. Either as a copy in a new environment, or in place with an undo. Out: buckets and queues (they stay, Q5), going back over several environments, points as backups on another machine.
 
 **First commit, on its own:** the restore patches described under "Seams", with a test for two volumes of one service, and the missing checks in `StartRestore` for a running deployment, version upgrade and volume move.
@@ -618,7 +620,7 @@ Menu of a point: Open as a copy, Go back here, Keep (a kept point is never delet
 - **A point** is a record: time, revision, and for each volume the snapshot's id and the moment it was taken. ZFS takes snapshots of all datasets of one pool in one step [zfs-snap]; btrfs does it for one subvolume at a time [btrfs-sub]. So the new call `SnapshotGroup` says how far apart its snapshots are, 0 for ZFS. Between machines and pools it is as close as two calls can be. The plan shows the spread when it is more than a second. Kubernetes and the clouds have had to build the same thing for the same reason [k8s-vgs].
 - **A snapshot is what a disk looks like after a power cut.** Databases are made to survive that, for one volume. A database with several volumes only gets a point when its driver takes them together; branching refuses it today for the same reason (`core/api/ops_envs_branch.go`).
 - **Choosing.** For a moment T: Postgres recovers to T. Everything else takes its newest point at or before T, never after. When the plan mixes both, it offers "all at 14:00" next to "as close as possible to 14:32", because an app usually wants its files and its rows from the same moment.
-- **The run** is one record with a job that carries its id and books itself again, like `branchFinishJob`. Steps: check, safety point, prepare (at most `timetravel.parallel` at once, through the existing `StartRestore` and `Restore` calls), verify, ready, switch, done. It can be stopped at any time until "switch".
+- **The run** is one record with a job that carries its id and books itself again, like `branchFinishJob`. Steps: check, safety point, prepare (at most `timetravel.parallel` at once, through the existing `StartRestore` and `Clone` calls), verify, ready, switch, done. It can be stopped at any time until "switch". Not the driver's `Restore`: on ZFS it promotes the copy, which moves every older snapshot to it (`plugins/volume/zfs/zfs.go`). Deleting the copy of a cancelled run is then refused, or takes the older points with it when `deleteSnapshotsWithVolume` is on. For the same reason an old volume is deleted only when no snapshot of it is left.
 - **The switch** is one revision. Pause the environment in the reverse of `envs.StartOrder`, take the last safety point, stage the old settings and the new volumes as one change set, apply it, start in order. Old volumes stay detached for `timetravel.undo.keep`. Undo is the same step with the volumes the other way round, so it needs no copying.
 - **What ran then.** A document names a branch; the deployment that served at T ran a certain commit. For each service the run uses the image of that deployment (`Engine.Rollback`) when it still exists, else it builds that commit, else it says so in the plan.
 - **Passwords.** Settings and data go back together, so they match. "Only the data" keeps today's settings; the passwords in the old data are then set to today's, as branching does with its rotate commands.
@@ -1393,6 +1395,7 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [rise-faq] | Opened | riseproject-dev.github.io/riscv-runner/docs/faq.html |
 | [official-images] | Opened | The `library/` files of github.com/docker-library/official-images, for Alpine, Debian, Go, Node, Postgres, Python, Redis, MariaDB, MySQL and MongoDB |
 | [ubuntu-riscv] | Opened | ubuntu.com/blog/risc-v-profiles-why-is-rva23-significant |
+| [merge-patch] | Opened 2026-12-28 | RFC 7396, section 2: "it is not possible to patch part of a target that is not an object, such as to replace just some of the values in an array" |
 | [rail-pitr] | Opened | docs.railway.com/volumes/point-in-time-recovery |
 | [rail-backups] | Opened | docs.railway.com/volumes/backups |
 | [neon-restore] | Opened | neon.com/docs/introduction/branch-restore |
@@ -1485,7 +1488,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | # | Fact | Used by | How |
 |---|---|---|---|
 | F1 | A deploy token or a read-only token of an instance admin passes `instanceAdmin` | The fix before P4b, `peers` | A test that sends the request; it was found by reading only |
-| F2 | Two restored volumes of one service overwrite each other's change before a deploy | `timetravel` | The first test of the package |
+| F2 | Two restored volumes of one service overwrite each other's change before a deploy | `timetravel` | **True, and fixed 2026-12-28.** `TestSwapTwoVolumesOfOneService` and `TestSnapshotsReplaceTwoVolumes` fail on the code from before. A merge patch replaces an array as a whole [merge-patch], and both places wrote the service's list of volumes from the newest revision instead of from the draft. The same volume restored twice also got the same name twice, which failed only at Deploy |
 | F3 | SQLite's pre-update hook sees every kind of change Kild's store makes | `couchdb` | `TestEveryChangeIsSeen`, before anything else is written |
 | F4 | containerd's `WithCDIDevices` works outside of Kubernetes with rootful `c/container`, with device rules and hooks | `gpu` | The device test in `linux-root` |
 | F5 | The registry of Terraform accepts a provider from a repository that is only a mirror of `sdk/terraform/` | `terraform` | Read again when Q1 is answered; publishing is not tried before |

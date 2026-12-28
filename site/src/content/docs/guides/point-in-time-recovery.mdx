@@ -373,6 +373,10 @@ It works, and the card or the status tells you something about it.
 | **The target runs a different database** | It is not Postgres | Pick a Postgres database |
 | … **is not deployed** | The copy uses the target's image and password | Deploy it, then start again |
 | … **has no data volume** | The copy takes the place of a volume | Attach one and deploy |
+| … **is being deployed** | The restore has to know which image and data it replaces. A deployment that waits for an approval or a window does not count | Wait until it is over, or stop it: `kild service "db" deployments abort` |
+| … **is being upgraded** | The database goes to another Postgres version, or back | Wait for it, or stop it: `kild db upgrade db --stop` |
+| … **is being changed already** | A switchover or another change of its high-availability group runs | `kild db ha db` shows how far it is. Start again after it |
+| **Volume** … **moves to another machine** | The copy is made where the volume is | Wait until it is there, or cancel the move: `kild volumes move "pgdata" --cancel` |
 
 ### A restore stops half way
 
@@ -402,6 +406,8 @@ Your live database is not touched by any of these. What says "resume" goes on wi
 | **The restored copy did not start** | The second line is Postgres' own message | Start it again. If it stays, abort and start a new restore |
 | **There is no restored copy to look at** | The restore is not ready, or it is over | `kild backup restores show <id>` |
 | **Type the resource name to confirm** | A swap replaces the live data | Type the database's name. In scripts: `--yes` |
+| **Your changes leave no place for the new volume** | The swap goes into your draft, and something in it that is not deployed yet detached the old volume or deleted its service | Discard that change in **Review**, then swap again |
+| **Changes clash with a newer revision** | Your draft changes something that was changed and deployed since | Discard or edit that change in **Review**, then swap again |
 | … **got another Postgres version after this restore began** | The database was upgraded meanwhile, and the copy has the files of the version before | `kild backup restores abort <id>`, then start the restore again |
 | **Held by a deploy window**, **Deploys here need approval**, **Approval required** | Swapping into a high-availability group restarts it at once, so it follows the same rules as a deployment | Wait for the window to open, or let someone who may approve swap it in |
 | … **is a high-availability group on another Postgres version** | Every member runs the group's image, and the copy needs another one | `kild db ha db --revert`, then swap |

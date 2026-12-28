@@ -82,6 +82,9 @@ type Options struct {
 	Failover func(ctx context.Context, envID, resID string, since time.Time) bool
 	// SwapGroup puts a restored volume in place of a group's data (core/pgha); nil: there are no groups.
 	SwapGroup func(ctx context.Context, tx store.Tx, s GroupSwap) error
+	// Changing refuses, with store.ErrConflict, while an upgrade (core/pgupgrade)
+	// or a change of its group (core/pgha) works on a database; nil: nothing does.
+	Changing func(ctx context.Context, ops store.Ops, envID, resID string) error
 	// RecoveryHint says where the recovery key is, for wrong-key errors.
 	RecoveryHint string
 }

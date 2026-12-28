@@ -86,8 +86,8 @@ type restoreArgs struct {
 // openRestoreStates hold a staged volume or a running pipeline.
 var openRestoreStates = []string{store.RestorePreparing, store.RestoreRestoring, store.RestoreVerifying, store.RestoreReady, store.RestoreFailed}
 
-// StartRestore validates a restore (backup succeeded, target compatible, no
-// other open restore of the target) and queues it.
+// StartRestore validates a restore (backup succeeded, target compatible, not
+// busy, no other open restore of the target) and queues it.
 func (s *Service) StartRestore(ctx context.Context, req RestoreRequest) (*store.Restore, error) {
 	b, err := s.restoreSource(ctx, &req)
 	if err != nil {
@@ -108,9 +108,11 @@ func (s *Service) StartRestore(ctx context.Context, req RestoreRequest) (*store.
 	if err != nil {
 		return nil, err
 	}
-	if p := compatible(b, t); p != nil {
-		return nil, p
+	unfit := compatible(b, t)
+	if unfit != nil && unfit.Code != "not_deployed" {
+		return nil, unfit
 	}
+	lost := s.lost(ctx, t)
 	r := &store.Restore{ID: domain.NewID("rst"), Purpose: purpose, BackupID: b.ID, SourceEnvironmentID: b.EnvironmentID, SourceResourceID: b.ResourceID,
 		TargetEnvironmentID: t.env.ID, TargetResourceID: t.resID, TargetResourceName: t.res.Name, State: store.RestorePreparing, Resumable: true,
 		TargetTime: req.TargetTime, ChainID: req.ChainID}
@@ -122,6 +124,14 @@ func (s *Service) StartRestore(ctx context.Context, req RestoreRequest) (*store.
 		r.Steps = append(r.Steps, st)
 	}
 	err = s.st.Tx(ctx, func(tx store.Tx) error {
+		if purpose == PurposeRestore { // a test touches nothing that runs
+			if err := s.busy(ctx, tx, t, lost); err != nil {
+				return err
+			}
+		}
+		if unfit != nil { // only now: its first deployment may be on the way
+			return unfit
+		}
 		// Retention may have run since the backup was picked.
 		if req.TargetTime != nil {
 			if b, err = s.pitr.Still(ctx, tx, req.SourceEnvironmentID, req.SourceResourceID, req.ChainID, *req.TargetTime); err != nil {
@@ -988,11 +998,11 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 		return nil, problemf("target_gone", "The restore target no longer exists", "Resource "+r.TargetResourceID+" was removed from the environment.", "Abort this restore.", nil)
 	}
 	tres := doc.Resources[r.TargetResourceID]
-	oldVol, holders := "", []string{}
+	oldVol := ""
 	if tres.Kind == domain.KindVolume {
-		oldVol, holders = r.TargetResourceID, attachedBy(doc, r.TargetResourceID)
+		oldVol = r.TargetResourceID
 	} else if len(tres.Volumes) > 0 {
-		oldVol, holders = tres.Volumes[0].Volume, []string{r.TargetResourceID}
+		oldVol = tres.Volumes[0].Volume
 	}
 	old := doc.Resources[oldVol]
 	if old == nil {
@@ -1002,7 +1012,7 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 	raw, _ := json.Marshal(old)
 	_ = json.Unmarshal(raw, &nv)
 	nv.Hostname = ""
-	nv.Name = uniqueName(doc, fmt.Sprintf("%s (restored %s)", old.Name, ShortID(r.BackupID)))
+	nv.Name = fmt.Sprintf("%s (restored %s)", old.Name, ShortID(r.BackupID))
 	if err := s.st.Tx(ctx, func(tx store.Tx) error {
 		// Stopping the copy took a while: an abort meanwhile deleted the volume.
 		if cur, err := readyRestore(ctx, tx, id); err != nil {
@@ -1021,7 +1031,7 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 				return problemf("group_image", tres.Name+" is a high-availability group on another Postgres version", "This backup only starts with "+firstOf(w.SwapImage, "its own image")+", and every member of the group runs the group's image.",
 					"Go back to a single Postgres first (kild db ha "+tres.Name+" --revert), then swap this restore in.", nil)
 			}
-			r.State = store.RestoreSwapped
+			r.State, nv.Name = store.RestoreSwapped, uniqueName(doc, nv.Name)
 			if err := s.o.SwapGroup(ctx, tx, GroupSwap{EnvironmentID: r.TargetEnvironmentID, ResourceID: r.TargetResourceID, RestoreID: r.ID, VolumeID: w.VolResID, Volume: &nv, By: author}); err != nil {
 				return err
 			}
@@ -1030,29 +1040,14 @@ func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.
 			}
 			return record(ctx, s.cfg, tx, audit.Entry{Action: "backup.restore.swap", TargetKind: "restore", TargetID: r.ID, TargetName: r.TargetResourceName, Meta: map[string]string{"volume": nv.Name, "environmentId": r.TargetEnvironmentID}})
 		}
-		cs, err := tx.OpenChangeset(ctx, r.TargetEnvironmentID, author)
+		cs, next, err := StageSwap(ctx, tx, r.TargetEnvironmentID, author, doc, NewVolume{Old: oldVol, ID: w.VolResID, Volume: &nv})
 		if err != nil {
 			return err
 		}
-		val, _ := json.Marshal(nv)
-		if _, err := tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: w.VolResID, Op: domain.PatchPut, Value: val}); err != nil {
-			return err
-		}
-		slices.Sort(holders)
-		for _, h := range holders {
-			vols := slices.Clone(doc.Resources[h].Volumes)
-			for i := range vols {
-				if vols[i].Volume == oldVol {
-					vols[i].Volume = w.VolResID
-				}
-			}
-			mp := map[string]any{"volumes": vols}
-			if h == r.TargetResourceID && w.SwapImage != "" {
-				mp = swapImage(w.SwapImage)
-				mp["volumes"] = vols
-			}
-			patch, _ := json.Marshal(mp)
-			if _, err := tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: h, Op: domain.PatchUpdate, Value: patch}); err != nil {
+		nv.Name = next.Resources[w.VolResID].Name
+		if w.SwapImage != "" {
+			patch, _ := json.Marshal(swapImage(w.SwapImage))
+			if _, err := tx.AddPatch(ctx, cs.ID, domain.Patch{ResourceID: r.TargetResourceID, Op: domain.PatchUpdate, Value: patch}); err != nil {
 				return err
 			}
 		}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/gen/kild/storage/v1/storagev1connect"
 )
 
@@ -88,6 +89,10 @@ func (p *Problem) Problem() (int, string, string, string) {
 		status = 428
 	case "wrong_key":
 		status = 412
+	default:
+		if errors.Is(p.Err, store.ErrConflict) {
+			status = 409
+		}
 	}
 	return status, p.Code, p.What, strings.TrimSpace(p.Why + " Fix: " + p.Fix)
 }

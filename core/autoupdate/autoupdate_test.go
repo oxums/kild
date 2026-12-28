@@ -54,6 +54,7 @@ func (f *fakeHost) Deployment(_ context.Context, id string) (*domain.Deployment,
 }
 func (f *fakeHost) Rollback(context.Context, Service, string) (string, error) {
 	f.rollbacks++
+	f.deps["rb"] = &domain.Deployment{ID: "rb", State: domain.DeployDeploying, CreatedAt: time.Now()}
 	return "rb", nil
 }
 func (f *fakeHost) Notify(_ context.Context, _ Service, kind, _ string) {

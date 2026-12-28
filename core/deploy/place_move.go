@@ -291,7 +291,7 @@ func (e *Engine) PlanMove(ctx context.Context, envID, volID string) (*MovePlan, 
 			return slices.ContainsFunc(away, func(l store.VolumeLease) bool { return l.Volume == v.Key })
 		})
 	}
-	if p.Move, err = e.liveMove(ctx, e.st, envID, volID); err != nil {
+	if p.Move, err = LiveMove(ctx, e.st, envID, volID); err != nil {
 		return nil, err
 	}
 	health := e.fleet.Health([]string{p.From})[p.From]
@@ -502,7 +502,7 @@ func (e *Engine) MoveVolume(ctx context.Context, r MoveRequest) (*Move, error) {
 	return m, e.st.Tx(ctx, func(tx store.Tx) error {
 		// Asked again, now that nothing comes in between. On a database that lets two through, the lease decides (claim).
 		for _, v := range m.Volumes {
-			if other, err := e.liveMove(ctx, tx, m.EnvironmentID, v.ID); err != nil {
+			if other, err := LiveMove(ctx, tx, m.EnvironmentID, v.ID); err != nil {
 				return err
 			} else if other != nil {
 				return fmt.Errorf("%w: volume %s is on its way to %s already", store.ErrConflict, v.Name, other.ToName)
@@ -657,7 +657,7 @@ func (e *Engine) above(ctx context.Context, m *Move, v MoveVolume, l store.Volum
 
 // CancelMove undoes a move that is not past the point where the target took over.
 func (e *Engine) CancelMove(ctx context.Context, envID, volID string) (*Move, error) {
-	m, err := e.liveMove(ctx, e.st, envID, volID)
+	m, err := LiveMove(ctx, e.st, envID, volID)
 	if err != nil {
 		return nil, err
 	}
@@ -697,10 +697,10 @@ func (e *Engine) readMove(ctx context.Context, ops store.Ops, id string) (*Move,
 
 // Moves are an environment's moves, the newest first; live: only those on their way. envID "": every environment's.
 func (e *Engine) Moves(ctx context.Context, envID string, live bool, limit int) ([]*Move, error) {
-	return e.moves(ctx, e.st, envID, live, limit)
+	return moves(ctx, e.st, envID, live, limit)
 }
 
-func (e *Engine) moves(ctx context.Context, ops store.Ops, envID string, live bool, limit int) ([]*Move, error) {
+func moves(ctx context.Context, ops store.Ops, envID string, live bool, limit int) ([]*Move, error) {
 	f := store.RecordFilter{Kind: KindMove}
 	if live {
 		f.Scope = moveLive
@@ -723,8 +723,9 @@ func (e *Engine) moves(ctx context.Context, ops store.Ops, envID string, live bo
 	return out, nil
 }
 
-func (e *Engine) liveMove(ctx context.Context, ops store.Ops, envID, volID string) (*Move, error) {
-	list, err := e.moves(ctx, ops, envID, true, 100)
+// LiveMove is the move a volume is on its way with; nil: none.
+func LiveMove(ctx context.Context, ops store.Ops, envID, volID string) (*Move, error) {
+	list, err := moves(ctx, ops, envID, true, 100)
 	if err != nil {
 		return nil, err
 	}

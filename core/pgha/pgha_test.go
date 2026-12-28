@@ -850,8 +850,10 @@ func TestEdits(t *testing.T) {
 	db := r.doc().Resources[r.db]
 	r.refused(r.m.Busy(r.ctx, r.st, db, r.db, true), "part_of_group")
 	must(t, r.m.Busy(r.ctx, r.st, db, r.db, false))
+	must(t, r.m.Changing(r.ctx, r.st, r.db))
 	must(t, r.m.Switchover(r.ctx, r.req(func(q *Request) { q.Confirm = "Orders" })))
 	r.refused(r.m.Busy(r.ctx, r.st, db, r.db, false), "ha_busy")
+	r.refused(r.m.Changing(r.ctx, r.st, r.db), "ha_busy")
 	r.refused(r.edited(func(d *domain.Document) { delete(d.Resources, r.db) }), "ha_busy")
 	r.works(r.done())
 

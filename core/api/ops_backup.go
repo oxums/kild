@@ -52,6 +52,7 @@ func (s *Server) backupService() *backup.Service {
 		o.Keys = backup.KeyringKeys{Keyring: s.keys, DataDir: s.dataDir}
 	}
 	o.Primary, o.Failover, o.SwapGroup = s.haPrimary, s.haFailover, s.haSwap // D360
+	o.Changing = s.dbChanging
 	o.Notify = func(ctx context.Context, n backup.Notice) {
 		if s.p2.notify == nil {
 			return

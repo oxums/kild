@@ -315,7 +315,7 @@ func (e *Engine) Run(ctx context.Context) {
 }
 
 func inFlight(st *UpdateState) bool {
-	return st.Status == StatusDeploying || st.Status == StatusSoaking || st.Status == StatusPreparing
+	return st.Status == StatusDeploying || st.Status == StatusSoaking || st.Status == StatusPreparing || st.DeploymentID != "" // the last: restoreLater waits for a rollback
 }
 
 // Tick checks every due service, opens waiting updates whose window opened,
@@ -342,6 +342,8 @@ func (e *Engine) Tick(ctx context.Context, now time.Time) {
 			e.follow(ctx, s, st, now)
 		case st.Status == StatusPreparing:
 			e.prepared(ctx, s, st, now)
+		case st.DeploymentID != "":
+			e.restoreLater(ctx, s, st, now)
 		case st.Status == StatusWaiting && s.Policy.Mode == ModeAuto && st.Latest != "" && st.Latest != st.Current:
 			_ = e.start(ctx, s, st, now, "Auto-update", false) // the state records why it did not start
 		case !now.Before(st.NextCheck):
@@ -726,6 +728,39 @@ func (e *Engine) revert(ctx context.Context, s Service, st *UpdateState) string 
 	return " The service's image is set back to " + st.FromImage + "."
 }
 
+// restore brings back what was saved before an update that failed.
+func (e *Engine) restore(ctx context.Context, s Service, st *UpdateState, now time.Time) string {
+	r, err := e.host.Restore(ctx, s, st.Saved)
+	if err != nil {
+		r = "restoring what was saved failed: " + err.Error() + ". Restore it by hand from the update's history"
+	}
+	e.record(st, UpdateEvent{At: now, Action: "restored", Saved: slices.Clone(st.Saved), Message: r})
+	e.host.Audit(ctx, s, "image.update.restore", map[string]string{"version": st.Target})
+	return r
+}
+
+const willRestore = " What was saved before the update is restored when the rollback is over."
+
+// restoreLater does so once the rollback is over, st.DeploymentID: a restore
+// works with the running service.
+func (e *Engine) restoreLater(ctx context.Context, s Service, st *UpdateState, now time.Time) {
+	d, err := e.host.Deployment(ctx, st.DeploymentID)
+	if err != nil {
+		e.log.Info("automatic update cannot read its rollback; retrying", "deployment", st.DeploymentID, "err", err)
+		return
+	}
+	switch d.State {
+	case domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying:
+		if now.Sub(d.CreatedAt) <= setDeployTimeout.Get(e.cfg, config.Instance) {
+			return
+		}
+	}
+	msg := e.restore(ctx, s, st, now)
+	st.Error = strings.TrimSuffix(st.Error, willRestore) + " " + msg
+	st.Target, st.TargetImage, st.DeploymentID = "", "", ""
+	e.host.Notify(ctx, s, "image.update.restored", s.Name+": "+msg)
+}
+
 func (e *Engine) follow(ctx context.Context, s Service, st *UpdateState, now time.Time) {
 	d, err := e.host.Deployment(ctx, st.DeploymentID)
 	if err != nil {
@@ -735,21 +770,22 @@ func (e *Engine) follow(ctx context.Context, s Service, st *UpdateState, now tim
 		e.log.Info("automatic update cannot read its deployment; retrying", "deployment", st.DeploymentID, "err", err)
 		return
 	}
-	giveUp := func(status, action, msg string) {
-		if s.Policy.Restore && len(st.Saved) > 0 {
-			r, err := e.host.Restore(ctx, s, st.Saved)
-			if err != nil {
-				r = "restoring what was saved failed: " + err.Error() + ". Restore it by hand from the update's history"
-			}
-			msg += " " + r
-			e.record(st, UpdateEvent{At: now, Action: "restored", Saved: slices.Clone(st.Saved), Message: r})
-			e.host.Audit(ctx, s, "image.update.restore", map[string]string{"version": st.Target})
+	giveUp := func(status, action, msg, rollback string) {
+		switch {
+		case !s.Policy.Restore || len(st.Saved) == 0:
+			rollback = ""
+		case rollback != "":
+			msg += willRestore
+		default:
+			msg += " " + e.restore(ctx, s, st, now)
 		}
 		st.Skipped = append(st.Skipped, st.Target)
 		st.Status, st.Error = status, msg
 		e.record(st, UpdateEvent{At: now, Action: action, From: st.Current, To: st.Target, DeploymentID: st.DeploymentID, Saved: slices.Clone(st.Saved), Message: msg})
 		e.host.Notify(ctx, s, "image.update."+action, s.Name+": "+msg)
-		st.Target, st.TargetImage, st.DeploymentID = "", "", ""
+		if st.DeploymentID = rollback; rollback == "" { // else restoreLater goes on
+			st.Target, st.TargetImage = "", ""
+		}
 	}
 	switch d.State {
 	case domain.DeployActive, domain.DeploySleeping:
@@ -772,12 +808,12 @@ func (e *Engine) follow(ctx context.Context, s Service, st *UpdateState, now tim
 			if err != nil {
 				msg = fmt.Sprintf("%s crashed within the soak period and the rollback failed: %v. Roll back by hand from the Deployments tab.", short(st.Target), err)
 			}
-			giveUp(StatusRolledBack, "rolled-back", msg+e.revert(ctx, s, st))
+			giveUp(StatusRolledBack, "rolled-back", msg+e.revert(ctx, s, st), id)
 			return
 		}
-		giveUp(StatusFailed, "failed", short(st.Target)+" crashed after going live. The version is skipped from now on; turn on Roll back on failure to roll back automatically.")
+		giveUp(StatusFailed, "failed", short(st.Target)+" crashed after going live. The version is skipped from now on; turn on Roll back on failure to roll back automatically.", "")
 	case domain.DeployFailed:
-		giveUp(StatusFailed, "failed", short(st.Target)+" failed to deploy (see its deployment's logs); the previous deployment kept serving. The version is skipped from now on."+e.revert(ctx, s, st))
+		giveUp(StatusFailed, "failed", short(st.Target)+" failed to deploy (see its deployment's logs); the previous deployment kept serving. The version is skipped from now on."+e.revert(ctx, s, st), "")
 	case domain.DeployPaused:
 		// The service is paused (D128): the update waits, and soaks once someone resumes it.
 	case domain.DeploySkipped, domain.DeployCancelled, domain.DeployRemoved, domain.DeployDraining:
@@ -786,7 +822,7 @@ func (e *Engine) follow(ctx context.Context, s Service, st *UpdateState, now tim
 		e.record(st, UpdateEvent{At: now, Action: "skipped", DeploymentID: d.ID, Message: "The update deployment was " + string(d.State) + " (superseded or aborted)"})
 	default:
 		if now.Sub(d.CreatedAt) > setDeployTimeout.Get(e.cfg, config.Instance) {
-			giveUp(StatusFailed, "failed", fmt.Sprintf("%s did not go live within autoupdate.deploy_timeout.", short(st.Target))+e.revert(ctx, s, st))
+			giveUp(StatusFailed, "failed", fmt.Sprintf("%s did not go live within autoupdate.deploy_timeout.", short(st.Target))+e.revert(ctx, s, st), "")
 		}
 	}
 }

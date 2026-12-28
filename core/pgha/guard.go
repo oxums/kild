@@ -196,6 +196,16 @@ func (m *Manager) Busy(ctx context.Context, st store.Ops, r *domain.Resource, re
 	return nil
 }
 
+// Changing refuses to put other data in a database's place while its group is
+// being changed. One that is only unwell may well need that data.
+func (m *Manager) Changing(ctx context.Context, st store.Ops, resID string) error {
+	g, err := m.get(ctx, st, resID)
+	if err != nil || g == nil || g.Op == nil {
+		return err
+	}
+	return busy(g)
+}
+
 // Roll has members of a group start anew for a change, one after the other
 // while all others are well, the primary last. It returns the ids it does not take.
 func (m *Manager) Roll(ctx context.Context, tx store.Tx, doc *domain.Document, ids []string) ([]string, error) {

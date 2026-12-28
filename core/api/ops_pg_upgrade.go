@@ -158,6 +158,20 @@ func (s *Server) upgrading(ctx context.Context, st store.Ops, envID, resID, name
 	return problem(http.StatusConflict, "upgrade_running", name+" is being upgraded", "The upgrade holds it stopped while it copies the data, and starts it again by itself. To end it and have the old version back now: kild db upgrade "+name+" --stop, or Stop in Settings, Image.")
 }
 
+// dbChanging is core/backup's hook: a restore does not start beside an upgrade
+// (D364) or a change of the database's group (D360).
+func (s *Server) dbChanging(ctx context.Context, st store.Ops, envID, resID string) error {
+	if s.pgupgrade != nil {
+		if err := s.pgupgrade.Changing(ctx, st, envID, resID); err != nil {
+			return err
+		}
+	}
+	if s.pgha != nil {
+		return s.pgha.Changing(ctx, st, resID)
+	}
+	return nil
+}
+
 // beforeUpgrade refuses to roll back to a deployment on the other side of an
 // upgrade, or to one of another arrangement of a high-availability group.
 func (s *Server) beforeUpgrade(ctx context.Context, d *domain.Deployment) error {

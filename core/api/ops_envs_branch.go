@@ -731,6 +731,9 @@ func (s *Server) branchFinishJob(ctx context.Context, job *domain.Job) error {
 			return fail("The source backup failed (kild backup logs " + b.ID + "); the database starts empty.")
 		case store.BackupSucceeded:
 			rs, err := s.backups.StartRestore(ctx, backup.RestoreRequest{BackupID: b.ID, TargetEnvironmentID: e.ID, TargetResourceID: a.ResourceID})
+			if errors.Is(err, store.ErrConflict) && time.Now().Before(a.Deadline) { // its first deployment, for one: the backup can be faster
+				return wait()
+			}
 			if err != nil {
 				return fail("The copy could not be restored: " + problemText(err))
 			}

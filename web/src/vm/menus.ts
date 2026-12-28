@@ -23,6 +23,7 @@ export function vmMenu(envId: string, id: string): MenuEntry[] {
   const m = machineOf(resourceOf(envId, id)?.status, vmOf(id), pendingOf(id));
   return [
     actionItem("vm.console", t),
+    actionItem("vm.display", t),
     sep,
     // One place for the power button: it does what the machine isn't doing.
     actionItem(m.on || m.state === "unknown" ? "vm.stop" : "vm.start", t),

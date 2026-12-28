@@ -60,7 +60,7 @@ var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-
 // idemSkipLike are the same with ids in them: answers that show an automation's
 // signing secret or a terminal link, and what a command printed on a machine,
 // which is stored nowhere.
-var idemSkipLike = []string{"/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret", "/v1/fixes/checks/*/run", "/v1/fixes/outputs", "/v1/resources/*/terminal-shares"}
+var idemSkipLike = []string{"/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret", "/v1/fixes/checks/*/run", "/v1/fixes/outputs", "/v1/resources/*/terminal-shares", "/v1/vms/*/display"}
 
 type idempotency struct {
 	st  store.Store

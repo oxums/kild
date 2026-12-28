@@ -113,6 +113,13 @@ export const serviceTerminalRoute = createRoute({
   component: lazyRouteComponent(() => import("@/shell/routePages"), "ServiceTerminalRoute"),
 });
 
+// The screen of a virtual machine filling the tab (its console's Open display, D396).
+export const vmDisplayRoute = createRoute({
+  getParentRoute: () => bareRoute,
+  path: "/p/$projectId/vm/$vmId/display",
+  component: lazyRouteComponent(() => import("@/vm/display/DisplayPage"), "VmDisplayRoute"),
+});
+
 const indexRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/",
@@ -562,7 +569,7 @@ const routeTree = rootRoute.addChildren([
   sshAuthorizeRoute,
   joinRoute,
   chatLinkRoute,
-  bareRoute.addChildren([sandboxTerminalRoute, serviceTerminalRoute]),
+  bareRoute.addChildren([sandboxTerminalRoute, serviceTerminalRoute, vmDisplayRoute]),
   appRoute.addChildren([indexRoute, newProjectRoute, canvasRoute, metricsRoute, sandboxesRoute, codingRoute, devboxesRoute, settingsRoute, componentsRoute, componentIndexRoute, componentRoute, doctorRoute, capacityRoute, templatesRoute.addChildren([templateRoute]), flagsRoute, notificationsRoute, backupsSettingsRoute, webhooksRoute, automationsRoute, errorsRoute, cacheSettingsRoute, updatesSettingsRoute, nodesRoute, instancesRoute, mcpRoute, tokensRoute, auditRoute, teamRoute, tracesRoute, traceRoute, dashboardsRoute, dashboardRoute, monitorsRoute, certificatesRoute, egressRoute, capturesRoute]),
 ]);
 

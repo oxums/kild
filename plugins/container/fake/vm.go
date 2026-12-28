@@ -1,11 +1,15 @@
 package fake
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io"
+	"net"
 	"slices"
 	"strings"
 	"time"
@@ -15,6 +19,7 @@ import (
 
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/sdk/go/portfwd"
 )
 
 // Virtual machines (D368), as c/kvm runs them: one workload that is changed in
@@ -254,4 +259,39 @@ func (b *backend) ImportVm(_ context.Context, stream *connect.ClientStream[conta
 		spec: &containerv1.WorkloadSpec{WorkloadId: start.WorkloadId, Labels: start.Labels, Vm: &containerv1.VmSpec{Image: a.Image}}}
 	b.workloads[w.Handle] = w
 	return connect.NewResponse(&containerv1.ImportVmResponse{Workload: w.proto(now)}), b.save()
+}
+
+// display is a pretend screen: it gives back what it is sent.
+func (b *backend) display(ctx context.Context, handle string, stream *connect.BidiStream[containerv1.PortForwardRequest, containerv1.PortForwardResponse]) error {
+	if err := b.screen(handle); err != nil {
+		return err
+	}
+	here, there := net.Pipe()
+	go func() { _, _ = io.Copy(there, there); _ = there.Close() }()
+	return portfwd.Pipe(ctx, here, stream)
+}
+
+// screen is nil for a machine that runs.
+func (b *backend) screen(handle string) error {
+	w, st, err := b.look(handle)
+	switch {
+	case err != nil:
+		return err
+	case w.VM == nil:
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("only a virtual machine has a screen"))
+	case st != containerv1.WorkloadState_WORKLOAD_STATE_RUNNING:
+		return connect.NewError(connect.CodeFailedPrecondition, errors.New("the machine is off. Start it first"))
+	}
+	return nil
+}
+
+func (b *backend) VmScreenshot(_ context.Context, req *connect.Request[containerv1.VmScreenshotRequest]) (*connect.Response[containerv1.VmScreenshotResponse], error) {
+	if err := b.screen(req.Msg.Handle); err != nil {
+		return nil, err
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 64, 40))); err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&containerv1.VmScreenshotResponse{Png: buf.Bytes()}), nil
 }

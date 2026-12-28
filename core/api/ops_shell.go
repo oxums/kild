@@ -46,6 +46,9 @@ func (s *Server) stopAccess() {
 	if s.access.terms != nil {
 		s.access.terms.Close()
 	}
+	if s.displays != nil {
+		s.displays.Close()
+	}
 }
 
 // Terminals, Workloads and Files are for the SSH gateway (cmd/kild wires core/sshgw).

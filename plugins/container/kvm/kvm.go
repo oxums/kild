@@ -83,6 +83,7 @@ type Config struct {
 	StatusCache      float64  `json:"statusCache"`
 	ConsoleIdle      float64  `json:"consoleIdle"`
 	ConsoleBuffer    int      `json:"consoleBuffer"`
+	FirmwareWait     *float64 `json:"firmwareWait"` // nil: set up before there was one
 	LeaseMinutes     float64  `json:"leaseMinutes"`
 	AddressWait      float64  `json:"addressWait"`
 	NetnsRoots       []string `json:"netnsRoots"`
@@ -129,6 +130,7 @@ var instanceSchema = []byte(`{
     "statusCache": {"type": "number", "default": 10, "minimum": 1, "maximum": 3600, "title": "Ask again after", "description": "How often the machine is asked about cloud-init until that has ended.", "x-ui": {"group": "Guest agent", "order": 42, "unit": "s", "advanced": true}},
     "consoleIdle": {"type": "number", "default": 30, "minimum": 0.1, "maximum": 10080, "title": "Keep an unwatched console for", "description": "The connection to a console stays this long after the last person left, so that its last lines are there for the next one.", "x-ui": {"group": "Console", "order": 50, "unit": "min"}},
     "consoleBuffer": {"type": "integer", "default": 256, "minimum": 4, "maximum": 16384, "title": "Console lines kept", "description": "What somebody who opens the console sees of before, for each machine.", "x-ui": {"group": "Console", "order": 51, "unit": "KiB", "advanced": true}},
+    "firmwareWait": {"type": "number", "default": 15, "minimum": 0, "maximum": 300, "title": "Leave a starting machine alone for", "description": "When a console is closed to open the screen, Incus sends an Esc to the machine. Its boot menu would stop at that. So for this long after a start, the screen waits for an open console. Keep it below vm.display.open_timeout.", "x-ui": {"group": "Console", "order": 52, "unit": "s", "advanced": true}},
     "addressWait": {"type": "number", "default": 120, "minimum": 1, "maximum": 3600, "title": "Warn without an address after", "description": "A system that has not asked for its address (DHCP) this long after its start gets a note on its page.", "x-ui": {"group": "Network", "order": 60, "unit": "s", "advanced": true}},
     "leaseMinutes": {"type": "number", "default": 1440, "minimum": 2, "maximum": 525600, "title": "Address lease", "description": "How long a system keeps its address without asking again. It always gets the same one.", "x-ui": {"group": "Network", "order": 61, "unit": "min", "advanced": true}},
     "netnsRoots": {"type": "array", "items": {"type": "string", "pattern": "^/"}, "default": ["/run/netns", "/var/run/netns"], "title": "Network namespace directories", "description": "Only namespaces directly in these are joined. The network component makes them there.", "x-ui": {"group": "Network", "order": 62, "advanced": true}},
@@ -167,7 +169,7 @@ func New(env *sdk.Env) (*sdk.Plugin, error) {
 func newBackend(env *sdk.Env, dial dialFunc, net hostNet) *backend {
 	b := &backend{env: env, dial: dial, net: net, arch: runtime.GOARCH, installed: func() error { _, err := hostreq.Incus.Find(); return err },
 		watchers: map[chan *containerv1.WatchResponse]map[string]bool{}, making: map[string]*making{}, locks: map[string]chan struct{}{}, wires: map[string]*joined{},
-		consoles: map[string]*console{}, inits: map[string]*initStatus{}, died: map[string]time.Time{}, ours: map[string]bool{}, last: map[string]*instance{}, notes: map[string]string{}, seen: map[string]string{}, busy: map[string]bool{}}
+		consoles: map[string]*console{}, screens: map[string]*screen{}, screenLeft: map[string]time.Time{}, inits: map[string]*initStatus{}, died: map[string]time.Time{}, ours: map[string]bool{}, last: map[string]*instance{}, notes: map[string]string{}, seen: map[string]string{}, busy: map[string]bool{}}
 	b.ctx, b.cancel = context.WithCancel(context.Background())
 	return b
 }
@@ -208,21 +210,23 @@ type backend struct {
 	cl     atomic.Pointer[client] // nil: not configured yet
 	images imageList
 
-	mu        sync.Mutex
-	info      serverInfo
-	watchers  map[chan *containerv1.WatchResponse]map[string]bool // the handles it wants; empty: all
-	making    map[string]*making
-	locks     map[string]chan struct{} // held while a machine is changed
-	wires     map[string]*joined
-	consoles  map[string]*console
-	inits     map[string]*initStatus
-	died      map[string]time.Time // when its QEMU ended by itself, as Incus' log said
-	ours      map[string]bool      // Kild turned it off, and has not started it since
-	last      map[string]*instance // as it was last read, for when Incus cannot read it
-	notes     map[string]string    // what is wrong with a running machine, for its page
-	seen      map[string]string    // the state that watchers know
-	busy      map[string]bool      // temporary instances in use
-	unguarded error                // why the rule for new taps is not there, as the log says
+	mu         sync.Mutex
+	info       serverInfo
+	watchers   map[chan *containerv1.WatchResponse]map[string]bool // the handles it wants; empty: all
+	making     map[string]*making
+	locks      map[string]chan struct{} // held while a machine is changed
+	wires      map[string]*joined
+	consoles   map[string]*console
+	screens    map[string]*screen   // the ones somebody looks at (display.go)
+	screenLeft map[string]time.Time // when the last viewer of a screen left, for a moment
+	inits      map[string]*initStatus
+	died       map[string]time.Time // when its QEMU ended by itself, as Incus' log said
+	ours       map[string]bool      // Kild turned it off, and has not started it since
+	last       map[string]*instance // as it was last read, for when Incus cannot read it
+	notes      map[string]string    // what is wrong with a running machine, for its page
+	seen       map[string]string    // the state that watchers know
+	busy       map[string]bool      // temporary instances in use
+	unguarded  error                // why the rule for new taps is not there, as the log says
 
 	logMu sync.Mutex
 }

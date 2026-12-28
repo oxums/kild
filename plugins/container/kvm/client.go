@@ -381,6 +381,8 @@ var known = []struct {
 		"Incus misses a part that virtual machines need (%s). Zabbly's packages have all of them; with others, install QEMU and its UEFI firmware (Debian and Ubuntu: sudo apt-get install -y qemu-system ovmf). Then: sudo systemctl restart incus"},
 	{[]string{"is not supported on this server"}, connect.CodeFailedPrecondition,
 		"Incus runs no virtual machines on this server (%s). After fixing that, have it look again: sudo systemctl restart incus. What a machine needs: " + guide + "#what-the-machine-needs"},
+	{[]string{"spice is not supported"}, connect.CodeFailedPrecondition,
+		"This server's QEMU was built without SPICE, which shows a machine's screen (%s). Zabbly's packages have it; with others, install QEMU's SPICE modules (Debian and Ubuntu: sudo apt-get install -y qemu-system-modules-spice). Then sudo systemctl restart incus, and restart the machine. Its console works without it"},
 	{[]string{"cannot allocate memory", "cannot set up guest memory"}, connect.CodeResourceExhausted,
 		"This server has too little free memory for the machine (%s). Give the machine less, stop something else, or add memory: `free -h` shows what is left"},
 	{[]string{"storage pool not found"}, connect.CodeFailedPrecondition,

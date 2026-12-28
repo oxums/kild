@@ -9393,6 +9393,167 @@ How often a virtual machine is read again while it starts, stops or sets itself 
 | Scopes | instance, user |
 | Environment | `KILD_UI_VM_REFRESH` |
 
+## ui.vm_display
+
+### `ui.vm_display.bar_delay`
+
+**Hide the bar after** · _advanced, visible to the dashboard_
+
+How long the bar above a machine's screen stays when nothing points at it. 0 keeps it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2500` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_BAR_DELAY` |
+
+### `ui.vm_display.fit`
+
+**Fit the screen to the window** · _advanced, visible to the dashboard_
+
+Show a virtual machine's screen as large as the window lets it. Off: at its real size, and it scrolls.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_FIT` |
+
+### `ui.vm_display.hidden_after`
+
+**Disconnect in the background after** · _advanced, visible to the dashboard_
+
+How long a machine's screen stays connected in a tab that nobody sees. It connects again when you come back. 0 never disconnects.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_HIDDEN_AFTER` |
+
+### `ui.vm_display.max_pixels`
+
+**Largest picture** · _advanced, visible to the dashboard_
+
+All the pictures a machine may keep in this browser at once, in pixels: one 4K screen is 8 million. A machine that asks for more is disconnected, before it takes the browser's memory.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `67108864` |
+| Unit | pixels |
+| Range | 1048576 – 1073741824 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_MAX_PIXELS` |
+
+### `ui.vm_display.min_height`
+
+**Smallest screen height** · _advanced, visible to the dashboard_
+
+A machine that follows the window is never asked for a lower screen than this.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `640` |
+| Unit | px |
+| Range | 200 – 4320 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_MIN_HEIGHT` |
+
+### `ui.vm_display.min_width`
+
+**Smallest screen width** · _advanced, visible to the dashboard_
+
+A machine that follows the window is never asked for a screen narrower than this, so that a phone does not leave it with a tiny one.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1024` |
+| Unit | px |
+| Range | 320 – 7680 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_MIN_WIDTH` |
+
+### `ui.vm_display.resize`
+
+**Machine follows the window** · _advanced, visible to the dashboard_
+
+Ask a virtual machine to change its screen to the size of the window. That needs spice-vdagent in the machine. Without it, the screen keeps its size.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_RESIZE` |
+
+### `ui.vm_display.resize_delay`
+
+**Resize after** · _advanced, visible to the dashboard_
+
+How long the window has to keep its size before the machine is asked to follow.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `400` |
+| Unit | ms |
+| Range | 0 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_RESIZE_DELAY` |
+
+### `ui.vm_display.retry`
+
+**Reconnect after** · _advanced, visible to the dashboard_
+
+How long the page waits before it connects to a machine's screen again. Doubles with each try in a row, up to 15 seconds.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_RETRY` |
+
+### `ui.vm_display.trackpad`
+
+**Touch works as a trackpad** · _advanced, visible to the dashboard_
+
+On a phone or tablet a finger moves the pointer from where it stands, and a tap clicks there. Off: the pointer goes where the finger is.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_TRACKPAD` |
+
+### `ui.vm_display.type_delay`
+
+**Pause between typed keys** · _advanced, visible to the dashboard_
+
+Pasted text is typed key by key. Raise this when a machine loses letters.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `12` |
+| Unit | ms |
+| Range | 0 – 1000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_VM_DISPLAY_TYPE_DELAY` |
+
 ## ui.webhooks
 
 ### `ui.webhooks.health_dots`

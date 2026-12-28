@@ -183,6 +183,7 @@ func TestRealIncus(t *testing.T) {
 
 	t.Run("life", func(t *testing.T) { r.on(t).life() })
 	t.Run("names", func(t *testing.T) { r.on(t).names() })
+	t.Run("display", func(t *testing.T) { r.on(t).display() })
 	t.Run("nothing is left", func(t *testing.T) {
 		out, err := sh(ctx, "incus list --project "+realProject+" -c n -f csv; ip -o link | grep "+tapPrefix+"; for n in $(ls /run/netns); do ip -n $n -o link | grep "+tapPrefix+"; done; true")
 		if err != nil || strings.TrimSpace(out) != "" {

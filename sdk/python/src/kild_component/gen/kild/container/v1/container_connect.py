@@ -17,7 +17,7 @@ from protobuf import DescService
 
 from . import container_pb
 from ...files.v1.files_pb import FilesRequest, FilesResponse, ReadFileRequest, ReadFileResponse, WriteFileRequest, WriteFileResponse
-from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, ExportVmRequest, ExportVmResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ImportVmRequest, ImportVmResponse, ListRequest, ListResponse, ListVmImagesRequest, ListVmImagesResponse, LogsRequest, LogsResponse, PortForwardRequest, PortForwardResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, WatchRequest, WatchResponse
+from .container_pb import ApplyRequest, ApplyResponse, CheckpointRequest, CheckpointResponse, DeleteCheckpointRequest, DeleteCheckpointResponse, DeleteRequest, DeleteResponse, ExecRequest, ExecResponse, ExportVmRequest, ExportVmResponse, FingerprintRequest, FingerprintResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ImportVmRequest, ImportVmResponse, ListRequest, ListResponse, ListVmImagesRequest, ListVmImagesResponse, LogsRequest, LogsResponse, PortForwardRequest, PortForwardResponse, RecoverRequest, RecoverResponse, RestoreRequest, RestoreResponse, SignalRequest, SignalResponse, StatsRequest, StatsResponse, StopRequest, StopResponse, TendTemplatesRequest, TendTemplatesResponse, UpdateRequest, UpdateResponse, ValidateRequest, ValidateResponse, VmScreenshotRequest, VmScreenshotResponse, WatchRequest, WatchResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -166,6 +166,12 @@ class ContainerService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    async def vm_screenshot(self, request: VmScreenshotRequest, ctx: RequestContext[VmScreenshotRequest, VmScreenshotResponse], /) -> VmScreenshotResponse:
+        """
+        What is on the machine's screen now, whether or not somebody looks at it (D396).
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -306,6 +312,12 @@ class ContainerServiceSync(Protocol):
     def import_vm(self, request: Iterator[ImportVmRequest], ctx: RequestContext[ImportVmRequest, ImportVmResponse], /) -> ImportVmResponse:
         """
         Makes a new, stopped machine from such an archive. Never writes into one that exists.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def vm_screenshot(self, request: VmScreenshotRequest, ctx: RequestContext[VmScreenshotRequest, VmScreenshotResponse], /) -> VmScreenshotResponse:
+        """
+        What is on the machine's screen now, whether or not somebody looks at it (D396).
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

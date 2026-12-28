@@ -18,6 +18,23 @@ type Stream = connect.BidiStreamForClient[containerv1.PortForwardRequest, contai
 // Open connects to a port on the loopback of a running workload. The stream
 // outlives ctx, which only bounds the dial; reset ends it at once.
 func Open(ctx context.Context, c containerv1connect.ContainerServiceClient, handle string, port uint32) (*Stream, func(), error) {
+	st, reset, err := open(ctx, c, &containerv1.PortForwardStart{Handle: handle, Port: port})
+	if err != nil {
+		return nil, nil, fmt.Errorf("connect to port %d inside the container: %w", port, err)
+	}
+	return st, reset, nil
+}
+
+// OpenDisplay is Open for one connection to the screen of a virtual machine.
+func OpenDisplay(ctx context.Context, c containerv1connect.ContainerServiceClient, handle string) (*Stream, func(), error) {
+	st, reset, err := open(ctx, c, &containerv1.PortForwardStart{Handle: handle, Display: true})
+	if err != nil {
+		return nil, nil, fmt.Errorf("connect to the machine's screen: %w", err)
+	}
+	return st, reset, nil
+}
+
+func open(ctx context.Context, c containerv1connect.ContainerServiceClient, start *containerv1.PortForwardStart) (*Stream, func(), error) {
 	sctx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	st := c.PortForward(sctx) // not a named result: reset may still run after the return has set those to nil
 	// Cancelling is not enough: net/http looks at the context of a running
@@ -25,7 +42,7 @@ func Open(ctx context.Context, c containerv1connect.ContainerServiceClient, hand
 	// connection that is still open. CloseResponse resets the stream.
 	reset := func() { cancel(); _ = st.CloseResponse() }
 	stop := context.AfterFunc(ctx, reset)
-	err := st.Send(&containerv1.PortForwardRequest{Msg: &containerv1.PortForwardRequest_Start{Start: &containerv1.PortForwardStart{Handle: handle, Port: port}}})
+	err := st.Send(&containerv1.PortForwardRequest{Msg: &containerv1.PortForwardRequest_Start{Start: start}})
 	if err == nil || errors.Is(err, io.EOF) { // on EOF Receive says why
 		var first *containerv1.PortForwardResponse
 		if first, err = st.Receive(); err == nil && !first.GetConnected() {
@@ -37,7 +54,7 @@ func Open(ctx context.Context, c containerv1connect.ContainerServiceClient, hand
 		if err == nil {
 			err = context.Cause(ctx)
 		}
-		return nil, nil, fmt.Errorf("connect to port %d inside the container: %w", port, err)
+		return nil, nil, err
 	}
 	return st, reset, nil
 }

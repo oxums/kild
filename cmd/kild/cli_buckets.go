@@ -18,6 +18,7 @@ type envResource struct {
 	c         *apiClient
 	env, id   string
 	name      string
+	project   string
 	envPrefix string // /v1/environments/{env}
 }
 
@@ -55,7 +56,7 @@ func resolveEnvResource(cmd *cobra.Command, kind, arg string) (*envResource, err
 	if err != nil {
 		return nil, err
 	}
-	return &envResource{c: c, env: l.EnvironmentID, id: r.ID, name: resName(r), envPrefix: "/v1/environments/" + url.PathEscape(l.EnvironmentID)}, nil
+	return &envResource{c: c, project: l.ProjectID, env: l.EnvironmentID, id: r.ID, name: resName(r), envPrefix: "/v1/environments/" + url.PathEscape(l.EnvironmentID)}, nil
 }
 
 func (r *envResource) path(kind, rest string) string {

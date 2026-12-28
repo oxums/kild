@@ -1,6 +1,7 @@
 package kvm
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,6 +50,8 @@ type fakeInstance struct {
 	frozen   bool // its writes are held
 	attached bool
 	console  chan string // what the machine writes on it
+	started  time.Time   // zero: Incus does not say
+	log      string      // empty: "earlier line"
 	typed    chan string
 	kept     map[string]instance // by snapshot: the configuration goes back too
 	wasHeld  map[string]bool     // by snapshot
@@ -73,6 +76,7 @@ type fakeIncus struct {
 	project    map[string]string // nil: there is none
 	instances  map[string]*fakeInstance
 	ops        map[string]*fakeOp
+	picture    string // of every machine's screen
 	n          int
 	reqs       []fakeRequest
 	listeners  []chan any
@@ -137,7 +141,7 @@ func (f *fakeIncus) start(change map[string]any) (*backend, containerv1connect.C
 
 func config(change map[string]any) []byte {
 	c := map[string]any{"project": "kild", "imageRemote": "https://images.linuxcontainers.org", "imageListMinutes": 60, "requestTimeout": 5, "makeTimeout": 1, "processors": 2, "memoryMiB": 2048,
-		"diskGiB": 20, "minFreeGiB": 1, "stopTimeout": 1, "startTimeout": 5, "freezeTimeout": 5, "guestTimeout": 5, "statusCache": 0.01, "consoleIdle": 1, "consoleBuffer": 4, "leaseMinutes": 60, "addressWait": 1000,
+		"diskGiB": 20, "minFreeGiB": 1, "stopTimeout": 1, "startTimeout": 5, "freezeTimeout": 5, "guestTimeout": 5, "statusCache": 0.01, "consoleIdle": 1, "consoleBuffer": 4, "firmwareWait": 1.5, "leaseMinutes": 60, "addressWait": 1000,
 		"netnsRoots": []string{"/run/netns"}, "reconcileInterval": 1000, "eventRetry": 0.02, "minStatsMs": 100, "logKiB": 64}
 	maps.Copy(c, change)
 	raw, _ := json.Marshal(c)
@@ -460,7 +464,11 @@ func (f *fakeIncus) serveInstances(w http.ResponseWriter, r *http.Request, seg [
 		}
 		f.reply(w, v)
 	case "GET console":
-		_, _ = io.WriteString(w, "earlier line\r\n")
+		if r.URL.Query().Get("type") == "vga" {
+			_, _ = io.WriteString(w, f.picture)
+			return
+		}
+		_, _ = io.WriteString(w, cmp.Or(in.log, "earlier line\r\n"))
 	case "PATCH ":
 		if f.patchErr != "" {
 			f.fail(w, 400, f.patchErr)
@@ -537,6 +545,10 @@ func (f *fakeIncus) serveInstances(w http.ResponseWriter, r *http.Request, seg [
 			return
 		}
 		in.attached = true
+		if body["type"] == "vga" {
+			f.async(w, f.serveScreen(name, in))
+			return
+		}
 		o := f.sockets(name, "Showing console", []string{"0", "control"}, func(c map[string]*websocket.Conn) int {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
@@ -576,7 +588,7 @@ func (in *fakeInstance) view() instance {
 		v.StatusCode = statusRunning
 	}
 	if v.on() {
-		v.State = &instanceState{Pid: 42, Processes: -1}
+		v.State = &instanceState{Pid: 42, Processes: -1, StartedAt: in.started}
 		if in.agent {
 			v.State.Processes = 30
 			v.State.Memory.Usage = 500 << 20
@@ -746,6 +758,45 @@ func (f *fakeIncus) sockets(name, desc string, fds []string, run func(map[string
 		}
 		for _, c := range got {
 			go func() { _ = c.Close(websocket.StatusNormalClosure, "") }()
+		}
+	}()
+	return o
+}
+
+// serveScreen is a console operation of type vga: every websocket on fd 0 is a
+// connection of its own, which this one echoes, until control closes.
+func (f *fakeIncus) serveScreen(name string, in *fakeInstance) *fakeOp {
+	o := f.op(name, "Showing console", make(chan struct{}), func(*fakeOp) error { return nil })
+	data, control := make(chan *websocket.Conn, 1), make(chan *websocket.Conn, 1)
+	o.socks = map[string]chan *websocket.Conn{o.ID + "-0": data, o.ID + "-control": control}
+	o.Metadata["fds"] = map[string]any{"0": o.ID + "-0", "control": o.ID + "-control"}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		c := <-control
+		_, _, _ = c.Read(ctx)
+		cancel()
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		in.attached = false
+		o.StatusCode = opOK
+		close(o.done)
+	}()
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case c := <-data:
+				go func() {
+					defer func() { _ = c.CloseNow() }()
+					for {
+						_, p, err := c.Read(ctx)
+						if err != nil || c.Write(ctx, websocket.MessageBinary, p) != nil {
+							return
+						}
+					}
+				}()
+			}
 		}
 	}()
 	return o

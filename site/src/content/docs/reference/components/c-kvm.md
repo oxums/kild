@@ -28,6 +28,7 @@ Set on the component instance (Settings › Components).
 |---|---|---|---|
 | `consoleIdle` | number | `30` | Keep an unwatched console for: The connection to a console stays this long after the last person left, so that its last lines are there for the next one. (unit min; range 0.1 – 10080) |
 | `consoleBuffer` | integer | `256` | Console lines kept: What somebody who opens the console sees of before, for each machine. (unit KiB; range 4 – 16384; advanced) |
+| `firmwareWait` | number | `15` | Leave a starting machine alone for: When a console is closed to open the screen, Incus sends an Esc to the machine. Its boot menu would stop at that. So for this long after a start, the screen waits for an open console. Keep it below vm.display.open_timeout. (unit s; range 0 – 300; advanced) |
 | `freezeTimeout` | number | `30` | Hold writes for a snapshot for at most: The guest agent holds the machine's writes while a snapshot is taken. After this long the machine goes on by itself, and the snapshot counts as not clean. (unit s; range 1 – 600; advanced) |
 | `guestTimeout` | number | `10` | Guest agent timeout: How long the machine may take to say how cloud-init went. (unit s; range 1 – 300; advanced) |
 | `statusCache` | number | `10` | Ask again after: How often the machine is asked about cloud-init until that has ended. (unit s; range 1 – 3600; advanced) |

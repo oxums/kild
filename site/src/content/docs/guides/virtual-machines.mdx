@@ -152,6 +152,44 @@ In a terminal: `kild vm console build-box`. `~.` at the start of a line disconne
 
 To run one command without signing in: `kild vm exec build-box -- uptime`. It runs as root, and goes through the guest agent, a small program that all systems of the list have.
 
+## Screen
+
+A machine has a screen too, with a keyboard and a mouse: for a desktop, for an installer, and to see what happens before the console says anything. In the machine's **Terminal** tab choose **Open display**, or right-click the machine on the canvas. The screen fills a page of its own.
+
+A system that you add from the list shows text there, and mostly no login: their login is on the console and over SSH. For a desktop, install one inside, for example `sudo apt-get install -y task-xfce-desktop spice-vdagent` on Debian, set a password for your user (`sudo passwd $USER`) and restart the machine.
+
+The bar at the top slides away while you work. Point at the middle of the top edge to bring it back, or tap there.
+
+| To | Do this |
+|---|---|
+| Give the keyboard back to your browser | **Ctrl+Alt+Shift**. It opens the bar with the focus in it. **Esc** goes back to the machine |
+| Send keys that your browser or computer keeps | **Keys** in the bar: Ctrl+Alt+Del, Alt+Tab, the function keys, the text consoles and more. In full screen, Chrome and Edge pass most of them on by themselves. There, hold **Esc** to leave full screen |
+| Paste | **Type text**. Kild types it key by key, so it also works at a login. It never reads your clipboard by itself, and the machine cannot read or change it |
+| Take a picture | **Screenshot**, or `kild vm screenshot build-box`, which also works while somebody else uses the screen |
+| See it at its real size | **View › Fit to window** off. A larger screen then scrolls |
+| Keep the machine's own size | **View › Machine follows the window** off. Else a desktop changes to the size of your window. That needs the package `spice-vdagent` in the machine |
+| Shut down, restart, cut the power | **Power**. Each one asks first |
+
+**On a phone** your finger moves the pointer like on a trackpad: slide to move, tap to click, tap with two fingers for a right click. Pinch to zoom, and slide with two fingers to move the picture. **Keyboard** in the bar opens your phone's keyboard. To have the pointer jump to your finger instead, turn off **View › Touch as a trackpad**.
+
+**Letters go by their place on the keyboard**, as with a keyboard plugged into the machine. So set the layout that you have inside the system (on Debian: `sudo dpkg-reconfigure keyboard-configuration`). **Type text** always types as a US keyboard, and says which characters it had to leave out.
+
+**One person at a time.** Everyone would move the same mouse, so the page asks before it takes the screen from somebody, and that person sees who took it.
+
+**The console waits meanwhile.** Incus gives out the console or the screen, not both. While the screen is open, the console says `[The machine's screen is open. This console goes on when it is closed.]`, and later `[The console is back. Press Enter.]`. A command that runs there goes on.
+
+Who may open it: everyone who may use the console, so the role **Editor** on the environment, with the terminal switched on. Opening and closing it, and every picture by API or CLI, is in the audit log. There is no sound, and no files or USB devices are passed on.
+
+```sh
+kild vm display build-box             # opens the page in your browser
+kild vm display build-box --print     # only its address
+kild vm screenshot build-box -o screen.png
+```
+
+After a minute in a tab that nobody sees, the page disconnects, and connects again when you come back. This and more is in the settings under [`ui.vm_display`](/reference/settings/ui/).
+
+The page shows the screen with [spice-html5](https://github.com/eshtek/spice-html5), which is under the GNU Lesser General Public License. **View** in the bar links to its licence.
+
 ## Start, stop, restart
 
 | | What happens |
@@ -220,7 +258,7 @@ A database inside a machine is safer with a dump of its own beside the backup of
 - Sleeping: a machine runs on when its environment is put to sleep, and when the server's memory runs short. Stop it to free its memory.
 - [Scans for known vulnerabilities](/guides/image-scanning/): they look at the images of services. Update the system inside the machine.
 - Volumes, variables and mounted files, and the **Files** tab. Copy files with `scp`.
-- Windows and other systems that need a screen: there is only the serial console.
+- Windows, and other systems that are not in the list. Kild has no way to start a machine from an installation disc.
 - Another processor architecture than the server's.
 - Secure Boot, on systems that do not support it. The machine's page says when it is off.
 - IPv6 inside the environment's network.
@@ -353,10 +391,49 @@ Incus writes the disk of the snapshot back first. If that ends in the middle, be
 3. If none can be put back, restore a [backup](#backups), which makes a second machine.
 4. To look at the disk as it is all the same: `sudo incus start --project kild <name>`. Once it runs, the next deployment takes the mark away.
 
+### The screen
+
+| You see | Why | Fix |
+|---|---|---|
+| The screen stays black, or shows old text and no login | The system shows its login on the console only, as cloud systems do | Press a key first: it may only be asleep. Then use the console. To have a login on the screen: `sudo systemctl start getty@tty1` |
+| **… is using this screen**, **Open in another window** | A screen goes to one person at a time, and to one window | **Take over**. The other one is told |
+| **… took over** | Somebody else opened it | **Look again** shows whether it is free. Your programs in the machine run on |
+| **The machine is off**, **the machine is off. Start it first** | It was shut down | **Start** |
+| **The screen is switched off here** | The terminal is off, here or for all of Kild, and the screen goes with it | An admin turns `terminal.enabled` on |
+| **somebody holds this machine's console with Incus' own command (incus console)** | It takes one connection only | Close that one, then **Try again** |
+| **No picture arrives** | The server connects, but nothing gets through to your browser. Mostly a proxy before Kild that lets no WebSockets pass | Let it pass `Upgrade` on `/v1/`. In nginx: `proxy_http_version 1.1;`, `proxy_set_header Upgrade $http_upgrade;` and `proxy_set_header Connection "upgrade";` |
+| **The screen does not answer**, **This server's QEMU was built without SPICE** | QEMU has no part that shows a screen, or it hangs | `sudo apt-get install -y qemu-system-modules-spice`, then `sudo systemctl restart incus`, then restart the machine. The console works without it |
+| **The screen did not open in time** | The server is busy, or Incus is | **Try again**. Raise `vm.display.open_timeout` if it happens often |
+| **Kild is restarting** | Mostly an update of Kild | Nothing. It connects again by itself |
+| **Could not reach the machine**, **Could not open the screen**, **Could not take a picture** | The rest of the message says why. With **incus gave no screen** or **incus gave something else than a picture of the screen** it is Incus itself | `sudo journalctl -u incus -n 50` |
+| **the machine is still being made**, **Not made yet** | The machine is staged, or its first deployment runs | Deploy it, and wait for the end |
+| **It crashed**, **It could not be deployed** | The machine ended by itself, or never started | The log of its last deployment says why. See [A machine does not start](#a-machine-does-not-start) |
+| **The machine does not answer** | Its server is away | It may run all the same. Look at **Settings › Nodes** |
+| **Couldn't read the machine**, **Couldn't open the screen** | Your browser does not reach Kild, or the address is wrong | **Try again**, or open it from the dashboard |
+| **No such machine** | It was deleted, or you may not see its project | Ask an admin of the project |
+| **Reconnecting…** again and again | The line drops, or a proxy before Kild lets no WebSockets through | If the live data in the dashboard works, look at `kild logs` of the server. Else let the proxy pass `Upgrade` on `/v1/` |
+| **This screen is too large** | The machine wanted more of your browser's memory for its pictures than it may have | Set a smaller resolution inside the machine, or raise `ui.vm_display.max_pixels` |
+| **You can't use this screen any more** | Your role changed, or your sign-in ended | Ask an admin of the project for the editor role, or sign in again |
+| **Your time at this screen is up** | A session lasts as long as `terminal.max_duration` says | Connect again |
+| **The screen could not be opened**, **The screen can't be shown** | Mostly a page from before an update of Kild. Else the rest of the message says why | Reload the page. If it stays, use the console |
+| Wrong letters | The layout inside the machine is another one than yours | Set yours inside the machine. See [Screen](#screen) |
+| **Some characters were left out** | A US keyboard has no key for them | Put them in by hand, or paste them over SSH |
+| Letters are missing after **Type text** | The machine is slower than the typing | Raise `ui.vm_display.type_delay` |
+| **The screen is not connected**, **Typing stopped in the middle** | The line dropped while you typed a text | Wait for the picture. Look at what arrived before you type the rest |
+| **There is no picture yet** | You took a screenshot before the machine showed anything | Wait a moment |
+| **Couldn't copy it** | The browser refused the clipboard | The picture is in your downloads |
+| **The picture could not be written to …** | `kild vm screenshot` may not write there | Name another file with `-o` |
+| **No full screen here**, **This browser has no full screen for pages** | The browser refused it, or cannot | Allow it for the page, or press F11. An iPhone has none for pages |
+| The machine does not follow the size of the window, **The machine needs spice-vdagent for this** | Only a desktop with this small program can change its size | In the machine: `sudo apt-get install -y spice-vdagent`, then sign in to the desktop again |
+| The screen stops at **Please select boot device** | The machine got a key while it started | Press **Enter**: the first line is its disk |
+| The screen takes a few seconds to open just after a start | A console was open, and letting go of it sends a key to the machine that its boot menu would stop at. So Kild waits (**Leave a starting machine alone for**, `firmwareWait`, in the component's settings) | Nothing. It opens by itself |
+| The picture is slow | The screen goes through your line as pictures | Turn off **Machine follows the window** and set a smaller size inside, or use SSH |
+
 ### Console and network
 
 | You see | Why | Fix |
 |---|---|---|
+| **The machine's screen is open. This console goes on when it is closed** | Incus gives out one of the two | Close the page with the screen. **Take over** there shows who has it |
 | The console is empty | The system waits, and wrote its last line long ago | Press Enter |
 | The login does not accept anything | Cloud systems have no password | Sign in with SSH and your key. To have a password for the console: `sudo passwd $USER` there. Without a key, see the next row |
 | Nobody can sign in | No key and no cloud-init was given | If nothing is on it yet, delete it and add it again with a key. Otherwise, add your key with the guest agent: `kild vm exec <machine> -- sh -c 'mkdir -p /home/debian/.ssh && echo "ssh-ed25519 AAAA…" >> /home/debian/.ssh/authorized_keys'` (with the user of your system) |

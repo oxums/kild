@@ -1157,17 +1157,34 @@ Because a card given to a virtual machine disappears from the host, the question
 
 #### `vmdisplay`: the screen of a virtual machine (D396)
 
-**State.** Asked for by the owner on 2026-12-27, for the next milestone: an "Open display" button in the terminal tab of a virtual machine that opens a full page with its screen.
+**State.** Built 2026-12-28. The guide is `guides/virtual-machines.mdx`, "Screen". Asked for by the owner on 2026-12-27: an "Open display" button in the terminal tab of a virtual machine that opens a full page with its screen.
 
-**How.** `POST /1.0/instances/<name>/console` with `type: vga` gives a websocket that is a two-way proxy to the machine's SPICE socket [incus-vga]. `c/kvm` already opens the text console the same way (`plugins/container/kvm/console.go`). The browser needs a SPICE client: LXD's own web interface carries a copy of spice-html5 (LGPL-3.0) in `src/lib/spice` [lxd-ui]. It is loaded only on this page as a file of its own, with its licence and a line in the credits. noVNC is the better client but speaks only VNC [novnc], which Incus does not offer.
+**As built.** `POST /1.0/instances/<name>/console` with `type: vga` is an operation of Incus, and each websocket on it is one connection to the machine's SPICE socket [incus-vga]. A SPICE viewer needs one for each channel, and Incus allows one console operation for a machine, text or screen. So `c/kvm` makes one operation that all channels share (`plugins/container/kvm/display.go`), and the text console waits meanwhile and comes back. `core/vmdisplay` in the server decides who looks: one person at a time, taking over when asked, rights looked at again, an end after `terminal.max_duration`. The API is `POST /v1/vms/{id}/display`, a WebSocket for each channel, and `GET /v1/vms/{id}/screenshot`; the CLI has `kild vm display` and `kild vm screenshot`.
 
-**The page.** `/p/<project>/vm/<id>/display`, a tab of its own, so it can sit on a second monitor. The screen fits the window without a jump, or stays at its real size; full screen; a bar that slides away with Ctrl+Alt+Del and other keys the browser keeps for itself, paste as typing, a screenshot (`GET …/console?type=vga` gives a PNG [incus-vga]), restart and shut down with confirmation. The last picture stays, dimmed, while it reconnects. A machine that is off shows Start instead of a black page. The button and the machine's right-click menu open it.
+**The client.** spice-html5 as HexOS maintains it (github.com/eshtek/spice-html5, commit 77229e84, LGPL-3.0-or-later), unchanged in `web/src/vendor/spice-html5` with its licence. It has what the original lacks: keys by their place, touch and trackpad, typing a text, reasons for a lost connection. LXD's copy [lxd-ui] is older, and noVNC speaks VNC only [novnc]. What Kild adds is in `web/src/vm/display/viewer.ts`: the limit of the picture's size, no clipboard, and four channels only.
 
-**Rights.** The same as for the terminal, checked at the start and again when a role changes; every opening is in the audit log. A display lets people act as whoever is logged in there, so view only is a choice, and the default for people who may only read is no display at all.
+**The page.** `/p/<project>/vm/<id>/display`, a tab of its own, so it can sit on a second monitor. The bar slides away. The last picture stays, dimmed, while it connects again. A machine that is off shows Start. In the background it lets go after a minute.
 
-**Edge cases.** Two people at once: SPICE takes one client unless told otherwise, so the second is asked whether to take over; a machine on another server goes through the tunnel; a machine without a graphics card (imported ones); the picture while the firmware starts; a keyboard that is not English; a tab in the background stops drawing; a slow line.
+**Two traps of Incus**, both found with a real one. When a text console ends, `doConsole` writes `ESC c` to the serial port. A firmware or boot loader that is reading then opens its menu, and the machine stays there. So the screen does not end a console in the first `firmwareWait` seconds after a start (15 unless set), and a console does not come back in those seconds when a screen was open just before. A console that ends for another reason (nobody reads it for `consoleIdle`, the component stops) does not wait. And a system that starts writes its console in thousands of pieces of a few bytes, which had thrown out whoever watched: the limit is in bytes now.
 
-**To prove first (F14).** That spice-html5 works with the QEMU of the Incus version Kild needs, with keyboard, mouse and a change of size. It is an old library.
+**Edge cases.**
+
+1. Two people at once: the second is asked. Pins `TestVMDisplay`.
+2. Rights taken away while it is open. Pins `TestVMDisplay`.
+3. Nobody connects after opening. Pins `TestVMDisplayNobodyComes`.
+4. The text console is open, or about to connect. Pins `TestVmDisplay`.
+5. The firmware is on: nothing types into it. Pins `TestVmDisplayWhileItStarts` and `TestRealIncus/display`.
+6. The machine restarts, or is shut down. Pins "waits out a restart" and "takes the place of its own request" in `session.test.ts` and `TestRealIncus/display`.
+7. Somebody holds the console with `incus console`. Pins `TestVmDisplayTaken`.
+8. A picture without a sensible size, and two sizes in one message. Pins `TestRealIncus/display`.
+9. Channels that the page did not ask for. Pins "takes only the picture" in `logic.test.ts`.
+10. The server is away, or the line drops. Pins "goes on trying", "connects again by itself" and "gives up on a screen that never shows anything" in `session.test.ts`.
+11. A keyboard that is not English, and text it has no key for. Pins "names what a US keyboard has no key for".
+12. A slow reader of a talkative console. Pins `TestVmConsoleManyPieces`.
+
+**Not built.** Clipboard, sound, USB and folders. Installation discs and Windows, which `c/kvm` does not make.
+
+**Cite in commits.** [incus-vga], [lxd-ui], [novnc], [spice-html5], [spice-server], [keyboard-lock], [no-keyboard-trap], [guac-touchpad].
 
 #### `buildmachine`: any computer builds for the instance (D397)
 
@@ -1491,6 +1508,11 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [cat-colour] | Search | Seven colours for categories at most: data.europa.eu/apps/data-visualisation-guide/colour-for-categories. The page has six, each with its name beside it |
 | [incus-vga] | Opened 2026-12-27 | `console_vga_type` and the screenshot: github.com/lxc/incus, doc/api-extensions.md; shared/api/instance_console.go |
 | [lxd-ui] | Listed 2026-12-27 | The files in github.com/canonical/lxd-ui, src/lib/spice, with COPYING.LESSER. The project page of spice-html5 could not be opened |
+| [spice-html5] | Opened 2026-12-28 | github.com/eshtek/spice-html5, branch `hexos` |
+| [spice-server] | Opened 2026-12-28 | spice 0.15.2 as Debian ships it, `server/reds.cpp` and `server/agent-msg-filter.c`: `discard_all` holds until an agent has opened its port, so a wish for a size is dropped without one |
+| [keyboard-lock] | Search | developer.chrome.com/docs/capabilities/web-apis/keyboard-lock |
+| [no-keyboard-trap] | Search | www.w3.org/WAI/WCAG21/Understanding/no-keyboard-trap |
+| [guac-touchpad] | Search | guacamole.apache.org/doc/guacamole-common-js/Guacamole.Mouse.Touchpad.html |
 | [novnc] | Opened 2026-12-27 | MPL-2.0, VNC only: github.com/novnc/noVNC |
 | [gl-runner] | Opened 2026-12-27 | Register, run, install, unregister, and what each signal does: docs.gitlab.com/runner/commands, docs.gitlab.com/runner/register |
 | [gh-runner] | Opened 2026-12-27 | The service on three systems, outgoing connections only: docs.github.com/en/actions, "Configure the self-hosted runner application" and "Self-hosted runners reference" |
@@ -1528,7 +1550,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F11 | BuildKit started without root finds `buildkit-qemu-*` in its `PATH` and runs `RUN` steps of another processor with it, without a handler in the kernel | `buildnodes` | **Yes** (2026-12-28, CI job `emulation`, runners with x64 and with ARM, with root and without, nothing registered with the kernel): a Go, a Node and a Python app, one that Railpack plans, and the guide's recipes for Rust and .NET, each for the other processor, in half a minute to three minutes (run 52319476880). Found with it: a program that crashes alone in its step never ends, so Kild ends the build |
 | F12 | The agent may write to `binfmt_misc` under the rights its systemd unit leaves it | `buildnodes` | **Yes** (2026-12-28, CI job `emulation`, x64 and ARM, run 52319476880): under the limits of the agent's unit it mounts and writes `binfmt_misc`, a container of the other processor runs, it is back after the kernel forgot it, and a handler of somebody else is used and stays as it was |
 | F13 | A record of BuildKit can be joined to the service whose build made it, by description and parents | `cacheview` | **Not by description and parents, but by time (proven 2026-12-28).** `TestLayersOfServices` with BuildKit v0.35.2 in `linux-root`: two services with one base and the same command, a third that reuses everything, and two builds at the same time. Nobody gets what is another's; what cannot be told apart is "Shared between services" |
-| F14 | spice-html5 shows and controls a machine of the Incus version Kild needs | `vmdisplay` | One try in the CI job `linux-kvm` before the page is built |
+| F14 | spice-html5 shows and controls a machine of the Incus version Kild needs | `vmdisplay` | **True (2026-12-28)**, with a real Incus in the workflow `incus.yml`: picture, keys, pointer, a new size from both sides, a break, a second viewer. The size follows the window only with `spice-vdagent` in the machine |
 | F15 | Kild's builder runs in one container on Docker Desktop (Windows and Mac), OrbStack and Podman, with the emulators, and without access to the Docker socket | `buildmachine` | One try by a person on each system before part 5 is built; it decides which rights the container needs |
 | F16 | On Windows a program can be started at logon for one person without an administrator. Microsoft's page on `schtasks` says that only administrators can schedule tasks | `buildmachine` | A test with an account without rights on the Windows runner. If it is true, the person's own Run key in the registry is used |
 | F17 | The tunnel inside a WebSocket survives a long build and an upload of some gigabytes through Cloudflare and through Caddy | `buildmachine` | A local proxy with Cloudflare's published limits in CI, then one try on the owner's instance |

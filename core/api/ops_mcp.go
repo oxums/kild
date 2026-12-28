@@ -62,8 +62,8 @@ var (
 // and sockets, and the assistant itself (no recursion).
 var mcpNeverTags = []string{"Auth", "Token federation", "Single sign-on", "Superuser setup", "Tokens", "Live", "Shell", "Shared terminals", "Assistant", "MCP"}
 
-// Nor these: a person presses Run, never a model (D399).
-var mcpNeverOps = []string{"run-fix-check"}
+// Nor these: a person presses Run (D399) and looks at a screen (D396), never a model.
+var mcpNeverOps = []string{"run-fix-check", "open-vm-display"}
 
 // opTool is one API operation as a tool.
 type opTool struct {

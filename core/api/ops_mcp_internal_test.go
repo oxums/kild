@@ -49,7 +49,7 @@ func TestOpToolCatalog(t *testing.T) {
 			t.Errorf("%s is not a tool", id)
 		}
 	}
-	for _, id := range []string{"create-token", "list-shell-sessions", "create-terminal-share", "claim-terminal-guest", "join-terminal"} {
+	for _, id := range []string{"create-token", "list-shell-sessions", "create-terminal-share", "claim-terminal-guest", "join-terminal", "open-vm-display", "vm-display-socket", "get-vm-screenshot"} {
 		if cat[id] != nil {
 			t.Errorf("%s is a tool", id)
 		}

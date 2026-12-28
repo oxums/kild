@@ -670,6 +670,17 @@ export interface SettingValues {
   "ui.vm.memory_sizes": string;
   "ui.vm.node_height": number;
   "ui.vm.refresh": number;
+  "ui.vm_display.bar_delay": number;
+  "ui.vm_display.fit": boolean;
+  "ui.vm_display.hidden_after": number;
+  "ui.vm_display.max_pixels": number;
+  "ui.vm_display.min_height": number;
+  "ui.vm_display.min_width": number;
+  "ui.vm_display.resize": boolean;
+  "ui.vm_display.resize_delay": number;
+  "ui.vm_display.retry": number;
+  "ui.vm_display.trackpad": boolean;
+  "ui.vm_display.type_delay": number;
   "ui.webhooks.health_dots": number;
   "ui.webhooks.mock_interval": number;
   "ui.webhooks.page_size": number;
@@ -10605,6 +10616,177 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 0,
     "max": 600000,
     "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.bar_delay",
+    "kind": "duration",
+    "default": 2500,
+    "title": "Hide the bar after",
+    "description": "How long the bar above a machine's screen stays when nothing points at it. 0 keeps it.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 60000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.fit",
+    "kind": "bool",
+    "default": true,
+    "title": "Fit the screen to the window",
+    "description": "Show a virtual machine's screen as large as the window lets it. Off: at its real size, and it scrolls.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.hidden_after",
+    "kind": "duration",
+    "default": 60000,
+    "title": "Disconnect in the background after",
+    "description": "How long a machine's screen stays connected in a tab that nobody sees. It connects again when you come back. 0 never disconnects.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 86400000,
+    "step": 1000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.max_pixels",
+    "kind": "int",
+    "default": 67108864,
+    "title": "Largest picture",
+    "description": "All the pictures a machine may keep in this browser at once, in pixels: one 4K screen is 8 million. A machine that asks for more is disconnected, before it takes the browser's memory.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 1048576,
+    "max": 1073741824,
+    "unit": "pixels",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.min_height",
+    "kind": "int",
+    "default": 640,
+    "title": "Smallest screen height",
+    "description": "A machine that follows the window is never asked for a lower screen than this.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 200,
+    "max": 4320,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.min_width",
+    "kind": "int",
+    "default": 1024,
+    "title": "Smallest screen width",
+    "description": "A machine that follows the window is never asked for a screen narrower than this, so that a phone does not leave it with a tiny one.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 320,
+    "max": 7680,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.resize",
+    "kind": "bool",
+    "default": true,
+    "title": "Machine follows the window",
+    "description": "Ask a virtual machine to change its screen to the size of the window. That needs spice-vdagent in the machine. Without it, the screen keeps its size.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.resize_delay",
+    "kind": "duration",
+    "default": 400,
+    "title": "Resize after",
+    "description": "How long the window has to keep its size before the machine is asked to follow.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 10000,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.retry",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Reconnect after",
+    "description": "How long the page waits before it connects to a machine's screen again. Doubles with each try in a row, up to 15 seconds.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 100,
+    "max": 60000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.trackpad",
+    "kind": "bool",
+    "default": true,
+    "title": "Touch works as a trackpad",
+    "description": "On a phone or tablet a finger moves the pointer from where it stands, and a tap clicks there. Off: the pointer goes where the finger is.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.vm_display.type_delay",
+    "kind": "duration",
+    "default": 12,
+    "title": "Pause between typed keys",
+    "description": "Pasted text is typed key by key. Raise this when a machine loses letters.",
+    "group": "ui.vm_display",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1000,
     "unit": "ms",
     "client": true,
     "advanced": true

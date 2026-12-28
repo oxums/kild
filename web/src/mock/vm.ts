@@ -65,7 +65,7 @@ function boxOf(r: Resource): Box {
 /** Where its deployment and what happened since put it; a new machine gets its address and agent a moment after it booted. */
 function viewOf(r: Resource): VmView {
   const b = boxOf(r);
-  if (r.status && vmScene() === "away") return { id: r.id, state: "unknown", hostname: b.hostname, agent: false, diskBytes: 0, diskUsedBytes: 0, snapshots: [], message: AWAY };
+  if (r.status && vmScene() === "away") return { id: r.id, environmentId: r.environmentId, state: "unknown", hostname: b.hostname, agent: false, diskBytes: 0, diskUsedBytes: 0, snapshots: [], message: AWAY };
   const st = r.status?.state;
   const now = Date.now();
   const on = st === "active" || st === "crashed";
@@ -85,6 +85,7 @@ function viewOf(r: Resource): VmView {
   const hung = running && vmScene() === "hung";
   return {
     id: r.id,
+    environmentId: r.environmentId,
     state: hung ? "unknown" : state,
     name: `kild-${r.id}`,
     image: r.source?.image,

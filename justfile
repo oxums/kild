@@ -200,7 +200,9 @@ test-incus:
     mkdir -p {{ bin_dir }}/incus
     go build -buildvcs=false -o {{ bin_dir }}/incus/ ./plugins/container/kvm/cmd/c-kvm ./plugins/container/container/cmd/c-container ./plugins/network/bridge/cmd/net-bridge
     go test -c -buildvcs=false -tags incus -o {{ bin_dir }}/incus/kvm.test ./plugins/container/kvm
-    sudo env "KILD_TEST_INCUS=$(realpath {{ bin_dir }}/incus)" "KILD_TEST_CONTAINERD=${KILD_TEST_CONTAINERD:-}" {{ bin_dir }}/incus/kvm.test -test.v -test.run '^TestRealIncus$' -test.timeout "${KILD_TEST_INCUS_TIMEOUT:-40m}"
+    @# The screen of a machine is looked at with Chrome; without it that part is skipped.
+    if command -v google-chrome >/dev/null; then sh scripts/test-display.sh {{ bin_dir }}/incus/display; fi
+    sudo env "KILD_TEST_INCUS=$(realpath {{ bin_dir }}/incus)" "KILD_TEST_DISPLAY=$(realpath -q {{ bin_dir }}/incus/display || true)" "KILD_TEST_CONTAINERD=${KILD_TEST_CONTAINERD:-}" {{ bin_dir }}/incus/kvm.test -test.v -test.run "^TestRealIncus$/${KILD_TEST_INCUS_ONLY:-}" -test.timeout "${KILD_TEST_INCUS_TIMEOUT:-40m}"
 
 # Run a real server and a node as two systemd containers: join, sandbox, crash, cut link, drain, remove (Linux with Docker; --mesh, --keep, --clean)
 [group('test')]

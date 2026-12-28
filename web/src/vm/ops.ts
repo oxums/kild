@@ -26,6 +26,28 @@ const ignored = (e: unknown) => e instanceof ApiError && e.code === "vm_ignored_
 /** Opens the machine's panel on a tab (the canvas selects it). */
 export const openVM = (id: ID, tab = "console") => canvasHandle.get()?.openResource(id, tab);
 
+/**
+ * Opens the machine's screen in a tab of its own (D396). A tab that shows it
+ * already comes to the front: the screen goes to one window at a time.
+ */
+export function openDisplay(envId: ID, id: ID) {
+  const project = view(envId)?.environment.projectId;
+  if (!project) return;
+  const path = displayPath(project, id);
+  // Asked for by name only: with its address, a tab that is open already would load again and lose its connection.
+  const tab = window.open("", `kild-display-${id}`);
+  if (!tab) return;
+  let there = "";
+  try {
+    there = tab.location.pathname;
+  } catch {
+    // somebody went to another site in it
+  }
+  if (there !== path) tab.location.href = path;
+  tab.focus();
+}
+export const displayPath = (projectId: ID, id: ID) => `/p/${encodeURIComponent(projectId)}/vm/${encodeURIComponent(id)}/display`;
+
 export async function start(envId: ID, id: ID) {
   try {
     put(id, await during(id, "start", () => vmApi.start(id)));
@@ -49,6 +71,11 @@ export async function stop(envId: ID, id: ID) {
     if (ignored(e)) return askForce(envId, id, "stop");
     fail(`Couldn't stop ${name}`, e);
   }
+}
+
+/** On the screen's page a restart asks first: the button is beside the keys. */
+export async function askRestart(envId: ID, id: ID) {
+  if (await confirm({ title: `Restart ${nameOf(envId, id)}?`, body: "Kild asks the system to shut down, waits for it, and starts it again. What is open and not saved in it is lost. This page connects again by itself.", confirmLabel: "Restart" })) await restart(envId, id);
 }
 
 export async function restart(envId: ID, id: ID) {

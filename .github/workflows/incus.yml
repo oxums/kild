@@ -8,6 +8,10 @@ name: incus
 
 on:
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Only this part: life, names or display. Empty: everything"
+        default: ""
   push:
     branches: ["check/incus**"]
 
@@ -31,7 +35,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
-          install_args: go just
+          install_args: go just bun
       - name: Get Go modules and the build cache
         id: go
         uses: actions/cache/restore@v6
@@ -65,6 +69,17 @@ jobs:
           printf 'Package: incus incus-base incus-client\nPin: version *-202612191432\nPin-Priority: -1\n' | sudo tee /etc/apt/preferences.d/incus-4698
       - name: Test with virtual machines
         run: just test-incus
+        env:
+          KILD_TEST_INCUS_ONLY: ${{ inputs.only }}
+      - name: Keep what the browser saw of a machine's screen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: display
+          path: |
+            bin/incus/display/*.png
+            bin/incus/display/*.txt
+          if-no-files-found: ignore
       - name: Keep Go's caches # also when the test failed, or every try would compile everything
         if: always() && steps.go.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6

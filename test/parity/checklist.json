@@ -1289,6 +1289,16 @@
       "go": "TestVirtualMachines"
     },
     {
+      "id": "vm.display",
+      "title": "The screen of a virtual machine in the browser: opened by whoever may use its terminal, one viewer at a time with a question before taking over, only its picture, keyboard and mouse, and a screenshot as PNG",
+      "row": "Virtual machines",
+      "phase": "P4",
+      "area": "services",
+      "status": "active",
+      "issue": "P4b vmdisplay",
+      "go": "TestVirtualMachineDisplay"
+    },
+    {
       "id": "router.rules",
       "title": "Router rules: block, redirect, respond, rewrite, headers, cache and route, ordered, validated when staged, tried before applying, hit counts",
       "row": "Private networks, automatic domains",

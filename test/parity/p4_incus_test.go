@@ -1,8 +1,14 @@
 package parity
 
 import (
+	"context"
+	"net/http"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/coder/websocket"
 )
 
 // P4 virtual machines (docs/33, D368) through the public API, on a pretend
@@ -69,7 +75,7 @@ func TestVirtualMachines(t *testing.T) {
 	if !strings.HasPrefix(snap.Name, "before-the-upgrade-") || !snap.Clean {
 		t.Errorf("snapshot %+v", snap)
 	}
-	c.fails(t, 400, "confirm_required", "POST", at+"/snapshots/"+snap.Name+"/restore", map[string]any{})
+	c.fails(t, 428, "confirmation_required", "POST", at+"/snapshots/"+snap.Name+"/restore", map[string]any{})
 	c.ok(t, "POST", at+"/snapshots/"+snap.Name+"/restore", map[string]any{"confirm": "Box"}, nil)
 	eventually(t, func() string { return "it does not run after the restore: " + toJSON(read()) }, func() bool { return read().State == "running" })
 
@@ -122,5 +128,65 @@ func TestVirtualMachines(t *testing.T) {
 
 	// Deleting needs a confirmation, as for a database.
 	p.stage(t, map[string]any{"op": "delete", "resourceId": second})
-	c.fails(t, 400, "confirm_required", "POST", p.envPath()+"/changeset/apply", map[string]any{"deploy": true})
+	c.fails(t, 428, "confirmation_required", "POST", p.envPath()+"/changeset/apply", map[string]any{"deploy": true})
+}
+
+// P4b (docs/36, D396). The pretend machine echoes; a real one with a browser is TestRealIncus/display.
+func TestVirtualMachineDisplay(t *testing.T) {
+	c := item(t, "vm.display")
+	p := newProject(t, c)
+	id := p.create(t, map[string]any{"name": "Desk", "kind": "vm", "source": map[string]any{"image": "debian/13/cloud"},
+		"config": map[string]any{"cpuLimit": 1, "memoryLimit": 1 << 30, "sizeBytes": 10 << 30}})
+	at := "/v1/vms/" + id
+	c.fails(t, 404, "not_found", "POST", at+"/display", map[string]any{}) // only staged
+	p.apply(t, true, "a machine")
+	p.waitActive(t, id)
+
+	var one, two struct{ Session string }
+	c.ok(t, "POST", at+"/display", map[string]any{}, &one)
+	c.fails(t, 409, "display_in_use", "POST", at+"/display", map[string]any{})
+	c.ok(t, "POST", at+"/display", map[string]any{"takeOver": true}, &two)
+
+	dial := func(session string, kind byte) *websocket.Conn {
+		hdr := http.Header{}
+		if u, err := url.Parse(c.base); err == nil && c.hc.Jar != nil {
+			for _, ck := range c.hc.Jar.Cookies(u) {
+				hdr.Add("Cookie", ck.Name+"="+ck.Value)
+			}
+		}
+		if c.token != "" {
+			hdr.Set("Authorization", "Bearer "+c.token)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		conn, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(c.base, "http")+at+"/display/"+session, &websocket.DialOptions{HTTPHeader: hdr})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.CloseNow() })
+		hello := append([]byte("REDQ"), make([]byte, 30)...) // SPICE's first message; byte 20 is the channel
+		hello[20] = kind
+		if err := conn.Write(ctx, websocket.MessageBinary, hello); err != nil {
+			t.Fatal(err)
+		}
+		return conn
+	}
+	read := func(conn *websocket.Conn) (string, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		_, b, err := conn.Read(ctx)
+		return string(b), err
+	}
+	if got, err := read(dial(two.Session, 1)); err != nil || !strings.HasPrefix(got, "REDQ") {
+		t.Errorf("the screen: %q %v", got, err)
+	}
+	if got, err := read(dial(one.Session, 1)); websocket.CloseStatus(err) != 4000 {
+		t.Errorf("the one that was taken over: %q %v", got, err)
+	}
+	code, hdr, png, err := c.raw("GET", at+"/screenshot", nil)
+	if err != nil || code != 200 || hdr.Get("Content-Type") != "image/png" || !strings.HasPrefix(string(png), "\x89PNG") {
+		t.Errorf("screenshot: %d %s %v", code, hdr.Get("Content-Type"), err)
+	}
+	c.ok(t, "POST", at+"/stop", map[string]any{}, nil)
+	c.fails(t, 409, "vm_off", "POST", at+"/display", map[string]any{})
 }

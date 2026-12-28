@@ -97,6 +97,8 @@ service ContainerService {
   rpc ExportVm(ExportVmRequest) returns (stream ExportVmResponse);
   // Makes a new, stopped machine from such an archive. Never writes into one that exists.
   rpc ImportVm(stream ImportVmRequest) returns (ImportVmResponse);
+  // What is on the machine's screen now, whether or not somebody looks at it (D396).
+  rpc VmScreenshot(VmScreenshotRequest) returns (VmScreenshotResponse);
 }
 
 enum Isolation {
@@ -643,6 +645,10 @@ message PortForwardStart {
   // workload connects to 127.0.0.1:port, and forward that; connected comes then.
   string unix_path = 4;
   bool listen = 5;
+  // Capabilities.vm only: one connection to the machine's screen, which speaks
+  // SPICE (D396). A viewer opens one for each of its channels. Nothing but
+  // handle is set beside it.
+  bool display = 6;
 }
 
 message PortForwardRequest {
@@ -796,6 +802,14 @@ message VmImage {
   string variant = 4; // "cloud", "default"
   bool cloud_init = 5; // it reads VmSpec.cloud_init and ssh_keys
   uint64 size_bytes = 6; // to download
+}
+
+message VmScreenshotRequest {
+  string handle = 1;
+}
+
+message VmScreenshotResponse {
+  bytes png = 1;
 }
 
 message ExportVmRequest {

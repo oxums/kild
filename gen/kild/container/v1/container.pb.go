@@ -4360,8 +4360,12 @@ type PortForwardStart struct {
 	// WorkloadSpec.nested only. unix_path: connect to this unix socket in the
 	// workload (host and port are empty). listen: wait until something in the
 	// workload connects to 127.0.0.1:port, and forward that; connected comes then.
-	UnixPath      string `protobuf:"bytes,4,opt,name=unix_path,json=unixPath,proto3" json:"unix_path,omitempty"`
-	Listen        bool   `protobuf:"varint,5,opt,name=listen,proto3" json:"listen,omitempty"`
+	UnixPath string `protobuf:"bytes,4,opt,name=unix_path,json=unixPath,proto3" json:"unix_path,omitempty"`
+	Listen   bool   `protobuf:"varint,5,opt,name=listen,proto3" json:"listen,omitempty"`
+	// Capabilities.vm only: one connection to the machine's screen, which speaks
+	// SPICE (D396). A viewer opens one for each of its channels. Nothing but
+	// handle is set beside it.
+	Display       bool `protobuf:"varint,6,opt,name=display,proto3" json:"display,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4427,6 +4431,13 @@ func (x *PortForwardStart) GetUnixPath() string {
 func (x *PortForwardStart) GetListen() bool {
 	if x != nil {
 		return x.Listen
+	}
+	return false
+}
+
+func (x *PortForwardStart) GetDisplay() bool {
+	if x != nil {
+		return x.Display
 	}
 	return false
 }
@@ -5834,6 +5845,94 @@ func (x *VmImage) GetSizeBytes() uint64 {
 	return 0
 }
 
+type VmScreenshotRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VmScreenshotRequest) Reset() {
+	*x = VmScreenshotRequest{}
+	mi := &file_kild_container_v1_container_proto_msgTypes[75]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VmScreenshotRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VmScreenshotRequest) ProtoMessage() {}
+
+func (x *VmScreenshotRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_container_v1_container_proto_msgTypes[75]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VmScreenshotRequest.ProtoReflect.Descriptor instead.
+func (*VmScreenshotRequest) Descriptor() ([]byte, []int) {
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{75}
+}
+
+func (x *VmScreenshotRequest) GetHandle() string {
+	if x != nil {
+		return x.Handle
+	}
+	return ""
+}
+
+type VmScreenshotResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Png           []byte                 `protobuf:"bytes,1,opt,name=png,proto3" json:"png,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VmScreenshotResponse) Reset() {
+	*x = VmScreenshotResponse{}
+	mi := &file_kild_container_v1_container_proto_msgTypes[76]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VmScreenshotResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VmScreenshotResponse) ProtoMessage() {}
+
+func (x *VmScreenshotResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_container_v1_container_proto_msgTypes[76]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VmScreenshotResponse.ProtoReflect.Descriptor instead.
+func (*VmScreenshotResponse) Descriptor() ([]byte, []int) {
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{76}
+}
+
+func (x *VmScreenshotResponse) GetPng() []byte {
+	if x != nil {
+		return x.Png
+	}
+	return nil
+}
+
 type ExportVmRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Handle        string                 `protobuf:"bytes,1,opt,name=handle,proto3" json:"handle,omitempty"`
@@ -5843,7 +5942,7 @@ type ExportVmRequest struct {
 
 func (x *ExportVmRequest) Reset() {
 	*x = ExportVmRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[75]
+	mi := &file_kild_container_v1_container_proto_msgTypes[77]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5855,7 +5954,7 @@ func (x *ExportVmRequest) String() string {
 func (*ExportVmRequest) ProtoMessage() {}
 
 func (x *ExportVmRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[75]
+	mi := &file_kild_container_v1_container_proto_msgTypes[77]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5868,7 +5967,7 @@ func (x *ExportVmRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportVmRequest.ProtoReflect.Descriptor instead.
 func (*ExportVmRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{75}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{77}
 }
 
 func (x *ExportVmRequest) GetHandle() string {
@@ -5891,7 +5990,7 @@ type ExportVmResponse struct {
 
 func (x *ExportVmResponse) Reset() {
 	*x = ExportVmResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[76]
+	mi := &file_kild_container_v1_container_proto_msgTypes[78]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5903,7 +6002,7 @@ func (x *ExportVmResponse) String() string {
 func (*ExportVmResponse) ProtoMessage() {}
 
 func (x *ExportVmResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[76]
+	mi := &file_kild_container_v1_container_proto_msgTypes[78]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5916,7 +6015,7 @@ func (x *ExportVmResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExportVmResponse.ProtoReflect.Descriptor instead.
 func (*ExportVmResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{76}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{78}
 }
 
 func (x *ExportVmResponse) GetMsg() isExportVmResponse_Msg {
@@ -5971,7 +6070,7 @@ type VmArchive struct {
 
 func (x *VmArchive) Reset() {
 	*x = VmArchive{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[77]
+	mi := &file_kild_container_v1_container_proto_msgTypes[79]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5983,7 +6082,7 @@ func (x *VmArchive) String() string {
 func (*VmArchive) ProtoMessage() {}
 
 func (x *VmArchive) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[77]
+	mi := &file_kild_container_v1_container_proto_msgTypes[79]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5996,7 +6095,7 @@ func (x *VmArchive) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use VmArchive.ProtoReflect.Descriptor instead.
 func (*VmArchive) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{77}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{79}
 }
 
 func (x *VmArchive) GetImage() string {
@@ -6033,7 +6132,7 @@ type ImportVmRequest struct {
 
 func (x *ImportVmRequest) Reset() {
 	*x = ImportVmRequest{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[78]
+	mi := &file_kild_container_v1_container_proto_msgTypes[80]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6045,7 +6144,7 @@ func (x *ImportVmRequest) String() string {
 func (*ImportVmRequest) ProtoMessage() {}
 
 func (x *ImportVmRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[78]
+	mi := &file_kild_container_v1_container_proto_msgTypes[80]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6058,7 +6157,7 @@ func (x *ImportVmRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportVmRequest.ProtoReflect.Descriptor instead.
 func (*ImportVmRequest) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{78}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{80}
 }
 
 func (x *ImportVmRequest) GetMsg() isImportVmRequest_Msg {
@@ -6112,7 +6211,7 @@ type ImportVmStart struct {
 
 func (x *ImportVmStart) Reset() {
 	*x = ImportVmStart{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[79]
+	mi := &file_kild_container_v1_container_proto_msgTypes[81]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6124,7 +6223,7 @@ func (x *ImportVmStart) String() string {
 func (*ImportVmStart) ProtoMessage() {}
 
 func (x *ImportVmStart) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[79]
+	mi := &file_kild_container_v1_container_proto_msgTypes[81]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6137,7 +6236,7 @@ func (x *ImportVmStart) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportVmStart.ProtoReflect.Descriptor instead.
 func (*ImportVmStart) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{79}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{81}
 }
 
 func (x *ImportVmStart) GetWorkloadId() string {
@@ -6163,7 +6262,7 @@ type ImportVmResponse struct {
 
 func (x *ImportVmResponse) Reset() {
 	*x = ImportVmResponse{}
-	mi := &file_kild_container_v1_container_proto_msgTypes[80]
+	mi := &file_kild_container_v1_container_proto_msgTypes[82]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -6175,7 +6274,7 @@ func (x *ImportVmResponse) String() string {
 func (*ImportVmResponse) ProtoMessage() {}
 
 func (x *ImportVmResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_container_v1_container_proto_msgTypes[80]
+	mi := &file_kild_container_v1_container_proto_msgTypes[82]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -6188,7 +6287,7 @@ func (x *ImportVmResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ImportVmResponse.ProtoReflect.Descriptor instead.
 func (*ImportVmResponse) Descriptor() ([]byte, []int) {
-	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{80}
+	return file_kild_container_v1_container_proto_rawDescGZIP(), []int{82}
 }
 
 func (x *ImportVmResponse) GetWorkload() *Workload {
@@ -6517,13 +6616,14 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x06stdout\x18\x01 \x01(\fH\x00R\x06stdout\x12\x18\n" +
 	"\x06stderr\x18\x02 \x01(\fH\x00R\x06stderr\x12\x1d\n" +
 	"\texit_code\x18\x03 \x01(\x05H\x00R\bexitCodeB\x05\n" +
-	"\x03msg\"\x87\x01\n" +
+	"\x03msg\"\xa1\x01\n" +
 	"\x10PortForwardStart\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\x12\x12\n" +
 	"\x04host\x18\x02 \x01(\tR\x04host\x12\x12\n" +
 	"\x04port\x18\x03 \x01(\rR\x04port\x12\x1b\n" +
 	"\tunix_path\x18\x04 \x01(\tR\bunixPath\x12\x16\n" +
-	"\x06listen\x18\x05 \x01(\bR\x06listen\"\x91\x01\n" +
+	"\x06listen\x18\x05 \x01(\bR\x06listen\x12\x18\n" +
+	"\adisplay\x18\x06 \x01(\bR\adisplay\"\x91\x01\n" +
 	"\x12PortForwardRequest\x12;\n" +
 	"\x05start\x18\x01 \x01(\v2#.kild.container.v1.PortForwardStartH\x00R\x05start\x12\x14\n" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04data\x12!\n" +
@@ -6629,7 +6729,11 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\n" +
 	"cloud_init\x18\x05 \x01(\bR\tcloudInit\x12\x1d\n" +
 	"\n" +
-	"size_bytes\x18\x06 \x01(\x04R\tsizeBytes\")\n" +
+	"size_bytes\x18\x06 \x01(\x04R\tsizeBytes\"-\n" +
+	"\x13VmScreenshotRequest\x12\x16\n" +
+	"\x06handle\x18\x01 \x01(\tR\x06handle\"(\n" +
+	"\x14VmScreenshotResponse\x12\x10\n" +
+	"\x03png\x18\x01 \x01(\fR\x03png\")\n" +
 	"\x0fExportVmRequest\x12\x16\n" +
 	"\x06handle\x18\x01 \x01(\tR\x06handle\"i\n" +
 	"\x10ExportVmResponse\x128\n" +
@@ -6713,7 +6817,7 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\x16LOG_STREAM_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11LOG_STREAM_STDOUT\x10\x01\x12\x15\n" +
 	"\x11LOG_STREAM_STDERR\x10\x02\x12\x15\n" +
-	"\x11LOG_STREAM_SYSTEM\x10\x032\xd4\x10\n" +
+	"\x11LOG_STREAM_SYSTEM\x10\x032\xb5\x11\n" +
 	"\x10ContainerService\x12h\n" +
 	"\x0fGetCapabilities\x12).kild.container.v1.GetCapabilitiesRequest\x1a*.kild.container.v1.GetCapabilitiesResponse\x12\\\n" +
 	"\vFingerprint\x12%.kild.container.v1.FingerprintRequest\x1a&.kild.container.v1.FingerprintResponse\x12S\n" +
@@ -6740,7 +6844,8 @@ const file_kild_container_v1_container_proto_rawDesc = "" +
 	"\rTendTemplates\x12'.kild.container.v1.TendTemplatesRequest\x1a(.kild.container.v1.TendTemplatesResponse\x12_\n" +
 	"\fListVmImages\x12&.kild.container.v1.ListVmImagesRequest\x1a'.kild.container.v1.ListVmImagesResponse\x12U\n" +
 	"\bExportVm\x12\".kild.container.v1.ExportVmRequest\x1a#.kild.container.v1.ExportVmResponse0\x01\x12U\n" +
-	"\bImportVm\x12\".kild.container.v1.ImportVmRequest\x1a#.kild.container.v1.ImportVmResponse(\x01B=Z;github.com/lu2000luk/kild/gen/kild/container/v1;containerv1b\x06proto3"
+	"\bImportVm\x12\".kild.container.v1.ImportVmRequest\x1a#.kild.container.v1.ImportVmResponse(\x01\x12_\n" +
+	"\fVmScreenshot\x12&.kild.container.v1.VmScreenshotRequest\x1a'.kild.container.v1.VmScreenshotResponseB=Z;github.com/lu2000luk/kild/gen/kild/container/v1;containerv1b\x06proto3"
 
 var (
 	file_kild_container_v1_container_proto_rawDescOnce sync.Once
@@ -6755,7 +6860,7 @@ func file_kild_container_v1_container_proto_rawDescGZIP() []byte {
 }
 
 var file_kild_container_v1_container_proto_enumTypes = make([]protoimpl.EnumInfo, 11)
-var file_kild_container_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 88)
+var file_kild_container_v1_container_proto_msgTypes = make([]protoimpl.MessageInfo, 90)
 var file_kild_container_v1_container_proto_goTypes = []any{
 	(Isolation)(0),                   // 0: kild.container.v1.Isolation
 	(Checkpoint)(0),                  // 1: kild.container.v1.Checkpoint
@@ -6843,26 +6948,28 @@ var file_kild_container_v1_container_proto_goTypes = []any{
 	(*ListVmImagesRequest)(nil),      // 83: kild.container.v1.ListVmImagesRequest
 	(*ListVmImagesResponse)(nil),     // 84: kild.container.v1.ListVmImagesResponse
 	(*VmImage)(nil),                  // 85: kild.container.v1.VmImage
-	(*ExportVmRequest)(nil),          // 86: kild.container.v1.ExportVmRequest
-	(*ExportVmResponse)(nil),         // 87: kild.container.v1.ExportVmResponse
-	(*VmArchive)(nil),                // 88: kild.container.v1.VmArchive
-	(*ImportVmRequest)(nil),          // 89: kild.container.v1.ImportVmRequest
-	(*ImportVmStart)(nil),            // 90: kild.container.v1.ImportVmStart
-	(*ImportVmResponse)(nil),         // 91: kild.container.v1.ImportVmResponse
-	nil,                              // 92: kild.container.v1.FingerprintResponse.AttributesEntry
-	nil,                              // 93: kild.container.v1.WorkloadSpec.EnvEntry
-	nil,                              // 94: kild.container.v1.WorkloadSpec.RuntimeHintsEntry
-	nil,                              // 95: kild.container.v1.WorkloadSpec.LabelsEntry
-	nil,                              // 96: kild.container.v1.ListRequest.LabelsEntry
-	nil,                              // 97: kild.container.v1.ExecStart.EnvEntry
-	nil,                              // 98: kild.container.v1.ImportVmStart.LabelsEntry
-	(*v1.Diagnostics)(nil),           // 99: kild.component.v1.Diagnostics
-	(*v11.FilesRequest)(nil),         // 100: kild.files.v1.FilesRequest
-	(*v11.ReadFileRequest)(nil),      // 101: kild.files.v1.ReadFileRequest
-	(*v11.WriteFileRequest)(nil),     // 102: kild.files.v1.WriteFileRequest
-	(*v11.FilesResponse)(nil),        // 103: kild.files.v1.FilesResponse
-	(*v11.ReadFileResponse)(nil),     // 104: kild.files.v1.ReadFileResponse
-	(*v11.WriteFileResponse)(nil),    // 105: kild.files.v1.WriteFileResponse
+	(*VmScreenshotRequest)(nil),      // 86: kild.container.v1.VmScreenshotRequest
+	(*VmScreenshotResponse)(nil),     // 87: kild.container.v1.VmScreenshotResponse
+	(*ExportVmRequest)(nil),          // 88: kild.container.v1.ExportVmRequest
+	(*ExportVmResponse)(nil),         // 89: kild.container.v1.ExportVmResponse
+	(*VmArchive)(nil),                // 90: kild.container.v1.VmArchive
+	(*ImportVmRequest)(nil),          // 91: kild.container.v1.ImportVmRequest
+	(*ImportVmStart)(nil),            // 92: kild.container.v1.ImportVmStart
+	(*ImportVmResponse)(nil),         // 93: kild.container.v1.ImportVmResponse
+	nil,                              // 94: kild.container.v1.FingerprintResponse.AttributesEntry
+	nil,                              // 95: kild.container.v1.WorkloadSpec.EnvEntry
+	nil,                              // 96: kild.container.v1.WorkloadSpec.RuntimeHintsEntry
+	nil,                              // 97: kild.container.v1.WorkloadSpec.LabelsEntry
+	nil,                              // 98: kild.container.v1.ListRequest.LabelsEntry
+	nil,                              // 99: kild.container.v1.ExecStart.EnvEntry
+	nil,                              // 100: kild.container.v1.ImportVmStart.LabelsEntry
+	(*v1.Diagnostics)(nil),           // 101: kild.component.v1.Diagnostics
+	(*v11.FilesRequest)(nil),         // 102: kild.files.v1.FilesRequest
+	(*v11.ReadFileRequest)(nil),      // 103: kild.files.v1.ReadFileRequest
+	(*v11.WriteFileRequest)(nil),     // 104: kild.files.v1.WriteFileRequest
+	(*v11.FilesResponse)(nil),        // 105: kild.files.v1.FilesResponse
+	(*v11.ReadFileResponse)(nil),     // 106: kild.files.v1.ReadFileResponse
+	(*v11.WriteFileResponse)(nil),    // 107: kild.files.v1.WriteFileResponse
 }
 var file_kild_container_v1_container_proto_depIdxs = []int32{
 	0,   // 0: kild.container.v1.Capabilities.isolation:type_name -> kild.container.v1.Isolation
@@ -6874,13 +6981,13 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	12,  // 6: kild.container.v1.Capabilities.vm:type_name -> kild.container.v1.VmSupport
 	11,  // 7: kild.container.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.container.v1.Capabilities
 	3,   // 8: kild.container.v1.FingerprintResponse.architecture:type_name -> kild.container.v1.Architecture
-	92,  // 9: kild.container.v1.FingerprintResponse.attributes:type_name -> kild.container.v1.FingerprintResponse.AttributesEntry
+	94,  // 9: kild.container.v1.FingerprintResponse.attributes:type_name -> kild.container.v1.FingerprintResponse.AttributesEntry
 	4,   // 10: kild.container.v1.Port.protocol:type_name -> kild.container.v1.Protocol
 	26,  // 11: kild.container.v1.HealthCheck.http:type_name -> kild.container.v1.HttpProbe
 	18,  // 12: kild.container.v1.WorkloadSpec.image:type_name -> kild.container.v1.Image
 	3,   // 13: kild.container.v1.WorkloadSpec.architecture:type_name -> kild.container.v1.Architecture
 	19,  // 14: kild.container.v1.WorkloadSpec.process:type_name -> kild.container.v1.Process
-	93,  // 15: kild.container.v1.WorkloadSpec.env:type_name -> kild.container.v1.WorkloadSpec.EnvEntry
+	95,  // 15: kild.container.v1.WorkloadSpec.env:type_name -> kild.container.v1.WorkloadSpec.EnvEntry
 	20,  // 16: kild.container.v1.WorkloadSpec.secrets:type_name -> kild.container.v1.SecretRef
 	21,  // 17: kild.container.v1.WorkloadSpec.files:type_name -> kild.container.v1.FileMount
 	22,  // 18: kild.container.v1.WorkloadSpec.resources:type_name -> kild.container.v1.Resources
@@ -6888,8 +6995,8 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	25,  // 20: kild.container.v1.WorkloadSpec.ports:type_name -> kild.container.v1.Port
 	27,  // 21: kild.container.v1.WorkloadSpec.health:type_name -> kild.container.v1.HealthCheck
 	28,  // 22: kild.container.v1.WorkloadSpec.stop:type_name -> kild.container.v1.StopPolicy
-	94,  // 23: kild.container.v1.WorkloadSpec.runtime_hints:type_name -> kild.container.v1.WorkloadSpec.RuntimeHintsEntry
-	95,  // 24: kild.container.v1.WorkloadSpec.labels:type_name -> kild.container.v1.WorkloadSpec.LabelsEntry
+	96,  // 23: kild.container.v1.WorkloadSpec.runtime_hints:type_name -> kild.container.v1.WorkloadSpec.RuntimeHintsEntry
+	97,  // 24: kild.container.v1.WorkloadSpec.labels:type_name -> kild.container.v1.WorkloadSpec.LabelsEntry
 	24,  // 25: kild.container.v1.WorkloadSpec.network:type_name -> kild.container.v1.NetworkJoin
 	35,  // 26: kild.container.v1.WorkloadSpec.snapshot:type_name -> kild.container.v1.SnapshotUse
 	34,  // 27: kild.container.v1.WorkloadSpec.nested:type_name -> kild.container.v1.Nested
@@ -6907,7 +7014,7 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	39,  // 39: kild.container.v1.ImagePull.layers:type_name -> kild.container.v1.PullLayer
 	29,  // 40: kild.container.v1.ValidateRequest.spec:type_name -> kild.container.v1.WorkloadSpec
 	40,  // 41: kild.container.v1.ValidateRequest.image_auth:type_name -> kild.container.v1.ImageAuth
-	99,  // 42: kild.container.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	101, // 42: kild.container.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	29,  // 43: kild.container.v1.ApplyRequest.spec:type_name -> kild.container.v1.WorkloadSpec
 	40,  // 44: kild.container.v1.ApplyRequest.image_auth:type_name -> kild.container.v1.ImageAuth
 	37,  // 45: kild.container.v1.ApplyResponse.workload:type_name -> kild.container.v1.Workload
@@ -6917,10 +7024,10 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	22,  // 49: kild.container.v1.UpdateRequest.resources:type_name -> kild.container.v1.Resources
 	21,  // 50: kild.container.v1.UpdateRequest.files:type_name -> kild.container.v1.FileMount
 	37,  // 51: kild.container.v1.UpdateResponse.workload:type_name -> kild.container.v1.Workload
-	96,  // 52: kild.container.v1.ListRequest.labels:type_name -> kild.container.v1.ListRequest.LabelsEntry
+	98,  // 52: kild.container.v1.ListRequest.labels:type_name -> kild.container.v1.ListRequest.LabelsEntry
 	37,  // 53: kild.container.v1.ListResponse.workloads:type_name -> kild.container.v1.Workload
 	37,  // 54: kild.container.v1.RecoverResponse.workloads:type_name -> kild.container.v1.Workload
-	97,  // 55: kild.container.v1.ExecStart.env:type_name -> kild.container.v1.ExecStart.EnvEntry
+	99,  // 55: kild.container.v1.ExecStart.env:type_name -> kild.container.v1.ExecStart.EnvEntry
 	59,  // 56: kild.container.v1.ExecRequest.start:type_name -> kild.container.v1.ExecStart
 	60,  // 57: kild.container.v1.ExecRequest.resize:type_name -> kild.container.v1.Resize
 	63,  // 58: kild.container.v1.PortForwardRequest.start:type_name -> kild.container.v1.PortForwardStart
@@ -6934,9 +7041,9 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	80,  // 66: kild.container.v1.TendTemplatesRequest.templates:type_name -> kild.container.v1.TemplateWish
 	82,  // 67: kild.container.v1.TendTemplatesResponse.templates:type_name -> kild.container.v1.TemplateState
 	85,  // 68: kild.container.v1.ListVmImagesResponse.images:type_name -> kild.container.v1.VmImage
-	88,  // 69: kild.container.v1.ExportVmResponse.archive:type_name -> kild.container.v1.VmArchive
-	90,  // 70: kild.container.v1.ImportVmRequest.start:type_name -> kild.container.v1.ImportVmStart
-	98,  // 71: kild.container.v1.ImportVmStart.labels:type_name -> kild.container.v1.ImportVmStart.LabelsEntry
+	90,  // 69: kild.container.v1.ExportVmResponse.archive:type_name -> kild.container.v1.VmArchive
+	92,  // 70: kild.container.v1.ImportVmRequest.start:type_name -> kild.container.v1.ImportVmStart
+	100, // 71: kild.container.v1.ImportVmStart.labels:type_name -> kild.container.v1.ImportVmStart.LabelsEntry
 	37,  // 72: kild.container.v1.ImportVmResponse.workload:type_name -> kild.container.v1.Workload
 	14,  // 73: kild.container.v1.ContainerService.GetCapabilities:input_type -> kild.container.v1.GetCapabilitiesRequest
 	16,  // 74: kild.container.v1.ContainerService.Fingerprint:input_type -> kild.container.v1.FingerprintRequest
@@ -6952,44 +7059,46 @@ var file_kild_container_v1_container_proto_depIdxs = []int32{
 	61,  // 84: kild.container.v1.ContainerService.Exec:input_type -> kild.container.v1.ExecRequest
 	67,  // 85: kild.container.v1.ContainerService.Logs:input_type -> kild.container.v1.LogsRequest
 	69,  // 86: kild.container.v1.ContainerService.Stats:input_type -> kild.container.v1.StatsRequest
-	100, // 87: kild.container.v1.ContainerService.Files:input_type -> kild.files.v1.FilesRequest
-	101, // 88: kild.container.v1.ContainerService.ReadFile:input_type -> kild.files.v1.ReadFileRequest
-	102, // 89: kild.container.v1.ContainerService.WriteFile:input_type -> kild.files.v1.WriteFileRequest
+	102, // 87: kild.container.v1.ContainerService.Files:input_type -> kild.files.v1.FilesRequest
+	103, // 88: kild.container.v1.ContainerService.ReadFile:input_type -> kild.files.v1.ReadFileRequest
+	104, // 89: kild.container.v1.ContainerService.WriteFile:input_type -> kild.files.v1.WriteFileRequest
 	64,  // 90: kild.container.v1.ContainerService.PortForward:input_type -> kild.container.v1.PortForwardRequest
 	73,  // 91: kild.container.v1.ContainerService.Checkpoint:input_type -> kild.container.v1.CheckpointRequest
 	75,  // 92: kild.container.v1.ContainerService.Restore:input_type -> kild.container.v1.RestoreRequest
 	77,  // 93: kild.container.v1.ContainerService.DeleteCheckpoint:input_type -> kild.container.v1.DeleteCheckpointRequest
 	79,  // 94: kild.container.v1.ContainerService.TendTemplates:input_type -> kild.container.v1.TendTemplatesRequest
 	83,  // 95: kild.container.v1.ContainerService.ListVmImages:input_type -> kild.container.v1.ListVmImagesRequest
-	86,  // 96: kild.container.v1.ContainerService.ExportVm:input_type -> kild.container.v1.ExportVmRequest
-	89,  // 97: kild.container.v1.ContainerService.ImportVm:input_type -> kild.container.v1.ImportVmRequest
-	15,  // 98: kild.container.v1.ContainerService.GetCapabilities:output_type -> kild.container.v1.GetCapabilitiesResponse
-	17,  // 99: kild.container.v1.ContainerService.Fingerprint:output_type -> kild.container.v1.FingerprintResponse
-	42,  // 100: kild.container.v1.ContainerService.Validate:output_type -> kild.container.v1.ValidateResponse
-	44,  // 101: kild.container.v1.ContainerService.Apply:output_type -> kild.container.v1.ApplyResponse
-	46,  // 102: kild.container.v1.ContainerService.Watch:output_type -> kild.container.v1.WatchResponse
-	48,  // 103: kild.container.v1.ContainerService.Stop:output_type -> kild.container.v1.StopResponse
-	50,  // 104: kild.container.v1.ContainerService.Signal:output_type -> kild.container.v1.SignalResponse
-	52,  // 105: kild.container.v1.ContainerService.Delete:output_type -> kild.container.v1.DeleteResponse
-	54,  // 106: kild.container.v1.ContainerService.Update:output_type -> kild.container.v1.UpdateResponse
-	56,  // 107: kild.container.v1.ContainerService.List:output_type -> kild.container.v1.ListResponse
-	58,  // 108: kild.container.v1.ContainerService.Recover:output_type -> kild.container.v1.RecoverResponse
-	62,  // 109: kild.container.v1.ContainerService.Exec:output_type -> kild.container.v1.ExecResponse
-	68,  // 110: kild.container.v1.ContainerService.Logs:output_type -> kild.container.v1.LogsResponse
-	71,  // 111: kild.container.v1.ContainerService.Stats:output_type -> kild.container.v1.StatsResponse
-	103, // 112: kild.container.v1.ContainerService.Files:output_type -> kild.files.v1.FilesResponse
-	104, // 113: kild.container.v1.ContainerService.ReadFile:output_type -> kild.files.v1.ReadFileResponse
-	105, // 114: kild.container.v1.ContainerService.WriteFile:output_type -> kild.files.v1.WriteFileResponse
-	65,  // 115: kild.container.v1.ContainerService.PortForward:output_type -> kild.container.v1.PortForwardResponse
-	74,  // 116: kild.container.v1.ContainerService.Checkpoint:output_type -> kild.container.v1.CheckpointResponse
-	76,  // 117: kild.container.v1.ContainerService.Restore:output_type -> kild.container.v1.RestoreResponse
-	78,  // 118: kild.container.v1.ContainerService.DeleteCheckpoint:output_type -> kild.container.v1.DeleteCheckpointResponse
-	81,  // 119: kild.container.v1.ContainerService.TendTemplates:output_type -> kild.container.v1.TendTemplatesResponse
-	84,  // 120: kild.container.v1.ContainerService.ListVmImages:output_type -> kild.container.v1.ListVmImagesResponse
-	87,  // 121: kild.container.v1.ContainerService.ExportVm:output_type -> kild.container.v1.ExportVmResponse
-	91,  // 122: kild.container.v1.ContainerService.ImportVm:output_type -> kild.container.v1.ImportVmResponse
-	98,  // [98:123] is the sub-list for method output_type
-	73,  // [73:98] is the sub-list for method input_type
+	88,  // 96: kild.container.v1.ContainerService.ExportVm:input_type -> kild.container.v1.ExportVmRequest
+	91,  // 97: kild.container.v1.ContainerService.ImportVm:input_type -> kild.container.v1.ImportVmRequest
+	86,  // 98: kild.container.v1.ContainerService.VmScreenshot:input_type -> kild.container.v1.VmScreenshotRequest
+	15,  // 99: kild.container.v1.ContainerService.GetCapabilities:output_type -> kild.container.v1.GetCapabilitiesResponse
+	17,  // 100: kild.container.v1.ContainerService.Fingerprint:output_type -> kild.container.v1.FingerprintResponse
+	42,  // 101: kild.container.v1.ContainerService.Validate:output_type -> kild.container.v1.ValidateResponse
+	44,  // 102: kild.container.v1.ContainerService.Apply:output_type -> kild.container.v1.ApplyResponse
+	46,  // 103: kild.container.v1.ContainerService.Watch:output_type -> kild.container.v1.WatchResponse
+	48,  // 104: kild.container.v1.ContainerService.Stop:output_type -> kild.container.v1.StopResponse
+	50,  // 105: kild.container.v1.ContainerService.Signal:output_type -> kild.container.v1.SignalResponse
+	52,  // 106: kild.container.v1.ContainerService.Delete:output_type -> kild.container.v1.DeleteResponse
+	54,  // 107: kild.container.v1.ContainerService.Update:output_type -> kild.container.v1.UpdateResponse
+	56,  // 108: kild.container.v1.ContainerService.List:output_type -> kild.container.v1.ListResponse
+	58,  // 109: kild.container.v1.ContainerService.Recover:output_type -> kild.container.v1.RecoverResponse
+	62,  // 110: kild.container.v1.ContainerService.Exec:output_type -> kild.container.v1.ExecResponse
+	68,  // 111: kild.container.v1.ContainerService.Logs:output_type -> kild.container.v1.LogsResponse
+	71,  // 112: kild.container.v1.ContainerService.Stats:output_type -> kild.container.v1.StatsResponse
+	105, // 113: kild.container.v1.ContainerService.Files:output_type -> kild.files.v1.FilesResponse
+	106, // 114: kild.container.v1.ContainerService.ReadFile:output_type -> kild.files.v1.ReadFileResponse
+	107, // 115: kild.container.v1.ContainerService.WriteFile:output_type -> kild.files.v1.WriteFileResponse
+	65,  // 116: kild.container.v1.ContainerService.PortForward:output_type -> kild.container.v1.PortForwardResponse
+	74,  // 117: kild.container.v1.ContainerService.Checkpoint:output_type -> kild.container.v1.CheckpointResponse
+	76,  // 118: kild.container.v1.ContainerService.Restore:output_type -> kild.container.v1.RestoreResponse
+	78,  // 119: kild.container.v1.ContainerService.DeleteCheckpoint:output_type -> kild.container.v1.DeleteCheckpointResponse
+	81,  // 120: kild.container.v1.ContainerService.TendTemplates:output_type -> kild.container.v1.TendTemplatesResponse
+	84,  // 121: kild.container.v1.ContainerService.ListVmImages:output_type -> kild.container.v1.ListVmImagesResponse
+	89,  // 122: kild.container.v1.ContainerService.ExportVm:output_type -> kild.container.v1.ExportVmResponse
+	93,  // 123: kild.container.v1.ContainerService.ImportVm:output_type -> kild.container.v1.ImportVmResponse
+	87,  // 124: kild.container.v1.ContainerService.VmScreenshot:output_type -> kild.container.v1.VmScreenshotResponse
+	99,  // [99:125] is the sub-list for method output_type
+	73,  // [73:99] is the sub-list for method input_type
 	73,  // [73:73] is the sub-list for extension type_name
 	73,  // [73:73] is the sub-list for extension extendee
 	0,   // [0:73] is the sub-list for field type_name
@@ -7024,11 +7133,11 @@ func file_kild_container_v1_container_proto_init() {
 		(*PortForwardResponse_Connected)(nil),
 		(*PortForwardResponse_Data)(nil),
 	}
-	file_kild_container_v1_container_proto_msgTypes[76].OneofWrappers = []any{
+	file_kild_container_v1_container_proto_msgTypes[78].OneofWrappers = []any{
 		(*ExportVmResponse_Archive)(nil),
 		(*ExportVmResponse_Data)(nil),
 	}
-	file_kild_container_v1_container_proto_msgTypes[78].OneofWrappers = []any{
+	file_kild_container_v1_container_proto_msgTypes[80].OneofWrappers = []any{
 		(*ImportVmRequest_Start)(nil),
 		(*ImportVmRequest_Data)(nil),
 	}
@@ -7038,7 +7147,7 @@ func file_kild_container_v1_container_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_container_v1_container_proto_rawDesc), len(file_kild_container_v1_container_proto_rawDesc)),
 			NumEnums:      11,
-			NumMessages:   88,
+			NumMessages:   90,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

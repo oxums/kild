@@ -114,11 +114,11 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 662 |
+| [`ui`](/reference/settings/ui/) | 673 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |
-| [`vm`](/reference/settings/vm/) | 8 |
+| [`vm`](/reference/settings/vm/) | 13 |
 | [`volumes`](/reference/settings/volumes/) | 7 |
 | [`waf`](/reference/settings/waf/) | 13 |
 | [`webhooks`](/reference/settings/webhooks/) | 16 |

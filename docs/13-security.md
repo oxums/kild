@@ -105,6 +105,13 @@ Whoever may talk to Incus' socket is root on the host: Incus gives an instance a
 - A person who may deploy in an environment may open the console and is on the machine's own login prompt. Kild knows no password of it.
 - `cloudInit` is part of the environment's document and is not sealed: put no secrets in it.
 
+**Its screen** (D396) goes from the machine's display server to one browser, and the machine is taken for hostile there:
+
+- The server passes on four kinds of connection (control, picture, input, pointer) and closes every other one: no sound, no USB, no folders. A connection says what it is in its first bytes, before anything of it reaches the machine.
+- The browser's viewer leaves out clipboard, sound and files, and has a limit for the memory of the screen itself (`ui.vm_display.max_pixels`), checked before the memory is taken. The pictures that are drawn on it are not counted: a machine that broke out of its own QEMU could still freeze this one tab, and nothing outside it.
+- It needs the role that the terminal needs, is checked again every `vm.display.check_interval`, and ends when the role, the sign-in or the terminal switch goes. Only the person who opened it can connect to it, from Kild's own page. Opening, closing and pictures are in the audit log; what was typed is not.
+- Everything waits for the slower side, and a viewer that takes nothing for `vm.display.write_timeout` is disconnected. The server keeps no picture.
+
 ## AI surfaces
 
 - Logs, variables and file contents returned to a model are untrusted data and are marked as such.

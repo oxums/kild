@@ -24123,6 +24123,14 @@ export type VmCloudInit = {
     status: 'running' | 'done' | 'error' | 'disabled';
 };
 
+export type VmDisplayView = {
+    /**
+     * For GET /v1/vms/{id}/display/{session}.
+     */
+    session: string;
+    startedAt: string;
+};
+
 export type VmImageView = {
     /**
      * spec.source.image of a vm resource.
@@ -24172,6 +24180,7 @@ export type VmView = {
      * What the disk takes on the server. 0: not known.
      */
     diskUsedBytes: number;
+    environmentId: string;
     /**
      * Its name there: other resources reach it as <hostname>.
      */
@@ -24326,6 +24335,17 @@ export type ViewLimits = {
      * Volumes one service can have attached (limits.service.volumes).
      */
     serviceVolumes: number;
+};
+
+export type VmDisplayInBody = {
+    /**
+     * The session you had before your connection broke: your own is replaced without asking.
+     */
+    resume?: string;
+    /**
+     * Disconnect whoever looks at it now.
+     */
+    takeOver?: boolean;
 };
 
 export type VmImagesOutBody = {
@@ -52322,6 +52342,49 @@ export type GetVmResponses = {
 
 export type GetVmResponse = GetVmResponses[keyof GetVmResponses];
 
+export type OpenVmDisplayData = {
+    body: VmDisplayInBody;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/display';
+};
+
+export type OpenVmDisplayErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type OpenVmDisplayError = OpenVmDisplayErrors[keyof OpenVmDisplayErrors];
+
+export type OpenVmDisplayResponses = {
+    /**
+     * Created
+     */
+    201: VmDisplayView;
+};
+
+export type OpenVmDisplayResponse = OpenVmDisplayResponses[keyof OpenVmDisplayResponses];
+
+export type VmDisplaySocketData = {
+    body?: never;
+    path: {
+        id: string;
+        /**
+         * From open-vm-display.
+         */
+        session: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/display/{session}';
+};
+
 export type RestartVmData = {
     body: VmPowerInBody;
     path: {
@@ -52351,6 +52414,36 @@ export type RestartVmResponses = {
 };
 
 export type RestartVmResponse = RestartVmResponses[keyof RestartVmResponses];
+
+export type GetVmScreenshotData = {
+    body?: never;
+    path: {
+        /**
+         * Resource id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/vms/{id}/screenshot';
+};
+
+export type GetVmScreenshotErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetVmScreenshotError = GetVmScreenshotErrors[keyof GetVmScreenshotErrors];
+
+export type GetVmScreenshotResponses = {
+    /**
+     * The picture
+     */
+    200: Blob | File;
+};
+
+export type GetVmScreenshotResponse = GetVmScreenshotResponses[keyof GetVmScreenshotResponses];
 
 export type SnapshotVmData = {
     body: VmSnapInBody;

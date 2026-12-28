@@ -1,6 +1,9 @@
 package main
 
 import (
+	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -75,11 +78,12 @@ func init() {
 	vm := &cobra.Command{
 		Use:     "vm",
 		Aliases: []string{"vms"},
-		Short:   "Virtual machines: start, stop, console and snapshots",
+		Short:   "Virtual machines: start, stop, console, screen and snapshots",
 		Long: `Virtual machines in the linked environment. Add one on the canvas (Add, Virtual
 machine) or in the project file (kind: vm); kild up deploys it.`,
 		Example: `  kild vm
   kild vm console build-box
+  kild vm display build-box
   kild vm exec build-box -- uptime
   kild vm stop build-box
   kild vm snapshot build-box "before the upgrade"
@@ -290,6 +294,57 @@ machine) or in the project file (kind: vm); kild up deploys it.`,
 		}}
 	console.Flags().IntVar(&reconnects, "reconnects", 10, "how many times to reconnect after the connection drops")
 
+	var printOnly bool
+	display := &cobra.Command{Use: "display <vm>", Short: "Open the machine's screen in the browser", Args: cobra.ExactArgs(1),
+		Long: "Opens the page that shows the machine's screen, with its keyboard and mouse. One person at a time uses a screen; the page asks before it takes it over. While it is open, the machine's console (kild vm console) waits.",
+		RunE: func(cmd *cobra.Command, args []string) error {
+			r, err := resolveEnvResource(cmd, "vm", args[0])
+			if err != nil {
+				return err
+			}
+			link := r.c.base.String() + "/p/" + url.PathEscape(r.project) + "/vm/" + url.PathEscape(r.id) + "/display"
+			if flagJSON {
+				return printJSONValue(map[string]string{"url": link})
+			}
+			if !printOnly && openBrowser(link) == nil {
+				stdout.step("display", gOK, "Opened the screen of "+r.name+" in your browser")
+				return nil
+			}
+			fmt.Println(link)
+			return nil
+		}}
+	display.Flags().BoolVar(&printOnly, "print", false, "print the address instead of opening it")
+
+	var to string
+	screenshot := &cobra.Command{Use: "screenshot <vm>", Short: "Save a picture of the machine's screen", Args: cobra.ExactArgs(1),
+		Long: "Saves what the machine's screen shows now as a PNG file. It works while somebody else uses the screen, and while the machine still starts.",
+		Example: `  kild vm screenshot build-box
+  kild vm screenshot build-box -o screen.png`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			r, err := resolveEnvResource(cmd, "vm", args[0])
+			if err != nil {
+				return err
+			}
+			if to == "" {
+				to = strings.Map(func(c rune) rune { // a name is no path
+					if strings.ContainsRune(`/\:*?"<>|`, c) || c < ' ' {
+						return '-'
+					}
+					return c
+				}, r.name) + "-" + time.Now().Format("20060102-150405") + ".png"
+			}
+			n, err := saveScreenshot(cmd.Context(), r, to)
+			if err != nil || to == "-" {
+				return err
+			}
+			if flagJSON {
+				return printJSONValue(map[string]any{"file": to, "sizeBytes": n})
+			}
+			stdout.step("screenshot", gOK, to+stdout.paint(rDim, stdout.dot()+humanBytes(n)))
+			return nil
+		}}
+	screenshot.Flags().StringVarP(&to, "output", "o", "", "the file to write, - for standard output (default: the machine's name and the time)")
+
 	var maxTime time.Duration
 	exec := &cobra.Command{Use: "exec <vm> -- <command> [args...]", Short: "Run a command inside a machine and pass its exit code through", Args: cobra.MinimumNArgs(1),
 		Long: "Runs a command as root through the machine's guest agent, without signing in. It works when nobody can sign in, and needs a system with the agent (all of kild vm images have it).",
@@ -346,8 +401,27 @@ machine) or in the project file (kind: vm); kild up deploys it.`,
 		}}
 	exec.Flags().DurationVar(&maxTime, "max-time", 0, "stop waiting after this long, exit code 124 (default: terminal.exec.timeout)")
 
-	for _, c := range []*cobra.Command{start, power("stop", "Shutting down", "Shut a machine down"), power("restart", "Restarting", "Restart a machine"), console, exec, snapshot, snapshots, restore, forget, images} {
+	for _, c := range []*cobra.Command{start, power("stop", "Shutting down", "Shut a machine down"), power("restart", "Restarting", "Restart a machine"), console, display, screenshot, exec, snapshot, snapshots, restore, forget, images} {
 		vm.AddCommand(cli(clientFlags(c)))
 	}
 	root.AddCommand(cli(clientFlags(vm)))
+}
+
+func saveScreenshot(ctx context.Context, r *envResource, to string) (int64, error) {
+	res, err := r.c.stream(ctx, vmPath(r.id, "/screenshot"), nil, "image/png")
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	if to == "-" {
+		return io.Copy(os.Stdout, res.Body)
+	}
+	raw, err := io.ReadAll(res.Body) // whole before the file is touched, so that a broken line leaves an old picture alone
+	if err != nil {
+		return 0, r.c.transportErr(err)
+	}
+	if err := os.WriteFile(to, raw, 0o600); err != nil {
+		return 0, &cliError{What: "The picture could not be written to " + to, Why: err.Error() + ".", Fix: "Name another file:", Cmd: "kild vm screenshot " + r.name + " -o ~/screen.png", Code: "write_failed", err: err}
+	}
+	return int64(len(raw)), nil
 }

@@ -1979,6 +1979,15 @@ export declare type PortForwardStart = Message<"kild.container.v1.PortForwardSta
    * @generated from field: bool listen = 5;
    */
   listen: boolean;
+
+  /**
+   * Capabilities.vm only: one connection to the machine's screen, which speaks
+   * SPICE (D396). A viewer opens one for each of its channels. Nothing but
+   * handle is set beside it.
+   *
+   * @generated from field: bool display = 6;
+   */
+  display: boolean;
 };
 
 /**
@@ -2661,6 +2670,38 @@ export declare type VmImage = Message<"kild.container.v1.VmImage"> & {
  * Use `create(VmImageSchema)` to create a new message.
  */
 export declare const VmImageSchema: GenMessage<VmImage>;
+
+/**
+ * @generated from message kild.container.v1.VmScreenshotRequest
+ */
+export declare type VmScreenshotRequest = Message<"kild.container.v1.VmScreenshotRequest"> & {
+  /**
+   * @generated from field: string handle = 1;
+   */
+  handle: string;
+};
+
+/**
+ * Describes the message kild.container.v1.VmScreenshotRequest.
+ * Use `create(VmScreenshotRequestSchema)` to create a new message.
+ */
+export declare const VmScreenshotRequestSchema: GenMessage<VmScreenshotRequest>;
+
+/**
+ * @generated from message kild.container.v1.VmScreenshotResponse
+ */
+export declare type VmScreenshotResponse = Message<"kild.container.v1.VmScreenshotResponse"> & {
+  /**
+   * @generated from field: bytes png = 1;
+   */
+  png: Uint8Array;
+};
+
+/**
+ * Describes the message kild.container.v1.VmScreenshotResponse.
+ * Use `create(VmScreenshotResponseSchema)` to create a new message.
+ */
+export declare const VmScreenshotResponseSchema: GenMessage<VmScreenshotResponse>;
 
 /**
  * @generated from message kild.container.v1.ExportVmRequest
@@ -3423,6 +3464,16 @@ export declare const ContainerService: GenService<{
     methodKind: "client_streaming";
     input: typeof ImportVmRequestSchema;
     output: typeof ImportVmResponseSchema;
+  },
+  /**
+   * What is on the machine's screen now, whether or not somebody looks at it (D396).
+   *
+   * @generated from rpc kild.container.v1.ContainerService.VmScreenshot
+   */
+  vmScreenshot: {
+    methodKind: "unary";
+    input: typeof VmScreenshotRequestSchema;
+    output: typeof VmScreenshotResponseSchema;
   },
 }>;
 

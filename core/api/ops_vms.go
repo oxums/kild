@@ -60,6 +60,7 @@ var (
 // VMView is a virtual machine as it is now.
 type VMView struct {
 	ID            string           `json:"id"`
+	EnvironmentID string           `json:"environmentId"`
 	State         string           `json:"state" enum:"none,creating,starting,running,stopping,stopped,failed,unknown" doc:"none: it was never deployed. unknown: what runs it does not answer."`
 	Message       string           `json:"message,omitempty" doc:"Why it is in that state, and what to do about it."`
 	Name          string           `json:"name,omitempty" doc:"The instance's name in Incus."`
@@ -165,14 +166,14 @@ func (s *Server) vmResource(ctx context.Context, act authz.Action, id string) (*
 func (s *Server) vmNow(ctx context.Context, e *domain.Environment, id, hostname string) (VMView, error) {
 	d, err := s.deploy.VMDeployment(ctx, e.ID, id)
 	if err != nil || d == nil {
-		return vmViewOf(id, hostname, nil, deploy.VMNow{}), err
+		return vmViewOf(e.ID, id, hostname, nil, deploy.VMNow{}), err
 	}
-	return vmViewOf(id, hostname, d, s.deploy.VMsNow(ctx, map[string]*domain.Deployment{id: d})[id]), nil
+	return vmViewOf(e.ID, id, hostname, d, s.deploy.VMsNow(ctx, map[string]*domain.Deployment{id: d})[id]), nil
 }
 
 // vmViewOf is the view of a machine on d (nil: it was never deployed).
-func vmViewOf(id, hostname string, d *domain.Deployment, now deploy.VMNow) VMView {
-	none := VMView{ID: id, State: "none", Hostname: hostname, Snapshots: []VMSnapshotView{}}
+func vmViewOf(envID, id, hostname string, d *domain.Deployment, now deploy.VMNow) VMView {
+	none := VMView{ID: id, EnvironmentID: envID, State: "none", Hostname: hostname, Snapshots: []VMSnapshotView{}}
 	switch {
 	case d == nil:
 		return none
@@ -184,6 +185,7 @@ func vmViewOf(id, hostname string, d *domain.Deployment, now deploy.VMNow) VMVie
 		return none
 	}
 	v := vmView(id, hostname, now.IP, now.Workload)
+	v.EnvironmentID = envID
 	if v.Message == "" && d.State == domain.DeployPaused {
 		v.Message = d.Message
 	}
@@ -193,6 +195,7 @@ func vmViewOf(id, hostname string, d *domain.Deployment, now deploy.VMNow) VMVie
 var vmNameRe = regexp.MustCompile(`[^a-z0-9]+`)
 
 func (s *Server) registerVMs() {
+	s.registerVMDisplay()
 	tags := []string{"Virtual machines"}
 	type out struct{ Body VMView }
 
@@ -282,7 +285,7 @@ func (s *Server) registerVMs() {
 			o.Body.Items = []VMView{}
 			for id, r := range head.Document.Resources {
 				if r != nil && r.Kind == domain.KindVM {
-					o.Body.Items = append(o.Body.Items, vmViewOf(id, hosts[id], on[id], now[id]))
+					o.Body.Items = append(o.Body.Items, vmViewOf(e.ID, id, hosts[id], on[id], now[id]))
 				}
 			}
 			slices.SortFunc(o.Body.Items, func(a, b VMView) int { return strings.Compare(a.ID, b.ID) })

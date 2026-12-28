@@ -39,6 +39,81 @@ A virtual machine whose resource was deleted is shut down at once and its disk i
 | Scopes | instance |
 | Environment | `KILD_VM_DELETE_GRACE` |
 
+### `vm.display.check_interval`
+
+**Display access check** · _advanced_
+
+How often it is checked that whoever looks at the screen of a virtual machine still may. Somebody who lost access is disconnected.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 100 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_VM_DISPLAY_CHECK_INTERVAL` |
+
+### `vm.display.join_timeout`
+
+**Display connection timeout** · _advanced_
+
+How long a display that was opened waits for its viewer, and a connection for its first message.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 1000 – 120000 |
+| Scopes | instance |
+| Environment | `KILD_VM_DISPLAY_JOIN_TIMEOUT` |
+
+### `vm.display.open_timeout`
+
+**Display start timeout** · _advanced_
+
+How long the machine's server may take to connect a screen.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_VM_DISPLAY_OPEN_TIMEOUT` |
+
+### `vm.display.read_limit`
+
+**Display message limit** · _advanced_
+
+Largest message a viewer may send: keys and mouse are a few bytes. Bigger ones close the connection.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `65536` |
+| Unit | bytes |
+| Range | 4096 – 16777216 |
+| Scopes | instance |
+| Environment | `KILD_VM_DISPLAY_READ_LIMIT` |
+
+### `vm.display.write_timeout`
+
+**Display write timeout** · _advanced_
+
+A viewer that takes longer than this to accept a piece of the picture is disconnected.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_VM_DISPLAY_WRITE_TIMEOUT` |
+
 ### `vm.max_restarts`
 
 **Start a machine again at most**

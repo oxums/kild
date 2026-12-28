@@ -166,3 +166,43 @@ export function Banner({ icon: Icon, tone, title, body, errors = [], log, action
     </div>
   );
 }
+
+/** What is said over a console or a screen: in its middle, or as a pill at its top. */
+export function Overlay({ id, top, children }: { id: string; top?: boolean; children: ReactNode }) {
+  const spring = useSpring("bouncy");
+  const reduce = useReduce();
+  return (
+    <AnimatePresence initial={false}>
+      {children && (
+        <motion.div
+          key={id}
+          initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 4 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          exit={{ opacity: 0, scale: 0.98 }}
+          transition={spring}
+          className={cn("pointer-events-none absolute inset-0 grid p-6", top ? "place-items-start justify-center pt-3" : "place-items-center bg-bg/70 backdrop-blur-[2px]")}
+        >
+          <div className="pointer-events-auto">{children}</div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+export function Line({ pill, children }: { pill?: boolean; children: ReactNode }) {
+  return <div className={cn("flex items-center gap-2.5 text-[13px] text-fg-muted", pill && "rounded-full bg-surface px-3 py-1.5 text-xs shadow-pop")}>{children}</div>;
+}
+
+/** Why there is nothing to see, and the way to it. */
+export function Card({ icon: Icon, title, text, children }: { icon?: LucideIcon; title: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="flex max-w-80 flex-col items-center gap-2 rounded-lg bg-surface px-5 py-4 text-center shadow-float">
+      {Icon && <Icon size={18} strokeWidth={1.75} className="text-fg-muted" aria-hidden />}
+      <div className="font-display text-sm text-fg">{title}</div>
+      <div className="max-h-40 overflow-y-auto text-[12.5px] break-words text-pretty text-fg-muted">
+        <SettingText text={text} />
+      </div>
+      {children && <div className="mt-1 flex gap-2">{children}</div>}
+    </div>
+  );
+}

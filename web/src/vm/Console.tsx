@@ -5,12 +5,9 @@
 // starts again, and while there is nothing to connect to it says why.
 // It does not take the focus: a click on a card opens it, and the canvas'
 // shortcuts must not end up in a system.
-import { Copy, Eraser, Info, MonitorOff, Play, PlugZap, RotateCcw, Rocket, Terminal, TextSelect, Users, WifiOff } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { Copy, Eraser, Info, MonitorOff, MonitorUp, Play, PlugZap, RotateCcw, Rocket, Terminal, TextSelect, Users, WifiOff } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { runAction } from "@/actions/registry";
-import { cn } from "@/lib/cn";
-import { useReduce, useSpring } from "@/lib/motion";
 import { bootLabel, bootProgress } from "@/lib/pull-format";
 import { usePull } from "@/live/pull";
 import { copyText } from "@/panel/CopyButton";
@@ -24,9 +21,10 @@ import { Button } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { SpinnerAtom, SpinnerClassic, SpinnerTrace } from "@/ui/spinners";
+import { Tip } from "@/ui/tooltip";
 import { awayWhy, GUIDE, systemName, type Machine } from "./logic";
-import { consoleCommand, forceOff, start } from "./ops";
-import { Quiet } from "./parts";
+import { consoleCommand, forceOff, openDisplay, start } from "./ops";
+import { Card, Line, Overlay, Quiet } from "./parts";
 import { rereadVM, useMachine } from "./queries";
 
 const KEY = "kild.vm.sessions";
@@ -70,9 +68,21 @@ export function Console({ envId, id }: { envId: string; id: string }) {
       </div>
       {/* Always the same first line, so nothing below the console moves when the machine changes state. */}
       <div className="flex shrink-0 flex-col gap-1.5 pb-1">
-        <Quiet icon={Users}>
-          One console, shared by everyone who opens it. Press Enter for the login prompt, and sign out (<code className="font-mono">exit</code>) before you leave.
-        </Quiet>
+        <div className="flex items-start gap-3">
+          <div className="min-w-0 flex-1">
+            <Quiet icon={Users}>
+              One console, shared by everyone who opens it. Press Enter for the login prompt, and sign out (<code className="font-mono">exit</code>) before you leave.
+            </Quiet>
+          </div>
+          <Tip content={m.state === "none" ? "Deploy the machine first: then it has a screen" : "The machine's screen with its mouse and keyboard, in a tab of its own. This console waits meanwhile"}>
+            {/* A disabled button can't show a tooltip itself. */}
+            <span className="inline-flex">
+              <Button size="sm" icon={MonitorUp} disabled={m.state === "none"} onClick={() => openDisplay(envId, id)}>
+                Open display
+              </Button>
+            </span>
+          </Tip>
+        </div>
         {up && settled && !v.address && (
           <Quiet icon={WifiOff}>
             It has no address, so nothing reaches it over the network. The console works without one: <code className="font-mono">ip a</code> shows its network card. <GuideLink to="it-has-no-address">Why this happens</GuideLink>
@@ -296,42 +306,4 @@ function Away({ envId, id, m, show }: { envId: string; id: string; m: Machine; s
       </Line>
     );
   return <Overlay id={m.state}>{show && body}</Overlay>;
-}
-
-function Overlay({ id, top, children }: { id: string; top?: boolean; children: ReactNode }) {
-  const spring = useSpring("bouncy");
-  const reduce = useReduce();
-  return (
-    <AnimatePresence initial={false}>
-      {children && (
-        <motion.div
-          key={id}
-          initial={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 4 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.98 }}
-          transition={spring}
-          className={cn("pointer-events-none absolute inset-0 grid p-6", top ? "place-items-start justify-center pt-3" : "place-items-center bg-bg/70 backdrop-blur-[2px]")}
-        >
-          <div className="pointer-events-auto">{children}</div>
-        </motion.div>
-      )}
-    </AnimatePresence>
-  );
-}
-
-function Line({ pill, children }: { pill?: boolean; children: ReactNode }) {
-  return <div className={cn("flex items-center gap-2.5 text-[13px] text-fg-muted", pill && "rounded-full bg-surface px-3 py-1.5 text-xs shadow-pop")}>{children}</div>;
-}
-
-function Card({ icon: Icon, title, text, children }: { icon?: typeof Play; title: string; text: string; children?: ReactNode }) {
-  return (
-    <div className="flex max-w-80 flex-col items-center gap-2 rounded-lg bg-surface px-5 py-4 text-center shadow-float">
-      {Icon && <Icon size={18} strokeWidth={1.75} className="text-fg-muted" aria-hidden />}
-      <div className="font-display text-sm text-fg">{title}</div>
-      <div className="max-h-40 overflow-y-auto text-[12.5px] break-words text-pretty text-fg-muted">
-        <SettingText text={text} />
-      </div>
-      {children && <div className="mt-1 flex gap-2">{children}</div>}
-    </div>
-  );
 }

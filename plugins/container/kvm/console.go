@@ -34,8 +34,9 @@ type console struct {
 }
 
 type viewer struct {
-	out chan []byte
-	end chan error // nil: the machine is off
+	behind []byte        // what it has not read yet; under console.mu
+	more   chan struct{} // there is something
+	end    chan error    // nil: the machine is off
 }
 
 func (c *console) add() (*viewer, bool) {
@@ -44,13 +45,28 @@ func (c *console) add() (*viewer, bool) {
 	if c.ended {
 		return nil, false
 	}
-	v := &viewer{out: make(chan []byte, 256), end: make(chan error, 1)}
-	if len(c.ring) > 0 {
-		v.out <- append([]byte(nil), c.ring...)
-	}
+	v := &viewer{more: make(chan struct{}, 1), end: make(chan error, 1)}
+	v.add(c.ring)
 	c.viewers[v] = true
 	c.idle.Stop()
 	return v, true
+}
+
+func (v *viewer) add(p []byte) {
+	v.behind = append(v.behind, p...)
+	select {
+	case v.more <- struct{}{}:
+	default:
+	}
+}
+
+// take is what the viewer has not seen yet.
+func (c *console) take(v *viewer) []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	p := v.behind
+	v.behind = nil
+	return p
 }
 
 func (c *console) leave(v *viewer, idle time.Duration) {
@@ -70,9 +86,8 @@ func (c *console) write(p []byte) {
 		c.ring = append([]byte(nil), c.ring[over:]...)
 	}
 	for v := range c.viewers {
-		select {
-		case v.out <- append([]byte(nil), p...):
-		default: // one that does not read must not hold up the others
+		// A system that starts writes thousands of pieces of a few bytes, so bytes count, not pieces.
+		if v.add(p); len(v.behind) > 4*c.size { // one that does not read must not hold up the others
 			delete(c.viewers, v)
 			v.end <- connect.NewError(connect.CodeResourceExhausted, errors.New("this connection was too slow for what the console writes. Open the console again; the machine and the others who look at it are not affected"))
 		}
@@ -88,6 +103,45 @@ func (c *console) finish(err error) {
 		v.end <- err
 	}
 	clear(c.viewers)
+}
+
+// hangUp ends the connection to the machine; attend goes on from there.
+func (c *console) hangUp() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ws != nil {
+		_ = c.ws.CloseNow()
+	}
+}
+
+func (c *console) attached() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ws != nil
+}
+
+func (b *backend) firmwareWait() time.Duration {
+	if s := b.cfg.Get().FirmwareWait; s != nil {
+		return secs(*s)
+	}
+	return 15 * time.Second // the schema's default
+}
+
+// firmware answers for how much longer the machine must be left alone. When a
+// text console ends, Incus types ESC c on the serial port (doConsole in its
+// instance_console.go). A firmware or a boot loader that reads this opens its
+// menu, and the machine stays there. So the console is not let go of just after
+// a start, and not taken when a screen is about to be opened again.
+func (b *backend) firmware(ctx context.Context, cl *client, handle string) time.Duration {
+	wait := b.firmwareWait()
+	in, _, err := b.get(ctx, cl, handle)
+	switch {
+	case err != nil || in.on() && (in.State == nil || in.State.StartedAt.IsZero()):
+		return 0 // nothing is known, and nothing may wait for ever
+	case !in.on():
+		return wait
+	}
+	return min(wait, wait-time.Since(in.State.StartedAt))
 }
 
 func (c *console) input(ctx context.Context, p []byte) {
@@ -129,19 +183,49 @@ func (b *backend) open(cl *client, handle string) (*console, *viewer) {
 // attend keeps a console connected as long as its machine runs: a restart ends
 // Incus' connection, and the next lines are the interesting ones.
 func (b *backend) attend(ctx context.Context, cl *client, handle string, c *console) error {
-	if log, err := cl.consoleLog(ctx, handle, c.size); err == nil && len(log) > 0 {
-		c.write(log)
+	seen := 0 // of Incus' log, which a new start empties
+	catchUp := func() {
+		if log, err := cl.consoleLog(ctx, handle); err == nil && len(log) != seen {
+			if len(log) < seen {
+				seen = 0
+			}
+			c.write(log[max(seen, len(log)-c.size):])
+			seen = len(log)
+		}
 	}
+	catchUp()
 	patience := max(secs(b.cfg.Get().RequestTimeout), 3*time.Second)
 	var off, failing time.Time // since when
+	waits := false
 	for {
-		err := cl.attach(ctx, handle, c)
+		var err error
+		open, left := b.screenOpen(handle)
+		lately := waits || time.Since(left) < 2*b.firmwareWait() // it is likely to come back when the machine restarted
+		if open || lately && b.firmware(ctx, cl, handle) > 0 {   // Incus gives one of the two at a time (display.go)
+			if !waits {
+				waits = true
+				c.write([]byte("\r\n\x1b[2m[The machine's screen is open. This console goes on when it is closed.]\x1b[0m\r\n"))
+			}
+		} else {
+			if waits {
+				waits = false
+				catchUp() // what it wrote meanwhile
+				c.write([]byte("\r\n\x1b[2m[The console is back. Press Enter.]\x1b[0m\r\n"))
+			}
+			err = cl.attach(ctx, handle, c)
+		}
 		switch {
 		case b.ctx.Err() != nil:
 			return connect.NewError(connect.CodeUnavailable, errors.New("Kild's agent stops. Open the console again in a moment; the machine runs on")) //nolint:staticcheck // a name
 		case ctx.Err() != nil:
 			return nil // nobody looks
-		case err != nil && strings.Contains(strings.ToLower(err.Error()), "already connected"):
+		case open:
+			// The screen ends with the machine: nothing to ask Incus until then.
+			sleep(ctx, 300*time.Millisecond)
+			continue
+		case isTaken(err) && b.screenLately(handle, patience):
+			err = nil // the screen has it, or lets it go
+		case isTaken(err):
 			return connect.NewError(connect.CodeFailedPrecondition, errors.New("somebody holds this machine's console with Incus' own command (incus console), and it takes one connection only. Close that one, then open this again"))
 		}
 		in, m, gerr := b.get(ctx, cl, handle)
@@ -171,8 +255,13 @@ func (b *backend) attend(ctx context.Context, cl *client, handle string, c *cons
 	}
 }
 
-// consoleLog is what the console wrote since the machine started, the end of it.
-func (c *client) consoleLog(ctx context.Context, handle string, size int) ([]byte, error) {
+func (b *backend) screenLately(handle string, d time.Duration) bool {
+	open, left := b.screenOpen(handle)
+	return open || time.Since(left) < d
+}
+
+// consoleLog is what the console wrote since the machine started, without what somebody was connected for.
+func (c *client) consoleLog(ctx context.Context, handle string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
 	res, err := c.send(ctx, http.MethodGet, c.instanceURL(nil, handle, "console"), nil, nil)
@@ -180,8 +269,7 @@ func (c *client) consoleLog(ctx context.Context, handle string, size int) ([]byt
 		return nil, err
 	}
 	defer func() { _ = res.Body.Close() }()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 16<<20))
-	return b[max(0, len(b)-size):], err
+	return io.ReadAll(io.LimitReader(res.Body, 16<<20))
 }
 
 // attach connects the console once, and returns when that ended.
@@ -362,19 +450,9 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	if err != nil {
 		return err
 	}
-	b.mu.Lock()
-	mk := b.making[start.Handle]
-	making := mk != nil && !mk.failed()
-	b.mu.Unlock()
-	if making {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("the machine is still being made. Its console opens when it starts"))
-	}
-	in, _, err := b.get(ctx, cl, start.Handle)
+	in, err := b.turnedOn(ctx, cl, start.Handle, "console")
 	if err != nil {
-		return answer(err)
-	}
-	if !in.on() {
-		return connect.NewError(connect.CodeFailedPrecondition, errors.New("the machine is off. Start it first"))
+		return err
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -482,21 +560,13 @@ func (b *backend) watchConsole(ctx context.Context, cl *client, handle string, s
 			return nil
 		case <-left:
 			return nil
-		case p := <-v.out:
-			if err := out(p); err != nil {
+		case <-v.more:
+			if err := out(c.take(v)); err != nil {
 				return err
 			}
 		case err := <-v.end:
-			for {
-				select {
-				case p := <-v.out:
-					if err := out(p); err != nil {
-						return err
-					}
-					continue
-				default:
-				}
-				break
+			if err := out(c.take(v)); err != nil {
+				return err
 			}
 			if err != nil {
 				return err

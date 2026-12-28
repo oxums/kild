@@ -76,6 +76,7 @@ import (
 	"github.com/lu2000luk/kild/core/termshare"
 	"github.com/lu2000luk/kild/core/toolcache"
 	"github.com/lu2000luk/kild/core/update"
+	"github.com/lu2000luk/kild/core/vmdisplay"
 	"github.com/lu2000luk/kild/core/waf"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 )
@@ -154,6 +155,7 @@ type Server struct {
 	iex        *dr.Service        // instance exports (ops_backup_instance.go); nil without a keyring
 	access     accessP2           // web terminal, file browser, SSH gateway (ops_shell.go)
 	termShares *termshare.Service // guests in a terminal (ops_termshare.go, D402)
+	displays   *vmdisplay.Manager // screens of virtual machines (ops_vm_display.go, D396)
 	su         suState            // superuser setups: raw log captures (ops_superuser.go)
 	door       selfDoor           // the tunnel door: Kild's own names through an exposure (ops_publish_kild.go, D138)
 	backups    *backup.Service    // volume and database backups (ops_backup.go)
@@ -303,6 +305,7 @@ func New(o Options) (*Server, error) {
 	s.initTeam()
 	s.initAccess()
 	s.initTermShare() // after initAccess: its terminal manager
+	s.initVMDisplay()
 	s.initUpdate()
 	s.initObsP2()  // after initTelemetry (pipeline) and initAPIP2 (notify)
 	s.initRunops() // after initObsP2 (monitors)
@@ -358,6 +361,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startDNS(ctx)          // DNS records of custom domains (ops_dns.go, D201)
 	s.startChat(ctx)         // chat operations: interrupted interactions, deployment messages (ops_chat.go, D209)
 	s.startSvcAccess(ctx)    // share links' expiry (ops_access.go, D199)
+	s.startVMDisplay(ctx)    // who looks at a machine's screen still may (ops_vm_display.go, D396)
 	s.startTermShare(ctx)    // guests in terminals: what a restart left open, access checks (ops_termshare.go, D402)
 	s.startTCPAddresses(ctx) // TCP addresses: usage, closing connections on shutdown (ops_tcphttp.go, D324)
 	s.startRotation(ctx)     // rotation schedules and age warnings (ops_rotation.go, D205)

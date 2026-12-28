@@ -28,7 +28,12 @@ export default defineConfig({
     proxy: { "/v1": { target, ws: true, changeOrigin } },
   },
   // Source maps are 2/3 of dist and dist is embedded in the binary: off unless KILD_SOURCEMAPS=1.
-  build: { target: "es2023", sourcemap: process.env.KILD_SOURCEMAPS === "1" },
+  build: {
+    target: "es2023",
+    sourcemap: process.env.KILD_SOURCEMAPS === "1",
+    // LGPL: a file of its own, which anyone can replace (src/vendor/spice-html5/LICENSE.txt).
+    rolldownOptions: { output: { codeSplitting: { groups: [{ name: "spice-html5", test: /src[\\/]vendor[\\/]spice-html5/ }] } } },
+  },
   test: {
     environment: "jsdom",
     include: ["src/**/*.test.{ts,tsx}"],

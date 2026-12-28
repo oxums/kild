@@ -134,6 +134,9 @@ const (
 	// ContainerServiceImportVmProcedure is the fully-qualified name of the ContainerService's ImportVm
 	// RPC.
 	ContainerServiceImportVmProcedure = "/kild.container.v1.ContainerService/ImportVm"
+	// ContainerServiceVmScreenshotProcedure is the fully-qualified name of the ContainerService's
+	// VmScreenshot RPC.
+	ContainerServiceVmScreenshotProcedure = "/kild.container.v1.ContainerService/VmScreenshot"
 )
 
 // ContainerServiceClient is a client for the kild.container.v1.ContainerService service.
@@ -191,6 +194,8 @@ type ContainerServiceClient interface {
 	ExportVm(context.Context, *connect.Request[v1.ExportVmRequest]) (*connect.ServerStreamForClient[v1.ExportVmResponse], error)
 	// Makes a new, stopped machine from such an archive. Never writes into one that exists.
 	ImportVm(context.Context) *connect.ClientStreamForClient[v1.ImportVmRequest, v1.ImportVmResponse]
+	// What is on the machine's screen now, whether or not somebody looks at it (D396).
+	VmScreenshot(context.Context, *connect.Request[v1.VmScreenshotRequest]) (*connect.Response[v1.VmScreenshotResponse], error)
 }
 
 // NewContainerServiceClient constructs a client for the kild.container.v1.ContainerService service.
@@ -354,6 +359,12 @@ func NewContainerServiceClient(httpClient connect.HTTPClient, baseURL string, op
 			connect.WithSchema(containerServiceMethods.ByName("ImportVm")),
 			connect.WithClientOptions(opts...),
 		),
+		vmScreenshot: connect.NewClient[v1.VmScreenshotRequest, v1.VmScreenshotResponse](
+			httpClient,
+			baseURL+ContainerServiceVmScreenshotProcedure,
+			connect.WithSchema(containerServiceMethods.ByName("VmScreenshot")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -384,6 +395,7 @@ type containerServiceClient struct {
 	listVmImages     *connect.Client[v1.ListVmImagesRequest, v1.ListVmImagesResponse]
 	exportVm         *connect.Client[v1.ExportVmRequest, v1.ExportVmResponse]
 	importVm         *connect.Client[v1.ImportVmRequest, v1.ImportVmResponse]
+	vmScreenshot     *connect.Client[v1.VmScreenshotRequest, v1.VmScreenshotResponse]
 }
 
 // GetCapabilities calls kild.container.v1.ContainerService.GetCapabilities.
@@ -511,6 +523,11 @@ func (c *containerServiceClient) ImportVm(ctx context.Context) *connect.ClientSt
 	return c.importVm.CallClientStream(ctx)
 }
 
+// VmScreenshot calls kild.container.v1.ContainerService.VmScreenshot.
+func (c *containerServiceClient) VmScreenshot(ctx context.Context, req *connect.Request[v1.VmScreenshotRequest]) (*connect.Response[v1.VmScreenshotResponse], error) {
+	return c.vmScreenshot.CallUnary(ctx, req)
+}
+
 // ContainerServiceHandler is an implementation of the kild.container.v1.ContainerService service.
 type ContainerServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -566,6 +583,8 @@ type ContainerServiceHandler interface {
 	ExportVm(context.Context, *connect.Request[v1.ExportVmRequest], *connect.ServerStream[v1.ExportVmResponse]) error
 	// Makes a new, stopped machine from such an archive. Never writes into one that exists.
 	ImportVm(context.Context, *connect.ClientStream[v1.ImportVmRequest]) (*connect.Response[v1.ImportVmResponse], error)
+	// What is on the machine's screen now, whether or not somebody looks at it (D396).
+	VmScreenshot(context.Context, *connect.Request[v1.VmScreenshotRequest]) (*connect.Response[v1.VmScreenshotResponse], error)
 }
 
 // NewContainerServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -725,6 +744,12 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 		connect.WithSchema(containerServiceMethods.ByName("ImportVm")),
 		connect.WithHandlerOptions(opts...),
 	)
+	containerServiceVmScreenshotHandler := connect.NewUnaryHandler(
+		ContainerServiceVmScreenshotProcedure,
+		svc.VmScreenshot,
+		connect.WithSchema(containerServiceMethods.ByName("VmScreenshot")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.container.v1.ContainerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case ContainerServiceGetCapabilitiesProcedure:
@@ -777,6 +802,8 @@ func NewContainerServiceHandler(svc ContainerServiceHandler, opts ...connect.Han
 			containerServiceExportVmHandler.ServeHTTP(w, r)
 		case ContainerServiceImportVmProcedure:
 			containerServiceImportVmHandler.ServeHTTP(w, r)
+		case ContainerServiceVmScreenshotProcedure:
+			containerServiceVmScreenshotHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -884,4 +911,8 @@ func (UnimplementedContainerServiceHandler) ExportVm(context.Context, *connect.R
 
 func (UnimplementedContainerServiceHandler) ImportVm(context.Context, *connect.ClientStream[v1.ImportVmRequest]) (*connect.Response[v1.ImportVmResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.ImportVm is not implemented"))
+}
+
+func (UnimplementedContainerServiceHandler) VmScreenshot(context.Context, *connect.Request[v1.VmScreenshotRequest]) (*connect.Response[v1.VmScreenshotResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.container.v1.ContainerService.VmScreenshot is not implemented"))
 }

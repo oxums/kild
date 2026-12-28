@@ -558,13 +558,15 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild url`](/reference/cli/kild-url/) | Print the instance's dashboard address (--open opens it) |
 | [`kild variables`](/reference/cli/kild-variables/) | List a service's variables |
 | [`kild version`](/reference/cli/kild-version/) | Print the version |
-| [`kild vm`](/reference/cli/kild-vm/) | Virtual machines: start, stop, console and snapshots |
+| [`kild vm`](/reference/cli/kild-vm/) | Virtual machines: start, stop, console, screen and snapshots |
 | [`kild vm console`](/reference/cli/kild-vm-console/) | Open the machine's console |
 | [`kild vm delete-snapshot`](/reference/cli/kild-vm-delete-snapshot/) | Delete a snapshot; the machine's disk is not touched |
+| [`kild vm display`](/reference/cli/kild-vm-display/) | Open the machine's screen in the browser |
 | [`kild vm exec`](/reference/cli/kild-vm-exec/) | Run a command inside a machine and pass its exit code through |
 | [`kild vm images`](/reference/cli/kild-vm-images/) | The systems a machine can be made from |
 | [`kild vm restart`](/reference/cli/kild-vm-restart/) | Restart a machine |
 | [`kild vm restore`](/reference/cli/kild-vm-restore/) | Put the disk back to a snapshot; what was written since is lost |
+| [`kild vm screenshot`](/reference/cli/kild-vm-screenshot/) | Save a picture of the machine's screen |
 | [`kild vm snapshot`](/reference/cli/kild-vm-snapshot/) | Take a snapshot of the disk; the machine runs on |
 | [`kild vm snapshots`](/reference/cli/kild-vm-snapshots/) | List a machine's snapshots |
 | [`kild vm start`](/reference/cli/kild-vm-start/) | Start a stopped machine |

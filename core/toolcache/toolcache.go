@@ -150,6 +150,9 @@ type Options struct {
 	DefaultQuota func(chain config.Chain) int64
 	// Projects lists every project (workspace, project), for the prune loop.
 	Projects func(ctx context.Context) ([][2]string, error)
+	// MainCutAt is when the main instance was last cut off (zero: never). Only asked for a token that was made
+	// in a session that came through it: those from before count for nothing.
+	MainCutAt func(ctx context.Context) (time.Time, error)
 	// Metrics writes points to the telemetry store (nil: none).
 	Metrics func(pts ...*telemetryv1.MetricPoint)
 	// DataDir keeps hit statistics across restarts ("" : memory only).

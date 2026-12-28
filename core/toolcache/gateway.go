@@ -96,6 +96,17 @@ func (s *Service) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		rq.fail(http.StatusUnauthorized, "unauthenticated", "Missing or invalid tool cache token. Get one with `kild cache env "+id+"` (or POST /v1/cache/token); it goes in the tool's settings as a bearer token or as the password.", ResDenied)
 		return
 	}
+	if c.Main != 0 && s.o.MainCutAt != nil {
+		switch at, err := s.o.MainCutAt(r.Context()); {
+		case err != nil:
+			rq.fail(http.StatusServiceUnavailable, "unavailable", "Kild can't check this tool cache token right now. The tool builds without the cache meanwhile.", ResDenied)
+			return
+		case !at.IsZero() && c.Main <= at.Unix():
+			w.Header().Set("WWW-Authenticate", `Bearer realm="kild-cache", error="invalid_token"`)
+			rq.fail(http.StatusUnauthorized, "expired", "This tool cache token ended when the main instance was cut off. Sign in with your password for this instance and run `kild cache env "+id+"` again.", ResDenied)
+			return
+		}
+	}
 	rq.c, rq.chain = c, Chain(c.Workspace, c.Project)
 	switch {
 	case !c.Allows(id):

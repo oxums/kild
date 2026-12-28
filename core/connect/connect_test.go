@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/secrets"
+	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/store/sqlite"
 )
 
@@ -290,5 +291,54 @@ func TestTunnelKeySealed(t *testing.T) {
 	_, _ = rand.Read(junk[:])
 	if _, err := ParseKey(base64.StdEncoding.EncodeToString(junk[:])); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCutOffMain: devices that were connected in a session of the main instance go, the others stay.
+func TestCutOffMain(t *testing.T) {
+	f := newFixture(t, nil)
+	through := func(device, mode string) *Peer {
+		t.Helper()
+		in := Input{ProjectID: f.pid, EnvironmentID: "env_a", UserID: "u1", UserName: "Eve", Device: device, Mode: mode, ThroughMain: true, Chain: config.Instance}
+		if mode == ModeTunnel {
+			in.PublicKey = pubKey(t)
+		} else {
+			in.TokenID = "tok_1"
+		}
+		p, _, _, err := f.svc.Upsert(f.ctx, in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	tunnel, ports := through("laptop", ModeTunnel), through("phone", ModePorts)
+	mine, _, err := f.tunnel(t, "env_a", "u1", "desk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := WouldEnd(f.ctx, f.svc.st, f.now); n != 1 || err != nil { // the one with a token is counted as that
+		t.Fatalf("%d %v", n, err)
+	}
+	for _, want := range []int{1, 0} {
+		if err := f.svc.st.Tx(f.ctx, func(tx store.Tx) error {
+			n, err := CutOffMain(f.ctx, tx, f.now)
+			if n != want {
+				t.Errorf("%d, want %d", n, want)
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, err := f.svc.List(f.ctx, "env_a")
+	if err != nil || len(list) != 1 || list[0].ID != mine.ID {
+		t.Errorf("left: %+v %v (not %s and %s)", list, err, tunnel.ID, ports.ID)
+	}
+	node := &fakeNode{peers: map[string][]string{}}
+	if err := f.svc.Sweep(f.ctx, node.hooks()); err != nil {
+		t.Fatal(err)
+	}
+	if got := node.peers["env_a"]; len(got) != 1 || got[0] != mine.Address {
+		t.Errorf("the network still lets in %v", got)
 	}
 }

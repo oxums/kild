@@ -508,3 +508,27 @@ func TestAdapterHead(t *testing.T) {
 	want(t, do(t, s, req{method: http.MethodPut, path: "/v1/cache/nx/v1/cache/n1", token: tk, body: "b"}), http.StatusConflict, "Nx never overwrites")
 	want(t, do(t, s, req{method: http.MethodPost, path: "/v1/cache/gradle/k", token: tk, basic: true}), http.StatusMethodNotAllowed, "a method outside the protocol")
 }
+
+// TestCutOffMain: a token has no record, so one that was made in a session of the main instance carries
+// when, and counts for nothing once that was cut off later.
+func TestCutOffMain(t *testing.T) {
+	s := testService(t, nil, true)
+	var cut time.Time
+	var broken error
+	s.o.MainCutAt = func(context.Context) (time.Time, error) { return cut, broken }
+	made := time.Now().Add(-time.Minute)
+	get := func(token string) *httptest.ResponseRecorder {
+		return do(t, s, req{method: http.MethodGet, path: "/v1/cache/gradle/k", token: token, basic: true})
+	}
+	through, own := tok(s, func(c *Claims) { c.Main = made.Unix() }), tok(s, nil)
+	want(t, get(through), http.StatusNotFound, "never cut off (a miss)")
+	cut = made.Add(-time.Second)
+	want(t, get(through), http.StatusNotFound, "cut off before it was made")
+	for _, cut = range []time.Time{made, made.Add(time.Second)} {
+		want(t, get(through), http.StatusUnauthorized, "cut off since")
+		want(t, get(own), http.StatusNotFound, "made with the password")
+	}
+	broken = errors.New("database is locked")
+	want(t, get(through), http.StatusServiceUnavailable, "it cannot be asked")
+	want(t, get(own), http.StatusNotFound, "made with the password, and nobody has to ask")
+}

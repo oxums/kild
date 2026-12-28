@@ -66,6 +66,7 @@ type TerminalShare struct {
 	CreatedBy      string     `json:"createdBy"`
 	CreatedByName  string     `json:"createdByName"`
 	TokenID        string     `json:"tokenId,omitempty" doc:"The API token it was made with: it ends with that."`
+	ThroughMain    bool       `json:"throughMain,omitempty" doc:"It was made in a session that came through the main instance: cutting that one off ends it."`
 	CreatedAt      time.Time  `json:"createdAt"`
 	RevokedAt      *time.Time `json:"revokedAt,omitempty"`
 	RevokedBy      string     `json:"revokedBy,omitempty" doc:"Name of who revoked it."`
@@ -183,6 +184,7 @@ type live struct {
 	ctx     context.Context // who joined, for the audit log
 	ses     *terminal.Session
 	tokenID string // its link's
+	main    bool   // its link's ThroughMain
 	wl      *terminal.Workload
 	guest   *auth.Principal // workspace shares: checked again and again
 	attempt string
@@ -214,6 +216,8 @@ type Service struct {
 	rates    map[string]*window       // by address and link
 	swept    time.Time                // rates, last
 	unsaved  []*TerminalGuest         // ended while the database was away
+
+	kick chan struct{}
 }
 
 type window struct {
@@ -230,7 +234,15 @@ func New(o Options) *Service {
 		o.Logger = slog.Default()
 	}
 	return &Service{o: o, log: o.Logger.With("area", "termshare"), boot: o.Now(), live: map[string]*live{}, starting: map[string]int{},
-		fresh: map[string]*fresh{}, joining: map[string]chan struct{}{}, rates: map[string]*window{}}
+		fresh: map[string]*fresh{}, joining: map[string]chan struct{}{}, rates: map[string]*window{}, kick: make(chan struct{}, 1)}
+}
+
+// Kick has Run look at the open sessions now: links were just revoked in the database (CutOffMain).
+func (s *Service) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
 }
 
 func problem(status int, code, title, detail string) *terminal.Problem {
@@ -368,6 +380,7 @@ type CreateInput struct {
 	Label                   string
 	Maker                   *domain.User
 	TokenID                 string // the API token the maker used
+	ThroughMain             bool   // the maker came through the main instance
 }
 
 // Create makes a share in t; the token is returned this once.
@@ -415,7 +428,7 @@ func (s *Service) Create(ctx context.Context, t *Target, in CreateInput) (*Termi
 	token, hash := domain.NewSecret(tokenShare)
 	sh := &TerminalShare{ID: recordID("tsh", hash), WorkspaceID: t.WorkspaceID, ProjectID: t.ProjectID, EnvironmentID: t.EnvironmentID, ResourceID: t.ResourceID,
 		ResourceName: t.Name, Audience: in.Audience, MaxUses: in.MaxUses, SessionSeconds: int(in.SessionLength / time.Second), ExpiresAt: ends.Truncate(time.Second),
-		Replica: in.Replica, Label: in.Label, CreatedBy: in.Maker.ID, CreatedByName: nameOf(in.Maker), TokenID: in.TokenID, CreatedAt: now, Hash: hash}
+		Replica: in.Replica, Label: in.Label, CreatedBy: in.Maker.ID, CreatedByName: nameOf(in.Maker), TokenID: in.TokenID, ThroughMain: in.ThroughMain, CreatedAt: now, Hash: hash}
 	err := s.o.Store.Tx(ctx, func(tx store.Tx) error {
 		n := 0
 		if err := each(ctx, tx, inEnv(KindShare, t.EnvironmentID), func(x *TerminalShare) {
@@ -591,6 +604,49 @@ func (s *Service) Revoke(ctx context.Context, id, by string, keep bool) (*Termin
 	s.o.Happened(ctx, Revoked, sh, nil)
 	s.o.Changed(ctx, sh.EnvironmentID, sh.ID)
 	return sh, n, nil
+}
+
+// CutOffMain revokes, in tx, every link made in a session that came through the main instance (D388),
+// and says how many of them still let somebody in. Check ends the guests who are in through one, also
+// when this ran beside the server, on its host.
+func CutOffMain(ctx context.Context, tx store.Tx, now time.Time) (int, error) {
+	list, err := throughMain(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, sh := range list {
+		if sh.State(now) == "pending" {
+			n++
+		}
+		at := now.UTC()
+		sh.RevokedAt, sh.RevokedBy, sh.KeepSessions = &at, "Kild (the main instance was cut off)", false
+		if err := putShare(ctx, tx, sh); err != nil {
+			return n, err
+		}
+	}
+	return n, nil
+}
+
+// WouldEnd counts what CutOffMain would.
+func WouldEnd(ctx context.Context, ops store.Ops, now time.Time) (n int, err error) {
+	list, err := throughMain(ctx, ops)
+	for _, sh := range list {
+		if sh.State(now) == "pending" {
+			n++
+		}
+	}
+	return n, err
+}
+
+// throughMain lists the marked links that were not revoked for good yet.
+func throughMain(ctx context.Context, ops store.Ops) (out []*TerminalShare, err error) {
+	err = each(ctx, ops, store.RecordFilter{Kind: KindShare}, func(sh *TerminalShare) {
+		if sh.ThroughMain && (sh.RevokedAt == nil || sh.KeepSessions) {
+			out = append(out, sh)
+		}
+	})
+	return out, err
 }
 
 func (s *Service) running(ok func(*live) bool) []*live {

@@ -55,6 +55,7 @@ type Peer struct {
 	PublicKey     string     `json:"publicKey,omitempty" doc:"Tunnel mode: the device's WireGuard public key."`
 	Address       string     `json:"address,omitempty" doc:"Tunnel mode: the device's address in the environment's block."`
 	TokenID       string     `json:"tokenId,omitempty" doc:"Ports and http mode: the short token it signs in to the SSH gateway with."`
+	ThroughMain   bool       `json:"throughMain,omitempty" doc:"It was connected in a session that came through the main instance: cutting that one off ends it."`
 	CreatedAt     time.Time  `json:"createdAt"`
 	ExpiresAt     time.Time  `json:"expiresAt"`
 	LastSeenAt    *time.Time `json:"lastSeenAt,omitempty" doc:"Its last heartbeat or WireGuard handshake."`
@@ -257,6 +258,7 @@ type Input struct {
 	Mode                     string
 	PublicKey                string // tunnel
 	TokenID                  string // ports
+	ThroughMain              bool   // whoever connects came through the main instance
 	Chain                    config.Chain
 }
 
@@ -280,7 +282,7 @@ func (s *Service) Upsert(ctx context.Context, in Input) (*Peer, *Tunnel, []strin
 	}
 	now := s.Now().UTC().Truncate(time.Second)
 	p := &Peer{ID: "cpr_" + randomID(), ProjectID: in.ProjectID, EnvironmentID: in.EnvironmentID, UserID: in.UserID, UserName: in.UserName,
-		Device: in.Device, System: in.System, Mode: in.Mode, TokenID: in.TokenID, CreatedAt: now, ExpiresAt: now.Add(SetPeerTTL.Get(s.cfg, in.Chain)), LastSeenAt: &now}
+		Device: in.Device, System: in.System, Mode: in.Mode, TokenID: in.TokenID, ThroughMain: in.ThroughMain, CreatedAt: now, ExpiresAt: now.Add(SetPeerTTL.Get(s.cfg, in.Chain)), LastSeenAt: &now}
 	var tun *Tunnel
 	var replacedTokens []string
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
@@ -463,6 +465,45 @@ func (s *Service) Revoke(ctx context.Context, id, by string) (*Peer, error) {
 	}
 	s.Kick()
 	return out, nil
+}
+
+// CutOffMain revokes, in tx, every device that was connected in a session that came through the main
+// instance (D388), and says how many tunnels that ended. The others also have a token, which ends in the
+// same transaction. The next sweep drops the tunnels, so it works from the server's host too.
+func CutOffMain(ctx context.Context, tx store.Tx, now time.Time) (int, error) {
+	list, err := throughMain(ctx, tx, now)
+	n := 0
+	for _, p := range list {
+		at := now.UTC()
+		p.RevokedAt, p.RevokedBy = &at, "Kild (the main instance was cut off)"
+		if err := putPeer(ctx, tx, p); err != nil {
+			return n, err
+		}
+		if p.Mode == ModeTunnel {
+			n++
+		}
+	}
+	return n, err
+}
+
+// WouldEnd counts the tunnels that CutOffMain would end.
+func WouldEnd(ctx context.Context, ops store.Ops, now time.Time) (n int, err error) {
+	list, err := throughMain(ctx, ops, now)
+	for _, p := range list {
+		if p.Mode == ModeTunnel {
+			n++
+		}
+	}
+	return n, err
+}
+
+func throughMain(ctx context.Context, ops store.Ops, now time.Time) (out []*Peer, err error) {
+	err = eachPeer(ctx, ops, nil, func(p *Peer) {
+		if p.ThroughMain && p.Live(now) {
+			out = append(out, p)
+		}
+	})
+	return out, err
 }
 
 // Heartbeat records that a device is alive with its traffic counters

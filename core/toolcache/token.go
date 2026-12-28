@@ -36,6 +36,7 @@ type Claims struct {
 	Subject   string   `json:"s,omitempty"`  // a deployment or user id, for logs
 	Expires   int64    `json:"x"`            // unix seconds
 	Nonce     string   `json:"n"`            // tells tokens apart (rate limits)
+	Main      int64    `json:"m,omitempty"`  // made in a session that came through the main instance (D388), then: unix seconds
 }
 
 // Allows reports whether the token covers tool.

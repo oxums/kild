@@ -205,10 +205,10 @@ func (s *Service) CutOff(ctx context.Context, origin string) (int, error) {
 	n := 0
 	err := s.st.Tx(ctx, func(tx store.Tx) error {
 		var err error
-		if n, err = dropDevices(ctx, tx, origin); err != nil {
+		if n, err = dropDevices(ctx, tx, func(d *deviceRec) bool { return d.Origin == origin }); err != nil {
 			return err
 		}
-		list, err := s.peerAccesses(ctx, tx, true)
+		list, err := peerAccesses(ctx, tx, s.now(), true)
 		if err != nil {
 			return err
 		}
@@ -229,8 +229,74 @@ func (s *Service) CutOff(ctx context.Context, origin string) (int, error) {
 	return n, nil
 }
 
-// dropDevices deletes the sign-ins of the page at origin that could still give a token.
-func dropDevices(ctx context.Context, st store.Ops, origin string) (int, error) {
+// Ended is what CutOffMain ended.
+type Ended struct {
+	Tokens   int // made in sessions that came through the main instance
+	Accesses int // of other Kilds' Instances pages
+	SignIns  int // under way, that would have given one of the two
+}
+
+// CutOffMain ends, in tx, what would outlive the sessions that came through the main instance (D388):
+// the tokens made in them, every access that another Kild's Instances page holds here, whatever its
+// address, because the main instance may have several, and the sign-ins that would give one or the other.
+func CutOffMain(ctx context.Context, tx store.Tx, now time.Time) (Ended, error) {
+	var e Ended
+	var err error
+	if e.SignIns, err = dropDevices(ctx, tx, func(d *deviceRec) bool { return d.Origin != "" || d.Via == domain.SSOMain }); err != nil {
+		return e, err
+	}
+	list, err := peerAccesses(ctx, tx, now, true)
+	if err != nil {
+		return e, err
+	}
+	for _, a := range list {
+		if err := tx.RevokeToken(ctx, a.Token.ID); err != nil {
+			return e, err
+		}
+		e.Accesses++
+	}
+	made, err := MadeThroughMain(ctx, tx) // after the accesses: one of them may carry the mark too
+	if err != nil {
+		return e, err
+	}
+	for _, t := range made {
+		if err := tx.RevokeToken(ctx, t.ID); err != nil {
+			return e, err
+		}
+		e.Tokens++
+	}
+	return e, nil
+}
+
+// WouldEnd counts what CutOffMain would end now, for the question before it.
+func WouldEnd(ctx context.Context, st store.Ops, now time.Time) (Ended, error) {
+	list, err := peerAccesses(ctx, st, now, true)
+	if err != nil {
+		return Ended{}, err
+	}
+	made, err := MadeThroughMain(ctx, st)
+	e := Ended{Accesses: len(list)}
+	for _, t := range made {
+		if !slices.ContainsFunc(list, func(a PeerAccess) bool { return a.Token.ID == t.ID }) {
+			e.Tokens++
+		}
+	}
+	return e, err
+}
+
+// MadeThroughMain lists the working tokens made in sessions that came through the main instance.
+func MadeThroughMain(ctx context.Context, st store.Ops) ([]*domain.Token, error) {
+	ms, ok := st.(interface {
+		ListMainTokens(ctx context.Context) ([]*domain.Token, error)
+	})
+	if !ok {
+		return nil, nil // an engine without sign-in providers has none
+	}
+	return ms.ListMainTokens(ctx)
+}
+
+// dropDevices deletes the sign-ins that could still give a token and that match.
+func dropDevices(ctx context.Context, st store.Ops, match func(*deviceRec) bool) (int, error) {
 	codes := []string{}
 	for page := (store.Page{Limit: 500}); ; {
 		l, err := st.ListRecords(ctx, store.RecordFilter{Kind: KindDevice}, page)
@@ -239,7 +305,7 @@ func dropDevices(ctx context.Context, st store.Ops, origin string) (int, error) 
 		}
 		for _, r := range l.Items {
 			var d deviceRec
-			if json.Unmarshal(r.Data, &d) == nil && d.Origin == origin && (d.State == DevicePending || d.State == DeviceApproved) {
+			if json.Unmarshal(r.Data, &d) == nil && match(&d) && (d.State == DevicePending || d.State == DeviceApproved) {
 				codes = append(codes, r.ID)
 			}
 		}
@@ -266,11 +332,11 @@ type PeerAccess struct {
 // One query for the links, one for the people and one for each person's tokens.
 // shortcut: a query per person, fine for the few who allowed one; ListTokens for many when it is not.
 func (s *Service) PeerAccesses(ctx context.Context) ([]PeerAccess, error) {
-	return s.peerAccesses(ctx, s.st, false)
+	return peerAccesses(ctx, s.st, s.now(), false)
 }
 
 // peerAccesses with disabled also lists those of people who are disabled now: they work again when the person is let in again.
-func (s *Service) peerAccesses(ctx context.Context, st store.Ops, disabled bool) ([]PeerAccess, error) {
+func peerAccesses(ctx context.Context, st store.Ops, now time.Time, disabled bool) ([]PeerAccess, error) {
 	byUser := map[string][]*store.Record{}
 	for page := (store.Page{Limit: 500}); ; {
 		l, err := st.ListRecords(ctx, store.RecordFilter{Kind: KindPeerLink}, page)
@@ -286,7 +352,6 @@ func (s *Service) peerAccesses(ctx context.Context, st store.Ops, disabled bool)
 		page.After = l.Next
 	}
 	var out []PeerAccess
-	now := s.now()
 	users, err := st.GetUsers(ctx, slices.Collect(maps.Keys(byUser)))
 	if err != nil {
 		return nil, err

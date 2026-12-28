@@ -151,6 +151,7 @@ type deviceRec struct {
 	TokenID    string     `json:"tokenId,omitempty"`
 	Origin     string     `json:"origin,omitempty"`  // of a peer (D377)
 	Address    string     `json:"address,omitempty"` // it asked at
+	Via        string     `json:"via,omitempty"`     // domain.SSOMain: approved in a session that came through the main instance
 }
 
 // DeviceView is a request as the approval page shows it.
@@ -550,6 +551,9 @@ func (s *Service) decide(ctx context.Context, p *auth.Principal, code, browserIP
 		d.State = DeviceDenied
 		if approve != nil {
 			action, d.State, d.Name = "auth.cli.approved", DeviceApproved, name
+			if p.ThroughMain() {
+				d.Via = domain.SSOMain
+			}
 			if bad := notForPeers(scopes); d.Origin != "" && scopes != nil && (bad != "" || len(scopes) == 0) {
 				return fmt.Errorf("%w: another Kild's Instances page gets at least one of %s, and nothing else", store.ErrInvalid, strings.Join(PeerScopes, ", "))
 			}
@@ -716,7 +720,7 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 		}
 		now := s.now()
 		secret, hash := domain.NewSecret(domain.TokenPersonal)
-		dev := &domain.TokenDevice{Client: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch, Version: d.Version, IP: d.IP, Origin: d.Origin, Since: now}
+		dev := &domain.TokenDevice{Client: d.Client, Hostname: d.Hostname, OS: d.OS, Arch: d.Arch, Version: d.Version, IP: d.IP, Origin: d.Origin, Since: now, Via: d.Via}
 		source, life := SourceCLI, s.cliLifetime(time.Duration(d.Lifetime)*time.Second)
 		if d.Origin != "" {
 			source, life = domain.SourcePeer, min(life, setPeerMaxAge.Get(s.cfg, config.Instance))
@@ -735,6 +739,9 @@ func (s *Service) mintCLI(ctx context.Context, code string, req ExchangeRequest)
 			return err
 		}
 		actx := audit.WithClient(ctx, req.IP, d.UserAgent, u.Name, "")
+		if d.Via == domain.SSOMain {
+			actx = audit.ThroughMain(actx)
+		}
 		if err := audit.RecordWith(actx, s.cfg, tx, audit.Entry{Action: "auth.cli.linked", TargetKind: "token", TargetID: t.ID, TargetName: t.Name,
 			ActorID: u.ID, Meta: deviceMeta(&d)}); err != nil {
 			return err

@@ -310,7 +310,7 @@ func (s *Service) Join(ctx context.Context, in JoinInput, v Visitor) (_ *Termina
 		return nil, err
 	}
 
-	l := &live{g: g, ctx: context.WithoutCancel(ctx), tokenID: sh.TokenID, wl: wl, guest: v.Principal, attempt: attempt, release: release}
+	l := &live{g: g, ctx: context.WithoutCancel(ctx), tokenID: sh.TokenID, main: sh.ThroughMain, wl: wl, guest: v.Principal, attempt: attempt, release: release}
 	ready := make(chan struct{}) // the shell may end before it is listed
 	ses, err := s.o.Terminals.Start(ctx, terminal.StartParams{Owner: owner(g.ID), OwnerName: g.Name, EnvID: g.EnvironmentID, ProjectID: g.ProjectID, ResourceID: g.ResourceID, ResName: t.Name,
 		Workload: wl, Chain: t.Chain, Cols: in.Cols, Rows: in.Rows, Source: v.Client, AuditCtx: l.ctx, Shell: shell, Until: ends,
@@ -638,6 +638,7 @@ func (s *Service) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-s.kick:
 		case <-time.After(setCheck.Get(s.o.Config, config.Instance)):
 		}
 		s.Check(ctx)
@@ -689,6 +690,12 @@ func (s *Service) Check(ctx context.Context) {
 	idleAfter := setIdleAfter.Get(s.o.Config, config.Instance)
 	makers, guests := map[string]string{}, map[string]bool{}
 	for _, l := range s.running(func(*live) bool { return true }) {
+		if l.main { // CutOffMain revokes in the database alone, maybe from another process
+			if sh, err := get[TerminalShare](ctx, s.o.Store, KindShare, l.g.ShareID); err == nil && sh.RevokedAt != nil && !sh.KeepSessions {
+				l.ses.EndGuest(ctx, "revoked", sh.RevokedBy)
+				continue
+			}
+		}
 		why := s.off(l.g.chain(), l.g.Audience)
 		if why == "" {
 			key := l.g.MakerID + " " + l.tokenID + " " + l.g.ResourceID

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
@@ -161,8 +162,22 @@ func (s *Service) Create(ctx context.Context, p *auth.Principal, in CreateInput)
 	if err := s.checkCount(ctx, p.User.ID); err != nil {
 		return nil, "", err
 	}
-	return s.auth.CreateToken(ctx, p.User.ID, auth.TokenInput{Type: in.Type, Name: in.Name, ProjectID: projectID,
-		EnvironmentID: in.EnvironmentID, Scopes: in.Scopes, ExpiresAt: in.ExpiresAt})
+	var t *domain.Token
+	var secret string
+	err = s.st.Tx(ctx, func(tx store.Tx) error {
+		if t, secret, err = s.auth.CreateTokenIn(ctx, tx, p.User.ID, auth.TokenInput{Type: in.Type, Name: in.Name, ProjectID: projectID,
+			EnvironmentID: in.EnvironmentID, Scopes: in.Scopes, ExpiresAt: in.ExpiresAt, Device: p.Marked(nil)}); err != nil {
+			return err
+		}
+		return s.noteToken(ctx, tx, t, "")
+	})
+	return t, secret, err
+}
+
+// noteToken records a new token in the audit log; from is the one it replaces.
+func (s *Service) noteToken(ctx context.Context, tx store.Tx, t *domain.Token, from string) error {
+	return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "token.created", TargetKind: "token", TargetID: t.ID, TargetName: t.Name, ProjectID: t.ProjectID,
+		Meta: map[string]any{"type": t.Type, "scopes": t.Scopes, "expiresAt": t.ExpiresAt, "replaces": from}})
 }
 
 // CanMint: sessions may create tokens and trust rules; among tokens only a
@@ -359,8 +374,13 @@ func (s *Service) Rotate(ctx context.Context, p *auth.Principal, id string, grac
 			return fmt.Errorf("%w: %q was revoked just now, so it can't be rotated; create a new token instead (kild tokens create)", ErrRevoked, old.Name)
 		}
 		if t, secret, err = s.auth.CreateTokenIn(ctx, tx, p.User.ID, auth.TokenInput{Type: old.Type, Name: old.Name, ProjectID: old.ProjectID,
-			EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: dev}); err != nil {
+			EnvironmentID: old.EnvironmentID, Scopes: old.Scopes, ExpiresAt: now.Add(life), Source: old.Source, Device: p.Marked(dev)}); err != nil {
 			return err
+		}
+		if !self { // a token that renews itself is no news
+			if err := s.noteToken(ctx, tx, t, old.ID); err != nil {
+				return err
+			}
 		}
 		if err := putPeerLink(ctx, tx, t); err != nil {
 			return err

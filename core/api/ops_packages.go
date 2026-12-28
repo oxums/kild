@@ -152,6 +152,9 @@ func (s *Server) uploadPackage(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, status, "forbidden", "Not allowed", "Only admins can add component packages.")
 		return
 	}
+	if !s.mayLast(ctx, w) { // it runs with Kild's rights (lasting.go)
+		return
+	}
 	file := r.PathValue("file")
 	have, _ := s.host.Package(file)
 	release, err := s.compIndex.HoldFile(ctx, file, have.ID) // no installation from the index meanwhile

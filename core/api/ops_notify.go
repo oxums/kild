@@ -12,6 +12,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
@@ -259,6 +260,14 @@ func (s *Server) registerNotify() {
 		Body *notify.NotificationChannelCreated
 	}
 	type chTest = struct{ Body notify.ChannelTestResult }
+	// note writes down who changed where notifications go.
+	note := func(ctx context.Context, action string, c *notify.NotificationChannel) {
+		e := audit.Entry{Action: "notify.channel_" + action, TargetKind: "notification_channel", TargetID: c.ID, TargetName: c.Name, Meta: map[string]any{"type": c.Type, "scope": c.Scope}}
+		if c.Scope == notify.ScopeProject {
+			e.ProjectID = c.ScopeID
+		}
+		s.auditQuiet(ctx, e)
+	}
 	list := func(ctx context.Context, kind, projectID string) (*chList, error) {
 		scopeID, _, err := scopeOf(ctx, kind, projectID, authz.Read)
 		if err != nil {
@@ -279,6 +288,7 @@ func (s *Server) registerNotify() {
 		if err != nil {
 			return nil, s.fail(err)
 		}
+		note(ctx, "created", &c.NotificationChannel)
 		return &chNew{c}, nil
 	}
 	update := func(ctx context.Context, kind, projectID, chID string, in notify.NotificationChannelInput) (*chOne, error) {
@@ -293,6 +303,7 @@ func (s *Server) registerNotify() {
 		if err != nil {
 			return nil, s.fail(err)
 		}
+		note(ctx, "updated", out)
 		return &chOne{out}, nil
 	}
 	remove := func(ctx context.Context, kind, projectID, chID, confirm string) (*empty, error) {
@@ -303,7 +314,11 @@ func (s *Server) registerNotify() {
 		if c.Scope == notify.ScopeProject && confirm != c.Name {
 			return nil, confirmRequired("Deleting the channel "+c.Name+" stops the team's notifications to it and", "?confirm="+url.QueryEscape(c.Name))
 		}
-		return nil, s.fail(n.DeleteChannel(ctx, c.ID))
+		if err := n.DeleteChannel(ctx, c.ID); err != nil {
+			return nil, s.fail(err)
+		}
+		note(ctx, "deleted", c)
+		return nil, nil
 	}
 	test := func(ctx context.Context, kind, projectID, chID string) (*chTest, error) {
 		c, p, err := owned(ctx, kind, projectID, chID)

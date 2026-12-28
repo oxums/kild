@@ -442,10 +442,8 @@ func (s *Server) serveAccessHandoff(w http.ResponseWriter, r *http.Request) {
 	if _, _, err := s.Authz.Env(r.Context(), p, authz.Read, envID); err == nil {
 		who.Member = true
 	}
-	if ss, ok := s.st.(sso.Store); ok {
-		if prov, err := ss.SSOSessionProvider(r.Context(), p.Session.ID); err == nil {
-			who.SSOProvider = prov
-		}
+	if p.Session.Provider != domain.SSOMain { // the main instance signs people in to this Kild, not to apps
+		who.SSOProvider = p.Session.Provider
 	}
 	code, err := s.svcAcc.svc.Handoff(r.Context(), envID, rid, host, base, method, who)
 	if err != nil {

@@ -126,7 +126,8 @@ func (s *Server) register() {
 	s.registerDocs()            // documentation search for the assistant and MCP (ops_docs.go)
 	s.registerEvents()
 	s.registerUpdate()
-	s.registerPeers() // other instances, and what they may ask here (ops_peers.go, D377)
+	s.registerPeers()    // other instances, and what they may ask here (ops_peers.go, D377)
+	s.registerPeerAuth() // one sign-in for several of them (ops_peerauth.go, D388)
 	s.registerLive()
 	s.registerWeb()
 }

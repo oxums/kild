@@ -23,6 +23,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/previews"
+	"github.com/lu2000luk/kild/core/sso"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/toolcache"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
@@ -81,6 +82,7 @@ func (s *Server) initToolCache() {
 	}
 	s.cache.tc = toolcache.New(toolcache.Options{
 		Config: s.cfg, Log: s.log, DataDir: s.dataDir, Metrics: metrics,
+		MainCutAt: func(ctx context.Context) (time.Time, error) { return sso.MainCutAt(ctx, s.st) },
 		Instances: func(ctx context.Context) []toolcache.Instance {
 			var out []toolcache.Instance
 			for _, c := range s.cacheClients(ctx, "") {
@@ -331,6 +333,9 @@ func (s *Server) registerToolCache() {
 				c.Write = ""
 			case in.Body.WriteShared:
 				c.Read, c.Write = []string{toolcache.ScopeShared}, toolcache.ScopeShared
+			}
+			if p.ThroughMain() {
+				c.Main = time.Now().Unix()
 			}
 			tok := s.cache.tc.Mint(c)
 			out := ToolCacheToken{Token: tok, ExpiresAt: time.Unix(c.Expires, 0).UTC(), Read: c.Read, Write: c.Write, Setups: []toolcache.Setup{}}

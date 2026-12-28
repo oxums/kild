@@ -320,6 +320,8 @@ type PeerView struct {
 	Access peers.Access `json:"access"`
 	SeenAt time.Time    `json:"seenAt,omitzero" doc:"When this server last asked it, since it started."`
 	Ms     int64        `json:"ms,omitempty" doc:"How long that answer took."`
+	Main   bool         `json:"main,omitempty" doc:"People sign in here with their account there (GET /v1/peers/main)."`
+	SignIn string       `json:"signIn,omitempty" enum:"offered,on,left" doc:"People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so <url>/v1/peers/signin/start?to=<path> opens it without a password. left: it stopped using this sign-in."`
 }
 
 func (s *Server) peerView(p *peers.Peer, a peers.Access) PeerView {
@@ -353,7 +355,13 @@ func (s *Server) registerPeers() {
 		if err != nil {
 			return nil, s.fail(err)
 		}
-		return &peerOut{s.peerView(p, acc[p.ID])}, nil
+		mark, err := s.peerSignIns(ctx)
+		if err != nil {
+			return nil, s.fail(err)
+		}
+		v := s.peerView(p, acc[p.ID])
+		mark(&v)
+		return &peerOut{v}, nil
 	}
 
 	type peerListOut struct {
@@ -380,10 +388,16 @@ func (s *Server) registerPeers() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			mark, err := s.peerSignIns(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
 			out := &peerListOut{}
 			out.Body.Enabled, out.Body.Self, out.Body.Items = peers.SetEnabled.Get(s.cfg, config.Instance), s.instanceInfo(ctx, p), []PeerView{}
 			for _, x := range list {
-				out.Body.Items = append(out.Body.Items, s.peerView(x, acc[x.ID]))
+				v := s.peerView(x, acc[x.ID])
+				mark(&v)
+				out.Body.Items = append(out.Body.Items, v)
 			}
 			return out, nil
 		})
@@ -465,7 +479,7 @@ func (s *Server) registerPeers() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "remove-peer", Method: http.MethodDelete, Path: "/v1/peers/{id}", Tags: tags,
-		Summary: "Take an instance off the page", Description: "Gives everybody's access to it back and stops watching it. Also works when it does not answer. The instance itself is not touched. Needs confirm=<name>."},
+		Summary: "Take an instance off the page", Description: "Gives everybody's access to it back, stops signing people in there with their account here (DELETE /v1/peers/{id}/signin), and stops watching it. Also works when it does not answer. The instance itself is not touched. Needs confirm=<name>."},
 		func(ctx context.Context, in *peerRemoveIn) (*peerRemoveOut, error) {
 			if _, err := s.instanceAdmin(ctx, authz.Manage); err != nil {
 				return nil, s.fail(err)
@@ -476,7 +490,10 @@ func (s *Server) registerPeers() {
 			}
 			if in.Confirm != x.Name {
 				return nil, problem(http.StatusPreconditionRequired, "confirmation_required", "Confirmation required",
-					"Everybody here loses their access to "+x.Name+" and nobody is told any more when it is silent. The instance itself keeps running. Repeat the request with ?confirm="+url.QueryEscape(x.Name)+".")
+					"Everybody here loses their access to "+x.Name+", nobody signs in there with their account here any more, and nobody is told when it is silent. The instance itself keeps running. Repeat the request with ?confirm="+url.QueryEscape(x.Name)+".")
+			}
+			if err := s.issuer.Stop(context.WithoutCancel(ctx), in.ID, x.Name); err != nil && codeOf(s.fail(err)) != "no_sign_in" {
+				return nil, s.fail(err)
 			}
 			x, left, err := s.peers.Remove(context.WithoutCancel(ctx), in.ID)
 			if err != nil {

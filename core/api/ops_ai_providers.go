@@ -21,6 +21,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/lu2000luk/kild/core/ai"
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
@@ -368,6 +369,7 @@ func (s *Server) registerAIProviders() {
 			if err := st.ai.SetOwnKey(ctx, p.User.ID, in.ID, key); err != nil {
 				return nil, s.fail(err)
 			}
+			s.auditQuiet(ctx, audit.Entry{Action: "ai.provider_key.set", TargetKind: "ai_provider", TargetID: in.ID, TargetName: in.ID})
 			res, err := test(ctx, p, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
@@ -386,7 +388,11 @@ func (s *Server) registerAIProviders() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return nil, s.fail(st.ai.DeleteOwnKey(ctx, p.User.ID, in.ID))
+			if err := st.ai.DeleteOwnKey(ctx, p.User.ID, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			s.auditQuiet(ctx, audit.Entry{Action: "ai.provider_key.delete", TargetKind: "ai_provider", TargetID: in.ID, TargetName: in.ID})
+			return nil, nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-ai-prices", Method: http.MethodGet, Path: "/v1/ai/prices", Tags: tags,

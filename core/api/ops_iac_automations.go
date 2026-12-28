@@ -102,6 +102,9 @@ func (s *Server) iacAutomations(ctx context.Context, p *auth.Principal, projectI
 		if _, err := s.Authz.Project(ctx, p, authz.Edit, projectID); err != nil {
 			return nil, err
 		}
+		if err := s.Auth.Lasting(p); err != nil { // as create-automation (lasting.go)
+			return nil, err
+		}
 	}
 	known := maps.Clone(ids)
 	if len(ids) > 0 {

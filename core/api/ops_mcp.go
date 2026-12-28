@@ -393,7 +393,7 @@ func narrowed(p *auth.Principal, id string, readOnly bool, ttl time.Duration) *a
 		orig = p.Token.Scopes
 	}
 	t.Scopes = narrowScopes(orig, readOnly)
-	return &auth.Principal{User: p.User, Token: t}
+	return p.As(t)
 }
 
 // ---- the /mcp endpoint ----
@@ -633,11 +633,17 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 			"Connect with a Kild token: Settings → MCP server (/settings/mcp) makes one for your agent and the command that uses it; the agent then sends Authorization: Bearer kild_pat_….")
 		return
 	}
+	over := s.mainOver.wait()
 	p, err := s.Auth.Authenticate(r)
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="kild", error="invalid_token"`)
 		writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Token not accepted", err.Error()+". Create a new token in Settings → MCP server (/settings/mcp).")
 		return
+	}
+	if p.ThroughMain() { // as every request under /v1 (authenticate)
+		ctx, done := s.whileMain(r.Context(), p, over)
+		defer done()
+		r = r.WithContext(ctx)
 	}
 	o, err := parseMCPOptions(r.URL.RawQuery)
 	if err != nil {
@@ -666,7 +672,7 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 			t.Type = domain.TokenProject
 		}
 		t.ProjectID = proj
-		b.p = &auth.Principal{User: p.User, Token: &t}
+		b.p = b.p.As(&t)
 	}
 	ctx := store.WithActor(context.WithValue(s.auditClient(r, b.p), principalKey{}, b.p), p.User.ID)
 	instructions := mcpInstructions

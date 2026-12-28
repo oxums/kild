@@ -19,6 +19,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/filebrowser"
@@ -60,6 +61,11 @@ func (s *Server) sandboxAccess(ctx context.Context, p *auth.Principal, act authz
 	}
 	if err := devboxGuard(sb, p); err != nil { // a dev box's sandbox is its owner's alone (ops_devboxes.go, D292)
 		return nil, nil, nil, err
+	}
+	if _, dev := sb.Metadata[coding.MetaDevbox]; dev && act != authz.Read {
+		if err := s.Auth.Lasting(p); err != nil { // their sign-ins are in it (lastingOps)
+			return nil, nil, nil, err
+		}
 	}
 	s.sbx().Touch(ctx, sb) // a request keeps a hold (sandbox.hold_idle)
 	return sb, e, pr, nil
@@ -380,14 +386,19 @@ func (s *Server) registerSandboxes() {
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "snapshot-sandbox", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/snapshots", Tags: tags, DefaultStatus: http.StatusCreated,
-		Summary: "Snapshot a sandbox", Description: "Saves its memory and files while it keeps running. Create a sandbox with `snapshot` to start from it. At most sandbox.snapshots.max_per_environment per environment."},
+		Summary: "Snapshot a sandbox", Description: "Saves its memory and files while it keeps running. Create a sandbox with `snapshot` to start from it. At most sandbox.snapshots.max_per_environment per environment. Not for a dev box (409 devbox): everybody who may edit the environment can start from a snapshot, and a dev box has its owner's sign-ins in it."},
 		func(ctx context.Context, in *snapIn) (*snapOut, error) {
 			p, err := me(ctx)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+			sb, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID)
+			if err != nil {
 				return nil, s.fail(err)
+			}
+			if _, dev := sb.Metadata[coding.MetaDevbox]; dev {
+				return nil, s.fail(problem(http.StatusConflict, "devbox", "A dev box has no snapshots",
+					"Everybody who may edit this environment could start one with its owner's sign-ins and keys in it. To keep your files, push them. For new dev boxes that are ready at once, use prebuilds; for anything else, set up a sandbox and snapshot that."))
 			}
 			snap, err := m.TakeSnapshot(ctx, in.ID, in.Body.Name, p.UserID())
 			if err != nil {

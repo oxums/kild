@@ -43,6 +43,8 @@ type SessionView struct {
 	// RecoveryKeyPending: the owner has not confirmed saving the master key's
 	// recovery copy yet; the dashboard shows that step before anything else.
 	RecoveryKeyPending bool `json:"recoveryKeyPending,omitempty"`
+	ThroughMain        bool `json:"throughMain,omitempty" doc:"You came in through the main instance (GET /v1/peers/main)."`
+	MustConfirm        bool `json:"mustConfirm,omitempty" doc:"What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm."`
 }
 
 func sessionView(p *auth.Principal) SessionView {

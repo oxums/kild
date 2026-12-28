@@ -589,7 +589,8 @@ func (s *Server) registerDevboxes() {
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "get-devbox", Method: http.MethodGet, Path: "/v1/devboxes/{id}", Tags: tags,
-		Summary: "Get a dev box", Description: "With its setup log. For its owner, ports carry openUrl (the URL with the token a browser needs for a private port)."},
+		Summary: "Get a dev box", Description: "With its setup log. For its owner, ports carry openUrl (the URL with the token a browser needs for a private port). " +
+			"In a session with mustConfirm (GET /v1/session) they do not, and nothing opens the dev box: a password comes first (POST /v1/peers/main/confirm)."},
 		func(ctx context.Context, in *idPath) (*struct{ Body DevboxView }, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -612,7 +613,7 @@ func (s *Server) registerDevboxes() {
 				v.Log = []string{}
 			}
 			if v.Owner {
-				if _, _, err := s.Authz.Env(ctx, p, authz.Edit, b.EnvironmentID); err == nil { // a read-only token opens nothing
+				if _, _, err := s.Authz.Env(ctx, p, authz.Edit, b.EnvironmentID); err == nil && s.Auth.Lasting(p) == nil { // a read-only token opens nothing
 					s.devboxOpenURLs(ctx, b)
 				}
 				if v.Git, err = d.GitPush(ctx, b, p.User.ID); err != nil {

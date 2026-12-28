@@ -59,6 +59,7 @@ import (
 	"github.com/lu2000luk/kild/core/live"
 	"github.com/lu2000luk/kild/core/mesh"
 	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/peerauth"
 	"github.com/lu2000luk/kild/core/peers"
 	"github.com/lu2000luk/kild/core/pgha"
 	"github.com/lu2000luk/kild/core/pgupgrade"
@@ -227,6 +228,8 @@ type Server struct {
 	automations *automations.Service // triggers that start coding tasks (ops_automations.go, D354)
 	peers       *peers.Service       // the Instances page: other Kilds (ops_peers.go, D377)
 	peerPages   peerPages            // whose pages may ask this one (cors.go)
+	issuer      *peerauth.Service    // signs people in on other instances (ops_peerauth.go, D388)
+	mainOver    bell                 // sessions that came through the main instance ended (lasting.go)
 	instID      atomic.Value         // this instance's id (instanceID)
 }
 
@@ -509,12 +512,22 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), reqKey{}, r))
-		r = r.WithContext(s.auditClient(r, nil)) // address and user agent for audit entries (core/audit)
+		r = r.WithContext(s.auditClient(r, nil))                                  // address and user agent for audit entries (core/audit)
+		if _, _, basic := r.BasicAuth(); r.URL.Path == issuerTokenPath && basic { // the other instance's secret (ops_peerauth.go)
+			next.ServeHTTP(w, r)
+			return
+		}
+		over := s.mainOver.wait()
 		p, err := s.Auth.Authenticate(r)
 		switch {
 		case err == nil:
-			r = r.WithContext(s.auditClient(r, p))
-			ctx := context.WithValue(r.Context(), principalKey{}, p)
+			ctx := s.auditClient(r, p)
+			if p.ThroughMain() {
+				var done context.CancelFunc
+				ctx, done = s.whileMain(ctx, p, over)
+				defer done()
+			}
+			ctx = context.WithValue(ctx, principalKey{}, p)
 			r = r.WithContext(store.WithActor(ctx, p.User.ID))
 		case errors.Is(err, auth.ErrPeerToken):
 			writeProblem(w, http.StatusForbidden, "peer_token", "This token may not do this", "It cannot be used here: "+err.Error()+".")
@@ -592,7 +605,9 @@ func (s *Server) newHuma() huma.API {
 	}
 	cfg.Security = []map[string][]string{{"bearer": {}}, {"session": {}}}
 	huma.NewError = newProblem
-	return humago.New(s.mux, cfg)
+	api := humago.New(s.mux, cfg)
+	api.UseMiddleware(s.lastingFirst)
+	return api
 }
 
 // schemaNamer names schemas like Huma does, prefixing types from packages
@@ -602,7 +617,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "layers": "Layer"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "peerauth": "Issuer", "layers": "Layer"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}
@@ -737,6 +752,12 @@ func (s *Server) fail(err error) error {
 			}
 		}
 		return p
+	case errors.Is(err, auth.ErrConfirm): // before ErrUnauthenticated, which may be around it
+		return problem(403, "confirm_password", "Enter your password for this instance first",
+			"You came in through the main instance, and this either still works when that session is over or changes who gets in here. So your password for this instance comes first, once per browser and peers.signin.confirm_every: the dashboard asks for it, and a script sends it to POST /v1/peers/main/confirm. Without a password here, sign out and sign in with your other provider.")
+	case errors.Is(err, auth.ErrMainAdmins):
+		return problem(403, "main_admins_never", "Admins sign in here with their own password",
+			"Owners and admins of this instance do not come in through the main one: peers.signin.admins is set to never. Sign in with your password for this instance.")
 	case errors.Is(err, auth.ErrUnauthenticated):
 		return problem(401, "unauthenticated", "Not signed in", "Sign in, or send a token as Authorization: Bearer kild_pat_….")
 	case errors.Is(err, auth.ErrInvalidCredentials):

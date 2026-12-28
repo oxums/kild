@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/assistant"
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
@@ -119,7 +122,7 @@ func (s *Server) registerConfig() {
 			if err := s.changeSetting(ctx, ref, in.Key, in.Body.Value, p.User.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			return s.settingSaved(ctx, ref, in.Key), nil
+			return s.settingSaved(ctx, ref, in.Key, "setting.changed"), nil
 		})
 
 	type resetIn struct {
@@ -144,12 +147,27 @@ func (s *Server) registerConfig() {
 			if err := s.changeSetting(ctx, ref, in.Key, nil, p.User.ID); err != nil {
 				return nil, s.fail(err)
 			}
-			return s.settingSaved(ctx, ref, in.Key), nil
+			return s.settingSaved(ctx, ref, in.Key, "setting.reset"), nil
 		})
 }
 
+// lastingSettings are what people set for themselves and what goes on working when their session is over: SSH keys
+// are a way in, and the assistant follows its notes in every conversation from then on.
+var lastingSettings = []string{setSSHKeys.Key, assistant.SetPersonalMemory.Key, assistant.SetProjectMemory.Key}
+
 // settingSaved publishes a change and answers with the value in effect, and what it means for services that run now.
-func (s *Server) settingSaved(ctx context.Context, ref config.Ref, key string) *struct{ Body config.Resolved } {
+// The audit log gets who did it, but not the value, which may be a secret, and not how people like their own pages.
+func (s *Server) settingSaved(ctx context.Context, ref config.Ref, key, action string) *struct{ Body config.Resolved } {
+	if ref.Scope != config.ScopeUser || slices.Contains(lastingSettings, key) {
+		e := audit.Entry{Action: action, TargetKind: "setting", TargetID: key, TargetName: key, Meta: map[string]any{"scope": ref.Scope, "id": ref.ID}}
+		switch ref.Scope {
+		case config.ScopeWorkspace:
+			e.WorkspaceID = ref.ID
+		case config.ScopeProject:
+			e.ProjectID = ref.ID
+		}
+		s.auditQuiet(ctx, e)
+	}
 	out := &struct{ Body config.Resolved }{s.publishSetting(ctx, ref, key)}
 	if kind, ok := strings.CutPrefix(key, "deploy.instance."); ok {
 		out.Body.Warning = s.movesNext(ctx, kind, ref)
@@ -223,6 +241,12 @@ func (s *Server) settingTarget(ctx context.Context, scope config.Scope, key, id 
 	}
 	if err := s.Authz.Check(ctx, p, authz.Manage, r); err != nil {
 		return nil, ref, nil, err
+	}
+	// What only admins set can decide who gets in or what runs for others.
+	if scope == config.ScopeInstance || !def.Client || slices.Contains(lastingSettings, key) {
+		if err := s.Auth.Lasting(p); err != nil {
+			return nil, ref, nil, err
+		}
 	}
 	return p, ref, def, nil
 }

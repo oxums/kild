@@ -11,6 +11,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
@@ -324,7 +325,7 @@ func (s *Server) registerGates() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			e, _, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
+			e, pr, err := s.Authz.Env(ctx, p, authz.Edit, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -351,6 +352,8 @@ func (s *Server) registerGates() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			s.auditQuiet(ctx, audit.Entry{Action: "environment.changes_scheduled", TargetKind: "environment", TargetID: e.ID, TargetName: e.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID,
+				Meta: map[string]any{"applyAt": out.ApplyAt, "deploy": out.Deploy, "changes": out.Changes}})
 			return &struct{ Body *gates.Schedule }{out}, nil
 		})
 

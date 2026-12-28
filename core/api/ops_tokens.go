@@ -13,6 +13,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/tokens"
 )
@@ -121,6 +122,7 @@ func (s *Server) registerTokens() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			s.auditTrust(ctx, "token.trust_created", t)
 			return &trustOut{t}, nil
 		})
 
@@ -154,6 +156,7 @@ func (s *Server) registerTokens() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			s.auditTrust(ctx, "token.trust_updated", t)
 			return &trustOut{t}, nil
 		})
 
@@ -180,6 +183,7 @@ func (s *Server) registerTokens() {
 			if _, err := s.p2.tokens.DeleteTrust(ctx, p, in.ID, in.TrustID); err != nil {
 				return nil, s.fail(err)
 			}
+			s.auditTrust(ctx, "token.trust_deleted", t)
 			return nil, nil
 		})
 
@@ -337,4 +341,9 @@ func writeExchangeErr(w http.ResponseWriter, e *tokens.ExchangeError) {
 	}
 	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(exchangeErr{Error: e.Code, Description: e.Description(), What: e.What, Why: e.Why, Fix: e.Fix, Matches: e.Matches, Checks: e.Checks})
+}
+
+func (s *Server) auditTrust(ctx context.Context, action string, t *tokens.Trust) {
+	s.auditQuiet(ctx, audit.Entry{Action: action, TargetKind: "token_trust", TargetID: t.ID, TargetName: t.Name, ProjectID: t.ProjectID,
+		Meta: map[string]any{"issuer": t.Issuer, "subject": t.Subject, "environmentId": t.EnvironmentID}})
 }

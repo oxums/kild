@@ -25,7 +25,7 @@ import (
 type AuditQuery struct {
 	ID          string    `query:"id" doc:"One entry, by id (shared links)."`
 	ActorID     string    `query:"actor" doc:"A user id."`
-	ActorKind   string    `query:"actorKind" enum:"user,token,system,"`
+	ActorKind   string    `query:"actorKind" enum:"user,token,main,system," doc:"main: somebody who came through the main instance, and the tokens made in such a session."`
 	Action      string    `query:"action" doc:"Exact action, or a prefix ending in . or * (member.*)."`
 	TargetKind  string    `query:"targetKind"`
 	TargetID    string    `query:"target"`
@@ -123,7 +123,7 @@ func (s *Server) registerAudit() {
 			{Name: "targetKind", In: "query", Schema: &huma.Schema{Type: "string"}}, {Name: "target", In: "query", Schema: &huma.Schema{Type: "string"}},
 			{Name: "workspaceId", In: "query", Schema: &huma.Schema{Type: "string"}}, {Name: "projectId", In: "query", Schema: &huma.Schema{Type: "string"}},
 			{Name: "since", In: "query", Schema: &huma.Schema{Type: "string", Format: "date-time"}}, {Name: "until", In: "query", Schema: &huma.Schema{Type: "string", Format: "date-time"}},
-			{Name: "q", In: "query", Schema: &huma.Schema{Type: "string"}}, {Name: "actorKind", In: "query", Schema: &huma.Schema{Type: "string", Enum: []any{"user", "token", "system"}}}},
+			{Name: "q", In: "query", Schema: &huma.Schema{Type: "string"}}, {Name: "actorKind", In: "query", Schema: &huma.Schema{Type: "string", Enum: []any{"user", "token", "main", "system"}}}},
 		Responses: map[string]*huma.Response{"200": {Description: "The entries", Content: map[string]*huma.MediaType{
 			"application/x-ndjson": {Schema: &huma.Schema{Type: "string"}}, "text/csv": {Schema: &huma.Schema{Type: "string"}}}}}})
 }

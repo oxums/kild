@@ -55,12 +55,12 @@ var (
 const jobIdemPrune = "idempotency.prune"
 
 // paths whose answers carry a fresh session cookie, a node's join secret or an API token are never kept or replayed.
-var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-tokens", "/v1/me/tokens", "/v1/terminal-guest"}
+var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-tokens", "/v1/me/tokens", "/v1/terminal-guest", mainConfirmPath}
 
 // idemSkipLike are the same with ids in them: answers that show an automation's
-// signing secret or a terminal link, and what a command printed on a machine,
-// which is stored nowhere.
-var idemSkipLike = []string{"/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret", "/v1/fixes/checks/*/run", "/v1/fixes/outputs", "/v1/resources/*/terminal-shares", "/v1/vms/*/display"}
+// signing secret, a terminal link or a setup code, and what a command printed on
+// a machine, which is stored nowhere.
+var idemSkipLike = []string{"/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret", "/v1/fixes/checks/*/run", "/v1/fixes/outputs", "/v1/resources/*/terminal-shares", "/v1/vms/*/display", "/v1/peers/*/signin/offer"}
 
 type idempotency struct {
 	st  store.Store
@@ -143,7 +143,9 @@ func (m *idempotency) middleware(next http.Handler) http.Handler {
 			ctx := context.WithoutCancel(r.Context()) // record the answer even if the client went away
 			panicked := recover()
 			var err error
-			if panicked == nil && rec.status < 500 && !rec.overflow {
+			// confirm_password: nothing was done, and the same key has to work once the password was entered (lasting.go).
+			asks := rec.status == http.StatusForbidden && bytes.Contains(rec.buf.Bytes(), []byte(`"code":"confirm_password"`))
+			if panicked == nil && rec.status < 500 && !rec.overflow && !asks {
 				claim.Done, claim.Status, claim.Header = true, rec.status, w.Header().Clone()
 				claim.ExpiresAt = time.Now().Add(setIdemTTL.Get(m.cfg, config.Instance))
 				var sealed string // many answers show a secret, once

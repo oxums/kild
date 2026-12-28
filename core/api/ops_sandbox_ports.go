@@ -106,7 +106,7 @@ func (s *Server) registerSandboxPorts(m *sandbox.Manager) {
 				return nil, s.fail(err)
 			}
 			if _, dev := sb.Metadata[coding.MetaDevbox]; dev {
-				if _, _, err := s.Authz.Env(ctx, p, authz.Edit, sb.EnvironmentID); err != nil {
+				if _, _, err := s.Authz.Env(ctx, p, authz.Edit, sb.EnvironmentID); err != nil || s.Auth.Lasting(p) != nil {
 					l.AccessToken = "" // the token opens the editor, and this caller may only look
 				}
 			}

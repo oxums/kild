@@ -563,13 +563,13 @@ func (s *Server) registerConnect() {
 					"Ports mode connects through a running service, and none runs here. Deploy one first (kild up), then connect again."))
 			}
 			ttl := kconnect.SetPeerTTL.Get(s.cfg, chain)
-			tok, secret, err := s.Auth.CreateToken(ctx, p.User.ID, auth.TokenInput{Type: domain.TokenFederated, Name: "kild connect · " + strings.TrimSpace(in.Body.Device),
+			tok, secret, err := s.Auth.CreateToken(ctx, p.User.ID, auth.TokenInput{Type: domain.TokenFederated, Name: "kild connect · " + strings.TrimSpace(in.Body.Device), Device: p.Marked(nil),
 				ProjectID: e.ProjectID, EnvironmentID: e.ID, Scopes: []string{"environment:edit"}, ExpiresAt: time.Now().Add(ttl), Source: "connect"})
 			if err != nil {
 				return nil, s.fail(err)
 			}
 			peer, _, replaced, err := svc.Upsert(ctx, kconnect.Input{ProjectID: e.ProjectID, EnvironmentID: e.ID, UserID: p.User.ID, UserName: p.User.Name,
-				Device: in.Body.Device, System: in.Body.System, Mode: mode, TokenID: tok.ID, Chain: chain})
+				Device: in.Body.Device, System: in.Body.System, Mode: mode, TokenID: tok.ID, ThroughMain: p.ThroughMain(), Chain: chain})
 			if err != nil {
 				_ = s.st.RevokeToken(ctx, tok.ID)
 				return nil, s.fail(err)
@@ -621,7 +621,7 @@ func (s *Server) registerConnect() {
 				return nil, s.fail(err)
 			}
 			peer, t, _, err := svc.Upsert(ctx, kconnect.Input{ProjectID: e.ProjectID, EnvironmentID: e.ID, UserID: p.User.ID, UserName: p.User.Name,
-				Device: in.Body.Device, System: in.Body.System, Mode: kconnect.ModeTunnel, PublicKey: in.Body.PublicKey, Chain: chain})
+				Device: in.Body.Device, System: in.Body.System, Mode: kconnect.ModeTunnel, PublicKey: in.Body.PublicKey, ThroughMain: p.ThroughMain(), Chain: chain})
 			if err != nil {
 				return nil, s.fail(err)
 			}

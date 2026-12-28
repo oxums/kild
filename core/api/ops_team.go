@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/quota"
+	"github.com/lu2000luk/kild/core/sso"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/teams"
 )
@@ -47,6 +48,7 @@ type TeamUser struct {
 	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	HasPassword bool       `json:"hasPassword" doc:"False for accounts that only sign in with SSO."`
+	Unchecked   bool       `json:"addressUnchecked,omitempty" doc:"Somebody made this account after coming through the main instance (peers.signin.create_accounts). Its name and address are only what that instance said, and nobody checked yet that it was them."`
 }
 
 // TeamUserOwned counts what a user owns that deleting them deletes unless kept.
@@ -55,8 +57,17 @@ type TeamUserOwned struct {
 	AIKeys         int `json:"aiKeys" doc:"Own AI provider keys (one per provider)."`
 }
 
-func teamUser(u *domain.User) TeamUser {
-	return TeamUser{UserView: userView(u), Disabled: u.DisabledAt != nil, LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt, HasPassword: u.PasswordHash != ""}
+func (s *Server) teamUsers(ctx context.Context, list ...*domain.User) ([]TeamUser, error) {
+	ids := make([]string, len(list))
+	for i, u := range list {
+		ids[i] = u.ID
+	}
+	unproven, err := sso.Unproven(ctx, s.st, ids)
+	out := make([]TeamUser, len(list))
+	for i, u := range list {
+		out[i] = TeamUser{UserView: userView(u), Disabled: u.DisabledAt != nil, LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt, HasPassword: u.PasswordHash != "", Unchecked: unproven[u.ID]}
+	}
+	return out, err
 }
 
 // InviteItem is an invite with its derived state.
@@ -134,11 +145,11 @@ func (s *Server) registerTeam() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			out := store.List[TeamUser]{Items: make([]TeamUser, len(list.Items)), Next: list.Next}
-			for i, u := range list.Items {
-				out.Items[i] = teamUser(u)
+			items, err := s.teamUsers(ctx, list.Items...)
+			if err != nil {
+				return nil, s.fail(err)
 			}
-			return &struct{ Body store.List[TeamUser] }{out}, nil
+			return &struct{ Body store.List[TeamUser] }{store.List[TeamUser]{Items: items, Next: list.Next}}, nil
 		})
 
 	type userPatchIn struct {
@@ -146,6 +157,7 @@ func (s *Server) registerTeam() {
 		Body struct {
 			Role     *domain.InstanceRole `json:"role,omitempty" enum:"admin,user" doc:"Only the owner makes or changes admins."`
 			Disabled *bool                `json:"disabled,omitempty" doc:"Disabling signs the person out everywhere at once."`
+			Checked  bool                 `json:"addressChecked,omitempty" doc:"true: the person with this address told you that they made this account, so addressUnchecked goes. Whoever signs in with a provider that confirms the address may get it then (sso.link_by_email). That you know the address is not enough: whoever made the account has its password."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "update-team-user", Method: http.MethodPatch, Path: "/v1/team/users/{id}", Tags: tags,
@@ -159,10 +171,19 @@ func (s *Server) registerTeam() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			if in.Body.Checked { // UpdateUser said that p may change them
+				if err := s.team.sso.AddressChecked(ctx, u); err != nil {
+					return nil, s.fail(err)
+				}
+			}
 			if u.DisabledAt != nil {
 				s.deploy.ResyncRoutes() // checks the TCP connections they have open (D327)
 			}
-			return &struct{ Body TeamUser }{teamUser(u)}, nil
+			out, err := s.teamUsers(ctx, u)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &struct{ Body TeamUser }{out[0]}, nil
 		})
 
 	type userOwnedIn struct {
@@ -207,7 +228,8 @@ func (s *Server) registerTeam() {
 			if err := s.team.teams.DeleteUser(ctx, p, in.ID,
 				teams.OwnedRecords{Kind: coding.KindGitCredential, Delete: !in.KeepGitCredentials},
 				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys},
-				teams.OwnedRecords{Kind: recFixes, Delete: true}); err != nil {
+				teams.OwnedRecords{Kind: recFixes, Delete: true},
+				teams.OwnedRecords{Kind: sso.KindUnproven, Delete: true}); err != nil {
 				return nil, s.fail(err)
 			}
 			s.deploy.ResyncRoutes() // as when disabled

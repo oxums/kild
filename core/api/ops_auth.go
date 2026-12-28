@@ -11,6 +11,7 @@ import (
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/sso"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/tokens"
 )
@@ -133,7 +134,13 @@ func (s *Server) registerAuth() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &sessionOut{SetCookie: []http.Cookie{s.Auth.SessionCookie(r, token, p.Session.ExpiresAt)}, Body: s.sessionView(ctx, p)}, nil
+			out := &sessionOut{SetCookie: []http.Cookie{s.Auth.SessionCookie(r, token, p.Session.ExpiresAt)}, Body: s.sessionView(ctx, p)}
+			if _, main, err := sso.Follows(ctx, s.st); err == nil && main { // the password was just entered, so this browser is not asked again
+				if c, _, err := s.Auth.ConfirmCookie(r, p.User); err == nil {
+					out.SetCookie = append(out.SetCookie, c)
+				}
+			}
+			return out, nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "sign-out", Method: http.MethodDelete, Path: "/v1/session", Tags: []string{"Auth"},
@@ -209,7 +216,7 @@ func (s *Server) registerAuth() {
 		Confirm bool `query:"confirm" doc:"Must be true: every other browser is signed out."`
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "revoke-other-sessions", Method: http.MethodPost, Path: "/v1/me/sessions/revoke-others", Tags: []string{"Auth"},
-		Summary: "Sign out every other browser"},
+		Summary: "Sign out every other browser", Description: "On this instance, and on every other one you signed in on with your account here (PATCH /v1/peers/issuer)."},
 		func(ctx context.Context, in *revokeOthersIn) (*struct {
 			Body struct {
 				Revoked int `json:"revoked"`
@@ -226,8 +233,13 @@ func (s *Server) registerAuth() {
 			if p.Session != nil {
 				except = p.Session.ID
 			}
-			n, err := s.st.DeleteUserSessions(ctx, p.User.ID, except)
-			if err != nil {
+			n := 0
+			if err := s.st.Tx(ctx, func(tx store.Tx) (err error) {
+				if n, err = tx.DeleteUserSessions(ctx, p.User.ID, except); err != nil {
+					return err
+				}
+				return s.issuer.Gone(ctx, tx, p.User.ID)
+			}); err != nil {
 				return nil, s.fail(err)
 			}
 			out := &struct {
@@ -354,6 +366,7 @@ func (s *Server) registerAuth() {
 			if err := s.Auth.CreateUser(ctx, u, in.Body.Password); err != nil {
 				return nil, s.fail(err)
 			}
+			s.auditQuiet(ctx, audit.Entry{Action: "user.created", TargetKind: "user", TargetID: u.ID, TargetName: u.Email, After: map[string]any{"role": u.Role}})
 			return &struct{ Body UserView }{userView(u)}, nil
 		})
 }
@@ -361,5 +374,6 @@ func (s *Server) registerAuth() {
 func (s *Server) sessionView(ctx context.Context, p *auth.Principal) SessionView {
 	v := sessionView(p)
 	v.RecoveryKeyPending = s.recoveryPending(ctx, p)
+	v.ThroughMain, v.MustConfirm = p.ThroughMain(), s.Auth.Lasting(p) != nil
 	return v
 }

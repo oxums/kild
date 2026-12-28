@@ -77,6 +77,9 @@ func (b *sshBackend) LoginToken(ctx context.Context, token, remote string) (*aut
 	if err != nil {
 		return nil, err
 	}
+	if p.Session != nil { // the connection would go on after the session: Alive asks about tokens
+		return nil, errors.New("the key of a browser session is no SSH password: use a personal or project token")
+	}
 	return p, nil
 }
 
@@ -305,6 +308,9 @@ func (b *sshBackend) Audit(ctx context.Context, p *auth.Principal, t *sshgw.Targ
 		tokenID = p.Token.ID
 	}
 	ctx = audit.WithClient(ctx, sshRemoteOf(meta), "ssh", p.User.Name, tokenID)
+	if p.ThroughMain() {
+		ctx = audit.ThroughMain(ctx)
+	}
 	b.s.auditAccess(ctx, action, t.ResourceID, t.Name, t.ProjectID, meta)
 }
 

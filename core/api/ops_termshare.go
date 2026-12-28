@@ -275,7 +275,7 @@ func (s *Server) registerTermShare() {
 				tokenID = p.Token.ID
 			}
 			sh, token, err := s.termShares.Create(ctx, t, termshare.CreateInput{Audience: b.Audience, MaxUses: b.MaxUses, Lifetime: time.Duration(b.LifetimeSeconds) * time.Second,
-				SessionLength: time.Duration(b.SessionSeconds) * time.Second, Replica: b.Replica, Label: b.Label, Maker: p.User, TokenID: tokenID})
+				SessionLength: time.Duration(b.SessionSeconds) * time.Second, Replica: b.Replica, Label: b.Label, Maker: p.User, TokenID: tokenID, ThroughMain: p.ThroughMain()})
 			if err != nil {
 				return nil, s.fail(err)
 			}

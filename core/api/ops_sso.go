@@ -65,6 +65,7 @@ func (s *Server) registerSSO() {
 		Body struct {
 			Providers []sso.PublicProvider `json:"providers"`
 			SSOOnly   bool                 `json:"ssoOnly" doc:"Password sign-in is off (the owner keeps an emergency password sign-in)."`
+			Main      string               `json:"main,omitempty" doc:"The main instance: people sign in here with their account there too (GET /v1/peers/signin/start). Whether it answers right now: GET /v1/peers/signin."`
 		}
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "sso-options", Method: http.MethodGet, Path: "/v1/sso", Tags: tags, Security: public,
@@ -74,8 +75,12 @@ func (s *Server) registerSSO() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			door, err := s.team.sso.MainDoor(ctx, false)
+			if err != nil {
+				return nil, s.fail(err)
+			}
 			out := &publicOut{}
-			out.Body.Providers, out.Body.SSOOnly = list, s.team.sso.SSOOnly(ctx)
+			out.Body.Providers, out.Body.SSOOnly, out.Body.Main = list, s.team.sso.SSOOnly(ctx), door.Name
 			return out, nil
 		})
 
@@ -93,7 +98,7 @@ func (s *Server) registerSSO() {
 		Responses: map[string]*huma.Response{"302": {Description: "To the provider"}, "404": {Description: "No such enabled provider"}}})
 	oapi.AddOperation(&huma.Operation{OperationID: "sso-callback", Method: http.MethodGet, Path: "/v1/sso/{key}/callback", Tags: tags,
 		Summary: "Single sign-on: the provider's redirect",
-		Description: "key is the provider id, or github for GitHub providers. Checks state against the cookie, the iss parameter (RFC 9207), exchanges the code with the PKCE verifier, " +
+		Description: "key is the provider id, github for GitHub providers, or main for the main instance. Checks state against the cookie, the iss parameter (RFC 9207), exchanges the code with the PKCE verifier, " +
 			"verifies the ID token and nonce, then signs in (or links) and redirects to the requested path. Errors redirect to /signin?sso_error=… with an explanation.",
 		Parameters: []*huma.Param{{Name: "key", In: "path", Required: true, Schema: &huma.Schema{Type: "string"}},
 			{Name: "code", In: "query", Schema: &huma.Schema{Type: "string"}}, {Name: "state", In: "query", Schema: &huma.Schema{Type: "string"}}},
@@ -311,6 +316,12 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/signin?sso_error="+url.QueryEscape("Sign in first, then connect the account."), http.StatusFound)
 			return
 		}
+		if err := s.Auth.Lasting(p); err != nil { // another way in, which stays when the main instance is cut off (lasting.go)
+			var x *Problem
+			errors.As(s.fail(err), &x)
+			accessPage(w, x.Status, x.Title, "You came in through the main instance, and connecting another provider gives you a way in that stays. Go back to your account page: it asks for your password for this instance first.")
+			return
+		}
 		link = p.User.ID
 	}
 	authURL, state, err := s.team.sso.Start(r.Context(), r, r.PathValue("id"), q.Get("redirect"), link)
@@ -323,6 +334,10 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) ssoCallback(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("key") == domain.SSOMain { // ops_peerauth.go
+		s.mainCallback(w, r)
+		return
+	}
 	cookie := ""
 	if c, err := r.Cookie(sso.StateCookie); err == nil {
 		cookie = c.Value

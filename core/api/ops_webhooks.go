@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/webhooks"
@@ -84,6 +85,11 @@ func (s *Server) registerWebhooks() {
 			return &struct{ Body []webhooks.Webhook }{list}, nil
 		})
 
+	// note writes down who changed a webhook or saw its secret.
+	note := func(ctx context.Context, action, projectID, id, name string) {
+		s.auditQuiet(ctx, audit.Entry{Action: "webhook." + action, TargetKind: "webhook", TargetID: id, TargetName: name, ProjectID: projectID})
+	}
+
 	type createIn struct {
 		ID   string `path:"id" doc:"Project id."`
 		Body webhooks.WebhookInput
@@ -103,6 +109,7 @@ func (s *Server) registerWebhooks() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			note(ctx, "created", in.ID, v.ID, v.Name)
 			return &struct{ Body withSecret }{withSecret{*v, secret}}, nil
 		})
 
@@ -144,6 +151,7 @@ func (s *Server) registerWebhooks() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			note(ctx, "updated", v.ProjectID, v.ID, v.Name)
 			return viewOf(v), nil
 		})
 
@@ -162,7 +170,11 @@ func (s *Server) registerWebhooks() {
 			if in.Confirm != e.Name {
 				return nil, confirmRequired(fmt.Sprintf("Deleting webhook “%s”", e.Name), fmt.Sprintf("?confirm=%s (the webhook's name)", e.Name))
 			}
-			return nil, s.fail(s.p2.hooks.Delete(ctx, in.ID))
+			if err := s.p2.hooks.Delete(ctx, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			note(ctx, "deleted", e.ProjectID, e.ID, e.Name)
+			return nil, nil
 		})
 
 	huma.Register(s.api, huma.Operation{OperationID: "rotate-webhook-secret", Method: http.MethodPost, Path: "/v1/webhooks/{id}/rotate-secret", Tags: tags,
@@ -176,6 +188,7 @@ func (s *Server) registerWebhooks() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			note(ctx, "secret_rotated", v.ProjectID, v.ID, v.Name)
 			return &struct{ Body withSecret }{withSecret{*v, secret}}, nil
 		})
 
@@ -186,7 +199,8 @@ func (s *Server) registerWebhooks() {
 	huma.Register(s.api, huma.Operation{OperationID: "reveal-webhook-secret", Method: http.MethodPost, Path: "/v1/webhooks/{id}/reveal-secret", Tags: tags,
 		Summary: "Show a webhook's signing secret", Description: "Needs ?confirm=true. Also shows the previous secret while it still signs after a rotation."},
 		func(ctx context.Context, in *revealIn) (*struct{ Body webhooks.WebhookSecrets }, error) {
-			if _, err := webhook(ctx, authz.Manage, in.ID); err != nil {
+			e, err := webhook(ctx, authz.Manage, in.ID)
+			if err != nil {
 				return nil, s.fail(err)
 			}
 			if !in.Confirm {
@@ -197,6 +211,7 @@ func (s *Server) registerWebhooks() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			note(ctx, "secret_revealed", e.ProjectID, e.ID, e.Name)
 			return &struct{ Body webhooks.WebhookSecrets }{*sec}, nil
 		})
 

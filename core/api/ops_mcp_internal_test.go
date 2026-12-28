@@ -6,11 +6,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/sshgw"
+	"github.com/lu2000luk/kild/core/store"
 )
 
 func TestNarrowScopes(t *testing.T) {
@@ -38,6 +42,42 @@ func TestNarrowScopes(t *testing.T) {
 	p := &auth.Principal{User: &domain.User{ID: "usr_me", Role: domain.InstanceOwner}}
 	if n := narrowed(p, "assistant:x", false, 0); authz.CanApply(n) || n.Token.ID != "assistant:x" {
 		t.Fatalf("narrowed %+v can apply", n.Token)
+	}
+}
+
+// TestMainMarkIsKept: what the assistant or an MCP connection does for somebody who came through the main instance,
+// and what they do over SSH, is written down as that: after a cut-off an admin looks for all of it with one filter.
+// And it needs the same password first.
+func TestMainMarkIsKept(t *testing.T) {
+	s, st := newInternal(t)
+	ctx := t.Context()
+	u := &domain.User{Email: "eve@example.com", Name: "Eve", Role: domain.InstanceUser}
+	must(t, st.CreateUser(ctx, u))
+	made := &auth.Principal{User: u, Token: &domain.Token{ID: "tok_x", Type: domain.TokenPersonal, UserID: u.ID, Device: &domain.TokenDevice{Via: domain.SSOMain}}}
+	for name, x := range map[string]struct {
+		p          *auth.Principal
+		main, asks bool
+	}{
+		"in its session":          {&auth.Principal{User: u, Session: &domain.Session{Provider: domain.SSOMain}}, true, true},
+		"there with the password": {&auth.Principal{User: u, Session: &domain.Session{Provider: domain.SSOMain}, ConfirmedAt: time.Now()}, true, false},
+		"with a token made so":    {made, true, false},
+		"in their own":            {&auth.Principal{User: u, Session: &domain.Session{}}, false, false},
+	} {
+		got := narrowed(narrowed(x.p, "mcp", false, time.Hour), "assistant:x", false, time.Hour)
+		if asks := s.Auth.Lasting(got) != nil; got.ThroughMain() != x.main || asks != x.asks {
+			t.Errorf("the assistant %s: %+v, asks for the password: %v", name, got.Token.Device, asks)
+		}
+	}
+	(&sshBackend{s: s}).Audit(ctx, made, &sshgw.Target{ResourceID: "res_x", Name: "api"}, "terminal.opened", nil)
+	l, err := st.Store.(audit.Store).ListAudit(ctx, audit.Filter{Action: "terminal.opened"}, store.Page{Limit: 5})
+	if err != nil || len(l.Items) != 1 || l.Items[0].ActorKind != audit.KindMain {
+		t.Errorf("over SSH: %+v %v", l, err)
+	}
+	// Only a token opens SSH: one of a session would go on after the session.
+	if _, key, err := s.Auth.OpenSession(ctx, st, u, auth.Meta{}); err != nil {
+		t.Fatal(err)
+	} else if _, err := (&sshBackend{s: s}).LoginToken(ctx, key, "192.0.2.1:22"); err == nil {
+		t.Error("the key of a session is a password for SSH")
 	}
 }
 

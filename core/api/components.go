@@ -19,6 +19,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/agent"
 	"github.com/lu2000luk/kild/core/ai"
+	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
@@ -897,6 +898,7 @@ func (s *Server) registerComponents() {
 			if err := s.admin(ctx); err != nil {
 				return nil, s.fail(err)
 			}
+			configured := audit.Entry{Action: "component.configured", TargetKind: "component", TargetID: in.ID, TargetName: in.ID} // not with what: it may be a secret
 			if rec, err := s.st.GetComponentInstance(ctx, in.ID); err == nil {
 				if err := s.dnsFreeConfirm(ctx, rec, in.Body.Config, in.Confirm, "?confirm=true"); err != nil { // D137
 					return nil, err
@@ -907,12 +909,14 @@ func (s *Server) registerComponents() {
 				if err != nil {
 					return nil, s.fail(err)
 				}
+				s.auditQuiet(ctx, configured)
 				return &struct{ Body ComponentView }{v}, nil
 			}
 			snap, err := s.host.Update(ctx, in.ID, component.UpdateRequest{Config: in.Body.Config})
 			if err != nil {
 				return nil, s.fail(err)
 			}
+			s.auditQuiet(ctx, configured)
 			rec, _ := s.st.GetComponentInstance(ctx, in.ID)
 			return &struct{ Body ComponentView }{s.componentView(ctx, snap, rec)}, nil
 		})

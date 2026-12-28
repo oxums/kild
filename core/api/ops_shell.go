@@ -60,9 +60,6 @@ func (s *Server) Files() *filebrowser.Browser    { return s.access.files }
 // A failure is logged, not returned: the action already happened.
 func (s *Server) auditAccess(ctx context.Context, action, resID, resName, projectID string, meta any) {
 	e := audit.Entry{Action: action, TargetKind: "resource", TargetID: resID, TargetName: resName, ProjectID: projectID, Meta: meta}
-	if pr, err := s.st.GetProject(context.WithoutCancel(ctx), projectID); err == nil {
-		e.WorkspaceID = pr.WorkspaceID
-	}
 	if err := audit.RecordWith(context.WithoutCancel(ctx), s.cfg, s.st, e); err != nil {
 		s.log.Warn("audit", "action", action, "resource", resID, "err", err)
 	}
@@ -248,7 +245,7 @@ func (s *Server) shellErr(err error) error {
 		return err
 	}
 	detail := pr.Detail
-	if pr.Status == http.StatusForbidden {
+	if pr.Status == http.StatusForbidden && pr.Code != "confirm_password" {
 		detail = strings.TrimSpace(detail + " Opening a shell needs the editor role (or higher) on this environment.")
 	}
 	return &terminal.Problem{Status: pr.Status, Code: pr.Code, Title: pr.Title, Detail: detail}

@@ -924,3 +924,35 @@ func TestLinkEndsWithItsToken(t *testing.T) {
 	made = s.share(s.owner, open)
 	s.join(s.h.client(), made.Token)
 }
+
+// TestCutOffEndsTerminalLinks: a link that was made in a session of the main instance, and who is in through
+// it, end when that is cut off, also from the server's host: nobody tells the running server.
+func TestCutOffEndsTerminalLinks(t *testing.T) {
+	s := sharedHarness(t)
+	open := map[string]any{"audience": "everyone", "maxUses": 9}
+	through, own := s.share(s.owner, open), s.share(s.owner, open)
+	s.edit(through.Share.ID, func(sh *termshare.TerminalShare) { sh.ThroughMain = true })
+	a, b := s.enter(s.join(s.h.client(), through.Token).SessionToken), s.enter(s.join(s.h.client(), own.Token).SessionToken)
+	readUntil(t, a, ":/app# ")
+	readUntil(t, b, ":/app# ")
+	ctx := context.Background()
+	if n, err := termshare.WouldEnd(ctx, s.h.st, time.Now()); n != 1 || err != nil {
+		t.Fatalf("%d %v", n, err)
+	}
+	if err := s.h.st.Tx(ctx, func(tx store.Tx) error {
+		n, err := termshare.CutOffMain(ctx, tx, time.Now())
+		if n != 1 {
+			t.Errorf("%d links", n)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if m := bye(t, a); m.Reason != "revoked" || !strings.Contains(m.By, "main instance was cut off") {
+		t.Errorf("%+v", m)
+	}
+	s.h.client().fails(410, "terminal_link_revoked", "POST", "/v1/terminal-guest/join", map[string]any{"token": through.Token})
+	say(b, "echo still-here\r")
+	readUntil(t, b, "still-here\r\n")
+	s.join(s.h.client(), own.Token)
+}

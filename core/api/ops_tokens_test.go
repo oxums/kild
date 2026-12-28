@@ -148,7 +148,7 @@ func TestTokenTypesRotationAndFederationThroughAPI(t *testing.T) {
 	var tr struct{ ID, Audience string }
 	owner.ok("POST", "/v1/projects/"+p.Project.ID+"/token-trusts", map[string]any{"name": "prod", "provider": "custom", "issuer": iss.srv.URL,
 		"subject": "repo:*:environment:production", "claims": map[string]string{"repository": "acme/shop"}, "environmentId": p.Environment.ID, "scopes": []string{"deploy", "read"}}, &tr)
-	if tr.ID == "" || tr.Audience != "kild" {
+	if tr.ID == "" || tr.Audience != "kild" || len(owner.audited("action=token.trust_created")) != 1 {
 		t.Fatalf("trust: %+v", tr)
 	}
 	var list []struct{ ID string }

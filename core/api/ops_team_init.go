@@ -10,9 +10,11 @@ import (
 
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/auth"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/notify"
+	"github.com/lu2000luk/kild/core/peerauth"
 	"github.com/lu2000luk/kild/core/quota"
 	"github.com/lu2000luk/kild/core/secrets"
 	"github.com/lu2000luk/kild/core/sso"
@@ -30,8 +32,13 @@ type teamP2 struct {
 
 func (s *Server) initTeam() {
 	s.team.quota = quota.New(s.cfg)
-	s.team.sso = sso.New(sso.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, GitHubApp: s.ssoGitHubApp})
-	s.team.teams = teams.New(teams.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, SSOOnly: s.team.sso.SSOOnly, OnAccepted: s.inviteAccepted})
+	s.team.sso = sso.New(sso.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, GitHubApp: s.ssoGitHubApp,
+		Peers: s.peers, Issues: func() bool { return peerauth.SetIssue.Get(s.cfg, config.Instance) }, OnConnected: s.mainConnected, OnEnded: s.mainEnded, OnMain: s.mainChanged})
+	if s.jobs != nil {
+		s.jobs.Handle(sso.JobCutOff, s.team.sso.HeardCutOff)
+	}
+	s.initIssuer()
+	s.team.teams = teams.New(teams.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, SSOOnly: s.team.sso.SSOOnly, OnAccepted: s.inviteAccepted, OnGone: s.issuer.Gone})
 	s.Auth.PasswordPolicy = s.team.sso.PasswordPolicy
 }
 
@@ -97,7 +104,11 @@ func (s *Server) auditClient(r *http.Request, p *auth.Principal) context.Context
 			tokenID = p.Token.ID
 		}
 	}
-	return audit.WithClient(r.Context(), s.clientIP(r), r.UserAgent(), name, tokenID)
+	ctx := audit.WithClient(r.Context(), s.clientIP(r), r.UserAgent(), name, tokenID)
+	if p != nil && p.ThroughMain() {
+		ctx = audit.ThroughMain(ctx)
+	}
+	return ctx
 }
 
 // admitDeployment is the deploy engine's admission check: component grants,

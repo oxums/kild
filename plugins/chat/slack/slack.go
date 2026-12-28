@@ -411,7 +411,11 @@ type text struct {
 	Emoji bool   `json:"emoji,omitempty"`
 }
 
-func plain(s string) *text  { return &text{Type: "plain_text", Text: s, Emoji: true} }
+func plain(s string) *text { return &text{Type: "plain_text", Text: s, Emoji: true} }
+
+// format: mrkdwn has its own marks. https://docs.slack.dev/messaging/formatting-message-text
+var format = kit.Format{Escape: escaper.Replace, EscapeCode: escaper.Replace, Bold: "*", Italic: "_", Strike: "~", Bullet: "• "}
+
 func mrkdwn(s string) *text { return &text{Type: "mrkdwn", Text: s} }
 
 type element struct {
@@ -497,7 +501,14 @@ func (p *platform) render(m *chatv1.Message) *message {
 		if m.Code {
 			limit -= len("``````")
 		}
-		parts := chunks(body, limit)
+		parts := []string{}
+		if m.Markdown {
+			if t := kit.Markdown(body, limit, format); t != "" { // Slack refuses an empty section
+				parts = append(parts, t)
+			}
+		} else {
+			parts = chunks(body, limit)
+		}
 		if len(parts) > room {
 			parts = parts[:room] // unreachable while max_text is 3000; guards Slack's 50 blocks
 		}
@@ -513,7 +524,12 @@ func (p *platform) render(m *chatv1.Message) *message {
 	if m.Title == "" {
 		fallback = strings.TrimSpace(m.Text)
 	}
-	return &message{Text: cmp.Or(fit(fallback, fallbackText), "Kild"), Blocks: blocks}
+	if m.Markdown {
+		fallback = kit.Markdown(fallback, fallbackText, format)
+	} else {
+		fallback = fit(fallback, fallbackText)
+	}
+	return &message{Text: cmp.Or(fallback, "Kild"), Blocks: blocks}
 }
 
 // ---- Web API ----

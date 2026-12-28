@@ -720,16 +720,20 @@ func (x *Interaction) GetCommandPrefix() string {
 }
 
 type Message struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Title         string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
-	Text          string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`         // plain text, line breaks kept
-	Severity      string                 `protobuf:"bytes,3,opt,name=severity,proto3" json:"severity,omitempty"` // "info", "success", "warning", "critical": the colour
-	Fields        []*Field               `protobuf:"bytes,4,rep,name=fields,proto3" json:"fields,omitempty"`
-	Buttons       []*Button              `protobuf:"bytes,5,rep,name=buttons,proto3" json:"buttons,omitempty"`
-	Link          string                 `protobuf:"bytes,6,opt,name=link,proto3" json:"link,omitempty"` // absolute URL of the full view
-	LinkLabel     string                 `protobuf:"bytes,7,opt,name=link_label,json=linkLabel,proto3" json:"link_label,omitempty"`
-	Footer        string                 `protobuf:"bytes,8,opt,name=footer,proto3" json:"footer,omitempty"`
-	Code          bool                   `protobuf:"varint,9,opt,name=code,proto3" json:"code,omitempty"` // text is a log excerpt: shown in a code block
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	Title     string                 `protobuf:"bytes,1,opt,name=title,proto3" json:"title,omitempty"`
+	Text      string                 `protobuf:"bytes,2,opt,name=text,proto3" json:"text,omitempty"`         // plain text, line breaks kept (see code and markdown)
+	Severity  string                 `protobuf:"bytes,3,opt,name=severity,proto3" json:"severity,omitempty"` // "info", "success", "warning", "critical": the colour
+	Fields    []*Field               `protobuf:"bytes,4,rep,name=fields,proto3" json:"fields,omitempty"`
+	Buttons   []*Button              `protobuf:"bytes,5,rep,name=buttons,proto3" json:"buttons,omitempty"`
+	Link      string                 `protobuf:"bytes,6,opt,name=link,proto3" json:"link,omitempty"` // absolute URL of the full view
+	LinkLabel string                 `protobuf:"bytes,7,opt,name=link_label,json=linkLabel,proto3" json:"link_label,omitempty"`
+	Footer    string                 `protobuf:"bytes,8,opt,name=footer,proto3" json:"footer,omitempty"`
+	Code      bool                   `protobuf:"varint,9,opt,name=code,proto3" json:"code,omitempty"` // text is a log excerpt: shown in a code block
+	// text is Markdown (an answer of the assistant): show it formatted the
+	// platform's way. It can quote what strangers wrote, so a link must show
+	// where it goes and nothing in it may mention anyone. Never set with code.
+	Markdown      bool `protobuf:"varint,10,opt,name=markdown,proto3" json:"markdown,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -823,6 +827,13 @@ func (x *Message) GetFooter() string {
 func (x *Message) GetCode() bool {
 	if x != nil {
 		return x.Code
+	}
+	return false
+}
+
+func (x *Message) GetMarkdown() bool {
+	if x != nil {
+		return x.Markdown
 	}
 	return false
 }
@@ -1457,7 +1468,7 @@ const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\x0ecommand_prefix\x18\x11 \x01(\tR\rcommandPrefix\x1a9\n" +
 	"\vFieldsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x8b\x02\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\x02\n" +
 	"\aMessage\x12\x14\n" +
 	"\x05title\x18\x01 \x01(\tR\x05title\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x1a\n" +
@@ -1468,7 +1479,9 @@ const file_kild_chat_v1_chat_proto_rawDesc = "" +
 	"\n" +
 	"link_label\x18\a \x01(\tR\tlinkLabel\x12\x16\n" +
 	"\x06footer\x18\b \x01(\tR\x06footer\x12\x12\n" +
-	"\x04code\x18\t \x01(\bR\x04code\"1\n" +
+	"\x04code\x18\t \x01(\bR\x04code\x12\x1a\n" +
+	"\bmarkdown\x18\n" +
+	" \x01(\bR\bmarkdown\"1\n" +
 	"\x05Field\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"Q\n" +

@@ -431,7 +431,7 @@ export declare type Message = Message$1<"kild.chat.v1.Message"> & {
   title: string;
 
   /**
-   * plain text, line breaks kept
+   * plain text, line breaks kept (see code and markdown)
    *
    * @generated from field: string text = 2;
    */
@@ -477,6 +477,15 @@ export declare type Message = Message$1<"kild.chat.v1.Message"> & {
    * @generated from field: bool code = 9;
    */
   code: boolean;
+
+  /**
+   * text is Markdown (an answer of the assistant): show it formatted the
+   * platform's way. It can quote what strangers wrote, so a link must show
+   * where it goes and nothing in it may mention anyone. Never set with code.
+   *
+   * @generated from field: bool markdown = 10;
+   */
+  markdown: boolean;
 };
 
 /**

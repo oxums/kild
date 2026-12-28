@@ -512,6 +512,19 @@ func TestPlainText(t *testing.T) {
 
 func code(err error) connect.Code { return connect.CodeOf(err) }
 
+// An answer of the assistant is formatted, and a link in it shows where it goes.
+func TestMarkdownText(t *testing.T) {
+	e := newEmulator()
+	c := start(t, e, nil)
+	if _, err := c.Send(context.Background(), connect.NewRequest(&chatv1.SendRequest{ChannelId: "ops", Message: &chatv1.Message{Title: "Assistant", Markdown: true,
+		Text: "**Sleeping**\n- **octopus:** `ConvertX`, [Kild](https://evil.example)"}})); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(e.last().Body); !strings.Contains(got, `"**Sleeping**\n- **octopus:** `+"`ConvertX`"+`, Kild (https://evil.example)"`) {
+		t.Errorf("sent %s", got)
+	}
+}
+
 func TestErrorMapping(t *testing.T) {
 	ctx := context.Background()
 	msg := &chatv1.Message{Text: "hi"}

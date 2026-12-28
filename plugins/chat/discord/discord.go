@@ -411,6 +411,8 @@ var escaper = strings.NewReplacer(`\`, `\\`, "[", `\[`, "]", `\]`, "*", `\*`, "~
 
 func plain(s string) string { return escaper.Replace("\n" + s)[1:] } // a # that begins the text begins a line too
 
+var format = kit.Format{Escape: plain, Bold: "**", Italic: "*", Strike: "~~", Bullet: "- "}
+
 func (p *platform) render(m *chatv1.Message) *message {
 	e := embed{Title: clip(plain(m.Title), embedTitle), URL: m.Link, Color: p.colors[m.Severity]}
 	if e.URL != "" && e.Title == "" {
@@ -423,6 +425,8 @@ func (p *platform) render(m *chatv1.Message) *message {
 		if room > fence {
 			e.Description = "```\n" + clip(strings.ReplaceAll(m.Text, "```", "``\u200b`"), room-fence) + "\n```"
 		}
+	} else if m.Markdown {
+		e.Description = kit.Markdown(m.Text, room, format)
 	} else {
 		e.Description = clip(plain(m.Text), room)
 	}

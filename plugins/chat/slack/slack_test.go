@@ -468,6 +468,24 @@ func TestMessageLimits(t *testing.T) {
 	}
 }
 
+// An answer of the assistant arrives with Slack's own marks, in the notification too.
+func TestMarkdownText(t *testing.T) {
+	e := newEmulator()
+	c, _ := start(t, e, nil)
+	if _, err := c.Send(context.Background(), connect.NewRequest(&chatv1.SendRequest{ChannelId: "ops", Message: &chatv1.Message{Title: "Assistant", Markdown: true,
+		Text: "**Sleeping**\n- **octopus:** `ConvertX`, [Kild](https://evil.example)"}})); err != nil {
+		t.Fatal(err)
+	}
+	const want = "*Sleeping*\n• *octopus:* `ConvertX`, Kild (https://evil.example)"
+	var s sent
+	if err := json.Unmarshal(e.last().Body, &s); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Blocks) < 2 || s.Blocks[1].Text == nil || s.Blocks[1].Text.Text != want || !strings.HasSuffix(s.Text, want) {
+		t.Errorf("sent %s", e.last().Body)
+	}
+}
+
 func TestErrorMapping(t *testing.T) {
 	ctx := context.Background()
 	msg := &chatv1.Message{Text: "hi"}

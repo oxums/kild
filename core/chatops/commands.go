@@ -1016,5 +1016,7 @@ func (c *call) ask(ctx context.Context, q string) *reply {
 	if answer == "" {
 		answer = "The assistant gave no answer."
 	}
-	return say("info", "Assistant", answer).withLink(c.s.link("/assistant/" + conv.ID))
+	r := say("info", "Assistant", answer)
+	r.msg.Markdown = true
+	return r.withLink(c.s.link("/assistant/" + conv.ID))
 }

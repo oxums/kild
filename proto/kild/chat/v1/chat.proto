@@ -145,7 +145,7 @@ message Interaction {
 
 message Message {
   string title = 1;
-  string text = 2; // plain text, line breaks kept
+  string text = 2; // plain text, line breaks kept (see code and markdown)
   string severity = 3; // "info", "success", "warning", "critical": the colour
   repeated Field fields = 4;
   repeated Button buttons = 5;
@@ -153,6 +153,10 @@ message Message {
   string link_label = 7;
   string footer = 8;
   bool code = 9; // text is a log excerpt: shown in a code block
+  // text is Markdown (an answer of the assistant): show it formatted the
+  // platform's way. It can quote what strangers wrote, so a link must show
+  // where it goes and nothing in it may mention anyone. Never set with code.
+  bool markdown = 10;
 }
 
 message Field {

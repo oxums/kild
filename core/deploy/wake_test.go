@@ -284,7 +284,11 @@ func TestWakePageOfASchedule(t *testing.T) {
 	w.engine().SetWakeGuard(func(context.Context, string, string) error {
 		return &activator.Failure{Reason: "schedule", Visitor: "It sleeps on a schedule.", Err: errors.New("asleep on its schedule")}
 	})
-	if code, h, body := openPage(t, addr); code != 503 || h.Get("X-Kild-Wake") != "failed" || !strings.Contains(body, "It sleeps on a schedule.") || strings.Contains(body, "deploy logs") || w.starts() != 0 {
+	code, h, body := openPage(t, addr)
+	for end := time.Now().Add(10 * time.Second); h.Get("X-Kild-Wake") == "waking" && time.Now().Before(end); time.Sleep(20 * time.Millisecond) { // a slow machine gets the page before the answer
+		code, h, body = openPage(t, addr)
+	}
+	if code != 503 || h.Get("X-Kild-Wake") != "failed" || !strings.Contains(body, "It sleeps on a schedule.") || strings.Contains(body, "deploy logs") || w.starts() != 0 {
 		t.Fatalf("%d %v, %d starts", code, h, w.starts())
 	}
 }

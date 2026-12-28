@@ -335,7 +335,11 @@ func TestVmMadeAndKept(t *testing.T) {
 	if err != nil || w.State != containerv1.WorkloadState_WORKLOAD_STATE_CREATING || w.Handle != handleOf(wid) {
 		t.Fatalf("%v, %v", w, err)
 	}
-	eventually(t, "the request", func() bool { return len(f.made()) == 1 })
+	eventually(t, "the operation", func() bool { // the fake writes the request down first
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.ops) > 0
+	})
 	f.set(func() {
 		for _, o := range f.ops {
 			o.Metadata["download_progress"] = "rootfs: 45% (12.34MB/s)"

@@ -86,7 +86,11 @@ func validate(spec *containerv1.WorkloadSpec, c Config) *componentv1.Diagnostics
 	}
 
 	// Architecture (D12, D91): native, or emulated when the instance allows it and the host can (emulation.go).
-	checkArch(spec.Architecture, c, emulators(c.BinfmtDir), bad, warn)
+	var em map[containerv1.Architecture]emulator
+	if c.Emulation {
+		em = emulators(c.BinfmtDir)
+	}
+	checkArch(spec.Architecture, c, em, bad, warn)
 
 	p := spec.GetProcess()
 	if u := p.GetUser(); u != "" && !userPattern.MatchString(u) {

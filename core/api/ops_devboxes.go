@@ -298,7 +298,7 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 	req := &builderv1.BuildRequest{BuildId: "devbox-" + b.Tag + "-" + domain.NewID("b"), Source: src, BuildArgs: b.Args,
 		ImageRef: strings.ToLower(fmt.Sprintf("%s/%s/devbox:%s", repo, b.Env.ProjectID, b.Tag))}
 	if b.Node != "" {
-		if req.Platforms, err = s.devboxPlatform(ctx, bc, id, b.Node, req.ImageRef); err != nil {
+		if req.Platforms, err = s.devboxPlatform(ctx, bc, config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeProject, ID: b.Env.ProjectID}, {Scope: config.ScopeEnvironment, ID: b.Env.ID}}, id, b.Node, req.ImageRef); err != nil {
 			return "", err
 		}
 	}
@@ -350,7 +350,7 @@ func (s *Server) devboxBuilt(ctx context.Context, bc builderv1connect.BuilderSer
 // devboxPlatform is what to build an image for that a node runs, nil when that
 // is what the builder makes anyway. It fails before minutes go into a build the
 // node could not get or run.
-func (s *Server) devboxPlatform(ctx context.Context, bc builderv1connect.BuilderServiceClient, builder, node, ref string) ([]string, error) {
+func (s *Server) devboxPlatform(ctx context.Context, bc builderv1connect.BuilderServiceClient, chain config.Chain, builder, node, ref string) ([]string, error) {
 	n, err := s.nodes.Usable(node)
 	if err != nil {
 		return nil, err
@@ -361,6 +361,9 @@ func (s *Server) devboxPlatform(ctx context.Context, bc builderv1connect.Builder
 	if n.Arch == "" || n.Arch == runtime.GOARCH {
 		return nil, nil
 	}
+	if err := build.Emulate(s.cfg, chain, n.Arch); err != nil {
+		return nil, fmt.Errorf("node %s has an %s processor: %w. Or use image in devcontainer.json with an image that has linux/%s", n.Name, n.Arch, err, n.Arch)
+	}
 	want := "linux/" + n.Arch
 	res, err := bc.GetCapabilities(ctx, connect.NewRequest(&builderv1.GetCapabilitiesRequest{}))
 	if err != nil {
@@ -368,7 +371,7 @@ func (s *Server) devboxPlatform(ctx context.Context, bc builderv1connect.Builder
 	}
 	if ok := res.Msg.GetCapabilities().GetPlatforms(); !slices.Contains(ok, want) {
 		return nil, fmt.Errorf("node %s has an %s processor, and the builder %s builds for %s only. Use image in devcontainer.json with an image that has %s, "+
-			"create the dev box on a machine with another processor, or add %s to the builder's platforms in Settings, Components (it then needs QEMU on the machine it builds on)",
+			"create the dev box on a machine with another processor, or add %s to the builder's platforms in Settings, Components",
 			n.Name, n.Arch, builder, strings.Join(ok, ", "), want, want)
 	}
 	return []string{want}, nil

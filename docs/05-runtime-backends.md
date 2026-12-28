@@ -193,7 +193,7 @@ Workloads can be `amd64`, `arm64` or `riscv64`.
 | `c/kubernetes` | Whatever the cluster's nodes offer, selected by node label | None |
 | `c/docker` | The node's architecture | Whatever the daemon has registered |
 
-As built (P3, D91), single node: the switches are c/container's `emulation` (off by default) and `emulatedArchitectures` settings; the architecture is the service's `architecture` setting, else the project's `runtime.architecture`, else the host's. c/container reads `/proc/sys/fs/binfmt_misc` (`binfmtDir`) and reports as emulated only architectures with an enabled `qemu-<arch>` handler with the F flag; `Apply` of another architecture fails with what, why and the fix (turn on `emulation`, or run `docker run --privileged --rm tonistiigi/binfmt --install <arch>`).
+As built (P3, D91), single node: the switches are c/container's `emulation` (off by default) and `emulatedArchitectures` settings; the architecture is the service's `architecture` setting, else the project's `runtime.architecture`, else the host's. c/container reads `/proc/sys/fs/binfmt_misc` (`binfmtDir`) and reports as emulated only architectures with an enabled `qemu-<arch>` handler with the F flag; `Apply` of another architecture fails with what, why and the fix. Since D410 one click on the machine's page (Settings, Nodes) registers QEMU and turns the switches on, on the server and on every node (36).
 
 What follows from the choice:
 

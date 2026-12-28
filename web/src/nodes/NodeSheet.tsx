@@ -21,6 +21,7 @@ import { AGENT_LOG, cannotUpdate, clock, describe, facts, runsSandboxes } from "
 import { addressOf, nodeMenu, type PageActions } from "./menus";
 import { NodeRole } from "./NodeRole";
 import * as ops from "./ops";
+import { Processors } from "./Processors";
 import { asOf, CheckFix, MoreButton, sentence, StateWord, UsageBars } from "./parts";
 
 export function NodeSheet({ id, list, now, page, onClose }: { id: string | undefined; list: NodeList; now: number; page: PageActions; onClose(): void }) {
@@ -42,6 +43,11 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
       </Sheet>
     );
   const entries = nodeMenu(n, list.nodes, list.version, page);
+  const processors = (
+    <Section title="Processors">
+      <Processors n={n} m={page.emulation?.find((x) => x.node === n.id)} error={page.emulationError} />
+    </Section>
+  );
   return (
     <Sheet
       open={!!id && !removed}
@@ -75,6 +81,7 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
                 <NodeRole n={n} all={list.nodes} />
               </Section>
             )}
+            {processors}
             <p className="text-xs text-pretty text-fg-muted">
               Kild itself runs here, with every service, database, cron and sandbox that is not on a node. They are listed in their projects. To keep new sandboxes off it, name another machine in <SettingLink k="sandbox.node" />.
             </p>
@@ -92,6 +99,7 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
             <Section title="For services">
               <NodeRole n={n} all={list.nodes} />
             </Section>
+            {processors}
           </>
         )}
         <Facts n={n} list={list} now={now} />

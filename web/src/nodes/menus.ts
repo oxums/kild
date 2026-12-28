@@ -1,10 +1,10 @@
 // The context menu of a node, the same entries as its "more" button: the
 // fastest first, what removes something last and on its own. What cannot be
 // done now stays in place with the reason (never hidden, so nothing jumps).
-import { Activity, Ban, CircleCheckBig, Copy, Gauge, Globe, Hash, ListChecks, MapPin, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
+import { Activity, Ban, CircleCheckBig, Copy, Cpu, Gauge, Globe, Hash, ListChecks, MapPin, PanelRightOpen, PauseCircle, Pencil, Plus, Replace, RotateCw, Route, SlidersHorizontal, Stethoscope, TerminalSquare, Trash2, Truck, Undo2, Unplug } from "lucide-react";
 import { router } from "@/app/router";
 import type { MenuEntry } from "@/ui/menu-types";
-import type { MeshOverview, MeshPath, Node } from "./api";
+import type { MachineEmulation, MeshOverview, MeshPath, Node } from "./api";
 import { away, cannotRemove, cannotUpdate, dataStays, regionsOf } from "./logic";
 import { addressesText, cannotRelay, envCount } from "./mesh-logic";
 import * as ops from "./ops";
@@ -14,6 +14,10 @@ export interface PageActions {
   open(n: Node): void;
   rename(n: Node): void;
   replace(n: Node): void;
+  /** Which processors' images the machines run, once that is known. */
+  emulation?: readonly MachineEmulation[];
+  /** Why nobody knows. */
+  emulationError?: unknown;
 }
 
 const sep: MenuEntry = { kind: "separator" };
@@ -27,6 +31,18 @@ function regionMenu(n: Node, all: readonly Node[], a: PageActions): MenuEntry {
   return { kind: "submenu", label: "Region", icon: MapPin, items: [...(names.length ? [...names.map((r) => pick(r, r)), pick("No region", ""), sep] : []), { kind: "item", label: "New region…", icon: Plus, onSelect: () => a.open(n) }] };
 }
 
+/** The other processors' images, one click each; what a machine cannot do says why on its own page. */
+function emulationMenu(n: Node, a: PageActions): MenuEntry {
+  const m = a.emulation?.find((x) => x.node === n.id);
+  return {
+    kind: "submenu",
+    label: "Emulation",
+    icon: Cpu,
+    disabled: !m ? "Not known yet" : m.stale || !m.emulators.length ? "The machine does not answer now" : false,
+    items: (m?.emulators ?? []).map((x) => ops.emulationEntry(m!, x, () => a.open(n))),
+  };
+}
+
 export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a: PageActions): MenuEntry[] {
   const address = addressOf(n);
   const open: MenuEntry = { kind: "item", label: "Open", icon: PanelRightOpen, onSelect: () => a.open(n) };
@@ -38,6 +54,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
       { kind: "item", label: "Open capacity", icon: Gauge, onSelect: () => void router.navigate({ to: "/capacity" }) },
       copyAddress,
       ...(all.length > 1 ? [regionMenu(n, all, a)] : []),
+      emulationMenu(n, a),
       sep,
       { kind: "item", label: "Where new sandboxes run…", icon: SlidersHorizontal, onSelect: () => void router.navigate({ to: "/settings", hash: "sandbox.node" }) },
       sep,
@@ -50,6 +67,7 @@ export function nodeMenu(n: Node, all: readonly Node[], serverVersion: string, a
     copyAddress,
     { kind: "item", label: "Rename…", icon: Pencil, onSelect: () => a.rename(n) },
     regionMenu(n, all, a),
+    emulationMenu(n, a),
     { kind: "item", label: "Serves public traffic", icon: Globe, checked: n.public, onSelect: () => void ops.setPublic(n, !n.public) },
     sep,
     n.cordoned

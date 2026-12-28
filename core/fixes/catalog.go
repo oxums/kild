@@ -23,6 +23,9 @@ const microvms = "https://github.com/oxums/kild/blob/master/site/src/content/doc
 // buildLimits is the guide about what a build may use; its Troubleshooting has every message.
 const buildLimits = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-limits.mdx"
 
+// buildMachines is the guide about other processors; its Troubleshooting has every message.
+const buildMachines = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-machines.mdx"
+
 const warm = "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/warm-sandboxes.mdx"
 
 // platformGuide says how to find an image for this CPU, and what else to do.
@@ -266,13 +269,25 @@ var builtin = []Pattern{
 	}},
 
 	// ---- the workload's own start ----
+	{Match: `A program crashed under emulation`, Hint: Hint{
+		Code: "emulator_crash", Title: "The emulator crashed, probably not your code", Docs: buildMachines + "#let-the-build-run-on-the-machines-own-processor",
+		Why: "The image is for another processor than this server's, so its build steps run in QEMU. Some compilers and runtimes crash there and work on a real machine.",
+		Steps: steps(
+			do("Let the stage that compiles run on the server's own processor", "FROM --platform=$BUILDPLATFORM <image> AS build"),
+			do("Or build the image on a machine with the right processor, for example with GitHub Actions, and deploy it from a registry"),
+		),
+	}},
+	{Match: `building for another processor is turned off`, Hint: Hint{
+		Code: "build_emulation_off", Title: "Builds for other processors are off", Docs: buildMachines + "#build-for-another-processor",
+		Why:   "The service runs on another processor than this server's, and this server may only build for its own.",
+		Steps: do("Turn it on where it was turned off, with the command in the message: for the server, or for this workspace, project or environment"),
+	}},
 	{Match: `exec format error`, Hint: Hint{
 		Code: "exec_format", Title: "The image is for another CPU architecture",
 		Why: "The start command is a program built for a different CPU (an amd64 image on an arm64 server, or the reverse), or a script without a #! line.",
 		Steps: steps(
 			do("Compare the server's CPU with the image's", "uname -m"),
-			do("Pick an image (or tag) built for this CPU, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings and install QEMU"),
-			distro("sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt", "sudo dnf install -y qemu-user-static && sudo systemctl restart systemd-binfmt"),
+			do("Pick an image (or tag) built for this CPU, set the service's architecture to one the image has and turn on emulation for it on a machine: Settings, Nodes, the machine, Processors"),
 			do("A script? Its first line must be an interpreter, such as #!/bin/sh"),
 		),
 		Docs: "https://forums.docker.com/t/standard-init-linux-go-190-exec-user-process-caused-exec-format-error/49368",
@@ -446,7 +461,7 @@ var builtin = []Pattern{
 		Steps: steps(
 			do("See this server's CPU", "uname -m"),
 			do("See which CPUs the image has builds for", "kild platforms <image>"),
-			do("Pick a tag built for it, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings"),
+			do("Pick a tag built for it, set the service's architecture to one the image has, or turn on emulation for it on a machine: Settings, Nodes, the machine, Processors"),
 			do("Nothing of yours names the image? A static site has it in Settings › Build › Build image, a function in Settings › Components › Source functions"),
 		),
 		Docs: platformGuide,

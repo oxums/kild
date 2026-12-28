@@ -114,6 +114,38 @@ Where Kild's images and workloads live, apart from Docker's and Kubernetes'.
 | Scopes | instance |
 | Environment | `KILD_AGENT_CONTAINERD_NAMESPACE` |
 
+## agent.emulation
+
+### `agent.emulation.check_interval`
+
+**Look after emulation** · _advanced_
+
+How often the agent checks that what was turned on is still registered with the kernel, and registers it again. A restart of systemd-binfmt, which some packages do when they are installed, takes every handler away.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_EMULATION_CHECK_INTERVAL` |
+
+### `agent.emulation.retry`
+
+**Try emulation again** · _advanced_
+
+How long the agent waits after it could not download or start the emulator of a new version, before it tries again by itself. The one that is on the disk already is used meanwhile.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_EMULATION_RETRY` |
+
 ## agent.network
 
 ### `agent.network.prefix`

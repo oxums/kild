@@ -15,6 +15,7 @@ windows _windows(_test)?\.go$|^cmd/kild-shim/
 web ^(web|assets)/|^mise\.toml$
 kildtcp ^tools/kild-tcp/
 root ^core/(agent|mesh)/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
+emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.service$|^plugins/builder/(internal/bk|dockerfile|railpack)/|^scripts/test-emulat
 kvm ^plugins/container/microvm/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
 nodes ^core/(agent|nodes|mesh|placement)/|^core/deploy/(volume_)?place|^plugins/network/|^proto/kild/node/|^scripts/two-nodes\.sh$
 pitr ^core/pitr/
@@ -46,6 +47,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'web/src/app.tsx\n' 'web'
 	t 'core/pitr/retention.go\ndocs/a.md\n' 'go pitr'
 	t 'core/deploy/wake.go\n' 'go wake'
+	t 'core/emulation/emulation.go\n' 'go emulation'
 	t 'plugins/container/microvm/vm.go\n' 'go kvm'
 	t 'tools/kild-tcp/src/main.rs\n' 'kildtcp'
 	t 'core/update/swap_windows.go\n' 'go windows'

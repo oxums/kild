@@ -1,6 +1,7 @@
 // What an admin does to a node, shared by the context menu, the detail sheet
 // and the page: each confirms what is dangerous by naming what stops, puts the
 // answer into the cache, and explains failures with the server's what/why/fix.
+import { Cpu } from "lucide-react";
 import { createElement } from "react";
 import { ApiError } from "@/api/api";
 import { projectsQuery } from "@/api/queries";
@@ -8,10 +9,12 @@ import { getAppContext } from "@/app/context";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { copy, errorText } from "@/panel/ops";
+import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
+import type { MenuEntry } from "@/ui/menu-types";
 import { toast } from "@/ui/toast";
-import { nodesApi, type JoinToken, type MeshOverview, type MeshPath, type Node, type NodeList, type Work } from "./api";
-import { cannotRemove, dataStays, drainPlan, removePlan } from "./logic";
+import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type Node, type NodeList, type Work } from "./api";
+import { archTitle, cannotRemove, dataStays, drainPlan, NOT_OURS, removePlan } from "./logic";
 import { envCount, latencyText, movesText, pairStart, pairText } from "./mesh-logic";
 import { PlanBody } from "./PlanBody";
 import { readPlacement } from "./placement-queries";
@@ -150,6 +153,113 @@ export async function revokeCommand(t: JoinToken) {
     .catch(swallow);
   void queryClient.invalidateQueries({ queryKey: nk.all });
 }
+
+// ---------------------------------------------------------------- images of other processors
+
+const readEmulation = () => queryClient.fetchQuery({ queryKey: nk.emulation, queryFn: () => nodesApi.emulation(), staleTime: 0 });
+/** Asks one machine, and puts its answer among the others. */
+async function readMachine(node: string): Promise<MachineEmulation | undefined> {
+  const [m] = await nodesApi.emulation(node);
+  queryClient.setQueryData<MachineEmulation[]>(nk.emulation, (all) => m && all?.map((x) => (x.node === node ? m : x)));
+  return m;
+}
+const emulatorOf = (m: MachineEmulation | undefined, arch: string) => m?.emulators.find((x) => x.architecture === arch);
+/** What the Architecture picker and the image warnings say about it. */
+const readChoices = () => void queryClient.invalidateQueries({ queryKey: ["environment-images"] });
+const machine = (m: MachineEmulation) => (m.node === SERVER ? "the server" : m.name);
+
+/** Turns it on and stays until the machine is done. Fails with what is in the way. */
+async function emulated(m: MachineEmulation, arch: string) {
+  await nodesApi.emulate(m.node, arch);
+  const read = async () => emulatorOf(await readMachine(m.node), arch);
+  let x = await read();
+  while (x?.state === "installing") {
+    await new Promise((r) => setTimeout(r, getSetting("ui.nodes.emulation_poll")));
+    x = await read();
+  }
+  if (x?.state !== "on") throw new ApiError(502, x?.detail || `See that ${machine(m)} is connected, then try again.`); // its page has the fix
+}
+
+const turning = new Map<string, Promise<boolean>>();
+/** Answers whether it is on. A second click waits for the first. */
+export function emulationOn(m: MachineEmulation, arch: string): Promise<boolean> {
+  const key = `${m.node} ${arch}`;
+  const p = turning.get(key) ?? turnOn(m, arch).finally(() => turning.delete(key));
+  turning.set(key, p);
+  return p;
+}
+
+async function turnOn(m: MachineEmulation, arch: string): Promise<boolean> {
+  try {
+    await toast.promise(emulated(m, arch), {
+      loading: `Turning on ${archTitle(arch)} emulation on ${machine(m)}…`,
+      success: { title: `${archTitle(arch)} images run on ${machine(m)} now`, description: "They are several times slower than its own." },
+      error: { title: `Couldn't turn on ${archTitle(arch)} emulation on ${machine(m)}`, action: { label: "Show", onClick: () => openNode(m.node) } },
+    });
+    readChoices();
+    return true;
+  } catch {
+    void queryClient.invalidateQueries({ queryKey: nk.emulation });
+    return false;
+  }
+}
+
+/** Asks while services need it, and again when more came to need it meanwhile. */
+export async function emulationOff(m: MachineEmulation, x: Emulator) {
+  const names = [...new Set(x.services.map((s) => s.name))].join(", ");
+  const title = archTitle(x.architecture);
+  if (names && !(await confirm({ title: `Turn off ${title} emulation on ${machine(m)}?`, body: `These run emulated there and stop working without it: ${names}.`, confirmLabel: "Turn off", danger: true }))) return;
+  try {
+    const still = emulatorOf(await nodesApi.stopEmulating(m.node, x.architecture, !!names), x.architecture)?.state === "on";
+    toast(still ? { title: `Kild's ${title} emulator is off on ${machine(m)}`, description: "Another one that is installed there runs these images now.", tone: "info" } : { title: `${title} emulation is off on ${machine(m)}`, tone: "success" });
+  } catch (e) {
+    const now = e instanceof ApiError && e.code === "confirmation_required" ? emulatorOf(await readMachine(m.node), x.architecture) : undefined;
+    if (now?.services.length) return emulationOff(m, now);
+    toast({ title: `Couldn't turn off ${title} emulation on ${machine(m)}`, description: errorText(e), tone: "danger" });
+  } finally {
+    void queryClient.invalidateQueries({ queryKey: nk.emulation });
+    readChoices();
+  }
+}
+
+/** Looks again after somebody ran the command there; answers whether nothing is in the way any more. */
+export async function checkEmulation(m: MachineEmulation, arch: string): Promise<boolean> {
+  const row = document.activeElement?.closest("[data-arch]");
+  try {
+    const ok = !["blocked", undefined].includes(emulatorOf(await readMachine(m.node), arch)?.state);
+    if (ok) requestAnimationFrame(() => row?.querySelector("button")?.focus()); // Turn on is where Check again was
+    return ok;
+  } catch (e) {
+    toast({ title: `Couldn't check ${machine(m)}`, description: errorText(e), tone: "danger" });
+    return false;
+  }
+}
+
+/** Turns it on where that works: the server first, else another machine; only: the ones a service is limited to, by id or name. Where nothing does, it opens the server's page, which says why. */
+export async function emulateSomewhere(arch: string, only: readonly string[] = []): Promise<boolean> {
+  let all: MachineEmulation[];
+  try {
+    all = (await readEmulation()).filter((x) => !only.length || only.includes(x.node) || only.includes(x.name));
+  } catch (e) {
+    toast({ title: `Couldn't turn on ${archTitle(arch)} emulation`, description: errorText(e), tone: "danger" });
+    return false;
+  }
+  const m = all.find((x) => !x.stale && !["blocked", undefined].includes(emulatorOf(x, arch)?.state));
+  if (m) return emulationOn(m, arch);
+  toast({ title: `No machine can turn on ${archTitle(arch)} emulation by itself`, description: "Its page has the command to run there.", tone: "info" });
+  openNode(all[0]?.node ?? SERVER);
+  return false;
+}
+
+/** One processor in a menu: a click turns it on or off. show: opens the page that says what is in the way. */
+export const emulationEntry = (m: MachineEmulation, x: Emulator, show?: () => void): MenuEntry => ({
+  kind: "item",
+  label: `${show ? "" : "Emulate "}${archTitle(x.architecture)}${x.state === "blocked" ? "…" : ""}`,
+  icon: show ? undefined : Cpu,
+  checked: x.state === "on",
+  disabled: x.state === "installing" ? "It is being turned on" : x.state === "on" && x.by === "system" ? NOT_OURS : m.stale ? "The machine does not answer now" : x.state === "blocked" && !show ? "Run the command first" : false,
+  onSelect: () => void (x.state === "blocked" ? show?.() : x.state === "on" ? emulationOff(m, x) : emulationOn(m, x.architecture)),
+});
 
 // ---------------------------------------------------------------- the network between them
 

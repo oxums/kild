@@ -120,8 +120,8 @@ func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			break // the others would wait for this one
 		}
 	}
-	if held == "" && snap.Emulated && d.State != domain.DeployActive && e.native(d.ID, archOf(snap), nodes) {
-		snap.Emulated = false
+	if emulated := e.emulated(d.ID, snap, nodes); held == "" && emulated != snap.Emulated && d.State != domain.DeployActive {
+		snap.Emulated = emulated
 		raw, err := json.Marshal(snap)
 		if err != nil {
 			return "", err
@@ -131,11 +131,15 @@ func (e *Engine) place(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	return held, nil
 }
 
-// native reports whether every replica is on a machine of that architecture, so nothing is emulated after all.
-func (e *Engine) native(deployment, arch string, nodes []placement.Node) bool {
+// emulated reports whether some replica is on a machine of another processor. What nobody knows stays as it was.
+func (e *Engine) emulated(deployment string, snap *Snapshot, nodes []placement.Node) bool {
 	rows := e.fleet.Book.Of(deployment)
-	return len(rows) > 0 && !slices.ContainsFunc(rows, func(r store.Placement) bool {
-		return !slices.ContainsFunc(nodes, func(n placement.Node) bool { return n.ID == r.Node && n.Arch == arch })
+	return len(rows) == 0 && snap.Emulated || slices.ContainsFunc(rows, func(r store.Placement) bool {
+		i := slices.IndexFunc(nodes, func(n placement.Node) bool { return n.ID == r.Node })
+		if i < 0 || nodes[i].Arch == "" {
+			return snap.Emulated
+		}
+		return nodes[i].Arch != archOf(snap)
 	})
 }
 
@@ -209,10 +213,18 @@ func (e *Engine) compare(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		if n.ID == placement.Server && !placement.SetUseServer.Get(e.cfg, config.Instance) {
 			n.Out = firstOf(n.Out, "Services are kept off the server's own machine (placement.use_server)")
 		}
-		if n.ID == placement.Server || n.Out != "" && pin != n.ID || n.Gone {
+		if n.Out != "" && pin != n.ID || n.Gone {
 			continue
 		}
-		wg.Go(func() { n.Lacks = e.lacks(ctx, d, snap, n.ID, vols) })
+		backend := snap.Bindings[KindContainer]
+		at, name, ok := ParseAgentID(backend)
+		if n.ID != placement.Server {
+			wg.Go(func() { n.Lacks = e.lacks(ctx, d, snap, n.ID, vols) })
+			backend, ok = AgentID(n.ID, name), ok && at == ""
+		}
+		if (ok || n.ID == placement.Server) && n.Arch != "" && n.Arch != req.Arch {
+			wg.Go(func() { n.Emulates = e.Emulates(ctx, chain, nil, backend) })
+		}
 	}
 	wg.Wait()
 	return req, nodes, nil

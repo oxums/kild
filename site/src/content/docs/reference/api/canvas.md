@@ -29,7 +29,7 @@ The group boxes on the canvas. Groups belong to the project, like node positions
 
 **200** OK · `application/json`
 
-`ListOutBody9`
+`ListOutBody10`
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -211,7 +211,7 @@ The notes on the canvas. Notes belong to the project, like node positions, so ev
 
 **200** OK · `application/json`
 
-`ListOutBody8`
+`ListOutBody9`
 
 | Field | Type | Required | Description |
 |---|---|---|---|

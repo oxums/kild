@@ -462,6 +462,7 @@ export interface SettingValues {
   "ui.motion.snappy.bounce": number;
   "ui.motion.snappy.duration": number;
   "ui.motion.speed": number;
+  "ui.nodes.emulation_poll": number;
   "ui.nodes.mesh.picture_max": number;
   "ui.notify.bell_size": number;
   "ui.notify.mock_interval": number;
@@ -7476,6 +7477,23 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 0.05,
     "unit": "×",
     "client": true
+  },
+  {
+    "key": "ui.nodes.emulation_poll",
+    "kind": "duration",
+    "default": 1000,
+    "title": "Emulation progress refresh",
+    "description": "After you turn on emulation, how often the notice asks whether the machine is done.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "min": 250,
+    "max": 60000,
+    "step": 250,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.nodes.mesh.picture_max",

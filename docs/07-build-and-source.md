@@ -157,7 +157,7 @@ The contract gains blob `Get`, `Put` and `Stat`, and the core's cache gateway se
 
 ### Architectures
 
-A build targets its service's architecture (D12). BuildKit builds natively on a build node of that architecture when one exists, and otherwise cross-compiles or builds under emulation where the admin allowed it. Cache scopes include the architecture, so caches never mix.
+A build targets its service's architecture (D12). BuildKit builds natively on a build node of that architecture when one exists, and otherwise cross-compiles or builds under emulation (`build.nodes.emulate`, on), with the emulators of the BuildKit release and nothing installed on the machine (D391, D411). Cache scopes include the architecture, so caches never mix.
 
 ## Registry
 

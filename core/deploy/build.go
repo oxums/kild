@@ -99,9 +99,16 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		Resources: &builderv1.BuildResources{TimeoutMs: uint32(min(timeout.Milliseconds(), 1<<31))},
 		ImageRef:  strings.ToLower(fmt.Sprintf("%s/%s/%s:%s", e.imageRepo(snap), snap.ProjectID, d.ResourceID, d.ID)),
 	}
-	if snap.Emulated { // build for the platform it runs on (D91); the host's needs no flag
-		req.Platforms = []string{"linux/" + snap.Architecture}
-		e.logs(d.ResourceID, d.ID, "build", "Building for linux/"+snap.Architecture+" (emulated on this "+runtime.GOARCH+" host: slower than a native build)")
+	if arch := archOf(snap); arch != runtime.GOARCH { // build for the platform it runs on (D91), also where that one is a node's own; the host's needs no flag
+		req.Platforms = []string{"linux/" + arch}
+		if component, forge := e.builds(id); forge != "" {
+			e.logs(d.ResourceID, d.ID, "build", "Building for linux/"+arch+" with "+component)
+		} else if err := build.Emulate(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID), arch); err != nil {
+			_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing was built: "+err.Error()+". Or let GitHub Actions, GitLab CI or Forgejo build it: pick one in the service's Build settings.")
+			return "", ferr
+		} else {
+			e.logs(d.ResourceID, d.ID, "build", "Building for linux/"+arch+" (emulated on this "+runtime.GOARCH+" host: slower than a native build)")
+		}
 	}
 	if cfg.Builder == "dockerfile" && cfg.DockerfileInline == "" {
 		// A Dockerfile path is what tells another builder (b/railpack) to build the Dockerfile; b/dockerfile searches its names without one.
@@ -183,7 +190,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	case ctx.Err() != nil:
 		return "", ctx.Err() // cancelled (abort, supersede, shutdown): the job sees the stored state
 	case err != nil:
-		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+snap.hint)
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+e.baseArchs(ctx, snap, connectMsg(err))+snap.hint)
 		return "", ferr
 	case result.GetSkipped():
 		// Nothing to deploy on purpose (b/gh: the workflow run failed): Skipped, not Failed.
@@ -215,6 +222,23 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		obs(stats)
 	}
 	return img, nil
+}
+
+// noBuildRe is how a builder says that a base image lacks the processor (plugins/builder/internal/bk).
+var noBuildRe = regexp.MustCompile(`(\S+) has no \w+ build\. Start FROM`)
+
+// baseArchs names the processors that the base image of a failed build does have. "" when that is
+// not why it failed, or the registry does not say.
+func (e *Engine) baseArchs(ctx context.Context, snap *Snapshot, msg string) string {
+	m := noBuildRe.FindStringSubmatch(msg)
+	if m == nil || e.imageArchs == nil {
+		return ""
+	}
+	archs, err := e.imageArchs(ctx, snap.ProjectID, m[1])
+	if err != nil || len(archs) == 0 {
+		return ""
+	}
+	return ". " + m[1] + " has builds for " + strings.Join(archs, ", ")
 }
 
 // buildDone writes the last line of a build that worked, which ends every step

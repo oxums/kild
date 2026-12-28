@@ -197,7 +197,7 @@ describe("what a confirmation says", () => {
     expect(regionsOf([{ region: "us" }, {}, { region: "eu" }, { region: "us" }])).toEqual(["eu", "us"]);
   });
   it("offers the regions there are, and the server has no other choice", () => {
-    const items = (of: Node, all: Node[]) => nodeMenu(of, all, "1.5.0", a).flatMap((e) => (e.kind === "submenu" ? e.items.flatMap((x) => (x.kind === "item" ? [x.label] : [])) : []));
+    const items = (of: Node, all: Node[]) => nodeMenu(of, all, "1.5.0", a).flatMap((e) => (e.kind === "submenu" && e.label === "Region" ? e.items.flatMap((x) => (x.kind === "item" ? [x.label] : [])) : []));
     expect(items(node({ region: "eu" }), [node({ region: "eu" }), node({ region: "us" })])).toEqual(["eu", "us", "No region", "New region…"]);
     expect(labels(node())).toContain("Serves public traffic");
     expect(labels(server)).not.toContain("Serves public traffic");

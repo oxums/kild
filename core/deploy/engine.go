@@ -170,6 +170,8 @@ type Options struct {
 	Logins Logins
 	// LookupHost resolves the names of public ports (portnames.go); nil: the system's resolver.
 	LookupHost func(ctx context.Context, host string) ([]string, error)
+	// ImageArchs, when set, asks an image's registry which processors it has builds for (GOARCH names).
+	ImageArchs func(ctx context.Context, projectID, ref string) ([]string, error)
 }
 
 // Engine is the deploy engine. Build with New, call Start and Stop.
@@ -213,6 +215,7 @@ type Engine struct {
 	limiter     *build.Limiter
 	untrusted   func(ctx context.Context, ops store.Ops, envID string) (bool, error)
 	logins      Logins
+	imageArchs  func(ctx context.Context, projectID, ref string) ([]string, error)
 	placeNotify func(ctx context.Context, d *domain.Deployment, projectID, title, body string, bad bool)
 	routers     NodeRouters // routers on other machines (place_routes.go); nil: none
 	nodeRoutes  nodeRoutes
@@ -236,7 +239,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost, imageArchs: o.ImageArchs,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	if e.lookupHost == nil {
 		e.lookupHost = net.DefaultResolver.LookupHost

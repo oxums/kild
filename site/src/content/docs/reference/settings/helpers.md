@@ -398,6 +398,45 @@ Fetch helpers from this mirror instead of their upstream hosts, for air-gapped o
 | Scopes | instance |
 | Environment | `KILD_HELPERS_MIRROR` |
 
+### `helpers.qemu.sha256`
+
+**qemu sha256 override** · _advanced_
+
+The sha256 of the file at the override URL (64 hex digits). Get it from the project's checksum file or run: sha256sum &lt;file>
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_QEMU_SHA256` |
+
+### `helpers.qemu.url`
+
+**qemu download URL override** · _advanced_
+
+Download qemu for this host from this URL (.tar.gz, .tgz, .zip, or the bare binary). Set version and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_QEMU_URL` |
+
+### `helpers.qemu.version`
+
+**qemu version override** · _advanced_
+
+Use this version of qemu instead of the pinned 10.2.3. Set url and sha256 too.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_HELPERS_QEMU_VERSION` |
+
 ### `helpers.retries`
 
 **Retries**

@@ -12,7 +12,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | Area | Settings |
 |---|---|
 | [`access`](/reference/settings/access/) | 15 |
-| [`agent`](/reference/settings/agent/) | 15 |
+| [`agent`](/reference/settings/agent/) | 17 |
 | [`ai`](/reference/settings/ai/) | 28 |
 | [`analytics`](/reference/settings/analytics/) | 20 |
 | [`api`](/reference/settings/api/) | 11 |
@@ -22,7 +22,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`automations`](/reference/settings/automations/) | 17 |
 | [`autoupdate`](/reference/settings/autoupdate/) | 17 |
 | [`backup`](/reference/settings/backup/) | 38 |
-| [`build`](/reference/settings/build/) | 16 |
+| [`build`](/reference/settings/build/) | 17 |
 | [`builder`](/reference/settings/builder/) | 19 |
 | [`builders`](/reference/settings/builders/) | 1 |
 | [`cache`](/reference/settings/cache/) | 21 |
@@ -54,7 +54,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`gate`](/reference/settings/gate/) | 4 |
 | [`gates`](/reference/settings/gates/) | 14 |
 | [`geoip`](/reference/settings/geoip/) | 6 |
-| [`helpers`](/reference/settings/helpers/) | 45 |
+| [`helpers`](/reference/settings/helpers/) | 48 |
 | [`iac`](/reference/settings/iac/) | 4 |
 | [`image`](/reference/settings/image/) | 4 |
 | [`images`](/reference/settings/images/) | 5 |
@@ -73,6 +73,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`monitors`](/reference/settings/monitors/) | 17 |
 | [`net`](/reference/settings/net/) | 19 |
 | [`network`](/reference/settings/network/) | 2 |
+| [`node`](/reference/settings/node/) | 2 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
 | [`peers`](/reference/settings/peers/) | 25 |
@@ -113,7 +114,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 661 |
+| [`ui`](/reference/settings/ui/) | 662 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

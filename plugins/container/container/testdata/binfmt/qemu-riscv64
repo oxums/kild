@@ -2,3 +2,5 @@ enabled
 interpreter /usr/bin/qemu-riscv64
 flags: OC
 offset 0
+magic 7f454c460201010000000000000000000200f300
+mask ffffffffffffff00fffffffffffffffffeffffff

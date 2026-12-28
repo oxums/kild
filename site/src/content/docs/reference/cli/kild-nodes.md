@@ -31,6 +31,7 @@ Aliases: `node`
   kild nodes add
   kild nodes show berlin-1
   kild nodes drain berlin-1
+  kild nodes emulation berlin-1 add amd64
   kild nodes remove berlin-1
 ```
 
@@ -61,6 +62,7 @@ Aliases: `node`
 | [`kild nodes check`](/reference/cli/kild-nodes-check/) | Look again at what a node has installed |
 | [`kild nodes cordon`](/reference/cli/kild-nodes-cordon/) | Stop new work on a node; what runs there stays |
 | [`kild nodes drain`](/reference/cli/kild-nodes-drain/) | Move work away, so the machine can be switched off |
+| [`kild nodes emulation`](/reference/cli/kild-nodes-emulation/) | Run images of other processors on a machine |
 | [`kild nodes list`](/reference/cli/kild-nodes-list/) | List nodes |
 | [`kild nodes mesh`](/reference/cli/kild-nodes-mesh/) | How the machines reach each other |
 | [`kild nodes remove`](/reference/cli/kild-nodes-remove/) | Remove a node and delete what is on it |

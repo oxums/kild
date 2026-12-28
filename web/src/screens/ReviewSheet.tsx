@@ -15,6 +15,7 @@ import { api } from "@/api/api";
 import { qk, useChangeset, useEnvironmentView } from "@/api/queries";
 import type { EnvironmentView, Impact, JsonSchema, StagedChange } from "@/api/types";
 import { PlatformWarning } from "@/images/PlatformNote";
+import { RunEmulated } from "@/images/RunEmulated";
 import { useEnvironmentImages } from "@/images/platforms";
 import { Reveal } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
@@ -206,7 +207,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
           {[...groups].map(([rid, list]) => {
             const r = view?.resources.find((x) => x.id === rid);
             const name = r?.name ?? list[0]!.resourceName;
-            const warning = cannotRun.find((w) => w.resourceId === rid)?.message;
+            const warning = cannotRun.find((w) => w.resourceId === rid);
             return (
               <section key={rid} className="flex flex-col gap-1.5">
                 <h3 className="flex items-center gap-2 text-[13px] font-medium text-fg">
@@ -215,7 +216,9 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
                   <span className="text-2xs text-fg-subtle tabular">{list.length}</span>
                 </h3>
                 <Reveal show={!!warning}>
-                  <PlatformWarning message={warning ?? ""} />
+                  <PlatformWarning message={warning?.message ?? ""}>
+                    <RunEmulated envId={envId} resource={r} platforms={warning?.platforms} />
+                  </PlatformWarning>
                 </Reveal>
                 <ul className="flex flex-col gap-1">
                   <AnimatePresence initial={false}>

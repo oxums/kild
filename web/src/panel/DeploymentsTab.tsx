@@ -257,7 +257,7 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
         {d.emulated && (
           <span
             className="inline-flex h-6 items-center rounded-full bg-warning/15 px-2 font-mono text-[10px] text-warning"
-            title={`Runs under emulation (QEMU) as ${d.architecture}: several times slower than the server's own architecture.`}
+            title={`Runs under emulation (QEMU) as ${d.architecture}: several times slower than the machine's own architecture.`}
           >
             emulated
           </span>

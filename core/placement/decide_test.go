@@ -123,16 +123,34 @@ func TestNoNodeFits(t *testing.T) {
 }
 
 // TestPlacementArchitecture (edge 8): native machines first, the server
-// emulates as it did before there were others, and no other machine does.
+// emulates where that is on, and so does another one.
 func TestPlacementArchitecture(t *testing.T) {
 	nodes := machines(set("nd_a", func(n *Node) { n.Arch = "arm64" }))
 	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "nd_a nd_a" {
 		t.Fatalf("arm64 with a machine for it: %s", got)
 	}
 	set("nd_a", func(n *Node) { n.Out = "It takes no new work" })(nodes)
+	if got := where(Decide(Request{Replicas: 1, Arch: "arm64", Emulate: true}, nodes)); got != "-" {
+		t.Fatalf("it waits for the machine that can: %s", got)
+	}
+	if got := where(Decide(Request{Replicas: 2, Arch: "riscv64", Emulate: true}, nodes)); got != "server server" {
+		t.Fatalf("where nothing can, the server's backend says what is missing: %s", got)
+	}
+	set(Server, func(n *Node) { n.Emulates = []string{"arm64"} })(nodes)
 	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "server server" {
 		t.Fatalf("without one the server emulates: %s", got)
 	}
+	set(Server, func(n *Node) { n.Emulates = nil })(nodes)
+	set("nd_b", func(n *Node) { n.Emulates = []string{"arm64"} })(nodes) // turned on there (D391)
+	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "nd_b nd_b" {
+		t.Fatalf("a node that emulates takes it: %s", got)
+	}
+	set("nd_a", func(n *Node) { n.Out = "" })(nodes)
+	if got := where(Decide(Request{Replicas: 2, Arch: "arm64", Emulate: true}, nodes)); got != "nd_a nd_a" {
+		t.Fatalf("a machine of that processor still goes first: %s", got)
+	}
+	set("nd_a", func(n *Node) { n.Out = "It takes no new work" })(nodes)
+	set("nd_b", func(n *Node) { n.Emulates = nil })(nodes)
 	c := Decide(Request{Replicas: 1, Arch: "arm64"}, nodes)[0]
 	if c.Node != "" || !strings.Contains(c.Why.Reason, "no amd64 image: the service is built for arm64") {
 		t.Fatalf("%+v", c)

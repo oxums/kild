@@ -104,6 +104,7 @@ type Agent struct {
 	remote *remote       // the connection to the server this machine joined, if it did
 	builds cgroup.Builds // builds of the server that have limits (builds.go)
 	checks running       // checks that run now (checks.go)
+	emul   *emulator     // programs of other processors (emulation.go)
 }
 
 // Run starts the agent and blocks until ctx ends. Workloads keep running after it returns.
@@ -131,6 +132,8 @@ func Run(ctx context.Context, o Options) error {
 		h.Register(component.Definition{ID: id, Mode: component.ModeProcess, Binary: o.Exe, Args: append(append([]string{}, o.Args...), id)})
 	}
 	a := &Agent{o: o, cfg: cfg, log: log, host: h, token: token, images: newImageService(cfg, log)}
+	a.emul = newEmulator(a)
+	a.emul.keep(ctx, true) // before any service starts: after a reboot the kernel knows no emulator
 	if err := h.Start(ctx); err != nil {
 		return err
 	}
@@ -156,6 +159,7 @@ func Run(ctx context.Context, o Options) error {
 	protocols.SetUnencryptedHTTP2(true) // h2c: bidirectional streams (Exec) over the socket
 	a.remote = newRemote(cfg, a, mux)
 	go a.remote.run(ctx)
+	go a.emul.run(ctx)
 	srv := &http.Server{Handler: a.auth(mux), Protocols: &protocols, ReadHeaderTimeout: 10 * time.Second, ConnContext: withPeer}
 	errc := make(chan error, 1)
 	go func() { errc <- srv.Serve(ln) }()

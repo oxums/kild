@@ -54,6 +54,7 @@ type Config struct {
 	LogLinesPerMinute float64   `json:"logLinesPerMinute"`
 	LogHistory        int       `json:"logHistory"`
 	TickMillis        int       `json:"tickMillis"`
+	Emulated          []string  `json:"emulatedArchitectures"`
 	MaxMounts         int       `json:"maxMounts"`
 	APIToken          string    `json:"apiToken"`
 	WarmPool          bool      `json:"warmPool"`
@@ -85,6 +86,7 @@ var instanceSchema = sim.WithChaos(`{
     "maxMounts": {"type": "integer", "default": 3, "minimum": 1, "maximum": 16, "title": "Volumes per workload", "x-ui": {"group": "Node", "order": 6, "advanced": true}},
     "warmPool": {"type": "boolean", "default": false, "title": "Warm pool", "description": "Behave like a backend that starts sandboxes from templates (c/microvm).", "x-ui": {"group": "Warm pool", "order": 30, "advanced": true}},
     "kernel": {"type": "string", "default": "6.8.0-fake", "title": "Kernel reported", "description": "Snapshots with memory only fit the kernel they were saved under.", "x-ui": {"group": "Warm pool", "order": 31, "advanced": true}},
+    "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "default": [], "title": "Emulated architectures", "x-ui": {"group": "Simulation", "order": 23, "advanced": true}},
     "guest": {"type": "string", "default": "1", "title": "Guest version", "description": "A template made with another one still works, and a new one is made.", "x-ui": {"group": "Warm pool", "order": 32, "advanced": true}},
     "templateMiB": {"type": "number", "default": 200, "minimum": 0, "maximum": 1048576, "title": "Size of a template", "x-ui": {"group": "Warm pool", "order": 33, "unit": "MiB", "advanced": true}},
     "tickMillis": {"type": "integer", "default": 250, "minimum": 20, "maximum": 10000, "title": "Simulation tick", "x-ui": {"group": "Simulation", "order": 22, "unit": "ms", "advanced": true}}

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lu2000luk/kild/core/emulation"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/hostreq"
@@ -13,7 +14,7 @@ import (
 
 func TestEmulators(t *testing.T) {
 	em := emulators("testdata/binfmt")
-	if e := em[containerv1.Architecture_ARCHITECTURE_ARM64]; !usable(e) || e.Interpreter != "/usr/bin/qemu-aarch64-static" {
+	if e := em[containerv1.Architecture_ARCHITECTURE_ARM64]; !e.Usable() || e.Interpreter != "/usr/bin/qemu-aarch64-static" {
 		t.Errorf("arm64: %+v", e)
 	}
 	if e := em[containerv1.Architecture_ARCHITECTURE_RISCV64]; !e.Enabled || e.Fix {
@@ -51,7 +52,7 @@ func TestCheckArch(t *testing.T) {
 		c    Config
 		want string
 	}{
-		"emulation off":         {arm, Config{EmulatedArchitectures: all}, hostreq.Qemu.Fix()},
+		"emulation off":         {arm, Config{EmulatedArchitectures: all}, "kild nodes emulation <machine> add arm64"},
 		"not listed":            {arm, Config{Emulation: true, EmulatedArchitectures: []string{"riscv64"}}, "emulatedArchitectures"},
 		"no F flag":             {rv, Config{Emulation: true, EmulatedArchitectures: all}, "F (fix-binary)"},
 		"no handler registered": {arm, Config{Emulation: true, EmulatedArchitectures: all, BinfmtDir: "/nowhere"}, "no QEMU handler"},
@@ -94,7 +95,8 @@ func TestQemuRequirementCoversArchitectures(t *testing.T) {
 			apk = r.Command
 		}
 	}
-	for _, n := range qemuNames {
+	for _, a := range emulation.Archs {
+		n := emulation.Binary(a)
 		if q := hostreq.Qemu; !slices.Contains(q.Binaries, n) || !slices.Contains(q.Binaries, n+"-static") || !slices.Contains(q.Paths, "/proc/sys/fs/binfmt_misc/"+n) {
 			t.Errorf("hostreq.Qemu does not look for %s", n)
 		}

@@ -2,6 +2,7 @@ package dockerfile
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
@@ -15,10 +16,32 @@ import (
 // and each image is listed once, in order. A digest pinned in the Dockerfile
 // is kept: the core never reports a pinned base as moved.
 func BaseRefs(text string, args map[string]string) []*builderv1.BaseImage {
+	var out []*builderv1.BaseImage
+	bases(text, args, func(ref, _ string) {
+		bi := &builderv1.BaseImage{Ref: ref}
+		if r, dg, ok := strings.Cut(ref, "@"); ok {
+			bi.Ref, bi.Digest = r, dg
+		}
+		if !slices.ContainsFunc(out, func(b *builderv1.BaseImage) bool { return b.Ref == bi.Ref && b.Digest == bi.Digest }) {
+			out = append(out, bi)
+		}
+	})
+	return out
+}
+
+// compilesDotnet reports whether a stage has the .NET SDK and runs for the
+// processor the image is for, and not for the machine's own.
+func compilesDotnet(text string, args map[string]string) (found bool) {
+	bases(text, args, func(ref, platform string) {
+		found = found || platform == "" && strings.Contains(ref, "dotnet/sdk")
+	})
+	return found
+}
+
+// bases calls each with the image and the --platform of every stage that starts from one.
+func bases(text string, args map[string]string, each func(ref, platform string)) {
 	global := map[string]string{}
 	stages := map[string]bool{}
-	seen := map[string]bool{}
-	var out []*builderv1.BaseImage
 	inStage := false
 	for _, ins := range instructions(text) {
 		kw, rest, _ := strings.Cut(ins, " ")
@@ -39,8 +62,11 @@ func BaseRefs(text string, args map[string]string) []*builderv1.BaseImage {
 			}
 		case "FROM":
 			inStage = true
-			fields := strings.Fields(rest)
+			fields, platform := strings.Fields(rest), ""
 			for len(fields) > 0 && strings.HasPrefix(fields[0], "--") {
+				if p, ok := strings.CutPrefix(fields[0], "--platform="); ok && !strings.Contains(p, "TARGET") {
+					platform = p
+				}
 				fields = fields[1:]
 			}
 			if len(fields) == 0 {
@@ -55,19 +81,9 @@ func BaseRefs(text string, args map[string]string) []*builderv1.BaseImage {
 			if skip {
 				continue
 			}
-			ref = withTag(ref)
-			if seen[ref] {
-				continue
-			}
-			seen[ref] = true
-			bi := &builderv1.BaseImage{Ref: ref}
-			if r, dg, ok := strings.Cut(ref, "@"); ok {
-				bi.Ref, bi.Digest = r, dg
-			}
-			out = append(out, bi)
+			each(withTag(ref), platform)
 		}
 	}
-	return out
 }
 
 var varRe = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([-+])([^}]*))?\}|\$([A-Za-z_][A-Za-z0-9_]*)`)

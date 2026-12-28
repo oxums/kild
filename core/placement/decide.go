@@ -48,9 +48,10 @@ type Node struct {
 	// Growth is what those replicas may grow to beyond their promise. It keeps
 	// others away only while another machine has more room.
 	Growth   int64
-	DiskFree uint64 // 0: unknown
-	Image    bool   // it has the image already
-	Replicas int    // of this service, that this decision is not about
+	DiskFree uint64   // 0: unknown
+	Image    bool     // it has the image already
+	Emulates []string // processors whose programs it runs too, slowly (D391)
+	Replicas int      // of this service, that this decision is not about
 }
 
 func (n *Node) label() string { return cmp.Or(n.Name, n.ID) }
@@ -70,7 +71,7 @@ type Request struct {
 	Nodes    []string       // only these, by id or name; empty: all
 	Strategy string         // Spread or Pack; "": Spread
 	Arch     string         // GOARCH; "": any
-	Emulate  bool           // another architecture is no reason to leave the server's machine out: it runs emulated there, as before
+	Emulate  bool           // where no machine runs that architecture, the server's own gets it all the same: its backend says what is missing
 	Memory   int64          // what each replica is promised (its reservation): a machine without it is left out
 	Wants    int64          // what each may use (its limit): machines without it are picked last
 	Reserve  int64          // left free on every machine
@@ -111,6 +112,7 @@ func Decide(req Request, nodes []Node) []Choice {
 	slices.SortFunc(nodes, func(a, b Node) int {
 		return cmp.Or(btoi(b.ID == Server)-btoi(a.ID == Server), cmp.Compare(a.ID, b.ID))
 	})
+	req.Emulate = req.Emulate && !slices.ContainsFunc(nodes, func(n Node) bool { return req.runs(&n) })
 	byID := map[string]*Node{}
 	for i := range nodes {
 		byID[nodes[i].ID] = &nodes[i]
@@ -221,7 +223,7 @@ func (r *Request) against(n *Node, region string) string {
 		return "It has no region, and this replica belongs in " + region
 	case region != "" && n.Region != region:
 		return fmt.Sprintf("It is in %s, and this replica belongs in %s", n.Region, region)
-	case r.Arch != "" && n.Arch != "" && n.Arch != r.Arch && (!r.Emulate || n.ID != Server):
+	case !r.runs(n) && (!r.Emulate || n.ID != Server):
 		return fmt.Sprintf("No %s image: the service is built for %s", n.Arch, r.Arch)
 	case n.Lacks != "":
 		return n.Lacks
@@ -254,6 +256,9 @@ func (r *Request) compare(a, b *Node, inRegion map[string]int) int {
 }
 
 func (r *Request) native(n *Node) bool { return r.Arch == "" || n.Arch == "" || n.Arch == r.Arch }
+
+// runs reports whether programs of that architecture run there, emulated ones too.
+func (r *Request) runs(n *Node) bool { return r.native(n) || slices.Contains(n.Emulates, r.Arch) }
 
 // score is how full a machine is, 0 to 1, and a little for having the image.
 func (r *Request) score(n *Node) float64 {

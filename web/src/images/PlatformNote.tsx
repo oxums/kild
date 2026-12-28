@@ -1,10 +1,13 @@
 // "`mariadb:11` has no riscv64 build. Use `postgres:17`, which has one…": the
 // server's sentence, as a warning that folds open where the image is chosen.
 import { Copy, Cpu } from "lucide-react";
+import type { ReactNode } from "react";
 import { DocsLink, Reveal } from "@/forms/widgets/common";
 import { copy } from "@/panel/ops";
 import { useContextMenu } from "@/ui/context-menu";
 import { LoginNote } from "@/registries/LoginOffer";
+import type { Resource } from "@/api/types";
+import { RunEmulated } from "./RunEmulated";
 import { useImageAnswer, useProjectOf } from "./platforms";
 
 const GUIDE = "../site/src/content/docs/guides/riscv64.mdx#images-without-a-build-for-your-processor";
@@ -23,7 +26,8 @@ export function Ticks({ text }: { text: string }) {
   );
 }
 
-export function PlatformWarning({ message, className }: { message: string; className?: string }) {
+/** children: the button that solves it. */
+export function PlatformWarning({ message, className, children }: { message: string; className?: string; children?: ReactNode }) {
   // Without the marks: what lands in a chat or an issue reads as a sentence.
   const menu = useContextMenu(() => [{ kind: "item", label: "Copy this message", icon: Copy, onSelect: () => void copy(message.replaceAll("`", ""), "the message") }]);
   return (
@@ -33,6 +37,7 @@ export function PlatformWarning({ message, className }: { message: string; class
         <Cpu size={13} className="mt-px shrink-0 text-warning" aria-hidden />
         <span className="min-w-0">
           <Ticks text={message} /> <DocsLink href={GUIDE}>Guide</DocsLink>
+          {children && <span className="mt-1.5 block empty:hidden">{children}</span>}
         </span>
       </output>
     </div>
@@ -40,13 +45,15 @@ export function PlatformWarning({ message, className }: { message: string; class
 }
 
 /** Nothing while the image can be read and has a build, or nobody knows. */
-export function PlatformNote({ envId, image, architecture }: { envId: string; image: string; architecture: string }) {
-  const { missing, loginHost } = useImageAnswer(envId, image, architecture);
+export function PlatformNote({ envId, image, architecture, resource, onPick }: { envId: string; image: string; architecture: string; resource?: Resource; onPick?(architecture: string): void }) {
+  const { missing, loginHost, platforms } = useImageAnswer(envId, image, architecture);
   const projectId = useProjectOf(envId);
   return (
     <>
       <Reveal show={!!missing}>
-        <PlatformWarning message={missing ?? ""} className="pb-3" />
+        <PlatformWarning message={missing ?? ""} className="pb-3">
+          <RunEmulated envId={envId} resource={resource} platforms={platforms} onPick={onPick} />
+        </PlatformWarning>
       </Reveal>
       <Reveal show={!!loginHost}>{loginHost && <LoginNote host={loginHost} image={image} projectId={projectId} className="pb-3" />}</Reveal>
     </>

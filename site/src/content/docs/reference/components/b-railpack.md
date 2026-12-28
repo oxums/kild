@@ -29,6 +29,7 @@ Set on the component instance (Settings › Components).
 | `rootless` | string | `"auto"` | Rootless: auto: rootful when kild runs as root, rootless otherwise (needs newuidmap/newgidmap and a /etc/subuid entry). (one of `auto`, `always`, `never`) |
 | `workDir` | string | `""` | Work directory: BuildKit's state, downloaded helpers and checkouts. Empty: a _buildkit folder next to the component state directories. (advanced) |
 | `daemonKeepStorageMB` | integer | `10240` | Daemon cache limit: BuildKit garbage-collects its own cache above this size. (unit MB; range 512 – 10485760; advanced) |
+| `emulatorHangSeconds` | integer | `120` | Wait after an emulator crash: When a program crashes under emulation, its step sometimes never ends. If the step says nothing more for this long, the build is stopped with the reason. 0: never. (unit s; range 0 – 3600; advanced) |
 | `daemonStartSeconds` | integer | `30` | Daemon start timeout (unit s; range 1 – 600; advanced) |
 | `daemonExtraArgs` | array | `[]` | Extra daemon flags: Appended to buildkitd's command line, e.g. --oci-worker-no-process-sandbox for rootless hosts without a usable /proc. (advanced) |
 | `layerListSeconds` | integer | `120` | Layer list timeout: How long BuildKit may take to list its layers after a build. Without the list the build's layers show as shared. (unit s; range 1 – 1800; advanced) |
@@ -46,7 +47,7 @@ Set on the component instance (Settings › Components).
 | `detachGraceSeconds` | integer | `120` | Unwatched build grace: A build nobody is attached to is cancelled after this. (unit s; range 1 – 86400; advanced) |
 | `registry` | string | `"127.0.0.1:5100"` | Registry: host:port images are pushed to when a build names no image. Default: the embedded registry (registry.listen). |
 | `registryInsecure` | boolean | `true` | Plain HTTP registry: Push over HTTP. Right for the embedded registry on loopback; turn off for a registry with TLS. |
-| `platforms` | array | `[]` | Platforms: Platforms this builder accepts. Empty: the build host's own. |
+| `platforms` | array | `[]` | Platforms: What this builder builds for. Empty: this machine's processor, and the others with emulation, which comes with BuildKit. A list only takes some away. With a BuildKit daemon of your own it says what that one can build. |
 | `frontendImage` | string | `"ghcr.io/railwayapp/railpack-frontend:v0.46.1@sha256:b496b103f716c43992c61bb525411f505942136811c336b30329421a038a59ef"` | Frontend image: Railpack's BuildKit frontend. Pinned to the Railpack CLI this Kild release ships (v0.46.1); change it only together with that. (advanced) |
 | `prepareTimeoutSeconds` | integer | `120` | Detect timeout: How long railpack prepare may take (it may look up language versions online). (unit s; range 5 – 3600; advanced) |
 | `suggestions` | boolean | `false` | Show suggestions: Include Railpack's suggestions (not only its warnings) in the detected plan. |

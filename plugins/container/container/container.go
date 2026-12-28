@@ -178,7 +178,7 @@ var instanceSchema = func() []byte {
       "description": "The old place for logins, as a Docker config.json. Settings, Registries is easier: it checks each login, and works for workspaces and projects too. A login there wins over one here. Encrypted at rest.",
       "x-ui": {"group": "Images", "order": 65, "widget": "textarea"}},
     "emulation": {"type": "boolean", "default": false, "title": "Allow emulation",
-      "description": "Run services set to another CPU architecture under QEMU user-mode emulation (several times slower). Needs QEMU registered with the kernel: docker run --privileged --rm tonistiigi/binfmt --install arm64 (until the next restart), or for good apt-get install -y qemu-user-static (qemu-user-binfmt on newer systems).",
+      "description": "Run services set to another CPU architecture under QEMU user-mode emulation (several times slower). Turned on together with the emulator by Turn on on the machine's page (Settings, Nodes).",
       "x-ui": {"group": "Architectures", "order": 80}},
     "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "uniqueItems": true, "default": ["amd64", "arm64", "riscv64"],
       "title": "Architectures to emulate", "description": "Which foreign architectures may run emulated. This node's own is always native.", "x-ui": {"group": "Architectures", "order": 81}},

@@ -198,6 +198,7 @@ server listens on cluster.listen.default (:7443) from the first kild nodes add.`
   kild nodes add
   kild nodes show berlin-1
   kild nodes drain berlin-1
+  kild nodes emulation berlin-1 add amd64
   kild nodes remove berlin-1`,
 	}
 	root.AddCommand(noun(n, nil, list, show, nil))
@@ -287,7 +288,7 @@ work until kild nodes uncordon.`,
 				q.Set("force", "true")
 				again += " --force"
 			}
-			if err := nodeConfirm(cmd.Context(), c, http.MethodPost, nodePath(args[0], "drain"), q, "Drain "+args[0]+"?", again); err != nil {
+			if _, err := nodeConfirm(cmd.Context(), c, http.MethodPost, nodePath(args[0], "drain"), q, "Drain "+args[0]+"?", "Yes, move work away", again); err != nil {
 				return err
 			}
 			q.Set("confirm", "true")
@@ -363,7 +364,7 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 	remove.Flags().BoolVar(&leaveWork, "leave-work", false, "stop nothing on the machine, even if it is connected; its sandboxes are marked lost")
 
 	for _, c := range []*cobra.Command{ls, sh, add, rename, nodeSetCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
-		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand()} {
+		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand(), nodeEmulationCommand()} {
 		n.AddCommand(verb(c))
 	}
 }
@@ -376,29 +377,29 @@ func nodeAction(cmd *cobra.Command, method, path string, q url.Values, body any)
 	return showNode(cmd.Context(), c, method, path, q, body)
 }
 
-// nodeConfirm asks before something that stops work: the server's own answer names what stops.
-func nodeConfirm(ctx context.Context, c *apiClient, method, path string, q url.Values, title, again string) error {
+// nodeConfirm asks before something that stops work: the server's own answer names what stops. done: nothing did, so it has happened already.
+func nodeConfirm(ctx context.Context, c *apiClient, method, path string, q url.Values, title, yes, again string) (done bool, err error) {
 	if flagYes {
-		return nil
+		return false, nil
 	}
-	err := c.do(ctx, method, path, q, nil, nil)
+	err = c.do(ctx, method, path, q, nil, nil)
 	var ce *cliError
 	if !errors.As(err, &ce) || ce.Code != "confirmation_required" {
-		return err
+		return err == nil, err
 	}
-	why := strings.TrimSpace(strings.TrimSuffix(ce.Why, "Repeat the request with ?confirm=true."))
+	why, _, _ := strings.Cut(ce.Why, " Repeat the request with ?confirm=true")
 	if !interactive() {
-		return &cliError{What: "This needs confirmation", Why: why, Fix: "Run it again with --yes once you are sure:", Cmd: again + " --yes", Code: "confirmation_required"}
+		return false, &cliError{What: "This needs confirmation", Why: why, Fix: "Run it again with --yes once you are sure:", Cmd: again + " --yes", Code: "confirmation_required"}
 	}
 	stderr.step("", gWarn, why)
-	yes, err := pick("", title, []choice{{key: "yes", label: "Yes, move work away"}, {key: "no", label: "No"}})
+	picked, err := pick("", title, []choice{{key: "yes", label: yes}, {key: "no", label: "No"}})
 	if err != nil {
-		return err
+		return false, err
 	}
-	if yes.key != "yes" {
-		return &cliError{What: "Nothing changed", Code: "cancelled"}
+	if picked.key != "yes" {
+		return false, &cliError{What: "Nothing changed", Code: "cancelled"}
 	}
-	return nil
+	return false, nil
 }
 
 func showNode(ctx context.Context, c *apiClient, method, path string, q url.Values, body any) error {

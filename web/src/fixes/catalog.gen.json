@@ -467,6 +467,35 @@
     "match": "(memory\\.max|memory\\.limit_in_bytes|pids\\.max|cpu\\.max|cgroup\\.subtree_control)[^\\n]*(no such file|permission denied|operation not permitted|invalid argument|device or resource busy)|cannot set (memory|pids|cpu) limit|controller \"?(memory|cpu|pids|io|cpuset)\"?[^\\n]*not (available|enabled|supported)|kernel does not support (memory|swap|cpu)"
   },
   {
+    "code": "emulator_crash",
+    "title": "The emulator crashed, probably not your code",
+    "why": "The image is for another processor than this server's, so its build steps run in QEMU. Some compilers and runtimes crash there and work on a real machine.",
+    "steps": [
+      {
+        "text": "Let the stage that compiles run on the server's own processor",
+        "command": "FROM --platform=$BUILDPLATFORM \u003cimage\u003e AS build",
+        "manual": "it is for your own computer or your image, not for this machine"
+      },
+      {
+        "text": "Or build the image on a machine with the right processor, for example with GitHub Actions, and deploy it from a registry"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-machines.mdx#let-the-build-run-on-the-machines-own-processor",
+    "match": "A program crashed under emulation"
+  },
+  {
+    "code": "build_emulation_off",
+    "title": "Builds for other processors are off",
+    "why": "The service runs on another processor than this server's, and this server may only build for its own.",
+    "steps": [
+      {
+        "text": "Turn it on where it was turned off, with the command in the message: for the server, or for this workspace, project or environment"
+      }
+    ],
+    "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/build-machines.mdx#build-for-another-processor",
+    "match": "building for another processor is turned off"
+  },
+  {
     "code": "exec_format",
     "title": "The image is for another CPU architecture",
     "why": "The start command is a program built for a different CPU (an amd64 image on an arm64 server, or the reverse), or a script without a #! line.",
@@ -477,17 +506,7 @@
         "check": "cpu-arch"
       },
       {
-        "text": "Pick an image (or tag) built for this CPU, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings and install QEMU"
-      },
-      {
-        "text": "Debian / Ubuntu",
-        "command": "sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt",
-        "manual": "it installs packages"
-      },
-      {
-        "text": "Fedora / RHEL",
-        "command": "sudo dnf install -y qemu-user-static \u0026\u0026 sudo systemctl restart systemd-binfmt",
-        "manual": "it installs packages"
+        "text": "Pick an image (or tag) built for this CPU, set the service's architecture to one the image has and turn on emulation for it on a machine: Settings, Nodes, the machine, Processors"
       },
       {
         "text": "A script? Its first line must be an interpreter, such as #!/bin/sh"
@@ -836,7 +855,7 @@
         "manual": "it has a part you have to fill in"
       },
       {
-        "text": "Pick a tag built for it, set the service's architecture to one the image has, or turn on Allow emulation in the container backend's settings"
+        "text": "Pick a tag built for it, set the service's architecture to one the image has, or turn on emulation for it on a machine: Settings, Nodes, the machine, Processors"
       },
       {
         "text": "Nothing of yours names the image? A static site has it in Settings › Build › Build image, a function in Settings › Components › Source functions"

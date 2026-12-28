@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -123,6 +124,11 @@ func (f *Fleet) home(wid string, spec *containerv1.WorkloadSpec) (string, error)
 		return nodeID(l.Node), nil
 	}
 	return "", nil
+}
+
+// other reports a machine of another processor than the server's.
+func (f *Fleet) other(node string) bool {
+	return slices.ContainsFunc(f.List(), func(n placement.Node) bool { return n.ID == node && n.Arch != "" && n.Arch != runtime.GOARCH })
 }
 
 // nodeID is a machine's id in instance ids, where the server is "".
@@ -258,6 +264,10 @@ func (c *fleetContainers) Apply(ctx context.Context, req *connect.Request[contai
 			return nil, connect.NewError(connect.CodeUnavailable, err)
 		}
 		m.Spec.Image = imageOf(ref)
+		// A service without one means the server's, on every machine. A helper beside a volume (a restore, an upgrade) has no row, and runs as the machine does.
+		if _, placed := c.f.Book.At(m.Spec.WorkloadId); placed && m.Spec.Architecture == containerv1.Architecture_ARCHITECTURE_UNSPECIFIED && c.f.other(node) {
+			m.Spec.Architecture = containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(runtime.GOARCH)])
+		}
 		req = connect.NewRequest(m)
 	}
 	res, err := cl.Apply(ctx, req)

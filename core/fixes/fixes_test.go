@@ -34,6 +34,9 @@ var samples = []struct{ text, code string }{
 	{`Your kernel does not support memory limit capabilities or the cgroup is not mounted. Limitation discarded.`, "cgroup_controller"},
 
 	// the workload's start
+	{`Build failed: [build 3/4] RUN npm ci: process "/bin/sh -c npm ci" did not complete successfully: exit code: 132. A program crashed under emulation (exit code 132): this step ran for arm64 on this amd64 machine.`, "emulator_crash"},
+	{`Build failed: [build 3/4] RUN npm ci: process "/bin/sh -c npm ci" did not complete successfully: exit code: 132`, "illegal_instruction"},
+	{`Nothing was built: the image is for arm64 and this server is amd64, and building for another processor is turned off (build.nodes.emulate).`, "build_emulation_off"},
 	{`exec /usr/local/bin/docker-entrypoint.sh: exec format error`, "exec_format"},
 	{`standard_init_linux.go:228: exec user process caused: exec format error`, "exec_format"},
 	{`Exited with code 132 while starting. Check the deploy logs above; a start command or missing variable is the usual cause.`, "illegal_instruction"},

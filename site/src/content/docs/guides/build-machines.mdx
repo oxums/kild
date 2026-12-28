@@ -1,0 +1,250 @@
+---
+title: Build and run for other processors
+description: Build an ARM64 image on an x86-64 server, or the other way round, without setting anything up, and run images of other processors after one click. What it costs, how to make such builds fast, the command line and the API, settings, and what each message means.
+sidebar:
+  order: 26
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+An image is built for a processor: x86-64 (Intel and AMD), ARM64 or riscv64. A machine runs the images of its own. With emulation it can do two more things, both several times slower:
+
+- **Build** images for the other processors. This works on every Kild server without setting anything up.
+- **Run** them. This takes [one click per machine](#turn-it-on).
+
+## Build for another processor
+
+You have an x86-64 server and an ARM64 [node](/guides/nodes/), and the service runs on the node. Set the service's **Architecture** to ARM64 (**Settings › Resources**, under **Advanced**) and deploy. Kild builds the image for ARM64 on the server and starts it on the node.
+
+The build log says so: `Building for linux/arm64 (emulated on this amd64 host: slower than a native build)`. Kild uses the emulator that comes with BuildKit. Nothing is installed on the server and nothing changes for its other programs.
+
+It works with Dockerfiles, Railpack and Nixpacks. The last two make images for x86-64 and ARM64 only. GitHub Actions, GitLab CI and Forgejo build on their own machines, so nothing is emulated here.
+
+Installing packages and copying files is fine under emulation. Compiling is slow. That part can be avoided:
+
+## Let the build run on the machine's own processor
+
+Most compilers can make programs for another processor. `--platform=$BUILDPLATFORM` starts a stage of the Dockerfile on the processor of the machine that builds, at full speed, and `TARGETARCH` tells the compiler what to build for. Only the last stage is then for the other processor.
+
+**Go**
+
+```dockerfile
+FROM --platform=$BUILDPLATFORM golang:1.26 AS build
+ARG TARGETARCH
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 GOARCH=$TARGETARCH go build -o /app .
+
+FROM alpine:3.20
+COPY --from=build /app /app
+CMD ["/app"]
+```
+
+**Rust**, without C code in its crates
+
+```dockerfile
+FROM --platform=$BUILDPLATFORM rust:1.92 AS build
+ARG TARGETARCH
+WORKDIR /src
+COPY . .
+RUN case $TARGETARCH in amd64) cpu=x86_64 ;; arm64) cpu=aarch64 ;; *) exit 1 ;; esac; \
+    target=$cpu-unknown-linux-musl; \
+    rustup target add $target && \
+    RUSTFLAGS="-C linker=rust-lld" cargo build --release --target $target && \
+    cp target/$target/release/my-app /app
+
+FROM alpine:3.20
+COPY --from=build /app /app
+CMD ["/app"]
+```
+
+**Node.js**
+
+The build runs at full speed. The packages the app needs later are installed in the last stage, because some have parts that are compiled for one processor.
+
+```dockerfile
+FROM --platform=$BUILDPLATFORM node:24 AS build
+WORKDIR /src
+COPY . .
+RUN npm ci && npm run build
+
+FROM node:24-slim
+WORKDIR /app
+COPY package*.json ./
+RUN npm ci --omit=dev
+COPY --from=build /src/dist ./dist
+CMD ["node", "dist/index.js"]
+```
+
+**.NET**
+
+Microsoft does not support .NET under QEMU, so do not leave this one out. Kild warns in the build log when the SDK would be emulated.
+
+```dockerfile
+FROM --platform=$BUILDPLATFORM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+ARG TARGETARCH
+WORKDIR /src
+COPY . .
+RUN dotnet publish -a $TARGETARCH -o /app
+
+FROM mcr.microsoft.com/dotnet/aspnet:10.0
+WORKDIR /app
+COPY --from=build /app .
+ENTRYPOINT ["dotnet", "my-app.dll"]
+```
+
+## Run images of another processor
+
+Use it when an image exists only for another processor, or to try a build before you have a machine for it. For something that has to be fast, add a [node](/guides/nodes/) with the right processor instead: Kild then runs the service there.
+
+### Turn it on
+
+<Steps>
+
+1. Open **Settings › Nodes** and click the machine. The server is one of them, also when it is your only machine.
+2. Under **Processors**, click **Turn on** beside the processor.
+
+</Steps>
+
+Kild downloads QEMU, a program that translates between processors (about 30 MB), checks it, registers it with the kernel of that machine and starts a tiny test program. Only when that ran does it say that emulation is on.
+
+It stays on after a restart of the machine. You need to be an admin of the instance.
+
+The same is in the machine's context menu under **Emulation**, and on the command line:
+
+```sh
+kild nodes emulation                       # what every machine runs
+kild nodes emulation server add arm64
+kild nodes emulation node-1 add amd64
+kild nodes emulation node-1 remove amd64
+```
+
+### Run a service with it
+
+When a service's image has no build for its machine, Kild says so in the service's settings and before you deploy. **Run it emulated** below the message does the rest: it turns emulation on for the server, or for another machine when the server cannot, and sets the service's architecture. Then deploy. If one of your machines has the right processor, the button is **Run it on ARM64** and nothing is emulated.
+
+For a new service or a database, set it by hand.
+
+By hand: **Settings › Resources**, under **Advanced**, **Architecture**. The list says how each one runs on your machines: **Native**, **Emulated** or **No machine**.
+
+Kild prefers a machine with the right processor over one that emulates it. A deployment that runs emulated has a badge that says so.
+
+## What it costs
+
+- **Speed.** Several times slower than on the right processor, and compiling suffers the most. Start with a service that waits more than it computes.
+- **Some programs do not work**, in a build and in a service. QEMU does not know every call to the kernel. Microsoft does not support .NET under QEMU, and there are reports of Go and Node.js programs that crash. If a program ends with exit code 132, 133, 134 or 139 there and works elsewhere, the emulator is the likely cause.
+- **Sandboxes and dev boxes** are never emulated: gVisor runs only programs for the machine's own processor.
+
+### Turn it off
+
+**Turn off** on the machine's page. If services run emulated there, Kild names them and asks first, because they stop working.
+
+There is no **Turn off** beside an emulator that Kild did not install, such as one from Docker or from a package of your distribution. Kild uses it and never changes or removes it.
+
+If you uninstall Kild with `--purge`, its emulators go too. Without `--purge` they stay until the machine restarts, for the services that go on running.
+
+## In LXC, and other machines Kild cannot prepare
+
+A container has the kernel of the machine around it, so QEMU belongs there. The page shows the command. On a Proxmox host:
+
+```sh
+sudo apt-get update && { sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt; }
+```
+
+Then click **Check again**. The same goes for a machine whose agent does not run as root: the page shows the command for its distribution.
+
+## A machine without access to GitHub
+
+The download comes from GitHub, to the machine itself. For one that does not reach it, put the file on a web server or into a folder, below the same path as on GitHub, and name that place in `/etc/kild/agent.yaml` of the machine:
+
+```yaml
+node.emulation.mirror: https://files.example.com
+```
+
+The file for an ARM64 machine is then at `https://files.example.com/github.com/tonistiigi/binfmt/releases/download/deploy/v10.2.3-68/qemu_v10.2.3_linux-arm64.tar.gz`. Restart the agent: `sudo systemctl restart kild-agent`. Kild checks the file against the checksum it was built with, wherever it comes from.
+
+## API
+
+| | |
+|---|---|
+| `GET /v1/nodes/emulation` | Every machine, its processor, and each other one with its state |
+| `GET /v1/nodes/emulation?node={id}` | One machine. `server` is the one Kild runs on |
+| `POST /v1/nodes/{id}/emulation/{architecture}` | Turns it on and answers at once with `installing`. The event `node.changed` says when to look again |
+| `DELETE /v1/nodes/{id}/emulation/{architecture}` | Turns it off. `?confirm=true` while services need it |
+
+Builds need no call of their own: `architecture` of the service decides.
+
+All of them are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Both changes are in the audit log. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read the same once **Nodes** is among the groups it may use (`mcp.default_groups`).
+
+The machine's agent is told the name of a processor and nothing else. What it downloads and runs is fixed in the agent itself.
+
+## Settings
+
+| Setting | Default | |
+|---|---|---|
+| `build.nodes.emulate` | on | Whether this server builds for other processors. Also for one workspace, project or environment |
+| **Platforms** of a builder (**Settings › Components**) | empty: all | A list takes processors away from this builder. With a BuildKit daemon of your own (`buildkitAddress`) it says what that one can build, because Kild cannot know |
+| `deploy.build.timeout` | 30 minutes | How long a build may take. An emulated one may need more |
+| `node.emulation.mirror` | empty | Where the machine downloads QEMU from, in its `agent.yaml` |
+| `node.emulation.timeout` | 10 minutes | How long turning it on may take |
+| `agent.emulation.check_interval` | 1 minute | How often the agent looks whether the emulator is still registered, in its `agent.yaml`. Installing some packages makes systemd forget every emulator |
+| `agent.emulation.retry` | 15 minutes | After an update of Kild brought a newer QEMU and it could not be downloaded: when the agent tries again, in its `agent.yaml`. The older one works on meanwhile |
+
+## Troubleshooting
+
+### When a build fails
+
+| What you see | Why | What to do |
+|---|---|---|
+| `A program crashed under emulation (exit code 139): this step ran for arm64 on this amd64 machine.` | Most likely the emulator, and not your code | [Let that stage run on the machine's own processor](#let-the-build-run-on-the-machines-own-processor). Or build the image on a machine with that processor, for example with GitHub Actions, and deploy it from a registry |
+| `The step did not end after that and said nothing for 2m0s (emulatorHangSeconds), so the build was stopped` | The same. A program that is alone in its step cannot end itself after such a crash, so the step would hang | The same. If a step may be silent for longer, raise **Wait after an emulator crash** of the builder (**Settings › Components**), or set it to 0 |
+| `… has no arm64 build. Start FROM an image that has one` | The base image was never made for that processor. Where the registry says so, the message ends with those it is made for | Another image or tag, or the service's **Architecture** set to one the image has. `kild platforms <image>` lists them |
+| `If the build only copies files out of it, say so: FROM --platform=linux/amd64 …` | The base image is made for one processor only, and Kild ended the build before its first step | The same. For an image that only carries files, the line from the message |
+| `Nothing was built: the image is for arm64 and this server is amd64, and building for another processor is turned off` | `build.nodes.emulate` is off for the server, the workspace, the project or the environment | Run the command in the message. It names the place where it is off |
+| `linux/arm64 is not built here: this builder builds linux/amd64 (platforms setting)` | Somebody listed the platforms of this builder | Add it under **Platforms** in **Settings › Components**, or clear the list |
+| `this build is for arm64 and needs BuildKit's emulator for it: could not download …` | This server got BuildKit from an older Kild, which did not keep the emulators, so they are fetched once | What the rest of the message says. Builds for the server's own processor go on meanwhile |
+| `Railpack makes images for amd64 and arm64, not for riscv64`, and the same for Nixpacks | They have no images for it | Add a Dockerfile and set the builder to Dockerfile |
+| `warning: this build compiles .NET for arm64 under emulation` | The stage with the .NET SDK has no `--platform=$BUILDPLATFORM` | [The Dockerfile for .NET](#let-the-build-run-on-the-machines-own-processor) |
+| `Build timed out after 30m0s` | Compiling under emulation takes several times longer | The same recipes, or raise `deploy.build.timeout` |
+
+### On the machine's page
+
+| What you see | Why | What to do |
+|---|---|---|
+| `This machine is a container (LXC, Docker or similar), and its kernel belongs to the machine around it.` | An emulator is registered with a kernel, and this machine has none of its own | [Install QEMU around it](#in-lxc-and-other-machines-kild-cannot-prepare), then **Check again** |
+| `The kild agent does not run as root there, and only root may register an emulator.` | The agent runs as another user | Run the command on the page, then **Check again** |
+| `This Kild runs without the kild agent, which would turn it on.` | There is no agent on the server, for example with `c/docker` | The same |
+| `The kernel there has no binfmt_misc, which starts the emulator.` | A module of the kernel is not loaded, or was left out | `sudo modprobe binfmt_misc && sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc`. If the module is missing, install the kernel of your distribution |
+| `The kernel's list of emulators (/proc/sys/fs/binfmt_misc) is read-only there.` | Somebody mounted it so | `sudo mount -o remount,rw /proc/sys/fs/binfmt_misc` |
+| `The kernel there is older than 4.8, so containers would not find the emulator.` | The way to keep an emulator open for containers came with 4.8 | Update the system and restart it |
+| `Emulation needs Linux.` | The server runs on another system | Add a Linux machine and turn it on there |
+| `The kild agent there is older and does not know emulation yet.` | The node was not updated | `kild nodes update <name>`. On the server: `sudo systemctl restart kild-agent` |
+| `Try again. If that machine does not reach GitHub, set node.emulation.mirror …` | The download failed. The line above says how | **Try again**, or [a mirror](#a-machine-without-access-to-github) |
+| `The emulator is there, and a test program does not run with it.` | The kernel or a security module stops it | `sudo journalctl -u kild-agent -n 50` on that machine says what the program answered |
+| `It was not done after 10m0s (node.emulation.timeout).` | A slow connection | **Try again**, or raise the setting |
+| `QEMU is not on the disk` | It was on, and somebody deleted the agent's files | **Try again** downloads it. **Turn off** if you do not need it any more |
+| **Turn on** is grey | The machine does not answer now | [When a node is unreachable](/guides/nodes/#when-a-node-is-unreachable) |
+
+### From the command line and the API
+
+| What you see | Why | What to do |
+|---|---|---|
+| **Nothing to emulate** (`own_processor`) | It is the machine's own processor | Nothing |
+| **Kild cannot turn emulation on there** (`emulation_blocked`) | One of the reasons in the table above, which follows | What it says |
+| **The machine does not answer** (`node_unreachable`) | The node is off or not connected | Try again once it is back |
+| **It is being turned on** (`emulation_busy`) | You turned it off before it was on | Wait until it is on |
+| **Kild did not install this emulator** (`emulation_not_kilds`) | A package or Docker did | Remove it the way it was installed |
+| **Services need it** (`confirmation_required`) | They run emulated there and stop working | Move them to another architecture first, or repeat with `?confirm=true`. The command line asks |
+| **The machine did not finish**, **It is still on** (`emulation_failed`) | The message says what went wrong | Look at the machine's page, then try again |
+| **Nothing was changed** (`not_recorded`) | Kild could not write to the audit log, and changes nothing then | Look at Kild's log: `sudo journalctl -u kild -n 50` |
+
+### When a service starts
+
+| What you see | Why | What to do |
+|---|---|---|
+| `exec format error` | The program is for another processor and nothing emulates it there | [Turn it on](#turn-it-on), or set the service's architecture |
+| `emulation is on, but no QEMU handler for … is registered with the kernel` | `c/container` may emulate and has nothing to do it with | [Turn it on](#turn-it-on) for that machine |
+| `… workloads need emulation, which is off on this backend` | The service's architecture is not the one of its machine | [Turn it on](#turn-it-on), or set the architecture back to **Project default** |
+| `this daemon runs … and has no … emulation` | The same for `c/docker` | The same. For a Docker on another machine, install it there and list the processor under **Emulated architectures** |
+| The log ends with `qemu: uncaught target signal …`, and the service does not answer and does not end | Its program crashed under emulation. As the first program of a container it cannot end itself then | Set a health check, so that a deployment like this fails, and use a machine with the right processor |
+| It worked before, and stopped after you installed a package | The package restarted `systemd-binfmt`, which forgets every emulator | Nothing: the agent registers Kild's again within a minute |

@@ -331,6 +331,39 @@
           "files": ["f-wasm"]
         }
       }
+    },
+    {
+      "name": "qemu",
+      "version": "10.2.3",
+      "description": "QEMU user mode emulators, with which a machine runs images of other processors.",
+      "homepage": "https://github.com/tonistiigi/binfmt/releases/tag/deploy/v10.2.3-68",
+      "checksum_source": "sha256: GitHub release asset digest (api.github.com/repos/tonistiigi/binfmt/releases), checked against a download of each; the release carries SLSA provenance (qemu_v10.2.3_linux-<arch>.provenance.sigstore.json)",
+      "platforms": {
+        "linux/amd64": {
+          "url": "https://github.com/tonistiigi/binfmt/releases/download/deploy/v10.2.3-68/qemu_v10.2.3_linux-amd64.tar.gz",
+          "sha256": "8e7d8f4c0c7809fc3fea0085199fd6b16f671e7c73d9bf6bec711e1cb535920a",
+          "size": 29483591,
+          "unpacked": 21605704,
+          "archive": "tar.gz",
+          "files": ["qemu-aarch64", "qemu-riscv64"]
+        },
+        "linux/arm64": {
+          "url": "https://github.com/tonistiigi/binfmt/releases/download/deploy/v10.2.3-68/qemu_v10.2.3_linux-arm64.tar.gz",
+          "sha256": "ca19f8d202b977904f70fa6464b5ef9439740951d40f89730d2f2981f853bfaa",
+          "size": 27871428,
+          "unpacked": 17341664,
+          "archive": "tar.gz",
+          "files": ["qemu-x86_64", "qemu-riscv64"]
+        },
+        "linux/riscv64": {
+          "url": "https://github.com/tonistiigi/binfmt/releases/download/deploy/v10.2.3-68/qemu_v10.2.3_linux-riscv64.tar.gz",
+          "sha256": "e7f678da8d19832fbc4eff1a0a3166ea3bdadf18b0fc36b8693262311e06cb9b",
+          "size": 31013772,
+          "unpacked": 20480992,
+          "archive": "tar.gz",
+          "files": ["qemu-x86_64", "qemu-aarch64"]
+        }
+      }
     }
   ]
 }

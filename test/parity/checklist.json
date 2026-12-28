@@ -2020,6 +2020,16 @@
       "go": "TestBuildLimits"
     },
     {
+      "id": "nodes.emulation",
+      "title": "Images of other processors: every machine says which it runs and what is in the way, one request turns emulation on, and where Kild cannot do it the refusal has the command",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P4",
+      "area": "nodes",
+      "status": "active",
+      "issue": "P4b buildnodes",
+      "go": "TestEmulation"
+    },
+    {
       "id": "iac.terraform",
       "title": "One resource at a time (Terraform, OpenTofu, Pulumi): a service declared by its key changes alone and the same request again changes nothing, the dashboard and kild plan say what Terraform manages, kild pull --terraform writes the project with import blocks, and what holds data is deleted only when that was said",
       "row": "Infrastructure as code",

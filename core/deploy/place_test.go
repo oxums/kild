@@ -1550,3 +1550,79 @@ func TestCertificatePushLater(t *testing.T) {
 		return c.certificate("nyc", host) == c.certificate("fra", host) && c.certificate("nyc", "second.test") != ""
 	})
 }
+
+// TestEmulatedOnANode (D391): a node that emulates takes a service of another processor when
+// nothing else can, and the deployment says so. A native machine still goes first.
+func TestEmulatedOnANode(t *testing.T) {
+	t.Parallel()
+	other := map[string]string{"amd64": "arm64", "arm64": "amd64"}[runtime.GOARCH]
+	c := newCluster(t, "fra", "ber")
+	c.ms[2].arch = other
+	c.change("server", func(m *machine) { m.out = "It takes no new work" })
+	c.change("ber", func(m *machine) { m.out = "It takes no new work" })
+	emulates := func(m *machine, archs ...string) {
+		_, err := m.host.Update(c.ctx, "container", component.UpdateRequest{Config: json.RawMessage(`{"pullSeconds":0.01,"startSeconds":0.05,"stopSeconds":0.02,"healthSeconds":0.1,"logLinesPerMinute":0,"tickMillis":20,"emulatedArchitectures":["` + strings.Join(archs, `","`) + `"]}`)})
+		must(t, err)
+		m.serves(t)
+	}
+	arch := func(name string) string {
+		conn, err := c.of(name).host.Conn("container")
+		must(t, err)
+		res, err := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL).List(c.ctx, connect.NewRequest(&containerv1.ListRequest{}))
+		must(t, err)
+		if len(res.Msg.Workloads) != 1 {
+			t.Fatalf("on %s: %v", name, res.Msg.Workloads)
+		}
+		return strings.ToLower(strings.TrimPrefix(res.Msg.Workloads[0].Spec.Architecture.String(), "ARCHITECTURE_"))
+	}
+	c.service(map[string]any{"architecture": other}, false)
+	c.boot(nil)
+
+	// The server takes work and runs nothing of that processor, so it waits for a machine that does.
+	c.change("server", func(m *machine) { m.out = "" })
+	d := c.deploy("nobody runs it")
+	c.until("it waits", 10*time.Second, func() bool { return c.on(d.ID) == "-" })
+	emulates(c.ms[1], other)
+	d = c.waitState(d.ID, domain.DeployActive, 15*time.Second)
+	if snap := deploy.ReadSnapshot(d); c.on(d.ID) != "fra" || !snap.Emulated || arch("fra") != other {
+		t.Fatalf("on %s, emulated %v, asked for %s", c.on(d.ID), snap.Emulated, arch("fra"))
+	}
+	work, err := c.eng.EmulatedOn(c.ctx)
+	must(t, err)
+	if w := work["nd_fra"]; len(work) != 1 || len(w) != 1 || w[0].Architecture != other || w[0].ResourceID != c.resID {
+		t.Fatalf("what runs emulated: %+v", work)
+	}
+
+	c.change("server", func(m *machine) { m.out = "It takes no new work" })
+	c.change("ber", func(m *machine) { m.out = "" })
+	old := d
+	d = c.waitState(c.deploy("native").ID, domain.DeployActive, 15*time.Second)
+	c.waitState(old.ID, domain.DeployRemoved, 15*time.Second)
+	if snap := deploy.ReadSnapshot(d); c.on(d.ID) != "ber" || snap.Emulated {
+		t.Fatalf("on %s, emulated %v", c.on(d.ID), snap.Emulated)
+	}
+
+	// The server's own processor, on a machine of another one.
+	c.service(map[string]any{"architecture": "default"}, false)
+	c.change("fra", func(m *machine) { m.out = "It takes no new work" })
+	emulates(c.ms[2], runtime.GOARCH)
+	old = d
+	d = c.waitState(c.deploy("the other way round").ID, domain.DeployActive, 15*time.Second)
+	c.waitState(old.ID, domain.DeployRemoved, 15*time.Second)
+	c.until("only the new one runs", 5*time.Second, func() bool { return len(c.runs("ber")) == 1 })
+	if snap := deploy.ReadSnapshot(d); c.on(d.ID) != "ber" || !snap.Emulated || arch("ber") != runtime.GOARCH {
+		t.Fatalf("on %s, emulated %v, asked for %s", c.on(d.ID), snap.Emulated, arch("ber"))
+	}
+
+	// A restore's helper beside a volume there is no service: it runs as that machine does, emulated or not.
+	_, err = c.spy.Fleet.Book.Take(c.ctx, store.VolumeLease{}, store.VolumeLease{Volume: "backed-up", Node: "nd_ber"}, placement.LeaseDetail{})
+	must(t, err)
+	cl, err := c.spy.HostComponents.Container("agent:container")
+	must(t, err)
+	helper := &containerv1.WorkloadSpec{WorkloadId: "restore-1", Image: &containerv1.Image{Ref: "restic:1"}, Labels: map[string]string{deploy.LabelBeside: "backed-up"}}
+	res, err := cl.Apply(c.ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: helper}))
+	must(t, err)
+	if w := res.Msg.Workload; !strings.HasPrefix(w.Handle, "@nd_ber/") || w.Spec.Architecture != containerv1.Architecture_ARCHITECTURE_UNSPECIFIED {
+		t.Fatalf("the helper: %v", w)
+	}
+}

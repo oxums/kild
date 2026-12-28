@@ -124,7 +124,7 @@ Volumes made before this (owned by root) are fixed with **Fix volume permissions
 
 ### Architecture
 
-`architecture` (P3, D91): `default` (the project's `runtime.architecture`, which is the server's own unless changed), `amd64`, `arm64` or `riscv64`. A service on another architecture than the server's is built for `linux/<arch>` (BuildKit gets the platform) and runs on a node of that architecture. Without one it runs on the server under QEMU user-mode emulation: c/container needs its `emulation` setting on and the architecture registered in `binfmt_misc` with the F flag (`docker run --privileged --rm tonistiigi/binfmt --install arm64`). Otherwise the deploy fails before it starts, saying which of the two is missing and the command that fixes it. Emulated deployments carry an "emulated" label in the deployment list and sheet, and their health-check timeouts are multiplied by `deploy.emulation.health_factor`.
+`architecture` (P3, D91): `default` (the project's `runtime.architecture`, which is the server's own unless changed), `amd64`, `arm64` or `riscv64`. A service on another architecture than the server's is built for `linux/<arch>` (BuildKit gets the platform) and runs on a node of that architecture. Without one it runs under QEMU user-mode emulation on the server or a node where that is turned on: one click on the machine's page (Settings, Nodes; D410). Where no machine can run it, the deploy fails before it starts and says what is missing. Emulated deployments carry an "emulated" label in the deployment list and sheet, and their health-check timeouts are multiplied by `deploy.emulation.health_factor`.
 
 ### Memory priority
 

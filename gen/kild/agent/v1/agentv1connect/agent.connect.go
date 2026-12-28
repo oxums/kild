@@ -85,6 +85,12 @@ const (
 	AgentServiceEndBuildProcedure = "/kild.agent.v1.AgentService/EndBuild"
 	// AgentServiceRunCheckProcedure is the fully-qualified name of the AgentService's RunCheck RPC.
 	AgentServiceRunCheckProcedure = "/kild.agent.v1.AgentService/RunCheck"
+	// AgentServiceGetEmulationProcedure is the fully-qualified name of the AgentService's GetEmulation
+	// RPC.
+	AgentServiceGetEmulationProcedure = "/kild.agent.v1.AgentService/GetEmulation"
+	// AgentServiceSetEmulationProcedure is the fully-qualified name of the AgentService's SetEmulation
+	// RPC.
+	AgentServiceSetEmulationProcedure = "/kild.agent.v1.AgentService/SetEmulation"
 )
 
 // AgentServiceClient is a client for the kild.agent.v1.AgentService service.
@@ -134,6 +140,16 @@ type AgentServiceClient interface {
 	// FailedPrecondition: turned off here, or it needs root and the agent is not.
 	// Aborted: this check runs here already. Cancelling the call ends the program.
 	RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.RunCheckResponse], error)
+	// ---- programs of other processors (D391) ----
+	// Which processors' programs this machine can run beside its own, each tried
+	// with a tiny program.
+	GetEmulation(context.Context, *connect.Request[v1.GetEmulationRequest]) (*connect.Response[v1.GetEmulationResponse], error)
+	// Turns the emulation of one processor on or off, and keeps it so over
+	// restarts. The request names a processor and nothing else: which emulator is
+	// downloaded, its checksum and how it is registered are in the agent. A
+	// handler that somebody else registered is used, and never changed or removed.
+	// What went wrong is in the answer; it can take as long as a download of 30 MB.
+	SetEmulation(context.Context, *connect.Request[v1.SetEmulationRequest]) (*connect.Response[v1.SetEmulationResponse], error)
 }
 
 // NewAgentServiceClient constructs a client for the kild.agent.v1.AgentService service. By default,
@@ -237,6 +253,18 @@ func NewAgentServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 			connect.WithSchema(agentServiceMethods.ByName("RunCheck")),
 			connect.WithClientOptions(opts...),
 		),
+		getEmulation: connect.NewClient[v1.GetEmulationRequest, v1.GetEmulationResponse](
+			httpClient,
+			baseURL+AgentServiceGetEmulationProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("GetEmulation")),
+			connect.WithClientOptions(opts...),
+		),
+		setEmulation: connect.NewClient[v1.SetEmulationRequest, v1.SetEmulationResponse](
+			httpClient,
+			baseURL+AgentServiceSetEmulationProcedure,
+			connect.WithSchema(agentServiceMethods.ByName("SetEmulation")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -257,6 +285,8 @@ type agentServiceClient struct {
 	limitBuild        *connect.Client[v1.LimitBuildRequest, v1.LimitBuildResponse]
 	endBuild          *connect.Client[v1.EndBuildRequest, v1.EndBuildResponse]
 	runCheck          *connect.Client[v1.RunCheckRequest, v1.RunCheckResponse]
+	getEmulation      *connect.Client[v1.GetEmulationRequest, v1.GetEmulationResponse]
+	setEmulation      *connect.Client[v1.SetEmulationRequest, v1.SetEmulationResponse]
 }
 
 // GetInfo calls kild.agent.v1.AgentService.GetInfo.
@@ -334,6 +364,16 @@ func (c *agentServiceClient) RunCheck(ctx context.Context, req *connect.Request[
 	return c.runCheck.CallUnary(ctx, req)
 }
 
+// GetEmulation calls kild.agent.v1.AgentService.GetEmulation.
+func (c *agentServiceClient) GetEmulation(ctx context.Context, req *connect.Request[v1.GetEmulationRequest]) (*connect.Response[v1.GetEmulationResponse], error) {
+	return c.getEmulation.CallUnary(ctx, req)
+}
+
+// SetEmulation calls kild.agent.v1.AgentService.SetEmulation.
+func (c *agentServiceClient) SetEmulation(ctx context.Context, req *connect.Request[v1.SetEmulationRequest]) (*connect.Response[v1.SetEmulationResponse], error) {
+	return c.setEmulation.CallUnary(ctx, req)
+}
+
 // AgentServiceHandler is an implementation of the kild.agent.v1.AgentService service.
 type AgentServiceHandler interface {
 	// Version, host facts and what is ready (containerd, runtimes, cgroup v2).
@@ -381,6 +421,16 @@ type AgentServiceHandler interface {
 	// FailedPrecondition: turned off here, or it needs root and the agent is not.
 	// Aborted: this check runs here already. Cancelling the call ends the program.
 	RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.RunCheckResponse], error)
+	// ---- programs of other processors (D391) ----
+	// Which processors' programs this machine can run beside its own, each tried
+	// with a tiny program.
+	GetEmulation(context.Context, *connect.Request[v1.GetEmulationRequest]) (*connect.Response[v1.GetEmulationResponse], error)
+	// Turns the emulation of one processor on or off, and keeps it so over
+	// restarts. The request names a processor and nothing else: which emulator is
+	// downloaded, its checksum and how it is registered are in the agent. A
+	// handler that somebody else registered is used, and never changed or removed.
+	// What went wrong is in the answer; it can take as long as a download of 30 MB.
+	SetEmulation(context.Context, *connect.Request[v1.SetEmulationRequest]) (*connect.Response[v1.SetEmulationResponse], error)
 }
 
 // NewAgentServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -480,6 +530,18 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 		connect.WithSchema(agentServiceMethods.ByName("RunCheck")),
 		connect.WithHandlerOptions(opts...),
 	)
+	agentServiceGetEmulationHandler := connect.NewUnaryHandler(
+		AgentServiceGetEmulationProcedure,
+		svc.GetEmulation,
+		connect.WithSchema(agentServiceMethods.ByName("GetEmulation")),
+		connect.WithHandlerOptions(opts...),
+	)
+	agentServiceSetEmulationHandler := connect.NewUnaryHandler(
+		AgentServiceSetEmulationProcedure,
+		svc.SetEmulation,
+		connect.WithSchema(agentServiceMethods.ByName("SetEmulation")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.agent.v1.AgentService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case AgentServiceGetInfoProcedure:
@@ -512,6 +574,10 @@ func NewAgentServiceHandler(svc AgentServiceHandler, opts ...connect.HandlerOpti
 			agentServiceEndBuildHandler.ServeHTTP(w, r)
 		case AgentServiceRunCheckProcedure:
 			agentServiceRunCheckHandler.ServeHTTP(w, r)
+		case AgentServiceGetEmulationProcedure:
+			agentServiceGetEmulationHandler.ServeHTTP(w, r)
+		case AgentServiceSetEmulationProcedure:
+			agentServiceSetEmulationHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -579,4 +645,12 @@ func (UnimplementedAgentServiceHandler) EndBuild(context.Context, *connect.Reque
 
 func (UnimplementedAgentServiceHandler) RunCheck(context.Context, *connect.Request[v1.RunCheckRequest]) (*connect.Response[v1.RunCheckResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.RunCheck is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) GetEmulation(context.Context, *connect.Request[v1.GetEmulationRequest]) (*connect.Response[v1.GetEmulationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.GetEmulation is not implemented"))
+}
+
+func (UnimplementedAgentServiceHandler) SetEmulation(context.Context, *connect.Request[v1.SetEmulationRequest]) (*connect.Response[v1.SetEmulationResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.agent.v1.AgentService.SetEmulation is not implemented"))
 }

@@ -17,6 +17,8 @@ export const nk = {
   token: (id: string) => ["nodes", "token", id] as const,
   /** The network between them, and one machine's part of it. */
   mesh: ["nodes", "mesh"] as const,
+  /** Which processors' images each machine runs. */
+  emulation: ["nodes", "emulation"] as const,
   meshOf: (node: string) => ["nodes", "mesh", node] as const,
 };
 
@@ -35,6 +37,9 @@ export function useJoinedNodes(): Node[] {
 
 /** The network between machines; node: only that one's paths. Ask with two machines or more: before that there is none. */
 export const useMesh = (enabled: boolean, node = "") => useQuery({ queryKey: nk.meshOf(node), queryFn: () => nodesApi.mesh(node || undefined), enabled, retry: false });
+
+/** Which other processors' images each machine runs. */
+export const useEmulation = (enabled: boolean) => useQuery({ queryKey: nk.emulation, queryFn: () => nodesApi.emulation(), enabled, retry: false });
 
 /** Keeps every nodes query current while mounted. */
 export function useNodesLive(enabled: boolean) {

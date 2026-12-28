@@ -336,7 +336,7 @@ export function SettingsTab({ envId, resource }: { envId: string; resource: Reso
           slots={{
             ...(noProcess ? {} : { Networking: { meta: NETWORKING, node: network, summary: netSummary } }),
             ...vm.slots,
-            ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : resource.kind === "service" ? { Source: { node: <PlatformNote envId={envId} image={draft.repo ? "" : String(draft.image ?? "")} architecture={String(draft.architecture ?? "")} />, end: true } } : {}),
+            ...(fn ? { Source: { node: <FunctionSourceSection resource={resource} /> } } : resource.kind === "service" ? { Source: { node: <PlatformNote envId={envId} image={draft.repo ? "" : String(draft.image ?? "")} architecture={String(draft.architecture ?? "")} resource={resource} onPick={(architecture) => setDraft((d) => ({ ...d, architecture }))} />, end: true } } : {}),
             ...(resource.kind === "database" ? { Image: { meta: IMAGE, node: resource.ha ? <Held value={src?.image ?? ""} what="the image">{SET_BY_GROUP}. To upgrade Postgres, go back to a single one first.</Held> : <ImageSection envId={envId} resource={resource} />, summary: src?.image } } : {}),
             ...(runsOnBackend && !part ? { Deploy: { ...(resource.kind === "database" ? { meta: DEPLOY } : {}), node: backendPicker } } : {}),
             ...(schema?.properties?.builder ? { Build: { node: <><CiSetupCard builder={draft.builder} value={draft} /><BuildLimitLine builder={draft.builder} projectId={envView?.environment.projectId} environmentId={envId} /></>, end: true } } : {}),

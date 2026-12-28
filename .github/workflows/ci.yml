@@ -53,6 +53,7 @@ jobs:
       web: ${{ steps.parts.outputs.web }}
       kildtcp: ${{ steps.parts.outputs.kildtcp }}
       root: ${{ steps.parts.outputs.root }}
+      emulation: ${{ steps.parts.outputs.emulation }}
       kvm: ${{ steps.parts.outputs.kvm }}
       nodes: ${{ steps.parts.outputs.nodes }}
       pitr: ${{ steps.parts.outputs.pitr }}
@@ -302,6 +303,29 @@ jobs:
           echo "::notice title=/dev/kvm (${{ matrix.os }})::/dev/kvm $state on $(uname -srm)"
       - name: Test as root
         run: just test-root
+
+  # The emulation button and builds for another processor (D391) on a real kernel, on both processors: the
+  # button changes the machine's list of emulators, so it has a machine of its own.
+  emulation:
+    name: emulation (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.emulation == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - name: Turn it on, reboot, turn it off
+        run: sh scripts/test-emulation.sh
+      - name: Builds for the other processor
+        if: ${{ !cancelled() }}
+        run: sh scripts/test-emulated-builds.sh
 
   # c/microvm (D357) with real Firecracker VMs, in parts of its own that run side by side.
   linux-kvm:

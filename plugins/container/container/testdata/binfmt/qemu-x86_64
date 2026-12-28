@@ -1,3 +1,6 @@
 disabled
 interpreter /usr/bin/qemu-x86_64-static
 flags: F
+offset 0
+magic 7f454c4602010100000000000000000002003e00
+mask fffffffffffefe00fffffffffffffffffeffffff

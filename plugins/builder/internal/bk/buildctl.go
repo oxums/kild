@@ -15,6 +15,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"connectrpc.com/connect"
@@ -30,11 +31,14 @@ type Solve struct {
 	ImageRef  string   // where to push
 	Insecure  bool     // plain-HTTP registry
 	Platforms []string
-	BuildArgs map[string]string
-	Secrets   []*builderv1.SecretMount
-	Cache     *buildcachev1.CacheDescriptors
-	Logins    []*builderv1.RegistryLogin // for the base images
-	Dir       string                     // scratch directory for the metadata file
+	Emulates  string // the processor its steps are emulated for, "" when they are not
+	// EmulatorHang is how long a step may be silent after its emulator crashed.
+	EmulatorHang time.Duration
+	BuildArgs    map[string]string
+	Secrets      []*builderv1.SecretMount
+	Cache        *buildcachev1.CacheDescriptors
+	Logins       []*builderv1.RegistryLogin // for the base images
+	Dir          string                     // scratch directory for the metadata file
 	// StatusLines logs BuildKit's finished transfers (pulls, pushes, context).
 	StatusLines bool
 }
@@ -114,7 +118,7 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 		return nil, fmt.Errorf("start buildctl: %w", err)
 	}
 	p := newProgress(emit)
-	p.statusLines = s.StatusLines
+	p.statusLines, p.emulates, p.hang, p.stop = s.StatusLines, s.Emulates, s.EmulatorHang, stop
 	out := &io.LimitedReader{R: stderr, N: math.MaxInt64}
 	if t.Isolated {
 		out.N = maxProgress
@@ -132,6 +136,12 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 	}
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	if p.foreignBase != "" {
+		return nil, connect.NewError(connect.CodeAborted, errors.New(p.foreignBase))
+	}
+	if werr != nil && p.hung.Load() {
+		return nil, connect.NewError(connect.CodeAborted, fmt.Errorf("%s. The step did not end after that and said nothing for %s (emulatorHangSeconds), so the build was stopped", emulatorCrash(s.Emulates, ""), s.EmulatorHang))
 	}
 	if werr != nil {
 		msg := strings.TrimSpace(lastLine(plain.String()))
@@ -354,6 +364,8 @@ type vertex struct {
 	layers            map[string][2]int64 // the image layers it downloads: bytes so far, and of how many
 	told              time.Time           // when its progress was last sent
 	there             bool                // a base image reported as already there
+	crashed           bool                // the emulator said that a program of it crashed
+	silent            *time.Timer         // since then, until its next word
 }
 
 // progressEvery is how often a step's downloads are reported at most.
@@ -367,6 +379,11 @@ type progress struct {
 	statuses    map[string]bool
 	statusLines bool
 	cause       string // the fix for a well-known failure spotted in the build's output
+	emulates    string // Solve.Emulates
+	foreignBase string // why a base image cannot be used, which stop ended the build for
+	hang        time.Duration
+	hung        atomic.Bool // a step never ended after a crash, which stop ended the build for
+	stop        func()
 }
 
 func newProgress(emit func(*builderv1.BuildResponse)) *progress {
@@ -420,10 +437,32 @@ func (p *progress) log(d, text, stream string) {
 	if p.cause == "" {
 		p.cause = causeOf(text)
 	}
+	if v := p.vs[d]; v != nil && p.emulates != "" {
+		p.watch(v, strings.Contains(text, qemuCrash))
+	}
 	p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Log{Log: &builderv1.BuildLog{StepId: stepID(d), Text: text, Stream: stream}}})
 }
 
+// watch ends a build whose step hangs after a crash. QEMU ends itself with the
+// signal that its program got and waits for that. The first process of a
+// container, which a RUN's only program is, gets no such signal from itself
+// (pid_namespaces(7)), so it waits for ever, and says nothing more. A step that
+// says something or ends got over the crash of one of its programs.
+func (p *progress) watch(v *vertex, crash bool) {
+	if v.silent != nil {
+		v.silent.Stop()
+	}
+	if crash && !v.finished && p.hang > 0 {
+		v.silent = time.AfterFunc(p.hang, func() { p.hung.Store(true); p.stop() })
+	}
+}
+
 func (p *progress) apply(s *solveStatus) {
+	for _, l := range s.Logs { // first: the end of its step can be in the same message
+		if v := p.vertex(l.Vertex); p.emulates != "" && strings.Contains(v.partial+string(l.Data), qemuCrash) {
+			v.crashed = true
+		}
+	}
 	for _, vx := range s.Vertexes {
 		if vx.Started != nil || vx.Cached {
 			at := time.Now()
@@ -438,6 +477,7 @@ func (p *progress) apply(s *solveStatus) {
 		v := p.vertex(vx.Digest)
 		if (vx.Completed != nil || vx.Error != "") && !v.finished && v.started {
 			v.finished = true
+			p.watch(v, false)
 			p.flush(vx.Digest, v)
 			end := time.Now()
 			if vx.Completed != nil {
@@ -452,6 +492,9 @@ func (p *progress) apply(s *solveStatus) {
 			fin := &builderv1.StepFinished{StepId: stepID(vx.Digest), Cached: vx.Cached || v.there, DurationMs: max(0, end.Sub(v.start).Milliseconds()), Error: vx.Error}
 			if vx.Error != "" && p.failed == "" && !strings.Contains(vx.Error, "context canceled") {
 				p.failed = vx.Name + ": " + vx.Error
+				if v.crashed {
+					p.cause = emulatorCrash(p.emulates, vx.Error)
+				}
 			}
 			p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: fin}})
 		}
@@ -507,6 +550,10 @@ func (p *progress) apply(s *solveStatus) {
 	}
 	for _, w := range s.Warnings {
 		p.log(w.Vertex, "WARNING: "+string(w.Short), "stderr")
+		if why := foreignBase(string(w.Short)); why != "" && p.emulates != "" && p.foreignBase == "" { // before anything runs
+			p.foreignBase = why
+			p.stop()
+		}
 	}
 }
 
@@ -538,6 +585,7 @@ func (p *progress) finishOpen() {
 		v := p.vs[d]
 		if v.started && !v.finished {
 			v.finished = true
+			p.watch(v, false)
 			p.flush(d, v)
 			p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: &builderv1.StepFinished{
 				StepId: stepID(d), DurationMs: time.Since(v.start).Milliseconds(), Error: "interrupted"}}})

@@ -40,6 +40,7 @@ type Config struct {
 	KeepResultsHours       int      `json:"keepResultsHours"`
 	DetachGraceSeconds     int      `json:"detachGraceSeconds"`
 	DaemonStartSeconds     int      `json:"daemonStartSeconds"`
+	EmulatorHangSeconds    int      `json:"emulatorHangSeconds"`
 	DaemonKeepStorageMB    int      `json:"daemonKeepStorageMB"`
 	DaemonExtraArgs        []string `json:"daemonExtraArgs"`
 	LayerListSeconds       int      `json:"layerListSeconds"`
@@ -62,7 +63,7 @@ const SharedSchema = `
     "registryInsecure": {"type": "boolean", "default": true, "title": "Plain HTTP registry",
       "description": "Push over HTTP. Right for the embedded registry on loopback; turn off for a registry with TLS.", "x-ui": {"group": "Output", "order": 2}},
     "platforms": {"type": "array", "items": {"type": "string", "pattern": "^linux/(amd64|arm64|riscv64)$"}, "default": [], "uniqueItems": true,
-      "title": "Platforms", "description": "Platforms this builder accepts. Empty: the build host's own.", "x-ui": {"group": "Output", "order": 3, "widget": "tags"}},
+      "title": "Platforms", "description": "What this builder builds for. Empty: this machine's processor, and the others with emulation, which comes with BuildKit. A list only takes some away. With a BuildKit daemon of your own it says what that one can build.", "x-ui": {"group": "Output", "order": 3, "widget": "tags"}},
     "buildkitAddress": {"type": "string", "default": "", "title": "BuildKit daemon",
       "description": "unix:///path or tcp://host:port of an existing daemon. Empty: start one on this host when the first build needs it (shared by every builder here).",
       "x-ui": {"group": "Daemon", "order": 10}},
@@ -74,6 +75,9 @@ const SharedSchema = `
       "x-ui": {"group": "Daemon", "order": 12, "advanced": true}},
     "daemonKeepStorageMB": {"type": "integer", "default": 10240, "minimum": 512, "maximum": 10485760, "title": "Daemon cache limit",
       "description": "BuildKit garbage-collects its own cache above this size.", "x-ui": {"group": "Daemon", "order": 13, "unit": "MB", "advanced": true}},
+    "emulatorHangSeconds": {"type": "integer", "default": 120, "minimum": 0, "maximum": 3600, "title": "Wait after an emulator crash",
+      "description": "When a program crashes under emulation, its step sometimes never ends. If the step says nothing more for this long, the build is stopped with the reason. 0: never.",
+      "x-ui": {"group": "Daemon", "order": 13, "advanced": true, "unit": "s"}},
     "daemonStartSeconds": {"type": "integer", "default": 30, "minimum": 1, "maximum": 600, "title": "Daemon start timeout",
       "x-ui": {"group": "Daemon", "order": 14, "unit": "s", "advanced": true}},
     "daemonExtraArgs": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Extra daemon flags",

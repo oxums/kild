@@ -98,6 +98,7 @@ func TestNodesAdminOnly(t *testing.T) {
 		{"POST", id + "/cordon", nil}, {"POST", id + "/uncordon", nil}, {"POST", id + "/check", nil}, {"POST", id + "/update", nil},
 		{"POST", id + "/drain?confirm=true&force=true", nil}, {"POST", id + "/drain?cancel=true", nil},
 		{"GET", "/v1/nodes/mesh", nil}, {"POST", "/v1/nodes/mesh/test", map[string]any{"a": "server", "b": "berlin"}}, {"PUT", "/v1/nodes/mesh/relay", map[string]any{"a": "server", "b": "berlin", "relay": true}},
+		{"GET", "/v1/nodes/emulation", nil}, {"POST", id + "/emulation/amd64", nil}, {"DELETE", id + "/emulation/amd64?confirm=true", nil},
 		{"POST", "/v1/network/renumber?confirm=true", nil},
 	}
 	var spec struct {

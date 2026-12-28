@@ -3666,6 +3666,11 @@ uninstall_flow() {
 		exit 0
 	fi
 	if [ "$PURGE" = 1 ]; then
+		# Kild's emulators of other processors (D391). Without --purge they stay for what keeps running, until the next restart of the machine.
+		for _h in /proc/sys/fs/binfmt_misc/kild-qemu-*; do
+			[ -e "$_h" ] || continue
+			run sh -c 'echo -1 >"$1"' sh "$_h" && ok remove "Turned off the emulator ${_h##*/}"
+		done
 		run rm -rf "$DATA_DIR" "$AGENT_DIR"
 		# $ETC_DIR is /etc/kild for the default name: keep the other instances' markers.
 		if $SUDO test -d "$ETC_DIR/instances"; then

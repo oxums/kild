@@ -115,6 +115,7 @@ type Options struct {
 	Dir      string           // where helpers live, whatever helpers.dir says ("": as above)
 	Manifest *Manifest        // nil: the embedded one
 	OS, Arch string           // nil: this host (runtime.GOOS/GOARCH)
+	Mirror   func() string    // instead of helpers.mirror where it answers one (nil: never)
 	Progress func(Progress)
 	// FreeSpace reports free bytes on the disk holding path; nil: ask the OS.
 	FreeSpace func(path string) (uint64, error)

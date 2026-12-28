@@ -15,6 +15,8 @@ export interface ImageWarning {
   name: string;
   image: string;
   architecture: string;
+  /** What the image has builds for, such as linux/arm64. */
+  platforms: string[];
   message: string;
 }
 
@@ -37,6 +39,8 @@ export interface EnvironmentImages {
 /** GET /v1/images/platforms */
 export interface ImagePlatforms {
   known: boolean;
+  /** What it has builds for, such as linux/arm64. */
+  platforms: string[];
   /** The image has no build for the architecture asked for: what to do. */
   missing?: string;
   /** The registry that wants a login for it, and Kild has none that works. */
@@ -68,7 +72,7 @@ export function useEnvironmentImages(envId: string, enabled = true) {
 export const useProjectOf = (envId: string) => useQuery({ ...projectsQuery, select: (d) => d.environments.find((e) => e.id === envId)?.projectId ?? "" }).data;
 
 /** What to say about `image` on `architecture` ("default": the project's); nothing while nobody knows. */
-export function useImageAnswer(envId: string, image: string, architecture: string): Pick<ImagePlatforms, "missing" | "loginHost"> {
+export function useImageAnswer(envId: string, image: string, architecture: string): Partial<Pick<ImagePlatforms, "missing" | "loginHost" | "platforms">> {
   const projectId = useProjectOf(envId);
   const env = useEnvironmentImages(envId, !!image).data;
   const typed = useDebounced(image.trim(), useSetting("ui.forms.error_delay"));
@@ -81,7 +85,13 @@ export function useImageAnswer(envId: string, image: string, architecture: strin
     retry: false,
   });
   if (typed !== image.trim() || !q.data) return {};
-  return { missing: env?.warn ? q.data.missing : undefined, loginHost: q.data.loginHost };
+  return { missing: env?.warn ? q.data.missing : undefined, loginHost: q.data.loginHost, platforms: q.data.platforms };
+}
+
+/** The best of what an image has builds for: a machine's own processor, then one that is emulated already, then one that could be. */
+export function wayToRun(choices: ArchitectureChoice[] | undefined, platforms: string[] | undefined): ArchitectureChoice | undefined {
+  const has = choices?.filter((c) => platforms?.some((p) => `${p}/`.startsWith(`linux/${c.architecture}/`)));
+  return has?.find((c) => c.runs === "native") ?? has?.find((c) => c.runs === "emulated") ?? has?.[0];
 }
 
 const badge: Record<ArchitectureChoice["runs"], Pick<SchemaOption, "badge" | "badgeTone">> = {

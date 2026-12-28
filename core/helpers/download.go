@@ -51,6 +51,15 @@ func mirrored(mirror, u string) string {
 
 func isURL(s string) bool { return strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") }
 
+func (m *Manager) mirror() string {
+	if m.opts.Mirror != nil {
+		if mir := m.opts.Mirror(); mir != "" {
+			return mir
+		}
+	}
+	return SetMirror.Get(m.opts.Config, config.Instance)
+}
+
 func (m *Manager) client() *http.Client {
 	r, c := m.opts.Config, config.Instance
 	ct := SetConnectTimeout.Get(r, c)
@@ -60,7 +69,7 @@ func (m *Manager) client() *http.Client {
 	t.TLSHandshakeTimeout = ct
 	t.ResponseHeaderTimeout = ct
 	t.DisableCompression = true // a transparently gunzipped .tar.gz would fail its checksum
-	if mir := SetMirror.Get(r, c); mir != "" && !isURL(mir) {
+	if mir := m.mirror(); mir != "" && !isURL(mir) {
 		t.RegisterProtocol("file", http.NewFileTransport(http.Dir(mir)))
 	}
 	return &http.Client{Transport: t}
@@ -72,7 +81,7 @@ func (m *Manager) download(ctx context.Context, h Helper, a Artifact, dir string
 	r, c := m.opts.Config, config.Instance
 	cl := m.client()
 	defer cl.CloseIdleConnections()
-	src := mirrored(SetMirror.Get(r, c), a.URL)
+	src := mirrored(m.mirror(), a.URL)
 	part := filepath.Join(dir, ".part")
 	retries := SetRetries.Get(r, c)
 	freshTried := false

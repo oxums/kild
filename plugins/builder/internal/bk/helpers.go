@@ -30,6 +30,7 @@ type helper struct {
 	Name    string
 	Version string
 	Files   []string          // binaries kept from the archive (by base name)
+	Extra   []string          // kept too, but an installation without them is complete
 	Asset   map[string]string // GOARCH → release asset path under the mirror
 	SHA256  map[string]string // GOARCH → sha256 of the asset
 }
@@ -39,6 +40,7 @@ var (
 	helperBuildKit = helper{
 		Name: "buildkit", Version: "v0.35.2",
 		Files: []string{"buildkitd", "buildctl", "buildkit-runc"},
+		Extra: emulatorFiles(),
 		Asset: map[string]string{
 			"amd64":   "moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-amd64.tar.gz",
 			"arm64":   "moby/buildkit/releases/download/v0.35.2/buildkit-v0.35.2.linux-arm64.tar.gz",
@@ -89,15 +91,35 @@ const RailpackFrontend = "ghcr.io/railwayapp/railpack-frontend:v0.46.1@sha256:b4
 // each downloads into its own temp directory and the first rename wins.
 func ensureHelper(ctx context.Context, c *Config, dir string, h helper) (string, error) {
 	final := filepath.Join(dir, h.Name+"@"+h.Version)
-	if helperComplete(final, h) {
+	if filesThere(final, h.Files) {
 		return final, nil
 	}
+	tmp, err := fetchHelper(ctx, c, dir, h)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }() // leftovers of a lost race
+	if err := os.Rename(tmp, final); err != nil {
+		if filesThere(final, h.Files) { // another process won the race
+			return final, nil
+		}
+		_ = os.RemoveAll(final) // a broken earlier install
+		if err := os.Rename(tmp, final); err != nil {
+			return "", fmt.Errorf("install %s into %s: %w", h.Name, final, err)
+		}
+	}
+	return final, nil
+}
+
+// fetchHelper downloads and verifies h into a new directory in dir, which the
+// caller moves or removes.
+func fetchHelper(ctx context.Context, c *Config, dir string, h helper) (string, error) {
 	if runtime.GOOS != "linux" {
 		return "", fmt.Errorf("%s %s only runs on Linux, and this is %s/%s. Run builds on a Linux host, or point buildkitAddress at a BuildKit daemon reachable from here", h.Name, h.Version, runtime.GOOS, runtime.GOARCH)
 	}
 	asset, sum := h.Asset[runtime.GOARCH], h.SHA256[runtime.GOARCH]
 	if asset == "" {
-		return "", noBuild(h, runtime.GOARCH, final)
+		return "", noBuild(h, runtime.GOARCH, filepath.Join(dir, h.Name+"@"+h.Version))
 	}
 	url := strings.TrimRight(c.HelperMirror, "/") + "/" + asset
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -107,20 +129,11 @@ func ensureHelper(ctx context.Context, c *Config, dir string, h helper) (string,
 	if err != nil {
 		return "", fmt.Errorf("create a download directory in %s: %w", dir, diskHint(err))
 	}
-	defer func() { _ = os.RemoveAll(tmp) }() // leftovers of a failed or lost race
 	if err := download(ctx, c, url, sum, tmp, h); err != nil {
+		_ = os.RemoveAll(tmp)
 		return "", err
 	}
-	if err := os.Rename(tmp, final); err != nil {
-		if helperComplete(final, h) { // another process won the race
-			return final, nil
-		}
-		_ = os.RemoveAll(final) // a broken earlier install
-		if err := os.Rename(tmp, final); err != nil {
-			return "", fmt.Errorf("install %s into %s: %w", h.Name, final, err)
-		}
-	}
-	return final, nil
+	return tmp, nil
 }
 
 // noBuild says that h is not published for arch, and what to do instead.
@@ -133,8 +146,8 @@ func noBuild(h helper, arch, dir string) error {
 	return fmt.Errorf("%s %s is published for linux/%s, not linux/%s. %s, or put your own build of it into %s", h.Name, h.Version, strings.Join(have, " and linux/"), arch, instead, dir)
 }
 
-func helperComplete(dir string, h helper) bool {
-	for _, f := range h.Files {
+func filesThere(dir string, files []string) bool {
+	for _, f := range files {
 		if st, err := os.Stat(filepath.Join(dir, f)); err != nil || st.Mode()&0o111 == 0 {
 			return false
 		}
@@ -167,7 +180,7 @@ func download(ctx context.Context, c *Config, url, sum, dst string, h helper) er
 	}
 	tr := tar.NewReader(gz)
 	want := map[string]bool{}
-	for _, f := range h.Files {
+	for _, f := range slices.Concat(h.Files, h.Extra) {
 		want[f] = true
 	}
 	for {

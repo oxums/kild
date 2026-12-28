@@ -233,6 +233,9 @@ func (f *frontend) Detect(ctx context.Context, _ *bk.Builder, co *bk.Checkout, s
 func detectExplicit(ctx context.Context) bool { return bk.DetectOptions(ctx)["nixpacks"] == "explicit" }
 
 func (f *frontend) Prepare(ctx context.Context, _ *bk.Builder, j *bk.Job) ([]string, *builderv1.Plan, error) {
+	if err := j.OnlyCommon("Nixpacks"); err != nil {
+		return nil, nil, err
+	}
 	r := j.Req
 	args := []string{"build", j.Checkout.Root, "--out", j.Checkout.Root, "--name", "kild-build"}
 	if p := r.GetPlan(); p != nil {
@@ -275,6 +278,9 @@ func (f *frontend) Prepare(ctx context.Context, _ *bk.Builder, j *bk.Job) ([]str
 		plan = &builderv1.Plan{}
 	}
 	plan.Builder = ID
+	if j.Emulates != "" && strings.HasPrefix(plan.InstallCommand, "dotnet ") {
+		j.Log(bk.DotnetWarning(j.Emulates))
+	}
 	j.Log("Nixpacks wrote .nixpacks/Dockerfile; building it with BuildKit")
 	return []string{"--frontend", "dockerfile.v0", "--local", "context=" + j.Checkout.Root, "--local", "dockerfile=" + dir, "--opt", "filename=Dockerfile"}, plan, nil
 }

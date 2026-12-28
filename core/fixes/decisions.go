@@ -105,12 +105,11 @@ var decisions = map[string]decision{
 	`sudo sh -c 'ns=kild-gvisor; for id in $(ctr -n "$ns" tasks ls | awk "NR>1 && \$3==\"STOPPED\" {print \$1}"); do ctr -n "$ns" containers info "$id" | grep -q "\"kild.started-ms\"" && continue; ctr -n "$ns" tasks delete "$id"; done'`: {why: deletes + " (stopped containers)"},
 
 	// ---- images and builds ----
-	"sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt": {why: installs},
-	"sudo dnf install -y qemu-user-static && sudo systemctl restart systemd-binfmt":        {why: installs},
-	`sed -i 's/\r$//' path/to/script.sh`:                                                   {why: yourOwn},
-	"file path/to/binary":                                                                  {why: yourOwn},
-	"RUN chmod +x /path/to/entrypoint.sh":                                                  {why: yourOwn},
-	"docker build .":                                                                       {why: yourOwn},
+	`sed -i 's/\r$//' path/to/script.sh`:              {why: yourOwn},
+	"file path/to/binary":                             {why: yourOwn},
+	"RUN chmod +x /path/to/entrypoint.sh":             {why: yourOwn},
+	"docker build .":                                  {why: yourOwn},
+	"FROM --platform=$BUILDPLATFORM <image> AS build": {why: yourOwn},
 
 	// ---- Kild itself ----
 	"sudo lsof /var/lib/kild/kild.db*": {check: "kild-db-users"},

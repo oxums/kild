@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"runtime"
 	"strings"
@@ -90,7 +91,11 @@ func retryable(err error) bool {
 func proxyHint() string {
 	for _, k := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"} {
 		if v := os.Getenv(k); v != "" {
-			return " (through the proxy " + k + "=" + v + ")"
+			shown := " is set" // not a password in it
+			if u, err := url.Parse(v); err == nil && u.Host != "" {
+				shown = "=" + u.Host
+			}
+			return " (through the proxy " + k + shown + ")"
 		}
 	}
 	return ""

@@ -38,6 +38,7 @@ Set on the component instance (Settings › Components).
 | `logLinesPerMinute` | number | `40` | Log lines per minute (range 0 – 6000) |
 | `logHistory` | integer | `1000` | Log lines kept (range 0 – 100000; advanced) |
 | `tickMillis` | integer | `250` | Simulation tick (unit ms; range 20 – 10000; advanced) |
+| `emulatedArchitectures` | array | `[]` | Emulated architectures (advanced) |
 | `pullSeconds` | number | `1.2` | Image pull time (unit s; range 0 – 600) |
 | `startSeconds` | number | `0.8` | Start time (unit s; range 0 – 600) |
 | `stopSeconds` | number | `0.6` | Stop time (unit s; range 0 – 600) |

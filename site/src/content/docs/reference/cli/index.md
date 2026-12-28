@@ -323,6 +323,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild nodes check`](/reference/cli/kild-nodes-check/) | Look again at what a node has installed |
 | [`kild nodes cordon`](/reference/cli/kild-nodes-cordon/) | Stop new work on a node; what runs there stays |
 | [`kild nodes drain`](/reference/cli/kild-nodes-drain/) | Move work away, so the machine can be switched off |
+| [`kild nodes emulation`](/reference/cli/kild-nodes-emulation/) | Run images of other processors on a machine |
 | [`kild nodes list`](/reference/cli/kild-nodes-list/) | List nodes |
 | [`kild nodes mesh`](/reference/cli/kild-nodes-mesh/) | How the machines reach each other |
 | [`kild nodes mesh relay`](/reference/cli/kild-nodes-mesh-relay/) | Send a path through the server, or directly again |

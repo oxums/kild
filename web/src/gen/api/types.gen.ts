@@ -6407,6 +6407,49 @@ export type EmptyInBody = {
     confirm: string;
 };
 
+export type EmulatedService = {
+    environmentId: string;
+    id: string;
+    name: string;
+    projectId: string;
+};
+
+export type Emulator = {
+    architecture: 'amd64' | 'arm64' | 'riscv64';
+    /**
+     * Who registered the emulator: Kild, or somebody else on that machine, such as a package or Docker. Kild uses that one and never changes or removes it.
+     */
+    by?: 'kild' | 'system';
+    /**
+     * The command to run on that machine.
+     */
+    command?: string;
+    /**
+     * What is wrong, as the machine says it.
+     */
+    detail?: string;
+    /**
+     * What to do about it.
+     */
+    fix?: string;
+    /**
+     * Its name in /proc/sys/fs/binfmt_misc.
+     */
+    handler?: string;
+    /**
+     * What runs emulated there now and would stop working without it.
+     */
+    services: Array<EmulatedService>;
+    /**
+     * problem: it did not work, and trying again may help. blocked: Kild cannot turn it on there until somebody runs the command.
+     */
+    state: 'off' | 'installing' | 'on' | 'problem' | 'blocked';
+    /**
+     * QEMU's version, when it is known.
+     */
+    version?: string;
+};
+
 export type Entry = {
     /**
      * The file's SHA-256, lower-case hex.
@@ -12511,6 +12554,10 @@ export type ListOutBody1 = {
     values: Array<Resolved> | null;
 };
 
+export type ListOutBody10 = {
+    items: Array<CanvasGroup> | null;
+};
+
 export type ListOutBody2 = {
     /**
      * Where the files are kept (backup.instance.dir).
@@ -12546,15 +12593,18 @@ export type ListOutBody6 = {
 };
 
 export type ListOutBody7 = {
-    items: Array<CronMonitorView> | null;
+    /**
+     * The server's own machine first.
+     */
+    machines: Array<MachineEmulation>;
 };
 
 export type ListOutBody8 = {
-    items: Array<CanvasNote> | null;
+    items: Array<CronMonitorView> | null;
 };
 
 export type ListOutBody9 = {
-    items: Array<CanvasGroup> | null;
+    items: Array<CanvasNote> | null;
 };
 
 export type ListQueueMessageView = {
@@ -12953,6 +13003,30 @@ export type McpToolInfo = {
     name: string;
     readOnly: boolean;
     title: string;
+};
+
+export type MachineEmulation = {
+    /**
+     * Its own processor.
+     */
+    architecture?: string;
+    /**
+     * Why the machine did not answer.
+     */
+    detail?: string;
+    /**
+     * Every other processor.
+     */
+    emulators: Array<Emulator>;
+    name: string;
+    /**
+     * server, or a node's id.
+     */
+    node: string;
+    /**
+     * The machine does not answer now, and this is its last answer.
+     */
+    stale?: boolean;
 };
 
 export type MaintInBody = {
@@ -25656,7 +25730,7 @@ export type ListOutBody4Writable = {
     items: Array<DashboardWritable> | null;
 };
 
-export type ListOutBody7Writable = {
+export type ListOutBody8Writable = {
     items: Array<CronMonitorViewWritable> | null;
 };
 
@@ -34672,7 +34746,7 @@ export type ListGroupsResponses = {
     /**
      * OK
      */
-    200: ListOutBody9;
+    200: ListOutBody10;
 };
 
 export type ListGroupsResponse = ListGroupsResponses[keyof ListGroupsResponses];
@@ -35621,7 +35695,7 @@ export type ListNotesResponses = {
     /**
      * OK
      */
-    200: ListOutBody8;
+    200: ListOutBody9;
 };
 
 export type ListNotesResponse = ListNotesResponses[keyof ListNotesResponses];
@@ -40361,6 +40435,36 @@ export type ListNodesResponses = {
 
 export type ListNodesResponse = ListNodesResponses[keyof ListNodesResponses];
 
+export type ListEmulationData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this machine: a node's id or name, or server.
+         */
+        node?: string;
+    };
+    url: '/v1/nodes/emulation';
+};
+
+export type ListEmulationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListEmulationError = ListEmulationErrors[keyof ListEmulationErrors];
+
+export type ListEmulationResponses = {
+    /**
+     * OK
+     */
+    200: ListOutBody7;
+};
+
+export type ListEmulationResponse = ListEmulationResponses[keyof ListEmulationResponses];
+
 export type CreateNodeJoinTokenData = {
     body: NodeTokenInBody;
     path?: never;
@@ -40727,6 +40831,73 @@ export type DrainNodeResponses = {
 };
 
 export type DrainNodeResponse = DrainNodeResponses[keyof DrainNodeResponses];
+
+export type TurnOffEmulationData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name, or server.
+         */
+        id: string;
+        architecture: 'amd64' | 'arm64' | 'riscv64';
+    };
+    query?: {
+        /**
+         * Required while services run emulated there.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/nodes/{id}/emulation/{architecture}';
+};
+
+export type TurnOffEmulationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TurnOffEmulationError = TurnOffEmulationErrors[keyof TurnOffEmulationErrors];
+
+export type TurnOffEmulationResponses = {
+    /**
+     * OK
+     */
+    200: MachineEmulation;
+};
+
+export type TurnOffEmulationResponse = TurnOffEmulationResponses[keyof TurnOffEmulationResponses];
+
+export type TurnOnEmulationData = {
+    body?: never;
+    path: {
+        /**
+         * A node's id or name, or server.
+         */
+        id: string;
+        architecture: 'amd64' | 'arm64' | 'riscv64';
+    };
+    query?: never;
+    url: '/v1/nodes/{id}/emulation/{architecture}';
+};
+
+export type TurnOnEmulationErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TurnOnEmulationError = TurnOnEmulationErrors[keyof TurnOnEmulationErrors];
+
+export type TurnOnEmulationResponses = {
+    /**
+     * Accepted
+     */
+    202: MachineEmulation;
+};
+
+export type TurnOnEmulationResponse = TurnOnEmulationResponses[keyof TurnOnEmulationResponses];
 
 export type UncordonNodeData = {
     body?: never;
@@ -46267,7 +46438,7 @@ export type ListResourceCronMonitorsResponses = {
     /**
      * OK
      */
-    200: ListOutBody7;
+    200: ListOutBody8;
 };
 
 export type ListResourceCronMonitorsResponse = ListResourceCronMonitorsResponses[keyof ListResourceCronMonitorsResponses];

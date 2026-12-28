@@ -36,7 +36,7 @@ import { NodeSheet } from "./NodeSheet";
 import { Mesh, MeshPlaceholder, useMachineCount } from "./Mesh";
 import * as ops from "./ops";
 import { asOf, ListenerNotice, MoreButton, StateWord, UsageBars } from "./parts";
-import { useIsAdmin, useNodeList, useNodesLive } from "./queries";
+import { useIsAdmin, useEmulation, useNodeList, useNodesLive } from "./queries";
 import { RenameDialog } from "./RenameDialog";
 
 export function NodesPage() {
@@ -47,6 +47,7 @@ export function NodesPage() {
   useNodesLive(admin === true);
   const q = useNodeList(admin === true);
   const list = q.data;
+  const emulation = useEmulation(admin === true);
   const now = useNow();
   useMachineCount(list?.nodes.length);
   const [renaming, setRenaming] = useState<Node>();
@@ -56,6 +57,8 @@ export function NodesPage() {
     open: (n) => set({ node: n.id }),
     rename: setRenaming,
     replace: (n) => set({ add: true, replace: n.id }),
+    emulation: emulation.data,
+    emulationError: emulation.data ? undefined : emulation.error,
   };
   const only = list?.nodes.length === 1;
   const off = list && !list.adding;

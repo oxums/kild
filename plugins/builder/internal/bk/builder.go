@@ -58,6 +58,7 @@ type Job struct {
 	Dir      string // scratch directory, removed afterwards
 	Tools    Tools
 	Log      func(text string) // into the current step
+	Emulates string            // the processor its steps are emulated for, "" when they are not
 }
 
 // Builder implements builder.v1 for a Frontend.
@@ -94,12 +95,7 @@ func (b *Builder) Tune() {
 }
 
 // Platforms the builder accepts.
-func (b *Builder) Platforms() []string {
-	if p := b.Conf().Platforms; len(p) > 0 {
-		return p
-	}
-	return []string{"linux/" + runtime.GOARCH}
-}
+func (b *Builder) Platforms() []string { return b.Conf().platforms() }
 
 func (b *Builder) GetCapabilities(context.Context, *connect.Request[builderv1.GetCapabilitiesRequest]) (*connect.Response[builderv1.GetCapabilitiesResponse], error) {
 	problem := b.Conf().limitsProblem(runtime.GOOS)
@@ -126,7 +122,7 @@ func (b *Builder) validate(req *builderv1.BuildRequest) *componentv1.Diagnostics
 	ok := b.Platforms()
 	for i, p := range req.Platforms {
 		if !slices.Contains(ok, p) {
-			bad(fmt.Sprintf("/platforms/%d", i), "unsupported", p+" is not built here; this builder builds "+strings.Join(ok, ", ")+" (platforms setting)")
+			bad(fmt.Sprintf("/platforms/%d", i), "unsupported", b.Conf().notBuilt(p))
 		}
 	}
 	if req.Isolation != nil && !strings.HasPrefix(req.Isolation.Address, "unix:///") {
@@ -334,7 +330,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	if free, err := freeBytes(dir); err == nil && free < minFreeBytes {
 		return nil, connect.NewError(connect.CodeResourceExhausted, fmt.Errorf("only %s free under %s; builds need at least %s. Free space, prune build caches, or set workDir to a larger disk", size(int64(free)), dir, size(minFreeBytes))) //nolint:gosec // free fits
 	}
-	j := &Job{Req: r, Dir: dir}
+	j := &Job{Req: r, Dir: dir, Emulates: c.emulates(r.Platforms)}
 	inFlight := func() {} // marks this build on the shared daemon, so a settings change never restarts it mid-build
 	run := layers.Build{ID: r.BuildId, Owner: layers.Owner(r.CacheOwner), Start: time.Now()}
 	defer func() {
@@ -362,6 +358,11 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 				log(t.Note)
 			}
 			return err
+		}
+		if j.Emulates != "" {
+			if err := b.Daemon.Emulators(ctx, c, b.Env.StateDir, j.Emulates, log); err != nil {
+				return err
+			}
 		}
 		if res := r.GetResources(); res.GetCgroup() != "" {
 			t, done, err := b.Daemon.Limited(ctx, c, b.Env.StateDir, res, r.CachePolicy, b.frontends(), func(pid int) {
@@ -415,7 +416,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	run.Start = time.Now()
-	solved, err := Run(ctx, j.Tools, Solve{Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms,
+	solved, err := Run(ctx, j.Tools, Solve{Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms, Emulates: j.Emulates, EmulatorHang: time.Duration(c.EmulatorHangSeconds) * time.Second,
 		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Logins: r.RegistryLogins, Dir: dir, StatusLines: c.StatusLines}, func(ev *builderv1.BuildResponse) {
 		if s := ev.GetStepStarted(); s != nil {
 			run.Steps = append(run.Steps, s.Name)
@@ -442,7 +443,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		}
 	}
 	if len(res.Platforms) == 0 {
-		res.Platforms = b.Platforms()[:1]
+		res.Platforms = []string{"linux/" + runtime.GOARCH}
 	}
 	if br, ok := b.FE.(BaseReporter); ok {
 		res.BaseImages = br.BaseImages(j)

@@ -52,6 +52,7 @@ func (s *Server) newEngine() *deploy.Engine {
 			}
 			return s.logs.redact(resID, "", text)
 		},
+		ImageArchs: s.imageArchs,
 		ReadLog: func(ctx context.Context, instance, handle string, w *containerv1.Workload) { // set once telemetry is wired
 			if s.obs != nil && s.obs.coll != nil {
 				s.obs.coll.ReadToEnd(ctx, instance, handle, w)

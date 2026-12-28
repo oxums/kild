@@ -262,6 +262,9 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 	if wantsDockerfile(r.GetSource()) {
 		return dockerfileFE.Prepare(ctx, b, j)
 	}
+	if err := j.OnlyCommon("Railpack"); err != nil {
+		return nil, nil, err
+	}
 	var extra []string
 	if p := r.GetPlan(); p != nil {
 		if p.StartCommand != "" {
@@ -308,6 +311,9 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 		j.Log("warning: " + w)
 	}
 	j.Log(fmt.Sprintf("Railpack %s: %s %s, start: %s", bk.RailpackVersion, plan.Language, plan.LanguageVersion, plan.StartCommand))
+	if j.Emulates != "" && plan.Language == "dotnet" {
+		j.Log(bk.DotnetWarning(j.Emulates))
+	}
 	args := []string{"--frontend", "gateway.v0", "--opt", "source=" + f.cfg.Get().FrontendImage,
 		"--local", "context=" + j.Checkout.Root, "--local", "dockerfile=" + out}
 	if ns := r.GetCache().GetMountNamespace(); ns != "" && !r.GetCache().GetDisabled() {

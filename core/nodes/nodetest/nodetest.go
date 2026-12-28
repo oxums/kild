@@ -34,7 +34,8 @@ type Machine struct {
 	Arch     atomic.Value                              // the processor its checks name
 	Login    atomic.Pointer[nodev1.SetRegistryRequest] // what it was given for the server's image registry
 
-	Check func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) // nil: an agent from before checks
+	Check   func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) // nil: an agent from before checks
+	Emulate func(architecture string, on bool) *agentv1.Emulator                               // nil: an agent from before emulation; on is what is asked, "" only asks
 
 	agentv1connect.UnimplementedAgentServiceHandler
 	t     testing.TB
@@ -287,4 +288,18 @@ func (m *Machine) RunCheck(ctx context.Context, r *connect.Request[agentv1.RunCh
 
 func (m *Machine) ListImages(context.Context, *connect.Request[agentv1.ListImagesRequest]) (*connect.Response[agentv1.ListImagesResponse], error) {
 	return connect.NewResponse(&agentv1.ListImagesResponse{Images: []*agentv1.Image{{Ref: "docker.io/library/alpine:3.22", SizeBytes: 10 << 20}}}), nil
+}
+
+func (m *Machine) GetEmulation(ctx context.Context, r *connect.Request[agentv1.GetEmulationRequest]) (*connect.Response[agentv1.GetEmulationResponse], error) {
+	if m.Emulate == nil {
+		return m.UnimplementedAgentServiceHandler.GetEmulation(ctx, r)
+	}
+	return connect.NewResponse(&agentv1.GetEmulationResponse{Emulators: []*agentv1.Emulator{m.Emulate("", false)}}), nil
+}
+
+func (m *Machine) SetEmulation(ctx context.Context, r *connect.Request[agentv1.SetEmulationRequest]) (*connect.Response[agentv1.SetEmulationResponse], error) {
+	if m.Emulate == nil {
+		return m.UnimplementedAgentServiceHandler.SetEmulation(ctx, r)
+	}
+	return connect.NewResponse(&agentv1.SetEmulationResponse{Emulator: m.Emulate(strings.ToLower(strings.TrimPrefix(r.Msg.Architecture.String(), "ARCHITECTURE_")), r.Msg.On)}), nil
 }

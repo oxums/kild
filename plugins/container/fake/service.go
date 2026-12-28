@@ -21,8 +21,13 @@ import (
 )
 
 func (b *backend) GetCapabilities(context.Context, *connect.Request[containerv1.GetCapabilitiesRequest]) (*connect.Response[containerv1.GetCapabilitiesResponse], error) {
+	var emulated []containerv1.Architecture
+	for _, a := range b.cfg.Get().Emulated {
+		emulated = append(emulated, containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(a)]))
+	}
 	return connect.NewResponse(&containerv1.GetCapabilitiesResponse{Capabilities: &containerv1.Capabilities{
-		Isolation: containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_MEMORY, // P3: as c/gvisor (checkpoint.go)
+		EmulatedArchitectures: emulated,
+		Isolation:             containerv1.Isolation_ISOLATION_PROCESS, ExecTty: true, Checkpoint: containerv1.Checkpoint_CHECKPOINT_MEMORY, // P3: as c/gvisor (checkpoint.go)
 		LiveUpdate: true, VolumeKinds: []string{"dir"}, Network: containerv1.NetworkAttachment_NETWORK_ATTACHMENT_NETNS,
 		HostPorts: true, NativeArchitectures: []containerv1.Architecture{containerv1.Architecture_ARCHITECTURE_AMD64, containerv1.Architecture_ARCHITECTURE_ARM64},
 		RestartSurvival: true, MaxMounts: uint32(max(1, b.cfg.Get().MaxMounts)), Files: true, PortForward: true,

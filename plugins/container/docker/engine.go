@@ -1,7 +1,6 @@
 package docker
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lu2000luk/kild/core/emulation"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	sdk "github.com/lu2000luk/kild/sdk/go"
@@ -188,7 +188,6 @@ func probe(ctx context.Context, c *Config) (*client, engineInfo, error) {
 		}
 	}
 	local := strings.HasPrefix(ep, "unix://")
-	e.Emulated = emulated(c.EmulatedArchitectures, e.Arch, local)
 	if local {
 		if b, err := os.ReadFile("/proc/sys/net/ipv4/ip_unprivileged_port_start"); err == nil {
 			e.UnprivPort = strings.TrimSpace(string(b))
@@ -205,13 +204,9 @@ func emulated(listed []string, native string, local bool) []containerv1.Architec
 		set[a] = true
 	}
 	if local {
-		for arch, h := range map[string]string{"amd64": "qemu-x86_64", "arm64": "qemu-aarch64", "riscv64": "qemu-riscv64"} {
-			if f, err := os.Open("/proc/sys/fs/binfmt_misc/" + h); err == nil {
-				sc := bufio.NewScanner(f)
-				if sc.Scan() && sc.Text() == "enabled" {
-					set[arch] = true
-				}
-				_ = f.Close()
+		for arch, h := range emulation.Look(emulation.Dir) {
+			if h.Usable() {
+				set[arch] = true
 			}
 		}
 	}

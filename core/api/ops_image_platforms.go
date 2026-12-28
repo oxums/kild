@@ -162,6 +162,17 @@ func (s *Server) imagePlatforms(ctx context.Context, ref, arch string) (registry
 	return s.cache.reg.Platforms(ctx, ref, arch)
 }
 
+// imageArchs lists the processors of allArchs that an image has builds for, as the project's logins see it.
+func (s *Server) imageArchs(ctx context.Context, projectID, ref string) (out []string, err error) {
+	p, err := s.imagePlatforms(registry.InProject(ctx, projectID), ref, "")
+	for _, a := range allArchs {
+		if err == nil && p.Has(a) {
+			out = append(out, a)
+		}
+	}
+	return out, err
+}
+
 func (s *Server) knownPlatforms(ctx context.Context, ref, _ string) (registry.Platforms, error) {
 	if s.cache.reg == nil {
 		return registry.Platforms{}, errNoRegistry
@@ -312,18 +323,54 @@ func (s *Server) native() map[string][]string {
 	return out
 }
 
+// emulated names the machines that run each architecture under emulation. The
+// machines are asked at the same time, and only when none of some processor is there.
+func (s *Server) emulated(ctx context.Context, chain config.Chain, doc *domain.Document, native map[string][]string) map[string][]string {
+	out := map[string][]string{}
+	if !slices.ContainsFunc(allArchs, func(a string) bool { return len(native[a]) == 0 }) {
+		return out
+	}
+	list := []placement.Node{{ID: placement.Server, Name: "the server"}}
+	if s.fleet != nil && s.fleet.Exists() {
+		for _, n := range s.fleet.List() {
+			if n.ID != placement.Server && !n.Gone {
+				list = append(list, n)
+			}
+		}
+	}
+	can := make([][]string, len(list))
+	var wg sync.WaitGroup
+	for i, n := range list {
+		wg.Go(func() {
+			if n.ID == placement.Server {
+				can[i] = s.deploy.Emulates(ctx, chain, doc, "")
+				return
+			}
+			can[i] = s.deploy.Emulates(ctx, chain, doc, deploy.NodeInstance(n.ID, deploy.KindContainer))
+		})
+	}
+	wg.Wait()
+	for i, n := range list {
+		for _, a := range can[i] {
+			out[a] = append(out[a], n.Name)
+		}
+	}
+	return out
+}
+
 // architectures says how a service of doc would run with each architecture on the machines there are.
 func (s *Server) architectures(ctx context.Context, chain config.Chain, doc *domain.Document) []ArchitectureChoice {
-	native, emulated := s.native(), s.deploy.Emulates(ctx, chain, doc, "")
+	native := s.native()
+	emulated := s.emulated(ctx, chain, doc, native)
 	out := []ArchitectureChoice{}
 	for _, a := range allArchs {
 		c := ArchitectureChoice{Architecture: a, Runs: "native", Detail: "Runs natively on " + strings.Join(native[a], ", ") + "."}
 		switch {
 		case len(native[a]) > 0:
-		case slices.Contains(emulated, a):
-			c.Runs, c.Detail = "emulated", "Runs under emulation (QEMU) on the server, several times slower."
+		case len(emulated[a]) > 0:
+			c.Runs, c.Detail = "emulated", "Runs emulated on "+strings.Join(emulated[a], ", ")+", several times slower."
 		default:
-			c.Runs, c.Detail = "none", "Needs a node with "+archTitle(a)+", or emulation (Settings › Components)." // the picker shows about 65 characters
+			c.Runs, c.Detail = "none", "Needs a node with "+archTitle(a)+", or emulation (Settings › Nodes)." // the picker shows about 65 characters
 		}
 		out = append(out, c)
 	}
@@ -345,8 +392,8 @@ func (s *Server) templateUnavailable(ctx context.Context) func(*templates.Templa
 	}
 	native := s.native()
 	here := sync.OnceValue(func() []string {
-		emulated := s.deploy.Emulates(ctx, config.Instance, nil, "")
-		return slices.DeleteFunc(slices.Clone(allArchs), func(a string) bool { return len(native[a]) == 0 && !slices.Contains(emulated, a) })
+		emulated := s.emulated(ctx, config.Instance, nil, native)
+		return slices.DeleteFunc(slices.Clone(allArchs), func(a string) bool { return len(native[a]) == 0 && len(emulated[a]) == 0 })
 	})
 	return func(t *templates.Template) string {
 		if t == nil {

@@ -878,6 +878,7 @@ func workNames(work []nodes.Work, f func(nodes.Work) bool) string {
 }
 
 func (s *Server) registerNodes() {
+	s.registerEmulation()
 	tags := []string{"Nodes"}
 	type nodeOut struct{ Body nodes.Node }
 	type nodePath struct {

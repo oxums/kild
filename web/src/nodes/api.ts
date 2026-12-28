@@ -4,12 +4,13 @@
 // mesh.changed the same for the network between them (core/api/ops_mesh.go, D353).
 // ?mock=1 uses ./mock.ts, loaded on first use.
 import * as sdk from "@/gen/api/sdk.gen";
-import type { JoinToken, Listener, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, Path, Renumbering, Work } from "@/gen/api/types.gen";
+import type { Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Move, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Option, Overview, Path, Renumbering, Work } from "@/gen/api/types.gen";
 import { backendOf, o } from "@/traces/http";
 
-export type { JoinToken, Listener, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Renumbering, Work };
+export type { Emulator, JoinToken, Listener, MachineEmulation, MeshMember, Node, NodeJoin, NodeList, NodesCheck, NodesStep, NodesUsage, Renumbering, Work };
 export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
+type Arch = Emulator["architecture"];
 /** A machine in a picker: also what people who are no admins see of it. */
 export type NodeOption = Option;
 /** The server's own machine: always first, never joined. */
@@ -45,6 +46,12 @@ export interface NodesApi {
   relayPath(a: string, b: string, relay: boolean): Promise<Path>;
   /** New address ranges for environments whose own is no good. Always what the person confirmed. */
   renumber(): Promise<Renumbering>;
+  /** Which other processors' images each machine runs (core/api/ops_emulation.go, D391). */
+  emulation(node?: string): Promise<MachineEmulation[]>;
+  /** Starts turning it on: its state is installing until that is done. */
+  emulate(node: string, architecture: string): Promise<void>;
+  /** confirm: the person was shown the services that stop working. */
+  stopEmulating(node: string, architecture: string, confirm: boolean): Promise<MachineEmulation>;
 }
 
 const live: NodesApi = {
@@ -67,6 +74,9 @@ const live: NodesApi = {
   testPath: async (a, b) => (await sdk.testMeshPath({ ...o, body: { a, b } })).data,
   relayPath: async (a, b, relay) => (await sdk.setMeshRelay({ ...o, body: { a, b, relay } })).data,
   renumber: async () => (await sdk.renumberNetwork({ ...o, query: { confirm: true } })).data,
+  emulation: async (node) => (await sdk.listEmulation({ ...o, query: { node } })).data.machines,
+  emulate: async (id, architecture) => void (await sdk.turnOnEmulation({ ...o, path: { id, architecture: architecture as Arch } })),
+  stopEmulating: async (id, architecture, confirm) => (await sdk.turnOffEmulation({ ...o, path: { id, architecture: architecture as Arch }, query: { confirm: confirm || undefined } })).data,
 };
 
 const b = backendOf<NodesApi>(live, () => import("./mock").then((m) => m.mockNodes()));

@@ -27,6 +27,139 @@ import type { TestConfigResponse } from "../../component/v1/component_pb.js";
 export declare const file_kild_agent_v1_agent: GenFile;
 
 /**
+ * @generated from message kild.agent.v1.GetEmulationRequest
+ */
+export declare type GetEmulationRequest = Message<"kild.agent.v1.GetEmulationRequest"> & {
+};
+
+/**
+ * Describes the message kild.agent.v1.GetEmulationRequest.
+ * Use `create(GetEmulationRequestSchema)` to create a new message.
+ */
+export declare const GetEmulationRequestSchema: GenMessage<GetEmulationRequest>;
+
+/**
+ * @generated from message kild.agent.v1.GetEmulationResponse
+ */
+export declare type GetEmulationResponse = Message<"kild.agent.v1.GetEmulationResponse"> & {
+  /**
+   * one for each processor but the machine's own
+   *
+   * @generated from field: repeated kild.agent.v1.Emulator emulators = 1;
+   */
+  emulators: Emulator[];
+};
+
+/**
+ * Describes the message kild.agent.v1.GetEmulationResponse.
+ * Use `create(GetEmulationResponseSchema)` to create a new message.
+ */
+export declare const GetEmulationResponseSchema: GenMessage<GetEmulationResponse>;
+
+/**
+ * @generated from message kild.agent.v1.SetEmulationRequest
+ */
+export declare type SetEmulationRequest = Message<"kild.agent.v1.SetEmulationRequest"> & {
+  /**
+   * @generated from field: kild.container.v1.Architecture architecture = 1;
+   */
+  architecture: Architecture;
+
+  /**
+   * @generated from field: bool on = 2;
+   */
+  on: boolean;
+};
+
+/**
+ * Describes the message kild.agent.v1.SetEmulationRequest.
+ * Use `create(SetEmulationRequestSchema)` to create a new message.
+ */
+export declare const SetEmulationRequestSchema: GenMessage<SetEmulationRequest>;
+
+/**
+ * @generated from message kild.agent.v1.SetEmulationResponse
+ */
+export declare type SetEmulationResponse = Message<"kild.agent.v1.SetEmulationResponse"> & {
+  /**
+   * @generated from field: kild.agent.v1.Emulator emulator = 1;
+   */
+  emulator?: Emulator | undefined;
+};
+
+/**
+ * Describes the message kild.agent.v1.SetEmulationResponse.
+ * Use `create(SetEmulationResponseSchema)` to create a new message.
+ */
+export declare const SetEmulationResponseSchema: GenMessage<SetEmulationResponse>;
+
+/**
+ * @generated from message kild.agent.v1.Emulator
+ */
+export declare type Emulator = Message<"kild.agent.v1.Emulator"> & {
+  /**
+   * @generated from field: kild.container.v1.Architecture architecture = 1;
+   */
+  architecture: Architecture;
+
+  /**
+   * the test program ran, and services may use it
+   *
+   * @generated from field: bool on = 2;
+   */
+  on: boolean;
+
+  /**
+   * it was turned on here, and the agent keeps it so
+   *
+   * @generated from field: bool wanted = 3;
+   */
+  wanted: boolean;
+
+  /**
+   * Kild registered it; else what handler names did, if there is one
+   *
+   * @generated from field: bool ours = 4;
+   */
+  ours: boolean;
+
+  /**
+   * its name in binfmt_misc
+   *
+   * @generated from field: string handler = 5;
+   */
+  handler: string;
+
+  /**
+   * of the emulator, when it is known
+   *
+   * @generated from field: string version = 6;
+   */
+  version: string;
+
+  /**
+   * Why it is not on: not_linux, not_root, container, no_kernel, read_only,
+   * old_kernel, refused, download, proof, busy (core/emulation). Empty: nothing is in the way.
+   *
+   * @generated from field: string problem = 7;
+   */
+  problem: string;
+
+  /**
+   * the same in the machine's own words
+   *
+   * @generated from field: string detail = 8;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message kild.agent.v1.Emulator.
+ * Use `create(EmulatorSchema)` to create a new message.
+ */
+export declare const EmulatorSchema: GenMessage<Emulator>;
+
+/**
  * @generated from message kild.agent.v1.RunCheckRequest
  */
 export declare type RunCheckRequest = Message<"kild.agent.v1.RunCheckRequest"> & {
@@ -1278,6 +1411,32 @@ export declare const AgentService: GenService<{
     methodKind: "unary";
     input: typeof RunCheckRequestSchema;
     output: typeof RunCheckResponseSchema;
+  },
+  /**
+   * ---- programs of other processors (D391) ----
+   * Which processors' programs this machine can run beside its own, each tried
+   * with a tiny program.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.GetEmulation
+   */
+  getEmulation: {
+    methodKind: "unary";
+    input: typeof GetEmulationRequestSchema;
+    output: typeof GetEmulationResponseSchema;
+  },
+  /**
+   * Turns the emulation of one processor on or off, and keeps it so over
+   * restarts. The request names a processor and nothing else: which emulator is
+   * downloaded, its checksum and how it is registered are in the agent. A
+   * handler that somebody else registered is used, and never changed or removed.
+   * What went wrong is in the answer; it can take as long as a download of 30 MB.
+   *
+   * @generated from rpc kild.agent.v1.AgentService.SetEmulation
+   */
+  setEmulation: {
+    methodKind: "unary";
+    input: typeof SetEmulationRequestSchema;
+    output: typeof SetEmulationResponseSchema;
   },
 }>;
 

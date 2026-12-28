@@ -29,6 +29,7 @@ Set on the component instance (Settings › Components).
 | `rootless` | string | `"auto"` | Rootless: auto: rootful when kild runs as root, rootless otherwise (needs newuidmap/newgidmap and a /etc/subuid entry). (one of `auto`, `always`, `never`) |
 | `workDir` | string | `""` | Work directory: BuildKit's state, downloaded helpers and checkouts. Empty: a _buildkit folder next to the component state directories. (advanced) |
 | `daemonKeepStorageMB` | integer | `10240` | Daemon cache limit: BuildKit garbage-collects its own cache above this size. (unit MB; range 512 – 10485760; advanced) |
+| `emulatorHangSeconds` | integer | `120` | Wait after an emulator crash: When a program crashes under emulation, its step sometimes never ends. If the step says nothing more for this long, the build is stopped with the reason. 0: never. (unit s; range 0 – 3600; advanced) |
 | `daemonStartSeconds` | integer | `30` | Daemon start timeout (unit s; range 1 – 600; advanced) |
 | `daemonExtraArgs` | array | `[]` | Extra daemon flags: Appended to buildkitd's command line, e.g. --oci-worker-no-process-sandbox for rootless hosts without a usable /proc. (advanced) |
 | `layerListSeconds` | integer | `120` | Layer list timeout: How long BuildKit may take to list its layers after a build. Without the list the build's layers show as shared. (unit s; range 1 – 1800; advanced) |
@@ -49,7 +50,7 @@ Set on the component instance (Settings › Components).
 | `configFiles` | array | `["nixpacks.toml","nixpacks.json"]` | Config file names: Automatic builder selection picks Nixpacks only when one of these files is in the root directory. (advanced) |
 | `registry` | string | `"127.0.0.1:5100"` | Registry: host:port images are pushed to when a build names no image. Default: the embedded registry (registry.listen). |
 | `registryInsecure` | boolean | `true` | Plain HTTP registry: Push over HTTP. Right for the embedded registry on loopback; turn off for a registry with TLS. |
-| `platforms` | array | `[]` | Platforms: Platforms this builder accepts. Empty: the build host's own. |
+| `platforms` | array | `[]` | Platforms: What this builder builds for. Empty: this machine's processor, and the others with emulation, which comes with BuildKit. A list only takes some away. With a BuildKit daemon of your own it says what that one can build. |
 | `gitSubmodules` | boolean | `false` | Clone submodules |
 | `gitLfs` | boolean | `false` | Fetch Git LFS files: Needs git-lfs on the build host. |
 | `allowLocalSources` | boolean | `false` | Allow file:// git sources: Lets builds clone repositories from this host's filesystem. Off: only https and http. (advanced) |

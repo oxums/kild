@@ -25,8 +25,9 @@ import (
 // (and keeps its cache) when a builder component restarts; a lock file stops
 // two builders from starting two daemons.
 type Daemon struct {
-	Log *slog.Logger
-	mu  sync.Mutex
+	Log       *slog.Logger
+	emulators sync.Mutex // held while an old installation gets them (Emulators)
+	mu        sync.Mutex
 }
 
 // Tools are the resolved paths a build needs.

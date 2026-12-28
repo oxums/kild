@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/lu2000luk/kild/core/emulation"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/plugins/hostreq"
@@ -18,62 +19,22 @@ import (
 // The handler must carry the F (fix-binary) flag: the kernel then opens the
 // interpreter when it is registered, so it works inside a container's mount
 // namespace, where /usr/bin/qemu-*-static does not exist (kernel
-// admin-guide/binfmt-misc; Fedora bug 1384615). tonistiigi/binfmt and the
-// distributions' qemu-user-static packages register it that way.
-
-// qemuNames are the binfmt_misc handler names per architecture.
-var qemuNames = map[containerv1.Architecture]string{
-	containerv1.Architecture_ARCHITECTURE_AMD64:   "qemu-x86_64",
-	containerv1.Architecture_ARCHITECTURE_ARM64:   "qemu-aarch64",
-	containerv1.Architecture_ARCHITECTURE_RISCV64: "qemu-riscv64",
-}
+// admin-guide/binfmt-misc; Fedora bug 1384615). Kild's own handlers (D391,
+// core/emulation), tonistiigi/binfmt's and the distributions' qemu-user-static
+// packages' have it.
 
 // emulator is one registered handler.
-type emulator struct {
-	Name        string
-	Interpreter string
-	Enabled     bool
-	Fix         bool // F flag
-}
+type emulator = emulation.Handler
 
 // emulators reads the handlers registered under dir (/proc/sys/fs/binfmt_misc).
 // Nothing there (another OS, binfmt_misc not mounted): none.
 func emulators(binfmtDir string) map[containerv1.Architecture]emulator {
 	out := map[containerv1.Architecture]emulator{}
-	for a, name := range qemuNames {
-		for _, n := range []string{name, name + "-static"} { // Arch and some Fedora releases add -static
-			data, err := os.ReadFile(filepath.Join(binfmtDir, n))
-			if err != nil {
-				continue
-			}
-			e := parseBinfmt(string(data))
-			e.Name = n
-			if prev, ok := out[a]; !ok || !usable(prev) {
-				out[a] = e
-			}
-		}
+	for name, h := range emulation.Here(binfmtDir) {
+		out[archOf(name)] = h
 	}
 	return out
 }
-
-// parseBinfmt reads one /proc/sys/fs/binfmt_misc/<name> file.
-func parseBinfmt(text string) emulator {
-	var e emulator
-	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimSpace(line)
-		switch {
-		case line == "enabled":
-			e.Enabled = true
-		case strings.HasPrefix(line, "interpreter "):
-			e.Interpreter = strings.TrimSpace(strings.TrimPrefix(line, "interpreter "))
-		case strings.HasPrefix(line, "flags:"):
-			e.Fix = strings.Contains(strings.TrimPrefix(line, "flags:"), "F")
-		}
-	}
-	return e
-}
-
-func usable(e emulator) bool { return e.Enabled && e.Fix }
 
 // archOf is the contract value of an OCI architecture name.
 func archOf(name string) containerv1.Architecture {
@@ -101,25 +62,25 @@ func checkArch(a containerv1.Architecture, c Config, em map[containerv1.Architec
 		return
 	}
 	e, registered := em[a]
-	binfmt := filepath.Join(firstNonEmpty(c.BinfmtDir, "/proc/sys/fs/binfmt_misc"), qemuNames[a])
+	binfmt := firstNonEmpty(c.BinfmtDir, emulation.Dir)
 	switch {
 	case !c.Emulation:
 		bad("/architecture", "unsupported", fmt.Sprintf("this node is %s, and %s workloads need emulation, which is off on this backend. "+
-			"Turn on \"Allow emulation\" in its settings (Settings → Components, emulation), after registering QEMU: %s. Or set the service's architecture to %s",
-			hostName, name, installHint(name), hostName))
+			"Turn it on for this machine on its page (Settings → Nodes), or with: kild nodes emulation <machine> add %s. Or set the service's architecture to %s",
+			hostName, name, name, hostName))
 	case !slices.Contains(c.EmulatedArchitectures, name):
 		bad("/architecture", "unsupported", fmt.Sprintf("%s is not in this backend's \"Architectures to emulate\" (%s). Add it in its settings (emulatedArchitectures), or set the service's architecture to %s",
 			name, strings.Join(c.EmulatedArchitectures, ", "), hostName))
 	case !registered:
-		bad("/architecture", "unavailable", fmt.Sprintf("emulation is on, but no QEMU handler for %s is registered with the kernel (%s is missing). Register one: %s",
-			name, binfmt, installHint(name)))
+		bad("/architecture", "unavailable", fmt.Sprintf("emulation is on, but no QEMU handler for %s is registered with the kernel (none in %s). Turn it on on the machine's page (Settings → Nodes), with: kild nodes emulation <machine> add %s, or by hand: %s",
+			name, binfmt, name, installHint(name)))
 	case !e.Enabled:
 		bad("/architecture", "unavailable", fmt.Sprintf("the QEMU handler for %s (%s) is registered but disabled. Enable it: echo 1 | sudo tee %s",
-			name, e.Name, filepath.Join(filepath.Dir(binfmt), e.Name)))
+			name, e.Name, filepath.Join(binfmt, e.Name)))
 	case !e.Fix:
 		bad("/architecture", "unavailable", fmt.Sprintf("the QEMU handler for %s (%s) is registered without the F (fix-binary) flag, so containers cannot find %s inside their own filesystem. "+
-			"Re-register it: docker run --privileged --rm tonistiigi/binfmt --uninstall %s && docker run --privileged --rm tonistiigi/binfmt --install %s",
-			name, e.Name, firstNonEmpty(e.Interpreter, "the interpreter"), e.Name, name))
+			"Turn emulation on on the machine's page (Settings → Nodes), or with: kild nodes emulation <machine> add %s. Kild then registers its own and leaves that one alone",
+			name, e.Name, firstNonEmpty(e.Interpreter, "the interpreter"), name))
 	default:
 		warn("/architecture", "emulated", fmt.Sprintf("%s runs emulated on this %s node (QEMU user mode): expect it several times slower, and programs that use unusual system calls may fail", name, hostName))
 	}
@@ -138,7 +99,7 @@ func (b *backend) extendCaps(caps *containerv1.Capabilities) {
 	if c.Emulation {
 		em := emulators(c.BinfmtDir)
 		for _, n := range c.EmulatedArchitectures {
-			if a := archOf(n); a != hostArch() && usable(em[a]) {
+			if a := archOf(n); a != hostArch() && em[a].Usable() {
 				caps.EmulatedArchitectures = append(caps.EmulatedArchitectures, a)
 			}
 		}

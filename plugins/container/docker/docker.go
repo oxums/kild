@@ -39,6 +39,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"sync"
 
 	"connectrpc.com/connect"
@@ -181,7 +182,7 @@ var instanceSchema = func() []byte {
       "description": "The old place for logins, as a Docker config.json. Settings, Registries is easier: it checks each login, and works for workspaces and projects too. A login there wins over one here. Encrypted at rest. Plain-HTTP registries must be listed in the daemon's own config (daemon.json insecure-registries, or Podman's registries.conf).",
       "x-ui": {"group": "Images", "order": 81, "widget": "textarea"}},
     "emulatedArchitectures": {"type": "array", "items": {"type": "string", "enum": ["amd64", "arm64", "riscv64"]}, "uniqueItems": true, "default": [], "title": "Emulated architectures",
-      "description": "Architectures the daemon can run under emulation. Detected from binfmt_misc for local sockets; list them here for remote daemons. Install with: docker run --privileged --rm tonistiigi/binfmt --install arm64,riscv64", "x-ui": {"group": "Images", "order": 82, "advanced": true}},
+      "description": "Architectures the daemon can run under emulation. Detected by itself on this machine; list them here for remote daemons. Install with: docker run --privileged --rm tonistiigi/binfmt --install arm64,riscv64", "x-ui": {"group": "Images", "order": 82, "advanced": true}},
     "eventRetryMs": {"type": "integer", "default": 1000, "minimum": 50, "maximum": 60000, "title": "Event reconnect delay", "x-ui": {"group": "Connection", "order": 13, "unit": "ms", "advanced": true}},
     "execExitWaitMs": {"type": "integer", "default": 5000, "minimum": 100, "maximum": 60000, "title": "Exec exit-code wait", "description": "How long to wait for the daemon to record an exec's exit code after its output ends.", "x-ui": {"group": "Connection", "order": 14, "unit": "ms", "advanced": true}},
     "filesListLimit": {"type": "integer", "default": 10000, "minimum": 10, "maximum": 1000000, "title": "Files listed per folder", "description": "The file browser shows at most this many entries of one folder (the same cap as c/container).", "x-ui": {"group": "Files", "order": 100, "advanced": true}},
@@ -272,5 +273,7 @@ func (b *backend) conn() (*client, error) {
 func (b *backend) info() engineInfo {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.engine
+	e := b.engine // emulation can be turned on while the daemon runs
+	e.Emulated = emulated(b.cfg.Get().EmulatedArchitectures, e.Arch, strings.HasPrefix(e.Endpoint, "unix://"))
+	return e
 }

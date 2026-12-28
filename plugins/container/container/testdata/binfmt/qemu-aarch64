@@ -3,3 +3,4 @@ interpreter /usr/bin/qemu-aarch64-static
 flags: POCF
 offset 0
 magic 7f454c460201010000000000000000000200b700
+mask ffffffffffffff00fffffffffffffffffeffffff

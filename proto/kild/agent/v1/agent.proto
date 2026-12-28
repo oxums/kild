@@ -70,6 +70,45 @@ service AgentService {
   // FailedPrecondition: turned off here, or it needs root and the agent is not.
   // Aborted: this check runs here already. Cancelling the call ends the program.
   rpc RunCheck(RunCheckRequest) returns (RunCheckResponse);
+
+  // ---- programs of other processors (D391) ----
+  // Which processors' programs this machine can run beside its own, each tried
+  // with a tiny program.
+  rpc GetEmulation(GetEmulationRequest) returns (GetEmulationResponse);
+  // Turns the emulation of one processor on or off, and keeps it so over
+  // restarts. The request names a processor and nothing else: which emulator is
+  // downloaded, its checksum and how it is registered are in the agent. A
+  // handler that somebody else registered is used, and never changed or removed.
+  // What went wrong is in the answer; it can take as long as a download of 30 MB.
+  rpc SetEmulation(SetEmulationRequest) returns (SetEmulationResponse);
+}
+
+message GetEmulationRequest {}
+
+message GetEmulationResponse {
+  repeated Emulator emulators = 1; // one for each processor but the machine's own
+}
+
+message SetEmulationRequest {
+  kild.container.v1.Architecture architecture = 1;
+  bool on = 2;
+}
+
+message SetEmulationResponse {
+  Emulator emulator = 1;
+}
+
+message Emulator {
+  kild.container.v1.Architecture architecture = 1;
+  bool on = 2; // the test program ran, and services may use it
+  bool wanted = 3; // it was turned on here, and the agent keeps it so
+  bool ours = 4; // Kild registered it; else what handler names did, if there is one
+  string handler = 5; // its name in binfmt_misc
+  string version = 6; // of the emulator, when it is known
+  // Why it is not on: not_linux, not_root, container, no_kernel, read_only,
+  // old_kernel, refused, download, proof, busy (core/emulation). Empty: nothing is in the way.
+  string problem = 7;
+  string detail = 8; // the same in the machine's own words
 }
 
 message RunCheckRequest {

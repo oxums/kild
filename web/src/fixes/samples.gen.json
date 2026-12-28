@@ -68,6 +68,18 @@
     "code": "cgroup_controller"
   },
   {
+    "text": "Build failed: [build 3/4] RUN npm ci: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 132. A program crashed under emulation (exit code 132): this step ran for arm64 on this amd64 machine.",
+    "code": "emulator_crash"
+  },
+  {
+    "text": "Build failed: [build 3/4] RUN npm ci: process \"/bin/sh -c npm ci\" did not complete successfully: exit code: 132",
+    "code": "illegal_instruction"
+  },
+  {
+    "text": "Nothing was built: the image is for arm64 and this server is amd64, and building for another processor is turned off (build.nodes.emulate).",
+    "code": "build_emulation_off"
+  },
+  {
     "text": "exec /usr/local/bin/docker-entrypoint.sh: exec format error",
     "code": "exec_format"
   },

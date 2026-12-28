@@ -4,7 +4,7 @@
 import type { InsightDim } from "@/insight/api";
 import { bytes } from "@/lib/format";
 import type { StateTone } from "@/ui/status";
-import { SERVER, type JoinToken, type Node, type NodeOption, type NodesCheck, type NodesStep, type NodesUsage, type NodeState, type Work } from "./api";
+import { SERVER, type Emulator, type JoinToken, type Node, type NodeOption, type NodesCheck, type NodesStep, type NodesUsage, type NodeState, type Work } from "./api";
 
 const WORD: Record<NodeState, string> = {
   ready: "Ready",
@@ -293,12 +293,23 @@ export const regionsOf = (nodes: readonly { region?: string }[]) => [...new Set(
 /** Why a region's name is not allowed, or "" (core/nodes CheckRegion). Empty: none. */
 export const regionProblem = (region: string) => (region && !NAME.test(region) ? "Lower case letters, digits and dashes, at most 40, such as eu-west." : "");
 
+// ---------------------------------------------------------------- images of other processors
+
+export const ARCHS = ["amd64", "arm64", "riscv64"] as const;
+const TITLES: Record<string, string> = { amd64: "x86-64", arm64: "ARM64" };
+/** As the server says it (archTitle in core/api). */
+export const archTitle = (a: string) => TITLES[a] ?? a;
+export const NOT_OURS = "Installed on the machine, not by Kild. Kild uses it and never removes it";
+/** What there is to say beside an emulator that works. */
+export const emulationLine = (x: Emulator) => (x.state === "on" ? [x.version && `QEMU ${x.version}`, x.services.length > 0 && countOf("service", x.services.length)].filter(Boolean).join(", ") : "");
+
 export const away = (n: Node): string | false => (n.stale ? "Kild cannot reach it" : false);
 
 const NAME = /^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$/;
 /** Why a name is not allowed, or "" (core/nodes checkName; the server decides). */
 export function nameProblem(name: string): string {
   if (!NAME.test(name)) return "Lower case letters, digits and dashes, at most 40, starting and ending with a letter or digit.";
+  if (name === "mesh" || name === "emulation") return "Kild uses that word in its own addresses. Pick another name.";
   return name === "server" ? "That is the server's own machine." : "";
 }
 

@@ -253,7 +253,7 @@ It stays on that machine for life, with its files. The browser editor, forwarded
 
 When that network has no way to the node, the dev box keeps running. Each port shows what is wrong and the command that fixes it, on its page and in `kild devbox <name> show`, and the address answers a page that says the machine is out of reach. Both come back by themselves. `kild nodes mesh test server berlin-1` looks at the path at once.
 
-A Dockerfile is built on the server for the node's processor. If that is another one than the server's, the builder has to list it: add `linux/arm64` (or `linux/amd64`) to **Platforms** of the Dockerfile builder in **Settings › Components**. The machine that builds then needs QEMU. An `image` that exists for both needs none of this.
+A Dockerfile is built on the server for the node's processor. If that is another one than the server's, it is [built under emulation](/guides/build-machines/#build-for-another-processor), which takes longer. An `image` that exists for both needs none of this.
 
 ## Attach to an environment
 

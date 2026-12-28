@@ -138,6 +138,9 @@ func (f *frontend) Prepare(_ context.Context, _ *bk.Builder, j *bk.Job) ([]strin
 	}
 	plan.Builder, plan.DockerfilePath = ID, rel
 	j.Log("Dockerfile " + rel)
+	if j.Emulates != "" && compilesDotnet(string(b), j.Req.BuildArgs) {
+		j.Log(bk.DotnetWarning(j.Emulates))
+	}
 	return []string{"--frontend", "dockerfile.v0", "--local", "context=" + j.Checkout.Root,
 		"--local", "dockerfile=" + filepath.Dir(path), "--opt", "filename=" + filepath.Base(path)}, plan, nil
 }
@@ -159,6 +162,9 @@ func (f *frontend) inline(j *bk.Job, text string) ([]string, *builderv1.Plan, er
 	}
 	plan.Builder, plan.DockerfilePath = ID, ""
 	j.Log("inline Dockerfile (the service's Build settings)")
+	if j.Emulates != "" && compilesDotnet(text, j.Req.BuildArgs) {
+		j.Log(bk.DotnetWarning(j.Emulates))
+	}
 	return []string{"--frontend", "dockerfile.v0", "--local", "context=" + j.Checkout.Root,
 		"--local", "dockerfile=" + dir, "--opt", "filename=Dockerfile"}, plan, nil
 }

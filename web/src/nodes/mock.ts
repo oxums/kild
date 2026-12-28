@@ -9,13 +9,17 @@
 // "tunnel" warns that machines cannot reach it, "notools" has no WireGuard
 // until you test one of its paths. rack-2 cannot delete one of its
 // sandboxes, so removing it fails until it is removed without stopping its work.
+//
+// Emulation: ampere-1 runs x86-64 images already, with a service that needs it;
+// rack-2 is a container that cannot turn it on; riscv64 on ampere-1 does not
+// download at the first try.
 import { ApiError } from "@/api/api";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
-import { SERVER, type JoinToken, type Listener, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Work } from "./api";
-import { describe } from "./logic";
+import { SERVER, type Emulator, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Work } from "./api";
+import { ARCHS, describe } from "./logic";
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -40,6 +44,9 @@ export function mockNodes() {
   if (!server) throw new Error("The mock backend isn't running");
   return (instance = createMockNodes(server));
 }
+
+/** The machines that run images of this processor under emulation now. */
+export const emulatedOn = (arch: string) => mockNodes().emulators().flatMap((m) => (m.emulators.some((x) => x.architecture === arch && x.state === "on") ? [m.node === SERVER ? "the server" : m.name] : []));
 
 const STEPS: [NodesStep["id"], string][] = [
   ["command", "Command run"],
@@ -251,6 +258,35 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     return paths().find((p) => ends.includes(p.a) && ends.includes(p.b) && p.a !== p.b)!;
   };
 
+  // Which other processors' images each machine runs (core/api/ops_emulation.go).
+  const board = localStorage.getItem("kild.mock.machine") === "riscv64";
+  const kept = new Map<string, Partial<Emulator>>([
+    ["node_ampere amd64", { state: "on", by: "kild", version: "10.2.3", services: [{ id: "res_web", name: "Web app", projectId: project ?? "", environmentId: environmentId ?? "" }] }],
+    ["node_attic arm64", { state: "on", by: "system", handler: "qemu-aarch64" }],
+    ...["arm64", "riscv64"].map((a): [string, Partial<Emulator>] => [
+      `node_rack2 ${a}`,
+      {
+        state: "blocked",
+        detail: "This machine is a container (LXC, Docker or similar), and its kernel belongs to the machine around it.",
+        fix: "Install QEMU on the machine around it, such as the Proxmox host. This is the command for Debian, Ubuntu and Proxmox. Then check again here.",
+        command: "sudo apt-get update && { sudo apt-get install -y qemu-user-static || sudo apt-get install -y qemu-user-binfmt; }",
+      },
+    ]),
+  ]);
+  const tried = new Set<string>();
+  const emulator = (n: Node, architecture: Emulator["architecture"]): Emulator => ({ architecture, state: "off", services: [], ...kept.get(`${n.id} ${architecture}`) });
+  const emulators = (): MachineEmulation[] =>
+    machines().map((n) => {
+      const own = n.server && board ? "riscv64" : n.arch;
+      const old = n.needsUpdate ? { state: "blocked" as const, detail: "The kild agent there is older and does not know emulation yet.", fix: "Update it, then turn emulation on.", command: `kild nodes update ${n.name}` } : {};
+      return { node: n.id, name: n.name, architecture: own, stale: n.stale || undefined, detail: n.stale ? `${n.name} is not connected` : undefined, emulators: ARCHS.filter((a) => a !== own).map((a) => ({ ...emulator(n, a), ...old })) };
+    });
+  const setEmulator = (n: Node, arch: string, x: Partial<Emulator> | undefined) => {
+    if (x) kept.set(`${n.id} ${arch}`, x);
+    else kept.delete(`${n.id} ${arch}`);
+    changed(n.id);
+  };
+
   /** What a machine that runs the command does, a step at a time. */
   async function machine(t: JoinToken) {
     await sleep(step * 4);
@@ -442,11 +478,35 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       meshChanged();
       return clone({ ipv6: mesh.ipv6, moves: mesh.moves });
     },
+    async emulation(node) {
+      await wait();
+      return clone(emulators().filter((m) => !node || m.node === node));
+    },
+    async emulate(id, arch) {
+      await wait();
+      const n = reached(find(id));
+      const key = `${n.id} ${arch}`;
+      const fails = key === "node_ampere riscv64" && !tried.has(key);
+      tried.add(key);
+      void sleep(step * 3).then(() =>
+        setEmulator(n, arch, fails ? { state: "problem", detail: "github.com did not answer: i/o timeout.", fix: "Try again. If that machine does not reach GitHub, set node.emulation.mirror in its agent.yaml to a mirror or a folder." } : { state: "on", by: "kild", version: "10.2.3" }),
+      );
+      setEmulator(n, arch, { state: "installing" });
+    },
+    async stopEmulating(id, arch, confirm) {
+      await wait();
+      const n = reached(find(id));
+      const services = emulator(n, arch as Emulator["architecture"]).services.map((s) => s.name);
+      if (services.length && !confirm) throw new ApiError(428, "Services need it", `${services.join(", ")} runs emulated on ${n.name} and stops working without it. Repeat the request with ?confirm=true to turn it off all the same.`, "confirmation_required");
+      setEmulator(n, arch, undefined);
+      return clone(emulators().find((m) => m.node === n.id)!);
+    },
   };
   return {
     ...api,
     /** As they are now, for the placement mock. */
     machines: () => st.nodes,
+    emulators,
     /** What the create dialogs pick from (sandbox defaults' node and nodes): nothing while there is only the server. */
     options(): { node?: string; nodes?: NodeOption[] } {
       if (st.nodes.length === 1) return {};

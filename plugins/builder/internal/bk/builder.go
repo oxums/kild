@@ -18,6 +18,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/layers"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
@@ -71,6 +72,8 @@ type Builder struct {
 
 	mu      sync.Mutex
 	running int
+
+	firstRead sync.Map // caches whose daemon was started to see what is in them
 }
 
 // NewBuilder wires a Builder; call Tune after each Configure.
@@ -102,7 +105,7 @@ func (b *Builder) GetCapabilities(context.Context, *connect.Request[builderv1.Ge
 	problem := b.Conf().limitsProblem(runtime.GOOS)
 	return connect.NewResponse(&builderv1.GetCapabilitiesResponse{Capabilities: &builderv1.Capabilities{
 		Languages: b.FE.Languages(), Platforms: b.Platforms(), CacheImport: true, CacheExport: true, Secrets: true, Detect: true, Isolation: true,
-		Limits: problem == "", LimitsProblem: problem,
+		Limits: problem == "", LimitsProblem: problem, CacheStore: b.store(),
 	}}), nil
 }
 
@@ -333,7 +336,21 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	}
 	j := &Job{Req: r, Dir: dir}
 	inFlight := func() {} // marks this build on the shared daemon, so a settings change never restarts it mid-build
-	defer func() { inFlight() }()
+	run := layers.Build{ID: r.BuildId, Owner: layers.Owner(r.CacheOwner), Start: time.Now()}
+	defer func() {
+		switch {
+		case run.End.IsZero() || j.Tools.State == "": // it never got to BuildKit, or there is nothing to remember
+			inFlight()
+		case r.GetResources().GetCgroup() != "": // its daemon ends with it
+			b.remember(j.Tools, run)
+			inFlight()
+		default:
+			go func() {
+				b.remember(j.Tools, run)
+				inFlight()
+			}()
+		}
+	}()
 	// BuildKit first: while it can't start, a retried build never fetches the source again.
 	if err := step(emit, "buildkit", "connect to BuildKit", func(log func(string)) error {
 		if r.Isolation != nil {
@@ -347,7 +364,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 			return err
 		}
 		if res := r.GetResources(); res.GetCgroup() != "" {
-			t, done, err := b.Daemon.Limited(ctx, c, b.Env.StateDir, res, b.frontends(), func(pid int) {
+			t, done, err := b.Daemon.Limited(ctx, c, b.Env.StateDir, res, r.CachePolicy, b.frontends(), func(pid int) {
 				emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_Hold{Hold: &builderv1.Hold{Pid: uint32(pid)}}}) //nolint:gosec // a pid
 			})
 			j.Tools, inFlight = t, done
@@ -356,7 +373,7 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 			}
 			return err
 		}
-		t, done, err := b.Daemon.Ensure(ctx, c, b.Env.StateDir)
+		t, done, err := b.Daemon.Ensure(ctx, c, b.Env.StateDir, r.CachePolicy, &run)
 		j.Tools, inFlight = t, done
 		if err == nil {
 			log("BuildKit " + helperBuildKit.Version + " at " + t.Addr)
@@ -374,6 +391,10 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		return err
 	}); err != nil {
 		return nil, wrap(ctx, connect.CodeFailedPrecondition, err)
+	}
+	var files map[string]string
+	if r.CacheOwner != "" {
+		files = c.fingerprint(j.Checkout) // before the plan, which may write files
 	}
 	var frontend []string
 	var plan *builderv1.Plan
@@ -393,8 +414,15 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	run.Start = time.Now()
 	solved, err := Run(ctx, j.Tools, Solve{Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms,
-		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Logins: r.RegistryLogins, Dir: dir, StatusLines: c.StatusLines}, emit)
+		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Logins: r.RegistryLogins, Dir: dir, StatusLines: c.StatusLines}, func(ev *builderv1.BuildResponse) {
+		if s := ev.GetStepStarted(); s != nil {
+			run.Steps = append(run.Steps, s.Name)
+		}
+		emit(ev)
+	})
+	run.End = time.Now()
 	if err != nil {
 		return nil, wrap(ctx, connect.CodeAborted, err)
 	}
@@ -418,6 +446,9 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	}
 	if br, ok := b.FE.(BaseReporter); ok {
 		res.BaseImages = br.BaseImages(j)
+	}
+	if err := compareSource(c.workDir(b.Env.StateDir), r.CacheOwner, files, res); err != nil {
+		b.Env.Logger.Warn("could not remember which files this build had, so the next one cannot say what changed", "build", r.BuildId, "err", diskHint(err))
 	}
 	b.Env.Logger.Info("build finished", "build", r.BuildId, "image", ref, "digest", solved.Digest)
 	return res, nil

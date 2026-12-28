@@ -75,7 +75,7 @@ type Def struct {
 	Dangerous   bool     `json:"dangerous,omitempty"` // changing it needs confirmation in the UI
 	Zero        string   `json:"zero,omitempty"`      // what 0 means, shown instead of it: "No limit"
 	Widget      string   `json:"widget,omitempty"`    // a custom control in the UI: "ai-provider", "instance:<kind>" (a component instance picker)
-	// Check validates a String value beyond its kind; its error says what is wrong and the fix.
+	// Check validates a String or JSON value (as its text) beyond its kind; its error says what is wrong and the fix.
 	Check func(string) error `json:"-"`
 }
 
@@ -152,6 +152,15 @@ func (d *Def) Normalize(v any) (any, error) {
 		}
 		return s, nil
 	case JSON:
+		if d.Check != nil {
+			raw, err := json.Marshal(v)
+			if err == nil {
+				err = d.Check(string(raw))
+			}
+			if err != nil {
+				return fail("%v", err)
+			}
+		}
 		return v, nil
 	}
 	return fail("unknown kind %q", d.Kind)

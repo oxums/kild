@@ -3,9 +3,12 @@ package deploy
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/layers"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 )
 
 // BuildStats describes one finished build, for build cache hit rates (the
@@ -16,7 +19,62 @@ type BuildStats struct {
 	Steps, Cached                                      int    // finished steps, and how many came from the cache
 	Started                                            time.Time
 	Duration                                           time.Duration
+
+	// For the steps of a service on the cache screen (D395).
+	Branch, Commit, Architecture string      `json:",omitempty"`
+	StepList                     []BuildStep `json:",omitempty"`
+	// Changed are files that were not as in the build before, ChangedTotal how
+	// many in all. ChangedKnown is false when the builder could not compare.
+	Changed      []string `json:",omitempty"`
+	ChangedTotal int      `json:",omitempty"`
+	ChangedKnown bool     `json:",omitempty"`
 }
+
+// BuildStep is one finished step of a build.
+type BuildStep struct {
+	Name   string `json:"n"`
+	Cached bool   `json:"c,omitempty"`
+	Ms     int64  `json:"ms,omitempty"`
+}
+
+// A build may have thousands of steps, with whole scripts as their names.
+const maxBuildSteps, maxStepName = 200, 2000
+
+type endedStep struct {
+	cached bool
+	listed int // its place in StepList, from 1; 0: not in it
+}
+
+// finished counts a step that ended. It may end twice (StepFinished): the last one counts.
+func (b *BuildStats) finished(name string, fin *builderv1.StepFinished, ended map[string]endedStep) {
+	was, again := ended[fin.StepId]
+	if !again {
+		b.Steps++
+	}
+	if was.cached {
+		b.Cached--
+	}
+	if fin.Cached {
+		b.Cached++
+	}
+	if !again && layers.IsStep(name) && len(b.StepList) < maxBuildSteps {
+		if len(name) > maxStepName {
+			name = strings.ToValidUTF8(name[:maxStepName], "") // never inside a character
+		}
+		b.StepList = append(b.StepList, BuildStep{Name: name})
+		was.listed = len(b.StepList)
+	}
+	if was.listed > 0 {
+		st := &b.StepList[was.listed-1]
+		st.Cached, st.Ms = fin.Cached, fin.DurationMs
+	}
+	ended[fin.StepId] = endedStep{fin.Cached, was.listed}
+}
+
+// LayerCache, when set (once, at startup), says before each build on this
+// machine whose layers it makes and which rules they are kept by (D395).
+// ended is called when the build is over.
+var LayerCache func(ctx context.Context, project, environment, service string, req *builderv1.BuildRequest) (ended func())
 
 // BuildObserver, when set (once, at startup), is told about every build that
 // produced an image. It must return quickly.

@@ -1,7 +1,7 @@
 package main
 
 // Local views of server types for the client commands (notify.go, webhooks.go,
-// obs.go, cli_cronmon.go, cli_router.go). Importing core/notify, core/webhooks,
+// obs.go, cli_cronmon.go, cli_router.go, cli_layers.go). Importing core/notify, core/webhooks,
 // core/monitors, core/cronmon, core/router/edge or core/api for their types
 // would link the server (core/store, core/deploy) into the slim CLI build
 // (go build -tags usercli, D175), so each view lists only the fields the CLI
@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"github.com/lu2000luk/kild/core/layers"
 	"github.com/lu2000luk/kild/core/router"
 )
 
@@ -388,4 +389,112 @@ type certificate struct {
 func (v *certificate) UnmarshalJSON(b []byte) error {
 	type plain certificate
 	return v.keep(b, (*plain)(v))
+}
+
+// ---- core/api: the layers of builds (core/layers itself is store-free) ----
+
+type cacheLayer struct {
+	Kind   layers.Kind `json:"kind"`
+	Label  string      `json:"label"`
+	Bytes  int64       `json:"bytes"`
+	UsedAt string      `json:"usedAt"`
+	Busy   bool        `json:"busy,omitempty"`
+	Never  bool        `json:"never,omitempty"`
+	GoesAt string      `json:"goesAt,omitempty"`
+	Users  []struct {
+		Project string `json:"project"`
+		Service string `json:"service"`
+	} `json:"users"`
+	Others bool `json:"others,omitempty"`
+}
+
+type cacheLayers struct {
+	rawJSON
+	Items  []cacheLayer `json:"items"`
+	Total  int          `json:"total"`
+	Bytes  int64        `json:"bytes"`
+	Hidden int          `json:"hidden,omitempty"`
+}
+
+func (v *cacheLayers) UnmarshalJSON(b []byte) error {
+	type plain cacheLayers
+	return v.keep(b, (*plain)(v))
+}
+
+type cacheSteps struct {
+	rawJSON
+	Service string     `json:"service"`
+	Builds  []struct{} `json:"builds"`
+	Steps   []struct {
+		Label  string      `json:"label"`
+		Step   string      `json:"step"`
+		Kind   layers.Kind `json:"kind"`
+		Bytes  int64       `json:"bytes"`
+		Cells  []string    `json:"cells"`
+		TookMs int64       `json:"tookMs"`
+		Keep   string      `json:"keep"`
+		Hours  int64       `json:"hours,omitempty"`
+	} `json:"steps"`
+	Broke *struct {
+		Row   int      `json:"row"`
+		Why   string   `json:"why"`
+		Files []string `json:"files"`
+	} `json:"broke,omitempty"`
+	Reused  float64 `json:"reused"`
+	SavedMs int64   `json:"savedMs"`
+	Tip     string  `json:"tip,omitempty"`
+}
+
+func (v *cacheSteps) UnmarshalJSON(b []byte) error {
+	type plain cacheSteps
+	return v.keep(b, (*plain)(v))
+}
+
+type cachePreview struct {
+	rawJSON
+	Token  string       `json:"token,omitempty"`
+	Layers int          `json:"layers"`
+	Bytes  int64        `json:"bytes"`
+	Total  int          `json:"total"`
+	Items  []cacheLayer `json:"items"`
+	Stays  []struct {
+		Why    string `json:"why"`
+		Layers int    `json:"layers"`
+	} `json:"stays"`
+	Slower []struct {
+		Service string `json:"service"`
+		Ms      int64  `json:"ms"`
+	} `json:"slower"`
+	Confirm string `json:"confirm,omitempty"`
+}
+
+func (v *cachePreview) UnmarshalJSON(b []byte) error {
+	type plain cachePreview
+	return v.keep(b, (*plain)(v))
+}
+
+type cacheFreed struct {
+	Deleted    int      `json:"deleted"`
+	FreedBytes int64    `json:"freedBytes"`
+	Kept       int      `json:"kept"`
+	Errors     []string `json:"errors,omitempty"`
+}
+
+type cacheRules struct {
+	Rules        []layers.Rule    `json:"rules"`
+	Limits       map[string]int64 `json:"limits"`
+	MaxAgeMs     int64            `json:"maxAgeMs"`
+	MaxAgeOwn    bool             `json:"maxAgeOwn"`
+	MaxBytes     int64            `json:"maxBytes"`
+	BuilderBytes int64            `json:"builderBytes"`
+}
+
+// cacheRulesChange: what is absent stays as it is.
+type cacheRulesChange struct {
+	ProjectID string            `json:"projectId,omitempty"`
+	Rules     *[]layers.Rule    `json:"rules,omitempty"`
+	Limits    *map[string]int64 `json:"limits,omitempty"`
+	MaxAgeMs  *int64            `json:"maxAgeMs,omitempty"`
+	MaxBytes  *int64            `json:"maxBytes,omitempty"`
+	Confirm   string            `json:"confirm,omitempty"`
 }

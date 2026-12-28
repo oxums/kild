@@ -31,6 +31,7 @@ import (
 	"sync/atomic"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/layers"
 	"github.com/lu2000luk/kild/core/registry"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 )
@@ -39,9 +40,11 @@ import (
 // AWS credentials file), so daemons started by an older Kild restart once.
 const specVersion = "v2"
 
-// daemonSpec is the buildkitd.toml for this config and the spec it hashes to.
-func (c *Config) daemonSpec() (toml, spec string) {
-	if c.Mirrors && !slices.ContainsFunc(c.DaemonExtraArgs, ownConfig) {
+// daemonSpec is the buildkitd.toml for this config, with gc (gcTOML) at its
+// end, and the spec it hashes to.
+func (c *Config) daemonSpec(gc string) (toml, spec string) {
+	own := slices.ContainsFunc(c.DaemonExtraArgs, ownConfig)
+	if c.Mirrors && !own {
 		file := map[string]any{"registry.mirror.prefix": c.MirrorPrefix}
 		if len(c.MirrorUpstreams) > 0 {
 			ups := make([]any, 0, len(c.MirrorUpstreams))
@@ -52,18 +55,26 @@ func (c *Config) daemonSpec() (toml, spec string) {
 		}
 		toml = registry.BuildkitTOML(config.NewResolver(nil, file), c.Registry, c.RegistryInsecure)
 	}
+	if !own {
+		toml += gc
+	}
 	sum := sha256.Sum256([]byte(toml))
 	return toml, specVersion + ":" + hex.EncodeToString(sum[:])
 }
 
 var inflightSeq atomic.Int64
 
-// inflight marks a build running on this host's daemon until the returned func is called.
-func inflight(work string) func() {
+// inflight marks a build running on this host's daemon until the returned func
+// is called. Without a build it only keeps the daemon from being restarted.
+func inflight(work string, build *layers.Build) func() {
 	dir := filepath.Join(work, "inflight")
 	_ = os.MkdirAll(dir, 0o750)
 	p := filepath.Join(dir, strconv.Itoa(os.Getpid())+"-"+strconv.FormatInt(inflightSeq.Add(1), 10))
-	if err := os.WriteFile(p, nil, 0o640); err != nil {
+	var body []byte
+	if build != nil {
+		body, _ = json.Marshal(build)
+	}
+	if err := os.WriteFile(p, body, 0o640); err != nil {
 		return func() {} // shortcut: unmarked, a settings change may restart the daemon under this build; only on a full disk
 	}
 	return func() { _ = os.Remove(p) }

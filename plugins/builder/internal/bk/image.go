@@ -99,7 +99,7 @@ func Inspect(ctx context.Context, registry, repo, digest string, insecure bool) 
 				return nil, err
 			}
 			img.Platforms = append(img.Platforms, d.Platform.OS+"/"+d.Platform.Architecture)
-			img.Size += uint64(d.Size + pm.Config.Size + layers(pm.Layers)) //nolint:gosec // sizes are non-negative
+			img.Size += uint64(d.Size + pm.Config.Size + layerBytes(pm.Layers)) //nolint:gosec // sizes are non-negative
 			if first == nil {
 				first = &pm
 			}
@@ -109,7 +109,7 @@ func Inspect(ctx context.Context, registry, repo, digest string, insecure bool) 
 		}
 		m = *first
 	} else {
-		img.Size = uint64(m.Config.Size + layers(m.Layers)) //nolint:gosec // sizes are non-negative
+		img.Size = uint64(m.Config.Size + layerBytes(m.Layers)) //nolint:gosec // sizes are non-negative
 	}
 	var cfg struct {
 		OS           string `json:"os"`
@@ -139,7 +139,7 @@ func Inspect(ctx context.Context, registry, repo, digest string, insecure bool) 
 	return img, nil
 }
 
-func layers(ls []descriptor) int64 {
+func layerBytes(ls []descriptor) int64 {
 	var n int64
 	for _, l := range ls {
 		n += l.Size

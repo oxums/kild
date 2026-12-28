@@ -45,6 +45,9 @@ type Capabilities struct {
 	// limits is false although the builder knows them: why, and the way out
 	// ("buildkitAddress is set, ..."). For people.
 	LimitsProblem string `protobuf:"bytes,11,opt,name=limits_problem,json=limitsProblem,proto3" json:"limits_problem,omitempty"`
+	// The place its layers are in. Builders that share one say the same, so the
+	// core reads it once. Empty: this builder keeps none that Kild can see.
+	CacheStore    string `protobuf:"bytes,12,opt,name=cache_store,json=cacheStore,proto3" json:"cache_store,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -152,6 +155,13 @@ func (x *Capabilities) GetLimits() bool {
 func (x *Capabilities) GetLimitsProblem() string {
 	if x != nil {
 		return x.LimitsProblem
+	}
+	return ""
+}
+
+func (x *Capabilities) GetCacheStore() string {
+	if x != nil {
+		return x.CacheStore
 	}
 	return ""
 }
@@ -1033,8 +1043,12 @@ type BuildRequest struct {
 	// for the code of a fork. A builder keeps them for this build only and
 	// never logs them.
 	RegistryLogins []*RegistryLogin `protobuf:"bytes,12,rep,name=registry_logins,json=registryLogins,proto3" json:"registry_logins,omitempty"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Whom the build is for, so that its layers can be told from others'
+	// (D395). Opaque to the builder: it comes back in CacheUse.owner.
+	CacheOwner    string       `protobuf:"bytes,13,opt,name=cache_owner,json=cacheOwner,proto3" json:"cache_owner,omitempty"`
+	CachePolicy   *CachePolicy `protobuf:"bytes,14,opt,name=cache_policy,json=cachePolicy,proto3" json:"cache_policy,omitempty"` // unset: the builder's own settings alone
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *BuildRequest) Reset() {
@@ -1151,6 +1165,143 @@ func (x *BuildRequest) GetRegistryLogins() []*RegistryLogin {
 	return nil
 }
 
+func (x *BuildRequest) GetCacheOwner() string {
+	if x != nil {
+		return x.CacheOwner
+	}
+	return ""
+}
+
+func (x *BuildRequest) GetCachePolicy() *CachePolicy {
+	if x != nil {
+		return x.CachePolicy
+	}
+	return nil
+}
+
+// CachePolicy is the part of the rules for layers BuildKit does by itself, as
+// its gcpolicy, in order. A daemon gets it when it starts, or when no build
+// runs.
+type CachePolicy struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Rules         []*CacheRule           `protobuf:"bytes,1,rep,name=rules,proto3" json:"rules,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CachePolicy) Reset() {
+	*x = CachePolicy{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CachePolicy) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CachePolicy) ProtoMessage() {}
+
+func (x *CachePolicy) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CachePolicy.ProtoReflect.Descriptor instead.
+func (*CachePolicy) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{15}
+}
+
+func (x *CachePolicy) GetRules() []*CacheRule {
+	if x != nil {
+		return x.Rules
+	}
+	return nil
+}
+
+type CacheRule struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Filters       []string               `protobuf:"bytes,1,rep,name=filters,proto3" json:"filters,omitempty"`                                  // "type==exec.cachemount"; empty: every layer
+	KeepSeconds   int64                  `protobuf:"varint,2,opt,name=keep_seconds,json=keepSeconds,proto3" json:"keep_seconds,omitempty"`      // deleted when unused for longer; 0: age does not matter
+	All           bool                   `protobuf:"varint,3,opt,name=all,proto3" json:"all,omitempty"`                                         // BuildKit's own records too
+	MaxUsedBytes  int64                  `protobuf:"varint,4,opt,name=max_used_bytes,json=maxUsedBytes,proto3" json:"max_used_bytes,omitempty"` // 0: no limit; -1: the builder's own (daemonKeepStorageMB)
+	MinFreeBytes  int64                  `protobuf:"varint,5,opt,name=min_free_bytes,json=minFreeBytes,proto3" json:"min_free_bytes,omitempty"` // 0: no limit
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CacheRule) Reset() {
+	*x = CacheRule{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CacheRule) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CacheRule) ProtoMessage() {}
+
+func (x *CacheRule) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CacheRule.ProtoReflect.Descriptor instead.
+func (*CacheRule) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *CacheRule) GetFilters() []string {
+	if x != nil {
+		return x.Filters
+	}
+	return nil
+}
+
+func (x *CacheRule) GetKeepSeconds() int64 {
+	if x != nil {
+		return x.KeepSeconds
+	}
+	return 0
+}
+
+func (x *CacheRule) GetAll() bool {
+	if x != nil {
+		return x.All
+	}
+	return false
+}
+
+func (x *CacheRule) GetMaxUsedBytes() int64 {
+	if x != nil {
+		return x.MaxUsedBytes
+	}
+	return 0
+}
+
+func (x *CacheRule) GetMinFreeBytes() int64 {
+	if x != nil {
+		return x.MinFreeBytes
+	}
+	return 0
+}
+
 type RegistryLogin struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Server        string                 `protobuf:"bytes,1,opt,name=server,proto3" json:"server,omitempty"`     // "ghcr.io", "docker.io", "registry.example.com:5000"
@@ -1162,7 +1313,7 @@ type RegistryLogin struct {
 
 func (x *RegistryLogin) Reset() {
 	*x = RegistryLogin{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1174,7 +1325,7 @@ func (x *RegistryLogin) String() string {
 func (*RegistryLogin) ProtoMessage() {}
 
 func (x *RegistryLogin) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[15]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1187,7 +1338,7 @@ func (x *RegistryLogin) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegistryLogin.ProtoReflect.Descriptor instead.
 func (*RegistryLogin) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{15}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *RegistryLogin) GetServer() string {
@@ -1227,7 +1378,7 @@ type Isolation struct {
 
 func (x *Isolation) Reset() {
 	*x = Isolation{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1239,7 +1390,7 @@ func (x *Isolation) String() string {
 func (*Isolation) ProtoMessage() {}
 
 func (x *Isolation) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[16]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1252,7 +1403,7 @@ func (x *Isolation) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Isolation.ProtoReflect.Descriptor instead.
 func (*Isolation) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{16}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *Isolation) GetAddress() string {
@@ -1286,7 +1437,7 @@ type StepStarted struct {
 
 func (x *StepStarted) Reset() {
 	*x = StepStarted{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1298,7 +1449,7 @@ func (x *StepStarted) String() string {
 func (*StepStarted) ProtoMessage() {}
 
 func (x *StepStarted) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[17]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1311,7 +1462,7 @@ func (x *StepStarted) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepStarted.ProtoReflect.Descriptor instead.
 func (*StepStarted) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{17}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *StepStarted) GetStepId() string {
@@ -1328,6 +1479,9 @@ func (x *StepStarted) GetName() string {
 	return ""
 }
 
+// StepFinished may come twice for a step: BuildKit brings a base image in only
+// when a later step needs it, so "it was there already" can turn out wrong. The
+// last one counts.
 type StepFinished struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	StepId        string                 `protobuf:"bytes,1,opt,name=step_id,json=stepId,proto3" json:"step_id,omitempty"`
@@ -1340,7 +1494,7 @@ type StepFinished struct {
 
 func (x *StepFinished) Reset() {
 	*x = StepFinished{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1352,7 +1506,7 @@ func (x *StepFinished) String() string {
 func (*StepFinished) ProtoMessage() {}
 
 func (x *StepFinished) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[18]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1365,7 +1519,7 @@ func (x *StepFinished) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepFinished.ProtoReflect.Descriptor instead.
 func (*StepFinished) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{18}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *StepFinished) GetStepId() string {
@@ -1409,7 +1563,7 @@ type StepProgress struct {
 
 func (x *StepProgress) Reset() {
 	*x = StepProgress{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1421,7 +1575,7 @@ func (x *StepProgress) String() string {
 func (*StepProgress) ProtoMessage() {}
 
 func (x *StepProgress) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[19]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1434,7 +1588,7 @@ func (x *StepProgress) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use StepProgress.ProtoReflect.Descriptor instead.
 func (*StepProgress) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{19}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *StepProgress) GetStepId() string {
@@ -1469,7 +1623,7 @@ type BuildLog struct {
 
 func (x *BuildLog) Reset() {
 	*x = BuildLog{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1481,7 +1635,7 @@ func (x *BuildLog) String() string {
 func (*BuildLog) ProtoMessage() {}
 
 func (x *BuildLog) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[20]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1494,7 +1648,7 @@ func (x *BuildLog) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildLog.ProtoReflect.Descriptor instead.
 func (*BuildLog) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{20}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BuildLog) GetStepId() string {
@@ -1542,14 +1696,21 @@ type BuildResult struct {
 	// (D204): stage aliases and scratch left out, build arguments applied, no
 	// tag means latest. digest is set when the Dockerfile pins one (then the
 	// base never moves); otherwise the core resolves it after the build.
-	BaseImages    []*BaseImage `protobuf:"bytes,14,rep,name=base_images,json=baseImages,proto3" json:"base_images,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	BaseImages []*BaseImage `protobuf:"bytes,14,rep,name=base_images,json=baseImages,proto3" json:"base_images,omitempty"`
+	// The files that are not as they were in the last successful build of the
+	// same BuildRequest.cache_owner: why a step ran again. At most a few dozen;
+	// changed_files_total is all of them. known is false for the first build and
+	// for sources without git.
+	ChangedFiles      []string `protobuf:"bytes,15,rep,name=changed_files,json=changedFiles,proto3" json:"changed_files,omitempty"`
+	ChangedFilesTotal uint32   `protobuf:"varint,16,opt,name=changed_files_total,json=changedFilesTotal,proto3" json:"changed_files_total,omitempty"`
+	ChangedFilesKnown bool     `protobuf:"varint,17,opt,name=changed_files_known,json=changedFilesKnown,proto3" json:"changed_files_known,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *BuildResult) Reset() {
 	*x = BuildResult{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1561,7 +1722,7 @@ func (x *BuildResult) String() string {
 func (*BuildResult) ProtoMessage() {}
 
 func (x *BuildResult) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[21]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1574,7 +1735,7 @@ func (x *BuildResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildResult.ProtoReflect.Descriptor instead.
 func (*BuildResult) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{21}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BuildResult) GetImageRef() string {
@@ -1675,6 +1836,27 @@ func (x *BuildResult) GetBaseImages() []*BaseImage {
 	return nil
 }
 
+func (x *BuildResult) GetChangedFiles() []string {
+	if x != nil {
+		return x.ChangedFiles
+	}
+	return nil
+}
+
+func (x *BuildResult) GetChangedFilesTotal() uint32 {
+	if x != nil {
+		return x.ChangedFilesTotal
+	}
+	return 0
+}
+
+func (x *BuildResult) GetChangedFilesKnown() bool {
+	if x != nil {
+		return x.ChangedFilesKnown
+	}
+	return false
+}
+
 type BaseImage struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Ref           string                 `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`       // e.g. docker.io/library/golang:1.24 or golang:1.24
@@ -1685,7 +1867,7 @@ type BaseImage struct {
 
 func (x *BaseImage) Reset() {
 	*x = BaseImage{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1697,7 +1879,7 @@ func (x *BaseImage) String() string {
 func (*BaseImage) ProtoMessage() {}
 
 func (x *BaseImage) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[22]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1710,7 +1892,7 @@ func (x *BaseImage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BaseImage.ProtoReflect.Descriptor instead.
 func (*BaseImage) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{22}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *BaseImage) GetRef() string {
@@ -1741,7 +1923,7 @@ type Hold struct {
 
 func (x *Hold) Reset() {
 	*x = Hold{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1753,7 +1935,7 @@ func (x *Hold) String() string {
 func (*Hold) ProtoMessage() {}
 
 func (x *Hold) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[23]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1766,7 +1948,7 @@ func (x *Hold) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Hold.ProtoReflect.Descriptor instead.
 func (*Hold) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{23}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *Hold) GetPid() uint32 {
@@ -1794,7 +1976,7 @@ type BuildResponse struct {
 
 func (x *BuildResponse) Reset() {
 	*x = BuildResponse{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1806,7 +1988,7 @@ func (x *BuildResponse) String() string {
 func (*BuildResponse) ProtoMessage() {}
 
 func (x *BuildResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[24]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1819,7 +2001,7 @@ func (x *BuildResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildResponse.ProtoReflect.Descriptor instead.
 func (*BuildResponse) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{24}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *BuildResponse) GetTimeMs() int64 {
@@ -1939,7 +2121,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[25]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1951,7 +2133,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[25]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1964,7 +2146,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{25}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *CancelRequest) GetBuildId() string {
@@ -1983,7 +2165,7 @@ type CancelResponse struct {
 
 func (x *CancelResponse) Reset() {
 	*x = CancelResponse{}
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[26]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1995,7 +2177,7 @@ func (x *CancelResponse) String() string {
 func (*CancelResponse) ProtoMessage() {}
 
 func (x *CancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_builder_v1_builder_proto_msgTypes[26]
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2008,7 +2190,7 @@ func (x *CancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelResponse.ProtoReflect.Descriptor instead.
 func (*CancelResponse) Descriptor() ([]byte, []int) {
-	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{26}
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *CancelResponse) GetCancelled() bool {
@@ -2018,11 +2200,573 @@ func (x *CancelResponse) GetCancelled() bool {
 	return false
 }
 
+type ReadCachesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Ask the daemon again, when it runs. False: what the last build left is good enough.
+	Fresh bool `protobuf:"varint,1,opt,name=fresh,proto3" json:"fresh,omitempty"`
+	// For a daemon that has to be started, because nobody wrote down its layers yet.
+	Policy        *CachePolicy `protobuf:"bytes,2,opt,name=policy,proto3" json:"policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadCachesRequest) Reset() {
+	*x = ReadCachesRequest{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadCachesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadCachesRequest) ProtoMessage() {}
+
+func (x *ReadCachesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadCachesRequest.ProtoReflect.Descriptor instead.
+func (*ReadCachesRequest) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *ReadCachesRequest) GetFresh() bool {
+	if x != nil {
+		return x.Fresh
+	}
+	return false
+}
+
+func (x *ReadCachesRequest) GetPolicy() *CachePolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return nil
+}
+
+// First one message with info for each cache, followed by its layers in parts.
+type ReadCachesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Part:
+	//
+	//	*ReadCachesResponse_Info
+	//	*ReadCachesResponse_Layers
+	Part          isReadCachesResponse_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadCachesResponse) Reset() {
+	*x = ReadCachesResponse{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadCachesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadCachesResponse) ProtoMessage() {}
+
+func (x *ReadCachesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadCachesResponse.ProtoReflect.Descriptor instead.
+func (*ReadCachesResponse) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *ReadCachesResponse) GetPart() isReadCachesResponse_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *ReadCachesResponse) GetInfo() *CacheInfo {
+	if x != nil {
+		if x, ok := x.Part.(*ReadCachesResponse_Info); ok {
+			return x.Info
+		}
+	}
+	return nil
+}
+
+func (x *ReadCachesResponse) GetLayers() *CacheLayers {
+	if x != nil {
+		if x, ok := x.Part.(*ReadCachesResponse_Layers); ok {
+			return x.Layers
+		}
+	}
+	return nil
+}
+
+type isReadCachesResponse_Part interface {
+	isReadCachesResponse_Part()
+}
+
+type ReadCachesResponse_Info struct {
+	Info *CacheInfo `protobuf:"bytes,1,opt,name=info,proto3,oneof"`
+}
+
+type ReadCachesResponse_Layers struct {
+	Layers *CacheLayers `protobuf:"bytes,2,opt,name=layers,proto3,oneof"`
+}
+
+func (*ReadCachesResponse_Info) isReadCachesResponse_Part() {}
+
+func (*ReadCachesResponse_Layers) isReadCachesResponse_Part() {}
+
+type CacheInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`                                    // "main", or "l0" for what builds with limits keep
+	Running       bool                   `protobuf:"varint,2,opt,name=running,proto3" json:"running,omitempty"`                         // its daemon runs. False: the layers are as they were at read_ms
+	Outside       bool                   `protobuf:"varint,3,opt,name=outside,proto3" json:"outside,omitempty"`                         // somebody else's daemon (buildkitAddress): Kild shows it and deletes nothing
+	Busy          bool                   `protobuf:"varint,4,opt,name=busy,proto3" json:"busy,omitempty"`                               // a build runs on it
+	ReadMs        int64                  `protobuf:"varint,5,opt,name=read_ms,json=readMs,proto3" json:"read_ms,omitempty"`             // when the layers were read; 0: never
+	LimitBytes    int64                  `protobuf:"varint,6,opt,name=limit_bytes,json=limitBytes,proto3" json:"limit_bytes,omitempty"` // daemonKeepStorageMB
+	Problem       string                 `protobuf:"bytes,7,opt,name=problem,proto3" json:"problem,omitempty"`                          // why the layers could not be read now, and the way out. For people
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CacheInfo) Reset() {
+	*x = CacheInfo{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CacheInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CacheInfo) ProtoMessage() {}
+
+func (x *CacheInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CacheInfo.ProtoReflect.Descriptor instead.
+func (*CacheInfo) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{31}
+}
+
+func (x *CacheInfo) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CacheInfo) GetRunning() bool {
+	if x != nil {
+		return x.Running
+	}
+	return false
+}
+
+func (x *CacheInfo) GetOutside() bool {
+	if x != nil {
+		return x.Outside
+	}
+	return false
+}
+
+func (x *CacheInfo) GetBusy() bool {
+	if x != nil {
+		return x.Busy
+	}
+	return false
+}
+
+func (x *CacheInfo) GetReadMs() int64 {
+	if x != nil {
+		return x.ReadMs
+	}
+	return 0
+}
+
+func (x *CacheInfo) GetLimitBytes() int64 {
+	if x != nil {
+		return x.LimitBytes
+	}
+	return 0
+}
+
+func (x *CacheInfo) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+type CacheLayers struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Layers        []*CacheLayer          `protobuf:"bytes,1,rep,name=layers,proto3" json:"layers,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CacheLayers) Reset() {
+	*x = CacheLayers{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CacheLayers) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CacheLayers) ProtoMessage() {}
+
+func (x *CacheLayers) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CacheLayers.ProtoReflect.Descriptor instead.
+func (*CacheLayers) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *CacheLayers) GetLayers() []*CacheLayer {
+	if x != nil {
+		return x.Layers
+	}
+	return nil
+}
+
+// CacheLayer is a record of BuildKit's cache.
+type CacheLayer struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	Parents       []string               `protobuf:"bytes,2,rep,name=parents,proto3" json:"parents,omitempty"`
+	SizeBytes     int64                  `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	CreatedMs     int64                  `protobuf:"varint,4,opt,name=created_ms,json=createdMs,proto3" json:"created_ms,omitempty"`
+	LastUsedMs    int64                  `protobuf:"varint,5,opt,name=last_used_ms,json=lastUsedMs,proto3" json:"last_used_ms,omitempty"` // 0: never since it was made
+	Uses          uint32                 `protobuf:"varint,6,opt,name=uses,proto3" json:"uses,omitempty"`
+	InUse         bool                   `protobuf:"varint,7,opt,name=in_use,json=inUse,proto3" json:"in_use,omitempty"`
+	Type          string                 `protobuf:"bytes,8,opt,name=type,proto3" json:"type,omitempty"` // BuildKit's: "regular", "exec.cachemount"
+	Description   string                 `protobuf:"bytes,9,opt,name=description,proto3" json:"description,omitempty"`
+	UsedBy        []*CacheUse            `protobuf:"bytes,10,rep,name=used_by,json=usedBy,proto3" json:"used_by,omitempty"` // the newest first; empty: not known
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CacheLayer) Reset() {
+	*x = CacheLayer{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CacheLayer) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CacheLayer) ProtoMessage() {}
+
+func (x *CacheLayer) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CacheLayer.ProtoReflect.Descriptor instead.
+func (*CacheLayer) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *CacheLayer) GetId() string {
+	if x != nil {
+		return x.Id
+	}
+	return ""
+}
+
+func (x *CacheLayer) GetParents() []string {
+	if x != nil {
+		return x.Parents
+	}
+	return nil
+}
+
+func (x *CacheLayer) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *CacheLayer) GetCreatedMs() int64 {
+	if x != nil {
+		return x.CreatedMs
+	}
+	return 0
+}
+
+func (x *CacheLayer) GetLastUsedMs() int64 {
+	if x != nil {
+		return x.LastUsedMs
+	}
+	return 0
+}
+
+func (x *CacheLayer) GetUses() uint32 {
+	if x != nil {
+		return x.Uses
+	}
+	return 0
+}
+
+func (x *CacheLayer) GetInUse() bool {
+	if x != nil {
+		return x.InUse
+	}
+	return false
+}
+
+func (x *CacheLayer) GetType() string {
+	if x != nil {
+		return x.Type
+	}
+	return ""
+}
+
+func (x *CacheLayer) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *CacheLayer) GetUsedBy() []*CacheUse {
+	if x != nil {
+		return x.UsedBy
+	}
+	return nil
+}
+
+type CacheUse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Owner         string                 `protobuf:"bytes,1,opt,name=owner,proto3" json:"owner,omitempty"`                    // BuildRequest.cache_owner
+	BuildId       string                 `protobuf:"bytes,2,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"` // its last build that used the layer
+	AtMs          int64                  `protobuf:"varint,3,opt,name=at_ms,json=atMs,proto3" json:"at_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CacheUse) Reset() {
+	*x = CacheUse{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CacheUse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CacheUse) ProtoMessage() {}
+
+func (x *CacheUse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CacheUse.ProtoReflect.Descriptor instead.
+func (*CacheUse) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *CacheUse) GetOwner() string {
+	if x != nil {
+		return x.Owner
+	}
+	return ""
+}
+
+func (x *CacheUse) GetBuildId() string {
+	if x != nil {
+		return x.BuildId
+	}
+	return ""
+}
+
+func (x *CacheUse) GetAtMs() int64 {
+	if x != nil {
+		return x.AtMs
+	}
+	return 0
+}
+
+type PruneCacheRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Cache         string                 `protobuf:"bytes,1,opt,name=cache,proto3" json:"cache,omitempty"`   // CacheInfo.id
+	Ids           []string               `protobuf:"bytes,2,rep,name=ids,proto3" json:"ids,omitempty"`       // what stands on a layer before the layer
+	Policy        *CachePolicy           `protobuf:"bytes,3,opt,name=policy,proto3" json:"policy,omitempty"` // for a daemon that has to be started: it applies its rules at once
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PruneCacheRequest) Reset() {
+	*x = PruneCacheRequest{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PruneCacheRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PruneCacheRequest) ProtoMessage() {}
+
+func (x *PruneCacheRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PruneCacheRequest.ProtoReflect.Descriptor instead.
+func (*PruneCacheRequest) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *PruneCacheRequest) GetCache() string {
+	if x != nil {
+		return x.Cache
+	}
+	return ""
+}
+
+func (x *PruneCacheRequest) GetIds() []string {
+	if x != nil {
+		return x.Ids
+	}
+	return nil
+}
+
+func (x *PruneCacheRequest) GetPolicy() *CachePolicy {
+	if x != nil {
+		return x.Policy
+	}
+	return nil
+}
+
+type PruneCacheResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Deleted       []string               `protobuf:"bytes,1,rep,name=deleted,proto3" json:"deleted,omitempty"`
+	FreedBytes    int64                  `protobuf:"varint,2,opt,name=freed_bytes,json=freedBytes,proto3" json:"freed_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PruneCacheResponse) Reset() {
+	*x = PruneCacheResponse{}
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PruneCacheResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PruneCacheResponse) ProtoMessage() {}
+
+func (x *PruneCacheResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_builder_v1_builder_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PruneCacheResponse.ProtoReflect.Descriptor instead.
+func (*PruneCacheResponse) Descriptor() ([]byte, []int) {
+	return file_kild_builder_v1_builder_proto_rawDescGZIP(), []int{36}
+}
+
+func (x *PruneCacheResponse) GetDeleted() []string {
+	if x != nil {
+		return x.Deleted
+	}
+	return nil
+}
+
+func (x *PruneCacheResponse) GetFreedBytes() int64 {
+	if x != nil {
+		return x.FreedBytes
+	}
+	return 0
+}
+
 var File_kild_builder_v1_builder_proto protoreflect.FileDescriptor
 
 const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\n" +
-	"\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto\"\xd3\x02\n" +
+	"\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto\"\xf4\x02\n" +
 	"\fCapabilities\x12\x1c\n" +
 	"\tlanguages\x18\x01 \x03(\tR\tlanguages\x12\x1c\n" +
 	"\tplatforms\x18\x02 \x03(\tR\tplatforms\x12!\n" +
@@ -2037,7 +2781,9 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\tisolation\x18\t \x01(\bR\tisolation\x12\x16\n" +
 	"\x06limits\x18\n" +
 	" \x01(\bR\x06limits\x12%\n" +
-	"\x0elimits_problem\x18\v \x01(\tR\rlimitsProblem\"\x18\n" +
+	"\x0elimits_problem\x18\v \x01(\tR\rlimitsProblem\x12\x1f\n" +
+	"\vcache_store\x18\f \x01(\tR\n" +
+	"cacheStore\"\x18\n" +
 	"\x16GetCapabilitiesRequest\"\\\n" +
 	"\x17GetCapabilitiesResponse\x12A\n" +
 	"\fcapabilities\x18\x01 \x01(\v2\x1d.kild.builder.v1.CapabilitiesR\fcapabilities\"\xcf\x01\n" +
@@ -2104,7 +2850,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"U\n" +
 	"\x0eDetectResponse\x12\x18\n" +
 	"\amatched\x18\x01 \x01(\bR\amatched\x12)\n" +
-	"\x04plan\x18\x02 \x01(\v2\x15.kild.builder.v1.PlanR\x04plan\"\x83\x06\n" +
+	"\x04plan\x18\x02 \x01(\v2\x15.kild.builder.v1.PlanR\x04plan\"\xe5\x06\n" +
 	"\fBuildRequest\x12\x19\n" +
 	"\bbuild_id\x18\x01 \x01(\tR\abuildId\x12/\n" +
 	"\x06source\x18\x02 \x01(\v2\x17.kild.builder.v1.SourceR\x06source\x12)\n" +
@@ -2119,13 +2865,24 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\aoptions\x18\n" +
 	" \x03(\v2*.kild.builder.v1.BuildRequest.OptionsEntryR\aoptions\x128\n" +
 	"\tisolation\x18\v \x01(\v2\x1a.kild.builder.v1.IsolationR\tisolation\x12G\n" +
-	"\x0fregistry_logins\x18\f \x03(\v2\x1e.kild.builder.v1.RegistryLoginR\x0eregistryLogins\x1a<\n" +
+	"\x0fregistry_logins\x18\f \x03(\v2\x1e.kild.builder.v1.RegistryLoginR\x0eregistryLogins\x12\x1f\n" +
+	"\vcache_owner\x18\r \x01(\tR\n" +
+	"cacheOwner\x12?\n" +
+	"\fcache_policy\x18\x0e \x01(\v2\x1c.kild.builder.v1.CachePolicyR\vcachePolicy\x1a<\n" +
 	"\x0eBuildArgsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n" +
 	"\fOptionsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"_\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"?\n" +
+	"\vCachePolicy\x120\n" +
+	"\x05rules\x18\x01 \x03(\v2\x1a.kild.builder.v1.CacheRuleR\x05rules\"\xa6\x01\n" +
+	"\tCacheRule\x12\x18\n" +
+	"\afilters\x18\x01 \x03(\tR\afilters\x12!\n" +
+	"\fkeep_seconds\x18\x02 \x01(\x03R\vkeepSeconds\x12\x10\n" +
+	"\x03all\x18\x03 \x01(\bR\x03all\x12$\n" +
+	"\x0emax_used_bytes\x18\x04 \x01(\x03R\fmaxUsedBytes\x12$\n" +
+	"\x0emin_free_bytes\x18\x05 \x01(\x03R\fminFreeBytes\"_\n" +
 	"\rRegistryLogin\x12\x16\n" +
 	"\x06server\x18\x01 \x01(\tR\x06server\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1a\n" +
@@ -2152,7 +2909,7 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\bBuildLog\x12\x17\n" +
 	"\astep_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n" +
 	"\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n" +
-	"\x06stream\x18\x03 \x01(\tR\x06stream\"\xc8\x03\n" +
+	"\x06stream\x18\x03 \x01(\tR\x06stream\"\xcd\x04\n" +
 	"\vBuildResult\x12\x1b\n" +
 	"\timage_ref\x18\x01 \x01(\tR\bimageRef\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n" +
@@ -2173,7 +2930,10 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"skipReason\x12!\n" +
 	"\fexternal_url\x18\r \x01(\tR\vexternalUrl\x12;\n" +
 	"\vbase_images\x18\x0e \x03(\v2\x1a.kild.builder.v1.BaseImageR\n" +
-	"baseImages\"5\n" +
+	"baseImages\x12#\n" +
+	"\rchanged_files\x18\x0f \x03(\tR\fchangedFiles\x12.\n" +
+	"\x13changed_files_total\x18\x10 \x01(\rR\x11changedFilesTotal\x12.\n" +
+	"\x13changed_files_known\x18\x11 \x01(\bR\x11changedFilesKnown\"5\n" +
 	"\tBaseImage\x12\x10\n" +
 	"\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n" +
 	"\x06digest\x18\x02 \x01(\tR\x06digest\"\x18\n" +
@@ -2191,13 +2951,63 @@ const file_kild_builder_v1_builder_proto_rawDesc = "" +
 	"\rCancelRequest\x12\x19\n" +
 	"\bbuild_id\x18\x01 \x01(\tR\abuildId\".\n" +
 	"\x0eCancelResponse\x12\x1c\n" +
-	"\tcancelled\x18\x01 \x01(\bR\tcancelled2\xa7\x03\n" +
+	"\tcancelled\x18\x01 \x01(\bR\tcancelled\"_\n" +
+	"\x11ReadCachesRequest\x12\x14\n" +
+	"\x05fresh\x18\x01 \x01(\bR\x05fresh\x124\n" +
+	"\x06policy\x18\x02 \x01(\v2\x1c.kild.builder.v1.CachePolicyR\x06policy\"\x86\x01\n" +
+	"\x12ReadCachesResponse\x120\n" +
+	"\x04info\x18\x01 \x01(\v2\x1a.kild.builder.v1.CacheInfoH\x00R\x04info\x126\n" +
+	"\x06layers\x18\x02 \x01(\v2\x1c.kild.builder.v1.CacheLayersH\x00R\x06layersB\x06\n" +
+	"\x04part\"\xb7\x01\n" +
+	"\tCacheInfo\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\arunning\x18\x02 \x01(\bR\arunning\x12\x18\n" +
+	"\aoutside\x18\x03 \x01(\bR\aoutside\x12\x12\n" +
+	"\x04busy\x18\x04 \x01(\bR\x04busy\x12\x17\n" +
+	"\aread_ms\x18\x05 \x01(\x03R\x06readMs\x12\x1f\n" +
+	"\vlimit_bytes\x18\x06 \x01(\x03R\n" +
+	"limitBytes\x12\x18\n" +
+	"\aproblem\x18\a \x01(\tR\aproblem\"B\n" +
+	"\vCacheLayers\x123\n" +
+	"\x06layers\x18\x01 \x03(\v2\x1b.kild.builder.v1.CacheLayerR\x06layers\"\xab\x02\n" +
+	"\n" +
+	"CacheLayer\x12\x0e\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
+	"\aparents\x18\x02 \x03(\tR\aparents\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x1d\n" +
+	"\n" +
+	"created_ms\x18\x04 \x01(\x03R\tcreatedMs\x12 \n" +
+	"\flast_used_ms\x18\x05 \x01(\x03R\n" +
+	"lastUsedMs\x12\x12\n" +
+	"\x04uses\x18\x06 \x01(\rR\x04uses\x12\x15\n" +
+	"\x06in_use\x18\a \x01(\bR\x05inUse\x12\x12\n" +
+	"\x04type\x18\b \x01(\tR\x04type\x12 \n" +
+	"\vdescription\x18\t \x01(\tR\vdescription\x122\n" +
+	"\aused_by\x18\n" +
+	" \x03(\v2\x19.kild.builder.v1.CacheUseR\x06usedBy\"P\n" +
+	"\bCacheUse\x12\x14\n" +
+	"\x05owner\x18\x01 \x01(\tR\x05owner\x12\x19\n" +
+	"\bbuild_id\x18\x02 \x01(\tR\abuildId\x12\x13\n" +
+	"\x05at_ms\x18\x03 \x01(\x03R\x04atMs\"q\n" +
+	"\x11PruneCacheRequest\x12\x14\n" +
+	"\x05cache\x18\x01 \x01(\tR\x05cache\x12\x10\n" +
+	"\x03ids\x18\x02 \x03(\tR\x03ids\x124\n" +
+	"\x06policy\x18\x03 \x01(\v2\x1c.kild.builder.v1.CachePolicyR\x06policy\"O\n" +
+	"\x12PruneCacheResponse\x12\x18\n" +
+	"\adeleted\x18\x01 \x03(\tR\adeleted\x12\x1f\n" +
+	"\vfreed_bytes\x18\x02 \x01(\x03R\n" +
+	"freedBytes2\xd7\x04\n" +
 	"\x0eBuilderService\x12d\n" +
 	"\x0fGetCapabilities\x12'.kild.builder.v1.GetCapabilitiesRequest\x1a(.kild.builder.v1.GetCapabilitiesResponse\x12O\n" +
 	"\bValidate\x12 .kild.builder.v1.ValidateRequest\x1a!.kild.builder.v1.ValidateResponse\x12I\n" +
 	"\x06Detect\x12\x1e.kild.builder.v1.DetectRequest\x1a\x1f.kild.builder.v1.DetectResponse\x12H\n" +
 	"\x05Build\x12\x1d.kild.builder.v1.BuildRequest\x1a\x1e.kild.builder.v1.BuildResponse0\x01\x12I\n" +
-	"\x06Cancel\x12\x1e.kild.builder.v1.CancelRequest\x1a\x1f.kild.builder.v1.CancelResponseB9Z7github.com/lu2000luk/kild/gen/kild/builder/v1;builderv1b\x06proto3"
+	"\x06Cancel\x12\x1e.kild.builder.v1.CancelRequest\x1a\x1f.kild.builder.v1.CancelResponse\x12W\n" +
+	"\n" +
+	"ReadCaches\x12\".kild.builder.v1.ReadCachesRequest\x1a#.kild.builder.v1.ReadCachesResponse0\x01\x12U\n" +
+	"\n" +
+	"PruneCache\x12\".kild.builder.v1.PruneCacheRequest\x1a#.kild.builder.v1.PruneCacheResponseB9Z7github.com/lu2000luk/kild/gen/kild/builder/v1;builderv1b\x06proto3"
 
 var (
 	file_kild_builder_v1_builder_proto_rawDescOnce sync.Once
@@ -2211,7 +3021,7 @@ func file_kild_builder_v1_builder_proto_rawDescGZIP() []byte {
 	return file_kild_builder_v1_builder_proto_rawDescData
 }
 
-var file_kild_builder_v1_builder_proto_msgTypes = make([]protoimpl.MessageInfo, 31)
+var file_kild_builder_v1_builder_proto_msgTypes = make([]protoimpl.MessageInfo, 41)
 var file_kild_builder_v1_builder_proto_goTypes = []any{
 	(*Capabilities)(nil),            // 0: kild.builder.v1.Capabilities
 	(*GetCapabilitiesRequest)(nil),  // 1: kild.builder.v1.GetCapabilitiesRequest
@@ -2228,68 +3038,90 @@ var file_kild_builder_v1_builder_proto_goTypes = []any{
 	(*DetectRequest)(nil),           // 12: kild.builder.v1.DetectRequest
 	(*DetectResponse)(nil),          // 13: kild.builder.v1.DetectResponse
 	(*BuildRequest)(nil),            // 14: kild.builder.v1.BuildRequest
-	(*RegistryLogin)(nil),           // 15: kild.builder.v1.RegistryLogin
-	(*Isolation)(nil),               // 16: kild.builder.v1.Isolation
-	(*StepStarted)(nil),             // 17: kild.builder.v1.StepStarted
-	(*StepFinished)(nil),            // 18: kild.builder.v1.StepFinished
-	(*StepProgress)(nil),            // 19: kild.builder.v1.StepProgress
-	(*BuildLog)(nil),                // 20: kild.builder.v1.BuildLog
-	(*BuildResult)(nil),             // 21: kild.builder.v1.BuildResult
-	(*BaseImage)(nil),               // 22: kild.builder.v1.BaseImage
-	(*Hold)(nil),                    // 23: kild.builder.v1.Hold
-	(*BuildResponse)(nil),           // 24: kild.builder.v1.BuildResponse
-	(*CancelRequest)(nil),           // 25: kild.builder.v1.CancelRequest
-	(*CancelResponse)(nil),          // 26: kild.builder.v1.CancelResponse
-	nil,                             // 27: kild.builder.v1.Plan.OptionsEntry
-	nil,                             // 28: kild.builder.v1.DetectRequest.OptionsEntry
-	nil,                             // 29: kild.builder.v1.BuildRequest.BuildArgsEntry
-	nil,                             // 30: kild.builder.v1.BuildRequest.OptionsEntry
-	(*v1.Diagnostics)(nil),          // 31: kild.component.v1.Diagnostics
-	(*v11.CacheDescriptors)(nil),    // 32: kild.buildcache.v1.CacheDescriptors
+	(*CachePolicy)(nil),             // 15: kild.builder.v1.CachePolicy
+	(*CacheRule)(nil),               // 16: kild.builder.v1.CacheRule
+	(*RegistryLogin)(nil),           // 17: kild.builder.v1.RegistryLogin
+	(*Isolation)(nil),               // 18: kild.builder.v1.Isolation
+	(*StepStarted)(nil),             // 19: kild.builder.v1.StepStarted
+	(*StepFinished)(nil),            // 20: kild.builder.v1.StepFinished
+	(*StepProgress)(nil),            // 21: kild.builder.v1.StepProgress
+	(*BuildLog)(nil),                // 22: kild.builder.v1.BuildLog
+	(*BuildResult)(nil),             // 23: kild.builder.v1.BuildResult
+	(*BaseImage)(nil),               // 24: kild.builder.v1.BaseImage
+	(*Hold)(nil),                    // 25: kild.builder.v1.Hold
+	(*BuildResponse)(nil),           // 26: kild.builder.v1.BuildResponse
+	(*CancelRequest)(nil),           // 27: kild.builder.v1.CancelRequest
+	(*CancelResponse)(nil),          // 28: kild.builder.v1.CancelResponse
+	(*ReadCachesRequest)(nil),       // 29: kild.builder.v1.ReadCachesRequest
+	(*ReadCachesResponse)(nil),      // 30: kild.builder.v1.ReadCachesResponse
+	(*CacheInfo)(nil),               // 31: kild.builder.v1.CacheInfo
+	(*CacheLayers)(nil),             // 32: kild.builder.v1.CacheLayers
+	(*CacheLayer)(nil),              // 33: kild.builder.v1.CacheLayer
+	(*CacheUse)(nil),                // 34: kild.builder.v1.CacheUse
+	(*PruneCacheRequest)(nil),       // 35: kild.builder.v1.PruneCacheRequest
+	(*PruneCacheResponse)(nil),      // 36: kild.builder.v1.PruneCacheResponse
+	nil,                             // 37: kild.builder.v1.Plan.OptionsEntry
+	nil,                             // 38: kild.builder.v1.DetectRequest.OptionsEntry
+	nil,                             // 39: kild.builder.v1.BuildRequest.BuildArgsEntry
+	nil,                             // 40: kild.builder.v1.BuildRequest.OptionsEntry
+	(*v1.Diagnostics)(nil),          // 41: kild.component.v1.Diagnostics
+	(*v11.CacheDescriptors)(nil),    // 42: kild.buildcache.v1.CacheDescriptors
 }
 var file_kild_builder_v1_builder_proto_depIdxs = []int32{
 	0,  // 0: kild.builder.v1.GetCapabilitiesResponse.capabilities:type_name -> kild.builder.v1.Capabilities
 	3,  // 1: kild.builder.v1.Source.git:type_name -> kild.builder.v1.GitSource
 	4,  // 2: kild.builder.v1.Source.archive:type_name -> kild.builder.v1.ArchiveSource
 	6,  // 3: kild.builder.v1.Plan.steps:type_name -> kild.builder.v1.Step
-	27, // 4: kild.builder.v1.Plan.options:type_name -> kild.builder.v1.Plan.OptionsEntry
+	37, // 4: kild.builder.v1.Plan.options:type_name -> kild.builder.v1.Plan.OptionsEntry
 	14, // 5: kild.builder.v1.ValidateRequest.request:type_name -> kild.builder.v1.BuildRequest
-	31, // 6: kild.builder.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
+	41, // 6: kild.builder.v1.ValidateResponse.diagnostics:type_name -> kild.component.v1.Diagnostics
 	5,  // 7: kild.builder.v1.DetectRequest.source:type_name -> kild.builder.v1.Source
-	28, // 8: kild.builder.v1.DetectRequest.options:type_name -> kild.builder.v1.DetectRequest.OptionsEntry
+	38, // 8: kild.builder.v1.DetectRequest.options:type_name -> kild.builder.v1.DetectRequest.OptionsEntry
 	7,  // 9: kild.builder.v1.DetectResponse.plan:type_name -> kild.builder.v1.Plan
 	5,  // 10: kild.builder.v1.BuildRequest.source:type_name -> kild.builder.v1.Source
 	7,  // 11: kild.builder.v1.BuildRequest.plan:type_name -> kild.builder.v1.Plan
-	29, // 12: kild.builder.v1.BuildRequest.build_args:type_name -> kild.builder.v1.BuildRequest.BuildArgsEntry
+	39, // 12: kild.builder.v1.BuildRequest.build_args:type_name -> kild.builder.v1.BuildRequest.BuildArgsEntry
 	8,  // 13: kild.builder.v1.BuildRequest.secrets:type_name -> kild.builder.v1.SecretMount
-	32, // 14: kild.builder.v1.BuildRequest.cache:type_name -> kild.buildcache.v1.CacheDescriptors
+	42, // 14: kild.builder.v1.BuildRequest.cache:type_name -> kild.buildcache.v1.CacheDescriptors
 	9,  // 15: kild.builder.v1.BuildRequest.resources:type_name -> kild.builder.v1.BuildResources
-	30, // 16: kild.builder.v1.BuildRequest.options:type_name -> kild.builder.v1.BuildRequest.OptionsEntry
-	16, // 17: kild.builder.v1.BuildRequest.isolation:type_name -> kild.builder.v1.Isolation
-	15, // 18: kild.builder.v1.BuildRequest.registry_logins:type_name -> kild.builder.v1.RegistryLogin
-	7,  // 19: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
-	22, // 20: kild.builder.v1.BuildResult.base_images:type_name -> kild.builder.v1.BaseImage
-	17, // 21: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
-	20, // 22: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
-	18, // 23: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
-	21, // 24: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
-	19, // 25: kild.builder.v1.BuildResponse.progress:type_name -> kild.builder.v1.StepProgress
-	23, // 26: kild.builder.v1.BuildResponse.hold:type_name -> kild.builder.v1.Hold
-	1,  // 27: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
-	10, // 28: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
-	12, // 29: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
-	14, // 30: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
-	25, // 31: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
-	2,  // 32: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
-	11, // 33: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
-	13, // 34: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
-	24, // 35: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
-	26, // 36: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
-	32, // [32:37] is the sub-list for method output_type
-	27, // [27:32] is the sub-list for method input_type
-	27, // [27:27] is the sub-list for extension type_name
-	27, // [27:27] is the sub-list for extension extendee
-	0,  // [0:27] is the sub-list for field type_name
+	40, // 16: kild.builder.v1.BuildRequest.options:type_name -> kild.builder.v1.BuildRequest.OptionsEntry
+	18, // 17: kild.builder.v1.BuildRequest.isolation:type_name -> kild.builder.v1.Isolation
+	17, // 18: kild.builder.v1.BuildRequest.registry_logins:type_name -> kild.builder.v1.RegistryLogin
+	15, // 19: kild.builder.v1.BuildRequest.cache_policy:type_name -> kild.builder.v1.CachePolicy
+	16, // 20: kild.builder.v1.CachePolicy.rules:type_name -> kild.builder.v1.CacheRule
+	7,  // 21: kild.builder.v1.BuildResult.plan:type_name -> kild.builder.v1.Plan
+	24, // 22: kild.builder.v1.BuildResult.base_images:type_name -> kild.builder.v1.BaseImage
+	19, // 23: kild.builder.v1.BuildResponse.step_started:type_name -> kild.builder.v1.StepStarted
+	22, // 24: kild.builder.v1.BuildResponse.log:type_name -> kild.builder.v1.BuildLog
+	20, // 25: kild.builder.v1.BuildResponse.step_finished:type_name -> kild.builder.v1.StepFinished
+	23, // 26: kild.builder.v1.BuildResponse.result:type_name -> kild.builder.v1.BuildResult
+	21, // 27: kild.builder.v1.BuildResponse.progress:type_name -> kild.builder.v1.StepProgress
+	25, // 28: kild.builder.v1.BuildResponse.hold:type_name -> kild.builder.v1.Hold
+	15, // 29: kild.builder.v1.ReadCachesRequest.policy:type_name -> kild.builder.v1.CachePolicy
+	31, // 30: kild.builder.v1.ReadCachesResponse.info:type_name -> kild.builder.v1.CacheInfo
+	32, // 31: kild.builder.v1.ReadCachesResponse.layers:type_name -> kild.builder.v1.CacheLayers
+	33, // 32: kild.builder.v1.CacheLayers.layers:type_name -> kild.builder.v1.CacheLayer
+	34, // 33: kild.builder.v1.CacheLayer.used_by:type_name -> kild.builder.v1.CacheUse
+	15, // 34: kild.builder.v1.PruneCacheRequest.policy:type_name -> kild.builder.v1.CachePolicy
+	1,  // 35: kild.builder.v1.BuilderService.GetCapabilities:input_type -> kild.builder.v1.GetCapabilitiesRequest
+	10, // 36: kild.builder.v1.BuilderService.Validate:input_type -> kild.builder.v1.ValidateRequest
+	12, // 37: kild.builder.v1.BuilderService.Detect:input_type -> kild.builder.v1.DetectRequest
+	14, // 38: kild.builder.v1.BuilderService.Build:input_type -> kild.builder.v1.BuildRequest
+	27, // 39: kild.builder.v1.BuilderService.Cancel:input_type -> kild.builder.v1.CancelRequest
+	29, // 40: kild.builder.v1.BuilderService.ReadCaches:input_type -> kild.builder.v1.ReadCachesRequest
+	35, // 41: kild.builder.v1.BuilderService.PruneCache:input_type -> kild.builder.v1.PruneCacheRequest
+	2,  // 42: kild.builder.v1.BuilderService.GetCapabilities:output_type -> kild.builder.v1.GetCapabilitiesResponse
+	11, // 43: kild.builder.v1.BuilderService.Validate:output_type -> kild.builder.v1.ValidateResponse
+	13, // 44: kild.builder.v1.BuilderService.Detect:output_type -> kild.builder.v1.DetectResponse
+	26, // 45: kild.builder.v1.BuilderService.Build:output_type -> kild.builder.v1.BuildResponse
+	28, // 46: kild.builder.v1.BuilderService.Cancel:output_type -> kild.builder.v1.CancelResponse
+	30, // 47: kild.builder.v1.BuilderService.ReadCaches:output_type -> kild.builder.v1.ReadCachesResponse
+	36, // 48: kild.builder.v1.BuilderService.PruneCache:output_type -> kild.builder.v1.PruneCacheResponse
+	42, // [42:49] is the sub-list for method output_type
+	35, // [35:42] is the sub-list for method input_type
+	35, // [35:35] is the sub-list for extension type_name
+	35, // [35:35] is the sub-list for extension extendee
+	0,  // [0:35] is the sub-list for field type_name
 }
 
 func init() { file_kild_builder_v1_builder_proto_init() }
@@ -2301,7 +3133,7 @@ func file_kild_builder_v1_builder_proto_init() {
 		(*Source_Git)(nil),
 		(*Source_Archive)(nil),
 	}
-	file_kild_builder_v1_builder_proto_msgTypes[24].OneofWrappers = []any{
+	file_kild_builder_v1_builder_proto_msgTypes[26].OneofWrappers = []any{
 		(*BuildResponse_StepStarted)(nil),
 		(*BuildResponse_Log)(nil),
 		(*BuildResponse_StepFinished)(nil),
@@ -2309,13 +3141,17 @@ func file_kild_builder_v1_builder_proto_init() {
 		(*BuildResponse_Progress)(nil),
 		(*BuildResponse_Hold)(nil),
 	}
+	file_kild_builder_v1_builder_proto_msgTypes[30].OneofWrappers = []any{
+		(*ReadCachesResponse_Info)(nil),
+		(*ReadCachesResponse_Layers)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_builder_v1_builder_proto_rawDesc), len(file_kild_builder_v1_builder_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   31,
+			NumMessages:   41,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

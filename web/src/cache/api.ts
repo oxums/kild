@@ -62,7 +62,7 @@ export interface CacheApi {
 
 // ---- live ----
 
-async function call(path: string, init: RequestInit & { json?: unknown } = {}): Promise<Response> {
+export async function call(path: string, init: RequestInit & { json?: unknown } = {}): Promise<Response> {
   const { json, ...rest } = init;
   const headers: Record<string, string> = { Accept: "application/json, application/problem+json" };
   if (json !== undefined) headers["Content-Type"] = "application/json";
@@ -85,8 +85,8 @@ async function call(path: string, init: RequestInit & { json?: unknown } = {}): 
   throw toApiError(problem, res);
 }
 
-const get = async <T>(path: string) => (await (await call(path)).json()) as T;
-const post = async <T>(path: string, json: unknown = {}) => (await (await call(path, { method: "POST", json })).json()) as T;
+export const get = async <T>(path: string) => (await (await call(path)).json()) as T;
+export const post = async <T>(path: string, json: unknown = {}) => (await (await call(path, { method: "POST", json })).json()) as T;
 const enc = encodeURIComponent;
 
 const live: CacheApi = {

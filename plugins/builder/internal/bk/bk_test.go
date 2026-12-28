@@ -76,6 +76,30 @@ func TestDownloadProgress(t *testing.T) {
 	}
 }
 
+// BuildKit never says CACHED of a FROM, so what it downloads decides.
+func TestFromThatWasThere(t *testing.T) {
+	const at = `{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM docker.io/library/node:24@sha256:1","started":"2026-01-01T00:00:0%d","completed":"2026-01-01T00:00:0%d"}]`
+	const pull = `{"statuses":[{"id":"sha256:1","vertex":"sha256:aaaaaaaaaaaaaaaa","current":100,"total":100}]}`
+	step := func(from, to int) string { return fmt.Sprintf(strings.ReplaceAll(at, "%d", "%dZ"), from, to) + "}" }
+	for name, c := range map[string]struct{ in, want string }{
+		"there":                    {step(0, 1), "true 1000"},
+		"downloaded":               {`{"vertexes":[{"digest":"sha256:aaaaaaaaaaaaaaaa","name":"[1/2] FROM x","started":"2026-01-01T00:00:00Z"}]}` + "\n" + pull + "\n" + step(0, 3), "false 3000"},
+		"downloaded for the next":  {step(0, 1) + "\n" + pull + "\n" + step(2, 6), "true 1000,false 4000"},
+		"another step runs always": {strings.Replace(step(0, 1), "FROM ", "RUN ", 1), "false 1000"},
+	} {
+		var got []string
+		p := newProgress(func(e *builderv1.BuildResponse) {
+			if x := e.GetStepFinished(); x != nil {
+				got = append(got, fmt.Sprint(x.Cached, " ", x.DurationMs))
+			}
+		})
+		p.read(strings.NewReader(c.in), &strings.Builder{})
+		if strings.Join(got, ",") != c.want {
+			t.Errorf("%s: %v, want %s", name, got, c.want)
+		}
+	}
+}
+
 func tgz(t *testing.T, hs ...tar.Header) []byte {
 	var b bytes.Buffer
 	gz := gzip.NewWriter(&b)

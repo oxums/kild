@@ -111,20 +111,20 @@ func TestCacheSecretsStayOffArgv(t *testing.T) {
 
 func TestDaemonSpec(t *testing.T) {
 	c := &Config{Registry: "127.0.0.1:5100", RegistryInsecure: true, Mirrors: true, MirrorPrefix: "mirror"}
-	toml, spec := c.daemonSpec()
+	toml, spec := c.daemonSpec("")
 	if !strings.Contains(toml, `mirrors = ["127.0.0.1:5100/mirror/docker.io"]`) || strings.Count(toml, "http = true") != 1 || !strings.HasPrefix(spec, specVersion+":") {
 		t.Fatalf("toml:\n%s\nspec %s", toml, spec)
 	}
 	c.MirrorUpstreams = []string{"ghcr.io"}
-	if toml2, spec2 := c.daemonSpec(); spec2 == spec || strings.Contains(toml2, "docker.io") || !strings.Contains(toml2, "ghcr.io") {
+	if toml2, spec2 := c.daemonSpec(""); spec2 == spec || strings.Contains(toml2, "docker.io") || !strings.Contains(toml2, "ghcr.io") {
 		t.Fatalf("upstream list ignored:\n%s", toml2)
 	}
 	c.DaemonExtraArgs = []string{"--config=/etc/buildkit/buildkitd.toml"}
-	if toml3, _ := c.daemonSpec(); toml3 != "" {
+	if toml3, _ := c.daemonSpec(""); toml3 != "" {
 		t.Fatal("overrode the operator's own --config")
 	}
 	c.DaemonExtraArgs, c.Mirrors = nil, false
-	if toml4, _ := c.daemonSpec(); toml4 != "" {
+	if toml4, _ := c.daemonSpec(""); toml4 != "" {
 		t.Fatal("mirrors off still writes them")
 	}
 }

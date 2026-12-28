@@ -42,6 +42,10 @@ type Config struct {
 	DaemonStartSeconds     int      `json:"daemonStartSeconds"`
 	DaemonKeepStorageMB    int      `json:"daemonKeepStorageMB"`
 	DaemonExtraArgs        []string `json:"daemonExtraArgs"`
+	LayerListSeconds       int      `json:"layerListSeconds"`
+	LayerServices          int      `json:"layerServices"`
+	CompareSourceMB        int      `json:"compareSourceMB"`
+	CompareSourceFiles     int      `json:"compareSourceFiles"`
 	HelperMirror           string   `json:"helperMirror"`
 	DownloadTimeoutSeconds int      `json:"downloadTimeoutSeconds"`
 	StatusLines            bool     `json:"statusLines"`
@@ -75,6 +79,12 @@ const SharedSchema = `
     "daemonExtraArgs": {"type": "array", "items": {"type": "string"}, "default": [], "title": "Extra daemon flags",
       "description": "Appended to buildkitd's command line, e.g. --oci-worker-no-process-sandbox for rootless hosts without a usable /proc.",
       "x-ui": {"group": "Daemon", "order": 15, "widget": "tags", "advanced": true}},
+    "layerListSeconds": {"type": "integer", "default": 120, "minimum": 1, "maximum": 1800, "title": "Layer list timeout",
+      "description": "How long BuildKit may take to list its layers after a build. Without the list the build's layers show as shared.",
+      "x-ui": {"group": "Daemon", "order": 15, "unit": "s", "advanced": true}},
+    "layerServices": {"type": "integer", "default": 50, "minimum": 1, "maximum": 1000, "title": "Services remembered for a layer",
+      "description": "The build cache page names at most this many services for one layer, the last ones that used it.",
+      "x-ui": {"group": "Daemon", "order": 15, "advanced": true}},
     "helperMirror": {"type": "string", "default": "https://github.com", "minLength": 1, "title": "Download mirror",
       "description": "Base URL the pinned BuildKit, Railpack and RootlessKit releases are downloaded from (GitHub release paths). Downloads are checked against pinned sha256 digests.",
       "x-ui": {"group": "Daemon", "order": 16, "advanced": true}},
@@ -102,6 +112,11 @@ const SharedSchema = `
     "gitLfs": {"type": "boolean", "default": false, "title": "Fetch Git LFS files", "description": "Needs git-lfs on the build host.", "x-ui": {"group": "Source", "order": 31}},
     "allowLocalSources": {"type": "boolean", "default": false, "title": "Allow file:// git sources",
       "description": "Lets builds clone repositories from this host's filesystem. Off: only https and http.", "x-ui": {"group": "Source", "order": 32, "advanced": true}},
+    "compareSourceMB": {"type": "integer", "default": 256, "minimum": 0, "maximum": 1048576, "title": "Largest source to compare",
+      "description": "Kild compares the files of a build with those of the one before, to say why a step ran again. The build waits for it, so larger sources are not compared. 0: never.",
+      "x-ui": {"group": "Source", "order": 34, "unit": "MB", "advanced": true}},
+    "compareSourceFiles": {"type": "integer", "default": 50000, "minimum": 1, "maximum": 10000000, "title": "Most files to compare",
+      "description": "Sources with more files are not compared either.", "x-ui": {"group": "Source", "order": 35, "advanced": true}},
     "statusLines": {"type": "boolean", "default": true, "title": "Progress lines in logs",
       "description": "Log BuildKit's finished transfer lines (pulls, pushes, context uploads).", "x-ui": {"group": "Source", "order": 33, "advanced": true}}`
 

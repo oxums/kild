@@ -16,6 +16,9 @@ import (
 // D393), or as it is when it has none. Every build on this machine comes through
 // here or inMicroVM. in needs its Deployment, Chain and Log.
 func (e *Engine) limited(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func() error) error {
+	if LayerCache != nil {
+		defer LayerCache(ctx, in.Project, in.Environment, in.Service, req)()
+	}
 	var m build.Machine
 	if e.limiter != nil {
 		m = e.limiter.Machine()

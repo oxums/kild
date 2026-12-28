@@ -31,6 +31,8 @@ Set on the component instance (Settings › Components).
 | `daemonKeepStorageMB` | integer | `10240` | Daemon cache limit: BuildKit garbage-collects its own cache above this size. (unit MB; range 512 – 10485760; advanced) |
 | `daemonStartSeconds` | integer | `30` | Daemon start timeout (unit s; range 1 – 600; advanced) |
 | `daemonExtraArgs` | array | `[]` | Extra daemon flags: Appended to buildkitd's command line, e.g. --oci-worker-no-process-sandbox for rootless hosts without a usable /proc. (advanced) |
+| `layerListSeconds` | integer | `120` | Layer list timeout: How long BuildKit may take to list its layers after a build. Without the list the build's layers show as shared. (unit s; range 1 – 1800; advanced) |
+| `layerServices` | integer | `50` | Services remembered for a layer: The build cache page names at most this many services for one layer, the last ones that used it. (range 1 – 1000; advanced) |
 | `helperMirror` | string | `"https://github.com"` | Download mirror: Base URL the pinned BuildKit, Railpack and RootlessKit releases are downloaded from (GitHub release paths). Downloads are checked against pinned sha256 digests. (advanced) |
 | `downloadTimeoutSeconds` | integer | `600` | Download timeout (unit s; range 10 – 7200; advanced) |
 | `mirrors` | boolean | `true` | Pull through Kild's cache: The daemon Kild starts pulls base images through the registry's pull-through cache (registry.mirror.*), and from the upstream when the cache cannot answer. A change restarts the daemon once no build runs. |
@@ -52,4 +54,6 @@ Set on the component instance (Settings › Components).
 | `gitLfs` | boolean | `false` | Fetch Git LFS files: Needs git-lfs on the build host. |
 | `allowLocalSources` | boolean | `false` | Allow file:// git sources: Lets builds clone repositories from this host's filesystem. Off: only https and http. (advanced) |
 | `statusLines` | boolean | `true` | Progress lines in logs: Log BuildKit's finished transfer lines (pulls, pushes, context uploads). (advanced) |
+| `compareSourceMB` | integer | `256` | Largest source to compare: Kild compares the files of a build with those of the one before, to say why a step ran again. The build waits for it, so larger sources are not compared. 0: never. (unit MB; range 0 – 1048576; advanced) |
+| `compareSourceFiles` | integer | `50000` | Most files to compare: Sources with more files are not compared either. (range 1 – 10000000; advanced) |
 

@@ -11644,6 +11644,20 @@ export type Keep = {
     source: 'kild' | 'yours';
 };
 
+export type KeepInBody = {
+    hours?: number;
+    /**
+     * always: pin its newest layer. default: take the step's own rule away.
+     */
+    keep: 'always' | 'hours' | 'default';
+    projectId: string;
+    serviceId: string;
+    /**
+     * A layer's step.
+     */
+    step: string;
+};
+
 export type Kept = {
     at: string;
     fence: number;
@@ -11823,6 +11837,470 @@ export type KvRotateInBody = {
      * Redeploy the services that reference it, so they get the new token.
      */
     redeploy?: boolean;
+};
+
+export type Layer = {
+    /**
+     * A build uses it now.
+     */
+    busy?: boolean;
+    bytes: number;
+    cache: string;
+    command: string;
+    createdAt: string;
+    /**
+     * When its age deletes it, or that of the layer it stands on, if nothing uses it before. Limits of space may delete it earlier.
+     */
+    goesAt?: string;
+    id: string;
+    kind: 'base' | 'system' | 'deps' | 'folder' | 'app' | 'source' | 'own';
+    label: string;
+    /**
+     * You may deploy every project that uses it.
+     */
+    mayDelete: boolean;
+    /**
+     * You may pin it for the first of users, or take its pin away.
+     */
+    mayKeep: boolean;
+    /**
+     * A rule or a pin keeps it for good.
+     */
+    never?: boolean;
+    /**
+     * Projects you cannot see use it too.
+     */
+    others?: boolean;
+    /**
+     * Whose pin it is, for keep-cache-step. Absent when the server's rules have it, or a project you cannot see.
+     */
+    pin?: LayerPin;
+    /**
+     * That is a rule for its own step.
+     */
+    pinned?: boolean;
+    /**
+     * What a rule calls it.
+     */
+    step: string;
+    /**
+     * The last use of it, or of anything on top of it.
+     */
+    usedAt: string;
+    /**
+     * The newest use first. Empty: not known.
+     */
+    users: Array<LayerUser>;
+};
+
+export type LayerAge = {
+    bytes: number;
+    layers: number;
+    usedAt: string;
+};
+
+export type LayerCacheView = {
+    /**
+     * A build runs on it.
+     */
+    busy: boolean;
+    bytes: number;
+    /**
+     * machine:cache
+     */
+    id: string;
+    layers: number;
+    /**
+     * 0: none.
+     */
+    limitBytes: number;
+    /**
+     * server, or the id of a node.
+     */
+    machine: string;
+    /**
+     * Empty: the machine's shared cache.
+     */
+    name: string;
+    /**
+     * Somebody else's BuildKit (buildkitAddress): nothing here can be deleted.
+     */
+    outside: boolean;
+    problem?: string;
+    readAt?: string;
+    /**
+     * False: the layers are as they were at readAt.
+     */
+    running: boolean;
+};
+
+export type LayerCleanup = {
+    deleted: number;
+    done: number;
+    endedAt?: string;
+    error?: string;
+    freedBytes: number;
+    /**
+     * To delete.
+     */
+    layers: number;
+    /**
+     * The rules did it, and no person.
+     */
+    rules: boolean;
+    running: boolean;
+};
+
+export type LayerDetail = {
+    /**
+     * Layers that stand on it: they go with it.
+     */
+    above: number;
+    aboveBytes: number;
+    /**
+     * What it stands on, the nearest first.
+     */
+    below: Array<Layer>;
+    /**
+     * Recent builds of its services that had this step.
+     */
+    builds: number;
+    layer: Layer;
+    mayDelete: boolean;
+    /**
+     * How many of builds reused it.
+     */
+    reused: number;
+    /**
+     * The rule that decides about it.
+     */
+    rule?: string;
+    /**
+     * The project whose rule it is; empty: the server's.
+     */
+    ruleAt?: string;
+    /**
+     * How long the step took when it last ran. 0: not known.
+     */
+    savesMs: number;
+    /**
+     * Of all layers' bytes, 0..1.
+     */
+    share: number;
+    /**
+     * Why it cannot be deleted, and what to do.
+     */
+    whyNot?: string;
+};
+
+export type LayerFreed = {
+    deleted: number;
+    errors?: Array<string> | null;
+    freedBytes: number;
+    /**
+     * Layers of the preview that stayed after all: a build used them meanwhile, or something new stands on them.
+     */
+    kept: number;
+};
+
+export type LayerGroup = {
+    bytes: number;
+    /**
+     * The project's id (the service's with projectId), shared, or other: layers of projects you cannot see.
+     */
+    id: string;
+    layers: number;
+    /**
+     * You may delete the layers that are only its own.
+     */
+    mayDelete: boolean;
+    name: string;
+    /**
+     * The others, added up by when they were last used.
+     */
+    rest: Array<LayerAge>;
+    /**
+     * Its largest layers.
+     */
+    top: Array<Layer>;
+};
+
+export type LayerKindView = {
+    bytes: number;
+    kind: 'base' | 'system' | 'deps' | 'folder' | 'app' | 'source' | 'own';
+    layers: number;
+};
+
+export type LayerMap = {
+    /**
+     * You may change the server's rules and delete every layer.
+     */
+    admin: boolean;
+    /**
+     * Every layer once, also those of projects you cannot see.
+     */
+    bytes: number;
+    caches: Array<LayerCacheView>;
+    /**
+     * The clean-up that runs, or the last one.
+     */
+    cleanup?: LayerCleanup;
+    /**
+     * The largest first, then shared and other.
+     */
+    groups: Array<LayerGroup>;
+    kinds: Array<LayerKindView>;
+    layers: number;
+    /**
+     * What all caches together may take. 0: no limit.
+     */
+    limitBytes: number;
+    /**
+     * When the rules are applied next.
+     */
+    nextSweep?: string;
+    /**
+     * Why there is nothing, or not everything.
+     */
+    problem?: string;
+};
+
+export type LayerPage = {
+    /**
+     * All pages together.
+     */
+    bytes: number;
+    /**
+     * Layers of projects you cannot see, which are not in the list. Only counted without a filter.
+     */
+    hidden?: number;
+    items: Array<Layer>;
+    /**
+     * Pass as offset for the next page.
+     */
+    next?: number;
+    total: number;
+};
+
+export type LayerPin = {
+    projectId: string;
+    serviceId: string;
+};
+
+export type LayerPreview = {
+    /**
+     * What it frees.
+     */
+    bytes: number;
+    /**
+     * No layer stays but those a rule or a build holds: send this text as confirm.
+     */
+    confirm?: string;
+    /**
+     * The largest that go.
+     */
+    items: Array<Layer>;
+    layers: number;
+    /**
+     * What stays.
+     */
+    leftBytes: number;
+    /**
+     * The services this slows down most, once.
+     */
+    slower: Array<LayerSlower>;
+    /**
+     * Layers that were asked for and stay, by reason.
+     */
+    stays: Array<LayerStays>;
+    /**
+     * Start it with this. Empty when there is nothing to delete.
+     */
+    token?: string;
+    /**
+     * Layers there are.
+     */
+    total: number;
+    until?: string;
+};
+
+export type LayerRef = {
+    cache: string;
+    id: string;
+};
+
+export type LayerRule = {
+    hours?: number;
+    id: string;
+    kind?: 'base' | 'system' | 'deps' | 'folder' | 'app' | 'source' | 'own';
+    machine?: string;
+    maxBytes?: number;
+    never?: boolean;
+    perProject?: boolean;
+    previews?: boolean;
+    project?: string;
+    service?: string;
+    step?: string;
+};
+
+export type LayerRulesChange = {
+    /**
+     * Needed to save rules that delete every layer: the preview says what to send.
+     */
+    confirm?: string;
+    limits?: {
+        [key: string]: number;
+    };
+    /**
+     * cache.prune.max_age
+     */
+    maxAgeMs?: number;
+    /**
+     * cache.layers.max_bytes, only for the server.
+     */
+    maxBytes?: number;
+    /**
+     * The project's rules. Empty: the server's.
+     */
+    projectId?: string;
+    rules?: Array<LayerRule>;
+};
+
+export type LayerRulesEffect = {
+    bytes: number;
+    /**
+     * They delete every layer but those a pin or a build holds: send this text as confirm to save them.
+     */
+    confirm?: string;
+    /**
+     * The largest of them that you can see.
+     */
+    items: Array<Layer>;
+    layers: number;
+};
+
+export type LayerRulesView = {
+    /**
+     * The builder's own limit (daemonKeepStorageMB).
+     */
+    builderBytes: number;
+    editable: boolean;
+    /**
+     * Bytes by kind, on each machine.
+     */
+    limits: {
+        [key: string]: number;
+    };
+    /**
+     * Where the rules are set when not here: a file or an environment variable.
+     */
+    locked?: string;
+    /**
+     * cache.prune.max_age: how long everything else is kept. 0: no matter how long.
+     */
+    maxAgeMs: number;
+    /**
+     * It is set here. False: a project has the server's.
+     */
+    maxAgeOwn: boolean;
+    /**
+     * cache.layers.max_bytes: all layers of a machine. 0: the builder's own limit.
+     */
+    maxBytes: number;
+    nextSweep?: string;
+    /**
+     * In order: the first that fits a layer counts.
+     */
+    rules: Array<LayerRule>;
+    /**
+     * cache.prune.max_bytes: saved build caches of a project.
+     */
+    savedMaxBytes: number;
+};
+
+export type LayerSelection = {
+    cache?: string;
+    /**
+     * The same by kind, instead of unusedHours for it: {"deps": 1440}. -1: keep.
+     */
+    kinds?: {
+        [key: string]: number;
+    };
+    /**
+     * These, with all that stands on them. The rest is then ignored.
+     */
+    layers?: Array<LayerRef> | null;
+    /**
+     * Only layers of this project. Those other projects use too stay.
+     */
+    projectId?: string;
+    /**
+     * Only layers of this service. Those other services use too stay.
+     */
+    serviceId?: string;
+    /**
+     * Everything nothing used for this long. 0: everything.
+     */
+    unusedHours?: number;
+};
+
+export type LayerService = {
+    builds: number;
+    /**
+     * All layers its builds use, also those others use too.
+     */
+    bytes: number;
+    lastBuildAt?: string;
+    /**
+     * You may delete the layers that are only its own.
+     */
+    mayDelete: boolean;
+    project: string;
+    projectId: string;
+    /**
+     * Steps that were reused, 0..1.
+     */
+    reused: number;
+    service: string;
+    serviceId: string;
+};
+
+export type LayerSlower = {
+    /**
+     * How long the steps that have to run again took last time.
+     */
+    ms: number;
+    project: string;
+    projectId: string;
+    service: string;
+    serviceId: string;
+};
+
+export type LayerStays = {
+    bytes: number;
+    /**
+     * One of them.
+     */
+    label: string;
+    layers: number;
+    /**
+     * shared: other services, or other projects, use them too.
+     */
+    why: 'busy' | 'rule' | 'below' | 'shared' | 'rights' | 'outside';
+};
+
+export type LayerUser = {
+    /**
+     * Its last build that used the layer.
+     */
+    deploymentId?: string;
+    environmentId: string;
+    preview?: boolean;
+    project: string;
+    projectId: string;
+    service: string;
+    serviceId: string;
+    usedAt: string;
 };
 
 export type LayoutInBody = {
@@ -18166,6 +18644,14 @@ export type Run = {
     trigger: 'schedule' | 'manual' | 'ping';
 };
 
+export type RunCleanupInBody = {
+    /**
+     * The preview's confirm, when it has one.
+     */
+    confirm?: string;
+    token: string;
+};
+
 export type RunInBody = {
     /**
      * Which source to run (its index in from); default: the first command source.
@@ -19428,6 +19914,10 @@ export type ServiceUsage = {
     txBytes: number;
 };
 
+export type ServicesOutBody = {
+    items: Array<LayerService>;
+};
+
 export type SessionInBody = {
     /**
      * Extra host:port destinations inside the environment (a private address); the gateway's forwarding rule applies.
@@ -20609,6 +21099,115 @@ export type Step = {
      * What to do, or for whom the command is ("Debian / Ubuntu").
      */
     text?: string;
+};
+
+export type StepBreak = {
+    commit?: string;
+    /**
+     * How long the steps took that ran.
+     */
+    extraMs: number;
+    files: Array<string>;
+    /**
+     * Index in steps.
+     */
+    row: number;
+    /**
+     * How many files changed in all.
+     */
+    total: number;
+    /**
+     * files: they changed. new: the build before had no such step. gone: nothing changed, but its layer was not there. unknown: no files to compare.
+     */
+    why: 'files' | 'new' | 'gone' | 'unknown';
+};
+
+export type StepBuild = {
+    branch?: string;
+    commit?: string;
+    deploymentId: string;
+    durationMs: number;
+    environmentId: string;
+    startedAt: string;
+};
+
+export type StepPlace = {
+    id: string;
+    name: string;
+};
+
+export type StepRow = {
+    /**
+     * 0: its layer is not there.
+     */
+    bytes: number;
+    /**
+     * For each of builds: reused, ran, or - when that build had no such step. Empty for a build folder, which stays between builds.
+     */
+    cells: Array<string>;
+    command: string;
+    /**
+     * Without a rule of its own it is kept this long. 0: until the space is needed.
+     */
+    defaultHours?: number;
+    /**
+     * Without a rule of its own a wider rule keeps it for good.
+     */
+    defaultNever?: boolean;
+    hours?: number;
+    /**
+     * The step's own rule. default: it has none.
+     */
+    keep: 'always' | 'hours' | 'default';
+    kind: 'base' | 'system' | 'deps' | 'folder' | 'app' | 'source' | 'own';
+    label: string;
+    layer?: LayerRef;
+    /**
+     * What a rule calls it.
+     */
+    step: string;
+    /**
+     * How long it took when it last ran.
+     */
+    tookMs: number;
+};
+
+export type StepsView = {
+    architecture: string;
+    architectures: Array<string>;
+    broke?: StepBreak;
+    /**
+     * The oldest first.
+     */
+    builds: Array<StepBuild>;
+    bytes: number;
+    environmentId: string;
+    /**
+     * Where it was built, the newest first.
+     */
+    environments: Array<StepPlace>;
+    /**
+     * You may delete the layers that are only its own.
+     */
+    mayDelete: boolean;
+    /**
+     * You may change how long steps are kept.
+     */
+    mayKeep: boolean;
+    project: string;
+    projectId: string;
+    reused: number;
+    /**
+     * In builds together.
+     */
+    savedMs: number;
+    service: string;
+    serviceId: string;
+    /**
+     * The first step first.
+     */
+    steps: Array<StepRow>;
+    tip?: string;
 };
 
 export type StoreInfo = {
@@ -28021,6 +28620,56 @@ export type GetBuildLimitsResponses = {
 
 export type GetBuildLimitsResponse = GetBuildLimitsResponses[keyof GetBuildLimitsResponses];
 
+export type RunCacheCleanupData = {
+    body: RunCleanupInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/cleanup';
+};
+
+export type RunCacheCleanupErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunCacheCleanupError = RunCacheCleanupErrors[keyof RunCacheCleanupErrors];
+
+export type RunCacheCleanupResponses = {
+    /**
+     * OK
+     */
+    200: LayerFreed;
+};
+
+export type RunCacheCleanupResponse = RunCacheCleanupResponses[keyof RunCacheCleanupResponses];
+
+export type PreviewCacheCleanupData = {
+    body: LayerSelection;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/cleanup/preview';
+};
+
+export type PreviewCacheCleanupErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewCacheCleanupError = PreviewCacheCleanupErrors[keyof PreviewCacheCleanupErrors];
+
+export type PreviewCacheCleanupResponses = {
+    /**
+     * OK
+     */
+    200: LayerPreview;
+};
+
+export type PreviewCacheCleanupResponse = PreviewCacheCleanupResponses[keyof PreviewCacheCleanupResponses];
+
 export type RemoveNodeImageData = {
     body?: never;
     path?: never;
@@ -28118,6 +28767,133 @@ export type PruneNodeImagesResponses = {
 };
 
 export type PruneNodeImagesResponse = PruneNodeImagesResponses[keyof PruneNodeImagesResponses];
+
+export type KeepCacheStepData = {
+    body: KeepInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/keep';
+};
+
+export type KeepCacheStepErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type KeepCacheStepError = KeepCacheStepErrors[keyof KeepCacheStepErrors];
+
+export type KeepCacheStepResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type KeepCacheStepResponse = KeepCacheStepResponses[keyof KeepCacheStepResponses];
+
+export type ListCacheLayersData = {
+    body?: never;
+    path?: never;
+    query?: {
+        projectId?: string;
+        serviceId?: string;
+        cache?: string;
+        kind?: 'base' | 'system' | 'deps' | 'folder' | 'app' | 'source' | 'own';
+        /**
+         * Text in the command.
+         */
+        q?: string;
+        /**
+         * Only layers nothing used for this long.
+         */
+        unusedHours?: number;
+        /**
+         * bytes: the largest first. used: the longest unused first.
+         */
+        sort?: 'bytes' | 'used';
+        offset?: number;
+        limit?: number;
+    };
+    url: '/v1/cache/layers';
+};
+
+export type ListCacheLayersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListCacheLayersError = ListCacheLayersErrors[keyof ListCacheLayersErrors];
+
+export type ListCacheLayersResponses = {
+    /**
+     * OK
+     */
+    200: LayerPage;
+};
+
+export type ListCacheLayersResponse = ListCacheLayersResponses[keyof ListCacheLayersResponses];
+
+export type GetCacheLayerData = {
+    body?: never;
+    path: {
+        cache: string;
+        id: string;
+    };
+    query?: never;
+    url: '/v1/cache/layers/{cache}/{id}';
+};
+
+export type GetCacheLayerErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCacheLayerError = GetCacheLayerErrors[keyof GetCacheLayerErrors];
+
+export type GetCacheLayerResponses = {
+    /**
+     * OK
+     */
+    200: LayerDetail;
+};
+
+export type GetCacheLayerResponse = GetCacheLayerResponses[keyof GetCacheLayerResponses];
+
+export type GetCacheMapData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Only this project, grouped by service. Empty: all, grouped by project.
+         */
+        projectId?: string;
+    };
+    url: '/v1/cache/map';
+};
+
+export type GetCacheMapErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCacheMapError = GetCacheMapErrors[keyof GetCacheMapErrors];
+
+export type GetCacheMapResponses = {
+    /**
+     * OK
+     */
+    200: LayerMap;
+};
+
+export type GetCacheMapResponse = GetCacheMapResponses[keyof GetCacheMapResponses];
 
 export type ListMirrorsData = {
     body?: never;
@@ -28305,6 +29081,149 @@ export type CachePurgeResponses = {
 };
 
 export type CachePurgeResponse = CachePurgeResponses[keyof CachePurgeResponses];
+
+export type GetCacheRulesData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * The project's rules. Empty: the server's.
+         */
+        projectId?: string;
+    };
+    url: '/v1/cache/rules';
+};
+
+export type GetCacheRulesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCacheRulesError = GetCacheRulesErrors[keyof GetCacheRulesErrors];
+
+export type GetCacheRulesResponses = {
+    /**
+     * OK
+     */
+    200: LayerRulesView;
+};
+
+export type GetCacheRulesResponse = GetCacheRulesResponses[keyof GetCacheRulesResponses];
+
+export type SetCacheRulesData = {
+    body: LayerRulesChange;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/rules';
+};
+
+export type SetCacheRulesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetCacheRulesError = SetCacheRulesErrors[keyof SetCacheRulesErrors];
+
+export type SetCacheRulesResponses = {
+    /**
+     * OK
+     */
+    200: LayerRulesView;
+};
+
+export type SetCacheRulesResponse = SetCacheRulesResponses[keyof SetCacheRulesResponses];
+
+export type PreviewCacheRulesData = {
+    body: LayerRulesChange;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/rules/preview';
+};
+
+export type PreviewCacheRulesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PreviewCacheRulesError = PreviewCacheRulesErrors[keyof PreviewCacheRulesErrors];
+
+export type PreviewCacheRulesResponses = {
+    /**
+     * OK
+     */
+    200: LayerRulesEffect;
+};
+
+export type PreviewCacheRulesResponse = PreviewCacheRulesResponses[keyof PreviewCacheRulesResponses];
+
+export type ListCacheServicesData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/cache/services';
+};
+
+export type ListCacheServicesErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListCacheServicesError = ListCacheServicesErrors[keyof ListCacheServicesErrors];
+
+export type ListCacheServicesResponses = {
+    /**
+     * OK
+     */
+    200: ServicesOutBody;
+};
+
+export type ListCacheServicesResponse = ListCacheServicesResponses[keyof ListCacheServicesResponses];
+
+export type GetCacheStepsData = {
+    body?: never;
+    path: {
+        projectId: string;
+        serviceId: string;
+    };
+    query?: {
+        /**
+         * Empty: that of the last build.
+         */
+        architecture?: string;
+        /**
+         * Empty: that of the last build.
+         */
+        environmentId?: string;
+        builds?: number;
+    };
+    url: '/v1/cache/services/{projectId}/{serviceId}/steps';
+};
+
+export type GetCacheStepsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetCacheStepsError = GetCacheStepsErrors[keyof GetCacheStepsErrors];
+
+export type GetCacheStepsResponses = {
+    /**
+     * OK
+     */
+    200: StepsView;
+};
+
+export type GetCacheStepsResponse = GetCacheStepsResponses[keyof GetCacheStepsResponses];
 
 export type CreateToolCacheTokenData = {
     body: TokenInBody1;

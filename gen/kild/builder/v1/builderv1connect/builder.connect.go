@@ -49,6 +49,12 @@ const (
 	BuilderServiceBuildProcedure = "/kild.builder.v1.BuilderService/Build"
 	// BuilderServiceCancelProcedure is the fully-qualified name of the BuilderService's Cancel RPC.
 	BuilderServiceCancelProcedure = "/kild.builder.v1.BuilderService/Cancel"
+	// BuilderServiceReadCachesProcedure is the fully-qualified name of the BuilderService's ReadCaches
+	// RPC.
+	BuilderServiceReadCachesProcedure = "/kild.builder.v1.BuilderService/ReadCaches"
+	// BuilderServicePruneCacheProcedure is the fully-qualified name of the BuilderService's PruneCache
+	// RPC.
+	BuilderServicePruneCacheProcedure = "/kild.builder.v1.BuilderService/PruneCache"
 )
 
 // BuilderServiceClient is a client for the kild.builder.v1.BuilderService service.
@@ -70,6 +76,12 @@ type BuilderServiceClient interface {
 	// failing StepFinished (its error field set).
 	Build(context.Context, *connect.Request[v1.BuildRequest]) (*connect.ServerStreamForClient[v1.BuildResponse], error)
 	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
+	// The layers this builder's machine keeps for later builds (D395). Only
+	// builders that say Capabilities.cache_store have it.
+	ReadCaches(context.Context, *connect.Request[v1.ReadCachesRequest]) (*connect.ServerStreamForClient[v1.ReadCachesResponse], error)
+	// Deletes layers by id. What a build uses, or what other layers stand on,
+	// stays: the answer has what really went.
+	PruneCache(context.Context, *connect.Request[v1.PruneCacheRequest]) (*connect.Response[v1.PruneCacheResponse], error)
 }
 
 // NewBuilderServiceClient constructs a client for the kild.builder.v1.BuilderService service. By
@@ -113,6 +125,18 @@ func NewBuilderServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(builderServiceMethods.ByName("Cancel")),
 			connect.WithClientOptions(opts...),
 		),
+		readCaches: connect.NewClient[v1.ReadCachesRequest, v1.ReadCachesResponse](
+			httpClient,
+			baseURL+BuilderServiceReadCachesProcedure,
+			connect.WithSchema(builderServiceMethods.ByName("ReadCaches")),
+			connect.WithClientOptions(opts...),
+		),
+		pruneCache: connect.NewClient[v1.PruneCacheRequest, v1.PruneCacheResponse](
+			httpClient,
+			baseURL+BuilderServicePruneCacheProcedure,
+			connect.WithSchema(builderServiceMethods.ByName("PruneCache")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -123,6 +147,8 @@ type builderServiceClient struct {
 	detect          *connect.Client[v1.DetectRequest, v1.DetectResponse]
 	build           *connect.Client[v1.BuildRequest, v1.BuildResponse]
 	cancel          *connect.Client[v1.CancelRequest, v1.CancelResponse]
+	readCaches      *connect.Client[v1.ReadCachesRequest, v1.ReadCachesResponse]
+	pruneCache      *connect.Client[v1.PruneCacheRequest, v1.PruneCacheResponse]
 }
 
 // GetCapabilities calls kild.builder.v1.BuilderService.GetCapabilities.
@@ -150,6 +176,16 @@ func (c *builderServiceClient) Cancel(ctx context.Context, req *connect.Request[
 	return c.cancel.CallUnary(ctx, req)
 }
 
+// ReadCaches calls kild.builder.v1.BuilderService.ReadCaches.
+func (c *builderServiceClient) ReadCaches(ctx context.Context, req *connect.Request[v1.ReadCachesRequest]) (*connect.ServerStreamForClient[v1.ReadCachesResponse], error) {
+	return c.readCaches.CallServerStream(ctx, req)
+}
+
+// PruneCache calls kild.builder.v1.BuilderService.PruneCache.
+func (c *builderServiceClient) PruneCache(ctx context.Context, req *connect.Request[v1.PruneCacheRequest]) (*connect.Response[v1.PruneCacheResponse], error) {
+	return c.pruneCache.CallUnary(ctx, req)
+}
+
 // BuilderServiceHandler is an implementation of the kild.builder.v1.BuilderService service.
 type BuilderServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -169,6 +205,12 @@ type BuilderServiceHandler interface {
 	// failing StepFinished (its error field set).
 	Build(context.Context, *connect.Request[v1.BuildRequest], *connect.ServerStream[v1.BuildResponse]) error
 	Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error)
+	// The layers this builder's machine keeps for later builds (D395). Only
+	// builders that say Capabilities.cache_store have it.
+	ReadCaches(context.Context, *connect.Request[v1.ReadCachesRequest], *connect.ServerStream[v1.ReadCachesResponse]) error
+	// Deletes layers by id. What a build uses, or what other layers stand on,
+	// stays: the answer has what really went.
+	PruneCache(context.Context, *connect.Request[v1.PruneCacheRequest]) (*connect.Response[v1.PruneCacheResponse], error)
 }
 
 // NewBuilderServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -208,6 +250,18 @@ func NewBuilderServiceHandler(svc BuilderServiceHandler, opts ...connect.Handler
 		connect.WithSchema(builderServiceMethods.ByName("Cancel")),
 		connect.WithHandlerOptions(opts...),
 	)
+	builderServiceReadCachesHandler := connect.NewServerStreamHandler(
+		BuilderServiceReadCachesProcedure,
+		svc.ReadCaches,
+		connect.WithSchema(builderServiceMethods.ByName("ReadCaches")),
+		connect.WithHandlerOptions(opts...),
+	)
+	builderServicePruneCacheHandler := connect.NewUnaryHandler(
+		BuilderServicePruneCacheProcedure,
+		svc.PruneCache,
+		connect.WithSchema(builderServiceMethods.ByName("PruneCache")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.builder.v1.BuilderService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case BuilderServiceGetCapabilitiesProcedure:
@@ -220,6 +274,10 @@ func NewBuilderServiceHandler(svc BuilderServiceHandler, opts ...connect.Handler
 			builderServiceBuildHandler.ServeHTTP(w, r)
 		case BuilderServiceCancelProcedure:
 			builderServiceCancelHandler.ServeHTTP(w, r)
+		case BuilderServiceReadCachesProcedure:
+			builderServiceReadCachesHandler.ServeHTTP(w, r)
+		case BuilderServicePruneCacheProcedure:
+			builderServicePruneCacheHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -247,4 +305,12 @@ func (UnimplementedBuilderServiceHandler) Build(context.Context, *connect.Reques
 
 func (UnimplementedBuilderServiceHandler) Cancel(context.Context, *connect.Request[v1.CancelRequest]) (*connect.Response[v1.CancelResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.builder.v1.BuilderService.Cancel is not implemented"))
+}
+
+func (UnimplementedBuilderServiceHandler) ReadCaches(context.Context, *connect.Request[v1.ReadCachesRequest], *connect.ServerStream[v1.ReadCachesResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.builder.v1.BuilderService.ReadCaches is not implemented"))
+}
+
+func (UnimplementedBuilderServiceHandler) PruneCache(context.Context, *connect.Request[v1.PruneCacheRequest]) (*connect.Response[v1.PruneCacheResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.builder.v1.BuilderService.PruneCache is not implemented"))
 }

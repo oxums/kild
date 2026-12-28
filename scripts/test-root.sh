@@ -323,7 +323,7 @@ group_builds() {
 		return
 	fi
 	build "$DIR/bin/builds.test" "$pkg" || return
-	tests=TestLimitedBuildRootful
+	tests="TestLimitedBuildRootful TestLayersOfServices"
 	[ "$BUILDER" = root ] || tests="$tests TestLimitedBuildRootless" # nobody else to build as
 	# Ubuntu keeps user namespaces from programs without an AppArmor profile, which rootless BuildKit is.
 	userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)

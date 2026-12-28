@@ -1,6 +1,6 @@
 // The Build cache entry on the Settings screen: a glance at cache size, hit
-// rate and the pull-through cache, and the way into Settings › Build cache.
-// The ui.cache.* settings list under it.
+// rate and the pull-through cache, and the way into Settings › Build cache,
+// where its rules are changed. The ui.cache.* settings list under it.
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { bytes } from "@/lib/format";
@@ -26,11 +26,11 @@ export function CacheSettingsCard() {
   return (
     <div className="flex items-center gap-6 px-4 py-3">
       {stat("Build cache", u && bytes(ps.reduce((n, p) => n + p.bytes, 0)))}
-      {stat("Hit rate", u && (builds ? `${Math.round(rate * 100)}%` : "—"))}
+      {stat("Hit rate", u && (builds ? `${Math.round(rate * 100)}%` : "-"))}
       {stat("Pull-through", m && (m.enabled ? `${bytes(mirrored)} · ${Math.round(mrate * 100)}%` : "off"))}
       <span className="flex-1" />
       <Link to="/settings/cache" className={buttonVariants({ size: "sm" })}>
-        Usage and mirrors <ChevronRight size={14} />
+        Open <ChevronRight size={14} />
       </Link>
     </div>
   );

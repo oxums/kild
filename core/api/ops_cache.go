@@ -35,13 +35,13 @@ import (
 
 var (
 	setCachePruneInterval = config.NewDuration("cache.prune.interval", 24*time.Hour,
-		config.Desc("Build cache prune interval", "How often every build cache is pruned to cache.prune.max_bytes and cache.prune.max_age per project."),
+		config.Desc("Build cache prune interval", "How often every build cache is pruned to cache.prune.max_bytes and cache.prune.max_age per project, and the rules for layers are applied."),
 		config.UnitOf("ms"), config.Range(60_000, 30*24*3_600_000))
 	setCachePruneMaxBytes = config.NewInt("cache.prune.max_bytes", 20<<30,
 		config.Desc("Build cache size per project", "The scheduled prune removes a project's least recently used cache scopes above this. 0: no size limit."),
 		config.UnitOf("bytes"), config.Range(0, 1<<50), config.In(config.ScopeWorkspace, config.ScopeProject))
 	setCachePruneMaxAge = config.NewDuration("cache.prune.max_age", 30*24*time.Hour,
-		config.Desc("Build cache age limit", "Cache scopes no build used for this long are removed by the scheduled prune. 0: no age limit."),
+		config.Desc("Build cache age limit", "Layers no rule fits, and saved cache scopes, are deleted when no build used them for this long. 0: no age limit."),
 		config.UnitOf("ms"), config.Range(0, 365*24*3_600_000), config.In(config.ScopeWorkspace, config.ScopeProject))
 	setCacheStatsKeep = config.NewInt("cache.stats.keep_builds", 1000,
 		config.Desc("Builds kept for hit rates", "How many recent builds the cache screen's hit rates and time saved are computed from."),
@@ -94,9 +94,13 @@ func (s *Server) initCache() {
 	}
 	s.cache.updates = autoupdate.New(updateHost{s}, s.cfg, path, s.log)
 	deploy.BuildObserver = s.recordBuild
+	deploy.LayerCache = s.layerBuild
 }
 
 func (s *Server) startCache(ctx context.Context) {
+	s.layers.mu.Lock()
+	s.layers.ctx = ctx
+	s.layers.mu.Unlock()
 	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.cache.updates.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.cachePruneLoop(ctx) }()
@@ -269,6 +273,9 @@ func (s *Server) cacheUsage(ctx context.Context, projectID string) (*CacheUsage,
 	}
 	clients := s.cacheClients(ctx, "")
 	out := &CacheUsage{Instances: []CacheInstanceView{}, Projects: []CacheProjectUsage{}, MaxAgeMs: setCachePruneMaxAge.Get(s.cfg, config.Instance).Milliseconds()}
+	s.layers.mu.Lock()
+	out.NextPrune = rfc(s.layers.next)
+	s.layers.mu.Unlock()
 	s.cache.statsMu.Lock()
 	stats := append([]deploy.BuildStats(nil), s.cache.stats...)
 	s.cache.statsMu.Unlock()
@@ -367,13 +374,18 @@ func (s *Server) cachePrune(ctx context.Context, instance string, scope *buildca
 // cachePruneLoop is the scheduled prune: every project's caches to its limits.
 func (s *Server) cachePruneLoop(ctx context.Context) {
 	for {
-		t := time.NewTimer(setCachePruneInterval.Get(s.cfg, config.Instance))
+		every := setCachePruneInterval.Get(s.cfg, config.Instance)
+		s.layers.mu.Lock()
+		s.layers.next = time.Now().Add(every)
+		s.layers.mu.Unlock()
+		t := time.NewTimer(every)
 		select {
 		case <-ctx.Done():
 			t.Stop()
 			return
 		case <-t.C:
 		}
+		s.sweepLayers(ctx, true)
 		list, err := s.st.ListProjects(ctx, store.ProjectFilter{}, store.Page{Limit: 100_000})
 		if err != nil {
 			s.log.Warn("scheduled build cache prune skipped", "err", err)
@@ -641,6 +653,7 @@ func (s *Server) registerCache() {
 			return &struct{ Body []registry.MirrorHost }{hs}, nil
 		})
 
+	s.registerLayers()
 	s.registerUpdates()
 	s.registerToolCache() // tool caches and their gateway (ops_toolcache.go)
 }

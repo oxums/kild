@@ -1,0 +1,166 @@
+---
+title: The build cache
+description: See every layer your builds keep, find out why a build was slow, free disk space without slowing down the next build, and decide what stays from now on.
+sidebar:
+  order: 25
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Every step of a build leaves a **layer** behind. The next build reuses it when nothing under it changed, which is why a second build takes seconds. Layers also take disk space, often tens of gigabytes.
+
+**Settings › Build cache** shows all of them. It has five tabs:
+
+| Tab | Answers |
+|---|---|
+| **Map** | What takes the space? |
+| **Services** | Why was my build slow? |
+| **Clean up** | What can go, and what does it cost? |
+| **Rules** | How long is it kept from now on? |
+| **Overview** | Saved caches, [tool caches](/guides/tool-caches/), the pull-through cache and pulled images |
+
+You see the layers of projects you have access to. The rest is one grey tile without names, so the sum is always the real one.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+## Free space now
+
+<Steps>
+
+1. Open **Clean up**. Every bubble is a layer, and it stands where it was last used. Click one to pin it, delete it or see it on the map.
+
+2. Drag the line, or focus it and use the arrow keys. What is right of it goes away. **Or by kind** keeps one kind longer or shorter than the rest.
+
+3. **This frees** says how much, how many layers stay and why, and which services get a slower next build. Nothing is deleted yet.
+
+4. Click **Clean up now** and confirm. **Do this every day** makes it the rules from now on instead.
+
+</Steps>
+
+Deleting a layer never breaks a service. What it costs is time: the next build that needs it makes it again.
+
+With the CLI:
+
+```sh
+kild cache clean --unused 30d --dry-run                 # only show what would go
+kild cache clean --unused 30d --kind folder=keep        # but keep the build folders
+kild cache layers --unused 30d                          # list them
+```
+
+**These always stay:** what a build uses right now, what you pinned or a rule keeps for good, and what another layer that stays stands on. **Delete its layers** and **Clear** for a service or a project also leave what others use too.
+
+## Why was my build slow?
+
+Open **Services** and pick one. The steps of its build are a stack, the first one at the bottom. A step can only be reused when everything under it is.
+
+- Each cell is one build: green was reused, striped ran again. Click it to open that build.
+- **The last build ran again from here** marks the step that cost the time, and names the files that changed.
+- **Keep** says how long the step stays. **Always** pins it: its newest layer is never deleted.
+
+`kild cache steps web` prints the same, and `kild cache keep web "npm ci" --always` pins a step.
+
+<Aside type="tip">
+If a changed source file makes the dependencies install again, copy the lock file first and the rest later:
+
+```dockerfile
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+```
+</Aside>
+
+## Decide what stays
+
+In **Rules** the tanks show how much each kind of layer takes. Drag the line in a tank to give the kind a limit on each machine; the layers unused for longest go first.
+
+Below them are the rules, as sentences. **The first rule that fits a layer counts**, so the order matters: drag a rule, or use the arrow keys on its handle. A rule that says **Never reached** stands below one that fits all the same layers: move it up.
+
+The last two lines come after every rule. **Everything else** is how long layers are kept that no rule fits; it also counts for saved build caches. **All together** is the limit for every layer of a machine, whatever the rules say, except those kept for good.
+
+The box beside them says what the rules would delete before you save them. Until then your changes are a draft: a dot on **Rules** reminds you of them.
+
+- A project can have rules of its own: pick it at the top. They come before the server's.
+- A layer that several services use stays as long as the one that wants it longest says.
+- A layer goes together with the one it stands on, because it is of no use without it. A pin, or a longer rule of its own, keeps both.
+- Rules run a minute after a build, once no other build runs, and every 24 hours (`cache.prune.interval`). They never delete what a build uses.
+
+For scripts, save the rules in a file and set them again:
+
+```sh
+kild cache rules --json > rules.json
+kild cache rules --set rules.json        # shows what they delete, then asks
+```
+
+### Kinds of layers
+
+| Kind | What it is |
+|---|---|
+| Base images | What `FROM` pulls |
+| System packages | `apt-get install`, `apk add` and the like |
+| Dependencies | `npm ci`, `bun install`, `go mod download`, `pip install`… |
+| Build folders | `RUN --mount=type=cache`: folders that stay between builds |
+| App layers | Every other step, such as `COPY` and `npm run build` |
+| Source copies | Your repository, as BuildKit was sent it for the build |
+
+A command Kild does not know is an app layer. Teach it yours with `cache.kinds`: `{"deps": ["just install"]}`.
+
+## Whose layer is it?
+
+BuildKit does not say which service made a layer, so Kild works it out: it looks which layers were used while a build ran. If two builds ran at the same time and both could have made it, Kild does not guess. The layer is under **Shared between services**, until a build that runs alone uses it.
+
+Layers from before you updated Kild are there too, until the next build of their service.
+
+## Good to know
+
+- **Builds with [limits](/guides/build-limits/) have caches of their own**, one for each build that runs at the same time. They are on the map as well.
+- **Your own BuildKit** (`buildkitAddress`) is shown but never cleaned up. Its own rules decide.
+- **BuildKit stopped?** You see its layers as of its last run. A clean-up starts it.
+- Everything here is in the [API](/reference/api/build-cache/) too.
+
+## Settings
+
+The page writes `cache.rules` and `cache.limits` for you. The others are in **Settings › All settings**.
+
+| Setting | What it does |
+|---|---|
+| `cache.rules` | The rules, for the server or a project |
+| `cache.limits` | The most bytes for each kind of layer, for the server or a project |
+| `cache.prune.max_age` | How long everything else is kept. Saved build caches that old are deleted too |
+| `cache.prune.interval` | How often the rules run without a build (24 hours) |
+| `cache.layers.sweep_delay` | How long after a build they run (a minute) |
+| `cache.layers.max_bytes` | All layers of a machine together. 0: the builder's **Daemon cache limit** |
+| `cache.layers.min_free_bytes` | BuildKit deletes layers by itself when the disk has less free space than this |
+| `cache.layers.timeout` | How long Kild waits for BuildKit to list its layers |
+| `cache.kinds` | Commands by kind |
+| `cache.tips.min_builds`, `cache.tips.min_step` | From how many builds, and for how long a step, **Services** gives a tip |
+| `ui.cache.stale_after` | When a layer is striped on the map |
+| `ui.cache.keep_times`, `ui.cache.keep_sizes` | The times and sizes the page offers |
+| `ui.cache.new_rule_age`, `ui.cache.new_rule_size` | What a new rule begins with |
+
+## Troubleshooting
+
+| You see | Why | Fix |
+|---|---|---|
+| **No builder runs on this server, so there are no layers** | Dockerfile, Railpack and Nixpacks are off | Turn one on in **Settings › Components** |
+| **The builders of this server keep no layers Kild can see** | Your services build somewhere else, such as on GitHub Actions, or Kild does not run on Linux | Nothing. Those builds keep their layers there |
+| **The BuildKit at … did not answer** | Your own BuildKit is stopped or not reachable from this server | Start it. Or clear **BuildKit daemon** in **Settings › Components**, and Kild starts its own |
+| **What you see is from the last time it did. Its log: …** | Kild's BuildKit runs and does not answer | Read the log it names. The next build starts BuildKit again |
+| **Nothing to delete** | Every layer that fits stays, for the reason in the message | Unpin it, wait for the build, or drag the line further |
+| **This preview is too old** | Previews are good for 15 minutes (`cache.layers.preview_ttl`) | Move the line once, or run the command again |
+| **… stay: a build used them meanwhile** | A build used these layers after the preview | Nothing. They are in use |
+| **BuildKit did not list its layers in time** | It has very many of them, or the disk is slow | Try again. If it stays, raise `cache.layers.timeout`, and **Layer list timeout** of the builder in **Settings › Components** |
+| **This layer is gone** | It was deleted, or a newer build replaced it | Reload the page |
+| **A build uses it right now** | Layers of a running build cannot be deleted | Wait until the build has ended |
+| **A rule keeps it for good** | It is pinned, or a **Never delete** rule fits it | **Unpin** it, or change the rule in **Rules** |
+| **Its pin is among the server's rules or in a project you can't see** | Somebody else pinned the step | Ask an admin of this server to take the pin away |
+| **These rules delete every layer** | No layer fits the new rules | Type `delete everything`, or keep something. In scripts: `--confirm "delete everything"` |
+| **No such step** | The step is not spelled as in the build | Copy it from `kild cache steps <service>` |
+| **A clean-up is already running** | Only one runs at a time, also when the rules started it | Wait until **Cleaning up** at the top is gone |
+| **This deletes every layer** | The next build of every service would start from nothing | Type `delete everything`, or keep something. In scripts: `--confirm "delete everything"` |
+| **Builds of projects you may not deploy use it too** | Deleting a layer slows down everybody who uses it | Ask an admin of this server |
+| **This BuildKit is not Kild's (buildkitAddress)** | Kild only reads it | Run `buildctl prune` where that BuildKit runs |
+| **These rules are set by …**, **Set outside Kild** | `instance.yaml` or an environment variable has the rules | Change them there and restart Kild |
+| **BuildKit deleted nothing: …** | BuildKit refused. The reason is behind the colon | Look at the log it names. If the disk is full or read-only, fix that first |
+| **Nothing changed, but its layer was gone** | The layer was deleted before the next build | Keep the step longer, or set it to **Always** |
+| The disk is still full after a clean-up | Images and volumes take space too | **Overview › Images › Prune unused**, and `df -h` shows which disk it is |
+| A layer comes back right after I deleted it | A build made it again | Nothing. It is in use |

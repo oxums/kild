@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import builder_pb
-from .builder_pb import BuildRequest, BuildResponse, CancelRequest, CancelResponse, DetectRequest, DetectResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, ValidateRequest, ValidateResponse
+from .builder_pb import BuildRequest, BuildResponse, CancelRequest, CancelResponse, DetectRequest, DetectResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, PruneCacheRequest, PruneCacheResponse, ReadCachesRequest, ReadCachesResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -57,6 +57,20 @@ class BuilderService(Protocol):
     async def cancel(self, request: CancelRequest, ctx: RequestContext[CancelRequest, CancelResponse], /) -> CancelResponse:
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    def read_caches(self, request: ReadCachesRequest, ctx: RequestContext[ReadCachesRequest, ReadCachesResponse], /) -> AsyncIterator[ReadCachesResponse]:
+        """
+        The layers this builder's machine keeps for later builds (D395). Only
+        builders that say Capabilities.cache_store have it.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def prune_cache(self, request: PruneCacheRequest, ctx: RequestContext[PruneCacheRequest, PruneCacheResponse], /) -> PruneCacheResponse:
+        """
+        Deletes layers by id. What a build uses, or what other layers stand on,
+        stays: the answer has what really went.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -90,6 +104,20 @@ class BuilderServiceSync(Protocol):
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     def cancel(self, request: CancelRequest, ctx: RequestContext[CancelRequest, CancelResponse], /) -> CancelResponse:
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def read_caches(self, request: ReadCachesRequest, ctx: RequestContext[ReadCachesRequest, ReadCachesResponse], /) -> Iterator[ReadCachesResponse]:
+        """
+        The layers this builder's machine keeps for later builds (D395). Only
+        builders that say Capabilities.cache_store have it.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def prune_cache(self, request: PruneCacheRequest, ctx: RequestContext[PruneCacheRequest, PruneCacheResponse], /) -> PruneCacheResponse:
+        """
+        Deletes layers by id. What a build uses, or what other layers stand on,
+        stays: the answer has what really went.
+        """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
     @classmethod

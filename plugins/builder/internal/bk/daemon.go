@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/lu2000luk/kild/core/layers"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	"github.com/lu2000luk/kild/plugins/hostreq"
 	"io"
@@ -44,6 +45,9 @@ type Tools struct {
 	// it has the keys of the S3 cache in it. Without them the build is of code
 	// nobody trusts, so it gets no login of a registry either.
 	Isolated, CacheKeys bool
+	// State is where what is known of the daemon's layers is kept (layers.json).
+	// Empty: the daemon is not Kild's, or its layers end with the build.
+	State string
 }
 
 // Isolated is a daemon the core started for one build: Kild's own one is not
@@ -65,14 +69,15 @@ func (d *Daemon) Isolated(ctx context.Context, c *Config, stateDir string, iso *
 
 // Ensure returns a reachable daemon, starting one if this host has none, and
 // marks a build in flight until release is called. A daemon Kild started with
-// other settings (mirrors) is restarted, but only while no build runs on it.
-func (d *Daemon) Ensure(ctx context.Context, c *Config, stateDir string) (t Tools, release func(), err error) {
+// other settings (mirrors, rules for layers) is restarted, but only while no
+// build runs on it. build is nil when it is for something else than a build.
+func (d *Daemon) Ensure(ctx context.Context, c *Config, stateDir string, p *builderv1.CachePolicy, build *layers.Build) (t Tools, release func(), err error) {
 	release = func() {}
-	t, err = d.ensure(ctx, c, stateDir, &release)
+	t, err = d.ensure(ctx, c, stateDir, p, build, &release)
 	return t, release, err
 }
 
-func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, release *func()) (Tools, error) {
+func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, p *builderv1.CachePolicy, build *layers.Build, release *func()) (Tools, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	work := c.workDir(stateDir)
@@ -97,13 +102,13 @@ func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, release
 	if len(sock) > 100 { // sun_path is 108 bytes on Linux
 		return t, fmt.Errorf("the BuildKit socket path %s is %d bytes, longer than a unix socket allows (about 100). Set workDir to a shorter path, such as /var/lib/kild/buildkit", sock, len(sock))
 	}
-	t.Addr, t.Log = "unix://"+sock, filepath.Join(work, "buildkitd.log")
+	t.Addr, t.Log, t.State = "unix://"+sock, filepath.Join(work, "buildkitd.log"), work
 	unlock, err := lockFile(filepath.Join(work, "daemon.lock"))
 	if err != nil {
 		return t, err
 	}
 	defer unlock()
-	toml, spec := c.daemonSpec()
+	toml, spec := c.daemonSpec(gcTOML(p, c.keepBytes()))
 	pidFile := filepath.Join(work, "buildkitd.pid")
 	pid := 0
 	if b, err := os.ReadFile(pidFile); err == nil {
@@ -131,11 +136,11 @@ func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, release
 			}
 			running = false
 		default:
-			t.Note = "BuildKit keeps its current settings (pull-through cache, S3 cache credentials file) until no build runs; it restarts with the new ones then"
+			t.Note = "BuildKit keeps its current settings (pull-through cache, rules for layers, S3 cache credentials file) until no build runs; it restarts with the new ones then"
 			if strings.HasPrefix(string(old), specVersion+":") { // started with the credentials file already
 				t.AWSCreds, t.AWSProfile = filepath.Join(work, "aws", "credentials"), awsProfile()
 			}
-			*release = inflight(work)
+			*release = inflight(work, build)
 			return t, nil
 		}
 	}
@@ -148,7 +153,7 @@ func (d *Daemon) ensure(ctx context.Context, c *Config, stateDir string, release
 		}
 	}
 	t.AWSCreds, t.AWSProfile = filepath.Join(work, "aws", "credentials"), awsProfile()
-	*release = inflight(work)
+	*release = inflight(work, build)
 	return t, nil
 }
 

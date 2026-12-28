@@ -19,6 +19,7 @@ import (
 
 	"connectrpc.com/connect"
 
+	"github.com/lu2000luk/kild/core/layers"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 )
@@ -352,6 +353,7 @@ type vertex struct {
 	partial           string              // log text without its newline yet
 	layers            map[string][2]int64 // the image layers it downloads: bytes so far, and of how many
 	told              time.Time           // when its progress was last sent
+	there             bool                // a base image reported as already there
 }
 
 // progressEvery is how often a step's downloads are reported at most.
@@ -444,7 +446,10 @@ func (p *progress) apply(s *solveStatus) {
 			if vx.Cached {
 				p.log(vx.Digest, "CACHED", "stdout")
 			}
-			fin := &builderv1.StepFinished{StepId: stepID(vx.Digest), Cached: vx.Cached, DurationMs: max(0, end.Sub(v.start).Milliseconds()), Error: vx.Error}
+			// BuildKit never says CACHED of a step without inputs: it looks the image up again
+			// each time. Whether anything of it had to be downloaded is what people mean.
+			v.there = !vx.Cached && vx.Error == "" && len(v.layers) == 0 && strings.HasPrefix(layers.Parse(vx.Name).Command, "FROM ")
+			fin := &builderv1.StepFinished{StepId: stepID(vx.Digest), Cached: vx.Cached || v.there, DurationMs: max(0, end.Sub(v.start).Milliseconds()), Error: vx.Error}
 			if vx.Error != "" && p.failed == "" && !strings.Contains(vx.Error, "context canceled") {
 				p.failed = vx.Name + ": " + vx.Error
 			}
@@ -475,6 +480,17 @@ func (p *progress) apply(s *solveStatus) {
 	}
 	for d := range moved {
 		p.download(d)
+	}
+	for _, vx := range s.Vertexes { // the image was not there after all: BuildKit runs the step a second time
+		if v := p.vs[vx.Digest]; v.there && len(v.layers) > 0 && vx.Completed != nil {
+			v.there = false
+			at := v.start
+			if vx.Started != nil {
+				at = *vx.Started
+			}
+			p.emit(&builderv1.BuildResponse{Event: &builderv1.BuildResponse_StepFinished{StepFinished: &builderv1.StepFinished{
+				StepId: stepID(vx.Digest), DurationMs: max(0, vx.Completed.Sub(at).Milliseconds()), Error: vx.Error}}})
+		}
 	}
 	for _, st := range s.Statuses {
 		if !p.statusLines || st.Completed == nil || p.statuses[st.Vertex+st.ID] {

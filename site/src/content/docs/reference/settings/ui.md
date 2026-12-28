@@ -1607,6 +1607,35 @@ Usage bars turn red above this share of a bucket's max size (0–1).
 
 ## ui.cache
 
+### `ui.cache.builds_shown`
+
+**Builds shown per step** · _visible to the dashboard_
+
+How many of a service's last builds the Services tab of the build cache shows.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `24` |
+| Range | 5 – 100 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_BUILDS_SHOWN` |
+
+### `ui.cache.clean_days`
+
+**Clean up older than** · _visible to the dashboard_
+
+Where the line under Clean up stands when the tab opens.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `30` |
+| Unit | days |
+| Range | 0 – 365 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_CLEAN_DAYS` |
+
 ### `ui.cache.hit_rate_good`
 
 **Good hit rate** · _visible to the dashboard_
@@ -1622,6 +1651,77 @@ A cache hit rate at or above this percentage shows green; below it amber, and un
 | Scopes | instance, user |
 | Environment | `KILD_UI_CACHE_HIT_RATE_GOOD` |
 
+### `ui.cache.keep_sizes`
+
+**Sizes to keep of layers** · _advanced, visible to the dashboard_
+
+The sizes a rule of the build cache offers, in GiB, comma-separated.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"1,2,5,10,20,50,100"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_KEEP_SIZES` |
+
+### `ui.cache.keep_times`
+
+**Times to keep layers** · _advanced, visible to the dashboard_
+
+The times the build cache offers for keeping layers, comma-separated (h, d).
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"1d,2d,7d,14d,30d,60d,90d,180d"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_KEEP_TIMES` |
+
+### `ui.cache.new_rule_age`
+
+**New rule: time** · _advanced, visible to the dashboard_
+
+How long a new rule of the build cache keeps layers, until you change it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5184000000` |
+| Unit | ms |
+| Range | 3600000 – 31536000000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_NEW_RULE_AGE` |
+
+### `ui.cache.new_rule_preview_age`
+
+**New rule: time for previews** · _advanced, visible to the dashboard_
+
+The same for a new rule for preview branches.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `172800000` |
+| Unit | ms |
+| Range | 3600000 – 31536000000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_NEW_RULE_PREVIEW_AGE` |
+
+### `ui.cache.new_rule_size`
+
+**New rule: size** · _advanced, visible to the dashboard_
+
+How much a new rule of the build cache with a size keeps.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Unit | GiB |
+| Range | 1 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_NEW_RULE_SIZE` |
+
 ### `ui.cache.poll_interval`
 
 **Image update refresh** · _advanced, visible to the dashboard_
@@ -1636,6 +1736,21 @@ While an image update is deploying or soaking, its state is re-fetched this ofte
 | Range | 1000 – 120000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CACHE_POLL_INTERVAL` |
+
+### `ui.cache.preview_delay`
+
+**Clean-up preview delay** · _advanced, visible to the dashboard_
+
+How long after the last change the build cache asks the server what a clean-up or a rule would delete.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `250` |
+| Unit | ms |
+| Range | 0 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_PREVIEW_DELAY` |
 
 ### `ui.cache.refresh_interval`
 
@@ -1665,6 +1780,51 @@ How many services (largest first) each project lists before a Show all button.
 | Range | 1 – 100 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CACHE_SERVICES_SHOWN` |
+
+### `ui.cache.stale_after`
+
+**Long unused layers** · _visible to the dashboard_
+
+Layers nothing used for this long are striped on the Build cache map.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2592000000` |
+| Unit | ms |
+| Range | 3600000 – 31536000000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_STALE_AFTER` |
+
+### `ui.cache.tile_min`
+
+**Smallest tile** · _advanced, visible to the dashboard_
+
+Layers whose tile on the map would be narrower or lower than this are added up in one tile.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `26` |
+| Unit | px |
+| Range | 8 – 80 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_TILE_MIN` |
+
+### `ui.cache.timeline_days`
+
+**Time line length** · _visible to the dashboard_
+
+How many days back the time line under Clean up reaches. Older layers stand at its end.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `60` |
+| Unit | days |
+| Range | 7 – 365 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CACHE_TIMELINE_DAYS` |
 
 ### `ui.cache.tool_full_window`
 

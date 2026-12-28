@@ -85,6 +85,14 @@ export declare type Capabilities = Message<"kild.builder.v1.Capabilities"> & {
    * @generated from field: string limits_problem = 11;
    */
   limitsProblem: string;
+
+  /**
+   * The place its layers are in. Builders that share one say the same, so the
+   * core reads it once. Empty: this builder keeps none that Kild can see.
+   *
+   * @generated from field: string cache_store = 12;
+   */
+  cacheStore: string;
 };
 
 /**
@@ -582,6 +590,21 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
    * @generated from field: repeated kild.builder.v1.RegistryLogin registry_logins = 12;
    */
   registryLogins: RegistryLogin[];
+
+  /**
+   * Whom the build is for, so that its layers can be told from others'
+   * (D395). Opaque to the builder: it comes back in CacheUse.owner.
+   *
+   * @generated from field: string cache_owner = 13;
+   */
+  cacheOwner: string;
+
+  /**
+   * unset: the builder's own settings alone
+   *
+   * @generated from field: kild.builder.v1.CachePolicy cache_policy = 14;
+   */
+  cachePolicy?: CachePolicy | undefined;
 };
 
 /**
@@ -589,6 +612,72 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
  * Use `create(BuildRequestSchema)` to create a new message.
  */
 export declare const BuildRequestSchema: GenMessage<BuildRequest>;
+
+/**
+ * CachePolicy is the part of the rules for layers BuildKit does by itself, as
+ * its gcpolicy, in order. A daemon gets it when it starts, or when no build
+ * runs.
+ *
+ * @generated from message kild.builder.v1.CachePolicy
+ */
+export declare type CachePolicy = Message<"kild.builder.v1.CachePolicy"> & {
+  /**
+   * @generated from field: repeated kild.builder.v1.CacheRule rules = 1;
+   */
+  rules: CacheRule[];
+};
+
+/**
+ * Describes the message kild.builder.v1.CachePolicy.
+ * Use `create(CachePolicySchema)` to create a new message.
+ */
+export declare const CachePolicySchema: GenMessage<CachePolicy>;
+
+/**
+ * @generated from message kild.builder.v1.CacheRule
+ */
+export declare type CacheRule = Message<"kild.builder.v1.CacheRule"> & {
+  /**
+   * "type==exec.cachemount"; empty: every layer
+   *
+   * @generated from field: repeated string filters = 1;
+   */
+  filters: string[];
+
+  /**
+   * deleted when unused for longer; 0: age does not matter
+   *
+   * @generated from field: int64 keep_seconds = 2;
+   */
+  keepSeconds: bigint;
+
+  /**
+   * BuildKit's own records too
+   *
+   * @generated from field: bool all = 3;
+   */
+  all: boolean;
+
+  /**
+   * 0: no limit; -1: the builder's own (daemonKeepStorageMB)
+   *
+   * @generated from field: int64 max_used_bytes = 4;
+   */
+  maxUsedBytes: bigint;
+
+  /**
+   * 0: no limit
+   *
+   * @generated from field: int64 min_free_bytes = 5;
+   */
+  minFreeBytes: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheRule.
+ * Use `create(CacheRuleSchema)` to create a new message.
+ */
+export declare const CacheRuleSchema: GenMessage<CacheRule>;
 
 /**
  * @generated from message kild.builder.v1.RegistryLogin
@@ -681,6 +770,10 @@ export declare type StepStarted = Message<"kild.builder.v1.StepStarted"> & {
 export declare const StepStartedSchema: GenMessage<StepStarted>;
 
 /**
+ * StepFinished may come twice for a step: BuildKit brings a base image in only
+ * when a later step needs it, so "it was there already" can turn out wrong. The
+ * last one counts.
+ *
  * @generated from message kild.builder.v1.StepFinished
  */
 export declare type StepFinished = Message<"kild.builder.v1.StepFinished"> & {
@@ -855,6 +948,26 @@ export declare type BuildResult = Message<"kild.builder.v1.BuildResult"> & {
    * @generated from field: repeated kild.builder.v1.BaseImage base_images = 14;
    */
   baseImages: BaseImage[];
+
+  /**
+   * The files that are not as they were in the last successful build of the
+   * same BuildRequest.cache_owner: why a step ran again. At most a few dozen;
+   * changed_files_total is all of them. known is false for the first build and
+   * for sources without git.
+   *
+   * @generated from field: repeated string changed_files = 15;
+   */
+  changedFiles: string[];
+
+  /**
+   * @generated from field: uint32 changed_files_total = 16;
+   */
+  changedFilesTotal: number;
+
+  /**
+   * @generated from field: bool changed_files_known = 17;
+   */
+  changedFilesKnown: boolean;
 };
 
 /**
@@ -1004,6 +1117,289 @@ export declare type CancelResponse = Message<"kild.builder.v1.CancelResponse"> &
 export declare const CancelResponseSchema: GenMessage<CancelResponse>;
 
 /**
+ * @generated from message kild.builder.v1.ReadCachesRequest
+ */
+export declare type ReadCachesRequest = Message<"kild.builder.v1.ReadCachesRequest"> & {
+  /**
+   * Ask the daemon again, when it runs. False: what the last build left is good enough.
+   *
+   * @generated from field: bool fresh = 1;
+   */
+  fresh: boolean;
+
+  /**
+   * For a daemon that has to be started, because nobody wrote down its layers yet.
+   *
+   * @generated from field: kild.builder.v1.CachePolicy policy = 2;
+   */
+  policy?: CachePolicy | undefined;
+};
+
+/**
+ * Describes the message kild.builder.v1.ReadCachesRequest.
+ * Use `create(ReadCachesRequestSchema)` to create a new message.
+ */
+export declare const ReadCachesRequestSchema: GenMessage<ReadCachesRequest>;
+
+/**
+ * First one message with info for each cache, followed by its layers in parts.
+ *
+ * @generated from message kild.builder.v1.ReadCachesResponse
+ */
+export declare type ReadCachesResponse = Message<"kild.builder.v1.ReadCachesResponse"> & {
+  /**
+   * @generated from oneof kild.builder.v1.ReadCachesResponse.part
+   */
+  part: {
+    /**
+     * @generated from field: kild.builder.v1.CacheInfo info = 1;
+     */
+    value: CacheInfo;
+    case: "info";
+  } | {
+    /**
+     * @generated from field: kild.builder.v1.CacheLayers layers = 2;
+     */
+    value: CacheLayers;
+    case: "layers";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.builder.v1.ReadCachesResponse.
+ * Use `create(ReadCachesResponseSchema)` to create a new message.
+ */
+export declare const ReadCachesResponseSchema: GenMessage<ReadCachesResponse>;
+
+/**
+ * @generated from message kild.builder.v1.CacheInfo
+ */
+export declare type CacheInfo = Message<"kild.builder.v1.CacheInfo"> & {
+  /**
+   * "main", or "l0" for what builds with limits keep
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * its daemon runs. False: the layers are as they were at read_ms
+   *
+   * @generated from field: bool running = 2;
+   */
+  running: boolean;
+
+  /**
+   * somebody else's daemon (buildkitAddress): Kild shows it and deletes nothing
+   *
+   * @generated from field: bool outside = 3;
+   */
+  outside: boolean;
+
+  /**
+   * a build runs on it
+   *
+   * @generated from field: bool busy = 4;
+   */
+  busy: boolean;
+
+  /**
+   * when the layers were read; 0: never
+   *
+   * @generated from field: int64 read_ms = 5;
+   */
+  readMs: bigint;
+
+  /**
+   * daemonKeepStorageMB
+   *
+   * @generated from field: int64 limit_bytes = 6;
+   */
+  limitBytes: bigint;
+
+  /**
+   * why the layers could not be read now, and the way out. For people
+   *
+   * @generated from field: string problem = 7;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheInfo.
+ * Use `create(CacheInfoSchema)` to create a new message.
+ */
+export declare const CacheInfoSchema: GenMessage<CacheInfo>;
+
+/**
+ * @generated from message kild.builder.v1.CacheLayers
+ */
+export declare type CacheLayers = Message<"kild.builder.v1.CacheLayers"> & {
+  /**
+   * @generated from field: repeated kild.builder.v1.CacheLayer layers = 1;
+   */
+  layers: CacheLayer[];
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheLayers.
+ * Use `create(CacheLayersSchema)` to create a new message.
+ */
+export declare const CacheLayersSchema: GenMessage<CacheLayers>;
+
+/**
+ * CacheLayer is a record of BuildKit's cache.
+ *
+ * @generated from message kild.builder.v1.CacheLayer
+ */
+export declare type CacheLayer = Message<"kild.builder.v1.CacheLayer"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: repeated string parents = 2;
+   */
+  parents: string[];
+
+  /**
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: int64 created_ms = 4;
+   */
+  createdMs: bigint;
+
+  /**
+   * 0: never since it was made
+   *
+   * @generated from field: int64 last_used_ms = 5;
+   */
+  lastUsedMs: bigint;
+
+  /**
+   * @generated from field: uint32 uses = 6;
+   */
+  uses: number;
+
+  /**
+   * @generated from field: bool in_use = 7;
+   */
+  inUse: boolean;
+
+  /**
+   * BuildKit's: "regular", "exec.cachemount"
+   *
+   * @generated from field: string type = 8;
+   */
+  type: string;
+
+  /**
+   * @generated from field: string description = 9;
+   */
+  description: string;
+
+  /**
+   * the newest first; empty: not known
+   *
+   * @generated from field: repeated kild.builder.v1.CacheUse used_by = 10;
+   */
+  usedBy: CacheUse[];
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheLayer.
+ * Use `create(CacheLayerSchema)` to create a new message.
+ */
+export declare const CacheLayerSchema: GenMessage<CacheLayer>;
+
+/**
+ * @generated from message kild.builder.v1.CacheUse
+ */
+export declare type CacheUse = Message<"kild.builder.v1.CacheUse"> & {
+  /**
+   * BuildRequest.cache_owner
+   *
+   * @generated from field: string owner = 1;
+   */
+  owner: string;
+
+  /**
+   * its last build that used the layer
+   *
+   * @generated from field: string build_id = 2;
+   */
+  buildId: string;
+
+  /**
+   * @generated from field: int64 at_ms = 3;
+   */
+  atMs: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheUse.
+ * Use `create(CacheUseSchema)` to create a new message.
+ */
+export declare const CacheUseSchema: GenMessage<CacheUse>;
+
+/**
+ * @generated from message kild.builder.v1.PruneCacheRequest
+ */
+export declare type PruneCacheRequest = Message<"kild.builder.v1.PruneCacheRequest"> & {
+  /**
+   * CacheInfo.id
+   *
+   * @generated from field: string cache = 1;
+   */
+  cache: string;
+
+  /**
+   * what stands on a layer before the layer
+   *
+   * @generated from field: repeated string ids = 2;
+   */
+  ids: string[];
+
+  /**
+   * for a daemon that has to be started: it applies its rules at once
+   *
+   * @generated from field: kild.builder.v1.CachePolicy policy = 3;
+   */
+  policy?: CachePolicy | undefined;
+};
+
+/**
+ * Describes the message kild.builder.v1.PruneCacheRequest.
+ * Use `create(PruneCacheRequestSchema)` to create a new message.
+ */
+export declare const PruneCacheRequestSchema: GenMessage<PruneCacheRequest>;
+
+/**
+ * @generated from message kild.builder.v1.PruneCacheResponse
+ */
+export declare type PruneCacheResponse = Message<"kild.builder.v1.PruneCacheResponse"> & {
+  /**
+   * @generated from field: repeated string deleted = 1;
+   */
+  deleted: string[];
+
+  /**
+   * @generated from field: int64 freed_bytes = 2;
+   */
+  freedBytes: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.PruneCacheResponse.
+ * Use `create(PruneCacheResponseSchema)` to create a new message.
+ */
+export declare const PruneCacheResponseSchema: GenMessage<PruneCacheResponse>;
+
+/**
  * @generated from service kild.builder.v1.BuilderService
  */
 export declare const BuilderService: GenService<{
@@ -1059,6 +1455,28 @@ export declare const BuilderService: GenService<{
     methodKind: "unary";
     input: typeof CancelRequestSchema;
     output: typeof CancelResponseSchema;
+  },
+  /**
+   * The layers this builder's machine keeps for later builds (D395). Only
+   * builders that say Capabilities.cache_store have it.
+   *
+   * @generated from rpc kild.builder.v1.BuilderService.ReadCaches
+   */
+  readCaches: {
+    methodKind: "server_streaming";
+    input: typeof ReadCachesRequestSchema;
+    output: typeof ReadCachesResponseSchema;
+  },
+  /**
+   * Deletes layers by id. What a build uses, or what other layers stand on,
+   * stays: the answer has what really went.
+   *
+   * @generated from rpc kild.builder.v1.BuilderService.PruneCache
+   */
+  pruneCache: {
+    methodKind: "unary";
+    input: typeof PruneCacheRequestSchema;
+    output: typeof PruneCacheResponseSchema;
   },
 }>;
 

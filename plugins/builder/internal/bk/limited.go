@@ -40,23 +40,25 @@ func ownConfig(a string) bool { return a == "--config" || strings.HasPrefix(a, "
 
 // Limited starts a daemon for one build under r's limits. hold asks for a
 // process to be put into r's cgroup, and nothing runs before it is there.
-func (d *Daemon) Limited(ctx context.Context, c *Config, stateDir string, r *builderv1.BuildResources, frontends []string, hold func(pid int)) (t Tools, release func(), err error) {
-	release = func() {}
+func (d *Daemon) Limited(ctx context.Context, c *Config, stateDir string, r *builderv1.BuildResources, p *builderv1.CachePolicy, frontends []string, hold func(pid int)) (t Tools, release func(), err error) {
 	work := c.workDir(stateDir)
-	helpers := filepath.Join(work, "helpers")
-	d.mu.Lock() // one download at a time, as in Ensure
-	bin, err := ensureHelper(ctx, c, helpers, helperBuildKit)
-	if err == nil && c.rootless() {
-		_, err = ensureHelper(ctx, c, helpers, helperRootlessKit)
-	}
-	d.mu.Unlock()
-	if err != nil {
-		return t, release, err
+	gc := gcTOML(p, c.keepBytes())
+	if !c.rootless() { // BuildKit makes a cgroup for every step, at the top unless told where. Rootless its steps stay in its own
+		gc = rootfulLimits(r.Cgroup, frontends) + gc
 	}
 	dir, unlock, err := freeSlot(work)
 	if err != nil {
-		return t, release, err
+		return t, func() {}, err
 	}
+	return d.slot(ctx, c, stateDir, dir, unlock, gc, func(pid int) error {
+		hold(pid)
+		return awaitLimits(ctx, pid, r, c.daemonStart())
+	})
+}
+
+// slot starts the daemon of a directory that freeSlot or tryLock gave. release
+// is never nil: it stops the daemon and gives the directory back.
+func (d *Daemon) slot(ctx context.Context, c *Config, stateDir, dir string, unlock func(), more string, hold func(pid int) error) (t Tools, release func(), err error) {
 	sock, pidFile := filepath.Join(dir, "b.sock"), filepath.Join(dir, "buildkitd.pid")
 	stop := func() {
 		if pid := slotDaemon(pidFile, dir); pid > 0 {
@@ -64,28 +66,33 @@ func (d *Daemon) Limited(ctx context.Context, c *Config, stateDir string, r *bui
 		}
 		unlock()
 	}
-	if len(sock) > 100 { // sun_path is 108 bytes on Linux
+	fail := func(err error) (Tools, func(), error) {
 		stop()
-		return t, release, fmt.Errorf("the BuildKit socket path %s is %d bytes, longer than a unix socket allows (about 100). Set workDir to a shorter path, such as /var/lib/kild/buildkit", sock, len(sock))
+		return t, func() {}, err
+	}
+	helpers := filepath.Join(c.workDir(stateDir), "helpers")
+	d.mu.Lock() // one download at a time, as in Ensure
+	bin, err := ensureHelper(ctx, c, helpers, helperBuildKit)
+	if err == nil && c.rootless() {
+		_, err = ensureHelper(ctx, c, helpers, helperRootlessKit)
+	}
+	d.mu.Unlock()
+	if err != nil {
+		return fail(err)
+	}
+	if len(sock) > 100 { // sun_path is 108 bytes on Linux
+		return fail(fmt.Errorf("the BuildKit socket path %s is %d bytes, longer than a unix socket allows (about 100). Set workDir to a shorter path, such as /var/lib/kild/buildkit", sock, len(sock)))
 	}
 	if pid := slotDaemon(pidFile, dir); pid > 0 { // of a server that was killed
 		_ = stopDaemon(pid)
 	}
 	t = Tools{Addr: "unix://" + sock, Buildctl: filepath.Join(bin, "buildctl"), Helpers: helpers, Log: filepath.Join(dir, "buildkitd.log"),
-		AWSCreds: filepath.Join(dir, "aws", "credentials"), AWSProfile: awsProfile()}
+		AWSCreds: filepath.Join(dir, "aws", "credentials"), AWSProfile: awsProfile(), State: dir}
 	_ = os.Remove(t.Log)      // of the build before
 	_ = os.Remove(t.AWSCreds) // of a build that was cut off
-	toml, _ := c.daemonSpec()
-	if !c.rootless() { // BuildKit makes a cgroup for every step, at the top unless told where. Rootless its steps stay in its own
-		toml += rootfulLimits(r.Cgroup, frontends)
-	}
-	err = d.start(ctx, c, dir, bin, t, toml, func(pid int) error {
-		hold(pid)
-		return awaitLimits(ctx, pid, r, c.daemonStart())
-	})
-	if err != nil {
-		stop()
-		return t, release, err
+	toml, _ := c.daemonSpec(more)
+	if err := d.start(ctx, c, dir, bin, t, toml, hold); err != nil {
+		return fail(err)
 	}
 	return t, stop, nil
 }
@@ -99,16 +106,25 @@ func rootfulLimits(cgroup string, frontends []string) string {
 	return fmt.Sprintf("\n[worker.oci]\n  defaultCgroupParent = %q\n\n[frontend.\"gateway.v0\"]\n  allowedRepositories = %s\n", cgroup, allowed)
 }
 
-// freeSlot is the first state directory no build has now.
+// freeSlot is the first state directory no build has now. One that is only
+// being cleaned up is waited for.
 func freeSlot(work string) (dir string, release func(), err error) {
 	for n := 0; ; n++ {
 		dir = filepath.Join(work, "l"+strconv.Itoa(n)) // short: a socket is in there
 		if err := os.MkdirAll(dir, 0o750); err != nil {
 			return "", nil, fmt.Errorf("create %s: %w. Check that the user running kild can write there, or set workDir", dir, diskHint(err))
 		}
-		release, err = tryLock(filepath.Join(dir, "lock"))
-		if err != nil || release != nil {
-			return dir, release, err
+		lock := filepath.Join(dir, "lock")
+		release, err = tryLock(lock)
+		if err == nil && release == nil && cleaning(dir) { // soon free, and the next directory has an empty cache
+			release, err = lockFile(lock)
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		if release != nil {
+			_ = os.Remove(cleaningMark(dir)) // of a Kild that was killed
+			return dir, release, nil
 		}
 	}
 }

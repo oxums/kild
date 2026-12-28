@@ -43,7 +43,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Automations](/reference/api/automations/) | 12 |
 | [Backups](/reference/api/backups/) | 39 |
 | [Buckets](/reference/api/buckets/) | 14 |
-| [Build cache](/reference/api/build-cache/) | 6 |
+| [Build cache](/reference/api/build-cache/) | 17 |
 | [Builds](/reference/api/builds/) | 5 |
 | [CLI sign-in](/reference/api/cli-sign-in/) | 4 |
 | [Canvas](/reference/api/canvas/) | 12 |
@@ -125,4 +125,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-896 operations in all.
+907 operations in all.

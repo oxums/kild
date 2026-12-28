@@ -172,7 +172,7 @@ const GROUPS: Record<string, GroupMeta> = {
     ),
     covers: PUBLISH_KEYS,
   },
-  "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "Build cache usage and hit rates, the registry's pull-through cache, and image auto-updates are on their own page.", preview: () => <CacheSettingsCard /> },
+  "ui.cache": { title: "Build cache", icon: HardDrive, blurb: "What builds keep and for how long, clean-ups, tool caches and the pull-through cache have a page of their own.", preview: () => <CacheSettingsCard /> },
   "component.index": { title: "Component indexes", icon: PackageSearch, blurb: "Signed lists of components others publish. Browse installs from them.", preview: () => <IndexesCard />, covers: [INDEXES_KEY] },
   "ui.motion": { title: "Motion", icon: Sparkles, blurb: "How things move. Springs are Apple-style: a duration and a bounce.", preview: () => <MotionPreview /> },
   "ui.layout": { title: "Layout", icon: LayoutPanelLeft, blurb: "Size and shape of the interface." },

@@ -112,13 +112,18 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild buckets presign`](/reference/cli/kild-buckets-presign/) | A link that reads (or with --put, writes) one object without a key |
 | [`kild buckets put`](/reference/cli/kild-buckets-put/) | Upload a file (key defaults to the file's name) |
 | [`kild cache`](/reference/cli/kild-cache/) | Build cache usage, clear a service's cache, and the registry's pull-through cache |
+| [`kild cache clean`](/reference/cli/kild-cache-clean/) | Delete layers nothing used for a while (shows what goes, then asks) |
 | [`kild cache clear`](/reference/cli/kild-cache-clear/) | Clear a service's build cache; the next build is cold (asks first; --yes for scripts) |
 | [`kild cache clear-tool`](/reference/cli/kild-cache-clear-tool/) | Clear one tool's cache in the project (asks first; --yes for scripts) |
 | [`kild cache env`](/reference/cli/kild-cache-env/) | Print the settings that point a build tool at Kild's cache, for CI or your machine |
+| [`kild cache keep`](/reference/cli/kild-cache-keep/) | Pin a step of a service, or keep it for a time |
+| [`kild cache layers`](/reference/cli/kild-cache-layers/) | The layers builds keep: what they are, whose they are, and when they go |
 | [`kild cache mirrors`](/reference/cli/kild-cache-mirrors/) | The registry's pull-through cache per upstream |
 | [`kild cache mirrors hosts`](/reference/cli/kild-cache-mirrors-hosts/) | Print containerd hosts.toml and buildkitd.toml snippets to pull through the cache |
 | [`kild cache mirrors purge`](/reference/cli/kild-cache-mirrors-purge/) | Remove everything cached from one upstream (asks first; --yes for scripts) |
 | [`kild cache prune`](/reference/cli/kild-cache-prune/) | Prune the linked project's build caches to a size and age |
+| [`kild cache rules`](/reference/cli/kild-cache-rules/) | The rules for how long layers are kept |
+| [`kild cache steps`](/reference/cli/kild-cache-steps/) | The steps of a service's build, and which its last builds reused |
 | [`kild cache tools`](/reference/cli/kild-cache-tools/) | Tool caches (Turborepo, Nx, Bazel, Gradle, Maven, ccache, sccache, Go): size and hit rate per tool |
 | [`kild cache usage`](/reference/cli/kild-cache-usage/) | Build cache size and hit rate per service |
 | [`kild cacheprog`](/reference/cli/kild-cacheprog/) | GOCACHEPROG helper: Go's build cache on Kild's tool cache (set by `kild cache env go`) |

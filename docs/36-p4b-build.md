@@ -132,7 +132,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 2 | `buildnodes` (D391) | One machine builds for another, also for another processor; the image gets there by itself; a button for emulation | nothing; `answers` merged, because both change `core/api/ops_nodes.go` |
 | 2 | `kql` (D392) | The query language is called kQL and can stack, overlay and compare graphs | nothing |
 | 2 | `buildlimits` (D393) | CPU and memory of a build, for the whole server and per project | nothing |
-| 2 | `cacheview` (D395) | A build cache screen that shows every layer, and rules for how long and where layers are kept | `buildnodes` |
+| 2 | `cacheview` (D395) | A build cache screen that shows every layer, and rules for how long layers are kept. Built 2026-12-28 for one machine | nothing |
 | 3 | `workflows2` (D382) | Python and Go SDKs, queue and webhook triggers, limits per key, compensation | `workflows` |
 | 3 | `gpu2` (D383) | GPUs in virtual machines and on Kubernetes; AMD | `gpu`, `incus`, `kubernetes` |
 | 3 | `vmdisplay` (D396) | Open display: the screen of a virtual machine in the browser | `incus` |
@@ -169,7 +169,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -932,30 +932,59 @@ A machine set to **Services only** is never picked by itself and cannot be put i
 
 #### `cacheview`: see the build cache, and decide what stays (D395)
 
-**State.** Asked for by the owner on 2026-12-27. They saw four prototypes and chose all of them, as tabs of one page that opens on the Map (2026-12-27). Built after `buildnodes`.
+**State.** Built 2026-12-28, before `buildnodes` ("start doing the nice cache page from the next milestone"), for the one machine that builds today. The machine is part of the data from the start: every cache has an id with its machine (`server:main`), and a rule may name one. Nothing in the page shows machines while there is one. The guide is `guides/build-cache.mdx`.
 
-**What is missing today.** The screen (`web/src/cache/`) knows bytes per service and no layers. BuildKit does know every record: id, parents, size, kind, description, last use, times used, shared, in use, reclaimable [bk-du], and it deletes by id, kind, age and parents [bk-prune]. Depot's screen for this lists entries with their layers, filters and deletes in bulk [depot-cache], and shows per step how often it was reused and how long it took [depot-insights].
+The owner saw four prototypes on 2026-12-27 and chose all of them, as tabs of one page that opens on the Map. On 2026-12-28 they added: "also the current build cache page should be available as a tab in the new design". So there are **five tabs**.
 
-**The four views** (tabs of one page, each with an address of its own)
-
-| View | Answers | What a person does there |
+| Tab | Answers | What a person does there |
 |---|---|---|
-| A Map | What takes the space? | Tiles by size, grouped by project, coloured by kind, striped when long unused. A click shows the command, who uses it, what it saves, what it stands on; pin, clear, open the last build |
-| B Services | Why was my build slow? | The steps of a service as a stack, each with its size and the last builds as cells (reused or run again). The step where the last build broke is marked with the file that changed. How long to keep is set per step |
-| C Clean up | What can go, and what does it cost? | Layers on a time line by last use. A line is dragged; what is right of it goes away, with the space it frees and which builds get slower. Once, or every day |
-| D Rules | How is it kept from now on? | One tank per kind of layer with a limit to drag, rules read as sentences in order, and where layers are kept (each machine, shared registry, S3) |
+| Map | What takes the space? | Tiles by size, grouped by project, coloured by kind, striped when long unused. A click shows the command, who uses it, what it saves, what it stands on; pin, delete, open the last build |
+| Services | Why was my build slow? | The steps of a service as a stack, each with its size and the last builds as cells (reused or run again). The step where the last build broke is marked with the files that changed. How long to keep is set per step |
+| Clean up | What can go, and what does it cost? | Layers on a time line by last use. A line is dragged; what is right of it goes away, with the space it frees and which builds get slower. Once, or every day |
+| Rules | How is it kept from now on? | One tank per kind of layer with a limit to drag, rules read as sentences in order, and where layers are kept |
+| Overview | What else is cached? | The page from before: saved caches per service, tool caches, the pull-through cache, pulled images. The same component without its own title. Links from before (`/settings/cache#tools`) open it |
 
 The prototypes, with invented numbers: [Map](ui/cache/cache-A-map.png), [Services](ui/cache/cache-B-services.png), [Clean up](ui/cache/cache-C-cleanup.png), [Rules](ui/cache/cache-D-rules.png).
 
-**Kinds.** Base images, system packages, dependencies, build folders (`RUN --mount=type=cache`), app layers, source copies. BuildKit's own types are only `regular`, `exec.cachemount`, `source.local`, `source.git.checkout`, `frontend` and `internal` [bk-prune]; the finer kinds come from the step's command by a table in one place (`apt-get install`, `bun install`, `go mod download`…), which can be extended by a setting. Unknown commands are "app layers", never guessed further.
+**Kinds.** Base images, system packages, dependencies, build folders (`RUN --mount=type=cache`), app layers, source copies. BuildKit's own types are only `regular`, `exec.cachemount`, `source.local`, `source.git.checkout`, `frontend` and `internal` [bk-prune]; the finer kinds come from the step's command by a table in one place (`core/layers/step.go`), which `cache.kinds` extends. Unknown commands are "app layers", never guessed further.
 
-**To prove first (F13).** A record does not say which service made it. Kild knows the steps of each of its builds and could join them to the records by description and parents. If that is not reliable, a record is shown under "Shared between services", never under the wrong one, and B is built from Kild's own build history alone.
+**What was found (F13).** Description and parents are not enough: two services with the same command on the same base have records that read the same. What works is time (`core/layers/join.go`, D406): BuildKit writes when a record was last used, so what was used between the start and the end of a build is that build's, when it ran alone. The end is not when `buildctl` returns: BuildKit lets go of the layers a moment later and writes the time then, so the builder waits for that. With builds at the same time a record goes to one of them only when no other has that command, and otherwise to "Shared between services" until a build that runs alone uses it. What was found is written next to the daemon's state (`layers.json`), with ids of projects and services and no names.
 
-**Rules become BuildKit's own.** Limits and ages turn into `gcpolicy` entries (filters, `keepDuration`, `reservedSpace`, `maxUsedSpace`, `minFreeSpace`, in order [bk-gc]) for what BuildKit can express; what it cannot (pin, per service, per branch) Kild deletes itself with ids. A change of the file needs a restart of the daemon: only when no build runs, as for the mirrors today. A layer that others stand on, or that a build uses now, is never deleted, and the preview says so. The old settings (`cache.prune.*`, `daemonKeepStorageMB`) stay valid and appear as the first rules.
+**Rules become BuildKit's own where they can (D407).** BuildKit knows types and ages, not kinds, projects or services, and its size limits are for the whole cache [bk-gc]. So it only gets what is true for every layer of a type, and a guard for free disk space; Kild deletes the rest by id, a minute after a build and every `cache.prune.interval`. Other rules restart the daemon with the next build, and only while no other build runs. Order: a project's rules, the server's, `cache.prune.max_age` for everything else, then the limits per kind and for all together. The old settings stay valid: `cache.prune.max_age` is the line "Everything else" and `daemonKeepStorageMB` the limit when `cache.layers.max_bytes` is 0.
 
-**Edge cases.** A build starts between preview and deletion; the daemon does not run or is an outside one (`buildkitAddress`); tens of thousands of records (the list is paged and the map groups the small ones); a machine that is off (its last known state, greyed, with the time); shared records counted once in the sum; no right to see another project's names; a rule that would delete everything asks for a typed confirmation.
+**What is never deleted.** A layer that a build uses, one that another layer which stays stands on, one that is pinned or that a rule keeps for good, and anything in a BuildKit that is not Kild's. The preview says how many and why.
 
-**Depends on** `buildnodes`, because caches then exist per machine and Build Lists already choose Keep, Share or Clear automatically: the same words, one setting.
+**Rights.** Reading needs the right to read the project; layers of other projects are one sum without names, commands or ids. Deleting needs the right to deploy in every project that uses the layer, and an admin of the server when nobody knows whose it is. A project's rules and pins need the right to manage it, the server's an admin. The live event `cache.changed` goes to everybody and has no names in it.
+
+**Edge cases.** In brackets the test.
+
+1. Two services with the same base and the same command, one after the other, at the same time, and one that still runs (`TestJoin`; with a real BuildKit `TestLayersOfServices`).
+2. A layer that several services or projects use is counted once in the sum (`TestJoin`, `TestLayerMapHidesOthers`).
+3. No right to see another project: no name, command or id of it in the map, the list, a layer, a preview, a rule or an event (`TestLayerMapHidesOthers`, `TestLayersSayNothingOfOthers`, `TestLayerCleanup`, `TestLayerRules`). What a person may not do is said with each layer (`TestLayersSayWhatAPersonMay`), and asked again when a clean-up starts (`TestCleanupChecksRightsAgain`).
+4. A build starts, or a pin is made, between preview and deletion: what was used since stays (`TestLayerCleanup`). A preview that is too old, or somebody else's token (the same).
+5. A layer in the middle: what stands on it goes too, or it stays (`TestPlan`). Deleting goes in BuildKit's order (`TestLayersOfServices`). An age or a limit that deletes it takes along what stands on it (`TestSweepTakesWhatStandsOnALayer`), and BuildKit's own clean-up deletes nothing of that before Kild does (`TestLayersOfServices`).
+6. A clean-up or rules that would delete everything ask for typed words (`TestLayerCleanup`, `TestLayerRules`, `TestCacheClean`, `CachePage.test.tsx`), also when only pinned layers would be left (`TestWordsWhenOnlyAPinStays`).
+7. BuildKit fails half way: what was deleted is counted, and the reason is shown (`TestLayerCleanup`). It does not answer in time, or one of two caches does not (`TestSlowBuildKit`).
+8. The daemon does not run: its last known state with the time (`TestLedger`, `CachePage.test.tsx`). An outside one (`buildkitAddress`) is shown and never changed (`TestLayersOfAnOutsideBuildKit`).
+9. Builds with limits have daemons of their own: each is a cache on the map, and one that builds is not touched (`TestLayerSweep`). A limit is for all of them on a machine together (`TestSweepOfAMachine`, `TestLimitsCountTheWholeMachine`).
+10. 20,000 layers: the server groups them, the list is paged, at most four queries for 50 projects (`TestLayerMapLarge`, `TestLargeCache`); 240 tiles are laid out within a frame or two (`logic.test.ts`).
+11. A pin outlives a rebuild and does not keep every older version (`TestPinKeepsTheNewest`), also with two made at the same moment (`TestPinsAtTheSameMoment`). Taking it away reaches the project that has it (`TestUnpinKnowsWhosePinItIs`).
+12. A layer of a project with a longer rule and one with a shorter: the longer one counts, and a project's own limit never takes what another uses too (`TestSweep`). Clearing a service or a project leaves what others use (`TestCleanupLeavesSharedLayers`). A project's own age (`TestAgeOfAProject`).
+13. Rules that cannot be right: a limit and "never" in one, a step without a service, the same id twice, more than 200 (`TestCheckRules`); a project's rule that names another project (`TestLayerRules`).
+14. No rules at all: BuildKit still gets a policy, because its own deletes build folders after 48 hours (`TestGC`, `TestGCPolicyFile`).
+15. The step where a build broke: files changed, the step is new, its layer was gone, or nobody knows (`TestCopies`, `TestServiceSteps`, `TestChangedFiles`). A base image that was already there counts as reused (`TestFromThatWasThere`), a step BuildKit ends twice counts once (`TestStepsThatEnded`), and the list of services says the same rate as the steps (`TestServicesAgree`).
+16. Rules set in `instance.yaml` or the environment can be read and not changed here (`TestLayerRules`).
+17. A command Kild does not know, a shell that wraps it, `npm init` beside `npm i` (`TestKinds`, `TestStepMeetsRecord`).
+18. Unreadable output of BuildKit (`TestParseUsage`) and ids that are not ids (`TestLayerIDs`).
+19. Two people change the rules at the same time, or a person looks at another tab with changes that are not saved: only what they changed counts, on top of what is saved now (`logic.test.ts`, `CachePage.test.tsx`). "Do this every day" stands before the rules that would hide it, and a rule that can never count says so (`logic.test.ts`).
+
+A machine that is off comes with `buildnodes`; the ledger with its time is what will show it.
+
+**Left out.** Sharing layers between machines from this page (`buildnodes`), which is why "Where it is kept" lists only what works today: this server and the build cache components.
+
+**Proof.** `just test-root builds`, in the CI job `linux-root`: three services with a real BuildKit, the same command twice, two builds at the same time, deleting in order, and a restart with other rules.
+
+**Cite in commits.** [bk-du], [bk-prune], [bk-gc], [bk-src], [depot-cache], [depot-insights], [docker-builds], [treemap-nng], [treemap-perception], [treemap-order], [daisydisk], [dynamic-queries], [rule-sentences], [bulk-preview], [nng-confirm], [apg-slider], [cat-colour].
 
 ### Wave 3
 
@@ -1417,6 +1446,18 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [bk-gc] | Opened 2026-12-27 | Rules of the garbage collector and their order: docs.docker.com/build/cache/garbage-collection; github.com/moby/buildkit, docs/buildkitd.toml.md |
 | [depot-cache] | Opened 2026-12-27 | depot.dev/changelog/2024-10-07-depot-cache-explorer |
 | [depot-insights] | Opened 2026-12-27 | depot.dev/blog/build-insights |
+| [bk-src] | Opened 2026-12-28 | The source of BuildKit v0.35.2: `cache/manager.go` (what a prune takes, and that others standing on a record keep it), `cmd/buildkitd/config/gcpolicy.go` (its own policy when there is none), `cmd/buildctl/diskusage.go` and `prune.go` |
+| [docker-builds] | Search | Duration and cache use of related builds beside each other: docs.docker.com/desktop/use-desktop/builds |
+| [treemap-nng] | Search | Two levels at most, labels on large tiles, and what small tiles need: nngroup.com/articles/treemaps |
+| [treemap-perception] | Search | Borders and tiles near a square are compared best: idl.cs.washington.edu, Heer, Kong and Agrawala, "Perceptual Guidelines for Creating Rectangular Treemaps" |
+| [treemap-order] | Search | Keeping places steady in a treemap: Wood and Dykes, "Spatially Ordered Treemaps", 2008 |
+| [daisydisk] | Search | Larger is wider, sorted by size, grey for what is not a folder: daisydiskapp.com/guide/2/en/UnderstandingSunburst |
+| [dynamic-queries] | Search | Moving a control and seeing the result at once, within 100 ms: Shneiderman, "Dynamic Queries for Visual Information Seeking", 1994, cs.umd.edu |
+| [rule-sentences] | Search | Conditions as a sentence with choices in it: medium.com/@iamlucie, "Designing a condition builder"; docs.gorules.io, natural language |
+| [bulk-preview] | Search | Show what goes before it goes: mongodb.com/docs/compass, "Delete multiple documents"; smashingmagazine.com/2024/09/how-manage-dangerous-actions-user-interfaces |
+| [nng-confirm] | Search | Say what happens and name the button after it; typing only for the worst: nngroup.com/articles/confirmation-dialog |
+| [apg-slider] | Search | Keys and values of a slider: w3.org/WAI/ARIA/apg/patterns/slider |
+| [cat-colour] | Search | Seven colours for categories at most: data.europa.eu/apps/data-visualisation-guide/colour-for-categories. The page has six, each with its name beside it |
 | [incus-vga] | Opened 2026-12-27 | `console_vga_type` and the screenshot: github.com/lxc/incus, doc/api-extensions.md; shared/api/instance_console.go |
 | [lxd-ui] | Listed 2026-12-27 | The files in github.com/canonical/lxd-ui, src/lib/spice, with COPYING.LESSER. The project page of spice-html5 could not be opened |
 | [novnc] | Opened 2026-12-27 | MPL-2.0, VNC only: github.com/novnc/noVNC |
@@ -1455,7 +1496,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F10 | The Python and Go SDKs of Sentry still send to `/api/<number>/envelope/` with the DSN's path | `issues2` | Recorded from their current releases |
 | F11 | BuildKit started without root finds `buildkit-qemu-*` in its `PATH` and runs `RUN` steps of another processor with it, without a handler in the kernel | `buildnodes` | The first test of the package, on an x64 and an ARM runner. If not, builds need the emulation button too |
 | F12 | The agent may write to `binfmt_misc` under the rights its systemd unit leaves it | `buildnodes` | The emulation test in `linux-root` with the real unit |
-| F13 | A record of BuildKit can be joined to the service whose build made it, by description and parents | `cacheview` | The first test of the package, with two services that share a base and with two that run the same command |
+| F13 | A record of BuildKit can be joined to the service whose build made it, by description and parents | `cacheview` | **Not by description and parents, but by time (proven 2026-12-28).** `TestLayersOfServices` with BuildKit v0.35.2 in `linux-root`: two services with one base and the same command, a third that reuses everything, and two builds at the same time. Nobody gets what is another's; what cannot be told apart is "Shared between services" |
 | F14 | spice-html5 shows and controls a machine of the Incus version Kild needs | `vmdisplay` | One try in the CI job `linux-kvm` before the page is built |
 | F15 | Kild's builder runs in one container on Docker Desktop (Windows and Mac), OrbStack and Podman, with the emulators, and without access to the Docker socket | `buildmachine` | One try by a person on each system before part 5 is built; it decides which rights the container needs |
 | F16 | On Windows a program can be started at logon for one person without an administrator. Microsoft's page on `schtasks` says that only administrators can schedule tasks | `buildmachine` | A test with an account without rights on the Windows runner. If it is true, the person's own Run key in the registry is used |

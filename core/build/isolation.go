@@ -123,6 +123,7 @@ type Isolator struct {
 // IsolatedBuild is one build that gets a microVM.
 type IsolatedBuild struct {
 	Deployment, Project, Environment string
+	Service                          string   // the resource it is for, "" when it is for none
 	ImageRef                         string   // where its image goes
 	Repository                       string   // what all of Kild's images are under: "127.0.0.1:5100/kild"
 	Reads                            []string // more images in Kild's registry it may read

@@ -84,10 +84,21 @@ export interface SettingValues {
   "ui.buckets.upload_concurrency": number;
   "ui.buckets.usage_refresh": number;
   "ui.buckets.usage_warn": number;
+  "ui.cache.builds_shown": number;
+  "ui.cache.clean_days": number;
   "ui.cache.hit_rate_good": number;
+  "ui.cache.keep_sizes": string;
+  "ui.cache.keep_times": string;
+  "ui.cache.new_rule_age": number;
+  "ui.cache.new_rule_preview_age": number;
+  "ui.cache.new_rule_size": number;
   "ui.cache.poll_interval": number;
+  "ui.cache.preview_delay": number;
   "ui.cache.refresh_interval": number;
   "ui.cache.services_shown": number;
+  "ui.cache.stale_after": number;
+  "ui.cache.tile_min": number;
+  "ui.cache.timeline_days": number;
   "ui.cache.tool_full_window": number;
   "ui.cache.tool_shell": "auto" | "sh" | "fish" | "powershell" | "cmd";
   "ui.canvas.attach.max_tabs": number;
@@ -1840,6 +1851,35 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.cache.builds_shown",
+    "kind": "int",
+    "default": 24,
+    "title": "Builds shown per step",
+    "description": "How many of a service's last builds the Services tab of the build cache shows.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 5,
+    "max": 100,
+    "client": true
+  },
+  {
+    "key": "ui.cache.clean_days",
+    "kind": "int",
+    "default": 30,
+    "title": "Clean up older than",
+    "description": "Where the line under Clean up stands when the tab opens.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 365,
+    "unit": "days",
+    "client": true
+  },
+  {
     "key": "ui.cache.hit_rate_good",
     "kind": "int",
     "default": 60,
@@ -1855,6 +1895,82 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.cache.keep_sizes",
+    "kind": "string",
+    "default": "1,2,5,10,20,50,100",
+    "title": "Sizes to keep of layers",
+    "description": "The sizes a rule of the build cache offers, in GiB, comma-separated.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.keep_times",
+    "kind": "string",
+    "default": "1d,2d,7d,14d,30d,60d,90d,180d",
+    "title": "Times to keep layers",
+    "description": "The times the build cache offers for keeping layers, comma-separated (h, d).",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.new_rule_age",
+    "kind": "duration",
+    "default": 5184000000,
+    "title": "New rule: time",
+    "description": "How long a new rule of the build cache keeps layers, until you change it.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 3600000,
+    "max": 31536000000,
+    "step": 3600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.new_rule_preview_age",
+    "kind": "duration",
+    "default": 172800000,
+    "title": "New rule: time for previews",
+    "description": "The same for a new rule for preview branches.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 3600000,
+    "max": 31536000000,
+    "step": 3600000,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.new_rule_size",
+    "kind": "int",
+    "default": 20,
+    "title": "New rule: size",
+    "description": "How much a new rule of the build cache with a size keeps.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 1,
+    "max": 10000,
+    "unit": "GiB",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.cache.poll_interval",
     "kind": "duration",
     "default": 5000,
@@ -1867,6 +1983,23 @@ export const settingDefs: readonly SettingDef[] = [
     "min": 1000,
     "max": 120000,
     "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.preview_delay",
+    "kind": "duration",
+    "default": 250,
+    "title": "Clean-up preview delay",
+    "description": "How long after the last change the build cache asks the server what a clean-up or a rule would delete.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 5000,
+    "step": 50,
     "unit": "ms",
     "client": true,
     "advanced": true
@@ -1900,6 +2033,53 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 1,
     "max": 100,
+    "client": true
+  },
+  {
+    "key": "ui.cache.stale_after",
+    "kind": "duration",
+    "default": 2592000000,
+    "title": "Long unused layers",
+    "description": "Layers nothing used for this long are striped on the Build cache map.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 3600000,
+    "max": 31536000000,
+    "step": 3600000,
+    "unit": "ms",
+    "client": true
+  },
+  {
+    "key": "ui.cache.tile_min",
+    "kind": "int",
+    "default": 26,
+    "title": "Smallest tile",
+    "description": "Layers whose tile on the map would be narrower or lower than this are added up in one tile.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 8,
+    "max": 80,
+    "unit": "px",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.cache.timeline_days",
+    "kind": "int",
+    "default": 60,
+    "title": "Time line length",
+    "description": "How many days back the time line under Clean up reaches. Older layers stand at its end.",
+    "group": "ui.cache",
+    "scopes": [
+      "user"
+    ],
+    "min": 7,
+    "max": 365,
+    "unit": "days",
     "client": true
   },
   {

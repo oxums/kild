@@ -29,6 +29,12 @@ service BuilderService {
   // failing StepFinished (its error field set).
   rpc Build(BuildRequest) returns (stream BuildResponse);
   rpc Cancel(CancelRequest) returns (CancelResponse);
+  // The layers this builder's machine keeps for later builds (D395). Only
+  // builders that say Capabilities.cache_store have it.
+  rpc ReadCaches(ReadCachesRequest) returns (stream ReadCachesResponse);
+  // Deletes layers by id. What a build uses, or what other layers stand on,
+  // stays: the answer has what really went.
+  rpc PruneCache(PruneCacheRequest) returns (PruneCacheResponse);
 }
 
 message Capabilities {
@@ -47,6 +53,9 @@ message Capabilities {
   // limits is false although the builder knows them: why, and the way out
   // ("buildkitAddress is set, ..."). For people.
   string limits_problem = 11;
+  // The place its layers are in. Builders that share one say the same, so the
+  // core reads it once. Empty: this builder keeps none that Kild can see.
+  string cache_store = 12;
 }
 
 message GetCapabilitiesRequest {}
@@ -165,6 +174,25 @@ message BuildRequest {
   // for the code of a fork. A builder keeps them for this build only and
   // never logs them.
   repeated RegistryLogin registry_logins = 12;
+  // Whom the build is for, so that its layers can be told from others'
+  // (D395). Opaque to the builder: it comes back in CacheUse.owner.
+  string cache_owner = 13;
+  CachePolicy cache_policy = 14; // unset: the builder's own settings alone
+}
+
+// CachePolicy is the part of the rules for layers BuildKit does by itself, as
+// its gcpolicy, in order. A daemon gets it when it starts, or when no build
+// runs.
+message CachePolicy {
+  repeated CacheRule rules = 1;
+}
+
+message CacheRule {
+  repeated string filters = 1; // "type==exec.cachemount"; empty: every layer
+  int64 keep_seconds = 2; // deleted when unused for longer; 0: age does not matter
+  bool all = 3; // BuildKit's own records too
+  int64 max_used_bytes = 4; // 0: no limit; -1: the builder's own (daemonKeepStorageMB)
+  int64 min_free_bytes = 5; // 0: no limit
 }
 
 message RegistryLogin {
@@ -189,6 +217,9 @@ message StepStarted {
   string name = 2;
 }
 
+// StepFinished may come twice for a step: BuildKit brings a base image in only
+// when a later step needs it, so "it was there already" can turn out wrong. The
+// last one counts.
 message StepFinished {
   string step_id = 1;
   bool cached = 2;
@@ -234,6 +265,13 @@ message BuildResult {
   // tag means latest. digest is set when the Dockerfile pins one (then the
   // base never moves); otherwise the core resolves it after the build.
   repeated BaseImage base_images = 14;
+  // The files that are not as they were in the last successful build of the
+  // same BuildRequest.cache_owner: why a step ran again. At most a few dozen;
+  // changed_files_total is all of them. known is false for the first build and
+  // for sources without git.
+  repeated string changed_files = 15;
+  uint32 changed_files_total = 16;
+  bool changed_files_known = 17;
 }
 
 message BaseImage {
@@ -268,4 +306,64 @@ message CancelRequest {
 
 message CancelResponse {
   bool cancelled = 1; // false: nothing was running
+}
+
+message ReadCachesRequest {
+  // Ask the daemon again, when it runs. False: what the last build left is good enough.
+  bool fresh = 1;
+  // For a daemon that has to be started, because nobody wrote down its layers yet.
+  CachePolicy policy = 2;
+}
+
+// First one message with info for each cache, followed by its layers in parts.
+message ReadCachesResponse {
+  oneof part {
+    CacheInfo info = 1;
+    CacheLayers layers = 2;
+  }
+}
+
+message CacheInfo {
+  string id = 1; // "main", or "l0" for what builds with limits keep
+  bool running = 2; // its daemon runs. False: the layers are as they were at read_ms
+  bool outside = 3; // somebody else's daemon (buildkitAddress): Kild shows it and deletes nothing
+  bool busy = 4; // a build runs on it
+  int64 read_ms = 5; // when the layers were read; 0: never
+  int64 limit_bytes = 6; // daemonKeepStorageMB
+  string problem = 7; // why the layers could not be read now, and the way out. For people
+}
+
+message CacheLayers {
+  repeated CacheLayer layers = 1;
+}
+
+// CacheLayer is a record of BuildKit's cache.
+message CacheLayer {
+  string id = 1;
+  repeated string parents = 2;
+  int64 size_bytes = 3;
+  int64 created_ms = 4;
+  int64 last_used_ms = 5; // 0: never since it was made
+  uint32 uses = 6;
+  bool in_use = 7;
+  string type = 8; // BuildKit's: "regular", "exec.cachemount"
+  string description = 9;
+  repeated CacheUse used_by = 10; // the newest first; empty: not known
+}
+
+message CacheUse {
+  string owner = 1; // BuildRequest.cache_owner
+  string build_id = 2; // its last build that used the layer
+  int64 at_ms = 3;
+}
+
+message PruneCacheRequest {
+  string cache = 1; // CacheInfo.id
+  repeated string ids = 2; // what stands on a layer before the layer
+  CachePolicy policy = 3; // for a daemon that has to be started: it applies its rules at once
+}
+
+message PruneCacheResponse {
+  repeated string deleted = 1;
+  int64 freed_bytes = 2;
 }

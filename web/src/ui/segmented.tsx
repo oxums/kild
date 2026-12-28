@@ -79,6 +79,8 @@ export interface SegmentedItem<T extends string> {
   icon?: LucideIcon;
   disabled?: string;
   title?: string;
+  /** Something waits there: a dot in the corner, which moves nothing. Say what in title. */
+  dot?: boolean;
 }
 
 export function Segmented<T extends string>({
@@ -130,7 +132,7 @@ export function Segmented<T extends string>({
               // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role
               role="radio"
               aria-checked={active}
-              aria-label={it.label ?? it.title}
+              aria-label={it.dot && it.title ? it.title : (it.label ?? it.title)}
               aria-disabled={!!it.disabled || undefined}
               tabIndex={tabStop ? 0 : -1}
               onClick={() => !it.disabled && (!active || reselect) && onChange(it.value)}
@@ -151,6 +153,7 @@ export function Segmented<T extends string>({
                   className="absolute inset-0 -z-10 rounded-full bg-surface-3 shadow-[0_1px_0_#ffffff0d_inset]"
                 />
               )}
+              {it.dot && <span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-accent" />}
               {Icon && <Icon aria-hidden size={size === "sm" ? 13 : size === "lg" ? 15 : 14} strokeWidth={1.9} className="shrink-0" />}
               {showLabel === "active" && Icon ? (
                 <AnimatePresence initial={false}>

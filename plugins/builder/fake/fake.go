@@ -96,7 +96,8 @@ type builder struct {
 	cfg   sdk.Config[Config]
 	chaos *sim.Chaotic
 
-	runs *runs.Manager
+	runs  *runs.Manager
+	cache layerCache
 }
 
 func (b *builder) close() {
@@ -114,7 +115,7 @@ func stateSub(env *sdk.Env, name string) string {
 func (b *builder) GetCapabilities(context.Context, *connect.Request[builderv1.GetCapabilitiesRequest]) (*connect.Response[builderv1.GetCapabilitiesResponse], error) {
 	return connect.NewResponse(&builderv1.GetCapabilitiesResponse{Capabilities: &builderv1.Capabilities{
 		Languages: []string{"node", "python", "go", "static", "dockerfile"}, Platforms: b.cfg.Get().Platforms,
-		CacheImport: true, CacheExport: true, Secrets: true, Detect: true,
+		CacheImport: true, CacheExport: true, Secrets: true, Detect: true, CacheStore: "fake",
 	}}), nil
 }
 
@@ -246,6 +247,7 @@ func (b *builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	}
 	failLast := c.FailRate > 0 && float64(hash(r.BuildId)%10000)/10000 < c.FailRate
 	cache := len(r.GetCache().GetImports()) > 0
+	defer func() { b.cache.built(r.CacheOwner, r.BuildId, plan.Steps) }()
 	b.env.Logger.Info("build started", "build", r.BuildId, "steps", len(plan.Steps), "cache", cache)
 	lines := max(1, c.LinesPerStep)
 	pace := time.Duration(c.StepSeconds * float64(time.Second) / float64(lines))

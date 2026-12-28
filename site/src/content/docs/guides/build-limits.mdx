@@ -61,7 +61,7 @@ The nearest one counts: the environment's before the project's, the project's be
 
 ## Good to know
 
-- **The first build after you set a limit is slower.** Normally all builds share one BuildKit. A build with a limit gets a BuildKit of its own, which has a cache of its own and starts with an empty one. The builds after it find the cache again. These caches use disk space too: one for each build that runs at the same time, each up to the builder's **Daemon cache limit**. If you remove the limits again, they stay. To get the space back, delete them while nothing builds: `sudo sh -c 'rm -rf /var/lib/kild/components/_buildkit/l[0-9]*'`, or the same folders in the builder's **Work directory** if you set one.
+- **The first build after you set a limit is slower.** Normally all builds share one BuildKit. A build with a limit gets a BuildKit of its own, which has a cache of its own and starts with an empty one. The builds after it find the cache again. These caches use disk space too: one for each build that runs at the same time, each up to the builder's **Daemon cache limit**. If you remove the limits again, they stay. To get the space back, use **Clean up** in [**Settings › Build cache**](/guides/build-cache/).
 - **The limit covers BuildKit and every step of the build.** Fetching the source and reading it to make a plan happen before that and are not in it.
 - **It counts for every build on this machine:** services, previews, functions and dev boxes. What Kild builds for itself, such as the compilers for functions, has the server's limits and not a project's.
 

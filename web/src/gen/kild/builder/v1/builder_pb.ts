@@ -19,7 +19,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/builder/v1/builder.proto.
  */
 export const file_kild_builder_v1_builder: GenFile = /*@__PURE__*/
-  fileDesc("Ch1raWxkL2J1aWxkZXIvdjEvYnVpbGRlci5wcm90bxIPa2lsZC5idWlsZGVyLnYxIt4BCgxDYXBhYmlsaXRpZXMSEQoJbGFuZ3VhZ2VzGAEgAygJEhEKCXBsYXRmb3JtcxgCIAMoCRIUCgxjYWNoZV9pbXBvcnQYAyABKAgSFAoMY2FjaGVfZXhwb3J0GAQgASgIEg8KB3NlY3JldHMYBSABKAgSDAoEc2JvbRgGIAEoCBISCgpwcm92ZW5hbmNlGAcgASgIEg4KBmRldGVjdBgIIAEoCBIRCglpc29sYXRpb24YCSABKAgSDgoGbGltaXRzGAogASgIEhYKDmxpbWl0c19wcm9ibGVtGAsgASgJIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTgoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMwoMY2FwYWJpbGl0aWVzGAEgASgLMh0ua2lsZC5idWlsZGVyLnYxLkNhcGFiaWxpdGllcyKLAQoJR2l0U291cmNlEgsKA3VybBgBIAEoCRILCgNyZWYYAiABKAkSDgoGY29tbWl0GAMgASgJEhAKCHVzZXJuYW1lGAQgASgJEhAKCHBhc3N3b3JkGAUgASgJEhcKD3NzaF9wcml2YXRlX2tleRgGIAEoCRIXCg9zc2hfa25vd25faG9zdHMYByABKAkiLAoNQXJjaGl2ZVNvdXJjZRILCgN1cmwYASABKAkSDgoGZGlnZXN0GAIgASgJIrABCgZTb3VyY2USKQoDZ2l0GAEgASgLMhoua2lsZC5idWlsZGVyLnYxLkdpdFNvdXJjZUgAEjEKB2FyY2hpdmUYAiABKAsyHi5raWxkLmJ1aWxkZXIudjEuQXJjaGl2ZVNvdXJjZUgAEhAKCHJvb3RfZGlyGAMgASgJEhMKC2NvbmZpZ19wYXRoGAQgASgJEhkKEWRvY2tlcmZpbGVfaW5saW5lGAUgASgJQgYKBGtpbmQiMQoEU3RlcBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2NvbW1hbmQYAyABKAki4gIKBFBsYW4SDwoHYnVpbGRlchgBIAEoCRIQCghsYW5ndWFnZRgCIAEoCRIYChBsYW5ndWFnZV92ZXJzaW9uGAMgASgJEhUKDXN0YXJ0X2NvbW1hbmQYBCABKAkSDQoFcG9ydHMYBSADKA0SJAoFc3RlcHMYBiADKAsyFS5raWxkLmJ1aWxkZXIudjEuU3RlcBIQCgh3YXJuaW5ncxgHIAMoCRIRCglmcmFtZXdvcmsYCCABKAkSFwoPZG9ja2VyZmlsZV9wYXRoGAkgASgJEhUKDWJ1aWxkX2NvbW1hbmQYCiABKAkSFwoPaW5zdGFsbF9jb21tYW5kGAsgASgJEjMKB29wdGlvbnMYDCADKAsyIi5raWxkLmJ1aWxkZXIudjEuUGxhbi5PcHRpb25zRW50cnkaLgoMT3B0aW9uc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiNQoLU2VjcmV0TW91bnQSCgoCaWQYASABKAkSCwoDcmVmGAIgASgJEg0KBXZhbHVlGAMgASgJIl4KDkJ1aWxkUmVzb3VyY2VzEhIKCmNwdV9taWxsaXMYASABKA0SFAoMbWVtb3J5X2J5dGVzGAIgASgEEhIKCnRpbWVvdXRfbXMYAyABKA0SDgoGY2dyb3VwGAQgASgJIkEKD1ZhbGlkYXRlUmVxdWVzdBIuCgdyZXF1ZXN0GAEgASgLMh0ua2lsZC5idWlsZGVyLnYxLkJ1aWxkUmVxdWVzdCJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MipgEKDURldGVjdFJlcXVlc3QSJwoGc291cmNlGAEgASgLMhcua2lsZC5idWlsZGVyLnYxLlNvdXJjZRI8CgdvcHRpb25zGAIgAygLMisua2lsZC5idWlsZGVyLnYxLkRldGVjdFJlcXVlc3QuT3B0aW9uc0VudHJ5Gi4KDE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkYKDkRldGVjdFJlc3BvbnNlEg8KB21hdGNoZWQYASABKAgSIwoEcGxhbhgCIAEoCzIVLmtpbGQuYnVpbGRlci52MS5QbGFuIvUECgxCdWlsZFJlcXVlc3QSEAoIYnVpbGRfaWQYASABKAkSJwoGc291cmNlGAIgASgLMhcua2lsZC5idWlsZGVyLnYxLlNvdXJjZRIjCgRwbGFuGAMgASgLMhUua2lsZC5idWlsZGVyLnYxLlBsYW4SQAoKYnVpbGRfYXJncxgEIAMoCzIsLmtpbGQuYnVpbGRlci52MS5CdWlsZFJlcXVlc3QuQnVpbGRBcmdzRW50cnkSLQoHc2VjcmV0cxgFIAMoCzIcLmtpbGQuYnVpbGRlci52MS5TZWNyZXRNb3VudBIzCgVjYWNoZRgGIAEoCzIkLmtpbGQuYnVpbGRjYWNoZS52MS5DYWNoZURlc2NyaXB0b3JzEhEKCXBsYXRmb3JtcxgHIAMoCRIyCglyZXNvdXJjZXMYCCABKAsyHy5raWxkLmJ1aWxkZXIudjEuQnVpbGRSZXNvdXJjZXMSEQoJaW1hZ2VfcmVmGAkgASgJEjsKB29wdGlvbnMYCiADKAsyKi5raWxkLmJ1aWxkZXIudjEuQnVpbGRSZXF1ZXN0Lk9wdGlvbnNFbnRyeRItCglpc29sYXRpb24YCyABKAsyGi5raWxkLmJ1aWxkZXIudjEuSXNvbGF0aW9uEjcKD3JlZ2lzdHJ5X2xvZ2lucxgMIAMoCzIeLmtpbGQuYnVpbGRlci52MS5SZWdpc3RyeUxvZ2luGjAKDkJ1aWxkQXJnc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEaLgoMT3B0aW9uc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiQwoNUmVnaXN0cnlMb2dpbhIOCgZzZXJ2ZXIYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkiPgoJSXNvbGF0aW9uEg8KB2FkZHJlc3MYASABKAkSEgoKY2FjaGVfa2V5cxgCIAEoCBIMCgRub3RlGAMgASgJIiwKC1N0ZXBTdGFydGVkEg8KB3N0ZXBfaWQYASABKAkSDAoEbmFtZRgCIAEoCSJTCgxTdGVwRmluaXNoZWQSDwoHc3RlcF9pZBgBIAEoCRIOCgZjYWNoZWQYAiABKAgSEwoLZHVyYXRpb25fbXMYAyABKAMSDQoFZXJyb3IYBCABKAkiSwoMU3RlcFByb2dyZXNzEg8KB3N0ZXBfaWQYASABKAkSFQoNY3VycmVudF9ieXRlcxgCIAEoAxITCgt0b3RhbF9ieXRlcxgDIAEoAyI5CghCdWlsZExvZxIPCgdzdGVwX2lkGAEgASgJEgwKBHRleHQYAiABKAkSDgoGc3RyZWFtGAMgASgJIr8CCgtCdWlsZFJlc3VsdBIRCglpbWFnZV9yZWYYASABKAkSDgoGZGlnZXN0GAIgASgJEhEKCXBsYXRmb3JtcxgDIAMoCRISCgpzaXplX2J5dGVzGAQgASgEEhUKDXN0YXJ0X2NvbW1hbmQYBSABKAkSDQoFcG9ydHMYBiADKA0SDAoEdXNlchgHIAEoCRIjCgRwbGFuGAggASgLMhUua2lsZC5idWlsZGVyLnYxLlBsYW4SDAoEc2JvbRgJIAEoDBISCgpwcm92ZW5hbmNlGAogASgMEg8KB3NraXBwZWQYCyABKAgSEwoLc2tpcF9yZWFzb24YDCABKAkSFAoMZXh0ZXJuYWxfdXJsGA0gASgJEi8KC2Jhc2VfaW1hZ2VzGA4gAygLMhoua2lsZC5idWlsZGVyLnYxLkJhc2VJbWFnZSIoCglCYXNlSW1hZ2USCwoDcmVmGAEgASgJEg4KBmRpZ2VzdBgCIAEoCSITCgRIb2xkEgsKA3BpZBgBIAEoDSLLAgoNQnVpbGRSZXNwb25zZRIPCgd0aW1lX21zGAEgASgDEjQKDHN0ZXBfc3RhcnRlZBgCIAEoCzIcLmtpbGQuYnVpbGRlci52MS5TdGVwU3RhcnRlZEgAEigKA2xvZxgDIAEoCzIZLmtpbGQuYnVpbGRlci52MS5CdWlsZExvZ0gAEjYKDXN0ZXBfZmluaXNoZWQYBCABKAsyHS5raWxkLmJ1aWxkZXIudjEuU3RlcEZpbmlzaGVkSAASLgoGcmVzdWx0GAUgASgLMhwua2lsZC5idWlsZGVyLnYxLkJ1aWxkUmVzdWx0SAASMQoIcHJvZ3Jlc3MYBiABKAsyHS5raWxkLmJ1aWxkZXIudjEuU3RlcFByb2dyZXNzSAASJQoEaG9sZBgHIAEoCzIVLmtpbGQuYnVpbGRlci52MS5Ib2xkSABCBwoFZXZlbnQiIQoNQ2FuY2VsUmVxdWVzdBIQCghidWlsZF9pZBgBIAEoCSIjCg5DYW5jZWxSZXNwb25zZRIRCgljYW5jZWxsZWQYASABKAgypwMKDkJ1aWxkZXJTZXJ2aWNlEmQKD0dldENhcGFiaWxpdGllcxInLmtpbGQuYnVpbGRlci52MS5HZXRDYXBhYmlsaXRpZXNSZXF1ZXN0Gigua2lsZC5idWlsZGVyLnYxLkdldENhcGFiaWxpdGllc1Jlc3BvbnNlEk8KCFZhbGlkYXRlEiAua2lsZC5idWlsZGVyLnYxLlZhbGlkYXRlUmVxdWVzdBohLmtpbGQuYnVpbGRlci52MS5WYWxpZGF0ZVJlc3BvbnNlEkkKBkRldGVjdBIeLmtpbGQuYnVpbGRlci52MS5EZXRlY3RSZXF1ZXN0Gh8ua2lsZC5idWlsZGVyLnYxLkRldGVjdFJlc3BvbnNlEkgKBUJ1aWxkEh0ua2lsZC5idWlsZGVyLnYxLkJ1aWxkUmVxdWVzdBoeLmtpbGQuYnVpbGRlci52MS5CdWlsZFJlc3BvbnNlMAESSQoGQ2FuY2VsEh4ua2lsZC5idWlsZGVyLnYxLkNhbmNlbFJlcXVlc3QaHy5raWxkLmJ1aWxkZXIudjEuQ2FuY2VsUmVzcG9uc2VCOVo3Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9idWlsZGVyL3YxO2J1aWxkZXJ2MWIGcHJvdG8z", [file_kild_buildcache_v1_buildcache, file_kild_component_v1_component]);
+  fileDesc("Ch1raWxkL2J1aWxkZXIvdjEvYnVpbGRlci5wcm90bxIPa2lsZC5idWlsZGVyLnYxIvMBCgxDYXBhYmlsaXRpZXMSEQoJbGFuZ3VhZ2VzGAEgAygJEhEKCXBsYXRmb3JtcxgCIAMoCRIUCgxjYWNoZV9pbXBvcnQYAyABKAgSFAoMY2FjaGVfZXhwb3J0GAQgASgIEg8KB3NlY3JldHMYBSABKAgSDAoEc2JvbRgGIAEoCBISCgpwcm92ZW5hbmNlGAcgASgIEg4KBmRldGVjdBgIIAEoCBIRCglpc29sYXRpb24YCSABKAgSDgoGbGltaXRzGAogASgIEhYKDmxpbWl0c19wcm9ibGVtGAsgASgJEhMKC2NhY2hlX3N0b3JlGAwgASgJIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTgoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMwoMY2FwYWJpbGl0aWVzGAEgASgLMh0ua2lsZC5idWlsZGVyLnYxLkNhcGFiaWxpdGllcyKLAQoJR2l0U291cmNlEgsKA3VybBgBIAEoCRILCgNyZWYYAiABKAkSDgoGY29tbWl0GAMgASgJEhAKCHVzZXJuYW1lGAQgASgJEhAKCHBhc3N3b3JkGAUgASgJEhcKD3NzaF9wcml2YXRlX2tleRgGIAEoCRIXCg9zc2hfa25vd25faG9zdHMYByABKAkiLAoNQXJjaGl2ZVNvdXJjZRILCgN1cmwYASABKAkSDgoGZGlnZXN0GAIgASgJIrABCgZTb3VyY2USKQoDZ2l0GAEgASgLMhoua2lsZC5idWlsZGVyLnYxLkdpdFNvdXJjZUgAEjEKB2FyY2hpdmUYAiABKAsyHi5raWxkLmJ1aWxkZXIudjEuQXJjaGl2ZVNvdXJjZUgAEhAKCHJvb3RfZGlyGAMgASgJEhMKC2NvbmZpZ19wYXRoGAQgASgJEhkKEWRvY2tlcmZpbGVfaW5saW5lGAUgASgJQgYKBGtpbmQiMQoEU3RlcBIKCgJpZBgBIAEoCRIMCgRuYW1lGAIgASgJEg8KB2NvbW1hbmQYAyABKAki4gIKBFBsYW4SDwoHYnVpbGRlchgBIAEoCRIQCghsYW5ndWFnZRgCIAEoCRIYChBsYW5ndWFnZV92ZXJzaW9uGAMgASgJEhUKDXN0YXJ0X2NvbW1hbmQYBCABKAkSDQoFcG9ydHMYBSADKA0SJAoFc3RlcHMYBiADKAsyFS5raWxkLmJ1aWxkZXIudjEuU3RlcBIQCgh3YXJuaW5ncxgHIAMoCRIRCglmcmFtZXdvcmsYCCABKAkSFwoPZG9ja2VyZmlsZV9wYXRoGAkgASgJEhUKDWJ1aWxkX2NvbW1hbmQYCiABKAkSFwoPaW5zdGFsbF9jb21tYW5kGAsgASgJEjMKB29wdGlvbnMYDCADKAsyIi5raWxkLmJ1aWxkZXIudjEuUGxhbi5PcHRpb25zRW50cnkaLgoMT3B0aW9uc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiNQoLU2VjcmV0TW91bnQSCgoCaWQYASABKAkSCwoDcmVmGAIgASgJEg0KBXZhbHVlGAMgASgJIl4KDkJ1aWxkUmVzb3VyY2VzEhIKCmNwdV9taWxsaXMYASABKA0SFAoMbWVtb3J5X2J5dGVzGAIgASgEEhIKCnRpbWVvdXRfbXMYAyABKA0SDgoGY2dyb3VwGAQgASgJIkEKD1ZhbGlkYXRlUmVxdWVzdBIuCgdyZXF1ZXN0GAEgASgLMh0ua2lsZC5idWlsZGVyLnYxLkJ1aWxkUmVxdWVzdCJHChBWYWxpZGF0ZVJlc3BvbnNlEjMKC2RpYWdub3N0aWNzGAEgASgLMh4ua2lsZC5jb21wb25lbnQudjEuRGlhZ25vc3RpY3MipgEKDURldGVjdFJlcXVlc3QSJwoGc291cmNlGAEgASgLMhcua2lsZC5idWlsZGVyLnYxLlNvdXJjZRI8CgdvcHRpb25zGAIgAygLMisua2lsZC5idWlsZGVyLnYxLkRldGVjdFJlcXVlc3QuT3B0aW9uc0VudHJ5Gi4KDE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkYKDkRldGVjdFJlc3BvbnNlEg8KB21hdGNoZWQYASABKAgSIwoEcGxhbhgCIAEoCzIVLmtpbGQuYnVpbGRlci52MS5QbGFuIr4FCgxCdWlsZFJlcXVlc3QSEAoIYnVpbGRfaWQYASABKAkSJwoGc291cmNlGAIgASgLMhcua2lsZC5idWlsZGVyLnYxLlNvdXJjZRIjCgRwbGFuGAMgASgLMhUua2lsZC5idWlsZGVyLnYxLlBsYW4SQAoKYnVpbGRfYXJncxgEIAMoCzIsLmtpbGQuYnVpbGRlci52MS5CdWlsZFJlcXVlc3QuQnVpbGRBcmdzRW50cnkSLQoHc2VjcmV0cxgFIAMoCzIcLmtpbGQuYnVpbGRlci52MS5TZWNyZXRNb3VudBIzCgVjYWNoZRgGIAEoCzIkLmtpbGQuYnVpbGRjYWNoZS52MS5DYWNoZURlc2NyaXB0b3JzEhEKCXBsYXRmb3JtcxgHIAMoCRIyCglyZXNvdXJjZXMYCCABKAsyHy5raWxkLmJ1aWxkZXIudjEuQnVpbGRSZXNvdXJjZXMSEQoJaW1hZ2VfcmVmGAkgASgJEjsKB29wdGlvbnMYCiADKAsyKi5raWxkLmJ1aWxkZXIudjEuQnVpbGRSZXF1ZXN0Lk9wdGlvbnNFbnRyeRItCglpc29sYXRpb24YCyABKAsyGi5raWxkLmJ1aWxkZXIudjEuSXNvbGF0aW9uEjcKD3JlZ2lzdHJ5X2xvZ2lucxgMIAMoCzIeLmtpbGQuYnVpbGRlci52MS5SZWdpc3RyeUxvZ2luEhMKC2NhY2hlX293bmVyGA0gASgJEjIKDGNhY2hlX3BvbGljeRgOIAEoCzIcLmtpbGQuYnVpbGRlci52MS5DYWNoZVBvbGljeRowCg5CdWlsZEFyZ3NFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBGi4KDE9wdGlvbnNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIjgKC0NhY2hlUG9saWN5EikKBXJ1bGVzGAEgAygLMhoua2lsZC5idWlsZGVyLnYxLkNhY2hlUnVsZSJvCglDYWNoZVJ1bGUSDwoHZmlsdGVycxgBIAMoCRIUCgxrZWVwX3NlY29uZHMYAiABKAMSCwoDYWxsGAMgASgIEhYKDm1heF91c2VkX2J5dGVzGAQgASgDEhYKDm1pbl9mcmVlX2J5dGVzGAUgASgDIkMKDVJlZ2lzdHJ5TG9naW4SDgoGc2VydmVyGAEgASgJEhAKCHVzZXJuYW1lGAIgASgJEhAKCHBhc3N3b3JkGAMgASgJIj4KCUlzb2xhdGlvbhIPCgdhZGRyZXNzGAEgASgJEhIKCmNhY2hlX2tleXMYAiABKAgSDAoEbm90ZRgDIAEoCSIsCgtTdGVwU3RhcnRlZBIPCgdzdGVwX2lkGAEgASgJEgwKBG5hbWUYAiABKAkiUwoMU3RlcEZpbmlzaGVkEg8KB3N0ZXBfaWQYASABKAkSDgoGY2FjaGVkGAIgASgIEhMKC2R1cmF0aW9uX21zGAMgASgDEg0KBWVycm9yGAQgASgJIksKDFN0ZXBQcm9ncmVzcxIPCgdzdGVwX2lkGAEgASgJEhUKDWN1cnJlbnRfYnl0ZXMYAiABKAMSEwoLdG90YWxfYnl0ZXMYAyABKAMiOQoIQnVpbGRMb2cSDwoHc3RlcF9pZBgBIAEoCRIMCgR0ZXh0GAIgASgJEg4KBnN0cmVhbRgDIAEoCSKQAwoLQnVpbGRSZXN1bHQSEQoJaW1hZ2VfcmVmGAEgASgJEg4KBmRpZ2VzdBgCIAEoCRIRCglwbGF0Zm9ybXMYAyADKAkSEgoKc2l6ZV9ieXRlcxgEIAEoBBIVCg1zdGFydF9jb21tYW5kGAUgASgJEg0KBXBvcnRzGAYgAygNEgwKBHVzZXIYByABKAkSIwoEcGxhbhgIIAEoCzIVLmtpbGQuYnVpbGRlci52MS5QbGFuEgwKBHNib20YCSABKAwSEgoKcHJvdmVuYW5jZRgKIAEoDBIPCgdza2lwcGVkGAsgASgIEhMKC3NraXBfcmVhc29uGAwgASgJEhQKDGV4dGVybmFsX3VybBgNIAEoCRIvCgtiYXNlX2ltYWdlcxgOIAMoCzIaLmtpbGQuYnVpbGRlci52MS5CYXNlSW1hZ2USFQoNY2hhbmdlZF9maWxlcxgPIAMoCRIbChNjaGFuZ2VkX2ZpbGVzX3RvdGFsGBAgASgNEhsKE2NoYW5nZWRfZmlsZXNfa25vd24YESABKAgiKAoJQmFzZUltYWdlEgsKA3JlZhgBIAEoCRIOCgZkaWdlc3QYAiABKAkiEwoESG9sZBILCgNwaWQYASABKA0iywIKDUJ1aWxkUmVzcG9uc2USDwoHdGltZV9tcxgBIAEoAxI0CgxzdGVwX3N0YXJ0ZWQYAiABKAsyHC5raWxkLmJ1aWxkZXIudjEuU3RlcFN0YXJ0ZWRIABIoCgNsb2cYAyABKAsyGS5raWxkLmJ1aWxkZXIudjEuQnVpbGRMb2dIABI2Cg1zdGVwX2ZpbmlzaGVkGAQgASgLMh0ua2lsZC5idWlsZGVyLnYxLlN0ZXBGaW5pc2hlZEgAEi4KBnJlc3VsdBgFIAEoCzIcLmtpbGQuYnVpbGRlci52MS5CdWlsZFJlc3VsdEgAEjEKCHByb2dyZXNzGAYgASgLMh0ua2lsZC5idWlsZGVyLnYxLlN0ZXBQcm9ncmVzc0gAEiUKBGhvbGQYByABKAsyFS5raWxkLmJ1aWxkZXIudjEuSG9sZEgAQgcKBWV2ZW50IiEKDUNhbmNlbFJlcXVlc3QSEAoIYnVpbGRfaWQYASABKAkiIwoOQ2FuY2VsUmVzcG9uc2USEQoJY2FuY2VsbGVkGAEgASgIIlAKEVJlYWRDYWNoZXNSZXF1ZXN0Eg0KBWZyZXNoGAEgASgIEiwKBnBvbGljeRgCIAEoCzIcLmtpbGQuYnVpbGRlci52MS5DYWNoZVBvbGljeSJ4ChJSZWFkQ2FjaGVzUmVzcG9uc2USKgoEaW5mbxgBIAEoCzIaLmtpbGQuYnVpbGRlci52MS5DYWNoZUluZm9IABIuCgZsYXllcnMYAiABKAsyHC5raWxkLmJ1aWxkZXIudjEuQ2FjaGVMYXllcnNIAEIGCgRwYXJ0In4KCUNhY2hlSW5mbxIKCgJpZBgBIAEoCRIPCgdydW5uaW5nGAIgASgIEg8KB291dHNpZGUYAyABKAgSDAoEYnVzeRgEIAEoCBIPCgdyZWFkX21zGAUgASgDEhMKC2xpbWl0X2J5dGVzGAYgASgDEg8KB3Byb2JsZW0YByABKAkiOgoLQ2FjaGVMYXllcnMSKwoGbGF5ZXJzGAEgAygLMhsua2lsZC5idWlsZGVyLnYxLkNhY2hlTGF5ZXIi1AEKCkNhY2hlTGF5ZXISCgoCaWQYASABKAkSDwoHcGFyZW50cxgCIAMoCRISCgpzaXplX2J5dGVzGAMgASgDEhIKCmNyZWF0ZWRfbXMYBCABKAMSFAoMbGFzdF91c2VkX21zGAUgASgDEgwKBHVzZXMYBiABKA0SDgoGaW5fdXNlGAcgASgIEgwKBHR5cGUYCCABKAkSEwoLZGVzY3JpcHRpb24YCSABKAkSKgoHdXNlZF9ieRgKIAMoCzIZLmtpbGQuYnVpbGRlci52MS5DYWNoZVVzZSI6CghDYWNoZVVzZRINCgVvd25lchgBIAEoCRIQCghidWlsZF9pZBgCIAEoCRINCgVhdF9tcxgDIAEoAyJdChFQcnVuZUNhY2hlUmVxdWVzdBINCgVjYWNoZRgBIAEoCRILCgNpZHMYAiADKAkSLAoGcG9saWN5GAMgASgLMhwua2lsZC5idWlsZGVyLnYxLkNhY2hlUG9saWN5IjoKElBydW5lQ2FjaGVSZXNwb25zZRIPCgdkZWxldGVkGAEgAygJEhMKC2ZyZWVkX2J5dGVzGAIgASgDMtcECg5CdWlsZGVyU2VydmljZRJkCg9HZXRDYXBhYmlsaXRpZXMSJy5raWxkLmJ1aWxkZXIudjEuR2V0Q2FwYWJpbGl0aWVzUmVxdWVzdBooLmtpbGQuYnVpbGRlci52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJPCghWYWxpZGF0ZRIgLmtpbGQuYnVpbGRlci52MS5WYWxpZGF0ZVJlcXVlc3QaIS5raWxkLmJ1aWxkZXIudjEuVmFsaWRhdGVSZXNwb25zZRJJCgZEZXRlY3QSHi5raWxkLmJ1aWxkZXIudjEuRGV0ZWN0UmVxdWVzdBofLmtpbGQuYnVpbGRlci52MS5EZXRlY3RSZXNwb25zZRJICgVCdWlsZBIdLmtpbGQuYnVpbGRlci52MS5CdWlsZFJlcXVlc3QaHi5raWxkLmJ1aWxkZXIudjEuQnVpbGRSZXNwb25zZTABEkkKBkNhbmNlbBIeLmtpbGQuYnVpbGRlci52MS5DYW5jZWxSZXF1ZXN0Gh8ua2lsZC5idWlsZGVyLnYxLkNhbmNlbFJlc3BvbnNlElcKClJlYWRDYWNoZXMSIi5raWxkLmJ1aWxkZXIudjEuUmVhZENhY2hlc1JlcXVlc3QaIy5raWxkLmJ1aWxkZXIudjEuUmVhZENhY2hlc1Jlc3BvbnNlMAESVQoKUHJ1bmVDYWNoZRIiLmtpbGQuYnVpbGRlci52MS5QcnVuZUNhY2hlUmVxdWVzdBojLmtpbGQuYnVpbGRlci52MS5QcnVuZUNhY2hlUmVzcG9uc2VCOVo3Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC9idWlsZGVyL3YxO2J1aWxkZXJ2MWIGcHJvdG8z", [file_kild_buildcache_v1_buildcache, file_kild_component_v1_component]);
 
 /**
  * @generated from message kild.builder.v1.Capabilities
@@ -89,6 +89,14 @@ export type Capabilities = Message<"kild.builder.v1.Capabilities"> & {
    * @generated from field: string limits_problem = 11;
    */
   limitsProblem: string;
+
+  /**
+   * The place its layers are in. Builders that share one say the same, so the
+   * core reads it once. Empty: this builder keeps none that Kild can see.
+   *
+   * @generated from field: string cache_store = 12;
+   */
+  cacheStore: string;
 };
 
 /**
@@ -600,6 +608,21 @@ export type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
    * @generated from field: repeated kild.builder.v1.RegistryLogin registry_logins = 12;
    */
   registryLogins: RegistryLogin[];
+
+  /**
+   * Whom the build is for, so that its layers can be told from others'
+   * (D395). Opaque to the builder: it comes back in CacheUse.owner.
+   *
+   * @generated from field: string cache_owner = 13;
+   */
+  cacheOwner: string;
+
+  /**
+   * unset: the builder's own settings alone
+   *
+   * @generated from field: kild.builder.v1.CachePolicy cache_policy = 14;
+   */
+  cachePolicy?: CachePolicy | undefined;
 };
 
 /**
@@ -608,6 +631,74 @@ export type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
  */
 export const BuildRequestSchema: GenMessage<BuildRequest> = /*@__PURE__*/
   messageDesc(file_kild_builder_v1_builder, 14);
+
+/**
+ * CachePolicy is the part of the rules for layers BuildKit does by itself, as
+ * its gcpolicy, in order. A daemon gets it when it starts, or when no build
+ * runs.
+ *
+ * @generated from message kild.builder.v1.CachePolicy
+ */
+export type CachePolicy = Message<"kild.builder.v1.CachePolicy"> & {
+  /**
+   * @generated from field: repeated kild.builder.v1.CacheRule rules = 1;
+   */
+  rules: CacheRule[];
+};
+
+/**
+ * Describes the message kild.builder.v1.CachePolicy.
+ * Use `create(CachePolicySchema)` to create a new message.
+ */
+export const CachePolicySchema: GenMessage<CachePolicy> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 15);
+
+/**
+ * @generated from message kild.builder.v1.CacheRule
+ */
+export type CacheRule = Message<"kild.builder.v1.CacheRule"> & {
+  /**
+   * "type==exec.cachemount"; empty: every layer
+   *
+   * @generated from field: repeated string filters = 1;
+   */
+  filters: string[];
+
+  /**
+   * deleted when unused for longer; 0: age does not matter
+   *
+   * @generated from field: int64 keep_seconds = 2;
+   */
+  keepSeconds: bigint;
+
+  /**
+   * BuildKit's own records too
+   *
+   * @generated from field: bool all = 3;
+   */
+  all: boolean;
+
+  /**
+   * 0: no limit; -1: the builder's own (daemonKeepStorageMB)
+   *
+   * @generated from field: int64 max_used_bytes = 4;
+   */
+  maxUsedBytes: bigint;
+
+  /**
+   * 0: no limit
+   *
+   * @generated from field: int64 min_free_bytes = 5;
+   */
+  minFreeBytes: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheRule.
+ * Use `create(CacheRuleSchema)` to create a new message.
+ */
+export const CacheRuleSchema: GenMessage<CacheRule> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 16);
 
 /**
  * @generated from message kild.builder.v1.RegistryLogin
@@ -640,7 +731,7 @@ export type RegistryLogin = Message<"kild.builder.v1.RegistryLogin"> & {
  * Use `create(RegistryLoginSchema)` to create a new message.
  */
 export const RegistryLoginSchema: GenMessage<RegistryLogin> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 15);
+  messageDesc(file_kild_builder_v1_builder, 17);
 
 /**
  * Isolation is a BuildKit daemon that serves one build alone, in a microVM the
@@ -678,7 +769,7 @@ export type Isolation = Message<"kild.builder.v1.Isolation"> & {
  * Use `create(IsolationSchema)` to create a new message.
  */
 export const IsolationSchema: GenMessage<Isolation> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 16);
+  messageDesc(file_kild_builder_v1_builder, 18);
 
 /**
  * @generated from message kild.builder.v1.StepStarted
@@ -700,9 +791,13 @@ export type StepStarted = Message<"kild.builder.v1.StepStarted"> & {
  * Use `create(StepStartedSchema)` to create a new message.
  */
 export const StepStartedSchema: GenMessage<StepStarted> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 17);
+  messageDesc(file_kild_builder_v1_builder, 19);
 
 /**
+ * StepFinished may come twice for a step: BuildKit brings a base image in only
+ * when a later step needs it, so "it was there already" can turn out wrong. The
+ * last one counts.
+ *
  * @generated from message kild.builder.v1.StepFinished
  */
 export type StepFinished = Message<"kild.builder.v1.StepFinished"> & {
@@ -732,7 +827,7 @@ export type StepFinished = Message<"kild.builder.v1.StepFinished"> & {
  * Use `create(StepFinishedSchema)` to create a new message.
  */
 export const StepFinishedSchema: GenMessage<StepFinished> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 18);
+  messageDesc(file_kild_builder_v1_builder, 20);
 
 /**
  * StepProgress is how far the downloads of a running step are, sent now and
@@ -764,7 +859,7 @@ export type StepProgress = Message<"kild.builder.v1.StepProgress"> & {
  * Use `create(StepProgressSchema)` to create a new message.
  */
 export const StepProgressSchema: GenMessage<StepProgress> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 19);
+  messageDesc(file_kild_builder_v1_builder, 21);
 
 /**
  * @generated from message kild.builder.v1.BuildLog
@@ -793,7 +888,7 @@ export type BuildLog = Message<"kild.builder.v1.BuildLog"> & {
  * Use `create(BuildLogSchema)` to create a new message.
  */
 export const BuildLogSchema: GenMessage<BuildLog> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 20);
+  messageDesc(file_kild_builder_v1_builder, 22);
 
 /**
  * @generated from message kild.builder.v1.BuildResult
@@ -880,6 +975,26 @@ export type BuildResult = Message<"kild.builder.v1.BuildResult"> & {
    * @generated from field: repeated kild.builder.v1.BaseImage base_images = 14;
    */
   baseImages: BaseImage[];
+
+  /**
+   * The files that are not as they were in the last successful build of the
+   * same BuildRequest.cache_owner: why a step ran again. At most a few dozen;
+   * changed_files_total is all of them. known is false for the first build and
+   * for sources without git.
+   *
+   * @generated from field: repeated string changed_files = 15;
+   */
+  changedFiles: string[];
+
+  /**
+   * @generated from field: uint32 changed_files_total = 16;
+   */
+  changedFilesTotal: number;
+
+  /**
+   * @generated from field: bool changed_files_known = 17;
+   */
+  changedFilesKnown: boolean;
 };
 
 /**
@@ -887,7 +1002,7 @@ export type BuildResult = Message<"kild.builder.v1.BuildResult"> & {
  * Use `create(BuildResultSchema)` to create a new message.
  */
 export const BuildResultSchema: GenMessage<BuildResult> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 21);
+  messageDesc(file_kild_builder_v1_builder, 23);
 
 /**
  * @generated from message kild.builder.v1.BaseImage
@@ -913,7 +1028,7 @@ export type BaseImage = Message<"kild.builder.v1.BaseImage"> & {
  * Use `create(BaseImageSchema)` to create a new message.
  */
 export const BaseImageSchema: GenMessage<BaseImage> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 22);
+  messageDesc(file_kild_builder_v1_builder, 24);
 
 /**
  * Hold asks the core to put a process of the builder into
@@ -936,7 +1051,7 @@ export type Hold = Message<"kild.builder.v1.Hold"> & {
  * Use `create(HoldSchema)` to create a new message.
  */
 export const HoldSchema: GenMessage<Hold> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 23);
+  messageDesc(file_kild_builder_v1_builder, 25);
 
 /**
  * @generated from message kild.builder.v1.BuildResponse
@@ -996,7 +1111,7 @@ export type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
  * Use `create(BuildResponseSchema)` to create a new message.
  */
 export const BuildResponseSchema: GenMessage<BuildResponse> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 24);
+  messageDesc(file_kild_builder_v1_builder, 26);
 
 /**
  * @generated from message kild.builder.v1.CancelRequest
@@ -1013,7 +1128,7 @@ export type CancelRequest = Message<"kild.builder.v1.CancelRequest"> & {
  * Use `create(CancelRequestSchema)` to create a new message.
  */
 export const CancelRequestSchema: GenMessage<CancelRequest> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 25);
+  messageDesc(file_kild_builder_v1_builder, 27);
 
 /**
  * @generated from message kild.builder.v1.CancelResponse
@@ -1032,7 +1147,298 @@ export type CancelResponse = Message<"kild.builder.v1.CancelResponse"> & {
  * Use `create(CancelResponseSchema)` to create a new message.
  */
 export const CancelResponseSchema: GenMessage<CancelResponse> = /*@__PURE__*/
-  messageDesc(file_kild_builder_v1_builder, 26);
+  messageDesc(file_kild_builder_v1_builder, 28);
+
+/**
+ * @generated from message kild.builder.v1.ReadCachesRequest
+ */
+export type ReadCachesRequest = Message<"kild.builder.v1.ReadCachesRequest"> & {
+  /**
+   * Ask the daemon again, when it runs. False: what the last build left is good enough.
+   *
+   * @generated from field: bool fresh = 1;
+   */
+  fresh: boolean;
+
+  /**
+   * For a daemon that has to be started, because nobody wrote down its layers yet.
+   *
+   * @generated from field: kild.builder.v1.CachePolicy policy = 2;
+   */
+  policy?: CachePolicy | undefined;
+};
+
+/**
+ * Describes the message kild.builder.v1.ReadCachesRequest.
+ * Use `create(ReadCachesRequestSchema)` to create a new message.
+ */
+export const ReadCachesRequestSchema: GenMessage<ReadCachesRequest> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 29);
+
+/**
+ * First one message with info for each cache, followed by its layers in parts.
+ *
+ * @generated from message kild.builder.v1.ReadCachesResponse
+ */
+export type ReadCachesResponse = Message<"kild.builder.v1.ReadCachesResponse"> & {
+  /**
+   * @generated from oneof kild.builder.v1.ReadCachesResponse.part
+   */
+  part: {
+    /**
+     * @generated from field: kild.builder.v1.CacheInfo info = 1;
+     */
+    value: CacheInfo;
+    case: "info";
+  } | {
+    /**
+     * @generated from field: kild.builder.v1.CacheLayers layers = 2;
+     */
+    value: CacheLayers;
+    case: "layers";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.builder.v1.ReadCachesResponse.
+ * Use `create(ReadCachesResponseSchema)` to create a new message.
+ */
+export const ReadCachesResponseSchema: GenMessage<ReadCachesResponse> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 30);
+
+/**
+ * @generated from message kild.builder.v1.CacheInfo
+ */
+export type CacheInfo = Message<"kild.builder.v1.CacheInfo"> & {
+  /**
+   * "main", or "l0" for what builds with limits keep
+   *
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * its daemon runs. False: the layers are as they were at read_ms
+   *
+   * @generated from field: bool running = 2;
+   */
+  running: boolean;
+
+  /**
+   * somebody else's daemon (buildkitAddress): Kild shows it and deletes nothing
+   *
+   * @generated from field: bool outside = 3;
+   */
+  outside: boolean;
+
+  /**
+   * a build runs on it
+   *
+   * @generated from field: bool busy = 4;
+   */
+  busy: boolean;
+
+  /**
+   * when the layers were read; 0: never
+   *
+   * @generated from field: int64 read_ms = 5;
+   */
+  readMs: bigint;
+
+  /**
+   * daemonKeepStorageMB
+   *
+   * @generated from field: int64 limit_bytes = 6;
+   */
+  limitBytes: bigint;
+
+  /**
+   * why the layers could not be read now, and the way out. For people
+   *
+   * @generated from field: string problem = 7;
+   */
+  problem: string;
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheInfo.
+ * Use `create(CacheInfoSchema)` to create a new message.
+ */
+export const CacheInfoSchema: GenMessage<CacheInfo> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 31);
+
+/**
+ * @generated from message kild.builder.v1.CacheLayers
+ */
+export type CacheLayers = Message<"kild.builder.v1.CacheLayers"> & {
+  /**
+   * @generated from field: repeated kild.builder.v1.CacheLayer layers = 1;
+   */
+  layers: CacheLayer[];
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheLayers.
+ * Use `create(CacheLayersSchema)` to create a new message.
+ */
+export const CacheLayersSchema: GenMessage<CacheLayers> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 32);
+
+/**
+ * CacheLayer is a record of BuildKit's cache.
+ *
+ * @generated from message kild.builder.v1.CacheLayer
+ */
+export type CacheLayer = Message<"kild.builder.v1.CacheLayer"> & {
+  /**
+   * @generated from field: string id = 1;
+   */
+  id: string;
+
+  /**
+   * @generated from field: repeated string parents = 2;
+   */
+  parents: string[];
+
+  /**
+   * @generated from field: int64 size_bytes = 3;
+   */
+  sizeBytes: bigint;
+
+  /**
+   * @generated from field: int64 created_ms = 4;
+   */
+  createdMs: bigint;
+
+  /**
+   * 0: never since it was made
+   *
+   * @generated from field: int64 last_used_ms = 5;
+   */
+  lastUsedMs: bigint;
+
+  /**
+   * @generated from field: uint32 uses = 6;
+   */
+  uses: number;
+
+  /**
+   * @generated from field: bool in_use = 7;
+   */
+  inUse: boolean;
+
+  /**
+   * BuildKit's: "regular", "exec.cachemount"
+   *
+   * @generated from field: string type = 8;
+   */
+  type: string;
+
+  /**
+   * @generated from field: string description = 9;
+   */
+  description: string;
+
+  /**
+   * the newest first; empty: not known
+   *
+   * @generated from field: repeated kild.builder.v1.CacheUse used_by = 10;
+   */
+  usedBy: CacheUse[];
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheLayer.
+ * Use `create(CacheLayerSchema)` to create a new message.
+ */
+export const CacheLayerSchema: GenMessage<CacheLayer> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 33);
+
+/**
+ * @generated from message kild.builder.v1.CacheUse
+ */
+export type CacheUse = Message<"kild.builder.v1.CacheUse"> & {
+  /**
+   * BuildRequest.cache_owner
+   *
+   * @generated from field: string owner = 1;
+   */
+  owner: string;
+
+  /**
+   * its last build that used the layer
+   *
+   * @generated from field: string build_id = 2;
+   */
+  buildId: string;
+
+  /**
+   * @generated from field: int64 at_ms = 3;
+   */
+  atMs: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.CacheUse.
+ * Use `create(CacheUseSchema)` to create a new message.
+ */
+export const CacheUseSchema: GenMessage<CacheUse> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 34);
+
+/**
+ * @generated from message kild.builder.v1.PruneCacheRequest
+ */
+export type PruneCacheRequest = Message<"kild.builder.v1.PruneCacheRequest"> & {
+  /**
+   * CacheInfo.id
+   *
+   * @generated from field: string cache = 1;
+   */
+  cache: string;
+
+  /**
+   * what stands on a layer before the layer
+   *
+   * @generated from field: repeated string ids = 2;
+   */
+  ids: string[];
+
+  /**
+   * for a daemon that has to be started: it applies its rules at once
+   *
+   * @generated from field: kild.builder.v1.CachePolicy policy = 3;
+   */
+  policy?: CachePolicy | undefined;
+};
+
+/**
+ * Describes the message kild.builder.v1.PruneCacheRequest.
+ * Use `create(PruneCacheRequestSchema)` to create a new message.
+ */
+export const PruneCacheRequestSchema: GenMessage<PruneCacheRequest> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 35);
+
+/**
+ * @generated from message kild.builder.v1.PruneCacheResponse
+ */
+export type PruneCacheResponse = Message<"kild.builder.v1.PruneCacheResponse"> & {
+  /**
+   * @generated from field: repeated string deleted = 1;
+   */
+  deleted: string[];
+
+  /**
+   * @generated from field: int64 freed_bytes = 2;
+   */
+  freedBytes: bigint;
+};
+
+/**
+ * Describes the message kild.builder.v1.PruneCacheResponse.
+ * Use `create(PruneCacheResponseSchema)` to create a new message.
+ */
+export const PruneCacheResponseSchema: GenMessage<PruneCacheResponse> = /*@__PURE__*/
+  messageDesc(file_kild_builder_v1_builder, 36);
 
 /**
  * @generated from service kild.builder.v1.BuilderService
@@ -1090,6 +1496,28 @@ export const BuilderService: GenService<{
     methodKind: "unary";
     input: typeof CancelRequestSchema;
     output: typeof CancelResponseSchema;
+  },
+  /**
+   * The layers this builder's machine keeps for later builds (D395). Only
+   * builders that say Capabilities.cache_store have it.
+   *
+   * @generated from rpc kild.builder.v1.BuilderService.ReadCaches
+   */
+  readCaches: {
+    methodKind: "server_streaming";
+    input: typeof ReadCachesRequestSchema;
+    output: typeof ReadCachesResponseSchema;
+  },
+  /**
+   * Deletes layers by id. What a build uses, or what other layers stand on,
+   * stays: the answer has what really went.
+   *
+   * @generated from rpc kild.builder.v1.BuilderService.PruneCache
+   */
+  pruneCache: {
+    methodKind: "unary";
+    input: typeof PruneCacheRequestSchema;
+    output: typeof PruneCacheResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_kild_builder_v1_builder, 0);

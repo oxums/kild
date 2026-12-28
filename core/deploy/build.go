@@ -139,26 +139,27 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		}
 	}
 	var result *builderv1.BuildResult
-	stats := BuildStats{DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, ProjectID: snap.ProjectID, CacheInstance: snap.Bindings[KindCache], Started: time.Now()}
+	stats := BuildStats{DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, ProjectID: snap.ProjectID, CacheInstance: snap.Bindings[KindCache], Started: time.Now(),
+		Branch: snap.Git.Branch, Commit: snap.CommitSha, Architecture: archOf(snap)}
+	names := map[string]string{}
 	run := func() error {
 		stream, err := b.Build(ctx, connect.NewRequest(req))
 		if err != nil {
 			return err
 		}
 		defer func() { _ = stream.Close() }()
-		stats.Steps, stats.Cached = 0, 0 // an attach replays the build from its first event
+		stats.Steps, stats.Cached, stats.StepList = 0, 0, nil // an attach replays the build from its first event
+		ended := map[string]endedStep{}
 		for stream.Receive() {
 			msg := stream.Msg()
 			switch ev := msg.Event.(type) {
 			case *builderv1.BuildResponse_StepStarted:
+				names[ev.StepStarted.StepId] = ev.StepStarted.Name
 				e.logs(d.ResourceID, d.ID, "build", logmark.Step(ev.StepStarted.Name))
 			case *builderv1.BuildResponse_Log:
 				e.logs(d.ResourceID, d.ID, "build", strings.Split(strings.TrimRight(ev.Log.Text, "\n"), "\n")...)
 			case *builderv1.BuildResponse_StepFinished:
-				stats.Steps++
-				if ev.StepFinished.Cached {
-					stats.Cached++
-				}
+				stats.finished(names[ev.StepFinished.StepId], ev.StepFinished, ended)
 				if ev.StepFinished.Error != "" {
 					e.logs(d.ResourceID, d.ID, "build", logmark.Color("red", "ERROR: "+ev.StepFinished.Error))
 				}
@@ -172,7 +173,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		}
 		return stream.Err()
 	}
-	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) }}
+	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) }}
 	err = retryUnavailable(ctx, e.retry(snap), func() error { return e.Isolate(ctx, in, id, b, req, run) })
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
@@ -210,6 +211,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	}
 	if obs := BuildObserver; obs != nil {
 		stats.Duration = time.Since(stats.Started)
+		stats.Changed, stats.ChangedTotal, stats.ChangedKnown = result.ChangedFiles, int(result.ChangedFilesTotal), result.ChangedFilesKnown
 		obs(stats)
 	}
 	return img, nil

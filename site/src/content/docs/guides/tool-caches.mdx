@@ -27,7 +27,7 @@ A cache problem is always a miss for the tool: an expired token, a full quota, a
 - A build cache component that keeps tool caches: **bc/local** (one node) or **bc/s3** (shared by several build nodes). bc/none and bc/registry cannot, and a component from before tool caches answers that it does not. Add one in **Settings › Components**.
 - Tool caches are on by default (`toolcache.enabled`, a beta flag). Each tool has its own switch.
 
-Open **Settings › Build cache › Tool caches** (or the palette: *Tool caches…*). Pick a project to see each tool's size, entries, hit rate, the time Turborepo says the hits saved, and when the project's quota last turned an upload away. Every row has a switch, and its menu (right-click) copies the settings, opens them, copies the cache URL or clears the tool's cache.
+Open **Settings › Build cache › Overview** and go to **Tool caches** (or the palette: *Tool caches…*). Pick a project to see each tool's size, entries, hit rate, the time Turborepo says the hits saved, and when the project's quota last turned an upload away. Every row has a switch, and its menu (right-click) copies the settings, opens them, copies the cache URL or clears the tool's cache.
 
 ```sh
 kild cache tools                 # the same figures for the linked project

@@ -1,7 +1,7 @@
 // Cache and image update actions (cache.*, image.*): one behaviour for the
 // palette, the canvas service menu and buttons. Imported once by
 // shell/actions.ts; keeps its imports light (the screen loads lazily).
-import { DatabaseZap, Eraser, Hammer, HardDrive, RefreshCcwDot } from "lucide-react";
+import { DatabaseZap, Eraser, Hammer, HardDrive, Layers, RefreshCcwDot, Scissors, SlidersHorizontal } from "lucide-react";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { router } from "@/app/router";
 import { resourceOf } from "@/canvas/ops";
@@ -41,11 +41,43 @@ registerActions([
   },
   {
     id: "nav.cache",
-    title: "Open build cache settings",
+    title: "Open the build cache",
     group: "Navigate",
     icon: HardDrive,
-    keywords: ["cache", "buildkit", "layers", "disk", "prune", "hit rate", "mirror", "pull-through", "docker hub", "rate limit", "image updates"],
+    keywords: ["cache", "buildkit", "layers", "disk", "prune", "map"],
     run: () => void router.navigate({ to: "/settings/cache" }),
+  },
+  {
+    id: "cache.overview",
+    title: "Saved caches and mirrored images…",
+    group: "Build cache",
+    icon: DatabaseZap,
+    keywords: ["hit rate", "mirror", "pull-through", "docker hub", "rate limit", "s3", "registry"],
+    run: () => void router.navigate({ to: "/settings/cache", search: { tab: "overview" } }),
+  },
+  {
+    id: "cache.steps",
+    title: (c) => (one(c) ? `Why was “${one(c)!.name}” slow to build?` : "Steps of a build…"),
+    group: "Build cache",
+    icon: Layers,
+    keywords: ["cache", "slow build", "reused", "steps", "layers", "hit rate"],
+    run: (c) => void router.navigate({ to: "/settings/cache", search: { tab: "services", service: c.projectId && built(c) ? `${c.projectId}/${one(c)!.id}` : undefined } }),
+  },
+  {
+    id: "cache.cleanup",
+    title: "Clean up the build cache…",
+    group: "Build cache",
+    icon: Scissors,
+    keywords: ["disk", "space", "free", "prune", "layers", "old"],
+    run: () => void router.navigate({ to: "/settings/cache", search: { tab: "cleanup" } }),
+  },
+  {
+    id: "cache.rules",
+    title: "Rules of the build cache…",
+    group: "Build cache",
+    icon: SlidersHorizontal,
+    keywords: ["retention", "limit", "keep", "pin", "gc", "layers"],
+    run: () => void router.navigate({ to: "/settings/cache", search: { tab: "rules" } }),
   },
   {
     id: "cache.tools",
@@ -53,7 +85,7 @@ registerActions([
     group: "Build cache",
     icon: Hammer,
     keywords: ["turborepo", "turbo", "nx", "bazel", "gradle", "maven", "ccache", "sccache", "go", "gocacheprog", "remote cache", "build tools"],
-    run: () => void router.navigate({ to: "/settings/cache", hash: "tools" }),
+    run: () => void router.navigate({ to: "/settings/cache", search: { tab: "overview" }, hash: "tools" }),
   },
   {
     id: "cache.updates",

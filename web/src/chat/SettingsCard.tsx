@@ -309,7 +309,7 @@ function Step({ s, n, onConfigure }: { s: SetupStep; n: number; onConfigure?: ()
     <li className="grid grid-cols-[20px_minmax(0,1fr)] gap-x-2">
       <span
         className={cn(
-          "mt-px grid size-5 place-items-center rounded-full text-[10px] font-semibold tabular transition-[background-color,color] duration-200",
+          "mt-px grid size-5 place-items-center rounded-full text-[10px] leading-none font-semibold tabular transition-[background-color,color] duration-200",
           s.state === "done" ? "bg-live text-bg" : s.state === "blocked" ? "bg-warning/15 text-warning" : "bg-surface-3 text-fg-muted shadow-[inset_0_0_0_1px_var(--color-line)]",
         )}
         aria-label={s.state === "done" ? "Done" : s.state === "blocked" ? "Blocked" : `Step ${n}`}

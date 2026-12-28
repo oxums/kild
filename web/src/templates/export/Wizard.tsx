@@ -235,7 +235,7 @@ function Stepper({ step, st, onGo }: { step: Step; st: WizardState; onGo(s: Step
               )}
             >
               {on && <motion.span layoutId="k-export-step" transition={spring} className="absolute inset-0 -z-10 rounded-full bg-surface-3 shadow-[0_0_0_1px_var(--color-line)]" />}
-              <span className={cn("grid size-4 place-items-center rounded-full text-[10px] tabular", i < at ? "bg-accent text-on-accent" : "bg-tint/[0.08]")}>{i < at ? <Check size={10} strokeWidth={3} aria-hidden /> : i + 1}</span>
+              <span className={cn("grid size-4 place-items-center rounded-full text-[10px] leading-none tabular", i < at ? "bg-accent text-on-accent" : "bg-tint/[0.08]")}>{i < at ? <Check size={10} strokeWidth={3} aria-hidden /> : i + 1}</span>
               {s.title}
             </button>
           </Tip>

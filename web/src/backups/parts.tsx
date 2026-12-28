@@ -141,7 +141,7 @@ export function Stepper({ steps, labels }: { labels?: { list: string; steps: Rec
             <span className={cn("relative z-10 grid size-6 shrink-0 place-items-center rounded-full transition-[background-color,color,box-shadow] duration-200", STEP_RING[s.state])}>
               <AnimatePresence mode="popLayout" initial={false}>
                 <motion.span key={s.state} initial={{ scale: 0.5, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.5, opacity: 0 }} transition={spring} className="grid place-items-center">
-                  {STEP_ICON[s.state] ?? <span className="text-[10px] font-medium tabular">{i + 1}</span>}
+                  {STEP_ICON[s.state] ?? <span className="text-[10px] leading-none font-medium tabular">{i + 1}</span>}
                 </motion.span>
               </AnimatePresence>
             </span>

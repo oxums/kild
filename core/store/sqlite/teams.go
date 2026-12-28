@@ -228,6 +228,41 @@ func (c *conn) MarkSSOSession(ctx context.Context, sessionID, providerID string)
 	})
 }
 
+// ListSSOProviderIdentities returns everybody connected through one provider, the latest sign-in first.
+func (c *conn) ListSSOProviderIdentities(ctx context.Context, providerID string) ([]*domain.SSOIdentity, error) {
+	return queryAll(ctx, c.db, scanIdentity, `SELECT `+identityCols+` FROM sso_identities WHERE provider_id = ? ORDER BY last_login_at DESC, subject`, providerID)
+}
+
+const ssoSessions = `id IN (SELECT session_id FROM sso_sessions WHERE provider_id = ?)`
+
+// ListSSOSessions returns the live sessions that came through one provider, of everybody.
+func (c *conn) ListSSOSessions(ctx context.Context, providerID string) ([]*domain.Session, error) {
+	return queryAll(ctx, c.db, scanSession, `SELECT `+sessionSel+` FROM sessions WHERE `+ssoSessions+` AND expires_at > ? ORDER BY last_seen_at DESC`, providerID, ms(now()))
+}
+
+// DeleteSSOSessions ends the sessions that came through one provider: of everybody (userID ""), or of one
+// person. exceptID is kept.
+func (c *conn) DeleteSSOSessions(ctx context.Context, providerID, userID, exceptID string) (int, error) {
+	n := 0
+	err := c.write(ctx, func(c *conn) error {
+		gone, err := queryAll(ctx, c.db, func(r scanner) (*domain.Session, error) {
+			var s domain.Session
+			return &s, r.Scan(&s.ID, &s.UserID)
+		}, `DELETE FROM sessions WHERE `+ssoSessions+` AND (? = '' OR user_id = ?) AND id <> ? RETURNING id, user_id`, providerID, userID, userID, exceptID)
+		if err != nil {
+			return err
+		}
+		n = len(gone)
+		for _, s := range gone {
+			if err := c.emit(ctx, domain.TopicUser(s.UserID), "session.deleted", s.ID, nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	return n, err
+}
+
 func (c *conn) SSOSessionProvider(ctx context.Context, sessionID string) (string, error) {
 	var p string
 	err := c.db.QueryRowContext(ctx, `SELECT provider_id FROM sso_sessions WHERE session_id = ?`, sessionID).Scan(&p)

@@ -137,7 +137,14 @@ type Session struct {
 	CreatedAt  time.Time `json:"createdAt"`
 	LastSeenAt time.Time `json:"lastSeenAt"`
 	ExpiresAt  time.Time `json:"expiresAt"`
+	// Provider is the sign-in provider it came through, "" for a password.
+	Provider string `json:"provider,omitempty" doc:"The sign-in provider this browser came through; main is the main instance."`
 }
+
+// SSOMain is the id of the one sign-in provider that is another Kild: the main instance, which the
+// admins here chose (core/sso/main.go, D388). It is a primary key, so there is one at most. Every rule
+// that treats it differently asks for this id.
+const SSOMain = "main"
 
 // Token is an API token. See token.go for the format.
 type Token struct {
@@ -178,7 +185,13 @@ type TokenDevice struct {
 	Origin   string `json:"origin,omitempty" doc:"Of a peer: the address of the Kild whose Instances page uses the token."`
 	// Since is kept through renewals: it is how they are found when one is revoked, and those of a peer end peers.token.max_age after it.
 	Since time.Time `json:"since,omitzero" doc:"When the person signed in. Renewals keep it."`
+	// Via is SSOMain when the session that made it, or the token that did, came through the main instance.
+	// It stays through renewals, so that cutting the main instance off finds the token.
+	Via string `json:"via,omitempty" doc:"main: made in a session that came through the main instance."`
 }
+
+// ThroughMain reports whether t was made in a session that came through the main instance.
+func (t *Token) ThroughMain() bool { return t.Device != nil && t.Device.Via == SSOMain }
 
 // ---- tenancy ----
 

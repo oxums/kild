@@ -24,7 +24,7 @@ func (s *Service) OpenSession(ctx context.Context, ops store.Ops, u *domain.User
 	if u.DisabledAt != nil {
 		return nil, "", ErrDisabled
 	}
-	sess, token, err := s.newSession(ctx, ops, u.ID, meta)
+	sess, token, err := s.newSession(ctx, ops, u.ID, "", meta)
 	if err != nil {
 		return nil, "", err
 	}

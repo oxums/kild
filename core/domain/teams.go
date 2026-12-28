@@ -139,7 +139,7 @@ type AuditEntry struct {
 	Seq         int64           `json:"seq"`
 	Time        time.Time       `json:"time"`
 	ActorID     string          `json:"actorId,omitempty" doc:"User id, or empty for the system."`
-	ActorKind   string          `json:"actorKind" doc:"user, token or system."`
+	ActorKind   string          `json:"actorKind" doc:"user, token, main (somebody who came through the main instance, or a token made in such a session) or system."`
 	ActorName   string          `json:"actorName,omitempty" doc:"Email at the time, so the record survives the user's deletion."`
 	TokenID     string          `json:"tokenId,omitempty"`
 	IP          string          `json:"ip,omitempty"`

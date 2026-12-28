@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -138,10 +139,13 @@ func (c *conn) CountUsers(ctx context.Context) (int, error) {
 
 const sessionCols = `id, user_id, token_hash, ip, user_agent, created_at, last_seen_at, expires_at`
 
+// sessionSel reads a session with the sign-in provider it came through, in the one query every request makes.
+const sessionSel = sessionCols + `, COALESCE((SELECT provider_id FROM sso_sessions WHERE session_id = sessions.id), '')`
+
 func scanSession(r scanner) (*domain.Session, error) {
 	var s domain.Session
 	var created, seen, expires int64
-	err := r.Scan(&s.ID, &s.UserID, &s.TokenHash, &s.IP, &s.UserAgent, &created, &seen, &expires)
+	err := r.Scan(&s.ID, &s.UserID, &s.TokenHash, &s.IP, &s.UserAgent, &created, &seen, &expires, &s.Provider)
 	s.CreatedAt, s.LastSeenAt, s.ExpiresAt = fromMS(created), fromMS(seen), fromMS(expires)
 	return &s, err
 }
@@ -160,12 +164,17 @@ func (c *conn) CreateSession(ctx context.Context, s *domain.Session) error {
 			s.ID, s.UserID, s.TokenHash, s.IP, s.UserAgent, ms(s.CreatedAt), ms(s.LastSeenAt), ms(s.ExpiresAt)); err != nil {
 			return mapErr(err)
 		}
+		if s.Provider != "" { // in the same transaction: no session through a provider without its mark
+			if err := c.MarkSSOSession(ctx, s.ID, s.Provider); err != nil {
+				return err
+			}
+		}
 		return c.emit(ctx, domain.TopicUser(s.UserID), "session.created", s.ID, s)
 	})
 }
 
 func (c *conn) GetSessionByHash(ctx context.Context, hash string) (*domain.Session, error) {
-	return queryOne(ctx, c.db, scanSession, `SELECT `+sessionCols+` FROM sessions WHERE token_hash = ? AND expires_at > ?`, hash, ms(now()))
+	return queryOne(ctx, c.db, scanSession, `SELECT `+sessionSel+` FROM sessions WHERE token_hash = ? AND expires_at > ?`, hash, ms(now()))
 }
 
 func (c *conn) TouchSession(ctx context.Context, id string, seen, expires time.Time) error {
@@ -175,7 +184,7 @@ func (c *conn) TouchSession(ctx context.Context, id string, seen, expires time.T
 }
 
 func (c *conn) ListSessions(ctx context.Context, userID string) ([]*domain.Session, error) {
-	return queryAll(ctx, c.db, scanSession, `SELECT `+sessionCols+` FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC`, userID, ms(now()))
+	return queryAll(ctx, c.db, scanSession, `SELECT `+sessionSel+` FROM sessions WHERE user_id = ? AND expires_at > ? ORDER BY last_seen_at DESC`, userID, ms(now()))
 }
 
 func (c *conn) DeleteSession(ctx context.Context, id string) error {
@@ -270,6 +279,14 @@ func (c *conn) GetTokenByHash(ctx context.Context, hash string) (*domain.Token, 
 
 func (c *conn) ListTokens(ctx context.Context, userID string) ([]*domain.Token, error) {
 	return queryAll(ctx, c.db, scanToken, `SELECT `+tokenCols+` FROM tokens WHERE user_id = ? ORDER BY id DESC`, userID)
+}
+
+// ListMainTokens returns the valid tokens that were made in sessions that came through the main instance,
+// of everybody. The pattern only narrows the scan: the mark itself is read from the parsed value.
+func (c *conn) ListMainTokens(ctx context.Context) ([]*domain.Token, error) {
+	ts, err := queryAll(ctx, c.db, scanToken, `SELECT `+tokenCols+` FROM tokens WHERE revoked_at IS NULL AND expires_at > ? AND device LIKE ? ORDER BY id DESC`,
+		ms(now()), `%"via":"`+domain.SSOMain+`"%`)
+	return slices.DeleteFunc(ts, func(t *domain.Token) bool { return !t.ThroughMain() }), err
 }
 
 func (c *conn) TouchToken(ctx context.Context, id string, at time.Time, ip string) error {

@@ -86,6 +86,9 @@ type Options struct {
 	Now     func() time.Time
 	// OnAccepted runs after an invite is used (committed): u joined through inv. nil: nothing.
 	OnAccepted func(ctx context.Context, inv *domain.Invite, u *domain.User)
+	// OnGone runs in the transaction that disables or deletes a person, who may be signed in on other
+	// instances with their account here (core/peerauth). nil: nothing.
+	OnGone func(ctx context.Context, tx store.Tx, userID string) error
 }
 
 // Service implements team management.
@@ -97,6 +100,7 @@ type Service struct {
 	ssoOnly func(ctx context.Context) bool
 	now     func() time.Time
 	onAcc   func(ctx context.Context, inv *domain.Invite, u *domain.User)
+	onGone  func(ctx context.Context, tx store.Tx, userID string) error
 
 	mu    sync.Mutex
 	fails map[string]*failure
@@ -108,7 +112,7 @@ type failure struct {
 }
 
 func New(o Options) *Service {
-	s := &Service{st: o.Store, cfg: o.Config, auth: o.Auth, authz: o.Authz, ssoOnly: o.SSOOnly, now: o.Now, onAcc: o.OnAccepted, fails: map[string]*failure{}}
+	s := &Service{st: o.Store, cfg: o.Config, auth: o.Auth, authz: o.Authz, ssoOnly: o.SSOOnly, now: o.Now, onAcc: o.OnAccepted, onGone: o.OnGone, fails: map[string]*failure{}}
 	if s.cfg == nil {
 		s.cfg = config.NewResolver(nil, nil)
 	}
@@ -397,12 +401,22 @@ func (s *Service) UpdateUser(ctx context.Context, p *auth.Principal, id string, 
 			}
 			u.Role = *patch.Role
 			actions = append(actions, "user.role_changed")
+			if u.Role == domain.InstanceAdmin { // as an admin they come in through the main instance anew (core/auth/main.go)
+				if err := auth.EndMainSessions(ctx, tx, u.ID); err != nil {
+					return err
+				}
+			}
 		}
 		if patch.Disabled != nil && *patch.Disabled != (u.DisabledAt != nil) {
 			if *patch.Disabled {
 				t := s.now().UTC()
 				u.DisabledAt = &t
 				actions = append(actions, "user.disabled")
+				if s.onGone != nil {
+					if err := s.onGone(ctx, tx, u.ID); err != nil {
+						return err
+					}
+				}
 			} else {
 				u.DisabledAt = nil
 				actions = append(actions, "user.enabled")
@@ -540,6 +554,11 @@ func (s *Service) DeleteUser(ctx context.Context, p *auth.Principal, id string, 
 				}
 			}
 			deleted[o.Kind] = len(ids)
+		}
+		if s.onGone != nil {
+			if err := s.onGone(ctx, tx, id); err != nil {
+				return err
+			}
 		}
 		if err := tx.DeleteUser(ctx, id); err != nil {
 			return err

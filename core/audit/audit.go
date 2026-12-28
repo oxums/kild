@@ -72,7 +72,7 @@ type Store interface {
 // Filter narrows a listing. Empty fields match everything.
 type Filter struct {
 	ActorID     string
-	ActorKind   string // user, token or system
+	ActorKind   string // user, token, main or system
 	ID          string // one entry
 	Action      string // exact, or a prefix ending in "." or "*" ("member." / "sso.*")
 	TargetKind  string
@@ -107,6 +107,19 @@ type clientKey struct{}
 type client struct {
 	ip, ua, tokenID, actorName string
 	token                      bool
+	main                       bool // came through the main instance (ThroughMain)
+}
+
+// KindMain is the actor kind of somebody who came through the main instance (D388), and of the tokens
+// made in such a session. It is what "Audit log of these sessions" filters by when that instance
+// turns out to have been taken over.
+const KindMain = "main"
+
+// ThroughMain marks everything recorded with ctx as done on the word of the main instance.
+func ThroughMain(ctx context.Context) context.Context {
+	c, _ := ctx.Value(clientKey{}).(client)
+	c.main = true
+	return context.WithValue(ctx, clientKey{}, c)
 }
 
 // WithClient tags ctx with the caller's address, user agent and credential,
@@ -144,6 +157,11 @@ func record(ctx context.Context, cfg *config.Resolver, ops store.Ops, e Entry) e
 	if err != nil {
 		return err
 	}
+	if ent.WorkspaceID == "" && ent.ProjectID != "" { // the workspace's admins see only what names it
+		if pr, err := tx.GetProject(ctx, ent.ProjectID); err == nil {
+			ent.WorkspaceID = pr.WorkspaceID
+		}
+	}
 	if err := as.InsertAudit(ctx, ent); err != nil {
 		return err
 	}
@@ -165,10 +183,11 @@ func build(ctx context.Context, e Entry, cfg *config.Resolver) (*domain.AuditEnt
 	if ent.ActorID == "" {
 		ent.ActorID = store.Actor(ctx)
 	}
-	if c, ok := ctx.Value(clientKey{}).(client); ok {
-		ent.IP, ent.UserAgent, ent.ActorName, ent.TokenID = c.ip, c.ua, c.actorName, c.tokenID
-	}
+	c, _ := ctx.Value(clientKey{}).(client)
+	ent.IP, ent.UserAgent, ent.ActorName, ent.TokenID = c.ip, c.ua, c.actorName, c.tokenID
 	switch {
+	case c.main:
+		ent.ActorKind = KindMain
 	case ent.TokenID != "":
 		ent.ActorKind = "token"
 	case ent.ActorID != "" && ent.ActorID != "system":

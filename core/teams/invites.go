@@ -338,6 +338,9 @@ func (s *Service) AcceptInvite(ctx context.Context, p *auth.Principal, in Accept
 				if err := tx.UpdateUser(ctx, u); err != nil {
 					return err
 				}
+				if err := auth.EndMainSessions(ctx, tx, u.ID); err != nil { // as an admin they come in through the main instance anew
+					return err
+				}
 			}
 		} else {
 			email := inv.Email
@@ -346,7 +349,7 @@ func (s *Service) AcceptInvite(ctx context.Context, p *auth.Principal, in Accept
 			}
 			if _, err := tx.GetUserByEmail(ctx, email); err == nil {
 				return problem(409, "account_exists", "You already have an account",
-					"An account with "+email+" exists. Sign in with it, then open the invite link again to join.")
+					"An account with "+email+" exists. Sign in with it, then open the invite link again to join. If you never made one, somebody else used your address: ask an admin here to delete that account (Team, Users).")
 			}
 			u = &domain.User{Email: email, Name: strings.TrimSpace(in.Name), Role: inv.InstanceRole}
 			if err := s.auth.NewUserTx(ctx, tx, u, hash); err != nil {

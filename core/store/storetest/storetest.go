@@ -30,6 +30,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"Instance", testInstance},
 		{"Users", testUsers},
 		{"SessionsAndTokens", testSessionsAndTokens},
+		{"SSOSessions", testSSOSessions},
 		{"Tenancy", testTenancy},
 		{"Pagination", testPagination},
 		{"Revisions", testRevisions},

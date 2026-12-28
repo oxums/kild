@@ -98,6 +98,11 @@ type Principal struct {
 	User    *domain.User
 	Session *domain.Session // set for browser sessions
 	Token   *domain.Token   // set for API tokens
+	// ConfirmedAt is when this browser last entered this instance's own password. Only read for a session
+	// that came through the main instance (main.go).
+	ConfirmedAt time.Time
+
+	from *Principal // who acts through a Token made for one request (As), nil: nobody else
 }
 
 func (p *Principal) UserID() string { return p.User.ID }
@@ -296,7 +301,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, meta Meta) (*Princip
 		if err := tx.UpdateInstance(ctx, inst); err != nil {
 			return err
 		}
-		sess, tok, err := s.newSession(ctx, tx, u.ID, meta)
+		sess, tok, err := s.newSession(ctx, tx, u.ID, "", meta)
 		if err != nil {
 			return err
 		}
@@ -353,38 +358,51 @@ func createUser(ctx context.Context, tx store.Tx, u *domain.User) error {
 // Login checks a password and opens a session. Failed attempts are limited
 // per email and address.
 func (s *Service) Login(ctx context.Context, email, password string, meta Meta) (*Principal, string, error) {
-	key := strings.ToLower(strings.TrimSpace(email)) + "|" + meta.IP
+	u, err := s.CheckLogin(ctx, email, password, meta.IP)
+	if err != nil {
+		return nil, "", err
+	}
+	sess, token, err := s.newSession(ctx, s.st, u.ID, "", meta)
+	if err != nil {
+		return nil, "", err
+	}
+	return &Principal{User: u, Session: sess}, token, nil
+}
+
+// CheckLogin is the whole check of a password sign-in, its limits and its policy, without the session.
+func (s *Service) CheckLogin(ctx context.Context, email, password, ip string) (*domain.User, error) {
+	key := strings.ToLower(strings.TrimSpace(email)) + "|" + ip
 	if wait := s.lockedFor(key, loginLimit); wait > 0 {
-		return nil, "", &RateLimitError{RetryAfter: wait}
+		return nil, &RateLimitError{RetryAfter: wait}
 	}
 	if len(password) > setPasswordMax.Get(s.cfg, config.Instance) {
-		return nil, "", ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	u, err := s.st.GetUserByEmail(ctx, email)
 	if errors.Is(err, store.ErrNotFound) {
 		_, _, _ = verifyPassword(password, s.dummy, s.params()) // same work as a real check
 		s.fail(key, loginLimit)
-		return nil, "", ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if u.PasswordHash == "" {
 		s.fail(key, loginLimit)
-		return nil, "", ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	ok, stale, err := verifyPassword(password, u.PasswordHash, s.params())
 	if err != nil || !ok {
 		s.fail(key, loginLimit)
-		return nil, "", ErrInvalidCredentials
+		return nil, ErrInvalidCredentials
 	}
 	if u.DisabledAt != nil {
-		return nil, "", ErrDisabled
+		return nil, ErrDisabled
 	}
 	s.clearFailures(key)
 	if s.PasswordPolicy != nil {
 		if err := s.PasswordPolicy(ctx, u); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 	}
 	if stale {
@@ -393,11 +411,7 @@ func (s *Service) Login(ctx context.Context, email, password string, meta Meta) 
 			_ = s.st.UpdateUser(ctx, u) // best effort: the old hash still works
 		}
 	}
-	sess, token, err := s.newSession(ctx, s.st, u.ID, meta)
-	if err != nil {
-		return nil, "", err
-	}
-	return &Principal{User: u, Session: sess}, token, nil
+	return u, nil
 }
 
 func (s *Service) lockedFor(key string, l limit) time.Duration {
@@ -448,7 +462,10 @@ func (s *Service) clearFailures(key string) {
 // operation (showing the recovery key, rotating it). Wrong passwords count
 // against the sign-in limit, keyed by user.
 func (s *Service) Reauthenticate(ctx context.Context, u *domain.User, password string) error {
-	key := "reauth|" + u.ID
+	return s.reauthenticate(ctx, "reauth|"+u.ID, u, password)
+}
+
+func (s *Service) reauthenticate(ctx context.Context, key string, u *domain.User, password string) error {
 	if wait := s.lockedFor(key, loginLimit); wait > 0 {
 		return &RateLimitError{RetryAfter: wait, What: "password checks"}
 	}
@@ -468,21 +485,27 @@ func (s *Service) Reauthenticate(ctx context.Context, u *domain.User, password s
 	return nil
 }
 
-// newSession stores a session and returns it with the cookie value.
-func (s *Service) newSession(ctx context.Context, ops store.Ops, userID string, meta Meta) (*domain.Session, string, error) {
+// newSession stores a session and returns it with the cookie value. provider is domain.SSOMain for one
+// that came through the main instance, else "" (core/sso marks its other providers itself).
+func (s *Service) newSession(ctx context.Context, ops store.Ops, userID, provider string, meta Meta) (*domain.Session, string, error) {
 	token, hash := domain.NewSecret(domain.TokenSession)
 	now := s.now().UTC()
-	sess := &domain.Session{UserID: userID, TokenHash: hash, IP: meta.IP, UserAgent: meta.UserAgent,
-		ExpiresAt: s.sessionExpiry(now, now)}
+	sess := &domain.Session{UserID: userID, TokenHash: hash, IP: meta.IP, UserAgent: meta.UserAgent, Provider: provider,
+		ExpiresAt: s.sessionExpiry(provider, now, now)}
 	if err := ops.CreateSession(ctx, sess); err != nil {
 		return nil, "", err
 	}
 	return sess, token, nil
 }
 
-func (s *Service) sessionExpiry(created, now time.Time) time.Time {
+// sessionExpiry is worked out again at every touch, so it knows the shorter life of a session that came
+// through the main instance: being used does not extend that.
+func (s *Service) sessionExpiry(provider string, created, now time.Time) time.Time {
 	idle := now.Add(setSessionIdle.Get(s.cfg, config.Instance))
 	abs := created.Add(setSessionMax.Get(s.cfg, config.Instance))
+	if main := created.Add(s.MainSessionMax()); provider == domain.SSOMain && main.Before(abs) {
+		abs = main
+	}
 	if abs.Before(idle) {
 		return abs
 	}
@@ -577,7 +600,7 @@ func (s *Service) Authenticate(r *http.Request) (*Principal, error) {
 	if secret == "" {
 		return nil, ErrUnauthenticated
 	}
-	p, err := s.AuthenticateSecret(r.Context(), secret, s.clientIP(r))
+	p, err := s.authenticate(r.Context(), secret, s.clientIP(r), func(u *domain.User) time.Time { return s.ConfirmedAt(r, u) })
 	if err == nil && p.Token != nil && p.Token.Source == domain.SourcePeer && !peerMay(r, p.Token.ID) {
 		return nil, ErrPeerToken
 	}
@@ -586,6 +609,11 @@ func (s *Service) Authenticate(r *http.Request) (*Principal, error) {
 
 // AuthenticateSecret resolves a session or token secret.
 func (s *Service) AuthenticateSecret(ctx context.Context, secret, ip string) (*Principal, error) {
+	return s.authenticate(ctx, secret, ip, func(*domain.User) time.Time { return time.Time{} })
+}
+
+// authenticate resolves a secret. confirmed is asked for a session that came through the main instance.
+func (s *Service) authenticate(ctx context.Context, secret, ip string, confirmed func(*domain.User) time.Time) (*Principal, error) {
 	typ, err := domain.ParseSecret(secret)
 	if err != nil {
 		return nil, ErrUnauthenticated // checksum rejects typos without a lookup
@@ -603,11 +631,21 @@ func (s *Service) AuthenticateSecret(ctx context.Context, secret, ip string) (*P
 		if err != nil {
 			return nil, err
 		}
+		p := &Principal{User: u, Session: sess}
+		if sess.Provider == domain.SSOMain {
+			p.ConfirmedAt = confirmed(u)
+			if err := s.MainMay(u, p.ConfirmedAt); err != nil {
+				return nil, fmt.Errorf("%w: %w", ErrUnauthenticated, err)
+			}
+			if !now.Before(s.sessionExpiry(sess.Provider, sess.CreatedAt, now)) { // the setting was shortened since
+				return nil, ErrUnauthenticated
+			}
+		}
 		if now.Sub(sess.LastSeenAt) >= touch {
-			sess.LastSeenAt, sess.ExpiresAt = now, s.sessionExpiry(sess.CreatedAt, now)
+			sess.LastSeenAt, sess.ExpiresAt = now, s.sessionExpiry(sess.Provider, sess.CreatedAt, now)
 			_ = s.st.TouchSession(ctx, sess.ID, sess.LastSeenAt, sess.ExpiresAt)
 		}
-		return &Principal{User: u, Session: sess}, nil
+		return p, nil
 	case domain.TokenPersonal, domain.TokenProject, domain.TokenDeploy, domain.TokenFederated:
 		t, err := s.st.GetTokenByHash(ctx, hash)
 		if err != nil {
@@ -630,13 +668,14 @@ func (s *Service) AuthenticateSecret(ctx context.Context, secret, ip string) (*P
 // connections, so a revoked session or disabled user is cut off.
 func (s *Service) Revalidate(ctx context.Context, p *Principal) error {
 	var userID string
+	main := false
 	switch {
 	case p.Session != nil:
 		sess, err := s.st.GetSessionByHash(ctx, p.Session.TokenHash)
 		if err != nil {
 			return notFoundAsUnauth(err)
 		}
-		userID = sess.UserID
+		userID, main = sess.UserID, sess.Provider == domain.SSOMain
 	case p.Token != nil:
 		t, err := s.st.GetTokenByHash(ctx, p.Token.Hash)
 		if err != nil {
@@ -646,8 +685,18 @@ func (s *Service) Revalidate(ctx context.Context, p *Principal) error {
 	default:
 		return ErrUnauthenticated
 	}
-	_, err := s.user(ctx, userID)
-	return err
+	u, err := s.user(ctx, userID)
+	if err != nil || !main {
+		return err
+	}
+	confirmed := p.ConfirmedAt
+	if passwordMark(u) != passwordMark(p.User) {
+		confirmed = time.Time{} // a new password asks again, as the cookie does
+	}
+	if err := s.MainMay(u, confirmed); err != nil {
+		return fmt.Errorf("%w: %w", ErrUnauthenticated, err)
+	}
+	return nil
 }
 
 func (s *Service) user(ctx context.Context, id string) (*domain.User, error) {
@@ -670,7 +719,8 @@ func notFoundAsUnauth(err error) error {
 
 // ---- cookies ----
 
-func (s *Service) secure(r *http.Request) bool {
+// Secure says whether r came over https, as the cookies' names and flags have to.
+func (s *Service) Secure(r *http.Request) bool {
 	switch setCookieSecure.Get(s.cfg, config.Instance) {
 	case "always":
 		return true
@@ -683,7 +733,7 @@ func (s *Service) secure(r *http.Request) bool {
 // SessionCookie is the session cookie: HttpOnly, SameSite=Lax, Path=/, and
 // Secure with the __Host- prefix over HTTPS (OWASP Session Management Cheat Sheet).
 func (s *Service) SessionCookie(r *http.Request, token string, expires time.Time) http.Cookie {
-	name, sec := CookieName, s.secure(r)
+	name, sec := CookieName, s.Secure(r)
 	if sec {
 		name = CookieNameSecure
 	}
@@ -693,8 +743,8 @@ func (s *Service) SessionCookie(r *http.Request, token string, expires time.Time
 
 // ClearCookies expire both cookie variants.
 func (s *Service) ClearCookies(r *http.Request) []http.Cookie {
-	out := []http.Cookie{{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.secure(r), SameSite: http.SameSiteLaxMode}}
-	if s.secure(r) {
+	out := []http.Cookie{{Name: CookieName, Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.Secure(r), SameSite: http.SameSiteLaxMode}}
+	if s.Secure(r) {
 		out = append(out, http.Cookie{Name: CookieNameSecure, Path: "/", MaxAge: -1, HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode})
 	}
 	return out

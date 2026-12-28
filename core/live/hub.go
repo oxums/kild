@@ -192,6 +192,18 @@ func (h *Hub) Stats() HubStats {
 	return st
 }
 
+// Recheck has every connection do now what it does every live.auth.recheck: some sessions were just ended.
+func (h *Hub) Recheck() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for s := range h.sessions {
+		select {
+		case s.now <- struct{}{}:
+		default:
+		}
+	}
+}
+
 // Shutdown sends Goodbye{reason:"shutdown"} to every connection and stream and
 // closes them. It waits until all are gone or ctx ends; then it force-closes
 // what is left and returns ctx.Err(). New connections get 503 from now on.

@@ -47,6 +47,7 @@ type session struct {
 	reason   string          // close reason
 	lastRead atomic.Int64    // unix nanos of the last client frame (WebSocket)
 	checking atomic.Bool     // a Revalidate call is running
+	now      chan struct{}   // Hub.Recheck
 
 	// settings, read once at start
 	heartbeat, flushEvery, writeTimeout, recheck, maxDuration time.Duration
@@ -76,7 +77,7 @@ func newSession(h *Hub, c Caller, stream bool, t transport) *session {
 	ctx, cancel := context.WithCancel(h.ctx)
 	s := &session{
 		h: h, id: domain.NewID("lc"), caller: c, stream: stream, userTopic: domain.TopicUser(c.UserID()), userCfg: domain.TopicConfig("user", c.UserID()), t: t,
-		ctx: ctx, cancel: cancel, quit: make(chan struct{}), topics: map[string]*events.Subscription{},
+		ctx: ctx, cancel: cancel, quit: make(chan struct{}), now: make(chan struct{}, 1), topics: map[string]*events.Subscription{},
 		heartbeat:    setHeartbeat.Get(cfg, in),
 		flushEvery:   setFlushInterval.Get(cfg, in),
 		writeTimeout: setWriteTimeout.Get(cfg, in),
@@ -87,7 +88,7 @@ func newSession(h *Hub, c Caller, stream bool, t transport) *session {
 		maxTopicLen:  setTopicMaxLen.Get(cfg, in),
 	}
 	if h.o.Revalidate != nil || h.o.Authorize != nil {
-		s.recheck = setAuthRecheck.Get(cfg, in)
+		s.recheck = SetAuthRecheck.Get(cfg, in)
 	}
 	if stream {
 		s.maxDuration = setStreamMaxDuration.Get(cfg, in)
@@ -422,10 +423,9 @@ func (s *session) batcher() {
 			s.end(&livev1.Goodbye{Reason: ReasonAuthExpired}, ReasonAuthExpired)
 			return
 		case <-recheck:
-			if s.checking.CompareAndSwap(false, true) {
-				s.wg.Add(1)
-				go s.revalidate()
-			}
+			s.check()
+		case <-s.now:
+			s.check()
 		case <-maxDur:
 			flush()
 			s.end(&livev1.Goodbye{Reason: ReasonMaxDuration}, ReasonMaxDuration)
@@ -435,6 +435,14 @@ func (s *session) batcher() {
 		case <-s.ctx.Done():
 			return
 		}
+	}
+}
+
+// check looks in the background whether the caller may still be here. Only the batcher calls it.
+func (s *session) check() {
+	if s.checking.CompareAndSwap(false, true) {
+		s.wg.Add(1)
+		go s.revalidate()
 	}
 }
 

@@ -39,6 +39,7 @@ type apiPeer struct {
 		As       string   `json:"as"`
 		Scopes   []string `json:"scopes"`
 	} `json:"access"`
+	Main bool `json:"main"` // people sign in here with accounts of it
 }
 
 type apiPeers struct {
@@ -66,7 +67,8 @@ over with kild peers import.`,
 		Example: `  kild peers
   kild peers add https://kild.example.com
   kild peers watch kild.example.com
-  kild peers update --all`,
+  kild peers update --all
+  kild peers main`,
 		Args: cobra.NoArgs, RunE: peersList,
 	}
 	add := func(c *cobra.Command) *cobra.Command { peers.AddCommand(cli(clientFlags(c))); return c }
@@ -164,6 +166,7 @@ and it says why.`,
 	up.Flags().DurationVar(&wait, "wait", 0, "how long one instance may take before it counts as failed (default: peers.update.health_timeout)")
 
 	add(&cobra.Command{Use: "import", Short: "Add the instances this CLI is linked to", Args: cobra.NoArgs, RunE: peersImport})
+	peers.AddCommand(peersMainCmd())
 	root.AddCommand(cli(clientFlags(peers)))
 }
 
@@ -252,7 +255,11 @@ func peerRow(p *apiPeer) []string {
 	if p.Peer.Watch {
 		watch = "watched"
 	}
-	return []string{p.Peer.Name, state, p.Peer.Version, who, watch, stdout.paint(rDim, p.Peer.URL)}
+	name := p.Peer.Name
+	if p.Main {
+		name += stdout.paint(rDim, " (main)")
+	}
+	return []string{name, state, p.Peer.Version, who, watch, stdout.paint(rDim, p.Peer.URL)}
 }
 
 func peersList(cmd *cobra.Command, _ []string) error {

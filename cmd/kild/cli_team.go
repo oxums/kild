@@ -746,7 +746,7 @@ func teamInit() {
 	}))
 	root.AddCommand(cli(clientFlags(inv)))
 
-	var actor, action, target, since, until, query string
+	var actor, kind, action, target, since, until, query string
 	var limit int
 	aud := &cobra.Command{
 		Use: "audit", Short: "The audit log: who did what, newest first (admins; workspace admins with --workspace)",
@@ -758,7 +758,7 @@ func teamInit() {
 				return err
 			}
 			q := url.Values{"limit": {strconv.Itoa(limit)}}
-			for k, v := range map[string]string{"actor": actor, "action": action, "target": target, "q": query} {
+			for k, v := range map[string]string{"actor": actor, "actorKind": kind, "action": action, "target": target, "q": query} {
 				if v != "" {
 					q.Set(k, v)
 				}
@@ -812,6 +812,7 @@ func teamInit() {
 	}
 	af := aud.Flags()
 	af.StringVar(&actor, "actor", "", "a user id")
+	af.StringVar(&kind, "kind", "", "user, token, system, or main: from sessions that came through the main instance")
 	af.StringVar(&action, "action", "", "an action, or a prefix ending in . or * (member.*)")
 	af.StringVar(&target, "target", "", "a target id")
 	af.StringVarP(&query, "query", "q", "", "text in the action, target, actor email or address")

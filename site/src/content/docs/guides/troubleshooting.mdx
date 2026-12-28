@@ -241,6 +241,10 @@ Open the component in **Settings › Components** and press **Test connection**:
 
 **Settings › Instances** shows your other Kild servers. The words on the card name the reason, and [the guide](/guides/several-instances/#troubleshooting) lists every message with its fix.
 
+### Signing in through the main instance does not work
+
+Your password for the instance itself always works. **Settings › Instances** says to admins what is wrong, and [the guide](/guides/one-sign-in/#troubleshooting) lists every message with its fix.
+
 ### "The data of volume … is not mounted" (ZFS)
 
 **What:** a service with a volume on `v/zfs` does not start or move, usually after the machine restarted. **Why:** the volume's dataset is not mounted, so its folder is empty. Kild tries to mount it, and stops there if that fails, because the service would start without its data and write new files beside it. Your data is still in the dataset. **Fix:**

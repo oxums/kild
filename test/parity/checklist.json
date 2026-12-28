@@ -2060,6 +2060,17 @@
       "go": "TestPeersInstancesPage"
     },
     {
+      "id": "peers.one-sign-in",
+      "title": "One sign-in for several instances: it is off until an admin switches it on, the main instance is an OpenID Connect provider for the instances its admins picked and for nobody else, one that is the main one uses no other, and without one the sign-in page is as before",
+      "row": "Several instances on one page",
+      "phase": "P4",
+      "area": "peers",
+      "status": "active",
+      "issue": "P4b peers-auth",
+      "go": "TestPeersOneSignIn",
+      "note": "Signing in on a second server through a first one, which is then stopped, is tested in core/api (TestOneSignIn, TestMainOfflineLocalSignIn): a real server refuses to ask its own machine, and the checklist runs one."
+    },
+    {
       "id": "runtime.riscv64",
       "title": "Processors: every service can be asked how x86-64, ARM64 and RISC-V run on the machines there are, an image without a build for its processor is a warning before the deploy, and an image nobody can look up is none",
       "row": "Replicas",

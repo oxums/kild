@@ -1,0 +1,387 @@
+---
+title: Sign in once for all your Kild instances
+description: Let one Kild instance sign people in on your others. Everybody keeps a password on each, every instance decides for itself, and one click or one command cuts the main one off.
+sidebar:
+  order: 29
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Do you run more than one Kild? One of them, the **main instance**, can sign people in on the others. Whoever is signed in there opens the others with one click.
+
+Three things always hold:
+
+- An instance uses a main one only when **one of its own admins** said so.
+- That admin can stop it at any time, without asking the main instance.
+- **Everybody keeps a password on each instance**, so they get in when the main one is down.
+
+Nothing else is shared. What you may do on an instance is decided there, and is the same before and after.
+
+Something does not work? Copy a few words of the message and search for them in [Troubleshooting](#troubleshooting).
+
+## Set it up
+
+You need to be an admin on both. Both need an address the other server can reach, as for the [Instances page](/guides/several-instances/#add-an-instance), and the main instance needs the other one on its Instances page.
+
+<Steps>
+
+1. On the **main instance**, open **Settings → Instances**. In the menu of the other one's card choose **Let people sign in there…** and copy the setup code. It works once, on that instance only, for 15 minutes.
+
+2. Choose **Open** with its name. The page there asks for the code: paste it.
+
+3. Read what it says. It names the main instance, what whoever runs it can do here, and what admins are asked for. Then choose **Allow**.
+
+</Steps>
+
+The card of the main instance then says **Main**, and on the main instance the other card says **Uses this sign-in**. Do the same for each of your other instances.
+
+From a terminal:
+
+```sh
+kild peers main offer Basel        # on the main instance: prints a setup code
+kild peers main use kild_main_…    # on Basel
+kild peers main status             # on either one
+```
+
+## What people see
+
+**On the sign-in page** there is a button, **Continue with Frankfurt**, above the usual form.
+
+**The first time**, they connect their account: after the button they enter the email and password they have on *this* instance. Kild never connects two accounts because their address is the same, since anybody can type an address on another server. They get a message in their inbox that it was connected.
+
+**From then on** the button signs them in without typing. So does opening the instance from the main one's Instances page.
+
+**When the main instance is down**, the button says so and the form works as always. Who is signed in stays signed in.
+
+Somebody without an account on this instance reads whom to ask for an invite. To let them make one themselves, set `peers.signin.create_accounts`: they choose a password first, and get a workspace of their own. They see nothing of anybody else's, but they can deploy in theirs, so they run software on your servers.
+
+Whoever runs the main instance can then make accounts here too, under any address, and a [cut-off](#cut-it-off) leaves them. So **Team → Users** marks these accounts **Address not checked**, and no sign-in provider connects to one because of its address. Ask the person with that address whether they made the account. If they did, choose **Mark as checked…** in the menu of the row. If not, delete it: whoever made it knows its password.
+
+A session that came this way ends after 7 days, however much it is used (`peers.signin.session.max`). When somebody signed in on the main instance longer than 12 hours ago, it asks for their password there again (`peers.signin.max_age`).
+
+### Owners and admins
+
+They enter their password for this instance too, once per browser and week. Without that, whoever takes over the main instance would own all the others. `peers.signin.admins` decides:
+
+| | |
+|---|---|
+| `confirm` | They enter the password they have here, once per browser every `peers.signin.confirm_every`. This is the default. |
+| `never` | They do not come in through the main instance. They use the form. |
+| `allow` | They are not asked. Whoever runs the main instance can then become an admin here. |
+
+Somebody who is made an admin later is signed out once, and confirms when they come back.
+
+### When it asks for your password for this instance
+
+You came in through the main instance and work as usual. Kild asks for the password you have here before something that
+
+- **still works when your session is over**: an access token, an SSH key, a terminal link, `kild connect`, an automation, a scheduled change, a dev box, a note for the assistant, a notification channel of your own, a git token, the key of an AI provider
+- **decides who gets in here**: an invite, somebody's role, a sign-in provider, disconnecting one of yours, the settings of the instance
+
+Then it goes on by itself.
+
+It asks once per browser and week. The browser remembers that also after you sign out, but it opens nothing by itself.
+
+On the Instances page, the cards say **Locked** until then.
+
+## Who may sign in there
+
+On the main instance, choose **Who may sign in there…** in the card's menu: everybody, or people you pick. The other instance learns the name and address of those who may, as soon as they open it while they are signed in here, and of nobody else.
+
+Somebody who is disabled or deleted on the main instance is signed out on the others too. The password they have there still lets them in, so disable their account there as well. Signed out is also somebody who chooses **Sign out everywhere else** in the command palette there. An instance that does not answer is told again for 7 days (`peers.signin.logout.retry_for`), and the page names it meanwhile. A plain **Sign out** ends only the session on that one instance.
+
+## Stop it
+
+| You want | Do this | What ends |
+|---|---|---|
+| Nobody signs in here through the main instance | The switch on the Instances page of this one, or `kild peers main off` | Every session that came through it. Accounts stay connected for the day you switch it on again. |
+| The main instance stops for one of the others | **Stop signing people in there…** in that card's menu, or `kild peers main off basel` on the main instance | Nobody new gets in. Open sessions there go on until their end. |
+| The main instance stops for all | Its switch **Sign people in on my other instances** | The same, on all of them. |
+| The main instance is not yours any more | **Cut off…** on each of the others | Everything that came through it, see below. |
+
+### Cut it off
+
+Do this when somebody else may control the main instance, **on each of the others**. In the dashboard, choose **Cut off…** on the Instances page. When you trust no session any more, or cannot sign in, run this on the server:
+
+```sh
+sudo kild peers main cut-off
+```
+
+It says which database it works on and what ends, and asks yes or no (`--yes` in a script). It works whether Kild runs there or not, needs no master key, and does not ask the main instance. A Kild that runs ends what is open within seconds, a busy one within a minute, and tells its admins. When its data is not where the command looks, name its directory with `--data`, or see [In a terminal](#in-a-terminal).
+
+At once it ends every session that came through the main instance, the access tokens, terminal links and tunnels made in them, every access that other Kilds' Instances pages have here, and sign-ins under way. Accounts, rights and passwords stay. Using it again takes a new setup code, and everybody connects their account once more.
+
+Then open **Audit log of these sessions**, or run `kild audit --kind main`. It shows what these sessions did to Kild itself: sign-ins, accesses, accounts, settings, webhooks, notification channels. What somebody changed or deployed in a project is in the history of each environment, under their name.
+
+<Aside type="caution" title="What a cut-off does not end">
+
+- **What asked for this instance's password:** SSH keys, dev boxes, notes for the assistant, people's own notification channels, git tokens, AI keys, automations, scheduled changes, connected chats, invites, accounts, roles, sign-in providers and trust rules for CI. The main instance alone cannot have made them. If somebody's password for this instance may be known too, disable their account, go through the audit log and remove what you do not know.
+- **What is in the projects these people could change:** what they deployed or changed there, a coding task that still runs, keys for KV stores, queues, buckets and compatible APIs, share links and bypass links, passwords of services, public TCP addresses, webhooks and their secrets, notification channels of a project, deploy keys, registry logins, and the address of a sandbox port. None of it opens Kild itself. Change the secrets these people could read.
+- **Sign-ins at your own apps.** Whoever signed in at an app that [asks who somebody is](/guides/access-and-share-links/) stays in there until that sign-in ends: after `access.session.max_age` (24 hours), unless the service's **Access** tab says otherwise. To end it now, choose **Sign everyone out…** in the **Access** tab of that service.
+- **Accounts that people made here themselves**, if you ever set `peers.signin.create_accounts`. The cut-off says how many nobody checked and leads you to them. Ask each person whether they made theirs, and delete the others.
+
+</Aside>
+
+## Is it safe?
+
+The main instance says who somebody is, and the others believe it. This is what that is worth to somebody who takes a part of it over:
+
+| They have | They can | They cannot |
+|---|---|---|
+| **The main instance** | Sign in on the others as anyone who connected an account, with the rights that person has there | Get in as an owner or admin (unless you set `allow`) or as somebody who never connected, give anybody rights, make an access to Kild that stays (unless you set `peers.signin.create_accounts`: then new accounts, each with a workspace of its own to deploy in), or switch the sign-in on again |
+| **The main instance's old domain** | The same: the address is what the others trust | The same |
+| **An instance that uses it** | Learn the names and addresses of the people who may sign in there and open it | Get into the main instance or a third one |
+
+So take as the main instance the one you look after best. **Switch it off on the others before you give up its domain.** Type the password for an instance only on that instance's own address: the main one never asks for it.
+
+What its Instances page may see and do on the others is separate from this: see [Is it safe?](/guides/several-instances/#is-it-safe) there.
+
+What Kild does for that:
+
+- It is OpenID Connect with a code that works once and for a minute, bound to the browser that asked (PKCE). No other instance or app can use this sign-in without a setup code.
+- What the main instance says about addresses, groups or roles gives nobody a right, and no account either (unless you set `peers.signin.create_accounts`).
+- An instance is either the main one or uses one. Otherwise somebody two servers away would decide who gets in, and nobody could see it.
+- Its key changes by itself. If somebody may have it, choose **Change the key now…** in the menu of the switch on the main instance: from then on the old one signs nobody in, on any instance.
+- Every admin is told when a main instance is chosen, switched off or cut off, and both sides write every sign-in into their audit log. After a takeover, believe the log of the others, not the main one's.
+
+## When something moves
+
+**The main instance has a new address.** The others stop, and say that it **now calls itself** something else. Make a new setup code on it for each of them and enter it there. Everybody stays connected.
+
+**Another instance has a new address.** On the main one, remove its card, add it with the new address and make a new setup code.
+
+**One of the two was restored from a backup.** If signing in stops, make a new setup code. A backup also brings back what you stopped since it was made:
+
+- Before you start an instance that was restored from before a cut-off, cut the main one off there again: `sudo kild peers main cut-off`
+- On a main instance that was restored from before **Change the key now…**, change it again.
+
+**You go back to a Kild that cannot do this yet.** Run `kild peers main off` first.
+
+## Limits
+
+- Signing in is all it does. Accounts, roles and projects are not copied, and apps cannot use it.
+- An instance that allows only single sign-on needs an identity provider of its own. The main instance does not count, because it may be off.
+- Kild has no second factor of its own yet. If your identity provider asks for one on the main instance, the others are not told.
+- Kild cannot change or reset somebody's password yet. Whoever forgot theirs for an instance needs an identity provider there, or a new account from an admin.
+- Tested by us with three servers in one test, not yet with real browsers on several addresses.
+
+## Settings
+
+All of them are under **Settings → Instances**. These are the ones you may need:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `peers.signin.issue` | off | This is the main instance. |
+| `peers.signin.admins` | `confirm` | What owners and admins do after signing in on the main one. |
+| `peers.signin.confirm_every` | 7 days | How long a browser remembers this instance's password. |
+| `peers.signin.create_accounts` | off | Whoever has no account here may make one. |
+| `peers.signin.max_age` | 12 hours | How long ago somebody may have signed in on the main instance. |
+| `peers.signin.session.max` | 7 days | How long a session that came through it lives at most. |
+| `peers.signin.offer.ttl` | 15 minutes | How long a setup code works. |
+| `peers.signin.check_timeout` | 2 seconds | How long the sign-in page waits for the main instance. |
+
+## Troubleshooting
+
+### On the main instance
+
+**This instance signs nobody in on others**
+: Turn on **Sign people in on my other instances** on its Instances page, or run `kild config set peers.signin.issue true`. When the page itself is turned off: `kild config set peers.enabled true`
+
+**Set outside Kild**
+: An environment variable or a file on the server decides `peers.signin.issue`, so the switch cannot change it. Change it there.
+
+**This instance uses a main one itself**
+: An instance is either the main one or uses one. Make the one it uses the main instance for the others too, or stop using it here first: `kild peers main off`
+
+**This instance does not know its own address**
+: The others send people here, so they need the address you open this dashboard at: `kild config set server.public_url https://kild.example.com`
+
+**Kild does not know which instance that is yet**
+: It ran an old version when you added it. Update it there (`sudo kild update`), remove its card here and add it again. Then make the setup code.
+
+**People do not sign in there with their account here**
+: No setup code was made for that instance, or somebody stopped it. Choose **Let people sign in there…** in its card's menu.
+
+**One of them is not here any more**
+: Somebody you picked has no account any more. Reload the page and pick again.
+
+**The setup code ran out** · **Its setup code ran out**
+: Nobody entered it in time, so nothing changed. Make a new one.
+
+**It stopped using this sign-in**
+: An admin there switched it off, and can switch it on again there without a new code. Or they chose another main instance: then it takes a new setup code.
+
+**… left here, and … has not heard it yet.**
+: Somebody was disabled or deleted here, or signed out everywhere, while that instance did not answer. It is told again by itself, and the line says until when a session there can last. Need it sooner? Disable their account there too.
+
+**This server has stopped trying.**
+: That instance did not answer for `peers.signin.logout.retry_for`. The session there ends at the time in the line at the latest.
+
+### Entering the setup code
+
+**This is not a whole setup code** · **This is not a setup code of a Kild**
+: It is one long word that begins with `kild_main_`. Copy it with the button on the main instance.
+
+**This setup code does not work any more**
+: It works once and not for long, and a newer one replaces it. Make a new one on the main instance.
+
+**This setup code is for …**
+: It was made on the card of another instance. Make one on the card of this one.
+
+**… would send people back to …, and its card here says …**
+: People go back to the address of the card and nowhere else. Does this instance have a new address? Then remove its card on the main one, add it again and make a new code. If the card is right, set that address here: `kild config set server.public_url https://basel.example.com`
+
+**It is not on the Instances page of the main instance any more**
+: Somebody took the card away there. Add the instance again and make a new setup code.
+
+**This instance signs people in on others** · **This one signs people in on others**
+: An instance is either the main one or uses one. Switch that off here first: `kild config set peers.signin.issue false`
+
+**That is this instance**
+: The code leads back to the Kild you are using. If the main instance is another machine, it was restored from a backup of this one, and the two cannot be told apart. Install Kild anew on one of them.
+
+**The main instance was changed here meanwhile**
+: Somebody switched it on or off, cut it off or chose another one while yours waited for its answer. Nothing was saved. Look at the Instances page. If you still want it, do it once more; a setup code that you entered is used up, so make a new one on the main instance.
+
+**It did not prove who it is** · **Something else answers there**
+: A proxy or a login page stands in front of the main instance and changes what it says. Let paths that begin with `/v1/` through it. If its key was changed just now, try once more.
+
+**The Instances page is turned off**
+: `kild config set peers.enabled true`
+
+Messages about the address itself, like **It needs https** or **Nothing listens there**, are explained in [the guide to the Instances page](/guides/several-instances/#while-adding-it).
+
+### On the sign-in page
+
+**… does not answer** · **… lets nobody in right now** · **… lets nobody in here right now** · **… does not let people in here right now.**
+: Sign in with your password for this instance. An admin sees the reason on the Instances page.
+
+**Sign in here**
+: This instance has no main one at the moment: an admin switched it off, or cut it off. Sign in with your password for this instance.
+
+**… refused the sign-in**
+: The message has the main instance's reason. **too many sign-ins at once** passes in a minute.
+
+**Sign in on … again**
+: Your sign-in there is older than this instance accepts (`peers.signin.max_age`). Sign out there, sign in again and come back.
+
+**The clocks of the two servers differ**
+: The message says what time it is on each. On the server that is wrong: `sudo timedatectl set-ntp true`
+
+**The sign-in took too long** · **Start again from the sign-in page** · **This sign-in does not count any more** · **Too many sign-ins in progress** · **Sign-in could not be completed**
+: A sign-in works once, in the browser where it started, and for a short time. It also ends when an admin switches the main instance off or changes it meanwhile. Start again from the sign-in page.
+
+**The answer is not for this sign-in** · **The answer of … is not valid** · **… did not finish the sign-in**
+: Nobody was signed in. Try again. If it repeats, tell an admin: the two may run very different versions, or something between them changes the answers. If you cannot explain it, look at the main instance's server before you trust it again.
+
+**You signed out on …**
+: You signed out everywhere on the main instance while you were on the way. Start again.
+
+**Admins sign in here with their own password**
+: `peers.signin.admins` is `never` here. Use the form.
+
+### Connecting your account
+
+**There is an account with this address here**
+: Kild does not connect it because of the address. If it is yours, choose **I have an account here already** and enter its password. If it is not, ask an admin of this instance.
+
+**That account is connected to somebody else**
+: Your account on the main instance already signs in to another account here. Use that one, or disconnect it there first: **Team → Linked accounts**.
+
+**Somebody made an account with your address**
+: They came through the main instance and chose your address, and nobody checked it. If that was you, sign in with the password you chose and connect the provider under **Team → Linked accounts**. If not, ask an admin to delete that account under **Team → Users**, and sign in again. An admin whom you told that it was you can also choose **Mark as checked…** there.
+
+**No account for you here** · **No account here?**
+: Ask one of the people it names for an invite. Admins can let people make one themselves: `kild config set peers.signin.create_accounts true`
+
+**Your account over there has no address**
+: An account here needs one. Add it on the main instance, or ask an admin here for an invite.
+
+**Sign in with single sign-on**
+: This instance only takes single sign-on. Sign in with a provider button first; after that the main instance can be connected.
+
+**You signed in here as somebody else**
+: Your account on the main instance belongs to another account here than the one you just used. Sign in with that one.
+
+**Say who you are here first** · **You have no password for this instance and no other way in.**
+: Without a password here, sign in with your other provider and come back to the page. With neither, another admin has to help you in.
+
+**Your account was connected to … on …**
+: Not an error: the message everybody gets the first time. If that was not you, somebody knows your password for this instance: choose **Disconnect** under **Team → Linked accounts** and tell an admin.
+
+### While you work
+
+**Enter your password for this instance first** · **Locked**
+: You came in through the main instance, and this still works when your session is over, or decides who gets in here. Enter the password you have here, once per browser and week. Without one, sign out and sign in with your other provider. A script sends it to `POST /v1/peers/main/confirm`.
+
+**That is not your password for this instance.**
+: It is the one you use when the main instance is down, not the one you have there.
+
+**That is the main instance**
+: It cannot be set up like other providers, under **Team → Single sign-on**, and has no groups or roles. Use the Instances page, or `kild peers main status`.
+
+**Sign in with a provider of your own first**
+: Turning on "only single sign-on" takes a session from an identity provider of this instance. The main instance may be off, so it does not count.
+
+**This is your only way to sign in**
+: You have no password here and no other provider, so Kild keeps the last one connected. The main instance does not count as a way in. Connect another provider first, then disconnect this one.
+
+### When the main instance changed
+
+**… has been silent since …**
+: It gives this server no answer. Everybody gets in with the password they have here. On its server: `sudo systemctl status kild`
+
+**… signs nobody in here any more**
+: An admin there stopped it, or it was restored from a backup that does not know this instance. To use it again, enter a new setup code from it.
+
+**The keys do not fit** · **The main instance does not know this one**
+: One of the two was restored from a backup, or an admin there stopped signing people in here. Make a new setup code there and enter it here. Everybody stays connected.
+
+**It needs a new setup code**
+: You cut it off here, so nothing it had counts any more. Make a new setup code on it.
+
+**… now calls itself …**
+: It has a new address, or something that is not it says so. The message tells whether its key is one that is known here. If it is, make a new setup code on it and enter it here: everybody stays connected. If it says **Nothing proves that it is still the same one**, ask its admin first.
+
+**Another Kild answers there**
+: It was installed anew, or the address belongs to another server now. Nobody is signed in through it. If that is right, enter a new setup code from it; everybody then connects their account once more. If not, somebody may have taken over the address: choose **Cut off…**
+
+**… does not offer this**
+: It runs a version that cannot do it. Update it there: `sudo kild update`
+
+**The keys of … are not known yet** · **This logout message is not valid** · **Too many logout messages**
+: Shown on the main instance next to somebody who left: the other one did not take the message that signs them out. It is sent again by itself. If it stays, compare the clocks of the two servers, and update both.
+
+### While signing in on the main instance
+
+**Nobody signs in there through this instance**
+: The instance you came from is not one that people here may sign in on, or not any more. Go back and use the password you have there.
+
+**You may not sign in on … with your account here**
+: The admins of the main instance picked who may, and you are not among them. Ask one of the people it names, or go back and use the password you have there.
+
+**This sign-in would lead somewhere else**
+: The address you would go back to is not the one of that instance. If it has a new address, an admin makes a new setup code. Otherwise somebody tries to get at your account: close the page.
+
+**Only a signed-in browser can do this** · **This session came from another instance**
+: Only somebody who signed in on the main instance itself can go on from there, not an access token, and not somebody who came in through a third one.
+
+### In a terminal
+
+**There is no main instance**
+: Nobody signs in here through another Kild. To use one: `kild peers main use` with a setup code.
+
+**Which setup code?**
+: The code is empty, most likely a variable that is not set.
+
+**Not allowed to open …**
+: Kild's data belongs to the user its service runs as: `sudo kild peers main cut-off`
+
+**There is no Kild database at …**
+: The server keeps its data somewhere else. Name its directory: `sudo kild peers main cut-off --data /var/lib/kild`
+
+**No running Kild has this database open.**
+: Is Kild stopped? Then go on. If it runs, it uses another database than the one named there, and cutting off here changes nothing for it. Name its data directory with `--data`. If `sudo systemctl show kild -p Environment` shows `KILD_STORE_ENGINE` and `KILD_STORE_URL`, give the command the same: `sudo env KILD_STORE_ENGINE=postgres KILD_STORE_URL='postgres://…' kild peers main cut-off`
+
+**This kild cannot work on a data directory**
+: This computer has the client only. Run the command on the server.

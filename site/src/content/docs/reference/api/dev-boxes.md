@@ -85,7 +85,7 @@ GET /v1/devboxes/{id}
 
 Operation id `get-devbox` · token or session
 
-With its setup log. For its owner, ports carry openUrl (the URL with the token a browser needs for a private port).
+With its setup log. For its owner, ports carry openUrl (the URL with the token a browser needs for a private port). In a session with mustConfirm (GET /v1/session) they do not, and nothing opens the dev box: a password comes first (POST /v1/peers/main/confirm).
 
 ### Parameters
 

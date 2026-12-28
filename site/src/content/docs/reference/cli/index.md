@@ -362,6 +362,12 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild peers import`](/reference/cli/kild-peers-import/) | Add the instances this CLI is linked to |
 | [`kild peers list`](/reference/cli/kild-peers-list/) | List them, as this instance last saw them |
 | [`kild peers login`](/reference/cli/kild-peers-login/) | Sign in there, in the browser |
+| [`kild peers main`](/reference/cli/kild-peers-main/) | One sign-in for all of them: the main instance signs people in on the others |
+| [`kild peers main cut-off`](/reference/cli/kild-peers-main-cut-off/) | The main instance was taken over: end everything that came through it, at once |
+| [`kild peers main off`](/reference/cli/kild-peers-main-off/) | Switch it off: here, or on the main instance for one of the others |
+| [`kild peers main offer`](/reference/cli/kild-peers-main-offer/) | On the main instance: let people sign in on another one with their account here |
+| [`kild peers main status`](/reference/cli/kild-peers-main-status/) | Who signs people in where |
+| [`kild peers main use`](/reference/cli/kild-peers-main-use/) | On another instance: let people sign in here with their account of the main one |
 | [`kild peers remove`](/reference/cli/kild-peers-remove/) | Take it off the page and give everybody's access back |
 | [`kild peers rename`](/reference/cli/kild-peers-rename/) | Call it something else on the page |
 | [`kild peers update`](/reference/cli/kild-peers-update/) | Install the newest Kild on one instance, or on all of them |

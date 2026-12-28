@@ -80,6 +80,7 @@ The CLI calls it every connect.heartbeat.interval. 410 with peer_revoked, peer_r
 | `revokedBy` | `string` |  | Who revoked it (a user name), or "replaced" when the same device connected again. |
 | `rxBytes` | `integer (int64)` | yes | Bytes from the device into the environment. |
 | `system` | `string` |  | Operating system and architecture, e.g. darwin/arm64. |
+| `throughMain` | `boolean` |  | It was connected in a session that came through the main instance: cutting that one off ends it. |
 | `tokenId` | `string` |  | Ports and http mode: the short token it signs in to the SSH gateway with. |
 | `txBytes` | `integer (int64)` | yes | Bytes from the environment to the device. |
 | `userId` | `string` | yes |  |

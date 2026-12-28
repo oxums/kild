@@ -76,7 +76,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`node`](/reference/settings/node/) | 2 |
 | [`notify`](/reference/settings/notify/) | 23 |
 | [`outbound`](/reference/settings/outbound/) | 4 |
-| [`peers`](/reference/settings/peers/) | 25 |
+| [`peers`](/reference/settings/peers/) | 42 |
 | [`pgha`](/reference/settings/pgha/) | 29 |
 | [`pgupgrade`](/reference/settings/pgupgrade/) | 15 |
 | [`pitr`](/reference/settings/pitr/) | 26 |

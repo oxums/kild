@@ -32,6 +32,7 @@ kild audit [flags]
 | `--actor` | `string` | none | a user id |
 | `--ca-file` | `string` | none | PEM file with the CA that signed the server's certificate (self-signed servers); env KILD_CA_FILE |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
+| `--kind` | `string` | none | user, token, system, or main: from sessions that came through the main instance |
 | `-n, --limit` | `int` | `50` | how many to show |
 | `-q, --query` | `string` | none | text in the action, target, actor email or address |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |

@@ -25,7 +25,7 @@ Newest first; `next` pages back. Live: the audit topic (instance admins). Retent
 |---|---|---|---|---|
 | `id` | query | `string` |  | One entry, by id (shared links). |
 | `actor` | query | `string` |  | A user id. |
-| `actorKind` | query | `"user" \| "token" \| "system" \| ""` |  |  |
+| `actorKind` | query | `"user" \| "token" \| "main" \| "system" \| ""` |  | main: somebody who came through the main instance, and the tokens made in such a session. |
 | `action` | query | `string` |  | Exact action, or a prefix ending in . or * (member.*). |
 | `targetKind` | query | `string` |  |  |
 | `target` | query | `string` |  |  |
@@ -72,7 +72,7 @@ Streams entries matching the same filters as GET /v1/audit, newest first, as CSV
 | `since` | query | `string (date-time)` |  |  |
 | `until` | query | `string (date-time)` |  |  |
 | `q` | query | `string` |  |  |
-| `actorKind` | query | `"user" \| "token" \| "system"` |  |  |
+| `actorKind` | query | `"user" \| "token" \| "main" \| "system"` |  |  |
 
 ### Responses
 

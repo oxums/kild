@@ -214,9 +214,11 @@ Nobody has access to it yet: everybody signs in there themselves (POST /v1/peers
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `access` | `PeerAccess` | yes |  |
+| `main` | `boolean` |  | People sign in here with their account there (GET /v1/peers/main). |
 | `ms` | `integer (int64)` |  | How long that answer took. |
 | `peer` | `Peer` | yes |  |
 | `seenAt` | `string (date-time)` |  | When this server last asked it, since it started. |
+| `signIn` | `"offered" \| "on" \| "left"` |  | People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so &lt;url>/v1/peers/signin/start?to=&lt;path> opens it without a password. left: it stopped using this sign-in. |
 
 ## Take an instance off the page
 
@@ -226,7 +228,7 @@ DELETE /v1/peers/{id}
 
 Operation id `remove-peer` · token or session
 
-Gives everybody's access to it back and stops watching it. Also works when it does not answer. The instance itself is not touched. Needs confirm=&lt;name>.
+Gives everybody's access to it back, stops signing people in there with their account here (DELETE /v1/peers/{id}/signin), and stops watching it. Also works when it does not answer. The instance itself is not touched. Needs confirm=&lt;name>.
 
 ### Parameters
 
@@ -268,9 +270,11 @@ Operation id `get-peer` · token or session
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `access` | `PeerAccess` | yes |  |
+| `main` | `boolean` |  | People sign in here with their account there (GET /v1/peers/main). |
 | `ms` | `integer (int64)` |  | How long that answer took. |
 | `peer` | `Peer` | yes |  |
 | `seenAt` | `string (date-time)` |  | When this server last asked it, since it started. |
+| `signIn` | `"offered" \| "on" \| "left"` |  | People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so &lt;url>/v1/peers/signin/start?to=&lt;path> opens it without a password. left: it stopped using this sign-in. |
 
 ## Name another instance
 
@@ -307,9 +311,11 @@ Here only. The instance keeps its own name.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `access` | `PeerAccess` | yes |  |
+| `main` | `boolean` |  | People sign in here with their account there (GET /v1/peers/main). |
 | `ms` | `integer (int64)` |  | How long that answer took. |
 | `peer` | `Peer` | yes |  |
 | `seenAt` | `string (date-time)` |  | When this server last asked it, since it started. |
+| `signIn` | `"offered" \| "on" \| "left"` |  | People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so &lt;url>/v1/peers/signin/start?to=&lt;path> opens it without a password. left: it stopped using this sign-in. |
 
 ## Ask an instance now
 
@@ -336,9 +342,11 @@ From this server, which may see it when your browser does not. A silent instance
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `access` | `PeerAccess` | yes |  |
+| `main` | `boolean` |  | People sign in here with their account there (GET /v1/peers/main). |
 | `ms` | `integer (int64)` |  | How long that answer took. |
 | `peer` | `Peer` | yes |  |
 | `seenAt` | `string (date-time)` |  | When this server last asked it, since it started. |
+| `signIn` | `"offered" \| "on" \| "left"` |  | People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so &lt;url>/v1/peers/signin/start?to=&lt;path> opens it without a password. left: it stopped using this sign-in. |
 
 ## How your sign-in is going
 
@@ -433,9 +441,11 @@ Create a probe in the project over there (Monitors, Probes) and paste its token.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `access` | `PeerAccess` | yes |  |
+| `main` | `boolean` |  | People sign in here with their account there (GET /v1/peers/main). |
 | `ms` | `integer (int64)` |  | How long that answer took. |
 | `peer` | `Peer` | yes |  |
 | `seenAt` | `string (date-time)` |  | When this server last asked it, since it started. |
+| `signIn` | `"offered" \| "on" \| "left"` |  | People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so &lt;url>/v1/peers/signin/start?to=&lt;path> opens it without a password. left: it stopped using this sign-in. |
 
 ## Stop running a project's checks from here
 
@@ -463,9 +473,11 @@ The probe over there says it is silent until somebody deletes it there.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `access` | `PeerAccess` | yes |  |
+| `main` | `boolean` |  | People sign in here with their account there (GET /v1/peers/main). |
 | `ms` | `integer (int64)` |  | How long that answer took. |
 | `peer` | `Peer` | yes |  |
 | `seenAt` | `string (date-time)` |  | When this server last asked it, since it started. |
+| `signIn` | `"offered" \| "on" \| "left"` |  | People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so &lt;url>/v1/peers/signin/start?to=&lt;path> opens it without a password. left: it stopped using this sign-in. |
 
 ## Watch an instance from here
 
@@ -502,9 +514,11 @@ This server asks it every peers.watch.interval and tells people when it is silen
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `access` | `PeerAccess` | yes |  |
+| `main` | `boolean` |  | People sign in here with their account there (GET /v1/peers/main). |
 | `ms` | `integer (int64)` |  | How long that answer took. |
 | `peer` | `Peer` | yes |  |
 | `seenAt` | `string (date-time)` |  | When this server last asked it, since it started. |
+| `signIn` | `"offered" \| "on" \| "left"` |  | People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so &lt;url>/v1/peers/signin/start?to=&lt;path> opens it without a password. left: it stopped using this sign-in. |
 
 ## Did this Kild start that sign-in?
 

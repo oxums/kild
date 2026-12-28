@@ -178,9 +178,11 @@ Signed in: adds the invite's roles to your account (the invite's email must be y
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `expiresAt` | `string (date-time)` |  |  |
+| `mustConfirm` | `boolean` |  | What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm. |
 | `recoveryKeyPending` | `boolean` |  |  |
 | `sessionId` | `string` |  |  |
 | `setupComplete` | `boolean` | yes |  |
+| `throughMain` | `boolean` |  | You came in through the main instance (GET /v1/peers/main). |
 | `user` | `UserView` | yes |  |
 
 ## What an invite link grants
@@ -447,6 +449,7 @@ Nobody changes the owner or themselves here. Audited.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `addressChecked` | `boolean` |  | true: the person with this address told you that they made this account, so addressUnchecked goes. Whoever signs in with a provider that confirms the address may get it then (sso.link_by_email). That you know the address is not enough: whoever made the account has its password. |
 | `disabled` | `boolean` |  | Disabling signs the person out everywhere at once. |
 | `role` | `"admin" \| "user"` |  | Only the owner makes or changes admins. |
 
@@ -458,6 +461,7 @@ Nobody changes the owner or themselves here. Audited.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `addressUnchecked` | `boolean` |  | Somebody made this account after coming through the main instance (peers.signin.create_accounts). Its name and address are only what that instance said, and nobody checked yet that it was them. |
 | `avatarUrl` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
 | `disabled` | `boolean` | yes |  |

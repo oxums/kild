@@ -42,7 +42,7 @@ A watched instance that has not answered for this long counts as down, and you a
 
 **Other instances**
 
-The Instances page: a list of your other Kild instances with their state, alerts and updates. Nothing is asked of anybody until you add one. Off: the page is gone and nothing is watched; what was added stays.
+The Instances page: a list of your other Kild instances with their state, alerts and updates. Nothing is asked of anybody until you add one. Off: the page is gone, nothing is watched, and nobody signs in on one of them with an account of another; what was added stays.
 
 | | |
 |---|---|
@@ -253,6 +253,255 @@ How long the command palette waits for the projects and services of another inst
 | Range | 200 – 30000 |
 | Scopes | instance |
 | Environment | `KILD_PEERS_SEARCH_TIMEOUT` |
+
+### `peers.signin.admins`
+
+**Admins through the main instance** · _dangerous_
+
+What owners and admins of this instance do after signing in on the main one. confirm: enter the password they have here, once per browser and peers.signin.confirm_every. allow: nothing, so whoever runs the main instance can become an admin here. never: they sign in here with their password.
+
+| | |
+|---|---|
+| Type | `enum` |
+| Default | `"confirm"` |
+| Options | `confirm`, `allow`, `never` |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_ADMINS` |
+
+### `peers.signin.check_every`
+
+**Ask the main instance again after** · _advanced_
+
+How long this server remembers whether the main instance answered, so that many open sign-in pages ask it once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_CHECK_EVERY` |
+
+### `peers.signin.check_timeout`
+
+**Main instance answers within**
+
+How long the sign-in page waits for the main instance before it says that it does not answer and leaves you with the password form.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 200 – 30000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_CHECK_TIMEOUT` |
+
+### `peers.signin.clock_skew`
+
+**Clocks may differ by** · _advanced_
+
+How far the clocks of this server and of the main instance may be apart. Beyond that signing in through it stops and says which clock to look at.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_CLOCK_SKEW` |
+
+### `peers.signin.code.max_pending`
+
+**Sign-ins under way** · _advanced_
+
+The most answers this instance keeps that nobody has fetched yet, before it asks people to try again in a minute.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1000` |
+| Range | 10 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_CODE_MAX_PENDING` |
+
+### `peers.signin.code.ttl`
+
+**Sign-in answer works for** · _advanced_
+
+The answer a browser carries from this instance to the other one works once and this long. Raise it only when signing in fails over a very slow line.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 5000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_CODE_TTL` |
+
+### `peers.signin.confirm_every`
+
+**Ask for this instance's password every**
+
+Somebody who came through the main instance enters the password they have here before making something that outlives their session (an access token, an SSH key, an invite), and an admin before coming in at all. How long one browser remembers it.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `604800000` |
+| Unit | ms |
+| Range | 300000 – 31536000000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_CONFIRM_EVERY` |
+
+### `peers.signin.create_accounts`
+
+**Accounts for people of the main instance**
+
+Somebody of the main instance who has no account here gets one, with an empty workspace of their own to deploy in. They choose a password for this instance first. Whoever runs the main instance can make such accounts too, under any address, and a cut-off leaves them: Team, Users marks them until an admin has checked who made them. Off: an admin here invites them.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_CREATE_ACCOUNTS` |
+
+### `peers.signin.issue`
+
+**Sign people in on my other instances**
+
+This is the main instance: people sign in on the others with the account they have here, on those you picked and that agreed. Off: nobody can, and everybody signs in on each of them with the password they have there.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `false` |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_ISSUE` |
+
+### `peers.signin.key.overlap`
+
+**Announce a new key** · _advanced_
+
+The next sign-in key is published this long before it signs anything.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `172800000` |
+| Unit | ms |
+| Range | 60000 – 2592000000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_KEY_OVERLAP` |
+
+### `peers.signin.key.refetch`
+
+**Read its keys at most every** · _advanced_
+
+When the main instance says that somebody signed out, this server reads its public keys again, and not more often than this, so that made-up messages cannot make it hammer the main instance.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_KEY_REFETCH` |
+
+### `peers.signin.key.rotate`
+
+**New sign-in keys every** · _advanced_
+
+The main instance signs with a new key this often, and an instance that follows it changes its secret on the same rhythm. Nobody notices either.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `7776000000` |
+| Unit | ms |
+| Range | 86400000 – 315360000000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_KEY_ROTATE` |
+
+### `peers.signin.logout.retry_for`
+
+**Tell the others that somebody left**
+
+Somebody who signs out everywhere, or whose account is disabled or deleted, is signed out on the other instances too. One that does not answer is asked again for this long. The Instances page names it meanwhile.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `604800000` |
+| Unit | ms |
+| Range | 60000 – 31536000000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_LOGOUT_RETRY_FOR` |
+
+### `peers.signin.max_age`
+
+**Signed in on the main instance within**
+
+Coming in through the main instance works when somebody signed in there this recently. After that they enter their password there again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `43200000` |
+| Unit | ms |
+| Range | 300000 – 7776000000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_MAX_AGE` |
+
+### `peers.signin.offer.ttl`
+
+**Setup code works for**
+
+How long a setup code from Let people sign in there can be entered on the other instance. It works once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 60000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_OFFER_TTL` |
+
+### `peers.signin.session.max`
+
+**Session through the main instance**
+
+A session that came through the main instance ends after this long, however much it is used. Signing in again takes one click.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `604800000` |
+| Unit | ms |
+| Range | 300000 – 31536000000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_SESSION_MAX` |
+
+### `peers.signin.token.ttl`
+
+**Signed answer is valid for** · _advanced_
+
+How long what this instance signed about somebody counts. The other instance reads it at once, so this only has to cover clocks that differ.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 30000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_PEERS_SIGNIN_TOKEN_TTL` |
 
 ### `peers.slow_timeout`
 

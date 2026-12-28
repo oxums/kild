@@ -72,6 +72,8 @@ POST /v1/me/sessions/revoke-others
 
 Operation id `revoke-other-sessions` · token or session
 
+On this instance, and on every other one you signed in on with your account here (PATCH /v1/peers/issuer).
+
 ### Parameters
 
 | Name | In | Type | Required | Description |
@@ -119,9 +121,11 @@ Operation id `get-session` · token or session
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `expiresAt` | `string (date-time)` |  |  |
+| `mustConfirm` | `boolean` |  | What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm. |
 | `recoveryKeyPending` | `boolean` |  |  |
 | `sessionId` | `string` |  |  |
 | `setupComplete` | `boolean` | yes |  |
+| `throughMain` | `boolean` |  | You came in through the main instance (GET /v1/peers/main). |
 | `user` | `UserView` | yes |  |
 
 ## Sign in
@@ -154,9 +158,11 @@ Opens a server-side session and sets the session cookie. Failed attempts are rat
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `expiresAt` | `string (date-time)` |  |  |
+| `mustConfirm` | `boolean` |  | What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm. |
 | `recoveryKeyPending` | `boolean` |  |  |
 | `sessionId` | `string` |  |  |
 | `setupComplete` | `boolean` | yes |  |
+| `throughMain` | `boolean` |  | You came in through the main instance (GET /v1/peers/main). |
 | `user` | `UserView` | yes |  |
 
 ## Is first-run setup complete?
@@ -210,9 +216,11 @@ Redeems the setup token printed by `kild server` on first start. The first calle
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `expiresAt` | `string (date-time)` |  |  |
+| `mustConfirm` | `boolean` |  | What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm. |
 | `recoveryKeyPending` | `boolean` |  |  |
 | `sessionId` | `string` |  |  |
 | `setupComplete` | `boolean` | yes |  |
+| `throughMain` | `boolean` |  | You came in through the main instance (GET /v1/peers/main). |
 | `user` | `UserView` | yes |  |
 
 ## Check a setup token without redeeming it

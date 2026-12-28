@@ -32,6 +32,7 @@ Aliases: `peer`
   kild peers add https://kild.example.com
   kild peers watch kild.example.com
   kild peers update --all
+  kild peers main
 ```
 
 ## Flags
@@ -64,6 +65,7 @@ Aliases: `peer`
 | [`kild peers import`](/reference/cli/kild-peers-import/) | Add the instances this CLI is linked to |
 | [`kild peers list`](/reference/cli/kild-peers-list/) | List them, as this instance last saw them |
 | [`kild peers login`](/reference/cli/kild-peers-login/) | Sign in there, in the browser |
+| [`kild peers main`](/reference/cli/kild-peers-main/) | One sign-in for all of them: the main instance signs people in on the others |
 | [`kild peers remove`](/reference/cli/kild-peers-remove/) | Take it off the page and give everybody's access back |
 | [`kild peers rename`](/reference/cli/kild-peers-rename/) | Call it something else on the page |
 | [`kild peers update`](/reference/cli/kild-peers-update/) | Install the newest Kild on one instance, or on all of them |

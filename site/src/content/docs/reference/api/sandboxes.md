@@ -785,7 +785,7 @@ POST /v1/sandboxes/{id}/snapshots
 
 Operation id `snapshot-sandbox` · token or session
 
-Saves its memory and files while it keeps running. Create a sandbox with `snapshot` to start from it. At most sandbox.snapshots.max_per_environment per environment.
+Saves its memory and files while it keeps running. Create a sandbox with `snapshot` to start from it. At most sandbox.snapshots.max_per_environment per environment. Not for a dev box (409 devbox): everybody who may edit the environment can start from a snapshot, and a dev box has its owner's sign-ins in it.
 
 ### Parameters
 

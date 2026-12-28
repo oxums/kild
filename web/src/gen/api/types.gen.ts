@@ -1181,7 +1181,7 @@ export type AuditEntry = {
      */
     actorId?: string;
     /**
-     * user, token or system.
+     * user, token, main (somebody who came through the main instance, or a token made in such a session) or system.
      */
     actorKind: string;
     /**
@@ -4338,6 +4338,10 @@ export type ConnectPeerView = {
      * Operating system and architecture, e.g. darwin/arm64.
      */
     system?: string;
+    /**
+     * It was connected in a session that came through the main instance: cutting that one off ends it.
+     */
+    throughMain?: boolean;
     /**
      * Ports and http mode: the short token it signs in to the SSH gateway with.
      */
@@ -9096,6 +9100,26 @@ export type HeldFile = {
     truncated?: boolean;
 };
 
+export type Hello = {
+    callback: string;
+    check: boolean;
+    clientId: string;
+    instance: string;
+    leave: boolean;
+    newSecret: boolean;
+    nonce: string;
+    secret: string;
+    sessionSeconds: number;
+};
+
+export type HelloAnswer = {
+    instance: string;
+    issuer: string;
+    name: string;
+    proof: string;
+    secret?: string;
+};
+
 export type HerokuInput = {
     /**
      * app.json.
@@ -11464,6 +11488,137 @@ export type IssueView = {
     type?: string;
 };
 
+export type IssuerClient = {
+    /**
+     * When it last asked this instance, since the server started.
+     */
+    askedAt?: string;
+    /**
+     * Who made its setup code.
+     */
+    by?: string;
+    /**
+     * Everybody here may use it.
+     */
+    everyone: boolean;
+    /**
+     * A setup code can be entered there until then.
+     */
+    offerUntil?: string;
+    peerId: string;
+    /**
+     * Who may, when not everyone: user ids.
+     */
+    people: Array<string>;
+    /**
+     * People who signed in there with their account here and may still be.
+     */
+    signedIn: number;
+    since?: string;
+    /**
+     * offered: a setup code waits. on: people sign in there with their account here. left: it said that it follows no longer.
+     */
+    state: 'offered' | 'on' | 'left';
+    /**
+     * When the last of these sessions ends at the latest.
+     */
+    until?: string;
+};
+
+export type IssuerKeyView = {
+    id: string;
+    /**
+     * When the next one signs. The other instances notice nothing.
+     */
+    nextAt: string;
+    since: string;
+};
+
+export type IssuerOffer = {
+    /**
+     * What an admin enters on the other instance, once. Shown this once.
+     */
+    code: string;
+    /**
+     * The same in a terminal over there.
+     */
+    command: string;
+    expiresAt: string;
+    /**
+     * The instance it is for. No other one can use it.
+     */
+    name: string;
+    /**
+     * Where it is entered over there.
+     */
+    page: string;
+};
+
+export type IssuerSetInBody = {
+    enabled: boolean;
+};
+
+export type IssuerTokenAnswer = {
+    /**
+     * Demanded by the standard. It opens nothing: no route of this server takes it.
+     */
+    access_token: string;
+    expires_in: number;
+    id_token: string;
+    token_type: string;
+};
+
+export type IssuerUntold = {
+    /**
+     * What the last try said.
+     */
+    error?: string;
+    instance: string;
+    /**
+     * The person.
+     */
+    name: string;
+    peerId: string;
+    /**
+     * When they signed out everywhere, or their account was disabled or deleted.
+     */
+    since: string;
+    /**
+     * It is asked again (peers.signin.logout.retry_for).
+     */
+    trying: boolean;
+    /**
+     * No session there lives longer.
+     */
+    until: string;
+    url: string;
+};
+
+export type IssuerView = {
+    clients: Array<IssuerClient>;
+    /**
+     * Why, and what to do.
+     */
+    detail?: string;
+    /**
+     * peers.signin.issue.
+     */
+    enabled: boolean;
+    /**
+     * The address the other instances know this one by.
+     */
+    issuer?: string;
+    key?: IssuerKeyView;
+    /**
+     * Switched on, and yet nobody is signed in: what is wrong.
+     */
+    title?: string;
+    /**
+     * Who left here and may still be signed in on another instance, because that one could not be told yet.
+     */
+    untold: Array<IssuerUntold>;
+};
+
 export type Item = {
     /**
      * Who caused it: a user id, or "system".
@@ -13027,6 +13182,248 @@ export type MachineEmulation = {
      * The machine does not answer now, and this is its last answer.
      */
     stale?: boolean;
+};
+
+export type MainConfirmInBody = {
+    /**
+     * You are signed in, and confirm with the password you have on this instance.
+     */
+    again?: boolean;
+    /**
+     * Make an account here (peers.signin.create_accounts), with password as its password.
+     */
+    create?: boolean;
+    /**
+     * To connect an account: the address you sign in with here.
+     */
+    email?: string;
+    /**
+     * For this instance. Empty when you just signed in here with another provider: then that settles it.
+     */
+    password?: string;
+};
+
+export type MainConfirmOutBody = {
+    /**
+     * Where they wanted to go.
+     */
+    redirect?: string;
+    session: SessionView;
+    /**
+     * This browser is not asked again before (peers.signin.confirm_every).
+     */
+    until: string;
+};
+
+export type MainDoor = {
+    /**
+     * Why it does not.
+     */
+    detail?: string;
+    /**
+     * Empty: this instance has no main one.
+     */
+    name?: string;
+    /**
+     * Signing in through it works right now.
+     */
+    open: boolean;
+};
+
+export type MainEnd = {
+    /**
+     * Accesses of other Kilds' Instances pages that ended with it.
+     */
+    accesses: number;
+    /**
+     * Accounts that people of the main instance made here themselves (peers.signin.create_accounts) and whose address nobody checked. They did not end: whoever chose the password still gets in.
+     */
+    accounts: number;
+    at: string;
+    /**
+     * Who did it. Empty: somebody on the server itself, or the main instance.
+     */
+    by?: string;
+    /**
+     * Access tokens, terminal links and kild connect tunnels that ended with it, made in such sessions.
+     */
+    made: number;
+    /**
+     * Sessions that ended with it.
+     */
+    sessions: number;
+    /**
+     * Sign-ins of a CLI or another Kild that were under way and ended with it.
+     */
+    signIns: number;
+    /**
+     * off: switched off here. cut_off: cut off here. ended: the main instance knows this one no longer.
+     */
+    why: 'off' | 'cut_off' | 'ended';
+};
+
+export type MainPeopleOutBody = {
+    items: Array<MainPerson>;
+};
+
+export type MainPerson = {
+    /**
+     * The address of their account over there, as the main instance says.
+     */
+    email: string;
+    /**
+     * When they last came in that way.
+     */
+    lastAt: string;
+    since: string;
+    userId: string;
+};
+
+export type MainPlan = {
+    /**
+     * What owners and admins here do after signing in over there (peers.signin.admins).
+     */
+    admins: 'confirm' | 'allow' | 'never';
+    /**
+     * People who connect their account once more, because this is another main instance.
+     */
+    again: number;
+    instanceId: string;
+    /**
+     * It is the main instance this one had, at a new address: it signs with a key that is known here.
+     */
+    moved: boolean;
+    name: string;
+    /**
+     * People who stay connected to their account over there.
+     */
+    stay: number;
+    url: string;
+};
+
+export type MainUseInBody = {
+    /**
+     * Only say what would happen: nothing is saved and the code still works.
+     */
+    check?: boolean;
+    /**
+     * The setup code an admin of the main instance made for this one. Empty: switch the main instance on again that was switched off here.
+     */
+    code?: string;
+};
+
+export type MainUseOutBody = {
+    main: MainView;
+    /**
+     * What the setup code does.
+     */
+    plan?: MainPlan;
+};
+
+export type MainView = {
+    /**
+     * Working accesses of other Kilds' Instances pages. Cutting it off ends them too.
+     */
+    accesses: number;
+    /**
+     * Accounts that people of the main instance made here themselves (peers.signin.create_accounts) and whose address nobody checked. Cutting it off does not end them.
+     */
+    accounts: number;
+    /**
+     * What owners and admins do (peers.signin.admins).
+     */
+    admins: 'confirm' | 'allow' | 'never';
+    /**
+     * Who did.
+     */
+    by?: string;
+    /**
+     * People here whose account is connected to theirs over there.
+     */
+    connected: number;
+    /**
+     * Why, and what to do.
+     */
+    detail?: string;
+    end?: MainEnd;
+    instanceId?: string;
+    /**
+     * What was made in such sessions and still works: access tokens, terminal links and kild connect tunnels.
+     */
+    made: number;
+    name?: string;
+    /**
+     * Open sessions that came through it.
+     */
+    sessions: number;
+    /**
+     * Since when it gives no answer, as far as this server asked.
+     */
+    silentSince?: string;
+    /**
+     * When an admin here switched it on.
+     */
+    since?: string;
+    /**
+     * none: not used. on: people sign in through it. silent: it gives no answer. problem: it answers, but signing in through it does not work. ended: it knows this instance no longer. off, cut_off: ended here.
+     */
+    state: 'none' | 'on' | 'silent' | 'problem' | 'ended' | 'off' | 'cut_off';
+    /**
+     * What is wrong, in a few words.
+     */
+    title?: string;
+    url?: string;
+    /**
+     * Your own session came through it: switching it off signs you out.
+     */
+    you: boolean;
+};
+
+export type MainWelcome = {
+    /**
+     * Who can give somebody an account here.
+     */
+    ask: Array<string>;
+    /**
+     * Somebody without an account here gets one, with a password they choose (peers.signin.create_accounts).
+     */
+    create: boolean;
+    /**
+     * Their address over there. This instance did not check it.
+     */
+    email?: string;
+    /**
+     * How long this browser remembers it (peers.signin.confirm_every).
+     */
+    everyMs: number;
+    /**
+     * connect: no account here is connected yet. confirm: an admin proves who they are to this instance too. again: the same for somebody who is signed in.
+     */
+    kind: 'connect' | 'confirm' | 'again';
+    /**
+     * What the main instance is called.
+     */
+    main: string;
+    /**
+     * Who they are over there.
+     */
+    name?: string;
+    /**
+     * The password for this instance settles it.
+     */
+    password: boolean;
+    /**
+     * Signing in here with one of these settles it.
+     */
+    providers: Array<PublicProvider>;
+    /**
+     * They just signed in here with another provider: that settles it, without a password.
+     */
+    ready: boolean;
+    /**
+     * The address of the account that is signed in here.
+     */
+    you?: string;
 };
 
 export type MaintInBody = {
@@ -14858,6 +15255,10 @@ export type PeerToken = {
 export type PeerView = {
     access: PeerAccess;
     /**
+     * People sign in here with their account there (GET /v1/peers/main).
+     */
+    main?: boolean;
+    /**
      * How long that answer took.
      */
     ms?: number;
@@ -14866,6 +15267,10 @@ export type PeerView = {
      * When this server last asked it, since it started.
      */
     seenAt?: string;
+    /**
+     * People sign in there with their account here (GET /v1/peers/issuer). offered: a setup code waits to be entered there. on: they do, so <url>/v1/peers/signin/start?to=<path> opens it without a password. left: it stopped using this sign-in.
+     */
+    signIn?: 'offered' | 'on' | 'left';
 };
 
 export type PeerWatchInBody = {
@@ -15958,6 +16363,10 @@ export type PruneOutBody = {
 };
 
 export type PublicOutBody = {
+    /**
+     * The main instance: people sign in here with their account there too (GET /v1/peers/signin/start). Whether it answers right now: GET /v1/peers/signin.
+     */
+    main?: string;
     providers: Array<PublicProvider> | null;
     /**
      * Password sign-in is off (the owner keeps an emergency password sign-in).
@@ -20022,15 +20431,27 @@ export type SessionItem = {
     id: string;
     ip?: string;
     lastSeenAt: string;
+    /**
+     * The sign-in provider this browser came through; main is the main instance.
+     */
+    provider?: string;
     userAgent?: string;
     userId: string;
 };
 
 export type SessionView = {
     expiresAt?: string;
+    /**
+     * What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm.
+     */
+    mustConfirm?: boolean;
     recoveryKeyPending?: boolean;
     sessionId?: string;
     setupComplete: boolean;
+    /**
+     * You came in through the main instance (GET /v1/peers/main).
+     */
+    throughMain?: boolean;
     user: UserView;
 };
 
@@ -20298,6 +20719,17 @@ export type ShellSessionView = {
      */
     source: string;
     startedMs: number;
+};
+
+export type SignInPeopleInBody = {
+    /**
+     * Everybody who has an account here.
+     */
+    everyone: boolean;
+    /**
+     * User ids. Only they may, when everyone is false.
+     */
+    people?: Array<string> | null;
 };
 
 export type SilenceInBody = {
@@ -21796,6 +22228,10 @@ export type TeamLeftovers = {
 };
 
 export type TeamUser = {
+    /**
+     * Somebody made this account after coming through the main instance (peers.signin.create_accounts). Its name and address are only what that instance said, and nobody checked yet that it was them.
+     */
+    addressUnchecked?: boolean;
     avatarUrl?: string;
     createdAt: string;
     disabled: boolean;
@@ -22669,6 +23105,10 @@ export type TerminalShareView = {
     sessionSeconds: number;
     state: 'pending' | 'used_up' | 'expired' | 'revoked';
     /**
+     * It was made in a session that came through the main instance: cutting that one off ends it.
+     */
+    throughMain?: boolean;
+    /**
      * The API token it was made with: it ends with that.
      */
     tokenId?: string;
@@ -22876,6 +23316,10 @@ export type TokenDevice = {
      * The client's version.
      */
     version: string;
+    /**
+     * main: made in a session that came through the main instance.
+     */
+    via?: string;
 };
 
 export type TokenEntry = {
@@ -24060,6 +24504,10 @@ export type UserInBody = {
 };
 
 export type UserPatchInBody = {
+    /**
+     * true: the person with this address told you that they made this account, so addressUnchecked goes. Whoever signs in with a provider that confirms the address may get it then (sso.link_by_email). That you know the address is not enough: whoever made the account has its password.
+     */
+    addressChecked?: boolean;
     /**
      * Disabling signs the person out everywhere at once.
      */
@@ -27739,7 +28187,10 @@ export type ListAuditData = {
          * A user id.
          */
         actor?: string;
-        actorKind?: 'user' | 'token' | 'system' | '';
+        /**
+         * main: somebody who came through the main instance, and the tokens made in such a session.
+         */
+        actorKind?: 'user' | 'token' | 'main' | 'system' | '';
         /**
          * Exact action, or a prefix ending in . or * (member.*).
          */
@@ -27804,7 +28255,7 @@ export type ExportAuditData = {
         since?: string;
         until?: string;
         q?: string;
-        actorKind?: 'user' | 'token' | 'system';
+        actorKind?: 'user' | 'token' | 'main' | 'system';
     };
     url: '/v1/audit/export';
 };
@@ -41090,6 +41541,234 @@ export type PeerSignInAskedResponses = {
 
 export type PeerSignInAskedResponse = PeerSignInAskedResponses[keyof PeerSignInAskedResponses];
 
+export type GetSignInForOthersData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/issuer';
+};
+
+export type GetSignInForOthersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetSignInForOthersError = GetSignInForOthersErrors[keyof GetSignInForOthersErrors];
+
+export type GetSignInForOthersResponses = {
+    /**
+     * OK
+     */
+    200: IssuerView;
+};
+
+export type GetSignInForOthersResponse = GetSignInForOthersResponses[keyof GetSignInForOthersResponses];
+
+export type SetSignInForOthersData = {
+    body: IssuerSetInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/issuer';
+};
+
+export type SetSignInForOthersErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetSignInForOthersError = SetSignInForOthersErrors[keyof SetSignInForOthersErrors];
+
+export type SetSignInForOthersResponses = {
+    /**
+     * OK
+     */
+    200: IssuerView;
+};
+
+export type SetSignInForOthersResponse = SetSignInForOthersResponses[keyof SetSignInForOthersResponses];
+
+export type SignInDiscoveryData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/issuer/.well-known/openid-configuration';
+};
+
+export type SignInDiscoveryErrors = {
+    /**
+     * It signs nobody in on others
+     */
+    403: ExchangeErr;
+};
+
+export type SignInDiscoveryError = SignInDiscoveryErrors[keyof SignInDiscoveryErrors];
+
+export type SignInDiscoveryResponses = {
+    /**
+     * The discovery document
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type SignInDiscoveryResponse = SignInDiscoveryResponses[keyof SignInDiscoveryResponses];
+
+export type SignInAuthorizeData = {
+    body?: never;
+    path?: never;
+    query: {
+        client_id: string;
+        /**
+         * Exactly the registered one.
+         */
+        redirect_uri: string;
+        /**
+         * code
+         */
+        response_type: string;
+        /**
+         * Contains openid.
+         */
+        scope: string;
+        code_challenge: string;
+        /**
+         * S256
+         */
+        code_challenge_method: string;
+        state?: string;
+        nonce?: string;
+        /**
+         * Seconds since the sign-in here, at most.
+         */
+        max_age?: string;
+        /**
+         * none: never show a page.
+         */
+        prompt?: string;
+    };
+    url: '/v1/peers/issuer/authorize';
+};
+
+export type SignInAuthorizeErrors = {
+    /**
+     * A page that says what is wrong: nobody is sent to an address that is not registered
+     */
+    400: unknown;
+};
+
+export type SignInKeysData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/issuer/keys';
+};
+
+export type SignInKeysResponses = {
+    /**
+     * The keys
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type SignInKeysResponse = SignInKeysResponses[keyof SignInKeysResponses];
+
+export type SignInRegisterData = {
+    body: Hello;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/issuer/register';
+};
+
+export type SignInRegisterErrors = {
+    /**
+     * Not known here, or another secret
+     */
+    401: ExchangeErr;
+    /**
+     * Another instance or address than the setup code was made for
+     */
+    403: ExchangeErr;
+};
+
+export type SignInRegisterError = SignInRegisterErrors[keyof SignInRegisterErrors];
+
+export type SignInRegisterResponses = {
+    /**
+     * It is known here
+     */
+    200: HelloAnswer;
+};
+
+export type SignInRegisterResponse = SignInRegisterResponses[keyof SignInRegisterResponses];
+
+export type RotateSignInKeyData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/issuer/rotate';
+};
+
+export type RotateSignInKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateSignInKeyError = RotateSignInKeyErrors[keyof RotateSignInKeyErrors];
+
+export type RotateSignInKeyResponses = {
+    /**
+     * OK
+     */
+    200: IssuerView;
+};
+
+export type RotateSignInKeyResponse = RotateSignInKeyResponses[keyof RotateSignInKeyResponses];
+
+export type SignInTokenData = {
+    body: {
+        client_id?: string;
+        client_secret?: string;
+        code: string;
+        code_verifier: string;
+        grant_type: string;
+        redirect_uri: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/peers/issuer/token';
+};
+
+export type SignInTokenErrors = {
+    /**
+     * The code does not count (error says why)
+     */
+    400: ExchangeErr;
+    /**
+     * The client secret does not fit
+     */
+    401: ExchangeErr;
+};
+
+export type SignInTokenError = SignInTokenErrors[keyof SignInTokenErrors];
+
+export type SignInTokenResponses = {
+    /**
+     * The signed answer about the person
+     */
+    200: IssuerTokenAnswer;
+};
+
+export type SignInTokenResponse = SignInTokenResponses[keyof SignInTokenResponses];
+
 export type LookAtPeerData = {
     body: PeerLookInBody;
     path?: never;
@@ -41114,6 +41793,257 @@ export type LookAtPeerResponses = {
 };
 
 export type LookAtPeerResponse = LookAtPeerResponses[keyof LookAtPeerResponses];
+
+export type SwitchOffMainInstanceData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/main';
+};
+
+export type SwitchOffMainInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SwitchOffMainInstanceError = SwitchOffMainInstanceErrors[keyof SwitchOffMainInstanceErrors];
+
+export type SwitchOffMainInstanceResponses = {
+    /**
+     * OK
+     */
+    200: MainView;
+};
+
+export type SwitchOffMainInstanceResponse = SwitchOffMainInstanceResponses[keyof SwitchOffMainInstanceResponses];
+
+export type GetMainInstanceData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/main';
+};
+
+export type GetMainInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetMainInstanceError = GetMainInstanceErrors[keyof GetMainInstanceErrors];
+
+export type GetMainInstanceResponses = {
+    /**
+     * OK
+     */
+    200: MainView;
+};
+
+export type GetMainInstanceResponse = GetMainInstanceResponses[keyof GetMainInstanceResponses];
+
+export type SetMainInstanceData = {
+    body: MainUseInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/main';
+};
+
+export type SetMainInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetMainInstanceError = SetMainInstanceErrors[keyof SetMainInstanceErrors];
+
+export type SetMainInstanceResponses = {
+    /**
+     * OK
+     */
+    200: MainUseOutBody;
+};
+
+export type SetMainInstanceResponse = SetMainInstanceResponses[keyof SetMainInstanceResponses];
+
+export type DescribeMainSignInData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * You are signed in, and only confirm who you are to this instance.
+         */
+        again?: boolean;
+    };
+    url: '/v1/peers/main/confirm';
+};
+
+export type DescribeMainSignInErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DescribeMainSignInError = DescribeMainSignInErrors[keyof DescribeMainSignInErrors];
+
+export type DescribeMainSignInResponses = {
+    /**
+     * OK
+     */
+    200: MainWelcome;
+};
+
+export type DescribeMainSignInResponse = DescribeMainSignInResponses[keyof DescribeMainSignInResponses];
+
+export type ConfirmMainSignInData = {
+    body: MainConfirmInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/main/confirm';
+};
+
+export type ConfirmMainSignInErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ConfirmMainSignInError = ConfirmMainSignInErrors[keyof ConfirmMainSignInErrors];
+
+export type ConfirmMainSignInResponses = {
+    /**
+     * OK
+     */
+    200: MainConfirmOutBody;
+};
+
+export type ConfirmMainSignInResponse = ConfirmMainSignInResponses[keyof ConfirmMainSignInResponses];
+
+export type CutOffMainInstanceData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * true, to confirm.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/peers/main/cut-off';
+};
+
+export type CutOffMainInstanceErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CutOffMainInstanceError = CutOffMainInstanceErrors[keyof CutOffMainInstanceErrors];
+
+export type CutOffMainInstanceResponses = {
+    /**
+     * OK
+     */
+    200: MainView;
+};
+
+export type CutOffMainInstanceResponse = CutOffMainInstanceResponses[keyof CutOffMainInstanceResponses];
+
+export type MainSignedOutData = {
+    body: {
+        logout_token: string;
+    };
+    path?: never;
+    query?: never;
+    url: '/v1/peers/main/logout';
+};
+
+export type MainSignedOutErrors = {
+    /**
+     * Nobody was signed out (error says why)
+     */
+    400: ExchangeErr;
+    /**
+     * Nobody was signed out (error says why)
+     */
+    404: ExchangeErr;
+};
+
+export type MainSignedOutError = MainSignedOutErrors[keyof MainSignedOutErrors];
+
+export type MainSignedOutResponses = {
+    /**
+     * Nobody with that account is signed in here through it any more
+     */
+    200: unknown;
+};
+
+export type ListMainPeopleData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/main/people';
+};
+
+export type ListMainPeopleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListMainPeopleError = ListMainPeopleErrors[keyof ListMainPeopleErrors];
+
+export type ListMainPeopleResponses = {
+    /**
+     * OK
+     */
+    200: MainPeopleOutBody;
+};
+
+export type ListMainPeopleResponse = ListMainPeopleResponses[keyof ListMainPeopleResponses];
+
+export type MainSignInData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/v1/peers/signin';
+};
+
+export type MainSignInErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MainSignInError = MainSignInErrors[keyof MainSignInErrors];
+
+export type MainSignInResponses = {
+    /**
+     * OK
+     */
+    200: MainDoor;
+};
+
+export type MainSignInResponse = MainSignInResponses[keyof MainSignInResponses];
+
+export type StartMainSignInData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * A path on this instance (default /).
+         */
+        to?: string;
+    };
+    url: '/v1/peers/signin/start';
+};
 
 export type RemovePeerData = {
     body?: never;
@@ -41348,6 +42278,95 @@ export type RemovePeerProbeResponses = {
 };
 
 export type RemovePeerProbeResponse = RemovePeerProbeResponses[keyof RemovePeerProbeResponses];
+
+export type StopSignInData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: {
+        /**
+         * true, to confirm.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/peers/{id}/signin';
+};
+
+export type StopSignInErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopSignInError = StopSignInErrors[keyof StopSignInErrors];
+
+export type StopSignInResponses = {
+    /**
+     * OK
+     */
+    200: IssuerView;
+};
+
+export type StopSignInResponse = StopSignInResponses[keyof StopSignInResponses];
+
+export type SetSignInPeopleData = {
+    body: SignInPeopleInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/signin';
+};
+
+export type SetSignInPeopleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetSignInPeopleError = SetSignInPeopleErrors[keyof SetSignInPeopleErrors];
+
+export type SetSignInPeopleResponses = {
+    /**
+     * OK
+     */
+    200: IssuerView;
+};
+
+export type SetSignInPeopleResponse = SetSignInPeopleResponses[keyof SetSignInPeopleResponses];
+
+export type OfferSignInData = {
+    body?: never;
+    path: {
+        /**
+         * The instance on the page (peer_…).
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/peers/{id}/signin/offer';
+};
+
+export type OfferSignInErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type OfferSignInError = OfferSignInErrors[keyof OfferSignInErrors];
+
+export type OfferSignInResponses = {
+    /**
+     * OK
+     */
+    200: IssuerOffer;
+};
+
+export type OfferSignInResponse = OfferSignInResponses[keyof OfferSignInResponses];
 
 export type GetPeerTokenData = {
     body?: never;

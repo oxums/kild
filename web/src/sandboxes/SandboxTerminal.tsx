@@ -14,6 +14,7 @@ import { parseDelays, terminalSetting } from "@/shell-tab/config";
 import { ShellSession, type ShellSnapshot } from "@/shell-tab/protocol";
 import { openTerminal, type TerminalView } from "@/shell-tab/terminal";
 import { bootMode } from "@/app/boot";
+import { confirmHere } from "@/peers/signin/again";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -129,6 +130,8 @@ export function SandboxTerminal({
             onSnap.current?.(x);
             if (x.phase === "open") remember(id, x.sessionId);
             if (x.phase === "ended" || (x.phase === "connecting" && !x.sessionId)) remember(id, undefined);
+            // A dev box, and this session came through the main instance (core/api/lasting.go): it opens after the password.
+            if (x.phase === "error" && x.problem?.code === "confirm_password") void confirmHere().then((ok) => ok && alive && s?.resume());
           },
         });
         setSession(s);

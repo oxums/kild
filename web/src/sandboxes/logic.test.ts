@@ -29,6 +29,7 @@ describe("sandboxes logic", () => {
     expect(can(sb({ state: "paused" })).resume).toBe(false);
     expect(can(sb({ state: "paused" })).exec).toBe("Resume it first");
     expect(can(sb({ state: "creating" })).snapshot).toBe("It is booting");
+    expect(can(sb({ metadata: { "kild.devbox": "devbox_1" } })).snapshot).toMatch(/A dev box has none/);
     expect(can(sb({ state: "failed" })).extend).toMatch(/Delete/);
     expect(sandboxTone("creating")).toBe("building");
     expect(sandboxTone("failed")).toBe("crashed");

@@ -26,7 +26,7 @@ import { Tabs } from "@/ui/tabs";
 import { Tip, Truncated } from "@/ui/tooltip";
 import type { Devbox, DevboxGitPush, DevboxPort, Devcontainer } from "./api";
 import { fixedByToken, pushBanner } from "./gitcreds";
-import { devboxMenu, openEditor, rebuildDevbox, startDevbox, stopDevbox, type Me } from "./actions";
+import { devboxMenu, openEditor, openPort, rebuildDevbox, startDevbox, stopDevbox, type Me } from "./actions";
 import type { Pane } from "./DevboxesPage";
 import { ErrorText, Guide, IdleLine, LogLines, StateMark } from "./parts";
 import { busy, can, cutOff, portHint, portStateText, stateLabel, stateTone, stepLabel, type PortState } from "./logic";
@@ -120,7 +120,7 @@ export function DevboxDetail({ b: listed, me, pane, onPane, onGone, onGit }: { b
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
           <Log lines={q.data?.log} fetching={q.isFetching} error={q.error} onRetry={() => void q.refetch()} />
-          <Ports ports={b.ports ?? []} owner={b.ownerId === me.id} running={b.state === "running"} />
+          <Ports ports={b.ports ?? []} owner={b.ownerId === me.id} running={b.state === "running"} onOpen={(port) => void openPort(b, port)} />
           <Container b={b} />
         </div>
       )}
@@ -266,7 +266,7 @@ function Log({ lines, fetching, error, onRetry }: { lines?: string[]; fetching: 
 
 const portTone: Record<PortState, string> = { ready: "text-live", provisioning: "text-building", paused: "text-paused", error: "text-crashed", not_listening: "text-warning" };
 
-function Ports({ ports, owner, running }: { ports: DevboxPort[]; owner: boolean; running: boolean }) {
+function Ports({ ports, owner, running, onOpen }: { ports: DevboxPort[]; owner: boolean; running: boolean; onOpen(port: number): void }) {
   const spring = useSpring("snappy");
   return (
     <Section icon={Plug} title="Ports">
@@ -289,12 +289,12 @@ function Ports({ ports, owner, running }: { ports: DevboxPort[]; owner: boolean;
                 </Tip>
                 <IconButton label={p.url ? "Copy URL" : "No URL yet"} size="icon-sm" variant="ghost" icon={Copy} disabled={!p.url} onClick={() => { if (p.url) copy(p.url, "URL"); }} />
                 <IconButton
-                  label={!owner ? "Only its owner opens it" : p.state === "error" ? "It cannot be reached now" : !p.openUrl ? "Not ready yet" : `Open port ${p.port} in a new tab`}
+                  label={!owner ? "Only its owner opens it" : p.state === "error" ? "It cannot be reached now" : !p.url ? "Not ready yet" : `Open port ${p.port} in a new tab`}
                   size="icon-sm"
                   variant="ghost"
                   icon={ExternalLink}
-                  disabled={!owner || !p.openUrl || p.state === "error"}
-                  onClick={() => void window.open(p.openUrl, "_blank", "noopener")}
+                  disabled={!owner || !p.url || p.state === "error"}
+                  onClick={() => (p.openUrl ? void window.open(p.openUrl, "_blank", "noopener") : onOpen(p.port))}
                 />
               </motion.li>
             ))}

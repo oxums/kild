@@ -9,6 +9,7 @@ import { ApiError } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { errText } from "@/traces/http";
+import { confirmHere, mustConfirm } from "@/peers/signin/again";
 import { copy } from "@/sandboxes/actions";
 import { BackendMessage } from "@/sandboxes/BackendMessage";
 import { messageParts } from "@/sandboxes/logic";
@@ -24,26 +25,30 @@ import { dropDevbox, putDevbox, qks } from "./queries";
 export type Me = { id: string; manager: boolean };
 
 /**
- * Opens its browser editor in a new tab. The window opens inside the click
- * (popup blockers allow only that), then goes to the owner's openUrl, fetched
- * when the list's copy has none (only GET /v1/devboxes/{id} carries it).
+ * Opens one of its ports in a new tab, its browser editor when none is named.
+ * The window opens inside the click (popup blockers allow only that), then goes
+ * to the owner's openUrl, fetched when the list's copy has none (only GET
+ * /v1/devboxes/{id} carries it, and not before the password of core/api/lasting.go).
  */
-export async function openEditor(b: Devbox) {
+export async function openPort(b: Devbox, port?: number) {
+  if (mustConfirm() && !(await confirmHere())) return;
   const w = window.open("", "_blank");
   if (w) w.opener = null;
+  const find = (x: Devbox) => x.ports?.find((p) => (port ? p.port === port : p.editor));
   try {
-    let ed = b.ports?.find((p) => p.editor);
+    let at = find(b);
     // The copy here may be a while old: ask again before saying the editor is not there.
-    if (!ed?.openUrl || ed.state !== "ready") ed = (await devboxesApi.get(b.id)).devbox.ports?.find((p) => p.editor);
-    if (!ed?.openUrl) throw new Error("Its editor has no address yet. Wait until its setup log says the editor started, or Rebuild it if setup failed.");
-    if (ed.state === "not_listening") throw new Error(ed.message || portHint(ed.state, ed.port));
-    if (w) w.location.href = ed.openUrl;
-    else window.open(ed.openUrl, "_blank", "noopener");
+    if (!at?.openUrl || at.state !== "ready") at = find((await devboxesApi.get(b.id)).devbox);
+    if (!at?.openUrl) throw new Error(port ? "It has no address yet. Try again in a moment, or Rebuild it if setup failed." : "Its editor has no address yet. Wait until its setup log says the editor started, or Rebuild it if setup failed.");
+    if (at.state === "not_listening") throw new Error(at.message || portHint(at.state, at.port));
+    if (w) w.location.href = at.openUrl;
+    else window.open(at.openUrl, "_blank", "noopener");
   } catch (e) {
     w?.close();
-    toast({ title: `Couldn't open ${b.name}'s editor`, description: errText(e), tone: "danger", action: guideAction(e) });
+    toast({ title: port ? `Couldn't open port ${port} of ${b.name}` : `Couldn't open ${b.name}'s editor`, description: errText(e), tone: "danger", action: guideAction(e) });
   }
 }
+export const openEditor = (b: Devbox) => openPort(b);
 
 /** Copies the gateway's ssh command for it (GET /v1/ssh?resourceId=). Its own id, not its sandbox's: a rebuild keeps it. */
 export async function copySsh(b: Devbox) {

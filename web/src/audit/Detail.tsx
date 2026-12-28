@@ -82,7 +82,7 @@ export function Detail({ entry: e, missingId, open, onClose, onStep, canStep, na
               <span className="flex min-w-0 items-center gap-2">
                 <Avatar e={e} />
                 <span className="truncate text-fg">{actorLabel(e)}</span>
-                <span className="shrink-0 text-2xs text-fg-subtle">{e.actorKind === "token" ? `via token ${e.tokenId ?? ""}` : e.actorKind}</span>
+                <span className="shrink-0 text-2xs text-fg-subtle">{e.actorKind === "token" ? `via token ${e.tokenId ?? ""}` : e.actorKind === "main" ? `through the main instance${e.tokenId ? `, token ${e.tokenId}` : ""}` : e.actorKind}</span>
                 {e.actorId && (
                   <Tip content="Show only this actor's entries">
                     <button type="button" onClick={() => onFilterActor(e)} aria-label="Filter by this actor" className="k-ring ml-auto grid size-6 shrink-0 place-items-center rounded-xs text-fg-subtle outline-none transition-[background-color,color,scale] duration-150 hover:bg-tint/[0.06] hover:text-fg active:scale-90">

@@ -13,17 +13,19 @@ import { buttonVariants } from "@/ui/button";
 import { afterSignIn, pendingInvite, rememberInvite, ssoStartUrl } from "./logic";
 import { useSsoOptions } from "./queries";
 
-/** The callback's error, read once from ?sso_error= and removed from the address bar (a reload shouldn't show it again). */
-function useSsoError(): string | null {
+/** The callback's error, read once from ?sso_error= and removed from the address bar (a reload shouldn't show it again).
+ *  main: it happened on the way through the main instance (via=main), whose texts say what to do themselves. */
+function useSsoError(): { text: string; main: boolean } | null {
   const [err] = useState(() => {
     if (typeof location === "undefined") return null;
     const u = new URL(location.href);
-    const e = u.searchParams.get("sso_error");
-    if (e) {
-      u.searchParams.delete("sso_error");
-      history.replaceState(history.state, "", u.pathname + u.search + u.hash);
-    }
-    return e;
+    const text = u.searchParams.get("sso_error");
+    if (!text) return null;
+    const main = u.searchParams.get("via") === "main";
+    u.searchParams.delete("sso_error");
+    u.searchParams.delete("via");
+    history.replaceState(history.state, "", u.pathname + u.search + u.hash);
+    return { text, main };
   });
   return err;
 }
@@ -48,9 +50,9 @@ export function SsoError({ className }: { className?: string }) {
           <div role="alert" className="mb-4 flex gap-2.5 rounded-md bg-danger/10 px-3 py-2.5 text-[13px] shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-danger)_30%,transparent)]">
             <TriangleAlert size={15} className="mt-0.5 shrink-0 text-danger" />
             <div className="min-w-0">
-              <div className="text-fg">Single sign-on didn't finish</div>
-              <div className="mt-0.5 text-xs text-fg-muted">{err}</div>
-              <div className="mt-1 text-xs text-fg">{fixFor(err)}</div>
+              <div className="text-fg">{err.main ? "You are not signed in yet" : "Single sign-on didn't finish"}</div>
+              <div className="mt-0.5 text-xs text-pretty text-fg-muted">{err.text}</div>
+              {!err.main && <div className="mt-1 text-xs text-fg">{fixFor(err.text)}</div>}
             </div>
           </div>
         </motion.div>

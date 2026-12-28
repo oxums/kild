@@ -10,7 +10,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect } from "react";
 import { projectsQuery, sessionQuery } from "@/api/queries";
 import { setAppContext, useAppContext } from "@/app/context";
-import { teamRoute, type TeamTab } from "@/app/router";
+import { teamRoute, type TeamTab, type UserFilter } from "@/app/router";
 import { useReduce, useSpring } from "@/lib/motion";
 import { ProblemCard, problemOf } from "@/tokens/parts";
 import { Button, IconButton } from "@/ui/button";
@@ -66,7 +66,7 @@ export function TeamPage() {
   const wanted = search.section ?? "members";
   const tab = tabs.find((t) => t.value === wanted && !t.disabled)?.value ?? "members";
   const needsWs = tab === "members" || tab === "invites" || tab === "quotas";
-  const go = (s: { section?: TeamTab; ws?: string; new?: "invite" }) => void navigate({ search: (cur) => ({ ...cur, ...s }), replace: true });
+  const go = (s: { section?: TeamTab; ws?: string; new?: "invite"; show?: UserFilter }) => void navigate({ search: (cur) => ({ ...cur, ...s }), replace: true });
   const pickWs = (id: string) => {
     try {
       localStorage.setItem(LAST_WS, id);
@@ -82,7 +82,7 @@ export function TeamPage() {
   else if (needsWs && !workspace) body = <p className="text-xs text-fg-subtle">You aren't in any workspace yet. Ask an admin to invite you.</p>;
   else if (tab === "members") body = <MembersTab workspaceId={workspaceId} workspaceName={workspace!.name} isAdmin={isAdmin} onInvite={() => go({ section: "invites", new: "invite" })} />;
   else if (tab === "invites") body = <InvitesTab workspaceId={workspaceId} workspaceName={workspace!.name} creating={search.new === "invite"} onCreating={(o) => go({ new: o ? "invite" : undefined })} />;
-  else if (tab === "users") body = <UsersTab />;
+  else if (tab === "users") body = <UsersTab show={search.show} onShow={(show) => go({ show })} />;
   else if (tab === "quotas") body = <QuotasTab workspaceId={workspaceId} workspaceName={workspace!.name} isAdmin={isAdmin} />;
   else if (tab === "sso") body = <SsoTab workspaces={list} />;
   else body = <LinkedAccounts />;
@@ -98,7 +98,7 @@ export function TeamPage() {
           <Select value={workspaceId} onChange={pickWs} aria-label="Workspace" className="min-w-48" placeholder={ws.isPending ? "Loading…" : "No workspaces"} items={list.map((w) => ({ value: w.id, label: w.name, description: w.personal ? "Personal workspace" : undefined }))} />
         </div>
       </div>
-      <Tabs value={tab} onChange={(t) => go({ section: t, new: undefined })} items={tabs} aria-label="Team sections" className="mb-6" />
+      <Tabs value={tab} onChange={(t) => go({ section: t, new: undefined, show: undefined })} items={tabs} aria-label="Team sections" className="mb-6" />
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={tab} initial={{ opacity: 0, y: reduce ? 0 : 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={spring}>
           {body}

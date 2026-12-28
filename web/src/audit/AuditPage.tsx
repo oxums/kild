@@ -49,10 +49,12 @@ import {
   fullTime,
   humanDuration,
   isFiltered,
+  KINDS,
   matches,
   RANGES,
   shortTime,
   targetLink,
+  type ActorKind,
   type AuditEntry,
   type AuditFilter,
   type AuditSearch,
@@ -199,6 +201,7 @@ export function AuditPage() {
       { kind: "item", label: "Open details", icon: PanelRightOpen, shortcut: ["enter"], onSelect: () => open(e) },
       { kind: "separator" },
       { kind: "item", label: `Only ${actorLabel(e)}`, icon: Filter, disabled: e.actorId ? false : "System entries have no user to filter by", onSelect: () => set({ actor: e.actorId }) },
+      { kind: "item", label: `Only ${KINDS[e.actorKind as ActorKind]}`, icon: Filter, onSelect: () => set({ actorKind: e.actorKind as ActorKind }) },
       { kind: "item", label: `Only ${e.action}`, icon: Filter, onSelect: () => set({ action: e.action }) },
       { kind: "item", label: `Only ${fam}.*`, icon: Filter, onSelect: () => set({ action: `${fam}.*` }) },
       {
@@ -389,6 +392,7 @@ function FilterBar({ filter, set, admin, users, rows, workspaces, projects, seen
 
   const custom = filter.since || filter.until;
   const chips: { label: string; clear: Partial<AuditSearch> }[] = [];
+  if (filter.actorKind) chips.push({ label: KINDS[filter.actorKind], clear: { actorKind: undefined } });
   if (filter.targetKind || filter.target) chips.push({ label: `${filter.targetKind ?? "target"}: ${rows.find((r) => r.targetId === filter.target)?.targetName ?? filter.target ?? "any"}`, clear: { targetKind: undefined, target: undefined } });
   if (custom) chips.push({ label: `${filter.since ? shortTime(filter.since) : "…"} → ${filter.until ? shortTime(filter.until) : "now"}`, clear: { since: undefined, until: undefined } });
 
@@ -430,7 +434,7 @@ function FilterBar({ filter, set, admin, users, rows, workspaces, projects, seen
           <Chip key={c.label} label={c.label} onClear={() => set(c.clear)} />
         ))}
       </AnimatePresence>
-      <Button size="sm" variant="ghost" icon={X} className={cn("ml-auto", !isFiltered(filter) && "invisible")} onClick={() => set({ actor: undefined, action: undefined, targetKind: undefined, target: undefined, workspaceId: needWorkspace ? filter.workspaceId : undefined, projectId: undefined, range: undefined, since: undefined, until: undefined, q: undefined })}>
+      <Button size="sm" variant="ghost" icon={X} className={cn("ml-auto", !isFiltered(filter) && "invisible")} onClick={() => set({ actor: undefined, actorKind: undefined, action: undefined, targetKind: undefined, target: undefined, workspaceId: needWorkspace ? filter.workspaceId : undefined, projectId: undefined, range: undefined, since: undefined, until: undefined, q: undefined })}>
         Clear
       </Button>
     </div>

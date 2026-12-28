@@ -44,6 +44,10 @@ export interface Session {
   setupComplete: boolean;
   /** Owner only: the master key's recovery copy is not confirmed saved yet; the app shows that step before anything else. */
   recoveryKeyPending?: boolean;
+  /** This session came through the main instance (peers/signin). */
+  throughMain?: boolean;
+  /** And it enters the password for this instance before it makes something that outlives it. */
+  mustConfirm?: boolean;
 }
 
 /** The master key as a recovery code (core/api RecoveryKeyView). */

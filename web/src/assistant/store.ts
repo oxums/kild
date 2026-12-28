@@ -3,6 +3,7 @@
 // anywhere (the host lives in the app shell).
 import { useSyncExternalStore } from "react";
 import { queryClient } from "@/app/queryClient";
+import { confirmRefused } from "@/peers/signin/again";
 import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { toast } from "@/ui/toast";
@@ -223,7 +224,9 @@ export async function send(text: string, where: { environmentId?: string; projec
   // Into the chat on screen, or kept with a chat that was left.
   const show = (l: StreamLine) => {
     mine.items = applyLine(mine.items, l);
-    if (run === mine) set({ items: mine.items });
+    if (run !== mine) return;
+    set({ items: mine.items });
+    if (l.type === "tool_result") confirmRefused(l.result);
   };
   try {
     const ids = attachments.map((a) => a.id);

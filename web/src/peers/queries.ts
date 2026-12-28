@@ -10,20 +10,10 @@ import { useDebounced } from "@/templates/queries";
 import { peersApi, remoteApi, type DoctorSummary, type InstanceAlerts, type InstanceHit, type PeerList, type PeerToken, type PeerView } from "./api";
 import { qk, sessionQuery } from "@/api/queries";
 import type { Session } from "@/api/types";
+import { pk } from "./keys";
 import { hitLink, isStatus, NOT_UNDERSTOOD, readAlerts, readDoctor, readHits, readInfo, whyBlocked, wordsOf, type Asked } from "./logic";
 
-export const pk = {
-  all: ["peers"] as const,
-  list: ["peers", "list"] as const,
-  origins: ["peers", "origins"] as const,
-  alerts: ["peers", "alerts"] as const,
-  link: (id: string) => ["peers", "link", id] as const,
-  /** What the instance itself said. Not under list: an event about one asks only that one again. */
-  asked: (id: string) => ["peers-asked", id] as const,
-  doctor: (id: string, me: string) => ["peers-doctor", id, me] as const, // what one person may see is not for the next in this tab
-};
-
-export { useIsAdmin };
+export { pk, useIsAdmin };
 export const usePeerList = (enabled: boolean) => useQuery({ queryKey: pk.list, queryFn: () => peersApi.list(), enabled, retry: false, staleTime: 60_000 });
 /** This instance's own alerts, for its card. */
 export function useOwnAlerts(enabled: boolean) {
@@ -83,6 +73,8 @@ const here = () => ({ origin: location.origin, secure: location.protocol === "ht
 export async function askPeer(v: PeerView, signal?: AbortSignal): Promise<Asked> {
   const p = v.peer;
   if (!v.access.signedIn) return { state: v.access.as ? "signed_out" : "sign_in" };
+  // Asked of this Kild alone, so that no other one can make this page ask for a password.
+  if (await tokenOf(p.id).then(() => false, (e) => code(e) === "confirm_password")) return { state: "locked" };
   const start = performance.now();
   try {
     const h = await remoteApi.health(p.url, signal);
@@ -129,7 +121,7 @@ export function useAsked(items: PeerView[]) {
       queryKey: [...pk.asked(v.peer.id), me, v.access.signedIn, v.access.expiresAt ?? ""],
       queryFn: ({ signal }: { signal: AbortSignal }) => askPeer(v, signal),
       retry: false,
-      refetchInterval: (q: { state: { data?: Asked } }) => (q.state.data && ["signed_out", "sign_in", "changed"].includes(q.state.data.state) ? false : (every as number)),
+      refetchInterval: (q: { state: { data?: Asked } }) => (q.state.data && ["signed_out", "sign_in", "changed", "locked"].includes(q.state.data.state) ? false : (every as number)),
     })),
   });
 }
@@ -148,12 +140,13 @@ export function putPeer(v: PeerView) {
   queryClient.setQueryData<PeerList>(pk.list, (l) => l && { ...l, items: l.items.some((x) => x.peer.id === v.peer.id) ? l.items.map((x) => (x.peer.id === v.peer.id ? v : x)) : [...l.items, v] });
 }
 export const askAgain = (id: string) => queryClient.invalidateQueries({ queryKey: pk.asked(id) });
+export const askAll = () => queryClient.invalidateQueries({ queryKey: ["peers-asked"] });
 export const readList = () => queryClient.invalidateQueries({ queryKey: pk.all });
 
 /** Keeps the list current while mounted. */
 export function usePeersLive(on: boolean) {
   useTopic(on ? "instance" : null, (ev) => {
-    if (ev.kind === "peer.updated" || ev.kind === "peer.deleted") void readList();
+    if (ev.kind.startsWith("peer.")) void readList(); // also the main instance: chosen, silent, cut off
   });
 }
 

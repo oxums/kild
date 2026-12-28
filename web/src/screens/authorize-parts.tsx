@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { focusOnMount } from "@/panel/ops";
 import { FormError, PasswordField, problemOf as formProblem } from "@/screens/fields";
+import { MainButton } from "@/peers/signin/MainButton";
 import { SignInNotice, SsoButtons } from "@/team/SsoButtons";
 import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
@@ -166,6 +167,7 @@ export function InlineSignIn({ id, icon: Icon, title, subtitle, redirect, above 
       <Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} className="mt-1 w-full" onClick={submit}>
         Sign in
       </Button>
+      <MainButton next={redirect} below />
       <SsoButtons redirect={redirect} className="mt-2" />
     </form>
   );

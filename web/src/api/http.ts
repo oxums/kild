@@ -85,10 +85,12 @@ const toTransition = (t: ComponentTransitionView): ComponentTransition => ({
   to: t.to as ComponentTransition["to"],
 });
 
-const toSession = (s: { user: Session["user"]; setupComplete: boolean; recoveryKeyPending?: boolean }): Session => ({
+const toSession = (s: Session): Session => ({
   user: s.user,
   setupComplete: s.setupComplete,
   recoveryKeyPending: s.recoveryKeyPending,
+  throughMain: s.throughMain,
+  mustConfirm: s.mustConfirm,
 });
 
 /** RFC 9457 problem (or whatever came back) → ApiError. Field errors (422) are folded into the detail. */

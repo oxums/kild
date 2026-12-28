@@ -1,4 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
+import { answer, question } from "@/peers/signin/again";
 import type { StreamLine } from "./api";
 
 const calls = vi.hoisted(() => [] as { onLine(l: object): void; signal: AbortSignal; end(): void }[]);
@@ -34,4 +35,16 @@ it("a new chat lets the answer go on, and opening the old chat shows it", async 
   newConversation();
   calls[1]!.end();
   await vi.waitFor(() => expect(getAssistant().away).toEqual([]));
+});
+
+it("asks for the password when the server wanted it for a step", () => {
+  newConversation();
+  void send("run it", {}, []);
+  const step = (result: string) => calls[0]!.onLine({ type: "tool_result", toolId: "t1", tool: "exec-sandbox", isError: true, result, at: "" });
+  step("Failed with HTTP 403 (forbidden): Not allowed");
+  expect(question.get()).toBe(0);
+  step("Failed with HTTP 403 (confirm_password): Enter your password for this instance first");
+  expect(question.get()).not.toBe(0);
+  answer(false);
+  stop();
 });

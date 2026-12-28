@@ -36,6 +36,14 @@ const entry = (p: Partial<AuditEntry> = {}): AuditEntry => ({
   ...p,
 });
 
+it("finds what was done through the main instance, and drops a kind there is none of", () => {
+  const s = parseSearch({ actorKind: "main", since: "2026-12-01T00:00:00Z" });
+  expect(Object.fromEntries(apiParams(filterOf(s), NOW))).toEqual({ actorKind: "main", since: "2026-12-01T00:00:00.000Z" });
+  expect(matches(entry({ actorKind: "main" }), s, NOW)).toBe(true);
+  expect(matches(entry(), s, NOW)).toBe(false);
+  expect(parseSearch({ actorKind: "toString" })).toEqual({});
+});
+
 describe("parseSearch", () => {
   it("keeps valid values and drops junk", () => {
     expect(parseSearch({ actor: " usr_ada ", action: "member.*", range: "7d", since: "nope", until: "2026-12-01T00:00:00Z", entry: "aud_1", bogus: 1, q: "" })).toEqual({

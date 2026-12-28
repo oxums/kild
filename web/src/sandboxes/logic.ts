@@ -78,7 +78,7 @@ export function can(s: Sandbox) {
   return {
     pause: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor or c/microvm (sandbox.backend)`)) : no(`It is ${stateLabel[s.state].toLowerCase()}`),
     resume: s.state === "paused" ? false : no(s.state === "running" ? "It is already running" : `It is ${stateLabel[s.state].toLowerCase()}`),
-    snapshot: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor or c/microvm (sandbox.backend)`)) : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
+    snapshot: s.metadata?.["kild.devbox"] ? no("A dev box has none: its owner's sign-ins are in it") : s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor or c/microvm (sandbox.backend)`)) : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
     exec: s.state === "running" ? false : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
     extend: s.state === "failed" || s.state === "stopped" ? no("Delete it and create another") : s.state === "lost" ? no("It is lost: only forgetting it is left") : false,
   } as const;

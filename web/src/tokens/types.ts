@@ -28,7 +28,7 @@ export interface Token {
   subject?: string;
   /** "cli": minted by the browser sign-in for `kild link` (RFC 8628 device grant). */
   source?: "cli" | "peer" | "";
-  /** The machine that linked, when source is "cli". */
+  /** The machine that linked, when source is "cli". Any other token has it only for its via. */
   device?: TokenDevice | null;
 }
 
@@ -44,6 +44,8 @@ export interface TokenDevice {
   version: string;
   /** The address that started the sign-in. */
   ip: string;
+  /** "main": made in a session that came through the main instance (D388). Cutting that off revokes the token. */
+  via?: string;
 }
 
 /** GET /v1/auth/device/{userCode}: a pending `kild link` for the approval page (core/tokens/device.go). */

@@ -62,7 +62,8 @@ const live: PeersApi = {
   cutOff: async (origin) => void (await sdk.removeAllowedOrigin({ ...o, query: { origin, confirm: true } })),
 };
 
-const b = backendOf<PeersApi>(live, () => import("./mock").then((m) => m.mockPeers().here));
+// The mock of the sign-in marks the cards that have to do with it.
+const b = backendOf<PeersApi>(live, () => Promise.all([import("./mock"), import("./signin/mock")]).then(([m, s]) => (s.mockSignIn(), m.mockPeers().here)));
 /** Use this, never `live` or the mock directly. */
 export const peersApi = b.api;
 /** Tests: replace the backend. */

@@ -13,6 +13,7 @@ import { registerActions } from "@/actions/registry";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { errorText } from "@/panel/ops";
+import { mayLeave } from "@/peers/signin/again";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { sources } from "./api";
@@ -145,6 +146,7 @@ export async function connectGitHub() {
       });
       return;
     }
+    if (!(await mayLeave())) return;
     const back = new URL(location.href);
     back.searchParams.set("github", "connected");
     const { url } = await sources.connect({ connectUrl: s.connectUrl, returnTo: back.pathname + back.search });

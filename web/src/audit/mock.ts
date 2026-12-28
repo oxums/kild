@@ -45,11 +45,12 @@ function build(): AuditEntry[] {
     const k = KINDS[(seq * 31) % KINDS.length]!(seq);
     const who = seq % 9 === 0 ? null : PEOPLE[seq % 3]!;
     const token = seq % 5 === 0 && who;
+    const main = seq % 7 === 0 && who; // came through the main instance
     out.push({
       id: `aud_${seq.toString(36).padStart(6, "0")}`,
       seq,
       time: new Date(t).toISOString(),
-      actorKind: who ? (token ? "token" : "user") : "system",
+      actorKind: who ? (main ? "main" : token ? "token" : "user") : "system",
       actorId: who?.id,
       actorName: who?.email,
       tokenId: token ? `tok_${seq % 4}` : undefined,

@@ -39,6 +39,11 @@ import * as ops from "./ops";
 import { DayBar, RunPanel, State } from "./parts";
 import { askAgain, useAsked, useDoctor, useFreshList, useIsAdmin, useOrigins, useOwnAlerts, usePeerList, usePeersLive } from "./queries";
 import { RenameDialog } from "./RenameDialog";
+import { OfferSheet } from "./signin/OfferSheet";
+import { PeopleDialog } from "./signin/PeopleDialog";
+import { useIssuer, useMain } from "./signin/queries";
+import { Mark, SignInSection } from "./signin/Section";
+import { UseSheet } from "./signin/UseSheet";
 import { useRun } from "./update-store";
 
 export function InstancesPage() {
@@ -57,6 +62,10 @@ export function InstancesPage() {
   const origins = useOrigins(admin === true);
   const run = useRun();
   const now = useNow();
+  const main = useMain(admin === true).data;
+  const issuing = useIssuer(admin === true).data?.enabled === true;
+  const [offering, setOffering] = useState<PeerView>();
+  const [peopleOf, setPeopleOf] = useState<PeerView>();
   const [renaming, setRenaming] = useState<PeerView | InstanceInfo>();
   const [checksOf, setChecksOf] = useState<PeerView>();
   const [doctorOf, setDoctorOf] = useState<Findings>();
@@ -66,6 +75,7 @@ export function InstancesPage() {
     rename: (v) => setRenaming(v === "self" ? list?.self : v),
     checksFromHere: setChecksOf,
     updating: run?.running ? (run.steps.find((s) => s.state === "updating")?.id ?? "") : undefined,
+    one: { main, issuing, offer: setOffering, people: setPeopleOf, enterCode: () => set({ main: true }) },
   };
 
   const ready = items.flatMap((view, i) => {
@@ -78,10 +88,10 @@ export function InstancesPage() {
   const alerts = list ? allAlerts([{ name: list.self.name, url: list.self.address || location.origin, alerts: own.data }, ...items.map((v, i) => ({ name: v.peer.name, url: v.peer.url, alerts: okOf(asked[i]?.data)?.alerts }))]) : [];
 
   return (
-    <div className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24" style={{ scrollbarGutter: "stable" }}>
-      <div className="mb-3 flex items-center gap-3">
+    <div className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24 max-[800px]:mx-0 max-[800px]:max-w-[calc(100vw-2.5rem)]" style={{ scrollbarGutter: "stable" }}>
+      <div className="mb-3 flex items-center gap-2 sm:gap-3">
         <IconButton label="Back to settings" icon={ArrowLeft} onClick={() => navigate({ to: "/settings" })} />
-        <h1 className="min-w-0 flex-1 truncate font-display text-2xl font-semibold">Instances</h1>
+        <h1 className="min-w-0 flex-1 truncate font-display text-xl sm:text-2xl font-semibold">Instances</h1>
         {admin !== false && (
           <>
             <Tip content={run?.running ? "An update is running" : count ? "One after the other, this one last" : "Nothing here can be updated by you now"}>
@@ -114,7 +124,7 @@ export function InstancesPage() {
       ) : (
         <>
           <RunPanel />
-          <ul className="grid gap-3 md:grid-cols-2" aria-label="Instances" aria-busy={!list}>
+          <ul className="grid grid-cols-1 gap-3 md:grid-cols-2" aria-label="Instances" aria-busy={!list}>
             {list ? (
               <>
                 <SelfCard list={list} alerts={own.data} problem={own.isError} page={page} />
@@ -133,12 +143,17 @@ export function InstancesPage() {
               ))
             )}
           </ul>
-          {items.length > 0 && <Alerts alerts={alerts} waiting={asked.some((a) => a.isPending) || own.isPending} unknown={[...(own.isError ? [list!.self.name] : []), ...items.flatMap((v, i) => (asked[i]?.data && !okOf(asked[i]?.data)?.alerts ? [v.peer.name] : []))]} now={now} />}
+          {items.length > 0 && <Alerts alerts={alerts} waiting={asked.some((a) => a.isPending) || own.isPending} unknown={[...(own.isError ? [list!.self.name] : []), ...items.flatMap((v, i) => (asked[i]?.data && !okOf(asked[i]?.data)?.alerts ? [v.peer.name] : []))]} now={now} items={items} />}
+          {/* Also with the page off, while there is one: its sessions may still be open, and this is where they are ended. */}
+          {list && (!off || (main && main.state !== "none")) && <SignInSection items={items} a={page.one} />}
           {list && <Origins list={origins.data} error={origins.error} onRetry={() => origins.refetch()} now={now} />}
         </>
       )}
 
       {list && <AddSheet open={!!search.add || items.some((v) => v.peer.id === search.open)} view={search.add ? undefined : items.find((v) => v.peer.id === search.open)} onClose={() => set({})} />}
+      <OfferSheet view={offering} onPeople={(v) => (setOffering(undefined), setPeopleOf(v))} onClose={() => setOffering(undefined)} />
+      <PeopleDialog view={peopleOf} onClose={() => setPeopleOf(undefined)} />
+      <UseSheet open={!!search.main && !!list} issuing={issuing} onClose={() => set({})} />
       <RenameDialog what={renaming} onClose={() => setRenaming(undefined)} />
       <ChecksDialog view={checksOf && (items.find((v) => v.peer.id === checksOf.peer.id) ?? undefined)} onClose={() => setChecksOf(undefined)} />
       <DoctorDialog of={doctorOf} onClose={() => setDoctorOf(undefined)} />
@@ -212,7 +227,14 @@ function SelfCard({ list, alerts, problem, page }: { list: PeerList; alerts?: In
   return (
     <Shell
       name={s.name}
-      chip={<Chip>This one</Chip>}
+      chip={
+        <>
+          <Chip>This one</Chip>
+          <Mark on={page.one.issuing} tone="accent">
+            Main
+          </Mark>
+        </>
+      }
       facts={[s.address?.replace(/^https?:\/\//, ""), `Kild ${s.version}`, s.architecture].filter(Boolean).join(" · ")}
       entries={selfMenu(list, page)}
       state={<State s={updating ? UPDATING : n ? { tone: "crashed", word: many(n, "alert"), detail: "" } : { tone: "live", word: "Running", detail: "" }} />}
@@ -251,13 +273,19 @@ function PeerCard({ v, asked, at, list, now, page, onDoctor, ref }: { v: PeerVie
       name={p.name}
       onName={() => ops.openThere(p.url)}
       chip={
-        p.watch && (
-          <Tip content="Watched from here: you are told when it is silent">
-            <span className="shrink-0 text-fg-subtle">
-              <Eye size={12} aria-label="Watched from here" />
-            </span>
-          </Tip>
-        )
+        <>
+          <Mark on={!!v.main} tone="accent">
+            Main
+          </Mark>
+          <Mark on={v.signIn === "on"}>Uses this sign-in</Mark>
+          {p.watch && (
+            <Tip content="Watched from here: you are told when it is silent">
+              <span className="shrink-0 text-fg-subtle">
+                <Eye size={12} aria-label="Watched from here" />
+              </span>
+            </Tip>
+          )}
+        </>
       }
       facts={[own, p.url.replace(/^https?:\/\//, ""), `Kild ${info?.version ?? p.version}`, info?.architecture].filter(Boolean).join(" · ")}
       entries={peerMenu(v, asked, list, page)}
@@ -295,6 +323,12 @@ function Quick({ v, asked, list, page }: { v: PeerView; asked?: Asked; list: Pee
         {asked.state === "sign_in" ? "Sign in" : "Sign in again"}
       </Button>
     );
+  if (asked?.state === "locked")
+    return (
+      <Button size="xs" icon={KeyRound} onClick={ops.unlock}>
+        Enter password
+      </Button>
+    );
   if (asked?.state === "down" || asked?.state === "blocked")
     return (
       <Button size="xs" onClick={() => askAgain(v.peer.id)}>
@@ -329,7 +363,7 @@ function Section({ title, note, children }: { title: string; note: ReactNode; ch
 const ROWS = "overflow-hidden rounded-lg bg-surface shadow-[0_0_0_1px_var(--color-line)]";
 
 /** unknown: the instances whose alerts nobody knows now, so an empty list is no all-clear. */
-function Alerts({ alerts, waiting, unknown, now }: { alerts: PlacedAlert[]; waiting: boolean; unknown: string[]; now: number }) {
+function Alerts({ alerts, waiting, unknown, now, items }: { alerts: PlacedAlert[]; waiting: boolean; unknown: string[]; now: number; items: PeerView[] }) {
   const [all, setAll] = useState(false);
   const shown = useSetting("peers.page.alerts") as number;
   const rows = all ? alerts : alerts.slice(0, shown);
@@ -340,7 +374,7 @@ function Alerts({ alerts, waiting, unknown, now }: { alerts: PlacedAlert[]; wait
         {rows.length ? (
           <AnimatePresence initial={false}>
             {rows.map((a) => (
-              <AlertRow key={`${a.instance}-${a.id}`} a={a} now={now} />
+              <AlertRow key={`${a.instance}-${a.id}`} a={a} href={ops.hrefThere(a.link, items)} now={now} />
             ))}
           </AnimatePresence>
         ) : (
@@ -370,12 +404,12 @@ function Alerts({ alerts, waiting, unknown, now }: { alerts: PlacedAlert[]; wait
   );
 }
 
-function AlertRow({ a, now }: { a: PlacedAlert; now: number }) {
+function AlertRow({ a, href, now }: { a: PlacedAlert; href: string; now: number }) {
   const spring = useSpring("snappy");
   const menu = useContextMenu(() => alertMenu(a));
   return (
     <motion.li initial={{ height: 0, opacity: 0 }} animate={{ height: 44, opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={spring} onContextMenu={menu} className="overflow-hidden not-first:border-t not-first:border-line">
-      <a href={ops.hrefThere(a.link)} target="_blank" rel="noreferrer noopener" className="flex h-11 items-center gap-2.5 px-4 text-xs outline-none transition-colors duration-150 hover:bg-tint/[0.04] k-ring">
+      <a href={href} target="_blank" rel="noreferrer noopener" className="flex h-11 items-center gap-2.5 px-4 text-xs outline-none transition-colors duration-150 hover:bg-tint/[0.04] k-ring">
         <BellRing size={13} aria-hidden className={cn("shrink-0", a.acknowledged || a.silenced ? "text-fg-subtle" : "text-danger")} />
         <span className="flex min-w-0 flex-1 flex-col leading-4">
           <Truncated className="text-fg">{a.name}</Truncated>

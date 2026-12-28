@@ -5,11 +5,13 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, setApi, type KildApi } from "@/api/api";
+import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import { deleteDevbox as sdkDelete } from "@/gen/api/sdk.gen";
+import { answer, question } from "@/peers/signin/again";
 import { confirm } from "@/ui/confirm";
 import { toast, Toaster } from "@/ui/toast";
-import { deleteDevbox, openEditor, rebuildDevbox, stopDevbox } from "./actions";
+import { deleteDevbox, openEditor, openPort, rebuildDevbox, stopDevbox } from "./actions";
 import { devboxesApi, setDevboxesApi, type Devbox, type DevboxesApi } from "./api";
 import { devboxOf, qks } from "./queries";
 
@@ -140,5 +142,25 @@ describe("the editor", () => {
     await act(async () => openEditor(B));
     expect(w.close).toHaveBeenCalled();
     expect(text()).toContain("read /tmp/kild-editor.log");
+  });
+  it("and a port open after the password, for who came through the main instance", async () => {
+    queryClient.setQueryData(qk.session, { user: { id: "u1" }, throughMain: true, mustConfirm: true } as never);
+    const w = { opener: 1, location: { href: "" }, close: vi.fn() };
+    const open = vi.fn(() => w);
+    vi.stubGlobal("open", open);
+    const web = { ...port, port: 3000, editor: false, openUrl: "https://web/?kild_token=t", state: "ready" };
+    const get = vi.fn(async () => ({ devbox: { ...B, ports: [web] } }));
+    setDevboxesApi({ get } as unknown as DevboxesApi);
+    const seen = { ...B, ports: [{ ...web, openUrl: undefined }] } as Devbox; // the server keeps the key until then
+    let done = openPort(seen, 3000);
+    expect(question.get()).not.toBe(0);
+    answer(false);
+    await done;
+    expect(open).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    done = openPort(seen, 3000);
+    answer(true);
+    await act(async () => done);
+    expect(w.location.href).toBe(web.openUrl);
   });
 });

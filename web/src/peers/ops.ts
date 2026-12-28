@@ -11,7 +11,8 @@ import { toast } from "@/ui/toast";
 import { peersApi, remoteApi, type AllowedOrigin, type InstanceInfo, type PeerLeft, type PeerList, type PeerView } from "./api";
 import { leftText, namesOf, readStatus, updateSummary, type UpdateTarget } from "./logic";
 import { hrefThere, openThere } from "./open";
-import { askAgain, forgetToken, guarded, putPeer, readList, whoami } from "./queries";
+import { askAgain, askAll, forgetToken, guarded, putPeer, readList, whoami } from "./queries";
+import { confirmHere } from "./signin/again";
 import { runUpdates, updating } from "./update-store";
 import { UpdateOrder } from "./parts";
 
@@ -19,6 +20,9 @@ export { copy, hrefThere, openThere };
 const swallow = () => {};
 const act = (p: Promise<PeerView>, loading: string, success: string, error: string, description?: string) =>
   toast.promise(p, { loading, success: (v) => (putPeer(v), { title: success, description }), error }).catch(swallow);
+
+/** The password for this instance, then every card once more. */
+export const unlock = async () => void ((await confirmHere()) && askAll());
 
 export async function checkNow(v: PeerView) {
   await toast

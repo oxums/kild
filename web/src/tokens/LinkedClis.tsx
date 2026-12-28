@@ -18,7 +18,7 @@ import { deviceLine, isCliToken, osLabel } from "./device";
 import { ago, fullDate, tokenState, type Directory } from "./logic";
 import { cliMenu } from "./menus";
 import { renameToken, revokeToken } from "./ops";
-import { Countdown, OsIcon, ScopeChips, useNow } from "./parts";
+import { Countdown, OsIcon, ScopeChips, ThroughMain, useNow } from "./parts";
 import { useTokens } from "./queries";
 import type { Token } from "./types";
 
@@ -92,6 +92,7 @@ function CliRow({ t, now, dir, renaming, onRename }: { t: Token; now: number; di
         <div className="flex h-5 items-center gap-2 text-[13px] text-fg">
           {renaming ? <RenameInput t={t} onDone={() => onRename(false)} /> : <span className="truncate" onDoubleClick={() => onRename(true)}>{t.name}</span>}
           {!renaming && <ScopeChips scopes={t.scopes} max={2} everything="everything" />}
+          {!renaming && <ThroughMain device={t.device} />}
         </div>
         <div className="truncate text-2xs text-fg-subtle">{d ? `${deviceLine(d)} · ${osLabel(d.os, d.arch)}` : "kild CLI"}</div>
       </div>

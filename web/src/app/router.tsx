@@ -16,11 +16,12 @@ import { parseSearch as parseErrorsSearch } from "@/issues/logic";
 import { CanvasPage } from "@/shell/CanvasPage";
 import { AppShell } from "@/shell/AppShell";
 import { afterSignIn } from "@/team/logic";
+import { ssoOptionsQuery } from "@/team/queries";
 import { RootLayout } from "@/shell/RootLayout";
 import { NotFound } from "@/shell/NotFound";
 import { PageCrash } from "@/shell/PageCrash";
 import { lastLocation } from "./last";
-import { ensureAllDefs, showServerDefs } from "@/settings/store";
+import { ensureAllDefs, getSetting, showServerDefs } from "@/settings/store";
 import { queryClient } from "./queryClient";
 
 /** A panel tab's id. Each panel checks it against the tabs it shows and falls back to its first,
@@ -51,15 +52,26 @@ const signInRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/signin",
   // Already signed in: straight to the app. Asks the server (not the cache), so an expired or revoked cookie still gets the form.
-  validateSearch: (s: Record<string, unknown>): { next?: string; sso_error?: string } => ({ next: str(s.next), sso_error: str(s.sso_error) }),
+  // again: another instance that signs people in through this one wants a recent sign-in, so the form is there all the same.
+  validateSearch: (s: Record<string, unknown>): { next?: string; sso_error?: string; via?: string; again?: true } => ({ next: str(s.next), sso_error: str(s.sso_error), via: str(s.via), again: s.again === true || s.again === "true" ? true : undefined }),
   beforeLoad: async ({ context, search }) => {
+    const ways = context.queryClient.ensureQueryData(ssoOptionsQuery).catch(() => null);
     const session = await context.queryClient.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => null);
-    if (session && !session.recoveryKeyPending) {
+    if (session && !session.recoveryKeyPending && !search.again) {
       const next = afterSignIn(search.next);
       throw redirect({ href: next, reloadDocument: next.startsWith("/v1/") }); // those are pages of the server
     }
+    // The button of the main instance is above the form at first paint. The form does not wait long for it: then it comes below.
+    await Promise.race([ways, new Promise((r) => setTimeout(r, getSetting("ui.feedback.spinner_delay")))]);
   },
   component: lazyRouteComponent(() => import("@/screens/SignIn"), "SignInScreen"),
+});
+
+/** Back from the main instance, which said who somebody is over there: they prove which account here is theirs. */
+const connectRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/signin/connect",
+  component: lazyRouteComponent(() => import("@/peers/signin/ConnectPage"), "ConnectPage"),
 });
 
 export const setupRoute = createRoute({
@@ -319,7 +331,8 @@ export const nodesRoute = createRoute({
 export const instancesRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/settings/instances",
-  validateSearch: (s: Record<string, unknown>): { add?: true; open?: string } => ({ add: s.add === true || s.add === "true" ? true : undefined, open: str(s.open) }),
+  // main: the field for a setup code. The main instance sends its admins here.
+  validateSearch: (s: Record<string, unknown>): { add?: true; open?: string; main?: true } => ({ add: s.add === true || s.add === "true" ? true : undefined, open: str(s.open), main: s.main === true || s.main === "true" ? true : undefined }),
   component: lazyRouteComponent(() => import("@/peers/InstancesPage"), "InstancesPage"),
 });
 
@@ -414,10 +427,18 @@ const galleryRoute = createRoute({
 /** Team (web/src/team): section (tab), workspace and the open invite dialog live in the URL. */
 export type TeamTab = "members" | "invites" | "users" | "quotas" | "sso" | "account";
 const TEAM_TABS: TeamTab[] = ["members", "invites", "users", "quotas", "sso", "account"];
+/** Of the people under Team, Users: everybody without one. */
+const USER_FILTERS = ["admins", "disabled", "unchecked"] as const;
+export type UserFilter = (typeof USER_FILTERS)[number];
 export const teamRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/team",
-  validateSearch: (s: Record<string, unknown>): { section?: TeamTab; ws?: string; new?: "invite" } => ({ section: TEAM_TABS.includes(s.section as TeamTab) ? (s.section as TeamTab) : undefined, ws: str(s.ws), new: s.new === "invite" ? "invite" : undefined }),
+  validateSearch: (s: Record<string, unknown>): { section?: TeamTab; ws?: string; new?: "invite"; show?: UserFilter } => ({
+    section: TEAM_TABS.includes(s.section as TeamTab) ? (s.section as TeamTab) : undefined,
+    ws: str(s.ws),
+    new: s.new === "invite" ? "invite" : undefined,
+    show: USER_FILTERS.includes(s.show as UserFilter) ? (s.show as UserFilter) : undefined,
+  }),
   component: lazyRouteComponent(() => import("@/team/TeamPage"), "TeamPage"),
 });
 
@@ -562,6 +583,7 @@ export const capturesRoute = createRoute({
 
 const routeTree = rootRoute.addChildren([
   signInRoute,
+  connectRoute,
   setupRoute,
   galleryRoute,
   inviteRoute,

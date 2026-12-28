@@ -36,7 +36,7 @@ import { LinkedClis } from "./LinkedClis";
 import { ago, bindingLabel, filterTokens, fullDate, ghFormOf, groupFederated, humanDuration, shortDuration, inactiveReason, tokenState, workflowYaml, type Directory, type TokenFilter } from "./logic";
 import { tokenMenu, trustMenu, type TrustHandlers } from "./menus";
 import { deleteTrust, revokeToken, toggleTrust } from "./ops";
-import { Countdown, ProblemCard, problemOf, ProviderIcon, ScopeChips, TypeChip, useNow } from "./parts";
+import { Countdown, ProblemCard, problemOf, ProviderIcon, ScopeChips, ThroughMain, TypeChip, useNow } from "./parts";
 import { useTokens, useTokensLive, useTrusts, useTrustsOf, useTokenOptions } from "./queries";
 import { RotateDialog } from "./RotateDialog";
 import { TestBox } from "./TestBox";
@@ -276,6 +276,7 @@ function TokenRow({ t, dir, now, h, federated }: { t: Token; dir?: Directory; no
         <div className="flex items-center gap-2 text-[13px] text-fg">
           <span className="truncate">{t.name}</span>
           <span className="shrink-0 font-mono text-2xs text-fg-subtle">{t.hint}</span>
+          <ThroughMain device={t.device} />
         </div>
         <div className="truncate text-2xs text-fg-subtle" title={federated ? t.subject : undefined}>
           {federated && t.subject ? <span className="font-mono">{t.subject}</span> : bindingLabel(t, dir)}

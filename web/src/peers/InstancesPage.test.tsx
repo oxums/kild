@@ -4,17 +4,20 @@ import { MotionGlobalConfig } from "motion/react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { ApiError } from "@/api/api";
+import { ApiError, setApi, type KildApi } from "@/api/api";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
 import { ask, setPeersApi, setRemoteApi, type InstanceInfo, type PeersApi, type PeerView, type RemoteApi } from "./api";
 import { InstancesPage } from "./InstancesPage";
 import { createMockPeers } from "./mock";
 import { selfTarget, targetsOf } from "./ops";
+import { answer, question } from "./signin/again";
+import { setSignInApi, type SignInApi } from "./signin/api";
+import { createMockSignIn } from "./signin/mock";
 import { askPeer, forgetToken, tokenOf } from "./queries";
 import { clearRun, runUpdates } from "./update-store";
 
-const at = vi.hoisted(() => ({ search: {} as { add?: true; open?: string }, go: vi.fn() }));
+const at = vi.hoisted(() => ({ search: {} as { add?: true; open?: string; main?: true }, go: vi.fn() }));
 vi.mock("@/app/router", () => ({ instancesRoute: { useSearch: () => at.search, useNavigate: () => at.go }, router: { navigate: vi.fn() } }));
 vi.mock("@/live/LiveProvider", async (real) => ({ ...(await real<object>()), useTopic: () => {}, useLiveStatus: () => "open" }));
 
@@ -28,6 +31,7 @@ const view = (n: number, access: Partial<PeerView["access"]> = {}): PeerView =>
 let el: HTMLDivElement;
 let root: Root;
 let items: PeerView[];
+let one: SignInApi;
 let health: ReturnType<typeof vi.fn<RemoteApi["health"]>>;
 let get: ReturnType<typeof vi.fn<(t: { url: string }, path: string) => Promise<unknown>>>;
 const numberOf = (url: string) => /s(\d+)\./.exec(url)![1]!;
@@ -44,6 +48,10 @@ beforeEach(() => {
   queryClient.clear();
   queryClient.setQueryData(qk.session, { user: { id: "usr_1", role: "admin" } } as never);
   at.search = {};
+  vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  one = createMockSignIn({ latency: 0, list: { enabled: true, self: info("Home"), items: [] } }).api;
+  setApi({ settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
+  setSignInApi(one);
   for (let i = 1; i <= 10; i++) forgetToken(`peer_${i}`);
   health = vi.fn(async (url: string) => ({ version: "1.5.0", instance: `inst_${numberOf(url)}` }));
   get = vi.fn(async (t: { url: string }, path: string) => (path.endsWith("/alerts") ? { items: [], total: 0, projects: 1, services: 2 } : info(`inst_${numberOf(t.url)}`)));
@@ -63,6 +71,7 @@ afterEach(() => {
   el.remove();
   setPeersApi(null);
   setRemoteApi(null);
+  setSignInApi(null);
   vi.unstubAllGlobals();
 });
 
@@ -184,6 +193,43 @@ it("offers no update on any card while a run goes on, and says which one is at i
   await act(async () => (fail(new Error("gone")), void (await run)));
   expect(cards().match(/Update to 1\.6\.0/g)).toHaveLength(2);
   clearRun();
+});
+
+it("keeps the cards closed until the password was entered, for whoever came in through the main instance", async () => {
+  items = [view(1)];
+  const token = vi.fn<PeersApi["token"]>(async () => Promise.reject(new ApiError(403, "Enter your password for this instance first", "", "confirm_password")));
+  setPeersApi({ list: async () => ({ enabled: true, self: info("Home"), items }), origins: async () => [], alerts: async () => ({ items: [], total: 0, projects: 0, services: 0 }), token } as unknown as PeersApi);
+  await draw();
+  expect(text()).toContain("Locked");
+  expect(health).not.toHaveBeenCalled(); // nobody else is asked for it
+  token.mockResolvedValue({ url: "https://s1.example", instanceId: "inst_1", token: "t", scopes: [], expiresAt: "2099-01-01T00:00:00Z" });
+  const enter = [...document.querySelectorAll("button")].find((b) => b.textContent === "Enter password")!;
+  await act(async () => enter.click());
+  expect(question.get()).not.toBe(0);
+  await act(async () => answer(true));
+  await settle();
+  expect(text()).not.toContain("Locked");
+  expect(text().match(/Running/g)).toHaveLength(2);
+});
+
+it("another Kild cannot make this page ask for the password", async () => {
+  get.mockRejectedValue(new ApiError(403, "Enter your password", "", "confirm_password"));
+  expect(await askPeer(view(1))).toMatchObject({ state: "down" });
+});
+
+it("marks the main instance and the ones that use this sign-in, and keeps the switch when the page is off", async () => {
+  items = [{ ...view(1), main: true }, { ...view(2), signIn: "on" }, { ...view(3), signIn: "offered" }] as PeerView[];
+  await draw();
+  const cards = [...document.querySelectorAll('[aria-label="Instances"] > li')].map((c) => c.textContent!);
+  expect(cards.map((c) => [/Main/.test(c), /Uses this sign-in/.test(c)])).toEqual([[false, false], [true, false], [false, true], [false, false]]);
+
+  setSignInApi({ ...one, main: async () => ({ state: "on", name: "Frankfurt", url: "https://f.example", connected: 1, sessions: 1, made: 0, accesses: 0, admins: "confirm", you: false }) } as SignInApi);
+  setPeersApi({ list: async () => ({ enabled: false, self: info("Home"), items }), origins: async () => [], alerts: async () => ({ items: [], total: 0, projects: 0, services: 0 }) } as unknown as PeersApi);
+  await act(async () => void queryClient.invalidateQueries());
+  await settle();
+  expect(text()).toContain("The Instances page is turned off");
+  expect(text()).toContain("People sign in here with accounts of Frankfurt");
+  expect(document.querySelector("[role=switch]")?.getAttribute("aria-checked")).toBe("true");
 });
 
 it("draws the mock's every state", async () => {

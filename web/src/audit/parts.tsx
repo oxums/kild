@@ -1,7 +1,7 @@
 // Small pieces of the audit screen: the action pill (coloured by family, red
 // for destructive verbs), the actor (avatar, token or system mark) and the
 // shared now-ticker.
-import { Bot, KeyRound } from "lucide-react";
+import { Bot, KeyRound, Layers } from "lucide-react";
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 import { actionTone, familyOf, type AuditEntry, type FamilyTone, AUDIT_UI } from "./logic";
@@ -31,7 +31,7 @@ export function ActionPill({ action, className }: { action: string; className?: 
 
 const hue = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 
-/** A round mark: initials for people, a key for tokens, a bot for the system. */
+/** A round mark: initials for people, a key for tokens, layers for who came through the main instance, a bot for the system. */
 export function Avatar({ e, size = 20 }: { e: Pick<AuditEntry, "actorKind" | "actorId" | "actorName">; size?: number }) {
   const base = "grid shrink-0 place-items-center rounded-full font-semibold";
   if (e.actorKind === "system")
@@ -47,9 +47,9 @@ export function Avatar({ e, size = 20 }: { e: Pick<AuditEntry, "actorKind" | "ac
       <span className={cn(base, "size-full text-on-accent")} style={{ background: `oklch(0.55 0.13 ${hue(id)})`, fontSize: size * 0.45 }} aria-hidden>
         {label.slice(0, 1).toUpperCase()}
       </span>
-      {e.actorKind === "token" && (
-        <span className="absolute -right-1 -bottom-1 grid size-3 place-items-center rounded-full bg-surface-3 text-fg shadow-[0_0_0_1.5px_var(--color-surface)]" aria-label="via an API token">
-          <KeyRound size={7} strokeWidth={2.5} />
+      {(e.actorKind === "token" || e.actorKind === "main") && (
+        <span className="absolute -right-1 -bottom-1 grid size-3 place-items-center rounded-full bg-surface-3 text-fg shadow-[0_0_0_1.5px_var(--color-surface)]" aria-label={e.actorKind === "main" ? "through the main instance" : "via an API token"}>
+          {e.actorKind === "main" ? <Layers size={7} strokeWidth={2.5} /> : <KeyRound size={7} strokeWidth={2.5} />}
         </span>
       )}
     </span>

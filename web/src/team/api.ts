@@ -49,6 +49,13 @@ export interface InviteInput {
   expiresAt?: string;
 }
 
+/** addressChecked: an admin's word that the person with this address made the account (addressUnchecked). */
+export interface UserPatch {
+  role?: "admin" | "user";
+  disabled?: boolean;
+  addressChecked?: true;
+}
+
 export interface TeamApi {
   workspaces(): Promise<Workspace[]>;
   members(scope: MemberScope, id: string): Promise<Member[]>;
@@ -57,7 +64,7 @@ export interface TeamApi {
 
   /** Every instance user (all pages; admins only). */
   users(): Promise<TeamUser[]>;
-  updateUser(id: string, patch: { role?: "admin" | "user"; disabled?: boolean }): Promise<TeamUser>;
+  updateUser(id: string, patch: UserPatch): Promise<TeamUser>;
   /** How many git credentials and AI keys deleting the user deletes (D309). */
   userOwned(id: string): Promise<TeamUserOwned>;
   /** `email` must be the user's email (typed confirmation). Their git credentials and AI keys go too unless kept. */

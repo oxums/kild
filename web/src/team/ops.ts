@@ -8,7 +8,7 @@ import { getSetting } from "@/settings/store";
 import { problemOf } from "@/tokens/parts";
 import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
-import { teamApi, type InviteItem, type LeftoverRecord, type LeftoverUser, type Member, type MemberScope, type SsoProviderView, type Subject, type TeamUser } from "./api";
+import { teamApi, type InviteItem, type LeftoverRecord, type LeftoverUser, type Member, type MemberScope, type SsoProviderView, type Subject, type TeamUser, type UserPatch } from "./api";
 import { dropLeftover, leftoverSummary, leftoverWho, ownedRows, roleLabel } from "./logic";
 import { OwnedChoices, type OwnedChoice } from "./OwnedChoices";
 import { drop, tm, upsert } from "./queries";
@@ -113,9 +113,21 @@ export async function setUserDisabled(u: TeamUser, disabled: boolean) {
   await patchUser(u, { disabled }, disabled ? `Disabled ${who(u)}` : `Enabled ${who(u)}`);
 }
 
-async function patchUser(u: TeamUser, patch: { role?: "admin" | "user"; disabled?: boolean }, done: string) {
+/** For an account that somebody made themselves on their way in through the main instance (D388). */
+export async function addressChecked(u: TeamUser) {
+  const ok = await confirm({
+    title: `Did ${u.email} make this account?`,
+    body: "Ask them. The name and the address are only what the main instance said. If somebody else made it, delete it: they know its password.",
+    confirmLabel: "Yes, they did",
+  });
+  if (!ok) return;
+  await patchUser(u, { addressChecked: true }, `The account of ${who(u)} is checked`);
+}
+
+async function patchUser(u: TeamUser, patch: UserPatch, done: string) {
   const same = (x: TeamUser) => x.id === u.id;
-  upsert(qc, tm.users, { ...u, ...patch }, same);
+  const { addressChecked: checked, ...rest } = patch;
+  upsert(qc, tm.users, { ...u, ...rest, addressUnchecked: u.addressUnchecked && !checked }, same);
   try {
     const saved = await teamApi.updateUser(u.id, patch);
     upsert(qc, tm.users, saved, same);

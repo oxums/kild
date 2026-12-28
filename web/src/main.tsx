@@ -8,10 +8,12 @@ import { boot } from "./app/boot";
 import { queryClient } from "./app/queryClient";
 import { router } from "./app/router";
 import { LiveProvider } from "./live/LiveProvider";
+import { startConfirming } from "./peers/signin/again";
 import { startApplyingSettings } from "./settings/apply";
 import { startTheme } from "./theme/theme";
 import "./styles/app.css";
 
+startConfirming();
 startApplyingSettings();
 startTheme();
 await boot();

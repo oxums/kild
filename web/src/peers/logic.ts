@@ -11,6 +11,8 @@ export type Asked =
   | { state: "sign_in" }
   /** It no longer takes your access. Nobody asks again until you sign in. */
   | { state: "signed_out" }
+  /** You came in through the main instance, and your access there is kept back until your password for this one was entered. */
+  | { state: "locked" }
   /** It answers this server, and this browser may not ask it. */
   | { state: "blocked"; why: string; again?: boolean }
   | { state: "changed" | "old" | "down"; why: string };
@@ -114,6 +116,8 @@ export function describe(v: PeerView, asked: Asked | undefined, now: number): Ca
       return Date.parse(v.access.expiresAt ?? "") > now
         ? { tone: "crashed", word: "Signed out", detail: "Your access ended before its time. If nobody revoked it there, somebody else may have used it: look at its API tokens and its audit log." }
         : { tone: "queued", word: "Signed out", detail: "It no longer takes your access: it ran out, or somebody revoked it there." };
+    case "locked":
+      return { tone: "queued", word: "Locked", detail: "You came in through the main instance. Your access there opens with your password for this one." };
     case "blocked":
       return { tone: "queued", word: "This browser may not ask it", detail: asked.why };
     case "changed":

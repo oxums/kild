@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import * as sdk from "@/gen/api/sdk.gen";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
+import { confirmRefused } from "@/peers/signin/again";
 import { copy } from "@/sandboxes/actions";
 import { errText, o } from "@/traces/http";
 import { Button } from "@/ui/button";
@@ -63,7 +64,9 @@ function ApprovalCard({ id, where }: { id: string; where: { environmentId?: stri
     setBusy(approve ? "approve" : "deny");
     qc.setQueryData<AssistantApproval>(key, (x) => (x && approve ? { ...x, state: "running" } : x));
     try {
-      qc.setQueryData(key, await assistantApi.decide(id, approve));
+      const done = await assistantApi.decide(id, approve);
+      qc.setQueryData(key, done);
+      confirmRefused(done.result);
     } catch (e) {
       void qc.invalidateQueries({ queryKey: key });
       toast({ tone: "danger", title: approve ? "Couldn't run it" : "Couldn't decline it", description: errText(e) });

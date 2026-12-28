@@ -30,6 +30,16 @@ export function TypeChip({ type, className }: { type: TokenType; className?: str
   return <span className={cn("inline-flex h-[18px] w-[68px] shrink-0 items-center justify-center rounded-full text-[10px] font-semibold tracking-wide uppercase", TYPE_TONE[type], className)}>{TYPE_LABEL[type]}</span>;
 }
 
+/** Only on a token that was made in a session of the main instance. */
+export function ThroughMain({ device }: Pick<Token, "device">) {
+  if (device?.via !== "main") return null;
+  return (
+    <Tip content="Made in a session that came through the main instance. Cutting that off revokes it.">
+      <span className="shrink-0 rounded-full bg-tint/[0.06] px-1.5 text-[10px] leading-4 whitespace-nowrap text-fg-muted">main instance</span>
+    </Tip>
+  );
+}
+
 /** Scope chips; none means everything (in the binding). Long lists collapse into "+N" with the rest in a tooltip. */
 export function ScopeChips({ scopes, max = 3, everything = "all scopes" }: { scopes?: string[] | null; max?: number; everything?: string }) {
   const list = scopes ?? [];

@@ -6,6 +6,7 @@ import type { MenuEntry } from "@/ui/menu-types";
 import type { AllowedOrigin, InstanceInfo, PeerList, PeerView } from "./api";
 import { updatable, type Asked, type PlacedAlert } from "./logic";
 import * as ops from "./ops";
+import { cardMenu, type SignInActions } from "./signin/menus";
 
 export interface PageActions {
   signIn(v: PeerView): void;
@@ -13,6 +14,8 @@ export interface PageActions {
   checksFromHere(v: PeerView): void;
   /** The id of the one a run updates now; undefined: nothing runs. Handed in, because the compiler keeps what a card worked out until its props change. */
   updating?: string;
+  /** One sign-in for several instances. */
+  one: SignInActions;
 }
 const sep: MenuEntry = { kind: "separator" };
 
@@ -35,6 +38,8 @@ export function peerMenu(v: PeerView, asked: Asked | undefined, list: PeerList, 
     { kind: "item", label: v.access.signedIn ? "Sign in again…" : "Sign in…", icon: KeyRound, onSelect: () => a.signIn(v) },
     { kind: "item", label: "Check now", icon: RefreshCw, onSelect: () => void ops.checkNow(v) },
     { kind: "item", label: updatable(info) ? `Update to ${info!.update!.latest}…` : "Update…", icon: CircleArrowUp, disabled: cannotUpdate(info, a), onSelect: () => void ops.updateAll(list, [{ view: v, info: info! }], false) },
+    sep,
+    ...cardMenu(v, a.one),
     sep,
     { kind: "item", label: "Watch from here", icon: Eye, checked: p.watch, onSelect: () => void ops.setWatch(v, !p.watch) },
     { kind: "item", label: "Run its checks from here…", icon: ListChecks, onSelect: () => a.checksFromHere(v) },

@@ -25,9 +25,15 @@ export const RANGES = ["1h", "24h", "7d", "30d", "90d"] as const;
 export type RangePreset = (typeof RANGES)[number];
 const RANGE_MS: Record<RangePreset, number> = { "1h": 3_600_000, "24h": 86_400_000, "7d": 7 * 86_400_000, "30d": 30 * 86_400_000, "90d": 90 * 86_400_000 };
 
+/** Who did it, in words that follow "Only". main: also with a token made in such a session (D388). */
+export const KINDS = { user: "signed in here", token: "with an access token", main: "through the main instance", system: "Kild itself" } as const;
+export type ActorKind = keyof typeof KINDS;
+const kindOf = (v: unknown) => (typeof v === "string" && Object.hasOwn(KINDS, v) ? (v as ActorKind) : undefined);
+
 /** The filter as it lives in the URL (/audit?actor=…&action=member.*&range=7d). Names match the API's query parameters. */
 export interface AuditFilter {
   actor?: string;
+  actorKind?: ActorKind;
   action?: string;
   targetKind?: string;
   target?: string;
@@ -48,7 +54,7 @@ export interface AuditSearch extends AuditFilter {
   verify?: true;
 }
 
-const FILTER_KEYS = ["actor", "action", "targetKind", "target", "workspaceId", "projectId", "range", "since", "until", "q"] as const;
+const FILTER_KEYS = ["actor", "actorKind", "action", "targetKind", "target", "workspaceId", "projectId", "range", "since", "until", "q"] as const;
 
 const str = (v: unknown, max = 200) => (typeof v === "string" && v.trim() !== "" ? v.trim().slice(0, max) : undefined);
 const iso = (v: unknown) => {
@@ -60,6 +66,7 @@ const iso = (v: unknown) => {
 export function parseSearch(s: Record<string, unknown>): AuditSearch {
   const out: AuditSearch = {
     actor: str(s.actor),
+    actorKind: kindOf(s.actorKind),
     action: str(s.action),
     targetKind: str(s.targetKind),
     target: str(s.target),
@@ -105,6 +112,7 @@ export function apiParams(f: AuditFilter, now = Date.now()): URLSearchParams {
   const p = new URLSearchParams();
   const set = (k: string, v?: string) => v && p.set(k, v);
   set("actor", f.actor);
+  set("actorKind", f.actorKind);
   set("action", f.action && normaliseAction(f.action));
   set("targetKind", f.targetKind);
   set("target", f.target);
@@ -129,7 +137,7 @@ export function exportUrl(f: AuditFilter, format: ExportFormat, now = Date.now()
 // ---------------------------------------------------------------- actions
 
 /** Known families (the first segment of an action), offered as prefixes while typing. Order: most looked-for first. */
-export const FAMILIES = ["member", "invite", "user", "auth", "sso", "token", "component", "deploy", "backup", "backup_destination", "volume", "instance", "audit", "setting", "workspace", "project"] as const;
+export const FAMILIES = ["member", "invite", "user", "auth", "sso", "token", "component", "deploy", "backup", "backup_destination", "volume", "instance", "audit", "setting", "webhook", "notify", "workspace", "project"] as const;
 
 export type FamilyTone = "accent" | "live" | "warning" | "danger" | "building" | "queued" | "staged" | "neutral";
 
@@ -179,6 +187,7 @@ export const verbOf = (action: string) => action.slice(familyOf(action).length +
 /** Whether e matches f (the server's rules, minus the free-text column set). Used for live entries and the mock. */
 export function matches(e: AuditEntry, f: AuditFilter, now = Date.now()): boolean {
   if (f.actor && e.actorId !== f.actor) return false;
+  if (f.actorKind && e.actorKind !== f.actorKind) return false;
   if (f.action) {
     const a = normaliseAction(f.action);
     if (a.endsWith("*") ? !e.action.startsWith(a.slice(0, -1)) : e.action !== a) return false;

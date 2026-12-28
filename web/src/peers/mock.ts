@@ -246,5 +246,5 @@ export function createMockPeers(opts: { latency?: number; restart?: number; show
         return status(x) as T;
       }),
   };
-  return { here, there: thereApi, list };
+  return { here, there: thereApi, list, cutAll: () => void (origins = []) };
 }

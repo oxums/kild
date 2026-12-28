@@ -43,6 +43,10 @@ export function mockTeam(): TeamApi {
   ];
   let policy = { ssoOnly: false };
   let identities: SsoIdentity[] = [{ providerId: "sso_okta", userId: "usr_owner", subject: "00u1", email: "ada@example.com", hasToken: false, createdAt: days(-10), lastLoginAt: days(-2) }];
+  let left = false; // disconnected from the main instance (?signin=on)
+  let met = false; // somebody made themselves an account through it
+  const signIn = () => import("@/peers/signin/mock").then((m) => m.mockSignIn());
+  const mainName = () => signIn().then((m) => m.name());
   const grants: Record<string, ComponentGrant[]> = {};
   const me = "usr_owner";
   const gib = 1024 ** 3;
@@ -70,17 +74,26 @@ export function mockTeam(): TeamApi {
       delete roles[wsId]?.[uid];
       return wait(undefined);
     },
-    users: () => wait(users),
-    updateUser: (uid, patch) => {
+    users: async () => {
+      if (!met && (await signIn()).accounts()) users.push({ id: "usr_dennis", name: "Dennis Ritchie", email: "dennis@shop.example", role: "user", disabled: false, hasPassword: true, addressUnchecked: true, createdAt: days(-2), lastSeenAt: days(-2) });
+      met = true;
+      return wait(users);
+    },
+    updateUser: async (uid, { addressChecked, ...patch }) => {
       const u = users.find((x) => x.id === uid)!;
       if (uid === me) return refuse(409, "self_change", "You cannot change your own account here", "Ask another admin to change your role or disable your account.");
       if (u.role === "owner") return refuse(403, "owner_protected", "The owner cannot be changed", "The instance owner cannot be demoted, disabled or deleted.");
       Object.assign(u, patch);
+      if (addressChecked) {
+        delete u.addressUnchecked;
+        (await signIn()).checked();
+      }
       return wait(u);
     },
     userOwned: (uid) => wait(owned(uid)),
     deleteUser: (uid, _email, keep) => {
       const u = users.splice(users.findIndex((x) => x.id === uid), 1)[0]!;
+      if (u.addressUnchecked) void signIn().then((m) => m.checked());
       const n = owned(uid);
       const records: LeftoverUser["records"] = [
         ...(keep?.gitCredentials ? ["github.com", "gitlab.com"].slice(0, n.gitCredentials).map((h) => ({ kind: "git_credential" as const, id: `${uid}:${h}`, label: h, hint: "ghp_…77aa", createdAt: days(-30) })) : []),
@@ -140,7 +153,7 @@ export function mockTeam(): TeamApi {
       }),
     setLimit: () => wait(undefined),
     resetLimit: () => wait(undefined),
-    ssoOptions: () => wait({ providers: providers.filter((p) => p.enabled).map((p) => ({ id: p.id, kind: p.kind, name: p.name })), ssoOnly: policy.ssoOnly }),
+    ssoOptions: async () => wait({ main: await mainName(), providers: providers.filter((p) => p.enabled).map((p) => ({ id: p.id, kind: p.kind, name: p.name })), ssoOnly: policy.ssoOnly }),
     providers: () => wait(providers),
     createProvider: (b) => {
       const p: SsoProviderView = { ...b, id: id("sso"), autoCreate: !!b.autoCreate, syncRemove: !!b.syncRemove, mappings: b.mappings ?? [], hasSecret: !!b.clientSecret, redirectUri: "", createdAt: now(), updatedAt: now() };
@@ -162,8 +175,9 @@ export function mockTeam(): TeamApi {
     discover: (issuer) => (issuer.startsWith("https://") ? wait(discovery(issuer)) : refuse(502, "sso_discovery_failed", "Discovery failed", "The issuer must be an https:// URL, e.g. https://accounts.google.com.")),
     policy: () => wait(policy),
     setPolicy: (on) => (on ? refuse(409, "sso_session_required", "Sign in with SSO first", "Your current session signed in with a password. Sign out, sign in with an identity provider, then turn this on.") : wait((policy = { ssoOnly: false }))),
-    identities: () => wait(identities),
+    identities: async () => wait([...((await mainName()) && !left ? [{ providerId: "main", userId: me, subject: me, email: "ada@shop.example", hasToken: false, createdAt: days(-24), lastLoginAt: days(-9) }] : []), ...identities]),
     unlink: (pid) => {
+      left ||= pid === "main";
       identities = identities.filter((i) => i.providerId !== pid);
       return wait(undefined);
     },

@@ -6,7 +6,7 @@
 // Tunnel or Tailscale, net.publish.sandbox_ports by default, picked per port
 // in the add form or moved with "Publish via ▸" (the URL changes, so it asks).
 import { useQuery } from "@tanstack/react-query";
-import { Copy, ExternalLink, Globe, KeyRound, Lock, MoreHorizontal, Plus, Route, SquareTerminal, Trash2, TriangleAlert } from "lucide-react";
+import { ChevronDown, Copy, ExternalLink, Globe, KeyRound, Lock, MoreHorizontal, Plus, Route, SquareTerminal, Trash2, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { api } from "@/api/api";
@@ -21,12 +21,14 @@ import { confirm } from "@/ui/confirm";
 import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import type { PublisherView } from "@/publishing/api";
+import { CopyButton } from "@/panel/CopyButton";
 import { usePublishers, type Publishers } from "@/publishing/hooks";
 import { publisherOfEntry, relabel } from "@/publishing/logic";
 import { KIND_ICON, PublisherChip } from "@/publishing/PublisherChip";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { SpinnerFill, SpinnerTrace } from "@/ui/spinners";
+import { DropdownMenu } from "@/ui/dropdown";
 import { toneText } from "@/ui/status";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
@@ -97,10 +99,30 @@ async function moveTo(s: Sandbox, p: SandboxPort, to: PublisherView) {
   if (ok) await exposePort(s, { port: p.port, domain: p.domain, public: p.public, via: to.via });
 }
 
+/** Who publishes the port, one checked: the row's publisher button and the row menu's submenu. */
+function publisherItems(s: Sandbox, p: SandboxPort, pubs: Publishers): MenuEntry[] {
+  const cur = publisherOfEntry(pubs.publishers, p.host, p.via);
+  return pubs.publishers.map((x) => ({
+    kind: "item",
+    label: x.name,
+    icon: KIND_ICON[x.kind],
+    checked: x.via === cur?.via,
+    disabled: x.via === cur?.via ? "Already published through it" : !x.base ? x.why || `${x.name} can't make names yet: set it up in Settings › Networking › Publishing.` : false,
+    onSelect: () => void moveTo(s, p, x).catch(() => {}),
+  }));
+}
+
+/** Who gets in, one checked (the row's access button). */
+function accessItems(s: Sandbox, p: SandboxPort): MenuEntry[] {
+  return [
+    { kind: "item", label: "Private", icon: Lock, checked: !p.public, disabled: p.public ? false : "It is private: it needs the sandbox's access token", onSelect: () => void setPublic(s, p, false).catch(() => {}) },
+    { kind: "item", label: p.public ? "Public" : "Public…", icon: Globe, checked: p.public, disabled: p.public ? "It is public: anyone with the URL reaches it" : false, onSelect: () => void setPublic(s, p, true).catch(() => {}) },
+  ];
+}
+
 /** The row menu (exported for tests). */
 export function portMenu(s: Sandbox, p: SandboxPort, token: string | undefined, pubs: Publishers): MenuEntry[] {
   const live = p.state === "ready" ? false : `It is ${portLabel[p.state].toLowerCase()}`;
-  const cur = publisherOfEntry(pubs.publishers, p.host, p.via);
   return [
     { kind: "item", label: "Open in browser", icon: ExternalLink, disabled: live, onSelect: () => window.open(openUrl(p, token), "_blank", "noopener") },
     { kind: "item", label: "Copy URL", icon: Copy, onSelect: () => copy(p.url, "URL") },
@@ -117,14 +139,7 @@ export function portMenu(s: Sandbox, p: SandboxPort, token: string | undefined, 
       label: "Publish via",
       icon: Route,
       disabled: pubs.loaded ? false : "Loading the publishers",
-      items: pubs.publishers.map((x) => ({
-        kind: "item" as const,
-        label: x.name,
-        icon: KIND_ICON[x.kind],
-        checked: x.via === cur?.via,
-        disabled: x.via === cur?.via ? "Already published through it" : !x.base ? x.why || `${x.name} can't make names yet: set it up in Settings › Networking › Publishing.` : false,
-        onSelect: () => void moveTo(s, p, x).catch(() => {}),
-      })),
+      items: publisherItems(s, p, pubs),
     },
     { kind: "separator" },
     { kind: "item", label: "Stop exposing…", icon: Trash2, danger: true, onSelect: () => void removePort(s, p).catch(() => {}) },
@@ -198,16 +213,17 @@ export function PortsView({ s }: { s: Sandbox }) {
         </div>
       </AddPort>
 
-      <ul className="flex flex-col gap-1" aria-label="Exposed ports">
+      <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-md shadow-[0_0_0_1px_var(--color-line)]" aria-label="Exposed ports">
         <AnimatePresence initial={false}>
           {pending
             .filter((n) => !ports.some((p) => p.port === n))
             .map((n) => (
               <motion.li key={`pending-${n}`} layout="position" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring}>
-                <div className="flex h-[58px] items-center gap-3 rounded-md px-3">
-                  <SpinnerFill size={14} className="shrink-0 text-building" />
-                  <span className="font-mono text-[13px] font-medium tabular-nums">:{n}</span>
-                  <span className="text-2xs text-fg-subtle">Programming the router…</span>
+                <div className="flex h-12 items-center gap-3 px-2.5">
+                  <PortPill port={n}>
+                    <SpinnerFill size={12} className="text-building" />
+                  </PortPill>
+                  <span className="text-xs text-fg-subtle">Programming the router…</span>
                 </div>
               </motion.li>
             ))}
@@ -340,54 +356,98 @@ function AddPort({ s, pubs, defaultPublic, full, onExpose, children }: { s: Sand
   );
 }
 
+/** The port number and its state in one pill, the same width in every row. */
+function PortPill({ port, children }: { port: number; children: ReactNode }) {
+  return (
+    <span className="inline-flex h-7 w-[4.75rem] shrink-0 items-center gap-2 rounded-sm bg-surface-2 px-2 shadow-[0_0_0_1px_var(--color-line)]">
+      <span className="grid size-3 shrink-0 place-items-center">{children}</span>
+      <span className="font-mono text-[13px] leading-none font-medium tabular-nums text-fg">{port}</span>
+    </span>
+  );
+}
+
+/** A fact of the row that opens the menu which changes it. Its width is fixed, so rows line up and a change moves nothing. */
+function FactMenu({ label, entries, icon, className, children }: { label: string; entries: MenuEntry[]; icon: ReactNode; className: string; children: ReactNode }) {
+  return (
+    <DropdownMenu
+      entries={entries}
+      trigger={
+        <button
+          type="button"
+          aria-label={label}
+          className={cn(
+            "group/fact k-ring inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-xs px-2 text-xs text-fg-muted outline-none transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.06] hover:text-fg active:scale-[0.97] aria-expanded:bg-tint/[0.06] aria-expanded:text-fg @max-[44rem]:w-auto",
+            className,
+          )}
+        >
+          {icon}
+          <span className="min-w-0 truncate @max-[44rem]:hidden">{children}</span>
+          <ChevronDown size={11} aria-hidden className="ml-auto shrink-0 opacity-40 transition-opacity duration-[calc(140ms*var(--k-dur,1))] group-hover/fact:opacity-100 group-aria-expanded/fact:opacity-100" />
+        </button>
+      }
+    />
+  );
+}
+
 function PortRow({ s, p, token, listening, pubs }: { s: Sandbox; p: SandboxPort; token?: string; listening?: { port: number; loopback: boolean; exposed: boolean }[]; pubs: Publishers }) {
   const spring = useSpring("snappy");
   const menu = useContextMenu(() => portMenu(s, p, token, pubs));
-  const hint = p.state === "ready" ? listenHint(p.port, listening) : undefined;
-  const status = p.state === "ready" ? (hint ?? "Serving") : p.message || portLabel[p.state];
-  const tone = portTone(p.state);
+  const ready = p.state === "ready";
+  const hint = ready ? listenHint(p.port, listening) : undefined;
+  // A port that works says so with its dot; words are for what needs doing.
+  const problem = hint ?? (ready ? undefined : p.message || portLabel[p.state]);
+  const color = hint ? "text-warning" : toneText[portTone(p.state)];
+  const publisher = publisherOfEntry(pubs.publishers, p.host, p.via);
   return (
     <motion.li layout="position" initial={{ opacity: 0, y: -4, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, scale: 0.97 }} transition={spring}>
       {/* oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a button */}
-      <div onContextMenu={menu} className="group flex items-center gap-3 rounded-md px-3 py-2 hover:bg-tint/[0.04]">
-        <span className="grid size-3.5 shrink-0 place-items-center">
-          {p.state === "provisioning" ? (
-            <SpinnerTrace size={14} className="text-building" />
-          ) : (
-            <span className={cn("size-1.5 rounded-full bg-current transition-colors duration-[calc(300ms*var(--k-dur,1))]", hint ? "text-warning" : toneText[tone])} />
-          )}
-        </span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline gap-2">
-            <span className="w-14 shrink-0 font-mono text-[13px] font-medium tabular-nums text-fg">:{p.port}</span>
-            {/* The URL takes the row's free width: a longer or shorter host (another publisher) never moves the chips after it. */}
-            <span className="min-w-0 flex-1 truncate">
+      <div onContextMenu={menu} className="@container transition-colors duration-[calc(140ms*var(--k-dur,1))] hover:bg-tint/[0.03]">
+        {/* 48 px holds the address with or without a line under it, so the row keeps its height. */}
+        <div className={cn("flex min-h-12 gap-x-3 gap-y-1 px-2.5 py-1.5 @max-[30rem]:flex-wrap", p.domain ? "items-start" : "items-center")}>
+          <Tip content={hint ? "Nothing answers yet" : portLabel[p.state]}>
+            <span className="inline-flex">
+              <PortPill port={p.port}>
+                {p.state === "provisioning" ? <SpinnerTrace size={12} className="text-building" /> : <span className={cn("size-1.5 rounded-full bg-current transition-colors duration-[calc(300ms*var(--k-dur,1))]", color)} />}
+              </PortPill>
+              <span className="sr-only">{portLabel[p.state]}</span>
+            </span>
+          </Tip>
+          <div className={cn("min-w-0 flex-1 @max-[30rem]:order-last @max-[30rem]:basis-full", p.domain && "pt-1")}>
+            <motion.div layout="position" transition={spring} className="flex h-5 items-center gap-1">
               <a
                 href={openUrl(p, token)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="font-mono text-xs text-fg-muted outline-none hover:text-accent hover:underline focus-visible:text-accent"
+                title={p.host}
+                className="k-ring min-w-0 truncate rounded-xs font-mono text-xs text-fg outline-none transition-colors duration-[calc(140ms*var(--k-dur,1))] hover:text-accent hover:underline"
               >
                 {p.host}
               </a>
-            </span>
-            <PublisherChip p={publisherOfEntry(pubs.publishers, p.host, p.via)} className="self-center" />
-            <Tip content={p.public ? "Public: anyone with the URL" : "Private: needs the sandbox's access token"}>
-              <span className="inline-flex shrink-0 items-center gap-0.5 text-2xs text-fg-subtle">
-                {p.public ? <Globe size={11} aria-hidden /> : <Lock size={11} aria-hidden />}
-                {p.public ? "Public" : "Private"}
-              </span>
-            </Tip>
+              <CopyButton text={p.url} what="URL" className="h-5" />
+            </motion.div>
+            {p.domain && <DomainLine p={p} />}
+            <AnimatePresence initial={false} mode="popLayout">
+              {problem && (
+                // In full: what is wrong here ends with how to fix it.
+                <motion.p key="problem" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring} className={cn("text-2xs [overflow-wrap:anywhere]", p.state === "paused" ? "text-fg-subtle" : color)}>
+                  {problem}
+                </motion.p>
+              )}
+            </AnimatePresence>
           </div>
-          {p.domain && <DomainLine p={p} />}
-          {/* In full: what is wrong here ends with how to fix it. */}
-          <p className={cn("text-2xs [overflow-wrap:anywhere]", p.state === "error" ? "text-danger" : hint ? "text-warning" : "text-fg-subtle")}>
-            <span className={toneText[tone]}>{portLabel[p.state]}</span> · {status}
-          </p>
+          <div className="flex shrink-0 items-center gap-1 @max-[30rem]:ml-auto">
+            <FactMenu label={`Published through ${publisher?.name ?? "…"}: change`} entries={publisherItems(s, p, pubs)} className="w-32" icon={<PublisherChip p={publisher} />}>
+              {publisher?.name}
+            </FactMenu>
+            <FactMenu label={`${p.public ? "Public" : "Private"}: change`} entries={accessItems(s, p)} className="w-24" icon={p.public ? <Globe size={12} aria-hidden /> : <Lock size={12} aria-hidden />}>
+              {p.public ? "Public" : "Private"}
+            </FactMenu>
+            <Button size="xs" icon={ExternalLink} className="ml-1 h-7 px-2.5" aria-label="Open in browser" title={ready ? undefined : `It is ${portLabel[p.state].toLowerCase()}`} disabled={!ready} onClick={() => void window.open(openUrl(p, token), "_blank", "noopener")}>
+              <span className="@max-[44rem]:hidden">Open</span>
+            </Button>
+            <IconButton label="More" size="icon-sm" icon={MoreHorizontal} onClick={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, portMenu(s, p, token, pubs))} />
+          </div>
         </div>
-        <IconButton label="Copy URL" size="icon-sm" icon={Copy} onClick={() => copy(p.url, "URL")} className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
-        <IconButton label={p.state === "ready" ? "Open in browser" : `It is ${portLabel[p.state].toLowerCase()}`} size="icon-sm" icon={ExternalLink} disabled={p.state !== "ready"} onClick={() => void window.open(openUrl(p, token), "_blank", "noopener")} />
-        <IconButton label="More" size="icon-sm" icon={MoreHorizontal} onClick={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, portMenu(s, p, token, pubs))} />
       </div>
     </motion.li>
   );

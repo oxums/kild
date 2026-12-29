@@ -633,15 +633,15 @@ func (s *Server) serveMCP(w http.ResponseWriter, r *http.Request) {
 			"Connect with a Kild token: Settings → MCP server (/settings/mcp) makes one for your agent and the command that uses it; the agent then sends Authorization: Bearer kild_pat_….")
 		return
 	}
-	over := s.mainOver.wait()
+	over := s.sessionOver.wait()
 	p, err := s.Auth.Authenticate(r)
 	if err != nil {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="kild", error="invalid_token"`)
 		writeProblem(w, http.StatusUnauthorized, "unauthenticated", "Token not accepted", err.Error()+". Create a new token in Settings → MCP server (/settings/mcp).")
 		return
 	}
-	if p.ThroughMain() { // as every request under /v1 (authenticate)
-		ctx, done := s.whileMain(r.Context(), p, over)
+	if p.ThroughMain() { // as every request under /v1 (authenticate), where a session counts too: only tokens come here
+		ctx, done := s.whileSignedIn(r.Context(), p, over)
 		defer done()
 		r = r.WithContext(ctx)
 	}

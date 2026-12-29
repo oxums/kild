@@ -382,7 +382,7 @@ func (s *Service) Welcome(ctx context.Context, p *auth.Principal, id string, aga
 	if err != nil {
 		return nil, err
 	}
-	out.Password = u.PasswordHash != "" && (!only || u.Role == domain.InstanceOwner || u.Role == domain.InstanceAdmin && setBreakGlassAdmins.Get(s.cfg, config.Instance))
+	out.Password = u.PasswordHash != "" && (!only || s.breaksGlass(u))
 	ids, err := s.Identities(ctx, u.ID)
 	if err != nil {
 		return nil, err
@@ -498,8 +498,14 @@ func (s *Service) Settle(ctx context.Context, p *auth.Principal, id string, in S
 				return err
 			}
 			more["newAccount"] = true
-		} else if u, err = tx.GetUser(ctx, u.ID); err != nil {
-			return err
+		} else {
+			checked := u.PasswordHash
+			if u, err = tx.GetUser(ctx, u.ID); err != nil {
+				return err
+			}
+			if in.Password != "" && u.PasswordHash != checked {
+				return auth.ErrInvalidCredentials // they set a new one while this one was checked, and that ended every session
+			}
 		}
 		if u.DisabledAt != nil {
 			return auth.ErrDisabled
@@ -551,7 +557,7 @@ func (s *Service) whoHere(ctx context.Context, p *auth.Principal, a *arrival, in
 		if m, err := mail.ParseAddress(a.email); err != nil || m.Address != a.email {
 			return nil, "", "", problem(422, "no_address", "Your account over there has no address", "An account here needs one. Add it on the main instance and come back, or ask an admin here for an invite.")
 		}
-		if err := s.auth.CheckPassword(in.Password); err != nil {
+		if err := s.auth.CheckPassword(in.Password, a.name, a.email); err != nil {
 			return nil, "", "", err
 		}
 		hash, err = s.auth.HashPassword(in.Password) // before the transaction: hashing is slow

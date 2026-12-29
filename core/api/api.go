@@ -229,7 +229,7 @@ type Server struct {
 	peers       *peers.Service       // the Instances page: other Kilds (ops_peers.go, D377)
 	peerPages   peerPages            // whose pages may ask this one (cors.go)
 	issuer      *peerauth.Service    // signs people in on other instances (ops_peerauth.go, D388)
-	mainOver    bell                 // sessions that came through the main instance ended (lasting.go)
+	sessionOver bell                 // sessions ended (lasting.go)
 	instID      atomic.Value         // this instance's id (instanceID)
 }
 
@@ -517,14 +517,14 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		over := s.mainOver.wait()
+		over := s.sessionOver.wait()
 		p, err := s.Auth.Authenticate(r)
 		switch {
 		case err == nil:
 			ctx := s.auditClient(r, p)
-			if p.ThroughMain() {
+			if p.Session != nil || p.ThroughMain() {
 				var done context.CancelFunc
-				ctx, done = s.whileMain(ctx, p, over)
+				ctx, done = s.whileSignedIn(ctx, p, over)
 				defer done()
 			}
 			ctx = context.WithValue(ctx, principalKey{}, p)
@@ -754,7 +754,7 @@ func (s *Server) fail(err error) error {
 		return p
 	case errors.Is(err, auth.ErrConfirm): // before ErrUnauthenticated, which may be around it
 		return problem(403, "confirm_password", "Enter your password for this instance first",
-			"You came in through the main instance, and this either still works when that session is over or changes who gets in here. So your password for this instance comes first, once per browser and peers.signin.confirm_every: the dashboard asks for it, and a script sends it to POST /v1/peers/main/confirm. Without a password here, sign out and sign in with your other provider.")
+			"You came in through the main instance, and this either still works when that session is over or changes who gets in here. So your password for this instance comes first, once per browser and peers.signin.confirm_every: the dashboard asks for it, and a script sends it to POST /v1/peers/main/confirm. Without a password here, sign out and sign in with your other provider, or ask an admin here for a link to set one.")
 	case errors.Is(err, auth.ErrMainAdmins):
 		return problem(403, "main_admins_never", "Admins sign in here with their own password",
 			"Owners and admins of this instance do not come in through the main one: peers.signin.admins is set to never. Sign in with your password for this instance.")
@@ -770,7 +770,15 @@ func (s *Server) fail(err error) error {
 		return problem(409, "setup_done", "Setup is already complete", "Sign in with the owner account instead.")
 	case errors.Is(err, auth.ErrBadSetupToken):
 		return problem(403, "bad_setup_token", "Setup link not valid", err.Error())
-	case errors.Is(err, auth.ErrWeakPassword), errors.Is(err, auth.ErrBadExpiry):
+	case errors.Is(err, auth.ErrWeakPassword):
+		return problem(422, "weak_password", "Choose another password", sentence(strings.TrimPrefix(err.Error(), auth.ErrWeakPassword.Error()+": ")))
+	case errors.Is(err, auth.ErrPasswordLink):
+		return problem(404, "password_link_gone", "This link does not work", "It was used, it ran out, it was withdrawn, or a newer one took its place. Ask for a new one, and check that you copied all of it.")
+	case errors.Is(err, auth.ErrSignInAgain):
+		return problem(403, "sign_in_again", "Sign in once more first", "You have no password here yet, and setting one takes a fresh sign-in. Sign in with your provider again, then set it within auth.password.first_within.")
+	case errors.Is(err, auth.ErrBrowserOnly):
+		return problem(403, "browser_only", "Set your first password in the browser", "You have none yet that could be asked for here, and a token does not prove that it is you. Open Team → Linked accounts and choose Set a password.")
+	case errors.Is(err, auth.ErrBadExpiry):
 		return problem(422, "invalid", "Not accepted", err.Error())
 	case errors.Is(err, authz.ErrForbidden):
 		return problem(403, "forbidden", "Not allowed", err.Error())

@@ -43,12 +43,16 @@ type SessionView struct {
 	// RecoveryKeyPending: the owner has not confirmed saving the master key's
 	// recovery copy yet; the dashboard shows that step before anything else.
 	RecoveryKeyPending bool `json:"recoveryKeyPending,omitempty"`
-	ThroughMain        bool `json:"throughMain,omitempty" doc:"You came in through the main instance (GET /v1/peers/main)."`
-	MustConfirm        bool `json:"mustConfirm,omitempty" doc:"What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm."`
+	HasPassword        bool `json:"hasPassword" doc:"false: you came in with another provider and have no password here yet. POST /v1/me/password sets one."`
+	PasswordOff        bool `json:"passwordOff,omitempty" doc:"A password would let you in nowhere: only single sign-on is allowed here, and you are not among those who keep one for emergencies."`
+	// FirstPasswordUntil: so that the dashboard asks for another sign-in before somebody has typed a password.
+	FirstPasswordUntil time.Time `json:"firstPasswordUntil,omitzero" doc:"Without a password: how long this session can set one (auth.password.first_within). Later, sign in again first."`
+	ThroughMain        bool      `json:"throughMain,omitempty" doc:"You came in through the main instance (GET /v1/peers/main)."`
+	MustConfirm        bool      `json:"mustConfirm,omitempty" doc:"What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm."`
 }
 
 func sessionView(p *auth.Principal) SessionView {
-	v := SessionView{User: userView(p.User), SetupComplete: true, ExpiresAt: p.ExpiresAt()}
+	v := SessionView{User: userView(p.User), SetupComplete: true, ExpiresAt: p.ExpiresAt(), HasPassword: p.User.PasswordHash != ""}
 	if p.Session != nil {
 		v.SessionID = p.Session.ID
 	}

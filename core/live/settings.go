@@ -42,7 +42,7 @@ var (
 	setCompression = config.NewEnum("live.ws.compression", "disabled", []string{"disabled", "context_takeover", "no_context_takeover"},
 		config.Desc("WebSocket compression", "permessage-deflate mode. context_takeover compresses best but keeps ~1.2 MB per connection; no_context_takeover uses pooled buffers."),
 		config.IsAdvanced())
-	// SetAuthRecheck is also the rhythm of what other long requests check (core/api whileMain).
+	// SetAuthRecheck is also the rhythm of what other long requests check (core/api whileSignedIn).
 	SetAuthRecheck = config.NewDuration("live.auth.recheck", time.Minute,
 		config.Desc("Session recheck", "How often an open connection checks that its session or token is still valid, and that it may still read each topic it subscribed to (revoked ones get a Resync). 0 = only at expiry; topics are then checked only when subscribed."),
 		config.Range(0, 24*3_600_000), config.UnitOf("ms"), config.IsAdvanced())

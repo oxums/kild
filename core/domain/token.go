@@ -21,6 +21,7 @@ const (
 	TokenDeploy    TokenType = "dep"   // bound to one environment; may only read and deploy
 	TokenSession   TokenType = "ses"   // browser session cookie value
 	TokenSetup     TokenType = "setup" // one-time first-admin link
+	TokenPassword  TokenType = "pwd"   // one-time link to set a new password
 )
 
 const (

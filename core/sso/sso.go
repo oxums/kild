@@ -231,12 +231,32 @@ func (s *Service) PasswordPolicy(ctx context.Context, u *domain.User) error {
 	if !s.SSOOnly(ctx) {
 		return nil
 	}
-	if u.Role == domain.InstanceOwner || u.Role == domain.InstanceAdmin && setBreakGlassAdmins.Get(s.cfg, config.Instance) {
+	if s.breaksGlass(u) {
 		return audit.RecordWith(ctx, s.cfg, s.st, audit.Entry{Action: "auth.break_glass", ActorID: u.ID, TargetKind: "user", TargetID: u.ID, TargetName: u.Email,
 			Meta: map[string]any{"reason": "password sign-in while SSO-only is on"}})
 	}
 	return problem(403, "sso_only", "Sign in with single sign-on",
 		"This instance only allows single sign-on. Use a provider button on the sign-in page. If your provider is down, ask the instance owner (they keep a password sign-in for emergencies).")
+}
+
+// breaksGlass says whether u's password opens this instance in SSO-only mode too.
+func (s *Service) breaksGlass(u *domain.User) bool {
+	return u.Role == domain.InstanceOwner || u.Role == domain.InstanceAdmin && setBreakGlassAdmins.Get(s.cfg, config.Instance)
+}
+
+// PasswordOff says for whom a password opens nothing here. One query, for any number of people.
+func (s *Service) PasswordOff(ctx context.Context) func(*domain.User) bool {
+	only := s.SSOOnly(ctx)
+	return func(u *domain.User) bool { return only && !s.breaksGlass(u) }
+}
+
+// PasswordCounts is auth.Service.PasswordCounts: nobody gets a new password that would open nothing.
+func (s *Service) PasswordCounts(ctx context.Context, u *domain.User) error {
+	if !s.PasswordOff(ctx)(u) {
+		return nil
+	}
+	return problem(403, "sso_only", "Passwords are off on this instance",
+		"It only allows single sign-on, so a new password would open nothing. Only the owner signs in with one, and admins where sso.break_glass.admins is on. An admin switches SSO-only off under Team → Single sign-on.")
 }
 
 // SetSSOOnly turns the mode on or off (instance admins). On needs an enabled

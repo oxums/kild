@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -102,6 +103,7 @@ func (c *conn) ListUsers(ctx context.Context, p store.Page) (store.List[*domain.
 	return page(users, n, func(u *domain.User) string { return u.ID }), err
 }
 
+// UpdateUser leaves the password alone: whoever read u before it changed would bring the old one back.
 func (c *conn) UpdateUser(ctx context.Context, u *domain.User) error {
 	if u.Email = normEmail(u.Email); u.Email == "" {
 		return invalid("email is required")
@@ -112,11 +114,24 @@ func (c *conn) UpdateUser(ctx context.Context, u *domain.User) error {
 	return c.write(ctx, func(c *conn) error {
 		u.UpdatedAt = now()
 		if err := mustAffect(c.db.ExecContext(ctx,
-			`UPDATE users SET email = ?, name = ?, avatar_url = ?, password_hash = ?, role = ?, personal_workspace_id = ?, disabled_at = ?, last_seen_at = ?, updated_at = ? WHERE id = ?`,
-			u.Email, u.Name, u.AvatarURL, u.PasswordHash, u.Role, u.PersonalWorkspaceID, nullMS(u.DisabledAt), nullMS(u.LastSeenAt), ms(u.UpdatedAt), u.ID)); err != nil {
+			`UPDATE users SET email = ?, name = ?, avatar_url = ?, role = ?, personal_workspace_id = ?, disabled_at = ?, last_seen_at = ?, updated_at = ? WHERE id = ?`,
+			u.Email, u.Name, u.AvatarURL, u.Role, u.PersonalWorkspaceID, nullMS(u.DisabledAt), nullMS(u.LastSeenAt), ms(u.UpdatedAt), u.ID)); err != nil {
 			return err
 		}
 		return c.emit(ctx, domain.TopicInstance, "user.updated", u.ID, u)
+	})
+}
+
+func (c *conn) SetPasswordHash(ctx context.Context, userID, was, hash string) error {
+	return c.write(ctx, func(c *conn) error {
+		err := mustAffect(c.db.ExecContext(ctx, `UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = ?`, hash, ms(now()), userID, was))
+		if errors.Is(err, store.ErrNotFound) {
+			return fmt.Errorf("%w: this password was changed a moment ago", store.ErrConflict)
+		}
+		if err != nil {
+			return err
+		}
+		return c.emit(ctx, domain.TopicInstance, "user.updated", userID, nil)
 	})
 }
 

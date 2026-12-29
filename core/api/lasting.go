@@ -37,7 +37,7 @@ var lastingOps = map[string]bool{
 	// theirs outside of Kild: a dev box is their own machine, with their sign-ins and the key to their git token in it
 	"create-devbox": true, "start-devbox": true, "rebuild-devbox": true, "set-git-credential": true, "set-ai-provider-key": true,
 	// people and machines
-	"create-invite": true, "create-user": true, "update-team-user": true, "set-workspace-member": true, "set-project-member": true,
+	"create-invite": true, "create-user": true, "create-password-link": true, "update-team-user": true, "set-workspace-member": true, "set-project-member": true,
 	"confirm-chat-link": true, "create-node-join-token": true,
 	// how people get in
 	"create-sso-provider": true, "update-sso-provider": true, "set-sso-policy": true, "unlink-my-identity": true,
@@ -96,21 +96,21 @@ func (b *bell) ring() {
 	}
 }
 
-// mainEnded runs after sessions that came through the main instance ended: whatever they have open here
-// looks now whether it may go on, and not at its next turn.
-func (s *Server) mainEnded() {
-	s.mainOver.ring() // requests that still run (whileMain)
+// sessionsEnded runs after sessions of somebody else ended: whatever they have open here looks now whether
+// it may go on, and not at its next turn.
+func (s *Server) sessionsEnded() {
+	s.sessionOver.ring() // requests that still run (whileSignedIn)
 	s.Hub.Recheck()
 	s.termShares.Kick()
 	s.connectService().Kick()
 }
 
-// whileMain gives a request of somebody who came through the main instance a context that ends with their
-// session. Most requests are over long before; an open web terminal, a log stream or a tunnel would go on
-// after the main instance was cut off. over is mainOver from before the session was looked up, so nothing
-// falls between the two. The ticker is for sessions that run out; a cut-off on the server's host leaves a job
-// that rings (sso.JobCutOff).
-func (s *Server) whileMain(ctx context.Context, p *auth.Principal, over <-chan struct{}) (context.Context, context.CancelFunc) {
+// whileSignedIn gives a request in a session, or of somebody who came through the main instance, a context that
+// ends with what let them in. Most requests are over long before; an open web terminal, a log stream or a tunnel
+// would go on after the main instance was cut off, or the person had set a new password. over is sessionOver
+// from before the session was looked up, so nothing falls between the two. The ticker is for sessions that run
+// out, or that the person ended themselves; a cut-off on the server's host leaves a job that rings (sso.JobCutOff).
+func (s *Server) whileSignedIn(ctx context.Context, p *auth.Principal, over <-chan struct{}) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancel(ctx)
 	go func() {
 		var tick <-chan time.Time
@@ -124,7 +124,7 @@ func (s *Server) whileMain(ctx context.Context, p *auth.Principal, over <-chan s
 			case <-ctx.Done():
 				return
 			case <-over:
-				over = s.mainOver.wait()
+				over = s.sessionOver.wait()
 			case <-tick:
 			}
 			if err := s.Auth.Revalidate(ctx, p); errors.Is(err, auth.ErrUnauthenticated) || errors.Is(err, auth.ErrDisabled) {

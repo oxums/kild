@@ -54,13 +54,14 @@ var (
 
 const jobIdemPrune = "idempotency.prune"
 
-// paths whose answers carry a fresh session cookie, a node's join secret or an API token are never kept or replayed.
-var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/live", "/v1/nodes/join-tokens", "/v1/me/tokens", "/v1/terminal-guest", mainConfirmPath}
+// paths whose answers carry a fresh session cookie, a node's join secret or an API token are never kept or replayed,
+// and neither are those that are sent a password: the fingerprint of a request is a fast hash of it.
+var idemSkip = []string{"/v1/session", "/v1/setup", "/v1/me/password", "/v1/password-links", "/v1/live", "/v1/nodes/join-tokens", "/v1/me/tokens", "/v1/terminal-guest", mainConfirmPath}
 
 // idemSkipLike are the same with ids in them: answers that show an automation's
-// signing secret, a terminal link or a setup code, and what a command printed on
+// signing secret, a terminal or password link or a setup code, and what a command printed on
 // a machine, which is stored nowhere.
-var idemSkipLike = []string{"/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret", "/v1/fixes/checks/*/run", "/v1/fixes/outputs", "/v1/resources/*/terminal-shares", "/v1/vms/*/display", "/v1/peers/*/signin/offer"}
+var idemSkipLike = []string{"/v1/team/users/*/password-link", "/v1/projects/*/automations", "/v1/automations/*/incoming/*/secret", "/v1/fixes/checks/*/run", "/v1/fixes/outputs", "/v1/resources/*/terminal-shares", "/v1/vms/*/display", "/v1/peers/*/signin/offer"}
 
 type idempotency struct {
 	st  store.Store

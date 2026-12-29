@@ -52,7 +52,7 @@ func (s *Service) limited(address, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if w := s.rates[network(address)+" "+id]; w != nil && w.n >= mx && now.Sub(w.start) < win {
-		return &auth.RateLimitError{RetryAfter: w.start.Add(win).Sub(now), What: "terminal link attempts"}
+		return &auth.RateLimitError{RetryAfter: w.start.Add(win).Sub(now), What: "failed terminal link attempts"}
 	}
 	return nil
 }

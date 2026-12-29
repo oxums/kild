@@ -378,7 +378,7 @@ func (s *Server) registerMain() {
 	tags := []string{"Single sign-on"}
 	type mainOut struct{ Body *sso.MainView }
 	// Without the end of the request: whoever switches it off may have come through it, and their session, and
-	// with it the request (whileMain), is over by the time they get the answer.
+	// with it the request (whileSignedIn), is over by the time they get the answer.
 	status := func(ctx context.Context, p *auth.Principal) (*mainOut, error) {
 		m, err := s.team.sso.MainStatus(context.WithoutCancel(ctx), p)
 		if err != nil {

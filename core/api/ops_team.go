@@ -48,6 +48,8 @@ type TeamUser struct {
 	LastSeenAt  *time.Time `json:"lastSeenAt,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	HasPassword bool       `json:"hasPassword" doc:"False for accounts that only sign in with SSO."`
+	PasswordOff bool       `json:"passwordOff,omitempty" doc:"A password would let them in nowhere: only single sign-on is allowed here, and they are not among those who keep one for emergencies."`
+	LinkUntil   *time.Time `json:"passwordLinkUntil,omitempty" doc:"A link to set a new password works until then."`
 	Unchecked   bool       `json:"addressUnchecked,omitempty" doc:"Somebody made this account after coming through the main instance (peers.signin.create_accounts). Its name and address are only what that instance said, and nobody checked yet that it was them."`
 }
 
@@ -63,9 +65,19 @@ func (s *Server) teamUsers(ctx context.Context, list ...*domain.User) ([]TeamUse
 		ids[i] = u.ID
 	}
 	unproven, err := sso.Unproven(ctx, s.st, ids)
+	if err != nil {
+		return nil, err
+	}
+	links, err := s.Auth.PasswordLinks(ctx, s.st, ids...)
+	off := s.team.sso.PasswordOff(ctx)
 	out := make([]TeamUser, len(list))
 	for i, u := range list {
-		out[i] = TeamUser{UserView: userView(u), Disabled: u.DisabledAt != nil, LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt, HasPassword: u.PasswordHash != "", Unchecked: unproven[u.ID]}
+		out[i] = TeamUser{UserView: userView(u), Disabled: u.DisabledAt != nil, LastSeenAt: u.LastSeenAt, CreatedAt: u.CreatedAt, HasPassword: u.PasswordHash != "", PasswordOff: off(u), Unchecked: unproven[u.ID]}
+		for _, l := range links[u.ID] {
+			if out[i].LinkUntil == nil || l.ExpiresAt.After(*out[i].LinkUntil) {
+				out[i].LinkUntil = &l.ExpiresAt
+			}
+		}
 	}
 	return out, err
 }
@@ -229,6 +241,7 @@ func (s *Server) registerTeam() {
 				teams.OwnedRecords{Kind: coding.KindGitCredential, Delete: !in.KeepGitCredentials},
 				teams.OwnedRecords{Kind: ai.RecordUserKey, Delete: !in.KeepAIKeys},
 				teams.OwnedRecords{Kind: recFixes, Delete: true},
+				teams.OwnedRecords{Kind: auth.KindPasswordLink, Delete: true},
 				teams.OwnedRecords{Kind: sso.KindUnproven, Delete: true}); err != nil {
 				return nil, s.fail(err)
 			}

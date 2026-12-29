@@ -123,8 +123,15 @@ func testUsers(t *testing.T, s store.Store) {
 	if got.ID != u.ID || !got.CreatedAt.Equal(u.CreatedAt) {
 		t.Fatalf("round trip: %+v vs %+v", got, u)
 	}
+	// A password is written alone, and only over the one that was read.
+	must(t, s.SetPasswordHash(ctx, u.ID, got.PasswordHash, "one"))
+	wantErr(t, s.SetPasswordHash(ctx, u.ID, got.PasswordHash, "two"), store.ErrConflict)
+	wantErr(t, s.SetPasswordHash(ctx, "usr_missing", "", "two"), store.ErrConflict)
 	got.Role = domain.InstanceAdmin
-	must(t, s.UpdateUser(ctx, got))
+	must(t, s.UpdateUser(ctx, got)) // read before the password changed
+	if now, err := s.GetUser(ctx, u.ID); err != nil || now.PasswordHash != "one" || now.Role != domain.InstanceAdmin {
+		t.Fatalf("an update brought the old password back: %+v %v", now, err)
+	}
 	b := newUser(t, s, "b@example.com")
 	m, err := s.GetUsers(ctx, []string{u.ID, b.ID, "usr_missing"})
 	must(t, err)

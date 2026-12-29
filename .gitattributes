@@ -17,6 +17,7 @@
 *.woff2 binary
 *.db binary
 *.binpb binary
+*.gz binary
 
 # Generated code: collapsed in GitHub diffs, left out of language stats
 gen/** linguist-generated=true

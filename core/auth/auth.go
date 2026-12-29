@@ -6,10 +6,12 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"strings"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/store"
 )
 
@@ -37,7 +40,7 @@ var (
 		config.Desc("Token maximum lifetime", "The longest expiry an API token may be given. Every token must expire."),
 		config.UnitOf("ms"), config.Range(float64(time.Hour/time.Millisecond), float64(3650*24*time.Hour/time.Millisecond)))
 	setLoginFailures = config.NewInt("auth.login.max_failures", 10,
-		config.Desc("Sign-in attempts before lockout", "Failed sign-ins allowed per email and address within the lockout window."),
+		config.Desc("Sign-in attempts before lockout", "Failed sign-ins allowed per email and address within the lockout window. As many wrong password links, and requests for one, are allowed per address. An IPv6 address counts as its whole /64 network."),
 		config.Range(1, 10_000))
 	setLoginWindow = config.NewDuration("auth.login.lockout", 15*time.Minute,
 		config.Desc("Sign-in lockout window", "How long failed sign-ins are remembered, and how long a locked-out sign-in waits."),
@@ -71,15 +74,24 @@ var (
 // RateLimitError says when an attempt may be made again.
 type RateLimitError struct {
 	RetryAfter time.Duration
-	What       string // "sign-ins" when empty
+	What       string // "failed sign-ins" when empty
 }
 
 func (e *RateLimitError) Error() string {
-	what := e.What
-	if what == "" {
-		what = "sign-ins"
+	n, unit := math.Ceil(e.RetryAfter.Seconds()), "second" // rounded up: nobody is told to come back too early
+	if n > 90 {
+		n, unit = math.Ceil(e.RetryAfter.Minutes()), "minute"
 	}
-	return fmt.Sprintf("too many failed %s; try again in %s", what, e.RetryAfter.Round(time.Second))
+	if n != 1 {
+		unit += "s"
+	}
+	return fmt.Sprintf("There were too many %s. Try again in %.0f %s.", cmp.Or(e.What, "failed sign-ins"), n, unit)
+}
+
+// network is what attempts from ip are counted under: an IPv6 machine takes any address of its /64.
+func network(ip string) string {
+	_, n := router.Bucket(router.Action{}, ip, nil, 64)
+	return n
 }
 
 // limit is one failure limiter's settings.
@@ -139,7 +151,6 @@ type Service struct {
 	cfg      *config.Resolver
 	clientIP func(*http.Request) string
 	now      func() time.Time
-	dummy    string // hash compared against when the email is unknown (equal timing)
 
 	mu       sync.Mutex
 	failures map[string]*failure
@@ -147,6 +158,12 @@ type Service struct {
 	// PasswordPolicy, when set, runs after a correct password and before the
 	// session opens; an error refuses the sign-in (core/sso: SSO-only mode).
 	PasswordPolicy func(ctx context.Context, u *domain.User) error
+	// PasswordCounts, when set, is the same question before there is a sign-in: an error says that a
+	// password of u would open nothing here, so none is changed or set.
+	PasswordCounts func(ctx context.Context, u *domain.User) error
+	// SignedOut, when set, runs in the transaction that ends every session of somebody: instances where they
+	// signed in with their account here end theirs too (core/peerauth).
+	SignedOut func(ctx context.Context, tx store.Tx, userID string) error
 }
 
 type failure struct {
@@ -165,7 +182,6 @@ func New(o Options) *Service {
 	if s.now == nil {
 		s.now = time.Now
 	}
-	s.dummy, _ = s.HashPassword("kild-timing-equaliser")
 	return s
 }
 
@@ -239,7 +255,7 @@ func (s *Service) KeepSetupToken(ctx context.Context, prev string) (string, erro
 func (s *Service) CheckSetupToken(ctx context.Context, token, ip string) (bool, error) {
 	key := "setup-check|" + ip
 	if wait := s.lockedFor(key, setupLimit); wait > 0 {
-		return false, &RateLimitError{RetryAfter: wait, What: "setup token checks"}
+		return false, &RateLimitError{RetryAfter: wait, What: "wrong setup tokens"}
 	}
 	ok, err := s.checkSetupToken(ctx, token)
 	if err == nil && !ok {
@@ -271,7 +287,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, meta Meta) (*Princip
 	if typ, err := domain.ParseSecret(strings.TrimSpace(in.Token)); err != nil || typ != domain.TokenSetup {
 		return nil, "", ErrBadSetupToken
 	}
-	if err := s.CheckPassword(in.Password); err != nil {
+	if err := s.CheckPassword(in.Password, in.Name, in.Email); err != nil {
 		return nil, "", err
 	}
 	hash, err := s.HashPassword(in.Password) // before the transaction: hashing is slow
@@ -318,7 +334,7 @@ func (s *Service) Setup(ctx context.Context, in SetupInput, meta Meta) (*Princip
 // people this way until invites land).
 func (s *Service) CreateUser(ctx context.Context, u *domain.User, password string) error {
 	if password != "" {
-		if err := s.CheckPassword(password); err != nil {
+		if err := s.CheckPassword(password, u.Name, u.Email); err != nil {
 			return err
 		}
 		h, err := s.HashPassword(password)
@@ -357,42 +373,57 @@ func createUser(ctx context.Context, tx store.Tx, u *domain.User) error {
 
 // Login checks a password and opens a session. Failed attempts are limited
 // per email and address.
-func (s *Service) Login(ctx context.Context, email, password string, meta Meta) (*Principal, string, error) {
-	u, err := s.CheckLogin(ctx, email, password, meta.IP)
-	if err != nil {
-		return nil, "", err
+func (s *Service) Login(ctx context.Context, email, password string, meta Meta) (p *Principal, token string, err error) {
+	for {
+		u, err := s.CheckLogin(ctx, email, password, meta.IP)
+		if err != nil {
+			return nil, "", err
+		}
+		same := false
+		if err := s.st.Tx(ctx, func(tx store.Tx) error {
+			now, err := tx.GetUser(ctx, u.ID)
+			if err != nil {
+				return err
+			}
+			if same = now.PasswordHash == u.PasswordHash; !same {
+				return nil
+			}
+			p, token, err = s.OpenSession(ctx, tx, now, meta)
+			return err
+		}); err != nil || same {
+			return p, token, err
+		}
+		// Somebody set a new password while this one was checked, and that ended every session. Or another
+		// sign-in only hashed it anew. Checking it once more tells which.
 	}
-	sess, token, err := s.newSession(ctx, s.st, u.ID, "", meta)
-	if err != nil {
-		return nil, "", err
-	}
-	return &Principal{User: u, Session: sess}, token, nil
 }
 
 // CheckLogin is the whole check of a password sign-in, its limits and its policy, without the session.
 func (s *Service) CheckLogin(ctx context.Context, email, password, ip string) (*domain.User, error) {
-	key := strings.ToLower(strings.TrimSpace(email)) + "|" + ip
+	u, err := s.st.GetUserByEmail(ctx, email)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err
+	}
+	key := strings.ToLower(strings.TrimSpace(email)) + "|" + network(ip)
+	if err == nil {
+		key += "|" + passwordMark(u) // a new password starts anew, also one that was set on the server's host
+	}
 	if wait := s.lockedFor(key, loginLimit); wait > 0 {
 		return nil, &RateLimitError{RetryAfter: wait}
 	}
 	if len(password) > setPasswordMax.Get(s.cfg, config.Instance) {
 		return nil, ErrInvalidCredentials
 	}
-	u, err := s.st.GetUserByEmail(ctx, email)
-	if errors.Is(err, store.ErrNotFound) {
-		_, _, _ = verifyPassword(password, s.dummy, s.params()) // same work as a real check
-		s.fail(key, loginLimit)
-		return nil, ErrInvalidCredentials
-	}
-	if err != nil {
-		return nil, err
-	}
-	if u.PasswordHash == "" {
+	if err != nil || u.PasswordHash == "" {
+		_, _ = s.HashPassword(password) // the work of a real check, so that the time says nothing
 		s.fail(key, loginLimit)
 		return nil, ErrInvalidCredentials
 	}
 	ok, stale, err := verifyPassword(password, u.PasswordHash, s.params())
 	if err != nil || !ok {
+		if stale {
+			_, _ = s.HashPassword(password) // checked with the lesser settings of its day: that alone would be faster than for nobody
+		}
 		s.fail(key, loginLimit)
 		return nil, ErrInvalidCredentials
 	}
@@ -406,9 +437,8 @@ func (s *Service) CheckLogin(ctx context.Context, email, password, ip string) (*
 		}
 	}
 	if stale {
-		if h, err := s.HashPassword(password); err == nil {
+		if h, err := s.HashPassword(password); err == nil && s.st.SetPasswordHash(ctx, u.ID, u.PasswordHash, h) == nil { // best effort: the old hash still works
 			u.PasswordHash = h
-			_ = s.st.UpdateUser(ctx, u) // best effort: the old hash still works
 		}
 	}
 	return u, nil
@@ -467,7 +497,7 @@ func (s *Service) Reauthenticate(ctx context.Context, u *domain.User, password s
 
 func (s *Service) reauthenticate(ctx context.Context, key string, u *domain.User, password string) error {
 	if wait := s.lockedFor(key, loginLimit); wait > 0 {
-		return &RateLimitError{RetryAfter: wait, What: "password checks"}
+		return &RateLimitError{RetryAfter: wait, What: "wrong passwords"}
 	}
 	fresh, err := s.st.GetUser(ctx, u.ID)
 	if err != nil {

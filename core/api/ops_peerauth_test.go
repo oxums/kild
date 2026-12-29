@@ -1137,10 +1137,10 @@ func TestCutOff(t *testing.T) {
 
 // harmless are the operations that look like a way in and are none that lasts, by why.
 var harmless = map[string]string{
-	"asks for the password of this instance itself": "reveal-recovery-key rotate-master-key",
+	"asks for the password of this instance itself": "reveal-recovery-key rotate-master-key change-password",
 	"only the recovery key opens what it makes":     "create-instance-export",
 	"for whoever is not signed in, and it asks for its own proof": "sign-in setup accept-invite start-device-authorization exchange-token join-terminal " +
-		"probe-results source-webhook connect-heartbeat setup-apply-components confirm-main-sign-in sign-in-register sign-in-token main-signed-out ping-cron-monitor-signal automation-incoming",
+		"probe-results source-webhook connect-heartbeat setup-apply-components confirm-main-sign-in sign-in-register sign-in-token main-signed-out ping-cron-monitor-signal automation-incoming request-password-link use-password-link",
 	"asks for it itself (below)":                     "upload-component-package iac-apply",
 	"ends the session":                               "sign-out",
 	"somebody who is signed in over there allows it": "link-peer add-peer add-peer-probe watch-peer",

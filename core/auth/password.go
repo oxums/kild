@@ -32,6 +32,8 @@ var (
 	setPasswordMax = config.NewInt("auth.password.max_length", 1024,
 		config.Desc("Maximum password length", "Longer passwords are refused, which bounds hashing work per request."),
 		config.Range(64, 65536), config.IsAdvanced())
+	setPasswordCommon = config.NewBool("auth.password.refuse_common", true,
+		config.Desc("Refuse common passwords", "Refuses the 10,000 most used passwords, and those made of nothing but the person's name, address or \"kild\" (NIST SP 800-63B). They are what somebody tries first."))
 )
 
 const (
@@ -53,13 +55,18 @@ func (s *Service) params() argonParams {
 	}
 }
 
-// CheckPassword returns a user-facing reason when pw is not acceptable.
-func (s *Service) CheckPassword(pw string) error {
+// CheckPassword returns a user-facing reason when pw is not acceptable. about is the person's name and address.
+func (s *Service) CheckPassword(pw string, about ...string) error {
 	if n := len([]rune(pw)); n < setPasswordMin.Get(s.cfg, config.Instance) {
 		return fmt.Errorf("%w: use at least %d characters", ErrWeakPassword, setPasswordMin.Get(s.cfg, config.Instance))
 	}
 	if len(pw) > setPasswordMax.Get(s.cfg, config.Instance) {
 		return fmt.Errorf("%w: use at most %d bytes", ErrWeakPassword, setPasswordMax.Get(s.cfg, config.Instance))
+	}
+	if setPasswordCommon.Get(s.cfg, config.Instance) {
+		if why := guessed(pw, about); why != "" {
+			return fmt.Errorf("%w: %s. Take a few words that have nothing to do with each other, or let a password manager make one", ErrWeakPassword, why)
+		}
 	}
 	return nil
 }

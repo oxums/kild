@@ -65,6 +65,7 @@ func (s *Server) registerSSO() {
 		Body struct {
 			Providers []sso.PublicProvider `json:"providers"`
 			SSOOnly   bool                 `json:"ssoOnly" doc:"Password sign-in is off (the owner keeps an emergency password sign-in)."`
+			Mails     bool                 `json:"passwordMail" doc:"Whoever forgot their password can have a link mailed (POST /v1/password-links/request). false: an admin makes one."`
 			Main      string               `json:"main,omitempty" doc:"The main instance: people sign in here with their account there too (GET /v1/peers/signin/start). Whether it answers right now: GET /v1/peers/signin."`
 		}
 	}
@@ -80,7 +81,7 @@ func (s *Server) registerSSO() {
 				return nil, s.fail(err)
 			}
 			out := &publicOut{}
-			out.Body.Providers, out.Body.SSOOnly, out.Body.Main = list, s.team.sso.SSOOnly(ctx), door.Name
+			out.Body.Providers, out.Body.SSOOnly, out.Body.Mails, out.Body.Main = list, s.team.sso.SSOOnly(ctx), s.passwordMails(), door.Name
 			return out, nil
 		})
 

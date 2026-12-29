@@ -21,6 +21,7 @@ import (
 
 func (s *Server) register() {
 	s.registerAuth()
+	s.registerPasswords()
 	s.registerSecrets()
 	s.registerProjects()
 	s.registerTree() // GET /v1/tree for kild list (ops_tree.go)
@@ -239,6 +240,10 @@ func (s *Server) registerLive() {
 // non-API path as index.html (client-side routes). Without a bundle it
 // explains how to get one.
 func (s *Server) registerWeb() {
+	// Where a password manager looks for the page that changes a password (W3C change-password-url). It only
+	// believes a server that says 404 to the ones it does not know.
+	s.mux.Handle("GET /.well-known/change-password", http.RedirectHandler(accountPage+"&password=true", http.StatusFound))
+	s.mux.Handle("/.well-known/", http.NotFoundHandler())
 	s.mux.HandleFunc("/v1/", func(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusNotFound, "not_found", "No such endpoint", fmt.Sprintf("%s %s is not part of the API. See /v1/docs.", r.Method, r.URL.Path))
 	})
@@ -257,7 +262,7 @@ func (s *Server) registerWeb() {
 		// An app on a subdomain gets the session cookie into a frame too, and could lay a page over Approve.
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
-		if strings.EqualFold(name, "join") { // the web app's router takes any case; a guest's terminal (D402): its address holds a token, and nothing may sit on or in the page
+		if strings.EqualFold(name, "join") || strings.EqualFold(name, "reset") { // the web app's router takes any case; a guest's terminal (D402) or a new password (D435): the address holds a token, and nothing may sit on or in the page
 			h := w.Header()
 			h.Set("Content-Security-Policy", guest)
 			h.Set("X-Frame-Options", "DENY")

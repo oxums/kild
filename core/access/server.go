@@ -460,7 +460,7 @@ func (s *Service) newCode(ctx context.Context, t *target, addr string, allowed b
 
 func (s *Service) sendCode(t *target, addr, code string) {
 	if s.mail == nil || !s.mail.EmailConfigured() {
-		s.log.Warn("access: an emailed code could not be sent: SMTP is not set up (notify.smtp.host)", "service", t.v.Resource)
+		s.log.Warn("access: an emailed code could not be sent: SMTP is not set up (notify.smtp.host, notify.smtp.from)", "service", t.v.Resource)
 		return
 	}
 	n := notify.Notification{Event: "access.code", Severity: notify.Info, Title: code + " is your code for " + t.name,

@@ -1,6 +1,7 @@
 package teams
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -229,7 +230,7 @@ var errBadInvite = problem(404, "invite_not_found", "Invite link not valid",
 func (s *Service) byToken(ctx context.Context, ops store.Ops, token, ip string) (*domain.Invite, error) {
 	key := "invite|" + ip
 	if wait := s.locked(key); wait > 0 {
-		return nil, &auth.RateLimitError{RetryAfter: wait, What: "invite link checks"}
+		return nil, &auth.RateLimitError{RetryAfter: wait, What: "wrong invite links"}
 	}
 	token = strings.TrimSpace(token)
 	if typ, err := domain.ParseSecret(token); err != nil || typ != domain.TokenInvite {
@@ -298,7 +299,7 @@ func (s *Service) AcceptInvite(ctx context.Context, p *auth.Principal, in Accept
 			return nil, "", problem(403, "sso_only", "Sign in with SSO to accept",
 				"This instance only allows single sign-on. Sign in with your identity provider on the sign-in page, then open the invite link again.")
 		}
-		if err := s.auth.CheckPassword(in.Password); err != nil {
+		if err := s.auth.CheckPassword(in.Password, in.Name, cmp.Or(pre.Email, in.Email)); err != nil {
 			return nil, "", err
 		}
 		if hash, err = s.auth.HashPassword(in.Password); err != nil { // before the transaction: hashing is slow

@@ -433,6 +433,9 @@ func (s *Service) UpdateUser(ctx context.Context, p *auth.Principal, id string, 
 			if _, err := tx.DeleteUserSessions(ctx, u.ID, ""); err != nil {
 				return err
 			}
+			if _, err := s.auth.EndPasswordLinks(ctx, tx, u.ID); err != nil { // or they work again once it is enabled
+				return err
+			}
 		}
 		out = u
 		for _, a := range actions {
@@ -444,6 +447,24 @@ func (s *Service) UpdateUser(ctx context.Context, p *auth.Principal, id string, 
 		return nil
 	})
 	return out, err
+}
+
+// PasswordTarget is somebody p may make a link for that sets a new password: whoever they may change.
+func (s *Service) PasswordTarget(ctx context.Context, p *auth.Principal, id string) (*domain.User, error) {
+	if err := s.manageInstance(ctx, p); err != nil {
+		return nil, err
+	}
+	u, err := s.st.GetUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case u.ID == p.User.ID:
+		return nil, problem(409, "self_change", "A link is for somebody who forgot their password", "Change your own with the one you have: Team → Linked accounts, or kild password. If you forgot it, ask the owner for a link. The owner sets theirs on the server: sudo kild password reset")
+	case u.Role == domain.InstanceOwner:
+		return nil, problem(403, "owner_protected", "Nobody makes a link for the owner", "Whoever had it would own this Kild. The owner sets a new password on the server itself: sudo kild password reset")
+	}
+	return u, s.mayChangeUser(p, u)
 }
 
 func (s *Service) mayChangeUser(p *auth.Principal, u *domain.User) error {

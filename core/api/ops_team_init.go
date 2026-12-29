@@ -33,13 +33,14 @@ type teamP2 struct {
 func (s *Server) initTeam() {
 	s.team.quota = quota.New(s.cfg)
 	s.team.sso = sso.New(sso.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, GitHubApp: s.ssoGitHubApp,
-		Peers: s.peers, Issues: func() bool { return peerauth.SetIssue.Get(s.cfg, config.Instance) }, OnConnected: s.mainConnected, OnEnded: s.mainEnded, OnMain: s.mainChanged})
+		Peers: s.peers, Issues: func() bool { return peerauth.SetIssue.Get(s.cfg, config.Instance) }, OnConnected: s.mainConnected, OnEnded: s.sessionsEnded, OnMain: s.mainChanged})
 	if s.jobs != nil {
 		s.jobs.Handle(sso.JobCutOff, s.team.sso.HeardCutOff)
 	}
 	s.initIssuer()
 	s.team.teams = teams.New(teams.Options{Store: s.st, Config: s.cfg, Auth: s.Auth, Authz: s.Authz, SSOOnly: s.team.sso.SSOOnly, OnAccepted: s.inviteAccepted, OnGone: s.issuer.Gone})
 	s.Auth.PasswordPolicy = s.team.sso.PasswordPolicy
+	s.initPasswords()
 }
 
 func init() {

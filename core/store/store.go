@@ -97,7 +97,9 @@ type Ops interface {
 	GetUserByEmail(ctx context.Context, email string) (*domain.User, error) // case-insensitive
 	GetUsers(ctx context.Context, ids []string) (map[string]*domain.User, error)
 	ListUsers(ctx context.Context, p Page) (List[*domain.User], error)
-	UpdateUser(ctx context.Context, u *domain.User) error
+	UpdateUser(ctx context.Context, u *domain.User) error // everything but the password
+	// SetPasswordHash replaces the password if it still is was; otherwise ErrConflict: somebody changed it since.
+	SetPasswordHash(ctx context.Context, userID, was, hash string) error
 	DeleteUser(ctx context.Context, id string) error // cascades sessions, tokens, memberships
 	CountUsers(ctx context.Context) (int, error)
 

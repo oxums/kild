@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 
+	"connectrpc.com/connect"
+
 	"github.com/lu2000luk/kild/core/ai"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/store"
@@ -211,7 +213,7 @@ func (s *Service) WriteQuery(ctx context.Context, in QueryAsk) (*QueryAnswer, er
 	switch {
 	case out.Query != "": // accepted: the cancelled loop's error is ours
 		return out, nil
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case timedOut(ctx, err):
 		return nil, fmt.Errorf("%w: the model did not finish a query within %s (assistant.query.timeout): the provider may be slow or overloaded. Try again or ask for something simpler; a faster model (assistant.query.model) or a longer timeout is set in Settings → AI",
 			store.ErrInvalid, timeout)
 	case err != nil:
@@ -222,4 +224,11 @@ func (s *Service) WriteQuery(ctx context.Context, in QueryAsk) (*QueryAnswer, er
 		return nil, fmt.Errorf("%w: the model answered without a query or a reason: ask again, naming what to chart (such as \"requests per second by status\")", store.ErrInvalid)
 	}
 	return out, nil
+}
+
+// timedOut is whether ctx's time is up. The provider is told the same deadline
+// and may say that it passed a moment before our own clock does.
+func timedOut(ctx context.Context, err error) bool {
+	end, ok := ctx.Deadline()
+	return errors.Is(ctx.Err(), context.DeadlineExceeded) || ok && connect.CodeOf(err) == connect.CodeDeadlineExceeded && time.Until(end) < time.Second
 }

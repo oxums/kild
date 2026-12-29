@@ -17,7 +17,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -238,7 +237,7 @@ func (s *Service) SuggestFixes(ctx context.Context, in FixAsk) (*FixAnswer, erro
 	stop, err := s.AI.Run(loopCtx, l)
 	switch {
 	case taken || len(out.Suggestions) > 0: // the ended loop's error is ours, and what was good before a later turn failed is kept
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case timedOut(ctx, err):
 		return nil, fmt.Errorf("%w: the model did not answer within %s (assistant.fixes.timeout): the provider may be slow or overloaded. Ask again; a faster model (assistant.fixes.model) or a longer timeout is set in Settings → AI", store.ErrInvalid, timeout)
 	case ctx.Err() != nil:
 		return nil, ctx.Err()

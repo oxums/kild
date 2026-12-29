@@ -136,6 +136,7 @@ export interface SettingValues {
   "ui.canvas.group.handle_size": number;
   "ui.canvas.group.header_height": number;
   "ui.canvas.group.height": number;
+  "ui.canvas.group.hug": number;
   "ui.canvas.group.min_height": number;
   "ui.canvas.group.min_width": number;
   "ui.canvas.group.padding": number;
@@ -143,6 +144,10 @@ export interface SettingValues {
   "ui.canvas.group_parts": boolean;
   "ui.canvas.guides": boolean;
   "ui.canvas.guides.threshold": number;
+  "ui.canvas.icons.security": boolean;
+  "ui.canvas.icons.security_hidden": string;
+  "ui.canvas.icons.sizing": boolean;
+  "ui.canvas.icons.sizing_hidden": string;
   "ui.canvas.input.left_drag": "pan" | "select";
   "ui.canvas.input.middle_pan": boolean;
   "ui.canvas.input.pinch_speed": number;
@@ -289,6 +294,7 @@ export interface SettingValues {
   "ui.emoji.preload": boolean;
   "ui.emoji.preload_delay": number;
   "ui.export.background": boolean;
+  "ui.export.fetch_timeout": number;
   "ui.export.font": string;
   "ui.export.format": "png" | "svg" | "mermaid" | "json";
   "ui.export.grid": boolean;
@@ -296,6 +302,7 @@ export interface SettingValues {
   "ui.export.include_ports": boolean;
   "ui.export.include_private": boolean;
   "ui.export.include_public": boolean;
+  "ui.export.include_volumes": boolean;
   "ui.export.padding": number;
   "ui.export.scale": number;
   "ui.export.theme": "current" | "dark" | "light" | "hc";
@@ -2590,7 +2597,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.group.border_opacity",
     "kind": "float",
-    "default": 0.32,
+    "default": 0.18,
     "title": "Group border strength",
     "description": "How much of the group's colour the outline takes.",
     "group": "ui.canvas",
@@ -2631,7 +2638,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.group.fill_opacity",
     "kind": "float",
-    "default": 0.07,
+    "default": 0.02,
     "title": "Group fill strength",
     "description": "How much of the group's colour fills the box. Cards and wires stay readable above it.",
     "group": "ui.canvas",
@@ -2663,9 +2670,9 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.group.header_height",
     "kind": "int",
-    "default": 40,
+    "default": 28,
     "title": "Group header height",
-    "description": "Height of the title row of a group box.",
+    "description": "Space for a group's title when it is fitted to its cards, on top of the padding.",
     "group": "ui.canvas",
     "scopes": [
       "user"
@@ -2687,6 +2694,21 @@ export const settingDefs: readonly SettingDef[] = [
     ],
     "min": 100,
     "max": 4000,
+    "unit": "px",
+    "client": true
+  },
+  {
+    "key": "ui.canvas.group.hug",
+    "kind": "int",
+    "default": 100,
+    "title": "Even group margins",
+    "description": "An edge of a group that is off from an even margin around its cards by this much or less stands at the padding. 0 keeps every box exactly as it was drawn.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1000,
     "unit": "px",
     "client": true
   },
@@ -2724,7 +2746,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.canvas.group.padding",
     "kind": "int",
-    "default": 32,
+    "default": 20,
     "title": "Group padding",
     "description": "Space around the cards when a group is fitted to a selection. The header adds its height on top.",
     "group": "ui.canvas",
@@ -2790,6 +2812,54 @@ export const settingDefs: readonly SettingDef[] = [
     "unit": "px",
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.canvas.icons.security",
+    "kind": "bool",
+    "default": true,
+    "title": "Security icons",
+    "description": "A shield on the card of a service whose image has vulnerabilities. The findings themselves stay in the deployment's Security tab.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.canvas.icons.security_hidden",
+    "kind": "string",
+    "default": "",
+    "title": "Services without a security icon",
+    "description": "Ids of the services whose icon you hid, separated by commas. Reset shows them all again.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.canvas.icons.sizing",
+    "kind": "bool",
+    "default": true,
+    "title": "Right-sizing icons",
+    "description": "A gauge on the card of a service that has a suggestion for its memory or CPU. The suggestions themselves stay in Metrics.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.canvas.icons.sizing_hidden",
+    "kind": "string",
+    "default": "",
+    "title": "Services without a right-sizing icon",
+    "description": "Ids of the services whose icon you hid, separated by commas. Reset shows them all again.",
+    "group": "ui.canvas",
+    "scopes": [
+      "user"
+    ],
+    "client": true
   },
   {
     "key": "ui.canvas.input.left_drag",
@@ -4909,11 +4979,28 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.export.fetch_timeout",
+    "kind": "duration",
+    "default": 8000,
+    "title": "Export icon wait",
+    "description": "How long an export waits for an icon or a font. An icon that does not come becomes a coloured tile with a letter.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "min": 500,
+    "max": 60000,
+    "step": 500,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
     "key": "ui.export.font",
     "kind": "string",
-    "default": "Inter, ui-sans-serif, system-ui, sans-serif",
+    "default": "Inter Variable, ui-sans-serif, system-ui, sans-serif",
     "title": "Export font",
-    "description": "Font family written into SVG exports. Viewers without it fall back to the next one.",
+    "description": "Font families of exported images, the first one available wins. Fonts of the dashboard are put into the file, so it looks the same everywhere.",
     "group": "ui.export",
     "scopes": [
       "user"
@@ -4968,7 +5055,7 @@ export const settingDefs: readonly SettingDef[] = [
     "kind": "bool",
     "default": true,
     "title": "Include ports and URLs",
-    "description": "Each service shows its public URL or internal port.",
+    "description": "Each service shows its public address and its private one with the port.",
     "group": "ui.export",
     "scopes": [
       "user"
@@ -4993,6 +5080,18 @@ export const settingDefs: readonly SettingDef[] = [
     "default": true,
     "title": "Include public entry",
     "description": "An Internet node with an arrow to each service that has a public URL.",
+    "group": "ui.export",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.export.include_volumes",
+    "kind": "bool",
+    "default": true,
+    "title": "Include volumes",
+    "description": "Each service lists its volumes with their size.",
     "group": "ui.export",
     "scopes": [
       "user"

@@ -2320,7 +2320,7 @@ How much of the group's colour the outline takes.
 | | |
 |---|---|
 | Type | `float` |
-| Default | `0.32` |
+| Default | `0.18` |
 | Range | 0 – 1 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_GROUP_BORDER_OPACITY` |
@@ -2360,7 +2360,7 @@ How much of the group's colour fills the box. Cards and wires stay readable abov
 | | |
 |---|---|
 | Type | `float` |
-| Default | `0.07` |
+| Default | `0.02` |
 | Range | 0 – 0.5 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_GROUP_FILL_OPACITY` |
@@ -2384,12 +2384,12 @@ How far from a group's edge, on screen, a drag resizes it.
 
 **Group header height** · _advanced, visible to the dashboard_
 
-Height of the title row of a group box.
+Space for a group's title when it is fitted to its cards, on top of the padding.
 
 | | |
 |---|---|
 | Type | `int` |
-| Default | `40` |
+| Default | `28` |
 | Unit | px |
 | Range | 24 – 120 |
 | Scopes | instance, user |
@@ -2407,6 +2407,21 @@ Height of the title row of a group box.
 | Range | 100 – 4000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_GROUP_HEIGHT` |
+
+### `ui.canvas.group.hug`
+
+**Even group margins** · _visible to the dashboard_
+
+An edge of a group that is off from an even margin around its cards by this much or less stands at the padding. 0 keeps every box exactly as it was drawn.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Unit | px |
+| Range | 0 – 1000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_GROUP_HUG` |
 
 ### `ui.canvas.group.min_height`
 
@@ -2445,7 +2460,7 @@ Space around the cards when a group is fitted to a selection. The header adds it
 | | |
 |---|---|
 | Type | `int` |
-| Default | `32` |
+| Default | `20` |
 | Unit | px |
 | Range | 0 – 400 |
 | Scopes | instance, user |
@@ -2506,6 +2521,58 @@ How close an edge must come to snap to a guide.
 | Range | 1 – 30 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_CANVAS_GUIDES_THRESHOLD` |
+
+### `ui.canvas.icons.security`
+
+**Security icons** · _visible to the dashboard_
+
+A shield on the card of a service whose image has vulnerabilities. The findings themselves stay in the deployment's Security tab.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_ICONS_SECURITY` |
+
+### `ui.canvas.icons.security_hidden`
+
+**Services without a security icon** · _visible to the dashboard_
+
+Ids of the services whose icon you hid, separated by commas. Reset shows them all again.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_ICONS_SECURITY_HIDDEN` |
+
+### `ui.canvas.icons.sizing`
+
+**Right-sizing icons** · _visible to the dashboard_
+
+A gauge on the card of a service that has a suggestion for its memory or CPU. The suggestions themselves stay in Metrics.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_ICONS_SIZING` |
+
+### `ui.canvas.icons.sizing_hidden`
+
+**Services without a right-sizing icon** · _visible to the dashboard_
+
+Ids of the services whose icon you hid, separated by commas. Reset shows them all again.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_CANVAS_ICONS_SIZING_HIDDEN` |
 
 ### `ui.canvas.input.left_drag`
 
@@ -4443,16 +4510,31 @@ Fill the image with the canvas colour. Off gives a transparent image.
 | Scopes | instance, user |
 | Environment | `KILD_UI_EXPORT_BACKGROUND` |
 
+### `ui.export.fetch_timeout`
+
+**Export icon wait** · _advanced, visible to the dashboard_
+
+How long an export waits for an icon or a font. An icon that does not come becomes a coloured tile with a letter.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `8000` |
+| Unit | ms |
+| Range | 500 – 60000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_EXPORT_FETCH_TIMEOUT` |
+
 ### `ui.export.font`
 
 **Export font** · _advanced, visible to the dashboard_
 
-Font family written into SVG exports. Viewers without it fall back to the next one.
+Font families of exported images, the first one available wins. Fonts of the dashboard are put into the file, so it looks the same everywhere.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"Inter, ui-sans-serif, system-ui, sans-serif"` |
+| Default | `"Inter Variable, ui-sans-serif, system-ui, sans-serif"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_EXPORT_FONT` |
 
@@ -4500,7 +4582,7 @@ Notes on the canvas appear in exports.
 
 **Include ports and URLs** · _visible to the dashboard_
 
-Each service shows its public URL or internal port.
+Each service shows its public address and its private one with the port.
 
 | | |
 |---|---|
@@ -4534,6 +4616,19 @@ An Internet node with an arrow to each service that has a public URL.
 | Default | `true` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_EXPORT_INCLUDE_PUBLIC` |
+
+### `ui.export.include_volumes`
+
+**Include volumes** · _visible to the dashboard_
+
+Each service lists its volumes with their size.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_EXPORT_INCLUDE_VOLUMES` |
 
 ### `ui.export.padding`
 

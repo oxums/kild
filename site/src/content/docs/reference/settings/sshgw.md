@@ -139,6 +139,40 @@ Connections with no traffic for this long are closed. 0: never.
 | Scopes | instance |
 | Environment | `KILD_SSHGW_IDLE_TIMEOUT` |
 
+## sshgw.input_check
+
+### `sshgw.input_check`
+
+**Check at the end of input** · _advanced_
+
+When the input of an SSH command ends, the gateway asks the client whether it is still there, because a lost connection looks the same. A client that does not answer within this time counts as there.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_SSHGW_INPUT_CHECK` |
+
+## sshgw.keepalive
+
+### `sshgw.keepalive`
+
+**SSH keepalive** · _advanced_
+
+How often the gateway sends each client a small message. It keeps a quiet connection open on its way through routers, and a shared one (ControlMaster) tells only after the next message that one of its commands was killed. It does not count for the idle timeout. 0: never.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 0 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_SSHGW_KEEPALIVE` |
+
 ## sshgw.key_cache
 
 ### `sshgw.key_cache`

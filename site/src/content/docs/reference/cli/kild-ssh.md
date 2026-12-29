@@ -23,6 +23,7 @@ kild ssh [service] [-- ssh arguments] [flags]
   kild ssh api
   kild ssh api -- -L 5432:db:5432 -N       # reach the env's database on localhost:5432
   kild ssh api -- cat /app/package.json
+  kild ssh db -- psql -U postgres -1 < dump.sql   # all of the file or nothing, also when the connection breaks
   kild ssh api --print                      # the command, for scp and sftp too
 ```
 

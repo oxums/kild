@@ -99,7 +99,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`server`](/reference/settings/server/) | 11 |
 | [`share`](/reference/settings/share/) | 5 |
 | [`sources`](/reference/settings/sources/) | 5 |
-| [`sshgw`](/reference/settings/sshgw/) | 18 |
+| [`sshgw`](/reference/settings/sshgw/) | 20 |
 | [`sso`](/reference/settings/sso/) | 7 |
 | [`static`](/reference/settings/static/) | 24 |
 | [`statuspage`](/reference/settings/statuspage/) | 48 |

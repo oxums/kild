@@ -32,6 +32,12 @@
 // from a checkpoint instead of the image's process), and emulated
 // architectures on c/container (capabilities.emulated_architectures, D91).
 //
+// P4b additions for GPUs (D381, backwards compatible; older backends leave
+// Capabilities.gpu_support unset and refuse Resources.gpus):
+// Resources.gpu_request says which kind of GPU a workload wants,
+// FingerprintResponse.gpus is what the machine has, WorkloadStats.gpus how busy
+// a workload's GPUs are. The backend chooses the GPUs, never the core.
+//
 // Not yet in this version: Attach.
 syntax = "proto3";
 
@@ -137,7 +143,7 @@ message Capabilities {
   repeated string volume_kinds = 5; // "dir", "block", "claim", "named" (a daemon-managed named volume, c/docker: no size quota unless the daemon's storage enforces one)
   NetworkAttachment network = 6;
   bool host_ports = 7;
-  bool gpu = 8;
+  bool gpu = 8; // same as gpu_support.ready
   repeated Architecture native_architectures = 9;
   repeated Architecture emulated_architectures = 10;
   bool restart_survival = 11; // workloads keep running while the backend restarts
@@ -161,6 +167,14 @@ message Capabilities {
   bool volume_init = 18;
   WarmPool warm_pool = 20; // unset: WorkloadSpec.snapshot.hold and TendTemplates do not work (19 is taken, docs/33)
   VmSupport vm = 21; // set: it runs WorkloadSpec.vm, and only that
+  GpuSupport gpu_support = 22; // unset: this backend never gives a workload a GPU
+}
+
+// GpuSupport: the backend can give a workload whole GPUs of its own (D381).
+message GpuSupport {
+  bool ready = 1; // an admin turned it on, and the machine has everything it takes
+  string reason = 2; // why it is not ready, and the setting or command that changes it
+  repeated string vendors = 3; // whose GPUs it can give: "nvidia"
 }
 
 // VmSupport: the backend runs whole virtual machines from system images (D368).
@@ -196,6 +210,23 @@ message FingerprintResponse {
   uint64 memory_bytes = 5;
   repeated string runtimes = 6;
   map<string, string> attributes = 7;
+  // The machine's GPUs, also those a workload of another backend uses. Empty
+  // while an admin has not turned GPUs on for this backend.
+  repeated Gpu gpus = 8;
+}
+
+// Gpu is a GPU of a machine, or a part of one (MIG), which is never counted as
+// a GPU and has to be asked for by its own model.
+message Gpu {
+  string id = 1; // its name in the machine's device file: "nvidia.com/gpu=GPU-…"
+  string uuid = 2; // "GPU-…", for a part "MIG-…"
+  string vendor = 3; // "nvidia"
+  string model = 4; // "GeForce RTX 4090"
+  uint64 memory_bytes = 5;
+  string driver = 6; // the version of the driver
+  string holder = 7; // the workload_id that has it; empty: nobody
+  bool healthy = 8; // false: no workload gets it, and reason says why
+  string reason = 9;
 }
 
 // ---- workload spec (docs/05-runtime-backends.md): an allowlist ----
@@ -231,7 +262,7 @@ message Resources {
   uint64 memory_bytes = 2;
   uint32 pids = 3;
   uint32 io_weight = 4;
-  uint32 gpus = 5;
+  uint32 gpus = 5; // whole GPUs of its own (capabilities.gpu_support)
   // Soft limit (capabilities.memory_soft_limit): above it the kernel
   // reclaims and throttles, never kills; memory_bytes is then the kill line.
   // 0: none.
@@ -239,6 +270,13 @@ message Resources {
   bool memory_oom_group = 7; // an OOM kill takes the whole workload (memory.oom.group)
   uint64 memory_low_bytes = 8; // best-effort protection from reclaim (memory.low); 0: none
   int32 oom_score_adj = 9; // -1000..1000: who the kernel kills first under host pressure
+  GpuRequest gpu_request = 10; // which GPUs, when gpus is above 0; unset: any
+}
+
+// GpuRequest narrows down which GPUs a workload gets. How many is Resources.gpus.
+message GpuRequest {
+  string vendor = 1; // "nvidia"; empty: any
+  string model = 2; // as in Gpu.model, optionally with the memory: "RTX 3060 12 GB"; empty: any
 }
 
 message Mount {
@@ -713,6 +751,15 @@ message WorkloadStats {
   uint64 memory_high_bytes = 12; // the soft limit in force (memory.high); 0: none
   uint64 memory_high_events = 13; // cumulative times over memory.high (memory.events high)
   double memory_pressure = 14; // memory PSI "some" avg10, percent of time stalled
+  repeated GpuStats gpus = 15; // the GPUs it has; empty: none, or their use cannot be read
+}
+
+message GpuStats {
+  string id = 1; // Gpu.id
+  float percent = 2; // of the time in which it calculated something, 0 to 100
+  uint64 memory_bytes = 3;
+  uint64 memory_total_bytes = 4;
+  float temperature = 5; // degrees Celsius
 }
 
 message StatsResponse {

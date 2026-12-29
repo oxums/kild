@@ -146,6 +146,11 @@ message ResourceMetrics {
   // the last sample period, from the server's in-memory counts.
   float requests_per_sec = 12;
   float invocations_per_sec = 13;
+  // The service's GPUs (D381): how busy they are on average, and their memory
+  // together. gpu_memory_total_bytes 0: it has none.
+  float gpu_percent = 14;
+  uint64 gpu_memory_bytes = 15;
+  uint64 gpu_memory_total_bytes = 16;
 }
 
 // One sample per resource per tick for a whole environment; running

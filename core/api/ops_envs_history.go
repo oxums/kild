@@ -372,7 +372,7 @@ func (s *Server) authorNames(ctx context.Context, revs ...*domain.Revision) (map
 	return out, nil
 }
 
-// dropContents takes the text of files and the code of functions out of doc, which is a copy of the caller's own.
+// dropDiffValues leaves the names of the changed fields.
 func dropDiffValues(d *domain.DocumentDiff) {
 	drop := func(l []domain.FieldChange) {
 		for i := range l {
@@ -385,6 +385,7 @@ func dropDiffValues(d *domain.DocumentDiff) {
 	drop(d.Fields)
 }
 
+// dropContents takes the text of files and the code of functions out of doc, which is a copy of the caller's own.
 func dropContents(doc *domain.Document) {
 	for _, r := range doc.Resources {
 		for i := range r.Files {

@@ -145,7 +145,6 @@ export async function discard(envId: string, change: StagedChange): Promise<void
   }
 }
 
-/** Stages a previously discarded change again from its "after" value. */
 /** list with what is in its files: the view names that by digest only (D455). */
 export async function wholeChanges(envId: string, list: readonly StagedChange[]): Promise<StagedChange[]> {
   if (!list.some((c) => c.partial)) return [...list];
@@ -154,6 +153,7 @@ export async function wholeChanges(envId: string, list: readonly StagedChange[])
   return list.map((c) => (c.partial ? (by.get(c.id) ?? c) : c));
 }
 
+/** Stages a previously discarded change again from its "after" value. */
 export async function restage(envId: string, c: StagedChange) {
   if (c.partial) throw new Error(`${c.resourceName}: what was in its files is not known here any more. Make this change again.`);
   const [root, ...rest] = c.path.split(".");

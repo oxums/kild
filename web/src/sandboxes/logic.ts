@@ -75,12 +75,14 @@ export function minutesLabel(m: number): string {
 /** What a sandbox can do now, with the reason when it can't (menus show disabled rows with it). */
 export function can(s: Sandbox) {
   const no = (why: string) => why;
+  const ended = s.state === "failed" || s.state === "stopped" ? no("Delete it and create another") : s.state === "lost" ? no("It is lost: only forgetting it is left") : false;
   return {
     pause: s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor or c/microvm (sandbox.backend)`)) : no(`It is ${stateLabel[s.state].toLowerCase()}`),
     resume: s.state === "paused" ? false : no(s.state === "running" ? "It is already running" : `It is ${stateLabel[s.state].toLowerCase()}`),
     snapshot: s.metadata?.["kild.devbox"] ? no("A dev box has none: its owner's sign-ins are in it") : s.state === "running" ? (s.canCheckpoint ? false : no(`${s.backend} cannot checkpoint: use c/gvisor or c/microvm (sandbox.backend)`)) : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
     exec: s.state === "running" ? false : no(s.state === "paused" ? "Resume it first" : `It is ${stateLabel[s.state].toLowerCase()}`),
-    extend: s.state === "failed" || s.state === "stopped" ? no("Delete it and create another") : s.state === "lost" ? no("It is lost: only forgetting it is left") : false,
+    extend: ended || (s.runForever ? no("It runs forever") : false),
+    forever: ended || (Object.keys(s.metadata ?? {}).some((k) => k.startsWith("kild.")) ? no("Its dev box or coding task ends it") : false),
   } as const;
 }
 
@@ -156,7 +158,8 @@ export function messageParts(text: string): { text: string; command?: true }[] {
  * it stands at what is left, with why ("Terminal attached", "Held, resumes after 1 hour
  * without requests"). An older server without a timer always ticks.
  */
-export function sandboxLeft(s: Pick<Sandbox, "timeoutAt" | "timer">, now: number): { ms: number; text: string; why?: string } {
+export function sandboxLeft(s: Pick<Sandbox, "timeoutAt" | "timer"> & { runForever?: boolean }, now: number): { ms: number; text: string; why?: string } {
+  if (s.runForever) return { ms: Infinity, text: "Forever", why: "No timeout, until you delete it" };
   const t = s.timer;
   if (!t || t.state === "ticking") return timeLeft(s.timeoutAt, now);
   const why =

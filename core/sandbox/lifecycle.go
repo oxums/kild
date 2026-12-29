@@ -37,6 +37,7 @@ type SandboxCreate struct {
 	// What its timeout does, for this sandbox only (sandbox.timeout_action is the default).
 	DeleteOnTimeout      bool `json:"deleteOnTimeout,omitempty" doc:"Delete it when its timeout runs out, instead of what sandbox.timeout_action says (pause, by default)."`
 	SnapshotBeforeDelete bool `json:"snapshotBeforeDelete,omitempty" doc:"When its timeout deletes it, save a snapshot first (a checkpoint you can start a new sandbox from). Needs a backend that checkpoints (c/gvisor, c/microvm); elsewhere it is deleted without one."`
+	RunForever           bool `json:"runForever,omitempty" doc:"No timeout pauses or deletes it until somebody deletes it. Needs sandbox.run_forever."`
 	// For Kild's own callers (dev boxes, core/coding), never the API:
 	ID             string  `json:"-"` // its id, chosen up front (a volume is leased to it before it starts); "" makes one
 	Mounts         []Mount `json:"-"` // volumes it mounts, leased to ID by the caller
@@ -66,6 +67,11 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	if req.Name != "" && !nameGrammar.MatchString(req.Name) {
 		return nil, problem(422, "invalid", "Name not valid", "Use 1-63 letters, digits, spaces, '.', '_' and '-', starting with a letter or digit.")
 	}
+	if req.RunForever {
+		if err := m.mayRunForever(chain); err != nil {
+			return nil, err
+		}
+	}
 	now := m.o.Now().UTC()
 	id := req.ID
 	if id == "" {
@@ -73,7 +79,7 @@ func (m *Manager) Create(ctx context.Context, env Env, actor string, req Sandbox
 	}
 	rec := &record{WorkspaceID: env.WorkspaceID, Mounts: req.Mounts, PauseOnTimeout: req.PauseOnTimeout, OnlyCopy: req.OnlyCopy, EgressAllow: req.EgressAllow, Sandbox: Sandbox{ID: id, EnvironmentID: env.ID, ProjectID: env.ProjectID, Name: req.Name,
 		Image: strings.TrimSpace(req.Image), CPU: req.CPU, MemoryBytes: req.MemoryBytes, Network: req.Network, Metadata: req.Metadata, State: StateCreating,
-		DeleteOnTimeout: req.DeleteOnTimeout, SnapshotBeforeDelete: req.SnapshotBeforeDelete,
+		DeleteOnTimeout: req.DeleteOnTimeout, SnapshotBeforeDelete: req.SnapshotBeforeDelete, RunForever: req.RunForever,
 		Message: "Starting", CreatedBy: actor, CreatedAt: now}}
 	if req.Snapshot != "" {
 		snap, err := m.loadSnapshot(ctx, req.Snapshot)

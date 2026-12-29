@@ -78,6 +78,10 @@ describe("sandboxLeft (D151)", () => {
     expect(sandboxLeft({ timeoutAt: "2026-12-16T09:00:00Z", timer: timer("terminal", 28 * 60_000) }, now)).toEqual({ ms: 28 * 60_000, text: "28m 00s", why: "Terminal attached" });
     expect(sandboxLeft({ timeoutAt: "2026-12-16T09:00:00Z", timer: timer("held", 60_000) }, now).why).toBe("Held, resumes after 1 hour without requests");
   });
+  it("stands at forever, also while it is paused", () => {
+    const s = { timeoutAt: "2026-12-16T09:00:00Z", timer: timer("off", 0), runForever: true };
+    expect(sandboxLeft(s, now)).toEqual({ ms: Infinity, text: "Forever", why: "No timeout, until you delete it" });
+  });
   it("says when the cap cut an addition", () => {
     expect(addedLabel({ addedMs: 600_000, clipped: false, maxMs: 86_400_000 }, 10)).toBe("Added 10 min");
     expect(addedLabel({ addedMs: 300_000, clipped: true, maxMs: 86_400_000 }, 10)).toBe("Added 5 min, not 10 min: added time stops at 24 hours (sandbox.extra_max)");

@@ -2,8 +2,11 @@ package sandbox
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/lu2000luk/kild/core/config"
 )
 
 // A sandbox's timeout (D151) is two buckets: base, refilled to the sandbox's
@@ -11,8 +14,8 @@ import (
 // and extra, added by timeout/add and never refilled. While it ticks, extra
 // runs down first, then base; at both 0 sandbox.timeout_action happens.
 // Nothing ticks while a terminal or SSH session is attached (in memory), while
-// it is held (until sandbox.hold_idle passes with no request touching it), or
-// while it is paused. The clock is stored with the record as of At, so it
+// it is held (until sandbox.hold_idle passes with no request touching it),
+// while it runs forever (until someone switches that off), or while it is paused. The clock is stored with the record as of At, so it
 // survives a restart, and every change that starts or stops the ticking runs
 // it forward to now first.
 
@@ -21,6 +24,7 @@ const (
 	TimerTicking  = "ticking"
 	TimerTerminal = "terminal"
 	TimerHeld     = "held"
+	TimerForever  = "forever"
 	TimerOff      = "off"
 )
 
@@ -67,7 +71,7 @@ func (c clock) leftMs() int64 { return c.BaseLeftMs + c.ExtraLeftMs }
 
 // Timer is a sandbox's timeout as the API shows it.
 type Timer struct {
-	State       string     `json:"state" enum:"ticking,terminal,held,off" doc:"ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). off: it is paused, pausing, resuming or lost."`
+	State       string     `json:"state" enum:"ticking,terminal,held,forever,off" doc:"ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). forever: Run forever is on, and nothing runs down. off: it is paused, pausing, resuming or lost."`
 	BaseMs      int64      `json:"baseMs" doc:"Its base length (sandbox.timeout, or what setTimeout or resume asked for): what activity refills baseLeftMs to."`
 	BaseLeftMs  int64      `json:"baseLeftMs" doc:"Base time left. Refilled by POST keep_alive, every command, and the last terminal leaving."`
 	ExtraLeftMs int64      `json:"extraLeftMs" doc:"Time added with POST timeout/add, used up before the base and never refilled; at most sandbox.extra_max."`
@@ -81,6 +85,9 @@ type Timer struct {
 func (m *Manager) frozen(rec *record) bool {
 	switch rec.State {
 	case StatePaused, StatePausing, StateResuming, StateLost:
+		return true
+	}
+	if rec.RunForever {
 		return true
 	}
 	m.mu.Lock()
@@ -111,6 +118,8 @@ func (m *Manager) show(rec *record, now time.Time) {
 	switch {
 	case rec.State == StatePaused || rec.State == StatePausing || rec.State == StateResuming || rec.State == StateLost:
 		t.State = TimerOff
+	case rec.RunForever:
+		t.State = TimerForever
 	case m.frozen(rec):
 		t.State = TimerTerminal
 	}
@@ -202,6 +211,39 @@ func (m *Manager) Release(ctx context.Context, id string) (*Sandbox, error) {
 		return nil, err
 	}
 	return &rec.Sandbox, nil
+}
+
+// RunForever switches a sandbox's timeout off until someone switches it on
+// again; then its base time is full, so that it does not end at once.
+func (m *Manager) RunForever(ctx context.Context, id string, on bool) (*Sandbox, error) {
+	rec, err := m.retime(ctx, id, func(rec *record, _ time.Time) error {
+		if rec.RunForever == on {
+			return nil
+		}
+		if on {
+			for k := range rec.Metadata {
+				if strings.HasPrefix(k, "kild.") {
+					return problem(409, "conflict", "This sandbox belongs to a dev box or a coding task", "Kild starts and ends it with its owner. To keep a dev box up for longer, raise devbox.idle_timeout.")
+				}
+			}
+			if err := m.mayRunForever(rec.env().chain()); err != nil {
+				return err
+			}
+		}
+		rec.RunForever, rec.Clock.Held, rec.Clock.BaseLeftMs = on, false, rec.Clock.BaseMs
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &rec.Sandbox, nil
+}
+
+func (m *Manager) mayRunForever(chain config.Chain) error {
+	if setForever.Get(m.cfg, chain) {
+		return nil
+	}
+	return problem(403, "run_forever_disabled", "Run forever is off here", "sandbox.run_forever is off for this environment, so every sandbox has a timeout. An admin can turn it on in Settings → Config.")
 }
 
 // Touch counts a request on a held sandbox as activity (its hold idles from now).

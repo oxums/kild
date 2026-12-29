@@ -463,6 +463,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild sandbox list`](/reference/cli/kild-sandbox-list/) | List an environment's sandboxes |
 | [`kild sandbox pause`](/reference/cli/kild-sandbox-pause/) | Pause a sandbox (memory and files kept, nothing runs) |
 | [`kild sandbox resume`](/reference/cli/kild-sandbox-resume/) | Resume a paused sandbox |
+| [`kild sandbox run-forever`](/reference/cli/kild-sandbox-run-forever/) | Switch a sandbox's timeout off until you delete it |
 | [`kild sandbox shell`](/reference/cli/kild-sandbox-shell/) | Open a terminal in a sandbox (kild shell &lt;sandbox id>) |
 | [`kild save-ssh-key`](/reference/cli/kild-save-ssh-key/) | Let this computer in over SSH: registers its public key with your account |
 | [`kild scan`](/reference/cli/kild-scan/) | Image vulnerability scans, ignores, bills of materials and the scanner tools |

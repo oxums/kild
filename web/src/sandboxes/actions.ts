@@ -1,7 +1,7 @@
 // Sandbox operations shared by the context menus, the toolbar and the
 // keyboard: each confirms what is dangerous, updates the cache from the
 // answer and explains failures with the server's what/why/fix.
-import { Camera, Clock, Copy, FolderSync, Hand, HeartPulse, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2, UserRoundPlus } from "lucide-react";
+import { Camera, Clock, Copy, FolderSync, Hand, HeartPulse, Infinity as Forever, KeyRound, Pause, Play, Plug, SquareTerminal, TerminalSquare, Trash2, UserRoundPlus } from "lucide-react";
 import { createElement } from "react";
 import { ApiError } from "@/api/api";
 import { getSetting } from "@/settings/store";
@@ -86,6 +86,25 @@ export async function toggleHold(s: Sandbox) {
     error: held ? "Couldn't release the hold" : "Couldn't hold its time",
   });
 }
+
+/** Switches Run forever: no timeout ends it. Off, its time starts again from full. */
+export async function setForever(s: Sandbox, on: boolean) {
+  await toast.promise(sandboxesApi.runForever(s.id, on), {
+    loading: on ? "Switching its timeout off…" : "Giving its timeout back…",
+    success: (x) => (putSandbox(s.environmentId, x), { title: on ? `${s.name} runs until you delete it` : `${s.name} has its timeout again` }),
+    error: on ? "Couldn't switch Run forever on" : "Couldn't switch Run forever off",
+  });
+}
+
+/** The switch as a menu row. */
+export const foreverEntry = (s: Sandbox): MenuEntry => ({
+  kind: "item",
+  label: "Run forever",
+  icon: Forever,
+  checked: s.runForever,
+  disabled: can(s).forever,
+  onSelect: () => void setForever(s, !s.runForever).catch(() => {}),
+});
 
 export async function snapshotSandbox(s: Sandbox): Promise<SandboxSnapshot | undefined> {
   try {
@@ -227,6 +246,7 @@ export function sandboxMenu(s: Sandbox, open: (tab: "terminal" | "run" | "info" 
       items: extend.map((m): MenuEntry => ({ kind: "item", label: `Add ${minutesLabel(m)}`, onSelect: () => void addSandboxTime(s, m).catch(() => {}) })),
     },
     { kind: "item", label: s.timer?.holdEndsAt ? "Release hold" : "Hold time", icon: Hand, disabled: c.extend, onSelect: () => void toggleHold(s).catch(() => {}) },
+    foreverEntry(s),
     { kind: "separator" },
     { kind: "item", label: "Copy ID", icon: Copy, onSelect: () => copy(s.id, "Sandbox ID") },
     { kind: "separator" },

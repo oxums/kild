@@ -16,7 +16,7 @@ sandbox.image.more_presets); a bare word that names no preset is a registry imag
 the server's sandbox.image. It goes in the attached directory's environment, or
 --env, or your first environment that isn't protected. It is named box-&lt;6 characters> and
 keeps running after you leave until its timeout (sandbox.timeout), which deletes it with no
-snapshot; --rm deletes it when you leave.
+snapshot; --rm deletes it when you leave, and --run-forever keeps it until you delete it.
 
 ## Usage
 
@@ -32,6 +32,7 @@ kild box [image] [flags]
   kild box ai-debian
   kild box python:3.13
   kild box node:22 --rm
+  kild box ubuntu --run-forever
   kild box --env staging
   kild box pool
 ```
@@ -44,6 +45,7 @@ kild box [image] [flags]
 | `--env` | `string` | none | environment name or id; env KILD_ENV |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
 | `--rm` | `bool` | `false` | delete the sandbox when you leave the terminal |
+| `--run-forever` | `bool` | `false` | no timeout deletes it, until you do |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |

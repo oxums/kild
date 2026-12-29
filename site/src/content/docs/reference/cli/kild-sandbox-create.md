@@ -38,6 +38,7 @@ Aliases: `new`
 | `--memory` | `string` | none | memory, e.g. 2GB (default: sandbox.memory.default) |
 | `--name` | `string` | none | display name (default: from its id) |
 | `--node` | `string` | none | machine it runs on, for its whole life: a node's name, server, or auto for the one with the most free memory (default: sandbox.node) |
+| `--run-forever` | `bool` | `false` | no timeout pauses or deletes it, until you delete it |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--snapshot-before-delete` | `bool` | `false` | when its lifetime deletes it, save a snapshot first (needs a backend that checkpoints) |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |

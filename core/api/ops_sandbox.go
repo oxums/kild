@@ -32,7 +32,7 @@ func (s *Server) sbx() *sandbox.Manager { return s.sandboxes }
 
 // sbTimerDoc documents a sandbox's timeout (D151) on the operations that change it.
 const sbTimerDoc = "A sandbox's time is two buckets (timer): base, refilled to its base length by keep_alive, every command and the last terminal leaving; and extra, added with timeout/add and used up first. " +
-	"Nothing runs down while a terminal or SSH session is attached, while it is held, or while it is paused; when both reach 0, sandbox.timeout_action happens."
+	"Nothing runs down while a terminal or SSH session is attached, while it is held, while it runs forever, or while it is paused; when both reach 0, sandbox.timeout_action happens."
 
 // sbPullDoc documents a starting sandbox's pull on the operations that return it.
 const sbPullDoc = "A sandbox that is starting (state creating) carries `pull`, its image pull when the backend reports one: phase, bytes done and total, per-layer progress, a smoothed speed (sandbox.pull.speed_window) and the time left. " +
@@ -125,7 +125,7 @@ func (s *Server) registerSandboxes() {
 	huma.Register(s.api, huma.Operation{OperationID: "create-sandbox", Method: http.MethodPost, Path: "/v1/environments/{id}/sandboxes", Tags: tags, DefaultStatus: http.StatusCreated,
 		Summary: "Create a sandbox",
 		Description: "Starts an isolated machine from an image (default sandbox.image) or a snapshot, on the sandbox backend (sandbox.backend; c/gvisor or c/microvm). Needs the editor role. " +
-			"It lives until its timeout (sandbox.timeout), then sandbox.timeout_action pauses or deletes it; setTimeout moves it."},
+			"It lives until its timeout (sandbox.timeout), then sandbox.timeout_action pauses or deletes it; setTimeout moves it, and runForever switches it off."},
 		func(ctx context.Context, in *createIn) (*sbOut, error) {
 			p, err := me(ctx)
 			if err != nil {
@@ -334,6 +334,29 @@ func (s *Server) registerSandboxes() {
 			}
 			return &sbOut{sb}, nil
 		})
+
+	forever := func(on bool) func(context.Context, *idPath) (*sbOut, error) {
+		return func(ctx context.Context, in *idPath) (*sbOut, error) {
+			p, err := me(ctx)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if _, _, _, err := s.sandboxAccess(ctx, p, authz.Edit, in.ID); err != nil {
+				return nil, s.fail(err)
+			}
+			sb, err := m.RunForever(ctx, in.ID, on)
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			return &sbOut{sb}, nil
+		}
+	}
+	huma.Register(s.api, huma.Operation{OperationID: "run-sandbox-forever", Method: http.MethodPost, Path: "/v1/sandboxes/{id}/run_forever", Tags: tags,
+		Summary: "Run a sandbox forever",
+		Description: "No timeout pauses or deletes it any more (timer.state forever), and sandbox.paused_retention does not delete it while it is paused, until somebody deletes it or DELETE /v1/sandboxes/{id}/run_forever. " +
+			"Pausing it by hand still works. A restart of the machine it runs on ends it, as it ends every sandbox. Needs sandbox.run_forever. " + sbTimerDoc}, forever(true))
+	huma.Register(s.api, huma.Operation{OperationID: "stop-running-sandbox-forever", Method: http.MethodDelete, Path: "/v1/sandboxes/{id}/run_forever", Tags: tags,
+		Summary: "Give a sandbox its timeout back", Description: "Its time runs down again, from a full base. On one that does not run forever this changes nothing. " + sbTimerDoc}, forever(false))
 
 	type execIn struct {
 		ID   string `path:"id"`

@@ -41,7 +41,7 @@ const boxPoll = 300 * time.Millisecond
 
 func init() {
 	var env string
-	var rm bool
+	var rm, forever bool
 	cmd := &cobra.Command{
 		Use:   "box [image]",
 		Short: "Start a sandbox and open a terminal in it",
@@ -52,27 +52,30 @@ sandbox.image.more_presets); a bare word that names no preset is a registry imag
 the server's sandbox.image. It goes in the attached directory's environment, or
 --env, or your first environment that isn't protected. It is named box-<6 characters> and
 keeps running after you leave until its timeout (sandbox.timeout), which deletes it with no
-snapshot; --rm deletes it when you leave.`,
+snapshot; --rm deletes it when you leave, and --run-forever keeps it until you delete it.`,
 		Example: `  kild box
   kild box ubuntu
   kild box ai-debian
   kild box python:3.13
   kild box node:22 --rm
+  kild box ubuntu --run-forever
   kild box --env staging
   kild box pool`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runBox(cmd, first(args), env, rm)
+			return runBox(cmd, first(args), env, rm, forever)
 		},
 	}
 	cmd.Flags().StringVar(&env, "env", "", "environment name or id; env KILD_ENV")
 	cmd.Flags().BoolVar(&rm, "rm", false, "delete the sandbox when you leave the terminal")
+	cmd.Flags().BoolVar(&forever, "run-forever", false, "no timeout deletes it, until you do")
+	cmd.MarkFlagsMutuallyExclusive("rm", "run-forever")
 	_ = cmd.RegisterFlagCompletionFunc("env", completeEnvs)
 	cmd.AddCommand(boxPoolCommand())
 	root.AddCommand(cli(clientFlags(cmd)))
 }
 
-func runBox(cmd *cobra.Command, image, envArg string, rm bool) error {
+func runBox(cmd *cobra.Command, image, envArg string, rm, forever bool) error {
 	c, err := newClient(cmd, true)
 	if err != nil {
 		return err
@@ -87,7 +90,7 @@ func runBox(cmd *cobra.Command, image, envArg string, rm bool) error {
 	}
 	sp := stderr.spin("box", "Creating a sandbox in "+envName+"…")
 	var sb boxSandbox
-	if err := c.do(ctx, http.MethodPost, "/v1/environments/"+url.PathEscape(envID)+"/sandboxes", url.Values{"wait": {"false"}}, map[string]any{"image": image, "name": boxName(), "deleteOnTimeout": true}, &sb); err != nil {
+	if err := c.do(ctx, http.MethodPost, "/v1/environments/"+url.PathEscape(envID)+"/sandboxes", url.Values{"wait": {"false"}}, map[string]any{"image": image, "name": boxName(), "deleteOnTimeout": true, "runForever": forever}, &sb); err != nil {
 		sp.end(gFail, "")
 		return err
 	}
@@ -132,7 +135,11 @@ func runBox(cmd *cobra.Command, image, envArg string, rm bool) error {
 			stderr.step("box", gOK, "Deleted "+sb.ID)
 		}
 	} else if err == nil {
-		stderr.note("box", "Still running until its timeout deletes it. Back in: "+stderr.paint(rAccent, "kild shell "+sb.ID))
+		until := "its timeout deletes it"
+		if forever {
+			until = "you delete it"
+		}
+		stderr.note("box", "Still running until "+until+". Back in: "+stderr.paint(rAccent, "kild shell "+sb.ID))
 	}
 	if err != nil {
 		return err

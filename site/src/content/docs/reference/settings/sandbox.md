@@ -533,6 +533,21 @@ How often sandboxes past their timeout or paused retention are handled.
 | Scopes | instance |
 | Environment | `KILD_SANDBOX_REAP_INTERVAL` |
 
+## sandbox.run_forever
+
+### `sandbox.run_forever`
+
+**Allow Run forever**
+
+Whether people may switch Run forever on for a sandbox: no timeout pauses or deletes it, whatever sandbox.timeout_max allows, until somebody deletes it. Off: nobody can switch it on any more; those that have it keep it.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_SANDBOX_RUN_FOREVER` |
+
 ## sandbox.save_timeout
 
 ### `sandbox.save_timeout`

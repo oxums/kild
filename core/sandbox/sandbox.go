@@ -108,6 +108,8 @@ var (
 		config.UnitOf("ms"), config.Range(10_000, 30*24*3_600_000), scopes)
 	setTimeoutMax = config.NewDuration("sandbox.timeout_max", 24*time.Hour,
 		config.Desc("Longest timeout", "The longest timeout a request or setTimeout may ask for."), config.UnitOf("ms"), config.Range(10_000, 365*24*3_600_000), scopes)
+	setForever = config.NewBool("sandbox.run_forever", true,
+		config.Desc("Allow Run forever", "Whether people may switch Run forever on for a sandbox: no timeout pauses or deletes it, whatever sandbox.timeout_max allows, until somebody deletes it. Off: nobody can switch it on any more; those that have it keep it."), scopes)
 	setTimeoutAction = config.NewEnum("sandbox.timeout_action", "pause", []string{"pause", "delete"},
 		config.Desc("On timeout", "pause: checkpoint it (resume brings it back exactly as it was; needs a backend that checkpoints, else it is deleted). delete: delete it and what it held."), scopes)
 	setPausedRetention = config.NewDuration("sandbox.paused_retention", 7*24*time.Hour,
@@ -158,6 +160,7 @@ type Sandbox struct {
 	// The create request's choices for its timeout (SandboxCreate).
 	DeleteOnTimeout      bool          `json:"deleteOnTimeout" doc:"Its timeout deletes it, whatever sandbox.timeout_action says."`
 	SnapshotBeforeDelete bool          `json:"snapshotBeforeDelete" doc:"Its timeout saves a snapshot before deleting it."`
+	RunForever           bool          `json:"runForever" doc:"No timeout pauses or deletes it, and it stays while it is paused, until somebody deletes it (POST /v1/sandboxes/{id}/run_forever)."`
 	TimeoutAt            time.Time     `json:"timeoutAt" doc:"When sandbox.timeout_action happens if its time keeps running down: timer.at + timer.leftMs. While timer.state is not ticking it is where it would be if ticking resumed at timer.at."`
 	Timer                *Timer        `json:"timer,omitempty" doc:"Its timeout: base and extra time left, and whether they run down (D151)."`
 	PausedAt             *time.Time    `json:"pausedAt,omitempty"`
@@ -348,6 +351,7 @@ type Defaults struct {
 	MemoryBytes    int64          `json:"memoryBytes"`
 	Network        string         `json:"network"`
 	TimeoutSeconds int            `json:"timeoutSeconds"`
+	RunForever     bool           `json:"runForever" doc:"sandbox.run_forever: whether Run forever may be switched on here."`
 	Node           string         `json:"node,omitempty" doc:"sandbox.node: where a new one runs unless the request says. Only with nodes."`
 	Nodes          []nodes.Option `json:"nodes,omitempty" doc:"The machines to pick from, the server's own first. Absent while no other machine was added."`
 }
@@ -366,7 +370,7 @@ func (m *Manager) presets(key string, c config.Chain) []ImagePreset {
 func (m *Manager) Defaults(env Env) Defaults {
 	c := env.chain()
 	d := Defaults{Presets: m.presets(setPresets.Key, c), MorePresets: m.presets(setMorePresets.Key, c), Image: setImage.Get(m.cfg, c), CPU: setCPU.Get(m.cfg, c), MemoryBytes: int64(setMemory.Get(m.cfg, c)),
-		Network: setNetwork.Get(m.cfg, c), TimeoutSeconds: int(setTimeout.Get(m.cfg, c) / time.Second)}
+		Network: setNetwork.Get(m.cfg, c), TimeoutSeconds: int(setTimeout.Get(m.cfg, c) / time.Second), RunForever: setForever.Get(m.cfg, c)}
 	if m.o.Nodes != nil && m.o.Nodes.Exists() {
 		d.Node = setNode.Get(m.cfg, c)
 		d.Nodes = append([]nodes.Option{{ID: NodeServer, Name: "Server", Arch: runtime.GOARCH, Usable: true}}, m.o.Nodes.Names()...)

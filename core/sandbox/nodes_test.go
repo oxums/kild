@@ -430,6 +430,7 @@ func TestInUse(t *testing.T) {
 		}})
 	w.make(t, sandbox.SandboxCreate{Name: "plain", Node: nd})
 	w.make(t, sandbox.SandboxCreate{Name: "task", Node: nd, Metadata: map[string]string{"kind": "coding task", "busy": "yes"}})
+	w.make(t, sandbox.SandboxCreate{Name: "forever", Node: nd, RunForever: true})
 	use := func() map[string]nodes.Work {
 		on, err := w.m.Work(w.ctx)
 		must(t, err)
@@ -443,7 +444,7 @@ func TestInUse(t *testing.T) {
 		t.Fatalf("%+v", u)
 	}
 	w.now = w.now.Add(2 * time.Minute)
-	if u := use(); u["plain"].InUse || !u["task"].InUse {
+	if u := use(); u["plain"].InUse || !u["task"].InUse || !u["forever"].InUse {
 		t.Fatalf("%+v", u)
 	}
 }

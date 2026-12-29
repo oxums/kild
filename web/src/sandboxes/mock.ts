@@ -116,6 +116,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         memoryBytes: 2 ** 30,
         network: "isolated",
         timeoutSeconds: 3600,
+        runForever: true,
         ...mockNodes().options(),
       };
     },
@@ -153,6 +154,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         canCheckpoint: true,
         deleteOnTimeout: !!body.deleteOnTimeout,
         snapshotBeforeDelete: !!body.snapshotBeforeDelete,
+        runForever: !!body.runForever,
         timeoutAt: ttl(body.timeoutSeconds),
         createdBy: "usr_mock",
         createdAt: now,
@@ -256,6 +258,14 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
       await wait();
       const s = find(id);
       if (s.timer) s.timeoutAt = new Date(Date.now() + s.timer.leftMs).toISOString();
+      s.timer = undefined;
+      return save(s);
+    },
+    async runForever(id, on) {
+      await wait();
+      const s = find(id);
+      if (s.runForever !== on) s.timeoutAt = ttl();
+      s.runForever = on;
       s.timer = undefined;
       return save(s);
     },

@@ -3,9 +3,9 @@
 // a Run view or its details, and the snapshots new sandboxes start from.
 // Every row has a context menu with the primary actions; every action is
 // also a button. Booting shows loading.dev's trace spinner (CLAUDE.md).
-import { Boxes, Camera, ChartSpline, Clock, Copy, FolderSync, Hand, HeartPulse, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2, UserRoundPlus } from "lucide-react";
+import { Boxes, Camera, ChartSpline, Clock, Copy, FolderSync, Hand, HeartPulse, Infinity as Forever, Info, KeyRound, MoreHorizontal, Plug, Pause, Play, Plus, SquareTerminal, TerminalSquare, Trash2, UserRoundPlus } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ago, bytes } from "@/lib/format";
 import { bootTime } from "@/lib/pull-format";
 import { cn } from "@/lib/cn";
@@ -25,14 +25,15 @@ import { SpinnerClassic } from "@/ui/spinners";
 import { toneText } from "@/ui/status";
 import { Tabs } from "@/ui/tabs";
 import type { Sandbox, SandboxSnapshot } from "./api";
-import { addSandboxTime, canResumeFiles, copy, deleteSandbox, keepAliveSandbox, pauseSandbox, resumeFiles, resumeSandbox, sandboxMenu, shareSandbox, snapshotMenu, snapshotSandbox, toggleHold } from "./actions";
+import { addSandboxTime, canResumeFiles, copy, deleteSandbox, foreverEntry, keepAliveSandbox, pauseSandbox, resumeFiles, resumeSandbox, sandboxMenu, setForever, shareSandbox, snapshotMenu, snapshotSandbox, toggleHold } from "./actions";
 import { BootLine, BootSpinner } from "./Booting";
 import { CreateDialog } from "./CreateDialog";
 import { EmptySnapshots } from "./EmptySnapshots";
 import { FixCard } from "@/fixes/FixHint";
 import { useFixHint } from "@/fixes/api";
 import { busy, can, coldNote, filesRemain, imageName, LOST, messageParts, minutesLabel, parseMinutes, sandboxLeft, sandboxTone, spanText, startWords, stateLabel, timeSplit } from "./logic";
-import { useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
+import { Switch } from "@/ui/switch";
+import { useSandboxDefaults, useSandboxes, useSandboxesLive, useSandboxSnapshots } from "./queries";
 import { PortsView } from "./PortsView";
 import { RunView } from "./RunView";
 import { SandboxTerminal } from "./SandboxTerminal";
@@ -70,9 +71,9 @@ function Countdown({ s, now }: { s: Sandbox; now: number }) {
   return (
     <span
       title={left.why ?? `Times out ${new Date(s.timeoutAt).toLocaleString()}`}
-      className={cn("inline-flex items-center gap-1 tabular-nums", !left.why && left.ms < warn ? "text-warning" : "text-fg-subtle")}
+      className={cn("inline-flex items-center gap-1 align-bottom tabular-nums", !left.why && left.ms < warn ? "text-warning" : "text-fg-subtle")}
     >
-      {left.why && <Pause aria-label={left.why} size={9} fill="currentColor" className="shrink-0" />}
+      {s.runForever ? <Forever aria-hidden size={12} className="shrink-0" /> : left.why && <Pause aria-label={left.why} size={9} fill="currentColor" className="shrink-0" />}
       {left.text}
     </span>
   );
@@ -267,13 +268,14 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
   const [termSeen, setTermSeen] = useState(tab === "terminal");
   if (tab === "terminal" && !termSeen) setTermSeen(true);
   const extendEntries: MenuEntry[] = [
-    { kind: "item", label: "Keep alive", icon: HeartPulse, onSelect: () => void keepAliveSandbox(s).catch(() => {}) },
+    { kind: "item", label: "Keep alive", icon: HeartPulse, disabled: c.extend, onSelect: () => void keepAliveSandbox(s).catch(() => {}) },
     { kind: "separator" },
     ...(extend.length
-      ? extend.map((m): MenuEntry => ({ kind: "item", label: `Add ${minutesLabel(m)}`, icon: Clock, onSelect: () => void addSandboxTime(s, m).catch(() => {}) }))
+      ? extend.map((m): MenuEntry => ({ kind: "item", label: `Add ${minutesLabel(m)}`, icon: Clock, disabled: c.extend, onSelect: () => void addSandboxTime(s, m).catch(() => {}) }))
       : [{ kind: "label", label: "No choices in ui.sandboxes.extend_minutes" } as MenuEntry]),
     { kind: "separator" },
-    { kind: "item", label: s.timer?.holdEndsAt ? "Release hold" : "Hold time", icon: Hand, onSelect: () => void toggleHold(s).catch(() => {}) },
+    { kind: "item", label: s.timer?.holdEndsAt ? "Release hold" : "Hold time", icon: Hand, disabled: c.extend, onSelect: () => void toggleHold(s).catch(() => {}) },
+    foreverEntry(s),
   ];
   // On a node that was removed without stopping it (D350): nothing here can act on it any more.
   if (s.state === "lost")
@@ -315,7 +317,7 @@ function Detail({ s, now, tab, onTab, onGone }: { s: Sandbox; now: number; tab: 
         <Button size="sm" icon={Camera} disabled={!!c.snapshot} title={c.snapshot || "Save it as a snapshot new sandboxes can start from"} onClick={() => snapshotSandbox(s)}>
           Snapshot
         </Button>
-        <DropdownMenu align="end" entries={extendEntries} trigger={<IconButton label={c.extend || "Timeout: keep alive, add time, hold"} size="icon-sm" icon={Clock} disabled={!!c.extend} />} />
+        <DropdownMenu align="end" entries={extendEntries} trigger={<IconButton label={(!s.runForever && c.extend) || "Timeout: keep alive, add time, hold, run forever"} size="icon-sm" icon={s.runForever ? Forever : Clock} disabled={!s.runForever && !!c.extend} />} />
         <IconButton label="Connect via SSH" size="icon-sm" icon={KeyRound} onClick={() => openSandboxSsh(s.id, () => shareSandbox(s))} />
         <IconButton label={c.exec || "Share terminal"} size="icon-sm" icon={UserRoundPlus} disabled={!!c.exec} onClick={() => shareSandbox(s)} />
         <IconButton label="Delete" size="icon-sm" icon={Trash2} onClick={() => deleteSandbox(s).then((gone) => gone && onGone(), () => {})} />
@@ -449,7 +451,10 @@ function TimePanel({ s, now }: { s: Sandbox; now: number }) {
   const left = sandboxLeft(s, now);
   const split = timeSplit(s, now);
   const held = s.timer?.holdEndsAt != null;
-  const status = c.extend ? "It no longer runs" : (left.why ?? "Counting down");
+  const off = useSandboxDefaults(s.environmentId, true).data?.runForever === false && !s.runForever ? "sandbox.run_forever is off here. An admin can turn it on in Settings." : "";
+  const never = c.forever || off;
+  const id = useId();
+  const status = s.runForever ? left.why! : c.extend ? "It no longer runs" : (left.why ?? "Counting down");
   return (
     <section aria-label="Time left" className="flex flex-col gap-2 rounded-md bg-surface-2 p-3">
       <div className="flex items-baseline justify-between gap-3">
@@ -470,7 +475,7 @@ function TimePanel({ s, now }: { s: Sandbox; now: number }) {
         <span className={cn("font-mono text-[15px] leading-5 tabular-nums transition-colors duration-[calc(300ms*var(--k-dur,1))]", left.why ? "text-fg-muted" : "text-fg")}>{left.text}</span>
       </div>
       <p className="h-4 truncate text-2xs leading-4 text-fg-subtle tabular-nums">
-        {split ? `Base ${spanText(split.baseMs)} of ${spanText(s.timer?.baseMs ?? 0)} · added ${spanText(split.extraMs)}, used first` : ""}
+        {split && !s.runForever ? `Base ${spanText(split.baseMs)} of ${spanText(s.timer?.baseMs ?? 0)} · added ${spanText(split.extraMs)}, used first` : ""}
       </p>
       <div className="flex flex-wrap gap-2">
         <Button size="sm" icon={HeartPulse} disabled={!!c.extend} title={c.extend || "Refill its base time; added time stays"} onClick={() => keepAliveSandbox(s).catch(() => {})}>
@@ -490,6 +495,10 @@ function TimePanel({ s, now }: { s: Sandbox; now: number }) {
         >
           {held ? "Release hold" : "Hold"}
         </Button>
+        <label htmlFor={id} title={never || "No timeout pauses or deletes it"} className="ml-auto flex h-7 items-center gap-2 text-xs text-fg-muted">
+          Run forever
+          <Switch id={id} checked={s.runForever} disabled={!!never} onCheckedChange={(on) => setForever(s, on).catch(() => {})} aria-label="Run forever" />
+        </label>
       </div>
     </section>
   );
@@ -508,7 +517,7 @@ function InfoView({ s, now }: { s: Sandbox; now: number }) {
     ["Network", s.network],
     ["Checkpoints", s.canCheckpoint ? "Pause, resume and snapshot" : "Not on this backend (use c/gvisor or c/microvm)"],
     ["Created", `${new Date(s.createdAt).toLocaleString()}${s.createdBy ? ` by ${s.createdBy}` : ""}`],
-    ["Times out", sandboxLeft(s, now).why ? "Not while its time stands still" : new Date(s.timeoutAt).toLocaleString()],
+    ["Times out", s.runForever ? "Never" : sandboxLeft(s, now).why ? "Not while its time stands still" : new Date(s.timeoutAt).toLocaleString()],
     // Not counting the image pull; absent while it starts, after a failed start, and on sandboxes older than the measurement.
     ...(first
       ? []

@@ -14,7 +14,7 @@ export type SandboxState = Sandbox["state"];
 export type { SandboxMetrics };
 export type SandboxMetricsRange = "1m" | "5m" | "10m" | "30m" | "1h";
 /** What a create that names nothing gets in an environment (its sandbox.* settings). node and nodes only while there is more than one machine. */
-export type SandboxDefaults = { presets: { name: string; image: string }[]; morePresets?: { name: string; image: string }[]; image: string; cpu: number; memoryBytes: number; network: string; timeoutSeconds: number; node?: string; nodes?: Option[] };
+export type SandboxDefaults = { presets: { name: string; image: string }[]; morePresets?: { name: string; image: string }[]; image: string; cpu: number; memoryBytes: number; network: string; timeoutSeconds: number; runForever?: boolean; node?: string; nodes?: Option[] };
 
 /** One piece of a streamed command: output as it comes, then the exit. */
 export type ExecChunk = { stdout: string } | { stderr: string } | { exitCode: number; timedOut?: boolean };
@@ -36,6 +36,8 @@ export interface SandboxesApi {
   addTime(id: string, seconds: number): Promise<TimeAdded>;
   hold(id: string): Promise<Sandbox>;
   release(id: string): Promise<Sandbox>;
+  /** No timeout pauses or deletes it until it is switched off (its time is full then) or somebody deletes it. */
+  runForever(id: string, on: boolean): Promise<Sandbox>;
   run(id: string, body: SandboxExec): Promise<SandboxExecResult>;
   /** Streams a command's output; resolves when it ended. Abort the signal to stop waiting. */
   stream(id: string, body: SandboxExec, onChunk: (c: ExecChunk) => void, signal?: AbortSignal): Promise<void>;
@@ -84,6 +86,7 @@ const live: SandboxesApi = {
   addTime: async (id, seconds) => (await sdk.addSandboxTime({ ...o, path: { id }, body: { seconds } })).data,
   hold: async (id) => (await sdk.holdSandbox({ ...o, path: { id } })).data,
   release: async (id) => (await sdk.releaseSandbox({ ...o, path: { id } })).data,
+  runForever: async (id, on) => (await (on ? sdk.runSandboxForever : sdk.stopRunningSandboxForever)({ ...o, path: { id } })).data,
   run: async (id, body) => (await sdk.execSandbox({ ...o, path: { id }, body })).data,
   async stream(id, body, onChunk, signal) {
     let res: Response;

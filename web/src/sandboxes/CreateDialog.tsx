@@ -58,6 +58,7 @@ export function CreateDialog({
   const [minutes, setMinutes] = useState("");
   const [delOnTimeout, setDelOnTimeout] = useState(false);
   const [snapFirst, setSnapFirst] = useState(false);
+  const [forever, setForever] = useState(false);
   const [filesOnly, setFilesOnly] = useState(false);
   const [pickedNode, setNode] = useState(wantedNode);
   const [error, setError] = useState<string | null>(null);
@@ -110,9 +111,10 @@ export function CreateDialog({
       cpu: Number(cpu) || undefined,
       memoryBytes: Number(mem) || undefined,
       network: network === "default" ? undefined : network,
-      timeoutSeconds: Number(minutes) > 0 ? Math.round(Number(minutes) * 60) : undefined,
-      deleteOnTimeout: delOnTimeout || undefined,
-      snapshotBeforeDelete: snapFirst || undefined,
+      timeoutSeconds: !forever && Number(minutes) > 0 ? Math.round(Number(minutes) * 60) : undefined,
+      deleteOnTimeout: (!forever && delOnTimeout) || undefined,
+      snapshotBeforeDelete: (!forever && snapFirst) || undefined,
+      runForever: forever || undefined,
     };
     if (source === "snapshot" && !snap) return setError("Pick a snapshot to start from, or start from an image.");
     try {
@@ -122,6 +124,7 @@ export function CreateDialog({
       onOpenChange(false);
       setName("");
       setFilesOnly(false); // the next one keeps its memory unless asked again
+      setForever(false); // and has a timeout
     } catch (e) {
       setError(errText(e));
     }
@@ -263,9 +266,16 @@ export function CreateDialog({
             />
           </Field>
           <Field label="Timeout" hint="Minutes. Empty: sandbox.timeout.">
-            <Input type="number" min={1} value={minutes} onChange={(e) => setMinutes(e.target.value)} placeholder={String(d ? Math.round(d.timeoutSeconds / 60) : 60)} />
+            <Input type="number" min={1} disabled={forever} value={forever ? "" : minutes} onChange={(e) => setMinutes(e.target.value)} placeholder={forever ? "Never" : String(d ? Math.round(d.timeoutSeconds / 60) : 60)} />
           </Field>
         </div>
+        <Toggle
+          label="Run forever"
+          hint={d?.runForever === false ? "Off here: an admin can allow it with sandbox.run_forever." : "No timeout pauses or deletes it, until you delete it."}
+          disabled={d?.runForever === false}
+          checked={forever}
+          onChange={setForever}
+        />
         {source === "image" ? (
           <NodePicker nodes={nodes} auto value={node.value} onChange={setNode} hint="The machine it stays on." />
         ) : (
@@ -280,8 +290,8 @@ export function CreateDialog({
             onChange={setFilesOnly}
           />
         )}
-        <Toggle label="Delete at timeout" hint="Instead of what sandbox.timeout_action says (pause, by default)." checked={delOnTimeout} onChange={setDelOnTimeout} />
-        <Toggle label="Snapshot before deleting" hint="When its timeout deletes it, save a snapshot first. Needs a backend that checkpoints (c/gvisor or c/microvm)." checked={snapFirst} onChange={setSnapFirst} />
+        <Toggle label="Delete at timeout" hint="Instead of what sandbox.timeout_action says (pause, by default)." disabled={forever} checked={!forever && delOnTimeout} onChange={setDelOnTimeout} />
+        <Toggle label="Snapshot before deleting" hint="When its timeout deletes it, save a snapshot first. Needs a backend that checkpoints (c/gvisor or c/microvm)." disabled={forever} checked={!forever && snapFirst} onChange={setSnapFirst} />
         {/* One line kept for the error: showing it never moves the form. */}
         <div role="alert" className="min-h-4 text-2xs leading-4 text-pretty text-danger">
           {error}

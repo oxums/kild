@@ -5174,6 +5174,10 @@ export type Defaults = {
      * sandbox.image.presets: images offered in one click.
      */
     presets: Array<ImagePreset> | null;
+    /**
+     * sandbox.run_forever: whether Run forever may be switched on here.
+     */
+    runForever: boolean;
     timeoutSeconds: number;
 };
 
@@ -19795,6 +19799,10 @@ export type Sandbox = {
      */
     pullMs?: number;
     /**
+     * No timeout pauses or deletes it, and it stays while it is paused, until somebody deletes it (POST /v1/sandboxes/{id}/run_forever).
+     */
+    runForever: boolean;
+    /**
      * Its timeout saves a snapshot before deleting it.
      */
     snapshotBeforeDelete: boolean;
@@ -19870,6 +19878,10 @@ export type SandboxCreate = {
      * The machine it runs on: auto (the ready one with the most free memory), server (the server's own), or a node's name or id. Default: sandbox.backend when set, else sandbox.node. A sandbox started from a snapshot runs where the snapshot is.
      */
     node?: string;
+    /**
+     * No timeout pauses or deletes it until somebody deletes it. Needs sandbox.run_forever.
+     */
+    runForever?: boolean;
     /**
      * Start from this snapshot instead: its memory and files, exactly as they were.
      */
@@ -23720,9 +23732,9 @@ export type Timer = {
      */
     leftMs: number;
     /**
-     * ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). off: it is paused, pausing, resuming or lost.
+     * ticking: its time runs down, extra first, then base. terminal: a terminal or SSH session is attached and nothing runs down; when the last one leaves the base refills. held: POST /v1/sandboxes/{id}/hold stopped it (see holdEndsAt). forever: Run forever is on, and nothing runs down. off: it is paused, pausing, resuming or lost.
      */
-    state: 'ticking' | 'terminal' | 'held' | 'off';
+    state: 'ticking' | 'terminal' | 'held' | 'forever' | 'off';
 };
 
 export type TokInBody = {
@@ -53144,6 +53156,66 @@ export type ResumeSandboxResponses = {
 };
 
 export type ResumeSandboxResponse = ResumeSandboxResponses[keyof ResumeSandboxResponses];
+
+export type StopRunningSandboxForeverData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/run_forever';
+};
+
+export type StopRunningSandboxForeverErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StopRunningSandboxForeverError = StopRunningSandboxForeverErrors[keyof StopRunningSandboxForeverErrors];
+
+export type StopRunningSandboxForeverResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type StopRunningSandboxForeverResponse = StopRunningSandboxForeverResponses[keyof StopRunningSandboxForeverResponses];
+
+export type RunSandboxForeverData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/sandboxes/{id}/run_forever';
+};
+
+export type RunSandboxForeverErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RunSandboxForeverError = RunSandboxForeverErrors[keyof RunSandboxForeverErrors];
+
+export type RunSandboxForeverResponses = {
+    /**
+     * OK
+     */
+    200: Sandbox;
+};
+
+export type RunSandboxForeverResponse = RunSandboxForeverResponses[keyof RunSandboxForeverResponses];
 
 export type SnapshotSandboxData = {
     body: SnapInBody;

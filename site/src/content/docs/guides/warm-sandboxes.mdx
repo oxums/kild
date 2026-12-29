@@ -105,6 +105,24 @@ Memory only goes on under the same processor, machine kernel and Firecracker ver
 
 So before you update the machine's kernel, resume the sandboxes whose running programs matter, and let them finish.
 
+## Run forever
+
+A sandbox pauses or is deleted when its time runs out. To keep one, turn on **Run forever** under **New sandbox**, on its **Info** tab or in its menu:
+
+```sh
+kild sandbox create --run-forever
+kild sandbox scratch run-forever        # one that is there already
+kild sandbox scratch run-forever --off  # its timeout again, from its full length
+```
+
+No timeout ends it any more, and it stays if you pause it yourself, until you delete it. A few things still stop it:
+
+- **Its machine restarts.** Programs in a sandbox do not survive that, on any backend. The sandbox stays in the list as stopped. For something that has to come back by itself, use a service.
+- **Its main process ends**, or somebody pauses it.
+- **An admin empties its node by force**, which pauses it.
+
+It keeps its memory and counts towards `sandbox.max_per_environment` the whole time. If that is not wanted, an admin can turn `sandbox.run_forever` off for the server, a workspace, a project or an environment: nobody can turn it on there any more, and sandboxes that have it keep it. Dev boxes and coding tasks do not have the switch.
+
 ## Builds in a microVM
 
 A build runs whatever its Dockerfile says. Normally all builds of a machine share one BuildKit, on the machine's kernel. With `builder.isolation` set to `microvm`, each build gets a BuildKit in a microVM of its own, which is gone afterwards:
@@ -204,6 +222,13 @@ If a message ends with "Start it from its files instead", nothing in its files i
 | **The snapshot is on another machine** | Snapshots stay on the machine they were taken on | Leave the node empty, or start from the image |
 | **Too many snapshots** | The environment has as many as it may | Delete some, or raise `sandbox.snapshots.max_per_environment` |
 | **Dev boxes do not run on this sandbox backend** | `sandbox.backend` is `c/microvm` here | The message has the command that sets another backend for this environment |
+
+### Run forever cannot be turned on
+
+| You see | Why | Fix |
+|---|---|---|
+| **Run forever is off here** | `sandbox.run_forever` is off for this environment | An admin turns it on: `kild config set sandbox.run_forever true` |
+| **This sandbox belongs to a dev box or a coding task** | Kild starts and ends it with its owner | For a dev box, raise `devbox.idle_timeout` |
 
 ### A build fails before its first step
 

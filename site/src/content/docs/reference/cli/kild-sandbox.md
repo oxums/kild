@@ -59,5 +59,6 @@ Aliases: `sandboxes`, `sb`
 | [`kild sandbox list`](/reference/cli/kild-sandbox-list/) | List an environment's sandboxes |
 | [`kild sandbox pause`](/reference/cli/kild-sandbox-pause/) | Pause a sandbox (memory and files kept, nothing runs) |
 | [`kild sandbox resume`](/reference/cli/kild-sandbox-resume/) | Resume a paused sandbox |
+| [`kild sandbox run-forever`](/reference/cli/kild-sandbox-run-forever/) | Switch a sandbox's timeout off until you delete it |
 | [`kild sandbox shell`](/reference/cli/kild-sandbox-shell/) | Open a terminal in a sandbox (kild shell &lt;sandbox id>) |
 

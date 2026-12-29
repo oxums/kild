@@ -26,6 +26,7 @@ type apiSandbox struct {
 	CPU         float64   `json:"cpu"`
 	MemoryBytes int64     `json:"memoryBytes"`
 	TimeoutAt   time.Time `json:"timeoutAt"`
+	RunForever  bool      `json:"runForever"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -115,7 +116,7 @@ func init() {
 	var name, image string
 	var cpu float64
 	var mem, timeout, node string
-	var delOnTimeout, snapBeforeDelete bool
+	var delOnTimeout, snapBeforeDelete, forever bool
 	create := &cobra.Command{
 		Use: "create", Aliases: []string{"new"}, Short: "Start a sandbox and wait until it runs",
 		Example: "  kild sandbox create\n  kild sandbox create --image node:22 --name build --cpu 2 --memory 4GB --lifetime 2h\n  kild sandbox create --lifetime 1h --delete-on-timeout --snapshot-before-delete", Args: cobra.NoArgs,
@@ -128,7 +129,7 @@ func init() {
 			if err != nil {
 				return err
 			}
-			body := map[string]any{"name": name, "image": image, "cpu": cpu, "deleteOnTimeout": delOnTimeout, "snapshotBeforeDelete": snapBeforeDelete}
+			body := map[string]any{"name": name, "image": image, "cpu": cpu, "deleteOnTimeout": delOnTimeout, "snapshotBeforeDelete": snapBeforeDelete, "runForever": forever}
 			if node != "" {
 				body["node"] = node
 			}
@@ -173,7 +174,29 @@ func init() {
 	f.StringVar(&timeout, "lifetime", "", "how long it lives before it pauses or goes, e.g. 30m (default: sandbox.timeout)")
 	f.BoolVar(&delOnTimeout, "delete-on-timeout", false, "delete it when its lifetime runs out, whatever sandbox.timeout_action says")
 	f.BoolVar(&snapBeforeDelete, "snapshot-before-delete", false, "when its lifetime deletes it, save a snapshot first (needs a backend that checkpoints)")
+	f.BoolVar(&forever, "run-forever", false, "no timeout pauses or deletes it, until you delete it")
+	create.MarkFlagsMutuallyExclusive("run-forever", "lifetime")
+	create.MarkFlagsMutuallyExclusive("run-forever", "delete-on-timeout")
 	sb.AddCommand(verb(create))
+
+	var off bool
+	keep := sbOne("run-forever [sandbox]", "Switch a sandbox's timeout off until you delete it", "  kild sandbox scratch run-forever\n  kild sandbox scratch run-forever --off",
+		func(cmd *cobra.Command, s *scope, b apiSandbox, _ []string) error {
+			method, says := http.MethodPost, " runs until you delete it"
+			if off {
+				method, says = http.MethodDelete, " has its timeout again"
+			}
+			if err := s.c.do(cmd.Context(), method, "/v1/sandboxes/"+url.PathEscape(b.ID)+"/run_forever", nil, nil, &b); err != nil {
+				return err
+			}
+			if flagJSON {
+				return printJSON(b)
+			}
+			stdout.step("sandbox", gOK, b.Name+says)
+			return nil
+		})
+	keep.Flags().BoolVar(&off, "off", false, "give it its timeout back, from its full length")
+	sb.AddCommand(keep)
 
 	var execTimeout time.Duration
 	exec := &cobra.Command{
@@ -396,7 +419,9 @@ func sandboxList(cmd *cobra.Command, _ string) error {
 	var cells [][]string
 	for _, b := range sbs {
 		left := ""
-		if b.State == "running" && !b.TimeoutAt.IsZero() {
+		if b.RunForever {
+			left = "runs forever"
+		} else if b.State == "running" && !b.TimeoutAt.IsZero() {
 			left = time.Until(b.TimeoutAt).Round(time.Minute).String() + " left"
 		}
 		cells = append(cells, []string{stdout.glyph(sandboxGlyph(b.State)) + " " + b.Name, b.State, b.Image, fmt.Sprintf("%g CPU · %s", b.CPU, humanBytes(b.MemoryBytes)), left, stdout.paint(rDim, b.ID)})
@@ -428,7 +453,9 @@ func sandboxShow(cmd *cobra.Command, ref string) error {
 	}
 	stdout.step("image", gNone, b.Image)
 	stdout.step("size", gNone, fmt.Sprintf("%g CPU · %s", b.CPU, humanBytes(b.MemoryBytes)))
-	if !b.TimeoutAt.IsZero() {
+	if b.RunForever {
+		stdout.step("until", gNone, "you delete it")
+	} else if !b.TimeoutAt.IsZero() {
 		stdout.step("until", gNone, b.TimeoutAt.Local().Format("Jan 2 15:04"))
 	}
 	stdout.step("id", gNone, stdout.paint(rDim, b.ID))

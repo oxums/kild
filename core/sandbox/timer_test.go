@@ -1,6 +1,7 @@
 package sandbox_test
 
 import (
+	"errors"
 	"log/slog"
 	"testing"
 	"time"
@@ -113,5 +114,71 @@ func TestTimer(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("after a restart: %+v", got.Timer)
 		}
+	}
+}
+
+// TestRunForever: no timeout and no retention ends it, until someone switches
+// it off or deletes it; then its time is full. The setting refuses new ones only.
+func TestRunForever(t *testing.T) {
+	w := newWorld(t)
+	ctx := w.ctx
+	is := func(id, state, timer string) *sandbox.Sandbox {
+		t.Helper()
+		w.m.Reap(ctx)
+		sb, err := w.m.Get(ctx, id)
+		must(t, err)
+		if sb.State != state || sb.Timer.State != timer {
+			t.Fatalf("%s %+v, want %s %s", sb.State, sb.Timer, state, timer)
+		}
+		return sb
+	}
+	born, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{RunForever: true, DeleteOnTimeout: true}, true)
+	must(t, err)
+	later, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{TimeoutSeconds: 60}, true)
+	must(t, err)
+	_, err = w.m.Hold(ctx, later.ID)
+	must(t, err)
+	_, err = w.m.RunForever(ctx, later.ID, true)
+	must(t, err)
+	w.now = w.now.Add(400 * 24 * time.Hour)
+	is(born.ID, sandbox.StateRunning, sandbox.TimerForever)
+	is(later.ID, sandbox.StateRunning, sandbox.TimerForever)
+
+	// Paused by hand it stays too, and goes on as it was.
+	_, err = w.m.Pause(ctx, later.ID)
+	must(t, err)
+	w.now = w.now.Add(400 * 24 * time.Hour)
+	is(later.ID, sandbox.StatePaused, sandbox.TimerOff)
+	_, err = w.m.Resume(ctx, later.ID, 0)
+	must(t, err)
+	is(later.ID, sandbox.StateRunning, sandbox.TimerForever)
+
+	// The setting stops nobody who has it, and refuses it to others.
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.run_forever", false, ""))
+	var pe *sandbox.Problem
+	if _, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{RunForever: true}, true); !errors.As(err, &pe) || pe.Code != "run_forever_disabled" {
+		t.Fatalf("create with the setting off: %v", err)
+	}
+	w.now = w.now.Add(24 * time.Hour)
+	is(born.ID, sandbox.StateRunning, sandbox.TimerForever)
+
+	// Off again: a full base, then its timeout.
+	_, err = w.m.RunForever(ctx, later.ID, false)
+	must(t, err)
+	if sb := is(later.ID, sandbox.StateRunning, sandbox.TimerTicking); sb.Timer.LeftMs != 60_000 {
+		t.Fatalf("switched off: %+v", sb.Timer)
+	}
+	if _, err := w.m.RunForever(ctx, later.ID, true); !errors.As(err, &pe) || pe.Status != 403 {
+		t.Fatalf("on again with the setting off: %v", err)
+	}
+	w.now = w.now.Add(2 * time.Minute)
+	is(later.ID, sandbox.StatePaused, sandbox.TimerOff)
+
+	must(t, w.m.Delete(ctx, born.ID))
+	must(t, w.cfg.Set(config.Ref{Scope: config.ScopeInstance}, "sandbox.run_forever", true, ""))
+	box, err := w.m.Create(ctx, w.env, "usr_test", sandbox.SandboxCreate{Metadata: map[string]string{"kild.devbox": "dev_1"}}, true)
+	must(t, err)
+	if _, err := w.m.RunForever(ctx, box.ID, true); !errors.As(err, &pe) || pe.Status != 409 {
+		t.Fatalf("a dev box: %v", err)
 	}
 }

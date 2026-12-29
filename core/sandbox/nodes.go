@@ -374,7 +374,7 @@ func (m *Manager) owners(ctx context.Context, n int) (ownerOf, error) {
 }
 
 // usedBy says what a sandbox belongs to, and whether someone or something is
-// using it now: a session, a command, a hold, its owner's work, or activity a moment ago.
+// using it now: a session, a command, a hold, Run forever, its owner's work, or activity a moment ago.
 func (m *Manager) usedBy(owner ownerOf, r *record) (kind string, inUse bool) {
 	kind = "sandbox"
 	if k, busy := owner(r.Metadata); k != "" {
@@ -392,7 +392,7 @@ func (m *Manager) usedBy(owner ownerOf, r *record) (kind string, inUse bool) {
 	m.mu.Lock()
 	busy := m.attached[r.ID] > 0 || m.commands[r.ID] > 0
 	m.mu.Unlock()
-	return kind, busy || c.Held || quiet < link.SetDrainIdle.Get(m.cfg, config.Instance)
+	return kind, busy || c.Held || r.RunForever || quiet < link.SetDrainIdle.Get(m.cfg, config.Instance)
 }
 
 // ClearNode pauses what runs on a node: what nobody uses, or with force

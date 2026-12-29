@@ -93,7 +93,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`router`](/reference/settings/router/) | 26 |
 | [`runtime`](/reference/settings/runtime/) | 2 |
 | [`s3`](/reference/settings/s3/) | 34 |
-| [`sandbox`](/reference/settings/sandbox/) | 48 |
+| [`sandbox`](/reference/settings/sandbox/) | 49 |
 | [`scan`](/reference/settings/scan/) | 18 |
 | [`secrets`](/reference/settings/secrets/) | 1 |
 | [`server`](/reference/settings/server/) | 11 |

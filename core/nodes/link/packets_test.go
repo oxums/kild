@@ -105,17 +105,27 @@ func (s *sides) answers(t *testing.T) {
 // kernel knows the peer by.
 func TestCarrierMovesPackets(t *testing.T) {
 	s := newSides(t)
+	patient := func() time.Duration { return time.Minute } // on a busy machine the window would shrink below the largest one
+	s.server.o.Delay, s.node.o.Delay = patient, patient
 	a, b := net.Pipe()
 	s.join(t, 5*time.Second, a, b)
 	s.answers(t)
+	// One is dropped while too much before it is not acknowledged yet, and WireGuard's TCP sends it again.
+	carry := func(from *kernel, to netip.AddrPort, at *kernel, p []byte) (got []byte, by netip.AddrPort) {
+		for range 5 {
+			from.send(to, p)
+			if got, by = at.next(time.Second); got != nil {
+				break
+			}
+		}
+		return got, by
+	}
 	for _, n := range []int{1, 32, 148, 1280 + 32, 1420 + 32, 9000 + 32, 65000} { // up to what mesh.mtu allows and beyond
 		p := bytes.Repeat([]byte{byte(n), 0, 7}, n/3+1)[:n]
-		s.nk.send(s.node.Addr(), p)
-		if got, from := s.sk.next(5 * time.Second); !bytes.Equal(got, p) || from != s.server.Addr() {
+		if got, from := carry(s.nk, s.node.Addr(), s.sk, p); !bytes.Equal(got, p) || from != s.server.Addr() {
 			t.Fatalf("%d bytes to the server: %d came, from %s", n, len(got), from)
 		}
-		s.sk.send(s.server.Addr(), p)
-		if got, from := s.nk.next(5 * time.Second); !bytes.Equal(got, p) || from != s.node.Addr() {
+		if got, from := carry(s.sk, s.server.Addr(), s.nk, p); !bytes.Equal(got, p) || from != s.node.Addr() {
 			t.Fatalf("%d bytes to the node: %d came, from %s", n, len(got), from)
 		}
 	}

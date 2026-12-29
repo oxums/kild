@@ -360,6 +360,9 @@ func (b *grantBody) Read(p []byte) (int, error) {
 	if serr := b.g.spend(int64(n), 0); serr != nil {
 		return n, serr
 	}
+	if b.g.ctx.Err() != nil { // it ended while this read waited
+		return n, errGrantEnded
+	}
 	return n, err
 }
 

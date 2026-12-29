@@ -36,12 +36,14 @@ import { Tip } from "@/ui/tooltip";
 import { useIssueUi } from "./dialogs";
 import { IssueRow } from "./IssueRow";
 import { IssueSheet } from "./IssueSheet";
+import { RUNS } from "./sdk";
+import { SdkButton, SdkMenu, SdkSheet } from "./SdkSheet";
 import { compact, hold, MAX_QUERY, noEdit, noMerge, queryOf, shaOf, STATUS_LABEL, type ErrorsSearch } from "./logic";
 import { assignEntries, bulkMenu, ignoreEntries, issueMenu, resolveEntries } from "./menus";
 import * as ops from "./ops";
 import { GuideLink, HealthNotes, OffNote, OffState } from "./parts";
 import { cachedIssues, useIssues, useIssuesLive } from "./queries";
-import type { IssueStatus, IssueView } from "./types";
+import type { IssueKind, IssueStatus, IssueView } from "./types";
 
 /** The focus is where letters mean something else: a field, a filter's select or its open choices. own: the errors themselves. */
 const elsewhere = (t: EventTarget | null, own: HTMLElement | null) => {
@@ -66,9 +68,17 @@ interface Props {
   page?: { envs: Environment[]; resources: Resource[] };
   /** In the panel: only what the panel is about, so no filter of the person's. */
   env?: { id: string; name: string };
+  /** The panel's service. */
+  resource?: Resource;
 }
 
-export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: Props) {
+const KINDS: { value: IssueKind | "all"; label: string }[] = [
+  { value: "all", label: "All sources" },
+  { value: "log", label: "From logs" },
+  { value: "sdk", label: "Only from SDKs" },
+  { value: "noise", label: "Noise" },
+];
+export function IssueList({ projectId, search, onSearch, page, env: panelEnv, resource }: Props) {
   useIssuesLive(projectId);
   const query = queryOf(search);
   const res = useIssues(projectId, query);
@@ -228,17 +238,30 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
 
   // ---- what an empty list means
   const status = query.status as IssueStatus;
-  const filtered = !!(search.q || search.deployment || (page && (search.env || search.service)));
+  const filtered = !!(search.q || search.deployment || search.kind || (page && (search.env || search.service)));
   const none = !!first && !first.counts.open && !first.counts.resolved && !first.counts.ignored;
   const clearFilters = () => {
     setQ("");
-    onSearch({ q: undefined, deployment: undefined, ...(page && { env: undefined, service: undefined }) }, true);
+    onSearch({ q: undefined, deployment: undefined, kind: undefined, ...(page && { env: undefined, service: undefined }) }, true);
   };
   const depName = () => {
     const d = search.deployment && cachedIssues(projectId).flatMap((i) => [i.firstIn, i.lastIn, i.resolvedIn, i.returnedIn]).find((x) => x?.id === search.deployment);
     return d ? shaOf(d) : search.deployment;
   };
   const services = page ? serviceItems(projectId, search, page.resources) : [];
+  // Which service the button for SDKs is about: the panel's, the chosen one, or one of a list.
+  const sdkOf = (id: string) => {
+    const envId = page?.resources.find((r) => r.id === id)?.environmentId ?? cachedIssues(projectId).find((i) => i.serviceId === id)?.environmentId;
+    const kind = page?.resources.find((r) => r.id === id)?.kind;
+    return envId && (!kind || RUNS.has(kind)) ? { envId, serviceId: id } : undefined;
+  };
+  const own = resource && panelEnv ? RUNS.has(resource.kind) && { envId: panelEnv.id, serviceId: resource.id } : search.service ? sdkOf(search.service) : undefined;
+  const sdkButton = (label?: string) =>
+    own ? (
+      <SdkButton {...own} label={label} />
+    ) : (
+      page && <SdkMenu envs={search.env ? page.envs.filter((e) => e.id === search.env) : page.envs} label={label} />
+    );
   const no = noEdit(sel);
   const noMer = noMerge(sel);
 
@@ -272,6 +295,14 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
                 <Select aria-label="Service" className="w-40" value={search.service ?? "all"} onChange={(v) => onSearch({ service: v === "all" ? undefined : v, deployment: undefined }, true)} items={[{ value: "all", label: "All services" }, ...services]} />
               </>
             )}
+            <Select<IssueKind | "all">
+              aria-label="Who reported them"
+              className="w-36"
+              value={search.kind ?? "all"}
+              // Noise is ignored from the start, so it is only there.
+              onChange={(v) => onSearch({ kind: v === "all" ? undefined : v, ...(v === "noise" ? { status: "ignored" } : search.kind === "noise" && { status: undefined }) }, true)}
+              items={KINDS}
+            />
             <Select
               aria-label="Sort"
               className="w-32"
@@ -282,6 +313,7 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
                 { value: "count", label: "Most often" },
               ]}
             />
+            {sdkButton()}
           </div>
           <div role="toolbar" aria-label="Selected errors" className={cn("flex min-w-0 items-center justify-end gap-1 transition-[opacity,translate] duration-[calc(160ms*var(--k-dur,1))] ease-out", sel.length ? "opacity-100" : "pointer-events-none -translate-y-1 opacity-0")} inert={!sel.length}>
             <span className="tabular mr-auto truncate pl-1 text-xs text-fg-muted">{sel.length} selected</span>
@@ -363,8 +395,10 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
               <OffState projectId={projectId} h={first!} env={env} />
             ) : status !== "open" ? (
               <EmptyState icon={status === "resolved" ? Check : EyeOff} title={status === "resolved" ? "Nothing is resolved" : "Nothing is ignored"} body={status === "resolved" ? "Resolve an error once it is fixed. It opens again if a newer deployment still has it." : "Ignore what you do not want to see. It is counted all the same."} />
+            ) : none && resource?.kind === "static" ? (
+              <EmptyState icon={Bug} title="No errors so far" body={<>A site runs in browsers, so its errors come from an SDK. <GuideLink /></>} action={sdkButton("Errors from SDKs")} />
             ) : none ? (
-              <EmptyState icon={Bug} title="No errors so far" body={<>Kild reads what your services print and groups stack traces here. <GuideLink /></>} />
+              <EmptyState icon={Bug} title="No errors so far" body={<>Kild reads what your services print and groups stack traces here.{sdkButton() ? " An SDK adds those in browsers." : ""} <GuideLink /></>} action={sdkButton("Errors from SDKs")} />
             ) : (
               <EmptyState icon={CheckCheck} title="No open errors" body="All of them are resolved or ignored." />
             )
@@ -424,6 +458,7 @@ export function IssueList({ projectId, search, onSearch, page, env: panelEnv }: 
         </div>
       )}
       <IssueSheet projectId={projectId} id={search.issue} known={(id) => byId.get(id)} now={now} onClose={() => onSearch({ issue: undefined }, true)} />
+      <SdkSheet projectId={projectId} onShow={(issue) => onSearch({ issue }, false)} />
       {dialogs}
     </div>
   );

@@ -2,13 +2,15 @@
 // when it occurred next to the deployments, and the last occurrences.
 import { Bot, Bug, Check, ChevronDown, ChevronRight, EyeOff, RotateCcw, ScrollText, UserRound, Waypoints } from "lucide-react";
 import { Link } from "@tanstack/react-router";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { ApiError } from "@/api/api";
 import { Problem } from "@/data/parts";
+import { CopyButton } from "@/panel/CopyButton";
 import { FixCard } from "@/fixes/FixHint";
+import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
-import { useReduce, useSpring } from "@/lib/motion";
+import { useSpring } from "@/lib/motion";
 import { SettingText } from "@/settings/SettingLink";
 import { Chip } from "@/team/parts";
 import { Button, IconButton } from "@/ui/button";
@@ -24,7 +26,9 @@ import { assignEntries, ignoreEntries, issueMenu, resolveEntries, type IssueUi }
 import * as ops from "./ops";
 import { MoreButton, Note, Sha, StatusChips, Who } from "./parts";
 import { useIssue, useIssueEvents } from "./queries";
-import { Printed, Trace } from "./Trace";
+import { Before, Tags } from "./Report";
+import { visitorOf } from "./sdk";
+import { Fold, Printed, Trace } from "./Trace";
 import type { IssueDetail, IssueEvent, IssueView } from "./types";
 
 interface Props {
@@ -53,7 +57,7 @@ export function IssueSheet({ projectId, id, known, now, onClose }: Props) {
         className="w-[min(720px,calc(100vw-16px))]"
         title={head ? <span className="line-clamp-2 wrap-anywhere">{head.other ? "Other errors" : nameOf(head)}</span> : "Error"}
         // Its line is there without it too, so what comes moves nothing.
-        description={head ? <span className="wrap-anywhere">{`${head.serviceName} in ${head.environmentName}${head.function || head.file ? `, ${placeOf(head)}` : ""}`}</span> : "\u00a0"}
+        description={head ? <span className="line-clamp-2 wrap-anywhere" title={placeOf(head)}>{`${head.serviceName} in ${head.environmentName}${head.function || head.file ? `, ${placeOf(head)}` : ""}`}</span> : "\u00a0"}
         footer={head && <Actions i={head} ui={ui} onClose={onClose} />}
       >
         {gone ? (
@@ -139,6 +143,9 @@ function Actions({ i, ui, onClose }: { i: IssueView; ui: IssueUi; onClose(): voi
 
 function Body({ i, ui, now, onLeave }: { i: IssueDetail; ui: IssueUi; now: number; onLeave(): void }) {
   const at = (iso: string) => new Date(iso).toLocaleString();
+  const report = i.latest?.report;
+  const visitor = report && visitorOf(report);
+  const maps = i.latest?.deployment ?? i.lastIn;
   const status = i.status === "ignored" ? `Ignored ${ignoredFor(i, now)}` : i.status === "resolved" ? "Resolved" : "Open";
   return (
     <div className="flex flex-col gap-5">
@@ -152,7 +159,7 @@ function Body({ i, ui, now, onLeave }: { i: IssueDetail; ui: IssueUi; now: numbe
           />
         </Note>
       )}
-      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">
+      <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-6 gap-y-2">
         <Row k="Status">
           <span className="flex min-h-5 flex-wrap items-center gap-2">
             {status}
@@ -173,6 +180,25 @@ function Body({ i, ui, now, onLeave }: { i: IssueDetail; ui: IssueUi; now: numbe
         <Row k="Last seen">
           <Seen iso={i.lastSeen} now={now} title={at(i.lastSeen)} dep={i.lastIn} />
         </Row>
+        {/* What tells most about an error of a page stands above its trace, as in Sentry's highlights. */}
+        {report?.page && (
+          <Row k={report.fromBrowser ? "Page" : "Request"}>
+            <span className="flex min-w-0 items-center gap-1">
+              <span className="min-w-0 truncate font-mono text-xs select-text" title={report.page}>
+                {report.page}
+              </span>
+              <CopyButton text={report.page} what="the address" className="-my-1" />
+            </span>
+          </Row>
+        )}
+        {visitor && <Row k={report.fromBrowser ? "Visitor" : "Runs on"}>{visitor}</Row>}
+        {report?.release && (
+          <Row k="Release">
+            <span className="block truncate font-mono text-xs select-text" title={report.release}>
+              {report.release}
+            </span>
+          </Row>
+        )}
         <Row k="Assigned to">
           {i.canEdit ? (
             <DropdownMenu
@@ -192,7 +218,25 @@ function Body({ i, ui, now, onLeave }: { i: IssueDetail; ui: IssueUi; now: numbe
       </dl>
       {i.hint && <FixCard hint={hintOf(i.hint)} at={i.lastIn ? { deployment: i.lastIn.id } : undefined} />}
       {i.latest?.mixed && <Mixed />}
-      {i.latest ? <Trace trace={i.trace} text={i.latest.text} /> : <Note>The text of its occurrences is not kept any more. They are still counted.</Note>}
+      {i.latest ? (
+        <Trace
+          projectId={ui.projectId}
+          trace={i.trace}
+          text={i.latest.text}
+          report={report}
+          onMaps={
+            maps &&
+            (() => {
+              onLeave();
+              ops.showMaps(ui.projectId, i, maps.id);
+            })
+          }
+        />
+      ) : (
+        <Note>The text of its occurrences is not kept any more. They are still counted.</Note>
+      )}
+      {report && <Before report={report} at={i.latest!.at} />}
+      {report && <Tags report={report} projectId={ui.projectId} />}
       <Chart chart={i.chart} deployments={i.deployments} />
       <Occurrences i={i} projectId={ui.projectId} now={now} onLeave={onLeave} />
     </div>
@@ -280,8 +324,8 @@ function Occurrences({ i, projectId, now, onLeave }: { i: IssueView; projectId: 
 function Occurrence({ e, i, projectId, now, onLeave }: { e: IssueEvent; i: IssueView; projectId: string; now: number; onLeave(): void }) {
   const [open, setOpen] = useState(false);
   const spring = useSpring("snappy");
-  const reduce = useReduce();
   const no = noLogs(e);
+  const visitor = e.report && [visitorOf(e.report), e.report.page].filter(Boolean).join(" · ");
   return (
     <li className="border-line not-first:border-t">
       <div className="flex h-8 items-center gap-2 pr-1 text-xs">
@@ -298,9 +342,15 @@ function Occurrence({ e, i, projectId, now, onLeave }: { e: IssueEvent; i: Issue
               {e.replica}
             </span>
           )}
+          {visitor && (
+            <span className="min-w-0 truncate text-2xs text-fg-subtle" title={visitor}>
+              {visitor}
+            </span>
+          )}
           {e.mixed && <Chip>Mixed</Chip>}
         </button>
-        {e.traceId && (
+        {/* Kild does not keep what an SDK traces. */}
+        {e.traceId && e.stream !== "sdk" && (
           <Tip content="The request it happened in">
             <Link to="/p/$projectId/traces/$traceId" params={{ projectId, traceId: e.traceId }} className="inline-flex h-6 shrink-0 items-center gap-1 rounded-xs px-1.5 text-accent outline-none transition-colors duration-[calc(140ms*var(--k-dur,1))] hover:bg-tint/[0.05] k-ring">
               <Waypoints size={12} aria-hidden /> Trace
@@ -324,16 +374,20 @@ function Occurrence({ e, i, projectId, now, onLeave }: { e: IssueEvent; i: Issue
           </span>
         </Tip>
       </div>
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div initial={{ height: reduce ? "auto" : 0, opacity: 0 }} animate={{ height: "auto", opacity: 1 }} exit={{ height: reduce ? "auto" : 0, opacity: 0 }} transition={spring} className="overflow-hidden">
-            <div className="flex flex-col gap-2 p-2 pt-0">
-              {e.mixed && <Mixed />}
-              <Printed text={e.text} className="max-h-72" />
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Fold open={open}>
+        <div className={cn("flex flex-col gap-2 p-2", !e.report && "pt-0")}>
+          {e.mixed && <Mixed />}
+          {e.report ? (
+            <>
+              <Trace projectId={projectId} trace={e.report.trace} text={e.text} report={e.report} />
+              <Before report={e.report} at={e.at} />
+              <Tags report={e.report} projectId={projectId} />
+            </>
+          ) : (
+            <Printed text={e.text} className="max-h-72" />
+          )}
+        </div>
+      </Fold>
     </li>
   );
 }

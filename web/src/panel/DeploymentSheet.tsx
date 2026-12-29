@@ -50,6 +50,7 @@ import { PauseButton } from "./runtime/PauseButton";
 import { useDeploymentPlaces } from "@/nodes/placement-queries";
 import { DeploymentReplicas } from "@/nodes/Replicas";
 import { NewBadge, useNewErrors } from "@/issues/NewBadge";
+import { SourceMaps, useMapsTab } from "@/issues/SourceMaps";
 
 export function DeploymentSheet() {
   useSheetHost();
@@ -80,7 +81,7 @@ const ENDED = new Set(["removed", "failed", "crashed", "skipped", "cancelled"]);
 
 function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initialTab?: SheetTab }) {
   const subject = { resourceId: d.resourceId, deploymentId: d.id };
-  const [tab, setTab] = useState<LogTab | "diff" | "security">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
+  const [tab, setTab] = useState<LogTab | "diff" | "security" | "maps">(initialTab === "diff-live" ? "diff" : (initialTab ?? "build"));
   const writeUrl = useWriteUrl();
   const scan = useDeploymentScan(d.id, d.environmentId).data;
   const components = useQuery({ queryKey: qk.components, queryFn: () => api.components(), enabled: !!d.containerBackend }).data;
@@ -110,7 +111,8 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   const runnerFix = runnerFixOf(why);
   const memoryFix = outOfMemory(why);
   const resource = useResource(d.environmentId, d.resourceId);
-  const found = useNewErrors(d, resource?.kind !== "static"); // a static site runs nothing that could print one
+  const found = useNewErrors(d, true); // of a static site: from browsers
+  const maps = useMapsTab(d, resource?.kind) || tab === "maps";
   // With several machines the replicas say where they are.
   const placed = useDeploymentPlaces(d.environmentId, d.id).length > 0;
   // The registry wants a login: the sheet to add one is a click away, and deploys again afterwards.
@@ -275,6 +277,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
       <div className="relative flex flex-col gap-2">
         <Tabs
           aria-label="Deployment logs"
+          className={cn("overflow-x-auto overflow-y-hidden [scrollbar-width:none]", found.open > 0 && "mr-12")}
           value={tab}
           onChange={setTab}
           items={[
@@ -283,11 +286,15 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
             { value: "diff", label: "Diff" },
             // A machine has no image that could be scanned (core/scan).
             ...(resource?.kind === "vm" ? [] : [{ value: "security" as const, label: securityLabel(scan) }]),
+            // Last: it comes once it is known that there is something to see, and moves no other.
+            ...(maps ? [{ value: "maps" as const, label: "Source maps" }] : []),
           ]}
         />
         <NewBadge d={d} {...found} />
         {tab === "security" ? (
           <SecurityTab d={d} />
+        ) : tab === "maps" ? (
+          <SourceMaps d={d} />
         ) : tab === "diff" ? (
           <DeploymentDiff d={d} all={all} initialBase={initialTab === "diff-live" ? "live" : "previous"} />
         ) : (
@@ -370,7 +377,7 @@ function DeploymentLogs({ d, tab, onFilter }: { d: Deployment; tab: LogTab; onFi
   );
 }
 
-// ---- URL: ?dep=<deployment>[:runtime]&logs=<filter> ----
+// ---- URL: ?dep=<deployment>[:runtime|:maps]&logs=<filter> ----
 
 function useWriteUrl() {
   const navigate = useNavigate();
@@ -398,6 +405,7 @@ function useSheetUrl() {
     const rid = search.sel?.split(",")[0];
     if (!search.dep || !rid || open) return;
     const [depId, t] = search.dep.split(":");
+    if (t === "maps") return openDeployment(rid, depId!, "maps");
     const tab: LogTab = t === "runtime" ? "runtime" : "build";
     if (search.logs) setLogFilter(`${depId}:${tab}`, decodeFilter(search.logs));
     openDeployment(rid, depId!, tab);

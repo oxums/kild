@@ -91,8 +91,8 @@ const tabs = [
 const loaded = () => true;
 
 /** The tabs this resource shows: Cron runs only for a scheduled service. */
-/** Static sites (web/src/static): no shell, code, cron, variables or errors (nothing runs); Router, Access and Analytics work as for services. */
-const staticHides = new Set(["shell", "code", "cron", "variables", "errors"]);
+/** Static sites (web/src/static): no shell, code, cron or variables (nothing runs); errors come from browsers (D384); Router, Access and Analytics work as for services. */
+const staticHides = new Set(["shell", "code", "cron", "variables"]);
 /** Parts of a high-availability group (D360) run what their group says: their variables and who may reach them are the database's. */
 const partShows = new Set(["deployments", "data", "files", "metrics", "errors", "shell", "settings"]);
 const web = (r: Resource | undefined) => r?.kind === "service" || r?.kind === "static";

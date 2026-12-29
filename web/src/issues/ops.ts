@@ -172,6 +172,12 @@ export function showInLogs(projectId: string, i: IssueView, e: Pick<IssueEvent, 
     void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId, envId: i.environmentId }, search: { sel: i.serviceId, tab: "deployments", dep: `${dep}:runtime`, logs: encodeFilter(filter) } });
 }
 
+/** The source maps of the deployment an error is of. */
+export function showMaps(projectId: string, i: IssueView, deployment: string) {
+  if (getPanel()?.resourceId === i.serviceId) openDeployment(i.serviceId, deployment, "maps");
+  else void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId, envId: i.environmentId }, search: { sel: i.serviceId, tab: "deployments", dep: `${deployment}:maps` } });
+}
+
 /** Its newest occurrence, once its sheet or the menu has read it. */
 export const latestOf = (projectId: string, i: IssueView) => queryClient.getQueryData<IssueDetail>(ik.one(projectId, i.id))?.latest;
 

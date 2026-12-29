@@ -3,13 +3,15 @@
 // the environment. Live: issues.changed on project.<id>.issues names which ones
 // changed. ?mock=1 uses ./mock.ts, loaded on first use.
 import { backendOf, o } from "@/traces/http";
-import type { DeploymentIssues, IssueChange, IssueDetail, IssueEventPage, IssuePage, IssueStatus, IssueView } from "./types";
+import { postTest } from "./sdk";
+import type { DeploymentIssues, IssueChange, IssueDetail, IssueEventPage, IssueKeyChange, IssueKeyView, IssueKind, IssuePage, IssueStatus, IssueView, SourceMap, SourceMapsView } from "./types";
 
 export interface IssueQuery {
   status?: IssueStatus | "all";
   environment?: string;
   service?: string;
   deployment?: string;
+  kind?: IssueKind;
   q?: string;
   sort?: "last" | "count";
   after?: string;
@@ -27,6 +29,15 @@ export interface IssuesApi {
   merge(projectId: string, id: string, from: string[]): Promise<IssueView>;
   split(projectId: string, id: string): Promise<IssueView>;
   ofDeployment(deploymentId: string): Promise<DeploymentIssues>;
+
+  // Errors from Sentry's SDKs (core/api/ops_issues_sdk.go, D384).
+  key(serviceId: string): Promise<IssueKeyView>;
+  setKey(serviceId: string, change: IssueKeyChange): Promise<IssueKeyView>;
+  sourceMaps(deploymentId: string): Promise<SourceMapsView>;
+  /** path: of the built script, as a browser asks for it. */
+  uploadSourceMap(deploymentId: string, path: string, map: Blob): Promise<SourceMap>;
+  /** Sends one error to the address of the DSN, as a page with the SDK would. wait: for an answer, in ms. */
+  sendTest(dsn: string, wait: number): Promise<void>;
 }
 
 // The generated client without its generated functions, which do not exist yet.
@@ -47,6 +58,13 @@ const live: IssuesApi = {
   merge: (id, issue, from) => call("post", `${one}/merge`, { path: { id, issue }, body: { from } }),
   split: (id, issue) => call("post", `${one}/split`, { path: { id, issue } }),
   ofDeployment: (id) => call("get", "/v1/deployments/{id}/issues", { path: { id } }),
+  key: (id) => call("get", "/v1/services/{id}/errors-key", { path: { id } }),
+  setKey: (id, body) => call("post", "/v1/services/{id}/errors-key", { path: { id }, body }),
+  sourceMaps: (id) => call("get", "/v1/deployments/{id}/sourcemaps", { path: { id } }),
+  // The file as it is: nothing here needs to read it.
+  uploadSourceMap: async (id, path, map) =>
+    (await o.client.post({ throwOnError: true, security, url: "/v1/deployments/{id}/sourcemaps", path: { id }, query: { path }, body: map, bodySerializer: null, headers: json })).data as SourceMap,
+  sendTest: postTest,
 };
 
 const b = backendOf<IssuesApi>(live, () => import("./mock").then((m) => m.mockIssues()));

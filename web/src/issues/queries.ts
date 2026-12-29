@@ -1,6 +1,7 @@
 // Query cache and live updates of errors. Everything of a project sits under
 // one key: issues.changed (at most once a second) and a reconnect read again
-// what is on screen, and mark the rest old.
+// what is on screen, and mark the rest old. issues.sdk.changed does the same
+// for a service's key and counts, or for the source maps of a deployment.
 import { useInfiniteQuery, useQuery, type InfiniteData } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import type { Deployment, DeploymentState } from "@/api/types";
@@ -8,7 +9,8 @@ import { queryClient } from "@/app/queryClient";
 import { parseJsonBytes } from "@/live/frames";
 import { useLiveStatus, useTopic } from "@/live/LiveProvider";
 import { issuesApi, type IssueQuery } from "./api";
-import type { DeploymentIssues, IssueDetail, IssuePage, IssueView } from "./types";
+import { TEST_TYPE } from "./sdk";
+import type { DeploymentIssues, IssueDetail, IssueKeyView, IssuePage, IssueView } from "./types";
 
 export const ik = {
   all: (projectId: string) => ["issues", projectId] as const,
@@ -17,6 +19,9 @@ export const ik = {
   one: (projectId: string, id: string) => ["issues", projectId, "one", id] as const,
   events: (projectId: string, id: string) => ["issues", projectId, "events", id] as const,
   deployment: (projectId: string, id: string, state: DeploymentState) => ["issues", projectId, "deployment", id, state] as const,
+  key: (projectId: string, service: string) => ["issues", projectId, "key", service] as const,
+  maps: (projectId: string, deployment: string) => ["issues", projectId, "maps", deployment] as const,
+  test: (projectId: string, service: string) => ["issues", projectId, "test", service] as const,
 };
 
 const live = { staleTime: Infinity, refetchOnMount: "always" } as const;
@@ -50,6 +55,19 @@ export const useDeploymentIssues = (projectId: string | undefined, d: Deployment
     placeholderData: (before, old) => (old?.queryKey[3] === d.id ? before : undefined),
     ...live,
   });
+
+/** How a service takes errors from SDKs, and what arrived. */
+export const useErrorsKey = (projectId: string | undefined, service: string, enabled = true) =>
+  useQuery({ queryKey: ik.key(projectId ?? "", service), queryFn: () => issuesApi.key(service), enabled: enabled && !!projectId, retry: false, ...live });
+export const keepKey = (projectId: string, service: string, v: IssueKeyView) => queryClient.setQueryData(ik.key(projectId, service), v);
+export const useSourceMaps = (projectId: string | undefined, deployment: string, enabled = true) =>
+  useQuery({ queryKey: ik.maps(projectId ?? "", deployment), queryFn: () => issuesApi.sourceMaps(deployment), enabled: enabled && !!projectId, retry: false, ...live });
+/** The service's test error, or null. It is read again as errors arrive, like the lists. */
+export const testQuery = (projectId: string, service: string) => ({
+  queryKey: ik.test(projectId, service),
+  queryFn: () => issuesApi.list(projectId, { service, kind: "sdk", status: "all", sort: "last", q: TEST_TYPE }).then((p) => p.items.find((i) => i.type === TEST_TYPE) ?? null),
+  ...live,
+});
 
 type Pages = InfiniteData<IssuePage, string | undefined>;
 
@@ -89,6 +107,9 @@ export async function showNow(projectId: string, next: Map<string, IssueView | n
   for (const [id, x] of next) if (x) queryClient.setQueryData<IssueDetail>(ik.one(projectId, id), (d) => d && { ...d, ...x });
 }
 
+/** Events that were taken: a page, a sheet and a badge may all listen, and once is enough. */
+const taken = new WeakSet<object>();
+
 export function useIssuesLive(projectId: string | undefined) {
   const status = useLiveStatus();
   const was = useRef(status);
@@ -97,12 +118,20 @@ export function useIssuesLive(projectId: string | undefined) {
     was.current = status;
   }, [status, projectId]);
   useTopic(projectId ? `project.${projectId}.issues` : null, (ev) => {
-    if (!projectId || ev.kind !== "issues.changed" || ev.payload.case !== "json") return;
+    if (!projectId || ev.payload.case !== "json" || taken.has(ev)) return;
+    taken.add(ev);
+    if (ev.kind === "issues.sdk.changed") {
+      const { service, deployment } = parseJsonBytes<{ service?: string; deployment?: string }>(ev.payload.value);
+      if (deployment) void queryClient.invalidateQueries({ queryKey: ik.maps(projectId, deployment) });
+      else if (service) void queryClient.invalidateQueries({ queryKey: ik.key(projectId, service) });
+      return;
+    }
+    if (ev.kind !== "issues.changed") return;
     const { ids } = parseJsonBytes<{ ids?: string[] }>(ev.payload.value);
     // Another one's sheet and its occurrences stay as they are. No ids: too many to name.
     void queryClient.invalidateQueries({
       queryKey: ik.all(projectId),
-      predicate: ({ queryKey: k }) => (k[2] !== "one" && k[2] !== "events") || !ids?.length || ids.includes(k[3] as string),
+      predicate: ({ queryKey: k }) => k[2] !== "key" && k[2] !== "maps" && ((k[2] !== "one" && k[2] !== "events") || !ids?.length || ids.includes(k[3] as string)),
     });
   });
 }

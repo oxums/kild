@@ -127,7 +127,7 @@ afterEach(() => {
 describe("the errors page", () => {
   it("lists the open ones, last seen first, with counts and what is special", async () => {
     await draw();
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(9);
     expect(rows()[0]!.textContent).toContain("TypeError Cannot read properties of undefined");
     expect(rows()[0]!.textContent).toContain("128");
     expect(text()).toContain("Came back");
@@ -148,7 +148,7 @@ describe("the errors page", () => {
     expect(lastToast()).toMatchObject({ title: expect.stringContaining("is resolved"), tone: "success" });
     await act(async () => void (await lastToast().undo!()));
     await settle();
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(9);
     expect((await mock.list("prj_example", { status: "resolved" })).items).toHaveLength(2);
   });
 
@@ -158,7 +158,7 @@ describe("the errors page", () => {
     const filter = document.querySelector<HTMLElement>('[role="combobox"]')!;
     await act(async () => void filter.dispatchEvent(new KeyboardEvent("keydown", { key: "e", bubbles: true, cancelable: true })));
     await settle();
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(9);
     expect(toast).not.toHaveBeenCalled();
   });
 
@@ -201,9 +201,9 @@ describe("the errors page", () => {
     expect(text()).toContain("2 selected");
     vi.mocked(confirm).mockResolvedValueOnce(false);
     await key("Delete");
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(9);
     await key("Delete");
-    expect(rows()).toHaveLength(5);
+    expect(rows()).toHaveLength(7);
     expect(vi.mocked(confirm).mock.calls[0]![0].body).toContain("are lost");
   });
 
@@ -238,6 +238,29 @@ describe("the errors page", () => {
     for (const href of Object.values(HELP)) expect(headings).toContain(href.split("#")[1]);
   });
 
+  it("filters by who reported them, and finds the noise, which is ignored from the start", async () => {
+    await draw({ kind: "sdk" });
+    expect(rows()).toHaveLength(2);
+    expect(rows().every((r) => r.textContent!.includes("SDK"))).toBe(true);
+    await draw({ kind: "log" });
+    expect(rows()).toHaveLength(7);
+    expect(rows().some((r) => r.textContent!.includes("SDK"))).toBe(false);
+    await draw({ kind: "noise", status: "ignored" });
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]!.textContent).toContain("Noise");
+  });
+
+  it("offers every service that runs code to an SDK, also one without an error", async () => {
+    setApi({ settings: async () => ({ defs: [], values: [] }), environmentView: async (id: string) => server.view(id) } as unknown as KildApi);
+    await draw();
+    await act(async () => button("SDKs")!.click());
+    await settle();
+    const names = [...document.querySelectorAll('[role="menuitem"]')].map((x) => x.textContent);
+    const all = ["env_prod", "env_staging"].flatMap((e) => server.state.resources[e]!.filter((r) => r.kind === "service").map((r) => r.name));
+    expect(names).toEqual(expect.arrayContaining(all));
+    expect(names).not.toContain("Postgres");
+  });
+
   it("holds new ones back while someone reads further down", async () => {
     await draw({ status: "ignored" });
     const list = document.querySelector<HTMLElement>('[role="listbox"]')!;
@@ -246,10 +269,10 @@ describe("the errors page", () => {
     const [open] = (await mock.list("prj_example", { status: "open" })).items;
     await act(async () => void (await mock.change("prj_example", [open!.id], { status: "ignored" })));
     await settle();
-    expect(rows()).toHaveLength(2);
+    expect(rows()).toHaveLength(3);
     await act(async () => button("1 new")!.click());
     await settle();
-    expect(rows()).toHaveLength(3);
+    expect(rows()).toHaveLength(4);
   });
 
   it("says when there is none, when nothing matches, and when it is off", async () => {
@@ -259,7 +282,7 @@ describe("the errors page", () => {
     expect(text()).toContain("Nothing matches these filters");
     await act(async () => button("Clear filters")!.click());
     await settle();
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(9);
     const off = { ...(await mock.list("prj_sidequest", {})), enabled: false, offBy: "issues.project" as const };
     setIssuesApi({ ...mock, list: async () => off });
     await draw({ sort: "count" }, "prj_sidequest");
@@ -273,7 +296,7 @@ describe("the errors page", () => {
     await draw();
     await key("ArrowDown");
     await key("e");
-    expect(rows()).toHaveLength(7);
+    expect(rows()).toHaveLength(9);
     expect(lastToast().description).toContain("editor role");
     await key("Enter");
     const sheet = document.querySelector('[role="dialog"]')!;

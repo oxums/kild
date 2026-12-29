@@ -99,7 +99,7 @@ export function Tabs<T extends string>({
     };
     center();
     void document.fonts?.ready.then(center); // on the first page the font comes after the tabs, and is wider
-  }, [value, reduce]);
+  }, [value, reduce, items.length, className]); // also when a tab comes, or room for something beside them goes
   return (
     <div
       ref={row}

@@ -68,7 +68,7 @@ export function issueMenu(i: IssueView, ui: IssueUi, open?: () => void, gone?: (
     { kind: "item", label: mine ? "Assigned to you" : "Assign to me", icon: UserRoundCheck, shortcut: key(ui, "a"), checked: mine, disabled: no, onSelect: () => void ops.assign(ui.projectId, list, mine ? undefined : ui.me, ui.me?.id) },
     { kind: "submenu", label: "Assign", icon: UserRound, disabled: no, items: assignEntries(list, ui) },
     sep,
-    { kind: "item", label: "Show in logs", icon: ScrollText, disabled: noLogs(ops.latestOf(ui.projectId, i) ?? { deployment: i.lastIn }), onSelect: () => void ops.showLatest(ui.projectId, i, gone) },
+    { kind: "item", label: "Show in logs", icon: ScrollText, disabled: noLogs(ops.latestOf(ui.projectId, i) ?? { deployment: i.lastIn, stream: i.kind && "sdk" }), onSelect: () => void ops.showLatest(ui.projectId, i, gone) },
     { kind: "item", label: "Look into it", icon: Bot, onSelect: () => ops.lookInto(ui.projectId, i) },
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => ops.copyLink(ui.projectId, i) },
     { kind: "item", label: "Copy as text", icon: ClipboardCopy, onSelect: () => ops.copyText(ui.projectId, i) },

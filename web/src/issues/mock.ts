@@ -10,7 +10,8 @@ import type { MockServer } from "@/mock/server";
 import { mergeDefs } from "@/settings/store";
 import type { ResolvedSetting } from "@/settings/types";
 import type { IssueQuery, IssuesApi } from "./api";
-import type { IssueChange, IssueDeployment, IssueEvent, IssueFrame, IssueHealth, IssueHint, IssueTrace, IssueView } from "./types";
+import { TEST_TYPE } from "./sdk";
+import type { IssueChange, IssueDeployment, IssueEvent, IssueFrame, IssueHealth, IssueHint, IssueKeyView, IssueReport, IssueTrace, IssueView, SourceMapsView } from "./types";
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -20,7 +21,7 @@ const CHART = 14 * 24; // issues.chart.range, in hours
 const KEEP = 50; // issues.events.keep
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+const clone = <T>(v: T): T => (v === undefined ? v : (JSON.parse(JSON.stringify(v)) as T));
 const iso = (t: number) => new Date(t).toISOString();
 
 /** One error: what is stored, and what names, deployments and the last day come from. */
@@ -37,6 +38,8 @@ interface Row extends Omit<IssueView, "serviceName" | "environmentName" | "assig
   mixed?: boolean;
   traceId?: string;
   hint?: IssueHint;
+  /** What an SDK sent with it. `at` of its steps: milliseconds before. */
+  report?: Omit<IssueReport, "trace">;
   /** How many of its occurrences were in each deployment. */
   deps: Record<string, number>;
 }
@@ -124,6 +127,66 @@ const GO: IssueTrace = {
     },
   ],
 };
+/** A frame of a built script that a source map turned back. */
+const mapped = (fn: string, file: string, line: number, codeLine: number, code: string[], built: string): IssueFrame => ({ function: fn, file, line, column: 9, app: true, code, codeLine, built, text: `at ${fn} (${file}:${line}:9)` });
+const BROWSER: IssueTrace = {
+  language: "javascript",
+  cause: 0,
+  exceptions: [
+    {
+      type: "TypeError",
+      message: "Cannot read properties of undefined (reading 'amount')",
+      frames: [
+        mapped("totalOf", "src/cart/total.ts", 6, 3, ["export function totalOf(items: Item[]): number {", "  let sum = 0;", "  for (const item of items) {", "    sum += item.price!.amount; // the one that has no price throws", "  }", "  return sum;", "}"], "/assets/index-CTMaL58O.js:1:48210"),
+        mapped("Checkout", "src/checkout/Checkout.tsx", 41, 38, ["export function Checkout({ cart }: { cart: Cart }) {", "  const { currency } = useShop();", "  const total = useMemo(", "    () => format(totalOf(cart.items), currency, { locale: navigator.language, minimumFractionDigits: 2 }),", "    [cart.items, currency],", "  );"], "/assets/index-CTMaL58O.js:1:51877"),
+        { function: "renderWithHooks", file: "node_modules/react-dom/cjs/react-dom-client.production.js", line: 4031, column: 18, app: false, library: true, built: "/assets/vendor-8f1c02d4.js:9:70112", text: "at renderWithHooks (node_modules/react-dom/cjs/react-dom-client.production.js:4031:18)" },
+        { function: "beginWork", file: "node_modules/react-dom/cjs/react-dom-client.production.js", line: 6102, column: 12, app: false, library: true, built: "/assets/vendor-8f1c02d4.js:9:81240", text: "at beginWork (node_modules/react-dom/cjs/react-dom-client.production.js:6102:12)" },
+      ],
+    },
+  ],
+};
+const BUILT: IssueTrace = {
+  language: "javascript",
+  cause: 0,
+  exceptions: [
+    {
+      type: "ChunkLoadError",
+      message: "Loading chunk 4821 failed.",
+      frames: [
+        { function: "r.f.j", file: "https://shop.example.com/assets/runtime-91ab3c.js", line: 1, column: 2210, app: true, noMap: "missing", text: "at r.f.j (https://shop.example.com/assets/runtime-91ab3c.js:1:2210)" },
+        { function: "Promise.all", file: "https://shop.example.com/assets/index-CTMaL58O.js", line: 1, column: 913, app: true, noMap: "missing", text: "at Promise.all (https://shop.example.com/assets/index-CTMaL58O.js:1:913)" },
+      ],
+    },
+  ],
+};
+const ago = (ms: number) => String(ms); // turned into a time next to the occurrence it is of
+const CHROME: Omit<IssueReport, "trace"> = {
+  fromBrowser: true,
+  browser: "Chrome 142",
+  os: "Windows",
+  country: "DE",
+  page: "https://shop.example.com/checkout",
+  release: "shop@4f1c2ab",
+  environment: "production",
+  level: "error",
+  sdk: "sentry.javascript.react 11.29.0",
+  tags: [
+    { key: "cart.items", value: "3" },
+    { key: "experiment", value: "new-checkout" },
+    { key: "note", value: "<img src=x onerror=alert(1)> [click](https://evil.example)" },
+  ],
+  breadcrumbs: [
+    { at: ago(94_000), category: "navigation", from: "/", to: "/shoes" },
+    { at: ago(71_300), category: "fetch", method: "GET", url: "/api/products", status: "200" },
+    { at: ago(52_000), category: "ui.click", message: "main > ul.grid > li > button.add-to-cart" },
+    { at: ago(51_800), category: "fetch", method: "POST", url: "/api/cart", status: "201" },
+    { at: ago(20_400), category: "navigation", from: "/shoes", to: "/cart" },
+    { at: ago(8_900), category: "console", level: "warning", message: "Price of cup is missing, showing none" },
+    { at: ago(3_200), category: "ui.click", message: "form#pay > button[type=submit]" },
+    { at: ago(3_000), category: "navigation", from: "/cart", to: "/checkout" },
+    { at: ago(240), category: "fetch", method: "GET", url: "/api/prices", status: "502" },
+  ],
+};
 const simple = (language: string, type: string, message: string, frames: IssueFrame[]): IssueTrace => ({ language, cause: 0, exceptions: [{ type, message, frames }] });
 const REDIS_HINT: IssueHint = {
   code: "connection_refused",
@@ -139,7 +202,7 @@ const FULL =
   "This project's file of errors is full, so new ones are not counted. The logs themselves are not affected. Delete errors you do not need, keep them for less time (issues.retention), or raise projdb.file.max_bytes. If the disk itself is full, free space on the server.";
 
 let instance: IssuesApi | null = null;
-/** ?errors= shows what the made-up data does not come to by itself: full, skipped, off, many and fail, with commas between. */
+/** ?errors= shows what the made-up data does not come to by itself: full, skipped, off, many, fail, noaddress and blocked, with commas between. */
 export function mockIssues(): IssuesApi {
   const server = mockServer();
   if (!server) throw new Error("The mock backend isn't running");
@@ -207,6 +270,12 @@ export function createMockIssues(server: MockServer, { latency = 160, show = "" 
     make({ ...web, trace: simple("rust", "panicked", "called `Option::unwrap()` on a `None` value", [app("thumbs::resize", "src/resize.rs", 40, "   3: thumbs::resize\n             at ./src/resize.rs:40:18")]), message: "called `Option::unwrap()` on a `None` value", function: "thumbs::resize", file: "src/resize.rs", line: 40, count: 58, first: "dep_web_1", last: "dep_web_5", status: "ignored", ignoreLeft: 87 }, 12 * D, 5 * H),
   ];
 
+  list.push(
+    make({ ...web, kind: "sdk", trace: BROWSER, report: CHROME, message: BROWSER.exceptions[0]!.message!, function: "totalOf", file: "src/cart/total.ts", line: 6, count: 64, first: "dep_web_5", last: "dep_web_5" }, 5 * H, 4 * MIN),
+    make({ ...web, kind: "sdk", trace: BUILT, report: { ...CHROME, browser: "Safari 26", os: "iOS", country: "IT", page: "https://shop.example.com/shoes/7", tags: [], breadcrumbs: CHROME.breadcrumbs.slice(0, 2) }, message: BUILT.exceptions[0]!.message!, function: "r.f.j", file: "https://shop.example.com/assets/runtime-91ab3c.js", line: 1, count: 9, first: "dep_web_3", last: "dep_web_3" }, 2 * D, 3 * H),
+    make({ ...web, kind: "noise", message: "Errors of browser extensions and of scripts from other sites", text: "Error: Extension context invalidated.\n    at chrome-extension://abcdefgh/content.js:2:811", count: 412, last: "dep_web_5", status: "ignored" }, 12 * D, 11 * MIN),
+  );
+
   if (shows.has("many"))
     for (let n = 1; n <= 130; n++) {
       const file = `src/jobs/import/step${n}.ts`;
@@ -243,7 +312,7 @@ export function createMockIssues(server: MockServer, { latency = 160, show = "" 
   ];
   const me = () => server.state.user.id;
   const view = (r: Row): IssueView => {
-    const { hours, trace: _t, text: _x, mixed: _m, traceId: _i, hint: _h, deps: _d, assigneeId, first, last, resolved, returned, ...rest } = r;
+    const { hours, trace: _t, text: _x, mixed: _m, traceId: _i, hint: _h, deps: _d, report: _r, assigneeId, first, last, resolved, returned, ...rest } = r;
     const env = server.state.environments.find((e) => e.id === r.environmentId);
     return clone({
       ...rest,
@@ -273,9 +342,10 @@ export function createMockIssues(server: MockServer, { latency = 160, show = "" 
       id: String(100_000 - n),
       at: iso(at),
       deployment: depOf(r.last),
-      replica: `${r.serviceId.replace("res_", "")}-${(n % 3) + 1}`,
-      stream: "stderr",
+      replica: r.kind ? undefined : `${r.serviceId.replace("res_", "")}-${(n % 3) + 1}`,
+      stream: r.kind ? "sdk" : "stderr",
       seq: 40_000 - n * 37,
+      report: r.report && r.trace && { ...r.report, trace: r.trace, breadcrumbs: r.report.breadcrumbs.map((b) => ({ ...b, at: iso(at - Number(b.at)) })) },
       traceId: r.traceId && n % 2 === 0 ? r.traceId : undefined,
       mixed: r.mixed && n === 0 ? true : undefined,
       text: r.text,
@@ -306,6 +376,7 @@ export function createMockIssues(server: MockServer, { latency = 160, show = "" 
     (!q.environment || r.environmentId === q.environment) &&
     (!q.service || r.serviceId === q.service) &&
     (!q.deployment || !!r.deps[q.deployment]) &&
+    (!q.kind || (r.kind ?? "log") === q.kind) &&
     (!q.q || [r.type, r.message, r.function, r.file].some((s) => s?.toLowerCase().includes(q.q!.toLowerCase())));
 
   const wait = async <T>(f: () => T): Promise<T> => {
@@ -314,7 +385,101 @@ export function createMockIssues(server: MockServer, { latency = 160, show = "" 
     return clone(f());
   };
 
+  // ---- errors from SDKs: the first web service takes them, the others do not yet
+  const keys = new Map<string, IssueKeyView>();
+  const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+  const kindOf = (service: string) => Object.values(server.state.resources).flat().find((r) => r.id === service);
+  const none = { received: 0, ignored: 0, limited: 0, refused: 0, broken: 0 };
+  const keyOf = (service: string): IssueKeyView => {
+    const resource = kindOf(service);
+    if (!resource) throw new ApiError(404, "Not found", `no resource ${service}`, "not_found");
+    const k = keys.get(service) ?? { enabled: false, origins: [], counts: { ...none }, warnings: [], canEdit: true };
+    if (!keys.has(service)) keys.set(service, k);
+    const address = shows.has("noaddress") ? undefined : "https://kild.example.com";
+    k.address = address;
+    k.dsn = address && k.key ? `https://${k.key}@kild.example.com/${k.number}` : undefined;
+    k.warnings = address ? [] : ["Kild does not know the address it is reached at, so there is no DSN to copy. Set server.public_url, or issues.sdk.url when your apps reach Kild at another address."];
+    if (!health(projectOf(resource.environmentId) ?? "", resource.environmentId).enabled) k.warnings.unshift("Grouping errors is off for this project, so nothing sent is kept. Turn on issues.project.");
+    return k;
+  };
+  keys.set("res_web", { enabled: true, number: 1482003915, key: "4f1c9b7e2d3a48c1b5e60f7a8d9c0b1e", origins: ["https://shop.example.com"], counts: { ...none, received: 73, ignored: 1_204, refused: 12, lastAt: iso(start - 4 * MIN) }, warnings: [], canEdit: true });
+  const told = (service: string, deployment = "") => {
+    const projectId = projectOf(kindOf(service)?.environmentId ?? "") ?? "";
+    server.publish(`project.${projectId}.issues`, "issues.sdk.changed", projectId, { case: "json", value: jsonBytes({ service, deployment }) }, false);
+  };
+  const maps = new Map<string, SourceMapsView>([
+    [
+      "dep_web_5",
+      {
+        read: true,
+        items: [
+          { path: "/assets/index-CTMaL58O.js", bytes: 1_204_551, debugId: "85314830-023f-4cf1-a267-535f4e37bb17" },
+          { path: "/assets/checkout-3f2a91bc.js", bytes: 310_020 },
+          { path: "/assets/a-very-long-name-of-a-chunk-that-does-not-fit-on-a-phone-9d1e7a20.js", bytes: 48_113 },
+        ],
+        note: "1 left out, over issues.sourcemaps.max_bytes, issues.sourcemaps.max_file_bytes or issues.sourcemaps.max_files.",
+      },
+    ],
+  ]);
+  const mapsOf = (depId: string): SourceMapsView => {
+    const d = server.state.deployments.find((y) => y.id === depId);
+    if (!d) throw new ApiError(404, "Not found", `no deployment ${depId}`, "not_found");
+    return maps.get(depId) ?? { items: [], read: keyOf(d.resourceId).enabled && !!d.finishedAt };
+  };
+
   return {
+    key: (service) => wait(() => keyOf(service)),
+    setKey: (service, c) =>
+      wait(() => {
+        const k = keyOf(service);
+        const kind = kindOf(service)!.kind;
+        if (kind !== "service" && kind !== "static" && kind !== "function") throw unprocessable("Nothing here sends errors", "Only services, static sites and functions run your code. Turn it on for the one that has the SDK in it.", "no_code");
+        if (!k.key && !c.enabled) throw new ApiError(409, "Not turned on yet", "This service has no key for errors yet. Send enabled true first (kild issues key <service> --on).", "no_key");
+        const bad = c.origins?.find((v) => !/^https?:\/\/[^/*\s]+\/?$/i.test(v));
+        if (bad) throw unprocessable("Not the address of a page", `"${bad}" is not an origin: write scheme and name only, such as https://shop.example.com or http://localhost:5173, without a path and without *. To allow every page, leave the list empty.`, "bad_origin");
+        if (c.endOld) k.oldKeyUntil = undefined;
+        if (c.renew && k.oldKeyUntil) throw new ApiError(409, "The key was renewed not long ago", `The one before still works until ${k.oldKeyUntil}, for pages and deployments that have it. Renewing again would end it now. If nothing uses it any more, end it first (kild issues key <service> --end-old), then renew.`, "old_key_works");
+        if (c.renew) [k.key, k.oldKeyUntil] = [hex(), iso(Date.now() + 7 * D)];
+        if (c.origins) k.origins = [...new Set(c.origins.map((v) => v.toLowerCase().replace(/\/$/, "")))];
+        if (c.enabled !== undefined) k.enabled = c.enabled;
+        if (!k.key) [k.key, k.number] = [hex(), 1_000_000_000 + Math.floor(Math.random() * 1e9)];
+        told(service);
+        return keyOf(service);
+      }),
+    sendTest: (dsn) =>
+      wait(() => {
+        if (shows.has("blocked")) throw new ApiError(0, "Your browser could not send to https://kild.example.com", "An ad blocker may stop it, or the address does not answer from here. Try without the blocker, and open the address in a new tab.", "not_reached");
+        const [service, k] = [...keys].find(([, x]) => x.dsn === dsn) ?? [];
+        if (!service || !k?.enabled) throw new ApiError(404, "Nothing takes errors here", "No service has this number, or it takes no errors from SDKs.", "no_such_key");
+        k.counts = { ...k.counts, received: k.counts.received + 1, lastAt: iso(Date.now()) };
+        setTimeout(() => {
+          const environmentId = kindOf(service)!.environmentId;
+          if (!health(projectOf(environmentId) ?? "", environmentId).enabled) return told(service); // counted, not kept
+          let r = list.find((x) => x.serviceId === service && x.type === TEST_TYPE);
+          if (r) {
+            r.count++;
+            r.lastSeen = iso(Date.now());
+          } else {
+            const message = "This is a test. It arrived.";
+            const trace: IssueTrace = { language: "javascript", cause: 0, exceptions: [{ type: TEST_TYPE, message, frames: [] }] };
+            r = make({ serviceId: service, environmentId, kind: "sdk", trace, message, count: 1, last: server.state.deployments.find((d) => d.resourceId === service && d.state === "active")?.id, report: { ...CHROME, page: "https://kild.example.com", release: undefined, tags: [], breadcrumbs: [{ at: "20", category: "ui.click", message: "Send a test error" }] } }, 0, 0);
+            r.firstSeen = r.lastSeen = iso(Date.now());
+            r.hours = Array.from({ length: CHART }, (_, i) => (i === CHART - 1 ? 1 : 0));
+            list.push(r);
+          }
+          changed(projectOf(environmentId) ?? "", [r.id]);
+          told(service);
+        }, latency * 4);
+      }),
+    sourceMaps: (depId) => wait(() => mapsOf(depId)),
+    uploadSourceMap: (depId, path, map) =>
+      wait(() => {
+        const v = mapsOf(depId);
+        const one = { path: path.replace(/\.map$/i, ""), bytes: map.size };
+        maps.set(depId, { ...v, items: [...v.items.filter((m) => m.path !== one.path), one].sort((a, b) => a.path.localeCompare(b.path)) });
+        told(server.state.deployments.find((y) => y.id === depId)!.resourceId, depId);
+        return one;
+      }),
     list: (projectId, q) =>
       wait(() => {
         const all = mine(projectId).filter((r) => matches(r, q));

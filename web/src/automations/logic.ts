@@ -50,10 +50,13 @@ export function newTrigger(type: AutomationTrigger["type"]): DraftTrigger {
 
 const localZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 
+/** Starts for errors, so it matters who reported them (D384). */
+export const ofErrors = (t: AutomationTrigger) => !!t.events?.some((e) => e === "*" || e.startsWith("issue."));
+
 /** Only what belongs to its type, with its id: what the server is sent. */
 function sentTrigger(t: AutomationTrigger): AutomationTrigger {
   const id = t.id ? { id: t.id } : {};
-  if (t.type === "event") return { ...id, type: t.type, events: t.events ?? [], environments: t.environments ?? [] };
+  if (t.type === "event") return { ...id, type: t.type, events: t.events ?? [], environments: t.environments ?? [], ...(t.sdkErrors && ofErrors(t) && { sdkErrors: true }) };
   if (t.type === "schedule") return { ...id, type: t.type, schedule: (t.schedule ?? "").trim(), timezone: (t.timezone ?? "").trim() };
   return { ...id, type: t.type };
 }
@@ -140,7 +143,7 @@ function triggerSegs(t: AutomationTrigger, trigger: number, ctx: Ctx): Seg[] {
   if (t.type === "incoming") return ["something ", { part: "incoming", trigger, text: "calls its address" }];
   if (!t.events?.length) return [{ part: "event", trigger, text: "something happens", empty: true }, " in ", { part: "env", trigger, text: envWords(t.environments, ctx) }];
   const [lead, text] = eventWords(t.events, ctx);
-  return [...(lead ? [lead] : []), { part: "event", trigger, text }, " in ", { part: "env", trigger, text: envWords(t.environments, ctx) }];
+  return [...(lead ? [lead] : []), { part: "event", trigger, text: t.sdkErrors && ofErrors(t) ? `${text} (from SDKs too)` : text }, " in ", { part: "env", trigger, text: envWords(t.environments, ctx) }];
 }
 
 /** "When a [deployment fails] in [production] or [every Monday at 09:00, UTC]" */

@@ -20,7 +20,7 @@ import type { IssueDeployment, IssueHealth, IssuePerson, IssueView } from "./typ
 
 const GUIDE = "../site/src/content/docs/guides/errors.mdx";
 /** What a message means and how to fix it: its heading in the guide. */
-export const HELP = { problem: `${GUIDE}#new-errors-are-not-counted-right-now`, dropped: `${GUIDE}#lines-were-not-looked-at` };
+export const HELP = { problem: `${GUIDE}#new-errors-are-not-counted-right-now`, dropped: `${GUIDE}#lines-were-not-looked-at`, sdkGuide: `${GUIDE}#errors-from-a-sentry-sdk`, sdk: `${GUIDE}#a-warning-in-errors-from-sdks`, nothing: `${GUIDE}#nothing-arrives-from-an-sdk`, maps: `${GUIDE}#source-maps-your-own-code-instead-of-the-built-one`, noMap: `${GUIDE}#an-error-in-a-browser-shows-the-built-file` };
 export const GuideLink = () => <DocsLink href={GUIDE}>Guide</DocsLink>;
 
 const BAR_H = 20;
@@ -54,6 +54,14 @@ export function StatusChips({ i, now, status }: { i: IssueView; now: number; sta
   const still = stillIn(i);
   const chips: ReactNode[] = [];
   if (status && i.status !== "open") chips.push(<Chip key="status">{STATUS_LABEL[i.status]}</Chip>);
+  if (i.kind)
+    chips.push(
+      <Tip key="kind" content={i.kind === "sdk" ? "Only an SDK reported it. The logs do not have it." : "Not your code's fault, so it is ignored from the start."}>
+        <span className="inline-flex">
+          <Chip>{i.kind === "sdk" ? "SDK" : "Noise"}</Chip>
+        </span>
+      </Tip>,
+    );
   if (cameBack(i))
     chips.push(
       <Tip key="back" content={`It was resolved, and occurred again${i.returnedIn ? ` in ${shaOf(i.returnedIn)}` : ""}.`}>

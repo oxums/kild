@@ -13,7 +13,7 @@ export function ErrorsTab({ envId, resource }: { envId: string; resource: Resour
   if (!env) return null;
   return (
     <div className="flex h-full min-h-96 flex-col">
-      <IssueList key={resource.id} projectId={env.projectId} env={env} search={{ ...search, env: envId, service: resource.id }} onSearch={(patch) => setSearch((s) => ({ ...s, ...patch }))} />
+      <IssueList key={resource.id} projectId={env.projectId} env={env} resource={resource} search={{ ...search, env: envId, service: resource.id }} onSearch={(patch) => setSearch((s) => ({ ...s, ...patch }))} />
     </div>
   );
 }

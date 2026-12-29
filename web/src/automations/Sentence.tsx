@@ -8,8 +8,8 @@ import { cn } from "@/lib/cn";
 import { popupClass } from "@/screens/doctor-parts";
 import { Button } from "@/ui/button";
 import type { AutomationTrigger } from "./api";
-import { draftErrors, sentence, triggerProblem, whenSegs, type Ctx, type Draft, type DraftTrigger, type Part, type Seg } from "./logic";
-import { EnvironmentsPicker, EventsPicker, IncomingAddress, RepoFields, ScheduleEditor, WhatFields } from "./pickers";
+import { draftErrors, ofErrors, sentence, triggerProblem, whenSegs, type Ctx, type Draft, type DraftTrigger, type Part, type Seg } from "./logic";
+import { EnvironmentsPicker, EventsPicker, IncomingAddress, RepoFields, ScheduleEditor, SdkErrors, WhatFields } from "./pickers";
 
 /** What the pickers offer: Ctx, and the repositories used here before. */
 export interface PickCtx extends Ctx {
@@ -93,6 +93,7 @@ function Editable({ s, d, ctx, taken, version, onSave }: { s: Exclude<Seg, strin
           <Popover.Popup data-unsaved-part={(dirty && !!wrong) || undefined} className={cn(popupClass, "flex w-[min(24rem,calc(100vw-24px))] flex-col gap-3 text-[13px] text-fg")} onContextMenu={(e) => e.stopPropagation()}>
             <Popover.Title className="text-xs font-medium text-fg-muted">{TITLE[s.part]}</Popover.Title>
             {s.part === "event" && t && <EventsPicker value={t.events ?? []} events={ctx.events} onChange={(events) => setT({ events })} />}
+            {s.part === "event" && t && ofErrors(t) && <SdkErrors value={!!t.sdkErrors} onChange={(sdkErrors) => setT({ sdkErrors })} />}
             {s.part === "env" && t && <EnvironmentsPicker value={t.environments ?? []} envs={ctx.envs} onChange={(environments) => setT({ environments })} />}
             {s.part === "schedule" && t && <ScheduleEditor value={t} onChange={setT} />}
             {s.part === "incoming" && t && <IncomingAddress t={t} />}

@@ -17,6 +17,17 @@ const failed: AutomationTrigger = { type: "event", events: ["deployment.failed"]
 const weekly: AutomationTrigger = { type: "schedule", schedule: "0 9 * * 1", timezone: "Europe/Rome" };
 const incoming: AutomationTrigger = { type: "incoming" };
 
+describe("errors only an SDK sent", () => {
+  it("start one only when its trigger says so, and only one that starts for errors", () => {
+    const sent = (t: AutomationTrigger) => inputOf(draftOf(automation({ triggers: [t] }))).triggers[0];
+    expect(sent({ type: "event", events: ["issue.new"], sdkErrors: true })).toMatchObject({ sdkErrors: true });
+    expect(sent({ type: "event", events: ["issue.new"] })).not.toHaveProperty("sdkErrors");
+    expect(sent({ type: "event", events: ["deployment.failed"], sdkErrors: true })).not.toHaveProperty("sdkErrors");
+    expect(words({ type: "event", events: ["issue.new"], sdkErrors: true })).toContain("(from SDKs too) in any environment");
+    expect(words({ type: "event", events: ["deployment.failed"], sdkErrors: true })).not.toContain("SDK");
+  });
+});
+
 describe("the sentence", () => {
   it("says an event, where, what and in which repository", () => {
     expect(plain(sentenceOf(automation(), ctx))).toBe("When a deployment fails in production, fix a failed deployment in acme/web");

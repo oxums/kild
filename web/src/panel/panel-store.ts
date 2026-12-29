@@ -21,7 +21,7 @@ const sub = (f: Listener) => {
 let panel: PanelHandle | null = null;
 export type LogTab = "build" | "runtime";
 /** The deployment page's tabs; "diff-live" is the diff tab compared with the live deployment. */
-export type SheetTab = LogTab | "diff" | "diff-live" | "security";
+export type SheetTab = LogTab | "diff" | "diff-live" | "security" | "maps";
 let sheet: { resourceId: string; deploymentId: string; tab?: SheetTab } | null = null;
 
 export function setPanel(h: PanelHandle | null) {

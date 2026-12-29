@@ -15,7 +15,7 @@ export function ErrorsPage() {
   useEffect(() => setAppContext({ projectId, envId: search.env, view: "metrics", selection: [] }), [projectId, search.env]); // a section of Metrics
   return (
     // Same frame and header as the Metrics page, so switching sections moves nothing.
-    <div className="flex h-full flex-col px-2 pt-5 pb-2">
+    <div className="flex h-full flex-col px-2 pt-5 pb-2 max-[800px]:max-w-[calc(100vw-2.5rem)]">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-4 gap-y-3 pb-5">
         <h1 className="font-display text-2xl font-semibold">Metrics</h1>
         {/* On a phone the sections scroll by themselves, not the page. */}

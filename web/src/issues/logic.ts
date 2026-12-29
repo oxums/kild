@@ -3,7 +3,7 @@
 import type { FixHint } from "@/fixes/logic";
 import { ago } from "@/lib/format";
 import type { IssueQuery } from "./api";
-import type { IssueChange, IssueDeployment, IssueDetail, IssueEvent, IssueException, IssueFrame, IssueStatus, IssueView } from "./types";
+import type { IssueChange, IssueDeployment, IssueDetail, IssueEvent, IssueException, IssueFrame, IssueKind, IssueStatus, IssueView } from "./types";
 
 // ---------------------------------------------------------------- address
 
@@ -14,6 +14,8 @@ export interface ErrorsSearch {
   env?: string;
   service?: string;
   deployment?: string;
+  /** Absent: whoever reported it. */
+  kind?: IssueKind;
   /** Absent: last seen. */
   sort?: "count";
   q?: string;
@@ -32,13 +34,14 @@ export const parseSearch = (s: Record<string, unknown>): ErrorsSearch => ({
   env: str(s.env),
   service: str(s.service),
   deployment: str(s.deployment),
+  kind: s.kind === "log" || s.kind === "sdk" || s.kind === "noise" ? s.kind : undefined,
   sort: s.sort === "count" ? "count" : undefined,
   // An all-digit search comes out of the address as a number.
   q: str(typeof s.q === "number" ? String(s.q) : s.q)?.slice(0, MAX_QUERY),
   issue: str(s.issue),
 });
 
-export const queryOf = (s: ErrorsSearch): IssueQuery => ({ status: s.status ?? "open", environment: s.env, service: s.service, deployment: s.deployment, sort: s.sort ?? "last", q: s.q });
+export const queryOf = (s: ErrorsSearch): IssueQuery => ({ status: s.status ?? "open", environment: s.env, service: s.service, deployment: s.deployment, kind: s.kind, sort: s.sort ?? "last", q: s.q });
 
 // ---------------------------------------------------------------- words
 
@@ -202,6 +205,7 @@ export function asText(i: IssueView, link: string, printed?: string): string {
 /** Whether the log has the lines, and why not. */
 export function noLogs(e: Pick<IssueEvent, "deployment" | "stream"> | undefined): string | false {
   if (e?.stream === "otlp") return "OpenTelemetry reported it, so it is not in the logs";
+  if (e?.stream === "sdk") return "An SDK sent it, so it is not in the logs";
   return e?.deployment ? false : "Its deployment is gone, and its logs with it";
 }
 

@@ -12,6 +12,7 @@ import { useNow } from "@/traces/parts";
 import { AutocompleteInput } from "@/ui/autocomplete";
 import { Button } from "@/ui/button";
 import { Field, Input, SearchInput, Textarea } from "@/ui/input";
+import { Switch } from "@/ui/switch";
 import type { AutomationTrigger, WebhookEventType } from "./api";
 import { scheduleWords, triggerProblem, withoutStar, type Draft, type DraftErrors } from "./logic";
 import { copy } from "./ops";
@@ -35,6 +36,20 @@ function CheckRow({ state, onChange, className, children }: { state: Coverage; o
       </span>
       {children}
     </label>
+  );
+}
+
+/** Under the events, once one of them is about errors. */
+export function SdkErrors({ value, onChange }: { value: boolean; onChange(v: boolean): void }) {
+  const id = useId();
+  return (
+    <div className="k-rise flex items-center gap-3 px-1">
+      <label htmlFor={id} className="min-w-0 flex-1">
+        <span className="block text-[13px] leading-5 text-fg">Also errors that only an SDK sent</span>
+        <span className="block text-2xs leading-4 text-pretty text-fg-subtle">Anybody can send those, and every start costs money.</span>
+      </label>
+      <Switch id={id} checked={value} onCheckedChange={onChange} />
+    </div>
   );
 }
 

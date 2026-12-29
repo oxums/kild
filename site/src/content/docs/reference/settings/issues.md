@@ -351,3 +351,516 @@ An error is suddenly frequent when it occurs at least this often in ten minutes�
 | Scopes | instance |
 | Environment | `KILD_ISSUES_SPIKE_MIN` |
 
+## Errors from SDKs
+
+### `issues.sdk.address_burst`
+
+**Errors at once per visitor** · _advanced_
+
+How many may come at once before issues.sdk.address_rate counts.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Range | 1 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_ADDRESS_BURST` |
+
+### `issues.sdk.address_rate`
+
+**Errors per second and visitor**
+
+What one internet address may send. Private addresses, where your own services are, have only the limit per service.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5` |
+| Unit | /s |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_ADDRESS_RATE` |
+
+### `issues.sdk.addresses.max`
+
+**Visitors counted apart** · _advanced_
+
+How many addresses have a limit of their own at the same time. Past it, new ones share one.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50000` |
+| Range | 100 – 10000000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_ADDRESSES_MAX` |
+
+### `issues.sdk.breadcrumbs`
+
+**What happened before**
+
+How many clicks, requests and messages before an error are kept with it. Addresses lose what is behind the question mark, and secrets are masked. 0: none.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `30` |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_BREADCRUMBS` |
+
+### `issues.sdk.burst`
+
+**Errors at once per service** · _advanced_
+
+How many may come at once before issues.sdk.rate counts.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `200` |
+| Range | 1 – 100000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_BURST` |
+
+### `issues.sdk.details.max_bytes`
+
+**Details per occurrence** · _advanced_
+
+The most the stack trace, its code and what happened before may take up. The code goes first, then what happened before.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `49152` |
+| Unit | bytes |
+| Range | 4096 – 1048576 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_DETAILS_MAX_BYTES` |
+
+### `issues.sdk.key_overlap`
+
+**Old key works for**
+
+After you renew a service's key the one before it still works this long, so that pages people have open and services not deployed again lose no errors. 0: not at all.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `604800000` |
+| Unit | ms |
+| Range | 0 – 31536000000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_KEY_OVERLAP` |
+
+### `issues.sdk.max`
+
+**Errors from SDKs per project** · _advanced_
+
+The most entries a project keeps that only SDKs reported. Past it the oldest of them go, never one from the logs. Counts within issues.max.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2000` |
+| Range | 10 – 1000000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_MAX` |
+
+### `issues.sdk.max_age`
+
+**Oldest error** · _advanced_
+
+The sender says when an error happened: a phone may have been offline. One that says it is older than this counts as of now.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 60000 – 7776000000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_MAX_AGE` |
+
+### `issues.sdk.max_body`
+
+**Largest request** · _advanced_
+
+The most an SDK may send in one request, as it is sent.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1048576` |
+| Unit | bytes |
+| Range | 16384 – 67108864 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_MAX_BODY` |
+
+### `issues.sdk.max_event`
+
+**Largest error** · _advanced_
+
+The most one error may be with everything it brings.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1048576` |
+| Unit | bytes |
+| Range | 16384 – 67108864 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_MAX_EVENT` |
+
+### `issues.sdk.max_share`
+
+**Share of the file** · _advanced_
+
+When a project's file of errors is this full (of projdb.file.max_bytes), errors of SDKs are only counted, so that those from the logs always have room.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `50` |
+| Unit | % |
+| Range | 1 – 100 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_MAX_SHARE` |
+
+### `issues.sdk.max_unpacked`
+
+**Largest request unpacked** · _advanced_
+
+The most one request may be once it is unpacked. Kild stops unpacking there.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10485760` |
+| Unit | bytes |
+| Range | 65536 – 268435456 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_MAX_UNPACKED` |
+
+### `issues.sdk.parallel`
+
+**Requests at the same time** · _advanced_
+
+How many requests of SDKs are read at the same time. One service has at most a quarter of them.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `64` |
+| Range | 4 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_PARALLEL` |
+
+### `issues.sdk.queue.max`
+
+**Errors waiting** · _advanced_
+
+How many errors of SDKs may wait to be read. One service has at most a quarter of them. Past it SDKs are told to wait. The logs have a queue of their own.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2000` |
+| Range | 10 – 1000000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_QUEUE_MAX` |
+
+### `issues.sdk.queue.max_bytes`
+
+**Memory for errors waiting** · _advanced_
+
+The same limit in bytes.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `33554432` |
+| Unit | bytes |
+| Range | 1048576 – 1073741824 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_QUEUE_MAX_BYTES` |
+
+### `issues.sdk.rate`
+
+**Errors per second and service**
+
+What SDKs of one service may send. Past it they are told to wait, which they do. Large ones count more. Errors in the logs are counted apart and never have to wait.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Unit | /s |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_RATE` |
+
+### `issues.sdk.read_timeout`
+
+**Time to send a request** · _advanced_
+
+A request that takes longer to arrive is ended.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `10000` |
+| Unit | ms |
+| Range | 500 – 300000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_READ_TIMEOUT` |
+
+### `issues.sdk.same_within`
+
+**Logged and sent** · _advanced_
+
+An error that a service prints and also sends counts once when both are this close in time. 0: both count.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `2000` |
+| Unit | ms |
+| Range | 0 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_SAME_WITHIN` |
+
+### `issues.sdk.settle`
+
+**Old pages after a deploy** · _advanced_
+
+For this long after a deployment went live, an error that does not say which one it is from may be of the one before, and opens no resolved error again.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_SETTLE` |
+
+### `issues.sdk.unwanted`
+
+**Tell SDKs to send errors only, for** · _advanced_
+
+Kild keeps only errors. SDKs that also send traces, sessions or replays are told to stop that for this long, each time they ask.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `3600000` |
+| Unit | ms |
+| Range | 60000 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_UNWANTED` |
+
+### `issues.sdk.url`
+
+**Address for SDKs**
+
+The address of this Kild that apps and browsers send errors to, such as https://kild.example.com. Empty: server.public_url. Set it when your services reach Kild under another address than you do.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SDK_URL` |
+
+## Source maps
+
+### `issues.sourcemaps`
+
+**Read source maps** · _visible to the dashboard_
+
+For services that take errors from SDKs: keep the source maps of each deployment and show errors in browsers with the original file, line and code. Visitors never get them.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, workspace, project, environment |
+| Environment | `KILD_ISSUES_SOURCEMAPS` |
+
+### `issues.sourcemaps.context`
+
+**Code around an error**
+
+How many lines of code before and after the one that failed are kept with an occurrence, for your own code.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `3` |
+| Unit | lines |
+| Range | 0 – 20 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_CONTEXT` |
+
+### `issues.sourcemaps.keep`
+
+**Keep source maps of**
+
+The newest deployments of a service whose source maps are kept, for pages that people opened before the last deploy.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10` |
+| Unit | deployments |
+| Range | 1 – 1000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_KEEP` |
+
+### `issues.sourcemaps.max_bytes`
+
+**Source maps per deployment**
+
+The most all source maps of one deployment may have together. The rest is left out, and the error says so.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `52428800` |
+| Unit | bytes |
+| Range | 1048576 – 10737418240 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_MAX_BYTES` |
+
+### `issues.sourcemaps.max_file_bytes`
+
+**Largest source map** · _advanced_
+
+One larger than this is left out. Reading one takes up to three times its size in memory, for a moment.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20971520` |
+| Unit | bytes |
+| Range | 1048576 – 268435456 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_MAX_FILE_BYTES` |
+
+### `issues.sourcemaps.max_files`
+
+**Files per deployment** · _advanced_
+
+How many scripts and source maps of one deployment are looked at.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5000` |
+| Range | 10 – 1000000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_MAX_FILES` |
+
+### `issues.sourcemaps.max_segments`
+
+**Longest source map** · _advanced_
+
+How many places of a source map are read before Kild gives up on it.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5000000` |
+| Range | 10000 – 100000000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_MAX_SEGMENTS` |
+
+### `issues.sourcemaps.parallel`
+
+**Images read at the same time** · _advanced_
+
+How many deployments source maps are looked for in at the same time, one of each project. Each may take up to 300 MB of memory for a moment.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `2` |
+| Range | 1 – 32 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_PARALLEL` |
+
+### `issues.sourcemaps.paths`
+
+**Folders with files for browsers** · _visible to the dashboard_
+
+Where in a service's image source maps are looked for, separated by commas: the output folders of Next.js, Nuxt, SvelteKit, React Router, Vite and Astro. Folders of dependencies are left out.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `".next/static, .output/public, .svelte-kit/output/client, build/client, dist, build, out, public"` |
+| Scopes | instance, workspace, project |
+| Environment | `KILD_ISSUES_SOURCEMAPS_PATHS` |
+
+### `issues.sourcemaps.read_timeout`
+
+**Time to read an image** · _advanced_
+
+How long looking for source maps in a service's image may take.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 10000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_READ_TIMEOUT` |
+
+### `issues.sourcemaps.reads`
+
+**Source maps read per minute** · _advanced_
+
+How many a service's errors may make Kild read. The same place again costs nothing.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `60` |
+| Unit | /min |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_READS` |
+
+### `issues.sourcemaps.upload_timeout`
+
+**Time to upload a source map** · _advanced_
+
+An upload that takes longer is ended, so that others get their turn.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_UPLOAD_TIMEOUT` |
+
+### `issues.sourcemaps.wait`
+
+**Wait for source maps** · _advanced_
+
+Errors that arrive while a new deployment's source maps are still being read wait at most this long for them.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 0 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_ISSUES_SOURCEMAPS_WAIT` |
+

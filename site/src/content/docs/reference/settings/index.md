@@ -61,7 +61,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`imports`](/reference/settings/imports/) | 9 |
 | [`insight`](/reference/settings/insight/) | 31 |
 | [`inspector`](/reference/settings/inspector/) | 16 |
-| [`issues`](/reference/settings/issues/) | 24 |
+| [`issues`](/reference/settings/issues/) | 59 |
 | [`jobs`](/reference/settings/jobs/) | 11 |
 | [`kv`](/reference/settings/kv/) | 41 |
 | [`limits`](/reference/settings/limits/) | 6 |

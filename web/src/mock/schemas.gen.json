@@ -3152,6 +3152,18 @@
           "widget": "staticProxy"
         }
       },
+      "publicSourceMaps": {
+        "default": false,
+        "description": "Off: the .map files of scripts and styles answer 404, because they hold your source code. Kild itself uses them for errors in browsers either way.",
+        "title": "Public source maps",
+        "type": "boolean",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "advanced": true,
+          "group": "Serving",
+          "order": 4
+        }
+      },
       "repo": {
         "description": "Empty: the site is deployed by uploading a folder (kild up --static ./dist, or drop it on the Deployments tab).",
         "title": "Repository",

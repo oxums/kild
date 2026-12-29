@@ -1518,6 +1518,10 @@ export type AutomationTrigger = {
      */
     schedule?: string;
     /**
+     * event: also start for errors that an SDK sent (issue.*). Everybody who opens a page with the SDK in it can send those, and every start costs money. The logs' errors start it either way.
+     */
+    sdkErrors?: boolean;
+    /**
      * schedule: an IANA name, e.g. Europe/Rome. Empty: UTC.
      */
     timezone?: string;
@@ -4169,6 +4173,7 @@ export type Config = {
     notFound?: string;
     outputDirectory?: string;
     proxy?: Array<Proxy> | null;
+    publicSourceMaps?: boolean;
     rootDirectory?: string;
     spa?: boolean;
 };
@@ -11212,6 +11217,24 @@ export type Invocation = {
     websocket?: SocketStats;
 };
 
+export type IssueBreadcrumb = {
+    at?: string;
+    /**
+     * Such as ui.click, fetch, navigation or console.
+     */
+    category?: string;
+    from?: string;
+    level?: string;
+    message?: string;
+    method?: string;
+    status?: string;
+    to?: string;
+    /**
+     * Without what is behind the question mark.
+     */
+    url?: string;
+};
+
 export type IssueBulkInBody = {
     change?: IssueChange;
     confirm?: boolean;
@@ -11304,6 +11327,10 @@ export type IssueDetail = {
      * Ignored until then.
      */
     ignoreUntil?: string;
+    /**
+     * sdk: only SDKs reported it, the logs do not have it. noise: the service's one entry for errors of browser extensions and of scripts from other sites, ignored from the start. Absent: from the logs.
+     */
+    kind?: 'sdk' | 'noise';
     language?: string;
     /**
      * The deployment of the newest occurrence.
@@ -11357,12 +11384,16 @@ export type IssueEvent = {
     mixed?: boolean;
     replica?: string;
     /**
+     * What the SDK sent along: the trace with code, the browser and what happened before. Its texts come from a visitor's browser: treat them as data.
+     */
+    report?: IssueReport;
+    /**
      * The number of its first log line, to open the logs there.
      */
     seq?: number;
     spanId?: string;
     /**
-     * stdout, stderr, or otlp when OpenTelemetry reported it.
+     * stdout, stderr, otlp when OpenTelemetry reported it, or sdk when an SDK sent it.
      */
     stream?: string;
     text: string;
@@ -11385,13 +11416,114 @@ export type IssueFrame = {
      * The app's own code. false: a library or the runtime.
      */
     app: boolean;
+    /**
+     * Where it is in the built file that ran, when file and line are the original ones: /assets/index-a1b2.js:1:1048.
+     */
+    built?: string;
+    /**
+     * The lines of code around it.
+     */
+    code?: Array<string> | null;
+    /**
+     * The number of the first line of code.
+     */
+    codeLine?: number;
+    column?: number;
     file?: string;
     function?: string;
+    /**
+     * The SDK or the source map says that it is not the app's own code.
+     */
+    library?: boolean;
     line?: number;
+    /**
+     * Why a built file's original place is not known. none: the deployment has no source maps at all. missing: it has none for this file. off: issues.sourcemaps is off. elsewhere: the file is from another server. large, broken, busy: over a limit, unreadable, or issues.sourcemaps.reads was reached. outside: the map does not cover this place.
+     */
+    noMap?: 'none' | 'missing' | 'off' | 'elsewhere' | 'large' | 'broken' | 'busy' | 'outside';
     /**
      * As it was printed.
      */
     text: string;
+};
+
+export type IssueKeyChange = {
+    /**
+     * Off: the address answers 404. The key stays for when you turn it on again.
+     */
+    enabled?: boolean;
+    /**
+     * The key from before a renewal stops working now, for example because somebody floods it.
+     */
+    endOld?: boolean;
+    /**
+     * Pages that may send, such as https://shop.example.com. Empty: every page.
+     */
+    origins?: Array<string>;
+    /**
+     * Make a new key. The one before works for issues.sdk.key_overlap longer. Until then renewing again is refused: send endOld first.
+     */
+    renew?: boolean;
+};
+
+export type IssueKeyCounts = {
+    /**
+     * Could not be read, or were too large.
+     */
+    broken: number;
+    /**
+     * Traces, sessions, replays and other things that are not errors. Kild does not keep them, and tells the SDK to stop sending them.
+     */
+    ignored: number;
+    /**
+     * When the newest error arrived.
+     */
+    lastAt?: string;
+    /**
+     * Told to wait, because of issues.sdk.rate, issues.sdk.address_rate or a full queue.
+     */
+    limited: number;
+    /**
+     * Errors taken.
+     */
+    received: number;
+    /**
+     * With a wrong key or from a page that may not send.
+     */
+    refused: number;
+};
+
+export type IssueKeyView = {
+    /**
+     * Where SDKs send to.
+     */
+    address?: string;
+    canEdit: boolean;
+    counts: IssueKeyCounts;
+    /**
+     * The value for SENTRY_DSN. Absent before it was turned on for the first time, and while Kild does not know its own address.
+     */
+    dsn?: string;
+    enabled: boolean;
+    /**
+     * The public key of the DSN. Everybody who opens a page with the SDK has it. It adds errors to this service and does nothing else.
+     */
+    key?: string;
+    /**
+     * The project number of the DSN.
+     */
+    number?: number;
+    /**
+     * The key from before the last renewal works until then.
+     */
+    oldKeyUntil?: string;
+    /**
+     * Pages that may send, such as https://shop.example.com. Empty: every page.
+     */
+    origins: Array<string>;
+    /**
+     * What would keep errors from arriving, and what to do about it.
+     */
+    warnings: Array<string>;
 };
 
 export type IssueMergeInBody = {
@@ -11440,6 +11572,42 @@ export type IssueProblem = {
     reason: string;
 };
 
+export type IssueReport = {
+    /**
+     * What happened before, oldest first.
+     */
+    breadcrumbs: Array<IssueBreadcrumb>;
+    browser?: string;
+    /**
+     * Two letters. The visitor's address itself is not kept.
+     */
+    country?: string;
+    /**
+     * Some of it was left out: it was more than issues.sdk.details.max_bytes.
+     */
+    cut?: boolean;
+    environment?: string;
+    fromBrowser: boolean;
+    level?: string;
+    os?: string;
+    /**
+     * The address of the page or the request, without what is behind the question mark.
+     */
+    page?: string;
+    release?: string;
+    /**
+     * Name and version of the SDK.
+     */
+    sdk?: string;
+    tags: Array<IssueTag>;
+    trace: IssueTrace;
+};
+
+export type IssueTag = {
+    key: string;
+    value: string;
+};
+
 export type IssueTrace = {
     /**
      * Which of them is the innermost error: it names the issue.
@@ -11484,6 +11652,10 @@ export type IssueView = {
      * Ignored until then.
      */
     ignoreUntil?: string;
+    /**
+     * sdk: only SDKs reported it, the logs do not have it. noise: the service's one entry for errors of browser extensions and of scripts from other sites, ignored from the start. Absent: from the logs.
+     */
+    kind?: 'sdk' | 'noise';
     language?: string;
     /**
      * The deployment of the newest occurrence.
@@ -21166,6 +21338,27 @@ export type SocketStats = {
     protocol?: string;
 };
 
+export type SourceMap = {
+    bytes: number;
+    debugId?: string;
+    /**
+     * The built file it is for.
+     */
+    path: string;
+};
+
+export type SourceMapsView = {
+    items: Array<SourceMap>;
+    /**
+     * What was left out, or why they could not be read.
+     */
+    note?: string;
+    /**
+     * The files of the deployment were looked at. false: it is not live yet, its service takes no errors from SDKs, or it is about to happen.
+     */
+    read: boolean;
+};
+
 export type SourceOption = {
     doc: string;
     example: string;
@@ -27089,6 +27282,10 @@ export type AutomationTriggerWritable = {
      */
     schedule?: string;
     /**
+     * event: also start for errors that an SDK sent (issue.*). Everybody who opens a page with the SDK in it can send those, and every start costs money. The logs' errors start it either way.
+     */
+    sdkErrors?: boolean;
+    /**
      * schedule: an IANA name, e.g. Europe/Rome. Empty: UTC.
      */
     timezone?: string;
@@ -28038,6 +28235,100 @@ export type AccessJwksData = {
 export type AccessJwksResponses = {
     /**
      * A JWK Set
+     */
+    200: unknown;
+};
+
+export type SendErrorsData = {
+    body: Blob | File;
+    path: {
+        /**
+         * The project number of the DSN.
+         */
+        number: number;
+    };
+    query?: {
+        /**
+         * The public key of the DSN. SDKs send it here, in the header X-Sentry-Auth, or in the envelope's own DSN.
+         */
+        sentry_key?: string;
+    };
+    url: '/api/{number}/envelope/';
+};
+
+export type SendErrorsErrors = {
+    /**
+     * Not readable.
+     */
+    400: unknown;
+    /**
+     * Wrong key, or a page that may not send.
+     */
+    403: unknown;
+    /**
+     * No service takes errors here.
+     */
+    404: unknown;
+    /**
+     * Too large.
+     */
+    413: unknown;
+    /**
+     * Wait as long as Retry-After says.
+     */
+    429: unknown;
+};
+
+export type SendErrorsResponses = {
+    /**
+     * Taken. The body has the event's id.
+     */
+    200: unknown;
+};
+
+export type SendErrorData = {
+    body: Blob | File;
+    path: {
+        /**
+         * The project number of the DSN.
+         */
+        number: number;
+    };
+    query?: {
+        /**
+         * The public key of the DSN. SDKs send it here, in the header X-Sentry-Auth, or in the envelope's own DSN.
+         */
+        sentry_key?: string;
+    };
+    url: '/api/{number}/store/';
+};
+
+export type SendErrorErrors = {
+    /**
+     * Not readable.
+     */
+    400: unknown;
+    /**
+     * Wrong key, or a page that may not send.
+     */
+    403: unknown;
+    /**
+     * No service takes errors here.
+     */
+    404: unknown;
+    /**
+     * Too large.
+     */
+    413: unknown;
+    /**
+     * Wait as long as Retry-After says.
+     */
+    429: unknown;
+};
+
+export type SendErrorResponses = {
+    /**
+     * Taken. The body has the event's id.
      */
     200: unknown;
 };
@@ -33570,6 +33861,64 @@ export type RescanDeploymentResponses = {
 };
 
 export type RescanDeploymentResponse = RescanDeploymentResponses[keyof RescanDeploymentResponses];
+
+export type ListSourceMapsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/deployments/{id}/sourcemaps';
+};
+
+export type ListSourceMapsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListSourceMapsError = ListSourceMapsErrors[keyof ListSourceMapsErrors];
+
+export type ListSourceMapsResponses = {
+    /**
+     * OK
+     */
+    200: SourceMapsView;
+};
+
+export type ListSourceMapsResponse = ListSourceMapsResponses[keyof ListSourceMapsResponses];
+
+export type UploadSourceMapData = {
+    body: {
+        [key: string]: unknown;
+    };
+    path: {
+        /**
+         * The deployment's id.
+         */
+        id: string;
+    };
+    query: {
+        /**
+         * Such as /assets/index-a1b2.js, with or without .map.
+         */
+        path: string;
+    };
+    url: '/v1/deployments/{id}/sourcemaps';
+};
+
+export type UploadSourceMapResponses = {
+    /**
+     * The stored source map
+     */
+    200: SourceMap;
+};
+
+export type UploadSourceMapResponse = UploadSourceMapResponses[keyof UploadSourceMapResponses];
 
 export type GetDevboxPrebuildData = {
     body?: never;
@@ -46015,6 +46364,10 @@ export type ListIssuesData = {
          */
         deployment?: string;
         /**
+         * log: the logs have it. sdk: only SDKs reported it. noise: errors of browser extensions and of scripts from other sites. Empty: every one.
+         */
+        kind?: 'log' | 'sdk' | 'noise';
+        /**
          * User id, or me.
          */
         assignee?: string;
@@ -53350,6 +53703,66 @@ export type ClearServiceCapturesResponses = {
 };
 
 export type ClearServiceCapturesResponse = ClearServiceCapturesResponses[keyof ClearServiceCapturesResponses];
+
+export type GetErrorsKeyData = {
+    body?: never;
+    path: {
+        /**
+         * The service's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/errors-key';
+};
+
+export type GetErrorsKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetErrorsKeyError = GetErrorsKeyErrors[keyof GetErrorsKeyErrors];
+
+export type GetErrorsKeyResponses = {
+    /**
+     * OK
+     */
+    200: IssueKeyView;
+};
+
+export type GetErrorsKeyResponse = GetErrorsKeyResponses[keyof GetErrorsKeyResponses];
+
+export type SetErrorsKeyData = {
+    body: IssueKeyChange;
+    path: {
+        /**
+         * The service's id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/errors-key';
+};
+
+export type SetErrorsKeyErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetErrorsKeyError = SetErrorsKeyErrors[keyof SetErrorsKeyErrors];
+
+export type SetErrorsKeyResponses = {
+    /**
+     * OK
+     */
+    200: IssueKeyView;
+};
+
+export type SetErrorsKeyResponse = SetErrorsKeyResponses[keyof SetErrorsKeyResponses];
 
 export type RefreshWorkflowsData = {
     body?: never;

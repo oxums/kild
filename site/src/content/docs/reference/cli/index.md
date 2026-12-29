@@ -305,10 +305,14 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild issues assign`](/reference/cli/kild-issues-assign/) | Give errors to somebody (default: you) |
 | [`kild issues delete`](/reference/cli/kild-issues-delete/) | Delete errors with their count and history (if they occur again they are new) |
 | [`kild issues ignore`](/reference/cli/kild-issues-ignore/) | Stop listing errors as open: forever, for a time, or until they occur more often |
+| [`kild issues key`](/reference/cli/kild-issues-key/) | The DSN of a service: take errors from Sentry's SDKs, or stop |
 | [`kild issues merge`](/reference/cli/kild-issues-merge/) | Make several errors of one service one: the first stays (can't be undone) |
 | [`kild issues reopen`](/reference/cli/kild-issues-reopen/) | List resolved or ignored errors as open again |
 | [`kild issues resolve`](/reference/cli/kild-issues-resolve/) | Mark errors as fixed: they come back when a newer deployment still has them |
 | [`kild issues show`](/reference/cli/kild-issues-show/) | One error: its newest stack trace, where it came from and what Kild knows about it |
+| [`kild issues sourcemaps`](/reference/cli/kild-issues-sourcemaps/) | Source maps: what turns errors of built scripts back into your code |
+| [`kild issues sourcemaps list`](/reference/cli/kild-issues-sourcemaps-list/) | The source maps Kild has of a deployment, and why some are missing |
+| [`kild issues sourcemaps upload`](/reference/cli/kild-issues-sourcemaps-upload/) | Upload the source maps of a build (.js.map) to a deployment |
 | [`kild issues split`](/reference/cli/kild-issues-split/) | These are different: tell an error's occurrences apart by one more stack frame |
 | [`kild join`](/reference/cli/kild-join/) | Open a terminal somebody shared with you |
 | [`kild link`](/reference/cli/kild-link/) | Link this CLI to a Kild instance and sign in through the browser |

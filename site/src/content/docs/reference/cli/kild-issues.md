@@ -38,6 +38,7 @@ Aliases: `errors`, `issue`
 | `--deployment` | `string` | none | only errors that occurred in this deployment (id) |
 | `-e, --env` | `string` | none | environment: name, project/name or id; default: the attached one |
 | `--insecure` | `bool` | `false` | skip TLS certificate verification (unsafe: anyone on the network can read your token; prefer --ca-file) |
+| `--kind` | `string` | none | log (the logs have it), sdk (only SDKs reported it) or noise (browser extensions, scripts from other sites) |
 | `-n, --limit` | `int` | `0` | how many (default: issues.page.size) |
 | `-p, --project` | `string` | none | project name or id; default: the attached one |
 | `-q, --query` | `string` | none | text in the type, the message, the file or the function |
@@ -64,9 +65,11 @@ Aliases: `errors`, `issue`
 | [`kild issues assign`](/reference/cli/kild-issues-assign/) | Give errors to somebody (default: you) |
 | [`kild issues delete`](/reference/cli/kild-issues-delete/) | Delete errors with their count and history (if they occur again they are new) |
 | [`kild issues ignore`](/reference/cli/kild-issues-ignore/) | Stop listing errors as open: forever, for a time, or until they occur more often |
+| [`kild issues key`](/reference/cli/kild-issues-key/) | The DSN of a service: take errors from Sentry's SDKs, or stop |
 | [`kild issues merge`](/reference/cli/kild-issues-merge/) | Make several errors of one service one: the first stays (can't be undone) |
 | [`kild issues reopen`](/reference/cli/kild-issues-reopen/) | List resolved or ignored errors as open again |
 | [`kild issues resolve`](/reference/cli/kild-issues-resolve/) | Mark errors as fixed: they come back when a newer deployment still has them |
 | [`kild issues show`](/reference/cli/kild-issues-show/) | One error: its newest stack trace, where it came from and what Kild knows about it |
+| [`kild issues sourcemaps`](/reference/cli/kild-issues-sourcemaps/) | Source maps: what turns errors of built scripts back into your code |
 | [`kild issues split`](/reference/cli/kild-issues-split/) | These are different: tell an error's occurrences apart by one more stack frame |
 

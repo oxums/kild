@@ -37,6 +37,7 @@ resource "kild_static" "docs" {
 | `name` | optional | Display name. Default: the key. |
 | `not_found` | optional | Not-found page. A file of the site shown with status 404. Empty: Kild's page. Default: `404.html`. |
 | `output_directory` | optional | Output directory. The folder the build writes, relative to the root directory (. for the root). Default: `dist`. |
+| `public_source_maps` | optional | Public source maps. Off: the .map files of scripts and styles answer 404, because they hold your source code. Kild itself uses them for errors in browsers either way. Default: `false`. |
 | `repo` | optional | The repository it is built from, like `acme/api` or a Git address. |
 | `root_directory` | optional | Root directory. The folder the build runs in (monorepos). |
 | `secrets` | optional, never stored | Secret variables. Sent to Kild, which encrypts them, and never written to the plan or the state (needs Terraform or OpenTofu 1.11). `null` keeps the value Kild has; `$${{ secret(32) }}` makes one up once. A name taken out of here is deleted in Kild. |

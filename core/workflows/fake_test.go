@@ -734,6 +734,12 @@ func (k *killer) Snapshot(ctx context.Context, project, name string, fn func(q p
 	return k.DB.Snapshot(ctx, project, name, fn)
 }
 
+func (k *killer) writes() int {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.n
+}
+
 func (k *killer) isDead() bool {
 	k.mu.Lock()
 	defer k.mu.Unlock()

@@ -84,7 +84,7 @@ func everything(w *world) {
 func TestKillAtEveryPoint(t *testing.T) {
 	t.Parallel()
 	play := func(t *testing.T, at int, after, forgets bool) (writes int) {
-		w := newWorld(t, fast, nil)
+		w := newWorld(t, fast, map[string]any{"workflows.event.keep": 30 * 24 * 3_600_000}) // the reply is there however late its run is
 		everything(w)
 		if !forgets {
 			w.app.memory = map[string]memo{}
@@ -161,7 +161,7 @@ func TestKillAtEveryPoint(t *testing.T) {
 		if again > 3 { // no more than ran at once
 			t.Errorf("%d steps ran twice: %v", again, w.app.all())
 		}
-		return k.n
+		return k.writes()
 	}
 	n := play(t, 0, false, false)
 	if n < 20 {

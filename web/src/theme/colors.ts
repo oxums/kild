@@ -81,6 +81,9 @@ export function tokenColor(name: string, fallback = "#888888"): string {
   return resolve(name, `var(${name})`, fallback);
 }
 
+/** Any CSS colour ("oklch(…)", "var(--…)") as hex: what files opened elsewhere understand. */
+export const cssHex = (expr: string) => resolve(`css:${expr}`, expr, "#888888");
+
 /** Hex with an alpha byte ("#4d94f5" + 0.2 → "#4d94f533"); colours that already carry alpha are returned unchanged. */
 export function withAlpha(hex: string, alpha: number): string {
   if (!/^#[0-9a-f]{6}$/i.test(hex)) return hex;

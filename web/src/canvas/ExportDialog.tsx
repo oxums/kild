@@ -2,35 +2,43 @@
 // live preview. Options are the ui.export.* settings, so the last choices are
 // remembered per user and the defaults are configurable. Like Excalidraw's
 // export dialog: preview on the left of the decision, format, theme,
-// background, scale, "only selected", then Download or Copy.
+// background, scale, "only selected", then Download or Copy. The preview is the
+// exported file itself, always whole.
 import { Check, Clipboard, Download } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import type { EnvironmentView } from "@/api/types";
 import { foldWires, groupPartsShown } from "@/data/ha/parts";
+import { useLate } from "@/lib/late";
 import { useSpring } from "@/lib/motion";
 import { previewSetting, writeSetting } from "@/settings/screen-write";
 import { getSetting, useSetting } from "@/settings/store";
-import { tokensIn } from "@/theme/colors";
+import { cssHex, tokensIn } from "@/theme/colors";
 import { THEME_LABELS, useTheme, type ThemeName } from "@/theme/theme";
 import { Button } from "@/ui/button";
 import { Dialog } from "@/ui/dialog";
 import { Segmented } from "@/ui/segmented";
 import { Select } from "@/ui/select";
 import { Slider } from "@/ui/slider";
+import { SpinnerFill } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
-import { brandColor } from "./brand";
+import { brandColor, NEUTRAL } from "./brand";
 import type { CanvasStore } from "./engine/store";
-import { svgToPng, toJson, toMermaid, toSvg, type ExportFormat, type ExportModel, type ExportOptions, type ExportPalette } from "./export";
+import { layout, pngScale, svgToPng, toJson, toMermaid, toSvg, type ExportFormat, type ExportModel, type ExportOptions, type ExportPalette } from "./export";
+import { loadAssets } from "./export-assets";
 import { setExportOpen, useExportOpen } from "./export-actions";
+import { boxesOf, colorOf, groupsOf } from "./groups";
+import { centre, groupAt } from "./groups-geom";
 import { notesOf } from "./notes";
 import { NOTE_COLORS } from "./notes-api";
 import { cardLinks } from "./domains";
 import * as ops from "./ops";
+import { bytes } from "@/lib/format";
 import { errText } from "@/traces/http";
 
-const PALETTE_TOKENS = ["--color-canvas", "--color-surface", "--color-line-strong", "--color-fg", "--color-fg-muted", "--color-grid-dot", "--color-accent", "--color-note-fg", ...NOTE_COLORS.map((c) => `--color-note-${c}`)];
+const PALETTE_TOKENS = ["--color-canvas", "--color-surface", "--color-line-strong", "--color-fg", "--color-fg-muted", "--color-grid-dot", "--color-note-fg", ...NOTE_COLORS.map((c) => `--color-note-${c}`)];
 
 function palette(theme: ThemeName): ExportPalette {
   const t = tokensIn(theme, PALETTE_TOKENS);
@@ -41,29 +49,34 @@ function palette(theme: ThemeName): ExportPalette {
     fg: t["--color-fg"]!,
     muted: t["--color-fg-muted"]!,
     gridDot: t["--color-grid-dot"]!,
-    accent: t["--color-accent"]!,
     noteFg: t["--color-note-fg"]!,
     notes: Object.fromEntries(NOTE_COLORS.map((c) => [c, t[`--color-note-${c}`]!])),
   };
 }
 
 /** What is on the canvas now (or only the selection), in canvas coordinates. */
-function gather(envId: string, store: CanvasStore, onlySelected: boolean): ExportModel {
+function gather(envId: string, store: CanvasStore, onlySelected: boolean, light: boolean, neutral: string): ExportModel {
   const v = ops.view(envId) as EnvironmentView | undefined;
   const pick = (id: string) => !onlySelected || store.selected.has(id);
   const nodes = (v?.resources ?? [])
     .filter((r) => store.pos.has(r.id) && pick(r.id))
     .map((r) => {
-      const rect = store.cardRect(r.id)!;
-      const port = (r.config as Record<string, unknown> | undefined)?.port;
+      const rect = store.rect(r.id)!;
+      const port = r.config?.port ?? r.httpPort;
+      const links = cardLinks(r);
+      const domains = Array.isArray(r.config?.domains) ? (r.config.domains as { kind?: string; host?: string; publicPort?: number }[]) : [];
+      const color = brandColor(r.icon, r.name, light);
       return {
         id: r.id,
         name: r.name,
         kind: r.kind,
         ...rect,
-        color: brandColor(r.icon, r.name),
-        url: cardLinks(r)[0]?.url,
+        color: color === NEUTRAL ? neutral : cssHex(color),
+        url: links[0]?.url,
+        more: links.length > 1 ? links.length - 1 : undefined,
+        tcp: domains.filter((d) => (d.kind === "tcp" || d.kind === "udp") && d.host && d.publicPort).map((d) => `${d.host}:${d.publicPort}`),
         internal: r.internalHost ? `${r.internalHost}${typeof port === "number" || typeof port === "string" ? `:${port}` : ""}` : undefined,
+        volumes: r.volumes.map((x) => ({ name: x.name, size: x.sizeBytes ? bytes(x.sizeBytes) : undefined })),
       };
     });
   const ids = new Set(nodes.map((n) => n.id));
@@ -78,8 +91,17 @@ function gather(envId: string, store: CanvasStore, onlySelected: boolean): Expor
   const notes = notesOf(envId)
     .filter((n) => pick(n.id))
     .map((n) => ({ id: n.id, x: n.x, y: n.y, w: n.w, h: n.h, color: n.color, text: n.text }));
-  return { title: v?.environment.name ? `Architecture: ${v.environment.name}` : "Architecture", nodes, wires, notes };
+  const boxes = boxesOf(envId);
+  const used = new Set([...nodes, ...notes].map((n) => groupAt(centre(n), boxes)?.id));
+  const groups = boxes.filter((g) => !onlySelected || used.has(g.id)).map((g) => ({ id: g.id, title: g.title, color: colorOf(g), x: g.x, y: g.y, w: g.w, h: g.h }));
+  return { title: v?.environment.name ? `Architecture: ${v.environment.name}` : "Architecture", nodes, wires, notes, groups };
 }
+
+/** The icons of the picture's cards and groups. */
+const iconsOf = (envId: string, m: ExportModel) => [
+  ...m.nodes.map((n) => ({ id: n.id, name: n.name, icon: ops.resourceOf(envId, n.id)?.icon })),
+  ...groupsOf(envId).flatMap((g) => (g.icon?.kind ? [{ id: g.id, name: g.title, icon: g.icon }] : [])),
+];
 
 const download = (blob: Blob, name: string) => {
   const a = document.createElement("a");
@@ -109,15 +131,19 @@ export function ExportDialog({ envId, store }: { envId: string; store: CanvasSto
   const format = useSetting("ui.export.format") as ExportFormat;
   const themeOpt = useSetting("ui.export.theme");
   const scale = useSetting("ui.export.scale");
+  // A setting that is no list of fonts would leave the texts unmeasured.
+  const wished = useSetting("ui.export.font");
+  const font = CSS.supports("font-family", wished) ? wished : "sans-serif";
   const o: ExportOptions = {
     notes: useSetting("ui.export.include_notes"),
     ports: useSetting("ui.export.include_ports"),
+    volumes: useSetting("ui.export.include_volumes"),
     privateWires: useSetting("ui.export.include_private"),
     publicEntry: useSetting("ui.export.include_public"),
     background: useSetting("ui.export.background"),
     grid: useSetting("ui.export.grid"),
     padding: useSetting("ui.export.padding"),
-    font: useSetting("ui.export.font"),
+    font,
   };
   const hasSelection = open && [...store.selected].length > 0;
   const [onlySelected, setOnlySelected] = useState(false);
@@ -125,46 +151,68 @@ export function ExportDialog({ envId, store }: { envId: string; store: CanvasSto
   const theme: ThemeName = themeOpt === "current" ? current : (themeOpt as ThemeName);
   const set = (k: Parameters<typeof writeSetting>[0], v: unknown) => void writeSetting(k, v);
 
-  // store-read-ok: the canvas as it is when the dialog opens (it can't change behind the modal)
-  const model = useMemo(() => (open ? gather(envId, store, hasSelection && onlySelected) : null), [open, envId, store, hasSelection, onlySelected]);
   const pal = useMemo(() => (open ? palette(theme) : null), [open, theme]);
-  const svg = model && pal ? toSvg(model, o, pal) : null;
+  // store-read-ok: the canvas as it is when the dialog opens (it can't change behind the modal)
+  const model = useMemo(() => (open && pal ? gather(envId, store, hasSelection && onlySelected, theme === "light", pal.muted) : null), [open, pal, theme, envId, store, hasSelection, onlySelected]);
+  const texts = model ? JSON.stringify(model) : "";
+  const assets = useQuery({
+    queryKey: ["export-assets", envId, theme, o.font, texts],
+    queryFn: () => loadAssets(iconsOf(envId, model!), `${texts}Internet…+☑☐•`, { font: o.font, light: theme === "light", muted: pal!.muted }),
+    enabled: !!model && !!pal,
+    staleTime: Infinity,
+    gcTime: 0,
+    networkMode: "always", // offline there are still the names, and tiles for icons
+  }).data;
+  const asText = format === "mermaid" || format === "json";
+  // Finding the ways of the wires is the slow part: only again when something moves.
+  const pic = useMemo(
+    () => (model && assets && !asText ? layout(model, { notes: o.notes, ports: o.ports, volumes: o.volumes, privateWires: o.privateWires, publicEntry: o.publicEntry, padding: o.padding }, assets.measure) : null),
+    [model, assets, asText, o.notes, o.ports, o.volumes, o.privateWires, o.publicEntry, o.padding],
+  );
+  const svg = useMemo(
+    () => (model && pal && assets && pic ? toSvg(model, { background: o.background, grid: o.grid, font: o.font }, pal, assets, pic) : null),
+    [model, pal, assets, pic, o.background, o.grid, o.font],
+  );
+  const at = svg ? pngScale(svg.width, svg.height, scale) : scale;
   const text = model && pal ? (format === "mermaid" ? toMermaid(model, o, pal) : format === "json" ? toJson(model, o) : null) : null;
-  const empty = !!model && !model.nodes.length && !(o.notes && model.notes.length);
+  const empty = !!model && !model.nodes.length && !(o.notes && model.notes.length) && !model.groups.length;
+  const ready = text !== null || !!svg;
+  const waiting = useLate(open && !empty && !ready);
   const base = model?.title.replace(/^Architecture: /, "").replace(/[^\w.-]+/g, "-").toLowerCase() || "kild";
 
-  const blob = async (): Promise<Blob> => {
+  const blob = async (): Promise<{ blob: Blob; note?: string }> => {
+    if (text !== null) return { blob: new Blob([text], { type: format === "json" ? "application/json" : "text/plain" }) };
     if (!svg) throw new Error("Nothing to export");
-    if (format === "png") return svgToPng(svg.svg, svg.width, svg.height, scale);
-    if (format === "svg") return new Blob([svg.svg], { type: "image/svg+xml" });
-    return new Blob([text!], { type: format === "json" ? "application/json" : "text/plain" });
+    if (format === "svg") return { blob: new Blob([svg.svg], { type: "image/svg+xml" }) };
+    const png = await svgToPng(svg.svg, svg.width, svg.height, scale);
+    return { blob: png.blob, note: png.width < Math.round(svg.width * at) ? `${png.width} × ${png.height} px, the most this browser draws. SVG has no limit.` : undefined };
   };
   const ext = { png: "png", svg: "svg", mermaid: "mmd", json: "json" }[format];
 
   const onDownload = () =>
     blob().then(
       (b) => {
-        download(b, `${base}-architecture.${ext}`);
-        toast({ title: `Exported ${ext.toUpperCase()}`, tone: "success" });
+        download(b.blob, `${base}-architecture.${ext}`);
+        toast({ title: `Exported ${ext.toUpperCase()}`, description: b.note, tone: "success" });
       },
       (e) => toast({ title: "Couldn't export", description: errText(e), tone: "danger" }),
     );
-  const onCopy = () =>
-    (format === "png"
-      ? blob().then((b) => navigator.clipboard.write([new ClipboardItem({ "image/png": b })]))
-      : navigator.clipboard.writeText(format === "svg" ? svg!.svg : text!)
-    ).then(
-      () => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), getSetting("ui.feedback.copied_duration"));
-      },
-      (e) =>
-        toast({
-          title: "Couldn't copy",
-          description: `${errText(e)}. The browser refused clipboard access: allow it for this site (the lock icon in the address bar), or use Download.`,
-          tone: "danger",
-        }),
-    );
+  const onCopy = async () => {
+    try {
+      if (!window.isSecureContext) throw new Error("Browsers copy only on pages opened over https. Open Kild over https, or use Download");
+      // The promise itself: Safari wants the call inside the click.
+      if (format === "png") await navigator.clipboard.write([new ClipboardItem({ "image/png": blob().then((b) => b.blob) })]);
+      else await navigator.clipboard.writeText(text ?? svg!.svg);
+      setCopied(true);
+      setTimeout(() => setCopied(false), getSetting("ui.feedback.copied_duration"));
+    } catch (e) {
+      toast({
+        title: "Couldn't copy",
+        description: window.isSecureContext ? `${errText(e)}. The browser refused clipboard access: allow it for this site (the lock icon in the address bar), or use Download.` : `${errText(e)}.`,
+        tone: "danger",
+      });
+    }
+  };
 
   return (
     <Dialog
@@ -175,21 +223,25 @@ export function ExportDialog({ envId, store }: { envId: string; store: CanvasSto
       size="lg"
       footer={
         <>
-          <Button variant="secondary" icon={copied ? Check : Clipboard} disabled={empty} onClick={onCopy}>
+          <Button variant="secondary" icon={copied ? Check : Clipboard} disabled={empty || !ready} onClick={() => void onCopy()}>
             {copied ? "Copied" : format === "png" ? "Copy image" : "Copy"}
           </Button>
-          <Button variant="primary" icon={Download} disabled={empty} onClick={onDownload}>
+          <Button variant="primary" icon={Download} disabled={empty || !ready} onClick={onDownload}>
             Download .{ext}
           </Button>
         </>
       }
     >
-      <div className="grid grid-cols-[minmax(0,1fr)_260px] gap-5">
-        <div className="relative grid h-[340px] place-items-center overflow-hidden rounded-md bg-surface-2 shadow-[inset_0_0_0_1px_var(--color-line)]">
+      <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_260px]">
+        {/* The picture's own background, or squares where it has none: nothing here is part of the file. */}
+        <div
+          className="relative grid h-[240px] place-items-center overflow-hidden rounded-md border border-line transition-colors duration-[calc(200ms*var(--k-dur,1))] sm:h-auto sm:min-h-[340px]"
+          style={text === null && pal ? { backgroundColor: pal.canvas, backgroundImage: o.background ? undefined : `conic-gradient(${pal.surface} 25%, transparent 0 50%, ${pal.surface} 0 75%, transparent 0)`, backgroundSize: "20px 20px" } : { backgroundColor: "var(--color-surface-2)" }}
+        >
           <AnimatePresence mode="popLayout" initial={false}>
             {empty ? (
               <motion.p key="empty" className="px-6 text-center text-fg-muted" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                Nothing to export yet. Add a service or a note to the canvas{onlySelected ? ", or turn off “Only the selection”" : ""}.
+                {model.notes.length ? "There are only notes here, and Notes is off. Turn it on." : `Nothing to export yet. Add a service or a note to the canvas${hasSelection && onlySelected ? ", or turn off “Only the selection”" : ""}.`}
               </motion.p>
             ) : text !== null ? (
               <motion.pre key="text" className="absolute inset-0 overflow-auto p-3 font-mono text-2xs text-fg-muted select-text" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={spring}>
@@ -199,13 +251,17 @@ export function ExportDialog({ envId, store }: { envId: string; store: CanvasSto
               <motion.img
                 key={`img-${theme}`}
                 alt="Preview of the exported diagram"
-                className="max-h-full max-w-full object-contain p-3"
+                className="absolute inset-0 size-full object-contain"
                 src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.svg)}`}
                 initial={{ opacity: 0, scale: 0.98 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0 }}
                 transition={spring}
               />
+            ) : waiting ? (
+              <motion.output key="wait" className="flex items-center gap-2 text-fg-muted" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                <SpinnerFill size={14} /> Loading icons and fonts…
+              </motion.output>
             ) : null}
           </AnimatePresence>
         </div>
@@ -244,6 +300,9 @@ export function ExportDialog({ envId, store }: { envId: string; store: CanvasSto
           <Row label="Ports and URLs">
             <Switch checked={o.ports} onCheckedChange={(v) => set("ui.export.include_ports", v)} />
           </Row>
+          <Row label="Volumes">
+            <Switch checked={o.volumes} onCheckedChange={(v) => set("ui.export.include_volumes", v)} />
+          </Row>
           <Row label="Private wires" hint="Between services">
             <Switch checked={o.privateWires} onCheckedChange={(v) => set("ui.export.include_private", v)} />
           </Row>
@@ -261,7 +320,7 @@ export function ExportDialog({ envId, store }: { envId: string; store: CanvasSto
             </>
           )}
           {format === "png" && (
-            <Row label="Scale" hint={svg ? `${Math.round(svg.width * scale)} × ${Math.round(svg.height * scale)} px` : undefined}>
+            <Row label="Scale" hint={svg && !empty ? `${Math.round(svg.width * at)} × ${Math.round(svg.height * at)} px${at < scale ? ", the largest a browser draws" : ""}` : undefined}>
               <Slider aria-label="Scale" className="w-28" value={scale} min={0.5} max={6} step={0.5} unit="×" onChange={(v) => previewSetting("ui.export.scale", v)} onCommit={(v) => set("ui.export.scale", v)} />
             </Row>
           )}

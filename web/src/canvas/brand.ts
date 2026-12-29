@@ -288,11 +288,11 @@ export function setSvgSource(value: string, svg: string) {
 }
 
 /** The colour a service gives its wires: the user override, else the clamped icon colour, else NEUTRAL. Never blocks. */
-export function brandColor(icon: Icon | undefined, name: string): string {
+export function brandColor(icon: Icon | undefined, name: string, light = currentTheme() === "light"): string {
   if (icon?.color) return icon.color;
   const e = rawColor(icon, name);
   if (!e) return NEUTRAL;
-  const light = currentTheme() === "light"; // dark brands lift on the dark canvas, light ones sink on the light one
+  // dark brands lift on the dark canvas, light ones sink on the light one
   return formatLch(
     clampLch(
       e,

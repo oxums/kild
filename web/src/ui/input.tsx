@@ -54,9 +54,15 @@ export function FieldTitle({ label, hint, htmlFor, className }: { label: ReactNo
   return (
     <>
       {htmlFor && (
-        <label htmlFor={htmlFor} className="sr-only">
-          {label}
-        </label>
+        <>
+          <label htmlFor={htmlFor} className="sr-only">
+            {label}
+          </label>
+          {/* For the control's aria-describedby: the title itself is skipped by keyboard and screen readers. */}
+          <span id={`${htmlFor}-hint`} hidden>
+            {hint}
+          </span>
+        </>
       )}
       <Popover.Root open={open} onOpenChange={setOpen}>
         <Popover.Trigger

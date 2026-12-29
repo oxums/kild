@@ -14,7 +14,7 @@ export type SandboxState = Sandbox["state"];
 export type { SandboxMetrics };
 export type SandboxMetricsRange = "1m" | "5m" | "10m" | "30m" | "1h";
 /** What a create that names nothing gets in an environment (its sandbox.* settings). node and nodes only while there is more than one machine. */
-export type SandboxDefaults = { presets: { name: string; image: string }[]; morePresets?: { name: string; image: string }[]; image: string; cpu: number; memoryBytes: number; network: string; timeoutSeconds: number; runForever?: boolean; node?: string; nodes?: Option[] };
+export type SandboxDefaults = { presets: { name: string; image: string }[]; morePresets?: { name: string; image: string }[]; image: string; cpu: number; memoryBytes: number; network: string; timeoutSeconds: number; timeoutAction?: "pause" | "delete"; runForever?: boolean; node?: string; nodes?: Option[] };
 
 /** One piece of a streamed command: output as it comes, then the exit. */
 export type ExecChunk = { stdout: string } | { stderr: string } | { exitCode: number; timedOut?: boolean };

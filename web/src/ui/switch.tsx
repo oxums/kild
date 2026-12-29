@@ -16,6 +16,7 @@ export function Switch({
   className?: string;
   id?: string;
   "aria-label"?: string;
+  "aria-describedby"?: string;
 }) {
   return (
     <Base.Root

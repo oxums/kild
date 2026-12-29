@@ -48,6 +48,7 @@ export function Select<T extends string>({
   footer,
   disabled,
   variant = "field",
+  oneLine,
   "aria-label": ariaLabel,
 }: {
   value: T | null | undefined;
@@ -59,13 +60,15 @@ export function Select<T extends string>({
   disabled?: boolean;
   /** field: a boxed control for forms. bare: no box of its own, for selects that sit inside a pill or toolbar. */
   variant?: "field" | "bare";
+  /** Descriptions and icons only in the menu: the field keeps the height of every other one. */
+  oneLine?: boolean;
   "aria-label"?: string;
 }) {
   const density = useSetting("ui.menu.density");
   const cur = items.find((i) => i.value === value);
   const rich = items.some((i) => i.description);
   // Descriptions always show in the menu; only a boxed field has room for one under its value.
-  const stacked = rich && variant === "field";
+  const stacked = rich && variant === "field" && !oneLine;
   return (
     <Base.Root value={value ?? null} onValueChange={(v) => v != null && onChange(v as T)} disabled={disabled}>
       <Base.Trigger
@@ -81,7 +84,7 @@ export function Select<T extends string>({
           className,
         )}
       >
-        {cur?.icon && <span className="grid size-4 shrink-0 place-items-center text-fg-muted">{cur.icon}</span>}
+        {cur?.icon && !oneLine && <span className="grid size-4 shrink-0 place-items-center text-fg-muted">{cur.icon}</span>}
         {stacked ? (
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="flex items-center gap-1.5">
@@ -91,7 +94,10 @@ export function Select<T extends string>({
             {cur?.description && <span className="truncate text-2xs leading-4 text-fg-subtle">{cur.description}</span>}
           </span>
         ) : (
-          <Base.Value className={cn("min-w-0 flex-1 truncate", !cur && "text-fg-subtle")}>{() => cur?.label ?? placeholder}</Base.Value>
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
+            <Base.Value className={cn("min-w-0 truncate", !cur && "text-fg-subtle")}>{() => cur?.label ?? placeholder}</Base.Value>
+            {cur && oneLine && <Badge it={cur} />}
+          </span>
         )}
         <Base.Icon
           className={cn(
@@ -160,7 +166,10 @@ export function Select<T extends string>({
                       )}
                     </span>
                   ) : (
-                    <Base.ItemText className="min-w-0 flex-1 truncate">{it.label}</Base.ItemText>
+                    <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                      <Base.ItemText className="min-w-0 truncate">{it.label}</Base.ItemText>
+                      <Badge it={it} />
+                    </span>
                   )}
                   {it.hint && <span className="ml-3 shrink-0 font-mono text-2xs text-fg-subtle">{it.hint}</span>}
                 </Base.Item>

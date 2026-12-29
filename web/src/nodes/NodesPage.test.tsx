@@ -722,12 +722,14 @@ describe("with a single machine nothing new appears", () => {
   };
   it("the New sandbox dialog has no node picker, and names no node", async () => {
     const create = await dialog(D);
+    await act(async () => button("More")!.click());
     expect(document.querySelector('[aria-label="Node"]')).toBeNull();
     await act(async () => button("Create")!.click());
     expect(create.mock.calls[0]![1].node).toBeUndefined();
   });
   it("and has one as soon as there is a second machine", async () => {
     await dialog({ ...D, node: "auto", nodes: [{ id: "server", name: "Server", usable: true }, { id: "node_1", name: "berlin", usable: true }] });
+    await act(async () => button("More")!.click());
     expect(document.querySelector('[aria-label="Node"]')!.textContent).toContain("Auto");
   });
   it("a node the setting names is kept with its reason while it is away, and never becomes auto", async () => {

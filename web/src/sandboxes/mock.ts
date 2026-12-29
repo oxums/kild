@@ -116,6 +116,7 @@ export function createMockSandboxes(server: MockServer, opts: { latency?: number
         memoryBytes: 2 ** 30,
         network: "isolated",
         timeoutSeconds: 3600,
+        timeoutAction: "pause",
         runForever: true,
         ...mockNodes().options(),
       };

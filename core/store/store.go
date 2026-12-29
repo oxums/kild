@@ -175,6 +175,12 @@ type Ops interface {
 	GetRevision(ctx context.Context, envID string, number int64) (*domain.Revision, error)
 	// HeadDocuments returns the head document of several environments in one query.
 	HeadDocuments(ctx context.Context, envIDs []string) (map[string]*domain.Revision, error)
+	// RevisionAt returns the settings an environment had at a moment. When the
+	// clock was set back, the last of those that say they are not newer.
+	RevisionAt(ctx context.Context, envID string, at time.Time) (*domain.Revision, error)
+	// LastRevisionWith returns the newest settings of an environment that have a
+	// resource: what it was like when it was deleted, or the head.
+	LastRevisionWith(ctx context.Context, envID, resourceID string) (*domain.Revision, error)
 	// ListRevisions returns history, newest first, without documents. Page.After is a revision number.
 	ListRevisions(ctx context.Context, envID string, p Page) (List[*domain.Revision], error)
 	// AppendRevision appends doc as revision expectHead+1 if the head is still
@@ -224,6 +230,13 @@ type Ops interface {
 	LatestDeploymentsIn(ctx context.Context, envIDs []string) (map[string]map[string]*domain.Deployment, error)
 	// ServingDeployments returns the newest active or sleeping deployment per resource of an environment, one query.
 	ServingDeployments(ctx context.Context, envID string) (map[string]*domain.Deployment, error)
+	// DeploymentsAt returns the deployment that each resource of an environment had
+	// at a moment, one query. State is what it was then: active, sleeping, paused,
+	// crashed when it had stopped running by itself, or removed when somebody had
+	// stopped it for good and nothing took its place. One that was replaced since, or
+	// right before, still counts as the last that ran. Behind says that a newer one
+	// had been made by then and did not serve. A resource that had none is not in it.
+	DeploymentsAt(ctx context.Context, envID string, at time.Time) (map[string]*domain.Deployment, error)
 
 	// ---- component instances ----
 	CreateComponentInstance(ctx context.Context, c *domain.ComponentInstance) error

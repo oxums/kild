@@ -53,8 +53,9 @@ var (
 
 var bucketSchema = mustJSON(map[string]any{
 	"type": "object",
-	"x-ui": x{"groups": x{"Storage": x{"icon": "database", "description": "How much the bucket may hold and who can read it.", "docs": docs + "#buckets", "order": 1}}},
+	"x-ui": x{"groups": x{"Storage": x{"icon": "database", "description": "How much the bucket may hold and who can read it.", "docs": docs + "#buckets", "order": 1}, "Time travel": timeTravelGroup}},
 	"properties": map[string]any{
+		"timeTravel": timeTravelProperty,
 		"maxBytes": x{"x-kild-impact": "none", "type": "integer", "title": "Max size", "default": 0, "minimum": 0, "maximum": int64(1) << 50,
 			"description": "Uploads past this are refused. 0: no limit of its own (s3.buckets.default_max_bytes and quotas still apply).", "x-ui": x{"widget": "bytes", "group": "Storage"}},
 		"publicRead": x{"x-kild-impact": "deploy", "type": "boolean", "title": "Public read", "default": false,

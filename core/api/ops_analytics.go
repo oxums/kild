@@ -209,10 +209,11 @@ func (s *Server) analyticsDelete(ctx context.Context, e domain.Event) {
 		if project == "" {
 			return // the project is gone too: its file goes with project.deleted
 		}
-		if e.Kind == "resource.deleted" {
-			err = s.an.eng.DeleteService(ctx, project, e.SubjectID)
-		} else {
+		switch {
+		case e.Kind == "environment.deleted":
 			err = s.an.eng.DeleteEnvironment(ctx, project, env)
+		case !s.mayReturn(ctx, env, e.SubjectID): // D379
+			err = s.an.eng.DeleteService(ctx, project, e.SubjectID)
 		}
 	}
 	if err != nil {

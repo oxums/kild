@@ -39,6 +39,10 @@ type Service struct {
 	ImageFilesTo func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits, sink registry.Sink) ([]registry.ImageRef, string, []string, error)
 	Now          func() time.Time
 
+	// Needs are deployments somebody may start again although the settings or a
+	// site's history do not have them any more: their sites and files stay (D379).
+	Needs func(ctx context.Context) ([]*domain.Deployment, error)
+
 	// Counts are kild static-serve's request counts as last read (collect.go).
 	Counts Collector
 
@@ -98,8 +102,22 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 	s.sweepMu.Lock()
 	defer s.sweepMu.Unlock()
+	needed, sets := map[string]bool{}, []string{}
+	if s.Needs != nil {
+		list, err := s.Needs(ctx)
+		if err != nil {
+			return SweepResult{}, fmt.Errorf("nothing was removed, because it is not known what going back in time still needs: %w", err)
+		}
+		for _, d := range list {
+			needed[d.EnvironmentID+"/"+d.ResourceID] = true
+			sets = append(sets, FilesOf(deploy.ReadSnapshot(d).Resource))
+		}
+	}
 	heads := map[string]*domain.Document{}
 	alive := func(env, res string) bool {
+		if needed[env+"/"+res] {
+			return true
+		}
 		doc, ok := heads[env]
 		if !ok {
 			rev, err := s.St.GetRevision(ctx, env, 0)
@@ -113,7 +131,7 @@ func (s *Service) Sweep(ctx context.Context) (SweepResult, error) {
 		}
 		return doc != nil && doc.Resources[res] != nil && doc.Resources[res].Kind == domain.KindStatic
 	}
-	return s.Blobs.Sweep(s.Now(), SetSweepGrace.Get(s.Config, config.Instance), s.keepOf(ctx, s.Config), alive)
+	return s.Blobs.Sweep(s.Now(), SetSweepGrace.Get(s.Config, config.Instance), s.keepOf(ctx, s.Config), alive, sets...)
 }
 
 // keepOf says how many deployments a site keeps by cfg; 0, all of them, when

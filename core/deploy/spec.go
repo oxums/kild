@@ -61,6 +61,8 @@ type Snapshot struct {
 	// SameAs is the deployment whose version this one runs again without anybody
 	// having asked for a new one: on another machine, or after a secret rotation.
 	SameAs string `json:"sameAs,omitempty"`
+	// Hold: it is built and stays paused until somebody resumes it (travel_seam.go).
+	Hold bool `json:"hold,omitempty"`
 	// TriggeredByName is the name of the user who started it, as it was then
 	// (the deployment's triggeredBy is the id): views show it without a lookup.
 	TriggeredByName string `json:"triggeredByName,omitempty"`
@@ -240,22 +242,14 @@ func (e *Engine) workloadSpec(d *domain.Deployment, snap *Snapshot, image string
 			LabelManaged: "1", LabelProject: snap.ProjectID, LabelEnvironment: d.EnvironmentID,
 			LabelResource: d.ResourceID, LabelDeployment: d.ID, LabelReplica: strconv.Itoa(replica),
 		},
-		Stop:         &containerv1.StopPolicy{Signal: "SIGTERM", GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())},
+		Stop:         &containerv1.StopPolicy{Signal: stopSignal(r), GracePeriodMs: uint32(e.stopGrace(snap).Milliseconds())},
 		RuntimeHints: map[string]string{},
 		Network:      net,
 	}
 	if snap.Emulated || archOf(snap) != runtime.GOARCH { // the backend refuses it unless it can emulate it (c/container emulation, D91), or it is a node of that architecture
 		spec.Architecture = containerv1.Architecture(containerv1.Architecture_value["ARCHITECTURE_"+strings.ToUpper(snap.Architecture)])
 	}
-	if cmd := strings.TrimSpace(cfg.StartCommand); cmd != "" {
-		spec.Process = shellProcess(cmd)
-	}
-	if u := strings.TrimSpace(cfg.RunAsUser); u != "" { // Railway's RAILWAY_RUN_UID, Compose's user:
-		if spec.Process == nil {
-			spec.Process = &containerv1.Process{}
-		}
-		spec.Process.User = u
-	}
+	spec.Process = ProcessOf(r)
 	res := &containerv1.Resources{}
 	if cfg.CPULimit > 0 {
 		res.CpuMillis = uint32(cfg.CPULimit * 1000)
@@ -384,4 +378,30 @@ func gitOf(repo string) (owner, name string) {
 // cpp.sh passes them to copyparty, which exits 2 on unknown arguments).
 func shellProcess(cmd string) *containerv1.Process {
 	return &containerv1.Process{Entrypoint: []string{"/bin/sh", "-c"}, Command: []string{cmd}}
+}
+
+// stopSignal: a database closes its files at the signal its image names. At
+// SIGTERM Postgres waits until every client has left, and the recovery archive
+// never does, so it was killed each time. The members of a group run Patroni,
+// which wants SIGTERM whatever the Postgres image below it says.
+func stopSignal(r *domain.Resource) string {
+	if r.Kind == domain.KindDatabase && r.HA == nil {
+		return ""
+	}
+	return "SIGTERM"
+}
+
+// ProcessOf is what a service starts with: its start command and its user, nil for the image's own.
+func ProcessOf(r *domain.Resource) (p *containerv1.Process) {
+	cfg := specOf(r).Config
+	if cmd := strings.TrimSpace(cfg.StartCommand); cmd != "" {
+		p = shellProcess(cmd)
+	}
+	if u := strings.TrimSpace(cfg.RunAsUser); u != "" { // Railway's RAILWAY_RUN_UID, Compose's user:
+		if p == nil {
+			p = &containerv1.Process{}
+		}
+		p.User = u
+	}
+	return p
 }

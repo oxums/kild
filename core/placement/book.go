@@ -58,6 +58,8 @@ type LeaseDetail struct {
 	// The machine the next restore of the volume puts its data on, and how long that counts.
 	RestoreTo string    `json:"restoreTo,omitempty"`
 	RestoreBy time.Time `json:"restoreBy,omitzero"`
+	// A deleted volume: the copies that are left don't go before their snapshots do.
+	KeepSnapshots bool `json:"keepSnapshots,omitempty"`
 }
 
 // ReadDetail reads why a workload is where it is.

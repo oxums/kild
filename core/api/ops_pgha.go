@@ -136,6 +136,9 @@ func (s *Server) registerPGHA() {
 			out := &haActOut{}
 			q := pgha.Request{EnvironmentID: e.ID, ResourceID: in.ID, By: p.User.ID, Confirm: b.Confirm, Replicas: b.Replicas, Synchronous: b.Synchronous, To: b.To, Off: b.MachineIsOff,
 				OnTx: func(tx store.Tx) error {
+					if err := s.travelling(ctx, tx, e.ID, in.ID); err != nil { // D379
+						return err
+					}
 					return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "database.ha." + b.Action, TargetKind: "resource", TargetID: in.ID, TargetName: r.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID,
 						Meta: map[string]string{"environment": e.ID, "to": b.To, "machineIsOff": fmt.Sprint(b.MachineIsOff)}})
 				}}
@@ -143,7 +146,7 @@ func (s *Server) registerPGHA() {
 				if err := s.approvalGate(ctx, p, e); err != nil {
 					return nil, s.fail(err)
 				}
-				if err := s.gates.Ahead(ctx, p, e, pr); err != nil {
+				if err := s.gates.Ahead(ctx, p, e, pr, false); err != nil {
 					return nil, s.fail(err)
 				}
 			}

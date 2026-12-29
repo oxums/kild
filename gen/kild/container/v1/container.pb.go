@@ -1938,7 +1938,7 @@ func (*HealthCheck_Http) isHealthCheck_Probe() {}
 
 type StopPolicy struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Signal        string                 `protobuf:"bytes,1,opt,name=signal,proto3" json:"signal,omitempty"` // "SIGTERM"
+	Signal        string                 `protobuf:"bytes,1,opt,name=signal,proto3" json:"signal,omitempty"` // "SIGTERM"; empty: the one the image names (STOPSIGNAL), else SIGTERM
 	GracePeriodMs uint32                 `protobuf:"varint,2,opt,name=grace_period_ms,json=gracePeriodMs,proto3" json:"grace_period_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -4243,6 +4243,9 @@ type ExecRequest_Resize struct {
 }
 
 type ExecRequest_CloseStdin struct {
+	// The input is complete. A stream that ends without this broke off, and
+	// nobody can tell how much of its input the command saw: a backend ends
+	// the command then if it can, so half of an input is not taken for all.
 	CloseStdin bool `protobuf:"varint,4,opt,name=close_stdin,json=closeStdin,proto3,oneof"`
 }
 

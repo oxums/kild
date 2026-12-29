@@ -256,6 +256,9 @@ func (h updateHost) Prefetch(ctx context.Context, ref string) error {
 // Gate asks the deploy gates (approvals, freeze windows, schedules,
 // dependencies: core/gates, docs/26-p2b-build.md "Seams") whether a deploy may start now.
 func (h updateHost) Gate(ctx context.Context, sv autoupdate.Service) error {
+	if err := h.s.travelling(ctx, h.s.st, sv.EnvironmentID, sv.ResourceID); err != nil { // D379
+		return err
+	}
 	return h.s.gates.MayStart(ctx, sv.EnvironmentID, deploy.TriggerUpdate)
 }
 

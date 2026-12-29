@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/lu2000luk/kild/core/authz"
+	"github.com/lu2000luk/kild/core/backup"
 	"github.com/lu2000luk/kild/core/build"
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/config"
@@ -229,6 +230,12 @@ func (s *Server) deployPush(ctx context.Context, t build.Target, ev *sourcev1.So
 	}
 	if rev.Document == nil || rev.Document.Resources[t.ResourceID] == nil {
 		return nil // removed since the event arrived
+	}
+	if err := s.travelling(ctx, s.st, env.ID, t.ResourceID); err != nil { // D379
+		if p := (*Problem)(nil); errors.As(err, &p) {
+			return fmt.Errorf("%w: %s. %s Deploy commit %.12s yourself after that", build.ErrRefused, p.Title, p.Detail, ev.Commit)
+		}
+		return err
 	}
 	title := strings.TrimSpace(strings.SplitN(ev.Message, "\n", 2)[0])
 	if title == "" {
@@ -474,6 +481,11 @@ func (s *Server) serveUpload(w http.ResponseWriter, r *http.Request) {
 			Repo: firstNonEmpty(ev.Repository, uploadName(resID))})
 		return err
 	})
+	if p := (*backup.Problem)(nil); errors.As(err, &p) { // it says itself why not now (D379)
+		status, code, title, detail := p.Problem()
+		writeProblem(w, status, code, title, detail+". The archive is stored; run kild up again after that.")
+		return
+	}
 	if err != nil {
 		writeProblem(w, http.StatusInternalServerError, "deploy_failed", "Uploaded, but the deployment did not start", err.Error()+". The archive is stored; run kild up again to retry.")
 		return

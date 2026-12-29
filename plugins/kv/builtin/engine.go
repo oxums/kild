@@ -34,6 +34,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -148,6 +149,7 @@ type kvstore struct {
 	mu       sync.Mutex
 	settings *kvv1.Settings
 	wake     chan struct{} // closed after every committed change
+	retired  bool          // another store took its place: its watchers list again
 }
 
 func (e *Engine) now() time.Time {
@@ -611,6 +613,81 @@ func (e *Engine) Drop(ctx context.Context, req *connect.Request[kvv1.DropRequest
 		e.notify(s) // watchers look again and find no store
 	}
 	return connect.NewResponse(&kvv1.DropResponse{}), nil
+}
+
+// ---- going back in time (core/timetravel) ----
+
+// CopyStore makes a second store out of a consistent snapshot of one, whose writers go on.
+func (e *Engine) CopyStore(ctx context.Context, from, to string) error {
+	project, src, err := split(from)
+	if err != nil {
+		return err
+	}
+	other, dst, err := split(to)
+	if err != nil {
+		return err
+	}
+	if project != other {
+		return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%s and %s are in two projects: a store stays in its own", from, to))
+	}
+	return e.fileErr(from, e.db.Copy(ctx, project, src, dst))
+}
+
+// CheckStore reads a whole store and reports damage, without changing it.
+func (e *Engine) CheckStore(ctx context.Context, name string) error {
+	project, file, err := split(name)
+	if err != nil {
+		return err
+	}
+	return e.fileErr(name, e.db.Check(ctx, project, file))
+}
+
+func (e *Engine) fileErr(name string, err error) error {
+	if errors.Is(err, os.ErrNotExist) {
+		return connect.NewError(connect.CodeNotFound, fmt.Errorf("key-value store %s does not exist: %w", name, err))
+	}
+	return mapErr(err)
+}
+
+// rewindRoom is left between two stores' versions for writes that are on their way during the change.
+const rewindRoom = 1 << 20
+
+// Rewind readies a store to take the place of one at version above: its next
+// write gets a version neither of them ever used, so an ETag of one never
+// matches the other, and its change log starts empty, so watchers list again.
+func (e *Engine) Rewind(ctx context.Context, name string, above uint64) error {
+	s, err := e.s(name, false)
+	if err != nil {
+		return err
+	}
+	return e.write(ctx, s, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `UPDATE meta SET v = MAX(v, ?) + ? WHERE k = 'version'`, above, rewindRoom); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, `DELETE FROM changes`)
+		return err
+	})
+}
+
+// Retire ends the open watch streams of a store whose place another one took.
+func (e *Engine) Retire(name string) {
+	e.mu.Lock()
+	s := e.ss[name]
+	delete(e.ss, name)
+	e.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	s.retired = true
+	s.mu.Unlock()
+	e.notify(s)
+}
+
+func (s *kvstore) isRetired() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.retired
 }
 
 func (e *Engine) Stats(ctx context.Context, req *connect.Request[kvv1.StatsRequest]) (*connect.Response[kvv1.StatsResponse], error) {
@@ -1127,6 +1204,9 @@ func (e *Engine) WatchTo(ctx context.Context, m *kvv1.WatchRequest, send func(*k
 		t.Stop()
 		if _, err := e.s(m.Store, false); err != nil {
 			return err // dropped while watching
+		}
+		if s.isRetired() {
+			return connect.NewError(connect.CodeOutOfRange, fmt.Errorf("%w: the store went back to another moment: list the keys again and watch from the list's version", ErrTooOld))
 		}
 	}
 }

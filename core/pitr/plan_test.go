@@ -58,6 +58,31 @@ func twoChains() ([]*Chain, []*store.Backup) {
 	return []*Chain{a, b}, []*store.Backup{base("a1", "a", 0x100000, 0x200000, at(0)), base("a2", "a", 0x500000, 0x600000, at(20)), base("b1", "b", 0xB00000, 0xC00000, at(40))}
 }
 
+// An archive is of one volume, and each part of it says so. That of a group goes
+// from one primary's volume to the next, and names them all, also those from
+// before the group. One from before Kild wrote that down names none.
+func TestWindowsNameTheirVolume(t *testing.T) {
+	cs, bs := twoChains()
+	cs[0].VolumeKey, cs[1].VolumeKey, cs[1].Group = "env_1-res_a", "env_1-res_b", true
+	cs[0].Past = []string{"env_1-res_0"}
+	cs[0].KeepFrom, cs[0].Cuts = 0x500000, []Cut{{From: at(25), To: at(26)}} // a single moment, and two parts
+	ws, _ := windows(cs, bs)
+	var got []string
+	for _, w := range ws {
+		got = append(got, w.ChainID+" "+strings.Join(w.Volumes, ","))
+	}
+	if want := []string{"a env_1-res_0,env_1-res_a", "a env_1-res_0,env_1-res_a", "a env_1-res_0,env_1-res_a", "b env_1-res_b"}; !slices.Equal(got, want) {
+		t.Fatalf("%q, want %q", got, want)
+	}
+	cs[1].Group, cs[1].Forks = false, []Fork{{1, 0xC00000}}                  // a single one again, after a failover
+	for tli, want := range map[uint32][]string{1: {"env_1-res_b"}, 2: nil} { // on the first it still reads the rest, from the volume it names
+		cs[1].Timeline = tli
+		if ws, _ = windows(cs, bs); !slices.Equal(ws[len(ws)-1].Volumes, want) {
+			t.Fatalf("on timeline %d it names %q, want %q", tli, ws[len(ws)-1].Volumes, want)
+		}
+	}
+}
+
 // Edge 5: older than everything: refused, with the earliest moment.
 func TestTargetBeforeWindow(t *testing.T) {
 	cs, bs := twoChains()

@@ -76,13 +76,19 @@ func (h rotationHost) SaveTx(ctx context.Context, tx store.Tx, r *rotation.Run, 
 		}
 		if cur != nil {
 			var stored struct {
-				Version int `json:"version"`
+				Version int    `json:"version"`
+				Step    string `json:"step"`
 			}
 			if err := json.Unmarshal(cur.Data, &stored); err != nil {
 				return err
 			}
 			if stored.Version != r.Version {
 				return fmt.Errorf("%w: rotation %s moved on meanwhile", store.ErrConflict, r.ID)
+			}
+			if stored.Step == rotation.StepCreate && r.Step == rotation.StepSet { // the environment may go back in time since Busy was asked (D379)
+				if err := h.s.travelling(ctx, tx, r.EnvironmentID, ""); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -123,6 +129,10 @@ func (h rotationHost) Book(ctx context.Context, r *rotation.Run, at time.Time) e
 }
 
 func (h rotationHost) Runs(ctx context.Context, envID string, active bool) ([]*rotation.Run, error) {
+	return h.runs(ctx, h.s.st, envID, active)
+}
+
+func (h rotationHost) runs(ctx context.Context, st store.Ops, envID string, active bool) ([]*rotation.Run, error) {
 	f := store.RecordFilter{Kind: rotation.RecordKind, Newest: true}
 	if envID != "" {
 		f.Scope, f.ScopeIDs = "environment", []string{envID}
@@ -130,7 +140,7 @@ func (h rotationHost) Runs(ctx context.Context, envID string, active bool) ([]*r
 	var out []*rotation.Run
 	p := store.Page{Limit: 500}
 	for { // shortcut: reads every run of the scope; add a state index if histories grow past a few thousand
-		list, err := h.s.st.ListRecords(ctx, f, p)
+		list, err := st.ListRecords(ctx, f, p)
 		if err != nil {
 			return nil, err
 		}
@@ -193,6 +203,9 @@ func (h rotationHost) Open(ctx context.Context, _, envID, owner, name, sealed st
 }
 
 func (h rotationHost) Busy(ctx context.Context, envID string, ids []string) (string, error) {
+	if why, err := h.s.travelWhy(ctx, envID); err != nil || why != "" || len(ids) == 0 { // D379
+		return why, err
+	}
 	latest, err := h.s.st.LatestDeployments(ctx, envID)
 	if err != nil {
 		return "", err

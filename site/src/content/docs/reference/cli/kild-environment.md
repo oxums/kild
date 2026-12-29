@@ -71,5 +71,6 @@ Aliases: `environments`, `envs`
 | [`kild environment show`](/reference/cli/kild-environment-show/) | What runs in an environment |
 | [`kild environment sleep`](/reference/cli/kild-environment-sleep/) | Put every service and database of an environment to sleep now |
 | [`kild environment sync`](/reference/cli/kild-environment-sync/) | Stage another environment's differences into this one |
+| [`kild environment travel`](/reference/cli/kild-environment-travel/) | Go back to an earlier moment, with settings and data: as a copy, or in place with an undo |
 | [`kild environment wake`](/reference/cli/kild-environment-wake/) | Wake an environment now |
 

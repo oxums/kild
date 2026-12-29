@@ -245,6 +245,14 @@ func TestFailoverTwice(t *testing.T) {
 	for i, at := range moments {
 		r.restores(fmt.Sprintf("moment %d", i), at)
 	}
+
+	// Kild did not always write down the volumes. One name more would then look like all of them.
+	_, err := r.m.updateChain(r.ctx, c.ID, func(c *Chain) { c.Past = nil })
+	must(t, err)
+	r.failover(r.pg.end())
+	if c = r.followed(c.ID); len(c.Past) != 0 {
+		t.Fatalf("it names %q, and was on others before", c.Past)
+	}
 }
 
 // The new primary does not have the slot (its replica was too far behind, or
@@ -292,6 +300,7 @@ func TestFailoverWithoutTheSlot(t *testing.T) {
 func TestGroupComesAndGoes(t *testing.T) {
 	t.Parallel()
 	r := newRig(t, newFakePG(170002, segTest))
+	was := deploy.VolumeKey(r.env.ID, r.vol)
 	r.on()
 	r.protected()
 	first := r.pg.commit("single", 1000)
@@ -334,6 +343,18 @@ func TestGroupComesAndGoes(t *testing.T) {
 	}
 	r.restores("before it all", first.Ack)
 	r.restores("after it all", last.Ack)
+	all, err := r.m.Timelines(r.ctx, r.env.ID)
+	must(t, err)
+	for what, x := range map[string]struct {
+		at     time.Time
+		volume string
+	}{"before": {first.Ack, was}, "after": {last.Ack, c.VolumeKey}} {
+		if !slices.ContainsFunc(all[r.db].Windows, func(w Window) bool {
+			return !x.at.Before(w.From) && !x.at.After(w.To) && slices.Contains(w.Volumes, x.volume)
+		}) {
+			t.Fatalf("nobody can tell that a moment %s the group is of the volume %s: %+v", what, x.volume, all[r.db].Windows)
+		}
+	}
 
 	r.group()
 	r.pg.crash()

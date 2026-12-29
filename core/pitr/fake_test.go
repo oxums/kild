@@ -577,6 +577,7 @@ type fakeCopy struct {
 	exit                     string
 	upTo                     string // the end of the fetched log
 	hist                     string // the line Postgres writes when it ends a recovery
+	args                     string // a clone that is opened once: the settings it starts with
 }
 
 type fakeWL struct {
@@ -873,6 +874,10 @@ func (f containerSide) Exec(_ context.Context, st *connect.BidiStream[containerv
 		c.done, c.segs = true, nil
 	case scriptStop:
 		c.running = false
+	case scriptOpen:
+		c.running, c.exit, c.args = false, "", env["KILD_ARGS"]
+	case scriptClose:
+		c.args = ""
 	case scriptUp:
 		if c.running {
 			_ = out("up\n")

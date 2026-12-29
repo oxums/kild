@@ -53,6 +53,11 @@ type PITR interface {
 	// stops it cleanly.
 	StartCopy(ctx context.Context, w *Workload, mount, restoreID string) error
 	StopCopy(ctx context.Context, w *Workload, mount, restoreID string) error
+	// Try opens a copy of l's data directory that was made while l ran: w only
+	// sleeps, on its volume. Postgres starts cut off from the world like a restored
+	// copy, check runs, and it stops cleanly. A member of a high-availability group
+	// is a plain server afterwards. set are the settings l's command line gives it.
+	Try(ctx context.Context, l *Live, w *Workload, id string, set map[string]string, check func() error) error
 	// PreviewFor is how long a restored copy stays open to look at.
 	PreviewFor(ctx context.Context, projectID, envID string) time.Duration
 	// Still is Plan inside the write that starts the restore: retention may have
@@ -268,8 +273,12 @@ func (s *Service) baseFits(ctx context.Context, r *store.Restore, b *store.Backu
 			fmt.Sprintf("The base backup and the log to replay take up to %s while it recovers, and %s's volume is limited to %s.", humanBytes(need), t.res.Name, humanBytes(size)),
 			"Give the volume more room (its Size setting), deploy, then resume.", nil)
 	}
-	l := &Live{VolumeKey: deploy.VolumeKey(t.env.ID, vol.Volume), svc: s, t: t}
-	if _, _, free, err := l.Usage(ctx); err == nil && free > 0 && free < need {
+	// The disk's own room, not what is left in the volume in use: the data goes into a new one.
+	u, err := v.Usage(ctx, connect.NewRequest(&volumev1.UsageRequest{VolumeId: deploy.VolumeKey(t.env.ID, vol.Volume)}))
+	if err != nil {
+		return nil // a driver that can't tell stops nothing
+	}
+	if free := int64(u.Msg.GetFreeBytes()); free > 0 && free < need {
 		return problemf("disk_full", "Not enough disk space for the restore",
 			fmt.Sprintf("The base backup and the log to replay take up to %s while it recovers, with the room the databases on it keep, and %s is free.", humanBytes(need), humanBytes(free)),
 			"Free space on the host (old backups: kild backup list; unused images and volumes), then resume. A moment closer to a base backup needs less.", nil)
@@ -295,7 +304,7 @@ func (s *Service) baseWorkload(ctx context.Context, r *store.Restore) (*Workload
 // cleanupTarget is a restore's target, also when it was deleted meanwhile:
 // what the restore made is still there and has to go.
 func (s *Service) cleanupTarget(ctx context.Context, r *store.Restore, w *restoreWork) (*target, error) {
-	t, err := s.resolve(ctx, r.TargetEnvironmentID, r.TargetResourceID)
+	t, err := s.targetOf(ctx, r, w)
 	if errors.Is(err, store.ErrNotFound) && w.Bindings != nil {
 		return &target{res: &domain.Resource{Name: r.TargetResourceName}, resID: r.TargetResourceID, bindings: w.Bindings}, nil
 	}

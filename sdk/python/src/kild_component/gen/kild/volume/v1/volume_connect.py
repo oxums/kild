@@ -17,7 +17,7 @@ from protobuf import DescService
 
 from . import volume_pb
 from ...files.v1.files_pb import FilesRequest, FilesResponse, ReadFileRequest, ReadFileResponse, WriteFileRequest, WriteFileResponse
-from .volume_pb import AttachRequest, AttachResponse, CloneRequest, CloneResponse, CreateRequest, CreateResponse, DeleteGroupRequest, DeleteGroupResponse, DeleteRequest, DeleteResponse, DeleteSnapshotRequest, DeleteSnapshotResponse, DetachRequest, DetachResponse, ExportRequest, ExportResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetGroupRequest, GetGroupResponse, GetRequest, GetResponse, ImportRequest, ImportResponse, ListRequest, ListResponse, ListSnapshotsRequest, ListSnapshotsResponse, PutGroupRequest, PutGroupResponse, ResizeRequest, ResizeResponse, RestoreRequest, RestoreResponse, SetOwnerRequest, SetOwnerResponse, SetVolumeGroupRequest, SetVolumeGroupResponse, SnapshotRequest, SnapshotResponse, UsageRequest, UsageResponse, ValidateRequest, ValidateResponse
+from .volume_pb import AttachRequest, AttachResponse, CloneRequest, CloneResponse, CreateRequest, CreateResponse, DeleteGroupRequest, DeleteGroupResponse, DeleteRequest, DeleteResponse, DeleteSnapshotRequest, DeleteSnapshotResponse, DetachRequest, DetachResponse, ExportRequest, ExportResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, GetGroupRequest, GetGroupResponse, GetRequest, GetResponse, ImportRequest, ImportResponse, ListRequest, ListResponse, ListSnapshotsRequest, ListSnapshotsResponse, PutGroupRequest, PutGroupResponse, ResizeRequest, ResizeResponse, RestoreRequest, RestoreResponse, SetOwnerRequest, SetOwnerResponse, SetVolumeGroupRequest, SetVolumeGroupResponse, SnapshotGroupRequest, SnapshotGroupResponse, SnapshotRequest, SnapshotResponse, UsageRequest, UsageResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -84,6 +84,15 @@ class VolumeService(Protocol):
     async def snapshot(self, request: SnapshotRequest, ctx: RequestContext[SnapshotRequest, SnapshotResponse], /) -> SnapshotResponse:
         """
         Optional (capabilities.snapshots); Unimplemented otherwise.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    async def snapshot_group(self, request: SnapshotGroupRequest, ctx: RequestContext[SnapshotGroupRequest, SnapshotGroupResponse], /) -> SnapshotGroupResponse:
+        """
+        Snapshots of several volumes, as close together as the file system can take
+        them, for a point in time of everything that belongs together (D379). All of
+        them or none: when one fails, those made before it are deleted again.
+        Optional (capabilities.snapshot_group); Unimplemented otherwise.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
@@ -242,6 +251,15 @@ class VolumeServiceSync(Protocol):
     def snapshot(self, request: SnapshotRequest, ctx: RequestContext[SnapshotRequest, SnapshotResponse], /) -> SnapshotResponse:
         """
         Optional (capabilities.snapshots); Unimplemented otherwise.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def snapshot_group(self, request: SnapshotGroupRequest, ctx: RequestContext[SnapshotGroupRequest, SnapshotGroupResponse], /) -> SnapshotGroupResponse:
+        """
+        Snapshots of several volumes, as close together as the file system can take
+        them, for a point in time of everything that belongs together (D379). All of
+        them or none: when one fails, those made before it are deleted again.
+        Optional (capabilities.snapshot_group); Unimplemented otherwise.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

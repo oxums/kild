@@ -181,6 +181,23 @@ func (s *Service) adoptArtifact(ctx context.Context, projectID, resID string, a 
 	return registry.ErrNotFound
 }
 
+// HandOver gives function to the component r names, which function from has.
+// A copy of an environment as it was names one that nobody's settings do any
+// more, so adoptArtifact would not find it.
+func (s *Service) HandOver(ctx context.Context, projectID, from, to string, r *domain.Resource) error {
+	a := Of(r).Artifact
+	if a == nil || from == to {
+		return nil
+	}
+	got, f, err := s.OpenArtifact(ctx, projectID, from, a)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }() // read-only
+	_, err = s.Artifacts.PushWasm(ctx, artifactRepo(to), f, got.Size, got.Name, s.trusted()...)
+	return err
+}
+
 // CheckCode makes sure a runner with caps can take the code of function resID,
 // and that it may run the component sp names; it fills in what only Kild knows
 // about that one.

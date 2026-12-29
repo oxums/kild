@@ -156,8 +156,10 @@ func (b *backend) Stop(ctx context.Context, req *connect.Request[containerv1.Sto
 			w, _ := b.describe(ctx, ctr)
 			spec := w.GetSpec()
 			sig, ok := parseSignal(spec.GetStop().GetSignal())
-			if !ok {
-				sig = syscall.SIGTERM
+			if !ok { // the image's own
+				if sig, err = containerd.GetStopSignal(ctx, ctr, syscall.SIGTERM); err != nil {
+					sig = syscall.SIGTERM
+				}
 			}
 			grace := time.Duration(req.Msg.GracePeriodMs) * time.Millisecond
 			if grace == 0 {

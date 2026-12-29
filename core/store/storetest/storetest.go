@@ -38,6 +38,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"ChangesetConflict", testChangesetConflict},
 		{"Layout", testLayout},
 		{"Deployments", testDeployments},
+		{"DeploymentsAt", testDeploymentsAt},
 		{"Components", testComponents},
 		{"Outbox", testOutbox},
 		{"Jobs", testJobs},
@@ -309,8 +310,16 @@ func testRevisions(t *testing.T, s store.Store) {
 	}
 	doc := head.Document.Clone()
 	doc.Resources["res_a"] = &domain.Resource{Kind: domain.KindService, Name: "api"}
+	time.Sleep(5 * time.Millisecond) // the two revisions have times of their own
 	rev, err := s.AppendRevision(ctx, e.ID, 1, doc, "add api")
 	must(t, err)
+	for at, want := range map[time.Time]int64{head.CreatedAt: 1, rev.CreatedAt.Add(-time.Millisecond): 1, rev.CreatedAt: 2, rev.CreatedAt.Add(time.Hour): 2} {
+		if got, err := s.RevisionAt(ctx, e.ID, at); err != nil || got.Number != want || len(got.Document.Resources) != int(want)-1 {
+			t.Fatalf("at %s: %+v %v, want revision %d", at, got, err, want)
+		}
+	}
+	_, err = s.RevisionAt(ctx, e.ID, head.CreatedAt.Add(-time.Millisecond))
+	wantErr(t, err, store.ErrNotFound)
 	if rev.Number != 2 || rev.AuthorID != "usr_test" {
 		t.Fatalf("rev %+v", rev)
 	}
@@ -348,6 +357,18 @@ func testRevisions(t *testing.T, s store.Store) {
 	if !got.Protected || got.Protection.Roles[0] != "owner" || got.HeadRevision != 2 {
 		t.Fatalf("env update: %+v", got)
 	}
+
+	doc = doc.Clone() // res_a is deleted, and only named by what takes its place
+	doc.Resources = map[string]*domain.Resource{"res_b": {Kind: domain.KindService, Name: "web", Variables: map[string]domain.Variable{"API": {Value: "${{ res_a.URL }}"}}, Spec: json.RawMessage(`{"config":{"startCommand":"run \"res_a\""}}`)}}
+	_, err = s.AppendRevision(ctx, e.ID, 2, doc, "web for api")
+	must(t, err)
+	for id, want := range map[string]int64{"res_a": 2, "res_b": 3} {
+		if got, err := s.LastRevisionWith(ctx, e.ID, id); err != nil || got.Number != want || got.Document.Resources[id] == nil {
+			t.Fatalf("the last with %s: %+v %v, want revision %d", id, got, err, want)
+		}
+	}
+	_, err = s.LastRevisionWith(ctx, e.ID, "res_c")
+	wantErr(t, err, store.ErrNotFound)
 }
 
 func testChangesets(t *testing.T, s store.Store) {
@@ -489,6 +510,127 @@ func testDeployments(t *testing.T, s store.Store) {
 	open, _ := s.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: e.ID, Unfinished: true}, store.Page{})
 	if len(open.Items) != 2 || open.Items[0].ID != other.ID {
 		t.Fatalf("unfinished, newest first: %+v", open.Items)
+	}
+}
+
+// testDeploymentsAt: which deployment a resource had at a moment.
+func testDeploymentsAt(t *testing.T, s store.Store) {
+	_, _, e := newEnv(t, s)
+	_, _, elsewhere := newEnv(t, s)
+	step := func(d *domain.Deployment, to ...domain.DeploymentState) time.Time {
+		t.Helper()
+		for _, x := range to {
+			cur, err := s.GetDeployment(ctx, d.ID)
+			must(t, err)
+			_, err = s.TransitionDeployment(ctx, d.ID, cur.State, x, "", "")
+			must(t, err)
+		}
+		tr, err := s.ListDeploymentTransitions(ctx, d.ID)
+		must(t, err)
+		time.Sleep(3 * time.Millisecond) // the clock of transitions has milliseconds
+		return tr[len(tr)-1].At
+	}
+	add := func(env, res string) *domain.Deployment {
+		t.Helper()
+		d := &domain.Deployment{EnvironmentID: env, ResourceID: res, Revision: 1, Snapshot: json.RawMessage(`{"image":"` + res + `"}`)}
+		must(t, s.CreateDeployment(ctx, d))
+		return d
+	}
+	want := func(at time.Time, res string, d *domain.Deployment) {
+		t.Helper()
+		got, err := s.DeploymentsAt(ctx, e.ID, at)
+		must(t, err)
+		switch x := got[res]; {
+		case d == nil && x != nil:
+			t.Fatalf("%s at %s: %s, want none", res, at, x.ID)
+		case d != nil && (x == nil || x.ID != d.ID || len(x.Snapshot) == 0):
+			t.Fatalf("%s at %s: %+v, want %s with its snapshot", res, at, x, d.ID)
+		}
+	}
+	state := func(at time.Time, res string, want domain.DeploymentState) {
+		t.Helper()
+		if got, err := s.DeploymentsAt(ctx, e.ID, at); err != nil || got[res] == nil || got[res].State != want {
+			t.Fatalf("%s at %s: %+v, %v, want it %s", res, at, got[res], err, want)
+		}
+	}
+	one := add(e.ID, "res_api")
+	first := step(one, domain.DeployActive)
+	two := add(e.ID, "res_api")
+	building := step(two, domain.DeployBuilding, domain.DeployDeploying)
+	asleep := step(one, domain.DeploySleeping)
+	second := step(two, domain.DeployActive)
+	step(one, domain.DeployDraining, domain.DeployRemoved)
+	three := add(e.ID, "res_api")
+	failed := step(three, domain.DeployBuilding, domain.DeployFailed)
+	held := add(e.ID, "res_web")
+	paused := step(held, domain.DeployDeploying, domain.DeployPaused)
+	step(add(elsewhere.ID, "res_api"), domain.DeployActive)
+
+	want(first.Add(-time.Millisecond), "res_api", nil)
+	want(first, "res_api", one)
+	want(building, "res_api", one)
+	want(asleep, "res_api", one)
+	want(second, "res_api", two)
+	want(failed, "res_api", two) // one that never ran does not count
+	want(second, "res_web", nil)
+	want(paused, "res_web", held)
+	state(first, "res_api", domain.DeployActive) // it is removed by now
+	state(asleep, "res_api", domain.DeploySleeping)
+	state(paused, "res_web", domain.DeployPaused)
+	behind := func(at time.Time, res string, want bool) {
+		t.Helper()
+		if got, err := s.DeploymentsAt(ctx, e.ID, at); err != nil || got[res] == nil || got[res].Behind != want {
+			t.Fatalf("%s at %s: %+v, %v, want behind %v", res, at, got[res], err, want)
+		}
+	}
+	behind(first, "res_api", false)
+	behind(building, "res_api", true) // two is on its way
+	behind(second, "res_api", false)  // three did not exist yet
+	behind(failed, "res_api", true)
+	behind(paused, "res_web", false)
+	job := add(e.ID, "res_job")
+	runs := step(job, domain.DeployActive)
+	step(add(e.ID, "res_job"), domain.DeployDeploying, domain.DeployCrashed) // it never ran, so it is no crash of what did
+	fine := step(job, domain.DeploySleeping)
+	crashed := step(job, domain.DeployCrashed)
+	state(runs, "res_job", domain.DeployActive)
+	state(fine, "res_job", domain.DeploySleeping)
+	state(crashed, "res_job", domain.DeployCrashed)
+
+	// Somebody stops one for good: it is over, whatever failed before that. One that
+	// makes room for the next one is not.
+	off := add(e.ID, "res_off")
+	serves := step(off, domain.DeployActive)
+	step(add(e.ID, "res_off"), domain.DeployBuilding, domain.DeployFailed)
+	draining := step(off, domain.DeployDraining)
+	over := step(off, domain.DeployRemoved)
+	state(serves, "res_off", domain.DeployActive)
+	state(draining, "res_off", domain.DeployRemoved)
+	state(over, "res_off", domain.DeployRemoved)
+	want(over, "res_off", off)
+	next := add(e.ID, "res_off")
+	state(step(next, domain.DeployDeploying), "res_off", domain.DeployRemoved) // it does not run yet
+	again := step(next, domain.DeployActive)
+	want(again, "res_off", next)
+	state(again, "res_off", domain.DeployActive)
+	heir := add(e.ID, "res_off")
+	step(heir, domain.DeployDeploying)
+	gone := step(next, domain.DeployDraining, domain.DeployRemoved)
+	want(gone, "res_off", next)
+	state(gone, "res_off", domain.DeployActive)
+	state(step(heir, domain.DeployFailed), "res_off", domain.DeployActive)
+
+	// A release that is taken back: the older one served all the time.
+	old := add(e.ID, "res_two")
+	step(old, domain.DeployActive)
+	trial := add(e.ID, "res_two")
+	want(step(trial, domain.DeployActive), "res_two", trial)
+	back := step(trial, domain.DeployDraining, domain.DeployRemoved)
+	want(back, "res_two", old)
+	state(back, "res_two", domain.DeployActive)
+	behind(back, "res_two", true)
+	if got, err := s.DeploymentsAt(ctx, "env_missing", paused); err != nil || len(got) != 0 {
+		t.Fatalf("an environment that does not exist: %v, %v", got, err)
 	}
 }
 

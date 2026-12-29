@@ -10,10 +10,15 @@ package container
 //	KILD_TEST_CONTAINERD=1 KILD_TEST_C_CONTAINER=/path/to/c-container ./container.test -test.v
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -21,6 +26,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"connectrpc.com/connect"
@@ -28,6 +34,7 @@ import (
 	"github.com/lu2000luk/kild/core/component"
 	"github.com/lu2000luk/kild/core/image"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	"github.com/lu2000luk/kild/plugins/volume/dir"
 	sdk "github.com/lu2000luk/kild/sdk/go"
 	"github.com/lu2000luk/kild/test/conformance"
@@ -310,5 +317,109 @@ func TestWakeLive(t *testing.T) {
 	}
 	if _, w := wake("a wake without its image"); w.Pull == nil {
 		t.Error("the wake pulled and did not say so")
+	}
+}
+
+// TestStopSignalLive: without a signal in the spec a process gets the one its image names (nginx: SIGQUIT).
+func TestStopSignalLive(t *testing.T) {
+	needContainerd(t)
+	b := startBackend(t, t.TempDir())
+	for signal, want := range map[string]int32{"": 3, "SIGTERM": 4} {
+		res, err := b.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{PreferLocalImage: true, Spec: &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-stop" + strings.ToLower(signal),
+			Image: &containerv1.Image{Ref: "docker.io/library/nginx:1.27-alpine"}, Stop: &containerv1.StopPolicy{Signal: signal, GracePeriodMs: 20_000},
+			Process: &containerv1.Process{Entrypoint: []string{"/bin/sh", "-c"}, Command: []string{"trap 'exit 3' QUIT; trap 'exit 4' TERM; touch /tmp/up; while :; do sleep 0.1; done"}}}}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		h := res.Msg.Workload.Handle
+		defer func() {
+			_, _ = b.Delete(context.Background(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
+		}()
+		waitRunning(t, b, h)
+		if _, _, _, err := b.runTool(t.Context(), h, nil, nil, "sh", "-c", "until [ -e /tmp/up ]; do sleep 0.1; done"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := b.Stop(t.Context(), connect.NewRequest(&containerv1.StopRequest{Handle: h})); err != nil {
+			t.Fatal(err)
+		}
+		var w *containerv1.Workload
+		for end := time.Now().Add(30 * time.Second); w.GetState() != containerv1.WorkloadState_WORKLOAD_STATE_EXITED; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(end) {
+				t.Fatalf("it is %s", w.GetState())
+			}
+			list, _ := b.listAll(t.Context(), nil)
+			if i := slices.IndexFunc(list, func(w *containerv1.Workload) bool { return w.Handle == h }); i >= 0 {
+				w = list[i]
+			}
+		}
+		if w.ExitCode != want {
+			t.Errorf("with the signal %q it ended with %d, want %d", signal, w.ExitCode, want)
+		}
+	}
+}
+
+// TestExecInputLive: a command that reads to the end of its input ends (every
+// restore of a dump is one), and an input that broke off is never the end.
+func TestExecInputLive(t *testing.T) {
+	needContainerd(t)
+	b := startBackend(t, t.TempDir())
+	res, err := b.Apply(t.Context(), connect.NewRequest(&containerv1.ApplyRequest{PreferLocalImage: true, Spec: &containerv1.WorkloadSpec{WorkloadId: "kild-runtime-test-input",
+		Image: &containerv1.Image{Ref: "docker.io/library/alpine:3.20"}, Process: &containerv1.Process{Command: []string{"sleep", "3600"}}}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := res.Msg.Workload.Handle
+	defer func() {
+		_, _ = b.Delete(context.Background(), connect.NewRequest(&containerv1.DeleteRequest{Handle: h}))
+	}()
+	waitRunning(t, b, h)
+	run := func(limit time.Duration, in io.Reader, script string) (string, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), limit)
+		defer cancel()
+		out, _, _, err := b.runTool(ctx, h, in, nil, "sh", "-c", script)
+		return strings.TrimSpace(string(out)), err
+	}
+	const size = 3 << 20 // more than the pipes on the way hold
+	if out, err := run(30*time.Second, bytes.NewReader(make([]byte, size)), "wc -c"); err != nil || out != strconv.Itoa(size) {
+		t.Fatalf("%q %v", out, err)
+	}
+	broken := io.MultiReader(strings.NewReader("half"), iotest.ErrReader(errors.New("the connection broke")))
+	if out, err := run(2*time.Second, broken, "cat >/tmp/half && touch /tmp/whole"); err == nil {
+		t.Fatalf("a broken input counted as a whole one: %q", out)
+	}
+	if out, err := run(30*time.Second, nil, "cat /tmp/half; ls /tmp/whole 2>/dev/null"); err != nil || out != "half" {
+		t.Fatalf("%q %v", out, err)
+	}
+	// Over the wire only close_stdin ends it: a stream can also end because the other side is gone.
+	mux := http.NewServeMux()
+	mux.Handle(containerv1connect.NewContainerServiceHandler(b))
+	srv := httptest.NewUnstartedServer(mux)
+	srv.EnableHTTP2 = true
+	srv.StartTLS()
+	defer srv.Close()
+	for name, limit := range map[string]time.Duration{"closed": 30 * time.Second, "cut": 2 * time.Second} { // cut: it waits for more
+		ctx, cancel := context.WithTimeout(t.Context(), limit)
+		st := containerv1connect.NewContainerServiceClient(srv.Client(), srv.URL).Exec(ctx)
+		msgs := []*containerv1.ExecRequest{
+			{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{Handle: h, Command: []string{"sh", "-c", "cat >/dev/null && touch /tmp/" + name}}}},
+			{Msg: &containerv1.ExecRequest_Stdin{Stdin: []byte("half")}},
+		}
+		if name == "closed" {
+			msgs = append(msgs, &containerv1.ExecRequest{Msg: &containerv1.ExecRequest_CloseStdin{CloseStdin: true}})
+		}
+		for _, m := range msgs {
+			if err := st.Send(m); err != nil {
+				t.Errorf("%s: %v", name, err)
+			}
+		}
+		_ = st.CloseRequest()
+		for err := error(nil); err == nil; {
+			_, err = st.Receive()
+		}
+		_ = st.CloseResponse()
+		cancel()
+	}
+	if out, err := run(30*time.Second, nil, "ls /tmp/closed /tmp/cut 2>/dev/null"); err != nil || out != "/tmp/closed" {
+		t.Fatalf("commands that saw a whole input: %q %v", out, err)
 	}
 }

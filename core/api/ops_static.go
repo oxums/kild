@@ -157,6 +157,7 @@ type StaticCommitView struct {
 
 func (s *Server) registerStatic() {
 	s.static = static.New(s.st, s.cfg, s.dataDir, s.version, s.log)
+	s.static.Needs = s.travelNeeds // D379
 	s.staticRead = static.NewServer(s.static.Blobs, 32, s.log)
 	s.static.ImageFilesTo = func(ctx context.Context, ref, dir, arch string, lim registry.FileLimits, sink registry.Sink) ([]registry.ImageRef, string, []string, error) {
 		if s.cache.reg == nil {

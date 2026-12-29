@@ -148,6 +148,8 @@ func (b *backend) Quota() bool { return b.quotas }
 
 func (b *backend) Free(context.Context) (uint64, bool) { return cow.StatfsFree(b.root) }
 
+func (b *backend) Total(context.Context) uint64 { return cow.StatfsTotal(b.root) }
+
 func (b *backend) limit(ctx context.Context, path string, size uint64) error {
 	if !b.quotas {
 		return nil
@@ -188,7 +190,9 @@ func (b *backend) remove(ctx context.Context, path string) error {
 	return nil
 }
 
-func (b *backend) DeleteData(ctx context.Context, _, path string) error { return b.remove(ctx, path) }
+func (b *backend) DeleteData(ctx context.Context, _, path string, _ bool) error {
+	return b.remove(ctx, path) // its snapshots are subvolumes of their own, and stay
+}
 
 func (b *backend) SetSize(ctx context.Context, _, path string, size uint64) error {
 	return b.limit(ctx, path, size)

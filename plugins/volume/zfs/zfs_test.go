@@ -109,9 +109,16 @@ func TestDeleteRefusedWithSnapshots(t *testing.T) {
 	b, r := newTest(false)
 	r.answers[mountV1] = "/r/v1/data\n"
 	r.answers[listV1] = "tank/kild/v1@s1\t100\t200\toff\t-\ntank/kild/v1@s2\t100\t200\ton\ttank/kild/c1\n"
-	err := b.DeleteData(context.Background(), "v1", "/r/v1/data")
+	err := b.DeleteData(context.Background(), "v1", "/r/v1/data", false)
 	if connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "s1") || strings.Contains(err.Error(), "s2") {
 		t.Fatalf("Delete with a live snapshot: %v, want FailedPrecondition naming s1 only (s2 is deferred)", err)
+	}
+	wantCmds(t, r, mountV1, listV1)
+
+	b, r = newTest(true) // who asks for it keeps them, whatever a person set for volumes they delete
+	r.answers[mountV1], r.answers[listV1] = "/r/v1/data\n", "tank/kild/v1@s1\t100\t200\toff\t-\n"
+	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data", true); connect.CodeOf(err) != connect.CodeFailedPrecondition || !strings.Contains(err.Error(), "s1") || strings.Contains(err.Error(), "deleteSnapshotsWithVolume") {
+		t.Fatalf("Delete that keeps snapshots: %v", err)
 	}
 	wantCmds(t, r, mountV1, listV1)
 }
@@ -121,7 +128,7 @@ func TestDeletePromotesNewestClone(t *testing.T) {
 	r.answers[mountV1] = "/r/v1/data\n"
 	// s1 and s2 deferred (deleted while clones depend on them); c2 hangs off the newer one.
 	r.answers[listV1] = "tank/kild/v1@s1\t1\t2\ton\ttank/kild/c1\ntank/kild/v1@s2\t1\t2\ton\ttank/kild/c2a,tank/kild/c2b\n"
-	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data"); err != nil {
+	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data", false); err != nil {
 		t.Fatal(err)
 	}
 	wantCmds(t, r, mountV1, listV1, "zfs promote tank/kild/c2b", "zfs destroy -r tank/kild/v1")
@@ -131,7 +138,7 @@ func TestDeleteWithSnapshotsWhenAllowed(t *testing.T) {
 	b, r := newTest(true)
 	r.answers[mountV1] = "/r/v1/data\n"
 	r.answers[listV1] = "tank/kild/v1@s1\t1\t2\toff\t\n"
-	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data"); err != nil {
+	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data", false); err != nil {
 		t.Fatal(err)
 	}
 	wantCmds(t, r, mountV1, listV1, "zfs destroy -r tank/kild/v1")
@@ -140,13 +147,13 @@ func TestDeleteWithSnapshotsWhenAllowed(t *testing.T) {
 func TestDeleteLeavesForeignDataset(t *testing.T) {
 	b, r := newTest(true)
 	r.answers[mountV1] = "/srv/important\n"
-	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data"); connect.CodeOf(err) != connect.CodeFailedPrecondition {
+	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data", false); connect.CodeOf(err) != connect.CodeFailedPrecondition {
 		t.Fatalf("Delete of a dataset mounted elsewhere: %v, want FailedPrecondition", err)
 	}
 	wantCmds(t, r, mountV1)
 	r.cmds = nil
 	r.errs[mountV1] = "cannot open 'tank/kild/v1': dataset does not exist"
-	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data"); err != nil {
+	if err := b.DeleteData(context.Background(), "v1", "/r/v1/data", false); err != nil {
 		t.Fatalf("Delete of a missing dataset: %v, want success (idempotent)", err)
 	}
 }
@@ -170,6 +177,43 @@ func TestSnapshotsLiveAndDelete(t *testing.T) {
 		}
 	}
 	wantCmds(t, r, listParent, listParent, "zfs destroy -d tank/kild/r1@s1", listParent, listParent)
+}
+
+// TestSnapshotGroup: one command, because ZFS takes everything one command names in one step.
+func TestSnapshotGroup(t *testing.T) {
+	b, r := newTest(false)
+	ctx := context.Background()
+	recs := []*cow.Record{{SnapshotID: "s1", VolumeID: "v1"}, {SnapshotID: "s2", VolumeID: "v2"}}
+	if err := b.SnapshotGroup(ctx, recs); err != nil || recs[0].Ref != "tank/kild/v1@s1" || recs[1].Ref != "tank/kild/v2@s2" {
+		t.Fatalf("SnapshotGroup: %v, references %s and %s", err, recs[0].Ref, recs[1].Ref)
+	}
+	wantCmds(t, r, "zfs snapshot tank/kild/v1@s1 tank/kild/v2@s2")
+}
+
+// TestTotal: what is free is a part of the pool, or of what a quota on Kild's dataset leaves of it.
+func TestTotal(t *testing.T) {
+	const asks = "zfs list -H -p -o used,available tank tank/kild"
+	for name, c := range map[string]struct {
+		answer string
+		want   uint64
+	}{
+		"the pool":                {"300\t700\n100\t700\n", 1000},
+		"a quota":                 {"300\t700\n100\t50\n", 150},
+		"a quota that is used up": {"300\t700\n100\t0\n", 100},
+		"no numbers":              {"-\t-\n", 0},
+		"no answer":               {"", 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b, r := newTest(false)
+			if r.answers[asks] = c.answer; c.answer == "" {
+				r.errs[asks] = "cannot open 'tank': no such pool"
+			}
+			if n := b.Total(t.Context()); n != c.want {
+				t.Errorf("%d bytes, want %d", n, c.want)
+			}
+			wantCmds(t, r, asks)
+		})
+	}
 }
 
 func TestCloneAndRestore(t *testing.T) {

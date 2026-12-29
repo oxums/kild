@@ -2,8 +2,10 @@ package static
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -16,6 +18,9 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
 )
 
 // ---- helpers ----
@@ -648,6 +653,53 @@ func TestNewFileSetVariants(t *testing.T) {
 }
 
 func keepN(n int) func(env, res string) int { return func(string, string) int { return n } }
+
+type noSites struct{ store.Store }
+
+func (noSites) GetRevision(context.Context, string, int64) (*domain.Revision, error) {
+	return nil, store.ErrNotFound
+}
+func (noSites) GetEnvironment(context.Context, string) (*domain.Environment, error) {
+	return nil, store.ErrNotFound
+}
+
+// TestSweepNeeds: what the undo of going back in time may start again keeps its
+// site and its files, and when nobody knows what that is nothing is removed.
+func TestSweepNeeds(t *testing.T) {
+	st := newStore(t)
+	gone, m := build(t, st, map[string]string{"/a.txt": "a site that is not in the settings"}, Site{}, FileSetOptions{})
+	goLive(t, st, "env1", "gone", "d1", gone, m)
+	old, _ := build(t, st, map[string]string{"/b.txt": "older than what a site keeps"}, Site{}, FileSetOptions{})
+	all := countBlobs(t, st)
+	ran := func(id, res, files string) *domain.Deployment {
+		r, err := WithState(&domain.Resource{Kind: domain.KindStatic, Name: res}, &State{FileSet: files})
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(deploy.Snapshot{Resource: r})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &domain.Deployment{ID: id, EnvironmentID: "env1", ResourceID: res, Snapshot: raw}
+	}
+	needs, unread := []*domain.Deployment{ran("d1", "gone", gone), ran("d2", "web", old)}, errors.New("the database is locked")
+	svc := &Service{Blobs: st, St: noSites{}, Config: newResolver(), Now: func() time.Time { return time.Now().Add(1000 * time.Hour) },
+		Needs: func(context.Context) ([]*domain.Deployment, error) { return needs, unread }}
+	if _, err := svc.Sweep(context.Background()); !errors.Is(err, unread) || countBlobs(t, st) != all {
+		t.Fatalf("%v, and %d of %d files are left", err, countBlobs(t, st), all)
+	}
+	unread = nil
+	if res, err := svc.Sweep(context.Background()); err != nil || res.SitesRemoved != 0 || !st.Has(hashOf("a site that is not in the settings")) || !st.Has(hashOf("older than what a site keeps")) {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if h, err := st.History("env1", "gone"); err != nil || len(h) != 1 {
+		t.Fatalf("its history: %v %v", h, err)
+	}
+	needs = nil
+	if res, err := svc.Sweep(context.Background()); err != nil || res.SitesRemoved != 1 || countBlobs(t, st) != 0 {
+		t.Fatalf("%+v %v, and %d files are left", res, err, countBlobs(t, st))
+	}
+}
 
 // What a lower static.deployments.keep deletes is counted before it is saved:
 // not the live deployment, one in both lists once, and only files nothing else uses.

@@ -14,8 +14,12 @@ var vmSchema = mustJSON(map[string]any{
 		"Networking": x{"icon": "network", "description": "Addresses the machine answers on.", "docs": vmDocs + "#network", "order": 3},
 		"Egress":     x{"icon": "shield-check", "description": "Where it may connect to on the internet.", "docs": docs + "#egress", "order": 4},
 		"Simulation": simulationGroup,
+
+		"Time travel": timeTravelGroup,
 	}},
 	"properties": map[string]any{
+		"timeTravel": timeTravelProperty,
+
 		"image": x{"x-kild-impact": "deploy", "type": "string", "title": "System", "description": "A system of the image server, such as debian/13/cloud. Names that end in /cloud take SSH keys and cloud-init.", "x-ui": x{"widget": "vmImage", "placeholder": "debian/13/cloud", "group": "System", "order": 1}},
 		"sshKeys": x{"x-kild-impact": "deploy", "type": "array", "maxItems": 50, "items": x{"type": "string", "maxLength": 16384}, "title": "SSH keys", "description": "Public keys that may sign in as the system's own user (debian, ubuntu, alpine…), one per entry.",
 			"x-ui": x{"widget": "stringlist", "placeholder": "ssh-ed25519 AAAA… you@laptop", "group": "System", "order": 2}},

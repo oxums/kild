@@ -213,6 +213,7 @@ type Host interface {
 	Open(ctx context.Context, projectID, envID, owner, name, sealed string) (string, error)
 
 	// Busy says why ids may not be rotated now: a deployment in progress or a running release.
+	// Without ids only what holds the whole environment: it goes back in time (D379).
 	Busy(ctx context.Context, envID string, ids []string) (string, error)
 	// Gate asks the deploy windows (freezes) whether a rotation may start now.
 	Gate(ctx context.Context, envID string) error
@@ -941,6 +942,21 @@ func (e *Engine) finish(ctx context.Context, r *Run) error {
 	}
 	if now.Before(r.GraceUntil) {
 		return e.wait(ctx, r, "Keeps the old value working until "+r.GraceUntil.Format(time.RFC3339)+" (rotation.grace).", r.GraceUntil)
+	}
+	if why, err := e.host.Busy(ctx, r.EnvironmentID, nil); err != nil {
+		return err
+	} else if why != "" {
+		return e.wait(ctx, r, why+" The old value is retired after that.", e.poll(r))
+	}
+	_, head, err := e.host.Head(ctx, r.EnvironmentID)
+	if err != nil {
+		return err
+	}
+	// Set by hand, taken back in the history, or the environment went back in time (D379): what
+	// would be retired may be what services log in with again.
+	if v, _, err := lookup(head.Document, r.Owner, r.Name); err != nil || v.Value != r.SwitchedValue {
+		r.Warnings = append(r.Warnings, r.Name+" was changed after that, by hand or because earlier settings came back. What the rotation replaced may be in use again, so it was not retired. Rotate it again to retire it.")
+		return e.end(ctx, r, StateSucceeded, r.Name+" was changed since, so the old value was not retired")
 	}
 	users := slices.DeleteFunc(slices.Clone(r.Dependents), func(id string) bool { return slices.Contains(r.Skipped, id) })
 	old, err := e.host.OldUsers(ctx, r.EnvironmentID, users, r.SwitchRevision)

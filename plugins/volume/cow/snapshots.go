@@ -98,17 +98,93 @@ func live(ctx context.Context, be Backend, rec *Record) (Sizes, bool, error) {
 }
 
 func (d *Driver) Snapshot(ctx context.Context, req *connect.Request[volumev1.SnapshotRequest]) (*connect.Response[volumev1.SnapshotResponse], error) {
-	c, root, be, err := d.state()
+	snaps, _, err := d.take(ctx, []*volumev1.SnapshotRequest{req.Msg})
 	if err != nil {
 		return nil, err
 	}
-	sid := req.Msg.SnapshotId
-	if !dir.ValidID(sid) {
-		return nil, badID("snapshot", sid)
+	return connect.NewResponse(&volumev1.SnapshotResponse{SnapshotId: snaps[0].SnapshotId, CreatedAtMs: snaps[0].CreatedAtMs, Snapshot: snaps[0]}), nil
+}
+
+func (d *Driver) SnapshotGroup(ctx context.Context, req *connect.Request[volumev1.SnapshotGroupRequest]) (*connect.Response[volumev1.SnapshotGroupResponse], error) {
+	snaps, spread, err := d.take(ctx, req.Msg.Snapshots)
+	if err != nil {
+		return nil, err
+	}
+	return connect.NewResponse(&volumev1.SnapshotGroupResponse{Snapshots: snaps, SpreadMs: spread}), nil
+}
+
+// take makes snapshots, all of them or none. What is slow comes first, so that
+// they are as close together as the filesystem can take them; spread is the
+// time between them in milliseconds, 0 when it took them in one step.
+func (d *Driver) take(ctx context.Context, reqs []*volumev1.SnapshotRequest) (snaps []*volumev1.VolumeSnapshot, spread int64, err error) {
+	c, root, be, err := d.state()
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(reqs) == 0 {
+		return nil, 0, connect.NewError(connect.CodeInvalidArgument, errors.New("name at least one volume to take a snapshot of"))
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	m, err := load(root, req.Msg.VolumeId)
+	recs := make([]*Record, len(reqs))
+	seen := map[string]bool{}
+	for i, r := range reqs {
+		if seen["v"+r.GetVolumeId()] || seen["s"+r.GetSnapshotId()] {
+			return nil, 0, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("volume %s or snapshot id %s is named twice in one group", r.GetVolumeId(), r.GetSnapshotId()))
+		}
+		seen["v"+r.GetVolumeId()], seen["s"+r.GetSnapshotId()] = true, true
+		if recs[i], err = d.ready(ctx, c, root, be, r); err != nil {
+			return nil, 0, err
+		}
+	}
+	defer func() {
+		if err == nil {
+			return
+		}
+		for _, r := range recs { // without its record nobody can see one that was made
+			if derr := be.DeleteSnapshot(context.WithoutCancel(ctx), r.SnapshotID, r.Ref); derr != nil {
+				d.env.Logger.Warn("a snapshot of a failed group is left behind", "snapshot", r.SnapshotID, "volume", r.VolumeID, "err", derr)
+			}
+			_ = os.Remove(recordPath(root, r.SnapshotID))
+		}
+	}()
+	start := time.Now()
+	if g, ok := be.(Grouper); ok && len(recs) > 1 {
+		if err := g.SnapshotGroup(ctx, recs); err != nil {
+			return nil, 0, backendErr(fmt.Errorf("snapshot %d volumes together: %w", len(recs), err))
+		}
+	} else {
+		for _, r := range recs {
+			if r.Ref, err = be.Snapshot(ctx, r.VolumeID, dir.DataPath(root, r.VolumeID), r.SnapshotID); err != nil {
+				return nil, 0, backendErr(fmt.Errorf("snapshot volume %s: %w", r.VolumeID, err))
+			}
+		}
+		if len(recs) > 1 {
+			spread = time.Since(start).Milliseconds() + 1 // rounded up: 0 says "in one step"
+		}
+	}
+	now := time.Now().UnixMilli()
+	for _, r := range recs {
+		r.CreatedMs = now
+		if err := writeJSON(recordPath(root, r.SnapshotID), r); err != nil {
+			return nil, 0, connect.NewError(connect.CodeInternal, err)
+		}
+		snaps = append(snaps, r.proto(Sizes{}))
+	}
+	for _, r := range recs {
+		d.env.Logger.Info("snapshot taken", "snapshot", r.SnapshotID, "volume", r.VolumeID)
+	}
+	return snaps, spread, nil
+}
+
+// ready checks that a snapshot can be taken, and does what takes long: the
+// record of a snapshot about to be made, without its reference. Callers hold d.mu.
+func (d *Driver) ready(ctx context.Context, c Common, root string, be Backend, req *volumev1.SnapshotRequest) (*Record, error) {
+	sid := req.GetSnapshotId()
+	if !dir.ValidID(sid) {
+		return nil, badID("snapshot", sid)
+	}
+	m, err := load(root, req.GetVolumeId())
 	if err != nil {
 		return nil, err
 	}
@@ -141,17 +217,7 @@ func (d *Driver) Snapshot(ctx context.Context, req *connect.Request[volumev1.Sna
 	if err != nil {
 		return nil, backendErr(err)
 	}
-	if ref, err = be.Snapshot(ctx, m.VolumeID, dir.DataPath(root, m.VolumeID), sid); err != nil {
-		return nil, backendErr(fmt.Errorf("snapshot volume %s: %w", m.VolumeID, err))
-	}
-	rec := &Record{SnapshotID: sid, VolumeID: m.VolumeID, CreatedMs: time.Now().UnixMilli(), Labels: req.Msg.Labels,
-		SizeBytes: m.SizeBytes, ReferencedBytes: u.used, Ref: ref}
-	if err := writeJSON(recordPath(root, sid), rec); err != nil {
-		_ = be.DeleteSnapshot(ctx, sid, ref) // best effort: without its record nobody can see it
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-	d.env.Logger.Info("snapshot taken", "snapshot", sid, "volume", m.VolumeID)
-	return connect.NewResponse(&volumev1.SnapshotResponse{SnapshotId: sid, CreatedAtMs: rec.CreatedMs, Snapshot: rec.proto(Sizes{})}), nil
+	return &Record{SnapshotID: sid, VolumeID: m.VolumeID, Labels: req.GetLabels(), SizeBytes: m.SizeBytes, ReferencedBytes: u.used}, nil
 }
 
 func (d *Driver) ListSnapshots(ctx context.Context, req *connect.Request[volumev1.ListSnapshotsRequest]) (*connect.Response[volumev1.ListSnapshotsResponse], error) {

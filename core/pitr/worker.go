@@ -213,6 +213,10 @@ func (w *worker) session(ctx context.Context) error {
 		}
 	}
 	l, err := m.bk.Live(ctx, w.env, w.res)
+	if errors.Is(err, store.ErrNotFound) && m.held(ctx, w.env, w.res) {
+		w.toPhase("stopped")
+		return errAway
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		// Deleted: the archive ends and stays as long as its base backups do.
 		if conf.ChainID != "" {

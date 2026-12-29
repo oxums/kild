@@ -30,7 +30,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/volume/v1/volume.proto.
  */
 export const file_kild_volume_v1_volume: GenFile = /*@__PURE__*/
-  fileDesc("ChtraWxkL3ZvbHVtZS92MS92b2x1bWUucHJvdG8SDmtpbGQudm9sdW1lLnYxIqgBCgxDYXBhYmlsaXRpZXMSDAoEa2luZBgBIAEoCRIRCglzbmFwc2hvdHMYAiABKAgSDQoFcXVvdGEYAyABKAgSDgoGcmVzaXplGAQgASgIEhQKDHNoYXJlZF9xdW90YRgFIAEoCBINCgVmaWxlcxgGIAEoCBIRCglzZXRfb3duZXIYByABKAgSDgoGc2hhcmVkGAkgASgIEhAKCHRyYW5zZmVyGAogASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTQoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMgoMY2FwYWJpbGl0aWVzGAEgASgLMhwua2lsZC52b2x1bWUudjEuQ2FwYWJpbGl0aWVzIqwBCgpWb2x1bWVTcGVjEhEKCXZvbHVtZV9pZBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEEjYKBmxhYmVscxgDIAMoCzImLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNwZWMuTGFiZWxzRW50cnkSEAoIZ3JvdXBfaWQYBCABKAkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJICgVMZWFzZRITCgt3b3JrbG9hZF9pZBgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgEEhYKDmFjcXVpcmVkX2F0X21zGAMgASgDIrQCCgZWb2x1bWUSEQoJdm9sdW1lX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBIVCg1jcmVhdGVkX2F0X21zGAQgASgDEjIKBmxhYmVscxgFIAMoCzIiLmtpbGQudm9sdW1lLnYxLlZvbHVtZS5MYWJlbHNFbnRyeRIkCgVsZWFzZRgGIAEoCzIVLmtpbGQudm9sdW1lLnYxLkxlYXNlEhIKCmdlbmVyYXRpb24YByABKAQSEAoIZ3JvdXBfaWQYCCABKAkSDQoFZmVuY2UYCSABKAQSDgoGY2xvc2VkGAogASgIEhAKCGFycml2aW5nGAsgASgIGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiOwoPVmFsaWRhdGVSZXF1ZXN0EigKBHNwZWMYASABKAsyGi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTcGVjIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI5Cg1DcmVhdGVSZXF1ZXN0EigKBHNwZWMYASABKAsyGi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTcGVjIjgKDkNyZWF0ZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSIfCgpHZXRSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSI1CgtHZXRSZXNwb25zZRImCgZ2b2x1bWUYASABKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUidQoLTGlzdFJlcXVlc3QSNwoGbGFiZWxzGAEgAygLMicua2lsZC52b2x1bWUudjEuTGlzdFJlcXVlc3QuTGFiZWxzRW50cnkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI3CgxMaXN0UmVzcG9uc2USJwoHdm9sdW1lcxgBIAMoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSI2Cg1SZXNpemVSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEIjgKDlJlc2l6ZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSIiCg1EZWxldGVSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSIQCg5EZWxldGVSZXNwb25zZSJpCg1BdHRhY2hSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRITCgt3b3JrbG9hZF9pZBgCIAEoCRIRCgl0YWtlX292ZXIYAyABKAgSDQoFZmVuY2UYBCABKAQSDgoGcmVvcGVuGAUgASgIIl4KDkF0dGFjaFJlc3BvbnNlEiQKBWxlYXNlGAEgASgLMhUua2lsZC52b2x1bWUudjEuTGVhc2USJgoGdm9sdW1lGAIgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lIloKDURldGFjaFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhMKC3dvcmtsb2FkX2lkGAIgASgJEhIKCmdlbmVyYXRpb24YAyABKAQSDQoFZmVuY2UYBCABKAQiEAoORGV0YWNoUmVzcG9uc2UiIQoMVXNhZ2VSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSJyCg1Vc2FnZVJlc3BvbnNlEhIKCnVzZWRfYnl0ZXMYASABKAQSEgoKc2l6ZV9ieXRlcxgCIAEoBBISCgpmcmVlX2J5dGVzGAMgASgEEg0KBWZpbGVzGAQgASgEEhYKDm1lYXN1cmVkX2F0X21zGAUgASgDIqUBCg9TbmFwc2hvdFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhMKC3NuYXBzaG90X2lkGAIgASgJEjsKBmxhYmVscxgDIAMoCzIrLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVxdWVzdC5MYWJlbHNFbnRyeRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBInAKEFNuYXBzaG90UmVzcG9uc2USEwoLc25hcHNob3RfaWQYASABKAkSFQoNY3JlYXRlZF9hdF9tcxgCIAEoAxIwCghzbmFwc2hvdBgDIAEoCzIeLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNuYXBzaG90IugBCg5Wb2x1bWVTbmFwc2hvdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIRCgl2b2x1bWVfaWQYAiABKAkSFQoNY3JlYXRlZF9hdF9tcxgDIAEoAxI6CgZsYWJlbHMYBCADKAsyKi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTbmFwc2hvdC5MYWJlbHNFbnRyeRISCgp1c2VkX2J5dGVzGAUgASgEEhgKEHJlZmVyZW5jZWRfYnl0ZXMYBiABKAQaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASKaAQoUTGlzdFNuYXBzaG90c1JlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEkAKBmxhYmVscxgCIAMoCzIwLmtpbGQudm9sdW1lLnYxLkxpc3RTbmFwc2hvdHNSZXF1ZXN0LkxhYmVsc0VudHJ5Gi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiSgoVTGlzdFNuYXBzaG90c1Jlc3BvbnNlEjEKCXNuYXBzaG90cxgBIAMoCzIeLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNuYXBzaG90IiwKFURlbGV0ZVNuYXBzaG90UmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCSIYChZEZWxldGVTbmFwc2hvdFJlc3BvbnNlIk0KDENsb25lUmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIoCgRzcGVjGAIgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyI3Cg1DbG9uZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSJPCg5SZXN0b3JlUmVxdWVzdBITCgtzbmFwc2hvdF9pZBgBIAEoCRIoCgRzcGVjGAIgASgLMhoua2lsZC52b2x1bWUudjEuVm9sdW1lU3BlYyI5Cg9SZXN0b3JlUmVzcG9uc2USJgoGdm9sdW1lGAEgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lIpoBCgVHcm91cBIQCghncm91cF9pZBgBIAEoCRIRCgltYXhfYnl0ZXMYAiABKAQSEgoKdXNlZF9ieXRlcxgDIAEoBBISCgp2b2x1bWVfaWRzGAQgAygJEhAKCGVuZm9yY2VkGAUgASgIEhoKEmVuZm9yY2VtZW50X2RldGFpbBgGIAEoCRIWCg5tZWFzdXJlZF9hdF9tcxgHIAEoAyI2Cg9QdXRHcm91cFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSEQoJbWF4X2J5dGVzGAIgASgEIjgKEFB1dEdyb3VwUmVzcG9uc2USJAoFZ3JvdXAYASABKAsyFS5raWxkLnZvbHVtZS52MS5Hcm91cCIjCg9HZXRHcm91cFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkiOAoQR2V0R3JvdXBSZXNwb25zZRIkCgVncm91cBgBIAEoCzIVLmtpbGQudm9sdW1lLnYxLkdyb3VwIiYKEkRlbGV0ZUdyb3VwUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCSIVChNEZWxldGVHcm91cFJlc3BvbnNlIlAKFVNldFZvbHVtZUdyb3VwUmVxdWVzdBIRCgl2b2x1bWVfaWQYASABKAkSEAoIZ3JvdXBfaWQYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBCJAChZTZXRWb2x1bWVHcm91cFJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSI+Cg9TZXRPd25lclJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEgsKA3VpZBgCIAEoDRILCgNnaWQYAyABKA0iawoQU2V0T3duZXJSZXNwb25zZRISCgpmaWxlc19kb25lGAEgASgEEhMKC2ZpbGVzX3RvdGFsGAIgASgEEg8KB2NoYW5nZWQYAyABKAQSDwoHc2tpcHBlZBgEIAEoBBIMCgRkb25lGAUgASgIIjwKDUV4cG9ydFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhgKEGNoYW5nZWRfc2luY2VfbXMYAiABKAMiNwoHVHJlZVN1bRIOCgZkaWdlc3QYASABKAkSDQoFZmlsZXMYAiABKAQSDQoFYnl0ZXMYAyABKAQiWwoORXhwb3J0UmVzcG9uc2USFQoNc3RhcnRlZF9hdF9tcxgBIAEoAxIMCgRkYXRhGAIgASgMEiQKA3N1bRgDIAEoCzIXLmtpbGQudm9sdW1lLnYxLlRyZWVTdW0iRgoLSW1wb3J0U3RhcnQSKAoEc3BlYxgBIAEoCzIaLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNwZWMSDQoFZmVuY2UYAiABKAQifgoNSW1wb3J0UmVxdWVzdBIsCgVzdGFydBgBIAEoCzIbLmtpbGQudm9sdW1lLnYxLkltcG9ydFN0YXJ0SAASDgoEZGF0YRgCIAEoDEgAEigKA2VuZBgDIAEoCzIZLmtpbGQudm9sdW1lLnYxLkltcG9ydEVuZEgAQgUKA21zZyJDCglJbXBvcnRFbmQSEAoIY29tcGxldGUYASABKAgSJAoDc3VtGAIgASgLMhcua2lsZC52b2x1bWUudjEuVHJlZVN1bSI2Cg5JbXBvcnRSZXNwb25zZRIkCgNzdW0YASABKAsyFy5raWxkLnZvbHVtZS52MS5UcmVlU3VtMrsPCg1Wb2x1bWVTZXJ2aWNlEmIKD0dldENhcGFiaWxpdGllcxImLmtpbGQudm9sdW1lLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaJy5raWxkLnZvbHVtZS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJNCghWYWxpZGF0ZRIfLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVzcG9uc2USRwoGQ3JlYXRlEh0ua2lsZC52b2x1bWUudjEuQ3JlYXRlUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkNyZWF0ZVJlc3BvbnNlEj4KA0dldBIaLmtpbGQudm9sdW1lLnYxLkdldFJlcXVlc3QaGy5raWxkLnZvbHVtZS52MS5HZXRSZXNwb25zZRJBCgRMaXN0Ehsua2lsZC52b2x1bWUudjEuTGlzdFJlcXVlc3QaHC5raWxkLnZvbHVtZS52MS5MaXN0UmVzcG9uc2USRwoGUmVzaXplEh0ua2lsZC52b2x1bWUudjEuUmVzaXplUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLlJlc2l6ZVJlc3BvbnNlEkcKBkRlbGV0ZRIdLmtpbGQudm9sdW1lLnYxLkRlbGV0ZVJlcXVlc3QaHi5raWxkLnZvbHVtZS52MS5EZWxldGVSZXNwb25zZRJHCgZBdHRhY2gSHS5raWxkLnZvbHVtZS52MS5BdHRhY2hSZXF1ZXN0Gh4ua2lsZC52b2x1bWUudjEuQXR0YWNoUmVzcG9uc2USRwoGRGV0YWNoEh0ua2lsZC52b2x1bWUudjEuRGV0YWNoUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkRldGFjaFJlc3BvbnNlEkQKBVVzYWdlEhwua2lsZC52b2x1bWUudjEuVXNhZ2VSZXF1ZXN0Gh0ua2lsZC52b2x1bWUudjEuVXNhZ2VSZXNwb25zZRJNCghTbmFwc2hvdBIfLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVzcG9uc2USRAoFQ2xvbmUSHC5raWxkLnZvbHVtZS52MS5DbG9uZVJlcXVlc3QaHS5raWxkLnZvbHVtZS52MS5DbG9uZVJlc3BvbnNlEkoKB1Jlc3RvcmUSHi5raWxkLnZvbHVtZS52MS5SZXN0b3JlUmVxdWVzdBofLmtpbGQudm9sdW1lLnYxLlJlc3RvcmVSZXNwb25zZRJcCg1MaXN0U25hcHNob3RzEiQua2lsZC52b2x1bWUudjEuTGlzdFNuYXBzaG90c1JlcXVlc3QaJS5raWxkLnZvbHVtZS52MS5MaXN0U25hcHNob3RzUmVzcG9uc2USXwoORGVsZXRlU25hcHNob3QSJS5raWxkLnZvbHVtZS52MS5EZWxldGVTbmFwc2hvdFJlcXVlc3QaJi5raWxkLnZvbHVtZS52MS5EZWxldGVTbmFwc2hvdFJlc3BvbnNlEk0KCFB1dEdyb3VwEh8ua2lsZC52b2x1bWUudjEuUHV0R3JvdXBSZXF1ZXN0GiAua2lsZC52b2x1bWUudjEuUHV0R3JvdXBSZXNwb25zZRJNCghHZXRHcm91cBIfLmtpbGQudm9sdW1lLnYxLkdldEdyb3VwUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLkdldEdyb3VwUmVzcG9uc2USVgoLRGVsZXRlR3JvdXASIi5raWxkLnZvbHVtZS52MS5EZWxldGVHcm91cFJlcXVlc3QaIy5raWxkLnZvbHVtZS52MS5EZWxldGVHcm91cFJlc3BvbnNlEl8KDlNldFZvbHVtZUdyb3VwEiUua2lsZC52b2x1bWUudjEuU2V0Vm9sdW1lR3JvdXBSZXF1ZXN0GiYua2lsZC52b2x1bWUudjEuU2V0Vm9sdW1lR3JvdXBSZXNwb25zZRJCCgVGaWxlcxIbLmtpbGQuZmlsZXMudjEuRmlsZXNSZXF1ZXN0Ghwua2lsZC5maWxlcy52MS5GaWxlc1Jlc3BvbnNlEk0KCFJlYWRGaWxlEh4ua2lsZC5maWxlcy52MS5SZWFkRmlsZVJlcXVlc3QaHy5raWxkLmZpbGVzLnYxLlJlYWRGaWxlUmVzcG9uc2UwARJQCglXcml0ZUZpbGUSHy5raWxkLmZpbGVzLnYxLldyaXRlRmlsZVJlcXVlc3QaIC5raWxkLmZpbGVzLnYxLldyaXRlRmlsZVJlc3BvbnNlKAESTwoIU2V0T3duZXISHy5raWxkLnZvbHVtZS52MS5TZXRPd25lclJlcXVlc3QaIC5raWxkLnZvbHVtZS52MS5TZXRPd25lclJlc3BvbnNlMAESSQoGRXhwb3J0Eh0ua2lsZC52b2x1bWUudjEuRXhwb3J0UmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkV4cG9ydFJlc3BvbnNlMAESSQoGSW1wb3J0Eh0ua2lsZC52b2x1bWUudjEuSW1wb3J0UmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkltcG9ydFJlc3BvbnNlKAFCN1o1Z2l0aHViLmNvbS9sdTIwMDBsdWsva2lsZC9nZW4va2lsZC92b2x1bWUvdjE7dm9sdW1ldjFiBnByb3RvMw", [file_kild_component_v1_component, file_kild_files_v1_files]);
+  fileDesc("ChtraWxkL3ZvbHVtZS92MS92b2x1bWUucHJvdG8SDmtpbGQudm9sdW1lLnYxIsABCgxDYXBhYmlsaXRpZXMSDAoEa2luZBgBIAEoCRIRCglzbmFwc2hvdHMYAiABKAgSDQoFcXVvdGEYAyABKAgSDgoGcmVzaXplGAQgASgIEhQKDHNoYXJlZF9xdW90YRgFIAEoCBINCgVmaWxlcxgGIAEoCBIRCglzZXRfb3duZXIYByABKAgSDgoGc2hhcmVkGAkgASgIEhAKCHRyYW5zZmVyGAogASgIEhYKDnNuYXBzaG90X2dyb3VwGAsgASgIIhgKFkdldENhcGFiaWxpdGllc1JlcXVlc3QiTQoXR2V0Q2FwYWJpbGl0aWVzUmVzcG9uc2USMgoMY2FwYWJpbGl0aWVzGAEgASgLMhwua2lsZC52b2x1bWUudjEuQ2FwYWJpbGl0aWVzIqwBCgpWb2x1bWVTcGVjEhEKCXZvbHVtZV9pZBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEEjYKBmxhYmVscxgDIAMoCzImLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNwZWMuTGFiZWxzRW50cnkSEAoIZ3JvdXBfaWQYBCABKAkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJICgVMZWFzZRITCgt3b3JrbG9hZF9pZBgBIAEoCRISCgpnZW5lcmF0aW9uGAIgASgEEhYKDmFjcXVpcmVkX2F0X21zGAMgASgDIrQCCgZWb2x1bWUSEQoJdm9sdW1lX2lkGAEgASgJEgwKBGtpbmQYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoBBIVCg1jcmVhdGVkX2F0X21zGAQgASgDEjIKBmxhYmVscxgFIAMoCzIiLmtpbGQudm9sdW1lLnYxLlZvbHVtZS5MYWJlbHNFbnRyeRIkCgVsZWFzZRgGIAEoCzIVLmtpbGQudm9sdW1lLnYxLkxlYXNlEhIKCmdlbmVyYXRpb24YByABKAQSEAoIZ3JvdXBfaWQYCCABKAkSDQoFZmVuY2UYCSABKAQSDgoGY2xvc2VkGAogASgIEhAKCGFycml2aW5nGAsgASgIGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEiOwoPVmFsaWRhdGVSZXF1ZXN0EigKBHNwZWMYASABKAsyGi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTcGVjIkcKEFZhbGlkYXRlUmVzcG9uc2USMwoLZGlhZ25vc3RpY3MYASABKAsyHi5raWxkLmNvbXBvbmVudC52MS5EaWFnbm9zdGljcyI5Cg1DcmVhdGVSZXF1ZXN0EigKBHNwZWMYASABKAsyGi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTcGVjIjgKDkNyZWF0ZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSIfCgpHZXRSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSI1CgtHZXRSZXNwb25zZRImCgZ2b2x1bWUYASABKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUidQoLTGlzdFJlcXVlc3QSNwoGbGFiZWxzGAEgAygLMicua2lsZC52b2x1bWUudjEuTGlzdFJlcXVlc3QuTGFiZWxzRW50cnkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASI3CgxMaXN0UmVzcG9uc2USJwoHdm9sdW1lcxgBIAMoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSI2Cg1SZXNpemVSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRISCgpzaXplX2J5dGVzGAIgASgEIjgKDlJlc2l6ZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSI6Cg1EZWxldGVSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRIWCg5rZWVwX3NuYXBzaG90cxgCIAEoCCIQCg5EZWxldGVSZXNwb25zZSJpCg1BdHRhY2hSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRITCgt3b3JrbG9hZF9pZBgCIAEoCRIRCgl0YWtlX292ZXIYAyABKAgSDQoFZmVuY2UYBCABKAQSDgoGcmVvcGVuGAUgASgIIl4KDkF0dGFjaFJlc3BvbnNlEiQKBWxlYXNlGAEgASgLMhUua2lsZC52b2x1bWUudjEuTGVhc2USJgoGdm9sdW1lGAIgASgLMhYua2lsZC52b2x1bWUudjEuVm9sdW1lIloKDURldGFjaFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhMKC3dvcmtsb2FkX2lkGAIgASgJEhIKCmdlbmVyYXRpb24YAyABKAQSDQoFZmVuY2UYBCABKAQiEAoORGV0YWNoUmVzcG9uc2UiIQoMVXNhZ2VSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCSKHAQoNVXNhZ2VSZXNwb25zZRISCgp1c2VkX2J5dGVzGAEgASgEEhIKCnNpemVfYnl0ZXMYAiABKAQSEgoKZnJlZV9ieXRlcxgDIAEoBBINCgVmaWxlcxgEIAEoBBIWCg5tZWFzdXJlZF9hdF9tcxgFIAEoAxITCgt0b3RhbF9ieXRlcxgGIAEoBCKlAQoPU25hcHNob3RSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRITCgtzbmFwc2hvdF9pZBgCIAEoCRI7CgZsYWJlbHMYAyADKAsyKy5raWxkLnZvbHVtZS52MS5TbmFwc2hvdFJlcXVlc3QuTGFiZWxzRW50cnkaLQoLTGFiZWxzRW50cnkSCwoDa2V5GAEgASgJEg0KBXZhbHVlGAIgASgJOgI4ASJwChBTbmFwc2hvdFJlc3BvbnNlEhMKC3NuYXBzaG90X2lkGAEgASgJEhUKDWNyZWF0ZWRfYXRfbXMYAiABKAMSMAoIc25hcHNob3QYAyABKAsyHi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTbmFwc2hvdCJKChRTbmFwc2hvdEdyb3VwUmVxdWVzdBIyCglzbmFwc2hvdHMYASADKAsyHy5raWxkLnZvbHVtZS52MS5TbmFwc2hvdFJlcXVlc3QiXQoVU25hcHNob3RHcm91cFJlc3BvbnNlEjEKCXNuYXBzaG90cxgBIAMoCzIeLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNuYXBzaG90EhEKCXNwcmVhZF9tcxgCIAEoAyLoAQoOVm9sdW1lU25hcHNob3QSEwoLc25hcHNob3RfaWQYASABKAkSEQoJdm9sdW1lX2lkGAIgASgJEhUKDWNyZWF0ZWRfYXRfbXMYAyABKAMSOgoGbGFiZWxzGAQgAygLMioua2lsZC52b2x1bWUudjEuVm9sdW1lU25hcHNob3QuTGFiZWxzRW50cnkSEgoKdXNlZF9ieXRlcxgFIAEoBBIYChByZWZlcmVuY2VkX2J5dGVzGAYgASgEGi0KC0xhYmVsc0VudHJ5EgsKA2tleRgBIAEoCRINCgV2YWx1ZRgCIAEoCToCOAEimgEKFExpc3RTbmFwc2hvdHNSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRJACgZsYWJlbHMYAiADKAsyMC5raWxkLnZvbHVtZS52MS5MaXN0U25hcHNob3RzUmVxdWVzdC5MYWJlbHNFbnRyeRotCgtMYWJlbHNFbnRyeRILCgNrZXkYASABKAkSDQoFdmFsdWUYAiABKAk6AjgBIkoKFUxpc3RTbmFwc2hvdHNSZXNwb25zZRIxCglzbmFwc2hvdHMYASADKAsyHi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTbmFwc2hvdCIsChVEZWxldGVTbmFwc2hvdFJlcXVlc3QSEwoLc25hcHNob3RfaWQYASABKAkiGAoWRGVsZXRlU25hcHNob3RSZXNwb25zZSJNCgxDbG9uZVJlcXVlc3QSEwoLc25hcHNob3RfaWQYASABKAkSKAoEc3BlYxgCIAEoCzIaLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNwZWMiNwoNQ2xvbmVSZXNwb25zZRImCgZ2b2x1bWUYASABKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUiTwoOUmVzdG9yZVJlcXVlc3QSEwoLc25hcHNob3RfaWQYASABKAkSKAoEc3BlYxgCIAEoCzIaLmtpbGQudm9sdW1lLnYxLlZvbHVtZVNwZWMiOQoPUmVzdG9yZVJlc3BvbnNlEiYKBnZvbHVtZRgBIAEoCzIWLmtpbGQudm9sdW1lLnYxLlZvbHVtZSKaAQoFR3JvdXASEAoIZ3JvdXBfaWQYASABKAkSEQoJbWF4X2J5dGVzGAIgASgEEhIKCnVzZWRfYnl0ZXMYAyABKAQSEgoKdm9sdW1lX2lkcxgEIAMoCRIQCghlbmZvcmNlZBgFIAEoCBIaChJlbmZvcmNlbWVudF9kZXRhaWwYBiABKAkSFgoObWVhc3VyZWRfYXRfbXMYByABKAMiNgoPUHV0R3JvdXBSZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEhEKCW1heF9ieXRlcxgCIAEoBCI4ChBQdXRHcm91cFJlc3BvbnNlEiQKBWdyb3VwGAEgASgLMhUua2lsZC52b2x1bWUudjEuR3JvdXAiIwoPR2V0R3JvdXBSZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJIjgKEEdldEdyb3VwUmVzcG9uc2USJAoFZ3JvdXAYASABKAsyFS5raWxkLnZvbHVtZS52MS5Hcm91cCImChJEZWxldGVHcm91cFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkiFQoTRGVsZXRlR3JvdXBSZXNwb25zZSJQChVTZXRWb2x1bWVHcm91cFJlcXVlc3QSEQoJdm9sdW1lX2lkGAEgASgJEhAKCGdyb3VwX2lkGAIgASgJEhIKCnNpemVfYnl0ZXMYAyABKAQiQAoWU2V0Vm9sdW1lR3JvdXBSZXNwb25zZRImCgZ2b2x1bWUYASABKAsyFi5raWxkLnZvbHVtZS52MS5Wb2x1bWUiPgoPU2V0T3duZXJSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRILCgN1aWQYAiABKA0SCwoDZ2lkGAMgASgNImsKEFNldE93bmVyUmVzcG9uc2USEgoKZmlsZXNfZG9uZRgBIAEoBBITCgtmaWxlc190b3RhbBgCIAEoBBIPCgdjaGFuZ2VkGAMgASgEEg8KB3NraXBwZWQYBCABKAQSDAoEZG9uZRgFIAEoCCI8Cg1FeHBvcnRSZXF1ZXN0EhEKCXZvbHVtZV9pZBgBIAEoCRIYChBjaGFuZ2VkX3NpbmNlX21zGAIgASgDIjcKB1RyZWVTdW0SDgoGZGlnZXN0GAEgASgJEg0KBWZpbGVzGAIgASgEEg0KBWJ5dGVzGAMgASgEIlsKDkV4cG9ydFJlc3BvbnNlEhUKDXN0YXJ0ZWRfYXRfbXMYASABKAMSDAoEZGF0YRgCIAEoDBIkCgNzdW0YAyABKAsyFy5raWxkLnZvbHVtZS52MS5UcmVlU3VtIl0KC0ltcG9ydFN0YXJ0EigKBHNwZWMYASABKAsyGi5raWxkLnZvbHVtZS52MS5Wb2x1bWVTcGVjEg0KBWZlbmNlGAIgASgEEhUKDWNyZWF0ZWRfYXRfbXMYAyABKAMifgoNSW1wb3J0UmVxdWVzdBIsCgVzdGFydBgBIAEoCzIbLmtpbGQudm9sdW1lLnYxLkltcG9ydFN0YXJ0SAASDgoEZGF0YRgCIAEoDEgAEigKA2VuZBgDIAEoCzIZLmtpbGQudm9sdW1lLnYxLkltcG9ydEVuZEgAQgUKA21zZyJDCglJbXBvcnRFbmQSEAoIY29tcGxldGUYASABKAgSJAoDc3VtGAIgASgLMhcua2lsZC52b2x1bWUudjEuVHJlZVN1bSI2Cg5JbXBvcnRSZXNwb25zZRIkCgNzdW0YASABKAsyFy5raWxkLnZvbHVtZS52MS5UcmVlU3VtMpkQCg1Wb2x1bWVTZXJ2aWNlEmIKD0dldENhcGFiaWxpdGllcxImLmtpbGQudm9sdW1lLnYxLkdldENhcGFiaWxpdGllc1JlcXVlc3QaJy5raWxkLnZvbHVtZS52MS5HZXRDYXBhYmlsaXRpZXNSZXNwb25zZRJNCghWYWxpZGF0ZRIfLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlZhbGlkYXRlUmVzcG9uc2USRwoGQ3JlYXRlEh0ua2lsZC52b2x1bWUudjEuQ3JlYXRlUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkNyZWF0ZVJlc3BvbnNlEj4KA0dldBIaLmtpbGQudm9sdW1lLnYxLkdldFJlcXVlc3QaGy5raWxkLnZvbHVtZS52MS5HZXRSZXNwb25zZRJBCgRMaXN0Ehsua2lsZC52b2x1bWUudjEuTGlzdFJlcXVlc3QaHC5raWxkLnZvbHVtZS52MS5MaXN0UmVzcG9uc2USRwoGUmVzaXplEh0ua2lsZC52b2x1bWUudjEuUmVzaXplUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLlJlc2l6ZVJlc3BvbnNlEkcKBkRlbGV0ZRIdLmtpbGQudm9sdW1lLnYxLkRlbGV0ZVJlcXVlc3QaHi5raWxkLnZvbHVtZS52MS5EZWxldGVSZXNwb25zZRJHCgZBdHRhY2gSHS5raWxkLnZvbHVtZS52MS5BdHRhY2hSZXF1ZXN0Gh4ua2lsZC52b2x1bWUudjEuQXR0YWNoUmVzcG9uc2USRwoGRGV0YWNoEh0ua2lsZC52b2x1bWUudjEuRGV0YWNoUmVxdWVzdBoeLmtpbGQudm9sdW1lLnYxLkRldGFjaFJlc3BvbnNlEkQKBVVzYWdlEhwua2lsZC52b2x1bWUudjEuVXNhZ2VSZXF1ZXN0Gh0ua2lsZC52b2x1bWUudjEuVXNhZ2VSZXNwb25zZRJNCghTbmFwc2hvdBIfLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90UmVzcG9uc2USXAoNU25hcHNob3RHcm91cBIkLmtpbGQudm9sdW1lLnYxLlNuYXBzaG90R3JvdXBSZXF1ZXN0GiUua2lsZC52b2x1bWUudjEuU25hcHNob3RHcm91cFJlc3BvbnNlEkQKBUNsb25lEhwua2lsZC52b2x1bWUudjEuQ2xvbmVSZXF1ZXN0Gh0ua2lsZC52b2x1bWUudjEuQ2xvbmVSZXNwb25zZRJKCgdSZXN0b3JlEh4ua2lsZC52b2x1bWUudjEuUmVzdG9yZVJlcXVlc3QaHy5raWxkLnZvbHVtZS52MS5SZXN0b3JlUmVzcG9uc2USXAoNTGlzdFNuYXBzaG90cxIkLmtpbGQudm9sdW1lLnYxLkxpc3RTbmFwc2hvdHNSZXF1ZXN0GiUua2lsZC52b2x1bWUudjEuTGlzdFNuYXBzaG90c1Jlc3BvbnNlEl8KDkRlbGV0ZVNuYXBzaG90EiUua2lsZC52b2x1bWUudjEuRGVsZXRlU25hcHNob3RSZXF1ZXN0GiYua2lsZC52b2x1bWUudjEuRGVsZXRlU25hcHNob3RSZXNwb25zZRJNCghQdXRHcm91cBIfLmtpbGQudm9sdW1lLnYxLlB1dEdyb3VwUmVxdWVzdBogLmtpbGQudm9sdW1lLnYxLlB1dEdyb3VwUmVzcG9uc2USTQoIR2V0R3JvdXASHy5raWxkLnZvbHVtZS52MS5HZXRHcm91cFJlcXVlc3QaIC5raWxkLnZvbHVtZS52MS5HZXRHcm91cFJlc3BvbnNlElYKC0RlbGV0ZUdyb3VwEiIua2lsZC52b2x1bWUudjEuRGVsZXRlR3JvdXBSZXF1ZXN0GiMua2lsZC52b2x1bWUudjEuRGVsZXRlR3JvdXBSZXNwb25zZRJfCg5TZXRWb2x1bWVHcm91cBIlLmtpbGQudm9sdW1lLnYxLlNldFZvbHVtZUdyb3VwUmVxdWVzdBomLmtpbGQudm9sdW1lLnYxLlNldFZvbHVtZUdyb3VwUmVzcG9uc2USQgoFRmlsZXMSGy5raWxkLmZpbGVzLnYxLkZpbGVzUmVxdWVzdBocLmtpbGQuZmlsZXMudjEuRmlsZXNSZXNwb25zZRJNCghSZWFkRmlsZRIeLmtpbGQuZmlsZXMudjEuUmVhZEZpbGVSZXF1ZXN0Gh8ua2lsZC5maWxlcy52MS5SZWFkRmlsZVJlc3BvbnNlMAESUAoJV3JpdGVGaWxlEh8ua2lsZC5maWxlcy52MS5Xcml0ZUZpbGVSZXF1ZXN0GiAua2lsZC5maWxlcy52MS5Xcml0ZUZpbGVSZXNwb25zZSgBEk8KCFNldE93bmVyEh8ua2lsZC52b2x1bWUudjEuU2V0T3duZXJSZXF1ZXN0GiAua2lsZC52b2x1bWUudjEuU2V0T3duZXJSZXNwb25zZTABEkkKBkV4cG9ydBIdLmtpbGQudm9sdW1lLnYxLkV4cG9ydFJlcXVlc3QaHi5raWxkLnZvbHVtZS52MS5FeHBvcnRSZXNwb25zZTABEkkKBkltcG9ydBIdLmtpbGQudm9sdW1lLnYxLkltcG9ydFJlcXVlc3QaHi5raWxkLnZvbHVtZS52MS5JbXBvcnRSZXNwb25zZSgBQjdaNWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvdm9sdW1lL3YxO3ZvbHVtZXYxYgZwcm90bzM", [file_kild_component_v1_component, file_kild_files_v1_files]);
 
 /**
  * @generated from message kild.volume.v1.Capabilities
@@ -99,6 +99,13 @@ export type Capabilities = Message<"kild.volume.v1.Capabilities"> & {
    * @generated from field: bool transfer = 10;
    */
   transfer: boolean;
+
+  /**
+   * SnapshotGroup works
+   *
+   * @generated from field: bool snapshot_group = 11;
+   */
+  snapshotGroup: boolean;
 };
 
 /**
@@ -472,6 +479,14 @@ export type DeleteRequest = Message<"kild.volume.v1.DeleteRequest"> & {
    * @generated from field: string volume_id = 1;
    */
   volumeId: string;
+
+  /**
+   * Refuse (FailedPrecondition) while the volume has snapshots that would be
+   * deleted with it, also when an option of the driver allows that.
+   *
+   * @generated from field: bool keep_snapshots = 2;
+   */
+  keepSnapshots: boolean;
 };
 
 /**
@@ -661,6 +676,13 @@ export type UsageResponse = Message<"kild.volume.v1.UsageResponse"> & {
    * @generated from field: int64 measured_at_ms = 5;
    */
   measuredAtMs: bigint;
+
+  /**
+   * size of the backing filesystem; 0: unknown
+   *
+   * @generated from field: uint64 total_bytes = 6;
+   */
+  totalBytes: bigint;
 };
 
 /**
@@ -729,6 +751,52 @@ export const SnapshotResponseSchema: GenMessage<SnapshotResponse> = /*@__PURE__*
   messageDesc(file_kild_volume_v1_volume, 25);
 
 /**
+ * @generated from message kild.volume.v1.SnapshotGroupRequest
+ */
+export type SnapshotGroupRequest = Message<"kild.volume.v1.SnapshotGroupRequest"> & {
+  /**
+   * of volumes that exist, each named once
+   *
+   * @generated from field: repeated kild.volume.v1.SnapshotRequest snapshots = 1;
+   */
+  snapshots: SnapshotRequest[];
+};
+
+/**
+ * Describes the message kild.volume.v1.SnapshotGroupRequest.
+ * Use `create(SnapshotGroupRequestSchema)` to create a new message.
+ */
+export const SnapshotGroupRequestSchema: GenMessage<SnapshotGroupRequest> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 26);
+
+/**
+ * @generated from message kild.volume.v1.SnapshotGroupResponse
+ */
+export type SnapshotGroupResponse = Message<"kild.volume.v1.SnapshotGroupResponse"> & {
+  /**
+   * in the order asked for
+   *
+   * @generated from field: repeated kild.volume.v1.VolumeSnapshot snapshots = 1;
+   */
+  snapshots: VolumeSnapshot[];
+
+  /**
+   * The time from before the first to after the last. 0: the file system took
+   * them all in one step, so they show the same moment.
+   *
+   * @generated from field: int64 spread_ms = 2;
+   */
+  spreadMs: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.SnapshotGroupResponse.
+ * Use `create(SnapshotGroupResponseSchema)` to create a new message.
+ */
+export const SnapshotGroupResponseSchema: GenMessage<SnapshotGroupResponse> = /*@__PURE__*/
+  messageDesc(file_kild_volume_v1_volume, 27);
+
+/**
  * VolumeSnapshot is a read-only, point-in-time copy of a volume. Crash
  * consistent: writes in flight when it was taken may be missing.
  *
@@ -777,7 +845,7 @@ export type VolumeSnapshot = Message<"kild.volume.v1.VolumeSnapshot"> & {
  * Use `create(VolumeSnapshotSchema)` to create a new message.
  */
 export const VolumeSnapshotSchema: GenMessage<VolumeSnapshot> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 26);
+  messageDesc(file_kild_volume_v1_volume, 28);
 
 /**
  * @generated from message kild.volume.v1.ListSnapshotsRequest
@@ -803,7 +871,7 @@ export type ListSnapshotsRequest = Message<"kild.volume.v1.ListSnapshotsRequest"
  * Use `create(ListSnapshotsRequestSchema)` to create a new message.
  */
 export const ListSnapshotsRequestSchema: GenMessage<ListSnapshotsRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 27);
+  messageDesc(file_kild_volume_v1_volume, 29);
 
 /**
  * @generated from message kild.volume.v1.ListSnapshotsResponse
@@ -820,7 +888,7 @@ export type ListSnapshotsResponse = Message<"kild.volume.v1.ListSnapshotsRespons
  * Use `create(ListSnapshotsResponseSchema)` to create a new message.
  */
 export const ListSnapshotsResponseSchema: GenMessage<ListSnapshotsResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 28);
+  messageDesc(file_kild_volume_v1_volume, 30);
 
 /**
  * @generated from message kild.volume.v1.DeleteSnapshotRequest
@@ -837,7 +905,7 @@ export type DeleteSnapshotRequest = Message<"kild.volume.v1.DeleteSnapshotReques
  * Use `create(DeleteSnapshotRequestSchema)` to create a new message.
  */
 export const DeleteSnapshotRequestSchema: GenMessage<DeleteSnapshotRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 29);
+  messageDesc(file_kild_volume_v1_volume, 31);
 
 /**
  * @generated from message kild.volume.v1.DeleteSnapshotResponse
@@ -850,7 +918,7 @@ export type DeleteSnapshotResponse = Message<"kild.volume.v1.DeleteSnapshotRespo
  * Use `create(DeleteSnapshotResponseSchema)` to create a new message.
  */
 export const DeleteSnapshotResponseSchema: GenMessage<DeleteSnapshotResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 30);
+  messageDesc(file_kild_volume_v1_volume, 32);
 
 /**
  * @generated from message kild.volume.v1.CloneRequest
@@ -874,7 +942,7 @@ export type CloneRequest = Message<"kild.volume.v1.CloneRequest"> & {
  * Use `create(CloneRequestSchema)` to create a new message.
  */
 export const CloneRequestSchema: GenMessage<CloneRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 31);
+  messageDesc(file_kild_volume_v1_volume, 33);
 
 /**
  * @generated from message kild.volume.v1.CloneResponse
@@ -891,7 +959,7 @@ export type CloneResponse = Message<"kild.volume.v1.CloneResponse"> & {
  * Use `create(CloneResponseSchema)` to create a new message.
  */
 export const CloneResponseSchema: GenMessage<CloneResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 32);
+  messageDesc(file_kild_volume_v1_volume, 34);
 
 /**
  * @generated from message kild.volume.v1.RestoreRequest
@@ -915,7 +983,7 @@ export type RestoreRequest = Message<"kild.volume.v1.RestoreRequest"> & {
  * Use `create(RestoreRequestSchema)` to create a new message.
  */
 export const RestoreRequestSchema: GenMessage<RestoreRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 33);
+  messageDesc(file_kild_volume_v1_volume, 35);
 
 /**
  * @generated from message kild.volume.v1.RestoreResponse
@@ -932,7 +1000,7 @@ export type RestoreResponse = Message<"kild.volume.v1.RestoreResponse"> & {
  * Use `create(RestoreResponseSchema)` to create a new message.
  */
 export const RestoreResponseSchema: GenMessage<RestoreResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 34);
+  messageDesc(file_kild_volume_v1_volume, 36);
 
 /**
  * @generated from message kild.volume.v1.Group
@@ -987,7 +1055,7 @@ export type Group = Message<"kild.volume.v1.Group"> & {
  * Use `create(GroupSchema)` to create a new message.
  */
 export const GroupSchema: GenMessage<Group> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 35);
+  messageDesc(file_kild_volume_v1_volume, 37);
 
 /**
  * @generated from message kild.volume.v1.PutGroupRequest
@@ -1009,7 +1077,7 @@ export type PutGroupRequest = Message<"kild.volume.v1.PutGroupRequest"> & {
  * Use `create(PutGroupRequestSchema)` to create a new message.
  */
 export const PutGroupRequestSchema: GenMessage<PutGroupRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 36);
+  messageDesc(file_kild_volume_v1_volume, 38);
 
 /**
  * @generated from message kild.volume.v1.PutGroupResponse
@@ -1026,7 +1094,7 @@ export type PutGroupResponse = Message<"kild.volume.v1.PutGroupResponse"> & {
  * Use `create(PutGroupResponseSchema)` to create a new message.
  */
 export const PutGroupResponseSchema: GenMessage<PutGroupResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 37);
+  messageDesc(file_kild_volume_v1_volume, 39);
 
 /**
  * @generated from message kild.volume.v1.GetGroupRequest
@@ -1043,7 +1111,7 @@ export type GetGroupRequest = Message<"kild.volume.v1.GetGroupRequest"> & {
  * Use `create(GetGroupRequestSchema)` to create a new message.
  */
 export const GetGroupRequestSchema: GenMessage<GetGroupRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 38);
+  messageDesc(file_kild_volume_v1_volume, 40);
 
 /**
  * @generated from message kild.volume.v1.GetGroupResponse
@@ -1060,7 +1128,7 @@ export type GetGroupResponse = Message<"kild.volume.v1.GetGroupResponse"> & {
  * Use `create(GetGroupResponseSchema)` to create a new message.
  */
 export const GetGroupResponseSchema: GenMessage<GetGroupResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 39);
+  messageDesc(file_kild_volume_v1_volume, 41);
 
 /**
  * @generated from message kild.volume.v1.DeleteGroupRequest
@@ -1077,7 +1145,7 @@ export type DeleteGroupRequest = Message<"kild.volume.v1.DeleteGroupRequest"> & 
  * Use `create(DeleteGroupRequestSchema)` to create a new message.
  */
 export const DeleteGroupRequestSchema: GenMessage<DeleteGroupRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 40);
+  messageDesc(file_kild_volume_v1_volume, 42);
 
 /**
  * @generated from message kild.volume.v1.DeleteGroupResponse
@@ -1090,7 +1158,7 @@ export type DeleteGroupResponse = Message<"kild.volume.v1.DeleteGroupResponse"> 
  * Use `create(DeleteGroupResponseSchema)` to create a new message.
  */
 export const DeleteGroupResponseSchema: GenMessage<DeleteGroupResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 41);
+  messageDesc(file_kild_volume_v1_volume, 43);
 
 /**
  * @generated from message kild.volume.v1.SetVolumeGroupRequest
@@ -1121,7 +1189,7 @@ export type SetVolumeGroupRequest = Message<"kild.volume.v1.SetVolumeGroupReques
  * Use `create(SetVolumeGroupRequestSchema)` to create a new message.
  */
 export const SetVolumeGroupRequestSchema: GenMessage<SetVolumeGroupRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 42);
+  messageDesc(file_kild_volume_v1_volume, 44);
 
 /**
  * @generated from message kild.volume.v1.SetVolumeGroupResponse
@@ -1138,7 +1206,7 @@ export type SetVolumeGroupResponse = Message<"kild.volume.v1.SetVolumeGroupRespo
  * Use `create(SetVolumeGroupResponseSchema)` to create a new message.
  */
 export const SetVolumeGroupResponseSchema: GenMessage<SetVolumeGroupResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 43);
+  messageDesc(file_kild_volume_v1_volume, 45);
 
 /**
  * @generated from message kild.volume.v1.SetOwnerRequest
@@ -1168,7 +1236,7 @@ export type SetOwnerRequest = Message<"kild.volume.v1.SetOwnerRequest"> & {
  * Use `create(SetOwnerRequestSchema)` to create a new message.
  */
 export const SetOwnerRequestSchema: GenMessage<SetOwnerRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 44);
+  messageDesc(file_kild_volume_v1_volume, 46);
 
 /**
  * @generated from message kild.volume.v1.SetOwnerResponse
@@ -1215,7 +1283,7 @@ export type SetOwnerResponse = Message<"kild.volume.v1.SetOwnerResponse"> & {
  * Use `create(SetOwnerResponseSchema)` to create a new message.
  */
 export const SetOwnerResponseSchema: GenMessage<SetOwnerResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 45);
+  messageDesc(file_kild_volume_v1_volume, 47);
 
 /**
  * @generated from message kild.volume.v1.ExportRequest
@@ -1241,7 +1309,7 @@ export type ExportRequest = Message<"kild.volume.v1.ExportRequest"> & {
  * Use `create(ExportRequestSchema)` to create a new message.
  */
 export const ExportRequestSchema: GenMessage<ExportRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 46);
+  messageDesc(file_kild_volume_v1_volume, 48);
 
 /**
  * TreeSum describes a volume's files: two sides with the same sum hold the
@@ -1273,7 +1341,7 @@ export type TreeSum = Message<"kild.volume.v1.TreeSum"> & {
  * Use `create(TreeSumSchema)` to create a new message.
  */
 export const TreeSumSchema: GenMessage<TreeSum> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 47);
+  messageDesc(file_kild_volume_v1_volume, 49);
 
 /**
  * @generated from message kild.volume.v1.ExportResponse
@@ -1304,7 +1372,7 @@ export type ExportResponse = Message<"kild.volume.v1.ExportResponse"> & {
  * Use `create(ExportResponseSchema)` to create a new message.
  */
 export const ExportResponseSchema: GenMessage<ExportResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 48);
+  messageDesc(file_kild_volume_v1_volume, 50);
 
 /**
  * @generated from message kild.volume.v1.ImportStart
@@ -1321,6 +1389,13 @@ export type ImportStart = Message<"kild.volume.v1.ImportStart"> & {
    * @generated from field: uint64 fence = 2;
    */
   fence: bigint;
+
+  /**
+   * when the volume was made on the first machine it had; 0: now
+   *
+   * @generated from field: int64 created_at_ms = 3;
+   */
+  createdAtMs: bigint;
 };
 
 /**
@@ -1328,7 +1403,7 @@ export type ImportStart = Message<"kild.volume.v1.ImportStart"> & {
  * Use `create(ImportStartSchema)` to create a new message.
  */
 export const ImportStartSchema: GenMessage<ImportStart> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 49);
+  messageDesc(file_kild_volume_v1_volume, 51);
 
 /**
  * @generated from message kild.volume.v1.ImportRequest
@@ -1368,7 +1443,7 @@ export type ImportRequest = Message<"kild.volume.v1.ImportRequest"> & {
  * Use `create(ImportRequestSchema)` to create a new message.
  */
 export const ImportRequestSchema: GenMessage<ImportRequest> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 50);
+  messageDesc(file_kild_volume_v1_volume, 52);
 
 /**
  * @generated from message kild.volume.v1.ImportEnd
@@ -1394,7 +1469,7 @@ export type ImportEnd = Message<"kild.volume.v1.ImportEnd"> & {
  * Use `create(ImportEndSchema)` to create a new message.
  */
 export const ImportEndSchema: GenMessage<ImportEnd> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 51);
+  messageDesc(file_kild_volume_v1_volume, 53);
 
 /**
  * @generated from message kild.volume.v1.ImportResponse
@@ -1413,7 +1488,7 @@ export type ImportResponse = Message<"kild.volume.v1.ImportResponse"> & {
  * Use `create(ImportResponseSchema)` to create a new message.
  */
 export const ImportResponseSchema: GenMessage<ImportResponse> = /*@__PURE__*/
-  messageDesc(file_kild_volume_v1_volume, 52);
+  messageDesc(file_kild_volume_v1_volume, 54);
 
 /**
  * @generated from service kild.volume.v1.VolumeService
@@ -1524,6 +1599,19 @@ export const VolumeService: GenService<{
     methodKind: "unary";
     input: typeof SnapshotRequestSchema;
     output: typeof SnapshotResponseSchema;
+  },
+  /**
+   * Snapshots of several volumes, as close together as the file system can take
+   * them, for a point in time of everything that belongs together (D379). All of
+   * them or none: when one fails, those made before it are deleted again.
+   * Optional (capabilities.snapshot_group); Unimplemented otherwise.
+   *
+   * @generated from rpc kild.volume.v1.VolumeService.SnapshotGroup
+   */
+  snapshotGroup: {
+    methodKind: "unary";
+    input: typeof SnapshotGroupRequestSchema;
+    output: typeof SnapshotGroupResponseSchema;
   },
   /**
    * @generated from rpc kild.volume.v1.VolumeService.Clone

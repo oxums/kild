@@ -288,6 +288,41 @@ func TestFinishWaitsForOldUsers(t *testing.T) {
 	}
 }
 
+// The old value is in use again before it was retired: somebody took the revision
+// back, or the environment went back in time (D379). Retiring it now would lock every
+// service out.
+func TestOldValueInUseAgain(t *testing.T) {
+	w := newWorld()
+	env := w.h.PostgresTemplate("env_1", "prj_1")
+	before := head(w, "env_1").Document
+	id := w.start(t, "env_1", "db", "POSTGRES_PASSWORD")
+	grace := w.until(t, id, func(r *rotation.Run) bool { return r.Step == rotation.StepFinish }).GraceUntil
+	busy := "env_1 is travelling in time."
+	w.h.BusyFn = func(_ string, ids []string) string {
+		if len(ids) > 0 {
+			t.Errorf("asked for %v", ids)
+		}
+		return busy
+	}
+	w.h.Now = grace
+	_ = w.e.Advance(w.ctx, id)
+	if r := w.h.Run(id); r.State != rotation.StateWaiting || !strings.Contains(r.Waiting, "travelling") {
+		t.Fatalf("%s %q", r.State, r.Waiting)
+	}
+	busy = ""
+	n := w.h.Commit("env_1", func(doc *domain.Document) { *doc = *before }).Number
+	for _, s := range []string{"api", "worker"} {
+		env.Running[s] = n
+	}
+	r := w.drive(t, id, w.working(t, "env_1"))
+	if r.State != rotation.StateSucceeded || len(r.Warnings) == 0 || !strings.Contains(r.Warnings[len(r.Warnings)-1], "not retired") {
+		t.Fatalf("%s %q", r.State, r.Warnings)
+	}
+	if _, ok := env.DB.Accepts("app", "old-pass"); !ok {
+		t.Fatal("the value in use was retired")
+	}
+}
+
 // Edge case 5: two rotations on one database run one after the other.
 func TestOnePerDatabase(t *testing.T) {
 	w := newWorld()

@@ -212,8 +212,8 @@ func startApp(ctx context.Context, sc serverConfig) (_ *app, err error) {
 			a.reg = nil
 		}
 		if a.reg != nil {
-			a.reg.SetProtect(deploy.ProtectedImages(st)) // retention never prunes an image a deployment still runs
-			a.srv.SetRegistry(a.reg)                     // pull-through cache and image updates (core/api/ops_cache.go)
+			a.reg.SetProtect(a.srv.KeepsImages(deploy.ProtectedImages(st))) // retention never prunes an image a deployment still runs, or an undo needs (D379)
+			a.srv.SetRegistry(a.reg)                                        // pull-through cache and image updates (core/api/ops_cache.go)
 		}
 	}
 	describe := func(ctx context.Context, comp string) ([]string, error) {

@@ -197,11 +197,11 @@ func (e *Engine) replace(ctx context.Context, d *domain.Deployment, lost []store
 	if stepping || e.Restarting(d.ResourceID) {
 		return nil // its own job looks after it, and places again itself
 	}
-	l := e.sleep.lock(d.ID) // not while it goes to sleep
-	if !l.TryLock() {
+	unlock := e.holdActive(ctx, d.ID)
+	if unlock == nil {
 		return nil
 	}
-	defer l.Unlock()
+	defer unlock()
 	c, err := e.comps.Container(snap.Bindings[KindContainer])
 	if err != nil {
 		return err

@@ -95,6 +95,13 @@ export declare type Capabilities = Message<"kild.volume.v1.Capabilities"> & {
    * @generated from field: bool transfer = 10;
    */
   transfer: boolean;
+
+  /**
+   * SnapshotGroup works
+   *
+   * @generated from field: bool snapshot_group = 11;
+   */
+  snapshotGroup: boolean;
 };
 
 /**
@@ -452,6 +459,14 @@ export declare type DeleteRequest = Message<"kild.volume.v1.DeleteRequest"> & {
    * @generated from field: string volume_id = 1;
    */
   volumeId: string;
+
+  /**
+   * Refuse (FailedPrecondition) while the volume has snapshots that would be
+   * deleted with it, also when an option of the driver allows that.
+   *
+   * @generated from field: bool keep_snapshots = 2;
+   */
+  keepSnapshots: boolean;
 };
 
 /**
@@ -634,6 +649,13 @@ export declare type UsageResponse = Message<"kild.volume.v1.UsageResponse"> & {
    * @generated from field: int64 measured_at_ms = 5;
    */
   measuredAtMs: bigint;
+
+  /**
+   * size of the backing filesystem; 0: unknown
+   *
+   * @generated from field: uint64 total_bytes = 6;
+   */
+  totalBytes: bigint;
 };
 
 /**
@@ -697,6 +719,50 @@ export declare type SnapshotResponse = Message<"kild.volume.v1.SnapshotResponse"
  * Use `create(SnapshotResponseSchema)` to create a new message.
  */
 export declare const SnapshotResponseSchema: GenMessage<SnapshotResponse>;
+
+/**
+ * @generated from message kild.volume.v1.SnapshotGroupRequest
+ */
+export declare type SnapshotGroupRequest = Message<"kild.volume.v1.SnapshotGroupRequest"> & {
+  /**
+   * of volumes that exist, each named once
+   *
+   * @generated from field: repeated kild.volume.v1.SnapshotRequest snapshots = 1;
+   */
+  snapshots: SnapshotRequest[];
+};
+
+/**
+ * Describes the message kild.volume.v1.SnapshotGroupRequest.
+ * Use `create(SnapshotGroupRequestSchema)` to create a new message.
+ */
+export declare const SnapshotGroupRequestSchema: GenMessage<SnapshotGroupRequest>;
+
+/**
+ * @generated from message kild.volume.v1.SnapshotGroupResponse
+ */
+export declare type SnapshotGroupResponse = Message<"kild.volume.v1.SnapshotGroupResponse"> & {
+  /**
+   * in the order asked for
+   *
+   * @generated from field: repeated kild.volume.v1.VolumeSnapshot snapshots = 1;
+   */
+  snapshots: VolumeSnapshot[];
+
+  /**
+   * The time from before the first to after the last. 0: the file system took
+   * them all in one step, so they show the same moment.
+   *
+   * @generated from field: int64 spread_ms = 2;
+   */
+  spreadMs: bigint;
+};
+
+/**
+ * Describes the message kild.volume.v1.SnapshotGroupResponse.
+ * Use `create(SnapshotGroupResponseSchema)` to create a new message.
+ */
+export declare const SnapshotGroupResponseSchema: GenMessage<SnapshotGroupResponse>;
 
 /**
  * VolumeSnapshot is a read-only, point-in-time copy of a volume. Crash
@@ -1268,6 +1334,13 @@ export declare type ImportStart = Message<"kild.volume.v1.ImportStart"> & {
    * @generated from field: uint64 fence = 2;
    */
   fence: bigint;
+
+  /**
+   * when the volume was made on the first machine it had; 0: now
+   *
+   * @generated from field: int64 created_at_ms = 3;
+   */
+  createdAtMs: bigint;
 };
 
 /**
@@ -1467,6 +1540,19 @@ export declare const VolumeService: GenService<{
     methodKind: "unary";
     input: typeof SnapshotRequestSchema;
     output: typeof SnapshotResponseSchema;
+  },
+  /**
+   * Snapshots of several volumes, as close together as the file system can take
+   * them, for a point in time of everything that belongs together (D379). All of
+   * them or none: when one fails, those made before it are deleted again.
+   * Optional (capabilities.snapshot_group); Unimplemented otherwise.
+   *
+   * @generated from rpc kild.volume.v1.VolumeService.SnapshotGroup
+   */
+  snapshotGroup: {
+    methodKind: "unary";
+    input: typeof SnapshotGroupRequestSchema;
+    output: typeof SnapshotGroupResponseSchema;
   },
   /**
    * @generated from rpc kild.volume.v1.VolumeService.Clone

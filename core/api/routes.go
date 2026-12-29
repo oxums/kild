@@ -91,6 +91,7 @@ func (s *Server) register() {
 	s.registerBuckets()         // buckets, objects, keys (ops_buckets.go)
 	s.registerSnapshots()       // volume snapshots (ops_snapshots.go)
 	s.registerEnvLife()         // envlife: branching, history, lifetimes, sleep schedules (ops_envs_life_init.go)
+	s.registerTimeTravel()      // points in time, and going back to one (ops_timetravel.go, D379); after registerPITR and registerQueueResources
 	s.registerRouter()          // router rules, pages, maintenance, certificates (ops_router.go, ops_certs.go)
 	s.registerDNS()             // DNS providers: zones, records, repair, drift (ops_dns.go, D201)
 	s.registerChat()            // chat operations: interactions, links, subscriptions (ops_chat.go, D209); after registerNotify

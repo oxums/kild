@@ -72,6 +72,7 @@ resource "kild_database" "db" {
 | `settings` | optional | Every other setting, with the names of the [project file](https://github.com/oxums/kild/blob/master/docs/24-iac-file.md): `settings = { release = { strategy = "canary" } }`. Only what is written here is managed. |
 | `shared_variables` | optional | The names of the environment's shared variables it gets. |
 | `template` | optional | Start from one of Kild's database templates, like `postgres`: its image, settings, variables and a generated password. Used once, when it is made; what you set yourself wins. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |

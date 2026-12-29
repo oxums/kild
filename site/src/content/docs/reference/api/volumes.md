@@ -152,7 +152,7 @@ A read-only, crash-consistent copy of the volume as it is now, taken while servi
 | `exclusiveBytes` | `integer (int64)` |  | Space only this snapshot holds (copy-on-write). |
 | `id` | `string` | yes |  |
 | `name` | `string` | yes |  |
-| `reason` | `"manual" \| "backup" \| "pre-restore" \| "pre-update"` | yes |  |
+| `reason` | `"manual" \| "backup" \| "pre-restore" \| "pre-update" \| "point"` | yes | point: part of a point in time of the environment, and deleted with it. |
 | `sizeBytes` | `integer (int64)` | yes | What the volume held when it was taken (0 if the driver doesn't know). |
 | `volumeId` | `string` | yes | The volume resource it was taken of. |
 

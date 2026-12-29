@@ -309,6 +309,11 @@ func (s *Service) execute(ctx context.Context, b *store.Backup, logf func(string
 	b.DestinationID = d.ID
 	h := &Header{BackupID: b.ID, Method: plan.Method, Engine: b.Engine, Image: t.image, ProjectID: b.ProjectID, EnvID: b.EnvironmentID,
 		ResourceID: b.ResourceID, Resource: b.ResourceName, Meta: map[string]string{}}
+	if vol, ok := dataVolume(t); plan.Method != "dump" && ok {
+		h.Meta[MetaVolume] = deploy.VolumeKey(t.env.ID, vol.Volume)
+	} else if len(t.snap.Volumes) > 0 { // a dump is of what runs, whatever the settings say by now
+		h.Meta[MetaVolume] = deploy.VolumeKey(t.env.ID, t.snap.Volumes[0].VolumeID)
+	}
 	if err := s.saveRun(ctx, b); err != nil { // the method and destination show while it runs
 		return WriteResult{}, err
 	}
@@ -331,6 +336,11 @@ func (s *Service) execute(ctx context.Context, b *store.Backup, logf func(string
 	s.writeManifest(ctx, dst, b, h, res)
 	return res, nil
 }
+
+// MetaVolume in a backup's Meta is the driver's name of the volume it was read
+// from. After going back in time a resource has another one, and its older
+// backups are not of what came after (core/timetravel).
+const MetaVolume = "volume"
 
 // base runs a base backup through core/pitr, into an object like any other.
 func (s *Service) base(ctx context.Context, b *store.Backup, logf func(string, ...any)) (WriteResult, error) {

@@ -1,6 +1,7 @@
 package projdb
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"errors"
@@ -17,7 +18,7 @@ import (
 )
 
 func init() {
-	Register(Schema{Name: "ptest", Migrations: []string{
+	Register(Schema{Name: "ptest", Family: true, Migrations: []string{
 		`CREATE TABLE kv (k TEXT PRIMARY KEY, v BLOB)`,
 		`CREATE TABLE log (n INTEGER)`,
 	}})
@@ -197,6 +198,85 @@ func TestBackup(t *testing.T) {
 }
 
 // TestWritesSerialized: concurrent writers never overlap and each sees the one before.
+// TestCopy: a copy made while the file is written holds one moment, half a copy
+// of an earlier try is no copy, and damage is found without touching the file.
+func TestCopy(t *testing.T) {
+	m, dir := newTest(t, nil)
+	ctx := context.Background()
+	if err := m.Copy(ctx, "prj_a", "ptest", "ptest_2"); !errors.Is(err, os.ErrNotExist) || m.Exists("prj_a", "ptest") {
+		t.Fatalf("copying a file that is not there: %v (made: %v)", err, m.Exists("prj_a", "ptest"))
+	}
+	for _, k := range []string{"x", "y"} {
+		if err := put(m, "prj_a", k, []byte("1")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	part := filepath.Join(dir, "prj_a", "ptest_2.db.part")
+	if err := os.WriteFile(part, []byte("half a copy"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stop, busy := make(chan struct{}), make(chan error, 1)
+	go func() { // both keys change in one transaction, all the time
+		for {
+			select {
+			case <-stop:
+				busy <- nil
+				return
+			default:
+			}
+			if err := m.Write(ctx, "prj_a", "ptest", func(tx *sql.Tx) error {
+				_, err := tx.Exec(`UPDATE kv SET v = v + 1`)
+				return err
+			}); err != nil {
+				busy <- err
+				return
+			}
+		}
+	}()
+	err := m.Copy(ctx, "prj_a", "ptest", "ptest_2")
+	close(stop)
+	if werr := <-busy; err != nil || werr != nil {
+		t.Fatalf("copy: %v; writes meanwhile: %v", err, werr)
+	}
+	if x, y := get2(t, m, "x"), get2(t, m, "y"); x != y || x == "" {
+		t.Fatalf("the copy holds x=%s and y=%s, want one moment", x, y)
+	}
+	if _, err := os.Stat(part); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the half copy is still there: %v", err)
+	}
+	if err := m.Copy(ctx, "prj_a", "ptest", "ptest_2"); err == nil {
+		t.Fatal("a copy replaced a file that was there")
+	}
+	if err := m.Check(ctx, "prj_a", "ptest_2"); err != nil {
+		t.Fatalf("a whole copy: %v", err)
+	}
+	if err := m.Delete(ctx, "prj_a", "ptest_2"); err != nil {
+		t.Fatal(err)
+	}
+	bad := filepath.Join(dir, "prj_a", "ptest_2.db")
+	if err := os.WriteFile(bad, bytes.Repeat([]byte("no database "), 1000), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Check(ctx, "prj_a", "ptest_2"); !errors.Is(err, ErrCorrupt) {
+		t.Fatalf("a damaged file: %v, want ErrCorrupt", err)
+	}
+	if _, err := os.Stat(bad); err != nil {
+		t.Fatalf("the check moved the file: %v", err)
+	}
+}
+
+// get2 reads a key of the copy.
+func get2(t *testing.T, m *Manager, k string) string {
+	t.Helper()
+	var v string
+	if err := m.Read(context.Background(), "prj_a", "ptest_2", func(q Querier) error {
+		return q.QueryRowContext(context.Background(), `SELECT v FROM kv WHERE k = ?`, k).Scan(&v)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 func TestWritesSerialized(t *testing.T) {
 	m, _ := newTest(t, nil)
 	var running, peak atomic.Int32

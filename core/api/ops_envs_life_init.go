@@ -182,6 +182,9 @@ func envPath(e *domain.Environment) string { return "/p/" + e.ProjectID + "/e/" 
 // wake or tear down env now (docs/26 "Deploy gates": one function, no
 // re-implemented gate). action: sleep | wake | teardown.
 func (s *Server) lifeGate(ctx context.Context, env *domain.Environment, action string) error {
+	if err := s.travelling(ctx, s.st, env.ID, ""); err != nil { // D379
+		return err
+	}
 	_ = action // sleep, wake and teardown are scheduled automation: windows can exempt "schedule"
 	return s.gates.MayStart(ctx, env.ID, deploy.TriggerSchedule)
 }

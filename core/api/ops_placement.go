@@ -168,11 +168,16 @@ func (s *Server) stagedOn(ctx context.Context, spec *volumev1.VolumeSpec) (strin
 	if err != nil {
 		return "", err
 	}
-	vol, err := s.dataVolumeOf(ctx, r.TargetEnvironmentID, r.TargetResourceID)
+	env, vol := r.TargetEnvironmentID, ""
+	if r.Purpose == backup.PurposeTravel { // D379: the service it is for may not exist (any more, or yet)
+		env, vol, err = s.backupService().TravelBeside(ctx, r)
+	} else {
+		vol, err = s.dataVolumeOf(ctx, env, r.TargetResourceID)
+	}
 	if err != nil {
 		return "", err
 	}
-	return s.deploy.RestoreNode(ctx, r.TargetEnvironmentID, vol)
+	return s.deploy.RestoreNode(ctx, env, vol)
 }
 
 // dataVolumeOf is the volume a resource's data is on: itself, or its first one.

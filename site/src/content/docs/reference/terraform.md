@@ -206,6 +206,7 @@ resource "kild_service" "api" {
 | `static_dir` | optional | Output directory. The folder to serve, after the build. Default: `dist`. |
 | `sticky_sessions` | optional | Sticky sessions. With several replicas, keep each client on the same replica (a cookie). Default: `false`. |
 | `teardown_enabled` | optional | Drain the old deployment. Keep the old deployment serving for a while after the new one is healthy, then stop it. Default: `false`. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |
@@ -330,6 +331,7 @@ resource "kild_function" "resize" {
 | `static_dir` | optional | Output directory. The folder to serve, after the build. Default: `dist`. |
 | `sticky_sessions` | optional | Sticky sessions. With several replicas, keep each client on the same replica (a cookie). Default: `false`. |
 | `teardown_enabled` | optional | Drain the old deployment. Keep the old deployment serving for a while after the new one is healthy, then stop it. Default: `false`. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |
@@ -455,6 +457,7 @@ resource "kild_cron" "report" {
 | `static_dir` | optional | Output directory. The folder to serve, after the build. Default: `dist`. |
 | `sticky_sessions` | optional | Sticky sessions. With several replicas, keep each client on the same replica (a cookie). Default: `false`. |
 | `teardown_enabled` | optional | Drain the old deployment. Keep the old deployment serving for a while after the new one is healthy, then stop it. Default: `false`. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |
@@ -602,6 +605,7 @@ resource "kild_database" "db" {
 | `settings` | optional | Every other setting, with the names of the [project file](https://github.com/oxums/kild/blob/master/docs/24-iac-file.md): `settings = { release = { strategy = "canary" } }`. Only what is written here is managed. |
 | `shared_variables` | optional | The names of the environment's shared variables it gets. |
 | `template` | optional | Start from one of Kild's database templates, like `postgres`: its image, settings, variables and a generated password. Used once, when it is made; what you set yourself wins. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |
@@ -685,6 +689,7 @@ resource "kild_bucket" "assets" {
 | `public_prefixes` | optional | Public folders. With Public read, only keys under these prefixes are public (e.g. assets/). Empty: the whole bucket. |
 | `public_read` | optional | Public read. Anyone with an object's URL can download it, without a key. Listing and writing still need a key. Default: `false`. |
 | `settings` | optional | Every other setting, with the names of the [project file](https://github.com/oxums/kild/blob/master/docs/24-iac-file.md): `settings = { release = { strategy = "canary" } }`. Only what is written here is managed. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |
@@ -724,6 +729,7 @@ resource "kild_queue" "mail" {
 | `max_bytes` | optional | Largest message. Bigger messages are refused (400). 0: queue.message.max_bytes. From 0 to 16777216. Default: `0`. |
 | `name` | optional | Display name. Default: the key. |
 | `settings` | optional | Every other setting, with the names of the [project file](https://github.com/oxums/kild/blob/master/docs/24-iac-file.md): `settings = { release = { strategy = "canary" } }`. Only what is written here is managed. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |
@@ -761,6 +767,7 @@ resource "kild_kv" "sessions" {
 | `icon.color` | optional | Its color, like `#7c5cff`. |
 | `name` | optional | Display name. Default: the key. |
 | `settings` | optional | Every other setting, with the names of the [project file](https://github.com/oxums/kild/blob/master/docs/24-iac-file.md): `settings = { release = { strategy = "canary" } }`. Only what is written here is managed. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |

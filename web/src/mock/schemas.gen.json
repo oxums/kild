@@ -655,6 +655,34 @@
           "placeholder": "{\"kind\": \"credentials\", \"from\": [{\"env\": {\"user\": \"ADMIN_EMAIL\", \"password\": \"ADMIN_PASSWORD\"}}]}",
           "widget": "json"
         }
+      },
+      "timeTravel": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "stays"
+        ],
+        "title": "When going back in time",
+        "type": "string",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Time travel",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Its settings, version and data are as they were then. Without earlier data of it, the environment can't go back in place.",
+              "label": "Goes back too",
+              "value": "auto"
+            },
+            {
+              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "label": "Stays as it is when going back",
+              "value": "stays"
+            }
+          ],
+          "widget": "richselect"
+        }
       }
     },
     "type": "object",
@@ -687,6 +715,11 @@
           "docs": "templates.md#superuser-setup",
           "icon": "key-round",
           "order": 4
+        },
+        "Time travel": {
+          "description": "What happens to it when the environment goes back in time.",
+          "icon": "history",
+          "order": 50
         },
         "Updates": {
           "description": "Pick up new versions of the image or template: notify, stage for review or apply, with a window, a backup first and rollback.",
@@ -746,6 +779,34 @@
           "widget": "duration"
         }
       },
+      "timeTravel": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "stays"
+        ],
+        "title": "When going back in time",
+        "type": "string",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Time travel",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Its settings, version and data are as they were then. Without earlier data of it, the environment can't go back in place.",
+              "label": "Goes back too",
+              "value": "auto"
+            },
+            {
+              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "label": "Stays as it is when going back",
+              "value": "stays"
+            }
+          ],
+          "widget": "richselect"
+        }
+      },
       "tokenGeneration": {
         "default": 0,
         "description": "Bumped by Rotate tokens: tokens of an older generation are refused.",
@@ -779,6 +840,11 @@
           "docs": "20-service-settings.md#key-value-stores",
           "icon": "key-round",
           "order": 1
+        },
+        "Time travel": {
+          "description": "What happens to it when the environment goes back in time.",
+          "icon": "history",
+          "order": 50
         }
       }
     }
@@ -2629,6 +2695,34 @@
           "order": 1
         }
       },
+      "timeTravel": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "stays"
+        ],
+        "title": "When going back in time",
+        "type": "string",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Time travel",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Its settings, version and data are as they were then. Without earlier data of it, the environment can't go back in place.",
+              "label": "Goes back too",
+              "value": "auto"
+            },
+            {
+              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "label": "Stays as it is when going back",
+              "value": "stays"
+            }
+          ],
+          "widget": "richselect"
+        }
+      },
       "tokenGeneration": {
         "default": 0,
         "description": "Bumped by rotating the workflow token: tokens of an older generation are refused.",
@@ -2827,6 +2921,11 @@
           "docs": "20-service-settings.md#teardown",
           "icon": "power",
           "order": 8
+        },
+        "Time travel": {
+          "description": "What happens to it when the environment goes back in time.",
+          "icon": "history",
+          "order": 50
         },
         "Updates": {
           "description": "Pick up new versions of the image or template: notify, stage for review or apply, with a window, a backup first and rollback.",
@@ -3373,6 +3472,34 @@
           "group": "System",
           "order": 4
         }
+      },
+      "timeTravel": {
+        "default": "auto",
+        "enum": [
+          "auto",
+          "stays"
+        ],
+        "title": "When going back in time",
+        "type": "string",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "group": "Time travel",
+          "options": [
+            {
+              "badge": "Default",
+              "badgeTone": "accent",
+              "description": "Its settings, version and data are as they were then. Without earlier data of it, the environment can't go back in place.",
+              "label": "Goes back too",
+              "value": "auto"
+            },
+            {
+              "description": "It keeps the settings, version and data of today. The plan names it every time.",
+              "label": "Stays as it is when going back",
+              "value": "stays"
+            }
+          ],
+          "widget": "richselect"
+        }
       }
     },
     "type": "object",
@@ -3406,6 +3533,11 @@
           "docs": "https://github.com/oxums/kild/blob/master/site/src/content/docs/guides/virtual-machines.mdx#add-a-machine",
           "icon": "monitor",
           "order": 1
+        },
+        "Time travel": {
+          "description": "What happens to it when the environment goes back in time.",
+          "icon": "history",
+          "order": 50
         }
       }
     }

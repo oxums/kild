@@ -61,7 +61,7 @@ const (
 		`-c ssl=off -c logging_collector=off -c log_destination=stderr -c log_statement=none -c log_min_duration_statement=-1 -c log_min_error_statement=panic -c log_min_messages=warning -c log_line_prefix= -c lc_messages=C ` +
 		`-c autovacuum=off -c max_worker_processes=0 -c max_logical_replication_workers=0 -c archive_mode=off -c synchronous_standby_names= -c synchronous_commit=off -c huge_pages=off -c jit=off -c max_wal_size=4GB; ` +
 		"while IFS= read -r l; do [ -z \"$l\" ] || set -- \"$@\" -c \"$l\"; done <<KILD_EOF\n$KILD_SET\nKILD_EOF\n" +
-		`X=$(command -v setsid || true); as $X sh -c 'd=$1; shift; "$@" >>"$d/log" 2>&1 </dev/null; echo $? >"$d/exit"' sh "$S" "$B/postgres" "$@" >/dev/null 2>&1 </dev/null & ` +
+		`X=$(command -v setsid || true); { as $X sh -c 'd=$1; shift; "$@" >>"$d/log" 2>&1 </dev/null; echo $? >"$d/exit"' sh "$S" "$B/postgres" "$@"; } >/dev/null 2>&1 </dev/null & ` + // braces: see core/pitr
 		`E=$(($(date +%s) + KILD_WAIT)); until PGDATABASE=template1 q -c "SELECT 1" >/dev/null 2>&1; do ` +
 		`if as test -e "$S/exit"; then echo "Postgres did not start:" >&2; as tail -n 20 "$S/log" >&2; exit 1; fi; ` +
 		`[ "$(date +%s)" -lt "$E" ] || { echo "Postgres was not ready after $KILD_WAIT s:" >&2; as tail -n 20 "$S/log" >&2; exit 1; }; sleep 0.2 2>/dev/null || sleep 1; done`

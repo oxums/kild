@@ -15,7 +15,7 @@ import (
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
-// withSnapshots wraps v/dir's plugin: the five snapshot calls go to a cow
+// withSnapshots wraps v/dir's plugin: the six snapshot calls go to a cow
 // driver over the same root with the Copy backend (snapshots are full copies
 // in <root>/.snapshots/), GetCapabilities adds snapshots, everything else is
 // v/dir's. Volumes made by Clone and Restore are ordinary v/dir volumes.
@@ -49,6 +49,7 @@ func withSnapshots(inner sdk.Factory, f *faults) sdk.Factory {
 			for _, proc := range []string{
 				volumev1connect.VolumeServiceGetCapabilitiesProcedure,
 				volumev1connect.VolumeServiceSnapshotProcedure,
+				volumev1connect.VolumeServiceSnapshotGroupProcedure,
 				volumev1connect.VolumeServiceListSnapshotsProcedure,
 				volumev1connect.VolumeServiceDeleteSnapshotProcedure,
 				volumev1connect.VolumeServiceCloneProcedure,
@@ -74,7 +75,7 @@ func (s *snapshotter) GetCapabilities(ctx context.Context, req *connect.Request[
 	if err != nil {
 		return nil, err
 	}
-	res.Msg.Capabilities.Snapshots = true
+	res.Msg.Capabilities.Snapshots, res.Msg.Capabilities.SnapshotGroup = true, true
 	return res, nil
 }
 

@@ -16,6 +16,7 @@
 package kvs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -187,6 +188,9 @@ type Options struct {
 	Envs func(ctx context.Context) []string
 	// Live publishes an ephemeral event on the environment's topic (kv.stats).
 	Live func(ctx context.Context, envID, kind, id string, data any)
+	// Held says that a deleted store's keys must stay after its grace period:
+	// going back in time can still be undone (core/timetravel). nil: never.
+	Held func(ctx context.Context, resID string) (bool, error)
 	// Now is the clock (tests); nil: time.Now.
 	Now func() time.Time
 }
@@ -300,10 +304,11 @@ type KV struct {
 	Config                 Config
 	Settings               *kvv1.Settings
 	Backend                Backend
+	data                   string // Record.Data
 }
 
 // StoreName is the resource's name in its store.
-func (k *KV) StoreName() string { return Name(k.Project, k.ID) }
+func (k *KV) StoreName() string { return Name(k.Project, cmp.Or(k.data, k.ID)) }
 
 // Chain is the config chain of the resource.
 func (k *KV) Chain() config.Chain { return chain(k.Project, k.Env) }
@@ -329,12 +334,19 @@ func (s *Service) Get(ctx context.Context, resID string) (*KV, error) {
 	if err != nil {
 		return nil, err
 	}
-	return s.kvOf(pid, envID, doc, resID, r)
+	return s.kvOf(ctx, pid, envID, doc, resID, r)
 }
 
-func (s *Service) kvOf(pid, envID string, doc *domain.Document, resID string, r *domain.Resource) (*KV, error) {
+func (s *Service) kvOf(ctx context.Context, pid, envID string, doc *domain.Document, resID string, r *domain.Resource) (*KV, error) {
 	c := ConfigOf(r)
 	k := &KV{ID: resID, Env: envID, Project: pid, Name: r.Name, Instance: s.instanceFor(pid, envID, doc, r), Config: c, Settings: s.Settings(pid, envID, c)}
+	rec, err := s.Record(ctx, resID)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return nil, err // its keys may be in another store than its own name says
+	}
+	if rec != nil {
+		k.data = rec.Data
+	}
 	b, err := s.Backend(k.Instance)
 	if err != nil {
 		return k, err
@@ -405,10 +417,14 @@ type Record struct {
 	ProjectID     string          `json:"projectId"`
 	Name          string          `json:"name"`
 	Instance      string          `json:"instance"`
+	Data          string          `json:"data,omitempty"` // the id its keys are kept under after going back in time (core/timetravel); empty: its own
 	Settings      json.RawMessage `json:"settings,omitempty"`
 	CreatedAt     time.Time       `json:"createdAt"`
 	DeletedAt     *time.Time      `json:"deletedAt,omitempty"`
 }
+
+// store is the name its keys are kept under.
+func (r *Record) store() string { return Name(r.ProjectID, cmp.Or(r.Data, r.ResourceID)) }
 
 func putRecord(ctx context.Context, ops store.Ops, r *Record) error {
 	data, err := json.Marshal(r)
@@ -480,6 +496,7 @@ func (s *Service) Reconcile(ctx context.Context, envID string) error {
 	byRes := map[string]*Record{}
 	for _, r := range recs {
 		byRes[r.ResourceID] = r
+		s.remember(r)
 	}
 	now := s.now().UTC()
 	opCtx, cancel := context.WithTimeout(ctx, SetOpTimeout.Get(s.cfg, nil))
@@ -491,7 +508,7 @@ func (s *Service) Reconcile(ctx context.Context, envID string) error {
 			continue
 		}
 		live[id] = true
-		k, err := s.kvOf(pid, envID, doc, id, r)
+		k, err := s.kvOf(ctx, pid, envID, doc, id, r)
 		if err == nil {
 			err = s.ensure(opCtx, k, byRes[id], now)
 		}
@@ -519,6 +536,11 @@ func (s *Service) Reconcile(ctx context.Context, envID string) error {
 			s.log.Info("key-value store deleted; keys kept for the grace period", "store", rec.Name, "until", s.GraceEnd(rec))
 		}
 		if !now.Before(s.GraceEnd(rec)) {
+			if s.o.Held != nil {
+				if held, err := s.o.Held(ctx, rec.ResourceID); held || err != nil {
+					continue
+				}
+			}
 			if err := s.erase(opCtx, rec); err != nil {
 				s.log.Warn("erasing a deleted key-value store", "store", rec.Name, "err", err)
 			}
@@ -596,7 +618,7 @@ func (s *Service) erase(ctx context.Context, rec *Record) error {
 	if err != nil {
 		return err
 	}
-	if _, err := b.Drop(ctx, connect.NewRequest(&kvv1.DropRequest{Store: Name(rec.ProjectID, rec.ResourceID)})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+	if _, err := b.Drop(ctx, connect.NewRequest(&kvv1.DropRequest{Store: rec.store()})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
 		return err
 	}
 	if err := s.st.DeleteRecord(ctx, KindRecord, rec.ResourceID); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -716,7 +738,7 @@ func (s *Service) SweepExpired(ctx context.Context) {
 	var names []string
 	for _, r := range s.recs {
 		if r.DeletedAt == nil && (r.Instance == "" || r.Instance == "builtin") {
-			names = append(names, Name(r.ProjectID, r.ResourceID))
+			names = append(names, r.store())
 		}
 	}
 	s.mu.Unlock()
@@ -763,7 +785,7 @@ func (s *Service) sample(ctx context.Context) {
 			continue
 		}
 		cctx, cancel := context.WithTimeout(ctx, SetOpTimeout.Get(s.cfg, nil))
-		res, err := b.Stats(cctx, connect.NewRequest(&kvv1.StatsRequest{Store: Name(r.ProjectID, r.ResourceID)}))
+		res, err := b.Stats(cctx, connect.NewRequest(&kvv1.StatsRequest{Store: r.store()}))
 		cancel()
 		if err != nil {
 			continue

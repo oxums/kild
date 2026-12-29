@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,8 +22,8 @@ import (
 )
 
 // Environment history (docs/17 "Environment history and time travel", P2b:
-// view and configuration restore; data time travel is P4b). Read from the
-// revision chain; secret values never leave the server (core/envs/history.go).
+// view and configuration restore; ops_timetravel.go goes back with the data).
+// Read from the revision chain; secret values never leave the server (core/envs/history.go).
 
 // HistoryEntry is one revision on the timeline.
 type HistoryEntry struct {
@@ -55,14 +57,15 @@ type RestorePlan struct {
 	Revision int64               `json:"revision"`
 	Diff     domain.DocumentDiff `json:"diff" doc:"From your draft (or the head) to the revision, values masked."`
 	Removes  []string            `json:"removes" doc:"Resources restoring removes (their data is deleted on deploy)."`
-	Empty    []string            `json:"empty" doc:"Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data (data time travel is P4b)."`
+	Empty    []string            `json:"empty" doc:"Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data. plan-time-travel says what can come back with its data."`
 }
 
 func (s *Server) registerEnvsHistory() {
 	tags := []string{"Environments"}
 
 	type listIn struct {
-		ID string `path:"id"`
+		ID string    `path:"id"`
+		At time.Time `query:"at" doc:"Start at the revision the environment had at this moment (RFC 3339). Leave after empty."`
 		PageQuery
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "list-history", Method: http.MethodGet, Path: "/v1/environments/{id}/history", Tags: tags,
@@ -76,7 +79,17 @@ func (s *Server) registerEnvsHistory() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			list, err := s.st.ListRevisions(ctx, e.ID, in.page())
+			page := in.page()
+			if !in.At.IsZero() {
+				rev, err := s.st.RevisionAt(ctx, e.ID, in.At)
+				if errors.Is(err, store.ErrNotFound) { // it did not exist yet
+					return &struct{ Body *HistoryPage }{&HistoryPage{Items: []HistoryEntry{}, Head: e.HeadRevision}}, nil
+				} else if err != nil {
+					return nil, s.fail(err)
+				}
+				page.After = strconv.FormatInt(rev.Number+1, 10)
+			}
+			list, err := s.st.ListRevisions(ctx, e.ID, page)
 			if err != nil {
 				return nil, s.fail(err)
 			}
@@ -214,7 +227,7 @@ func (s *Server) registerEnvsHistory() {
 	huma.Register(s.api, huma.Operation{OperationID: "restore-history", Method: http.MethodPost, Path: "/v1/environments/{id}/history/{number}/restore", Tags: tags,
 		Summary: "Restore configuration to a revision",
 		Description: "Stages the difference between your draft (or the head) and that revision into your draft: a normal changeset you review, apply and deploy. " +
-			"Nothing changes until then; history is never rewritten. Configuration only: data is not rolled back (P4b). Returns the draft (204 when already equal)."},
+			"Nothing changes until then; history is never rewritten. Configuration only: data stays as it is. To go back with the data, look at plan-time-travel first. Returns the draft (204 when already equal)."},
 		func(ctx context.Context, in *restoreIn) (*changesetOut, error) {
 			p, err := me(ctx)
 			if err != nil {

@@ -19,6 +19,7 @@ emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.se
 kvm ^plugins/container/microvm/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
 nodes ^core/(agent|nodes|mesh|placement)/|^core/registry/nodes|^core/api/ops_nodes|^core/deploy/(volume_)?place|^plugins/network/|^proto/kild/node/|^scripts/two-nodes\.sh$
 pitr ^core/pitr/
+timetravel ^core/(timetravel|projdb)/|^core/backup/(swappatch|travel_seam|copycheck|restore)|^core/kvs/travel|^core/api/ops_timetravel|^plugins/volume/(btrfs|cow|zfs)/
 pgupgrade ^core/pgupgrade/
 pgha ^core/pgha/|^images/postgres-ha/
 kubernetes ^plugins/container/kubernetes/|^sdk/go/|^test/conformance/|^scripts/test-kubernetes\.sh$
@@ -48,6 +49,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'docs/01-decisions.md\n' ''
 	t 'web/src/app.tsx\n' 'web'
 	t 'core/pitr/retention.go\ndocs/a.md\n' 'go pitr'
+	t 'core/timetravel/run.go\n' 'go timetravel'
 	t 'core/deploy/wake.go\n' 'go wake'
 	t 'core/store/sqlite/users.go\n' 'go store'
 	t 'core/emulation/emulation.go\n' 'go emulation'

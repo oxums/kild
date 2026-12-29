@@ -1731,6 +1731,13 @@ export type BackupPolicyRow = {
     resourceName: string;
 };
 
+export type BackupProblem = {
+    code: string;
+    fix: string;
+    what: string;
+    why: string;
+};
+
 export type BackupRestoreTest = {
     enabled: boolean;
     /**
@@ -15699,6 +15706,25 @@ export type Point = {
     requests: number;
 };
 
+export type PointEditInBody = {
+    /**
+     * true: Kild never deletes it by itself.
+     */
+    keep?: boolean;
+    name?: string;
+};
+
+export type PointTakeInBody = {
+    /**
+     * Default true: it stays until somebody deletes it. false: until the schedule's numbers let it go.
+     */
+    keep?: boolean;
+    /**
+     * To find it again.
+     */
+    name?: string;
+};
+
 export type PoliciesOutBody = {
     items: Array<BackupPolicyRow> | null;
 };
@@ -18545,9 +18571,9 @@ export type Restore = {
      */
     previewUntil?: string;
     /**
-     * upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade.
+     * upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. travel: a part of a run of POST /v1/environments/{id}/time-travel/runs, which alone swaps or ends it.
      */
-    purpose: 'restore' | 'test' | 'upgrade';
+    purpose: 'restore' | 'test' | 'upgrade' | 'travel';
     resumable: boolean;
     sourceEnvironmentId: string;
     sourceResourceId: string;
@@ -18619,7 +18645,7 @@ export type RestorePlan = {
      */
     diff: DocumentDiff;
     /**
-     * Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data (data time travel is P4b).
+     * Databases, volumes and machines whose disk is deleted that restoring brings back: they come back as configuration only, without their old data. plan-time-travel says what can come back with its data.
      */
     empty: Array<string> | null;
     /**
@@ -21100,7 +21126,10 @@ export type SnapshotView = {
     exclusiveBytes?: number;
     id: string;
     name: string;
-    reason: 'manual' | 'backup' | 'pre-restore' | 'pre-update';
+    /**
+     * point: part of a point in time of the environment, and deleted with it.
+     */
+    reason: 'manual' | 'backup' | 'pre-restore' | 'pre-update' | 'point';
     /**
      * What the volume held when it was taken (0 if the driver doesn't know).
      */
@@ -24180,6 +24209,536 @@ export type TracesOutBody = {
      * Newest first.
      */
     items: Array<TraceView> | null;
+};
+
+export type TravelAbility = {
+    engine?: string;
+    fix?: string;
+    gaps: Array<Gap>;
+    kind: string;
+    name: string;
+    /**
+     * A point can have its data.
+     */
+    points: boolean;
+    resourceId: string;
+    /**
+     * A person marked it: it stays as it is when the environment goes back (config.timeTravel).
+     */
+    stays: boolean;
+    /**
+     * moment: any second in windows. points: a point that was taken. backup: only its last good backup before a moment. none: Kild can't bring its data back.
+     */
+    way: 'moment' | 'points' | 'backup' | 'none';
+    /**
+     * With way none, and when points can't have it: why.
+     */
+    why?: string;
+    /**
+     * Where any second can be reached.
+     */
+    windows: Array<Window>;
+};
+
+export type TravelCopy = {
+    backupId?: string;
+    chainId?: string;
+    driver?: string;
+    mountPath?: string;
+    name?: string;
+    named?: boolean;
+    /**
+     * The volume resource it becomes.
+     */
+    newId: string;
+    of?: string;
+    place?: string;
+    restoreId?: string;
+    snapshotId?: string;
+    store?: string;
+    volumeId?: string;
+    whose?: string;
+};
+
+export type TravelItem = {
+    at: string | null;
+    copies: Array<TravelCopy>;
+    deploymentId?: string;
+    engine?: string;
+    kind: string;
+    /**
+     * Its data had another password, and gets the one in its settings.
+     */
+    login?: boolean;
+    message?: string;
+    name: string;
+    pointId?: string;
+    resourceId: string;
+    source: 'moment' | 'point' | 'backup' | 'none';
+    state: 'waiting' | 'copying' | 'checking' | 'ready' | 'failed';
+};
+
+export type TravelMissed = {
+    name: string;
+    resourceId: string;
+    why: string;
+};
+
+export type TravelObstacle = {
+    code: string;
+    fix: string;
+    name?: string;
+    resourceId?: string;
+    why: string;
+};
+
+export type TravelPart = {
+    /**
+     * Nothing in it is newer than this.
+     */
+    at: string;
+    /**
+     * What it holds that nothing else does, as far as Kild can tell.
+     */
+    bytes?: number;
+    deploymentId?: string;
+    driver?: string;
+    name: string;
+    /**
+     * The machine it is on, when there are several.
+     */
+    node?: string;
+    of?: string;
+    /**
+     * Whose data it is.
+     */
+    resourceId: string;
+    snapshotId?: string;
+    store?: string;
+    volumeId?: string;
+    volumeName?: string;
+};
+
+export type TravelPlan = {
+    /**
+     * The moment asked for.
+     */
+    at: string;
+    /**
+     * Go back here, in place.
+     */
+    back: TravelVerdict;
+    /**
+     * Open as a copy.
+     */
+    copy: TravelVerdict;
+    /**
+     * What a copy leaves out, such as sealed variables, own domains and public ports, and what waits in it.
+     */
+    copyNotes: Array<string>;
+    environmentId: string;
+    /**
+     * The settings of now.
+     */
+    head: number;
+    /**
+     * The point that was taken at exactly that moment.
+     */
+    pointId?: string;
+    /**
+     * The settings of that moment.
+     */
+    revision: number;
+    revisionAt: string;
+    /**
+     * Variables Kild rotated since, as resource.NAME or shared.NAME. In place, their values of then are in use again: rotate them once more afterwards.
+     */
+    rotated: Array<string>;
+    rows: Array<TravelRow>;
+    /**
+     * The newest moment that is not newer than at, of which one point has all the data. Ask for the plan of it to have everything from the same moment.
+     */
+    same: string | null;
+    /**
+     * Names this plan. Send it with the run: when something changed since, the run is refused and a new plan has to be looked at.
+     */
+    token: string;
+    /**
+     * How long the data from before stays after going back.
+     */
+    undoKeepMs: number;
+    what: 'everything' | 'data';
+};
+
+export type TravelPlanInBody = {
+    /**
+     * The moment. Or point.
+     */
+    at?: string;
+    /**
+     * A point's id: the moment it was taken.
+     */
+    point?: string;
+    /**
+     * everything: settings, versions and data. data: today's settings and versions with the data of then. Left out: everything.
+     */
+    what?: 'everything' | 'data';
+};
+
+export type TravelPoint = {
+    at: string;
+    /**
+     * Who took it.
+     */
+    by?: string;
+    /**
+     * Volumes that had no data yet.
+     */
+    empty?: Array<string> | null;
+    environmentId: string;
+    id: string;
+    /**
+     * Kild never deletes it by itself.
+     */
+    kept: boolean;
+    /**
+     * What it should have and does not.
+     */
+    missed: Array<TravelMissed>;
+    name: string;
+    parts: Array<TravelPart>;
+    projectId: string;
+    /**
+     * switch: the last moment before the environment went back. undo: the last one before that was undone.
+     */
+    reason: 'schedule' | 'manual' | 'deploy' | 'switch' | 'undo';
+    /**
+     * The settings of that moment.
+     */
+    revision: number;
+    /**
+     * The run it was taken for.
+     */
+    run?: string;
+    /**
+     * Its place in the order they were taken. Times can be out of order when the server's clock was set back.
+     */
+    seq: number;
+    /**
+     * How far apart its parts are at most.
+     */
+    spreadMs: number;
+    /**
+     * Only a point that is done can be gone back to.
+     */
+    state: 'taking' | 'done' | 'deleting';
+    /**
+     * Snapshots of what it missed that could not be deleted yet. They go with it.
+     */
+    stray?: Array<TravelPart> | null;
+    /**
+     * Its parts are further apart than timetravel.max_spread.
+     */
+    wide: boolean;
+};
+
+export type TravelRow = {
+    /**
+     * The nearest one after it.
+     */
+    after?: string;
+    /**
+     * Of when its data is.
+     */
+    at?: string;
+    /**
+     * The nearest moment before at that can be reached, when at itself can't.
+     */
+    before?: string;
+    commitSha?: string;
+    /**
+     * The deployment that ran at that moment.
+     */
+    deploymentId?: string;
+    /**
+     * In place. returns: with its data of at. comes_back: the same, and it was deleted since. removed: it did not exist then; its data stays until the undo is over. stays: it is not touched. empty: it comes back without data. settings: it has no data. left_out: it is not in the settings that stay. blocked: its data can't come back.
+     */
+    does: 'returns' | 'comes_back' | 'removed' | 'stays' | 'empty' | 'settings' | 'left_out' | 'blocked';
+    engine?: string;
+    fix?: string;
+    /**
+     * In a copy.
+     */
+    inCopy: 'returns' | 'empty' | 'settings' | 'absent';
+    /**
+     * paused: it runs on a schedule, and a copy starts none by itself.
+     */
+    inCopyStarts?: 'running' | 'paused' | 'stopped';
+    kind: string;
+    name: string;
+    notes?: Array<string> | null;
+    pointId?: string;
+    resourceId: string;
+    /**
+     * What it runs afterwards. same: the version of now. then: the version of that moment. build: that version's image is gone, so its commit is built again. missing: gone, and it can't be built.
+     */
+    runs?: 'same' | 'then' | 'build' | 'missing';
+    /**
+     * Where its data comes from. moment: its archive, to the second. backup: its last good backup before that.
+     */
+    source?: 'moment' | 'point' | 'backup';
+    /**
+     * What it did at that moment, and does afterwards. stopped: it had never run by then, had crashed, or somebody had stopped it.
+     */
+    starts?: 'running' | 'paused' | 'stopped';
+    volumes?: Array<string> | null;
+    why?: string;
+};
+
+export type TravelRun = {
+    /**
+     * The moment that was asked for.
+     */
+    at: string;
+    /**
+     * It switches by itself when everything is ready.
+     */
+    auto: boolean;
+    by?: string;
+    createdAt: string;
+    doneAt: string | null;
+    /**
+     * When the environment began to stop.
+     */
+    downFrom: string | null;
+    /**
+     * When everything ran again.
+     */
+    downTo: string | null;
+    /**
+     * Whose past it brings back.
+     */
+    environmentId: string;
+    /**
+     * Why it failed, or went back by itself.
+     */
+    error: BackupProblem;
+    id: string;
+    /**
+     * The environment that changes: itself, or the copy. A copy exists when its run is done.
+     */
+    intoEnvironmentId: string;
+    intoName: string;
+    items: Array<TravelItem>;
+    /**
+     * When it was undone, or went back by itself: until when what was written in between stays, in volumes beside the rest. Then it is deleted.
+     */
+    keptUntil: string | null;
+    mode: 'copy' | 'back';
+    /**
+     * What a copy left out, and what did not go as it should.
+     */
+    notes: Array<string>;
+    projectId: string;
+    readyAt: string | null;
+    /**
+     * When it ends by itself if nobody switches.
+     */
+    readyUntil: string | null;
+    /**
+     * What it stops and starts, in the order it starts them.
+     */
+    services: Array<TravelService>;
+    /**
+     * ready: every copy is prepared and checked, and nothing was changed yet. undoing: it goes back to how it was, because somebody asked or because something did not start.
+     */
+    state: 'preparing' | 'ready' | 'switching' | 'done' | 'undoing' | 'undone' | 'failed' | 'aborted';
+    step?: 'stop' | 'point' | 'apply' | 'start';
+    /**
+     * Until when it can be undone. Then the data from before is deleted.
+     */
+    undoUntil: string | null;
+    undoneBy?: string;
+    updatedAt: string;
+    what: 'everything' | 'data';
+};
+
+export type TravelRunViewOutBody = {
+    run: TravelRun;
+    /**
+     * Until the undo is over: what it takes back besides the run, and whether it can be done now.
+     */
+    since: TravelSince;
+};
+
+export type TravelSchedule = {
+    /**
+     * Take one right before a deployment of a service, database or function starts.
+     */
+    beforeDeploy: boolean;
+    keepDaily: number;
+    keepHourly: number;
+    /**
+     * How many of the newest points stay, however close together they were taken.
+     */
+    keepLast: number;
+    keepWeekly: number;
+    /**
+     * Whose data a point has. None: all that can.
+     */
+    resources: Array<string>;
+    /**
+     * hourly, daily, weekly, or five cron fields. Empty: only by hand.
+     */
+    schedule: string;
+    /**
+     * How long the data from before stays after going back.
+     */
+    undoKeepMs: number;
+};
+
+export type TravelService = {
+    deploymentId?: string;
+    message?: string;
+    name: string;
+    resourceId: string;
+    state: 'waiting' | 'stopped' | 'starting' | 'running' | 'paused' | 'failed' | 'gone';
+};
+
+export type TravelSetInBody = {
+    /**
+     * Take one right before a deployment of a service, database or function starts.
+     */
+    beforeDeploy?: boolean;
+    /**
+     * Needed when points that are kept today go with this. The 428 says how many.
+     */
+    confirmDelete?: boolean;
+    keepDaily?: number;
+    /**
+     * For how many hours the newest point of each is kept.
+     */
+    keepHourly?: number;
+    /**
+     * How many of the newest points stay, however close together they were taken.
+     */
+    keepLast?: number;
+    keepWeekly?: number;
+    /**
+     * Ids of the services, databases and key-value stores whose data a point has. An empty list: all that can.
+     */
+    resources?: Array<string>;
+    /**
+     * When Kild takes a point: hourly, daily, weekly, or five cron fields. Empty: only by hand.
+     */
+    schedule?: string;
+    /**
+     * How long the data from before stays after going back, and with it the undo. For runs from now on.
+     */
+    undoKeepMs?: number;
+};
+
+export type TravelSince = {
+    /**
+     * Why it can't be undone now, and how to fix that.
+     */
+    problem: BackupProblem;
+    /**
+     * What was changed, added or deployed since, by name.
+     */
+    resources: Array<string>;
+    /**
+     * Changes of settings since.
+     */
+    revisions: number;
+    /**
+     * How long what was written since stays after an undo, in volumes beside the rest.
+     */
+    undoKeepMs: number;
+};
+
+export type TravelStartInBody = {
+    /**
+     * The moment. Or point.
+     */
+    at?: string;
+    /**
+     * back: switch as soon as every copy is ready. false: wait for POST /v1/time-travel/{run}/switch. Left out: true. A copy always opens by itself.
+     */
+    auto?: boolean;
+    /**
+     * back: the environment's name.
+     */
+    confirm?: string;
+    /**
+     * copy: a new environment with everything as it was; this one is not touched. back: this environment goes back, in place.
+     */
+    mode: 'copy' | 'back';
+    /**
+     * copy: the new environment's name. Left out: this one's with the moment.
+     */
+    name?: string;
+    /**
+     * A point's id: the moment it was taken.
+     */
+    point?: string;
+    /**
+     * The plan's. When something changed since the plan was made, this is refused and a new plan has to be looked at.
+     */
+    token: string;
+    /**
+     * As in the plan.
+     */
+    what?: 'everything' | 'data';
+};
+
+export type TravelState = {
+    /**
+     * What Kild can do with each resource that has data.
+     */
+    abilities: Array<TravelAbility>;
+    /**
+     * false: an administrator turned time travel off for the server (timetravel.enabled).
+     */
+    enabled: boolean;
+    environmentId: string;
+    /**
+     * Why the last point of the schedule could not be taken, or what it lacks.
+     */
+    failed: BackupProblem;
+    /**
+     * When the next point is due.
+     */
+    nextAt: string | null;
+    /**
+     * Why no points are taken for now.
+     */
+    paused: BackupProblem;
+    /**
+     * Newest first.
+     */
+    points: Array<TravelPoint>;
+    /**
+     * Newest first.
+     */
+    runs: Array<TravelRun>;
+    schedule: TravelSchedule;
+    /**
+     * What all points hold that nothing else does, as far as the volume drivers can tell.
+     */
+    usedBytes: number;
+};
+
+export type TravelUndoInBody = {
+    /**
+     * The environment's name.
+     */
+    confirm?: string;
+};
+
+export type TravelVerdict = {
+    ok: boolean;
+    problems: Array<TravelObstacle>;
 };
 
 export type TreeOutBody = {
@@ -36153,6 +36712,10 @@ export type ListHistoryData = {
     };
     query?: {
         /**
+         * Start at the revision the environment had at this moment (RFC 3339). Leave after empty.
+         */
+        at?: string;
+        /**
          * Cursor: the next value of the previous page.
          */
         after?: string;
@@ -37859,6 +38422,228 @@ export type ListTerminalSharesResponses = {
 };
 
 export type ListTerminalSharesResponse = ListTerminalSharesResponses[keyof ListTerminalSharesResponses];
+
+export type GetTimeTravelData = {
+    body?: never;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * How many of its runs to list, newest first.
+         */
+        runs?: number;
+    };
+    url: '/v1/environments/{id}/time-travel';
+};
+
+export type GetTimeTravelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetTimeTravelError = GetTimeTravelErrors[keyof GetTimeTravelErrors];
+
+export type GetTimeTravelResponses = {
+    /**
+     * OK
+     */
+    200: TravelState;
+};
+
+export type GetTimeTravelResponse = GetTimeTravelResponses[keyof GetTimeTravelResponses];
+
+export type SetTimeTravelData = {
+    body: TravelSetInBody;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/time-travel';
+};
+
+export type SetTimeTravelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetTimeTravelError = SetTimeTravelErrors[keyof SetTimeTravelErrors];
+
+export type SetTimeTravelResponses = {
+    /**
+     * OK
+     */
+    200: TravelState;
+};
+
+export type SetTimeTravelResponse = SetTimeTravelResponses[keyof SetTimeTravelResponses];
+
+export type PlanTimeTravelData = {
+    body: TravelPlanInBody;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/time-travel/plan';
+};
+
+export type PlanTimeTravelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PlanTimeTravelError = PlanTimeTravelErrors[keyof PlanTimeTravelErrors];
+
+export type PlanTimeTravelResponses = {
+    /**
+     * OK
+     */
+    200: TravelPlan;
+};
+
+export type PlanTimeTravelResponse = PlanTimeTravelResponses[keyof PlanTimeTravelResponses];
+
+export type TakePointInTimeData = {
+    body: PointTakeInBody;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/time-travel/points';
+};
+
+export type TakePointInTimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type TakePointInTimeError = TakePointInTimeErrors[keyof TakePointInTimeErrors];
+
+export type TakePointInTimeResponses = {
+    /**
+     * Created
+     */
+    201: TravelPoint;
+};
+
+export type TakePointInTimeResponse = TakePointInTimeResponses[keyof TakePointInTimeResponses];
+
+export type DeletePointInTimeData = {
+    body?: never;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+        point: string;
+    };
+    query?: {
+        /**
+         * Required: deleting a point can't be undone.
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/environments/{id}/time-travel/points/{point}';
+};
+
+export type DeletePointInTimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type DeletePointInTimeError = DeletePointInTimeErrors[keyof DeletePointInTimeErrors];
+
+export type DeletePointInTimeResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type DeletePointInTimeResponse = DeletePointInTimeResponses[keyof DeletePointInTimeResponses];
+
+export type UpdatePointInTimeData = {
+    body: PointEditInBody;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+        point: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/time-travel/points/{point}';
+};
+
+export type UpdatePointInTimeErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UpdatePointInTimeError = UpdatePointInTimeErrors[keyof UpdatePointInTimeErrors];
+
+export type UpdatePointInTimeResponses = {
+    /**
+     * OK
+     */
+    200: TravelPoint;
+};
+
+export type UpdatePointInTimeResponse = UpdatePointInTimeResponses[keyof UpdatePointInTimeResponses];
+
+export type StartTimeTravelData = {
+    body: TravelStartInBody;
+    path: {
+        /**
+         * The environment.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/time-travel/runs';
+};
+
+export type StartTimeTravelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartTimeTravelError = StartTimeTravelErrors[keyof StartTimeTravelErrors];
+
+export type StartTimeTravelResponses = {
+    /**
+     * Accepted
+     */
+    202: TravelRun;
+};
+
+export type StartTimeTravelResponse = StartTimeTravelResponses[keyof StartTimeTravelResponses];
 
 export type VariableCatalogData = {
     body?: never;
@@ -51060,7 +51845,7 @@ export type ListRestoresData = {
          * Target environment.
          */
         environmentId: string;
-        purpose?: 'restore' | 'test' | 'upgrade' | '';
+        purpose?: 'restore' | 'test' | 'upgrade' | 'travel' | '';
         after?: string;
         limit?: number;
     };
@@ -54716,6 +55501,126 @@ export type RevokeTerminalShareResponses = {
 };
 
 export type RevokeTerminalShareResponse = RevokeTerminalShareResponses[keyof RevokeTerminalShareResponses];
+
+export type GetTimeTravelRunData = {
+    body?: never;
+    path: {
+        /**
+         * The run.
+         */
+        run: string;
+    };
+    query?: never;
+    url: '/v1/time-travel/{run}';
+};
+
+export type GetTimeTravelRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetTimeTravelRunError = GetTimeTravelRunErrors[keyof GetTimeTravelRunErrors];
+
+export type GetTimeTravelRunResponses = {
+    /**
+     * OK
+     */
+    200: TravelRunViewOutBody;
+};
+
+export type GetTimeTravelRunResponse = GetTimeTravelRunResponses[keyof GetTimeTravelRunResponses];
+
+export type AbortTimeTravelData = {
+    body?: never;
+    path: {
+        /**
+         * The run.
+         */
+        run: string;
+    };
+    query?: never;
+    url: '/v1/time-travel/{run}/abort';
+};
+
+export type AbortTimeTravelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type AbortTimeTravelError = AbortTimeTravelErrors[keyof AbortTimeTravelErrors];
+
+export type AbortTimeTravelResponses = {
+    /**
+     * Accepted
+     */
+    202: TravelRun;
+};
+
+export type AbortTimeTravelResponse = AbortTimeTravelResponses[keyof AbortTimeTravelResponses];
+
+export type SwitchTimeTravelData = {
+    body?: never;
+    path: {
+        /**
+         * The run.
+         */
+        run: string;
+    };
+    query?: never;
+    url: '/v1/time-travel/{run}/switch';
+};
+
+export type SwitchTimeTravelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SwitchTimeTravelError = SwitchTimeTravelErrors[keyof SwitchTimeTravelErrors];
+
+export type SwitchTimeTravelResponses = {
+    /**
+     * Accepted
+     */
+    202: TravelRun;
+};
+
+export type SwitchTimeTravelResponse = SwitchTimeTravelResponses[keyof SwitchTimeTravelResponses];
+
+export type UndoTimeTravelData = {
+    body: TravelUndoInBody;
+    path: {
+        /**
+         * The run.
+         */
+        run: string;
+    };
+    query?: never;
+    url: '/v1/time-travel/{run}/undo';
+};
+
+export type UndoTimeTravelErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UndoTimeTravelError = UndoTimeTravelErrors[keyof UndoTimeTravelErrors];
+
+export type UndoTimeTravelResponses = {
+    /**
+     * Accepted
+     */
+    202: TravelRun;
+};
+
+export type UndoTimeTravelResponse = UndoTimeTravelResponses[keyof UndoTimeTravelResponses];
 
 export type TokenOptionsData = {
     body?: never;

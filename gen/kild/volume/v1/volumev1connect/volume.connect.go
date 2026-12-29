@@ -73,6 +73,9 @@ const (
 	VolumeServiceUsageProcedure = "/kild.volume.v1.VolumeService/Usage"
 	// VolumeServiceSnapshotProcedure is the fully-qualified name of the VolumeService's Snapshot RPC.
 	VolumeServiceSnapshotProcedure = "/kild.volume.v1.VolumeService/Snapshot"
+	// VolumeServiceSnapshotGroupProcedure is the fully-qualified name of the VolumeService's
+	// SnapshotGroup RPC.
+	VolumeServiceSnapshotGroupProcedure = "/kild.volume.v1.VolumeService/SnapshotGroup"
 	// VolumeServiceCloneProcedure is the fully-qualified name of the VolumeService's Clone RPC.
 	VolumeServiceCloneProcedure = "/kild.volume.v1.VolumeService/Clone"
 	// VolumeServiceRestoreProcedure is the fully-qualified name of the VolumeService's Restore RPC.
@@ -131,6 +134,11 @@ type VolumeServiceClient interface {
 	Usage(context.Context, *connect.Request[v1.UsageRequest]) (*connect.Response[v1.UsageResponse], error)
 	// Optional (capabilities.snapshots); Unimplemented otherwise.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
+	// Snapshots of several volumes, as close together as the file system can take
+	// them, for a point in time of everything that belongs together (D379). All of
+	// them or none: when one fails, those made before it are deleted again.
+	// Optional (capabilities.snapshot_group); Unimplemented otherwise.
+	SnapshotGroup(context.Context, *connect.Request[v1.SnapshotGroupRequest]) (*connect.Response[v1.SnapshotGroupResponse], error)
 	Clone(context.Context, *connect.Request[v1.CloneRequest]) (*connect.Response[v1.CloneResponse], error)
 	Restore(context.Context, *connect.Request[v1.RestoreRequest]) (*connect.Response[v1.RestoreResponse], error)
 	// Snapshots, newest first (capabilities.snapshots; Unimplemented otherwise).
@@ -254,6 +262,12 @@ func NewVolumeServiceClient(httpClient connect.HTTPClient, baseURL string, opts 
 			connect.WithSchema(volumeServiceMethods.ByName("Snapshot")),
 			connect.WithClientOptions(opts...),
 		),
+		snapshotGroup: connect.NewClient[v1.SnapshotGroupRequest, v1.SnapshotGroupResponse](
+			httpClient,
+			baseURL+VolumeServiceSnapshotGroupProcedure,
+			connect.WithSchema(volumeServiceMethods.ByName("SnapshotGroup")),
+			connect.WithClientOptions(opts...),
+		),
 		clone: connect.NewClient[v1.CloneRequest, v1.CloneResponse](
 			httpClient,
 			baseURL+VolumeServiceCloneProcedure,
@@ -354,6 +368,7 @@ type volumeServiceClient struct {
 	detach          *connect.Client[v1.DetachRequest, v1.DetachResponse]
 	usage           *connect.Client[v1.UsageRequest, v1.UsageResponse]
 	snapshot        *connect.Client[v1.SnapshotRequest, v1.SnapshotResponse]
+	snapshotGroup   *connect.Client[v1.SnapshotGroupRequest, v1.SnapshotGroupResponse]
 	clone           *connect.Client[v1.CloneRequest, v1.CloneResponse]
 	restore         *connect.Client[v1.RestoreRequest, v1.RestoreResponse]
 	listSnapshots   *connect.Client[v1.ListSnapshotsRequest, v1.ListSnapshotsResponse]
@@ -423,6 +438,11 @@ func (c *volumeServiceClient) Usage(ctx context.Context, req *connect.Request[v1
 // Snapshot calls kild.volume.v1.VolumeService.Snapshot.
 func (c *volumeServiceClient) Snapshot(ctx context.Context, req *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error) {
 	return c.snapshot.CallUnary(ctx, req)
+}
+
+// SnapshotGroup calls kild.volume.v1.VolumeService.SnapshotGroup.
+func (c *volumeServiceClient) SnapshotGroup(ctx context.Context, req *connect.Request[v1.SnapshotGroupRequest]) (*connect.Response[v1.SnapshotGroupResponse], error) {
+	return c.snapshotGroup.CallUnary(ctx, req)
 }
 
 // Clone calls kild.volume.v1.VolumeService.Clone.
@@ -519,6 +539,11 @@ type VolumeServiceHandler interface {
 	Usage(context.Context, *connect.Request[v1.UsageRequest]) (*connect.Response[v1.UsageResponse], error)
 	// Optional (capabilities.snapshots); Unimplemented otherwise.
 	Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error)
+	// Snapshots of several volumes, as close together as the file system can take
+	// them, for a point in time of everything that belongs together (D379). All of
+	// them or none: when one fails, those made before it are deleted again.
+	// Optional (capabilities.snapshot_group); Unimplemented otherwise.
+	SnapshotGroup(context.Context, *connect.Request[v1.SnapshotGroupRequest]) (*connect.Response[v1.SnapshotGroupResponse], error)
 	Clone(context.Context, *connect.Request[v1.CloneRequest]) (*connect.Response[v1.CloneResponse], error)
 	Restore(context.Context, *connect.Request[v1.RestoreRequest]) (*connect.Response[v1.RestoreResponse], error)
 	// Snapshots, newest first (capabilities.snapshots; Unimplemented otherwise).
@@ -638,6 +663,12 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 		connect.WithSchema(volumeServiceMethods.ByName("Snapshot")),
 		connect.WithHandlerOptions(opts...),
 	)
+	volumeServiceSnapshotGroupHandler := connect.NewUnaryHandler(
+		VolumeServiceSnapshotGroupProcedure,
+		svc.SnapshotGroup,
+		connect.WithSchema(volumeServiceMethods.ByName("SnapshotGroup")),
+		connect.WithHandlerOptions(opts...),
+	)
 	volumeServiceCloneHandler := connect.NewUnaryHandler(
 		VolumeServiceCloneProcedure,
 		svc.Clone,
@@ -746,6 +777,8 @@ func NewVolumeServiceHandler(svc VolumeServiceHandler, opts ...connect.HandlerOp
 			volumeServiceUsageHandler.ServeHTTP(w, r)
 		case VolumeServiceSnapshotProcedure:
 			volumeServiceSnapshotHandler.ServeHTTP(w, r)
+		case VolumeServiceSnapshotGroupProcedure:
+			volumeServiceSnapshotGroupHandler.ServeHTTP(w, r)
 		case VolumeServiceCloneProcedure:
 			volumeServiceCloneHandler.ServeHTTP(w, r)
 		case VolumeServiceRestoreProcedure:
@@ -825,6 +858,10 @@ func (UnimplementedVolumeServiceHandler) Usage(context.Context, *connect.Request
 
 func (UnimplementedVolumeServiceHandler) Snapshot(context.Context, *connect.Request[v1.SnapshotRequest]) (*connect.Response[v1.SnapshotResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.Snapshot is not implemented"))
+}
+
+func (UnimplementedVolumeServiceHandler) SnapshotGroup(context.Context, *connect.Request[v1.SnapshotGroupRequest]) (*connect.Response[v1.SnapshotGroupResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.volume.v1.VolumeService.SnapshotGroup is not implemented"))
 }
 
 func (UnimplementedVolumeServiceHandler) Clone(context.Context, *connect.Request[v1.CloneRequest]) (*connect.Response[v1.CloneResponse], error) {

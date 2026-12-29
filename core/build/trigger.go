@@ -46,6 +46,10 @@ const (
 	JobCI    = "build.wait_ci"
 )
 
+// ErrRefused wraps why nothing may be deployed to a target now. Its push is skipped with that
+// reason and not tried again, and the other targets of the push go on.
+var ErrRefused = errors.New("skipped")
+
 // DeployFunc creates a deployment of one target for a push (the deploy engine).
 type DeployFunc func(ctx context.Context, t Target, ev *sourcev1.SourceEvent, reason string) error
 
@@ -224,12 +228,21 @@ func (t *Trigger) eventJob(ctx context.Context, job *domain.Job) error {
 				return err
 			}
 		default:
-			if err := t.o.Deploy(ctx, tg, ev, d.Reason); err != nil {
+			if err := t.deploy(ctx, tg, ev, d.Reason); err != nil {
 				return fmt.Errorf("deploy %s for %s: %w", tg.ResourceID, short(ev.Commit), err)
 			}
 		}
 	}
 	return nil
+}
+
+func (t *Trigger) deploy(ctx context.Context, tg Target, ev *sourcev1.SourceEvent, reason string) error {
+	err := t.o.Deploy(ctx, tg, ev, reason)
+	if errors.Is(err, ErrRefused) {
+		t.note(ctx, tg, ev, Decision{Reason: err.Error()})
+		return nil
+	}
+	return err
 }
 
 func deref(c *Changes) Changes {
@@ -278,10 +291,10 @@ func (t *Trigger) ciJob(ctx context.Context, job *domain.Job) error {
 	waited := time.Since(a.At)
 	switch res.Msg.State {
 	case sourcev1.CIState_CI_STATE_SUCCESS:
-		return t.o.Deploy(ctx, a.Target, ev, a.Reason+" (CI passed)")
+		return t.deploy(ctx, a.Target, ev, a.Reason+" (CI passed)")
 	case sourcev1.CIState_CI_STATE_NONE:
 		if waited >= setCINoneGrace.Get(t.o.Config, chain) {
-			return t.o.Deploy(ctx, a.Target, ev, a.Reason+" (no CI checks)")
+			return t.deploy(ctx, a.Target, ev, a.Reason+" (no CI checks)")
 		}
 	case sourcev1.CIState_CI_STATE_FAILURE:
 		var failed []string

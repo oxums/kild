@@ -1273,6 +1273,15 @@ func TestDeletedServices(t *testing.T) {
 	}
 	f.l4 = nil
 	f.sync()
+	held := true
+	f.svc.d.Held = func(_ context.Context, env, id string) bool {
+		return held && env == a.EnvironmentID && id == a.ResourceID
+	}
+	f.svc.clean(f.ctx)
+	if _, err := get(f.ctx, f.st, a.ID); err != nil {
+		t.Error("deleted although an undo brings the service back:", err)
+	}
+	held = false
 	f.svc.clean(f.ctx)
 	if _, err := get(f.ctx, f.st, a.ID); err == nil {
 		t.Error("the address of a deleted service is still there")

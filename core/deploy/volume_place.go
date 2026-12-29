@@ -37,12 +37,15 @@ func PlaceOf(backend, driver string, kinds []string) VolumePlace {
 	case slices.Contains(kinds, "named"):
 		return VolumePlace{Anywhere(backend), namedVolumes}
 	case slices.Contains(kinds, "claim"):
-		return VolumePlace{Anywhere(driver), "volume claims"}
+		return VolumePlace{Anywhere(driver), volumeClaims}
 	}
 	return VolumePlace{Anywhere(driver), "disk images"}
 }
 
-const namedVolumes = "named volumes" // of the backend itself
+const (
+	namedVolumes = "named volumes" // of the backend itself
+	volumeClaims = "volume claims"
+)
 
 func (p VolumePlace) String() string { return "the " + p.How + " of " + p.ID }
 

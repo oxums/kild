@@ -128,6 +128,18 @@ func TestRestoreDiskPreflight(t *testing.T) {
 	}
 }
 
+// The data goes into a new volume: how full the one in use is says nothing about its room.
+func TestRestoreBesideFullVolume(t *testing.T) {
+	t.Parallel()
+	r, good := history(t)
+	r.host.mu.Lock()
+	r.host.quota, r.host.size = true, 1<<20+1 // it holds 1 MiB
+	r.host.mu.Unlock()
+	if _, c := r.restore(good.Ack); !slices.Equal(c.rows, r.pg.before(good.Ack)) {
+		t.Fatalf("restored: %q", c.rows)
+	}
+}
+
 // Edge 21: a recovery that takes too long stops, keeps what it did and goes on.
 func TestRecoveryTimeoutResumes(t *testing.T) {
 	t.Parallel()

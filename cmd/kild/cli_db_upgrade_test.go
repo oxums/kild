@@ -30,6 +30,12 @@ func runDBUpgrade(t *testing.T, f *fakeKild, jsonOut, yes bool, args ...string) 
 // runDB is the same for any command under `kild db`.
 func runDB(t *testing.T, cmd *cobra.Command, f *fakeKild, jsonOut, yes bool, args ...string) (string, string, error) {
 	t.Helper()
+	return runLinked(t, cmd, f, jsonOut, yes, append(args, "--poll", "1ms")...)
+}
+
+// runLinked runs a command in a directory linked to production/db on the fake server.
+func runLinked(t *testing.T, cmd *cobra.Command, f *fakeKild, jsonOut, yes bool, args ...string) (string, string, error) {
+	t.Helper()
 	dir := t.TempDir()
 	if err := writeLink(dir, &link{Server: f.srv.URL, ProjectID: "prj_1", ProjectName: "shop", EnvironmentID: "env_prod", EnvironmentName: "production", ServiceID: "res_db", ServiceName: "db"}); err != nil {
 		t.Fatal(err)
@@ -51,13 +57,13 @@ func runDB(t *testing.T, cmd *cobra.Command, f *fakeKild, jsonOut, yes bool, arg
 		os.Stdout, stdout, stderr = oldFile, oldOut, oldErr
 		loadedConfig, flagJSON, flagYes = nil, false, false
 	}()
-	cmd.SetArgs(append(args, "--server", f.srv.URL, "--token", "kild_pat_test", "--poll", "1ms"))
+	cmd.SetArgs(append(args, "--server", f.srv.URL, "--token", "kild_pat_test"))
 	cmd.SetOut(io.Discard)
 	cmd.SetErr(io.Discard)
 	err = cmd.Execute()
 	_ = pw.Close()
 	raw := <-got
-	t.Logf("kild db "+cmd.Name()+" %s (err %v)\n--- stdout\n%s--- stderr\n%s", strings.Join(args, " "), err, ob.String()+string(raw), eb.String())
+	t.Logf(cmd.Name()+" %s (err %v)\n--- stdout\n%s--- stderr\n%s", strings.Join(args, " "), err, ob.String()+string(raw), eb.String())
 	return ob.String() + string(raw), eb.String(), err
 }
 

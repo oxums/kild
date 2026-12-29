@@ -38,6 +38,15 @@
     "description": "Anyone with an object's URL can download it, without a key. Listing and writing still need a key.",
     "title": "Public read",
     "type": "boolean"
+   },
+   "timeTravel": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "stays"
+    ],
+    "title": "When going back in time",
+    "type": "string"
    }
   },
   "type": "object"
@@ -333,6 +342,15 @@
     },
     "title": "Superuser setup",
     "type": "object"
+   },
+   "timeTravel": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "stays"
+    ],
+    "title": "When going back in time",
+    "type": "string"
    }
   },
   "type": "object"
@@ -377,6 +395,15 @@
     "minimum": 0,
     "title": "Default expiry",
     "type": "integer"
+   },
+   "timeTravel": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "stays"
+    ],
+    "title": "When going back in time",
+    "type": "string"
    },
    "tokenGeneration": {
     "default": 0,
@@ -534,6 +561,15 @@
     },
     "title": "Retry backoff",
     "type": "object"
+   },
+   "timeTravel": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "stays"
+    ],
+    "title": "When going back in time",
+    "type": "string"
    },
    "tokenGeneration": {
     "default": 0,
@@ -1364,6 +1400,15 @@
     "title": "Drain the old deployment",
     "type": "boolean"
    },
+   "timeTravel": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "stays"
+    ],
+    "title": "When going back in time",
+    "type": "string"
+   },
    "tokenGeneration": {
     "default": 0,
     "description": "Bumped by rotating the workflow token: tokens of an older generation are refused.",
@@ -1729,6 +1774,15 @@
     "description": "Write the address into the system through cloud-init. For systems that ask for none (DHCP) themselves.",
     "title": "Static address",
     "type": "boolean"
+   },
+   "timeTravel": {
+    "default": "auto",
+    "enum": [
+     "auto",
+     "stays"
+    ],
+    "title": "When going back in time",
+    "type": "string"
    }
   },
   "type": "object"

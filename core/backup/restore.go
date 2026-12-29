@@ -75,6 +75,8 @@ type restoreWork struct {
 	Handle     string `json:"handle"`
 	Entries    int    `json:"entries,omitempty"`   // archive: entries extracted
 	SwapImage  string `json:"swapImage,omitempty"` // base: the image Swap must put back with the data
+	// Deployment is, for a run, the one whose image, variables and volume sizes count (travel_seam.go).
+	Deployment string `json:"deployment,omitempty"`
 	// Bindings are the target's components, to clean up after it is deleted.
 	Bindings map[string]string `json:"bindings,omitempty"`
 }
@@ -287,11 +289,14 @@ func (s *Service) restoreJob(ctx context.Context, job *domain.Job) error {
 
 // targetSettings is the settings chain of a restore's target.
 func (s *Service) targetSettings(ctx context.Context, r *store.Restore) config.Chain {
-	project := ""
-	if e, err := s.st.GetEnvironment(ctx, r.TargetEnvironmentID); err == nil {
+	project, envID := "", r.TargetEnvironmentID
+	if r.Purpose == PurposeTravel { // the other one may not exist yet
+		envID = r.SourceEnvironmentID
+	}
+	if e, err := s.st.GetEnvironment(ctx, envID); err == nil {
 		project = e.ProjectID
 	}
-	return s.settings(ctx, project, r.TargetEnvironmentID)
+	return s.settings(ctx, project, envID)
 }
 
 // RunRestore drives a restore from its first unfinished step to ready (or
@@ -359,7 +364,7 @@ func (s *Service) runRestore(ctx context.Context, r *store.Restore) error {
 		}
 		return err
 	}
-	t, err := s.resolve(ctx, r.TargetEnvironmentID, r.TargetResourceID)
+	t, err := s.targetOf(ctx, r, &w)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return s.failRestore(ctx, r, &w, b, nil, 0, problemf("target_gone", "The restore target no longer exists", err.Error()+".", "Abort this restore and start a new one into an existing resource.", err))
@@ -434,10 +439,14 @@ func (s *Service) runRestore(ctx context.Context, r *store.Restore) error {
 			return err
 		}
 	}
-	if r.Purpose == PurposeTest {
+	switch r.Purpose {
+	case PurposeTest:
 		r.State, r.Resumable = store.RestoreDone, false
 		s.testResult(ctx, r, b, nil)
-	} else {
+	case PurposeTravel:
+		r.State, r.Resumable = store.RestoreReady, false
+		logf("Ready: the data is in its new volume")
+	default:
 		r.State, r.Resumable = store.RestoreReady, false
 		logf("Ready: the data is in the staged volume. Review it, then swap (kild backup restores swap %s).", r.ID)
 	}
@@ -537,7 +546,7 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 		if w.VolResID == "" {
 			w.VolResID = domain.NewID(domain.PrefixResource)
 		}
-		w.VolKey = deploy.VolumeKey(t.env.ID, w.VolResID)
+		w.VolKey = deploy.VolumeKey(t.home(), w.VolResID)
 		w.WorkloadID, w.Bindings = "kbr-"+safeKey(r.ID), t.bindings
 		r.StagedVolumeID = w.VolResID
 		if b.Method == MethodBase {
@@ -612,7 +621,7 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 		vol, _ := dataVolume(t)
 		size := volumeSize(t.doc.Resources[vol.Volume])
 		if _, err := v.Create(ctx, connect.NewRequest(&volumev1.CreateRequest{Spec: &volumev1.VolumeSpec{VolumeId: w.VolKey, SizeBytes: uint64(max(size, 0)),
-			Labels: map[string]string{deploy.LabelProject: t.env.ProjectID, deploy.LabelEnvironment: t.env.ID, deploy.LabelResource: w.VolResID, LabelBackup: r.ID}}})); err != nil {
+			Labels: map[string]string{deploy.LabelProject: t.env.ProjectID, deploy.LabelEnvironment: t.home(), deploy.LabelResource: w.VolResID, LabelBackup: r.ID}}})); err != nil {
 			return "", fmt.Errorf("the volume driver could not create the staged volume: %s", connectMsg(err))
 		}
 		if u, err := v.Usage(ctx, connect.NewRequest(&volumev1.UsageRequest{VolumeId: w.VolKey})); err == nil && u.Msg.GetFreeBytes() > 0 && int64(u.Msg.GetFreeBytes()) < b.SizeBytes {
@@ -656,6 +665,9 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 			if got, _, err := execText(ctx, cc, w.Handle, eng.Version, nil, nil); err == nil && got != "" {
 				got = strings.Fields(got)[0]
 				if b.Method == MethodBase && major(got) > 0 && major(got) != major(b.EngineVersion) {
+					if r.Purpose == PurposeTravel {
+						return "", otherImage(t, fmt.Sprintf("Its image runs %s %s and the base backup needs %d.", eng.Name, got, major(b.EngineVersion)), b)
+					}
 					if w.SwapImage != "" {
 						return "", problemf("version_mismatch", fmt.Sprintf("The base backup's image runs %s %s, not %s", eng.Name, got, b.EngineVersion),
 							"A base backup only starts on its own major version, and the tag it was taken with now points at another one.", "Restore a dump instead (kild backup list).", nil)
@@ -667,6 +679,9 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 				}
 				if want := b.Meta["libc"]; b.Method == MethodBase && want != "" && w.SwapImage == "" {
 					if libc, _, err := execText(ctx, cc, w.Handle, ScriptLibc, nil, nil); err == nil && libc != want {
+						if r.Purpose == PurposeTravel {
+							return "", otherImage(t, fmt.Sprintf("Its image sorts text with %s and the base backup's indexes need %s.", libc, want), b)
+						}
 						s.dropArtifacts(ctx, r, t, w, false)
 						s.baseImage(b, w)
 						logf("%s's image sorts text with %s now and the base backup's indexes need %s: using %s", t.res.Name, libc, want, w.Image)
@@ -702,6 +717,15 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 			r.PreviewUntil = &until
 			return "The restored copy runs until " + until.Format(time.RFC3339) + " so you can look at it; swapping or aborting stops it", nil
 		}
+		if b.Method == MethodBase && r.Purpose == PurposeTravel {
+			cc, _, err := s.container(t)
+			if err != nil {
+				return "", err
+			}
+			if err := s.pitr.StopCopy(ctx, &Workload{Client: cc, Handle: w.Handle}, w.MountPath, r.ID); err != nil {
+				logf("The copy did not stop cleanly, so its next start recovers it: %v", err)
+			}
+		}
 		s.dropArtifacts(ctx, r, t, w, r.Purpose == PurposeTest)
 		if r.Purpose == PurposeTest {
 			return "Scratch workload and volume removed", nil
@@ -709,6 +733,12 @@ func (s *Service) restoreStep(ctx context.Context, name string, r *store.Restore
 		return "Throwaway workload removed; the staged volume stays until you swap or abort", nil
 	}
 	return "", fmt.Errorf("unknown restore step %q", name)
+}
+
+// otherImage: a base backup whose image is not the one a run brings back with the data.
+func otherImage(t *target, why string, b *store.Backup) *Problem {
+	return problemf("version_mismatch", t.res.Name+"'s data does not start with the image it goes back to", why,
+		"Restore it by itself first (kild backup restore "+b.ID+"): that brings the right image back with the data.", nil)
 }
 
 func (s *Service) preBackupFailed(err error) error {
@@ -861,7 +891,7 @@ func (s *Service) verify(ctx context.Context, r *store.Restore, b *store.Backup,
 		}
 		msg = "Restored to " + r.TargetTime.UTC().Format(time.RFC3339Nano) + ": " + firstOf(got, "no databases")
 	}
-	if eng.Post != "" && r.Purpose == PurposeRestore {
+	if eng.Post != "" && r.Purpose != PurposeTest {
 		res, err := execIn(ctx, cc, w.Handle, eng.Post, env, nil, nil, s.logs.Line(r.ID, "| "))
 		if err != nil {
 			return "", err
@@ -920,7 +950,7 @@ func (s *Service) Resume(ctx context.Context, id string) (*store.Restore, error)
 		if r, err = tx.GetRestore(ctx, id); err != nil {
 			return err
 		}
-		if err := notUpgrade(r); err != nil {
+		if err := byHand(r); err != nil {
 			return err
 		}
 		if r.State != store.RestoreFailed || !r.Resumable {
@@ -944,7 +974,7 @@ func (s *Service) Abort(ctx context.Context, id string) (*store.Restore, error) 
 		if r, err = tx.GetRestore(ctx, id); err != nil {
 			return err
 		}
-		if err := notUpgrade(r); err != nil {
+		if err := byHand(r); err != nil {
 			return err
 		}
 		if r.Terminal() {
@@ -972,6 +1002,9 @@ func (s *Service) Abort(ctx context.Context, id string) (*store.Restore, error) 
 func (s *Service) Swap(ctx context.Context, id, confirm, author string) (*store.Restore, error) {
 	r, err := s.st.GetRestore(ctx, id)
 	if err != nil {
+		return nil, err
+	}
+	if err := byHand(r); err != nil {
 		return nil, err
 	}
 	if r.Purpose != PurposeRestore || r.State != store.RestoreReady {

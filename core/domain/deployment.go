@@ -117,6 +117,10 @@ type Deployment struct {
 	// nil for image deployments and in change events.
 	BuildStartedAt  *time.Time `json:"buildStartedAt,omitempty"`
 	BuildFinishedAt *time.Time `json:"buildFinishedAt,omitempty"`
+
+	// Behind is set by Store.DeploymentsAt alone: a newer one had been made by
+	// then and did not serve, so the settings may be ahead of what ran.
+	Behind bool `json:"-"`
 }
 
 // DeploymentTransition is one stored state change, for the deployment page.

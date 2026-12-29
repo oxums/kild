@@ -36,6 +36,23 @@ func TestSpecRoundTripKeepsTheServiceSpec(t *testing.T) {
 	}
 }
 
+// The code of then with the settings of now.
+func TestCodeOf(t *testing.T) {
+	now := &domain.Resource{Kind: domain.KindFunction, Name: "fn"}
+	then := &domain.Resource{Kind: domain.KindFunction, Name: "fn"}
+	src := &Source{Kind: SourceGit, Repo: "acme/fn"}
+	if err := errors.Join(Put(now, &Spec{Source: src, Entry: "new.ts", Files: []File{{Path: "new.ts"}}, Schedules: []Schedule{{Cron: "@daily"}}, Origin: &Origin{Commit: "new"}}),
+		Put(then, &Spec{Source: src, Entry: "old.ts", Files: []File{{Path: "old.ts"}}, Origin: &Origin{Commit: "old"}})); err != nil {
+		t.Fatal(err)
+	}
+	if err := CodeOf(now, then); err != nil {
+		t.Fatal(err)
+	}
+	if got := Of(now); got.Entry != "old.ts" || got.Files[0].Path != "old.ts" || got.Origin.Commit != "old" || len(got.Schedules) != 1 || got.Source == nil {
+		t.Errorf("%+v", got)
+	}
+}
+
 func TestSpecCheck(t *testing.T) {
 	ok := Spec{Entry: "index.ts", Files: []File{{Path: "index.ts", Content: "x"}}, Schedules: []Schedule{{Cron: "@hourly", Timezone: "Europe/Rome", Missed: "once"}},
 		Queues: []Consumer{{Queue: "orders"}}}

@@ -118,7 +118,7 @@ func (s *Server) registerPGUpgrade() {
 				}
 			}
 			if act == pgupgrade.ActRun || act == pgupgrade.ActRevert { // now, not when the database is stopped already
-				if err := s.gates.Ahead(ctx, p, e, pr); err != nil {
+				if err := s.gates.Ahead(ctx, p, e, pr, false); err != nil {
 					return nil, s.fail(err)
 				}
 			}
@@ -128,6 +128,11 @@ func (s *Server) registerPGUpgrade() {
 			}
 			q := pgupgrade.Request{EnvironmentID: e.ID, ResourceID: in.ID, Action: act, Image: in.Body.Image, Method: in.Body.Method, Confirm: in.Body.Confirm, SaveFirst: in.Body.SaveFirst, Skip: in.Body.SkipRehearsal, By: p.User.ID,
 				OnTx: func(tx store.Tx) error {
+					if act != pgupgrade.ActStop {
+						if err := s.travelling(ctx, tx, e.ID, in.ID); err != nil { // D379
+							return err
+						}
+					}
 					return audit.RecordWith(ctx, s.cfg, tx, audit.Entry{Action: "database.upgrade." + act, TargetKind: "resource", TargetID: in.ID, TargetName: r.Name, WorkspaceID: pr.WorkspaceID, ProjectID: pr.ID,
 						Meta: meta})
 				}}
@@ -159,8 +164,12 @@ func (s *Server) upgrading(ctx context.Context, st store.Ops, envID, resID, name
 }
 
 // dbChanging is core/backup's hook: a restore does not start beside an upgrade
-// (D364) or a change of the database's group (D360).
+// (D364), a change of the database's group (D360), or while its environment goes
+// back in time (D379).
 func (s *Server) dbChanging(ctx context.Context, st store.Ops, envID, resID string) error {
+	if err := s.travelling(ctx, st, envID, resID); err != nil {
+		return err
+	}
 	if s.pgupgrade != nil {
 		if err := s.pgupgrade.Changing(ctx, st, envID, resID); err != nil {
 			return err

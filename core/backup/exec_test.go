@@ -16,6 +16,8 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 )
 
+var errWhole = errors.New("close_stdin came")
+
 // chatty is a command that prints before it has read its input.
 type chatty struct {
 	containerv1connect.UnimplementedContainerServiceHandler
@@ -29,7 +31,7 @@ func (c chatty) Exec(_ context.Context, st *connect.BidiStream[containerv1.ExecR
 	for {
 		m, err := st.Receive()
 		if m.GetCloseStdin() {
-			err = io.EOF
+			err = errWhole
 		}
 		if err != nil {
 			c.ended <- err
@@ -82,7 +84,7 @@ func TestExecBrokenInput(t *testing.T) {
 			}
 			select {
 			case err := <-h.ended:
-				if errors.Is(err, io.EOF) {
+				if errors.Is(err, errWhole) {
 					t.Fatal("the command saw a complete input")
 				}
 			case <-time.After(10 * time.Second):

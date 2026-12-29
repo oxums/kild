@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -28,6 +29,8 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	if held, err := e.holdIfPaused(ctx, d, snap); held || err != nil { // the service is paused: built, not started (pause.go)
 		return err
 	}
+	// A point in time, where wanted (travel_seam.go).
+	e.beforeStart(ctx, d, snap)
 	if isolate(snap) { // runs on its function runner (function_seam.go)
 		return e.deployIsolate(ctx, d, snap)
 	}
@@ -698,6 +701,12 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 	if err != nil {
 		return err
 	}
+	unlock, err := e.lockRunning(ctx, d.ID) // a pause in between would stop those there are, and nothing would stop the ones applied after it
+	if err != nil || unlock == nil {
+		return err
+	}
+	unlock = sync.OnceFunc(unlock)
+	defer unlock()
 	res, err := c.List(ctx, connect.NewRequest(&containerv1.ListRequest{Labels: map[string]string{LabelDeployment: d.ID}}))
 	if err != nil {
 		return err
@@ -722,6 +731,7 @@ func (e *Engine) restartReplicas(ctx context.Context, d *domain.Deployment, snap
 			return err
 		}
 	}
+	unlock()
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Starting again"))
 	to, msg, err := e.waitReady(ctx, c, d, snap, e.replicasOf(d.ID, specOf(snap.Resource).Config))
 	if err != nil {

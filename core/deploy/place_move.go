@@ -495,11 +495,20 @@ func (e *Engine) MoveVolume(ctx context.Context, r MoveRequest) (*Move, error) {
 			return nil, err
 		}
 	}
+	busy := func(st store.Ops) error { // travel_seam.go
+		return e.travelling(ctx, st, m.EnvironmentID, firstOf(m.ServiceID, m.VolumeID))
+	}
 	if p.unknown {
+		if err := busy(e.st); err != nil {
+			return nil, err
+		}
 		return e.adopt(ctx, p, m)
 	}
 	m.Message = "Copying from " + m.FromName + " to " + m.ToName + " while it runs"
 	return m, e.st.Tx(ctx, func(tx store.Tx) error {
+		if err := busy(tx); err != nil {
+			return err
+		}
 		// Asked again, now that nothing comes in between. On a database that lets two through, the lease decides (claim).
 		for _, v := range m.Volumes {
 			if other, err := LiveMove(ctx, tx, m.EnvironmentID, v.ID); err != nil {
@@ -1074,7 +1083,7 @@ func (e *Engine) copyVolume(ctx context.Context, m *Move, v *MoveVolume, since i
 	defer func() { _ = out.Close() }()
 	in := dst.Import(ctx)
 	spec := &volumev1.VolumeSpec{VolumeId: l.Volume, SizeBytes: res.Msg.GetVolume().GetSizeBytes(), Labels: res.Msg.GetVolume().GetLabels()}
-	sendErr := in.Send(&volumev1.ImportRequest{Msg: &volumev1.ImportRequest_Start{Start: &volumev1.ImportStart{Spec: spec, Fence: l.Generation}}})
+	sendErr := in.Send(&volumev1.ImportRequest{Msg: &volumev1.ImportRequest_Start{Start: &volumev1.ImportStart{Spec: spec, Fence: l.Generation, CreatedAtMs: res.Msg.GetVolume().GetCreatedAtMs()}}})
 	var sum *volumev1.TreeSum
 	started, sent, told := int64(0), uint64(0), time.Now()
 	for sendErr == nil && out.Receive() {
@@ -1633,7 +1642,9 @@ func (e *Engine) dropOldCopies(ctx context.Context) error {
 				continue
 			}
 			if err := e.dropCopy(ctx, l, detail.Driver, &k, due); err != nil {
-				errs = append(errs, fmt.Errorf("the old copy of volume %s on %s: %w", l.Volume, e.nodeTitle(k.Node), err))
+				if !errors.Is(err, errSnapshots) {
+					errs = append(errs, fmt.Errorf("the old copy of volume %s on %s: %w", l.Volume, e.nodeTitle(k.Node), err))
+				}
 				kept = append(kept, k)
 				continue
 			}
@@ -1659,6 +1670,9 @@ func (e *Engine) dropOldCopies(ctx context.Context) error {
 	}
 	return errors.Join(errs...)
 }
+
+// errSnapshots: a copy stays for now, because its snapshots are part of it (ZFS).
+var errSnapshots = errors.New("it has snapshots")
 
 // dropCopy closes one copy, and deletes it when due. A deleted one has no Node.
 // It looks at the copies first: when the server's database went back in time,
@@ -1714,7 +1728,14 @@ func (e *Engine) dropCopy(ctx context.Context, l store.VolumeLease, driver strin
 	}
 	ctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(e.cfg, config.Instance)) // a large one takes longer, and is gone at a later look
 	defer cancel()
-	if _, err := v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: l.Volume})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+	// Snapshots go with a volume that somebody deleted, when the driver is set to that, and never with one that only moved.
+	keepSnapshots := !gone || placement.ReadLease(l).KeepSnapshots
+	if _, err := v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: l.Volume, KeepSnapshots: keepSnapshots})); err != nil && connect.CodeOf(err) != connect.CodeNotFound {
+		if connect.CodeOf(err) == connect.CodeFailedPrecondition {
+			if s, lerr := v.ListSnapshots(ctx, connect.NewRequest(&volumev1.ListSnapshotsRequest{VolumeId: l.Volume})); lerr == nil && len(s.Msg.Snapshots) > 0 {
+				return errSnapshots
+			}
+		}
 		return err
 	}
 	e.log.Info("deleted the old copy of a moved volume", "volume", l.Volume, "node", k.Node)

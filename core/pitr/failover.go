@@ -109,6 +109,12 @@ func (c *Chain) limit(tli uint32) LSN {
 	return 0
 }
 
+// unnamed says that the archive was on volumes that it does not name: it failed
+// over before Kild wrote them down.
+func (c *Chain) unnamed() bool {
+	return len(c.Past) == 0 && slices.ContainsFunc(c.Forks, func(f Fork) bool { return f.Timeline != c.Timeline })
+}
+
 // live are the pieces of log on the archive's own line of history.
 func (c *Chain) live(all []piece) []piece {
 	out := make([]piece, 0, len(all))
@@ -233,7 +239,11 @@ func (w *worker) follow(ctx context.Context, l *backup.Live, side *pgconn.PgConn
 	}
 	var lost *Cut
 	c, err := w.m.updateChain(ctx, ch.ID, func(c *Chain) {
+		unnamed := c.unnamed() // then one name would look like all of them
 		if lost = c.follow(id, all, p.clock); c.Timeline == id.Timeline {
+			if !unnamed && c.VolumeKey != l.VolumeKey && !slices.Contains(c.Past, c.VolumeKey) {
+				c.Past = append(slices.Clone(c.Past), c.VolumeKey)
+			}
 			c.Group, c.VolumeKey = l.Group, l.VolumeKey
 		}
 	})

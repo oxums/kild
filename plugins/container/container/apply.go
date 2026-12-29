@@ -279,6 +279,9 @@ func (b *backend) create(ctx context.Context, o *op) error {
 	if v := encodeImageCmd(append(slices.Clone(imgSpec.Config.Entrypoint), imgSpec.Config.Cmd...)); v != "" {
 		labels[labelImageCmd] = v
 	}
+	if v := imgSpec.Config.StopSignal; v != "" {
+		labels[containerd.StopSignalLabel] = v
+	}
 	in := buildInput{Spec: o.spec, Handle: o.handle, Image: imgSpec.Config, Cfg: *c, Binds: binds, IDs: idr,
 		CgroupsPath: cgroupPathFor(c.CgroupParent, o.handle)}
 	if b.fl.VM != nil {

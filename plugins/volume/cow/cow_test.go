@@ -80,6 +80,13 @@ func (f *failing) Live(ctx context.Context, recs []*cow.Record) (map[string]cow.
 	return out, nil
 }
 
+func (f *failing) Snapshot(ctx context.Context, id, path, snapID string) (string, error) {
+	if f.fail["snapshot "+id] {
+		return "", errBoom
+	}
+	return f.Copy.Snapshot(ctx, id, path, snapID)
+}
+
 func newDriver(t *testing.T, be cow.Backend) (*cow.Driver, string) {
 	t.Helper()
 	root := t.TempDir()
@@ -211,5 +218,33 @@ func TestDamagedMetaIsNeverCleared(t *testing.T) {
 	}
 	if _, err := os.Stat(keep); err != nil {
 		t.Fatalf("Create deleted the data of a volume whose meta.json is damaged: %v", err)
+	}
+}
+
+// TestSnapshotGroupAllOrNone: when the second volume can't be copied, the first one's snapshot goes too.
+func TestSnapshotGroupAllOrNone(t *testing.T) {
+	f := &failing{fail: map[string]bool{"snapshot v2": true}}
+	d, root := newDriver(t, f)
+	f.Root = root
+	for _, id := range []string{"v1", "v2"} {
+		if err := create(d, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	group := func() (*connect.Response[volumev1.SnapshotGroupResponse], error) {
+		return d.SnapshotGroup(context.Background(), connect.NewRequest(&volumev1.SnapshotGroupRequest{Snapshots: []*volumev1.SnapshotRequest{
+			{VolumeId: "v1", SnapshotId: "s1"}, {VolumeId: "v2", SnapshotId: "s2"}}}))
+	}
+	if _, err := group(); err == nil {
+		t.Fatal("a group whose second snapshot fails succeeded")
+	}
+	left, err := os.ReadDir(cow.SnapshotsDir(root))
+	if err != nil && !errors.Is(err, os.ErrNotExist) || len(left) != 0 {
+		t.Fatalf("a failed group left %v (%v)", left, err)
+	}
+	f.fail = nil
+	res, err := group()
+	if err != nil || len(res.Msg.Snapshots) != 2 || res.Msg.SpreadMs < 1 {
+		t.Fatalf("the same group again: %v, %v; want two snapshots and a spread, because this backend takes one after the other", res, err)
 	}
 }

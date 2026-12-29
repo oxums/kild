@@ -106,6 +106,7 @@ resource "kild_cron" "report" {
 | `static_dir` | optional | Output directory. The folder to serve, after the build. Default: `dist`. |
 | `sticky_sessions` | optional | Sticky sessions. With several replicas, keep each client on the same replica (a cookie). Default: `false`. |
 | `teardown_enabled` | optional | Drain the old deployment. Keep the old deployment serving for a while after the new one is healthy, then stop it. Default: `false`. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |

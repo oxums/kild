@@ -14,6 +14,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -121,8 +122,8 @@ func newHarness(t *testing.T, opts ...func(*api.Options)) *harness {
 }
 
 // fakes starts a quick fake component of every kind a deployment needs, each
-// the default of its kind, as kild dev does. Tests that deploy call it.
-func (h *harness) fakes() {
+// the default of its kind, as kild dev does. Tests that deploy call it. The kinds in but get none.
+func (h *harness) fakes(but ...string) {
 	h.t.Helper()
 	ctx := store.WithActor(context.Background(), "system")
 	var ids []string
@@ -131,6 +132,10 @@ func (h *harness) fakes() {
 		{"b/fake", `{"stepSeconds":0.01,"linesPerStep":1}`},
 		{"bc/fake", ``}, {"net/fake", ``}, {"n/fake", `{"certSeconds":0,"accessLogsPerMinute":0}`}, {"g/fake", ``}, {"v/fake", ``},
 	} {
+		kind, _, _ := strings.Cut(f.id, "/")
+		if slices.Contains(but, kind) {
+			continue
+		}
 		var raw json.RawMessage
 		if f.cfg != "" {
 			raw = json.RawMessage(f.cfg)
@@ -139,7 +144,6 @@ func (h *harness) fakes() {
 		if err != nil {
 			h.t.Fatal(f.id, err)
 		}
-		kind, _, _ := strings.Cut(f.id, "/")
 		if err := h.st.SetDefaultComponentInstance(ctx, kind, snap.ID); err != nil {
 			h.t.Fatal(f.id, err)
 		}

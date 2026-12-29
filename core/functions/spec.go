@@ -122,6 +122,14 @@ type Permissions struct {
 	Write []string `json:"write,omitempty"`
 }
 
+// CodeOf gives r the code that a deployment of it ran, which its source may
+// not have any more.
+func CodeOf(r, ran *domain.Resource) error {
+	sp, was := Of(r), Of(ran)
+	sp.Entry, sp.Files, sp.Artifact, sp.Origin = was.Entry, was.Files, was.Artifact, was.Origin
+	return Put(r, sp)
+}
+
 // Of reads a function resource's spec.function (zero when it has none).
 func Of(r *domain.Resource) *Spec {
 	var w struct {

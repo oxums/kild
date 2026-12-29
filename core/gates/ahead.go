@@ -14,13 +14,15 @@ import (
 )
 
 // Asked before instead of while. A Postgres upgrade (D364) stops the database
-// first and deploys then: a deployment that waits for an approval or for a
-// window to open would keep it stopped for hours. So the gates are asked before
-// anything stops (Ahead), and what is deployed afterwards does not ask (Let).
+// first and deploys then, and so does going back in time (D379): a deployment
+// that waits for an approval or for a window to open would keep it stopped for
+// hours. So the gates are asked before anything stops (Ahead), and what is
+// deployed afterwards does not ask (Let).
 
 // Ahead says whether p may start work in e now whose deployment, by hand, may
-// not wait. An error is a problem that says what holds it and what to do.
-func (g *Gates) Ahead(ctx context.Context, p *auth.Principal, e *domain.Environment, proj *domain.Project) error {
+// not wait. destructive: it deletes resources. An error is a problem that says
+// what holds it and what to do.
+func (g *Gates) Ahead(ctx context.Context, p *auth.Principal, e *domain.Environment, proj *domain.Project, destructive bool) error {
 	if g == nil {
 		return nil // servers built without routes (unit tests)
 	}
@@ -32,7 +34,7 @@ func (g *Gates) Ahead(ctx context.Context, p *auth.Principal, e *domain.Environm
 		return err
 	}
 	a := pol.Approval
-	if !a.Needs(deploy.TriggerManual) || a.DestructiveOnly { // it deletes no resource
+	if !a.Needs(deploy.TriggerManual) || a.DestructiveOnly && !destructive {
 		return nil
 	}
 	ok, self, err := g.CanDecide(ctx, p, e, proj)
@@ -40,8 +42,8 @@ func (g *Gates) Ahead(ctx context.Context, p *auth.Principal, e *domain.Environm
 		return err
 	}
 	return problem(http.StatusConflict, "approval_required", "Deploys here need approval",
-		fmt.Sprintf("“%s” asks for approval of every deploy, and this one can't wait for it: the database would be stopped all the while. "+
-			"Someone who may approve can start it when Deploy gates › Approval lets people approve their own deploys and one approval is enough. Change that for the time of the upgrade.", e.Name))
+		fmt.Sprintf("“%s” asks for approval of deploys, and this can't wait for one: what it stops would be down all the while. "+
+			"Someone who may approve can start it when Deploy gates › Approval lets people approve their own deploys and one approval is enough. Change that for as long as this takes.", e.Name))
 }
 
 // Let lets a deployment go past approvals, windows and dependencies, which

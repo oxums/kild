@@ -707,7 +707,7 @@ func (d *driver) Usage(_ context.Context, req *connect.Request[volumev1.UsageReq
 	cached := d.measure(root, m.VolumeID, c)
 	d.mu.Unlock()
 	free, _ := freeBytes(root)
-	return connect.NewResponse(&volumev1.UsageResponse{UsedBytes: cached.used, SizeBytes: size, FreeBytes: free, Files: cached.files, MeasuredAtMs: cached.at.UnixMilli()}), nil
+	return connect.NewResponse(&volumev1.UsageResponse{UsedBytes: cached.used, SizeBytes: size, FreeBytes: free, TotalBytes: totalBytes(root), Files: cached.files, MeasuredAtMs: cached.at.UnixMilli()}), nil
 }
 
 // measure walks a volume's data (cached for usageCacheSeconds); callers hold d.mu.

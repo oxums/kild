@@ -50,9 +50,13 @@ type Backend interface {
 	Quota() bool
 	// Free is the space left for new data; false when unknown.
 	Free(ctx context.Context) (uint64, bool)
+	// Total is the size of the filesystem or pool; 0 when unknown.
+	Total(ctx context.Context) uint64
 	// CreateData makes an empty volume at path (<root>/<id>/data) limited to size.
 	CreateData(ctx context.Context, id, path string, size uint64) error
-	DeleteData(ctx context.Context, id, path string) error
+	// DeleteData deletes a volume's data. keep: not when snapshots would go with
+	// it (FailedPrecondition), whatever the backend's options allow.
+	DeleteData(ctx context.Context, id, path string, keep bool) error
 	// SetSize changes the limit (always a grow). No-op without quotas.
 	SetSize(ctx context.Context, id, path string, size uint64) error
 	// Usage is the volume's used bytes; ok false makes the driver walk the directory.
@@ -75,6 +79,12 @@ type Backend interface {
 type Mounter interface {
 	// Mount makes sure the volume's data is at path, or says why it is not.
 	Mount(ctx context.Context, id, path string) error
+}
+
+// Grouper is a Backend that takes snapshots of several volumes in one step, so
+// they show the same moment. It sets each record's Ref, or makes none.
+type Grouper interface {
+	SnapshotGroup(ctx context.Context, recs []*Record) error
 }
 
 // mounted makes sure a volume's data is there before something uses it.
@@ -311,7 +321,7 @@ func (d *Driver) GetCapabilities(context.Context, *connect.Request[volumev1.GetC
 	d.mu.Lock()
 	quota := d.be != nil && d.be.Quota()
 	d.mu.Unlock()
-	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, Quota: quota, Resize: true, SetOwner: true, Transfer: true}}), nil
+	return connect.NewResponse(&volumev1.GetCapabilitiesResponse{Capabilities: &volumev1.Capabilities{Kind: "dir", Snapshots: true, SnapshotGroup: true, Quota: quota, Resize: true, SetOwner: true, Transfer: true}}), nil
 }
 
 func (d *Driver) Validate(_ context.Context, req *connect.Request[volumev1.ValidateRequest]) (*connect.Response[volumev1.ValidateResponse], error) {
@@ -330,7 +340,7 @@ func clearHalfMade(ctx context.Context, be Backend, root, id string) error {
 	if _, err := os.Lstat(filepath.Join(root, id, "meta.json")); !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("volume %s exists but its meta.json can't be read: it was left alone. Repair or move %s by hand", id, filepath.Join(root, id))
 	}
-	if err := be.DeleteData(ctx, id, dir.DataPath(root, id)); err != nil {
+	if err := be.DeleteData(ctx, id, dir.DataPath(root, id), false); err != nil {
 		return fmt.Errorf("clean up the half-made volume %s left by an earlier failed run: %w", id, err)
 	}
 	return os.RemoveAll(filepath.Join(root, id))
@@ -352,7 +362,7 @@ func (d *Driver) newVolume(ctx context.Context, be Backend, root string, m *dir.
 	}
 	if err != nil {
 		// Best effort: nothing references the half-made volume; a leftover is cleared by the next Create of this id.
-		if derr := be.DeleteData(ctx, m.VolumeID, path); derr != nil {
+		if derr := be.DeleteData(ctx, m.VolumeID, path, false); derr != nil {
 			d.env.Logger.Warn("half-made volume left behind", "volume", m.VolumeID, "err", derr)
 		}
 		_ = os.RemoveAll(filepath.Join(root, m.VolumeID))
@@ -518,7 +528,7 @@ func (d *Driver) Delete(ctx context.Context, req *connect.Request[volumev1.Delet
 		return nil, connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("volume %s is attached to workload %s: stop and detach it first", m.VolumeID, m.Lease.WorkloadID))
 	}
 	// Data first: a crash after this leaves meta.json pointing at nothing, and a retried Delete finishes the job.
-	if err := be.DeleteData(ctx, m.VolumeID, dir.DataPath(root, m.VolumeID)); err != nil {
+	if err := be.DeleteData(ctx, m.VolumeID, dir.DataPath(root, m.VolumeID), req.Msg.KeepSnapshots); err != nil {
 		return nil, backendErr(err)
 	}
 	if err := os.RemoveAll(filepath.Join(root, m.VolumeID)); err != nil {
@@ -601,7 +611,7 @@ func (d *Driver) Usage(ctx context.Context, req *connect.Request[volumev1.UsageR
 		return nil, backendErr(err)
 	}
 	free, _ := be.Free(ctx)
-	return connect.NewResponse(&volumev1.UsageResponse{UsedBytes: u.used, SizeBytes: m.SizeBytes, FreeBytes: free, Files: u.files, MeasuredAtMs: u.at.UnixMilli()}), nil
+	return connect.NewResponse(&volumev1.UsageResponse{UsedBytes: u.used, SizeBytes: m.SizeBytes, FreeBytes: free, TotalBytes: be.Total(ctx), Files: u.files, MeasuredAtMs: u.at.UnixMilli()}), nil
 }
 
 // measure asks the backend, else walks the data (cached for usageCacheSeconds); callers hold d.mu.

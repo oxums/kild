@@ -749,7 +749,7 @@ export const HealthCheckSchema: GenMessage<HealthCheck> = /*@__PURE__*/
  */
 export type StopPolicy = Message<"kild.container.v1.StopPolicy"> & {
   /**
-   * "SIGTERM"
+   * "SIGTERM"; empty: the one the image names (STOPSIGNAL), else SIGTERM
    *
    * @generated from field: string signal = 1;
    */
@@ -1950,6 +1950,10 @@ export type ExecRequest = Message<"kild.container.v1.ExecRequest"> & {
     case: "resize";
   } | {
     /**
+     * The input is complete. A stream that ends without this broke off, and
+     * nobody can tell how much of its input the command saw: a backend ends
+     * the command then if it can, so half of an input is not taken for all.
+     *
      * @generated from field: bool close_stdin = 4;
      */
     value: boolean;

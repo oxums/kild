@@ -8,6 +8,7 @@
 #   just test-root               everything
 #   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs builds checks
 #   just test-kvm                the groups microvm-*, which are not in "everything": they build a kernel first
+#   just test-timetravel         the group timetravel, which is not in it either: it takes some minutes
 #
 # What is missing is installed with the commands Kild shows its users (plugins/hostreq, printed by
 # scripts/hostreq), and stays installed. The rest is this run's own: a containerd on a private socket,
@@ -53,9 +54,9 @@ esac
 [ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs builds checks
 for g in "$@"; do
 	case $g in
-	container | net | mesh | btrfs | zfs | quota | obs | builds | checks) ;;
+	container | net | mesh | btrfs | zfs | quota | obs | builds | checks | timetravel) ;;
 	microvm-host | microvm-start | microvm-suite | microvm-failures | microvm-state | microvm-snapshots | microvm-builds) ;;
-	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs builds checks, and microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
+	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs builds checks, and timetravel microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
 	esac
 done
 if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
@@ -227,7 +228,7 @@ group_container() {
 		return
 	fi
 	pull_images
-	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive TestWakeLive TestShiftOwnershipFinishesAnInterruptedWalk" \
+	run "$pkg" "TestConformanceContainerd TestHostileLive TestHostileCorpusLive TestWakeLive TestExecInputLive TestStopSignalLive TestShiftOwnershipFinishesAnInterruptedWalk" \
 		env KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_C_CONTAINER="$DIR/bin/c-container" "$DIR/bin/container.test" -test.v -test.timeout "$TIMEOUT" && return
 	echo "-- the end of this containerd's log"
 	tail -n 50 "$DIR/containerd.log"
@@ -250,34 +251,62 @@ group_mesh() {
 		env KILD_TEST_MESH="$DIR/bin/net-bridge" "$DIR/bin/mesh.test" -test.v -test.timeout "$TIMEOUT"
 }
 
-group_btrfs() {
-	pkg=plugins/volume/btrfs
+make_btrfs() { # make_btrfs NAME: a btrfs filesystem in $DIR/btrfs, or the result of NAME says why not
+	[ ! -d "$DIR/btrfs" ] || return 0 # another group's
 	if ! module btrfs linux-modules-extra; then
-		result skip "$pkg" "this kernel ($(uname -r)) has no btrfs module"
-		return
+		result skip "$1" "this kernel ($(uname -r)) has no btrfs module"
+		return 1
 	fi
-	build "$DIR/bin/btrfs.test" "$pkg" || return
-	if ! { truncate -s "$BTRFS_SIZE" "$DIR/btrfs.img" && mkfs.btrfs -q "$DIR/btrfs.img" && mkdir "$DIR/btrfs" &&
-		mount -o loop "$DIR/btrfs.img" "$DIR/btrfs"; }; then
-		result FAIL "$pkg" "could not make a btrfs filesystem on a loop device (see above)"
-		return
-	fi
-	run "$pkg" TestConformance env KILD_TEST_BTRFS_ROOT="$DIR/btrfs" "$DIR/bin/btrfs.test" -test.v -test.timeout "$TIMEOUT"
+	truncate -s "$BTRFS_SIZE" "$DIR/btrfs.img" && mkfs.btrfs -q "$DIR/btrfs.img" && mkdir "$DIR/btrfs" &&
+		mount -o loop "$DIR/btrfs.img" "$DIR/btrfs" && return
+	result FAIL "$1" "could not make a btrfs filesystem on a loop device (see above)"
+	return 1
 }
 
 # A pool on a file needs no loop device: ZFS takes files as disks "for experimental purposes" (zpoolconcepts(7)).
+make_zfs() { # make_zfs NAME: the pool $POOL, or the result of NAME says why not
+	[ ! -e "$DIR/zfs.img" ] || return 0
+	if ! module zfs linux-main-modules-zfs; then
+		result skip "$1" "this kernel ($(uname -r)) has no zfs module"
+		return 1
+	fi
+	truncate -s "$ZFS_SIZE" "$DIR/zfs.img" && zpool create -m none -o cachefile=none "$POOL" "$DIR/zfs.img" && return
+	result FAIL "$1" "could not make the ZFS pool $POOL (see above; if a pool has that name, set KILD_TEST_ROOT_POOL to another)"
+	return 1
+}
+
+group_btrfs() {
+	pkg=plugins/volume/btrfs
+	make_btrfs "$pkg" && build "$DIR/bin/btrfs.test" "$pkg" || return
+	run "$pkg" TestConformance env KILD_TEST_BTRFS_ROOT="$DIR/btrfs" "$DIR/bin/btrfs.test" -test.v -test.timeout "$TIMEOUT"
+}
+
 group_zfs() {
 	pkg=plugins/volume/zfs
-	if ! module zfs linux-main-modules-zfs; then
-		result skip "$pkg" "this kernel ($(uname -r)) has no zfs module"
-		return
-	fi
-	build "$DIR/bin/zfs.test" "$pkg" || return
-	if ! { truncate -s "$ZFS_SIZE" "$DIR/zfs.img" && zpool create -m none -o cachefile=none "$POOL" "$DIR/zfs.img"; }; then
-		result FAIL "$pkg" "could not make the ZFS pool $POOL (see above; if a pool has that name, set KILD_TEST_ROOT_POOL to another)"
-		return
-	fi
+	make_zfs "$pkg" && build "$DIR/bin/zfs.test" "$pkg" || return
 	run "$pkg" TestConformance env KILD_TEST_ZFS_PARENT="$POOL/kild" "$DIR/bin/zfs.test" -test.v -test.timeout "$TIMEOUT"
+}
+
+# Going back in time (D379) with real data: Postgres, a service with two volumes and a key-value store, on both
+# filesystems, while somebody writes. The components run as they do under the agent.
+group_timetravel() {
+	pkg=core/api
+	btrfs='' zfs=''
+	make_btrfs "$pkg (timetravel, btrfs)" && btrfs=$DIR/btrfs/travel
+	make_zfs "$pkg (timetravel, zfs)" && zfs=$DIR/zfs
+	[ -n "$btrfs$zfs" ] || return
+	build "$DIR/bin/api.test" "$pkg" && build "$DIR/bin/c-container" plugins/container/container/cmd/c-container &&
+		build "$DIR/bin/v-btrfs" plugins/volume/btrfs/cmd/v-btrfs && build "$DIR/bin/v-zfs" plugins/volume/zfs/cmd/v-zfs || return
+	if ! start_containerd; then
+		tail -n 30 "$DIR/containerd.log"
+		result FAIL "$pkg (timetravel)" "the test's own containerd did not start within 30 seconds (its log is above)"
+		return
+	fi
+	IMAGES="docker.io/library/postgres:17-alpine docker.io/library/alpine:3.20" pull_images
+	run "$pkg (timetravel)" TestTravelLive env KILD_TEST_TRAVEL="$DIR/bin" KILD_TEST_CONTAINERD="$SOCK" KILD_TEST_BTRFS_ROOT="$btrfs" \
+		KILD_TEST_ZFS_ROOT="$zfs" KILD_TEST_ZFS_PARENT="$POOL/travel" "$DIR/bin/api.test" -test.v -test.run '^TestTravelLive$' -test.timeout 25m && return
+	echo "-- the end of this containerd's log"
+	tail -n 50 "$DIR/containerd.log"
 }
 
 # The test makes its own loop filesystem and only needs to be told which kind.

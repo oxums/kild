@@ -315,7 +315,11 @@ func (t *Transfer) begin(ctx context.Context, root string, start *volumev1.Impor
 	defer t.Mu.Unlock()
 	m, err := t.load(root, spec.VolumeId)
 	if connect.CodeOf(err) == connect.CodeNotFound {
-		return t.Create(ctx, &Meta{VolumeID: spec.VolumeId, SizeBytes: spec.SizeBytes, CreatedMs: time.Now().UnixMilli(), Labels: spec.Labels,
+		made := start.CreatedAtMs
+		if made == 0 {
+			made = time.Now().UnixMilli()
+		}
+		return t.Create(ctx, &Meta{VolumeID: spec.VolumeId, SizeBytes: spec.SizeBytes, CreatedMs: made, Labels: spec.Labels,
 			Fence: start.Fence, Closed: true, Arriving: true})
 	}
 	switch {
@@ -331,6 +335,9 @@ func (t *Transfer) begin(ctx context.Context, root string, start *volumev1.Impor
 		return m.oldFence(start.Fence)
 	}
 	m.Fence, m.Arriving = start.Fence, true
+	if start.CreatedAtMs > 0 {
+		m.CreatedMs = min(m.CreatedMs, start.CreatedAtMs)
+	}
 	if spec.Labels != nil {
 		m.Labels = spec.Labels
 	}

@@ -41,9 +41,7 @@ type Engine struct {
 	Facts string
 	// Version prints the server version (first token used; "17.2").
 	Version string
-	// Post runs after a restore (re-applies the target's own credentials).
-	// It gets no stdin: containerd keeps an exec's stdin open after the client
-	// closes it, so a command reading stdin to EOF would never finish.
+	// Post runs after a restore (re-applies the target's own credentials). It gets no stdin.
 	Post string
 	// Compressed: the dump is already compressed (skip gzip).
 	Compressed bool
@@ -274,7 +272,8 @@ type resourceSpec struct {
 		Backups string `json:"backups"` // docs/20: off | daily | hourly
 		Backup  *bool  `json:"backup"`  // volumes: x-kild volumes.<name>.backup
 
-		RunAsUser string `json:"runAsUser"`
+		RunAsUser    string `json:"runAsUser"`
+		StartCommand string `json:"startCommand"`
 	} `json:"config"`
 	// Engine and Backup are the database template's x-kild engine and backup
 	// block (core/templates ServiceExt), when the template renderer stores them.

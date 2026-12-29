@@ -323,6 +323,97 @@ func (m *Manager) Backup(ctx context.Context, project, name, dest string) error 
 	})
 }
 
+// Copy makes a second file, next to the first, out of a consistent snapshot of
+// it. Unlike Backup it holds up no writer, and what it makes is whole or not
+// there: an interrupted VACUUM INTO leaves half a database behind.
+func (m *Manager) Copy(ctx context.Context, project, from, to string) error {
+	src, err := m.there(project, from)
+	if err != nil {
+		return err
+	}
+	dst, err := m.Path(project, to)
+	if err != nil {
+		return err
+	}
+	if m.Exists(project, to) {
+		return fmt.Errorf("projdb: %s already exists; pick a new file name", dst)
+	}
+	part := dst + ".part"
+	if err := removeFiles(part); err != nil {
+		return err
+	}
+	if err := m.alone(ctx, src, func(db *sql.DB) error {
+		_, err := db.ExecContext(ctx, `VACUUM INTO ?`, part)
+		return err
+	}); err != nil {
+		return errors.Join(err, removeFiles(part))
+	}
+	f, err := os.OpenFile(part, os.O_RDWR, 0) //nolint:gosec // a path of this package
+	if err == nil {
+		err = errors.Join(f.Sync(), f.Close())
+	}
+	if err == nil {
+		err = os.Rename(part, dst)
+	}
+	if err != nil {
+		return errors.Join(err, removeFiles(part))
+	}
+	if d, err := os.Open(filepath.Dir(dst)); err == nil { // the new name survives a power cut; Windows can't sync a folder
+		_ = d.Sync()
+		_ = d.Close()
+	}
+	return nil
+}
+
+// Check reads a whole file and reports damage (ErrCorrupt). It changes
+// nothing: a file opened by Read that is damaged is set aside for an empty one.
+func (m *Manager) Check(ctx context.Context, project, name string) error {
+	path, err := m.there(project, name)
+	if err != nil {
+		return err
+	}
+	return m.alone(ctx, path, func(db *sql.DB) error {
+		var said string
+		if err := db.QueryRowContext(ctx, `PRAGMA quick_check(1)`).Scan(&said); err != nil {
+			return err
+		}
+		if said != "ok" {
+			return fmt.Errorf("%w: %s (%s)", ErrCorrupt, path, said)
+		}
+		return nil
+	})
+}
+
+// there is the path of a file that must be on disk: opening one that is not would make it.
+func (m *Manager) there(project, name string) (string, error) {
+	path, err := m.Path(project, name)
+	if err == nil && !m.Exists(project, name) {
+		err = fmt.Errorf("projdb: %s: %w", path, os.ErrNotExist)
+	}
+	return path, err
+}
+
+// alone runs fn on a connection of its own, next to the file's writer and readers.
+func (m *Manager) alone(ctx context.Context, path string, fn func(db *sql.DB) error) error {
+	db, err := sql.Open("sqlite", fmt.Sprintf("%s?_pragma=busy_timeout(%d)", path, SetBusyTimeout.Get(m.o.Config, config.Instance).Milliseconds()))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }() // fn's error is the one to report
+	db.SetMaxOpenConns(1)
+	err = fn(db)
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		switch se.Code() & 0xff {
+		case 13: // SQLITE_FULL
+			return fmt.Errorf("%w: the disk holding %s is full; free space there (%v)", ErrFull, path, err)
+		case 11, 26: // SQLITE_CORRUPT, SQLITE_NOTADB
+			return fmt.Errorf("%w: %s (%v)", ErrCorrupt, path, err)
+		}
+	}
+	return err
+}
+
 // Size is the file's size on disk with its write-ahead log (0 when it does not exist).
 func (m *Manager) Size(project, name string) (int64, error) {
 	p, err := m.Path(project, name)

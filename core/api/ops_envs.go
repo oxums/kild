@@ -1020,6 +1020,9 @@ func splitDraft(ctx context.Context, tx store.Tx, cs *domain.Changeset, only []s
 // emitRevision publishes the canvas-facing events of a new revision: each
 // added, changed or removed resource, the wires, and the environment's head.
 func (s *Server) emitRevision(ctx context.Context, tx store.Tx, p *auth.Principal, e *domain.Environment, before *domain.Document, rev *domain.Revision) error {
+	if err := s.travelling(ctx, tx, e.ID, ""); err != nil { // D379: the settings are going back now
+		return err
+	}
 	vc, err := s.viewCtxTx(ctx, tx, e)
 	if err != nil {
 		return err

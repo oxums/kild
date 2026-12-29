@@ -488,6 +488,40 @@ func TestComponentOfACopy(t *testing.T) {
 	}
 }
 
+// A copy of an environment as it was (core/timetravel) runs a component that
+// nobody's settings name any more: the function hands it over.
+func TestHandOver(t *testing.T) {
+	w := newWorld(t)
+	then, now := w.upload(fnID, "a"), w.upload(fnID, "b")
+	doc := domain.NewDocument()
+	doc.Resources[fnID] = function(&Spec{Artifact: now})
+	if _, err := w.st.AppendRevision(w.ctx, w.env.ID, 1, doc, "upload"); err != nil {
+		t.Fatal(err)
+	}
+	const copied = "res_01jcopy"
+	w.environment(w.proj.ID, "as it was", copied, then)
+	if _, f, err := w.s.OpenArtifact(w.ctx, w.proj.ID, copied, then); err == nil {
+		_ = f.Close()
+		t.Fatal("it was found without that, so this test shows nothing")
+	}
+	for range 2 { // again after a crash
+		if err := w.s.HandOver(w.ctx, w.proj.ID, fnID, copied, function(&Spec{Artifact: then})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, f, err := w.s.OpenArtifact(w.ctx, w.proj.ID, copied, then)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	if b, _ := io.ReadAll(f); !bytes.Equal(b, component("a")) {
+		t.Errorf("%q", b)
+	}
+	if err := w.s.HandOver(w.ctx, w.proj.ID, fnID, copied, function(&Spec{Entry: "index.ts"})); err != nil {
+		t.Errorf("one without a component: %v", err)
+	}
+}
+
 func TestCheckRunner(t *testing.T) {
 	wasm, files := &functionv1.Capabilities{Artifacts: true}, &functionv1.Capabilities{}
 	src := func(kind string) *Source { return &Source{Kind: kind, Repo: "github.com/a/b", Ref: "ghcr.io/a/b:1"} }

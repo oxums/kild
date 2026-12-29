@@ -30,6 +30,9 @@ const MsgPausedNew = "Paused: built but not started, because the service is paus
 // msgOffNew is that of a virtual machine, which is off instead.
 const msgOffNew = "The machine is off, so it was not started. Start it to use these settings."
 
+// msgResuming is that of a paused deployment while it starts again.
+const msgResuming = "Resuming: starting it again"
+
 // stepUnstarted marks a paused deployment that never ran (its pre-deploy
 // command runs on resume); a paused one that ran goes in as stepPreDeployed.
 const stepUnstarted = "unstarted"
@@ -48,14 +51,15 @@ func (e *Engine) pausedOf(ctx context.Context, envID, resID, skip string) (*doma
 	return nil, nil
 }
 
-// holdIfPaused keeps a new deployment of a paused service from starting: it
-// becomes the paused deployment (the old one is retired). held: done here.
+// holdIfPaused keeps a new deployment of a paused service from starting, or one
+// that is to stay paused (Hold): it becomes the paused deployment (the old one
+// is retired). held: done here.
 func (e *Engine) holdIfPaused(ctx context.Context, d *domain.Deployment, snap *Snapshot) (bool, error) {
 	if d.State != domain.DeployDeploying {
 		return false, nil // a resume: d is the paused one
 	}
 	old, err := e.pausedOf(ctx, d.EnvironmentID, d.ResourceID, d.ID)
-	if err != nil || old == nil {
+	if err != nil || old == nil && !snap.Hold {
 		return false, err
 	}
 	msg := MsgPausedNew
@@ -65,6 +69,9 @@ func (e *Engine) holdIfPaused(ctx context.Context, d *domain.Deployment, snap *S
 	err = e.st.Tx(ctx, func(tx store.Tx) error {
 		if _, err := e.transitionTx(ctx, tx, d, domain.DeployPaused, stepUnstarted, msg); err != nil {
 			return err
+		}
+		if old == nil {
+			return nil
 		}
 		return e.retire(ctx, tx, old, 0, "Replaced by "+d.ID+" (paused)")
 	})
@@ -120,7 +127,10 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 		}
 	}
 	err = e.st.Tx(ctx, func(tx store.Tx) error {
-		var err error
+		err := e.travelling(ctx, tx, envID, resID) // travel_seam.go
+		if err != nil {
+			return err
+		}
 		// stepPreDeployed: it ran, so resuming doesn't run its pre-deploy command again.
 		if d, err = e.transitionTx(ctx, tx, d, domain.DeployPaused, stepPreDeployed, msg); err != nil {
 			return err
@@ -165,10 +175,13 @@ func (e *Engine) ResumeResource(ctx context.Context, envID, resID string, onTx f
 	if d == nil {
 		return nil, fmt.Errorf("%w: it is not paused", store.ErrConflict)
 	}
-	if onTx != nil {
-		if err := e.st.Tx(ctx, func(tx store.Tx) error { return onTx(tx, d) }); err != nil {
-			return nil, err
+	if err := e.st.Tx(ctx, func(tx store.Tx) error {
+		if err := e.travelling(ctx, tx, envID, resID); err != nil || onTx == nil { // travel_seam.go
+			return err
 		}
+		return onTx(tx, d)
+	}); err != nil {
+		return nil, err
 	}
 	done := make(chan error, 1)
 	go func() { // the start goes on when the caller stops waiting
@@ -211,10 +224,12 @@ func (e *Engine) resume(ctx context.Context, depID string) error {
 		return fmt.Errorf("%w: its deployment is %s now", store.ErrConflict, d.State)
 	}
 	snap := ReadSnapshot(d)
-	const msg = "Resuming: starting it again"
 	err = e.st.Tx(ctx, func(tx store.Tx) error { // every open tab shows it is starting
+		if err := e.travelling(ctx, tx, d.EnvironmentID, d.ResourceID); err != nil { // a run that started since
+			return err
+		}
 		cur := *d
-		cur.Message = msg
+		cur.Message = msgResuming
 		if err := tx.UpdateDeploymentProgress(ctx, &cur); err != nil {
 			return err
 		}
@@ -228,7 +243,7 @@ func (e *Engine) resume(ctx context.Context, depID string) error {
 	if err != nil {
 		return err
 	}
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step(msg))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(msgResuming))
 	if err := e.deploy(ctx, d, &snap); err != nil {
 		return err
 	}

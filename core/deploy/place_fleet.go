@@ -639,7 +639,7 @@ func (c *fleetVolumes) Resize(ctx context.Context, req *connect.Request[volumev1
 func (c *fleetVolumes) Delete(ctx context.Context, req *connect.Request[volumev1.DeleteRequest]) (*connect.Response[volumev1.DeleteResponse], error) {
 	res, err := held(ctx, c, req.Msg.VolumeId, req, volumeClient.Delete)
 	if err == nil || connect.CodeOf(err) == connect.CodeNotFound {
-		if derr := c.forget(ctx, req.Msg.VolumeId); derr != nil {
+		if derr := c.forget(ctx, req.Msg.VolumeId, req.Msg.KeepSnapshots); derr != nil {
 			return nil, connect.NewError(connect.CodeUnavailable, fmt.Errorf("the volume is deleted, and forgetting which machine it was on failed: %w", derr))
 		}
 	}
@@ -647,18 +647,20 @@ func (c *fleetVolumes) Delete(ctx context.Context, req *connect.Request[volumev1
 }
 
 // forget deletes the copies a deleted volume's moves left, and its lease. While
-// one is on a machine that is away, or a move may still be making one, the
-// lease stays as a note of what is left to delete (Engine.dropOldCopies).
-func (c *fleetVolumes) forget(ctx context.Context, volume string) error {
+// one is on a machine that is away or has to keep its snapshots, or a move may
+// still be making one, the lease stays as a note of what is left to delete
+// (Engine.dropOldCopies).
+func (c *fleetVolumes) forget(ctx context.Context, volume string, keepSnapshots bool) error {
 	l, ok := c.f.Book.Lease(volume)
 	if !ok {
 		return nil
 	}
 	d := placement.ReadLease(l)
+	d.KeepSnapshots = d.KeepSnapshots || keepSnapshots
 	d.Kept = slices.DeleteFunc(d.Kept, func(k placement.Kept) bool {
 		v, err := c.raw(AgentID(nodeID(k.Node), c.name))
 		if err == nil {
-			_, err = v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: volume}))
+			_, err = v.Delete(ctx, connect.NewRequest(&volumev1.DeleteRequest{VolumeId: volume, KeepSnapshots: d.KeepSnapshots}))
 		}
 		return err == nil || connect.CodeOf(err) == connect.CodeNotFound
 	})
@@ -698,6 +700,72 @@ func (c *fleetVolumes) Usage(ctx context.Context, req *connect.Request[volumev1.
 
 func (c *fleetVolumes) Snapshot(ctx context.Context, req *connect.Request[volumev1.SnapshotRequest]) (*connect.Response[volumev1.SnapshotResponse], error) {
 	return held(ctx, c, req.Msg.VolumeId, req, volumeClient.Snapshot)
+}
+
+// SnapshotGroup asks every machine for the volumes it has, all at the same
+// time. All of them or none, also over several machines.
+func (c *fleetVolumes) SnapshotGroup(ctx context.Context, req *connect.Request[volumev1.SnapshotGroupRequest]) (*connect.Response[volumev1.SnapshotGroupResponse], error) {
+	type part struct {
+		cl  volumeClient
+		req volumev1.SnapshotGroupRequest
+		res *volumev1.SnapshotGroupResponse
+		err error
+	}
+	parts := map[string]*part{}
+	for _, s := range req.Msg.Snapshots {
+		node, err := c.node(s.VolumeId)
+		if err != nil {
+			return nil, err
+		}
+		if parts[node] == nil {
+			parts[node] = &part{}
+			if parts[node].cl, err = c.of(s.VolumeId); err != nil {
+				return nil, err
+			}
+		}
+		parts[node].req.Snapshots = append(parts[node].req.Snapshots, s)
+	}
+	if len(parts) == 1 {
+		for _, p := range parts {
+			return p.cl.SnapshotGroup(ctx, req)
+		}
+	}
+	start := time.Now()
+	var wg sync.WaitGroup
+	for _, p := range parts {
+		wg.Go(func() {
+			res, err := p.cl.SnapshotGroup(ctx, connect.NewRequest(&p.req))
+			if p.err = err; err == nil {
+				p.res = res.Msg
+			}
+		})
+	}
+	wg.Wait()
+	// Two machines have two clocks: what counts is what this one saw.
+	out, made := &volumev1.SnapshotGroupResponse{SpreadMs: time.Since(start).Milliseconds() + 1}, map[string]*volumev1.VolumeSnapshot{}
+	var failed error
+	for _, p := range parts {
+		if failed == nil {
+			failed = p.err
+		}
+		for _, s := range p.res.GetSnapshots() {
+			made[s.SnapshotId] = s
+		}
+	}
+	if failed != nil {
+		for _, p := range parts {
+			for _, s := range p.res.GetSnapshots() {
+				if _, err := p.cl.DeleteSnapshot(context.WithoutCancel(ctx), connect.NewRequest(&volumev1.DeleteSnapshotRequest{SnapshotId: s.SnapshotId})); err != nil {
+					failed = fmt.Errorf("%w (and snapshot %s, which was made meanwhile, could not be deleted: %v)", failed, s.SnapshotId, err)
+				}
+			}
+		}
+		return nil, failed
+	}
+	for _, s := range req.Msg.Snapshots {
+		out.Snapshots = append(out.Snapshots, made[s.SnapshotId])
+	}
+	return connect.NewResponse(out), nil
 }
 
 func (c *fleetVolumes) SetVolumeGroup(ctx context.Context, req *connect.Request[volumev1.SetVolumeGroupRequest]) (*connect.Response[volumev1.SetVolumeGroupResponse], error) {
@@ -782,7 +850,7 @@ func (c *fleetVolumes) ListSnapshots(ctx context.Context, req *connect.Request[v
 	if err != nil {
 		return nil, err
 	}
-	for _, part := range eachNode(ctx, c.f, c.f.holders(), func(ctx context.Context, node string, _ []store.Placement) []*volumev1.VolumeSnapshot {
+	for _, part := range eachNode(ctx, c.f, c.f.keepers(), func(ctx context.Context, node string, _ []store.Placement) []*volumev1.VolumeSnapshot {
 		cl, err := c.raw(AgentID(node, c.name))
 		if err != nil {
 			return nil
@@ -798,23 +866,35 @@ func (c *fleetVolumes) ListSnapshots(ctx context.Context, req *connect.Request[v
 	return res, nil
 }
 
+// keepers are the other machines a snapshot can be on: those that hold volumes
+// first, then the rest, because a volume that moved away leaves its snapshots.
+func (f *Fleet) keepers() []store.Placement {
+	out := f.holders()
+	for _, n := range f.List() {
+		if id := nodeID(n.ID); id != "" && !slices.ContainsFunc(out, func(p store.Placement) bool { return p.Node == id }) {
+			out = append(out, store.Placement{Node: id})
+		}
+	}
+	return out
+}
+
 // withSnapshot is the driver of the machine a snapshot is on.
 func (c *fleetVolumes) withSnapshot(ctx context.Context, id string) (volumeClient, string, error) {
 	var silent error
-	for _, h := range append([]store.Placement{{}}, c.f.holders()...) {
-		cl := c.VolumeServiceClient
+	for _, h := range append([]store.Placement{{}}, c.f.keepers()...) {
+		cl, err := volumeClient(c.VolumeServiceClient), error(nil)
 		if h.Node != "" {
-			var err error
-			if cl, err = c.raw(AgentID(h.Node, c.name)); err != nil {
-				return nil, "", err
-			}
+			cl, err = c.raw(AgentID(h.Node, c.name))
 		}
-		cctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(c.f.Config, config.Instance))
-		res, err := cl.ListSnapshots(cctx, connect.NewRequest(&volumev1.ListSnapshotsRequest{}))
-		cancel()
+		var res *connect.Response[volumev1.ListSnapshotsResponse]
+		if err == nil {
+			cctx, cancel := context.WithTimeout(ctx, SetAskTimeout.Get(c.f.Config, config.Instance))
+			res, err = cl.ListSnapshots(cctx, connect.NewRequest(&volumev1.ListSnapshotsRequest{}))
+			cancel()
+		}
 		if err != nil {
-			if connect.CodeOf(err) != connect.CodeUnimplemented {
-				silent = err
+			if connect.CodeOf(err) != connect.CodeUnimplemented && !errors.Is(err, component.ErrNotFound) && (h.Node == "" || !errors.Is(c.f.Instance(ctx, h.Node, KindVolume, c.name), ErrNoComponent)) {
+				silent = err // it may have it. One that was removed from Kild has nothing any more
 			}
 			continue
 		}

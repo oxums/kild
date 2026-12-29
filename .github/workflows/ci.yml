@@ -57,6 +57,7 @@ jobs:
       kvm: ${{ steps.parts.outputs.kvm }}
       nodes: ${{ steps.parts.outputs.nodes }}
       pitr: ${{ steps.parts.outputs.pitr }}
+      timetravel: ${{ steps.parts.outputs.timetravel }}
       pgupgrade: ${{ steps.parts.outputs.pgupgrade }}
       pgha: ${{ steps.parts.outputs.pgha }}
       kubernetes: ${{ steps.parts.outputs.kubernetes }}
@@ -448,6 +449,34 @@ jobs:
       - name: Archive, kill, restore
         run: just test-pitr ${{ matrix.image }}
 
+  # A whole environment goes back in time (D379) on real btrfs and ZFS while somebody writes: to a point, to a moment, undone,
+  # as a copy. Every number that was written is compared with what was promised.
+  timetravel:
+    name: timetravel (${{ matrix.os }})
+    needs: changes
+    if: needs.changes.outputs.timetravel == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(needs.changes.outputs.full == 'true' && '["ubuntu-latest", "ubuntu-24.04-arm"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go just
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-timetravel-${{ matrix.os }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-timetravel-${{ matrix.os }}-
+      - name: Go back, compare, undo, compare
+        run: just test-timetravel
+
   # Guided major upgrades between real Postgres images (D364): every pair of supported versions, Alpine and Debian,
   # and images with extensions. Each pair is rehearsed with a dump and with pg_upgrade while a client writes, upgraded
   # with a crash in the middle, compared, and taken back.
@@ -793,7 +822,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, workflows]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

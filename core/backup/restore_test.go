@@ -40,6 +40,7 @@ type fakeHost struct {
 	vols      map[string]*fakeVol
 	workloads map[string]*fakeWL  // by workload id
 	applied   []map[string]string // labels of every workload applied
+	scripts   []string            // every command run in one
 	crashAt   string
 	onCrash   func()
 }
@@ -200,6 +201,7 @@ func (f containerSide) Exec(_ context.Context, st *connect.BidiStream[containerv
 	start := m.GetStart()
 	script := start.Command[2]
 	f.mu.Lock()
+	f.scripts = append(f.scripts, script)
 	var vol *fakeVol
 	for _, w := range f.workloads {
 		if w.handle == start.Handle {
@@ -392,7 +394,8 @@ func newRig(t *testing.T) *rig {
 		e := &domain.Environment{ProjectID: proj.ID, Name: x.name}
 		must(t, st.CreateEnvironment(ctx, e, doc))
 		*x.env = e
-		snap, _ := json.Marshal(deploy.Snapshot{Image: "postgres:17", Bindings: map[string]string{"c": "c1", "v": "v1"}, Env: map[string]string{"POSTGRES_PASSWORD": "pw-" + x.name}})
+		snap, _ := json.Marshal(deploy.Snapshot{Image: "postgres:17", Bindings: map[string]string{"c": "c1", "v": "v1"}, Env: map[string]string{"POSTGRES_PASSWORD": "pw-" + x.name},
+			Volumes: []deploy.Mount{{VolumeID: r.volID, Name: "pgdata", MountPath: "/var/lib/postgresql/data"}}})
 		d := &domain.Deployment{EnvironmentID: e.ID, ResourceID: r.dbID, Revision: 1, State: domain.DeployActive, Snapshot: snap}
 		must(t, st.CreateDeployment(ctx, d))
 		key := deploy.VolumeKey(e.ID, r.volID)
@@ -441,7 +444,7 @@ func (r *rig) leftovers() []string {
 func TestBackupRunDump(t *testing.T) {
 	r := newRig(t)
 	b := r.backup()
-	if b.Method != "dump" || b.Engine != "postgres" || b.EngineVersion != "17.2" || b.Meta["facts"] != "app,postgres" {
+	if b.Method != "dump" || b.Engine != "postgres" || b.EngineVersion != "17.2" || b.Meta["facts"] != "app,postgres" || b.Meta[MetaVolume] != deploy.VolumeKey(r.prod.ID, r.volID) {
 		t.Fatalf("backup facts: %+v", b)
 	}
 	if b.SizeBytes != int64(len(r.sourceDB)) || b.StoredBytes == 0 || b.SHA256 == "" || b.KeyID == "" {
@@ -716,7 +719,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 	must(t, err)
 	must(t, r.svc.Run(r.ctx, b))
 	b, _ = r.st.GetBackup(r.ctx, b.ID)
-	if b.State != store.BackupSucceeded || b.Method != "archive" || b.Meta["entries"] != "1" {
+	if b.State != store.BackupSucceeded || b.Method != "archive" || b.Meta["entries"] != "1" || b.Meta[MetaVolume] != deploy.VolumeKey(r.prod.ID, r.volID) {
 		t.Fatalf("archive backup: %s %s %+v %+v", b.State, b.Method, b.Meta, b.Error)
 	}
 	rs, err := r.svc.StartRestore(r.ctx, RestoreRequest{BackupID: b.ID, TargetEnvironmentID: r.staging.ID})

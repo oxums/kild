@@ -62,8 +62,11 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 			go func() { // stdin, resizes and close from the client
 				for {
 					req, err := stream.Receive()
-					if err != nil {
-						_ = stdinW.Close()
+					if err != nil { // without close_stdin before it, the input broke off, and the command must not take it for a whole one
+						if errors.Is(err, io.EOF) {
+							err = io.ErrUnexpectedEOF
+						}
+						_ = stdinW.CloseWithError(err)
 						return
 					}
 					switch m := req.Msg.(type) {
@@ -97,6 +100,21 @@ type resizer interface {
 	Resize(ctx context.Context, cols, rows uint32) error
 }
 
+// endReader says when its reader came to the end, and not when it failed.
+type endReader struct {
+	io.Reader
+	once  sync.Once
+	ended chan struct{}
+}
+
+func (r *endReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if errors.Is(err, io.EOF) {
+		r.once.Do(func() { close(r.ended) })
+	}
+	return n, err
+}
+
 // runProcess runs a command inside a workload with the workload's own user,
 // environment and limits, and returns its exit code.
 func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t containerd.Task, cmd []string, env map[string]string,
@@ -121,6 +139,11 @@ func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t co
 	execSeq.n++
 	id := fmt.Sprintf("exec-%d-%d", time.Now().UnixNano(), execSeq.n)
 	execSeq.Unlock()
+	var in *endReader
+	if stdin != nil && !tty { // a terminal goes on without input
+		in = &endReader{Reader: stdin, ended: make(chan struct{})}
+		stdin = in
+	}
 	opts := []cio.Opt{cio.WithStreams(stdin, stdout, stderr)}
 	if tty {
 		opts = append(opts, cio.WithTerminal)
@@ -139,6 +162,17 @@ func (b *backend) runProcess(ctx context.Context, ctr containerd.Container, t co
 	}
 	if tty && cols > 0 && rows > 0 {
 		_ = p.Resize(ctx, cols, rows)
+	}
+	if in != nil { // containerd's shim holds the input open as well: without this a command that reads to the end never ends
+		over := make(chan struct{})
+		defer close(over)
+		go func() {
+			select {
+			case <-in.ended:
+				_ = p.CloseIO(ctx, containerd.WithStdinCloser)
+			case <-over:
+			}
+		}()
 	}
 	if started != nil {
 		started(p)

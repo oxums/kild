@@ -76,7 +76,9 @@ func (s *Server) registerPITR() {
 	s.pitr = pitr.New(pitr.Options{Store: s.st, Config: s.cfg, Backups: svc, DataDir: s.dataDir, Logger: s.log, Publish: s.bus.PublishEphemeral, Notify: svc.Notify,
 		KeepSlot: func(ctx context.Context, envID, resID, slot string, keep bool) error { // s.pgha is made later
 			return s.pgha.KeepSlot(ctx, envID, resID, slot, keep)
-		}})
+		},
+		Held: s.mayReturn, // D379
+	})
 	tags := []string{"Backups"}
 
 	env := func(ctx context.Context, act authz.Action, id string) (*domain.Environment, error) {

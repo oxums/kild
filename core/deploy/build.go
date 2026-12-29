@@ -417,20 +417,8 @@ func ProtectedImages(st store.Store) func(context.Context) (func(repo, digest st
 				return nil, err
 			}
 			for _, d := range list.Items {
-				if _, digest, ok := strings.Cut(d.ImageDigest, "@"); ok {
+				for _, digest := range Digests(d) {
 					live[digest] = true
-				}
-				if r := ReadSnapshot(d).Resource; r != nil && r.Kind == domain.KindFunction {
-					var sp struct {
-						Function struct {
-							Artifact struct {
-								Manifest string `json:"manifest"`
-							} `json:"artifact"`
-						} `json:"function"`
-					}
-					if json.Unmarshal(r.Spec, &sp) == nil && sp.Function.Artifact.Manifest != "" {
-						live[sp.Function.Artifact.Manifest] = true
-					}
 				}
 			}
 			if list.Next == "" {
@@ -439,4 +427,25 @@ func ProtectedImages(st store.Store) func(context.Context) (func(repo, digest st
 			p.After = list.Next
 		}
 	}
+}
+
+// Digests are what a deployment needs of the registry: its image and its
+// WebAssembly component.
+func Digests(d *domain.Deployment) (out []string) {
+	if _, digest, ok := strings.Cut(d.ImageDigest, "@"); ok {
+		out = append(out, digest)
+	}
+	if r := ReadSnapshot(d).Resource; r != nil && r.Kind == domain.KindFunction {
+		var sp struct {
+			Function struct {
+				Artifact struct {
+					Manifest string `json:"manifest"`
+				} `json:"artifact"`
+			} `json:"function"`
+		}
+		if json.Unmarshal(r.Spec, &sp) == nil && sp.Function.Artifact.Manifest != "" {
+			out = append(out, sp.Function.Artifact.Manifest)
+		}
+	}
+	return out
 }

@@ -1086,7 +1086,7 @@ Newest first, paged. One query.
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `environmentId` | query | `string` | yes | Target environment. |
-| `purpose` | query | `"restore" \| "test" \| "upgrade" \| ""` |  |  |
+| `purpose` | query | `"restore" \| "test" \| "upgrade" \| "travel" \| ""` |  |  |
 | `after` | query | `string` |  |  |
 | `limit` | query | `integer (int64)` |  |  |
 
@@ -1144,7 +1144,7 @@ Backs up the target's current data, restores the backup into a NEW volume throug
 | `id` | `string` | yes |  |
 | `preRestoreBackupId` | `string` | yes |  |
 | `previewUntil` | `string (date-time)` |  | The restored copy runs until then, to look at before swapping. Empty: it is stopped. |
-| `purpose` | `"restore" \| "test" \| "upgrade"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. |
+| `purpose` | `"restore" \| "test" \| "upgrade" \| "travel"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. travel: a part of a run of POST /v1/environments/{id}/time-travel/runs, which alone swaps or ends it. |
 | `resumable` | `boolean` | yes |  |
 | `sourceEnvironmentId` | `string` | yes |  |
 | `sourceResourceId` | `string` | yes |  |
@@ -1188,7 +1188,7 @@ Operation id `get-restore` · token or session
 | `id` | `string` | yes |  |
 | `preRestoreBackupId` | `string` | yes |  |
 | `previewUntil` | `string (date-time)` |  | The restored copy runs until then, to look at before swapping. Empty: it is stopped. |
-| `purpose` | `"restore" \| "test" \| "upgrade"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. |
+| `purpose` | `"restore" \| "test" \| "upgrade" \| "travel"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. travel: a part of a run of POST /v1/environments/{id}/time-travel/runs, which alone swaps or ends it. |
 | `resumable` | `boolean` | yes |  |
 | `sourceEnvironmentId` | `string` | yes |  |
 | `sourceResourceId` | `string` | yes |  |
@@ -1234,7 +1234,7 @@ Stops it and removes its throwaway workload and staged volume. Not possible afte
 | `id` | `string` | yes |  |
 | `preRestoreBackupId` | `string` | yes |  |
 | `previewUntil` | `string (date-time)` |  | The restored copy runs until then, to look at before swapping. Empty: it is stopped. |
-| `purpose` | `"restore" \| "test" \| "upgrade"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. |
+| `purpose` | `"restore" \| "test" \| "upgrade" \| "travel"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. travel: a part of a run of POST /v1/environments/{id}/time-travel/runs, which alone swaps or ends it. |
 | `resumable` | `boolean` | yes |  |
 | `sourceEnvironmentId` | `string` | yes |  |
 | `sourceResourceId` | `string` | yes |  |
@@ -1397,7 +1397,7 @@ A point-in-time restore that is ready keeps its copy running for pitr.preview.tt
 | `id` | `string` | yes |  |
 | `preRestoreBackupId` | `string` | yes |  |
 | `previewUntil` | `string (date-time)` |  | The restored copy runs until then, to look at before swapping. Empty: it is stopped. |
-| `purpose` | `"restore" \| "test" \| "upgrade"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. |
+| `purpose` | `"restore" \| "test" \| "upgrade" \| "travel"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. travel: a part of a run of POST /v1/environments/{id}/time-travel/runs, which alone swaps or ends it. |
 | `resumable` | `boolean` | yes |  |
 | `sourceEnvironmentId` | `string` | yes |  |
 | `sourceResourceId` | `string` | yes |  |
@@ -1443,7 +1443,7 @@ Continues from the failed step once you fixed the cause (a half-written volume i
 | `id` | `string` | yes |  |
 | `preRestoreBackupId` | `string` | yes |  |
 | `previewUntil` | `string (date-time)` |  | The restored copy runs until then, to look at before swapping. Empty: it is stopped. |
-| `purpose` | `"restore" \| "test" \| "upgrade"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. |
+| `purpose` | `"restore" \| "test" \| "upgrade" \| "travel"` | yes | upgrade: a rehearsal or a run of POST /v1/databases/{id}/upgrade. travel: a part of a run of POST /v1/environments/{id}/time-travel/runs, which alone swaps or ends it. |
 | `resumable` | `boolean` | yes |  |
 | `sourceEnvironmentId` | `string` | yes |  |
 | `sourceResourceId` | `string` | yes |  |

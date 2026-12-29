@@ -124,6 +124,9 @@ type Deps struct {
 	State func(ctx context.Context, m deploy.RouteMeta, publicPort int) string
 	// Refused is told that nothing listened on a service's own port just now.
 	Refused func(resourceID string, port int)
+	// Held says that a service that is gone may come back, so that its addresses
+	// stay (D379). nil: none does.
+	Held func(ctx context.Context, envID, resourceID string) bool
 	// Lookup resolves a name (net.DefaultResolver).
 	Lookup func(ctx context.Context, host string) ([]string, error)
 }
@@ -656,7 +659,7 @@ func (s *Service) clean(ctx context.Context) {
 			}
 		}
 		for _, a := range list {
-			if !gone && (head.Document.Resources[a.ResourceID] != nil || targets[portKey{a.ResourceID, a.PublicPort}] != nil) {
+			if !gone && (head.Document.Resources[a.ResourceID] != nil || targets[portKey{a.ResourceID, a.PublicPort}] != nil || s.d.Held != nil && s.d.Held(ctx, env, a.ResourceID)) {
 				continue
 			}
 			if err := s.st.DeleteRecord(ctx, Kind, a.ID); err != nil {

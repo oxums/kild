@@ -302,6 +302,9 @@ func (e *Engine) cronJob(ctx context.Context, job *domain.Job) error {
 			e.log.Warn("record cron run start", "run", run.ID, "err", err)
 		}
 	}})
+	if errors.Is(err, errTaskOver) {
+		return nil
+	}
 	if errors.Is(err, errTaskSetup) {
 		e.logs(d.ResourceID, d.ID, "stderr", err.Error())
 		now := time.Now().UTC()

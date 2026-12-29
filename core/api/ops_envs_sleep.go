@@ -156,6 +156,9 @@ func (s *Server) registerEnvsSleep() {
 				hours = setSleepWakeHours.Get(s.cfg, s.envChain(ctx, e))
 			}
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				if err := s.travelling(ctx, tx, e.ID, ""); err != nil { // D379
+					return err
+				}
 				sch, err := getRecord[envs.SleepSchedule](ctx, tx, envs.RecordSleep, e.ID)
 				if err == nil && sch.Enabled {
 					until := time.Now().Add(time.Duration(hours) * time.Hour).UTC()
@@ -197,6 +200,9 @@ func (s *Server) registerEnvsSleep() {
 				return nil, s.fail(err)
 			}
 			err = s.st.Tx(ctx, func(tx store.Tx) error {
+				if err := s.travelling(ctx, tx, e.ID, ""); err != nil { // D379
+					return err
+				}
 				if sch, err := getRecord[envs.SleepSchedule](ctx, tx, envs.RecordSleep, e.ID); err == nil && sch.WakeUntil != nil {
 					sch.WakeUntil = nil
 					if err := putEnvRecord(ctx, tx, envs.RecordSleep, e.ID, e.ProjectID, e.ID, sch); err != nil {

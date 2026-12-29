@@ -32,6 +32,7 @@ resource "kild_queue" "mail" {
 | `max_bytes` | optional | Largest message. Bigger messages are refused (400). 0: queue.message.max_bytes. From 0 to 16777216. Default: `0`. |
 | `name` | optional | Display name. Default: the key. |
 | `settings` | optional | Every other setting, with the names of the [project file](https://github.com/oxums/kild/blob/master/docs/24-iac-file.md): `settings = { release = { strategy = "canary" } }`. Only what is written here is managed. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |

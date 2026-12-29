@@ -129,7 +129,7 @@ export function upsertById<T extends { id: string }>(list: T[] | undefined, item
 }
 
 export const putRestore = (qc: QueryClient, r: Restore) => {
-  if (r.purpose === "test" || r.purpose === "upgrade") return; // restore tests land on their backup's restoreTest, upgrades on their database (data/upgrade-ops.tsx)
+  if (r.purpose !== "restore") return; // restore tests land on their backup's restoreTest, upgrades on their database (data/upgrade-ops.tsx), travel in its run
   for (const env of new Set([r.targetEnvironmentId, r.sourceEnvironmentId])) qc.setQueryData<Restore[]>(bk.restores(env), (l) => upsertById(l, r));
 };
 

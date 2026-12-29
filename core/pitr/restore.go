@@ -228,11 +228,14 @@ const (
 
 	// Settings go on the command line: they win over whatever the restored
 	// files say, and nothing of them stays behind. KILD_ARGS is made by argsFor.
+	// The folder of the socket is made by the image's entrypoint, which doesn't
+	// run here, and containerd starts every container with an empty /run.
 	scriptStart = shRun + `set -e; if [ -s "$D/postmaster.pid" ] && as kill -0 "$(head -1 "$D/postmaster.pid")" 2>/dev/null; then echo running; exit 0; fi; ` +
 		`as rm -f "$D/postmaster.pid" "$K/exit"; ` +
 		`if [ "$KILD_RECOVER" = 1 ]; then as rm -f "$K/log"; printf '%s\n' "$KILD_HBA" | as tee "$K/hba.conf" >/dev/null; printf '%s\n' "$KILD_GET" | as tee "$K/get.sh" >/dev/null; printf '%s\n' "$KILD_CLEAN" | as tee "$K/clean.sh" >/dev/null; ` +
 		`printf '%s\n' "$KILD_ARGS" | as tee "$K/run.sh" >/dev/null; as touch "$D/recovery.signal"; fi; ` +
-		`export K D P; S=$(command -v setsid || true); as $S sh "$K/run.sh" >/dev/null 2>&1 </dev/null & exit 0`
+		`[ "$(id -u)" != 0 ] || { mkdir -p /var/run/postgresql && chown postgres /var/run/postgresql; } || :; ` +
+		`export K D P; S=$(command -v setsid || true); { as $S sh "$K/run.sh"; } >/dev/null 2>&1 </dev/null & exit 0` // without the braces dash keeps this command's output open until Postgres ends
 
 	// The state, the free space in kB, where the newest timeline began (Postgres
 	// writes that down when it ends a recovery: "1<tab>0/3000148<tab>before <time>"), the log.
@@ -240,6 +243,15 @@ const (
 		`H=$(ls "$D"/pg_wal/*.history 2>/dev/null | sort | tail -n 1); L=; [ -z "$H" ] || L=$(grep "^[0-9]" "$H" | tail -n 1); printf '%s\n' "$L"; tail -c 60000 "$K/log" 2>/dev/null; exit 0`
 
 	scriptReady = shRun + `as touch "$K/done"; as rm -rf "$K/wal"`
+
+	// A data directory that was cloned while Postgres ran on the original: the
+	// lock file in it names a process that is not here, and may look as if it was.
+	scriptOpen = shRun + `set -e; [ -s "$D/PG_VERSION" ] || { echo "there is no database in $D" >&2; exit 1; }; ` +
+		`for x in "$KILD_DATA"/` + workDir + `* "$D"/` + workDir + `*; do rm -rf "$x"; done; mkdir -p "$K"; [ "$(id -u)" != 0 ] || chown postgres "$K"; ` +
+		`cd "$D"; ` + memberToPlain + `rm -f "$D/postmaster.pid"; printf '%s\n' "$D" | as tee "$K/dir" >/dev/null; ` +
+		`printf '%s\n' "$KILD_HBA" | as tee "$K/hba.conf" >/dev/null; printf '%s\n' "$KILD_ARGS" | as tee "$K/run.sh" >/dev/null`
+
+	scriptClose = shRun + `rm -rf "$K"`
 
 	scriptStop = shRun + `if [ -s "$D/postmaster.pid" ] && as kill -0 "$(head -1 "$D/postmaster.pid")" 2>/dev/null; then C=$(command -v pg_ctl || echo "$(dirname "$P")/pg_ctl"); as "$C" -D "$D" -m fast -w -t 120 stop; fi`
 
@@ -646,17 +658,25 @@ func (m *Manager) replay(ctx context.Context, p *replay, at *time.Time) error {
 
 // reopen starts Postgres again on a copy that finished its recovery, and waits for it.
 func (m *Manager) reopen(ctx context.Context, p *replay) error {
+	return m.up(ctx, p, 4*setConnect.Get(m.cfg, config.Instance), "Try again. If it stays, abort this restore and start a new one.")
+}
+
+// up starts Postgres on a copy's data directory and waits until it answers.
+func (m *Manager) up(ctx context.Context, p *replay, limit time.Duration, fix string) error {
 	if _, err := p.out(ctx, scriptStart, nil); err != nil {
 		return err
 	}
-	for end := time.Now().Add(4 * setConnect.Get(m.cfg, config.Instance)); ; {
+	for end := time.Now().Add(limit); ; {
 		up, err := p.out(ctx, scriptUp, nil)
 		if err != nil || up == "up" {
 			return err
 		}
-		if time.Now().After(end) {
-			log, _ := p.out(ctx, scriptPoll, nil)
-			return backup.NewProblem("copy_not_ready", "The restored copy did not start", tail(log, 3), "Try again. If it stays, abort this restore and start a new one.", nil)
+		x, err := p.poll(ctx)
+		if err != nil {
+			return err
+		}
+		if x.exited || time.Now().After(end) {
+			return backup.NewProblem("copy_not_ready", "The restored copy did not start", tail(x.log, 3), fix, nil)
 		}
 		if !pause(ctx, 500*time.Millisecond) {
 			return ctx.Err()
@@ -668,6 +688,28 @@ func (m *Manager) reopen(ctx context.Context, p *replay) error {
 func (m *Manager) StartCopy(ctx context.Context, w *backup.Workload, mount, restoreID string) error {
 	p := &replay{m: m, run: backup.RestoreRun{Workload: w}, env: map[string]string{"KILD_DATA": strings.TrimRight(mount, "/"), "KILD_RESTORE": backup.SafeKey(restoreID)}}
 	return m.reopen(ctx, p)
+}
+
+// Try implements backup.PITR.
+func (m *Manager) Try(ctx context.Context, l *backup.Live, w *backup.Workload, id string, set map[string]string, check func() error) error {
+	p := &replay{m: m, run: backup.RestoreRun{Workload: w}, env: map[string]string{"KILD_DATA": strings.TrimRight(l.MountPath, "/"), "KILD_RESTORE": backup.SafeKey(id)}}
+	c := m.chain(ctx, l.ProjectID, l.EnvironmentID)
+	args := argsFor(p.env["KILD_DATA"]+"/"+workDir+p.env["KILD_RESTORE"], int64(setMemory.Get(m.cfg, c)), &store.Backup{Meta: set}, "current", nil)
+	if _, err := p.out(ctx, scriptOpen, map[string]string{"KILD_HBA": hba, "KILD_ARGS": args}); err != nil {
+		return err
+	}
+	// It replays what was written after its last checkpoint, which can be a lot.
+	if err := m.up(ctx, p, setRecovery.Get(m.cfg, c), "Pick another moment. The log of this run says what Postgres found."); err != nil {
+		return err
+	}
+	if err := check(); err != nil {
+		return err
+	}
+	if _, err := p.out(ctx, scriptStop, nil); err != nil {
+		return err
+	}
+	_, err := p.out(ctx, scriptClose, nil)
+	return err
 }
 
 // StopCopy implements backup.PITR.

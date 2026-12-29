@@ -36,7 +36,8 @@ import (
 var kvSchema = mustJSON(map[string]any{
 	"type": "object",
 	"x-ui": x{"groups": x{
-		"Keys": x{"icon": "key-round", "description": "Limits and defaults of the keys services write.", "docs": docs + "#key-value-stores", "order": 1},
+		"Keys":        x{"icon": "key-round", "description": "Limits and defaults of the keys services write.", "docs": docs + "#key-value-stores", "order": 1},
+		"Time travel": timeTravelGroup,
 	}},
 	"properties": map[string]any{
 		"valueMaxBytes": x{"x-kild-impact": "none", "type": "integer", "title": "Largest value", "default": 0, "minimum": 0, "maximum": 64 << 20,
@@ -45,7 +46,8 @@ var kvSchema = mustJSON(map[string]any{
 			"description": "A key written without a ttl expires after this. 0: keys never expire unless a write says so.", "x-ui": x{"widget": "duration", "group": "Keys"}},
 		"tokenGeneration": x{"x-kild-impact": "none", "type": "integer", "title": "Token generation", "default": 0, "minimum": 0,
 			"description": "Bumped by Rotate tokens: tokens of an older generation are refused.", "x-ui": x{"hidden": true}},
-		"compat": compatSchema(domain.KindKV), // ops_compat.go
+		"compat":     compatSchema(domain.KindKV), // ops_compat.go
+		"timeTravel": timeTravelProperty,
 	},
 })
 
@@ -61,6 +63,14 @@ func (s *Server) registerKVResources(q *queuesState, conn func(string) (componen
 		Envs:  s.index.envIDs,
 		Live: func(ctx context.Context, envID, kind, id string, data any) {
 			s.bus.PublishEphemeral(store.NewEvent(ctx, domain.TopicEnv(envID), kind, id, data))
+		},
+		Held: func(ctx context.Context, resID string) (bool, error) { // D379: an undo would need it
+			rec, err := q.kv.Record(ctx, resID)
+			if err != nil {
+				return false, err
+			}
+			env, err := s.heldFor(ctx, rec.EnvironmentID, resID)
+			return env != "", err
 		},
 	})
 	q.kv.Register(q.data)

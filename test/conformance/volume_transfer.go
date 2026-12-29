@@ -63,6 +63,8 @@ func volumeFence(t *T) {
 	}
 }
 
+const longAgo = 1_700_000_000_000 // when the volumes that copyVolume copies were made
+
 // copyVolume copies volume from into a volume named to. broken changes what is sent.
 func copyVolume(t *T, from, to string, since int64, fence uint64, complete bool, broken func(*volumev1.ImportEnd) *volumev1.ImportEnd) (started int64, err error) {
 	c := volumeClient(t)
@@ -70,7 +72,7 @@ func copyVolume(t *T, from, to string, since int64, fence uint64, complete bool,
 	t.Must(err, "Export")
 	defer func() { _ = out.Close() }()
 	in := c.Import(t.Context())
-	_ = in.Send(&volumev1.ImportRequest{Msg: &volumev1.ImportRequest_Start{Start: &volumev1.ImportStart{Spec: &volumev1.VolumeSpec{VolumeId: to, SizeBytes: 64 << 20}, Fence: fence}}})
+	_ = in.Send(&volumev1.ImportRequest{Msg: &volumev1.ImportRequest_Start{Start: &volumev1.ImportStart{Spec: &volumev1.VolumeSpec{VolumeId: to, SizeBytes: 64 << 20}, Fence: fence, CreatedAtMs: longAgo}}})
 	var sum *volumev1.TreeSum
 	for out.Receive() {
 		m := out.Msg()
@@ -165,8 +167,8 @@ func volumeTransfer(t *T) {
 	t.Must(fencedDetach(t, src, 2), "close the source")
 	_, err = copyVolume(t, src, dst, started, 2, true, nil)
 	t.Must(err, "last pass")
-	if v := getVolume(t, dst); !v.Closed || v.Arriving || v.Fence != 2 {
-		t.Errorf("after the last pass: %v, want closed, not arriving, fence 2", v)
+	if v := getVolume(t, dst); !v.Closed || v.Arriving || v.Fence != 2 || v.CreatedAtMs != longAgo {
+		t.Errorf("after the last pass: %v, want closed, not arriving, fence 2, and as old as the volume it is", v)
 	}
 	if caps.GetFiles() && (size(dst, "/a") != 300_000 || size(dst, "/b") != int64(len("after, and longer"))) {
 		t.Errorf("the copy has files of %d and %d bytes", size(dst, "/a"), size(dst, "/b"))

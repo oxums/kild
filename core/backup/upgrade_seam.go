@@ -50,11 +50,15 @@ func (s *Service) againUpgrade(ctx context.Context, id string) error {
 	return s.EnqueueUpgrade(ctx, s.st, id)
 }
 
-func notUpgrade(r *store.Restore) error {
-	if r.Purpose != PurposeUpgrade {
-		return nil
+// byHand refuses what a person asks of a record that another part of Kild runs.
+func byHand(r *store.Restore) error {
+	switch r.Purpose {
+	case PurposeUpgrade:
+		return fmt.Errorf("%w: %s is a Postgres upgrade, not a restore; use kild db upgrade %s (Settings, Image)", store.ErrConflict, r.ID, r.TargetResourceName)
+	case PurposeTravel:
+		return fmt.Errorf("%w: %s belongs to an environment that goes back in time; see what it does, or stop it, with kild environment travel", store.ErrConflict, r.ID)
 	}
-	return fmt.Errorf("%w: %s is a Postgres upgrade, not a restore; use kild db upgrade %s (Settings, Image)", store.ErrConflict, r.ID, r.TargetResourceName)
+	return nil
 }
 
 // upgradedAt is when the last upgrade of a restore's target, or the way back
@@ -237,7 +241,7 @@ func (l *Live) Helper(ctx context.Context, owner, id, image string, mounts []Hel
 	if err != nil {
 		return nil, err
 	}
-	w, err := l.svc.startMounted(registry.InProject(ctx, l.ProjectID), c, v, id, image, nil, sleeper, mounts, owner, l.ResourceID, runsAs(l.t), setStartTimeout.Get(l.svc.cfg, l.svc.settings(ctx, l.ProjectID, l.EnvironmentID)))
+	w, err := l.svc.startMounted(registry.InProject(ctx, l.ProjectID), c, v, id, image, nil, runs(sleeper), mounts, owner, l.ResourceID, runsAs(l.t), setStartTimeout.Get(l.svc.cfg, l.svc.settings(ctx, l.ProjectID, l.EnvironmentID)))
 	if err != nil {
 		return nil, err
 	}

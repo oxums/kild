@@ -128,6 +128,17 @@ func TestSwapTwoVolumesOfOneService(t *testing.T) {
 	_, err = r.st.AppendRevision(r.ctx, r.prod.ID, head.Number, doc, "A service with two volumes")
 	must(t, err)
 
+	policy := func(id string) *store.BackupPolicy { // backups of files are set for a volume
+		t.Helper()
+		p, err := r.st.GetBackupPolicy(r.ctx, r.prod.ID, id)
+		if errors.Is(err, store.ErrNotFound) {
+			return nil
+		}
+		must(t, err)
+		return p
+	}
+	must(t, r.st.PutBackupPolicy(r.ctx, &store.BackupPolicy{EnvironmentID: r.prod.ID, ResourceID: a, Enabled: true, Schedule: "0 1 * * *", Method: "archive"}))
+
 	ready := func(vol, name string) (*store.Restore, string) {
 		t.Helper()
 		id := domain.NewID(domain.PrefixResource)
@@ -150,6 +161,14 @@ func TestSwapTwoVolumesOfOneService(t *testing.T) {
 	must(t, err)
 	if got, want := mounts(doc.Resources[app]), a1+" /uploads, "+b1+" /cache ro"; got != want {
 		t.Fatalf("got %s, want %s", got, want)
+	}
+	for _, id := range []string{a, a1} { // the schedule goes along, and the old one keeps its own
+		if p := policy(id); p == nil || !p.Enabled || p.Schedule != "0 1 * * *" || p.Method != "archive" {
+			t.Fatalf("the backups of %s: %+v", id, p)
+		}
+	}
+	if policy(b) != nil || policy(b1) != nil {
+		t.Fatal("a schedule nobody set")
 	}
 
 	// The same in a draft from before the service, and with one of them twice.

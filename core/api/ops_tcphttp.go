@@ -86,6 +86,7 @@ func (s *Server) initTCPAddresses() {
 		Chain:   s.edge.Chain,
 		Used:    s.tcpUsed,
 		State:   s.tcpState,
+		Held:    s.mayReturn, // D379
 		Refused: s.deploy.PortRefused,
 		Resync:  s.deploy.ResyncRoutes,
 		Changed: func(envID, id string) {

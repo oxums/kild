@@ -63,7 +63,9 @@ type Chain struct {
 	Major       int    `json:"major"`
 	SegmentSize int64  `json:"segmentSize"`
 	VolumeKey   string `json:"volumeKey"`
-	Group       bool   `json:"group,omitempty"` // it was a high-availability group: the volume changes with the primary
+	// Volumes it was on before that one, as the archive of a group.
+	Past  []string `json:"past,omitempty"`
+	Group bool     `json:"group,omitempty"` // it was a high-availability group: the volume changes with the primary
 
 	Start LSN `json:"start"`
 	// KeepFrom is where the kept log begins; retention moves it before it
@@ -169,7 +171,7 @@ func getChain(ctx context.Context, st store.Ops, id string) (*Chain, error) {
 	return &c, json.Unmarshal(r.Data, &c)
 }
 
-// listChains returns a resource's archives, oldest first.
+// listChains returns a resource's archives, oldest first. resID "": those of the whole environment.
 func listChains(ctx context.Context, st store.Ops, envID, resID string) ([]*Chain, error) {
 	var out []*Chain
 	for after := ""; ; {
@@ -182,7 +184,7 @@ func listChains(ctx context.Context, st store.Ops, envID, resID string) ([]*Chai
 			if err := json.Unmarshal(r.Data, &c); err != nil {
 				return nil, fmt.Errorf("archive record %s is damaged: %w", r.ID, err)
 			}
-			if c.ResourceID == resID {
+			if resID == "" || c.ResourceID == resID {
 				out = append(out, &c)
 			}
 		}
@@ -195,7 +197,7 @@ func listChains(ctx context.Context, st store.Ops, envID, resID string) ([]*Chai
 	return out, nil
 }
 
-// listBases returns a resource's base backups in any state, oldest first.
+// listBases returns a resource's base backups in any state, oldest first. resID "": those of the whole environment.
 func listBases(ctx context.Context, st store.Ops, envID, resID string) ([]*store.Backup, error) {
 	var out []*store.Backup
 	for after := ""; ; {

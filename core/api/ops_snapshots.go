@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
+	"github.com/lu2000luk/kild/core/timetravel"
 	volumev1 "github.com/lu2000luk/kild/gen/kild/volume/v1"
 	"github.com/lu2000luk/kild/gen/kild/volume/v1/volumev1connect"
 )
@@ -47,7 +49,7 @@ type SnapshotView struct {
 	ID             string    `json:"id"`
 	VolumeID       string    `json:"volumeId" doc:"The volume resource it was taken of."`
 	Name           string    `json:"name"`
-	Reason         string    `json:"reason" enum:"manual,backup,pre-restore,pre-update"`
+	Reason         string    `json:"reason" enum:"manual,backup,pre-restore,pre-update,point" doc:"point: part of a point in time of the environment, and deleted with it."`
 	CreatedAt      time.Time `json:"createdAt"`
 	SizeBytes      int64     `json:"sizeBytes" doc:"What the volume held when it was taken (0 if the driver doesn't know)."`
 	ExclusiveBytes int64     `json:"exclusiveBytes,omitempty" doc:"Space only this snapshot holds (copy-on-write)."`
@@ -220,6 +222,13 @@ func (s *Server) stageVolumeFrom(ctx context.Context, t *volumeTarget, sn *volum
 		Labels: map[string]string{deploy.LabelProject: t.env.ProjectID, deploy.LabelEnvironment: t.env.ID, deploy.LabelResource: newID, "kild/from-snapshot": sn.SnapshotId}}
 	ctx2, cancel := context.WithTimeout(ctx, setSnapshotTimeout.Get(s.cfg, config.Instance))
 	defer cancel()
+	if restore { // on ZFS the snapshot and all older ones move to the new volume, and those of a point in time could be deleted with it
+		list, err := s.snapshotsOf(ctx2, t)
+		if err != nil {
+			return "", err
+		}
+		restore = !slices.ContainsFunc(list, func(x *volumev1.VolumeSnapshot) bool { return x.Labels[timetravel.LabelPoint] != "" })
+	}
 	if restore {
 		_, err = t.driver.Restore(ctx2, connect.NewRequest(&volumev1.RestoreRequest{SnapshotId: sn.SnapshotId, Spec: spec}))
 	} else {
@@ -356,6 +365,10 @@ func (s *Server) registerSnapshots() {
 			sn, err := s.findSnapshot(ctx, t, in.Snap)
 			if err != nil {
 				return nil, s.fail(err)
+			}
+			if pt := sn.Labels[timetravel.LabelPoint]; pt != "" { // D379
+				return nil, problem(http.StatusConflict, "part_of_a_point", "It is part of a point in time",
+					fmt.Sprintf("Without it, “%s” could not go back to that moment. Delete the point instead: kild environment travel point delete %s", t.env.Name, pt))
 			}
 			ctx2, cancel := context.WithTimeout(ctx, setSnapshotTimeout.Get(s.cfg, config.Instance))
 			defer cancel()

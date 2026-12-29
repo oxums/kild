@@ -532,6 +532,32 @@ func (m *Manager) Timeline(ctx context.Context, envID, resID string, from, to ti
 	if err != nil {
 		return nil, err
 	}
+	return timeline(chains, bases, from, to), nil
+}
+
+// Timelines is the whole Timeline of every database of an environment that has
+// an archive, in two queries.
+func (m *Manager) Timelines(ctx context.Context, envID string) (map[string]*Timeline, error) {
+	chains, err := listChains(ctx, m.st, envID, "")
+	if err != nil || len(chains) == 0 {
+		return nil, err
+	}
+	bases, err := listBases(ctx, m.st, envID, "")
+	if err != nil {
+		return nil, err
+	}
+	by := map[string][]*Chain{}
+	for _, c := range chains {
+		by[c.ResourceID] = append(by[c.ResourceID], c)
+	}
+	out := make(map[string]*Timeline, len(by))
+	for id, cs := range by {
+		out[id] = timeline(cs, bases, time.Time{}, time.Time{})
+	}
+	return out, nil
+}
+
+func timeline(chains []*Chain, bases []*store.Backup, from, to time.Time) *Timeline {
 	in := func(a, b time.Time) bool { return (to.IsZero() || !a.After(to)) && (from.IsZero() || !b.Before(from)) }
 	t := &Timeline{Windows: []Window{}, Gaps: []Gap{}, Bases: []BasePoint{}, Now: time.Now().UTC()}
 	ws, gaps := windows(chains, bases)
@@ -552,7 +578,7 @@ func (m *Manager) Timeline(ctx context.Context, envID, resID string, from, to ti
 			}
 		}
 	}
-	return t, nil
+	return t
 }
 
 // OrphanSlotsSQL removes slots of ours from a database Kild keeps no archive

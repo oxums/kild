@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 
@@ -67,7 +68,8 @@ func placeOf(r *domain.Resource, a domain.VolumeAttachment, at *domain.Document)
 
 // StageSwap puts news into author's draft of an environment and returns it
 // with the document it makes. The draft moves to the newest revision first: on
-// an older one it may not know the volumes that are replaced.
+// an older one it may not know the volumes that are replaced. A new volume gets
+// the backup schedule of the one whose place it takes.
 func StageSwap(ctx context.Context, tx store.Ops, envID, author string, at *domain.Document, news ...NewVolume) (*domain.Changeset, *domain.Document, error) {
 	cs, err := tx.OpenChangeset(ctx, envID, author)
 	if err != nil {
@@ -89,5 +91,29 @@ func StageSwap(ctx context.Context, tx store.Ops, envID, author string, at *doma
 			return nil, nil, err
 		}
 	}
+	for _, n := range news {
+		if n.Old == "" {
+			continue
+		}
+		if err := CarryPolicy(ctx, tx, envID, n.Old, n.ID); err != nil {
+			return nil, nil, err
+		}
+	}
 	return cs, next, nil
+}
+
+// CarryPolicy gives the volume to the backup schedule of from, which it takes the
+// place of: backups of files are set for a volume, and would end silently else.
+// from keeps its own.
+func CarryPolicy(ctx context.Context, tx store.Ops, envID, from, to string) error {
+	p, err := tx.GetBackupPolicy(ctx, envID, from)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	next := *p
+	next.ResourceID = to
+	return tx.PutBackupPolicy(ctx, &next)
 }

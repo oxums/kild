@@ -215,6 +215,13 @@ two-nodes *args:
 test-pitr *images="postgres:13 postgres:19":
     KILD_TEST_PITR_IMAGES="{{ images }}" go test ./core/pitr -run '^TestLivePostgres$' -count=1 -v -timeout 60m
 
+# Somebody writes the same number into Postgres, two volumes and a key-value store. The environment goes back to a point and to
+# a moment, and is undone; every number is compared with what was promised. On Linux, asks for sudo. About 10 minutes.
+# Prove going back in time on btrfs and ZFS
+[group('test')]
+test-timetravel:
+    '{{ just_executable() }}' test-root timetravel
+
 # How long a sleeping service takes to wake (D373), and that a missing image is pulled and told. A minute. The same for
 # containerd is part of `just test-root container`.
 # Prove waking on a real Docker daemon (25 or newer)

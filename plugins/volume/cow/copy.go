@@ -27,10 +27,11 @@ func (Copy) Quota() bool                 { return false }
 func (b Copy) Free(context.Context) (uint64, bool) {
 	return StatfsFree(b.Root)
 }
+func (b Copy) Total(context.Context) uint64 { return StatfsTotal(b.Root) }
 func (Copy) CreateData(_ context.Context, _, path string, _ uint64) error {
 	return os.Mkdir(path, 0o755)
 }
-func (Copy) DeleteData(_ context.Context, _, path string) error          { return os.RemoveAll(path) }
+func (Copy) DeleteData(_ context.Context, _, path string, _ bool) error  { return os.RemoveAll(path) }
 func (Copy) SetSize(context.Context, string, string, uint64) error       { return nil }
 func (Copy) Usage(context.Context, string, string) (uint64, bool, error) { return 0, false, nil }
 

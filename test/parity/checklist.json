@@ -1870,6 +1870,16 @@
       "go": "TestBackupPgUpgrade"
     },
     {
+      "id": "env.time-travel",
+      "title": "Going back in time: a point has the data and the settings of an environment, the plan names each resource, nothing starts without the environment's name, both go back together, the undo brings back what was there, and a copy opens beside it with everything as it was",
+      "row": "Buckets, volumes, backups",
+      "phase": "P4",
+      "area": "backup",
+      "status": "active",
+      "issue": "P4b timetravel",
+      "go": "TestEnvTimeTravel"
+    },
+    {
       "id": "data.pgha",
       "title": "Postgres high availability: one machine is called process level and never more, a conversion asks first and says that the database restarts once, it keeps every row, the address and the password, a member can't be stopped or changed alone, a switchover loses nothing, going back keeps what was written since, and without the group's image nothing is stopped and the way to build it is named",
       "row": "Buckets, volumes, backups",

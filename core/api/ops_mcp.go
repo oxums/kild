@@ -216,7 +216,7 @@ func buildOpTool(method, path string, op *huma.Operation, defs map[string]*huma.
 // reRisky matches writes that can lose something, or run anything, without
 // being a DELETE. A tool that says it is not destructive runs without asking
 // in some agents (Codex: requires_mcp_tool_approval in mcp_tool_call.rs).
-var reRisky = regexp.MustCompile(`(^|-)(apply|bulk|clear|delete|discard|empty|exec|expire|prune|purge|remove|replace|restore|rollback|rotate|swap)(-|$)`)
+var reRisky = regexp.MustCompile(`(^|-)(apply|bulk|clear|delete|discard|empty|exec|expire|prune|purge|remove|replace|restore|rollback|rotate|swap|travel)(-|$)`)
 
 // opRecorder captures an internal call's answer.
 type opRecorder struct {

@@ -53,8 +53,11 @@ var queueSchema = mustJSON(map[string]any{
 		"Delivery": x{"icon": "send", "description": "How long a consumer has to finish a message and how failures are retried.", "docs": docs + "#queues", "order": 1},
 		"Messages": x{"icon": "inbox", "description": "Limits and defaults of published messages.", "docs": docs + "#queues", "order": 2},
 		"Push":     x{"icon": "arrow-right-left", "description": "Kild posts each message to these services or functions; a 2xx answer acknowledges it.", "docs": docs + "#queues", "order": 3},
+
+		"Time travel": timeTravelGroup,
 	}},
 	"properties": map[string]any{
+		"timeTravel": timeTravelProperty,
 		"visibility": x{"x-kild-impact": "none", "type": "integer", "title": "Visibility timeout", "default": 0, "minimum": 0, "maximum": 12 * 3_600_000,
 			"description": "How long a pulled message stays hidden. Not acknowledged by then, it is delivered again. 0: queue.default.visibility_timeout.", "x-ui": x{"widget": "duration", "group": "Delivery"}},
 		"maxAttempts": x{"x-kild-impact": "none", "type": "integer", "title": "Delivery attempts", "default": 0, "minimum": 0, "maximum": 1000,

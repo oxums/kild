@@ -123,13 +123,14 @@ func (s *Store) inUse(now time.Time, keep func(env, res string) int) map[string]
 
 // Sweep removes stored files that nothing uses: not a live site's, not one of
 // the newest deployments of a site that keep says it keeps (live once, or
-// staged with a preview; 0: all), not in an upload still open. A file
+// staged with a preview; 0: all), not in an upload still open, not in a file set
+// of also. A file
 // younger than grace is never removed, so an upload or a build in progress
 // (whose files nothing references yet) keeps them. alive reports whether a
 // site still exists; a deleted one's history and pointer go first, so its
 // files are freed (after the grace period). It is safe to run while
 // deployments are made: a deployment checks its files before it goes live.
-func (s *Store) Sweep(now time.Time, grace time.Duration, keep func(env, res string) int, alive func(env, res string) bool) (SweepResult, error) {
+func (s *Store) Sweep(now time.Time, grace time.Duration, keep func(env, res string) int, alive func(env, res string) bool, also ...string) (SweepResult, error) {
 	var out SweepResult
 	s.sites(func(env, res string) {
 		if alive != nil && !alive(env, res) && s.Forget(env, res) == nil {
@@ -146,6 +147,9 @@ func (s *Store) Sweep(now time.Time, grace time.Duration, keep func(env, res str
 		}
 	}
 	used := s.inUse(now, keep)
+	for _, h := range also {
+		marks{s, used}.set(h)
+	}
 	old := now.Add(-grace)
 	err := filepath.WalkDir(filepath.Join(s.Root, "blobs"), func(p string, d fs.DirEntry, err error) error {
 		if err != nil {

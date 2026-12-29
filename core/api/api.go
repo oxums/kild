@@ -75,6 +75,7 @@ import (
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/telemetry/ql"
 	"github.com/lu2000luk/kild/core/termshare"
+	"github.com/lu2000luk/kild/core/timetravel"
 	"github.com/lu2000luk/kild/core/toolcache"
 	"github.com/lu2000luk/kild/core/update"
 	"github.com/lu2000luk/kild/core/vmdisplay"
@@ -163,6 +164,8 @@ type Server struct {
 	pitr       *pitr.Manager      // point-in-time recovery (ops_pitr.go, D351)
 	pgupgrade  *pgupgrade.Manager // Postgres major version upgrades (ops_pg_upgrade.go, D364)
 	pgha       *pgha.Manager      // Postgres high-availability groups (ops_pgha.go, D360)
+
+	timetravel *timetravel.Manager // points in time of an environment, and going back to one (ops_timetravel.go, D379)
 
 	regs    *reglogin.Service // logins for container registries (ops_registry_logins.go, D372)
 	cache   cacheState        // build cache usage, registry pull-through cache, image auto-update (ops_cache.go)
@@ -390,6 +393,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.startInspector(ctx)
 	// Function triggers and runners (ops_functions.go).
 	s.startFunctions(ctx)
+	s.startTimeTravel(ctx) // after all that a run stops and starts: one that a restart interrupted goes on (ops_timetravel.go, D379)
 	if s.host != nil {
 		cancel := s.host.OnEvent(func(e component.Event) {
 			select {
@@ -621,7 +625,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "peerauth": "Issuer", "layers": "Layer", "workflows": "Workflow"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "peerauth": "Issuer", "layers": "Layer", "workflows": "Workflow", "timetravel": "Travel"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

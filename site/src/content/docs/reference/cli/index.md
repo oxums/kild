@@ -234,6 +234,20 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild environment show`](/reference/cli/kild-environment-show/) | What runs in an environment |
 | [`kild environment sleep`](/reference/cli/kild-environment-sleep/) | Put every service and database of an environment to sleep now |
 | [`kild environment sync`](/reference/cli/kild-environment-sync/) | Stage another environment's differences into this one |
+| [`kild environment travel`](/reference/cli/kild-environment-travel/) | Go back to an earlier moment, with settings and data: as a copy, or in place with an undo |
+| [`kild environment travel back`](/reference/cli/kild-environment-travel-back/) | Take the environment back to a moment, in place (shows the plan, asks first; undo brings it back) |
+| [`kild environment travel copy`](/reference/cli/kild-environment-travel-copy/) | Open a moment as a new environment; nothing that runs is touched |
+| [`kild environment travel list`](/reference/cli/kild-environment-travel-list/) | Show the points in time, the runs, and what can go back |
+| [`kild environment travel plan`](/reference/cli/kild-environment-travel-plan/) | Show what going back to a moment would do; changes nothing |
+| [`kild environment travel point`](/reference/cli/kild-environment-travel-point/) | Take a point in time now |
+| [`kild environment travel point delete`](/reference/cli/kild-environment-travel-point-delete/) | Delete a point with its snapshots (asks first) |
+| [`kild environment travel point keep`](/reference/cli/kild-environment-travel-point-keep/) | Keep a point for good (--off: until the schedule drops it) |
+| [`kild environment travel point name`](/reference/cli/kild-environment-travel-point-name/) | Name a point |
+| [`kild environment travel schedule`](/reference/cli/kild-environment-travel-schedule/) | When points are taken, of what, and how long they stay |
+| [`kild environment travel show`](/reference/cli/kild-environment-travel-show/) | Show how far a run is (default: the newest) |
+| [`kild environment travel stop`](/reference/cli/kild-environment-travel-stop/) | End a run that has not switched yet; nothing was changed, and its copies are deleted |
+| [`kild environment travel switch`](/reference/cli/kild-environment-travel-switch/) | Switch to what back --wait prepared; the environment stops for a while |
+| [`kild environment travel undo`](/reference/cli/kild-environment-travel-undo/) | Bring back what was there before it went back (says what goes with it, asks first) |
 | [`kild environment wake`](/reference/cli/kild-environment-wake/) | Wake an environment now |
 | [`kild export`](/reference/cli/kild-export/) | Export the whole instance into one encrypted file |
 | [`kild files`](/reference/cli/kild-files/) | List the files mounted into a service |

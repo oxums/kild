@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -206,6 +207,45 @@ func (c *conn) LatestDeploymentsIn(ctx context.Context, envIDs []string) (map[st
 func (c *conn) ServingDeployments(ctx context.Context, envID string) (map[string]*domain.Deployment, error) {
 	ds, err := queryAll(ctx, c.db, scanDeploy, `SELECT `+deployCols+` FROM deployments d WHERE environment_id = ?
 		AND id = (SELECT MAX(id) FROM deployments x WHERE x.environment_id = d.environment_id AND x.resource_id = d.resource_id AND x.state IN ('active', 'sleeping'))`, envID)
+	out := make(map[string]*domain.Deployment, len(ds))
+	for _, d := range ds {
+		out[d.ResourceID] = d
+	}
+	return out, err
+}
+
+func (c *conn) DeploymentsAt(ctx context.Context, envID string, at time.Time) (map[string]*domain.Deployment, error) {
+	// One pass over the environment's transitions: a service that sleeps has thousands.
+	// One that crashed before it ever ran is only a deployment that failed. What still
+	// served counts before what had ended, and then the order they were written in: the
+	// times go back when somebody sets the clock back.
+	// The last column: it was ended, and no newer one was on its way to take its place.
+	ds, err := queryAll(ctx, c.db, func(r scanner) (*domain.Deployment, error) {
+		var then domain.DeploymentState
+		var newer, ended int
+		d, err := scanDeployInto(r, &then, &newer, &ended)
+		if d.State, d.Behind = then, newer > 0; ended > 0 {
+			d.State = domain.DeployRemoved
+		}
+		return d, err
+	}, `SELECT `+deployCols+`, state_then,
+		(SELECT COUNT(*) FROM deployments x WHERE x.environment_id = deployments.environment_id AND x.resource_id = deployments.resource_id
+			AND x.id > deployments.id AND x.created_at <= ?),
+		(SELECT COUNT(*) FROM deployment_transitions e WHERE e.deployment_id = deployments.id AND e.at <= ?
+			AND e.from_state IN ('active', 'sleeping', 'paused') AND e.to_state IN ('draining', 'removed')
+			AND NOT EXISTS (SELECT 1 FROM deployments x WHERE x.environment_id = deployments.environment_id AND x.resource_id = deployments.resource_id
+				AND x.id > deployments.id AND x.created_at <= e.at
+				AND NOT EXISTS (SELECT 1 FROM deployment_transitions o WHERE o.deployment_id = x.id AND o.at <= e.at
+					AND o.to_state IN ('failed', 'crashed', 'skipped', 'cancelled', 'removed'))))
+		FROM deployments JOIN (
+		SELECT dep, state_then, ROW_NUMBER() OVER (PARTITION BY res ORDER BY served DESC, tid DESC) AS n FROM (
+			SELECT d.id AS dep, d.resource_id AS res, t.id AS tid, t.to_state AS state_then,
+				CASE WHEN t.to_state = 'crashed' OR EXISTS (SELECT 1 FROM deployment_transitions l WHERE l.deployment_id = d.id AND l.id > t.id AND l.at <= ?)
+					THEN 0 ELSE 1 END AS served
+			FROM deployments d JOIN deployment_transitions t ON t.deployment_id = d.id
+			WHERE d.environment_id = ? AND t.at <= ? AND (t.to_state IN ('active', 'sleeping', 'paused')
+				OR t.to_state = 'crashed' AND t.from_state IN ('active', 'sleeping', 'paused'))) s) r ON r.dep = id
+		WHERE r.n = 1`, ms(at), ms(at), ms(at), envID, ms(at))
 	out := make(map[string]*domain.Deployment, len(ds))
 	for _, d := range ds {
 		out[d.ResourceID] = d

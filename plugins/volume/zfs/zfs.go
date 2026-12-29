@@ -189,6 +189,28 @@ func (b *backend) Free(ctx context.Context) (uint64, bool) {
 	return n, err == nil
 }
 
+// Total is what Free is a part of: the pool, whose space all datasets share. A
+// quota on Kild's dataset lowers Free, and then it is what that one can hold:
+// against the size of the pool it would look full from the start.
+func (b *backend) Total(ctx context.Context) uint64 {
+	pool, _, _ := strings.Cut(b.parent, "/")
+	out, err := b.run(ctx, "zfs", "list", "-H", "-p", "-o", "used,available", pool, b.parent) // in the order of their names
+	if err != nil {
+		return 0
+	}
+	var total, least uint64
+	for line := range strings.Lines(string(out)) {
+		var used, free uint64
+		if _, err := fmt.Sscan(line, &used, &free); err != nil {
+			return 0
+		}
+		if total == 0 || free < least {
+			total, least = used+free, free
+		}
+	}
+	return total
+}
+
 func size(n uint64) string { return "refquota=" + strconv.FormatUint(n, 10) }
 
 func (b *backend) CreateData(ctx context.Context, id, path string, n uint64) error {
@@ -286,7 +308,7 @@ func (b *backend) isVolume(dataset string) bool {
 	return ok && dir.ValidID(id)
 }
 
-func (b *backend) DeleteData(ctx context.Context, id, path string) error {
+func (b *backend) DeleteData(ctx context.Context, id, path string, keep bool) error {
 	ds := b.ds(id)
 	out, err := b.run(ctx, "zfs", "list", "-H", "-p", "-o", "mountpoint", ds)
 	if missing(err) {
@@ -309,10 +331,13 @@ func (b *backend) DeleteData(ctx context.Context, id, path string) error {
 			kept = append(kept, s.id)
 		}
 	}
-	if len(kept) > 0 && !b.deleteSnaps {
+	if len(kept) > 0 && (keep || !b.deleteSnaps) {
+		hint := ""
+		if !b.deleteSnaps {
+			hint = ". To delete snapshots together with their volumes, turn on deleteSnapshotsWithVolume"
+		}
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf(
-			"volume %s has snapshots (%s), and ZFS snapshots die with their volume: delete its snapshots first, or restore one into a new volume (which then keeps it). "+
-				"To delete snapshots together with their volumes, turn on deleteSnapshotsWithVolume", id, strings.Join(kept, ", ")))
+			"volume %s has snapshots (%s), and ZFS snapshots die with their volume: delete its snapshots first, or restore one into a new volume (which then keeps it)%s", id, strings.Join(kept, ", "), hint))
 	}
 	// Clones of its snapshots must outlive it: promote the clone of the newest such snapshot,
 	// which moves that snapshot and every older one (and their clones' origins) to the clone.
@@ -347,6 +372,21 @@ func (b *backend) Snapshot(ctx context.Context, id, _, snapID string) (string, e
 	name := b.ds(id) + "@" + snapID
 	_, err := b.run(ctx, "zfs", "snapshot", name)
 	return name, err
+}
+
+// SnapshotGroup: "Snapshots are created atomically", all in one transaction (zfs-snapshot(8)).
+func (b *backend) SnapshotGroup(ctx context.Context, recs []*cow.Record) error {
+	args := []string{"snapshot"}
+	for _, r := range recs {
+		args = append(args, b.ds(r.VolumeID)+"@"+r.SnapshotID)
+	}
+	if _, err := b.run(ctx, "zfs", args...); err != nil {
+		return err
+	}
+	for i, r := range recs {
+		r.Ref = args[i+1]
+	}
+	return nil
 }
 
 func (b *backend) DeleteSnapshot(ctx context.Context, snapID, _ string) error {

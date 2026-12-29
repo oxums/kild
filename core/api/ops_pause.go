@@ -78,7 +78,12 @@ func (s *Server) registerPause() {
 // pauseProblem explains a pause or resume that did not happen.
 func pauseProblem(err error, code, title string) error {
 	sentence := func(s string) string { s = strings.TrimSuffix(s, "."); return strings.ToUpper(s[:1]) + s[1:] + "." }
+	var own interface {
+		Problem() (int, string, string, string)
+	}
 	switch {
+	case errors.As(err, &own): // it says all of that itself
+		return err
 	case errors.Is(err, deploy.ErrStillStarting):
 		return problem(http.StatusConflict, "resuming", "Still starting", sentence(strings.TrimPrefix(err.Error(), deploy.ErrStillStarting.Error()+": ")))
 	case errors.Is(err, store.ErrConflict):

@@ -74,7 +74,9 @@ func (s *Server) registerIssues() {
 		Place: func(ctx context.Context, service string) (string, string, error) {
 			env, err := s.index.env(ctx, service)
 			if errors.Is(err, store.ErrNotFound) {
-				return "", "", issues.ErrGone
+				if env, err = s.heldFor(ctx, "", service); err == nil && env == "" { // D379
+					return "", "", issues.ErrGone
+				}
 			}
 			if err != nil {
 				return "", "", err
@@ -165,10 +167,10 @@ func (s *Server) issuesDelete(ctx context.Context, e domain.Event) {
 		project := s.projectOf(ctx, env)
 		switch {
 		case project == "": // gone too: its file goes with project.deleted
-		case e.Kind == "resource.deleted":
-			err = svc.DeleteService(ctx, project, e.SubjectID)
-		default:
+		case e.Kind == "environment.deleted":
 			err = svc.DeleteEnvironment(ctx, project, env)
+		case !s.mayReturn(ctx, env, e.SubjectID): // D379
+			err = svc.DeleteService(ctx, project, e.SubjectID)
 		}
 	}
 	if err != nil && !errors.Is(err, issues.ErrNotFound) {

@@ -15,7 +15,10 @@ type Window struct {
 	From    time.Time `json:"from"`
 	To      time.Time `json:"to"`
 	Live    bool      `json:"live" doc:"The archive is still growing: its right end moves."`
-	pinned  bool      // one kept base backup past the window: a single moment
+	// Volumes are the driver's names of the ones the archive is or was of: a
+	// group's changes with the primary. None: it was on others and does not say which.
+	Volumes []string `json:"-"`
+	pinned  bool     // one kept base backup past the window: a single moment
 }
 
 // Gap is a stretch between two windows that no archive holds.
@@ -36,7 +39,7 @@ func (w Window) split(cuts []Cut) (out []Window) {
 			continue
 		}
 		if !x.From.Before(w.From) {
-			out = append(out, Window{ChainID: w.ChainID, From: w.From, To: x.From})
+			out = append(out, Window{ChainID: w.ChainID, From: w.From, To: x.From, Volumes: w.Volumes})
 		}
 		if w.From = x.To; rest {
 			w.From = w.To.Add(1) // nothing is left of it
@@ -57,14 +60,18 @@ func (w Window) split(cuts []Cut) (out []Window) {
 // exists in both, and chainId says which one is meant.
 func windows(chains []*Chain, bases []*store.Backup) (ws []Window, gaps []Gap) {
 	for _, c := range chains {
+		of := append(slices.Clone(c.Past), c.VolumeKey)
+		if c.unnamed() {
+			of = nil
+		}
 		var w *Window
 		for _, b := range basesOf(c, bases) {
 			switch {
 			case b.Start.segStart(c.SegmentSize) < c.KeepFrom:
 				// A pinned base past the window keeps only its own log: one moment.
-				ws = append(ws, Window{ChainID: c.ID, From: b.EndTime, To: b.EndTime, pinned: true})
+				ws = append(ws, Window{ChainID: c.ID, From: b.EndTime, To: b.EndTime, Volumes: of, pinned: true})
 			case w == nil:
-				w = &Window{ChainID: c.ID, From: b.EndTime, To: c.CoveredAt, Live: c.EndedAt == nil}
+				w = &Window{ChainID: c.ID, From: b.EndTime, To: c.CoveredAt, Live: c.EndedAt == nil, Volumes: of}
 			}
 		}
 		if w != nil {

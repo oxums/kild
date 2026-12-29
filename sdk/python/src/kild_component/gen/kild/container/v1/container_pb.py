@@ -947,7 +947,7 @@ class StopPolicy(Message[_StopPolicyFields]):
 
     Attributes:
         signal:
-            "SIGTERM"
+            "SIGTERM"; empty: the one the image names (STOPSIGNAL), else SIGTERM
 
             ```proto
             string signal = 1;

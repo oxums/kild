@@ -225,6 +225,7 @@ type Engine struct {
 	vmStarting  atomic.Int32
 	vmOff       sync.Map        // when a machine was first seen off, by deployment
 	vmUnknown   sync.Map        // handles that were told to be another Kild's
+	travel      travelSeam      // time travel (travel_seam.go)
 	ctx         context.Context // ends with Stop; a wake outlives the request that started it
 	stop        context.CancelFunc
 	wg          sync.WaitGroup
@@ -542,11 +543,17 @@ func (e *Engine) Rollback(ctx context.Context, tx store.Tx, target *domain.Deplo
 		return nil, fmt.Errorf("%w: deployment %s never produced an image (it is %s), so there is nothing to roll back to; pick a deployment that went live",
 			store.ErrInvalid, target.ID, target.State)
 	}
+	if err := e.oldData(ctx, tx, target); err != nil { // travel_seam.go
+		return nil, err
+	}
 	snap.Title, snap.Error, snap.Trigger = title, "", TriggerRollback
 	return e.insert(ctx, tx, target.EnvironmentID, target.ResourceID, domain.NewID(domain.PrefixDeployment), target.Revision, &snap, target.ID, "")
 }
 
 func (e *Engine) insert(ctx context.Context, tx store.Tx, envID, resID, id string, revision int64, snap *Snapshot, rollbackOf, digest string) (*domain.Deployment, error) {
+	if err := e.mayCreate(ctx, tx, envID, resID, snap); err != nil { // travel_seam.go
+		return nil, err
+	}
 	snap.TriggeredByName, snap.Node, snap.NodeName = "", "", "" // a rollback's are those of the old one
 	if actor := store.Actor(ctx); strings.HasPrefix(actor, domain.PrefixUser+"_") {
 		if us, err := tx.GetUsers(ctx, []string{actor}); err == nil && us[actor] != nil {
@@ -648,6 +655,9 @@ func (e *Engine) Abort(ctx context.Context, d *domain.Deployment, by string) (*d
 
 // Restart restarts a running deployment's processes (same deployment, fresh process), inside tx.
 func (e *Engine) Restart(ctx context.Context, tx store.Tx, d *domain.Deployment) error {
+	if err := e.travelling(ctx, tx, d.EnvironmentID, d.ResourceID); err != nil { // travel_seam.go
+		return err
+	}
 	_, err := jobs.Enqueue(ctx, tx, e.cfg, JobRestart, jobArgs{DeploymentID: d.ID}, jobs.UniqueKey("restart:"+d.ID))
 	if err == nil {
 		e.markRestarting(d.ResourceID, 1) // shown at once; the job clears it

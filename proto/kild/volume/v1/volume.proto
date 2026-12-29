@@ -45,6 +45,11 @@ service VolumeService {
   rpc Usage(UsageRequest) returns (UsageResponse);
   // Optional (capabilities.snapshots); Unimplemented otherwise.
   rpc Snapshot(SnapshotRequest) returns (SnapshotResponse);
+  // Snapshots of several volumes, as close together as the file system can take
+  // them, for a point in time of everything that belongs together (D379). All of
+  // them or none: when one fails, those made before it are deleted again.
+  // Optional (capabilities.snapshot_group); Unimplemented otherwise.
+  rpc SnapshotGroup(SnapshotGroupRequest) returns (SnapshotGroupResponse);
   rpc Clone(CloneRequest) returns (CloneResponse);
   rpc Restore(RestoreRequest) returns (RestoreResponse);
   // Snapshots, newest first (capabilities.snapshots; Unimplemented otherwise).
@@ -105,6 +110,7 @@ message Capabilities {
   // safe answer: the data is on the machine it was made on, and only there.
   bool shared = 9;
   bool transfer = 10; // Export and Import work
+  bool snapshot_group = 11; // SnapshotGroup works
 }
 
 message GetCapabilitiesRequest {}
@@ -185,6 +191,9 @@ message ResizeResponse {
 
 message DeleteRequest {
   string volume_id = 1;
+  // Refuse (FailedPrecondition) while the volume has snapshots that would be
+  // deleted with it, also when an option of the driver allows that.
+  bool keep_snapshots = 2;
 }
 
 message DeleteResponse {}
@@ -229,6 +238,7 @@ message UsageResponse {
   uint64 free_bytes = 3; // left on the backing filesystem
   uint64 files = 4;
   int64 measured_at_ms = 5; // usage may be cached
+  uint64 total_bytes = 6; // size of the backing filesystem; 0: unknown
 }
 
 message SnapshotRequest {
@@ -241,6 +251,17 @@ message SnapshotResponse {
   string snapshot_id = 1;
   int64 created_at_ms = 2;
   VolumeSnapshot snapshot = 3;
+}
+
+message SnapshotGroupRequest {
+  repeated SnapshotRequest snapshots = 1; // of volumes that exist, each named once
+}
+
+message SnapshotGroupResponse {
+  repeated VolumeSnapshot snapshots = 1; // in the order asked for
+  // The time from before the first to after the last. 0: the file system took
+  // them all in one step, so they show the same moment.
+  int64 spread_ms = 2;
 }
 
 // VolumeSnapshot is a read-only, point-in-time copy of a volume. Crash
@@ -374,6 +395,7 @@ message ExportResponse {
 message ImportStart {
   VolumeSpec spec = 1;
   uint64 fence = 2; // the number the core will attach it with; above the volume's
+  int64 created_at_ms = 3; // when the volume was made on the first machine it had; 0: now
 }
 
 message ImportRequest {

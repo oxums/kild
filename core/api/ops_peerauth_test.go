@@ -1166,6 +1166,7 @@ var harmless = map[string]string{
 		"get-instance-challenge-provider get-workspace-challenge-provider get-project-challenge-provider",
 	"shown once, when it was made": "get-node-join-token list-nodes list-probes get-peer list-peers",
 	"gives no person and no machine any right": "approve-change-request approve-preview confirm-recovery-key-saved rotate-ssh-host-key rotate-variable restore-history set-default-component " +
+		"plan-time-travel start-time-travel switch-time-travel undo-time-travel " + // the token of a plan starts this one run, for whoever may do that without it too
 		"install-component-requirement add-missing-components control-component crash-component set-component-grants create-component install-component-index-entry pin-component-index-entry " +
 		"rescan-component-packages refresh-component-index share-resource-logs preview-cache-cleanup set-ai-user-limit stop-sign-in rename-token rename-peer rename-component " +
 		"update-node-settings update-node-join-token update-node cordon-node uncordon-node drain-node prune-node-images " +

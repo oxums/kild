@@ -56,6 +56,9 @@ func (r taskResult) ok() bool { return !r.Failed && !r.TimedOut && r.ExitCode ==
 // errTaskSetup marks failures before the run started (retried by the caller's job).
 var errTaskSetup = errors.New("task setup")
 
+// errTaskOver: somebody paused or ended the deployment right before its scheduled run started.
+var errTaskOver = errors.New("its deployment does not run any more")
+
 func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapshot, t task) (out taskResult, err error) {
 	c, err := e.comps.Container(snap.Bindings[KindContainer])
 	if err != nil {
@@ -131,7 +134,16 @@ func (e *Engine) runTask(ctx context.Context, d *domain.Deployment, snap *Snapsh
 		} else if err := e.leaseMounts(ctx, d, snap, spec); err != nil {
 			return taskResult{}, fmt.Errorf("%w: %v", errTaskSetup, err)
 		}
+		unlock := func() {}
+		if t.Kind == "cron" { // nothing would stop a run that starts after a pause
+			if unlock, err = e.lockRunning(ctx, d.ID); err != nil {
+				return taskResult{}, err
+			} else if unlock == nil {
+				return taskResult{}, errTaskOver
+			}
+		}
 		res, err := c.Apply(ctx, connect.NewRequest(&containerv1.ApplyRequest{Spec: spec}))
+		unlock()
 		if err != nil {
 			return taskResult{}, err
 		}

@@ -290,6 +290,7 @@ func init() {
 				t.Errorf("Delete of a volume with snapshots: %v, want success or FailedPrecondition", err)
 			}
 		}},
+		Scenario{Name: "snapshot-group", Description: "SnapshotGroup takes a snapshot of every volume it is asked for or of none (Unimplemented without the capability)", Run: snapshotGroup},
 		Scenario{Name: "snapshot-survive-restart", Description: "snapshots and their labels survive a restart of the driver", Run: func(t *T) {
 			needSnapshots(t)
 			v := createVolume(t, "snaprestart")
@@ -304,4 +305,67 @@ func init() {
 			t.Must(err, "Clone after restart")
 		}},
 	)
+}
+
+// snapshotGroup: all of them or none, whatever is wrong with one of them.
+func snapshotGroup(t *T) {
+	needSnapshots(t)
+	c := volumeClient(t)
+	ctx := t.Context()
+	caps, err := c.GetCapabilities(ctx, connect.NewRequest(&volumev1.GetCapabilitiesRequest{}))
+	t.Must(err, "GetCapabilities")
+	group := func(reqs ...*volumev1.SnapshotRequest) (*connect.Response[volumev1.SnapshotGroupResponse], error) {
+		return c.SnapshotGroup(ctx, connect.NewRequest(&volumev1.SnapshotGroupRequest{Snapshots: reqs}))
+	}
+	if !caps.Msg.Capabilities.GetSnapshotGroup() {
+		_, err := group(&volumev1.SnapshotRequest{VolumeId: "x", SnapshotId: "y"})
+		wantCode(t, err, connect.CodeUnimplemented, "SnapshotGroup without the capability")
+		t.Skipf("no snapshotGroup capability")
+	}
+	a, b := createVolume(t, "group-a"), createVolume(t, "group-b")
+	s := newSnapCleaner(t)
+	id := func() string {
+		x := "conf-snap-" + randID()
+		s.snaps = append(s.snaps, x)
+		return x
+	}
+	one, two := id(), id()
+	labels := map[string]string{"kild/reason": "point"}
+	res, err := group(&volumev1.SnapshotRequest{VolumeId: a.VolumeId, SnapshotId: one, Labels: labels}, &volumev1.SnapshotRequest{VolumeId: b.VolumeId, SnapshotId: two, Labels: labels})
+	t.Must(err, "SnapshotGroup")
+	if got := res.Msg.Snapshots; len(got) != 2 || got[0].GetSnapshotId() != one || got[0].GetVolumeId() != a.VolumeId || got[1].GetSnapshotId() != two || got[1].GetVolumeId() != b.VolumeId ||
+		got[0].GetCreatedAtMs() == 0 || res.Msg.SpreadMs < 0 {
+		t.Errorf("SnapshotGroup answered %v with a spread of %d ms, want %s of %s and %s of %s, in the order asked", got, res.Msg.SpreadMs, one, a.VolumeId, two, b.VolumeId)
+	}
+	for v, want := range map[string]string{a.VolumeId: one, b.VolumeId: two} {
+		if got := listSnapshots(t, v, labels); len(got) != 1 || got[0].SnapshotId != want {
+			t.Errorf("ListSnapshots for %s after a group: %v, want %s with its labels", v, snapshotIDs(got), want)
+		}
+	}
+	_, err = s.fromSnapshot(two, "conf-clone-"+randID(), false, nil)
+	t.Must(err, "Clone a snapshot of a group")
+
+	// Whatever is wrong with one of them, the others are not taken either.
+	for _, x := range []struct {
+		what string
+		code connect.Code
+		bad  *volumev1.SnapshotRequest
+	}{
+		{"a volume that does not exist", connect.CodeNotFound, &volumev1.SnapshotRequest{VolumeId: "conf-missing-" + randID(), SnapshotId: id()}},
+		{"the same volume twice", connect.CodeInvalidArgument, &volumev1.SnapshotRequest{VolumeId: a.VolumeId, SnapshotId: id()}},
+		{"a taken snapshot id", connect.CodeAlreadyExists, &volumev1.SnapshotRequest{VolumeId: b.VolumeId, SnapshotId: two}},
+		{"a bad snapshot id", connect.CodeInvalidArgument, &volumev1.SnapshotRequest{VolumeId: b.VolumeId, SnapshotId: "../escape"}},
+	} {
+		first := id()
+		_, err := group(&volumev1.SnapshotRequest{VolumeId: a.VolumeId, SnapshotId: first}, x.bad)
+		wantCode(t, err, x.code, "SnapshotGroup with "+x.what)
+		if hasSnapshot(listSnapshots(t, "", nil), first) {
+			t.Errorf("SnapshotGroup with %s failed and still left snapshot %s", x.what, first)
+		}
+	}
+	if !hasSnapshot(listSnapshots(t, "", nil), two) {
+		t.Errorf("a refused group took the snapshot %s that was there before with it", two)
+	}
+	_, err = group()
+	wantCode(t, err, connect.CodeInvalidArgument, "SnapshotGroup of nothing")
 }

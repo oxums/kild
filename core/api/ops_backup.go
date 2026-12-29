@@ -128,6 +128,9 @@ func (s *Server) registerBackups() {
 		if err != nil {
 			return nil, err
 		}
+		if r.Purpose == backup.PurposeTravel { // the environment of a copy may not exist yet, or never
+			return r, env(ctx, act, r.SourceEnvironmentID)
+		}
 		return r, env(ctx, act, r.TargetEnvironmentID)
 	}
 	destView := func(ctx context.Context, d *store.BackupDestination) (*DestinationView, error) {
@@ -660,7 +663,7 @@ func (s *Server) registerBackups() {
 
 	type restoresIn struct {
 		EnvironmentID string `query:"environmentId" required:"true" doc:"Target environment."`
-		Purpose       string `query:"purpose" enum:"restore,test,upgrade,"`
+		Purpose       string `query:"purpose" enum:"restore,test,upgrade,travel,"`
 		After         string `query:"after"`
 		Limit         int    `query:"limit" minimum:"0" maximum:"1000"`
 	}
@@ -710,7 +713,7 @@ func (s *Server) registerBackups() {
 					err = s.approvalGate(ctx, p, e)
 				}
 				if err == nil {
-					err = s.gates.Ahead(ctx, p, e, pr)
+					err = s.gates.Ahead(ctx, p, e, pr, false)
 				}
 				if err != nil {
 					return nil, s.fail(err)

@@ -53,6 +53,9 @@ type Options struct {
 	// KeepSlot makes a replication slot follow the primary of a database that is
 	// a high-availability group, or stops that (core/pgha, D360). nil: there are no groups.
 	KeepSlot func(ctx context.Context, envID, resID, slot string, keep bool) error
+	// Held says that undoing a way back in time may bring a deleted database back as
+	// it was (D379): its archive waits, as for one that is stopped. nil: nothing does.
+	Held func(ctx context.Context, envID, resID string) bool
 }
 
 // Manager runs one worker per database whose switch is on.
@@ -392,6 +395,10 @@ func (m *Manager) retire(ctx context.Context, c *Config, code, reason string) (*
 	return ch, m.endChain(ctx, ch, code, reason)
 }
 
+func (m *Manager) held(ctx context.Context, envID, resID string) bool {
+	return m.o.Held != nil && m.o.Held(ctx, envID, resID)
+}
+
 // dropPending removes slots Kild no longer reads and, with last, Kild's own
 // limit on the kept log. It does nothing while the database is not running.
 func (m *Manager) dropPending(ctx context.Context, envID, resID string, last bool) error {
@@ -403,6 +410,9 @@ func (m *Manager) dropPending(ctx context.Context, envID, resID string, last boo
 	defer cancel()
 	l, err := m.bk.Live(ctx, envID, resID)
 	if errors.Is(err, store.ErrNotFound) { // deleted, with its slots
+		if m.held(ctx, envID, resID) {
+			return nil
+		}
 		_, err = m.updateConfig(ctx, envID, resID, func(c *Config) { c.DropSlots, c.Keeps = nil, nil })
 		return err
 	}

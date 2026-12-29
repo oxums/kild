@@ -241,7 +241,24 @@ func (s *Server) workflowEvent(ctx context.Context, e domain.Event) error {
 	case e.Kind == "environment.deleted":
 		return eng.DropEnvironment(project, env)
 	}
-	return eng.DropService(project, env, e.SubjectID)
+	return s.workflowsGone(ctx, project, env, e.SubjectID)
+}
+
+// workflowsGone takes in that a service is not in its environment any more. Its
+// runs go with it, unless going back in time removed it: then they wait for the
+// undo, and are deleted once that is not possible any more (D379).
+func (s *Server) workflowsGone(ctx context.Context, project, env, service string) error {
+	back, err := s.heldFor(ctx, env, service)
+	if err != nil {
+		return err
+	}
+	if back == "" {
+		return s.workflows().eng.DropService(project, env, service)
+	}
+	if head, err := s.st.GetRevision(ctx, env, 0); err != nil || head.Document.Resources[service] != nil { // it is back before this news of it
+		return err
+	}
+	return s.workflows().eng.Off(project, env, service)
 }
 
 // workflowsDamaged is told that a project's file was moved away because it was
@@ -335,7 +352,7 @@ func (s *Server) workflowSurvey(ctx context.Context) error {
 			}
 			for _, id := range services {
 				if head.Document.Resources[id] == nil {
-					if err := eng.DropService(project, env, id); err != nil {
+					if err := s.workflowsGone(ctx, project, env, id); err != nil {
 						return err
 					}
 				}
@@ -398,7 +415,11 @@ type workflowApps struct{ s *Server }
 func (a workflowApps) Current(ctx context.Context, project, env, service string) (workflows.Place, error) {
 	d, err := a.s.deploy.Current(ctx, env, service)
 	if errors.Is(err, deploy.ErrNotServing) {
-		return workflows.Place{}, &workflows.Unreached{Reason: "The service is not running. Deploy it, or resume it if it was paused."}
+		reason := "The service is not running. Deploy it, or resume it if it was paused."
+		if a.s.notThere(ctx, env, service) {
+			reason = "The service is gone. The run goes on if going back in time is undone, and is deleted when that is not possible any more."
+		}
+		return workflows.Place{}, &workflows.Unreached{Reason: reason}
 	}
 	if err != nil {
 		return workflows.Place{}, err
@@ -408,6 +429,12 @@ func (a workflowApps) Current(ctx context.Context, project, env, service string)
 		return workflows.Place{}, &workflows.Unreached{Reason: "Workflows is off in the version of the service that runs. Turn it on in the service's settings and deploy, or cancel its runs."}
 	}
 	return workflows.Place{Project: project, Env: env, Service: service, Deployment: d.ID, Moves: len(snap.Volumes) > 0}, nil
+}
+
+// notThere says that the settings do not have a service, whose runs wait for an undo.
+func (s *Server) notThere(ctx context.Context, env, service string) bool {
+	doc, _, err := s.index.state(ctx, env)
+	return err == nil && doc.Resources[service] == nil
 }
 
 func (a workflowApps) SameCode(ctx context.Context, was, now string) (bool, error) {
@@ -626,6 +653,9 @@ func (s *Server) failWorkflows(err error) error {
 // ---- what people and traces are told ----
 
 func (s *Server) workflowNotice(ctx context.Context, n workflows.Notice) {
+	if s.notThere(ctx, n.Env, n.Service) {
+		return // nobody can do anything about its runs
+	}
 	name := cmp.Or(s.issueServiceNames(ctx, []string{n.Env})[n.Service], "a service")
 	reason, _ := s.redactorOf(n.Env).redact(n.Reason)
 	x := notify.Notification{Event: n.Event, Severity: notify.Warning, ProjectID: n.Project, EnvironmentID: n.Env, ResourceID: n.Service, Body: reason,

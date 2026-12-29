@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -151,6 +152,15 @@ func (c *conn) HeadDocuments(ctx context.Context, envIDs []string) (map[string]*
 		out[r.EnvironmentID] = r
 	}
 	return out, err
+}
+
+func (c *conn) RevisionAt(ctx context.Context, envID string, at time.Time) (*domain.Revision, error) {
+	return queryOne(ctx, c.db, scanRev(true), `SELECT `+revCols+`, document FROM revisions WHERE environment_id = ? AND created_at <= ? ORDER BY number DESC LIMIT 1`, envID, ms(at))
+}
+
+// Only the resources are objects by their id in a document.
+func (c *conn) LastRevisionWith(ctx context.Context, envID, resourceID string) (*domain.Revision, error) {
+	return queryOne(ctx, c.db, scanRev(true), `SELECT `+revCols+`, document FROM revisions WHERE environment_id = ? AND document LIKE ? ORDER BY number DESC LIMIT 1`, envID, `%"`+resourceID+`":{%`)
 }
 
 func (c *conn) ListRevisions(ctx context.Context, envID string, p store.Page) (store.List[*domain.Revision], error) {

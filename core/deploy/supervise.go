@@ -155,8 +155,14 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		case w == nil && e.waits(wid):
 			continue // no machine can run it now
 		case w == nil:
+			unlock := e.holdActive(ctx, d.ID)
+			if unlock == nil {
+				return nil
+			}
 			e.logs(d.ResourceID, d.ID, "system", logmark.Step(fmt.Sprintf("Replica %d is gone from the backend: starting it again", i+1)))
-			if err := e.applyReplica(ctx, c, d, &snap, i); err != nil {
+			err := e.applyReplica(ctx, c, d, &snap, i)
+			unlock()
+			if err != nil {
 				return err
 			}
 			continue
@@ -188,7 +194,13 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 			return e.crash(ctx, d, &snap, fmt.Sprintf("Replica %d %s again after %d restarts in a row, so the restart policy gave up (restartMaxRetries). "+
 				"Check the logs, fix the cause and redeploy.", i+1, reason, d.Attempt))
 		}
-		if err := e.autoRestart(ctx, c, d, &snap, w, reason); err != nil {
+		unlock := e.holdActive(ctx, d.ID)
+		if unlock == nil {
+			return nil
+		}
+		err := e.autoRestart(ctx, c, d, &snap, w, reason)
+		unlock()
+		if err != nil {
 			return err
 		}
 	}
@@ -202,6 +214,34 @@ func (e *Engine) superviseDeployment(ctx context.Context, c containerv1connect.C
 		return e.st.UpdateDeploymentProgress(ctx, &cur)
 	}
 	return nil
+}
+
+// holdActive takes a deployment's lock before a pass starts a replica of it. nil:
+// it must not. Somebody pauses it or puts it to sleep, or has since the pass read
+// that it runs: a replica started now would run on, and nothing would stop it.
+func (e *Engine) holdActive(ctx context.Context, id string) (unlock func()) {
+	l := e.sleep.lock(id)
+	if !l.TryLock() {
+		return nil
+	}
+	if d, err := e.st.GetDeployment(ctx, id); err != nil || d.State != domain.DeployActive {
+		l.Unlock()
+		return nil
+	}
+	return l.Unlock
+}
+
+// lockRunning is holdActive for one that somebody asked for: it waits its turn.
+// unlock is nil when the deployment does not run any more.
+func (e *Engine) lockRunning(ctx context.Context, id string) (unlock func(), err error) {
+	if unlock, err = e.lockAwake(ctx, id); err != nil {
+		return nil, err
+	}
+	if d, err := e.st.GetDeployment(ctx, id); err != nil || d.State != domain.DeployActive {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
 }
 
 // msgRestarted starts the message of a deployment whose replica was restarted by itself.

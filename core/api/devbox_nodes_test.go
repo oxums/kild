@@ -31,6 +31,8 @@ func TestDevboxBuildForNode(t *testing.T) {
 		}
 	}
 	set("mesh.check.interval", 200)
+	// One late answer on a busy machine, and it would stay away for a minute.
+	set("cluster.check.retry", 300)
 	for id, f := range map[string]sdk.Factory{"c/container": cfake.New, "c/gvisor": cfake.New, "net/bridge": nfake.New} { // what a node's check asks for
 		h.host.Register(component.Definition{ID: id, Mode: component.ModeInProc, Factory: f})
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/pgha"
 	"github.com/lu2000luk/kild/core/pitr"
 	"github.com/lu2000luk/kild/core/static"
+	"github.com/lu2000luk/kild/core/timetravel"
 	"github.com/lu2000luk/kild/core/update"
 )
 
@@ -41,6 +42,8 @@ func (s *Server) settingDeletes(ctx context.Context, ref config.Ref, key string,
 		return s.backups.Less(ctx, now)
 	case key == pitr.WindowKey && s.pitr != nil:
 		return s.pitr.Less(ctx, now)
+	case timetravel.Retains(key) && s.timetravel != nil:
+		return s.timetravel.Less(ctx, now)
 	case key == pgha.RetainedKey && s.pgha != nil:
 		return s.pgha.Less(ctx, now)
 	case key == dr.SetExportKeep.Key && s.iex != nil:

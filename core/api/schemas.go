@@ -16,6 +16,7 @@ import (
 	"github.com/lu2000luk/kild/core/insight"
 	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/superuser"
+	"github.com/lu2000luk/kild/core/timetravel"
 	componentv1 "github.com/lu2000luk/kild/gen/kild/component/v1"
 	"github.com/lu2000luk/kild/sdk/go/schema"
 )
@@ -69,6 +70,8 @@ var serviceGroups = x{
 	"Updates":    x{"icon": "refresh-ccw-dot", "description": "Follow the image's tag and pick up new versions (services deployed from an image).", "docs": docs + "#image-updates", "order": 9},
 	"Superuser":  superuserGroup(10),
 	"Simulation": simulationGroup,
+
+	"Time travel": timeTravelGroup,
 }
 
 // superuserGroup is the Settings section of config.superuserSetup (D77).
@@ -105,6 +108,16 @@ var superuserProperty = func() x {
 			"placeholder": `{"kind": "credentials", "from": [{"env": {"user": "ADMIN_EMAIL", "password": "ADMIN_PASSWORD"}}]}`,
 			"help":        "JSON. kind is url or credentials; from lists env (variable names), logs (stream, regex), command (run, regex) or value (fixed text) sources, tried in order. Templates set it from x-kild.superuser."}}
 }()
+
+// timeTravelProperty is config.timeTravel (core/timetravel, D379).
+var (
+	timeTravelGroup    = x{"icon": "history", "description": "What happens to it when the environment goes back in time.", "order": 50}
+	timeTravelProperty = x{"x-kild-impact": "none", "type": "string", "title": "When going back in time", "enum": []string{"auto", timetravel.Stays}, "default": "auto",
+		"x-ui": x{"widget": "richselect", "group": "Time travel", "options": []x{
+			opt("auto", "Goes back too", "Its settings, version and data are as they were then. Without earlier data of it, the environment can't go back in place.", "Default", "accent"),
+			opt(timetravel.Stays, "Stays as it is when going back", "It keeps the settings, version and data of today. The plan names it every time."),
+		}}}
+)
 
 var simulationGroup = x{"icon": "flask-conical", "description": "Fake backend only: force failures to see how Kild reacts.", "order": 99}
 
@@ -215,6 +228,7 @@ var serviceSchema = mustJSON(map[string]any{
 			opt("allowlist", "Allow-list only", "Only the names and ranges below. Under a project allow-list, only those inside it.", "Strict", "warn"),
 		}}},
 		"egressAllow": x{"x-kild-impact": "restart", "type": "array", "items": x{"type": "string", "maxLength": 253}, "maxItems": 256, "title": "Allowed destinations", "description": "Names (api.stripe.com, *.github.com) and address ranges (203.0.113.0/24). Under a project allow-list they can only narrow it: entries outside it are ignored.", "x-ui": x{"widget": "stringlist", "placeholder": "Add a name or range, e.g. api.stripe.com", "group": "Egress", "order": 2, "showIf": x{"egressMode": []string{"inherit", "allowlist"}}, "help": "Used while an allow-list applies: this service's mode is Allow-list only, or it follows a project whose mode is."}},
+		"timeTravel":  timeTravelProperty,
 		// Teardown
 		"teardownEnabled": x{"x-kild-impact": "restart", "type": "boolean", "title": "Drain the old deployment", "description": "Keep the old deployment serving for a while after the new one is healthy, then stop it.", "default": false, "x-ui": x{"group": "Teardown", "order": 1}},
 		"drainingSeconds": x{"x-kild-impact": "restart", "type": "integer", "title": "Draining", "default": 10, "minimum": 0, "maximum": 3600, "x-ui": x{"unit": "s", "group": "Teardown", "order": 2, "help": "Old and new serve together this long.", "showIf": x{"teardownEnabled": true}}},
@@ -233,12 +247,15 @@ var databaseSchema = mustJSON(map[string]any{
 		"Health":     x{"icon": "heart-pulse", "description": "When it counts as ready for the services that wait on it.", "order": 3},
 		"Superuser":  superuserGroup(4),
 		"Simulation": simulationGroup,
+
+		"Time travel": timeTravelGroup,
 	}},
 	"properties": map[string]any{
 		"memoryLimit":          x{"x-kild-impact": "restart", "type": "integer", "title": "Memory limit", "default": 512 * mib, "minimum": 64 * mib, "maximum": 16 * gib, "x-ui": x{"widget": "bytes", "group": "Resources", "order": 1}},
 		"cpuLimit":             x{"x-kild-impact": "restart", "type": "number", "title": "CPU limit", "minimum": 0.25, "maximum": 32, "multipleOf": 0.25, "default": 1, "x-ui": x{"widget": "slider", "unit": "vCPU", "group": "Resources", "order": 2}},
 		"maxConnections":       x{"x-kild-impact": "restart", "type": "integer", "title": "Max connections", "minimum": 10, "maximum": 1000, "default": 100, "x-ui": x{"widget": "slider", "group": "Resources", "order": 3, "advanced": true}},
 		"backups":              x{"x-kild-impact": "none", "type": "string", "title": "Backups", "enum": []string{"off", "daily", "hourly"}, "default": "daily", "x-ui": x{"widget": "segmented", "group": "Backups"}},
+		"timeTravel":           timeTravelProperty,
 		"superuserSetup":       superuserProperty,
 		"healthcheckCommand":   x{"x-kild-impact": "restart", "type": "string", "title": "Ready check", "default": "", "x-ui": x{"widget": "code", "placeholder": "mysqladmin ping -h 127.0.0.1", "group": "Health", "advanced": true, "help": "A shell command run inside the container; the database counts as healthy (for services that wait on it) once it exits 0."}},
 		"simulateCrash":        x{"x-kild-impact": "restart", "type": "boolean", "title": "Simulate a crash", "description": "Fake backend only: the next deployment crashes after starting.", "default": false, "x-ui": x{"group": "Simulation", "advanced": true}},

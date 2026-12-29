@@ -218,6 +218,9 @@ func (s *Server) bulkStop(ctx context.Context, p *auth.Principal, e *domain.Envi
 		return nil
 	}
 	return s.st.Tx(ctx, func(tx store.Tx) error {
+		if err := s.travelling(ctx, tx, e.ID, id); err != nil { // D379
+			return err
+		}
 		if err := s.deploy.Teardown(ctx, tx, e.ID, id); err != nil {
 			return err
 		}

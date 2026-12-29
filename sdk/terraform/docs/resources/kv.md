@@ -29,6 +29,7 @@ resource "kild_kv" "sessions" {
 | `icon.color` | optional | Its color, like `#7c5cff`. |
 | `name` | optional | Display name. Default: the key. |
 | `settings` | optional | Every other setting, with the names of the [project file](https://github.com/oxums/kild/blob/master/docs/24-iac-file.md): `settings = { release = { strategy = "canary" } }`. Only what is written here is managed. |
+| `time_travel` | optional | When going back in time. One of `auto`, `stays`. Default: `auto`. |
 | `timeouts` | optional | How long each step may take, deployment included, like `30m`. |
 | `timeouts.create` | optional | Making it. Default: `20m`. |
 | `timeouts.delete` | optional | Deleting it. Default: `10m`. |

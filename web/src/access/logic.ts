@@ -299,7 +299,7 @@ export function methodBlocked(k: MethodKey, ready: AccessReady | undefined): str
   const publicUrl = "Needs Kild's own address to hand the sign-in over: set server.public_url (kild config set server.public_url https://kild.example.com).";
   switch (k) {
     case "email":
-      return ready.email ? false : "Needs SMTP to send codes: set it up in Settings › Notifications, or kild config set notify.smtp.host smtp.example.com.";
+      return ready.email ? false : "Needs a mail server and a sender to send codes: set notify.smtp.host and notify.smtp.from in Settings › Notifications.";
     case "kild":
       return ready.publicUrl ? false : publicUrl;
     case "sso":

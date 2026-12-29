@@ -648,6 +648,20 @@ func TestSMTPDeliveryThroughChannel(t *testing.T) {
 	}
 }
 
+// TestEmailConfigured: a server without a sender sends nothing, so nobody is promised a mail.
+func TestEmailConfigured(t *testing.T) {
+	for from, want := range map[string]bool{"": false, "Kild": false, "kild@example.com": true, "Kild <kild@example.com>": true} {
+		s := smtpSettings("mail.example.com:25", "none", "")
+		s["notify.smtp.from"] = from
+		if got := New(Options{Config: config.NewResolver(nil, s)}).EmailConfigured(); got != want {
+			t.Errorf("sender %q: %v", from, got)
+		}
+		if delete(s, "notify.smtp.host"); New(Options{Config: config.NewResolver(nil, s)}).EmailConfigured() {
+			t.Errorf("sender %q without a server", from)
+		}
+	}
+}
+
 func TestSMTPErrorsExplainFix(t *testing.T) {
 	ctx := context.Background()
 	cases := []struct {

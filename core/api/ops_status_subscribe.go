@@ -100,7 +100,7 @@ func (s *Server) subscribeBlocker() string {
 	case !s.subscriptionsOpen():
 		return "Nobody can see the form: turn the status page on, or publish a static copy."
 	case s.p2.notify == nil || !s.p2.notify.EmailConfigured():
-		return "This server cannot send email, and every subscription is confirmed by email. Set it up in Settings › Notifications › Email (notify.smtp.host)."
+		return "This server cannot send email, and every subscription is confirmed by email. Set it up in Settings › Notifications › Email (notify.smtp.host and notify.smtp.from)."
 	case notify.DashboardURL(s.cfg) == "":
 		return "Links in mail need this server's public address. Set server.public_url, for example kild config set server.public_url https://kild.example.com."
 	case !l.EmailOn && !l.WebhookOn:

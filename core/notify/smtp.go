@@ -60,10 +60,9 @@ func (s *Service) sendMail(ctx context.Context, to []string, n Notification, msg
 		return &DeliveryError{What: "email is not set up", Why: "notify.smtp.host is empty",
 			Fix: "an admin sets notify.smtp.host, notify.smtp.port, notify.smtp.from (and username/password) in Settings, or `kild config set notify.smtp.host smtp.example.com`"}
 	}
-	fromRaw := strings.TrimSpace(setSMTPFrom.Get(cfg, config.Instance))
-	from, err := mail.ParseAddress(fromRaw)
+	from, err := s.sender()
 	if err != nil {
-		return &DeliveryError{What: "the sender address is not set or not valid", Why: fmt.Sprintf("notify.smtp.from is %q", fromRaw),
+		return &DeliveryError{What: "the sender address is not set or not valid", Why: fmt.Sprintf("notify.smtp.from is %q", setSMTPFrom.Get(cfg, config.Instance)),
 			Fix: `set notify.smtp.from to an address the mail server lets you send as, e.g. "Kild <kild@example.com>"`}
 	}
 	if len(to) == 0 {

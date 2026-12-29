@@ -107,7 +107,7 @@ func (s *Server) accessProblems(p access.Policy, routed bool) []string {
 			errs = append(errs, "config.access: access policies are switched off (flags.access); turn them on in Settings › Flags, or set protected to false")
 		}
 		if need.SMTP && (s.p2.notify == nil || !s.p2.notify.EmailConfigured()) {
-			errs = append(errs, "config.access.methods.email: emailed codes need SMTP, and notify.smtp.host is not set; set it up in Settings › Notifications (or kild config set notify.smtp.host smtp.example.com), or pick another way in")
+			errs = append(errs, "config.access.methods.email: emailed codes need a mail server and a sender, and notify.smtp.host or notify.smtp.from is not set; set both in Settings › Notifications (or kild config set notify.smtp.host smtp.example.com), or pick another way in")
 		}
 		if need.PublicURL && s.publicURL() == "" {
 			errs = append(errs, "config.access.methods: Kild accounts and single sign-on hand the sign-in over from Kild's own address, and server.public_url is not set; set it (kild config set server.public_url https://kild.example.com)")

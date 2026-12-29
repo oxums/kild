@@ -307,7 +307,7 @@ If the whole pool is in use in your own network, set `network.ipv4_pool` to anot
 
 By default Kild picks the ready machine with the most free memory. You can choose:
 
-- **For one sandbox:** the **Node** field in New sandbox, or `kild sandbox create --node berlin-1`. `server` is the server's own machine, `auto` lets Kild pick.
+- **For one sandbox:** the **Node** field in New sandbox, under **More options**, or `kild sandbox create --node berlin-1`. `server` is the server's own machine, `auto` lets Kild pick.
 - **For a workspace, a project or an environment:** the setting `sandbox.node`.
 
 Dev boxes stay on the server unless you name a node (`kild devbox create acme/api --node berlin-1`), because prebuilds are saved there: on another node a dev box is set up from the start.

@@ -1,0 +1,66 @@
+---
+title: Keyboard shortcuts
+description: Move between tabs, projects and environments, open the assistant and the notifications from the keyboard, and set your own keys.
+sidebar:
+  order: 20
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Press **?** anywhere in the dashboard for the list of every shortcut. Its search takes names and keys. Shortcuts also stand in tooltips, in menus and in the command palette (**Ctrl+K**, or **⌘K** on a Mac).
+
+## Move about
+
+| Keys | What they do | Also |
+|---|---|---|
+| **Alt+1**, **Alt+2**, **Alt+3**, **Alt+4** | Canvas, Metrics, Sandboxes, Settings | **G** then **C**, **M**, **X** or **S** |
+| **Alt+W**, **Alt+S** | Next and previous project | |
+| **Alt+D**, **Alt+A** | Next and previous environment | **Alt+]**, **Alt+[** |
+| **Alt** twice | Opens the assistant, ready to type. Again: closes it | **Ctrl+J**, **⌘J** |
+| **Alt+N** | Opens and closes the notifications | **Shift+N** |
+| **Alt+Shift+1** to **Alt+Shift+5** | The tabs of the open service | |
+
+On a Mac, Alt is **⌥ Option**.
+
+The next project or environment opens on the tab you are on, in the order of the lists at the top, and after the last one comes the first. Press several times to go further: a small list shows where you are, and only the last one is loaded.
+
+## Set your own keys
+
+The keys above are settings, in **Settings › Keyboard**. Write a shortcut as `alt+w`, `ctrl+shift+e` or `mod+j`, where `mod` is ⌘ on a Mac and Ctrl elsewhere. `alt+alt` is Alt pressed twice. An empty value turns a shortcut off, and the ones under **Also** stay.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ui.shortcuts.canvas`, `.metrics`, `.sandboxes`, `.settings` | `alt+1` to `alt+4` | The four tabs |
+| `ui.shortcuts.next_project`, `.previous_project` | `alt+w`, `alt+s` | Projects |
+| `ui.shortcuts.next_environment`, `.previous_environment` | `alt+d`, `alt+a` | Environments |
+| `ui.shortcuts.assistant` | `alt+alt` | The assistant |
+| `ui.shortcuts.notifications` | `alt+n` | The notifications |
+| `ui.shortcuts.panel_tab_1` to `_5` | `alt+shift+1` to `5` | The tabs of a service |
+| `ui.shortcuts.double_tap_window` | 400 ms | Time between the two presses of a double tap |
+| `ui.shortcuts.switch_delay` | 250 ms | How long a switch waits for another press before it loads |
+| `ui.shortcuts.enabled` | on | Shortcuts without a modifier, and double taps |
+
+Letters go by what is printed on the key, digits by their place in the number row. So Alt+W is the key with the W on every keyboard, and Alt+1 works on a French one without Shift.
+
+## Where they do not work
+
+- **In a terminal, a code editor or a machine's screen** the Alt keys belong to the program in it. Click outside first.
+- **While a dialog is open** only the command palette, the list of shortcuts and undo answer, so nothing you typed is lost.
+- **In a text field on a Mac**, where Option types characters.
+- **With AltGr**, which types characters on many keyboards and is never taken for Alt.
+
+## Troubleshooting
+
+| What you see | Why | What to do |
+|---|---|---|
+| Alt opens the browser's menu | Some browsers open it when Alt is let go. Kild stops that after its own shortcuts, but not every browser lets a page do so | In Firefox, open `about:config` and set `ui.key.menuAccessKeyFocuses` to `false`. **F10** still opens the menu |
+| Alt+D goes to the address bar | The focus is not in the page, or your browser keeps the key | Click the page once. If it stays so, set `ui.shortcuts.next_environment` to another key, or use **Alt+]** |
+| Alt+1 to Alt+4 no longer change the browser's tab on Linux | Kild takes them while its page has the focus | Use **Ctrl+Tab**, or empty `ui.shortcuts.canvas` and the three others |
+| An Alt key does something in Windows or Linux | The system or another program took it first, often for window menus | Set another key in **Settings › Keyboard** |
+| On a Mac, Option with a letter does nothing on a keyboard that is not QWERTY | Option types special characters, so Kild goes by the place of the key there | Press the key at the place it has on a QWERTY keyboard, or set another one |
+| Alt twice does nothing | The presses were more than 0.4 s apart, another key or a click came between, or `ui.shortcuts.enabled` is off | Raise `ui.shortcuts.double_tap_window`, or turn the setting on |
+| Alt+1 no longer opens a service's Deployments tab | It opens the canvas now. The tabs of a service moved to Alt+Shift+1 to 5 | To have it back, set `ui.shortcuts.panel_tab_1` to `alt+1` and `ui.shortcuts.canvas` to another key |
+
+<Aside>
+Shortcuts are kept with your account, so they are the same in every browser you sign in from.
+</Aside>

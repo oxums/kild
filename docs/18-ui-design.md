@@ -20,6 +20,7 @@ The owner's design for the dashboard, settled on 2026-12-12. [12-ui-ux.md](12-ui
 - **Kild** wordmark on the left.
 - A segmented pill with four entries: **Canvas** (icon and label when active), **Metrics**, **Sandboxes**, **Settings**. Sandboxes is disabled until P3.
 - A combined selector on the right: **project** and **environment**, each a dropdown.
+- Alt goes to all of it (D456): Alt+1 to 4 the entries, Alt+W and Alt+S the projects, Alt+D and Alt+A the environments, with a small list under the selector while you press; Alt+N the bell, Alt twice the assistant.
 
 ## Canvas
 

@@ -138,6 +138,19 @@ The files of a function go to the builder as an archive, so their size is limite
 File names may have spaces, quotes and any letters. Line breaks and other control characters are refused.
 </Aside>
 
+### Read and save without the code
+
+A program that only needs a function's settings, or whether it has unpublished changes, does not have to load the code:
+
+```sh
+curl -H "Authorization: Bearer $KILD_TOKEN" \
+  "https://kild.example.com/v1/functions/fn_123?code=false"
+```
+
+`spec.files` is then empty, and `fileList` names every file with its `path`, its size and a `digest`, the SHA-256 of what is in it. `GET /v1/functions/{id}/workcopy?code=false` does the same for your working copy, and `GET /v1/environments/{id}/view?contents=false` for the text files on the canvas. Without the parameter the answers are whole, as before.
+
+When you save, a file that did not change can go back as its digest: `{"path": "main.ts", "content": "", "digest": "sha256:…"}`. If the file is not there any more, the answer is 409 with the code `function_code_gone`: read the function again with its code and send the files whole.
+
 ## Troubleshooting
 
 Start with the message: it says what is wrong, where, and usually how to fix it. Search this page for a part of it. If the function does not deploy, look at the build log first. If it deploys and then fails, look at its logs.

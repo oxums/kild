@@ -126,6 +126,7 @@ At most four builders at once, each in a worktree of its own. A wave starts when
 | 1 | `peers` (D377) | All your instances in one page; they watch each other; update them from there | the token fix above |
 | 1 | `riscv` (D378) | Kild builds, installs and tests for riscv64; warnings for images without a build | nothing; Q2 for real hardware |
 | 2 | `peers-auth` (D388) | One instance, chosen by admins, signs people in on the others that opted in; local sign-in always works | `peers` merged |
+| 2 | `passwords` (D435) | Change your password, and get back in: an admin's link that works once, a mail, or a command on the server for the owner | `peers-auth` merged |
 | 2 | `timetravel` (D379) | Scheduled points; everything goes back to one, as a copy or in place, with undo | nothing in P4b; `kubernetes` merged |
 | 2 | `workflows` (D380) | The engine, versions that stay, the TypeScript SDK, runs on screen | `kubernetes` merged |
 | 2 | `gpu` (D381) | Inventory, placement, quota, metrics; `c/container`, `c/docker`, `c/gvisor`; model server templates | `kubernetes` and `incus` merged |
@@ -169,7 +170,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D435 `passwords` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -183,6 +184,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `projdb` schemas | `issues`, `workflows` | the two packages |
 | Record kinds | `peer.client`, `peer.signkey`, `peer.visit` on the main instance; `peer.main`, `sso.unproven` on the others | `peers-auth` |
 | | `peer`, `peer.token`, and `peer.link` on the other side: which page a token is for (a sign-in in progress is kept in memory) | `peers` |
+| | `auth.password_link` | `passwords` |
 | | `timetravel.point`, `timetravel.run` | `timetravel` |
 | Settings prefixes | `issues.`, `peers.` (`peers.signin.` is for `peers-auth`), `timetravel.`, `workflows.`, `gpu.`, `store.couchdb.` | none exists today |
 | Token scopes | `instance:read`, `instance:update` | `peers` |
@@ -565,7 +567,81 @@ States, each with its own words: not used; code waiting; in use; the main one is
 - More settings than listed: `peers.signin.check_every` (how long the answer of the main one is remembered) and `peers.signin.code.max_pending`.
 - Not built: an admin who removes somebody else's connection (the person does it, or the account is disabled). `peers.signin.code.max_pending` counts for the whole instance, so one person who is signed in there can fill it for a minute at a time.
 - **Not proven**: two dashboards in real browsers on two addresses, certificates of a real authority, two versions of Kild side by side for months.
-- Found on the way: **Kild cannot change or reset a password**, not by the person, not by an admin and not on the server. Until that is built, somebody who forgot theirs gets into an instance through the main one only.
+- Found on the way: **Kild could not change or reset a password**, not by the person, not by an admin and not on the server. Built since as `passwords` (D435), the next section.
+
+#### `passwords`: change yours, and get back in (D435)
+
+**Scope.** `peers-auth` keeps everybody's password on each instance as the way in when the main one is down, and Kild could neither change nor reset one. Now somebody changes theirs, an admin or a mail helps whoever forgot it, and the owner gets back in on the server itself. Out: a second factor, passkeys, checking against a service on the internet, codes by text message.
+
+**Owns.** `core/auth/reset.go`, `core/auth/common.go` with its list, `core/api/ops_password.go`, `cmd/kild/cli_password.go`, `cli_password_host.go` and `cli_host_store.go` (the opening of a data directory, shared with `kild peers main cut-off`), `web/src/password/`, the guide `guides/passwords.mdx`. Seams: `store.SetPasswordHash` in every engine, `auth.Service.PasswordCounts` and `SignedOut` (set by `core/sso` and `core/peerauth`), `sso.Service.PasswordOff`, `teams.PasswordTarget`, `lasting.go`.
+
+**Design.** *The account page* (Team, Linked accounts) has a row "Password" above the connected accounts. Its dialog asks for the old one and a new one, says what stays, and has one choice: sign my other browsers out, on by default. *The sign-in page* has "Forgot your password?", which turns the card over: an address and one button where Kild can send mail, else whom to ask, and in both cases the command for whoever owns the server. *An admin* finds "Reset password…" in the menu of a row in Team, Users: mail the link, or see it once. *The page behind a link* says whose password it sets, who made the link and until when, and leads to the sign-in form. CLI: `kild password`, `kild password reset <address>`, and on the server `sudo kild password reset`. None of it is a tool of the assistant or of an MCP client.
+
+**Engineering.**
+
+- **One place sets a password** (`setPassword`): the hash by compare and swap, the links end, the sessions end, here and at instances that use this one. `UpdateUser` no longer writes the hash, so somebody who edits a name with an old row in hand does not bring an old password back.
+- **A link is a record** of kind `auth.password_link` whose id is the hash of its secret (`kild_pwd_`, with a checksum, so a typo costs no lookup). Using it deletes it in the transaction that sets the password. A new one by an admin ends the admin's last one, and one asked for on the sign-in page ends the last of those: nobody outside can end what an admin made.
+- **Everybody gets the same answer.** The request only puts a job into the queue; the job looks the address up. Addresses nobody has cost the sign-in form as much time as real ones, also after the hash settings were raised.
+- **Only the address that is set goes into a mail**: `server.public_url`, or `sso.redirect_base_url` where that is set. Without one Kild sends none and says so. The same without a sender (`notify.smtp.from`).
+- **A sign-in reads the person again in the transaction that opens the session.** One that began with the old password ends with it.
+- **Wrong tries** are counted for each session when somebody changes a password, for each person when they came through the main instance, and for each address at links; a network of IPv6 (/64) is one address. The pause of the sign-in form belongs to the password it was for, so a new one starts anew.
+- **The pause between two mails to one person doubles** with each mail while no link is used, up to `auth.password.link_ttl`: a stranger who asks every few minutes fills no mailbox.
+- **The command on the host** writes a job, which the running server takes first: it ends what is open and tells the person. If none runs, that happens at the next start.
+
+**Threats.**
+
+| Who | What they try | What stops them |
+|---|---|---|
+| Somebody who has taken over the main instance | Comes in as an admin of this instance and makes a link for somebody, or sets a first password for a person without one | Both take this instance's password first (`lastingOps`); a first password is never set in such a session |
+| The same | Makes an account here with somebody's address, and waits for that person to reset the password: both would be in it | An account whose address nobody checked gets no link, by mail or by an admin; an admin asks the person first |
+| Whoever stole a session, or sits at a browser that was left open | Changes the password, or sets a first one | The old one is asked for; a first one takes a fresh sign-in. **Not stopped**: a first one at an open browser whose provider still knows it and asks for nothing. The person is told |
+| Whoever knows the old password | Signs in at the moment it is replaced, to keep that session | The session is opened only if the password that was checked is still the one of the account |
+| Somebody outside | Finds out who has an account; floods a mailbox; guesses links; ends an admin's link by asking for another | One answer for all; one mail per account and `auth.password.mail_every`, and longer each time; 190 random bits and a pause per address; the two kinds of link do not end each other |
+| The same | Asks for a link with a forged `Host`, to get the token at their own address | The address comes from the settings alone |
+| An admin who wants more | Makes a link for the owner, or for another admin; keeps links for the day after they were dismissed, or for somebody who is about to become an admin | Refused; only the owner helps admins, and only the server helps the owner. The right is asked again when the link is used |
+| The same | Sets a mail server of their own and asks for a link with the owner's address, or with that of another admin | Neither gets a link by mail |
+| The same | Adds a sign-in provider of their own that says "I am the owner" (older than this package) | An address never opens the owner's account, and a provider that becomes another one forgets the owner. **Not stopped**: an admin who allows packages that nobody signed, or points the GitHub App at a server of their own, runs what they like. Admins are people one trusts with the server |
+| Somebody with a page or a mail | A link that connects a provider to the account of whoever follows it | Connecting starts from the dashboard only |
+| Whoever reads the proxy's log, or the page the link leads to next | Finds the token | It is behind the `#`, the page sends no referrer, the answer that carries it is not stored |
+
+**Settings.** `auth.password.link_ttl` 24 h (NIST's limit for one sent by mail); `auth.password.mail_every` 5 min, for the first mail; `auth.password.first_within` 15 min; `auth.password.refuse_common` on. `auth.password.min_length` stays 8.
+
+**Edge cases.**
+
+1. An admin never learns the password, is named to the person, and makes no link for themselves, the owner, another admin or a disabled account. A link ends when the account is disabled and does not come back with it. The link is not kept for a repeated request and not cached. Pins `TestPasswordLinkByAnAdmin`.
+2. A link is opened twice, or by two people at once. Pins `TestPasswordLinkOnce`.
+3. It ran out, a newer one was made, it was withdrawn, another password was set meanwhile, also with hundreds of old links in the table. Pins `TestPasswordLinkEnds`. The admin who made it was disabled, deleted or is none any more, or the person has become an admin. Pins `TestPasswordLinkOutlivesNoRight`.
+4. Somebody guesses links, or the account is disabled. Pins `TestPasswordLinkGuesses`; the account is deleted: `TestDeletedPersonsLink`.
+5. The other sessions end or stay, the cookie that was copied from this browser is dead, tokens go on. Pins `TestChangePassword`, `TestPasswordChange`.
+6. Wrong old passwords: a stolen session does not lock the person out of their own. Pins `TestChangePasswordGuesses`.
+7. A first password: only soon after a sign-in, not with a token. Pins `TestFirstPassword`, `TestFirstPasswordOverTheAPI`.
+8. The sign-in form was locked by whoever guessed, then the password is reset. Pins `TestNewPasswordStartsAnew`.
+9. The answer and the work for an address nobody has. Pins `TestSignInSaysNothing`, `TestForgottenPassword`.
+10. The mail goes to the address of the account and names the address of this Kild, whatever the request said. A mail that does not go out ends its link and no other. Admins and the owner get none. A server without a sender sends nothing. Pins `TestForgottenPassword`, `TestEmailConfigured`.
+11. Many requests for mails, for days, or from many addresses of one IPv6 network. Pins `TestPasswordMailPause`, `TestForgottenPasswordLimit`, `TestLimitsCountANetwork`.
+12. Only single sign-on is allowed. Pins `TestPasswordsWithSSOOnly`.
+13. A main instance that lies, its sessions, the cookies that remember a password, instances that use this one, an address nobody checked. Pins `TestPasswordAndTheMainInstance`.
+14. Common passwords, and those made of a name. Pins `TestCommonPasswords`.
+15. A row that was read before the change is written after it. Pins the case in `storetest`, on every engine.
+16. The page that password managers look for, and the headers of the page behind a link. Pins `TestWellKnownChangePassword`.
+17. On the host while the server runs: open sockets end at once, and the owner hears of it. Pins `TestPasswordResetBesideTheServer`.
+18. On the host: no database, no owner yet, no rights, no master key, another engine, the instance's own rules. Pins `TestCLIPasswordResetOnHost`.
+19. A sign-in with the old password is under way while a link is used. Pins `TestSignInBesideReset`.
+20. A token that may do less tries old passwords. Pins `TestPasswordChange`.
+21. An admin's own sign-in provider says that it is the owner; a provider is pointed somewhere else; a link on another page connects one. Pins `TestProviderOpensNotTheOwner`, `TestConnectStartsHere`.
+
+**Cite in commits.** [owasp-forgot], [owasp-auth], [owasp-session], [nist-63b], [asvs5], [wcpu], [govuk-pw].
+
+**State (2026-12-29): built, reviewed and green in CI.** The design is in [01-decisions.md](01-decisions.md) D435, the guide is `guides/passwords.mdx`, the checklist row is `TestTeamsPasswords`. Found out or decided while building:
+
+- **`change-password` asks for the old one even in a session that just came through a provider.** Whoever stole the session has that too.
+- **For somebody who has a password, the dialog has one field for the new one and a button that shows it**, no second field [govuk-pw]. In a terminal it is asked twice, because nobody sees there what they typed.
+- **What others have open ends within `live.auth.recheck` (1 min)** when somebody changes their own password, and at once after a link or the command on the host.
+- **The review found the way past the wall between admins and the owner**: the mail settings, and older, a sign-in provider of one's own. Both one-step ways are closed. What is left is in the threats, and whether that wall has to hold everywhere is the owner's decision.
+- **The owner connects a sign-in provider by hand** now, once, before they turn SSO-only on.
+- **Your own live connections drop once** after a change, because this browser has a new session, and come back by themselves.
+- **`POST /v1/users` still takes a password that the admin picks.** No page and no command uses it. A link is the better way: it could be made optional there.
+- **Never sent a mail through a real mail server**, and never seen by a password manager that follows `/.well-known/change-password`.
 
 #### `riscv`: Kild on riscv64, and honest about it (D378)
 
@@ -1464,6 +1540,13 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [gh-sudo] | Opened 2026-12-28 | Which actions ask for the password again, although one is signed in: docs.github.com, "Sudo mode" |
 | [asvs-371] | Opened 2026-12-28 | OWASP ASVS 3.7.1, asking again before sensitive changes: owasp-aasvs4.readthedocs.io/en/latest/3.7.1.html |
 | [nng-toggle] | Opened 2026-12-28 | A switch works at once and its label says what is on: nngroup.com/articles/toggle-switch-guidelines |
+| [owasp-forgot] | Opened 2026-12-28 | OWASP Forgot Password Cheat Sheet: cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html (one answer in the same time, limits for each account, a hashed token that works once and runs out, never the `Host` header, no referrer, no automatic sign-in, tell the person, end the sessions) |
+| [owasp-auth] | Opened 2026-12-28 | OWASP Authentication Cheat Sheet, "Require Re-authentication for Sensitive Features": the current password before a new one |
+| [owasp-session] | Opened 2026-12-28 | OWASP Session Management Cheat Sheet: a new session id after a password change |
+| [nist-63b] | Opened 2026-12-28 | NIST SP 800-63B-4: pages.nist.gov/800-63-4/sp800-63b.html (a list of common passwords with the reason for a refusal, no rules about characters, no regular change, show and paste, at most 100 tries, a code by mail for at most 24 hours, 15 characters where the password is the only factor) |
+| [asvs5] | Opened 2026-12-28 | OWASP ASVS 5.0: 6.2.3, 6.2.4, 6.2.11, 6.3.7, 6.4.6 (an admin may start a reset and must not choose the password), 6.5.2, 7.4.3 (offer to end the other sessions) |
+| [wcpu] | Opened 2026-12-28 | "A Well-Known URL for Changing Passwords": w3c.github.io/webappsec-change-password-url |
+| [govuk-pw] | Opened 2026-12-28 | GOV.UK Design System, "Passwords": design-system.service.gov.uk/patterns/passwords (a Show button and no second field) |
 | [rise-labels] | Opened | riseproject-dev.github.io/riscv-runner/docs/getting-started/labels.html |
 | [rise-image] | Opened | riseproject-dev.github.io/riscv-runner/docs/architecture/images.html |
 | [rise-faq] | Opened | riseproject-dev.github.io/riscv-runner/docs/faq.html |

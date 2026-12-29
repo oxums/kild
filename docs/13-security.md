@@ -21,7 +21,7 @@ The security advisories reviewed for Coolify, Dokploy and Portainer fall into a 
 | Compose options filtered with a blocklist that kept being bypassed (`volumes_from`, includes, profiles, the Docker socket) | The workload spec is an allowlist. Compose is parsed fully first, then converted; anything the spec cannot express is dropped and reported |
 | Missing per-team checks, so one team could read or change another's resources | One `can()` function at the data-access layer, keyed by workspace and project |
 | Server-side request forgery through webhook, git and registry URLs | One outbound client for all user-supplied URLs: resolve, pin the address, refuse private and metadata ranges unless an admin allows them, never follow redirects into them, never send stored credentials to a host the user typed |
-| Password reset over a forgeable request; reset links built from a request header | State changes need a CSRF token; links are built from the configured base URL only |
+| Password reset over a forgeable request; reset links built from a request header | State changes need a CSRF token; a link in a mail is built from `server.public_url` only, and without it none is sent. It works once, its secret is stored as a hash, and the answer is the same for every address (D435, `TestForgottenPassword`) |
 | "First to register becomes admin" | A one-time setup token printed by the installer |
 | Secrets in build logs and failure notifications | Redaction in the log pipeline and in notifications |
 | A world-writable config directory left by the installer | The installer sets ownership and modes explicitly, and the doctor page checks them |

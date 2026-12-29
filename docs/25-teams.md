@@ -21,6 +21,17 @@ An invite is a link carrying a `kild_inv_…` secret (about 190 random bits, sto
 - Wrong links are rate-limited per address (`teams.invite.inspect_max_failures` in `teams.invite.inspect_window`).
 - Emails go through `core/notify` once it delivers; until then the dialog shows the link to copy.
 
+## Passwords
+
+People change theirs with the one they have. A link sets a new one: an admin makes it (for admins only the owner, for the owner nobody), or the sign-in page mails it. The owner's way back is the server itself, `sudo kild password reset`. The decision is D435, the threats and edge cases are in [36-p4b-build.md](36-p4b-build.md), the guide is `guides/passwords.mdx`.
+
+- The link carries a `kild_pwd_…` secret behind the `#`, stored as its SHA-256. It works once, for `auth.password.link_ttl`, and ends with any new password.
+- `setPassword` in `core/auth/reset.go` is the only place that changes a password. The links end there, and the sessions, here and at instances that use this one (D388). Tokens, SSH keys, terminal links and linked accounts stay.
+- The answer of `/v1/password-links/request` is the same for every address. A job looks the account up and mails, to its own address and with `server.public_url` in the link (or `sso.redirect_base_url`, where that is set). Only people with the role user get a link by mail: every admin can change where mail goes.
+- An account whose address nobody checked (D388) gets no link until an admin marks it as checked.
+- In SSO-only mode nobody gets a password that would open nothing. The session and the list of people say whom that concerns (`passwordOff`).
+- Audited as `auth.password_changed`, `auth.password_change_failed`, `auth.password_link_created`, `auth.password_link_revoked` and `auth.password_reset`. The person hears of it (`auth.password`).
+
 ## Component grants
 
 A component instance with no grants is usable by everyone. With grants, only the listed workspaces, projects and users may bind it (Railway's and Vercel's team-scoped integrations work the same way). Deployments are checked at creation through the deploy engine's `Admit` hook in one query: `teams.AdmitBindings`. A refusal fails the deployment visibly with `component_not_granted` and the fix ("Settings → Components → <instance> → Access"). `sources.github.share` (members | admins | grants, per instance or workspace) applies the same grants to the GitHub App's repositories (`Teams().MayUseSource`).

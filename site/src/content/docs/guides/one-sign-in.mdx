@@ -115,7 +115,7 @@ Then open **Audit log of these sessions**, or run `kild audit --kind main`. It s
 
 <Aside type="caution" title="What a cut-off does not end">
 
-- **What asked for this instance's password:** SSH keys, dev boxes, notes for the assistant, people's own notification channels, git tokens, AI keys, automations, scheduled changes, connected chats, invites, accounts, roles, sign-in providers and trust rules for CI. The main instance alone cannot have made them. If somebody's password for this instance may be known too, disable their account, go through the audit log and remove what you do not know.
+- **What asked for this instance's password:** SSH keys, dev boxes, notes for the assistant, people's own notification channels, git tokens, AI keys, automations, scheduled changes, connected chats, invites, accounts, roles, sign-in providers and trust rules for CI. The main instance alone cannot have made them. If somebody's password for this instance may be known too, disable their account, go through the audit log and remove what you do not know. Then enable it and make them a [link to set a new password](/guides/passwords/#help-somebody-who-forgot-theirs).
 - **What is in the projects these people could change:** what they deployed or changed there, a coding task that still runs, keys for KV stores, queues, buckets and compatible APIs, share links and bypass links, passwords of services, public TCP addresses, webhooks and their secrets, notification channels of a project, deploy keys, registry logins, and the address of a sandbox port. None of it opens Kild itself. Change the secrets these people could read.
 - **Sign-ins at your own apps.** Whoever signed in at an app that [asks who somebody is](/guides/access-and-share-links/) stays in there until that sign-in ends: after `access.session.max_age` (24 hours), unless the service's **Access** tab says otherwise. To end it now, choose **Sign everyone out…** in the **Access** tab of that service.
 - **Accounts that people made here themselves**, if you ever set `peers.signin.create_accounts`. The cut-off says how many nobody checked and leads you to them. Ask each person whether they made theirs, and delete the others.
@@ -162,7 +162,7 @@ What Kild does for that:
 - Signing in is all it does. Accounts, roles and projects are not copied, and apps cannot use it.
 - An instance that allows only single sign-on needs an identity provider of its own. The main instance does not count, because it may be off.
 - Kild has no second factor of its own yet. If your identity provider asks for one on the main instance, the others are not told.
-- Kild cannot change or reset somebody's password yet. Whoever forgot theirs for an instance needs an identity provider there, or a new account from an admin.
+- Everybody's password is one per instance. Changing or [resetting it](/guides/passwords/) on one leaves the others.
 - Tested by us with three servers in one test, not yet with real browsers on several addresses.
 
 ## Settings
@@ -304,7 +304,7 @@ Messages about the address itself, like **It needs https** or **Nothing listens 
 : Your account on the main instance belongs to another account here than the one you just used. Sign in with that one.
 
 **Say who you are here first** · **You have no password for this instance and no other way in.**
-: Without a password here, sign in with your other provider and come back to the page. With neither, another admin has to help you in.
+: Without a password here, sign in with your other provider and come back to the page. With neither, ask an admin of this instance for a [link to set a password](/guides/passwords/#help-somebody-who-forgot-theirs).
 
 **Your account was connected to … on …**
 : Not an error: the message everybody gets the first time. If that was not you, somebody knows your password for this instance: choose **Disconnect** under **Team → Linked accounts** and tell an admin.
@@ -312,10 +312,10 @@ Messages about the address itself, like **It needs https** or **Nothing listens 
 ### While you work
 
 **Enter your password for this instance first** · **Locked**
-: You came in through the main instance, and this still works when your session is over, or decides who gets in here. Enter the password you have here, once per browser and week. Without one, sign out and sign in with your other provider. A script sends it to `POST /v1/peers/main/confirm`.
+: You came in through the main instance, and this still works when your session is over, or decides who gets in here. Enter the password you have here, once per browser and week. Without one, sign out and sign in with your other provider, or ask an admin for a [link to set one](/guides/passwords/#help-somebody-who-forgot-theirs). A script sends it to `POST /v1/peers/main/confirm`.
 
 **That is not your password for this instance.**
-: It is the one you use when the main instance is down, not the one you have there.
+: It is the one you use when the main instance is down, not the one you have there. You forgot it? Ask an admin of this instance for a [link to set a new one](/guides/passwords/#help-somebody-who-forgot-theirs).
 
 **That is the main instance**
 : It cannot be set up like other providers, under **Team → Single sign-on**, and has no groups or roles. Use the Instances page, or `kild peers main status`.

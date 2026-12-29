@@ -272,6 +272,7 @@ Nothing was changed. Fix what the message says and turn it on again.
 |---|---|---|
 | … **is not running** | Kild checks the running database first | Deploy it, or wake it: `kild wake db` |
 | … **has no data volume** | Its data is gone with every deployment | Attach a volume at the data path and deploy |
+| … **takes no connections** | It starts for the first time, restarts, or listens on another port than its variable `PGPORT` says | Wait until its log says that it is **ready to accept connections**, then turn this on again |
 | … **is not a Postgres database** | Other engines have no log that Kild can read | Use scheduled backups |
 | … **runs Postgres** … | It is older than 13. Those versions can't limit the log a slot keeps, so an outage could fill the disk | [Upgrade it](/guides/upgrade-postgres/), or stay with dumps |
 | … **is a standby** | It replays another server's log and writes none of its own | Turn it on for its primary |

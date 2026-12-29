@@ -816,6 +816,37 @@ func TestPreflightReplicationRight(t *testing.T) {
 	}
 }
 
+// A database that starts for the first time takes no connections for a while. That is no error of the server.
+func TestTurnedOnWhileItStarts(t *testing.T) {
+	t.Parallel()
+	r := newRig(t, newFakePG(170002, segTest))
+	on := Change{Enabled: true}
+	for what, starts := range map[string]func(){
+		"nothing listens": func() { r.pg.stopped = true },
+		"it says so": func() {
+			r.pg.refuse = func(map[string]string) *pgproto3.ErrorResponse {
+				return pgErr("57P03", "the database system is starting up")
+			}
+		},
+		"between two asks": func() {
+			r.pg.refuse = func(p map[string]string) *pgproto3.ErrorResponse {
+				if p["replication"] == "" {
+					return nil
+				}
+				return pgErr("57P03", "the database system is shutting down")
+			}
+		},
+	} {
+		r.pg.with(func() { r.pg.stopped, r.pg.refuse = false, nil; starts() })
+		p := r.problem(r.m.Set(r.ctx, r.env.ID, r.db, on), "not_ready")
+		if !errors.Is(p, store.ErrConflict) || (what != "nothing listens") != strings.Contains(p.Why, "Postgres says: the database system is ") || r.status().Enabled {
+			t.Errorf("%s: %+v", what, p)
+		}
+	}
+	r.pg.with(func() { r.pg.stopped, r.pg.refuse = false, nil })
+	must(t, r.m.Set(r.ctx, r.env.ID, r.db, on))
+}
+
 // A swapped-in restore runs on another volume: that is a new archive.
 func TestVolumeChangeStartsNewChain(t *testing.T) {
 	t.Parallel()

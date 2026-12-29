@@ -413,12 +413,12 @@ func (m *Manager) preflight(ctx context.Context, l *backup.Live, conf *Config, a
 	}
 	pc, err := m.connect(ctx, l, "kild-pitr", false)
 	if err != nil {
-		return err
+		return notReady(ctx, l, err)
 	}
 	defer closeConn(ctx, pc)
 	f, err := m.facts(ctx, pc)
 	if err != nil {
-		return err
+		return notReady(ctx, l, err)
 	}
 	if p := check(l.Name, f); p != nil {
 		return p
@@ -428,7 +428,7 @@ func (m *Manager) preflight(ctx context.Context, l *backup.Live, conf *Config, a
 	}
 	repl, _, err := m.identify(ctx, l)
 	if err != nil {
-		return err
+		return notReady(ctx, l, err)
 	}
 	closeConn(ctx, repl)
 	if err := m.room(ctx, l); err != nil {
@@ -447,6 +447,17 @@ func (m *Manager) preflight(ctx context.Context, l *backup.Live, conf *Config, a
 		}
 	}
 	return nil
+}
+
+// notReady tells a person that the database does not answer. One that starts for
+// the first time takes a while. An archive that runs only tries again.
+func notReady(ctx context.Context, l *backup.Live, err error) error {
+	var p *backup.Problem
+	if ctx.Err() != nil || errors.As(err, &p) {
+		return err
+	}
+	return backup.NewProblem("not_ready", l.Name+" takes no connections", strings.TrimSpace("Its container runs, but Postgres does not answer in it: it starts for the first time, restarts, or listens on another port than its variable PGPORT says. "+pgMessage(err)),
+		"Wait until its log says that it is ready to accept connections, then turn this on again.", errors.Join(store.ErrConflict, err))
 }
 
 // halt stops a database's worker and waits for it.

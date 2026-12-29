@@ -49,7 +49,8 @@ func TestInput(t *testing.T) {
 	}{
 		"complete":                 {[]*containerv1.ExecRequest{data, data, all}, io.EOF, false, "half half end", false},
 		"complete, then lost":      {[]*containerv1.ExecRequest{data, all}, lost, false, "half end", false},
-		"no input":                 {nil, io.EOF, false, "end", false},
+		"complete without any":     {[]*containerv1.ExecRequest{all}, io.EOF, false, "end", false},
+		"ended before any":         {nil, io.EOF, false, "", true},
 		"lost before any":          {nil, lost, false, "", true},
 		"lost in the middle":       {[]*containerv1.ExecRequest{data}, lost, false, "half", true},
 		"ended without a word":     {[]*containerv1.ExecRequest{data}, io.EOF, false, "half", true},

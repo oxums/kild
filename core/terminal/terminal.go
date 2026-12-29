@@ -325,6 +325,8 @@ func OpenShell(ctx context.Context, wl *Workload, shells [][]string, tty bool, c
 			Handle: wl.Replica.Handle, Command: cmd, Tty: tty, Cols: cols, Rows: rows, Env: env}}}); err != nil {
 			return nil, nil, "", startProblem(firstWord(cmd), sendErr(stream, err))
 		}
+		// Once an answer has begun, net/http looks at ctx only after the last of the input. This ends the call at once.
+		context.AfterFunc(ctx, func() { _ = stream.CloseResponse() })
 		msgs := make(chan Recv, 64)
 		go func() {
 			defer close(msgs)
@@ -374,7 +376,9 @@ func probeShell(ctx context.Context, wl *Workload, cmd []string, probe time.Dura
 		Handle: wl.Replica.Handle, Command: append(append([]string{}, cmd...), "-c", "exit 0")}}}); err != nil {
 		return sendErr(stream, err)
 	}
-	_ = stream.CloseRequest()
+	if stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_CloseStdin{CloseStdin: true}}) == nil {
+		_ = stream.CloseRequest()
+	}
 	for {
 		m, err := stream.Receive()
 		if err != nil {

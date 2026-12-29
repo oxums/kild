@@ -79,6 +79,12 @@ var (
 	setMaxForwards = config.NewInt("sshgw.forward.max_open", 512,
 		config.Desc("Forwarded connections per client", "Forwarded connections (ssh -L, kild connect) one SSH connection may hold open at once; more are refused with this setting's name. 0: no limit. A browser opens a few dozen."),
 		config.Range(0, 100000), config.IsAdvanced())
+	setInputCheck = config.NewDuration("sshgw.input_check", 5*time.Second,
+		config.Desc("Check at the end of input", "When the input of an SSH command ends, the gateway asks the client whether it is still there, because a lost connection looks the same. A client that does not answer within this time counts as there."),
+		config.UnitOf("ms"), config.Range(100, 60_000), config.IsAdvanced())
+	setKeepalive = config.NewDuration("sshgw.keepalive", 15*time.Second,
+		config.Desc("SSH keepalive", "How often the gateway sends each client a small message. It keeps a quiet connection open on its way through routers, and a shared one (ControlMaster) tells only after the next message that one of its commands was killed. It does not count for the idle timeout. 0: never."),
+		config.UnitOf("ms"), config.Range(0, 3_600_000), config.IsAdvanced())
 	setMaxSFTPBuffer = config.NewInt("sshgw.sftp.reorder_bytes", 64<<20,
 		config.Desc("SFTP reorder buffer", "Out-of-order write data held per uploaded file while an earlier chunk is in flight."),
 		config.UnitOf("bytes"), config.Range(1<<20, 1<<32), config.IsAdvanced())
@@ -351,16 +357,16 @@ func (g *Gateway) Close() {
 	g.wg.Wait()
 }
 
-// activityConn records when bytes last moved, for the idle timeout.
+// activityConn counts how often bytes moved, for the idle timeout.
 type activityConn struct {
 	net.Conn
-	last atomic.Int64
+	moves atomic.Int64
 }
 
 func (c *activityConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
-		c.last.Store(time.Now().UnixNano())
+		c.moves.Add(1)
 	}
 	return n, err
 }
@@ -368,14 +374,13 @@ func (c *activityConn) Read(p []byte) (int, error) {
 func (c *activityConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	if n > 0 {
-		c.last.Store(time.Now().UnixNano())
+		c.moves.Add(1)
 	}
 	return n, err
 }
 
 func (g *Gateway) serve(ctx context.Context, raw net.Conn) {
 	conn := &activityConn{Conn: raw}
-	conn.last.Store(time.Now().UnixNano())
 	var principal *auth.Principal
 	var mu sync.Mutex
 	var offered bool // the authorize banner went out (once per connection: agents offer several keys)
@@ -440,6 +445,7 @@ func (g *Gateway) serve(ctx context.Context, raw net.Conn) {
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go g.watch(cctx, sc, conn, p)
+	go keepalive(cctx, sc, conn, setKeepalive.Get(g.o.Config, config.Instance))
 
 	t, rerr := g.o.Backend.Resolve(cctx, p, sc.User())
 	started := time.Now()
@@ -483,10 +489,38 @@ func (g *Gateway) serve(ctx context.Context, raw net.Conn) {
 	}
 }
 
+// keepalive sends a client something it ignores. When ssh is killed on a shared connection, OpenSSH's master
+// closes its channel only once anything else happens on the connection (clientloop.c: it looks for ended
+// channels before it waits, and this one ends in between), so the command would wait for the rest of its input.
+func keepalive(ctx context.Context, sc ssh.Conn, c *activityConn, every time.Duration) {
+	if every <= 0 {
+		return
+	}
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		n := c.moves.Load()
+		if _, _, err := sc.SendRequest("keepalive@openssh.com", false, nil); err != nil {
+			return
+		}
+		c.moves.CompareAndSwap(n+1, n) // this alone is no use of the connection
+	}
+}
+
 // watch closes idle connections and those whose credential expired.
 func (g *Gateway) watch(ctx context.Context, sc *ssh.ServerConn, c *activityConn, p *auth.Principal) {
-	t := time.NewTicker(10 * time.Second)
+	every := 10 * time.Second
+	if idle := setIdle.Get(g.o.Config, config.Instance); idle > 0 {
+		every = min(every, max(idle/2, time.Millisecond))
+	}
+	t := time.NewTicker(every)
 	defer t.Stop()
+	used, moves := time.Now(), c.moves.Load()
 	for {
 		select {
 		case <-ctx.Done():
@@ -500,7 +534,10 @@ func (g *Gateway) watch(ctx context.Context, sc *ssh.ServerConn, c *activityConn
 				_ = sc.Close()
 				return
 			}
-			if idle := setIdle.Get(g.o.Config, config.Instance); idle > 0 && now.Sub(time.Unix(0, c.last.Load())) > idle {
+			if n := c.moves.Load(); n != moves {
+				used, moves = now, n
+			}
+			if idle := setIdle.Get(g.o.Config, config.Instance); idle > 0 && now.Sub(used) > idle {
 				_ = sc.Close()
 				return
 			}
@@ -582,7 +619,7 @@ func (g *Gateway) session(ctx context.Context, p *auth.Principal, user string, r
 			}
 			stream = s
 			go func() {
-				code := s.pipe(ch)
+				code := s.pipe(ch, setInputCheck.Get(g.o.Config, config.Instance))
 				exitStatus(ch, code)
 			}()
 		case "subsystem":
@@ -606,16 +643,47 @@ func (g *Gateway) session(ctx context.Context, p *auth.Principal, user string, r
 		}
 	}
 	if stream != nil {
-		stream.end()
+		stream.left()
 	}
 }
 
 // execStream is one Exec in a workload, bridged to an SSH channel.
 type execStream struct {
-	s    *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse]
-	msgs <-chan terminal.Recv
-	mu   sync.Mutex
-	done func(code int32)
+	s      *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse]
+	msgs   <-chan terminal.Recv
+	mu     sync.Mutex
+	tty    bool
+	whole  atomic.Bool        // the command has all of its input
+	cancel context.CancelFunc // leaves the command, which ends it unless it has all of its input (sdk/go/cutoff)
+	done   func(code int32)
+}
+
+// left is for when the channel is gone, with or without the connection. A command that has all of its
+// input runs to its end, as on any SSH server. A terminal is hung up, and every other command is ended.
+func (e *execStream) left() {
+	if e.tty || !e.whole.Load() {
+		e.cancel()
+		return
+	}
+	e.end()
+}
+
+// stillThere asks a client whose input has ended whether it is still there. A channel or a connection that breaks
+// ends the input too, and Read says io.EOF for both, but then this request fails. A client that sent
+// everything waits for the result and answers, as it does when OpenSSH's server asks with this name (libssh
+// answers no other). One that says nothing while its channel stands has ended its input as well.
+func stillThere(ch ssh.Channel, wait time.Duration) bool {
+	answer := make(chan error, 1)
+	go func() {
+		_, err := ch.SendRequest("keepalive@openssh.com", true, nil)
+		answer <- err
+	}()
+	select {
+	case err := <-answer:
+		return err == nil
+	case <-time.After(wait):
+		return true
+	}
 }
 
 func (e *execStream) resize(cols, rows uint32) {
@@ -633,7 +701,8 @@ func (e *execStream) end() {
 	_ = e.s.CloseRequest()
 }
 
-func (e *execStream) pipe(ch ssh.Channel) int32 {
+func (e *execStream) pipe(ch ssh.Channel, wait time.Duration) int32 {
+	defer e.cancel()
 	go func() { // client → workload
 		buf := make([]byte, 32<<10)
 		for {
@@ -647,9 +716,12 @@ func (e *execStream) pipe(ch ssh.Channel) int32 {
 				}
 			}
 			if err != nil {
+				if !stillThere(ch, wait) {
+					return // half of a dump must not pass for all of it: left ends the command (D422)
+				}
 				e.mu.Lock()
-				_ = e.s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_CloseStdin{CloseStdin: true}})
-				e.mu.Unlock()
+				defer e.mu.Unlock()
+				e.whole.Store(e.s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_CloseStdin{CloseStdin: true}}) == nil)
 				return
 			}
 		}
@@ -674,7 +746,9 @@ func (e *execStream) pipe(ch ssh.Channel) int32 {
 			break // the exit code is last; a proxied stream may stay open until our side closes
 		}
 	}
-	e.end()
+	if code >= 0 { // after a cancel the end of the request could overtake it, and look like the end of the input
+		e.end()
+	}
 	if e.done != nil {
 		e.done(code)
 	}
@@ -714,12 +788,14 @@ func (g *Gateway) startExec(ctx context.Context, p *auth.Principal, user string,
 		msgs  <-chan terminal.Recv
 		shell string
 	)
+	run, cancel := context.WithCancel(ctx)
 	if cmd != nil { // ssh host cmd: exactly /bin/sh -c cmd, as OpenSSH runs it
-		s, msgs, shell, err = terminal.OpenShell(ctx, wl, [][]string{cmd}, tty, cols, rows, env, probe)
+		s, msgs, shell, err = terminal.OpenShell(run, wl, [][]string{cmd}, tty, cols, rows, env, probe)
 	} else { // the image's own shell, as the web terminal picks it
-		s, msgs, shell, err = g.o.Terminals.Open(ctx, wl, t.Chain, t.Shell, tty, cols, rows, env)
+		s, msgs, shell, err = g.o.Terminals.Open(run, wl, t.Chain, t.Shell, tty, cols, rows, env)
 	}
 	if err != nil {
+		cancel()
 		return nil, err
 	}
 	what := "shell"
@@ -733,8 +809,12 @@ func (g *Gateway) startExec(ctx context.Context, p *auth.Principal, user string,
 	}
 	started := time.Now()
 	g.o.Backend.Audit(ctx, p, t, "ssh."+what, meta)
-	return &execStream{s: s, msgs: msgs, done: func(code int32) {
-		g.o.Backend.Audit(context.WithoutCancel(ctx), p, t, "ssh."+what+".ended", map[string]any{"exitCode": code, "seconds": int(time.Since(started).Seconds())})
+	return &execStream{s: s, msgs: msgs, tty: tty, cancel: cancel, done: func(code int32) {
+		meta := map[string]any{"exitCode": code, "seconds": int(time.Since(started).Seconds())}
+		if code < 0 && run.Err() != nil {
+			meta["reason"] = "the connection was lost"
+		}
+		g.o.Backend.Audit(context.WithoutCancel(ctx), p, t, "ssh."+what+".ended", meta)
 	}}, nil
 }
 

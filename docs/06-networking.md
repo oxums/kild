@@ -190,6 +190,7 @@ ssh <resource>.<environment>.<project>@ssh.<instance> -p 2222
 - **Shell and commands** go through the backend's `Exec`. Inside a microVM that is the guest agent over vsock.
 - **Port forwarding** is dialled from inside the workload's network and limited to the project network.
 - **File copy**: SFTP served by the gateway against the workload's filesystem.
+- **The end of the input** (D422): a connection that breaks looks like the end of a file, so the gateway asks the client whether it is still there (`sshgw.input_check`). If it is not, a command that misses some of its input is ended, and an open upload counts as broken. On a shared connection (`ControlMaster`) OpenSSH tells only after the next message that a command was killed, so the gateway sends one every `sshgw.keepalive`.
 - **Images without a shell**: an ephemeral debug container that joins the target's namespaces.
 - **Audit**: every session is logged; terminal recording is optional.
 - Agent forwarding is disabled.

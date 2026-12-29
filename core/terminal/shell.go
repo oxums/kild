@@ -249,7 +249,9 @@ func runSh(ctx context.Context, wl *Workload, limit time.Duration, script string
 		Handle: wl.Replica.Handle, Command: append([]string{"/bin/sh", "-c", script}, args...)}}}); err != nil {
 		return "", sendErr(stream, err)
 	}
-	_ = stream.CloseRequest()
+	if stream.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_CloseStdin{CloseStdin: true}}) == nil {
+		_ = stream.CloseRequest()
+	}
 	var out bytes.Buffer
 	for {
 		msg, err := stream.Receive()

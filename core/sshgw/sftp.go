@@ -159,6 +159,10 @@ func (w *writer) WriteAt(p []byte, off int64) (int, error) {
 	}
 }
 
+// TransferError comes before Close when the channel or the connection broke under an open upload,
+// which must not pass for a whole file then.
+func (w *writer) TransferError(err error) { _ = w.pw.CloseWithError(err) }
+
 func (w *writer) Close() error {
 	w.mu.Lock()
 	gap := len(w.held) > 0

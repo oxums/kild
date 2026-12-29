@@ -298,7 +298,8 @@ func sendErr(send, closeErr error) error {
 // ErrTooLarge is returned when a write passes WriteOptions.Max.
 var ErrTooLarge = errors.New("too large")
 
-// Write writes r to p.
+// Write writes r to p. When r breaks off or is too large the call is left without ending the request, not even
+// after cancel: the end can overtake the reset, and the component would take what it has for the whole file.
 func (t *Target) Write(ctx context.Context, p string, r io.Reader, o WriteOptions) (*filesv1.FileInfo, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -315,8 +316,6 @@ func (t *Target) Write(ctx context.Context, p string, r io.Reader, o WriteOption
 		if n > 0 {
 			total += int64(n)
 			if o.Max > 0 && total > o.Max {
-				cancel() // abandon: the component sees a cancelled stream
-				_, _ = s.CloseAndReceive()
 				return nil, ErrTooLarge
 			}
 			if err := s.Send(&filesv1.WriteFileRequest{Msg: &filesv1.WriteFileRequest_Data{Data: append([]byte(nil), buf[:n]...)}}); err != nil {
@@ -328,8 +327,6 @@ func (t *Target) Write(ctx context.Context, p string, r io.Reader, o WriteOption
 			break
 		}
 		if rerr != nil {
-			cancel()
-			_, _ = s.CloseAndReceive()
 			return nil, rerr
 		}
 	}

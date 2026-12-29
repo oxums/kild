@@ -65,28 +65,25 @@ func Guard(ctx context.Context, mark string, limit time.Duration, run func(ctx c
 }
 
 // Feed passes on what the caller sends: input, a terminal's size, and the end
-// of the input, once the caller says that it is complete or ends its side
-// without having sent any. After any other end the command waits for more.
+// of the input, once the caller says that it is complete. After any other end the
+// command waits for more, also when nothing came: a call that is cancelled can
+// look like one that has ended (D422).
 func (c *Command) Feed(stream interface {
 	Receive() (*containerv1.ExecRequest, error)
 }, write func([]byte) error, end func(), resize func(cols, rows uint32)) {
-	sent := false
 	for {
 		req, err := stream.Receive()
 		if err != nil {
-			gone := !errors.Is(err, io.EOF)
-			if c.mark == "" || !gone && !sent {
-				c.over.Store(true)
+			if c.mark == "" {
 				end()
 			}
-			if gone {
+			if !errors.Is(err, io.EOF) {
 				c.End()
 			}
 			return
 		}
 		switch m := req.Msg.(type) {
 		case *containerv1.ExecRequest_Stdin:
-			sent = true
 			if write(m.Stdin) != nil {
 				return // it reads no more, or has ended
 			}

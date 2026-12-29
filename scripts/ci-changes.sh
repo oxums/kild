@@ -14,9 +14,9 @@ go ^(core|cmd|plugins|proto|gen|test|sdk/go)/|^go\.(mod|sum)$|^mise\.toml$
 windows _windows(_test)?\.go$|^cmd/kild-shim/
 web ^(web|assets)/|^mise\.toml$
 kildtcp ^tools/kild-tcp/
-root ^core/(agent|mesh)/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
+root ^core/(agent|mesh)/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
 emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.service$|^plugins/builder/(internal/bk|dockerfile|railpack)/|^scripts/test-emulat
-kvm ^plugins/container/microvm/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
+kvm ^plugins/container/microvm/|^sdk/go/cutoff/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
 nodes ^core/(agent|nodes|mesh|placement)/|^core/registry/nodes|^core/api/ops_nodes|^core/deploy/(volume_)?place|^plugins/network/|^proto/kild/node/|^scripts/two-nodes\.sh$
 pitr ^core/pitr/
 timetravel ^core/(timetravel|projdb)/|^core/backup/(swappatch|travel_seam|copycheck|restore)|^core/kvs/travel|^core/api/ops_timetravel|^plugins/volume/(btrfs|cow|zfs)/
@@ -26,7 +26,7 @@ kubernetes ^plugins/container/kubernetes/|^sdk/go/|^test/conformance/|^scripts/t
 presets ^plugins/function/source/
 sql ^core/dataapi/|^scripts/test-sql\.sh$
 store ^core/(store|dr/dbfile)/
-wake ^plugins/container/docker/|^core/deploy/(wake|sleep)
+wake ^plugins/container/docker/|^sdk/go/cutoff/|^core/deploy/(wake|sleep)
 terraform ^sdk/terraform/|^core/iac/|^core/api/ops_iac|^scripts/test-terraform\.sh$
 browsersdk ^core/issues/|^core/api/(ops_issues|testdata/browsersdk)
 workflows ^sdk/workflows/|^core/workflows/|^core/api/ops_workflows|^test/parity/p4b_workflows
@@ -60,6 +60,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'core/update/swap_windows.go\n' 'go windows'
 	t 'sdk/workflows/ts/src/index.ts\n' 'workflows'
 	t 'core/issues/sourcemap/map.go\n' 'go browsersdk'
+	t 'sdk/go/cutoff/cutoff.go\n' 'go root kvm kubernetes wake'
 	[ "$(decide all </dev/null | grep -c '=false')" = 0 ] || { echo "ci-changes: 'all' leaves something out" >&2; exit 1; }
 	echo "ci-changes: ok"
 	exit 0

@@ -8,7 +8,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+
+	"github.com/coder/websocket"
 )
 
 const (
@@ -78,5 +81,63 @@ func TestSaveSSHKey(t *testing.T) {
 	}
 	if _, added, err := saveSSHKey(context.Background(), c, info, testPubRS); err != nil || !added || len(sent) != 1 || sent[0] != "PUT /v1/me/ssh-keys "+testPub+" old-name\n"+testPubRS {
 		t.Errorf("another key: added %v, %v, sent %q", added, err, sent)
+	}
+}
+
+// Piped input never reaches a shell with a hole in it: when the connection drops on the way nothing more is
+// sent. Once all of it has arrived a drop is what it is for a person who types: kild connects again.
+func TestPipedInput(t *testing.T) {
+	for name, all := range map[string]bool{"in the middle": false, "after all of it": true} {
+		t.Run(name, func(t *testing.T) {
+			var dials atomic.Int32
+			dropped := make(chan struct{})
+			c := testClient(t, func(w http.ResponseWriter, r *http.Request) {
+				conn, err := websocket.Accept(w, r, nil)
+				if err != nil {
+					return
+				}
+				say := func(s string) { _ = conn.Write(r.Context(), websocket.MessageText, []byte(s)) }
+				say(`{"type":"session","id":"sh_1"}`)
+				if dials.Add(1) > 1 {
+					say(`{"type":"exit","code":4}`)
+					return
+				}
+				for {
+					typ, _, err := conn.Read(r.Context())
+					if err != nil {
+						return
+					}
+					if all && typ == websocket.MessageText {
+						say(`{"type":"pong"}`)
+					}
+					if all == (typ == websocket.MessageText) {
+						_ = conn.CloseNow()
+						close(dropped)
+						return
+					}
+				}
+			})
+			in, w, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			was := os.Stdin
+			os.Stdin = in
+			defer func() { os.Stdin = was; _ = in.Close(); _ = w.Close() }()
+			_, _ = w.WriteString("rm -rf /data/old\n")
+			if all {
+				_ = w.Close()
+			} else {
+				go func() { <-dropped; _, _ = w.WriteString("/cache\n") }()
+			}
+			code, err := runShell(t.Context(), &service{c: c, id: "res_api", name: "my api"}, -1, "", 3)
+			ce := (*cliError)(nil)
+			switch lost := errors.As(err, &ce) && ce.Code == "input_lost"; {
+			case all && (err != nil || code != 4 || dials.Load() != 2):
+				t.Errorf("code %d, %v, %d dials", code, err, dials.Load())
+			case !all && (!lost || dials.Load() != 1 || ce.Cmd != "kild ssh 'my api' -- <command> < <file>"):
+				t.Errorf("%+v, %d dials", ce, dials.Load())
+			}
+		})
 	}
 }

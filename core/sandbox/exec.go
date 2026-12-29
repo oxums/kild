@@ -99,6 +99,8 @@ func (m *Manager) Exec(ctx context.Context, id string, req SandboxExec, out func
 		defer tc()
 	}
 	st := c.Exec(ctx)
+	// Once an answer has begun, net/http looks at ctx only after the last of the input. This ends the call at once.
+	context.AfterFunc(ctx, func() { _ = st.CloseResponse() })
 	if err := st.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{Handle: rec.Handle, Command: argv, Env: req.Env}}}); err != nil && !errors.Is(err, io.EOF) { // EOF: it failed already, and Receive says why
 		return 0, false, backendErr("run the command", rec.Backend, err)
 	}

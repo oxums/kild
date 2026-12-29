@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/x/term"
@@ -115,6 +116,7 @@ func init() {
 		Example: `  kild ssh api
   kild ssh api -- -L 5432:db:5432 -N       # reach the env's database on localhost:5432
   kild ssh api -- cat /app/package.json
+  kild ssh db -- psql -U postgres -1 < dump.sql   # all of the file or nothing, also when the connection breaks
   kild ssh api --print                      # the command, for scp and sftp too`,
 		Args:              cobra.ArbitraryArgs,
 		ValidArgsFunction: completeServices,
@@ -278,7 +280,7 @@ func exitWith(code int32, err error) error {
 // runShell runs one session until the remote shell exits; it answers its exit code.
 // session resumes one ("": a new one).
 func runShell(ctx context.Context, s *service, replica int, session string, reconnects int) (int32, error) {
-	return runTerminal(ctx, s.c, session, reconnects, func(ctx context.Context, session string, offset int64, cols, rows int) (*websocket.Conn, *http.Response, error) {
+	code, err := runTerminal(ctx, s.c, session, reconnects, func(ctx context.Context, session string, offset int64, cols, rows int) (*websocket.Conn, *http.Response, error) {
 		q := url.Values{"cols": {strconv.Itoa(cols)}, "rows": {strconv.Itoa(rows)}, "source": {"cli"}}
 		if replica >= 0 {
 			q.Set("replica", strconv.Itoa(replica))
@@ -290,6 +292,11 @@ func runShell(ctx context.Context, s *service, replica int, session string, reco
 		return websocket.Dial(ctx, shellURL(s.c, s, q), &websocket.DialOptions{HTTPClient: s.c.hc,
 			HTTPHeader: http.Header{"Authorization": {"Bearer " + s.c.token}, "User-Agent": {userAgent()}}})
 	})
+	if ce := (*cliError)(nil); errors.As(err, &ce) && ce.Code == "input_lost" {
+		ce.Fix += " A command that must get all of its input or none takes it over SSH:"
+		ce.Cmd = "kild ssh " + quoteArg(s.name) + " -- <command> < <file>"
+	}
+	return code, err
 }
 
 // runTerminal connects this terminal to a remote one, again after each drop.
@@ -315,11 +322,13 @@ func runTerminal(ctx context.Context, c *apiClient, session string, reconnects i
 
 	// Keystrokes are read once and handed to whichever connection is live.
 	keys := make(chan []byte, 16)
+	var piped atomic.Bool // there is input from a pipe that may not have arrived
 	go func() {
 		buf := make([]byte, 4096)
 		for {
 			n, err := in.Read(buf)
 			if n > 0 {
+				piped.Store(!term.IsTerminal(in.Fd()))
 				keys <- bytes.Clone(buf[:n])
 			}
 			if err != nil {
@@ -357,10 +366,14 @@ func runTerminal(ctx context.Context, c *apiClient, session string, reconnects i
 		}
 		resuming = false
 		conn.SetReadLimit(4 << 20)
-		code, done, err := pumpShell(ctx, conn, scr, keys, &session, &offset, cols, rows, tty, nl)
+		code, done, err := pumpShell(ctx, conn, scr, keys, &piped, &session, &offset, cols, rows, tty, nl)
 		_ = conn.CloseNow()
 		if done || err != nil {
 			return code, err
+		}
+		if piped.Load() { // what was on its way is lost, and what follows would run with a hole before it
+			return 0, &cliError{What: "Lost the connection to the shell", Why: "Part of the input may not have arrived, so the rest was not sent.",
+				Fix: "Look at what has run before you send the rest.", Code: "input_lost"}
 		}
 		if attempt >= reconnects {
 			return 0, &cliError{What: "Lost the connection to the shell", Why: fmt.Sprintf("It dropped %d times.", attempt+1),
@@ -411,7 +424,7 @@ func (s *modeKeeper) restore() {
 }
 
 // pumpShell copies one connection. done: the session is over (exit, ended, error); otherwise reconnect.
-func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys <-chan []byte, session *string, offset *int64, cols, rows int, tty bool, nl string) (int32, bool, error) {
+func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys <-chan []byte, piped *atomic.Bool, session *string, offset *int64, cols, rows int, tty bool, nl string) (int32, bool, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	type result struct {
@@ -420,7 +433,9 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys 
 		err  error
 	}
 	res := make(chan result, 2)
+	var last atomic.Int64 // the ping after the last of the input: its answer says that all of it has arrived
 	go func() {
+		pongs := int64(0)
 		var warn *time.Timer
 		defer func() {
 			if warn != nil {
@@ -453,6 +468,10 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys 
 			}
 			m.Title, m.Detail = plainText(m.Title), plainText(m.Detail) // names of people and services are in them
 			switch m.Type {
+			case "pong":
+				if pongs++; pongs == last.Load() {
+					piped.Store(false)
+				}
 			case "session":
 				if m.ID == "" {
 					m.ID = "guest" // a guest's token names the session, not an id
@@ -502,11 +521,13 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys 
 		defer resize.Stop()
 		ping := time.NewTicker(pingEvery()) // proxies drop a quiet connection: nginx after 60 s, Cloudflare after 100
 		defer ping.Stop()
+		pings := int64(0)
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-ping.C:
+				pings++
 				_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`))
 			case <-resize.C:
 				if !tty {
@@ -520,6 +541,9 @@ func pumpShell(ctx context.Context, conn *websocket.Conn, out *modeKeeper, keys 
 			case k, ok := <-keys:
 				if !ok { // stdin ended (a pipe): stop sending and let the remote shell finish, as ssh does
 					keys = nil
+					pings++
+					last.Store(pings)
+					_ = conn.Write(ctx, websocket.MessageText, []byte(`{"type":"ping"}`))
 					continue
 				}
 				// ~. at the start of a line disconnects, as in ssh.

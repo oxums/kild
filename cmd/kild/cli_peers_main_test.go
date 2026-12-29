@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/spf13/cobra"
 )
 
 const basel = `{"self":{"name":"Frankfurt"},"items":[{"peer":{"id":"peer_1","name":"Basel","url":"https://basel.example"}},{"peer":{"id":"peer_2","name":"Zug","url":"https://zug.example"},"main":true}]}`
@@ -14,13 +16,18 @@ const basel = `{"self":{"name":"Frankfurt"},"items":[{"peer":{"id":"peer_1","nam
 // runMain runs kild peers main <args> against f and returns what it printed.
 func runMain(t *testing.T, f *fakeKild, yes bool, args ...string) (string, error) {
 	t.Helper()
+	return runCmd(t, peersMainCmd(), f, yes, args...)
+}
+
+// runCmd is runMain for any command. It has to be a new one: cobra keeps flags and contexts.
+func runCmd(t *testing.T, cmd *cobra.Command, f *fakeKild, yes bool, args ...string) (string, error) {
+	t.Helper()
 	t.Chdir(t.TempDir())
 	withInstances(t, "", nil)
 	var b bytes.Buffer
 	was, ewas := stdout, stderr
 	stdout, stderr, flagYes = &tw{w: &b, width: 400, uni: true}, &tw{w: &b, width: 400, uni: true}, yes
 	defer func() { stdout, stderr, flagYes = was, ewas, false }()
-	cmd := peersMainCmd() // a new one: cobra keeps flags and contexts
 	if f != nil {
 		args = append(args, "--server", f.srv.URL, "--token", "kild_pat_test")
 	}

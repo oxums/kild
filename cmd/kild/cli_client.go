@@ -404,7 +404,8 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		e.Fix, e.Cmd = "Sign in again:", "kild login "+firstNonEmpty(c.name, c.base.String())
 	case "invalid_credentials":
 		e.Why = "The server didn't accept that email and password."
-		e.Fix = "Check both (passwords are case-sensitive). Forgot it? An admin can reset it in Settings › Users."
+		e.Fix = "Check both (passwords are case-sensitive). Forgot it? An admin makes you a link to set a new one, under Team, Users. The owner runs this on the server:"
+		e.Cmd = "sudo " + resetCommand
 	case "rate_limited":
 		wait := p.RetryAfter
 		if wait == 0 {
@@ -422,7 +423,7 @@ func (c *apiClient) problemErr(res *http.Response) error {
 		}
 		e.Fix, e.Cmd = "Check the name or id, or attach this directory again:", "kild attach"
 	case "account_disabled":
-		e.Fix = "Ask an admin to re-enable your account in Settings › Users."
+		e.Fix = "Ask an admin to enable your account under Team, Users."
 	case "unavailable":
 		e.Fix = "The server is starting or shutting down. Try again in a moment."
 	case "internal":

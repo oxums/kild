@@ -91,12 +91,12 @@ func TestCLIMainCutOffOnHost(t *testing.T) {
 	}
 
 	// The command to run as root keeps the database of the environment, and does not print its address.
-	if got, want := cutOffAsRoot("/var/lib/kild"), "sudo kild peers main cut-off --data /var/lib/kild"; got != want {
+	if got, want := asRoot(cutOffCommand, "/var/lib/kild"), "sudo kild peers main cut-off --data /var/lib/kild"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 	t.Setenv("KILD_STORE_ENGINE", "postgres")
 	t.Setenv("KILD_STORE_URL", "postgres://kild:very-secret@db/kild")
-	if got, want := cutOffAsRoot("/var/lib/kild"), "sudo --preserve-env=KILD_STORE_ENGINE,KILD_STORE_URL kild peers main cut-off --data /var/lib/kild"; got != want {
+	if got, want := asRoot(cutOffCommand, "/var/lib/kild"), "sudo --preserve-env=KILD_STORE_ENGINE,KILD_STORE_URL kild peers main cut-off --data /var/lib/kild"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 }

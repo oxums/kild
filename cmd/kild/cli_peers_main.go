@@ -400,14 +400,19 @@ func hostData(cmd *cobra.Command, data string) string {
 	return ""
 }
 
-// cutOffAsRoot is the command once more, as root and on the same database. sudo passes no variables on by itself,
-// and the address of a database has a password in it, so that one is not printed.
-func cutOffAsRoot(data string) string {
+const (
+	cutOffCommand = "kild peers main cut-off"
+	notInUse      = "No running Kild has this database open. If yours runs, it uses another one: name its data directory with --data, or give this command the KILD_STORE_ENGINE and KILD_STORE_URL of its service."
+)
+
+// asRoot is a command of this machine once more, as root and on the same database. sudo passes no variables on by
+// itself, and the address of a database has a password in it, so that one is not printed.
+func asRoot(command, data string) string {
 	s := "sudo "
 	if os.Getenv("KILD_STORE_ENGINE") != "" || os.Getenv("KILD_STORE_URL") != "" {
 		s += "--preserve-env=KILD_STORE_ENGINE,KILD_STORE_URL "
 	}
-	s += "kild peers main cut-off"
+	s += command
 	if data != "" {
 		s += " --data " + quoteArg(data)
 	}
@@ -420,12 +425,12 @@ func peersMainCutOff(cmd *cobra.Command, data string) error {
 	ask := func(c hostCut) error {
 		stderr.step("", gWarn, "This ends "+c.End.String()+". It can't be undone.")
 		stderr.note("", c.End.staying())
-		rerun := "kild peers main cut-off"
+		rerun := cutOffCommand
 		if c.Database != "" {
-			rerun = cutOffAsRoot(data)
+			rerun = asRoot(cutOffCommand, data)
 			stderr.note("", "Database: "+c.Database)
 			if !c.InUse {
-				stderr.note("", "No running Kild has this database open. If yours runs, it uses another one: name its data directory with --data, or give this command the KILD_STORE_ENGINE and KILD_STORE_URL of its service.")
+				stderr.note("", notInUse)
 			}
 		}
 		if yes, err := confirm("main", "Cut off "+c.Name+"?", false); err != nil {
@@ -437,7 +442,7 @@ func peersMainCutOff(cmd *cobra.Command, data string) error {
 	}
 	if dir := hostData(cmd, data); dir != "" {
 		if cutOffHere == nil {
-			return &cliError{What: "This kild cannot work on a data directory", Why: "It is the client-only build.", Fix: "Run it with the kild that the server runs, on that machine:", Cmd: "sudo kild peers main cut-off", Code: "slim"}
+			return &cliError{What: "This kild cannot work on a data directory", Why: "It is the client-only build.", Fix: "Run it with the kild that the server runs, on that machine:", Cmd: "sudo " + cutOffCommand, Code: "slim"}
 		}
 		var err error
 		if done, err = cutOffHere(cmd.Context(), dir, ask); err != nil {

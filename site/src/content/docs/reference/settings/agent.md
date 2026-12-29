@@ -85,7 +85,7 @@ How long the agent waits for the processes of a build to be gone after it ended 
 
 **Watching a node's build** · _advanced_
 
-How often a node looks at the memory a running build uses and at the disk, which must not run full.
+How often a node looks at the memory a running build uses, at the disk, which must not run full, and whether a line to the server that broke is back.
 
 | | |
 |---|---|

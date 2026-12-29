@@ -547,23 +547,45 @@ func (d *WorkflowRunDetail) step(name string) *WorkflowStep {
 	return &WorkflowStep{}
 }
 
+// patience is how long a test waits for what has to happen. Only one that hangs gets to the end of it, shortly before
+// `go test` stops all of them, and says what did not come. Any number of seconds would be a guess of how fast the machine is.
+func patience(t testing.TB) time.Duration {
+	if x, ok := t.(*testing.T); ok {
+		if end, ok := x.Deadline(); ok {
+			return time.Until(end) * 9 / 10
+		}
+	}
+	return time.Hour
+}
+
 func (w *world) until(what string, ok func() bool) {
 	w.t.Helper()
-	for end := time.Now().Add(time.Minute); !ok(); time.Sleep(time.Millisecond) { // SQLite is slow under the race detector
-		if time.Now().After(end) {
-			w.t.Fatalf("waited a minute for: %s", what)
+	limit := patience(w.t)
+	for began := time.Now(); !ok(); time.Sleep(time.Millisecond) {
+		if time.Since(began) > limit {
+			w.t.Fatalf("waited %s for: %s", limit.Round(time.Second), what)
 		}
 	}
 }
 
 func (w *world) wait(id string, st Status) *WorkflowRunDetail {
 	w.t.Helper()
-	var d *WorkflowRunDetail
-	for end := time.Now().Add(20 * time.Second); ; time.Sleep(time.Millisecond) {
-		if d = w.get(id); d.Status == st {
+	limit := patience(w.t)
+	for began := time.Now(); ; time.Sleep(time.Millisecond) {
+		// Only this every time: to read megabytes of input takes longer than the work that is waited for, and slows it down.
+		var now Status
+		var over bool
+		w.sql(func(q projdb.Querier) error {
+			return q.QueryRowContext(context.Background(), `SELECT status, ended IS NOT NULL FROM runs WHERE id = ?`, id).Scan(&now, &over)
+		})
+		if over = over || time.Since(began) > limit; now != st && !over {
+			continue
+		}
+		d := w.get(id)
+		if d.Status == st {
 			return d
 		}
-		if d.EndedAt != nil || time.Now().After(end) {
+		if over {
 			b, _ := json.MarshalIndent(d, "", " ")
 			w.t.Fatalf("the run is %s and not %s:\n%s", d.Status, st, b)
 		}

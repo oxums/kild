@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError, setApi, type KildApi } from "@/api/api";
 import { qk } from "@/api/queries";
 import { queryClient } from "@/app/queryClient";
+import { router } from "@/app/router";
 import { removeNode as sdkRemove } from "@/gen/api/sdk.gen";
 import { MockServer } from "@/mock/server";
 import { CreateDialog } from "@/sandboxes/CreateDialog";
@@ -54,10 +55,11 @@ const LISTENER = listening("tcp");
 const TUNNEL = listening("http", { servers: [], asks: true, problem: "This Kild is reached through a tunnel or proxy, which does not carry TCP" });
 const BLOCKED: Blocked = { at: "2026-12-22T14:02:00Z", hostname: "rack-3", waits: true, switches: false, reason: "203.0.113.10:4443 does not answer: a firewall in between probably drops TCP port 4443", command: "sudo ufw allow 4443/tcp" };
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
+  id: "node_1", name: "berlin", server: false, role: "services", via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
   version: "1.4.0", arch: "arm64", lastSeen: "2026-12-22T14:02:00Z", checks: [], steps: [], warnings: [], work: [], ...p,
 });
-const SERVER = node({ id: "server", name: "server", server: true, via: undefined, arch: "amd64" });
+const SERVER = node({ id: "server", name: "server", server: true, role: "services_and_builds", via: undefined, arch: "amd64" });
+const CAN_BUILD = { step: "builds", name: "Builds images", ok: true } as const;
 
 let el: HTMLDivElement;
 let root: Root;
@@ -69,6 +71,7 @@ const remove = vi.fn<NodesApi["remove"]>();
 const revoke = vi.fn<NodesApi["revoke"]>();
 const configure = vi.fn<NodesApi["configure"]>();
 const commandVia = vi.fn<NodesApi["commandVia"]>();
+const setRole = vi.fn<NodesApi["setRole"]>();
 const NO_MESH: MeshOverview = { on: false, enabled: true, relay: "auto", members: [], total: 0, direct: 0, relayed: 0, carried: 0, down: 0, paths: [], listed: true, moves: [], pool: { ranges: [], total: 0, used: 0 } };
 const mesh = vi.fn(async () => NO_MESH);
 
@@ -116,10 +119,10 @@ beforeEach(() => {
     const { listener } = list;
     const ways = listener.ways.map((w) => (w.via === "tcp" && b.server ? { via: w.via, servers: [`${b.server}:4443`], asks: false } : w));
     const via = b.server ? "tcp" : (b.via ?? listener.via);
-    const t: JoinToken = { id: `join_${tokens.length + 1}`, name: b.name, replace: b.replace, via, servers: ways.find((w) => w.via === via)!.servers, expiresAt: new Date(Date.now() + ttl).toISOString() };
+    const t: JoinToken = { id: `join_${tokens.length + 1}`, name: b.name, replace: b.replace, role: b.role, via, servers: ways.find((w) => w.via === via)!.servers, expiresAt: new Date(Date.now() + ttl).toISOString() };
     tokens.push(t);
     list = { ...list, joining: [...list.joining, t] };
-    const said = ways.map((w) => (w.servers.length ? { ...w, command: `install --node ${t.id} --via ${w.via} ${w.servers[0]}`, rejoin: `sudo kild agent join ${t.id} --via ${w.via}` } : w));
+    const said = ways.map((w) => (w.servers.length ? { ...w, command: `install --node ${t.id} --via ${w.via} ${w.servers[0]}${b.role === "builds" ? " --only-builds" : ""}`, rejoin: `sudo kild agent join ${t.id} --via ${w.via}` } : w));
     return { ...t, listener, ways: said, command: "", rejoin: "" };
   });
   configure.mockReset().mockImplementation(async (id, to) => {
@@ -131,10 +134,16 @@ beforeEach(() => {
     t.blocked = { ...t.blocked!, switches: via === "http" };
     return structuredClone(t);
   });
+  setRole.mockReset().mockImplementation(async (id, role, confirm) => {
+    const n = list.nodes.find((x) => x.id === id)!;
+    if (role !== "services" && n.role === "services" && !confirm) throw new ApiError(428, "Confirmation required", `${n.name} will build images for every project, and sees the source code. Whoever controls that machine sees them too. Repeat the request with ?confirm=true.`, "confirmation_required");
+    list = { ...list, nodes: list.nodes.map((x) => (x === n ? { ...n, role } : x)) };
+    return list.nodes.find((x) => x.id === id)!;
+  });
   revoke.mockReset().mockImplementation(async (id) => void (list = { ...list, joining: list.joining.filter((t) => t.id !== id) }));
   remove.mockReset().mockResolvedValue("");
   setApi({ settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
-  setNodesApi({ list: async () => structuredClone(list), join, revoke, remove, configure, commandVia, mesh, joinToken: async (id: string) => structuredClone(tokens.find((t) => t.id === id)!) } as unknown as NodesApi);
+  setNodesApi({ list: async () => structuredClone(list), join, revoke, remove, configure, commandVia, setRole, mesh, joinToken: async (id: string) => structuredClone(tokens.find((t) => t.id === id)!) } as unknown as NodesApi);
   queryClient.setQueryData(qk.session, { user: { id: "u", role: "owner" }, setupComplete: true } as never);
 });
 afterEach(() => {
@@ -276,6 +285,89 @@ describe("how a machine connects", () => {
   });
 });
 
+describe("what a machine is for", () => {
+  const could = node({ builds: CAN_BUILD });
+  const question = (i = 0) => vi.mocked(confirm).mock.calls[i]![0];
+  const role = (title: string) => [...document.querySelectorAll<HTMLInputElement>('[aria-label="What it is for"] input')].find((r) => r.closest("label")!.textContent!.startsWith(title))!;
+  const choose = async (title: string) => {
+    await act(async () => role(title).click());
+    await settle();
+  };
+  it("asks before a machine may build, in the server's words and without how an API is called", async () => {
+    at.search = { node: "node_1" };
+    list.nodes = [SERVER, could];
+    await draw();
+    expect(role("Services only").checked).toBe(true);
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    await choose("Services and builds");
+    expect(question()).toMatchObject({ title: "Let berlin build images?", confirmLabel: "Let it build", approve: true, body: "berlin will build images for every project, and sees the source code. Whoever controls that machine sees them too." });
+    expect(setRole.mock.calls).toEqual([["node_1", "services_and_builds", false]]);
+    expect(role("Services only").checked).toBe(true); // no: it springs back
+    await choose("Services and builds");
+    expect(setRole).toHaveBeenLastCalledWith("node_1", "services_and_builds", true);
+    expect(role("Services and builds").checked).toBe(true);
+    await choose("Services only"); // less than before: nothing to ask
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(toast).mock.lastCall![0]).toMatchObject({ title: "berlin is for services only now", tone: "success" });
+  });
+  it("walks with the arrow keys, and changes only with Enter or Space", async () => {
+    at.search = { node: "node_1" };
+    list.nodes = [SERVER, could];
+    await draw();
+    const key = async (k: string) => {
+      await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })));
+      await settle();
+    };
+    role("Services only").focus();
+    await key("ArrowDown");
+    await key("ArrowDown");
+    expect(document.activeElement).toBe(role("Services and builds")); // round the end
+    expect(setRole).not.toHaveBeenCalled();
+    expect(role("Services only").checked).toBe(true);
+    vi.mocked(confirm).mockResolvedValueOnce(false);
+    await key("Enter");
+    expect(setRole.mock.calls).toEqual([["node_1", "services_and_builds", false]]);
+  });
+  it("says once why it was not changed", async () => {
+    at.search = { node: "node_1" };
+    list.nodes = [SERVER, node({ role: "builds", builds: CAN_BUILD })];
+    await draw();
+    setRole.mockRejectedValueOnce(new ApiError(503, "Kild does not answer", "Try again.", "unavailable"));
+    await choose("Services only");
+    expect(vi.mocked(toast).mock.calls).toHaveLength(1);
+    expect(vi.mocked(toast).mock.lastCall![0]).toMatchObject({ title: "Couldn't change what berlin is for", tone: "danger" });
+    expect(role("Builds only").checked).toBe(true);
+  });
+  it("is on the cards of the machines that build, once there are several", async () => {
+    const chips = () => [...document.querySelectorAll('[aria-label="Nodes"] > li')].map((c) => /Builds only|Builds(?! )/.exec(c.textContent ?? "")?.[0]);
+    list.nodes = [SERVER];
+    await draw();
+    expect(chips()).toEqual([undefined]);
+    list.nodes = [SERVER, node(), node({ id: "node_2", name: "forge", role: "builds", builds: CAN_BUILD })];
+    await changed();
+    expect(chips()).toEqual(["Builds", undefined, "Builds only"]);
+  });
+  it("offers a node that could build, until one does or somebody hides it", async () => {
+    const offer = () => document.querySelector('[aria-label="Builds on nodes"]');
+    await draw();
+    expect(offer()).toBeNull();
+    list.nodes = [SERVER, could];
+    await changed();
+    expect(offer()!.textContent).toContain("berlin can build your images");
+    await press("Let it build…");
+    expect(setRole).toHaveBeenLastCalledWith("node_1", "services_and_builds", true);
+    await changed();
+    expect(offer()).toBeNull();
+  });
+  it("lists what a machine builds, and a click goes to that deployment", async () => {
+    at.search = { node: "node_2" };
+    list.nodes = [SERVER, node({ id: "node_2", name: "forge", role: "builds", builds: CAN_BUILD, work: [{ kind: "build", id: "dep_1", name: "Web app", projectId: "p", environmentId: "e", resourceId: "res_1", state: "building", running: true, inUse: true }] })];
+    await draw();
+    await press("Web app");
+    expect(router.navigate).toHaveBeenLastCalledWith({ to: "/p/$projectId/e/$envId", params: { projectId: "p", envId: "e" }, search: { sel: "res_1", dep: "dep_1" } });
+  });
+});
+
 describe("removing a node", () => {
   const work: Node["work"] = [{ kind: "sandbox", id: "s", name: "nightly", state: "running", running: true, inUse: false }];
   const asked = (i = 0) => vi.mocked(confirm).mock.calls[i]![0];
@@ -352,11 +444,51 @@ describe("Add a node", () => {
     expect(status()).toEqual(["Waiting for the command to run."]);
   });
 
-  const picked = () => [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((r) => r.checked)!.closest("label")!.textContent;
-  const pick = async (way: string) => {
-    await act(async () => [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].find((r) => r.closest("label")!.textContent!.startsWith(way))!.click());
+  const radios = (of: string) => [...document.querySelectorAll<HTMLInputElement>(`[aria-label="${of}"] input[type=radio]`)];
+  const picked = (of = "How it connects") => radios(of).find((r) => r.checked)!.closest("label")!.textContent;
+  const pick = async (way: string, of = "How it connects") => {
+    await act(async () => radios(of).find((r) => r.closest("label")!.textContent!.startsWith(way))!.click());
     await settle();
   };
+  it("asks what the machine is for, and another answer makes another command", async () => {
+    const FOR = "What it is for";
+    await draw();
+    expect(picked(FOR)).toMatch(/^Services and builds/);
+    expect(shown()).toContain("A machine that builds sees the source code");
+    expect(join.mock.calls).toEqual([[expect.objectContaining({ role: "services_and_builds" })]]);
+    const steps = () => document.querySelectorAll('[aria-label="Joining, step by step"] > li').length;
+    expect(steps()).toBe(6);
+    await pick("Builds only", FOR);
+    expect(join).toHaveBeenCalledTimes(2);
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ role: "builds" }));
+    expect(revoke.mock.calls).toEqual([["join_1"]]); // that one would let services run there
+    expect(shown()).toContain("install --node join_2 --via tcp 203.0.113.10:4443 --only-builds");
+    expect(steps()).toBe(5);
+    await pick("HTTP"); // the other way needs no new one
+    expect(shown()).toContain("install --node join_2 --via http");
+    tokens[1]!.nodeId = "node_1";
+    list = { ...list, joining: [], nodes: [SERVER, node({ role: "builds", builds: CAN_BUILD, steps: (["command", "certificate", "connected", "builds", "ready"] as const).map((id) => ({ id, title: id, state: "done" as const })) })] };
+    await changed();
+    expect(status()).toEqual(["berlin is ready."]);
+    expect(button("New sandbox here")).toBeFalsy(); // none can run there
+    expect(document.querySelector(`[aria-label="${FOR}"]`)!.closest("[inert]")).toBeTruthy();
+    expect(join).toHaveBeenCalledTimes(2);
+  });
+  it("makes no command after command where the server does not say what one is for", async () => {
+    const real = join.getMockImplementation()!;
+    join.mockImplementation(async (b) => ({ ...(await real(b)), role: undefined }));
+    await draw();
+    await changed();
+    expect(join).toHaveBeenCalledTimes(1);
+  });
+  it("asks nothing of a machine that takes the place of another", async () => {
+    at.search = { replace: "node_1", add: true };
+    list.nodes = [SERVER, node({ role: "builds", builds: CAN_BUILD })];
+    await draw();
+    expect(document.querySelector('[role="dialog"] [aria-label="What it is for"]')).toBeNull();
+    expect(join).toHaveBeenLastCalledWith(expect.objectContaining({ replace: "node_1", role: undefined }));
+    expect(document.querySelectorAll('[aria-label="Joining, step by step"] > li')).toHaveLength(5);
+  });
   it("picks TCP by itself, and behind a tunnel HTTP, with a command that works as it is", async () => {
     await draw();
     expect(picked()).toBe("TCPFaster, best for moving built images");
@@ -530,8 +662,10 @@ describe("Add a node", () => {
     await draw();
     expect(text()).toContain(`KILD_JOIN_TOKEN=${"0".repeat(161)} sh -s -- --node --version 1.4.0 --via tcp --server '203.0.113.10:4443' --server '${WEB}'`);
     expect(text()).toContain(`--node --version 1.4.0 --via http --server '${WEB}'`);
-    const real = await createMockNodes(new MockServer(), { latency: 0, step: 1e6 }).join({});
-    for (const w of real.ways) expect(joinCommand(real.ways, w.via, "1.4.0", false)).toHaveLength(w.command!.length);
+    for (const role of ["services", "builds"] as const) {
+      const real = await createMockNodes(new MockServer(), { latency: 0, step: 1e6 }).join({ role });
+      for (const w of real.ways) expect(joinCommand(real.ways, w.via, "1.4.0", false, role === "builds")).toHaveLength(w.command!.length);
+    }
   });
   it("follows the machine to ready, then offers a sandbox there", async () => {
     await draw();
@@ -635,7 +769,31 @@ describe("the mock", () => {
     expect((await api.list()).nodes.find((n) => n.id === "node_rack2")).toMatchObject({ cordoned: true, usable: false, work: [{ name: "old demo" }] });
     expect(await api.remove("node_rack2", "rack-2", "leave")).toContain("old demo");
     expect(await api.remove("node_ampere", "ampere-1", "delete")).toBe("");
-    expect((await api.list()).nodes.map((n) => n.id)).toEqual(["server", "node_edge"]);
+    expect((await api.list()).nodes.map((n) => n.id)).toEqual(["server", "node_forge", "node_edge"]);
+  });
+  it("asks what the server asks before a machine changes what it is for, and builds go on elsewhere", async () => {
+    const server = new MockServer();
+    const api = createMockNodes(server, { latency: 0, step: 1 });
+    const of = async (id: string) => (await api.list()).nodes.find((n) => n.id === id)!;
+    expect((await of("node_forge")).work).toMatchObject([{ kind: "build", id: "dep_web_6", name: "Web app", resourceId: "res_web" }]);
+    await expect(api.setRole("node_attic", "builds", false)).rejects.toMatchObject({ status: 428, detail: expect.stringMatching(/^attic will build images .* decides what is in the images\. What runs on attic stays there\. .*\. Repeat the request with \?confirm=true\.$/) });
+    expect(await api.setRole("node_forge", "services_and_builds", false)).toMatchObject({ role: "services_and_builds", checks: [{ ok: true }, {}, {}, {}] }); // it builds already
+    await api.drain("node_forge", "force");
+    expect(await of("node_forge")).toMatchObject({ state: "drained", work: [] });
+    expect(server.state.deployments.find((d) => d.id === "dep_web_6")).toMatchObject({ state: "building", builtOn: { node: "server" } }); // ampere-1 has another processor
+    await api.setRole("node_forge", "services", true);
+    await api.setRole("node_ampere", "services", true);
+    await expect(api.setRole("server", "services", false)).rejects.toMatchObject({ detail: expect.stringContaining("No other machine may build images, so every build fails until one may.") });
+  });
+  it("joins a machine for builds alone in five steps, and one that cannot build is fixed by checking again", async () => {
+    const api = createMockNodes(new MockServer(), { latency: 0, step: 1 });
+    const t = await api.join({ name: "nobuild", role: "builds" });
+    const now = async () => (await api.list()).nodes.find((n) => n.name === "nobuild");
+    await vi.waitFor(async () => expect(await now()).toMatchObject({ state: "not_ready", role: "builds", checks: [], builds: { ok: false } }));
+    expect((await now())!.steps.map((s) => s.state)).toEqual(["done", "done", "done", "failed", "running"]);
+    const fixed = await api.check((await api.joinToken(t.id)).nodeId!);
+    expect(fixed).toMatchObject({ state: "ready", usable: true, builds: { ok: true } });
+    expect(fixed.detail).toBeUndefined();
   });
   it("keeps the token out of the arguments of its commands", async () => {
     const api = createMockNodes(new MockServer(), { latency: 0, step: 1e6 });

@@ -515,6 +515,20 @@ export declare type HeartbeatRequest = Message<"kild.node.v1.HeartbeatRequest"> 
    * @generated from field: bool renew = 4;
    */
   renew: boolean;
+
+  /**
+   * look now whether builds work here, and say so in the answer
+   *
+   * @generated from field: bool check_builds = 5;
+   */
+  checkBuilds: boolean;
+
+  /**
+   * this machine builds nothing (any more): it deletes the caches of builds. A server from before says nothing
+   *
+   * @generated from field: bool no_builds = 6;
+   */
+  noBuilds: boolean;
 };
 
 /**
@@ -574,6 +588,13 @@ export declare type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"
    * @generated from field: string update_error = 8;
    */
   updateError: string;
+
+  /**
+   * unset: an agent that cannot build for the server yet (D412)
+   *
+   * @generated from field: kild.node.v1.NodeBuilds builds = 9;
+   */
+  builds?: NodeBuilds | undefined;
 };
 
 /**
@@ -581,6 +602,40 @@ export declare type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"
  * Use `create(HeartbeatResponseSchema)` to create a new message.
  */
 export declare const HeartbeatResponseSchema: GenMessage<HeartbeatResponse>;
+
+/**
+ * NodeBuilds is whether this machine can build for the server.
+ *
+ * @generated from message kild.node.v1.NodeBuilds
+ */
+export declare type NodeBuilds = Message<"kild.node.v1.NodeBuilds"> & {
+  /**
+   * a code of kild.builder.v1.BuildProblem; empty: it can
+   *
+   * @generated from field: string problem = 1;
+   */
+  problem: string;
+
+  /**
+   * the system's own words
+   *
+   * @generated from field: string detail = 2;
+   */
+  detail: string;
+
+  /**
+   * bytes, where builds are
+   *
+   * @generated from field: uint64 disk_free = 3;
+   */
+  diskFree: bigint;
+};
+
+/**
+ * Describes the message kild.node.v1.NodeBuilds.
+ * Use `create(NodeBuildsSchema)` to create a new message.
+ */
+export declare const NodeBuildsSchema: GenMessage<NodeBuilds>;
 
 /**
  * @generated from message kild.node.v1.UpdateRequest

@@ -33,6 +33,7 @@ import (
 	"runtime/debug"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
@@ -158,7 +159,8 @@ type Runner struct {
 	hard    context.CancelFunc
 	running sync.WaitGroup
 	loop    sync.WaitGroup
-	slots   chan struct{}
+	workers int
+	busy    atomic.Int32
 }
 
 // New makes a runner. cfg may be nil (defaults).
@@ -219,7 +221,7 @@ func (r *Runner) Start(ctx context.Context) {
 	r.mu.Unlock()
 	base, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	r.hard = cancel
-	r.slots = make(chan struct{}, setWorkers.Get(r.cfg, config.Instance))
+	r.workers = setWorkers.Get(r.cfg, config.Instance)
 	r.loop.Add(2)
 	go r.claimLoop(base)
 	go r.pruneLoop()
@@ -263,7 +265,7 @@ func (r *Runner) claimLoop(base context.Context) {
 			return
 		default:
 		}
-		free := cap(r.slots) - len(r.slots)
+		free := r.workers - int(r.busy.Load())
 		claimed := 0
 		if free > 0 {
 			jobs, err := r.st.ClaimJobs(base, r.owner, r.kinds, free, time.Now(), setLease.Get(r.cfg, config.Instance))
@@ -281,7 +283,7 @@ func (r *Runner) claimLoop(base context.Context) {
 					r.log.Warn("a running job's lease had run out and is renewed", "job", j.ID, "kind", j.Kind)
 					continue
 				}
-				r.slots <- struct{}{}
+				r.busy.Add(1)
 				r.running.Add(1)
 				go r.run(base, j)
 			}
@@ -324,15 +326,15 @@ func (r *Runner) pruneLoop() {
 
 func (r *Runner) run(base context.Context, j *domain.Job) {
 	defer func() {
-		<-r.slots
+		r.busy.Add(-1)
 		r.running.Done()
-		r.poke() // a slot is free
+		r.poke() // a place is free
 	}()
 	r.mu.Lock()
 	h := r.handlers[j.Kind]
 	r.mu.Unlock()
 
-	ctx, cancel := context.WithCancelCause(base)
+	ctx, cancel := context.WithCancelCause(context.WithValue(base, runnerKey{}, r))
 	defer cancel(nil)
 	hbDone := make(chan struct{})
 	go r.heartbeat(ctx, j, cancel, hbDone)
@@ -368,6 +370,21 @@ func (r *Runner) run(base context.Context, j *domain.Job) {
 	} else if err != nil && state != domain.JobCancelled {
 		r.log.Warn("job attempt failed", "job", j.ID, "kind", j.Kind, "attempt", j.Attempt, "next", state, "err", err)
 	}
+}
+
+type runnerKey struct{}
+
+// Aside runs fn, in which a job only waits for others, without a place among
+// jobs.workers: jobs that have something to do run meanwhile. When fn returns
+// while all places are taken, there is one more for a moment. Outside a job it
+// just runs fn.
+func Aside(ctx context.Context, fn func() error) error {
+	if r, _ := ctx.Value(runnerKey{}).(*Runner); r != nil {
+		r.busy.Add(-1)
+		defer r.busy.Add(1)
+		r.poke()
+	}
+	return fn()
 }
 
 func (r *Runner) heartbeat(ctx context.Context, j *domain.Job, cancel context.CancelCauseFunc, done chan<- struct{}) {

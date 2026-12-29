@@ -16,7 +16,7 @@ from connectrpc.errors import ConnectError
 from protobuf import DescService
 
 from . import builder_pb
-from .builder_pb import BuildRequest, BuildResponse, CancelRequest, CancelResponse, DetectRequest, DetectResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, PruneCacheRequest, PruneCacheResponse, ReadCachesRequest, ReadCachesResponse, ValidateRequest, ValidateResponse
+from .builder_pb import BuildRequest, BuildResponse, CancelRequest, CancelResponse, DetectRequest, DetectResponse, GetCapabilitiesRequest, GetCapabilitiesResponse, PackSourceRequest, PackSourceResponse, PruneCacheRequest, PruneCacheResponse, ReadCachesRequest, ReadCachesResponse, ValidateRequest, ValidateResponse
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator, AsyncIterator, Iterable, Iterator, Mapping
@@ -71,6 +71,13 @@ class BuilderService(Protocol):
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 
+    def pack_source(self, request: PackSourceRequest, ctx: RequestContext[PackSourceRequest, PackSourceResponse], /) -> AsyncIterator[PackSourceResponse]:
+        """
+        Fetches a source and packs it as a .tar.gz, for a build on another machine
+        (D412): that one gets the files, and never a login of the repository.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
     @classmethod
     def desc(cls) -> DescService:
         """Returns the descriptor for this service."""
@@ -117,6 +124,13 @@ class BuilderServiceSync(Protocol):
         """
         Deletes layers by id. What a build uses, or what other layers stand on,
         stays: the answer has what really went.
+        """
+        raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
+
+    def pack_source(self, request: PackSourceRequest, ctx: RequestContext[PackSourceRequest, PackSourceResponse], /) -> Iterator[PackSourceResponse]:
+        """
+        Fetches a source and packs it as a .tar.gz, for a build on another machine
+        (D412): that one gets the files, and never a login of the repository.
         """
         raise ConnectError(Code.UNIMPLEMENTED, 'Not implemented')
 

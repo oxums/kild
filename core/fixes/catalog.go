@@ -178,8 +178,9 @@ var builtin = []Pattern{
 	}},
 	{Match: `mounting "?proc"? to rootfs at "?/proc"?[^\n]*(operation not permitted|permission denied)`, Hint: Hint{
 		Code: "proc_mount_denied", Title: "The container runtime could not mount /proc",
-		Why: "The kernel refused a new /proc for the container. This happens when Kild's agent itself runs inside a container (LXC, Incus, Docker) that does not allow nesting, or with a /proc that has parts hidden by the outer container.",
+		Why: "A container gets a new /proc only where the /proc around it has no covered parts. For a build on the server, Kild's service covered some when an older installer wrote it. Otherwise Kild's agent runs inside a container (LXC, Incus, Docker) that does not allow nesting.",
 		Steps: steps(
+			do("A build on the server: take the two lines that cover parts of /proc out of Kild's service, and restart it. What they protect is root's, and the server is not root", `sudo sed -i '/^ProtectKernel\(Tunables\|Logs\)=/d' /etc/systemd/system/kild.service && sudo systemctl daemon-reload && `+restartKild),
 			do("Incus/LXD host: allow nesting for the container Kild runs in, then restart it", "incus config set <container> security.nesting=true && incus restart <container>"),
 			do("Proxmox: turn on Options › Features › Nesting for the CT and restart it. Or run Kild's agent on the host or a VM."),
 		),

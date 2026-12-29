@@ -178,6 +178,8 @@ message HeartbeatRequest {
   repeated string server_addresses = 2; // cluster.advertise may change while connected
   string node_name = 3; // follows a rename
   bool renew = 4; // ask for a new certificate now: a copy of this machine's disk holds the current one
+  bool check_builds = 5; // look now whether builds work here, and say so in the answer
+  bool no_builds = 6; // this machine builds nothing (any more): it deletes the caches of builds. A server from before says nothing
 }
 
 message HeartbeatResponse {
@@ -189,6 +191,14 @@ message HeartbeatResponse {
   uint64 disk_free = 6;
   int64 certificate_expires_ms = 7;
   string update_error = 8; // why the last Update did not finish
+  NodeBuilds builds = 9; // unset: an agent that cannot build for the server yet (D412)
+}
+
+// NodeBuilds is whether this machine can build for the server.
+message NodeBuilds {
+  string problem = 1; // a code of kild.builder.v1.BuildProblem; empty: it can
+  string detail = 2; // the system's own words
+  uint64 disk_free = 3; // bytes, where builds are
 }
 
 message UpdateRequest {

@@ -126,7 +126,7 @@ The measurement covers the processor, not the disk, so a board that runs from an
 
 You can run a riscv64 image on an x86-64 or arm64 server, for example to test a build. Set the service's **Architecture** (**Settings › Resources**, under **Advanced**) to RISC-V 64. The list says how each architecture runs on the machines you have: natively, under emulation, or not at all.
 
-Emulation is several times slower, and off until you turn it on for a machine: **Settings › Nodes**, the machine, **Processors**. The guide [Build and run for other processors](/guides/build-machines/) has the rest.
+Emulation is several times slower, and off until you turn it on for a machine: **Settings › Nodes**, the machine, **Processors**. The guide [Build machines and other processors](/guides/build-machines/#run-images-of-another-processor) has the rest.
 
 ## A program of your own
 
@@ -169,7 +169,7 @@ In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_S
 |---|---|---|
 | `… has no riscv64 build` on a service, in the review or in a plan | The image is not built for the processor the service runs on | Another image, or [another machine](#what-works) for this service |
 | **Cannot run here** on a template, `Cannot run on the machines there are: …` | An image it starts with has no build for any of your machines | Another template, or add a [node](/guides/nodes/) with a processor the message names |
-| **No machine** beside an architecture, `Needs a node with …, or emulation` | None of your machines runs it | Add such a node, or [turn emulation on](/guides/build-machines/) |
+| **No machine** beside an architecture, `Needs a node with …, or emulation` | None of your machines runs it | Add such a node, or [turn emulation on](/guides/build-machines/#turn-it-on) |
 | **This image cannot run here** when a sandbox is created | The image is not built for the sandbox's machine | Name another image, such as `debian:trixie`, or a node that the image has a build for. Where nobody names an image, a setting has it: `sandbox.image`, `devbox.default_image` for dev boxes, `coding.image` for coding tasks |
 | **No sandbox backend**, `Sandboxes run in gVisor, which does not exist for this server's processor` | There is no gVisor for riscv64 | [A node, or ordinary containers](#sandboxes-and-dev-boxes) |
 | **This node runs no sandboxes** | You chose a riscv64 node for a sandbox or a dev box | Choose an x86-64 or arm64 machine |
@@ -196,7 +196,7 @@ In the environment they are `KILD_HELPERS_VICTORIA_LOGS_VERSION`, `_URL` and `_S
 | A build stops with `Dockerfile line …, FROM …: … has no riscv64 build` | The base image is not built for riscv64 | Change that line. `debian`, `ubuntu`, `alpine`, `python`, `golang`, `rust`, `ruby` and `php` have builds in their tags of Debian 13 (`trixie`) and Alpine (`rust` from 1.99 on), and none in those of Debian 12 (`bookworm`). A [static site](#static-sites) has its image in **Settings › Build**, a function in **Settings › Components › Source functions** |
 | `… has no linux/riscv64 image (the registry offers other architectures only)` | The same, found when the image was pulled | Another image, or [another machine](#what-works) for this service |
 | `No amd64 image: the service is built for riscv64` for a node | The service still asks for riscv64 | In **Settings › Resources**, under **Advanced**, set **Architecture** to x86-64 |
-| `… workloads need emulation, which is off on this backend` | The service's **Architecture** is not the one of its machine | Set it back to **Project default**, or [turn emulation on](/guides/build-machines/) |
+| `… workloads need emulation, which is off on this backend` | The service's **Architecture** is not the one of its machine | Set it back to **Project default**, or [turn emulation on](/guides/build-machines/#turn-it-on) |
 | `exec format error` | The program in the image is for another processor. Kild warns of that before a deploy, but not when the image names the wrong processor itself | Use an image for riscv64. If it says it is one, ask who made it, or build it on this machine |
 | `Illegal instruction`, or `Exited with code 132` | The program was built for a newer profile (RVA23) than your board has | Use a build for RVA20 or rv64gc |
 

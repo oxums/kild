@@ -138,8 +138,9 @@ type Registry struct {
 	content sync.RWMutex
 	tagMu   sync.Mutex // _tags.json read-modify-write
 
-	upMu    sync.Mutex
+	upMu    sync.Mutex // of the next two
 	uploads map[string]*upload
+	grants  map[*Grant]time.Time // open rights to upload, and since when (grant.go)
 
 	protMu  sync.RWMutex
 	protect ProtectFunc
@@ -180,7 +181,9 @@ func Open(o Options) (*Registry, error) {
 			return nil, fmt.Errorf("registry: create %s: %w (check that the Kild user may write there, or set registry.dir / KILD_REGISTRY_DIR to another directory)", filepath.Join(dir, d), err)
 		}
 	}
-	return &Registry{dir: dir, log: log.With("component", "registry"), cfg: cfg, self: newID(), uploads: map[string]*upload{}}, nil
+	r := &Registry{dir: dir, log: log.With("component", "registry"), cfg: cfg, self: newID(), uploads: map[string]*upload{}}
+	r.dropOrphans() // half uploads of builds on other machines (grant.go)
+	return r, nil
 }
 
 // Dir is the storage directory in use.

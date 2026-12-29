@@ -41,6 +41,7 @@ type joinDoc struct {
 	Replace   string    `json:"replace,omitempty"` // it takes this node's place
 	Via       string    `json:"via,omitempty"`     // the way its command uses
 	Server    string    `json:"server,omitempty"`  // the address somebody named for TCP
+	Role      string    `json:"role,omitempty"`    // what the machine will be for (D413)
 	By        string    `json:"by,omitempty"`
 	ExpiresAt time.Time `json:"expiresAt"`
 	UsedAt    time.Time `json:"usedAt,omitzero"`
@@ -55,6 +56,7 @@ type JoinToken struct {
 	Token     string    `json:"token,omitempty" doc:"Shown once, when it is made."`
 	Name      string    `json:"name,omitempty" doc:"The name the node will get."`
 	Replace   string    `json:"replace,omitempty" doc:"The node whose place the machine takes."`
+	Role      string    `json:"role,omitempty" enum:"services_and_builds,services,builds" doc:"What the machine will be for. Missing for one that takes a node's place: it is for what that node was for."`
 	Via       string    `json:"via" enum:"tcp,http" doc:"The way it was made for. Its token works for both."`
 	Servers   []string  `json:"servers" nullable:"false" doc:"The addresses the node dials that way, in order."`
 	ExpiresAt time.Time `json:"expiresAt"`
@@ -67,7 +69,8 @@ type JoinToken struct {
 // NewToken is what a join command is made for.
 type NewToken struct {
 	Name, Replace string
-	Via           // Via "": the way this Kild prefers
+	Role          string // "": RoleServices
+	Via                  // Via "": the way this Kild prefers
 }
 
 // CreateToken makes a join token and opens the listener if it was closed.
@@ -84,7 +87,15 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 		if name != "" {
 			return nil, problem(422, "invalid", "Not valid", "A machine that takes a node's place keeps that node's name. Leave the name out, and rename it later")
 		}
+		if o.Role != "" {
+			return nil, problem(422, "invalid", "Not valid", "A machine that takes a node's place is for what that node was for. Leave the role out, and change it later")
+		}
 		replace = m.id
+	} else {
+		o.Role = cmp.Or(o.Role, RoleServices)
+		if err := checkRole(o.Role); err != nil {
+			return nil, err
+		}
 	}
 	if name != "" {
 		if err := checkName(name); err != nil {
@@ -131,7 +142,7 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 	}
 	id := domain.NewID(tokenIDPrefix)
 	t := link.Token{RootHash: link.Hash(a.root.Raw), ID: strings.TrimPrefix(id, tokenIDPrefix+"_"), Secret: hex.EncodeToString(b[:])}
-	doc := joinDoc{Hash: link.Hash([]byte(t.Secret)), Name: name, Replace: replace, Via: via, Server: given, By: store.Actor(ctx), ExpiresAt: s.now().Add(dur(s.cfg, link.SetJoinTTL)).UTC()}
+	doc := joinDoc{Hash: link.Hash([]byte(t.Secret)), Name: name, Replace: replace, Via: via, Server: given, Role: o.Role, By: store.Actor(ctx), ExpiresAt: s.now().Add(dur(s.cfg, link.SetJoinTTL)).UTC()}
 	if err := putToken(ctx, s.st, id, &doc); err != nil {
 		return nil, err
 	}
@@ -154,7 +165,7 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 	if len(http.Servers) > 0 {
 		s.look(http.Servers[0], true)
 	}
-	s.audit(ctx, "node.join_token.create", id, name, map[string]any{"replaces": replace, "via": via, "expiresAt": doc.ExpiresAt})
+	s.audit(ctx, "node.join_token.create", id, name, map[string]any{"replaces": replace, "via": via, "role": o.Role, "expiresAt": doc.ExpiresAt})
 	out := s.shown(ctx, id, &doc)
 	out.Token, out.Ways = t.String(), []Way{s.offer(tcp), http}
 	return out, nil
@@ -162,7 +173,7 @@ func (s *Service) CreateToken(ctx context.Context, o NewToken) (*JoinToken, erro
 
 // shown is a join command as people see it, without its secret.
 func (s *Service) shown(ctx context.Context, id string, d *joinDoc) *JoinToken {
-	t := &JoinToken{ID: id, Name: d.Name, Replace: d.Replace, Via: cmp.Or(d.Via, link.ViaTCP), ExpiresAt: d.ExpiresAt, NodeID: d.UsedNode}
+	t := &JoinToken{ID: id, Name: d.Name, Replace: d.Replace, Role: d.Role, Via: cmp.Or(d.Via, link.ViaTCP), ExpiresAt: d.ExpiresAt, NodeID: d.UsedNode}
 	t.Servers = s.way(ctx, t.Via, d.Server).Servers
 	if d.open(s.now()) {
 		t.Blocked = s.blockedAt(id)
@@ -494,7 +505,7 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 		}
 	} else {
 		node = domain.NewID(IDPrefix)
-		rec = record{Name: d.Name}
+		rec = record{Name: d.Name, Role: d.Role}
 		if rec.Name == "" {
 			rec.Name = s.freeName(facts.Hostname)
 		}
@@ -536,13 +547,14 @@ func (s *Service) join(ctx context.Context, who caller, m *nodev1.JoinRequest, c
 	delete(s.asking, id)
 	mem.rec, mem.twin, mem.rotate = rec, "", false
 	old := mem.cut() // the machine that was this node loses its connections now
+	mem.builds = nil
 	mem.boot, mem.usage, mem.checks, mem.checkedAt, mem.problem, mem.updateErr = "", nil, nil, time.Time{}, "", ""
 	mem.blocked, mem.wish = nil, nil
 	s.mu.Unlock()
 	for _, end := range old {
 		go end() // it says goodbye, and a machine that does not listen takes seconds
 	}
-	s.audit(ctx, "node.join", node, rec.Name, map[string]any{"address": rec.Address, "hostname": facts.Hostname, "by": d.By, "again": again, "replaced": d.Replace != "" || m.Replace})
+	s.audit(ctx, "node.join", node, rec.Name, map[string]any{"address": rec.Address, "hostname": facts.Hostname, "role": rec.role(), "by": d.By, "again": again, "replaced": d.Replace != "" || m.Replace})
 	s.log.Info("a machine joined", "node", node, "name", rec.Name, "address", rec.Address)
 	s.changed(node)
 	return &nodev1.JoinResponse{NodeId: node, Name: rec.Name, Certificate: der, ServerAddresses: s.told(rec.Direct, false)}, nil, nil // the others come with the welcome, to an agent that says it knows both ways

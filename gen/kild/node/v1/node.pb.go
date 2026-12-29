@@ -831,6 +831,8 @@ type HeartbeatRequest struct {
 	ServerAddresses []string               `protobuf:"bytes,2,rep,name=server_addresses,json=serverAddresses,proto3" json:"server_addresses,omitempty"` // cluster.advertise may change while connected
 	NodeName        string                 `protobuf:"bytes,3,opt,name=node_name,json=nodeName,proto3" json:"node_name,omitempty"`                      // follows a rename
 	Renew           bool                   `protobuf:"varint,4,opt,name=renew,proto3" json:"renew,omitempty"`                                           // ask for a new certificate now: a copy of this machine's disk holds the current one
+	CheckBuilds     bool                   `protobuf:"varint,5,opt,name=check_builds,json=checkBuilds,proto3" json:"check_builds,omitempty"`            // look now whether builds work here, and say so in the answer
+	NoBuilds        bool                   `protobuf:"varint,6,opt,name=no_builds,json=noBuilds,proto3" json:"no_builds,omitempty"`                     // this machine builds nothing (any more): it deletes the caches of builds. A server from before says nothing
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache
 }
@@ -893,6 +895,20 @@ func (x *HeartbeatRequest) GetRenew() bool {
 	return false
 }
 
+func (x *HeartbeatRequest) GetCheckBuilds() bool {
+	if x != nil {
+		return x.CheckBuilds
+	}
+	return false
+}
+
+func (x *HeartbeatRequest) GetNoBuilds() bool {
+	if x != nil {
+		return x.NoBuilds
+	}
+	return false
+}
+
 type HeartbeatResponse struct {
 	state                protoimpl.MessageState `protogen:"open.v1"`
 	CpuCores             float64                `protobuf:"fixed64,1,opt,name=cpu_cores,json=cpuCores,proto3" json:"cpu_cores,omitempty"`
@@ -903,6 +919,7 @@ type HeartbeatResponse struct {
 	DiskFree             uint64                 `protobuf:"varint,6,opt,name=disk_free,json=diskFree,proto3" json:"disk_free,omitempty"`
 	CertificateExpiresMs int64                  `protobuf:"varint,7,opt,name=certificate_expires_ms,json=certificateExpiresMs,proto3" json:"certificate_expires_ms,omitempty"`
 	UpdateError          string                 `protobuf:"bytes,8,opt,name=update_error,json=updateError,proto3" json:"update_error,omitempty"` // why the last Update did not finish
+	Builds               *NodeBuilds            `protobuf:"bytes,9,opt,name=builds,proto3" json:"builds,omitempty"`                              // unset: an agent that cannot build for the server yet (D412)
 	unknownFields        protoimpl.UnknownFields
 	sizeCache            protoimpl.SizeCache
 }
@@ -993,6 +1010,74 @@ func (x *HeartbeatResponse) GetUpdateError() string {
 	return ""
 }
 
+func (x *HeartbeatResponse) GetBuilds() *NodeBuilds {
+	if x != nil {
+		return x.Builds
+	}
+	return nil
+}
+
+// NodeBuilds is whether this machine can build for the server.
+type NodeBuilds struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Problem       string                 `protobuf:"bytes,1,opt,name=problem,proto3" json:"problem,omitempty"`                    // a code of kild.builder.v1.BuildProblem; empty: it can
+	Detail        string                 `protobuf:"bytes,2,opt,name=detail,proto3" json:"detail,omitempty"`                      // the system's own words
+	DiskFree      uint64                 `protobuf:"varint,3,opt,name=disk_free,json=diskFree,proto3" json:"disk_free,omitempty"` // bytes, where builds are
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *NodeBuilds) Reset() {
+	*x = NodeBuilds{}
+	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *NodeBuilds) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*NodeBuilds) ProtoMessage() {}
+
+func (x *NodeBuilds) ProtoReflect() protoreflect.Message {
+	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use NodeBuilds.ProtoReflect.Descriptor instead.
+func (*NodeBuilds) Descriptor() ([]byte, []int) {
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *NodeBuilds) GetProblem() string {
+	if x != nil {
+		return x.Problem
+	}
+	return ""
+}
+
+func (x *NodeBuilds) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
+}
+
+func (x *NodeBuilds) GetDiskFree() uint64 {
+	if x != nil {
+		return x.DiskFree
+	}
+	return 0
+}
+
 type UpdateRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Version       string                 `protobuf:"bytes,1,opt,name=version,proto3" json:"version,omitempty"` // the server's: the only one a node may be asked for
@@ -1002,7 +1087,7 @@ type UpdateRequest struct {
 
 func (x *UpdateRequest) Reset() {
 	*x = UpdateRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	mi := &file_kild_node_v1_node_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1014,7 +1099,7 @@ func (x *UpdateRequest) String() string {
 func (*UpdateRequest) ProtoMessage() {}
 
 func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[12]
+	mi := &file_kild_node_v1_node_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1027,7 +1112,7 @@ func (x *UpdateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateRequest.ProtoReflect.Descriptor instead.
 func (*UpdateRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{12}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *UpdateRequest) GetVersion() string {
@@ -1045,7 +1130,7 @@ type UpdateResponse struct {
 
 func (x *UpdateResponse) Reset() {
 	*x = UpdateResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[13]
+	mi := &file_kild_node_v1_node_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1057,7 +1142,7 @@ func (x *UpdateResponse) String() string {
 func (*UpdateResponse) ProtoMessage() {}
 
 func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[13]
+	mi := &file_kild_node_v1_node_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1070,7 +1155,7 @@ func (x *UpdateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResponse.ProtoReflect.Descriptor instead.
 func (*UpdateResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{13}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{14}
 }
 
 type SetRegistryRequest struct {
@@ -1088,7 +1173,7 @@ type SetRegistryRequest struct {
 
 func (x *SetRegistryRequest) Reset() {
 	*x = SetRegistryRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[14]
+	mi := &file_kild_node_v1_node_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1100,7 +1185,7 @@ func (x *SetRegistryRequest) String() string {
 func (*SetRegistryRequest) ProtoMessage() {}
 
 func (x *SetRegistryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[14]
+	mi := &file_kild_node_v1_node_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1113,7 +1198,7 @@ func (x *SetRegistryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRegistryRequest.ProtoReflect.Descriptor instead.
 func (*SetRegistryRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{14}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *SetRegistryRequest) GetHost() string {
@@ -1152,7 +1237,7 @@ type SetRegistryResponse struct {
 
 func (x *SetRegistryResponse) Reset() {
 	*x = SetRegistryResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[15]
+	mi := &file_kild_node_v1_node_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1164,7 +1249,7 @@ func (x *SetRegistryResponse) String() string {
 func (*SetRegistryResponse) ProtoMessage() {}
 
 func (x *SetRegistryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[15]
+	mi := &file_kild_node_v1_node_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1177,7 +1262,7 @@ func (x *SetRegistryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetRegistryResponse.ProtoReflect.Descriptor instead.
 func (*SetRegistryResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{15}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{16}
 }
 
 type SetViaRequest struct {
@@ -1190,7 +1275,7 @@ type SetViaRequest struct {
 
 func (x *SetViaRequest) Reset() {
 	*x = SetViaRequest{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[16]
+	mi := &file_kild_node_v1_node_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1202,7 +1287,7 @@ func (x *SetViaRequest) String() string {
 func (*SetViaRequest) ProtoMessage() {}
 
 func (x *SetViaRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[16]
+	mi := &file_kild_node_v1_node_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1215,7 +1300,7 @@ func (x *SetViaRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetViaRequest.ProtoReflect.Descriptor instead.
 func (*SetViaRequest) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{16}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *SetViaRequest) GetHttp() bool {
@@ -1240,7 +1325,7 @@ type SetViaResponse struct {
 
 func (x *SetViaResponse) Reset() {
 	*x = SetViaResponse{}
-	mi := &file_kild_node_v1_node_proto_msgTypes[17]
+	mi := &file_kild_node_v1_node_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1252,7 +1337,7 @@ func (x *SetViaResponse) String() string {
 func (*SetViaResponse) ProtoMessage() {}
 
 func (x *SetViaResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_kild_node_v1_node_proto_msgTypes[17]
+	mi := &file_kild_node_v1_node_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1265,7 +1350,7 @@ func (x *SetViaResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SetViaResponse.ProtoReflect.Descriptor instead.
 func (*SetViaResponse) Descriptor() ([]byte, []int) {
-	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{17}
+	return file_kild_node_v1_node_proto_rawDescGZIP(), []int{18}
 }
 
 var File_kild_node_v1_node_proto protoreflect.FileDescriptor
@@ -1331,12 +1416,14 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"\amessage\x18\x02 \x01(\tR\amessage\x12\x10\n" +
 	"\x03fix\x18\x03 \x01(\tR\x03fix\x12$\n" +
 	"\x0eretry_after_ms\x18\x04 \x01(\x03R\fretryAfterMs\x12$\n" +
-	"\x0eserver_time_ms\x18\x05 \x01(\x03R\fserverTimeMs\"\x97\x01\n" +
+	"\x0eserver_time_ms\x18\x05 \x01(\x03R\fserverTimeMs\"\xd7\x01\n" +
 	"\x10HeartbeatRequest\x12%\n" +
 	"\x0eserver_version\x18\x01 \x01(\tR\rserverVersion\x12)\n" +
 	"\x10server_addresses\x18\x02 \x03(\tR\x0fserverAddresses\x12\x1b\n" +
 	"\tnode_name\x18\x03 \x01(\tR\bnodeName\x12\x14\n" +
-	"\x05renew\x18\x04 \x01(\bR\x05renew\"\xa7\x02\n" +
+	"\x05renew\x18\x04 \x01(\bR\x05renew\x12!\n" +
+	"\fcheck_builds\x18\x05 \x01(\bR\vcheckBuilds\x12\x1b\n" +
+	"\tno_builds\x18\x06 \x01(\bR\bnoBuilds\"\xd9\x02\n" +
 	"\x11HeartbeatResponse\x12\x1b\n" +
 	"\tcpu_cores\x18\x01 \x01(\x01R\bcpuCores\x12\x12\n" +
 	"\x04load\x18\x02 \x01(\x01R\x04load\x12!\n" +
@@ -1346,7 +1433,13 @@ const file_kild_node_v1_node_proto_rawDesc = "" +
 	"disk_total\x18\x05 \x01(\x04R\tdiskTotal\x12\x1b\n" +
 	"\tdisk_free\x18\x06 \x01(\x04R\bdiskFree\x124\n" +
 	"\x16certificate_expires_ms\x18\a \x01(\x03R\x14certificateExpiresMs\x12!\n" +
-	"\fupdate_error\x18\b \x01(\tR\vupdateError\")\n" +
+	"\fupdate_error\x18\b \x01(\tR\vupdateError\x120\n" +
+	"\x06builds\x18\t \x01(\v2\x18.kild.node.v1.NodeBuildsR\x06builds\"[\n" +
+	"\n" +
+	"NodeBuilds\x12\x18\n" +
+	"\aproblem\x18\x01 \x01(\tR\aproblem\x12\x16\n" +
+	"\x06detail\x18\x02 \x01(\tR\x06detail\x12\x1b\n" +
+	"\tdisk_free\x18\x03 \x01(\x04R\bdiskFree\")\n" +
 	"\rUpdateRequest\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\tR\aversion\"\x10\n" +
 	"\x0eUpdateResponse\"}\n" +
@@ -1382,7 +1475,7 @@ func file_kild_node_v1_node_proto_rawDescGZIP() []byte {
 	return file_kild_node_v1_node_proto_rawDescData
 }
 
-var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_kild_node_v1_node_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_kild_node_v1_node_proto_goTypes = []any{
 	(*NodeFacts)(nil),             // 0: kild.node.v1.NodeFacts
 	(*JoinRequest)(nil),           // 1: kild.node.v1.JoinRequest
@@ -1396,35 +1489,37 @@ var file_kild_node_v1_node_proto_goTypes = []any{
 	(*Refusal)(nil),               // 9: kild.node.v1.Refusal
 	(*HeartbeatRequest)(nil),      // 10: kild.node.v1.HeartbeatRequest
 	(*HeartbeatResponse)(nil),     // 11: kild.node.v1.HeartbeatResponse
-	(*UpdateRequest)(nil),         // 12: kild.node.v1.UpdateRequest
-	(*UpdateResponse)(nil),        // 13: kild.node.v1.UpdateResponse
-	(*SetRegistryRequest)(nil),    // 14: kild.node.v1.SetRegistryRequest
-	(*SetRegistryResponse)(nil),   // 15: kild.node.v1.SetRegistryResponse
-	(*SetViaRequest)(nil),         // 16: kild.node.v1.SetViaRequest
-	(*SetViaResponse)(nil),        // 17: kild.node.v1.SetViaResponse
+	(*NodeBuilds)(nil),            // 12: kild.node.v1.NodeBuilds
+	(*UpdateRequest)(nil),         // 13: kild.node.v1.UpdateRequest
+	(*UpdateResponse)(nil),        // 14: kild.node.v1.UpdateResponse
+	(*SetRegistryRequest)(nil),    // 15: kild.node.v1.SetRegistryRequest
+	(*SetRegistryResponse)(nil),   // 16: kild.node.v1.SetRegistryResponse
+	(*SetViaRequest)(nil),         // 17: kild.node.v1.SetViaRequest
+	(*SetViaResponse)(nil),        // 18: kild.node.v1.SetViaResponse
 }
 var file_kild_node_v1_node_proto_depIdxs = []int32{
 	0,  // 0: kild.node.v1.JoinRequest.facts:type_name -> kild.node.v1.NodeFacts
 	0,  // 1: kild.node.v1.TunnelHello.facts:type_name -> kild.node.v1.NodeFacts
-	1,  // 2: kild.node.v1.NodeService.Join:input_type -> kild.node.v1.JoinRequest
-	3,  // 3: kild.node.v1.NodeService.Renew:input_type -> kild.node.v1.RenewRequest
-	5,  // 4: kild.node.v1.NodeService.ReportBlocked:input_type -> kild.node.v1.ReportBlockedRequest
-	10, // 5: kild.node.v1.NodeAgentService.Heartbeat:input_type -> kild.node.v1.HeartbeatRequest
-	12, // 6: kild.node.v1.NodeAgentService.Update:input_type -> kild.node.v1.UpdateRequest
-	14, // 7: kild.node.v1.NodeAgentService.SetRegistry:input_type -> kild.node.v1.SetRegistryRequest
-	16, // 8: kild.node.v1.NodeAgentService.SetVia:input_type -> kild.node.v1.SetViaRequest
-	2,  // 9: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
-	4,  // 10: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
-	6,  // 11: kild.node.v1.NodeService.ReportBlocked:output_type -> kild.node.v1.ReportBlockedResponse
-	11, // 12: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
-	13, // 13: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
-	15, // 14: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
-	17, // 15: kild.node.v1.NodeAgentService.SetVia:output_type -> kild.node.v1.SetViaResponse
-	9,  // [9:16] is the sub-list for method output_type
-	2,  // [2:9] is the sub-list for method input_type
-	2,  // [2:2] is the sub-list for extension type_name
-	2,  // [2:2] is the sub-list for extension extendee
-	0,  // [0:2] is the sub-list for field type_name
+	12, // 2: kild.node.v1.HeartbeatResponse.builds:type_name -> kild.node.v1.NodeBuilds
+	1,  // 3: kild.node.v1.NodeService.Join:input_type -> kild.node.v1.JoinRequest
+	3,  // 4: kild.node.v1.NodeService.Renew:input_type -> kild.node.v1.RenewRequest
+	5,  // 5: kild.node.v1.NodeService.ReportBlocked:input_type -> kild.node.v1.ReportBlockedRequest
+	10, // 6: kild.node.v1.NodeAgentService.Heartbeat:input_type -> kild.node.v1.HeartbeatRequest
+	13, // 7: kild.node.v1.NodeAgentService.Update:input_type -> kild.node.v1.UpdateRequest
+	15, // 8: kild.node.v1.NodeAgentService.SetRegistry:input_type -> kild.node.v1.SetRegistryRequest
+	17, // 9: kild.node.v1.NodeAgentService.SetVia:input_type -> kild.node.v1.SetViaRequest
+	2,  // 10: kild.node.v1.NodeService.Join:output_type -> kild.node.v1.JoinResponse
+	4,  // 11: kild.node.v1.NodeService.Renew:output_type -> kild.node.v1.RenewResponse
+	6,  // 12: kild.node.v1.NodeService.ReportBlocked:output_type -> kild.node.v1.ReportBlockedResponse
+	11, // 13: kild.node.v1.NodeAgentService.Heartbeat:output_type -> kild.node.v1.HeartbeatResponse
+	14, // 14: kild.node.v1.NodeAgentService.Update:output_type -> kild.node.v1.UpdateResponse
+	16, // 15: kild.node.v1.NodeAgentService.SetRegistry:output_type -> kild.node.v1.SetRegistryResponse
+	18, // 16: kild.node.v1.NodeAgentService.SetVia:output_type -> kild.node.v1.SetViaResponse
+	10, // [10:17] is the sub-list for method output_type
+	3,  // [3:10] is the sub-list for method input_type
+	3,  // [3:3] is the sub-list for extension type_name
+	3,  // [3:3] is the sub-list for extension extendee
+	0,  // [0:3] is the sub-list for field type_name
 }
 
 func init() { file_kild_node_v1_node_proto_init() }
@@ -1438,7 +1533,7 @@ func file_kild_node_v1_node_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_kild_node_v1_node_proto_rawDesc), len(file_kild_node_v1_node_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   2,
 		},

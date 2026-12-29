@@ -45,6 +45,7 @@ export function fromPullEvent(p: ImagePullPb): ImagePull {
     etaMs: Number(p.etaMs),
     layers: p.layers.map((l) => ({ id: l.id, status: l.status as ImagePull["layers"][number]["status"], current: Number(l.current), total: Number(l.total) })),
     cached: p.cached,
+    to: p.to || undefined,
     startedAtMs: Number(p.startedAtMs),
     finishedAtMs: p.finishedAtMs ? Number(p.finishedAtMs) : undefined,
     error: p.error || undefined,

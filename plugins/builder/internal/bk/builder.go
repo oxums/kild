@@ -359,6 +359,9 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 			}
 			return err
 		}
+		if !filesThere(filepath.Join(c.workDir(b.Env.StateDir), "helpers", helperBuildKit.Name+"@"+helperBuildKit.Version), helperBuildKit.Files) {
+			log("fetching BuildKit " + helperBuildKit.Version + ", once for this machine")
+		}
 		if j.Emulates != "" {
 			if err := b.Daemon.Emulators(ctx, c, b.Env.StateDir, j.Emulates, log); err != nil {
 				return err
@@ -415,8 +418,13 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
+	logins := ""
+	if c.SecretDir != "" {
+		logins = filepath.Join(c.SecretDir, filepath.Base(dir))
+		defer func() { _ = os.RemoveAll(logins) }()
+	}
 	run.Start = time.Now()
-	solved, err := Run(ctx, j.Tools, Solve{Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms, Emulates: j.Emulates, EmulatorHang: time.Duration(c.EmulatorHangSeconds) * time.Second,
+	solved, err := Run(ctx, j.Tools, Solve{LoginDir: logins, Frontend: frontend, ImageRef: ref, Insecure: c.RegistryInsecure, Platforms: r.Platforms, Emulates: j.Emulates, EmulatorHang: time.Duration(c.EmulatorHangSeconds) * time.Second,
 		BuildArgs: r.BuildArgs, Secrets: r.Secrets, Cache: r.Cache, Logins: r.RegistryLogins, Dir: dir, StatusLines: c.StatusLines}, func(ev *builderv1.BuildResponse) {
 		if s := ev.GetStepStarted(); s != nil {
 			run.Steps = append(run.Steps, s.Name)
@@ -428,7 +436,10 @@ func (b *Builder) build(ctx context.Context, r *builderv1.BuildRequest, emit fun
 		return nil, wrap(ctx, connect.CodeAborted, err)
 	}
 	res := &builderv1.BuildResult{ImageRef: ref, Digest: solved.Digest, Plan: plan, StartCommand: plan.GetStartCommand(), Ports: plan.GetPorts(), Platforms: r.Platforms}
-	if img, err := Inspect(ctx, reg, repo, solved.Digest, c.RegistryInsecure); err != nil {
+	if c.SecretDir != "" {
+		// A node's build may upload its image and reads nothing back: the server looks at what it has.
+		b.Env.Logger.Debug("the server inspects the image", "build", r.BuildId)
+	} else if img, err := Inspect(ctx, reg, repo, solved.Digest, c.RegistryInsecure); err != nil {
 		b.Env.Logger.Warn("could not inspect the pushed image", "build", r.BuildId, "err", err)
 	} else {
 		res.SizeBytes, res.User = img.Size, img.User

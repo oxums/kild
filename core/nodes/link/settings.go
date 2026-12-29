@@ -57,7 +57,7 @@ var (
 	SetConnections = config.NewInt("cluster.tunnel.connections", 2, config.GroupOf(group), config.IsAdvanced(), config.Range(1, 8),
 		config.Desc("Connections per node", "Short calls use the first, long streams such as terminals and image pulls the last, so a big transfer never delays a health check."))
 	SetMaxStreams = config.NewInt("cluster.tunnel.max_streams", 1000, config.GroupOf(group), config.IsAdvanced(), config.Range(10, 100_000),
-		config.Desc("Calls at once per connection", "How many calls and streams one connection to a node carries at the same time."))
+		config.Desc("Calls at once per connection", "How many calls and streams one connection to a node carries at the same time. A node may have as many requests of its own open, such as for the layers of an image."))
 	SetHeartbeat = config.NewDuration("cluster.heartbeat.interval", 10*time.Second, config.GroupOf(group), config.IsAdvanced(), config.UnitOf("ms"), config.Range(100, 600_000),
 		config.Desc("Heartbeat", "How often the server asks every node for a sign of life and its load."))
 	SetHeartbeatTimeout = config.NewDuration("cluster.heartbeat.timeout", 30*time.Second, config.GroupOf(group), config.UnitOf("ms"), config.Range(300, 3_600_000),

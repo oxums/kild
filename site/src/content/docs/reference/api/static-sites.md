@@ -211,6 +211,7 @@ Serves that deployment's files and settings again: no build, no upload; the swit
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |

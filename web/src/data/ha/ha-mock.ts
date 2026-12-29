@@ -83,7 +83,7 @@ export function createMockHa(server: MockServer, machines: () => Node[], opts: {
   const no = (status: number, code: string, what: string, why: string, fix: string) => new ApiError(status, what, `${why} Fix: ${fix}`, code);
 
   // The server last: a machine that goes silent in this story is not the one that answers.
-  const usable = () => machines().filter((n) => n.usable).sort((a, b) => Number(a.server) - Number(b.server));
+  const usable = () => machines().filter((n) => n.usable && n.role !== "builds").sort((a, b) => Number(a.server) - Number(b.server));
   const where = (id: ID) => machines().find((n) => n.id === id);
   const label = (id: ID) => where(id)?.name ?? "a removed machine";
   /** The name on the network: the head has none for one that follows the resource's name. */

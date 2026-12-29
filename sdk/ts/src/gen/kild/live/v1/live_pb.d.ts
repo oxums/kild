@@ -878,6 +878,13 @@ export declare type ImagePull = Message<"kild.live.v1.ImagePull"> & {
    * @generated from field: string reason = 15;
    */
   reason: string;
+
+  /**
+   * the machine it is sent to, from Kild's own registry or from the machine that built it; empty: pulled from elsewhere
+   *
+   * @generated from field: string to = 16;
+   */
+  to: string;
 };
 
 /**

@@ -536,7 +536,7 @@ Short calls use the first, long streams such as terminals and image pulls the la
 
 **Calls at once per connection** · _advanced_
 
-How many calls and streams one connection to a node carries at the same time.
+How many calls and streams one connection to a node carries at the same time. A node may have as many requests of its own open, such as for the layers of an image.
 
 | | |
 |---|---|

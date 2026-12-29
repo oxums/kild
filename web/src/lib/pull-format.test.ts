@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ImagePull } from "@/api/types";
-import { bootLabel, bootProgress, bootTime, etaLabel, failureTitle, layerFraction, layersDone, pullFraction, pullPercent, pullSize, pullStatusLabel, pullVisible } from "./pull-format";
+import { bootLabel, bootProgress, bootTime, etaLabel, failureTitle, layerFraction, layersDone, pullFraction, pullPercent, pullSize, pullStatusLabel, pullTitle, pullVisible } from "./pull-format";
 
 const pull = (o: Partial<ImagePull> = {}): ImagePull => ({
   deploymentId: "d1",
@@ -65,6 +65,16 @@ describe("pull formatting", () => {
     expect(pullVisible(pull({ phase: "failed", reason: "auth" }))).toBe(true);
     expect(pullVisible(pull({ phase: "done" }))).toBe(false);
     expect(pullVisible(pull({ phase: "done", cached: true }))).toBe(false);
+  });
+
+  it("calls an image Kild built sent, and leaves it to the build log why one did not come", () => {
+    const sent = (p: Partial<ImagePull> = {}) => pull({ image: "", to: "the server", ...p });
+    expect(pullStatusLabel(sent({ doneBytes: 42, totalBytes: 100 }))).toBe("Sending 42%");
+    expect(pullStatusLabel(sent())).toBe("Sending…");
+    expect([sent({ phase: "downloading" }), sent({ phase: "extracting" }), sent({ phase: "done" }), pull({ phase: "done" })].map(pullTitle)).toEqual(["Sending", "Extracting", "Sent", "Pulled"]);
+    expect(pullVisible(sent({ doneBytes: 1, totalBytes: 2 }))).toBe(true);
+    expect(pullVisible(sent({ phase: "failed", reason: "other" }))).toBe(false);
+    expect(pullVisible(sent({ phase: "failed", reason: "network", image: "registry.internal/web:1", to: "node-1" }))).toBe(true);
     expect(failureTitle(pull({ phase: "failed", reason: "not_found" }))).toBe("Image not found");
     expect(failureTitle(pull({ phase: "failed" }))).toBe("The pull failed");
   });

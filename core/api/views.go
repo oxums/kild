@@ -326,6 +326,8 @@ type DeploymentView struct {
 	TriggeredByName  string `json:"triggeredByName,omitempty" doc:"The name of the user who started it, as it was then (triggeredBy is their id)."`
 	Architecture     string `json:"architecture,omitempty" doc:"The CPU architecture it was built for and runs on (amd64, arm64, riscv64); empty on deployments made before architectures could be chosen (they ran on the host's)."`
 	Emulated         bool   `json:"emulated,omitempty" doc:"It runs under emulation (QEMU): its architecture is not the server's, so it runs several times slower (D91)."`
+	// BuiltOn is missing for an image that was not built, and while only the server builds.
+	BuiltOn *deploy.BuiltOn `json:"builtOn,omitempty" doc:"The machine that builds or built its image. Missing while only this server builds."`
 }
 
 // deploymentMeta is kept in the deployment snapshot next to the resource.
@@ -340,6 +342,7 @@ type deploymentMeta struct {
 	ByName    string            `json:"triggeredByName,omitempty"`
 	Arch      string            `json:"architecture,omitempty"`
 	Emulated  bool              `json:"emulated,omitempty"`
+	BuiltOn   *deploy.BuiltOn   `json:"builtOn,omitempty"`
 }
 
 // thisHost names this server in deployment views.
@@ -358,6 +361,14 @@ func deploymentView(d *domain.Deployment) DeploymentView {
 		Architecture: m.Arch, Emulated: m.Emulated}
 	if v.Node == "" {
 		v.Node = thisHost
+	}
+	if b := m.BuiltOn; b != nil {
+		if d.State != domain.DeployBuilding { // it ended while it waited
+			b.Wait = ""
+		}
+		if b.Node+b.Wait != "" {
+			v.BuiltOn = b
+		}
 	}
 	v.Snapshot, v.LeaseOwner, v.LeaseUntil = nil, "", nil
 	if v.Title == "" {

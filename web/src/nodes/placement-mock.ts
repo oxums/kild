@@ -11,7 +11,7 @@ import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import { SERVER, type Node } from "./api";
-import { describe } from "./logic";
+import { describe, ONLY_BUILDS, onlyBuilds } from "./logic";
 import { mockNodes } from "./mock";
 import type { Look, Move, MovePlan, PlacementApi, ReplicaPlace, VolumeCopy, VolumePlace } from "./placement-api";
 
@@ -45,7 +45,10 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
   const name = (n: Pick<Node, "id" | "name">) => (n.id === SERVER ? "server" : n.name);
   const at = (id: string) => machines().find((n) => n.id === id);
   const nameOf = (id: string) => (id === SERVER ? "server" : (at(id)?.name ?? id));
-  const whyNot = (n: Node) => (n.usable ? undefined : n.stale ? "It is unreachable: nothing was heard from it" : n.cordoned ? "It is closed for new work" : n.state === "needs_update" ? "It is waiting for an update" : `It is ${describe(n, Date.now()).word.toLowerCase()}`);
+  const only = (n: Node) => !n.server && onlyBuilds(n);
+  /** Whether services have more than the server's own machine. */
+  const several = () => machines().some((n) => !n.server && !only(n));
+  const whyNot = (n: Node) => (n.usable ? (only(n) ? ONLY_BUILDS : undefined) : n.stale ? "It is unreachable: nothing was heard from it" : n.cordoned ? "It is closed for new work" : n.state === "needs_update" ? "It is waiting for an update" : `It is ${describe(n, Date.now()).word.toLowerCase()}`);
 
   /** Where each volume is; one that is not here is on the server. */
   const leases = new Map<string, { node: string; kept: VolumeCopy[]; move?: Move }>([
@@ -181,18 +184,19 @@ export function createMockPlacement(server: MockServer, machines: () => Node[], 
   return {
     async options() {
       await wait();
-      const all = machines();
+      const on = several();
+      const all = on ? machines() : [];
       const regions = [...new Set(all.flatMap((n) => n.region || []))].sort();
       return clone({
-        on: all.length > 1,
+        on,
         strategy: "spread" as const,
-        nodes: all.length > 1 ? all.map((n) => ({ id: n.id, name: name(n), region: n.region, arch: n.arch, usable: n.usable, reason: whyNot(n) })) : [],
-        regions: all.length > 1 ? regions.map((r) => ({ name: r, nodes: all.filter((n) => n.region === r).length, usable: all.filter((n) => n.region === r && n.usable).length })) : [],
+        nodes: all.map((n) => ({ id: n.id, name: name(n), region: n.region, arch: n.arch, usable: !whyNot(n), reason: whyNot(n) })),
+        regions: regions.map((r) => ({ name: r, nodes: all.filter((n) => n.region === r).length, usable: all.filter((n) => n.region === r && !whyNot(n)).length })),
       });
     },
     async environment(env) {
       await wait();
-      const on = machines().length > 1;
+      const on = several();
       const live = server.state.deployments.filter((d) => d.environmentId === env && (d.state === "active" || d.state === "deploying"));
       const list = resources(env);
       return clone({

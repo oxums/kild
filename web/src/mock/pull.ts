@@ -162,6 +162,7 @@ export function pullEvent(p: ImagePull): MessageInitShape<typeof ImagePullSchema
     startedAtMs: BigInt(p.startedAtMs),
     finishedAtMs: BigInt(p.finishedAtMs ?? 0),
     cached: p.cached,
+    to: p.to ?? "",
     error: p.error ?? "",
     reason: p.reason ?? "",
   };

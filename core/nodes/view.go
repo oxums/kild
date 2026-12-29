@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lu2000luk/kild/core/buildhost"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/nodes/link"
 	"github.com/lu2000luk/kild/core/store"
@@ -19,7 +20,7 @@ import (
 
 // Check is one thing a machine needs.
 type Check struct {
-	Step    string `json:"step" enum:"containerd,network,sandboxes,system" doc:"Which part of being ready it belongs to."`
+	Step    string `json:"step" enum:"containerd,network,sandboxes,system,builds" doc:"Which part of being ready it belongs to."`
 	Name    string `json:"name"`
 	OK      bool   `json:"ok"`
 	Detail  string `json:"detail,omitempty"`
@@ -29,7 +30,7 @@ type Check struct {
 
 // Step is one line of the checklist a joining machine works through.
 type Step struct {
-	ID    string `json:"id" enum:"command,certificate,connected,containerd,network,ready"`
+	ID    string `json:"id" enum:"command,certificate,connected,containerd,network,builds,ready"`
 	Title string `json:"title"`
 	State string `json:"state" enum:"waiting,running,done,failed"`
 }
@@ -51,6 +52,8 @@ type Node struct {
 	State  string `json:"state" enum:"joining,unreachable,draining,drained,cordoned,needs_update,not_ready,ready"`
 	Detail string `json:"detail,omitempty" doc:"The state in words, with the fix when there is one."`
 	Usable bool   `json:"usable" doc:"New work may be placed here."`
+	Role   string `json:"role" enum:"services_and_builds,services,builds,none" doc:"What the machine is for: running services, building images, or both. A machine that builds sees the source and the build secrets of what it builds. none: nothing new, only for the server itself, with placement.use_server and build.nodes.use_server off."`
+	Builds *Check `json:"builds,omitempty" doc:"Whether images can be built there, if it is for that."`
 	Region string `json:"region,omitempty" doc:"Which region it counts for when a service picks regions."`
 	Public bool   `json:"public" doc:"It accepts public traffic: a router runs on it, and the domains' DNS records can point to it."`
 	// What an admin set, empty: found by itself.
@@ -150,6 +153,11 @@ func (s *Service) status(m *member) (state, detail string) {
 		return StateCordoned, "No new work. What runs there stays"
 	case skew != "":
 		return StateNeedsUpdate, skew
+	case m.rec.role() == RoleBuilds: // it needs nothing of what services need
+		if c := m.buildCheck(); !c.OK {
+			return StateNotReady, c.Words()
+		}
+		return StateReady, ""
 	case m.missing() != nil:
 		return StateNotReady, m.missing().Name + ": " + m.missing().Fix
 	case m.checkedAt.IsZero() && m.problem != "":
@@ -181,7 +189,8 @@ func Skew(server, node string) (ok bool, why string) {
 func (s *Service) view(m *member) Node {
 	r := &m.rec
 	state, detail := s.status(m)
-	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.shut(r.via()),
+	builds := m.buildCheck()
+	n := Node{ID: m.id, Name: r.Name, State: state, Detail: detail, Usable: state == StateReady, Role: r.role(), Builds: &builds, Region: r.Region, Public: r.Public, PublicAddresses: r.PublicAddrs, Facts: r.Facts, Address: r.Address, Via: r.via(), Direct: r.Direct, Blocked: s.blockedNow(m), Closed: s.shut(r.via()),
 		JoinedAt: &r.JoinedAt, Certificate: &r.Expires, Cordoned: r.Cordoned, Usage: m.usage, Stale: !s.connected(m),
 		UpdateFailed: m.updateErr, Updating: !m.updating.IsZero() && s.now().Sub(m.updating) < dur(s.cfg, SetUpdateTimeout) && m.updateErr == "",
 		Checks: append([]Check{}, m.checks...), Checking: m.checking, Steps: s.steps(m), Warnings: []string{}, Work: []Work{}}
@@ -204,6 +213,9 @@ func (s *Service) view(m *member) Node {
 	}
 	if m.twin != "" && s.now().Sub(m.twinAt) < 10*dur(s.cfg, link.SetMaxBackoff) { // a copy's agent asks again at least that often
 		n.Warnings = append(n.Warnings, m.twin)
+	}
+	if !builds.OK && r.role() == RoleBoth && s.connected(m) && m.usage != nil && (m.builds == nil || m.builds.code != buildhost.Checking) {
+		n.Warnings = append(n.Warnings, "It is for builds too, and cannot build. "+builds.Words())
 	}
 	if d := m.skew.Abs(); d > dur(s.cfg, link.SetClockTolerance) {
 		n.Warnings = append(n.Warnings, fmt.Sprintf("Its clock is %s off the server's, so its certificate will stop working. On it, run: sudo timedatectl set-ntp true", d.Round(time.Second)))
@@ -245,6 +257,14 @@ func (s *Service) steps(m *member) []Step {
 	}
 	up, checked := s.connected(m), !m.checkedAt.IsZero()
 	add("connected", "Connected", up, s.blockedNow(m) != nil)
+	state, _ := s.status(m)
+	if m.rec.role() == RoleBuilds {
+		c := m.buildCheck()
+		wait := m.usage == nil || m.builds != nil && m.builds.code == buildhost.Checking
+		add("builds", "Builds images", up && c.OK, up && !c.OK && !wait)
+		add("ready", "Ready", state == StateReady, up && state != StateReady && !wait)
+		return out
+	}
 	bad := map[string]bool{}
 	for _, c := range m.checks {
 		if !c.OK {
@@ -253,7 +273,6 @@ func (s *Service) steps(m *member) []Step {
 	}
 	add("containerd", "containerd found", up && checked && !bad["containerd"], up && bad["containerd"])
 	add("network", "Network found", up && checked && !bad["network"], up && bad["network"])
-	state, _ := s.status(m)
 	add("ready", "Ready", state == StateReady, up && checked && state != StateReady)
 	return out
 }
@@ -316,13 +335,13 @@ type Ready struct {
 	MemoryFree     uint64
 }
 
-// Ready lists the nodes that may get new work.
+// Ready lists the nodes that may get new work other than builds.
 func (s *Service) Ready() []Ready {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []Ready
 	for _, m := range s.members {
-		if st, _ := s.status(m); st == StateReady && s.connected(m) && m.usage != nil {
+		if st, _ := s.status(m); st == StateReady && s.connected(m) && m.usage != nil && m.rec.role() != RoleBuilds {
 			out = append(out, Ready{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch, MemoryFree: m.usage.MemoryAvailable})
 		}
 	}
@@ -331,11 +350,12 @@ func (s *Service) Ready() []Ready {
 
 // Machine is a node as the network between nodes sees it (core/mesh, D353).
 type Machine struct {
-	ID, Name  string
-	Addresses []string // those an admin named, and its own, as it says
-	Address   string   // where its connection comes from; "" over HTTP, where only proxies say so
-	Via       string   // how that is made: link.ViaTCP or link.ViaHTTP
-	Connected bool
+	ID, Name   string
+	Addresses  []string // those an admin named, and its own, as it says
+	Address    string   // where its connection comes from; "" over HTTP, where only proxies say so
+	Via        string   // how that is made: link.ViaTCP or link.ViaHTTP
+	Connected  bool
+	OnlyBuilds bool
 }
 
 // Machines lists the nodes that have connected at least once; false until they are known.
@@ -345,7 +365,7 @@ func (s *Service) Machines() ([]Machine, bool) {
 	out := make([]Machine, 0, len(s.members))
 	for _, m := range s.members {
 		if !m.rec.ConnectedAt.IsZero() {
-			x := Machine{ID: m.id, Name: m.rec.Name, Addresses: slices.Concat(m.rec.PublicAddrs, m.rec.Facts.Addresses), Via: m.rec.via(), Connected: s.connected(m)}
+			x := Machine{ID: m.id, Name: m.rec.Name, Addresses: slices.Concat(m.rec.PublicAddrs, m.rec.Facts.Addresses), Via: m.rec.via(), Connected: s.connected(m), OnlyBuilds: m.rec.role() == RoleBuilds}
 			if !m.rec.HTTPS {
 				x.Address = m.rec.Address
 			}
@@ -359,6 +379,7 @@ func (s *Service) Machines() ([]Machine, bool) {
 type Place struct {
 	ID, Name, Region, Arch string
 	Out                    string // why it takes nothing new, with the fix; "": it does
+	OnlyBuilds             bool   // it is no place for anything but builds
 	Away                   bool   // nobody can reach it
 	Connected, Draining    bool
 	Since                  time.Time // when it was last heard of, by this server's clock and never before this server started
@@ -393,7 +414,7 @@ func (s *Service) Places() ([]Place, bool) {
 			continue
 		}
 		r := &m.rec
-		p := Place{ID: id, Name: r.Name, Region: r.Region, Arch: r.Facts.Arch, Away: s.away(m), Connected: s.connected(m), Since: m.lastSeen, Public: r.Public,
+		p := Place{ID: id, Name: r.Name, Region: r.Region, Arch: r.Facts.Arch, OnlyBuilds: r.role() == RoleBuilds, Away: s.away(m), Connected: s.connected(m), Since: m.lastSeen, Public: r.Public,
 			Addresses: slices.Clone(r.PublicAddrs), MemoryFree: -1}
 		if s.started.After(p.Since) {
 			p.Since = s.started
@@ -405,6 +426,8 @@ func (s *Service) Places() ([]Place, bool) {
 			}
 		} else if !p.Connected {
 			p.Out = "Its connection just ended"
+		} else if p.OnlyBuilds {
+			p.Out = onlyBuilds
 		}
 		if len(p.Addresses) == 0 && !r.HTTPS && public(r.Address) {
 			p.Addresses = []string{r.Address}
@@ -496,6 +519,8 @@ func (s *Service) Names() []Option {
 			st, _ := s.status(m)
 			if o.Usable = st == StateReady; !o.Usable {
 				o.Reason = "It is " + stateWord(st)
+			} else if m.rec.role() == RoleBuilds {
+				o.Usable, o.Reason = false, onlyBuilds
 			}
 			out = append(out, o)
 		}
@@ -513,6 +538,9 @@ func (s *Service) Usable(ref string) (Ready, error) {
 	defer s.mu.Unlock()
 	if st, why := s.seen(m); st != StateReady {
 		return Ready{}, problem(409, "node_not_usable", "This node takes no new work", fmt.Sprintf("node %s is %s. %s. Pick another node, or fix this one on Settings, Nodes", m.rec.Name, stateWord(st), why))
+	}
+	if m.rec.role() == RoleBuilds {
+		return Ready{}, problem(409, "node_not_usable", "This node takes no new work", fmt.Sprintf("node %s only builds images. Pick another node, or let it run services too: kild nodes role %s both", m.rec.Name, m.rec.Name))
 	}
 	r := Ready{ID: m.id, Name: m.rec.Name, Arch: m.rec.Facts.Arch}
 	if m.usage != nil {
@@ -722,7 +750,7 @@ func (s *Service) Remove(ctx context.Context, ref, how string) (left string, err
 		}
 		running := 0
 		for _, w := range all[m.id] {
-			if w.Running {
+			if w.Running && w.Kind != WorkBuild {
 				running++
 			}
 		}
@@ -783,6 +811,7 @@ func (s *Service) Check(ctx context.Context, ref string) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.lookAtBuilds(ctx, m)
 	if err := s.check(ctx, m, true); err != nil {
 		return nil, s.asProblem(err)
 	}
@@ -790,13 +819,12 @@ func (s *Service) Check(ctx context.Context, ref string) (*Node, error) {
 }
 
 func (s *Service) check(ctx context.Context, m *member, fresh bool) error {
-	if s.o.Inspect == nil {
-		s.mu.Lock()
-		m.checkedAt = s.now()
+	s.mu.Lock()
+	if s.o.Inspect == nil || m.rec.role() == RoleBuilds { // that needs nothing of what is looked for
+		m.checks, m.problem, m.checkedAt = nil, "", s.now()
 		s.mu.Unlock()
 		return nil
 	}
-	s.mu.Lock()
 	m.checking = true
 	s.mu.Unlock()
 	s.changed(m.id)

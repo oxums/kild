@@ -1,0 +1,236 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/dustin/go-humanize"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/buildhost"
+	"github.com/lu2000luk/kild/core/buildnodes"
+	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/jobs"
+	"github.com/lu2000luk/kild/core/logmark"
+	"github.com/lu2000luk/kild/core/placement"
+	"github.com/lu2000luk/kild/core/registry"
+	"github.com/lu2000luk/kild/core/store"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+)
+
+// Builds on other machines (core/buildnodes, docs/36 `buildnodes`, D412 to
+// D414). Everything that asks a builder for an image comes through Isolate, and
+// from there to choose.
+
+// BuiltOn is where the image of a deployment is or was built. There is none
+// while only this server builds: with one machine nobody asks.
+type BuiltOn struct {
+	Node         string `json:"node,omitempty" doc:"The machine: server for this server's own, else a node's id."`
+	Name         string `json:"name,omitempty" doc:"Its name then."`
+	Architecture string `json:"architecture,omitempty" doc:"Its processor (amd64, arm64, riscv64)."`
+	Emulated     bool   `json:"emulated,omitempty" doc:"The image is for another processor than that, so it was built with emulation, several times slower."`
+	Wait         string `json:"wait,omitempty" doc:"While no machine has it: what it waits for."`
+}
+
+// buildJob is a build for the choice of a machine: what another one may get of
+// it, and why it has to stay here. unknown is why nobody knows whether its code
+// is a fork's.
+func (e *Engine) buildJob(in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, unknown error) *buildnodes.Job {
+	component, _ := e.builds(builder)
+	j := &buildnodes.Job{IsolatedBuild: in, Component: component, Instance: builder, Builder: b, Request: proto.CloneOf(req), Emulate: build.Emulates(e.cfg, in.Chain),
+		Progress: setPullPublishEvery.Get(e.cfg, in.Chain)}
+	j.Request.Secrets = in.Secrets
+	switch setting, vm := build.IsolationFor(e.cfg, in.Chain, in.Untrusted || unknown != nil); {
+	case vm:
+		j.Stays = "it has to run in a microVM (" + setting + ")"
+	case !slices.Contains(buildhost.Builders, component):
+		j.Stays = "the builder " + component + " works on the server alone. Dockerfile, Railpack and Nixpacks build on other machines too"
+	case len(in.Reads) > 0:
+		j.Stays = "it starts from an image in Kild's own registry"
+	case !strings.HasPrefix(req.ImageRef, registry.RefHost(e.cfg)+"/"):
+		j.Stays = "its image goes to a registry of yours (deploy.build.image_repository), and only the server has the login for it"
+	}
+	return j
+}
+
+// choose has a build done by the machine that is right for it. With one machine,
+// and for builders that build somewhere else, everything is as without it.
+func (e *Engine) choose(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func(builderv1connect.BuilderServiceClient) error, unknown error) error {
+	here := func() error {
+		return e.isolate(ctx, in, builder, b, req, func() error { return run(b) }, unknown)
+	}
+	if !e.builders.Offers() {
+		return here()
+	}
+	if _, forge := e.builds(builder); forge != "" {
+		return here()
+	}
+	j := e.buildJob(in, builder, b, req, unknown)
+	j.Server, j.Node = here, run
+	return jobs.Aside(ctx, func() error { return e.builders.Build(ctx, j) }) // it waits in a queue of its own, and others do the work
+}
+
+// buildClock ends a build after its time, which stands still while the build waits for a machine.
+type buildClock struct {
+	mu   sync.Mutex
+	left time.Duration
+	from time.Time // zero while it stands still
+	t    *time.Timer
+}
+
+func startClock(ctx context.Context, d time.Duration) (_ context.Context, c *buildClock, stop func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	c = &buildClock{left: d, from: time.Now(), t: time.AfterFunc(d, func() { cancel(context.DeadlineExceeded) })}
+	return ctx, c, func() { c.t.Stop(); cancel(nil) }
+}
+
+func (c *buildClock) run(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case on && c.from.IsZero():
+		c.from = time.Now()
+		c.t.Reset(c.left)
+	case !on && !c.from.IsZero():
+		c.t.Stop()
+		c.left, c.from = c.left-time.Since(c.from), time.Time{}
+	}
+}
+
+// placed tells the page of a deployment where its image is built, and how much
+// of it has come back from there. over is for when the build has ended, and
+// answers where that was.
+func (e *Engine) placed(ctx context.Context, d *domain.Deployment, snap *Snapshot, c *buildClock) (at func(build.Place), over func() *BuiltOn) {
+	d = &domain.Deployment{ID: d.ID, ResourceID: d.ResourceID, EnvironmentID: d.EnvironmentID} // the rest is changed while this is asked
+	window := setPullSpeedWindow.Get(e.cfg, e.chain(snap.ProjectID, ""))
+	var mu sync.Mutex
+	var sending *pullTracker
+	var on *BuiltOn
+	show := func(st PullState) {
+		if e.onPull != nil {
+			e.onPull(d.EnvironmentID, st)
+		}
+		if st.FinishedAt != nil {
+			sending = nil
+			e.mu.Lock()
+			delete(e.pulls, d.ID) // the next one is of the machine it runs on
+			e.mu.Unlock()
+		}
+	}
+	over = func() *BuiltOn {
+		mu.Lock()
+		defer mu.Unlock()
+		if sending != nil {
+			show(sending.gone(time.Now()))
+		}
+		return on
+	}
+	return func(p build.Place) {
+		if p.Sent == 0 && !p.Done {
+			over() // what another machine sent before is worth nothing now
+			mu.Lock()
+			defer mu.Unlock()
+			c.run(p.Wait == "")
+			on = &BuiltOn{Node: p.Node, Name: p.Name, Architecture: p.Arch, Emulated: p.Emulated, Wait: p.Wait}
+			e.saveBuiltOn(ctx, d.ID, on)
+			return
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if sending == nil {
+			sending, _ = e.startPull(d, "", "the server")
+			e.logs(d.ResourceID, d.ID, "build", logmark.Step("Sending the image from "+p.Name+" to the server"))
+		}
+		st := sending.sent(time.Now(), window, p)
+		show(st)
+		if p.Done {
+			e.logs(d.ResourceID, d.ID, "build", pullLine(st))
+		}
+	}, over
+}
+
+// sent takes how much of an image has come from the machine that built it.
+func (t *pullTracker) sent(now time.Time, window time.Duration, p build.Place) PullState {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	st := &t.st
+	if st.StartedAt.IsZero() {
+		st.StartedAt, st.Layers = now, []PullLayer{}
+	}
+	// Four layers come at a time, and the size of the others is not known before.
+	st.Phase, st.DoneBytes, st.TotalBytes, st.LayersUnknown = PullDownloading, uint64(p.Sent), uint64(p.Size), 1 //nolint:gosec // never negative
+	if p.Done {
+		st.Phase, st.LayersUnknown, st.Cached, st.FinishedAt = PullDone, 0, p.Sent == 0, &now
+	}
+	t.sample(now, window)
+	return *st
+}
+
+// gone is the last word about an image whose rest will not come.
+func (t *pullTracker) gone(now time.Time) PullState {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	st := &t.st
+	st.Phase, st.BytesPerSec, st.EtaMs, st.FinishedAt = PullFailed, 0, -1, &now
+	st.Error, st.Reason = "The build ended before its image was here. The build log says why", "other"
+	return *st
+}
+
+func (e *Engine) saveBuiltOn(ctx context.Context, id string, on *BuiltOn) {
+	var d *domain.Deployment
+	err := e.st.Tx(ctx, func(tx store.Tx) (err error) {
+		if d, err = tx.GetDeployment(ctx, id); err != nil {
+			return err
+		}
+		snap := ReadSnapshot(d)
+		snap.BuiltOn = on
+		if d.Snapshot, err = json.Marshal(&snap); err != nil {
+			return err
+		}
+		return tx.SetDeploymentSnapshot(ctx, id, d.Snapshot)
+	})
+	switch {
+	case err == nil:
+		e.publish(ctx, d)
+	case ctx.Err() == nil:
+		e.log.Warn("could not write down where a deployment is built; the build goes on", "deployment", id, "err", err)
+	}
+}
+
+// sentTo names the machines that get an image from Kild's own registry, "" when
+// it is pulled from somewhere else, or only by this server.
+func (e *Engine) sentTo(depID, image string) string {
+	if !e.fleet.On() || !strings.HasPrefix(image, registry.RefHost(e.cfg)+"/") {
+		return ""
+	}
+	var names []string
+	on := e.nodesOf(depID)
+	for _, n := range e.fleet.List() {
+		if n.ID != placement.Server && slices.Contains(on, n.ID) {
+			names = append(names, n.Name)
+		}
+	}
+	if len(names) > 1 {
+		return fmt.Sprintf("%d machines", len(names))
+	}
+	return strings.Join(names, "")
+}
+
+// sentLine is the line of the log for an image that is where it was sent.
+func sentLine(st PullState) string {
+	if st.Cached {
+		return "The image is already on " + st.To + ": nothing to send"
+	}
+	took := "under a second"
+	if st.FinishedAt != nil && st.FinishedAt.Sub(st.StartedAt) >= time.Second {
+		took = st.FinishedAt.Sub(st.StartedAt).Round(time.Second).String()
+	}
+	return fmt.Sprintf("Sent the image to %s (%s) in %s", st.To, humanize.Bytes(st.TotalBytes), took) + reusedLayers(st, "there")
+}

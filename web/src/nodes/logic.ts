@@ -4,7 +4,7 @@
 import type { InsightDim } from "@/insight/api";
 import { bytes } from "@/lib/format";
 import type { StateTone } from "@/ui/status";
-import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type Node, type NodeOption, type NodesCheck, type NodesStep, type NodesUsage, type NodeState, type Via, type Work } from "./api";
+import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type Node, type NodeOption, type NodesCheck, type NodesStep, type NodesUsage, type NodeState, type Role, type Via, type Work } from "./api";
 
 const WORD: Record<NodeState, string> = {
   ready: "Ready",
@@ -47,20 +47,71 @@ const running = (n: Node) => n.work.filter((w) => w.running);
 /** gVisor, which sandboxes and dev boxes on a node run in, does not exist for riscv64. */
 export const runsSandboxes = (n: Pick<Node, "arch">) => n.arch !== "riscv64";
 
+// ---------------------------------------------------------------- what a machine is for
+
+/** What it can be for, with a line on what that means. server: the same for Kild's own machine, where Kild itself always stays. */
+export const ROLES: readonly { role: Role; title: string; text: string; server: string }[] = [
+  { role: "services_and_builds", title: "Services and builds", text: "Runs services, and builds with what they leave free", server: "Runs services and builds images" },
+  { role: "services", title: "Services only", text: "Runs services and never builds", server: "Runs services. Other machines build the images" },
+  { role: "builds", title: "Builds only", text: "Builds images for the others and runs nothing else", server: "Builds images. New services start on other machines" },
+];
+export const ONLY_BUILDS = "It only builds images";
+export const builds = (n: Pick<Node, "role">) => n.role === "builds" || n.role === "services_and_builds";
+export const onlyBuilds = (n: Pick<Node, "role">) => n.role === "builds";
+export const runsServices = (n: Pick<Node, "role">) => n.role === "services" || n.role === "services_and_builds";
+export const isBuild = (w: Pick<Work, "kind">) => w.kind === "build";
+
+/** A machine that only builds is in no network with the others, unless something from before still runs there (core/api meshMachines). */
+export const inNetwork = (n: Node) => n.server || !onlyBuilds(n) || n.work.some((w) => !isBuild(w));
+
+/** What is looked at on a machine. Whether it can build counts where it should. */
+export const checksOf = (n: Node): NodesCheck[] => (n.builds && builds(n) && !n.server ? [...n.checks, n.builds] : n.checks);
+/** What somebody has to do something about. A machine that is still looking whether it can build has no fix. */
+export const failedChecks = (n: Node) => checksOf(n).filter((c) => !c.ok && (c.step !== "builds" || !!c.fix));
+
+/**
+ * The machines that could build and take that from the server, which does it all
+ * now; none once one of them builds, or while nothing is built on the server.
+ */
+export const couldBuild = (nodes: readonly Node[]): Node[] => {
+  const joined = nodes.filter((n) => !n.server);
+  return joined.some(builds) || !nodes.some((n) => n.server && builds(n)) ? [] : joined.filter((n) => n.builds?.ok && !n.stale && !n.needsUpdate);
+};
+
+/** What a drain does with what is still there: a build cannot be paused. */
+export const rest = (n: Node) => (n.work.some((w) => w.running && isBuild(w)) && running(n).every(isBuild) ? "Stop" : "Pause");
+/** What it means for the work there that the agent starts again. */
+export const restarts = (n: Node) =>
+  [!onlyBuilds(n) && "What runs there keeps running while its agent restarts.", running(n).some(isBuild) && "What it builds now starts again on another machine."].filter(Boolean).join(" ") || "Its agent restarts.";
+
+/** What a machine that is ready does. */
+function ready(n: Node): string {
+  if (n.server) {
+    if (n.role === "none") return "New services and builds go to other machines.";
+    return n.role === "builds" ? "Builds images. New services start on other machines." : `Services, databases and crons run here.${n.role === "services" ? " Other machines build the images." : ""}`;
+  }
+  if (onlyBuilds(n)) return "Builds images for the other machines.";
+  const last = builds(n) ? ["builds"] : [];
+  const all = [...(runsSandboxes(n) ? ["services", "sandboxes", "dev boxes"] : ["services", "databases", "crons"]), ...last];
+  return `Takes ${all.slice(0, -1).join(", ")} and ${all.at(-1)}.`;
+}
+
 /** A machine's state: always a word beside the dot (WCAG 1.4.1), then what it means for the work there. */
 export function describe(n: Node, now: number): { word: string; tone: StateTone; detail: string } {
-  if (n.updating) return { word: "Updating", tone: "building", detail: "What runs there keeps running while its agent restarts." };
+  if (n.updating) return { word: "Updating", tone: "building", detail: restarts(n) };
   const tone = TONE[n.state];
   const word = WORD[n.state];
   // The server's words once it goes over: they say how soon. What the server closed itself comes first: nothing else helps.
   const why = n.closed ? sentence(n.closed) : n.blocked && `TCP does not get through: ${n.blocked.reason}.`;
   const blocked = n.blocked?.switches ? sentence(n.detail ?? "") : why && (n.state === "joining" ? why : `${why} What runs there keeps running.`);
   switch (n.state) {
-    case "unreachable":
-      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: blocked ? blocked : running(n).length ? "What runs there may still run. Kild cannot see it until it answers." : "Nothing was running there." };
+    case "unreachable": {
+      const lost = running(n).some((w) => !isBuild(w)) ? "What runs there may still run. Kild cannot see it until it answers." : running(n).length ? "What it was building starts on another machine if it stays away." : "Nothing was running there.";
+      return { word: `Unreachable since ${clock(n.lastSeen, now)}`, tone, detail: blocked ? blocked : lost };
+    }
     case "draining": {
       const left = running(n).length;
-      const detail = n.drain?.asks ? "Still in use. Pause the rest now, or cancel the drain." : `Waits for what is in use, until ${clock(n.drain?.asksAt, now)}.`;
+      const detail = n.drain?.asks ? `Still in use. ${rest(n)} the rest now, or cancel the drain.` : `Waits for what is in use, until ${clock(n.drain?.asksAt, now)}.`;
       return { word: left ? `Draining, ${left} left` : "Draining", tone, detail };
     }
     case "drained":
@@ -69,7 +120,7 @@ export function describe(n: Node, now: number): { word: string; tone: StateTone;
       return { word, tone, detail: "What runs there stays." };
     case "ready":
       if (n.stale) return { word: "Reconnecting", tone: "building", detail: "Its connection dropped a moment ago. What runs there keeps running." };
-      return { word, tone, detail: n.server ? "Services, databases and crons run here." : runsSandboxes(n) ? "Takes services, sandboxes and dev boxes." : "Takes services, databases and crons." };
+      return { word, tone, detail: ready(n) };
     case "joining":
       return { word, tone, detail: blocked || "It has its certificate and connects next." };
     default:
@@ -137,27 +188,32 @@ export interface ChecklistRow {
 /** The command that shows an agent's own words, for a machine nobody can ask. */
 export const AGENT_LOG = "sudo journalctl -u kild-agent -n 50";
 
-const STEPS: { id: NodesStep["id"]; title: string; doing: string; failed: string }[] = [
+/** only: a step of machines that only build (true), or of all others (false). */
+const STEPS: { id: NodesStep["id"]; title: string; doing: string; failed: string; only?: boolean }[] = [
   { id: "command", title: "Command run", doing: "Waiting for the command to run", failed: "The command did not run" },
   { id: "certificate", title: "Certificate issued", doing: "Issuing its certificate", failed: "No certificate" },
   { id: "connected", title: "Connected", doing: "Connecting", failed: "It stopped answering" },
-  { id: "containerd", title: "containerd found", doing: "Looking for containerd", failed: "containerd is missing" },
-  { id: "network", title: "Network found", doing: "Checking its network", failed: "Its network is not ready" },
+  { id: "containerd", title: "containerd found", doing: "Looking for containerd", failed: "containerd is missing", only: false },
+  { id: "network", title: "Network found", doing: "Checking its network", failed: "Its network is not ready", only: false },
+  { id: "builds", title: "Can build images", doing: "Looking whether it can build", failed: "It cannot build yet", only: true },
   { id: "ready", title: "Ready", doing: "Starting a test sandbox", failed: "Not ready yet" },
 ];
+const OWN_STEP: readonly string[] = ["containerd", "network", "builds"];
 
 /**
- * The six rows of the live checklist: always all of them, so nothing moves while
- * they tick. over: the command ended before a machine ran it. blocked: a machine
- * ran it, and TCP does not get through.
+ * The rows of the live checklist: always all of them, so nothing moves while they
+ * tick. A machine that only builds needs less, and has five instead of six. over:
+ * the command ended before a machine ran it. blocked: a machine ran it, and TCP
+ * does not get through. role: what a machine that has not joined yet will be for.
  */
-export function checklist(n: Node | undefined, over = false, blocked = n?.blocked): ChecklistRow[] {
+export function checklist(n: Node | undefined, over = false, blocked = n?.blocked, role: Node["role"] = "services"): ChecklistRow[] {
   if (blocked?.switches && !blocked.waits) blocked = undefined; // it stopped, so the command has to run there again
-  const bad = n?.checks.filter((c) => !c.ok) ?? [];
-  const rows = STEPS.map(({ id, title, doing, failed }, i): ChecklistRow => {
+  const only = onlyBuilds(n ?? { role });
+  const bad = [...(n?.checks ?? []), ...(only && n?.builds ? [n.builds] : [])].filter((c) => !c.ok);
+  const rows = STEPS.filter((s) => (s.only ?? only) === only).map(({ id, title, doing, failed }, i): ChecklistRow => {
     let state = n ? (n.steps.find((s) => s.id === id)?.state ?? "waiting") : i ? "waiting" : blocked ? "done" : over ? "failed" : "running";
-    let words = { now: id === "ready" && n && !runsSandboxes(n) ? "Getting it ready" : doing, not: failed };
-    let problems: ChecklistRow["problems"] = bad.filter((c) => (c.step === "containerd" || c.step === "network" ? c.step : "ready") === id);
+    let words = { now: id === "ready" && n && (only || !runsSandboxes(n)) ? "Getting it ready" : doing, not: failed };
+    let problems: ChecklistRow["problems"] = bad.filter((c) => (OWN_STEP.includes(c.step) ? c.step : "ready") === id);
     if (n?.state === "unreachable" && id === "connected") {
       state = "failed";
       problems = [n.closed ? { name: "", fix: sentence(n.closed) } : { name: "", fix: "It joined and then went silent. Check that the machine is on and online, then read its agent's log on it.", command: AGENT_LOG }];
@@ -202,16 +258,16 @@ export const expired = (t: Pick<JoinToken, "expiresAt" | "nodeId">, got: number,
 /**
  * The command that adds a machine, as joinCommands in core/api makes it: one for
  * TCP also names the dashboard's address, where the machine says that TCP is
- * blocked. Without a token it is a text just as long, which keeps its place until
- * the command is there.
+ * blocked. only: it only builds, so the installer asks for nothing else. Without a
+ * token it is a text just as long, which keeps its place until the command is there.
  */
-export const joinCommand = (ways: Listener["ways"], via: Via, serverVersion: string, replace: boolean, token = "0".repeat(161)) =>
-  `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=${token} sh -s -- --node${version(serverVersion) ? ` --version ${serverVersion}` : ""}${wayArgs(ways, via, replace)}`;
-export const wayArgs = (ways: Listener["ways"], via: Via, replace: boolean) =>
+export const joinCommand = (ways: Listener["ways"], via: Via, serverVersion: string, replace: boolean, only = false, token = "0".repeat(161)) =>
+  `curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=${token} sh -s -- --node${version(serverVersion) ? ` --version ${serverVersion}` : ""}${wayArgs(ways, via, replace, only)}`;
+export const wayArgs = (ways: Listener["ways"], via: Via, replace: boolean, only = false) =>
   ` --via ${via}${ways
     .filter((w) => via === "tcp" || w.via === via)
     .flatMap((w) => w.servers.map((s) => ` --server '${s}'`))
-    .join("")}${replace ? " --replace" : ""}`;
+    .join("")}${only ? " --only-builds" : ""}${replace ? " --replace" : ""}`;
 
 // ---------------------------------------------------------------- dangerous actions
 
@@ -229,24 +285,31 @@ export interface Plan {
 /** What a drain does. force: also to what is in use. */
 export function drainPlan(n: Node, force: boolean): Plan {
   const run = running(n);
-  const boxes = run.filter((w) => !isService(w));
+  const making = run.filter(isBuild);
+  const boxes = run.filter((w) => !isService(w) && !isBuild(w));
   const services = run.some(isService);
   const groups = [
     { label: "Started on other nodes, without a gap", work: run.filter((w) => w.kind === "service") },
     { label: force ? "Moved with their data now, and stopped for the end of the copy" : "Their data is here, and waited for", work: run.filter((w) => w.kind === BOUND) },
     { label: "Paused now", work: boxes.filter((w) => !w.inUse) },
     { label: force ? "In use, and paused now too" : "In use, and waited for", work: boxes.filter((w) => w.inUse) },
+    { label: force ? "Stopped now, and built on another machine" : "Built there now, and waited for", work: making },
   ].filter((g) => g.work.length);
+  const stop = services ? "Move and pause" : rest(n);
   return {
-    title: force ? `${services ? "Move and pause" : "Pause"} the rest on ${n.name} now?` : `Move work away from ${n.name}?`,
-    lead: !run.length ? `${n.name} gets no new work. Nothing runs there now.` : services ? `${n.name} gets no new work, and what runs there goes elsewhere or is paused.` : `${n.name} gets no new work, and what runs there is paused.`,
+    title: force ? `${stop} the rest on ${n.name} now?` : `Move work away from ${n.name}?`,
+    lead: !run.length
+      ? `${n.name} gets no new work. Nothing runs there now.`
+      : services
+        ? `${n.name} gets no new work, and what runs there goes elsewhere or is paused.`
+        : `${n.name} gets no new work${boxes.length ? ", and what runs there is paused" : ""}.`,
     groups,
     note:
       "Nothing is deleted." +
-      (boxes.length || !services ? " What is paused stays on that machine with its memory and files." : "") +
+      (boxes.length || (!services && !making.length) ? " What is paused stays on that machine with its memory and files." : "") +
       (!force && run.some((w) => w.kind === BOUND) ? " A service with a volume is moved with it when you say so: now from its volume's page, or later from here." : "") +
       (!force && run.some((w) => w.inUse) ? " What is in use gets until cluster.drain.timeout to finish; then this page asks you." : ""),
-    confirmLabel: force ? (services ? "Move and pause now" : "Pause now") : "Move work away",
+    confirmLabel: force ? `${stop} now` : "Move work away",
     typed: false,
   };
 }
@@ -278,16 +341,23 @@ export function dataStays(n: Node): string | false {
  */
 export function removePlan(n: Node, now: number, leave = false): RemovePlan {
   const base = { title: `Remove ${n.name}?`, confirmLabel: "Remove node" };
+  // A build leaves nothing there and starts again elsewhere, so nobody has to think twice about it.
+  const making = { label: "Built on another machine", work: n.work.filter(isBuild) };
+  const others = n.work.filter((w) => !isBuild(w));
   if (n.stale || leave) {
-    const services = n.work.some(isService);
-    const here = `Here its sandboxes are marked lost, its dev boxes can be rebuilt elsewhere, ${services ? "its services start on other nodes (not those with a volume: they wait for you), " : ""}and its certificate stops working.`;
+    const services = others.some(isService);
+    const here =
+      onlyBuilds(n) && !others.length
+        ? "Here its certificate stops working."
+        : `Here its sandboxes are marked lost, its dev boxes can be rebuilt elsewhere, ${services ? "its services start on other nodes (not those with a volume: they wait for you), " : ""}and its certificate stops working.`;
     const silent = n.state === "joining" ? `${n.name} never connected` : `Kild has not reached ${n.name} since ${clock(n.lastSeen, now)}`;
     return {
       ...(n.stale ? base : { title: `Remove ${n.name} without stopping its work?`, confirmLabel: "Remove without stopping" }),
       lead: n.stale ? `${silent}, so nothing on it is stopped. ${here}` : `Nothing on ${n.name} is stopped, and Kild cannot reach it there afterwards. ${here}`,
       groups: [
-        { label: n.stale ? "May keep running on that machine" : "Keeps running on that machine", work: running(n) },
-        { label: "Stays on that machine's disk", work: n.work.filter((w) => !w.running) },
+        { label: n.stale ? "May keep running on that machine" : "Keeps running on that machine", work: others.filter((w) => w.running) },
+        { label: "Stays on that machine's disk", work: others.filter((w) => !w.running) },
+        making,
       ].filter((g) => g.work.length),
       note:
         (n.stale ? "If the machine may come back, wait for it instead: a removed node has to join again." : "For a machine that is broken, or that you do not trust any more. Otherwise use Remove, which deletes its work first.") +
@@ -298,17 +368,18 @@ export function removePlan(n: Node, now: number, leave = false): RemovePlan {
   }
   return {
     ...base,
-    lead: !n.work.length
-      ? `Nothing is on it. ${n.name} leaves this Kild, and its certificate stops working.`
-      : n.work.some(isService)
+    lead: !others.length
+      ? `${making.work.length ? "What it builds now starts again elsewhere" : "Nothing is on it"}. ${n.name} leaves this Kild, and its certificate stops working.`
+      : others.some(isService)
         ? `Its services start on other nodes, everything else on it is deleted for good, then ${n.name} leaves this Kild.`
         : `Everything on it is deleted for good, then ${n.name} leaves this Kild.`,
     groups: [
-      { label: "Started on other nodes first", work: n.work.filter(isService) },
-      { label: "Deleted", work: n.work.filter((w) => !isService(w)) },
+      { label: "Started on other nodes first", work: others.filter(isService) },
+      { label: "Deleted", work: others.filter((w) => !isService(w)) },
+      making,
     ].filter((g) => g.work.length),
     note: "The machine itself is not wiped. To use it again, add it with a new command.",
-    typed: n.work.length > 0,
+    typed: others.length > 0,
     work: "delete",
   };
 }

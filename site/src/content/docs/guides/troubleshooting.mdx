@@ -186,6 +186,16 @@ sudo systemctl restart kild
 
 Pick a range no other user has (check `/etc/subuid` first). Also install `newuidmap`/`newgidmap` (`sudo apt-get install -y uidmap`) if `kild doctor` says they are missing.
 
+### Every build that runs a command fails
+
+**What:** a build stops at its first `RUN` with `error mounting "proc" to rootfs at "/proc"` … `operation not permitted`. **Why:** a build step gets a `/proc` of its own only where the `/proc` around it has no covered parts, and the service that older installers wrote covers some. What it protects there belongs to root, and Kild's server is not root. **Fix:** take those two lines out, once.
+
+```sh
+sudo sed -i '/^ProtectKernel\(Tunables\|Logs\)=/d' /etc/systemd/system/kild.service && sudo systemctl daemon-reload && sudo systemctl restart kild
+```
+
+Your services keep running while Kild restarts. If Kild itself runs in a container (LXC, Incus, Docker), allow nesting for it instead.
+
 ### Deploys fail: containerd or the OCI runtime
 
 **What:** "containerd is not running", "no OCI runtime found" or "containerd-shim-runc-v2 is not on PATH". **Why:** `c/container` drives the host's containerd with crun (or runc), which the installer does not install. **Fix:**

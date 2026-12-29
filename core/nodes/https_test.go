@@ -597,6 +597,37 @@ func TestRequestsOfItsOwn(t *testing.T) {
 	}
 }
 
+// One machine cannot take every connection of the server.
+func TestRequestsAtOnce(t *testing.T) {
+	r, f := tunnelled(t)
+	r.set("cluster.tunnel.max_streams", 10)
+	r.close()
+	started, over := make(chan struct{}, 20), make(chan struct{})
+	r.ready = func(s *Service) {
+		s.Handle("/x/", http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) { started <- struct{}{}; <-over }))
+	}
+	r.open()
+	m, _ := r.joinedThrough("berlin-1", f)
+	other, _ := r.joinedThrough("oslo-1", f)
+	var open []<-chan error
+	for range 10 {
+		open = append(open, m.ask("/x/"))
+		<-started
+	}
+	if got, err := m.get("/x/"); err != nil || !strings.HasPrefix(got, "429") || !strings.Contains(got, "10 requests open, the most it may (cluster.tunnel.max_streams)") {
+		t.Errorf("one more: %q %v", got, err)
+	}
+	open = append(open, other.ask("/x/"))
+	<-started // another machine is not held up by it
+	close(over)
+	for _, c := range open {
+		must(t, <-c)
+	}
+	if got, err := m.get("/x/"); err != nil || !strings.HasPrefix(got, "200") {
+		t.Errorf("once they are over: %q %v", got, err)
+	}
+}
+
 // A machine that stops reading what it asked for holds the server up for as long
 // as a silent node may, and no longer. It learns that the connection ended, not
 // that somebody damaged the data.

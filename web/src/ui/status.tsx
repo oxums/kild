@@ -191,8 +191,8 @@ export function ServiceStatus({
 }) {
   const known = serviceStatus(status, notDeployedLabel);
   const s: ServiceStatusInfo = waits?.status && (known.tone === "live" || known.tone === "sleeping") ? { ...known, state: "unknown", label: waits.status, tone: "old" } : known;
-  // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83) or "Waking…" (D373).
-  const pulling = pullStatusLabel(usePull(status?.state === "deploying" || isWakingMessage(status?.state, status?.message) ? status?.deploymentId : undefined));
+  // While its image is pulled: "Pulling 42%" instead of "Deploying…" (D83) or "Waking…" (D373); "Sending 42%" while it comes from the machine that built it (D412).
+  const pulling = pullStatusLabel(usePull(status?.state === "deploying" || status?.state === "building" || isWakingMessage(status?.state, status?.message) ? status?.deploymentId : undefined));
   const spring = useSpring("bouncy");
   const reduce = useReduce();
   const pill: { key: string; label: string; tip: string; calm?: boolean } | null = s.lastDeployFailed

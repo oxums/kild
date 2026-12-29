@@ -97,6 +97,54 @@ func TestRunsRetriesAndFails(t *testing.T) {
 	}
 }
 
+// A job that only waits takes no place from the others, and one that works does.
+func TestAside(t *testing.T) {
+	st, _ := setup(t)
+	set := map[string]any{"jobs.workers": 1}
+	for k, v := range fast {
+		set[k] = v
+	}
+	r := jobs.New(st, config.NewResolver(nil, set))
+	waits, end := make(chan struct{}), make(chan struct{})
+	var works atomic.Bool
+	r.Handle("waits", func(ctx context.Context, _ *domain.Job) error {
+		err := jobs.Aside(ctx, func() error { close(waits); <-end; return nil })
+		works.Store(true)
+		time.Sleep(200 * time.Millisecond)
+		works.Store(false)
+		return err
+	})
+	r.Handle("short", func(context.Context, *domain.Job) error {
+		if works.Load() {
+			t.Error("two jobs work at the same time, and one may")
+		}
+		return nil
+	})
+	r.Start(ctx)
+	defer func() { _ = r.Stop(ctx) }()
+	add := func(kind string) string {
+		t.Helper()
+		j, err := jobs.Enqueue(ctx, st, nil, kind, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j.ID
+	}
+	first := add("waits")
+	<-waits
+	waitState(t, st, add("short"), domain.JobSucceeded)
+	close(end)
+	for !works.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	second := add("short")
+	waitState(t, st, first, domain.JobSucceeded)
+	waitState(t, st, second, domain.JobSucceeded)
+	if err := jobs.Aside(ctx, func() error { return errors.New("x") }); err == nil {
+		t.Error("outside a job the error is lost")
+	}
+}
+
 // A server whose heartbeats come too late does not start its own running job a second time.
 func TestLateHeartbeatRunsOnce(t *testing.T) {
 	st, _ := setup(t)

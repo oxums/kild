@@ -121,6 +121,40 @@ func TestMirrorPullThrough(t *testing.T) {
 	}
 }
 
+// A build machine names the images that a build started from, and this server asks
+// for newer ones. That must not lead it into its own network: not by an address,
+// a redirect or the place where a login is given.
+func TestRemoteDigestOnInternet(t *testing.T) {
+	up := newUpstream(t)
+	dg, _ := pushImage(t, up.plain, "library/app", "1", []byte("x"))
+	inside := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) { t.Errorf("a server inside was asked for %s", req.URL) }))
+	t.Cleanup(inside.Close)
+	leads := func(name string, h http.HandlerFunc) map[string]any {
+		s := httptest.NewServer(h)
+		t.Cleanup(s.Close)
+		return map[string]any{"name": name, "url": s.URL, "enabled": true}
+	}
+	r, _ := open(t, t.TempDir(), map[string]any{"registry.mirror.upstreams": []any{
+		map[string]any{"name": "docker.io", "url": up.srv.URL, "enabled": true},
+		leads("away.test", func(w http.ResponseWriter, req *http.Request) {
+			http.Redirect(w, req, inside.URL+req.URL.Path, http.StatusFound)
+		}),
+		leads("login.test", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="`+inside.URL+`/token",service="x"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		}),
+	}})
+	ctx := OnInternet(t.Context())
+	if got, err := r.RemoteDigest(ctx, "app:1"); err != nil || got != dg {
+		t.Errorf("a registry that the admin named: %q, %v", got, err)
+	}
+	for _, ref := range []string{strings.TrimPrefix(inside.URL, "http://") + "/library/app:1", "away.test/library/app:1", "login.test/library/app:1"} {
+		if got, err := r.RemoteDigest(ctx, ref); err == nil || !strings.Contains(err.Error(), "may not reach") {
+			t.Errorf("%s: %q, %v", ref, got, err)
+		}
+	}
+}
+
 func TestMirrorRevalidateAndStale(t *testing.T) {
 	up := newUpstream(t)
 	pushImage(t, up.plain, "library/app", "latest", []byte("v1"))

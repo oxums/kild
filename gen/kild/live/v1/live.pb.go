@@ -1633,6 +1633,7 @@ type ImagePull struct {
 	Error         string                 `protobuf:"bytes,14,opt,name=error,proto3" json:"error,omitempty"`                                      // phase failed: what happened, why, and the fix
 	// phase failed: "auth", "not_found", "platform", "rate_limit", "no_space", "network", "tls", "other"
 	Reason        string `protobuf:"bytes,15,opt,name=reason,proto3" json:"reason,omitempty"`
+	To            string `protobuf:"bytes,16,opt,name=to,proto3" json:"to,omitempty"` // the machine it is sent to, from Kild's own registry or from the machine that built it; empty: pulled from elsewhere
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1768,6 +1769,13 @@ func (x *ImagePull) GetError() string {
 func (x *ImagePull) GetReason() string {
 	if x != nil {
 		return x.Reason
+	}
+	return ""
+}
+
+func (x *ImagePull) GetTo() string {
+	if x != nil {
+		return x.To
 	}
 	return ""
 }
@@ -1962,7 +1970,7 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"restarting\x18\a \x01(\bR\n" +
 	"restarting\x12\x1d\n" +
 	"\n" +
-	"blocked_by\x18\b \x01(\tR\tblockedBy\"\xe0\x03\n" +
+	"blocked_by\x18\b \x01(\tR\tblockedBy\"\xf0\x03\n" +
 	"\tImagePull\x12#\n" +
 	"\rdeployment_id\x18\x01 \x01(\tR\fdeploymentId\x12\x1f\n" +
 	"\vresource_id\x18\x02 \x01(\tR\n" +
@@ -1982,7 +1990,8 @@ const file_kild_live_v1_live_proto_rawDesc = "" +
 	"\x0efinished_at_ms\x18\f \x01(\x03R\ffinishedAtMs\x12\x16\n" +
 	"\x06cached\x18\r \x01(\bR\x06cached\x12\x14\n" +
 	"\x05error\x18\x0e \x01(\tR\x05error\x12\x16\n" +
-	"\x06reason\x18\x0f \x01(\tR\x06reason\"c\n" +
+	"\x06reason\x18\x0f \x01(\tR\x06reason\x12\x0e\n" +
+	"\x02to\x18\x10 \x01(\tR\x02to\"c\n" +
 	"\tPullLayer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x16\n" +
 	"\x06status\x18\x02 \x01(\tR\x06status\x12\x18\n" +

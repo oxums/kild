@@ -27,6 +27,7 @@ Set on the component instance (Settings › Components).
 |---|---|---|---|
 | `buildkitAddress` | string | `""` | BuildKit daemon: unix:///path or tcp://host:port of an existing daemon. Empty: start one on this host when the first build needs it (shared by every builder here). |
 | `rootless` | string | `"auto"` | Rootless: auto: rootful when kild runs as root, rootless otherwise (needs newuidmap/newgidmap and a /etc/subuid entry). (one of `auto`, `always`, `never`) |
+| `secretDir` | string | `""` | Folder for registry logins: Where a build's registry logins are while it runs. A folder in memory, such as one in /run, keeps them off the disk. Empty: in the work directory. They are deleted with the build. (advanced) |
 | `workDir` | string | `""` | Work directory: BuildKit's state, downloaded helpers and checkouts. Empty: a _buildkit folder next to the component state directories. (advanced) |
 | `daemonKeepStorageMB` | integer | `10240` | Daemon cache limit: BuildKit garbage-collects its own cache above this size. (unit MB; range 512 – 10485760; advanced) |
 | `emulatorHangSeconds` | integer | `120` | Wait after an emulator crash: When a program crashes under emulation, its step sometimes never ends. If the step says nothing more for this long, the build is stopped with the reason. 0: never. (unit s; range 0 – 3600; advanced) |

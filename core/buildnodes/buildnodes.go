@@ -1,0 +1,468 @@
+// Package buildnodes has images built on other machines of this Kild (docs/36
+// `buildnodes`, D412 to D414). core/buildhost is the other end, on the machine.
+//
+// A build goes to one machine after another until one manages it, each at most
+// once. For every try the machine gets a right: a random name in the paths of the
+// requests it makes. With it the machine fetches the packed source and hands in
+// one image (registry.Grant). The right ends with the try, whatever the machine
+// goes on doing.
+//
+// Nothing a machine answers is believed. What it says about a build is shown, cut
+// to size, and not acted on: which image it is, for which processor and under
+// which name is read here. It names what went wrong there by a code, and the words
+// and the way out are this server's (words.go).
+package buildnodes
+
+import (
+	"cmp"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"runtime"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"connectrpc.com/connect"
+	"github.com/dustin/go-humanize"
+
+	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/buildhost"
+	"github.com/lu2000luk/kild/core/component"
+	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/logmark"
+	"github.com/lu2000luk/kild/core/nodes"
+	"github.com/lu2000luk/kild/core/placement"
+	"github.com/lu2000luk/kild/core/registry"
+	"github.com/lu2000luk/kild/core/router/gate"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
+)
+
+var (
+	group = config.GroupOf("Builders")
+
+	// SetUseServer is what the server's own machine is for, together with placement.use_server (D413).
+	SetUseServer = config.NewBool("build.nodes.use_server", true, group,
+		config.Desc("Build on the server", "Whether images are built on the server's own machine. Off keeps its power for what it runs, and every build waits for another machine that may build (Settings, Nodes). GitHub Actions, GitLab CI and Forgejo build on their own machines and go on."))
+	setAtOnce = config.NewInt("build.nodes.concurrency", 1, group, config.Range(1, 64),
+		config.Desc("Builds at once on a node", "How many images one node builds at the same time. More builds wait in a queue. Each has a BuildKit and a cache of its own there, so more at once also need more disk space. The server's own number is Parallel builds in the settings of the builder."))
+	setCPU = config.NewInt("build.nodes.cpu_percent", 0, group, config.UnitOf("%"), config.Range(0, 100), config.ZeroMeans("Automatic"),
+		config.Desc("Processor for builds on a node", "The part of a node's processor that all its builds together may use, so that its services keep the rest. Automatic: 50% where services run too, 90% on a machine that only builds."))
+	setMemory = config.NewInt("build.nodes.memory_percent", 0, group, config.UnitOf("%"), config.Range(0, 100), config.ZeroMeans("Automatic"),
+		config.Desc("Memory for builds on a node", "The part of a node's memory that all its builds together may use, so that its services keep the rest. A build that needs more is ended and says so. Automatic: 50% where services run too, 90% on a machine that only builds."))
+	setWeight = config.NewInt("build.nodes.weight", 20, group, config.IsAdvanced(), config.Range(1, 10_000),
+		config.Desc("Weight of builds on a node", "How much of a busy processor and disk builds get next to services, which have 100 each. While services are idle, builds may use all they are allowed to."))
+	setMinDisk = config.NewInt("build.nodes.min_free_disk", 5_000_000_000, group, config.UnitOf("bytes"), config.Range(1<<30, 1<<50),
+		config.Desc("Free disk space for a build on a node", "A node with less free space deletes its build caches, and starts no build when that is not enough. A build that runs is ended at half of it, before the disk is full. The server takes no image from a node either when it has less than half of it left."))
+	setMinMemory = config.NewInt("build.nodes.min_free_memory", 512<<20, group, config.UnitOf("bytes"), config.IsAdvanced(), config.Range(0, 1<<40),
+		config.Desc("Free memory for a build on a node", "A node with less free memory gets no new build until it has more."))
+	setIdle = config.NewDuration("build.nodes.idle_timeout", 10*time.Minute, group, config.UnitOf("ms"), config.Range(0, 24*3_600_000),
+		config.Desc("Keep BuildKit running on a node", "BuildKit starts on a node with its first build and stops when none came for this long. Its cache stays."))
+	setUpload = config.NewInt("build.nodes.upload_max", 10_000_000_000, group, config.UnitOf("bytes"), config.Range(1<<20, 1<<50),
+		config.Desc("Largest image from a node", "The most a build on a node may upload to the server. Layers that the server has already do not count."))
+	setLogMax = config.NewInt("build.nodes.log_max", 64<<20, group, config.UnitOf("bytes"), config.IsAdvanced(), config.Range(1<<16, 1<<34),
+		config.Desc("Longest log from a node", "What a build on a node prints beyond this is not kept. The build goes on."))
+	setWait = config.NewDuration("build.nodes.wait", 10*time.Minute, group, config.UnitOf("ms"), config.Range(0, 24*3_600_000),
+		config.Desc("Wait for a machine to build on", "How long a build waits while every machine that may build it is away or short of memory. Then it fails and says why. A build that waits for others to end is in the queue, for as long as they take."))
+	setDetach = config.NewDuration("build.nodes.reconnect_timeout", time.Minute, group, config.UnitOf("ms"), config.IsAdvanced(), config.Range(1000, 3_600_000),
+		config.Desc("Wait for a node during a build", "When the connection to a node breaks during a build, the build goes on there for this long and continues when the node is back. Then the next machine builds it, and the node stops."))
+	setLook = config.NewDuration("build.nodes.look_interval", 5*time.Second, group, config.UnitOf("ms"), config.IsAdvanced(), config.Range(100, 600_000),
+		config.Desc("Look for a free machine", "How often builds that wait look again whether a machine can take them. The end of another build and a node that comes back are noticed at once."))
+	setRefusals = config.NewInt("build.nodes.audit_refusals", 20, group, config.IsAdvanced(), config.Range(1, 10_000),
+		config.Desc("Refused requests in the audit log", "How many requests per hour that a node had no right to are written into the audit log. The rest is only counted in the server's log."))
+)
+
+// Machines are the nodes of this Kild (*nodes.Service).
+type Machines interface {
+	BuildPlaces() ([]nodes.BuildPlace, error)
+	Conn(node, name string) component.Conn
+	Name(id string) string
+}
+
+// Options make a Manager.
+type Options struct {
+	Config   *config.Resolver
+	Log      *slog.Logger
+	Registry func() *registry.Registry // images arrive in it. nil: it is off
+	Machines Machines
+	Dir      string // packed sources; only this package writes there
+	// Settings are those of a builder on this server, without what is secret in them.
+	Settings func(ctx context.Context, instance string) (json.RawMessage, error)
+	// Audit writes down what a machine tried. nil: nobody does.
+	Audit func(ctx context.Context, action, node string, meta any)
+	// Changed hears that a machine has another build, or none any more. nil: nobody listens.
+	Changed func(node string)
+
+	free func(dir string) uint64          // tests
+	node func(ctx context.Context) string // tests
+}
+
+// Manager decides where images are built, and has other machines build them.
+type Manager struct {
+	o       Options
+	refused *gate.Limiter
+	unsaid  atomic.Int64 // refused, and in no log
+
+	telling sync.Mutex // before mu: builds that wait hear their news in order
+	mu      sync.Mutex
+	queue   []*waiting
+	tries   map[string]*try     // by right; the ones that are over stay for keepRights
+	full    map[string]fullDisk // machines that had too little disk space, also without their build caches
+}
+
+// fullDisk is what a build needed, and what the machine had last said it has: that
+// was from before, so only another number says that there is space again.
+type fullDisk struct{ need, said uint64 }
+
+// Job is an image that has to be built, on whatever machine.
+type Job struct {
+	build.IsolatedBuild
+	Component, Instance string // the builder
+	// Builder is the server's own, which packs the source for other machines.
+	Builder builderv1connect.BuilderServiceClient
+	// Request is what another machine may get of it: nothing that only works on this server.
+	Request  *builderv1.BuildRequest
+	Emulate  bool          // build.nodes.emulate
+	Stays    string        // why only this server can build it, "" when others can too
+	Progress time.Duration // how often At hears how much of the image has come. 0: only at the end
+	// Server builds it on this server, and Node reads a build from another machine.
+	Server func() error
+	Node   func(builderv1connect.BuilderServiceClient) error
+
+	src *source
+}
+
+// arch is the processor its image is for.
+func (j *Job) arch() string { return archOf(j.Request) }
+
+func archOf(r *builderv1.BuildRequest) string {
+	for _, p := range r.GetPlatforms() {
+		if len(p) > len("linux/") {
+			return p[len("linux/"):]
+		}
+	}
+	return runtime.GOARCH
+}
+
+// New makes a Manager, and deletes the sources that one before it left.
+func New(o Options) *Manager {
+	if o.free == nil {
+		o.free = buildhost.Free
+	}
+	if o.node == nil {
+		o.node = nodes.NodeOf
+	}
+	m := &Manager{o: o, refused: gate.NewLimiter(10_000), tries: map[string]*try{}, full: map[string]fullDisk{}}
+	if err := os.RemoveAll(o.Dir); err != nil {
+		o.Log.Warn("could not delete sources that were packed for builds on nodes. They only take space", "folder", o.Dir, "err", err)
+	}
+	return m
+}
+
+// Offers says whether there is a choice at all: another machine may build, or
+// the server may not. Without one everything is as with a single machine, also
+// when the nodes could not be read: the server must not stop building over that.
+func (m *Manager) Offers() bool {
+	if m == nil || m.o.Registry() == nil {
+		return false
+	}
+	places, err := m.o.Machines.BuildPlaces()
+	return errors.Is(err, nodes.ErrNotYet) || !SetUseServer.Get(m.o.Config, config.Instance) || slices.ContainsFunc(places, func(p nodes.BuildPlace) bool { return nodes.Builds(p.Role) })
+}
+
+// Nothing is the error of a build that no machine took. Its text is all there is to say.
+type Nothing struct{ Text string }
+
+func (n *Nothing) Error() string { return n.Text }
+
+// Build has j built by the machine that is right for it, and by the next one when
+// it is the machine's fault that nothing came of it. What is wrong with the code
+// fails at once: it would fail everywhere.
+func (m *Manager) Build(ctx context.Context, j *Job) error {
+	if j.Tried == nil {
+		j.Tried = map[string]string{}
+	}
+	defer func() { j.src.remove() }()
+	for {
+		c, t, err := m.pick(ctx, j)
+		if err != nil {
+			return err
+		}
+		name, trouble := placement.Server, ""
+		if t == nil {
+			j.at(build.Place{Node: c.Node, Name: name, Arch: runtime.GOARCH, Emulated: c.Emulated})
+			j.Log(logmark.Step(building(name, runtime.GOARCH, j.arch())))
+			if err = j.Server(); err != nil && connect.CodeOf(err) == connect.CodeUnavailable && m.other(j) {
+				trouble = "Its builder does not answer: " + message(err)
+			} // with no other machine left, who asked tries again: a builder that starts again answers in a moment
+		} else {
+			name = t.place.Name
+			j.at(t.is(build.Place{}))
+			j.Log(logmark.Step(building(name, t.place.Arch, j.arch())))
+			trouble, err = t.run()
+		}
+		if trouble == "" || ctx.Err() != nil {
+			return err
+		}
+		m.next(j, c.Node, name, trouble)
+	}
+}
+
+func (j *Job) at(p build.Place) {
+	if j.At != nil {
+		j.At(p)
+	}
+}
+
+// next writes down why a machine did not manage it.
+func (m *Manager) next(j *Job, node, name, why string) {
+	j.Tried[node] = why
+	j.Log(logmark.Color("yellow", capital(named(name))+" did not build it. "+why))
+	m.o.Log.Info("a build goes to the next machine", "build", j.Deployment, "node", node, "why", why)
+}
+
+// other says whether a machine that was not tried could take it now.
+func (m *Manager) other(j *Job) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	tried := map[string]string{placement.Server: "."}
+	for n, why := range j.Tried {
+		tried[n] = why
+	}
+	c := placement.DecideBuild(m.request(j, tried), m.machines(j))
+	return c.Node != "" || c.Busy
+}
+
+// Choice is where j would be built if it started now, and why.
+func (m *Manager) Choice(j *Job) placement.BuildChoice {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return placement.DecideBuild(m.request(j, j.Tried), m.machines(j))
+}
+
+func (m *Manager) request(j *Job, tried map[string]string) placement.BuildRequest {
+	return placement.BuildRequest{Arch: j.arch(), Emulate: j.Emulate, Memory: int64(setMinMemory.Get(m.o.Config, config.Instance)), Tried: tried}
+}
+
+// machines are all of them as the choice sees them. Callers hold mu.
+func (m *Manager) machines(j *Job) []placement.BuildMachine {
+	server := placement.BuildMachine{ID: placement.Server, Name: placement.Server, Arch: runtime.GOARCH, MemoryFree: -1}
+	if !SetUseServer.Get(m.o.Config, config.Instance) {
+		server.Out = "It does not build (build.nodes.use_server)"
+	}
+	places, err := m.o.Machines.BuildPlaces()
+	switch {
+	case errors.Is(err, nodes.ErrNotYet):
+		server.Out, server.Soon = "Which machines there are is still being read from the database", true
+	case err != nil && server.Out != "":
+		server.Out += ". " + err.Error()
+	}
+	out := []placement.BuildMachine{server}
+	running := map[string]int{}
+	for _, t := range m.tries {
+		if !t.over {
+			running[t.place.ID]++
+		}
+	}
+	for _, p := range places {
+		b := placement.BuildMachine{ID: p.ID, Name: p.Name, Arch: p.Arch, Only: p.Role == nodes.RoleBuilds, Out: p.Out, Soon: p.Away, Running: running[p.ID],
+			AtOnce: setAtOnce.Get(m.o.Config, config.Instance), MemoryFree: p.MemoryFree}
+		disk, full := m.full[p.ID]
+		if full && p.DiskFree >= disk.need && p.DiskFree != disk.said {
+			delete(m.full, p.ID)
+			full = false
+		}
+		switch {
+		case !nodes.Builds(p.Role):
+			b.Out, b.Soon = "It is for services only", false
+		case b.Out != "":
+		case j.Stays != "":
+			b.Out = "Only the server can build this: " + j.Stays
+		case full:
+			b.Out = fmt.Sprintf("Its disk has less free space than a build needs: %s (build.nodes.min_free_disk)", size(disk.need))
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+// ---- the queue ----
+
+// waiting is a build that has no machine yet.
+type waiting struct {
+	j     *Job
+	since time.Time // that no machine could take it, although one may soon
+	said  string
+	got   chan offer // one, once
+}
+
+// offer is what became of the wait: a machine, or none and why.
+type offer struct {
+	placement.BuildChoice
+	t *try // on another machine
+}
+
+// pick waits until j has a machine. t is nil on the server's own. On another one
+// it counts as a build from then on, until run or drop.
+func (m *Manager) pick(ctx context.Context, j *Job) (c placement.BuildChoice, t *try, err error) {
+	w := &waiting{j: j, got: make(chan offer, 1)}
+	m.mu.Lock()
+	m.queue = append(m.queue, w)
+	m.mu.Unlock()
+	m.assign()
+	look := time.NewTicker(setLook.Get(m.o.Config, config.Instance))
+	defer look.Stop()
+	for {
+		select {
+		case o := <-w.got:
+			if o.Node == "" {
+				return o.BuildChoice, nil, m.nothing(j, o.BuildChoice)
+			}
+			return o.BuildChoice, o.t, nil
+		case <-look.C:
+			m.assign()
+		case <-ctx.Done():
+			m.mu.Lock()
+			m.queue = slices.DeleteFunc(m.queue, func(x *waiting) bool { return x == w })
+			m.mu.Unlock()
+			select {
+			case o := <-w.got: // it got one at this moment
+				o.t.drop()
+			default:
+				m.assign() // those behind it move up
+			}
+			return c, nil, ctx.Err()
+		}
+	}
+}
+
+// Kick looks at once whether a build that waits can start: a machine changed.
+// It returns before that, as who tells it may hold a lock.
+func (m *Manager) Kick() {
+	if m != nil {
+		go m.assign()
+	}
+}
+
+// assign gives the builds that wait their machines, first come first served. One
+// that waits for a busy machine keeps no later one from another machine.
+func (m *Manager) assign() {
+	m.telling.Lock()
+	defer m.telling.Unlock()
+	type news struct {
+		w    *waiting
+		text string
+	}
+	var say []news
+	m.mu.Lock()
+	ahead := map[string]int{}
+	still := m.queue[:0]
+	for _, w := range m.queue {
+		machines := m.machines(w.j)
+		c := placement.DecideBuild(m.request(w.j, w.j.Tried), machines)
+		text := ""
+		switch {
+		case c.Node != "":
+			w.got <- offer{c, m.start(w.j, c.Node)}
+			continue
+		case c.Busy:
+			ahead[c.Next]++
+			text = "Waiting for " + m.o.Machines.Name(c.Next) + ": " + humanize.Ordinal(ahead[c.Next]) + " in the queue"
+			w.since = time.Time{}
+		case c.Soon && (w.since.IsZero() || time.Since(w.since) < setWait.Get(m.o.Config, config.Instance)):
+			if w.since.IsZero() {
+				w.since = time.Now()
+			}
+			text = "Waiting for a machine to build on. " + sentence(c.Why.Reason)
+		default:
+			w.got <- offer{BuildChoice: c}
+			continue
+		}
+		still = append(still, w)
+		if text != w.said {
+			w.said = text
+			say = append(say, news{w, text})
+		}
+	}
+	clear(m.queue[len(still):])
+	m.queue = still
+	m.mu.Unlock()
+	for _, n := range say { // outside the lock: who hears it may ask something here
+		n.w.j.at(build.Place{Wait: n.text})
+		n.w.j.Log(n.text)
+	}
+}
+
+// start makes the try of j on a machine, nil on the server's own. Callers hold mu.
+func (m *Manager) start(j *Job, node string) *try {
+	if node == placement.Server {
+		return nil
+	}
+	t := &try{m: m, j: j, place: m.place(node), right: rand.Text() + rand.Text(),
+		build: Running{node, j.Deployment, cmp.Or(j.Name, j.Deployment), j.Project, j.Environment, j.Service}}
+	m.tries[t.right] = t
+	return t
+}
+
+// place is what is known of a machine now.
+func (m *Manager) place(node string) nodes.BuildPlace {
+	places, _ := m.o.Machines.BuildPlaces()
+	if i := slices.IndexFunc(places, func(p nodes.BuildPlace) bool { return p.ID == node }); i >= 0 {
+		return places[i]
+	}
+	return nodes.BuildPlace{ID: node, Name: m.o.Machines.Name(node)}
+}
+
+// ---- for the pages ----
+
+// Running is a build on another machine.
+type Running struct {
+	Node, Deployment, Name, Project, Environment, Service string
+}
+
+// Running lists the builds on other machines, by nobody's order.
+func (m *Manager) Running() []Running {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Running
+	for _, t := range m.tries {
+		if !t.over {
+			out = append(out, t.build)
+		}
+	}
+	slices.SortFunc(out, func(a, b Running) int { return cmp.Compare(a.Deployment, b.Deployment) })
+	return out
+}
+
+func (m *Manager) changed(node string) {
+	if m.o.Changed != nil {
+		m.o.Changed(node)
+	}
+}
+
+var errEvicted = errors.New("the machine is being emptied")
+
+// Evict ends the builds on a machine. They start again on the next one.
+func (m *Manager) Evict(node string) (n int) {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, t := range m.tries {
+		if t.place.ID == node && t.cancel != nil {
+			t.cancel(errEvicted)
+			n++
+		}
+	}
+	return n
+}

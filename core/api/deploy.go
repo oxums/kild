@@ -41,6 +41,7 @@ func (s *Server) newEngine() *deploy.Engine {
 		Fleet:      s.fleet,
 		Isolator:   s.isolator,
 		Limiter:    s.limiter,
+		Builders:   s.builders,
 		Untrusted:  fromFork,
 		Logins:     s.regLogins(),             // registry logins of the project (ops_registry_logins.go, D372)
 		Logs:       s.watchOOM(s.logs.append), // right-sizing hears out-of-memory kills (ops_insight.go, D214)
@@ -83,7 +84,7 @@ func (s *Server) publishSandboxPull(envID string, p deploy.PullState) {
 func livePull(p deploy.PullState) *livev1.ImagePull {
 	out := &livev1.ImagePull{DeploymentId: p.DeploymentID, ResourceId: p.ResourceID, Image: p.Image, Phase: p.Phase,
 		DoneBytes: p.DoneBytes, TotalBytes: p.TotalBytes, LayersUnknown: uint32(max(p.LayersUnknown, 0)), BytesPerSec: p.BytesPerSec, EtaMs: p.EtaMs, //nolint:gosec // a layer count
-		StartedAtMs: p.StartedAt.UnixMilli(), Cached: p.Cached, Error: p.Error, Reason: p.Reason}
+		StartedAtMs: p.StartedAt.UnixMilli(), Cached: p.Cached, Error: p.Error, Reason: p.Reason, To: p.To}
 	if p.FinishedAt != nil {
 		out.FinishedAtMs = p.FinishedAt.UnixMilli()
 	}

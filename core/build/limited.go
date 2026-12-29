@@ -220,19 +220,9 @@ func (h *Limited) End(ctx context.Context, err error) (used string, _ error) {
 }
 
 func (h *Limited) used() string {
-	if h.peak == 0 {
-		return ""
+	avg := uint64(0)
+	if h.last.Time.After(h.began.Time) && h.last.CPUUsageUsec > h.began.CPUUsageUsec {
+		avg = uint64(cgroup.Rates(h.began, h.last).CPU * 1000)
 	}
-	of := func(l Limit, text func(uint64) string) string {
-		if l.Value == 0 {
-			return ""
-		}
-		return " of " + text(l.Value)
-	}
-	s := "The build used at most " + size(h.peak) + of(h.limits.Memory, size) + " of memory"
-	if d := h.last.Time.Sub(h.began.Time); d > 0 && h.last.CPUUsageUsec > h.began.CPUUsageUsec {
-		avg := uint64(cgroup.Rates(h.began, h.last).CPU * 1000)
-		s += fmt.Sprintf(", and %s on average", cpus(avg/10*10)+of(h.limits.CPU, func(v uint64) string { return fmt.Sprintf("%g", float64(v)/1000) }))
-	}
-	return s
+	return h.limits.Used(h.peak, avg)
 }

@@ -12,6 +12,8 @@ export type { Move as MeshMove, Overview as MeshOverview, Path as MeshPath };
 export type NodeState = Node["state"];
 /** How a machine connects (D426). */
 export type Via = Listener["via"];
+/** What a machine is for (D413): running services, building images, or both. */
+export type Role = NonNullable<JoinToken["role"]>;
 type Arch = Emulator["architecture"];
 /** A machine in a picker: also what people who are no admins see of it. */
 export type NodeOption = Option;
@@ -28,8 +30,8 @@ export interface WayTo {
 
 export interface NodesApi {
   list(): Promise<NodeList>;
-  /** Makes a command that adds a machine; its token is only in this answer. via: missing, the way this Kild prefers. */
-  join(body: { name?: string; replace?: string } & Partial<WayTo>): Promise<NodeJoin>;
+  /** Makes a command that adds a machine; its token is only in this answer. via: missing, the way this Kild prefers. role: missing with replace, which keeps the old one. */
+  join(body: { name?: string; replace?: string; role?: Role } & Partial<WayTo>): Promise<NodeJoin>;
   /** How far a command got: nodeId once a machine used it. */
   joinToken(id: string): Promise<JoinToken>;
   revoke(id: string): Promise<void>;
@@ -38,6 +40,8 @@ export interface NodesApi {
   rename(id: string, name: string): Promise<Node>;
   /** What placement and visitors need to know about it (D356), and how it connects. For the server's own machine only its region. */
   configure(id: string, to: { region?: string; public?: boolean; publicAddresses?: string[] } & Partial<WayTo>): Promise<Node>;
+  /** What it is for. confirm: the person was told what that means; without it the server refuses what somebody has to know first, and says it (428). */
+  setRole(id: string, role: Role, confirm: boolean): Promise<Node>;
   /**
    * delete: its work first, which needs the node connected; leave: nothing there
    * is stopped. Always what the person confirmed. Answers what may still run there.
@@ -74,6 +78,7 @@ const live: NodesApi = {
   commandVia: async (id, via) => (await sdk.updateNodeJoinToken({ ...o, path: { id }, body: { via } })).data,
   rename: async (id, name) => (await sdk.updateNodeSettings({ ...o, path: { id }, body: { name } })).data,
   configure: async (id, body) => (await sdk.updateNodeSettings({ ...o, path: { id }, body })).data,
+  setRole: async (id, role, confirm) => (await sdk.setNodeRole({ ...o, path: { id }, body: { role }, query: { confirm: confirm || undefined } })).data,
   remove: async (id, name, work) => {
     const query = { confirm: name, work };
     return (await sdk.removeNode({ ...o, path: { id }, query })).data.left ?? "";

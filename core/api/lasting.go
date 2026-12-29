@@ -38,7 +38,7 @@ var lastingOps = map[string]bool{
 	"create-devbox": true, "start-devbox": true, "rebuild-devbox": true, "set-git-credential": true, "set-ai-provider-key": true,
 	// people and machines
 	"create-invite": true, "create-user": true, "create-password-link": true, "update-team-user": true, "set-workspace-member": true, "set-project-member": true,
-	"confirm-chat-link": true, "create-node-join-token": true,
+	"confirm-chat-link": true, "create-node-join-token": true, "set-node-role": true, // a machine that builds sees source code and secrets
 	// how people get in
 	"create-sso-provider": true, "update-sso-provider": true, "set-sso-policy": true, "unlink-my-identity": true,
 	"configure-component": true, // GitHub sign-in believes the App that a component's settings name

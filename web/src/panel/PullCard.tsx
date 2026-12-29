@@ -2,7 +2,8 @@
 // one overall bar (bytes, %, speed, time left; a sweeping bar while no size is known),
 // then "Extracting…", and a disclosure with a compact per-layer list. It shows while
 // the pull runs, stays a moment after it succeeds and folds away with a spring; a
-// failed pull stays, saying what happened and how to fix it.
+// failed pull stays, saying what happened and how to fix it. With other machines it is
+// also the image on its way: from the one that built it, and to the one it runs on (D412).
 //
 // Progress-bar practice it follows: NN/g "Progress Indicators Make a Slow System Less
 // Insufferable" (a determinate bar with time left for waits over 10 s, a looped
@@ -24,7 +25,7 @@ import { getSetting, useSetting } from "@/settings/store";
 import { useContextMenu } from "@/ui/context-menu";
 import { SpinnerClassic } from "@/ui/spinners";
 import { CopyButton, copyText } from "./CopyButton";
-import { etaLabel, failureTitle, layerFraction, layerLabel, layersDone, pullActive, pullFraction, pullPercent, pullSize, pullSpeed, pullVisible } from "@/lib/pull-format";
+import { etaLabel, failureTitle, layerFraction, layerLabel, layersDone, pullActive, pullFraction, pullPercent, pullSize, pullSpeed, pullTitle, pullVisible } from "@/lib/pull-format";
 
 /** The card for one deployment's pull; renders nothing when there is no pull to show. */
 export function PullCard({ deploymentId }: { deploymentId: string }) {
@@ -72,23 +73,23 @@ function Card({ p }: { p: ImagePull }) {
   const openSetting = useSetting("ui.pull.layers_open");
   const [open, setOpen] = useState(openSetting);
   const onMenu = useContextMenu(() => [
-    { kind: "item", label: "Copy image name", icon: Copy, onSelect: () => void copyText(p.image, "the image name") },
+    { kind: "item", label: "Copy image name", icon: Copy, disabled: p.image ? false : "It gets its name once it is on the server", onSelect: () => void copyText(p.image, "the image name") },
     ...(p.error ? [{ kind: "item" as const, label: "Copy error", icon: Copy, onSelect: () => void copyText(p.error!, "the error") }] : []),
     { kind: "separator" },
     {
       kind: "item",
       label: open ? "Hide layers" : "Show layers",
       icon: Layers,
-      disabled: p.layers.length ? false : "The registry has not listed the image's layers yet.",
+      disabled: p.layers.length ? false : p.image ? "The registry has not listed the image's layers yet." : "They are counted together while they come from the machine that built them",
       onSelect: () => setOpen(!open),
     },
     { kind: "item", label: "Show layers by default", icon: Layers, checked: openSetting, onSelect: () => void writeSetting("ui.pull.layers_open", !openSetting) },
   ]);
-  const title = failed ? failureTitle(p) : done ? "Pulled" : p.phase === "extracting" ? "Extracting" : "Pulling";
+  const title = failed ? failureTitle(p) : pullTitle(p);
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut: the image name is selectable, the error has a copy button, layers a toggle
     <section
-      aria-label={`Image pull of ${p.image}`}
+      aria-label={p.to ? `The image on its way to ${p.to}` : `Image pull of ${p.image}`}
       onContextMenu={onMenu}
       className={cn(
         "rounded-lg border bg-surface px-3 py-2.5 shadow-[0_1px_2px_var(--color-shadow)]",
@@ -104,8 +105,8 @@ function Card({ p }: { p: ImagePull }) {
         <span aria-live="polite" className={cn("shrink-0 font-medium", failed ? "text-crashed" : "text-fg")}>
           {title}
         </span>
-        <span className="min-w-0 truncate font-mono text-xs text-fg-muted" title={p.image}>
-          {p.image}
+        <span className={cn("min-w-0 truncate text-xs text-fg-muted", !p.to && "font-mono")} title={p.image || undefined}>
+          {p.to ? `to ${p.to}` : p.image}
         </span>
         <span className="flex-1" />
         {!failed && fraction !== undefined && (
@@ -163,7 +164,7 @@ function Bar({ p, f }: { p: ImagePull; f: number | undefined }) {
   return (
     // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a spring-animated bar; <progress> can't be animated this way
     <div role="progressbar"
-      aria-label={`Pulling ${p.image}`}
+      aria-label={p.to ? `Sending the image to ${p.to}` : `Pulling ${p.image}`}
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
@@ -189,7 +190,7 @@ function Bar({ p, f }: { p: ImagePull; f: number | undefined }) {
 function Meta({ p }: { p: ImagePull }) {
   const parts: string[] = [];
   if (p.phase === "resolving") parts.push("Reading the image's manifest…");
-  else if (p.phase === "extracting") parts.push(`${bytes(p.totalBytes, 1)} downloaded`, "unpacking the layers…");
+  else if (p.phase === "extracting") parts.push(`${bytes(p.totalBytes, 1)} ${p.to ? "sent" : "downloaded"}`, "unpacking the layers…");
   else if (p.phase === "done") parts.push(`${bytes(p.totalBytes, 1)} in ${duration((p.finishedAtMs ?? p.startedAtMs) - p.startedAtMs)}`);
   else {
     parts.push(pullSize(p));

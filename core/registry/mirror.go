@@ -1027,12 +1027,26 @@ func (r *Registry) MirrorCheck(ctx context.Context, name string) (status int, la
 	return 0, 0, fmt.Errorf("%s is not in registry.mirror.upstreams: %w", name, ErrNotFound)
 }
 
+type onInternet struct{}
+
+// OnInternet has RemoteDigest ask nobody but registries on the internet and the
+// ones the admin listed (guardedClient): a build machine that names an image
+// must not send this server into its own network.
+func OnInternet(ctx context.Context) context.Context {
+	return context.WithValue(ctx, onInternet{}, true)
+}
+
 // RemoteDigest asks an image's registry which manifest digest tag ref points
 // to now (one HEAD request; free on Docker Hub), authenticating like the
 // pull-through cache (registry.mirror.logins). ref is a normal image
 // reference: nginx:1.27, ghcr.io/org/app:main. A digest already in ref is ignored.
 func (r *Registry) RemoteDigest(ctx context.Context, ref string) (string, error) {
 	up, repo, tag := r.remoteUpstream(ref)
+	if ctx.Value(onInternet{}) != nil {
+		client, done := r.guardedClient()
+		defer done()
+		up.client = client
+	}
 	hdr := http.Header{"Accept": {manifestAccept}}
 	res, err := r.upstream(ctx, up, http.MethodHead, repo, "/manifests/"+tag, hdr)
 	if err != nil {

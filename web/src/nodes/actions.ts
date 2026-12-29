@@ -1,6 +1,6 @@
 // Node actions for the command palette (nav.nodes, nodes.add; D350). Imported
 // once by shell/actions.ts; the page loads lazily.
-import { Cpu, Plus, Server } from "lucide-react";
+import { Cpu, Hammer, Plus, Server } from "lucide-react";
 import { registerActions } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { Session } from "@/api/types";
@@ -30,6 +30,15 @@ registerActions([
     keywords: ["machine", "server", "join", "cluster", "second"],
     disabled: adminsOnly,
     run: () => void router.navigate({ to: "/settings/nodes", search: { add: true } }),
+  },
+  {
+    id: "nodes.builds",
+    title: "Choose which machines build images",
+    group: "Nodes",
+    icon: Hammer,
+    keywords: ["build server", "builder", "build machine", "role", "builds only", "docker build", "railpack", "nixpacks", "slow build", "faster builds"],
+    disabled: adminsOnly,
+    run: () => void router.navigate({ to: "/settings/nodes" }),
   },
   {
     id: "nodes.emulation",

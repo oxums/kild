@@ -468,6 +468,7 @@ export interface SettingValues {
   "ui.motion.speed": number;
   "ui.nodes.emulation_poll": number;
   "ui.nodes.mesh.picture_max": number;
+  "ui.nodes.offer_builds": boolean;
   "ui.notify.bell_size": number;
   "ui.notify.mock_interval": number;
   "ui.notify.page_size": number;
@@ -7583,6 +7584,18 @@ export const settingDefs: readonly SettingDef[] = [
     "max": 8,
     "client": true,
     "advanced": true
+  },
+  {
+    "key": "ui.nodes.offer_builds",
+    "kind": "bool",
+    "default": true,
+    "title": "Offer builds on nodes",
+    "description": "The card on the Nodes page while every image is built on the server and a node could take that over. It goes once a node may build, and when you hide it.",
+    "group": "ui.nodes",
+    "scopes": [
+      "user"
+    ],
+    "client": true
   },
   {
     "key": "ui.notify.bell_size",

@@ -201,6 +201,7 @@ JOIN_SERVERS=${KILD_JOIN_SERVER:-}
 JOIN_VIA=${KILD_JOIN_VIA:-}
 JOIN_REPLACE=$(flag_env "${KILD_JOIN_REPLACE:-}")
 JOIN_SEPARATE=$(flag_env "${KILD_JOIN_SEPARATE:-}")
+JOIN_BUILDS=$(flag_env "${KILD_JOIN_BUILDS:-}")
 # A secret: only `kild agent join` gets it (node_join), no other child process.
 unset JOIN_TOKEN
 JOIN_TOKEN=${KILD_JOIN_TOKEN:-}
@@ -534,6 +535,7 @@ same_flags() {
 		[ -n "$JOIN_TOKEN" ] && _sf="$_sf --token <token>"
 		[ "$JOIN_REPLACE" = 1 ] && _sf="$_sf --replace"
 		[ "$JOIN_SEPARATE" = 1 ] && _sf="$_sf --separate"
+		[ "$JOIN_BUILDS" = 1 ] && _sf="$_sf --only-builds"
 	fi
 	_sf=$_sf$(name_flags)
 	[ "$NODE" = 0 ] && [ "$DATA_DIR" != "$PREFIX/var/lib/$NAME" ] && _sf="$_sf --data-dir $DATA_DIR"
@@ -617,6 +619,8 @@ needs only --node to be repaired or upgraded:
                       one the command was made for             [KILD_JOIN_REPLACE]
   --separate          a node of its own, although this machine was copied from
                       one that joined                          [KILD_JOIN_SEPARATE]
+  --only-builds       it will only build images, so containerd and gVisor are
+                      not asked for                              [KILD_JOIN_BUILDS]
   (not with --node, a node has no server: --port, --user, --data-dir,
    --master-key-file, --no-agent, --with, --cli, --system, --install-dir)
 
@@ -683,6 +687,7 @@ parse_args() {
 		--node) NODE=1 ;;
 		--replace) JOIN_REPLACE=1 ;;
 		--separate) JOIN_SEPARATE=1 ;;
+		--only-builds) JOIN_BUILDS=1 ;;
 		-h | --help) HELP=1 ;;
 		kjn1_*) usage_error "A join token without --token" "The installer takes the token as the value of --token." "sh install.sh --node --server <address> --token <token>" ;;
 		*) usage_error "Unknown option: $_a_opt" "The installer does not know this flag." ;;
@@ -708,7 +713,7 @@ parse_args() {
 		case $_a_w in tailscale) ;; *) usage_error "Unknown extra: $_a_w" "--with takes a comma-separated list of extras; the only one so far is tailscale." ;; esac
 	done
 	[ "$NODE" = 0 ] && [ "$UNINSTALL" = 0 ] && [ -n "$JOIN_SERVERS$JOIN_VIA$JOIN_TOKEN" ] && usage_error "--server, --via and --token only work with --node" "They say which Kild this machine joins; without --node this script installs a server of its own." "sh install.sh --node --server <address> --token <token>"
-	[ "$NODE" = 0 ] && [ "$JOIN_REPLACE$JOIN_SEPARATE" != 00 ] && usage_error "--replace and --separate only work with --node" "They say how this machine joins another Kild." "sh install.sh --node --server <address> --token <token> --replace"
+	[ "$NODE" = 0 ] && [ "$JOIN_REPLACE$JOIN_SEPARATE$JOIN_BUILDS" != 000 ] && usage_error "--replace, --separate and --only-builds only work with --node" "They say how this machine joins another Kild." "sh install.sh --node --server <address> --token <token> --replace"
 	case $PRINT_UNIT in '' | server | agent | docker-forward | update | update-path | server-run | agent-run | update-run | server-log | agent-log | update-log) ;; *) usage_error "Unknown unit: $PRINT_UNIT" "--print-unit takes server, agent, update, docker-forward, update-path, server-run, agent-run, update-run, server-log, agent-log or update-log." ;; esac
 	case $INIT in sysv) INIT=sysvinit ;; esac
 	case $INIT in auto | systemd | openrc | runit | sysvinit | none) ;; *) usage_error "Unknown init system: $INIT" "--init takes auto, systemd, openrc, runit, sysvinit or none." "sh install.sh --init auto" ;; esac
@@ -859,9 +864,7 @@ ReadWritePaths=$DATA_DIR
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes
-ProtectKernelTunables=yes
 ProtectKernelModules=yes
-ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProtectClock=yes
 RestrictRealtime=yes
@@ -889,10 +892,13 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 #   no ProtectHostname  its seccomp filter refuses sethostname, so runc cannot
 #       start any build container (the frontend, every RUN): "sethostname:
 #       operation not permitted", reported by buildctl only as "exit code: 1".
-# Kept on purpose: ProtectKernelTunables/Logs (a fresh /proc in a user
-# namespace still mounts), PrivateDevices (rootlesskit runs with --net=host and
-# native overlayfs, so no /dev/net/tun or /dev/fuse), SystemCallArchitectures=
-# native and LockPersonality (builds are for the host's own architecture).
+#   no ProtectKernelTunables, no ProtectKernelLogs  they cover parts of /proc, and
+#       where parts are covered the kernel gives a user namespace no /proc of its
+#       own, so no RUN starts: 'error mounting "proc"' (scripts/two-nodes.sh
+#       --builds). What they cover is root's, and the server is not root.
+# Kept on purpose: PrivateDevices (rootlesskit runs with --net=host and native
+# overlayfs, so no /dev/net/tun or /dev/fuse), SystemCallArchitectures=native and
+# LockPersonality (builds are for the host's own architecture).
 # A host that never builds can tighten these again with \`systemctl edit $NAME\`.
 NoNewPrivileges=no
 
@@ -2026,7 +2032,7 @@ check_deps() {
 		# shellcheck disable=SC2086 # word list
 		pkg_fix deps $_netmiss
 	fi
-	[ "$NODE" = 1 ] && return 0 # builds run on the server
+	[ "$NODE" = 1 ] && return 0 # its agent is root, and gives builds what these are for
 	# Rootless BuildKit (builds) needs these; again only a warning.
 	_bmiss=''
 	for _c in newuidmap newgidmap; do have "$_c" || _bmiss="$_bmiss $_c"; done
@@ -3309,6 +3315,10 @@ need() {
 # the server lists it too, under the node, until it is closed.
 node_needs() {
 	CUR=needs
+	if [ "$JOIN_BUILDS" = 1 ]; then
+		ok needs "it builds images without containerd and gVisor"
+		return 0
+	fi
 	_nn_ok=1
 	if ! have containerd-shim-runc-v2 && ! $SUDO test -S /run/containerd/containerd.sock; then
 		_nn_kind=safe
@@ -3594,7 +3604,7 @@ uninstall_flow() {
 	uninstall_role
 	_uf_del="the database, secrets and every build" _uf_stop="Kild's dashboard and API (your data stays in $DATA_DIR)" _uf_what=Kild
 	if [ "$NODE" = 1 ]; then
-		_uf_del="this node's certificate, sandbox files and snapshots"
+		_uf_del="this node's certificate, sandbox files, snapshots and build caches"
 		_uf_stop="Kild's agent, so its server cannot reach this machine any more (files stay in $DATA_DIR)" _uf_what="Kild's agent"
 		node_name
 		JOINED_WITH=$(state_get joined_with)
@@ -3706,7 +3716,7 @@ uninstall_flow() {
 			[ -e "$_h" ] || continue
 			run sh -c 'echo -1 >"$1"' sh "$_h" && ok remove "Turned off the emulator ${_h##*/}"
 		done
-		run rm -rf "$DATA_DIR" "$AGENT_DIR"
+		run rm -rf "$DATA_DIR" "$AGENT_DIR" "$AGENT_DIR-builds" # the last is what a node built for its server (agent.builds.dir)
 		# $ETC_DIR is /etc/kild for the default name: keep the other instances' markers.
 		if $SUDO test -d "$ETC_DIR/instances"; then
 			run find "$ETC_DIR" -mindepth 1 -maxdepth 1 ! -name instances -exec rm -rf {} +

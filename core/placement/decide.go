@@ -36,8 +36,9 @@ const (
 type Node struct {
 	ID, Name, Region, Arch string
 	// Out is why it takes nothing new: unreachable, cordoned, not ready. "": it does.
-	Out  string
-	Gone bool // Out because nobody can reach it
+	Out        string
+	Gone       bool // Out because nobody can reach it
+	OnlyBuilds bool // no service will ever go there (D413)
 	// Lacks is why it cannot run this service in particular: no such backend,
 	// no way to it for the router, an egress path it does not have. "": it can.
 	Lacks string

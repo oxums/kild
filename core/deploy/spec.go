@@ -53,6 +53,8 @@ type Snapshot struct {
 	// not the host's, so it runs under QEMU.
 	Architecture string `json:"architecture,omitempty"`
 	Emulated     bool   `json:"emulated,omitempty"`
+	// BuiltOn is the machine its image is built on (build_nodes.go).
+	BuiltOn *BuiltOn `json:"builtOn,omitempty"`
 	// Foreign: its backend is a cluster with a network of its own (foreign.go).
 	Foreign bool `json:"foreign,omitempty"`
 	// Trigger is what started it (Trigger* in deps_gate.go): approvals and

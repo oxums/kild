@@ -330,9 +330,9 @@ func (s *Service) retire(ctx context.Context, m *member, t *tunnel) {
 
 func (s *Service) heartbeat(m *member, t *tunnel) *nodev1.HeartbeatRequest {
 	s.mu.Lock()
-	renew, named := m.rotate, m.rec.Direct
+	renew, named, builds := m.rotate, m.rec.Direct, Builds(m.rec.role())
 	s.mu.Unlock()
-	return &nodev1.HeartbeatRequest{ServerVersion: s.o.Version, ServerAddresses: s.told(named, t.both), NodeName: s.Name(m.id), Renew: renew}
+	return &nodev1.HeartbeatRequest{ServerVersion: s.o.Version, ServerAddresses: s.told(named, t.both), NodeName: s.Name(m.id), Renew: renew, NoBuilds: !builds}
 }
 
 // beat asks a node for a sign of life until the connection ends. A machine whose
@@ -377,10 +377,11 @@ func (s *Service) alive(m *member, t *tunnel, h *nodev1.HeartbeatResponse) {
 		s.mu.Unlock()
 		return
 	}
-	first := m.usage == nil
-	m.lastSeen, m.usage, m.updateErr = s.now(), u, Clean(h.UpdateError, 400)
+	first, was := m.usage == nil, m.builds
+	m.lastSeen, m.usage, m.builds, m.updateErr = s.now(), u, buildingOf(h.Builds), Clean(h.UpdateError, 400)
+	news := (was == nil) != (m.builds == nil) || was != nil && was.code != m.builds.code
 	s.mu.Unlock()
-	if first {
+	if first || news {
 		s.changed(m.id)
 	}
 }

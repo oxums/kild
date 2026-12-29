@@ -76,6 +76,8 @@ The upper bound counts for both. If you had set `builder.microvm.*` before, noth
 
 ### Builds on other machines
 
+A [node that builds](/guides/build-machines/#how-much-of-the-machine-builds-may-take) holds each build to the same limits. All builds on it together get no more than a part of that machine (`build.nodes.cpu_percent`, `build.nodes.memory_percent`), whether you set a limit or not. If that part is smaller than the limit, the part counts.
+
 <Aside>
 [GitHub Actions, GitLab CI and Forgejo Actions](/guides/gitlab-ci-and-forgejo-actions/) build on machines of their own. No limit from Kild reaches them. Pick a smaller or a larger runner there instead.
 </Aside>

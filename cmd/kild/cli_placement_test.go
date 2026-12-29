@@ -434,7 +434,7 @@ func TestJoinSaysTCPIsBlocked(t *testing.T) {
 // TestStorageCommandsTakeAServer: a command that is only added to its noun has no
 // --server and --token, ignores KILD_URL and KILD_TOKEN, and dies on Ctrl+C.
 func TestStorageCommandsTakeAServer(t *testing.T) {
-	for _, path := range []string{"volumes fix-permissions", "volumes move", "volumes delete-copy", "buckets ls", "buckets put", "buckets keys create", "snapshots delete", "nodes set", "nodes where", "nodes emulation"} {
+	for _, path := range []string{"volumes fix-permissions", "volumes move", "volumes delete-copy", "buckets ls", "buckets put", "buckets keys create", "snapshots delete", "nodes set", "nodes where", "nodes emulation", "nodes role"} {
 		c, _, err := root.Find(strings.Fields(path))
 		if err != nil || c.CommandPath() != "kild "+path || c.Flags().Lookup("server") == nil {
 			t.Errorf("kild %s has no --server (%v)", path, err)

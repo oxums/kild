@@ -1,0 +1,197 @@
+package placement
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+)
+
+// BuildMachine is a machine as the choice of where to build sees it (D414).
+type BuildMachine struct {
+	ID, Name, Arch string
+	Only           bool   // it is for builds alone
+	Out            string // why it builds nothing now; "": it may
+	Soon           bool   // Out may be over in a moment, so waiting makes sense
+	Running        int    // builds it has now, those it was just picked for included
+	AtOnce         int    // builds it may have; 0: it has a queue of its own
+	MemoryFree     int64  // negative: unknown
+}
+
+// BuildRequest is an image that has to be built.
+type BuildRequest struct {
+	Arch    string            // GOARCH the image is for
+	Emulate bool              // machines of other processors may build it, several times slower
+	Memory  int64             // free memory a build needs to start
+	Tried   map[string]string // machines that did not manage it, and why: each gets one try
+}
+
+// BuildChoice is where an image is built. Node is "" while no machine takes it.
+type BuildChoice struct {
+	Node     string
+	Emulated bool
+	Busy     bool   // the machines for it have other builds: it waits for them, and goes to no worse one
+	Next     string // while Busy: the machine that is next
+	Soon     bool   // none can now, and one may in a moment
+	Why      Why
+}
+
+// DecideBuild picks the machine that builds an image. A plain rule until there
+// are Build Lists: machines of the image's processor first, and the server after
+// the other machines, so that it keeps its power for what it runs.
+//
+//  1. a node of that processor, one that only builds before one with services
+//  2. a node that only builds, emulated: that is what somebody has it for
+//  3. the server, when it has that processor
+//  4. a node with services, emulated
+//  5. the server, emulated
+//
+// The same input gives the same answer. Two builds that start together do not
+// meet on one machine because whoever asks counts the first as running.
+func DecideBuild(r BuildRequest, machines []BuildMachine) BuildChoice {
+	machines = slices.Clone(machines)
+	slices.SortStableFunc(machines, func(a, b BuildMachine) int { // the order they are shown in
+		return cmp.Or(btoi(b.ID == Server)-btoi(a.ID == Server), cmp.Compare(a.ID, b.ID))
+	})
+	c := BuildChoice{Why: Why{Looked: []Look{}}}
+	var fits []*BuildMachine
+	for i := range machines {
+		m := &machines[i]
+		why, soon := r.against(m)
+		c.Why.Looked = append(c.Why.Looked, Look{Node: m.ID, Name: cmp.Or(m.Name, m.ID), OK: why == "", Reason: why})
+		if c.Soon = c.Soon || soon; why == "" {
+			fits = append(fits, m)
+		}
+	}
+	if len(fits) == 0 {
+		c.Why.Reason = "No machine can build it. " + reasons(c.Why.Looked)
+		return c
+	}
+	best := slices.MinFunc(fits, r.compare)
+	c.Soon, c.Busy = false, busy(best)
+	if c.Emulated = best.Arch != r.Arch; c.Busy {
+		c.Next = best.ID
+	} else {
+		c.Node = best.ID
+	}
+	for i := range c.Why.Looked {
+		l := &c.Why.Looked[i]
+		j := slices.IndexFunc(fits, func(m *BuildMachine) bool { return m.ID == l.Node })
+		switch {
+		case j < 0:
+		case fits[j] != best:
+			l.Reason = r.lost(fits[j], best)
+		case c.Busy:
+			l.Reason = fmt.Sprintf("Next: it has %s now, as many as it may (build.nodes.concurrency)", builds(best.Running))
+		default:
+			l.Reason = "Picked"
+		}
+	}
+	c.Why.Reason = r.because(best, len(fits))
+	return c
+}
+
+func busy(m *BuildMachine) bool { return m.AtOnce > 0 && m.Running >= m.AtOnce }
+
+func builds(n int) string {
+	if n == 1 {
+		return "1 build"
+	}
+	return fmt.Sprintf("%d builds", n)
+}
+
+// against is why a machine cannot build it, "" when it can, and whether that may change by itself.
+func (r *BuildRequest) against(m *BuildMachine) (why string, soon bool) {
+	tried, was := r.Tried[m.ID]
+	switch {
+	case was:
+		return "It was tried: " + lowerFirst(tried), false
+	case m.Out != "":
+		return m.Out, m.Soon
+	case m.Arch != r.Arch && !r.Emulate:
+		return fmt.Sprintf("It is %s, the image is for %s, and building for other processors is off (build.nodes.emulate)", ArchTitle(m.Arch), ArchTitle(r.Arch)), false
+	case m.ID != Server && m.MemoryFree >= 0 && m.MemoryFree < r.Memory:
+		// How much it has changes all the time, and a build that waits writes down every new reason.
+		return fmt.Sprintf("It has less free memory than a build needs: %s (build.nodes.min_free_memory)", size(r.Memory)), true
+	}
+	return "", false
+}
+
+// class is the place of a machine in the order above.
+func (r *BuildRequest) class(m *BuildMachine) int {
+	switch right := m.Arch == r.Arch; {
+	case right && m.ID != Server:
+		return 1
+	case m.Only:
+		return 2
+	case right:
+		return 3
+	case m.ID != Server:
+		return 4
+	}
+	return 5
+}
+
+func (r *BuildRequest) compare(a, b *BuildMachine) int {
+	return cmp.Or(
+		r.class(a)-r.class(b),
+		btoi(busy(a))-btoi(busy(b)),
+		btoi(b.Only)-btoi(a.Only),
+		a.Running-b.Running,
+		cmp.Compare(b.MemoryFree, a.MemoryFree),
+	)
+}
+
+func (r *BuildRequest) because(m *BuildMachine, of int) string {
+	name := cmp.Or(m.Name, m.ID)
+	switch {
+	case of == 1:
+		return name + " is the only machine that can build it."
+	case m.Arch == r.Arch && m.ID == Server:
+		return "The server has the image's processor, " + ArchTitle(r.Arch) + "."
+	case m.Arch == r.Arch:
+		return name + " has the image's processor, " + ArchTitle(r.Arch) + "."
+	case m.Only:
+		return name + " is there for builds, so the server keeps its power for what it runs."
+	}
+	return "No machine that may build has the image's processor, " + ArchTitle(r.Arch) + "."
+}
+
+// lost is why a machine that could have built it was not the one.
+func (r *BuildRequest) lost(m, best *BuildMachine) string {
+	switch {
+	case m.Arch != r.Arch && best.Arch == r.Arch:
+		return "It would build emulated, several times slower"
+	case m.ID == Server:
+		return "Another machine builds, so the server keeps its power for what it runs"
+	case r.class(m) != r.class(best):
+		return "It runs services too"
+	case busy(m) && !busy(best), m.Running > best.Running:
+		return "It has " + builds(m.Running) + " already"
+	case best.Only && !m.Only:
+		return "It runs services too"
+	case m.MemoryFree < best.MemoryFree:
+		return "Less of its memory is free"
+	}
+	return "As good; the older machine is taken"
+}
+
+// reasons names every machine with what stands in its way.
+func reasons(looked []Look) string {
+	parts := make([]string, 0, len(looked))
+	for _, l := range looked {
+		parts = append(parts, l.Name+": "+lowerFirst(strings.TrimRight(l.Reason, ". ")))
+	}
+	return strings.Join(parts, ". ") + "."
+}
+
+// ArchTitle is what people call a processor (GOARCH).
+func ArchTitle(arch string) string {
+	switch arch {
+	case "amd64":
+		return "x86-64"
+	case "arm64":
+		return "ARM64"
+	}
+	return arch
+}

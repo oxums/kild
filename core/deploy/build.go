@@ -13,6 +13,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/buildnodes"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/logmark"
@@ -61,8 +62,8 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		return "", err
 	}
 	timeout := setBuildTimeout.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	ctx, clock, stop := startClock(ctx, timeout) // stands still while the build waits for a machine (build_nodes.go)
+	defer stop()
 
 	ref := ""
 	switch b := snap.Git.Branch; {
@@ -103,6 +104,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		req.Platforms = []string{"linux/" + arch}
 		if component, forge := e.builds(id); forge != "" {
 			e.logs(d.ResourceID, d.ID, "build", "Building for linux/"+arch+" with "+component)
+		} else if e.builders.Offers() { // which machine, and whether it emulates, is said once it is known
 		} else if err := build.Emulate(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID), arch); err != nil {
 			_, ferr := e.fail(ctx, d, domain.DeployFailed, "Nothing was built: "+err.Error()+". Or let GitHub Actions, GitLab CI or Forgejo build it: pick one in the service's Build settings.")
 			return "", ferr
@@ -124,7 +126,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 			return "", ferr
 		}
 		for k, v := range open {
-			// The plaintext goes over the local component socket only; the builder never logs it.
+			// The plaintext goes over the builder's own connection only; the builder never logs it.
 			req.Secrets = append(req.Secrets, &builderv1.SecretMount{Id: k, Value: v})
 			delete(req.BuildArgs, k)
 		}
@@ -132,6 +134,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	if cid := snap.Bindings[KindCache]; cid != "" {
 		req.Cache = e.cacheFor(ctx, cid, d, snap)
 	}
+	secrets := req.Secrets                      // of the service. Those of the server's own caches never leave it
 	e.addToolCaches(ctx, d, snap, req, timeout) // Turborepo, Bazel and other tools' caches (toolcache_seam.go, D206)
 
 	req.Options = builderOptions(snap.Resource)
@@ -149,7 +152,7 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 	stats := BuildStats{DeploymentID: d.ID, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID, ProjectID: snap.ProjectID, CacheInstance: snap.Bindings[KindCache], Started: time.Now(),
 		Branch: snap.Git.Branch, Commit: snap.CommitSha, Architecture: archOf(snap)}
 	names := map[string]string{}
-	run := func() error {
+	run := func(b builderv1connect.BuilderServiceClient) error {
 		stream, err := b.Build(ctx, connect.NewRequest(req))
 		if err != nil {
 			return err
@@ -180,15 +183,21 @@ func (e *Engine) build(ctx context.Context, d *domain.Deployment, snap *Snapshot
 		}
 		return stream.Err()
 	}
-	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) }}
+	at, over := e.placed(ctx, d, snap, clock)
+	in := build.IsolatedBuild{Deployment: d.ID, Project: snap.ProjectID, Environment: d.EnvironmentID, Service: d.ResourceID, Log: func(l string) { e.logs(d.ResourceID, d.ID, "build", l) },
+		Name: resName(snap), Secrets: secrets, Tried: map[string]string{}, At: at}
 	err = retryUnavailable(ctx, e.retry(snap), func() error { return e.Isolate(ctx, in, id, b, req, run) })
+	snap.BuiltOn = over() // ResultObserver asks for it
 	switch {
-	case errors.Is(ctx.Err(), context.DeadlineExceeded):
+	case errors.Is(context.Cause(ctx), context.DeadlineExceeded):
 		_, ferr := e.fail(context.WithoutCancel(ctx), d, domain.DeployFailed,
 			fmt.Sprintf("Build timed out after %s. Speed it up (a build cache, a smaller context) or raise deploy.build.timeout.", timeout))
 		return "", ferr
 	case ctx.Err() != nil:
 		return "", ctx.Err() // cancelled (abort, supersede, shutdown): the job sees the stored state
+	case errors.As(err, new(*buildnodes.Nothing)):
+		_, ferr := e.fail(ctx, d, domain.DeployFailed, err.Error())
+		return "", ferr
 	case err != nil:
 		_, ferr := e.fail(ctx, d, domain.DeployFailed, "Build failed: "+connectMsg(err)+e.baseArchs(ctx, snap, connectMsg(err))+snap.hint)
 		return "", ferr
@@ -254,9 +263,16 @@ func (e *Engine) buildDone(d *domain.Deployment) {
 // image goes through here: when a microVM is asked for and there is none, the
 // build fails and never runs beside the others. in needs its Deployment,
 // Project, Environment, Reads and Log. The build gets its project's registry
-// logins here too, unless its code comes from a fork.
-func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func() error) error {
+// logins here too, unless its code comes from a fork. run reads the build from
+// the builder it is given, which is b or one on another machine (choose).
+func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func(builderv1connect.BuilderServiceClient) error) error {
 	in.Chain = e.chain(in.Project, in.Environment)
+	if req.Cache.GetMountNamespace() == "" { // no cache said whose build it is, and two projects must not share the folders of RUN --mount=type=cache
+		if req.Cache == nil {
+			req.Cache = &buildcachev1.CacheDescriptors{}
+		}
+		req.Cache.MountNamespace = in.Project + "/" + in.Environment + "/" + in.Service
+	}
 	if in.Project != "" { // the resolver finds the workspace too, but goes on without it when it cannot
 		p, err := e.st.GetProject(ctx, in.Project)
 		if err != nil {
@@ -277,6 +293,12 @@ func (e *Engine) Isolate(ctx context.Context, in build.IsolatedBuild, builder st
 		req.RegistryLogins = nil
 		in.Log("Note: Kild could not read whether this code comes from a fork (" + err.Error() + "), so this build gets no registry logins. If a private base image is refused, deploy again")
 	}
+	return e.choose(ctx, in, builder, b, req, run, err)
+}
+
+// isolate is Isolate on this server, once in is complete. err is why nobody knows
+// whether the code comes from a fork.
+func (e *Engine) isolate(ctx context.Context, in build.IsolatedBuild, builder string, b builderv1connect.BuilderServiceClient, req *builderv1.BuildRequest, run func() error, err error) error {
 	if _, vm := build.IsolationFor(e.cfg, in.Chain, true); !vm { // not even for the code of a fork
 		return e.limited(ctx, in, builder, b, req, run)
 	}

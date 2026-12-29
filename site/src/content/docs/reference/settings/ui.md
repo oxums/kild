@@ -6834,6 +6834,19 @@ Up to this many machines are drawn with their lines on the Nodes page. With more
 | Scopes | instance, user |
 | Environment | `KILD_UI_NODES_MESH_PICTURE_MAX` |
 
+### `ui.nodes.offer_builds`
+
+**Offer builds on nodes** · _visible to the dashboard_
+
+The card on the Nodes page while every image is built on the server and a node could take that over. It goes once a node may build, and when you hide it.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_NODES_OFFER_BUILDS` |
+
 ## ui.notify
 
 ### `ui.notify.bell_size`

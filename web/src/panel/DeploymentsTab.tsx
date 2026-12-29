@@ -30,6 +30,7 @@ import { errorText } from "./ops";
 import { FolderDrop } from "./FolderDrop";
 import { openDeployment } from "./panel-store";
 import { deployFolderTo } from "./upload";
+import { SERVER } from "@/nodes/api";
 import { dotsText, nodesText } from "@/nodes/placement-logic";
 import { useDeploymentPlaces } from "@/nodes/placement-queries";
 
@@ -249,7 +250,7 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
       {tone !== "old" && <span aria-hidden className={cn("k-smoke transition-opacity duration-[calc(300ms*var(--k-dur,1))]", !glowMotion && "k-smoke-still", tone === "sleeping" && "opacity-70 in-data-[theme=light]:opacity-45")} />}
       <div className="min-w-0 flex-1">
         <div className="truncate text-[14px] leading-5 text-fg">{d.title || `Deployment #${d.revision}`}</div>
-        <div title={look && d.message} className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], tone === "old" && "text-fg-subtle")}>
+        <div title={(look && d.message) || d.builtOn?.wait} className={cn("mt-0.5 truncate font-mono text-[11px] leading-4 tabular transition-colors duration-[calc(300ms*var(--k-dur,1))]", toneText[tone], tone === "old" && "text-fg-subtle")}>
           <StatusText d={d} />
         </div>
       </div>
@@ -292,23 +293,31 @@ function useNow(active: boolean): number {
   return now;
 }
 
-/** detail: only what the state label next to it doesn't already say (the sheet pairs it with StatusLine). */
-export function StatusText({ d, detail }: { d: Deployment; detail?: boolean }) {
+/** detail: only what the state label next to it doesn't already say (the sheet pairs it with StatusLine, and has the card of a pull further down). */
+export function useStatusText(d: Deployment, detail?: boolean): string {
   const now = useNow(IN_PROGRESS.has(d.state));
-  // While its image is pulled (D83): "(12s) Pulling 42%" instead of "Deploying...".
-  const pull = usePull(d.state === "sleeping" || (d.state === "deploying" && d.step !== "predeploy") ? d.id : undefined);
-  if (isWakingMessage(d.state, d.message)) return <>{detail ? wakeStep(d.message, pull) : wakeLabel(d.message, pull)}</>;
-  const pulling = d.state === "deploying" ? pullStatusLabel(pull) : undefined;
-  if (pulling && !detail) return <>{`${statusDetail(d, now)} ${pulling}`}</>;
-  return <>{detail ? statusDetail(d, now) : statusText(d, now)}</>;
+  // While its image is pulled (D83), or sent from the machine that built it (D412): "(12s) Pulling 42%" instead of "Deploying...".
+  const pull = usePull(d.state === "sleeping" || d.state === "building" || (d.state === "deploying" && d.step !== "predeploy") ? d.id : undefined);
+  if (isWakingMessage(d.state, d.message)) return detail ? wakeStep(d.message, pull) : wakeLabel(d.message, pull);
+  const pulling = d.state === "sleeping" ? undefined : pullStatusLabel(pull);
+  if (pulling) return `${since(d, now)} ${pulling}`;
+  return detail ? statusDetail(d, now) : statusText(d, now);
 }
+
+const StatusText = ({ d }: { d: Deployment }) => <>{useStatusText(d)}</>;
+
+/** How long the step it is in takes already. */
+const since = (d: Deployment, now: number) => `(${duration(now - Date.parse(d.state === "building" ? (d.buildStartedAt ?? d.createdAt) : (d.buildFinishedAt ?? d.updatedAt)))})`;
+
+/** Which machine builds it, said only while there are several: "on forge", "on ampere-1, emulated". */
+export const builtWhere = ({ builtOn: on }: Deployment) => (on?.node ? `on ${on.node === SERVER ? "the server" : on.name}${on.emulated ? ", emulated" : ""}` : "");
 
 export function statusDetail(d: Deployment, now: number): string {
   switch (d.state) {
     case "building":
-      return `(${duration(now - Date.parse(d.buildStartedAt ?? d.createdAt))})`;
+      return `${since(d, now)} ${d.builtOn?.wait ?? builtWhere(d)}`.trimEnd();
     case "deploying":
-      return d.step === "predeploy" ? statusText(d, now) : `(${duration(now - Date.parse(d.buildFinishedAt ?? d.updatedAt))})`;
+      return d.step === "predeploy" ? statusText(d, now) : since(d, now);
     case "waiting":
       return "for checks";
     case "failed":
@@ -339,11 +348,11 @@ export function statusText(d: Deployment, now: number): string {
   const built = span(d.buildStartedAt, d.buildFinishedAt);
   switch (d.state) {
     case "building":
-      return `(${duration(now - Date.parse(d.buildStartedAt ?? d.createdAt))}) Building...`;
+      return `${since(d, now)} ${d.builtOn?.wait ?? `${["Building", builtWhere(d)].filter(Boolean).join(" ")}...`}`;
     case "deploying":
       // Pre-deploy command (migrations): runs in the new image before traffic moves.
       if (d.step === "predeploy") return `(${duration(now - Date.parse(d.updatedAt))}) Running pre-deploy command...`;
-      return `(${duration(now - Date.parse(d.buildFinishedAt ?? d.updatedAt))}) Deploying...`;
+      return `${since(d, now)} Deploying...`;
     case "queued":
       return "Queued";
     case "waiting":

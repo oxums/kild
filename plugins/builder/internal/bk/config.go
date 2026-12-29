@@ -26,6 +26,7 @@ import (
 type Config struct {
 	BuildkitAddress        string   `json:"buildkitAddress"`
 	WorkDir                string   `json:"workDir"`
+	SecretDir              string   `json:"secretDir"`
 	Rootless               string   `json:"rootless"`
 	Registry               string   `json:"registry"`
 	RegistryInsecure       bool     `json:"registryInsecure"`
@@ -72,6 +73,9 @@ const SharedSchema = `
       "x-ui": {"group": "Daemon", "order": 11, "widget": "radio"}},
     "workDir": {"type": "string", "default": "", "title": "Work directory",
       "description": "BuildKit's state, downloaded helpers and checkouts. Empty: a _buildkit folder next to the component state directories.",
+      "x-ui": {"group": "Daemon", "order": 12, "advanced": true}},
+    "secretDir": {"type": "string", "default": "", "title": "Folder for registry logins",
+      "description": "Where a build's registry logins are while it runs. A folder in memory, such as one in /run, keeps them off the disk. Empty: in the work directory. They are deleted with the build.",
       "x-ui": {"group": "Daemon", "order": 12, "advanced": true}},
     "daemonKeepStorageMB": {"type": "integer", "default": 10240, "minimum": 512, "maximum": 10485760, "title": "Daemon cache limit",
       "description": "BuildKit garbage-collects its own cache above this size.", "x-ui": {"group": "Daemon", "order": 13, "unit": "MB", "advanced": true}},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/x509"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -102,6 +103,15 @@ func (s *Service) fromNode(h http.Handler) http.Handler {
 		m, cert, ref := s.machineOf(r)
 		if ref != nil {
 			link.WriteRefusal(w, http.StatusForbidden, ref)
+			return
+		}
+		// Each is a connection here, and one machine must not take them from all others.
+		most := link.SetMaxStreams.Get(s.cfg, config.Instance)
+		s.mu.Lock()
+		full := len(m.held) >= most
+		s.mu.Unlock()
+		if full {
+			link.WriteRefusal(w, http.StatusTooManyRequests, s.refusal("too_many", fmt.Sprintf("this machine has %d requests open, the most it may (cluster.tunnel.max_streams)", most), "It can ask again once some of them are done"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), nodeKey{}, m.id), cert.NotAfter.Sub(s.now()))

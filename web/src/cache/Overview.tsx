@@ -16,6 +16,7 @@ import { SettingText } from "@/settings/SettingLink";
 import { cn } from "@/lib/cn";
 import { ago, bytes, duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
+import { onlyBuilds } from "@/nodes/logic";
 import { useJoinedNodes } from "@/nodes/queries";
 import { CopyButton } from "@/panel/CopyButton";
 import { useSetting } from "@/settings/store";
@@ -513,7 +514,8 @@ function Mirrors() {
 // ---------------------------------------------------------------- pulled images
 
 function Images() {
-  const nodes = useJoinedNodes(); // none while the server is the only machine: the page stays as it was
+  // None while the server is the only machine: the page stays as it was. One that only builds pulls none to run.
+  const nodes = useJoinedNodes().filter((n) => !onlyBuilds(n));
   const [picked, setPicked] = useState("");
   const node = nodes.find((n) => n.id === picked);
   const at = node?.id ?? "";

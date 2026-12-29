@@ -2,7 +2,9 @@ package parity
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/lu2000luk/kild/core/nodes/nodetest"
@@ -19,6 +21,8 @@ func TestNodesMesh(t *testing.T) {
 		t.Fatal(err)
 	}
 	opsSet(t, c, "cluster.listen.default", "127.0.0.1:"+strconv.Itoa(port))
+	opsSet(t, c, "cluster.advertise", "127.0.0.1") // the second machine is this one (D426)
+	opsSet(t, c, "images.platforms.warn", false)   // it says it is ARM64, and runs nothing for real
 	opsSet(t, c, "mesh.check.interval", 500)
 	opsSet(t, c, "mesh.refresh.interval", 1000)
 
@@ -82,10 +86,10 @@ func TestNodesMesh(t *testing.T) {
 
 	c.fails(t, http.StatusPreconditionRequired, "confirmation_required", "POST", "/v1/network/renumber", nil)
 	opsSet(t, c, "network.ipv4_pool", "10.210.0.0/16")
-	var moved struct {
-		Moves []struct{ NodeName, From, To string }
-	}
-	if c.ok(t, "POST", "/v1/network/renumber?confirm=true", nil, &moved); len(moved.Moves) != 1 || moved.Moves[0].NodeName != "berlin" || moved.Moves[0].To == "" {
+	type move struct{ NodeName, From, To string }
+	var moved struct{ Moves []move }
+	c.ok(t, "POST", "/v1/network/renumber?confirm=true", nil, &moved) // the environment has a range on the server too
+	if !slices.ContainsFunc(moved.Moves, func(m move) bool { return m.NodeName == "berlin" && strings.HasPrefix(m.To, "10.210.") }) {
 		t.Errorf("renumbered: %s", toJSON(moved))
 	}
 	waitSandbox(t, c, sb.ID, "running") // it kept running, with the address it has

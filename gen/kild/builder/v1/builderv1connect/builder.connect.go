@@ -55,6 +55,9 @@ const (
 	// BuilderServicePruneCacheProcedure is the fully-qualified name of the BuilderService's PruneCache
 	// RPC.
 	BuilderServicePruneCacheProcedure = "/kild.builder.v1.BuilderService/PruneCache"
+	// BuilderServicePackSourceProcedure is the fully-qualified name of the BuilderService's PackSource
+	// RPC.
+	BuilderServicePackSourceProcedure = "/kild.builder.v1.BuilderService/PackSource"
 )
 
 // BuilderServiceClient is a client for the kild.builder.v1.BuilderService service.
@@ -82,6 +85,9 @@ type BuilderServiceClient interface {
 	// Deletes layers by id. What a build uses, or what other layers stand on,
 	// stays: the answer has what really went.
 	PruneCache(context.Context, *connect.Request[v1.PruneCacheRequest]) (*connect.Response[v1.PruneCacheResponse], error)
+	// Fetches a source and packs it as a .tar.gz, for a build on another machine
+	// (D412): that one gets the files, and never a login of the repository.
+	PackSource(context.Context, *connect.Request[v1.PackSourceRequest]) (*connect.ServerStreamForClient[v1.PackSourceResponse], error)
 }
 
 // NewBuilderServiceClient constructs a client for the kild.builder.v1.BuilderService service. By
@@ -137,6 +143,12 @@ func NewBuilderServiceClient(httpClient connect.HTTPClient, baseURL string, opts
 			connect.WithSchema(builderServiceMethods.ByName("PruneCache")),
 			connect.WithClientOptions(opts...),
 		),
+		packSource: connect.NewClient[v1.PackSourceRequest, v1.PackSourceResponse](
+			httpClient,
+			baseURL+BuilderServicePackSourceProcedure,
+			connect.WithSchema(builderServiceMethods.ByName("PackSource")),
+			connect.WithClientOptions(opts...),
+		),
 	}
 }
 
@@ -149,6 +161,7 @@ type builderServiceClient struct {
 	cancel          *connect.Client[v1.CancelRequest, v1.CancelResponse]
 	readCaches      *connect.Client[v1.ReadCachesRequest, v1.ReadCachesResponse]
 	pruneCache      *connect.Client[v1.PruneCacheRequest, v1.PruneCacheResponse]
+	packSource      *connect.Client[v1.PackSourceRequest, v1.PackSourceResponse]
 }
 
 // GetCapabilities calls kild.builder.v1.BuilderService.GetCapabilities.
@@ -186,6 +199,11 @@ func (c *builderServiceClient) PruneCache(ctx context.Context, req *connect.Requ
 	return c.pruneCache.CallUnary(ctx, req)
 }
 
+// PackSource calls kild.builder.v1.BuilderService.PackSource.
+func (c *builderServiceClient) PackSource(ctx context.Context, req *connect.Request[v1.PackSourceRequest]) (*connect.ServerStreamForClient[v1.PackSourceResponse], error) {
+	return c.packSource.CallServerStream(ctx, req)
+}
+
 // BuilderServiceHandler is an implementation of the kild.builder.v1.BuilderService service.
 type BuilderServiceHandler interface {
 	GetCapabilities(context.Context, *connect.Request[v1.GetCapabilitiesRequest]) (*connect.Response[v1.GetCapabilitiesResponse], error)
@@ -211,6 +229,9 @@ type BuilderServiceHandler interface {
 	// Deletes layers by id. What a build uses, or what other layers stand on,
 	// stays: the answer has what really went.
 	PruneCache(context.Context, *connect.Request[v1.PruneCacheRequest]) (*connect.Response[v1.PruneCacheResponse], error)
+	// Fetches a source and packs it as a .tar.gz, for a build on another machine
+	// (D412): that one gets the files, and never a login of the repository.
+	PackSource(context.Context, *connect.Request[v1.PackSourceRequest], *connect.ServerStream[v1.PackSourceResponse]) error
 }
 
 // NewBuilderServiceHandler builds an HTTP handler from the service implementation. It returns the
@@ -262,6 +283,12 @@ func NewBuilderServiceHandler(svc BuilderServiceHandler, opts ...connect.Handler
 		connect.WithSchema(builderServiceMethods.ByName("PruneCache")),
 		connect.WithHandlerOptions(opts...),
 	)
+	builderServicePackSourceHandler := connect.NewServerStreamHandler(
+		BuilderServicePackSourceProcedure,
+		svc.PackSource,
+		connect.WithSchema(builderServiceMethods.ByName("PackSource")),
+		connect.WithHandlerOptions(opts...),
+	)
 	return "/kild.builder.v1.BuilderService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case BuilderServiceGetCapabilitiesProcedure:
@@ -278,6 +305,8 @@ func NewBuilderServiceHandler(svc BuilderServiceHandler, opts ...connect.Handler
 			builderServiceReadCachesHandler.ServeHTTP(w, r)
 		case BuilderServicePruneCacheProcedure:
 			builderServicePruneCacheHandler.ServeHTTP(w, r)
+		case BuilderServicePackSourceProcedure:
+			builderServicePackSourceHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
@@ -313,4 +342,8 @@ func (UnimplementedBuilderServiceHandler) ReadCaches(context.Context, *connect.R
 
 func (UnimplementedBuilderServiceHandler) PruneCache(context.Context, *connect.Request[v1.PruneCacheRequest]) (*connect.Response[v1.PruneCacheResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("kild.builder.v1.BuilderService.PruneCache is not implemented"))
+}
+
+func (UnimplementedBuilderServiceHandler) PackSource(context.Context, *connect.Request[v1.PackSourceRequest], *connect.ServerStream[v1.PackSourceResponse]) error {
+	return connect.NewError(connect.CodeUnimplemented, errors.New("kild.builder.v1.BuilderService.PackSource is not implemented"))
 }

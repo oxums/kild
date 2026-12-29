@@ -394,7 +394,7 @@ func fetchArchive(ctx context.Context, c *Config, a *builderv1.ArchiveSource, di
 	logf("unpacking archive " + a.GetDigest())
 	hash := sha256.New()
 	limit := int64(max(1, c.MaxSourceMB)) << 20
-	if err := untar(io.TeeReader(io.LimitReader(body, limit+1), hash), dir, limit); err != nil {
+	if err := untar(io.TeeReader(io.LimitReader(body, limit+1), hash), dir, limit, a.GetCheckout()); err != nil {
 		return "", err
 	}
 	_, _ = io.Copy(hash, io.LimitReader(body, limit)) // hash trailing bytes
@@ -405,7 +405,9 @@ func fetchArchive(ctx context.Context, c *Config, a *builderv1.ArchiveSource, di
 	return got, nil
 }
 
-func untar(r io.Reader, dir string, limit int64) error {
+// untar unpacks a .tar.gz into dir. checkout: it was a clone (PackSource), whose
+// links may lead anywhere. Nothing follows them out of dir, here or later.
+func untar(r io.Reader, dir string, limit int64, checkout bool) error {
 	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return fmt.Errorf("the source archive is not a .tar.gz: %w", err)
@@ -471,7 +473,7 @@ func untar(r io.Reader, dir string, limit int64) error {
 			}
 		case tar.TypeSymlink:
 			dest := path.Join(path.Dir(name), h.Linkname)
-			if path.IsAbs(h.Linkname) || !filepath.IsLocal(filepath.FromSlash(dest)) {
+			if !checkout && (path.IsAbs(h.Linkname) || !filepath.IsLocal(filepath.FromSlash(dest))) {
 				return fmt.Errorf("the source archive has a link %q pointing outside the source (%q)", h.Name, h.Linkname)
 			}
 			if err := root.MkdirAll(filepath.Dir(target), 0o750); err != nil {

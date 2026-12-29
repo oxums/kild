@@ -25,6 +25,7 @@ import (
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/helpers"
+	"github.com/lu2000luk/kild/core/nodes"
 	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/scan"
 	"github.com/lu2000luk/kild/core/store"
@@ -146,14 +147,18 @@ func (s *Server) scanBuilt(ctx context.Context, d *domain.Deployment, snap *depl
 	if len(res.GetBaseImages()) == 0 {
 		return
 	}
+	node := ""
+	if on := snap.BuiltOn; on != nil && on.Node != nodes.ServerID {
+		node = on.Node
+	}
 	bases := make([]autoupdate.BaseImage, 0, len(res.GetBaseImages()))
 	for _, b := range res.GetBaseImages() {
-		bi := autoupdate.BaseImage{Ref: b.GetRef(), Digest: b.GetDigest(), Pinned: b.GetDigest() != ""}
+		bi := autoupdate.BaseImage{Ref: b.GetRef(), Digest: b.GetDigest(), Pinned: b.GetDigest() != "", Node: node}
 		if bi.Digest == "" {
 			if s.cache.reg == nil {
 				return // nothing reads registries: base image watch needs the embedded registry
 			}
-			dg, err := s.cache.reg.RemoteDigest(registry.InProject(ctx, snap.ProjectID), bi.Ref)
+			dg, err := s.cache.reg.RemoteDigest(bi.Asking(registry.InProject(ctx, snap.ProjectID)), bi.Ref)
 			if err != nil { // not watched until a later build reads it; a guessed digest would announce a false move
 				s.log.Info("scan: base image digest unknown", "deployment", d.ID, "image", bi.Ref, "err", err)
 				continue

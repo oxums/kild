@@ -31,6 +31,7 @@ import (
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/registry"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 	networkv1 "github.com/lu2000luk/kild/gen/kild/network/v1"
@@ -120,7 +121,7 @@ type Isolator struct {
 	queue []string          // ids of the builds that wait for memory, the first one first
 }
 
-// IsolatedBuild is one build that gets a microVM.
+// IsolatedBuild is one build that gets a microVM, or a machine (core/buildnodes).
 type IsolatedBuild struct {
 	Deployment, Project, Environment string
 	Service                          string   // the resource it is for, "" when it is for none
@@ -131,6 +132,24 @@ type IsolatedBuild struct {
 	Cache                            *buildcachev1.CacheDescriptors
 	Chain                            config.Chain
 	Log                              func(line string)
+
+	// Only for the choice of a machine, D414. Each may be unset.
+	Name    string                   // of what is built, for people
+	Secrets []*builderv1.SecretMount // the ones another machine may get. No others are sent
+	Tried   map[string]string        // machines that did not manage it and why, kept over the tries of one build
+	At      func(Place)              // hears where it is; from any goroutine
+}
+
+// Place is where a build is.
+type Place struct {
+	Wait     string // it has no machine yet, and why
+	Node     string // "server": this one
+	Name     string // of the machine
+	Arch     string // its processor (GOARCH)
+	Emulated bool   // the image is for another one
+	// Sent of the Size bytes that are known of have come back from another machine. Done: all have.
+	Sent, Size int64
+	Done       bool
 }
 
 // IsolationFor says whether a build has to run in a microVM, and which setting

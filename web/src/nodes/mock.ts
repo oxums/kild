@@ -16,16 +16,21 @@
 // rack-2 connects over HTTP, and does not get through with TCP. It cannot delete one
 // of its sandboxes, so removing it fails until it is removed without stopping its work.
 //
+// Builds: forge only builds images, for all the others. ampere-1 and the server build
+// too, rack-2 is a container that cannot, and the agent of edge does not know builds
+// yet. A machine called "nobuild" cannot build until you check it again.
+//
 // Emulation: ampere-1 runs x86-64 images already, with a service that needs it;
 // rack-2 is a container that cannot turn it on; riscv64 on ampere-1 does not
 // download at the first try.
 import { ApiError } from "@/api/api";
+import type { Deployment } from "@/api/types";
 import { jsonBytes } from "@/live/frames";
 import { mockServer } from "@/mock/index";
 import type { MockServer } from "@/mock/server";
 import type { Sandbox } from "@/sandboxes/api";
 import { SERVER, type Blocked, type Emulator, type JoinToken, type Listener, type MachineEmulation, type MeshMember, type MeshMove, type MeshOverview, type MeshPath, type Node, type NodeJoin, type NodeList, type NodeOption, type NodesApi, type NodesCheck, type NodesStep, type Via, type WayTo, type Work } from "./api";
-import { ARCHS, describe, joinCommand, wayArgs } from "./logic";
+import { ARCHS, builds, describe, inNetwork, joinCommand, ONLY_BUILDS, onlyBuilds, runsServices, wayArgs } from "./logic";
 
 const MIN = 60_000;
 const H = 60 * MIN;
@@ -72,19 +77,26 @@ export function mockNodes() {
 }
 
 /** The machines that run images of this processor under emulation now. */
-export const emulatedOn = (arch: string) => mockNodes().emulators().flatMap((m) => (m.emulators.some((x) => x.architecture === arch && x.state === "on") ? [m.node === SERVER ? "the server" : m.name] : []));
+export const emulatedOn = (arch: string) => {
+  const { emulators, machines } = mockNodes();
+  const services = new Set(machines().filter(runsServices).map((n) => n.id));
+  return emulators().flatMap((m) => (services.has(m.node) && m.emulators.some((x) => x.architecture === arch && x.state === "on") ? [m.node === SERVER ? "the server" : m.name] : []));
+};
 
-const STEPS: [NodesStep["id"], string][] = [
+/** only: a step of machines that only build (true), or of all others (false). */
+const STEPS: [id: NodesStep["id"], title: string, only?: boolean][] = [
   ["command", "Command run"],
   ["certificate", "Certificate issued"],
   ["connected", "Connected"],
-  ["containerd", "containerd found"],
-  ["network", "Network found"],
+  ["containerd", "containerd found", false],
+  ["network", "Network found", false],
+  ["builds", "Builds images", true],
   ["ready", "Ready"],
 ];
+const ALL = STEPS.length;
 /** The checklist with the first `done` steps finished; `failed` names one that is not. */
-const stepsAt = (done: number, failed?: NodesStep["id"]): NodesStep[] =>
-  STEPS.map(([id, title], i) => ({ id, title, state: i < done && id !== failed ? "done" : id === failed ? "failed" : i === done ? "running" : "waiting" }));
+const stepsAt = (done: number, failed?: NodesStep["id"], only = false): NodesStep[] =>
+  STEPS.filter((s) => (s[2] ?? only) === only).map(([id, title], i) => ({ id, title, state: i < done && id !== failed ? "done" : id === failed ? "failed" : i === done ? "running" : "waiting" }));
 
 const CHECKS: NodesCheck[] = [
   { step: "containerd", name: "containerd", ok: true, detail: "/run/containerd/containerd.sock" },
@@ -100,6 +112,19 @@ const NO_CONTAINERD: NodesCheck = {
   fix: "containerd is not installed on this machine, and sandboxes run in it. Install it, then check again.",
   command: "sudo apt-get install -y containerd",
 };
+const CAN_BUILD: NodesCheck = { step: "builds", name: "Builds images", ok: true };
+const NOT_SAID: NodesCheck = { ...CAN_BUILD, ok: false, detail: "It has not said yet" };
+const OLD_AGENT: NodesCheck = { ...CAN_BUILD, ok: false, detail: "Its agent is older and does not know builds yet", fix: "What runs there stays. Update it", command: "kild nodes update edge" };
+const CANNOT_BUILD: NodesCheck = {
+  ...CAN_BUILD,
+  ok: false,
+  detail: "Its kernel refuses the namespaces that keep a build apart from the machine: operation not permitted",
+  fix: "In a container (LXC, Docker), allow nesting on the machine around it. Elsewhere, allow them there",
+  command: "echo 'user.max_user_namespaces = 65536' | sudo tee /etc/sysctl.d/90-kild-builds.conf && sudo sysctl --system && sudo systemctl restart kild-agent",
+};
+/** All of it as one text (Check.Words in core/nodes). */
+const words = (c: NodesCheck) => `${c.detail}. ${c.fix}${c.command ? `: ${c.command}` : ""}`;
+const noBuilds = (n: Node) => onlyBuilds(n) && !!n.builds && !n.builds.ok;
 
 export function createMockNodes(server: MockServer, opts: { latency?: number; step?: number } = {}) {
   const latency = opts.latency ?? 160;
@@ -114,6 +139,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     hostname: name,
     server: false,
     via: id === SERVER ? undefined : "tcp",
+    role: "services",
+    builds: id === SERVER ? undefined : clone(CAN_BUILD),
     state: "ready",
     usable: true,
     stale: false,
@@ -130,7 +157,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     checkedAt: iso(Date.now() - 4 * MIN),
     certificateExpiresAt: iso(now + 61 * D),
     checks: clone(CHECKS),
-    steps: stepsAt(6),
+    steps: stepsAt(ALL),
     warnings: [],
     work: [],
     public: false,
@@ -145,6 +172,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     nodes: [
       node(SERVER, "server", now - 90 * D, {
         server: true,
+        role: "services_and_builds",
         public: true,
         region: "eu-west",
         joinedAt: undefined,
@@ -153,6 +181,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         usage: { cpuCores: 8, load: 2.1, memoryTotal: 32 * GB, memoryAvailable: 17 * GB, diskTotal: 480 * GB, diskFree: 291 * GB },
       }),
       node("node_ampere", "ampere-1", now - 24 * D, {
+        role: "services_and_builds",
         region: "us-east",
         public: true,
         arch: "arm64",
@@ -161,6 +190,14 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         addresses: ["203.0.113.21", "2001:db8::21"],
         usage: { cpuCores: 16, load: 3.4, memoryTotal: 64 * GB, memoryAvailable: 41 * GB, diskTotal: 960 * GB, diskFree: 702 * GB },
         work: [work("sandbox", "sandbox_amp1", "crawler"), work("sandbox", "sandbox_amp2", "evals", { inUse: true }), work("sandbox", "sandbox_amp3", "scratch", { state: "paused", running: false }), work("dev box", "devbox_amp1", "web main"), work("service", "res_web", "Web app", { state: "active" }), work("service with a volume", "res_redis", "Redis", { state: "active", inUse: true })],
+      }),
+      node("node_forge", "forge", now - 19 * D, {
+        role: "builds",
+        address: "198.51.100.64",
+        addresses: ["198.51.100.64"],
+        usage: { cpuCores: 24, load: 9.6, memoryTotal: 96 * GB, memoryAvailable: 71 * GB, diskTotal: 960 * GB, diskFree: 612 * GB },
+        checks: [],
+        steps: stepsAt(ALL, undefined, true),
       }),
       node("node_attic", "attic", now - 71 * D, {
         region: "eu-west",
@@ -179,6 +216,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         state: "draining",
         usable: false,
         cordoned: true,
+        builds: CANNOT_BUILD,
         via: "http",
         address: "198.51.100.42",
         addresses: ["192.0.2.42"],
@@ -190,6 +228,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         state: "needs_update",
         usable: false,
         needsUpdate: true,
+        builds: OLD_AGENT,
         version: "1.2.3",
         address: "203.0.113.77",
         addresses: ["203.0.113.77", "2001:db8::77"],
@@ -221,14 +260,42 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     changed(n.id);
     return clone(n);
   };
-  const settled = (n: Node): Partial<Node> => ({ state: n.needsUpdate ? "needs_update" : n.cordoned ? "cordoned" : "ready", usable: !n.needsUpdate && !n.cordoned });
+  const settled = (n: Node): Partial<Node> =>
+    n.needsUpdate ? { state: "needs_update", usable: false } : n.cordoned ? { state: "cordoned", usable: false } : noBuilds(n) ? { state: "not_ready", usable: false, detail: words(n.builds!) } : { state: "ready", usable: true };
+
+  /** Where the next image of a service is built (core/placement/build.go); undefined when no machine may. */
+  const builder = (resourceId: string, not?: Node): Deployment["builtOn"] => {
+    const set = server.headResource(resourceId)?.config?.architecture;
+    const want = typeof set === "string" && set !== "default" ? set : "amd64";
+    const fits = (n: Node) => n.arch === want;
+    const can = st.nodes.filter((n) => n !== not && builds(n) && (n.server || (n.usable && n.builds?.ok)));
+    const order: ((n: Node) => boolean)[] = [(n) => !n.server && fits(n) && onlyBuilds(n), (n) => !n.server && fits(n), (n) => !n.server && onlyBuilds(n), (n) => n.server && fits(n), (n) => !n.server, () => true];
+    const n = order.map((is) => can.find(is)).find(Boolean);
+    return n && { node: n.id, name: n.name, architecture: n.arch, ...(!fits(n) && { emulated: true }) };
+  };
+  /** What is built on a node now, as the deployments of the demo say it. */
+  const made = (n: Node): Work[] =>
+    server.state.deployments.flatMap((d): Work[] => {
+      if (n.server || d.state !== "building" || d.builtOn?.node !== n.id) return [];
+      const at = server.state.environments.find((e) => e.id === d.environmentId)?.projectId;
+      return [{ kind: "build", id: d.id, name: server.headResource(d.resourceId)?.name ?? d.title, projectId: at, environmentId: d.environmentId, resourceId: d.resourceId, state: "building", running: true, inUse: true }];
+    });
+  /** What it builds starts again on the next machine. */
+  const evict = (n: Node) => {
+    for (const w of made(n)) server.rebuild(w.id, builder(w.resourceId!, n));
+  };
+  server.builder = builder;
+  server.runsOn = (resourceId) => st.nodes.find((n) => !n.server && n.usable && n.work.some((w) => w.id === resourceId))?.name;
+
+  /** What a drain waits for is gone. */
+  const drained = (n: Node): Partial<Node> => (n.drain && !n.drain.done && ![...n.work, ...made(n)].some((w) => w.running) ? { state: "drained", drain: { ...n.drain, asks: false, done: true } } : {});
   /** Pauses what a drain may pause; done once nothing runs. */
   const pause = (n: Node, all: boolean) => {
+    if (all) evict(n);
     // Services start on other nodes; one with a volume goes along with its data once that is asked for.
     n.work = n.work.filter((w) => w.kind !== "service" && !(all && w.kind === "service with a volume"));
     for (const w of n.work) if (w.running && (all || !w.inUse)) Object.assign(w, { running: false, inUse: false, state: "paused" });
-    if (!n.work.some((w) => w.running) && n.drain) return save(n, { state: "drained", drain: { ...n.drain, asks: false, done: true } });
-    return save(n, {});
+    return save(n, drained(n));
   };
 
   // The network between them (core/mesh). The server's packets to edge are dropped
@@ -290,7 +357,8 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     return is("direct", { latencyMs });
   };
   /** The server first, the rest by id, as the server lists them. */
-  const machines = () => [...st.nodes].sort((a, b) => Number(b.server) - Number(a.server) || a.id.localeCompare(b.id));
+  const sorted = (all: readonly Node[]) => [...all].sort((a, b) => Number(b.server) - Number(a.server) || a.id.localeCompare(b.id));
+  const machines = () => sorted(st.nodes.filter(inNetwork));
   const paths = () => machines().flatMap((a, i, all) => all.slice(i + 1).map((b) => pathOf(a, b)));
   const pathBetween = (a: string, b: string) => {
     const ends = [find(a).id, find(b).id];
@@ -315,7 +383,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
   const tried = new Set<string>();
   const emulator = (n: Node, architecture: Emulator["architecture"]): Emulator => ({ architecture, state: "off", services: [], ...kept.get(`${n.id} ${architecture}`) });
   const emulators = (): MachineEmulation[] =>
-    machines().map((n) => {
+    sorted(st.nodes).map((n) => {
       const own = n.server && board ? "riscv64" : n.arch;
       const old = n.needsUpdate ? { state: "blocked" as const, detail: "The kild agent there is older and does not know emulation yet.", fix: "Update it, then turn emulation on.", command: `kild nodes update ${n.name}` } : {};
       return { node: n.id, name: n.name, architecture: own, stale: n.stale || undefined, detail: n.stale ? `${n.name} is not connected` : undefined, emulators: ARCHS.filter((a) => a !== own).map((a) => ({ ...emulator(n, a), ...old })) };
@@ -372,7 +440,9 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       await sleep(step * 2);
       Object.assign(t, { via: "http", blocked: undefined });
     }
-    const n = node(old?.id ?? rid("node"), name, Date.now(), { state: "joining", usable: false, checks: [], steps: stepsAt(2), checking: true, via: t.via, ...(t.via === "http" ? { address: "198.51.100.90", addresses: ["192.0.2.90"] } : { address: "203.0.113.90", addresses: ["203.0.113.90", "2001:db8::90"], direct: t.servers[0] === ADDRESS ? undefined : t.servers[0] }), version: VERSION, work: old?.work ?? [] });
+    const role = old?.role ?? t.role ?? "services";
+    const only = role === "builds";
+    const n = node(old?.id ?? rid("node"), name, Date.now(), { role, builds: NOT_SAID, state: "joining", usable: false, checks: [], steps: stepsAt(2, undefined, only), checking: true, via: t.via, ...(t.via === "http" ? { address: "198.51.100.90", addresses: ["192.0.2.90"] } : { address: "203.0.113.90", addresses: ["203.0.113.90", "2001:db8::90"], direct: t.servers[0] === ADDRESS ? undefined : t.servers[0] }), version: VERSION, work: old?.work ?? [] });
     if (t.via === "http") cut.add(n.id);
     st.nodes = old ? st.nodes.map((x) => (x === old ? n : x)) : [...st.nodes, n];
     st.joining = st.joining.filter((x) => x.id !== t.id);
@@ -380,20 +450,22 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     if (name.includes("notools")) mesh.noTools.add(n.id);
     const usage = { cpuCores: 8, load: 0.1, memoryTotal: 16 * GB, memoryAvailable: 14.8 * GB, diskTotal: 240 * GB, diskFree: 228 * GB };
     changed(n.id);
-    for (let i = 3; i <= 5; i++) {
+    const can = name.includes("nobuild") ? CANNOT_BUILD : clone(CAN_BUILD);
+    for (let i = 3; i <= (only ? 4 : 5); i++) {
       await sleep(step);
       if (!st.nodes.includes(n)) return;
       if (i === 4 && name.includes("vanish")) return void save(n, { state: "unreachable", stale: true, checking: false, lastSeen: iso(Date.now()) });
-      if (i === 4 && name.includes("missing")) return void save(n, { state: "not_ready", checking: false, usage, detail: NO_CONTAINERD.fix, checks: [NO_CONTAINERD, ...clone(CHECKS.slice(1))], steps: stepsAt(5, "containerd") });
-      save(n, { steps: stepsAt(i), usage });
+      if (i === 4 && only && !can.ok) return void save(n, { state: "not_ready", checking: false, usage, detail: words(can), builds: can, steps: stepsAt(4, "builds", only) });
+      if (i === 4 && !only && name.includes("missing")) return void save(n, { state: "not_ready", checking: false, usage, detail: NO_CONTAINERD.fix, builds: can, checks: [NO_CONTAINERD, ...clone(CHECKS.slice(1))], steps: stepsAt(5, "containerd") });
+      save(n, { steps: stepsAt(i, undefined, only), usage, ...(i === 4 && { builds: can }) });
     }
     await sleep(step);
-    if (st.nodes.includes(n)) save(n, { state: "ready", usable: true, checking: false, steps: stepsAt(6), checks: clone(CHECKS) });
+    if (st.nodes.includes(n)) save(n, { state: "ready", usable: true, checking: false, steps: stepsAt(ALL, undefined, only), checks: only ? [] : clone(CHECKS) });
     meshChanged();
     if (!name.includes("cut") || t.via === "http") return;
     await sleep(step * 3);
     const b = blocked(t.servers[0]!, name, true);
-    if (st.nodes.includes(n)) save(n, { state: "unreachable", usable: false, stale: true, lastSeen: iso(Date.now()), blocked: b, steps: stepsAt(2, "connected"), detail: `TCP does not get through: ${b.reason}. What runs on it keeps running. Open the way for TCP, or use HTTP instead: kild nodes set ${name} --via http` });
+    if (st.nodes.includes(n)) save(n, { state: "unreachable", usable: false, stale: true, lastSeen: iso(Date.now()), blocked: b, steps: stepsAt(2, "connected", only), detail: `TCP does not get through: ${b.reason}. What runs on it keeps running. Open the way for TCP, or use HTTP instead: kild nodes set ${name} --via http` });
   }
 
   const api: NodesApi = {
@@ -406,11 +478,13 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       };
       const seen = (n: Node): Node => {
         const closed = n.server ? undefined : shut(n.via);
-        return { ...n, closed, warnings: [...n.warnings, ...(closed && !n.stale ? [`It cannot come back once its connection ends: ${closed}`] : []), ...said(n)] };
+        if (n.state === "draining") Object.assign(n, drained(n)); // its last build may have ended
+        const cannot = n.role === "services_and_builds" && !n.stale && n.builds?.fix ? [`It is for builds too, and cannot build. ${words(n.builds)}`] : [];
+        return { ...n, closed, work: [...n.work, ...made(n)], warnings: [...n.warnings, ...(closed && !n.stale ? [`It cannot come back once its connection ends: ${closed}`] : []), ...cannot, ...said(n)] };
       };
       return clone({ ...st, nodes: st.nodes.map(seen) });
     },
-    async join({ name, replace, via, ...to }) {
+    async join({ name, replace, role, via, ...to }) {
       await wait();
       if (name && st.nodes.some((n) => n.name === name)) throw new ApiError(409, "That name is taken", `Another node is called ${name}. Pick another name, or remove that node first.`, "name_taken");
       if (name && REACHED[name]) st.listener = REACHED[name];
@@ -421,12 +495,12 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       const used = ways.find((w) => w.via === (at ? "tcp" : (via ?? listener.via)))!;
       if (!used.servers.length) throw (changed("listener"), refused(used));
       const id = rid("join");
-      const t: JoinToken = { id, name: name || undefined, replace, via: used.via, servers: used.servers, expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)) };
+      const t: JoinToken = { id, name: name || undefined, replace, role: replace ? undefined : (role ?? "services"), via: used.via, servers: used.servers, expiresAt: iso(Date.now() + (name === "late" ? 8_000 : JOIN_TTL)) };
       tokens.set(id, t);
       st.joining = [...st.joining, t];
       changed(id);
       if (!["late", "login"].includes(name ?? "")) void machine(t);
-      const commands = (w: Way) => (w.servers.length ? { command: joinCommand(ways, w.via, VERSION, !!replace, SECRET), rejoin: `echo ${SECRET} | sudo kild agent join -${wayArgs(ways, w.via, !!replace)}` } : {});
+      const commands = (w: Way) => (w.servers.length ? { command: joinCommand(ways, w.via, VERSION, !!replace, t.role === "builds", SECRET), rejoin: `echo ${SECRET} | sudo kild agent join -${wayArgs(ways, w.via, !!replace)}` } : {});
       const { command = "", rejoin = "" } = commands(used);
       return clone<NodeJoin>({ ...t, token: SECRET, listener, command, rejoin, ways: ways.map((w) => ({ ...w, ...commands(w) })) });
     },
@@ -467,6 +541,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
           throw new ApiError(502, "Its work could not be deleted", `${stays[0]!.name} is still on ${n.name}: runsc delete ran into its time limit there. ${n.name} is closed for new work. Restart the machine and remove it again, or remove it without stopping its work.`, "node_work_stays");
         }
       }
+      evict(n);
       st.nodes = st.nodes.filter((x) => x !== n);
       changed(n.id);
       return work === "leave" ? `Nothing on ${n.name} was stopped, so this may still run there: ${n.work.map((w) => w.name).join(", ") || "nothing Kild knows of"}. On that machine, stop it and remove the agent: sudo kild agent leave` : "";
@@ -490,13 +565,30 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
         if (n.blocked) {
           n.blocked.switches = true;
           save(n, { detail: "TCP does not get through to it. It takes what you picked the next time it asks, within 30s" });
-          void sleep(step * 3).then(() => save(n, { via, direct: at, blocked: undefined, stale: false, state: "ready", usable: true, steps: stepsAt(6), detail: undefined, lastSeen: iso(Date.now()) }));
+          void sleep(step * 3).then(() => save(n, { via, direct: at, blocked: undefined, stale: false, state: "ready", usable: true, steps: stepsAt(ALL, undefined, onlyBuilds(n)), detail: undefined, lastSeen: iso(Date.now()) }));
           return clone(n);
         }
         Object.assign(n, { via, direct: via === "tcp" ? (at ?? n.direct) : n.direct });
         if (at && keep) keepAddress(at);
       }
       return save(n, { ...rest, region: to.region === undefined ? n.region : to.region || undefined });
+    },
+    async setRole(id, role, confirm) {
+      await wait();
+      const n = find(id);
+      const only = role === "builds";
+      const others = (is: (x: Node) => boolean) => st.nodes.some((x) => x !== n && is(x));
+      const ask = [
+        !n.server && builds({ role }) && !builds(n) && `${n.name} will build images for every project, and sees the source code, the build secrets and the logins for private base images of what it builds. Whoever controls that machine sees them too, and decides what is in the images`,
+        builds(n) && !builds({ role }) && !others(builds) && "No other machine may build images, so every build fails until one may",
+        only && runsServices(n) && `What runs on ${n.server ? "the server" : n.name} stays there. Services without a volume start on another machine with their next deployment`,
+        only && runsServices(n) && !others(runsServices) && "No other machine runs services, so every deployment waits until one does",
+      ].filter(Boolean);
+      if (ask.length && !confirm) throw new ApiError(428, "Confirmation required", `${ask.join(". ")}. Repeat the request with ?confirm=true.`, "confirmation_required");
+      if (n.server) return save(n, { role });
+      Object.assign(n, { role, checks: only ? [] : clone(CHECKS), steps: noBuilds({ ...n, role }) ? stepsAt(4, "builds", only) : stepsAt(ALL, undefined, only) });
+      meshChanged();
+      return save(n, n.state === "ready" || n.state === "not_ready" ? { detail: undefined, ...settled(n) } : {});
     },
     async cordon(id, on) {
       await wait();
@@ -520,16 +612,20 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
       reached(n);
       save(n, { checking: true });
       await sleep(step);
+      if (n.name.includes("nobuild")) n.builds = clone(CAN_BUILD);
       const fixed = n.checks.every((c) => c.ok) || n.name.includes("missing");
-      return save(n, { checking: false, checkedAt: iso(Date.now()), ...(fixed && { checks: clone(CHECKS), detail: n.needsUpdate ? n.detail : undefined, steps: stepsAt(6), ...(n.state === "not_ready" && settled(n)) }) });
+      const only = onlyBuilds(n);
+      return save(n, { checking: false, checkedAt: iso(Date.now()), ...(fixed && { checks: only ? [] : clone(CHECKS), detail: n.needsUpdate ? n.detail : undefined, steps: noBuilds(n) ? stepsAt(4, "builds", only) : stepsAt(ALL, undefined, only), ...(n.state === "not_ready" && settled(n)) }) });
     },
     async update(id) {
       await wait();
       const n = reached(joined(id));
       void sleep(step * 4).then(() => {
         n.needsUpdate = false;
+        if (n.builds === OLD_AGENT) n.builds = clone(CAN_BUILD);
         save(n, { updating: false, version: VERSION, detail: undefined, ...settled(n) });
       });
+      evict(n);
       return save(n, { updating: true });
     },
     async sandboxHome(id) {
@@ -542,7 +638,7 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     },
     async mesh(of) {
       await wait();
-      const on = st.nodes.length > 1;
+      const on = machines().length > 1;
       const all = on ? paths() : [];
       const count = (state: MeshPath["state"]) => all.filter((p) => p.state === state).length;
       return clone<MeshOverview>({
@@ -620,8 +716,9 @@ export function createMockNodes(server: MockServer, opts: { latency?: number; st
     emulators,
     /** What the create dialogs pick from (sandbox defaults' node and nodes): nothing while there is only the server. */
     options(): { node?: string; nodes?: NodeOption[] } {
-      if (st.nodes.length === 1) return {};
-      return { node: "auto", nodes: st.nodes.map((n) => ({ id: n.id, name: n.server ? "Server" : n.name, region: n.region, arch: n.arch, usable: n.usable, reason: n.usable ? undefined : describe(n, Date.now()).word })) };
+      const only = (n: Node) => !n.server && onlyBuilds(n);
+      if (st.nodes.every((n) => n.server || only(n))) return {};
+      return { node: "auto", nodes: st.nodes.map((n) => ({ id: n.id, name: n.server ? "Server" : n.name, region: n.region, arch: n.arch, usable: n.usable && !only(n), reason: !n.usable ? describe(n, Date.now()).word : only(n) ? ONLY_BUILDS : undefined })) };
     },
   };
 }

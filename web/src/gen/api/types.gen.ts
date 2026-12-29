@@ -1776,6 +1776,10 @@ export type BaseImage = {
      */
     digest: string;
     /**
+     * The machine that built the service and named this image. Kild asks for such an image only on the internet and at the registries in registry.mirror.upstreams.
+     */
+    node?: string;
+    /**
      * Pinned by digest in the Dockerfile: never reported as moved.
      */
     pinned?: boolean;
@@ -2144,6 +2148,29 @@ export type BuildingPage = {
      * router.pages.deploying_retry: seconds between checks.
      */
     retryAfter: number;
+};
+
+export type BuiltOn = {
+    /**
+     * Its processor (amd64, arm64, riscv64).
+     */
+    architecture?: string;
+    /**
+     * The image is for another processor than that, so it was built with emulation, several times slower.
+     */
+    emulated?: boolean;
+    /**
+     * Its name then.
+     */
+    name?: string;
+    /**
+     * The machine: server for this server's own, else a node's id.
+     */
+    node?: string;
+    /**
+     * While no machine has it: what it waits for.
+     */
+    wait?: string;
 };
 
 export type BulkInBody = {
@@ -5411,6 +5438,10 @@ export type DeploymentView = {
     attempt: number;
     buildFinishedAt?: string;
     buildStartedAt?: string;
+    /**
+     * The machine that builds or built its image. Missing while only this server builds.
+     */
+    builtOn?: BuiltOn;
     commitSha?: string;
     containerBackend?: string;
     createdAt: string;
@@ -11891,6 +11922,10 @@ export type JoinToken = {
      */
     replace?: string;
     /**
+     * What the machine will be for. Missing for one that takes a node's place: it is for what that node was for.
+     */
+    role?: 'services_and_builds' | 'services' | 'builds';
+    /**
      * The addresses the node dials that way, in order.
      */
     servers: Array<string>;
@@ -14428,6 +14463,10 @@ export type Node = {
      */
     blocked?: Blocked;
     /**
+     * Whether images can be built there, if it is for that.
+     */
+    builds?: NodesCheck;
+    /**
      * Nodes renew it on their own.
      */
     certificateExpiresAt?: string;
@@ -14468,6 +14507,10 @@ export type Node = {
      * Which region it counts for when a service picks regions.
      */
     region?: string;
+    /**
+     * What the machine is for: running services, building images, or both. A machine that builds sees the source and the build secrets of what it builds. none: nothing new, only for the server itself, with placement.use_server and build.nodes.use_server off.
+     */
+    role: 'services_and_builds' | 'services' | 'builds' | 'none';
     /**
      * The server's own machine: always there, never joined.
      */
@@ -14579,6 +14622,10 @@ export type NodeJoin = {
      */
     replace?: string;
     /**
+     * What the machine will be for. Missing for one that takes a node's place: it is for what that node was for.
+     */
+    role?: 'services_and_builds' | 'services' | 'builds';
+    /**
      * The addresses the node dials that way, in order.
      */
     servers: Array<string>;
@@ -14678,6 +14725,13 @@ export type NodeRenameInBody = {
     via?: 'tcp' | 'http';
 };
 
+export type NodeRoleInBody = {
+    /**
+     * services: services, databases, crons, sandboxes and dev boxes. builds: images are built there.
+     */
+    role: 'services_and_builds' | 'services' | 'builds';
+};
+
 export type NodeTokenInBody = {
     /**
      * Use that address for the next nodes too (the setting cluster.advertise).
@@ -14691,6 +14745,10 @@ export type NodeTokenInBody = {
      * A node whose place the machine takes, with its name and id: after a new disk, or a restored backup.
      */
     replace?: string;
+    /**
+     * What the machine will be for. One that builds sees the source code, the build secrets and the logins for private base images of what it builds. Empty: services, or with replace what that node was for.
+     */
+    role?: 'services_and_builds' | 'services' | 'builds';
     /**
      * For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own).
      */
@@ -14723,11 +14781,11 @@ export type NodesCheck = {
     /**
      * Which part of being ready it belongs to.
      */
-    step: 'containerd' | 'network' | 'sandboxes' | 'system';
+    step: 'containerd' | 'network' | 'sandboxes' | 'system' | 'builds';
 };
 
 export type NodesStep = {
-    id: 'command' | 'certificate' | 'connected' | 'containerd' | 'network' | 'ready';
+    id: 'command' | 'certificate' | 'connected' | 'containerd' | 'network' | 'builds' | 'ready';
     state: 'waiting' | 'running' | 'done' | 'failed';
     title: string;
 };
@@ -17167,7 +17225,7 @@ export type PullState = {
     etaMs: number;
     finishedAt?: string;
     /**
-     * The image, as the deployment names it.
+     * The image, as the deployment names it. Empty while it comes from the machine that built it.
      */
     image: string;
     layers: Array<PullLayer> | null;
@@ -17182,6 +17240,10 @@ export type PullState = {
     reason?: 'auth' | 'not_found' | 'platform' | 'rate_limit' | 'no_space' | 'stalled' | 'network' | 'tls' | 'other';
     resourceId: string;
     startedAt: string;
+    /**
+     * Which machine it is sent to, when it comes from Kild's own registry or from the machine that built it.
+     */
+    to?: string;
     /**
      * Sum of the known layer sizes (compressed).
      */
@@ -26541,7 +26603,7 @@ export type WithSecret = {
 
 export type Work = {
     /**
-     * Where a service or a volume is.
+     * Where a service or a volume is, or what a build is for.
      */
     environmentId?: string;
     id: string;
@@ -26552,6 +26614,10 @@ export type Work = {
     kind: string;
     name: string;
     projectId?: string;
+    /**
+     * The service an image is built for. Missing for a function, a dev box and a template.
+     */
+    resourceId?: string;
     /**
      * It uses the machine: false for something paused.
      */
@@ -43508,6 +43574,41 @@ export type TurnOnEmulationResponses = {
 };
 
 export type TurnOnEmulationResponse = TurnOnEmulationResponses[keyof TurnOnEmulationResponses];
+
+export type SetNodeRoleData = {
+    body: NodeRoleInBody;
+    path: {
+        /**
+         * A node's id or name, or server.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Required when the machine begins to build, ends running services, or is the last one for what it stops doing. The answer without it says what that means (428).
+         */
+        confirm?: boolean;
+    };
+    url: '/v1/nodes/{id}/role';
+};
+
+export type SetNodeRoleErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SetNodeRoleError = SetNodeRoleErrors[keyof SetNodeRoleErrors];
+
+export type SetNodeRoleResponses = {
+    /**
+     * OK
+     */
+    200: Node;
+};
+
+export type SetNodeRoleResponse = SetNodeRoleResponses[keyof SetNodeRoleResponses];
 
 export type UncordonNodeData = {
     body?: never;

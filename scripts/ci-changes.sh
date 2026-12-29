@@ -14,10 +14,10 @@ go ^(core|cmd|plugins|proto|gen|test|sdk/go)/|^go\.(mod|sum)$|^mise\.toml$
 windows _windows(_test)?\.go$|^cmd/kild-shim/
 web ^(web|assets)/|^mise\.toml$
 kildtcp ^tools/kild-tcp/
-root ^core/(agent|mesh)/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
+root ^core/(agent|buildhost|mesh)/|^sdk/go/cutoff/|^plugins/(builder|container/container|hostreq|internal|network|volume)/|^scripts/test-root\.sh$|^go\.mod$
 emulation ^core/(agent/)?emulation|^core/helpers/|^deploy/systemd/kild-agent\.service$|^plugins/builder/(internal/bk|dockerfile|railpack)/|^scripts/test-emulat
 kvm ^plugins/container/microvm/|^sdk/go/cutoff/|^tools/(guest-kernel|kild-init)/|^proto/kild/guest/|^\.github/workflows/kvm\.yml$
-nodes ^core/(agent|nodes|mesh|placement)/|^core/registry/nodes|^core/api/ops_nodes|^core/deploy/(volume_)?place|^plugins/network/|^proto/kild/node/|^scripts/two-nodes\.sh$
+nodes ^core/(agent|buildhost|buildnodes|nodes|mesh|placement)/|^core/registry/(grant|nodes)|^core/api/ops_(build_machines|nodes)|^core/deploy/(build_nodes|(volume_)?place)|^plugins/builder/internal/bk/pack|^plugins/network/|^proto/kild/node/|^scripts/two-nodes\.sh$
 pitr ^core/pitr/
 timetravel ^core/(timetravel|projdb)/|^core/backup/(swappatch|travel_seam|copycheck|restore)|^core/kvs/travel|^core/api/ops_timetravel|^plugins/volume/(btrfs|cow|zfs)/
 pgupgrade ^core/pgupgrade/
@@ -55,6 +55,8 @@ if [ "${1:-}" = --self-test ]; then
 	t 'core/store/sqlite/users.go\n' 'go store'
 	t 'core/emulation/emulation.go\n' 'go emulation'
 	t 'core/api/ops_nodes.go\n' 'go nodes'
+	t 'core/buildhost/host.go\n' 'go root nodes'
+	t 'core/deploy/build_nodes.go\n' 'go nodes'
 	t 'plugins/container/microvm/vm.go\n' 'go kvm'
 	t 'tools/kild-tcp/src/main.rs\n' 'kildtcp'
 	t 'core/update/swap_windows.go\n' 'go windows'

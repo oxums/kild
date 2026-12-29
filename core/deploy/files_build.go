@@ -58,7 +58,7 @@ func (e *Engine) BuildFiles(ctx context.Context, b FilesBuild, on func(*builderv
 	req := &builderv1.BuildRequest{BuildId: b.ID, Source: src, ImageRef: registry.RefHost(e.cfg) + "/" + b.Repo + ":" + b.Tag,
 		Resources: &builderv1.BuildResources{TimeoutMs: uint32(min(b.Timeout.Milliseconds(), 1<<31))}} //nolint:gosec // bounded
 	var result *builderv1.BuildResult
-	run := func() error {
+	run := func(c builderv1connect.BuilderServiceClient) error {
 		return follow(ctx, c, req, func(ev *builderv1.BuildResponse) error {
 			if r := ev.GetResult(); r != nil {
 				result = r
@@ -77,7 +77,7 @@ func (e *Engine) BuildFiles(ctx context.Context, b FilesBuild, on func(*builderv
 		if b.Project == "" { // Kild's own code needs no microVM, and takes the server's limits like every build
 			in.Chain = config.Instance
 			e.giveLogins(ctx, build.IsolatedBuild{Log: func(string) {}}, req)
-			return e.limited(ctx, in, id, c, req, run)
+			return e.limited(ctx, in, id, c, req, func() error { return run(c) })
 		}
 		return e.Isolate(ctx, in, id, c, req, run)
 	})

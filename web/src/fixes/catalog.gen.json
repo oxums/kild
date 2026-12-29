@@ -256,8 +256,13 @@
   {
     "code": "proc_mount_denied",
     "title": "The container runtime could not mount /proc",
-    "why": "The kernel refused a new /proc for the container. This happens when Kild's agent itself runs inside a container (LXC, Incus, Docker) that does not allow nesting, or with a /proc that has parts hidden by the outer container.",
+    "why": "A container gets a new /proc only where the /proc around it has no covered parts. For a build on the server, Kild's service covered some when an older installer wrote it. Otherwise Kild's agent runs inside a container (LXC, Incus, Docker) that does not allow nesting.",
     "steps": [
+      {
+        "text": "A build on the server: take the two lines that cover parts of /proc out of Kild's service, and restart it. What they protect is root's, and the server is not root",
+        "command": "sudo sed -i '/^ProtectKernel\\(Tunables\\|Logs\\)=/d' /etc/systemd/system/kild.service \u0026\u0026 sudo systemctl daemon-reload \u0026\u0026 sudo systemctl restart kild",
+        "manual": "it changes how the machine is set up"
+      },
       {
         "text": "Incus/LXD host: allow nesting for the container Kild runs in, then restart it",
         "command": "incus config set \u003ccontainer\u003e security.nesting=true \u0026\u0026 incus restart \u003ccontainer\u003e",

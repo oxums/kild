@@ -56,6 +56,7 @@ type nodeView struct {
 		Asks   bool      `json:"asks"`
 		Done   bool      `json:"done"`
 	} `json:"drain"`
+	Role   string `json:"role"`
 	Checks []struct {
 		Name    string `json:"name"`
 		OK      bool   `json:"ok"`
@@ -181,9 +182,9 @@ func init() {
 			} else if n.Blocked != nil {
 				words += ", TCP is blocked"
 			}
-			rows = append(rows, []string{stdout.glyph(g) + " " + n.Name, words, firstNonEmpty(strings.ToUpper(n.Via), "-"), firstNonEmpty(n.Arch, "-"), firstNonEmpty(n.Version, "-"), runs, stdout.paint(rDim, n.ID)})
+			rows = append(rows, []string{stdout.glyph(g) + " " + n.Name, words, firstNonEmpty(strings.ToUpper(n.Via), "-"), firstNonEmpty(n.Arch, "-"), firstNonEmpty(n.Version, "-"), n.forWhat(), runs, stdout.paint(rDim, n.ID)})
 		}
-		table(stdout, []string{"NODE", "STATE", "VIA", "ARCH", "VERSION", "RUNNING", "ID"}, rows)
+		table(stdout, []string{"NODE", "STATE", "VIA", "ARCH", "VERSION", "FOR", "RUNNING", "ID"}, rows)
 		for _, j := range l.Joining {
 			about := stdout.paint(rDim, stdout.dot()+firstNonEmpty(j.Name, "any name")+stdout.dot()+"until "+j.ExpiresAt.Local().Format("15:04")+stdout.dot()+j.ID)
 			if b := j.Blocked; b != nil && b.Switches {
@@ -218,8 +219,8 @@ func init() {
 		Use: "nodes", Aliases: []string{"node"},
 		Short: "Machines of this Kild: add, drain, remove",
 		Long: `Adds machines to a Kild and looks after them (instance admins). Nodes run
-services, databases, sandboxes, coding tasks and dev boxes. All machines share
-one private network.
+services, databases, sandboxes, coding tasks and dev boxes, and build images when
+you let them (kild nodes role). All machines share one private network.
 
 The node opens the connection to the server, so it needs no open port. You pick
 how it connects, with --via. tcp is faster and best for moving built images; the
@@ -229,6 +230,7 @@ a reverse proxy, with no port open on either side.`,
 		Example: `  kild nodes
   kild nodes add --via tcp
   kild nodes show berlin-1
+  kild nodes role berlin-1 both
   kild nodes set berlin-1 --via http
   kild nodes drain berlin-1
   kild nodes emulation berlin-1 add amd64
@@ -269,7 +271,7 @@ work until kild nodes uncordon.`,
 				q.Set("force", "true")
 				again += " --force"
 			}
-			if _, err := nodeConfirm(cmd.Context(), c, http.MethodPost, nodePath(args[0], "drain"), q, "Drain "+args[0]+"?", "Yes, move work away", again); err != nil {
+			if _, err := nodeConfirm(cmd.Context(), c, http.MethodPost, nodePath(args[0], "drain"), q, nil, "Drain "+args[0]+"?", "Yes, move work away", again); err != nil {
 				return err
 			}
 			q.Set("confirm", "true")
@@ -344,14 +346,14 @@ you no longer trust: it does not wait for the machine to delete anything.`,
 	}
 	remove.Flags().BoolVar(&leaveWork, "leave-work", false, "stop nothing on the machine, even if it is connected; its sandboxes are marked lost")
 
-	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
+	for _, c := range []*cobra.Command{ls, sh, nodeAddCommand(), rename, nodeSetCommand(), nodeRoleCommand(), nodeWhereCommand(), simple("cordon", "Stop new work on a node; what runs there stays"), simple("uncordon", "Allow new work on a node again"),
 		drain, remove, simple("check", "Look again at what a node has installed"), simple("update", "Update a node to the server's version"), meshCommand(), nodeEmulationCommand()} {
 		n.AddCommand(verb(c))
 	}
 }
 
 func nodeAddCommand() *cobra.Command {
-	var replace string
+	var replace, role string
 	var noWait bool
 	var how nodeVia
 	add := &cobra.Command{
@@ -364,9 +366,13 @@ waits and shows the machine's progress; stop with Ctrl+C, the command keeps work
 for moving built images. http is slower and works without an open port. Left out,
 it is http where this Kild is reached through a tunnel or proxy, and tcp
 otherwise. Behind one, tcp needs --at: an address of this server that the machine
-reaches directly.`,
+reaches directly.
+
+--role says what the machine is for: services, builds or both. ` + buildsSee + `.
+On a terminal kild asks. Elsewhere a machine without --role is for services only.`,
 		Example: `  kild nodes add
   kild nodes add berlin-1 --via http
+  kild nodes add builder-1 --role builds
   kild nodes add --via tcp --at 192.168.1.5 --keep
   kild nodes add --replace berlin-1   # the machine takes that node's place`,
 		Args: cobra.MaximumNArgs(1),
@@ -384,6 +390,15 @@ reaches directly.`,
 			}
 			if err := how.into(body, "kild nodes add"); err != nil {
 				return err
+			}
+			if role != "" {
+				if body["role"], err = nodeRole(role); err != nil {
+					return err
+				}
+			} else if replace == "" && interactive() { // one that takes a place is for what that was for
+				if body["role"], err = pickRole("What is the new machine for?"); err != nil {
+					return err
+				}
 			}
 			var raw json.RawMessage
 			if err := withAddress(cmd.Context(), c, body, func() error {
@@ -409,6 +424,9 @@ reaches directly.`,
 			stderr.step("run", gActive, "On the new machine, as root or with sudo. It installs Kild's agent and joins; it works once, until "+j.ExpiresAt.Local().Format("15:04"))
 			stdout.printf("\n%s\n\n", j.Command) // plain and unwrapped, to copy or pipe
 			stderr.note("", viaWords[j.Via])
+			if body["role"] == nil && replace == "" {
+				stderr.note("", "It will run services and build nothing. To let it build images too: kild nodes add --role both")
+			}
 			stderr.note("", "Kild is installed there already? "+j.Rejoin)
 			if j.Listener.Warning != "" {
 				stderr.step("address", gWarn, j.Listener.Warning)
@@ -426,6 +444,7 @@ reaches directly.`,
 		},
 	}
 	how.flags(add)
+	add.Flags().StringVar(&role, "role", "", "what the machine is for: services, builds or both")
 	add.Flags().StringVar(&replace, "replace", "", "a node whose place the machine takes, with its name: after a new disk or a restored backup")
 	add.Flags().BoolVar(&noWait, "no-wait", false, "only print the command")
 	return add
@@ -514,12 +533,12 @@ func nodeAction(cmd *cobra.Command, method, path string, q url.Values, body any)
 	return showNode(cmd.Context(), c, method, path, q, body)
 }
 
-// nodeConfirm asks before something that stops work: the server's own answer names what stops. done: nothing did, so it has happened already.
-func nodeConfirm(ctx context.Context, c *apiClient, method, path string, q url.Values, title, yes, again string) (done bool, err error) {
+// nodeConfirm asks before something that somebody has to know of: the server's own answer says what. done: there was nothing, so it has happened already.
+func nodeConfirm(ctx context.Context, c *apiClient, method, path string, q url.Values, body any, title, yes, again string) (done bool, err error) {
 	if flagYes {
 		return false, nil
 	}
-	err = c.do(ctx, method, path, q, nil, nil)
+	err = c.do(ctx, method, path, q, body, nil)
 	var ce *cliError
 	if !errors.As(err, &ce) || ce.Code != "confirmation_required" {
 		return err == nil, err
@@ -579,6 +598,7 @@ func printNode(raw json.RawMessage) error {
 		}
 	}
 	stdout.step("machine", gNone, strings.Join(facts, stdout.dot()))
+	n.printRole()
 	if u := n.Usage.String(); u != "" {
 		if n.Stale && !n.Server {
 			u += " (its last answer)"
@@ -671,6 +691,9 @@ func waitJoin(ctx context.Context, c *apiClient, id, viaHTTP string, until time.
 		}
 		if n.State == "ready" {
 			sp.end(gOK, n.Name+" is ready, over "+strings.ToUpper(n.Via)+stderr.paint(rDim, stderr.dot()+n.Usage.String()))
+			for _, w := range n.Warnings {
+				stderr.step("", gWarn, w)
+			}
 			return nil
 		}
 	}

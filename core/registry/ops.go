@@ -358,12 +358,13 @@ func (r *Registry) ExpireUploads(ctx context.Context) (int, error) {
 }
 
 // GC deletes blobs no manifest revision references, once they are older than
-// registry.gc.grace (so pushes in progress survive). It runs online: pushes
+// registry.gc.grace (so pushes in progress survive) and than every build on
+// another machine that still uploads. It runs online: pushes
 // wait only while it holds the content lock.
 func (r *Registry) GC(ctx context.Context) (freed int64, removed int, err error) {
 	r.content.Lock()
 	defer r.content.Unlock()
-	cutoff := time.Now().Add(-setGCGrace.Get(r.cfg, config.Instance))
+	cutoff := r.grantedSince(time.Now().Add(-setGCGrace.Get(r.cfg, config.Instance)))
 	repos, err := r.repositories()
 	if err != nil {
 		return 0, 0, r.diskErr("list repositories", err)

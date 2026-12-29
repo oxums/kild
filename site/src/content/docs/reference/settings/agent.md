@@ -9,6 +9,63 @@ sidebar:
 
 ## agent.builds
 
+### `agent.builds.check_interval`
+
+**Whether a node can build** · _advanced_
+
+How often a machine on which builds do not start tries again whether they do.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_BUILDS_CHECK_INTERVAL` |
+
+### `agent.builds.dir`
+
+**Where a node builds** · _needs restart_
+
+A folder on a disk with room, for the images this machine builds for its server and their caches. A folder for them is made in it, and deleted when the machine leaves. Empty: beside the agent state directory, in /var/lib.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `""` |
+| Scopes | instance |
+| Environment | `KILD_AGENT_BUILDS_DIR` |
+
+### `agent.builds.first_uid`
+
+**First user of a node's builds** · _needs restart, advanced_
+
+Builds run as users without rights that nothing else on the machine has: 65,536 of them from this number on, for each build that may run at once. Change it only when something here uses those numbers.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `4000000000` |
+| Range | 65536 – 4227792896 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_BUILDS_FIRST_UID` |
+
+### `agent.builds.start_timeout`
+
+**Starting a node's builder** · _advanced_
+
+How long the builder may take to answer once a node started it. Then the build goes to another machine.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `30000` |
+| Unit | ms |
+| Range | 1000 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_BUILDS_START_TIMEOUT` |
+
 ### `agent.builds.stop_timeout`
 
 **Ending a build with limits** · _advanced_
@@ -23,6 +80,21 @@ How long the agent waits for the processes of a build to be gone after it ended 
 | Range | 100 – 600000 |
 | Scopes | instance |
 | Environment | `KILD_AGENT_BUILDS_STOP_TIMEOUT` |
+
+### `agent.builds.watch_interval`
+
+**Watching a node's build** · _advanced_
+
+How often a node looks at the memory a running build uses and at the disk, which must not run full.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1000` |
+| Unit | ms |
+| Range | 100 – 60000 |
+| Scopes | instance |
+| Environment | `KILD_AGENT_BUILDS_WATCH_INTERVAL` |
 
 ## agent.cgroup
 

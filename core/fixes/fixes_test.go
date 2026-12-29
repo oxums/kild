@@ -17,6 +17,7 @@ var samples = []struct{ text, code string }{
 	// OCI runtime
 	{`failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting "sysfs" to rootfs at "/sys": mount sysfs:/sys (via /proc/self/fd/7), flags: 0xf: operation not permitted: unknown`, "sysfs_mount_denied"},
 	{`OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting "proc" to rootfs at "/proc": mount proc:/proc (via /proc/self/fd/6), flags: 0xe: permission denied`, "proc_mount_denied"},
+	{`Build failed: [2/2] RUN sleep 1: process "/bin/sh -c sleep 1" did not complete successfully: exit code: 1. runc run failed: unable to start container process: error during container init: error mounting "proc" to rootfs at "/proc": mount src=proc, dst=/proc, dstFd=/proc/thread-self/fd/15, flags=MS_NOSUID|MS_NODEV|MS_NOEXEC: operation not permitted`, "proc_mount_denied"},
 	{`exec: "runc": executable file not found in $PATH`, "oci_runtime_missing"},
 	{`Error response from daemon: unknown or invalid runtime name: runsc`, "oci_runtime_missing"},
 	{`failed to start shim: start failed: containerd-shim-runsc-v1: exec: "containerd-shim-runsc-v1": executable file not found in $PATH: unknown`, "oci_runtime_missing"},

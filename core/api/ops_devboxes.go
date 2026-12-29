@@ -303,8 +303,11 @@ func (s *Server) devboxBuild(ctx context.Context, b coding.DevBuild) (string, er
 		}
 	}
 	var result *builderv1.BuildResult
-	in := build.IsolatedBuild{Deployment: req.BuildId, Project: b.Env.ProjectID, Environment: b.Env.ID, Log: b.Log}
-	if err := s.deploy.Isolate(ctx, in, id, bc, req, func() (err error) { result, err = s.devboxBuilt(ctx, bc, req, b.Log); return err }); err != nil {
+	in := build.IsolatedBuild{Deployment: req.BuildId, Name: path.Base(b.Repository) + " (dev box)", Project: b.Env.ProjectID, Environment: b.Env.ID, Log: b.Log}
+	if err := s.deploy.Isolate(ctx, in, id, bc, req, func(bc builderv1connect.BuilderServiceClient) (err error) {
+		result, err = s.devboxBuilt(ctx, bc, req, b.Log)
+		return err
+	}); err != nil {
 		return "", err
 	}
 	if result.GetImageRef() == "" {
@@ -361,10 +364,13 @@ func (s *Server) devboxPlatform(ctx context.Context, bc builderv1connect.Builder
 	if n.Arch == "" || n.Arch == runtime.GOARCH {
 		return nil, nil
 	}
+	want := "linux/" + n.Arch
+	if s.builders.Offers() { // which machine builds it, or why none can, is found out by the build
+		return []string{want}, nil
+	}
 	if err := build.Emulate(s.cfg, chain, n.Arch); err != nil {
 		return nil, fmt.Errorf("node %s has an %s processor: %w. Or use image in devcontainer.json with an image that has linux/%s", n.Name, n.Arch, err, n.Arch)
 	}
-	want := "linux/" + n.Arch
 	res, err := bc.GetCapabilities(ctx, connect.NewRequest(&builderv1.GetCapabilitiesRequest{}))
 	if err != nil {
 		return nil, fmt.Errorf("asking the builder %s whether it builds for %s: %w", builder, want, err)

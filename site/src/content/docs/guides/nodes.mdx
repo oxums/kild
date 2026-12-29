@@ -1,6 +1,6 @@
 ---
 title: Nodes
-description: Add a second machine with one command, over TCP or HTTP, and run services, databases and sandboxes on both. Which node a replica goes to, regions, moving a volume, what happens when a node is lost, public traffic on nodes, draining, updating, replacing and removing, settings and troubleshooting.
+description: Add a second machine with one command, over TCP or HTTP, and run services, databases and sandboxes on both, or let it build your images. What a node is for, which node a replica goes to, regions, moving a volume, what happens when a node is lost, public traffic on nodes, draining, updating, replacing and removing, settings and troubleshooting.
 sidebar:
   order: 25
 ---
@@ -23,18 +23,28 @@ If you have a Kubernetes cluster already, Kild can [run services in it](/guides/
 |---|---|
 | Services, databases and crons, with their volumes | Functions, services in [microVMs](/guides/microvms/), and volumes that share a size group |
 | Sandboxes, with commands, files, terminals, exposed ports, pause, resume and snapshots, also on an environment's private network | Sandboxes of a project whose traffic leaves through Tailscale (`e/ts`) |
-| Coding tasks | Builds of services: the finished image is pulled by the node |
+| Coding tasks, and builds of services once you [let it build](#what-a-node-is-for) | Builds of functions, and [a few others](/guides/build-machines/#what-only-the-server-builds) |
 | Dev boxes, with the browser editor, forwarded ports, shells, SSH, files, git and Dockerfile builds | Dev box prebuilds |
 
-If you ask for something from the right column on a node, Kild refuses and says what to use instead.
+If you ask for something from the right column on a node, Kild refuses and says what to use instead. Builds find the right machine by themselves.
 
 A sandbox stays on its machine for life. Its snapshots are on that machine too, and a sandbox started from one runs there.
+
+### What a node is for
+
+A node runs services, builds the images of your services, or does both. You choose that when you add it, and can change it on its page under **What it is for**, in its context menu, or here:
+
+```sh
+kild nodes role berlin-1 both        # or: services, builds
+```
+
+**Add a node** has **Services and builds** picked. Nodes that joined before there was a choice are for **Services only**, and so is one that a script adds without `--role`. A machine for **Builds only** takes the work of building off all others, and gets no services, databases or sandboxes. How that works, and what such a machine gets to see: [Build machines](/guides/build-machines/#let-another-machine-build).
 
 ## Services on nodes
 
 From the second node on, Kild chooses a node for each replica of each new deployment. What already runs stays where it is until you deploy it again.
 
-Kild leaves out nodes that cannot run it: unreachable or closed for new work, another processor than the image is for, not enough memory. Of the others it takes the one with the fewest replicas of this service, then the fullest, then one that has the image already. So two replicas end up on two nodes. If no node fits, the deployment waits, says why for each node, and starts when one does.
+Kild leaves out nodes that cannot run it: unreachable or closed for new work, for builds only, another processor than the image is for, not enough memory. Of the others it takes the one with the fewest replicas of this service, then the fullest, then one that has the image already. So two replicas end up on two nodes. If no node fits, the deployment waits, says why for each node, and starts when one does.
 
 **Why is it there?** The deployment's page lists each replica with its node. **Why here?** beside it shows which nodes Kild looked at and why it left the others out. `kild nodes where` prints the same for the whole environment. On the canvas, a service shows one dot per replica once they are on more than one node, and one that waits or does not answer looks different.
 
@@ -128,15 +138,15 @@ The machine needs Linux with cgroup v2, root for the installation, and a way to 
 
 <Steps>
 
-1. Open **Settings › Nodes** and choose **Add a node**, or run `kild nodes add` where you use the CLI. Pick **TCP** or **HTTP**: Kild has picked the likely one already. You get one command. It works once, for one hour.
+1. Open **Settings › Nodes** and choose **Add a node**, or run `kild nodes add` where you use the CLI. Pick [what it is for](#what-a-node-is-for), and **TCP** or **HTTP**: Kild has picked the likely one already. You get one command. It works once, for one hour.
 
-2. Run it on the other machine. It installs the agent and what gVisor sandboxes need, then joins:
+2. Run it on the other machine. It installs the agent and what gVisor sandboxes need, then joins. For **Builds only** it installs the agent alone:
 
    ```sh
    curl -fsSL https://cdn.lu2000luk.com/kild/install.sh | KILD_JOIN_TOKEN=kjn1_… sh -s -- --node --version 1.9.0 --via http --server 'https://kild.example.com'
    ```
 
-3. Watch the checklist: command run, certificate issued, connected, containerd found, network found, ready. If something is missing, the step shows the command that fixes it on that machine. Run it there and choose **Check again**.
+3. Watch the checklist: command run, certificate issued, connected, containerd found, network found, ready. For **Builds only** the last ones are: builds images, ready. If something is missing, the step shows the command that fixes it on that machine. Run it there and choose **Check again**.
 
 </Steps>
 
@@ -316,6 +326,8 @@ These are two switches:
 
 Services without a volume are deployed again on other nodes, one after the other and without a gap. A service with a volume stays until you move it; the page lists them. `--force` moves those too, with their short downtime.
 
+**Builds:** a build that runs there may end first. `--force` stops it, and it starts again on another machine.
+
 When the node says **Drained**, you can switch the machine off. Any node may go, but not the server: Kild itself runs there.
 
 ## When a node is unreachable
@@ -323,6 +335,8 @@ When the node says **Drained**, you can switch the machine off. Any node may go,
 After 30 seconds without a sign of life a node counts as unreachable, and admins get a notification. **What runs there keeps running,** but visitors are sent to replicas on other nodes at once. Kild shows the last known state, and the node connects again by itself, also after days. If its certificate ran out in the meantime, it renews it (up to 30 days late, `cluster.cert.expired_grace`).
 
 **Services without a volume** start on another node after 5 minutes (`placement.lost_after`). Most outages are shorter than that, so nothing is started twice for a restart. When the node comes back later, its old replicas are stopped before it gets visitors again.
+
+**Builds** wait a minute for it (`build.nodes.reconnect_timeout`), then the next machine builds the image. See [When something happens during a build](/guides/build-machines/#when-something-happens-during-a-build).
 
 ### Services with a volume wait for you
 
@@ -353,7 +367,7 @@ If the connection ends while a sandbox is being paused or resumed, it stays **Pa
 
 ## Update
 
-Update the server first, then its nodes: **Update** in the node's menu, or `kild nodes update berlin-1`. Sandboxes keep running while the agent restarts, and nodes update one at a time.
+Update the server first, then its nodes: **Update** in the node's menu, or `kild nodes update berlin-1`. Sandboxes keep running while the agent restarts, and nodes update one at a time. An image that it is building starts again on another machine.
 
 A node may be one minor version behind the server. If it is further behind, or newer than the server, it says **Needs update**: what runs there stays, and nothing new starts.
 
@@ -368,6 +382,7 @@ If you clone a machine's disk, both copies have the same certificate. The one th
 **Remove…** (or `kild nodes remove berlin-1`) asks first and lists what is on the node by name.
 
 - **Services on it** start on other nodes first. A node that holds a volume, or a copy that may be the only one, is not removed: move the volume, or delete it.
+- **What it builds** starts again on another machine, and it deletes its build caches.
 - **Reachable:** its sandboxes, snapshots and dev boxes are deleted, then its certificate stops working. If something there cannot be deleted, the node stays and Kild says what it was.
 - **Reachable, but no longer yours:** `kild nodes remove berlin-1 --leave-work` removes it at once and asks nothing of that machine. If it served public traffic, renew the certificates of your domains and change their sign-in secrets. What runs there is marked **lost**, as below.
 - **Its connection just ended:** wait until it is back or counts as unreachable. Kild does not guess which of the two you meant.
@@ -395,7 +410,8 @@ Everything on this page can be done with an [API](/reference/api/) token:
 | `GET /v1/environments/{env}/volumes/{id}/move` | Where a volume can go, how long it takes, and the move on its way |
 | `POST`, `DELETE` on the same path | Start a move, cancel it. Starting needs `?confirm=true` |
 | `DELETE /v1/environments/{env}/volumes/{id}/copies/{node}?confirm=true` | Delete an old copy |
-| `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp` or `http`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too |
+| `POST /v1/nodes/join-tokens` | The command that adds a machine. `via` is `tcp` or `http`; for TCP, `server` names an address of the server and `keep` uses it for the next nodes too. `role` is what the machine will be for |
+| `PUT /v1/nodes/{id}/role` | What a node is for: `services_and_builds`, `services` or `builds`. Letting it build needs `?confirm=true` |
 | `PATCH /v1/nodes/join-tokens/{id}` | `via: http` lets a machine that waits with this command go on over HTTP |
 | `PATCH /v1/nodes/{id}` | `region`, `public` and `publicAddresses` of a node; `via`, `server` and `keep` for how it connects |
 
@@ -408,6 +424,7 @@ With `--json`, the commands on this page print the API's answer and do not follo
 - A node can do five things on your server: join, renew, say that TCP does not get through, hold its connections and pull the images it runs. It cannot call Kild's API or read other machines' data, and it gets only the variables and files of what runs on it. A node that serves public traffic also gets the certificates and keys of the domains it serves, in a file only root can read, removed when it stops serving or is removed.
 - A node gets the names and addresses of the environments it runs, and of no others. Each machine checks what arrives from the others, so a taken-over node cannot send into an environment it does not run, pass for another node, or answer to a name in its place.
 - A node pulls only the images of what runs on it, with a login of its own that ends when it is removed.
+- A node that you let build can do two things more, and only while a build of its own runs: fetch that build's source, and hand in one image, under the name the server chose. It gets the build secrets with it. It cannot change or read any other image, and Kild runs what arrived, never what the machine says about it. [What a build machine gets to see](/guides/build-machines/#what-a-build-machine-gets-to-see).
 - What containers may reach is set on each machine. A new node starts with the server's **Internet access** and **Also block**; what you allow on the server's own network (**Allow anyway**) is not opened on the node. A later change of these two on the server reaches every connected node within seconds, running services included, and a node that is away gets it as soon as it is back; until then **Nodes** shows a warning on it. What you change on one node alone stays there. A project's own policy (**Egress**) works the same way: its page names the nodes that do not have a change yet. When a project should leave through a gateway that does not work yet, its running services reach nothing outside until it does; they never go on from the machine's own address. Sandboxes and dev boxes get a changed policy with their next start. A node whose agent is older than the server's applies the policy to new connections and closes the open ones only after `kild nodes update berlin-1`.
 - The path that nodes on HTTP come in at answers no web page and no browser, and exists only while a node or an open command does. What stands in front of your Kild can cut it and learns nothing but how much is sent and when. It also tells Kild the caller's address. Kild shows that address and counts refused joins by it, and never decides by it who a machine is.
 - Refused joins are slowed down, limited to 10 per address and hour, and written to the audit log, as is every change to a node.

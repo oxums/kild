@@ -47,7 +47,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file kild/node/v1/node.proto.
  */
 export const file_kild_node_v1_node: GenFile = /*@__PURE__*/
-  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCKJAQoUUmVwb3J0QmxvY2tlZFJlcXVlc3QSEAoIdG9rZW5faWQYASABKAkSDgoGc2VjcmV0GAIgASgJEhAKCGhvc3RuYW1lGAMgASgJEg8KB2Jvb3RfaWQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIMCgRraW5kGAYgASgJEg0KBXdhaXRzGAcgASgIIkMKFVJlcG9ydEJsb2NrZWRSZXNwb25zZRIQCgh1c2VfaHR0cBgBIAEoCBIYChBzZXJ2ZXJfYWRkcmVzc2VzGAIgAygJIoQBCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDEg0KBWh0dHBzGAUgASgIEg0KBXRyaWFsGAYgASgIIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyJmChBIZWFydGJlYXRSZXF1ZXN0EhYKDnNlcnZlcl92ZXJzaW9uGAEgASgJEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkSEQoJbm9kZV9uYW1lGAMgASgJEg0KBXJlbmV3GAQgASgIIsEBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCSIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UiWQoSU2V0UmVnaXN0cnlSZXF1ZXN0EgwKBGhvc3QYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkSEQoJb3Zlcl9saW5rGAQgASgIIhUKE1NldFJlZ2lzdHJ5UmVzcG9uc2UiNwoNU2V0VmlhUmVxdWVzdBIMCgRodHRwGAEgASgIEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkiEAoOU2V0VmlhUmVzcG9uc2Uy6AEKC05vZGVTZXJ2aWNlEj0KBEpvaW4SGS5raWxkLm5vZGUudjEuSm9pblJlcXVlc3QaGi5raWxkLm5vZGUudjEuSm9pblJlc3BvbnNlEkAKBVJlbmV3Ehoua2lsZC5ub2RlLnYxLlJlbmV3UmVxdWVzdBobLmtpbGQubm9kZS52MS5SZW5ld1Jlc3BvbnNlElgKDVJlcG9ydEJsb2NrZWQSIi5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlcXVlc3QaIy5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlc3BvbnNlMr4CChBOb2RlQWdlbnRTZXJ2aWNlEkwKCUhlYXJ0YmVhdBIeLmtpbGQubm9kZS52MS5IZWFydGJlYXRSZXF1ZXN0Gh8ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlc3BvbnNlEkMKBlVwZGF0ZRIbLmtpbGQubm9kZS52MS5VcGRhdGVSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlVwZGF0ZVJlc3BvbnNlElIKC1NldFJlZ2lzdHJ5EiAua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVxdWVzdBohLmtpbGQubm9kZS52MS5TZXRSZWdpc3RyeVJlc3BvbnNlEkMKBlNldFZpYRIbLmtpbGQubm9kZS52MS5TZXRWaWFSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlNldFZpYVJlc3BvbnNlQjNaMWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvbm9kZS92MTtub2RldjFiBnByb3RvMw");
+  fileDesc("ChdraWxkL25vZGUvdjEvbm9kZS5wcm90bxIMa2lsZC5ub2RlLnYxInwKCU5vZGVGYWN0cxIQCghob3N0bmFtZRgBIAEoCRIPCgd2ZXJzaW9uGAIgASgJEgoKAm9zGAMgASgJEgwKBGFyY2gYBCABKAkSDgoGa2VybmVsGAUgASgJEg8KB21hY2hpbmUYBiABKAkSEQoJYWRkcmVzc2VzGAcgAygJIocBCgtKb2luUmVxdWVzdBIQCgh0b2tlbl9pZBgBIAEoCRIOCgZzZWNyZXQYAiABKAkSCwoDY3NyGAMgASgMEiYKBWZhY3RzGAQgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgdyZXBsYWNlGAUgASgIEhAKCHNlcGFyYXRlGAYgASgIIlwKDEpvaW5SZXNwb25zZRIPCgdub2RlX2lkGAEgASgJEgwKBG5hbWUYAiABKAkSEwoLY2VydGlmaWNhdGUYAyABKAwSGAoQc2VydmVyX2FkZHJlc3NlcxgEIAMoCSIsCgxSZW5ld1JlcXVlc3QSCwoDY3NyGAEgASgMEg8KB2Jvb3RfaWQYAiABKAkiJAoNUmVuZXdSZXNwb25zZRITCgtjZXJ0aWZpY2F0ZRgBIAEoDCKJAQoUUmVwb3J0QmxvY2tlZFJlcXVlc3QSEAoIdG9rZW5faWQYASABKAkSDgoGc2VjcmV0GAIgASgJEhAKCGhvc3RuYW1lGAMgASgJEg8KB2Jvb3RfaWQYBCABKAkSDwoHYWRkcmVzcxgFIAEoCRIMCgRraW5kGAYgASgJEg0KBXdhaXRzGAcgASgIIkMKFVJlcG9ydEJsb2NrZWRSZXNwb25zZRIQCgh1c2VfaHR0cBgBIAEoCBIYChBzZXJ2ZXJfYWRkcmVzc2VzGAIgAygJIoQBCgtUdW5uZWxIZWxsbxIPCgdib290X2lkGAEgASgJEg0KBWluZGV4GAIgASgNEiYKBWZhY3RzGAMgASgLMhcua2lsZC5ub2RlLnYxLk5vZGVGYWN0cxIPCgd0aW1lX21zGAQgASgDEg0KBWh0dHBzGAUgASgIEg0KBXRyaWFsGAYgASgIIsYBCg1UdW5uZWxXZWxjb21lEhEKCW5vZGVfbmFtZRgBIAEoCRIWCg5zZXJ2ZXJfdmVyc2lvbhgCIAEoCRITCgtjb25uZWN0aW9ucxgDIAEoDRIcChRoZWFydGJlYXRfdGltZW91dF9tcxgEIAEoAxIWCg5tYXhfYmFja29mZl9tcxgFIAEoAxIQCghyZW5ld19hdBgGIAEoARIYChBzZXJ2ZXJfYWRkcmVzc2VzGAcgAygJEhMKC21heF9zdHJlYW1zGAggASgNImUKB1JlZnVzYWwSDAoEY29kZRgBIAEoCRIPCgdtZXNzYWdlGAIgASgJEgsKA2ZpeBgDIAEoCRIWCg5yZXRyeV9hZnRlcl9tcxgEIAEoAxIWCg5zZXJ2ZXJfdGltZV9tcxgFIAEoAyKPAQoQSGVhcnRiZWF0UmVxdWVzdBIWCg5zZXJ2ZXJfdmVyc2lvbhgBIAEoCRIYChBzZXJ2ZXJfYWRkcmVzc2VzGAIgAygJEhEKCW5vZGVfbmFtZRgDIAEoCRINCgVyZW5ldxgEIAEoCBIUCgxjaGVja19idWlsZHMYBSABKAgSEQoJbm9fYnVpbGRzGAYgASgIIusBChFIZWFydGJlYXRSZXNwb25zZRIRCgljcHVfY29yZXMYASABKAESDAoEbG9hZBgCIAEoARIUCgxtZW1vcnlfdG90YWwYAyABKAQSGAoQbWVtb3J5X2F2YWlsYWJsZRgEIAEoBBISCgpkaXNrX3RvdGFsGAUgASgEEhEKCWRpc2tfZnJlZRgGIAEoBBIeChZjZXJ0aWZpY2F0ZV9leHBpcmVzX21zGAcgASgDEhQKDHVwZGF0ZV9lcnJvchgIIAEoCRIoCgZidWlsZHMYCSABKAsyGC5raWxkLm5vZGUudjEuTm9kZUJ1aWxkcyJACgpOb2RlQnVpbGRzEg8KB3Byb2JsZW0YASABKAkSDgoGZGV0YWlsGAIgASgJEhEKCWRpc2tfZnJlZRgDIAEoBCIgCg1VcGRhdGVSZXF1ZXN0Eg8KB3ZlcnNpb24YASABKAkiEAoOVXBkYXRlUmVzcG9uc2UiWQoSU2V0UmVnaXN0cnlSZXF1ZXN0EgwKBGhvc3QYASABKAkSEAoIdXNlcm5hbWUYAiABKAkSEAoIcGFzc3dvcmQYAyABKAkSEQoJb3Zlcl9saW5rGAQgASgIIhUKE1NldFJlZ2lzdHJ5UmVzcG9uc2UiNwoNU2V0VmlhUmVxdWVzdBIMCgRodHRwGAEgASgIEhgKEHNlcnZlcl9hZGRyZXNzZXMYAiADKAkiEAoOU2V0VmlhUmVzcG9uc2Uy6AEKC05vZGVTZXJ2aWNlEj0KBEpvaW4SGS5raWxkLm5vZGUudjEuSm9pblJlcXVlc3QaGi5raWxkLm5vZGUudjEuSm9pblJlc3BvbnNlEkAKBVJlbmV3Ehoua2lsZC5ub2RlLnYxLlJlbmV3UmVxdWVzdBobLmtpbGQubm9kZS52MS5SZW5ld1Jlc3BvbnNlElgKDVJlcG9ydEJsb2NrZWQSIi5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlcXVlc3QaIy5raWxkLm5vZGUudjEuUmVwb3J0QmxvY2tlZFJlc3BvbnNlMr4CChBOb2RlQWdlbnRTZXJ2aWNlEkwKCUhlYXJ0YmVhdBIeLmtpbGQubm9kZS52MS5IZWFydGJlYXRSZXF1ZXN0Gh8ua2lsZC5ub2RlLnYxLkhlYXJ0YmVhdFJlc3BvbnNlEkMKBlVwZGF0ZRIbLmtpbGQubm9kZS52MS5VcGRhdGVSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlVwZGF0ZVJlc3BvbnNlElIKC1NldFJlZ2lzdHJ5EiAua2lsZC5ub2RlLnYxLlNldFJlZ2lzdHJ5UmVxdWVzdBohLmtpbGQubm9kZS52MS5TZXRSZWdpc3RyeVJlc3BvbnNlEkMKBlNldFZpYRIbLmtpbGQubm9kZS52MS5TZXRWaWFSZXF1ZXN0Ghwua2lsZC5ub2RlLnYxLlNldFZpYVJlc3BvbnNlQjNaMWdpdGh1Yi5jb20vbHUyMDAwbHVrL2tpbGQvZ2VuL2tpbGQvbm9kZS92MTtub2RldjFiBnByb3RvMw");
 
 /**
  * NodeFacts is what a machine says about itself. All of it is a claim: shown to
@@ -527,6 +527,20 @@ export type HeartbeatRequest = Message<"kild.node.v1.HeartbeatRequest"> & {
    * @generated from field: bool renew = 4;
    */
   renew: boolean;
+
+  /**
+   * look now whether builds work here, and say so in the answer
+   *
+   * @generated from field: bool check_builds = 5;
+   */
+  checkBuilds: boolean;
+
+  /**
+   * this machine builds nothing (any more): it deletes the caches of builds. A server from before says nothing
+   *
+   * @generated from field: bool no_builds = 6;
+   */
+  noBuilds: boolean;
 };
 
 /**
@@ -587,6 +601,13 @@ export type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"> & {
    * @generated from field: string update_error = 8;
    */
   updateError: string;
+
+  /**
+   * unset: an agent that cannot build for the server yet (D412)
+   *
+   * @generated from field: kild.node.v1.NodeBuilds builds = 9;
+   */
+  builds?: NodeBuilds | undefined;
 };
 
 /**
@@ -595,6 +616,41 @@ export type HeartbeatResponse = Message<"kild.node.v1.HeartbeatResponse"> & {
  */
 export const HeartbeatResponseSchema: GenMessage<HeartbeatResponse> = /*@__PURE__*/
   messageDesc(file_kild_node_v1_node, 11);
+
+/**
+ * NodeBuilds is whether this machine can build for the server.
+ *
+ * @generated from message kild.node.v1.NodeBuilds
+ */
+export type NodeBuilds = Message<"kild.node.v1.NodeBuilds"> & {
+  /**
+   * a code of kild.builder.v1.BuildProblem; empty: it can
+   *
+   * @generated from field: string problem = 1;
+   */
+  problem: string;
+
+  /**
+   * the system's own words
+   *
+   * @generated from field: string detail = 2;
+   */
+  detail: string;
+
+  /**
+   * bytes, where builds are
+   *
+   * @generated from field: uint64 disk_free = 3;
+   */
+  diskFree: bigint;
+};
+
+/**
+ * Describes the message kild.node.v1.NodeBuilds.
+ * Use `create(NodeBuildsSchema)` to create a new message.
+ */
+export const NodeBuildsSchema: GenMessage<NodeBuilds> = /*@__PURE__*/
+  messageDesc(file_kild_node_v1_node, 12);
 
 /**
  * @generated from message kild.node.v1.UpdateRequest
@@ -613,7 +669,7 @@ export type UpdateRequest = Message<"kild.node.v1.UpdateRequest"> & {
  * Use `create(UpdateRequestSchema)` to create a new message.
  */
 export const UpdateRequestSchema: GenMessage<UpdateRequest> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 12);
+  messageDesc(file_kild_node_v1_node, 13);
 
 /**
  * @generated from message kild.node.v1.UpdateResponse
@@ -626,7 +682,7 @@ export type UpdateResponse = Message<"kild.node.v1.UpdateResponse"> & {
  * Use `create(UpdateResponseSchema)` to create a new message.
  */
 export const UpdateResponseSchema: GenMessage<UpdateResponse> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 13);
+  messageDesc(file_kild_node_v1_node, 14);
 
 /**
  * @generated from message kild.node.v1.SetRegistryRequest
@@ -664,7 +720,7 @@ export type SetRegistryRequest = Message<"kild.node.v1.SetRegistryRequest"> & {
  * Use `create(SetRegistryRequestSchema)` to create a new message.
  */
 export const SetRegistryRequestSchema: GenMessage<SetRegistryRequest> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 14);
+  messageDesc(file_kild_node_v1_node, 15);
 
 /**
  * @generated from message kild.node.v1.SetRegistryResponse
@@ -677,7 +733,7 @@ export type SetRegistryResponse = Message<"kild.node.v1.SetRegistryResponse"> & 
  * Use `create(SetRegistryResponseSchema)` to create a new message.
  */
 export const SetRegistryResponseSchema: GenMessage<SetRegistryResponse> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 15);
+  messageDesc(file_kild_node_v1_node, 16);
 
 /**
  * @generated from message kild.node.v1.SetViaRequest
@@ -703,7 +759,7 @@ export type SetViaRequest = Message<"kild.node.v1.SetViaRequest"> & {
  * Use `create(SetViaRequestSchema)` to create a new message.
  */
 export const SetViaRequestSchema: GenMessage<SetViaRequest> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 16);
+  messageDesc(file_kild_node_v1_node, 17);
 
 /**
  * @generated from message kild.node.v1.SetViaResponse
@@ -716,7 +772,7 @@ export type SetViaResponse = Message<"kild.node.v1.SetViaResponse"> & {
  * Use `create(SetViaResponseSchema)` to create a new message.
  */
 export const SetViaResponseSchema: GenMessage<SetViaResponse> = /*@__PURE__*/
-  messageDesc(file_kild_node_v1_node, 17);
+  messageDesc(file_kild_node_v1_node, 18);
 
 /**
  * @generated from service kild.node.v1.NodeService

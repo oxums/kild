@@ -63,6 +63,7 @@ Operation id `abort-deployment` · token or session
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -116,6 +117,7 @@ Reuses its frozen spec and image: no rebuild.
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -261,6 +263,7 @@ Its routes keep their domains and answer the Paused page (503), then its replica
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -312,6 +315,7 @@ Operation id `redeploy-resource` · token or session
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -385,6 +389,7 @@ Starts its paused deployment again as a deploy does (a deployment that never ran
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -438,6 +443,7 @@ Its routes move to the activator, then its replicas stop; the next request or TC
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |
@@ -491,6 +497,7 @@ Starts its replicas from the same deployment and answers once it serves. After d
 | `attempt` | `integer (int64)` | yes |  |
 | `buildFinishedAt` | `string (date-time)` |  |  |
 | `buildStartedAt` | `string (date-time)` |  |  |
+| `builtOn` | `BuiltOn` |  | The machine that builds or built its image. Missing while only this server builds. |
 | `commitSha` | `string` |  |  |
 | `containerBackend` | `string` |  |  |
 | `createdAt` | `string (date-time)` | yes |  |

@@ -98,6 +98,7 @@ type record struct {
 	Region      string    `json:"region,omitempty"`          // placement (D356)
 	Public      bool      `json:"public,omitempty"`          // it runs a router and serves public traffic
 	PublicAddrs []string  `json:"publicAddresses,omitempty"` // where visitors reach it; empty: where its connection comes from
+	Role        string    `json:"role,omitempty"`            // what it is for (D413); empty: RoleServices
 }
 
 type drain struct {
@@ -141,6 +142,7 @@ type member struct {
 	boot      string
 	lastSeen  time.Time
 	usage     *Usage
+	builds    *building // whether it can build (D413); nil: it never said
 	skew      time.Duration
 	twin      string    // the warning about another machine with this one's certificate
 	twinAt    time.Time // when that one last tried
@@ -195,10 +197,12 @@ type Work struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
 	ProjectID string `json:"projectId,omitempty"`
-	EnvID     string `json:"environmentId,omitempty" doc:"Where a service or a volume is."`
-	State     string `json:"state"`
-	Running   bool   `json:"running" doc:"It uses the machine: false for something paused."`
-	InUse     bool   `json:"inUse" doc:"Someone or something is using it now, so draining waits for it."`
+	EnvID     string `json:"environmentId,omitempty" doc:"Where a service or a volume is, or what a build is for."`
+	// ResourceID: a build's id is its deployment, which is shown on the service.
+	ResourceID string `json:"resourceId,omitempty" doc:"The service an image is built for. Missing for a function, a dev box and a template."`
+	State      string `json:"state"`
+	Running    bool   `json:"running" doc:"It uses the machine: false for something paused."`
+	InUse      bool   `json:"inUse" doc:"Someone or something is using it now, so draining waits for it."`
 }
 
 // Workloads is what the packages that place work on nodes tell this one.

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Blocked, JoinToken, Node, NodeOption, NodesCheck, NodesStep, Work } from "./api";
-import { byKind, cannotRemove, cannotUpdate, checklist, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, isPrivate, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, serverOnly, type Plan } from "./logic";
+import { byKind, cannotRemove, cannotUpdate, checklist, checksOf, couldBuild, dataStays, describe as describeNode, dims, dimText, drainPlan, expired, failedChecks, inNetwork, isPrivate, nameProblem, pickerItems, pickNode, progressText, regionProblem, regionsOf, removePlan, restarts, serverOnly, wayArgs, type Plan } from "./logic";
 import { nodeMenu } from "./menus";
 
 vi.mock("@/app/router", () => ({ router: { navigate: vi.fn() } }));
@@ -12,10 +12,10 @@ const IDS: NodesStep["id"][] = ["command", "certificate", "connected", "containe
 const steps = (s: string): NodesStep[] => [...s].map((c, i) => ({ id: IDS[i]!, title: "", state: c === "d" ? "done" : c === "r" ? "running" : c === "f" ? "failed" : "waiting" }));
 const check = (step: NodesCheck["step"], p: Partial<NodesCheck> = {}): NodesCheck => ({ step, name: step, ok: true, ...p });
 const node = (p: Partial<Node> = {}): Node => ({
-  id: "node_1", name: "berlin", server: false, via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
+  id: "node_1", name: "berlin", server: false, role: "services", via: "tcp", state: "ready", usable: true, stale: false, cordoned: false, needsUpdate: false, updating: false, checking: false, public: false,
   version: "1.4.0", address: "203.0.113.21", lastSeen: at(14, 2), checks: [], steps: steps("dddddd"), warnings: [], work: [], ...p,
 });
-const server = node({ id: "server", name: "server", server: true });
+const server = node({ id: "server", name: "server", server: true, role: "services_and_builds" });
 const word = (p: Partial<Node>) => describeNode(node(p), NOW);
 
 const a = { open: () => {}, rename: () => {}, replace: () => {} };
@@ -115,6 +115,81 @@ describe("the join checklist", () => {
     expect(expired(t, got, after)).toBe(true);
     expect(expired({ ...t, nodeId: "node_1" }, got, after)).toBe(false); // it was used in time
     expect(expired(t, after, after)).toBe(false); // over on arrival: the clock is wrong
+  });
+});
+
+describe("what a machine is for", () => {
+  const can = check("builds");
+  const cannot = check("builds", { ok: false, detail: "Its kernel refuses", fix: "Allow it", command: "sysctl" });
+  const looking = check("builds", { ok: false, detail: "Its agent is looking whether it can" });
+  const making = w("web", { kind: "build", id: "dep_1", inUse: true, resourceId: "res_1" });
+  const forge = (p: Partial<Node> = {}) => node({ id: "node_2", name: "forge", role: "builds", builds: can, steps: [], ...p });
+  const names = (p: Plan) => p.groups.map((g) => [g.label, g.work.map((x) => x.name)]);
+
+  it("is said of every machine that is ready", () => {
+    expect(word({}).detail).toBe("Takes services, sandboxes and dev boxes.");
+    expect(word({ role: "services_and_builds" }).detail).toBe("Takes services, sandboxes, dev boxes and builds.");
+    expect(word({ role: "builds" }).detail).toBe("Builds images for the other machines.");
+    const main = (role: Node["role"]) => describeNode({ ...server, role }, NOW).detail;
+    expect(main("services")).toBe("Services, databases and crons run here. Other machines build the images.");
+    expect(main("builds")).toBe("Builds images. New services start on other machines.");
+    expect(main("none")).toBe("New services and builds go to other machines.");
+  });
+  it("offers builds only while the server makes them all and a node could", () => {
+    const n = node({ builds: can });
+    expect(couldBuild([server, n, node({ builds: cannot })])).toEqual([n]);
+    for (const p of [{ stale: true }, { needsUpdate: true }, { builds: undefined }]) expect(couldBuild([server, { ...n, ...p }])).toEqual([]);
+    expect(couldBuild([server, n, forge({ builds: cannot })])).toEqual([]); // somebody chose already
+    expect(couldBuild([{ ...server, role: "services" }, n])).toEqual([]); // the server does not build either
+  });
+  it("counts whether it can build only where it should", () => {
+    expect(checksOf(node({ builds: cannot }))).toEqual([]);
+    expect(failedChecks(node({ builds: cannot, role: "services_and_builds" }))).toEqual([cannot]);
+    expect(failedChecks(forge({ builds: looking }))).toEqual([]); // nobody has to do anything about that
+  });
+  it("needs five steps for builds alone, and shows its own fix at the one about builds", () => {
+    expect(checklist(undefined, false, undefined, "builds").map((r) => r.id)).toEqual(["command", "certificate", "connected", "builds", "ready"]);
+    const five = (s: string): NodesStep[] => [...s].map((c, i) => ({ id: (["command", "certificate", "connected", "builds", "ready"] as const)[i]!, title: "", state: c === "d" ? "done" : c === "f" ? "failed" : "waiting" }));
+    const rows = checklist(forge({ state: "not_ready", builds: cannot, steps: five("dddfw") }));
+    expect(rows[3]).toMatchObject({ state: "failed", title: "It cannot build yet", problems: [{ command: "sysctl" }] });
+    expect(rows[4]).toMatchObject({ state: "waiting", problems: [] });
+  });
+  it("is part of the command only for builds alone", () => {
+    const ways = [{ via: "http" as const, servers: ["https://k"], asks: false }];
+    expect(wayArgs(ways, "http", false)).toBe(" --via http --server 'https://k'");
+    expect(wayArgs(ways, "http", false, true)).toBe(" --via http --server 'https://k' --only-builds");
+  });
+  it("is in the menu, and what is only for services is off on one that only builds", () => {
+    const sub = (n: Node, label: string, all = [server, n]) => nodeMenu(n, all, "1.5.0", a).find((e) => e.kind === "submenu" && e.label === label);
+    const roles = (n: Node, all?: Node[]) => {
+      const e = sub(n, "What it is for", all);
+      return e?.kind === "submenu" ? e.items.map((x) => (x.kind === "item" ? `${x.label}${x.checked ? " on" : ""}` : "")) : undefined;
+    };
+    expect(roles(node())).toEqual(["Services and builds", "Services only on", "Builds only"]);
+    expect(roles(server, [server, node()])).toEqual(["Services and builds on", "Services only", "Builds only"]);
+    expect(roles(server, [server])).toBeUndefined(); // one machine: nothing new
+    expect(sub(forge(), "Region")).toMatchObject({ disabled: "It only builds images" });
+    expect(off(forge(), "Serves public traffic")).toBe("It only builds images");
+    expect(off(forge({ public: true }), "Serves public traffic")).toBe(false); // the way back stays
+    expect(labels(forge({ work: [making] }))).not.toContain("Remove without stopping its work…"); // a build leaves nothing there
+  });
+  it("keeps one that only builds out of the network, unless something of before runs there", () => {
+    expect([server, node(), forge(), forge({ work: [making] })].map(inNetwork)).toEqual([true, true, false, false]);
+    expect(inNetwork(forge({ work: [making, w("db", { kind: "service with a volume" })] }))).toBe(true);
+  });
+  it("a build is waited for or built elsewhere, and never paused or lost", () => {
+    const n = forge({ work: [making] });
+    expect(names(drainPlan(n, false))).toEqual([["Built there now, and waited for", ["web"]]]);
+    expect(drainPlan(n, false)).toMatchObject({ lead: "forge gets no new work.", note: expect.not.stringContaining("paused") });
+    expect(drainPlan(n, true)).toMatchObject({ title: "Stop the rest on forge now?", confirmLabel: "Stop now", groups: [{ label: "Stopped now, and built on another machine" }] });
+    expect(drainPlan(node({ work: [making, w("box")] }), true).confirmLabel).toBe("Pause now");
+    expect(removePlan(n, NOW)).toMatchObject({ typed: false, lead: "What it builds now starts again elsewhere. forge leaves this Kild, and its certificate stops working.", groups: [{ label: "Built on another machine" }] });
+    const lost = removePlan(forge({ state: "unreachable", stale: true, work: [making] }), NOW);
+    expect(lost).toMatchObject({ typed: true, work: "leave", groups: [{ label: "Built on another machine" }] });
+    expect(lost.lead).toBe("Kild has not reached forge since 14:02, so nothing on it is stopped. Here its certificate stops working.");
+    expect(word({ state: "unreachable", stale: true, work: [making] }).detail).toBe("What it was building starts on another machine if it stays away.");
+    expect(restarts(n)).toBe("What it builds now starts again on another machine.");
+    expect(restarts(forge())).toBe("Its agent restarts.");
   });
 });
 

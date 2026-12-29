@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/registry"
 )
 
 var (
@@ -38,6 +39,15 @@ type BaseImage struct {
 	Ref    string `json:"ref"`
 	Digest string `json:"digest" doc:"The digest it had at the build."`
 	Pinned bool   `json:"pinned,omitempty" doc:"Pinned by digest in the Dockerfile: never reported as moved."`
+	Node   string `json:"node,omitempty" doc:"The machine that built the service and named this image. Kild asks for such an image only on the internet and at the registries in registry.mirror.upstreams."`
+}
+
+// Asking is ctx for a question about b at its registry.
+func (b BaseImage) Asking(ctx context.Context) context.Context {
+	if b.Node != "" {
+		return registry.OnInternet(ctx)
+	}
+	return ctx
 }
 
 func baseInterval(cfg *config.Resolver) time.Duration {
@@ -100,7 +110,7 @@ func (e *Engine) baseLatest(ctx context.Context, s Service, now time.Time) (stri
 			out[i] = hit.digest
 			continue
 		}
-		dg, err := e.host.Digest(ctx, b.Ref)
+		dg, err := e.host.Digest(b.Asking(ctx), b.Ref)
 		if err != nil {
 			return "", "", err // the check backs off (autoupdate.retry_after_error); nothing is announced
 		}

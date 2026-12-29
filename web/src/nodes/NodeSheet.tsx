@@ -19,11 +19,12 @@ import { Tip, Truncated } from "@/ui/tooltip";
 import type { Node, NodeList, NodesCheck, Work } from "./api";
 import { Checklist } from "./Checklist";
 import { Connection } from "./Connection";
-import { AGENT_LOG, cannotUpdate, clock, describe, facts, runsSandboxes } from "./logic";
+import { AGENT_LOG, builds, cannotUpdate, checksOf, clock, describe, facts, isBuild, onlyBuilds, rest, restarts, runsSandboxes } from "./logic";
 import { addressOf, nodeMenu, type PageActions } from "./menus";
 import { NodeRole } from "./NodeRole";
 import * as ops from "./ops";
 import { Processors } from "./Processors";
+import { Purpose } from "./Purpose";
 import { asOf, CheckFix, MoreButton, sentence, StateWord, UsageBars } from "./parts";
 
 export function NodeSheet({ id, list, now, page, onClose }: { id: string | undefined; list: NodeList; now: number; page: PageActions; onClose(): void }) {
@@ -45,9 +46,17 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
       </Sheet>
     );
   const entries = nodeMenu(n, list.nodes, list.version, page);
-  const processors = (
+  const machine = page.emulation?.find((x) => x.node === n.id);
+  // Of no use on a node that only builds: shown while something is on that somebody may want off.
+  const only = !n.server && onlyBuilds(n);
+  const processors = (!only || machine?.emulators.some((x) => x.state === "on")) && (
     <Section title="Processors">
-      <Processors n={n} m={page.emulation?.find((x) => x.node === n.id)} error={page.emulationError} />
+      <Processors n={n} m={machine} error={page.emulationError} />
+    </Section>
+  );
+  const purpose = (
+    <Section title="What it is for">
+      <Purpose key={n.id} n={n} />
     </Section>
   );
   return (
@@ -79,9 +88,12 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
         {n.server ? (
           <>
             {list.nodes.length > 1 && (
-              <Section title="For services">
-                <NodeRole n={n} all={list.nodes} />
-              </Section>
+              <>
+                {purpose}
+                <Section title="For services">
+                  <NodeRole n={n} all={list.nodes} />
+                </Section>
+              </>
             )}
             {processors}
             <p className="text-xs text-pretty text-fg-muted">
@@ -98,12 +110,15 @@ export function NodeSheet({ id, list, now, page, onClose }: { id: string | undef
               <Checks n={n} />
             )}
             <WorkList n={n} />
+            {purpose}
             <Section title="Connection">
               <Connection key={n.id} n={n} listener={list.listener} />
             </Section>
-            <Section title="For services">
-              <NodeRole n={n} all={list.nodes} />
-            </Section>
+            {(!only || n.public) && (
+              <Section title="For services">
+                <NodeRole n={n} all={list.nodes} />
+              </Section>
+            )}
             {processors}
           </>
         )}
@@ -146,7 +161,7 @@ function State({ n, list, now }: { n: Node; list: NodeList; now: number }) {
           )}
           {n.state === "draining" && (
             <Button size="xs" icon={PauseCircle} disabled={n.stale} onClick={() => ops.drainNode(n, true)}>
-              Pause the rest now
+              {rest(n)} the rest now
             </Button>
           )}
           {(n.state === "cordoned" || n.state === "drained") && (
@@ -202,6 +217,7 @@ function State({ n, list, now }: { n: Node; list: NodeList; now: number }) {
 }
 
 function Checks({ n }: { n: Node }) {
+  const checks = checksOf(n);
   return (
     <Section
       title="Checks"
@@ -214,11 +230,11 @@ function Checks({ n }: { n: Node }) {
         )
       }
     >
-      {n.checks.length === 0 ? (
+      {checks.length === 0 ? (
         <p className="text-xs text-fg-subtle">Nothing was checked yet.</p>
       ) : (
         <ul className={cn("flex flex-col rounded-lg bg-surface-2 px-3.5 py-1.5 transition-opacity duration-200", n.checking && "opacity-60")}>
-          {n.checks.map((c) => (
+          {checks.map((c) => (
             <CheckRow key={c.step + c.name} c={c} />
           ))}
         </ul>
@@ -236,7 +252,7 @@ function CheckRow({ c }: { c: NodesCheck }) {
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- right-click shortcut only: the fix has its own copy button, and the text can be selected
     <li onContextMenu={menu} className="py-1">
       <div className="flex min-h-5 items-start gap-2.5">
-        <StatusGlyph status={c.ok ? "ok" : "fail"} className="mt-[3px]" />
+        <StatusGlyph status={c.ok ? "ok" : c.step === "builds" && !c.fix ? "skip" : "fail"} className="mt-[3px]" />
         {c.ok ? (
           <p className="min-w-0 flex-1 text-xs leading-5 select-text">
             <span className="text-fg">{c.name}</span>
@@ -258,12 +274,18 @@ function WorkList({ n }: { n: Node }) {
       {n.work.length === 0 ? (
         <p className="text-xs text-pretty text-fg-subtle">
           Nothing.{" "}
-          {runsSandboxes(n) && (
+          {onlyBuilds(n) ? (
+            "What is built here is listed while it is built."
+          ) : (
             <>
-              While <SettingLink k="sandbox.node" /> is auto, a new sandbox runs on the machine with the most free memory.{" "}
+              {runsSandboxes(n) && (
+                <>
+                  While <SettingLink k="sandbox.node" /> is auto, a new sandbox runs on the machine with the most free memory.{" "}
+                </>
+              )}
+              Services go where <SettingLink k="placement.strategy" /> says with their next deployment.{builds(n) && " What is built here is listed while it is built."}
             </>
           )}
-          Services go where <SettingLink k="placement.strategy" /> says with their next deployment.
         </p>
       ) : (
         <ul className="flex flex-col rounded-lg bg-surface-2 p-1">
@@ -280,25 +302,25 @@ function WorkList({ n }: { n: Node }) {
 
 function WorkRow({ w }: { w: Work }) {
   const spring = useSpring("snappy");
-  const link = ops.canOpen(w);
+  const why = ops.cannotOpen(w);
   const menu = useContextMenu(() => [
-    { kind: "item", label: "Open", icon: ExternalLink, disabled: link ? false : "Its environment's Sandboxes page lists it under Snapshots", onSelect: () => void ops.openWork(w) },
+    { kind: "item", label: isBuild(w) ? "Open its deployment" : "Open", icon: ExternalLink, disabled: why, onSelect: () => void ops.openWork(w) },
     { kind: "separator" },
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void ops.copy(w.name, "the name") },
     { kind: "item", label: "Copy ID", onSelect: () => void ops.copy(w.id, "the ID") },
   ]);
   const row = (
     <>
-      <span className={cn("size-1.5 shrink-0 rounded-full", w.running ? "bg-live" : "bg-old")} aria-hidden />
+      {isBuild(w) ? <SpinnerClassic size={12} className="-mx-[3px] shrink-0 text-building" /> : <span className={cn("size-1.5 shrink-0 rounded-full", w.running ? "bg-live" : "bg-old")} aria-hidden />}
       <Truncated className="min-w-0 flex-1 text-[13px] text-fg">{w.name}</Truncated>
       <span className="shrink-0 text-2xs text-fg-subtle">{w.kind}</span>
-      <span className="w-24 shrink-0 text-right text-2xs text-fg-muted">{w.inUse && w.kind !== "service with a volume" ? `${w.state}, in use` : w.state}</span>
+      <span className="w-24 shrink-0 text-right text-2xs text-fg-muted">{w.inUse && w.kind !== "service with a volume" && !isBuild(w) ? `${w.state}, in use` : w.state}</span>
     </>
   );
   const cls = "flex h-8 w-full items-center gap-2.5 rounded-md px-2.5 text-left";
   return (
     <motion.li layout="position" initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={spring} onContextMenu={menu}>
-      {link ? (
+      {!why ? (
         <button type="button" onClick={() => void ops.openWork(w)} className={cn(cls, "outline-none transition-[background-color,scale] duration-150 ease-out hover:bg-tint/[0.05] active:scale-[0.985] k-ring")}>
           {row}
         </button>
@@ -326,7 +348,7 @@ function Facts({ n, list, now }: { n: Node; list: NodeList; now: number }) {
             (n.updating ? (
               <SpinnerClassic size={12} />
             ) : (
-              <Tip content={why || `Runs its own updater for ${list.version}. What runs there keeps running.`}>
+              <Tip content={why || `Runs its own updater for ${list.version}. ${restarts(n)}`}>
                 <Button size="xs" className="h-5 font-sans" aria-disabled={!!why || undefined} disabled={!!why} onClick={() => ops.updateNode(n, list.version)}>
                   Update
                 </Button>

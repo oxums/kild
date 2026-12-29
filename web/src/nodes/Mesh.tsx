@@ -28,6 +28,7 @@ import { DropdownMenu } from "@/ui/dropdown";
 import { Skeleton } from "@/ui/skeleton";
 import { Truncated } from "@/ui/tooltip";
 import type { MeshMove, NodeList, NodesCheck } from "./api";
+import { inNetwork } from "./logic";
 import { meshMenu, nodeMenu, type PageActions } from "./menus";
 import { changesText, envCount, headline, movesText, pictureHeight, troubled, who, titleOf } from "./mesh-logic";
 import { MeshLists } from "./MeshLists";
@@ -92,8 +93,8 @@ export function Mesh({ list, now, page, path, onClosePath }: { list: NodeList; n
     if (next) setSaid(next);
   }
 
-  const { nodes } = list;
-  const entriesOf = (n: NodeList["nodes"][number]) => nodeMenu(n, nodes, list.version, page);
+  const nodes = list.nodes.filter(inNetwork);
+  const entriesOf = (n: NodeList["nodes"][number]) => nodeMenu(n, list.nodes, list.version, page);
   const head = o && headline(o);
   const wrong: (Pick<NodesCheck, "name" | "detail" | "fix" | "command"> & { id: string })[] = o
     ? [

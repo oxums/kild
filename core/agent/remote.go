@@ -49,7 +49,7 @@ type remote struct {
 	exe     string
 	certs   func(context.Context) []string        // where containerd reads its hosts.toml (registry.go)
 	leave   func(context.Context) bool            // takes back what a server set up here (registry.go); false: not yet
-	removed func(context.Context)                 // the server removed this machine: its router and certificates go (router.go)
+	removed func(context.Context)                 // the server removed this machine: its router and certificates go (router.go), and what it built
 	outside func(context.Context, *link.Identity) // this machine is another node, or none (remote_https.go, useProxy)
 
 	mu        sync.Mutex
@@ -63,19 +63,23 @@ type remote struct {
 	renewed   chan struct{} // closed and replaced after each renewal, and when it goes over to another way: every connection is made anew
 	asked     chan struct{} // the server wants a new certificate now
 
-	own   ownRequests // to the server, beside its calls (remote_https.go)
-	pulls pullProxy
+	own    ownRequests // to the server, beside its calls (remote_https.go)
+	pulls  pullProxy
+	builds *nodeBuilds // what it builds for the server (node_builds.go)
 }
 
 func newRemote(cfg *config.Resolver, a *Agent, handler http.Handler) *remote {
 	var b [16]byte
 	_, _ = crand.Read(b[:])
-	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, certs: a.certsDirs, leave: a.leaveServer, removed: a.dropRouters, outside: a.useProxy, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
+	r := &remote{cfg: cfg, log: a.log, path: link.IdentityPath(StateDir(cfg)), boot: hex.EncodeToString(b[:]), exe: a.o.Exe, certs: a.certsDirs, leave: a.leaveServer, outside: a.useProxy, renewed: make(chan struct{}), asked: make(chan struct{}, 1)}
 	mux := http.NewServeMux()
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(&nodeService{r: r}, connect.WithReadMaxBytes(1<<20)))
 	mux.Handle("/", handler)
 	r.handler = mux
 	r.own.r = r
+	r.builds = newNodeBuilds(cfg, a, &r.own)
+	r.builds.Mount(mux)
+	r.removed = func(ctx context.Context) { r.builds.Forget(); a.dropRouters(ctx) }
 	r.updateErr = updateOutcome(r.updateFile())
 	return r
 }
@@ -125,6 +129,7 @@ func (r *remote) run(ctx context.Context) {
 					owed = false
 				}
 				r.repoint(ctx)
+				r.builds.Open()
 				var cctx context.Context
 				cctx, stop = context.WithCancel(ctx)
 				done = make(chan struct{})
@@ -151,7 +156,10 @@ func (r *remote) run(ctx context.Context) {
 // still has what that one set up: leaving works while the agent is stopped too.
 const leftMark = ".left"
 
-func (r *remote) takeBack(ctx context.Context) bool { return r.leave == nil || r.leave(ctx) }
+func (r *remote) takeBack(ctx context.Context) bool {
+	r.builds.Forget()
+	return r.leave == nil || r.leave(ctx)
+}
 
 // serve keeps the connections of one identity open until ctx ends or the server
 // says this machine is no node any more.
@@ -522,7 +530,7 @@ func (r *remote) link() *agentv1.NodeLink {
 
 type nodeService struct{ r *remote }
 
-func (n *nodeService) Heartbeat(_ context.Context, req *connect.Request[nodev1.HeartbeatRequest]) (*connect.Response[nodev1.HeartbeatResponse], error) {
+func (n *nodeService) Heartbeat(ctx context.Context, req *connect.Request[nodev1.HeartbeatRequest]) (*connect.Response[nodev1.HeartbeatResponse], error) {
 	r := n.r
 	if req.Msg.Renew {
 		select {
@@ -531,6 +539,10 @@ func (n *nodeService) Heartbeat(_ context.Context, req *connect.Request[nodev1.H
 		}
 	}
 	res := usage(StateDir(r.cfg))
+	res.Builds = r.builds.state(ctx, req.Msg.CheckBuilds)
+	if req.Msg.NoBuilds {
+		go r.builds.Clear() // gigabytes may take a while
+	}
 	r.mu.Lock()
 	if r.welcome != nil {
 		w := &nodev1.TunnelWelcome{NodeName: req.Msg.NodeName, ServerVersion: req.Msg.ServerVersion, Connections: r.welcome.Connections, HeartbeatTimeoutMs: r.welcome.HeartbeatTimeoutMs,
@@ -751,6 +763,7 @@ func Forget(cfg *config.Resolver) error {
 	_ = os.WriteFile(path+leftMark, nil, 0o600)                                     // without it an agent that runs still notices
 	files, _ := filepath.Glob(filepath.Join(filepath.Dir(path), link.TempIdentity)) // what a power cut in the middle of a save left
 	errs := []error{forgetRouters(StateDir(cfg))}
+	_ = os.RemoveAll(buildsIn(cfg)) // of an agent that runs, one more build may be in there: it deletes that itself
 	for _, f := range append(files, path) {
 		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			errs = append(errs, err)

@@ -29,6 +29,8 @@ func TestNodesJoin(t *testing.T) {
 		t.Fatal(err)
 	}
 	opsSet(t, c, "cluster.listen.default", "127.0.0.1:"+strconv.Itoa(port))
+	opsSet(t, c, "cluster.advertise", "127.0.0.1") // the second machine is this one (D426)
+	opsSet(t, c, "images.platforms.warn", false)   // it says it is ARM64, and runs nothing for real
 	opsSet(t, c, "cluster.heartbeat.interval", 1000)
 	opsSet(t, c, "cluster.heartbeat.timeout", 3000)
 

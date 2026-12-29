@@ -87,7 +87,7 @@ a node, every machine is shown. The server's own machine is called server.`,
 				return addEmulation(ctx, c, args[0], arch)
 			}
 			path := nodePath(args[0], "emulation/"+arch)
-			done, err := nodeConfirm(ctx, c, http.MethodDelete, path, nil, "Turn it off all the same?", "Yes, turn it off", "kild nodes emulation "+strings.Join(args, " "))
+			done, err := nodeConfirm(ctx, c, http.MethodDelete, path, nil, nil, "Turn it off all the same?", "Yes, turn it off", "kild nodes emulation "+strings.Join(args, " "))
 			if err != nil {
 				return err
 			}

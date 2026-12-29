@@ -4,12 +4,12 @@
 // the previous (or live) deployment. The open deployment, its tab and the log
 // filter are in the URL (?dep=…&logs=…), so a link reopens the same view.
 import { AlertTriangle, ArrowUpRight, Ban, Copy, History, Pause, RotateCcw, RotateCw, Stethoscope, UserCog } from "lucide-react";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { getAction, runAction } from "@/actions/registry";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/api/api";
-import { qk, useResource } from "@/api/queries";
+import { qk, sessionQuery, useResource } from "@/api/queries";
 import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
 import { cn } from "@/lib/cn";
@@ -37,7 +37,7 @@ import { DeploymentFix } from "@/fixes/Suggestions";
 import { DeploymentDiff } from "./DeploymentDiff";
 import { fixPermissions, permHintVolume } from "./volume-perms";
 import { wakeFailure } from "@/lib/wake";
-import { StatusText } from "./DeploymentsTab";
+import { useStatusText } from "./DeploymentsTab";
 import { PullCard } from "./PullCard";
 import { RolloutBar } from "@/release/RolloutBar";
 import { CiCard } from "@/forgebuild/CiCard";
@@ -47,6 +47,7 @@ import { outOfMemory } from "@/buildlimits/logic";
 import { SecurityTab, securityLabel, useDeploymentScan } from "@/scan/SecurityTab";
 import { pausedNote } from "./runtime/logic";
 import { PauseButton } from "./runtime/PauseButton";
+import { SERVER } from "@/nodes/api";
 import { useDeploymentPlaces } from "@/nodes/placement-queries";
 import { DeploymentReplicas } from "@/nodes/Replicas";
 import { NewBadge, useNewErrors } from "@/issues/NewBadge";
@@ -126,9 +127,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
           <span className="flex min-w-0 items-center gap-2">
             <StatusLine state={d.state} label={d.state === "paused" && resource?.kind === "vm" ? "Off" : look?.label} tone={look?.tone} className="shrink-0" />
             {!why ? (
-              <span className="truncate font-mono text-2xs text-fg-subtle">
-                <StatusText d={d} detail />
-              </span>
+              <Detail d={d} />
             ) : (
               <span className="shrink-0 font-mono text-2xs text-fg-subtle">{ago(d.finishedAt ?? d.updatedAt)}</span>
             )}
@@ -175,6 +174,10 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
               {d.commitSha.slice(0, 7)}
             </button>
           </Row>
+        )}
+        {d.builtOn && (
+          // The row is there while it waits too: what is below it stays where it is once a machine begins.
+          <Row k="Built on">{d.builtOn.node ? <BuiltOn on={d.builtOn} /> : <span className="font-mono text-xs text-fg-subtle">no machine yet</span>}</Row>
         )}
         {built !== undefined && (
           <Row k="Build time">
@@ -308,11 +311,49 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
   );
 }
 
+/** The machine that built the image, with a way to its page for who may see that. */
+function BuiltOn({ on }: { on: NonNullable<Deployment["builtOn"]> }) {
+  const role = useQuery(sessionQuery).data?.user.role;
+  const name = on.node === SERVER ? "server" : on.name;
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-2 font-mono text-xs">
+      {role === "owner" || role === "admin" ? (
+        <Link to="/settings/nodes" search={{ node: on.node }} className="k-ring rounded-xs underline decoration-fg-faint underline-offset-2 outline-none transition-colors duration-150 hover:decoration-current">
+          {name}
+        </Link>
+      ) : (
+        <span>{name}</span>
+      )}
+      <span className="text-fg-muted" title="Architecture">
+        {on.architecture}
+      </span>
+      {on.emulated && (
+        <span
+          className="self-center rounded-full bg-warning/15 px-1.5 font-sans text-[10px] leading-4 font-medium text-warning"
+          title="Built for another processor than the machine's, with emulation (QEMU): several times slower. Let a machine with that processor build, in Settings, Nodes, to build it natively."
+        >
+          emulated
+        </span>
+      )}
+    </span>
+  );
+}
+
 /** A container instance id as people know it: "Containers (c/container)", or the agent's built-in one. */
 function backendLabel(id: string, components: ComponentInstance[] | undefined): string {
   const c = components?.find((x) => x.id === id);
   if (c) return c.name === c.component ? c.component : `${c.name} (${c.component})`;
   return id.startsWith("agent:") ? `c/${id.slice(6)} (agent)` : id;
+}
+
+/** One line whatever it says, as what is below must not move while it changes. The build log says why a build waits, in full. */
+function Detail({ d }: { d: Deployment }) {
+  const text = useStatusText(d, true);
+  return (
+    <span title={text} className="min-w-0 truncate font-mono text-2xs text-fg-subtle">
+      {text}
+    </span>
+  );
 }
 
 function Row({ k, children }: { k: string; children: ReactNode }) {

@@ -1396,6 +1396,11 @@ c_node() {
 	rc_is 0
 	has 'gVisor (runsc) is not installed'
 	has 'gvisor-archive-keyring.gpg'
+	nd_reset
+	nj "$T1" --only-builds
+	rc_is 0
+	has 'it builds images without containerd and gVisor'
+	hasnt 'is not installed'
 	end
 	rm -rf "$NT"
 }

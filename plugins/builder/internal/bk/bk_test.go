@@ -127,18 +127,18 @@ func TestUntarRefusesEscapes(t *testing.T) {
 		"absolute": {Name: "/etc/evil", Typeflag: tar.TypeReg, Mode: 0o644},
 		"link":     {Name: "a/l", Typeflag: tar.TypeSymlink, Linkname: "../../etc/passwd"},
 	} {
-		if err := untar(bytes.NewReader(tgz(t, h)), filepath.Join(t.TempDir(), "x"), 1<<20); err == nil {
+		if err := untar(bytes.NewReader(tgz(t, h)), filepath.Join(t.TempDir(), "x"), 1<<20, false); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
 	}
 	dir := filepath.Join(t.TempDir(), "ok")
-	if err := untar(bytes.NewReader(tgz(t, tar.Header{Name: "./src/a.txt", Typeflag: tar.TypeReg, Mode: 0o644})), dir, 1<<20); err != nil {
+	if err := untar(bytes.NewReader(tgz(t, tar.Header{Name: "./src/a.txt", Typeflag: tar.TypeReg, Mode: 0o644})), dir, 1<<20, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "src", "a.txt")); err != nil {
 		t.Error(err)
 	}
-	if err := untar(bytes.NewReader(tgz(t, tar.Header{Name: "big", Typeflag: tar.TypeReg})), filepath.Join(t.TempDir(), "y"), 0); err == nil {
+	if err := untar(bytes.NewReader(tgz(t, tar.Header{Name: "big", Typeflag: tar.TypeReg})), filepath.Join(t.TempDir(), "y"), 0, false); err == nil {
 		t.Error("size limit not enforced")
 	}
 }
@@ -156,7 +156,7 @@ func TestUntarRefusesChainedLinks(t *testing.T) {
 	top := t.TempDir()
 	hs := []tar.Header{{Name: "s", Typeflag: tar.TypeSymlink, Linkname: "."}, {Name: "s/t", Typeflag: tar.TypeSymlink, Linkname: ".."}}
 	for _, h := range []tar.Header{{Name: "s/t/evil", Typeflag: tar.TypeReg}, {Name: "t/evil", Typeflag: tar.TypeDir}, {Name: "t/evil", Typeflag: tar.TypeSymlink, Linkname: "x"}} {
-		err := untar(bytes.NewReader(tgz(t, append(hs, h)...)), filepath.Join(top, "src"), 1<<20)
+		err := untar(bytes.NewReader(tgz(t, append(hs, h)...)), filepath.Join(top, "src"), 1<<20, false)
 		if err == nil || !strings.Contains(err.Error(), "must not lead out") {
 			t.Errorf("%s: %v", h.Name, err)
 		}
@@ -165,7 +165,7 @@ func TestUntarRefusesChainedLinks(t *testing.T) {
 		}
 		_ = os.RemoveAll(filepath.Join(top, "src"))
 	}
-	if err := untar(bytes.NewReader(tgz(t, hs[0], tar.Header{Name: "s/fine", Typeflag: tar.TypeReg})), filepath.Join(top, "ok"), 1<<20); err != nil {
+	if err := untar(bytes.NewReader(tgz(t, hs[0], tar.Header{Name: "s/fine", Typeflag: tar.TypeReg})), filepath.Join(top, "ok"), 1<<20, false); err != nil {
 		t.Errorf("a link inside the source: %v", err)
 	}
 }
@@ -239,8 +239,13 @@ func TestClosedHidesTheHost(t *testing.T) {
 	}
 }
 
-// TestMain lets the test binary play a buildctl whose BuildKit never stops talking.
+// TestMain lets the test binary play a buildctl whose BuildKit never stops
+// talking, or one that says how it was called.
 func TestMain(m *testing.M) {
+	if file := os.Getenv("KILD_BUILDCTL_ARGS"); file != "" {
+		_ = os.WriteFile(file, []byte(strings.Join(os.Args, "\n")), 0o600)
+		os.Exit(1)
+	}
 	if os.Getenv("KILD_FAKE_BUILDCTL") == "1" {
 		line := `{"logs":[{"vertex":"sha256:a","stream":1,"data":"` + strings.Repeat("eHh4", 1<<18) + `"}]}` + "\n"
 		for {
@@ -260,6 +265,29 @@ func TestRunStopsAFlood(t *testing.T) {
 	_, err := Run(ctx, Tools{Addr: "unix:///x", Buildctl: os.Args[0], Isolated: true}, Solve{ImageRef: "127.0.0.1:5100/a:b", Dir: t.TempDir()}, func(*builderv1.BuildResponse) {})
 	if err == nil || !strings.Contains(err.Error(), "more than 128.0MB of progress") {
 		t.Fatalf("err %v", err)
+	}
+}
+
+// The folders of RUN --mount=type=cache are those of one service. A service
+// cannot name another one's with a build argument.
+func TestCacheMountsAreApart(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "args")
+	t.Setenv("KILD_BUILDCTL_ARGS", file)
+	named := func(ns string) string {
+		t.Helper()
+		_, _ = Run(t.Context(), Tools{Addr: "unix:///x", Buildctl: os.Args[0]}, Solve{ImageRef: "127.0.0.1:5100/a:b", Dir: t.TempDir(), Frontend: []string{"--opt", "filename=Dockerfile"},
+			Cache: &buildcachev1.CacheDescriptors{Disabled: true, MountNamespace: ns}, BuildArgs: map[string]string{"BUILDKIT_CACHE_MOUNT_NS": "of-another", "Z": "1"}}, func(*builderv1.BuildResponse) {})
+		args, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := strings.Split(string(args), "build-arg:BUILDKIT_CACHE_MOUNT_NS=")
+		last, _, _ := strings.Cut(all[len(all)-1], "\n")
+		return last
+	}
+	a, b := named("w/p/a"), named("w/p/b")
+	if len(a) != 16 || a == b || a != named("w/p/a") || named("") != "of-another" {
+		t.Errorf("%q, %q", a, b)
 	}
 }
 
@@ -434,6 +462,9 @@ func TestExplainMissingBase(t *testing.T) {
 func TestCauseOf(t *testing.T) {
 	if c := causeOf("  feature `edition2024` is required"); !strings.Contains(c, "RAILPACK_RUST_VERSION") {
 		t.Errorf("edition2024: %q", c)
+	}
+	if c := causeOf(`runc run failed: unable to start container process: error during container init: error mounting "proc" to rootfs at "/proc": operation not permitted`); !strings.Contains(c, `mounting "proc"`) {
+		t.Errorf("a step that never started: %q", c)
 	}
 	if c := causeOf("Compiling serde v1.0.200"); c != "" {
 		t.Errorf("plain line got a cause: %q", c)

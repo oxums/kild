@@ -8,6 +8,10 @@
     "code": "proc_mount_denied"
   },
   {
+    "text": "Build failed: [2/2] RUN sleep 1: process \"/bin/sh -c sleep 1\" did not complete successfully: exit code: 1. runc run failed: unable to start container process: error during container init: error mounting \"proc\" to rootfs at \"/proc\": mount src=proc, dst=/proc, dstFd=/proc/thread-self/fd/15, flags=MS_NOSUID|MS_NODEV|MS_NOEXEC: operation not permitted",
+    "code": "proc_mount_denied"
+  },
+  {
     "text": "exec: \"runc\": executable file not found in $PATH",
     "code": "oci_runtime_missing"
   },

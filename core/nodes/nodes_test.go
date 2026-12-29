@@ -236,12 +236,16 @@ type machine struct {
 	https    bool   // it says that it knows https:// addresses
 
 	containerv1connect.UnimplementedContainerServiceHandler
-	mute  atomic.Bool // heartbeats hang
-	beats atomic.Int32
-	asked atomic.Bool              // the last heartbeat asked for a new certificate
-	told  atomic.Pointer[[]string] // the addresses of the server it heard last
-	calls atomic.Int32
-	block chan struct{} // calls wait for it
+	mute   atomic.Bool // heartbeats hang
+	beats  atomic.Int32
+	asked  atomic.Bool              // the last heartbeat asked for a new certificate
+	told   atomic.Pointer[[]string] // the addresses of the server it heard last
+	calls  atomic.Int32
+	block  chan struct{}                     // calls wait for it
+	builds atomic.Pointer[nodev1.NodeBuilds] // what its heartbeats say about builds
+	looks  atomic.Pointer[nodev1.NodeBuilds] // what it finds when it is asked to look
+
+	noBuilds atomic.Bool // it was told that it builds nothing
 
 	goOver atomic.Pointer[func(*nodev1.SetViaRequest) error] // told to connect another way; nil: it knows only one
 }
@@ -376,12 +380,16 @@ type pulse struct {
 func (p pulse) Heartbeat(ctx context.Context, req *connect.Request[nodev1.HeartbeatRequest]) (*connect.Response[nodev1.HeartbeatResponse], error) {
 	p.m.beats.Add(1)
 	p.m.asked.Store(req.Msg.Renew)
+	p.m.noBuilds.Store(req.Msg.NoBuilds)
 	p.m.told.Store(&req.Msg.ServerAddresses)
 	if p.m.mute.Load() {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	}
-	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30}), nil
+	if b := p.m.looks.Load(); b != nil && req.Msg.CheckBuilds {
+		p.m.builds.Store(b)
+	}
+	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30, Builds: p.m.builds.Load()}), nil
 }
 
 func (p pulse) SetVia(_ context.Context, req *connect.Request[nodev1.SetViaRequest]) (*connect.Response[nodev1.SetViaResponse], error) {

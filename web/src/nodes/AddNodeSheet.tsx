@@ -1,8 +1,9 @@
-// Add a node: how it connects, one command to copy, then the machine's progress
-// as it works through the checklist. Opening the sheet makes exactly one command,
-// for the way this Kild prefers; closing it keeps the command valid, and the page
-// lists it. One token works for both ways, so picking the other one only swaps
-// what is shown. Nothing below the two cards moves when the way changes: what is
+// Add a node: what it is for, how it connects, one command to copy, then the
+// machine's progress as it works through the checklist. Opening the sheet makes
+// exactly one command, for the way this Kild prefers; closing it keeps the command
+// valid, and the page lists it. One token works for both ways, so picking the other
+// one only swaps what is shown. What the machine is for belongs to the token, so
+// that makes a new one. Nothing below the cards moves when a choice changes: what is
 // different is stacked on one spot, as high as the highest.
 //
 // Research: option cards for two to five choices that need a sentence each
@@ -37,12 +38,13 @@ import { Field, Input } from "@/ui/input";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerAtom } from "@/ui/spinners";
 import { SwapLabel } from "@/ui/swap-label";
-import { nodesApi, type Node, type NodeJoin, type NodeList, type Via } from "./api";
+import { nodesApi, type Node, type NodeJoin, type NodeList, type Role, type Via } from "./api";
 import { Checklist } from "./Checklist";
 import { AddressForm } from "./Connection";
-import { checklist, clock, expired, joinCommand, nameProblem, progressText, runsSandboxes, sentence, WAYS } from "./logic";
+import { builds, checklist, clock, expired, joinCommand, nameProblem, onlyBuilds, progressText, runsSandboxes, sentence, WAYS } from "./logic";
 import { copy, checkNode, commandVia, newSandboxOn, overHttp } from "./ops";
 import { Notice } from "./parts";
+import { Roles } from "./Purpose";
 import { nk } from "./queries";
 
 const VIAS = ["tcp", "http"] as const;
@@ -64,7 +66,9 @@ export function AddNodeSheet(props: Props) {
 
 function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   const [replace] = useState(props.replace); // as it was on opening: the link loses it before the sheet is gone
-  const [join, setJoin] = useState<{ t: NodeJoin; got: number }>();
+  const [join, setJoin] = useState<{ t: NodeJoin; got: number; role: Role }>();
+  /** What the machine will be for. One that takes a node's place is for what that was for. */
+  const [role, setRole] = useState<Role>("services_and_builds");
   /** What somebody picked. Nobody yet: what this Kild prefers. */
   const [picked, setPicked] = useState<Via>();
   /** The address of this server somebody named for TCP, and whether they want to name another. */
@@ -101,7 +105,8 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
   const blocked = progress.data?.blocked;
   // What the machine does counts first: somebody may have changed it elsewhere.
   const via = node?.via ?? (blocked?.switches ? "http" : picked) ?? join?.t.via ?? list?.listener.via ?? "tcp";
-  const made = (v: Via) => join?.t.ways.find((w) => w.via === v && w.command);
+  const fits = !!replace || !!nodeId || join?.role === role;
+  const made = (v: Via) => (fits ? join?.t.ways.find((w) => w.via === v && w.command) : undefined);
   const today = (v: Via) => list?.listener.ways.find((w) => w.via === v);
   const failure = error?.via === via ? error.e : undefined;
   const held = failure ? undefined : made(via);
@@ -132,8 +137,8 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
     if (!at) setError(undefined); // the form stays until there is a command
     try {
       const server = at?.server ?? (via === "tcp" ? named : undefined);
-      const t = await nodesApi.join({ name: !nodeId && name && !nameProblem(name) ? name : undefined, replace: replace?.id, via: picked, server, keep: at?.keep || undefined });
-      setJoin({ t, got: Date.now() });
+      const t = await nodesApi.join({ name: !nodeId && name && !nameProblem(name) ? name : undefined, replace: replace?.id, role: replace ? undefined : role, via: picked, server, keep: at?.keep || undefined });
+      setJoin({ t, got: Date.now(), role });
       setError(undefined);
       if (at) {
         setNamed(at.server);
@@ -148,12 +153,12 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
       void queryClient.invalidateQueries({ queryKey: nk.all });
     }
   };
-  // One command per opening, also when React runs the effect twice, and one more when a way was not open at first.
+  // One command per opening, also when React runs the effect twice, one more when a way was not open at first, and one for what else the machine is for.
   const wanted = open && !!list?.adding && !nodeId && !over && !held && !failure && !!way?.servers.length;
   const first = useEffectEvent(() => void (making.current || make()));
   useEffect(() => {
     if (wanted) first();
-  }, [wanted, via, join]);
+  }, [wanted, via, join, role]);
 
   const stuck = via === "tcp" || blocked?.switches ? blocked : undefined;
   /** What a machine that waits already does follows; for any other this only changes the command. */
@@ -162,7 +167,9 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
     setAsking(false);
     if (blocked && !nodeId && (blocked.waits || blocked.switches) && blocked.switches !== (v === "http") && !(await commandVia(id, v))) setPicked((now) => (now === v ? picked : now)); // it stays as it was, with the way out
   };
-  const rows = checklist(node, !!over && !nodeId, node ? undefined : stuck);
+  const purpose = node?.role ?? replace?.role ?? role;
+  const only = onlyBuilds({ role: purpose });
+  const rows = checklist(node, !!over && !nodeId, node ? undefined : stuck, purpose);
   const done = !!node && rows.every((r) => r.state === "done");
   const failed = rows.some((r) => r.state === "failed");
   const status = over ?? (node ? progressText(node) : closed ? `${WAYS[via].title} does not work now.` : asks ? "TCP needs an address of this server." : failure ? "The command could not be made." : join ? progressText(undefined, stuck) : "Making the command.");
@@ -191,7 +198,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
       description={
         replace
           ? `The machine you run this on takes the place of ${replace.name}, with its name and id. For a new disk, or a restored backup.`
-          : "Another machine for services, sandboxes, coding tasks and dev boxes. It connects to this server, so it can sit behind a router or firewall."
+          : "Another machine for services, sandboxes, dev boxes and builds. It connects to this server, so it can sit behind a router or firewall."
       }
       footer={
         <div className="flex-1">
@@ -208,7 +215,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
               ),
               done: done && (
                 <div className="flex h-full items-end justify-end gap-2">
-                  {runsSandboxes(node) && (
+                  {runsSandboxes(node) && !only && (
                     <Button size="sm" icon={Boxes} onClick={() => newSandboxOn(node.id)}>
                       New sandbox here
                     </Button>
@@ -224,6 +231,15 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
       }
     >
       <div className="flex flex-col gap-4">
+        {!replace && (
+          <div className="flex flex-col gap-2">
+            {/* A machine that waits has this command, so another one would send it away. */}
+            <Roles on={purpose} className="sm:grid-cols-[5fr_4fr_4fr]" inert={!!nodeId || !!blocked} onPick={(r) => (setRole(r), setError(undefined))} />
+            <p aria-hidden={!builds({ role: purpose })} className={cn("text-2xs text-pretty text-fg-subtle transition-opacity duration-200", !builds({ role: purpose }) && "opacity-0")}>
+              A machine that builds sees the source code, the build secrets and the logins for private base images of what it builds.
+            </p>
+          </div>
+        )}
         <div role="radiogroup" aria-label="How it connects" className={cn("grid grid-cols-2 gap-2 transition-opacity duration-200", nodeId && "opacity-40")} inert={!!nodeId}>
           {VIAS.map((v) => (
             <Choice key={v} group={group} on={via === v} title={WAYS[v].title} text={WAYS[v].text} onPick={() => void pick(v)} />
@@ -236,11 +252,17 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
             command: (
               <section className="flex flex-col gap-2">
                 <Warnings on={via} tcp={made("tcp") ?? today("tcp")} http={today("http")} />
-                <p className="text-xs text-pretty text-fg-muted">Run this on the other machine (Linux). It installs Kild&apos;s agent with what sandboxes need, and works once{until ? `, until ${until}.` : <>.<span className="invisible"> until 00:00.</span></>}</p>
+                <Stack
+                  on={only ? "only" : "all"}
+                  panels={{
+                    all: <Run until={until}>with what sandboxes need</Run>,
+                    only: <Run until={until} />,
+                  }}
+                />
                 <CommandBox
                   ref={copyButton}
                   command={held?.command}
-                  like={VIAS.map((v) => made(v)?.command ?? joinCommand(VIAS.flatMap((x) => long(today(x)) ?? []), v, list?.version ?? "", !!replace))}
+                  like={VIAS.flatMap((v) => [made(v)?.command ?? "", joinCommand(VIAS.flatMap((x) => made(x) ?? long(today(x)) ?? []), v, list?.version ?? "", !!replace, !replace)])}
                   state={over ? "over" : node ? "used" : closed ? "closed" : failure ? "error" : held ? "ready" : "making"}
                   error={failure}
                   say={over ?? (closed ? <SettingText text={sentence(closed)} /> : `${node?.name} used this command. It works only once.`)}
@@ -287,6 +309,7 @@ function Body({ open, onClose, list, at, fetching, ...props }: Props) {
             n={node}
             over={!!over && !nodeId}
             blocked={node ? undefined : stuck}
+            role={purpose}
             overHttp={
               (node || !over) && (
                 <Button size="xs" icon={Globe} className="self-start" onClick={() => (node ? overHttp(node) : pick("http"))}>
@@ -323,6 +346,14 @@ function Stack<K extends string>({ on, panels }: { on: K; panels: Partial<Record
     </div>
   );
 }
+
+/** What the command does. Two of these are stacked, so the time has its place before it is known. */
+const Run = ({ until, children }: { until: string; children?: ReactNode }) => (
+  <p className="text-xs text-pretty text-fg-muted">
+    Run this on the other machine (Linux). It installs Kild&apos;s agent {children}
+    {children ? ", " : ""}and works once{until ? `, until ${until}.` : <>.<span className="invisible"> until 00:00.</span></>}
+  </p>
+);
 
 type Way = NodeList["listener"]["ways"][number];
 /** With an address where TCP has none yet: its command gets one. */

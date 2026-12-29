@@ -62,7 +62,8 @@ beforeEach(() => {
   all = [machine()];
   emulate.mockReset().mockImplementation(async (_, arch) => void (all[0]!.emulators = all[0]!.emulators.map((e) => (e.architecture === arch ? x(e.architecture, { state: "on", by: "kild", version: "10.2.3" }) : e))));
   stop.mockReset().mockImplementation(async () => machine());
-  setNodesApi({ emulation: async (node?: string) => structuredClone(all.filter((m) => !node || m.node === node)), emulate, stopEmulating: stop } as unknown as NodesApi);
+  const list = async () => ({ nodes: all.map((m) => ({ id: m.node, role: m.name === "forge" ? "builds" : "services" })) });
+  setNodesApi({ list, emulation: async (node?: string) => structuredClone(all.filter((m) => !node || m.node === node)), emulate, stopEmulating: stop } as unknown as NodesApi);
 });
 afterEach(() => {
   act(() => root.unmount());
@@ -165,8 +166,8 @@ describe("a service whose image has no build here", () => {
     expect(wayToRun(undefined, ["linux/amd64"])).toBeUndefined();
   });
   it("turns it on on the server, else on a machine that can, else shows the command", async () => {
-    all = [machine({ emulators: [x("arm64", { state: "blocked" })] }), machine({ node: "node_1", name: "berlin" })];
-    emulate.mockImplementation(async () => void (all[1]!.emulators[0]!.state = "on"));
+    all = [machine({ emulators: [x("arm64", { state: "blocked" })] }), machine({ node: "node_0", name: "forge" }), machine({ node: "node_1", name: "berlin" })];
+    emulate.mockImplementation(async () => void (all[2]!.emulators[0]!.state = "on")); // no service runs on forge: it only builds
     expect(await emulateSomewhere("arm64")).toBe(true);
     expect(emulate).toHaveBeenCalledWith("node_1", "arm64");
     expect(await emulateSomewhere("arm64", ["server"])).toBe(false); // the service may only run there

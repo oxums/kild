@@ -6,7 +6,7 @@ import type { EnvironmentView } from "@/api/types";
 import { LiveClient } from "@/live/client";
 import { connectLiveToQueries } from "@/live/sync";
 import { getSetting, loadResolved } from "@/settings/store";
-import { startMock, stopMock } from "./index";
+import { mockServer, startMock, stopMock } from "./index";
 
 const set = (key: string, value: unknown) => ({ key, value, source: "override" as const, ref: { scope: "user" as const } });
 
@@ -28,6 +28,22 @@ afterEach(() => {
 });
 
 describe("mock backend", () => {
+  it("sends an image from the machine that built it to the server, and from there to where it runs", async () => {
+    startMock();
+    const server = mockServer()!;
+    server.runsOn = () => "ampere-1"; // as src/nodes/mock.ts says it
+    const web = () => server.state.deployments.find((d) => d.id === "dep_web_6")!;
+    expect(web()).toMatchObject({ state: "building", builtOn: { name: "forge" } });
+    const seen = new Set<string>();
+    for (let i = 0; i < 600 && web().state !== "active"; i++) {
+      await vi.advanceTimersByTimeAsync(200);
+      const p = server.pulls.get("dep_web_6");
+      if (p) seen.add(`${p.to} ${p.phase}`);
+    }
+    expect(web().state).toBe("active");
+    expect([...seen]).toEqual(["the server downloading", "the server done", "ampere-1 resolving", "ampere-1 downloading", "ampere-1 extracting", "ampere-1 done"]);
+  });
+
   it("speaks the live protocol: Hello, Ack, metric backfill, then live env events", async () => {
     const { api, socketFactory } = startMock();
     const client = new LiveClient(socketFactory);

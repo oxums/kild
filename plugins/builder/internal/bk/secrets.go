@@ -16,6 +16,7 @@ package bk
 // spec; a different spec restarts the daemon, but only while no build runs.
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -108,7 +109,7 @@ func awsProfile() string {
 // whose secrets can be delivered keep them off the command line, the others are dropped. env is
 // added to buildctl's environment; release must run after the build.
 func cacheSecrets(ctx context.Context, t Tools, s Solve, warn func(string)) (out *buildcachev1.CacheDescriptors, env []string, release func(), err error) {
-	cd, dir := s.Cache, s.Dir
+	cd, dir := s.Cache, cmp.Or(s.LoginDir, filepath.Join(s.Dir, "docker"))
 	release = func() {}
 	auths := map[string]any{}
 	for _, l := range s.Logins {
@@ -119,7 +120,7 @@ func cacheSecrets(ctx context.Context, t Tools, s Solve, warn func(string)) (out
 		if len(auths) == 0 || t.Isolated && !t.CacheKeys {
 			return nil
 		}
-		dc, err := writeDockerConfig(filepath.Join(dir, "docker"), auths, pushHost)
+		dc, err := writeDockerConfig(dir, auths, pushHost)
 		if err == nil {
 			env = append(env, "DOCKER_CONFIG="+dc)
 		}
@@ -127,7 +128,7 @@ func cacheSecrets(ctx context.Context, t Tools, s Solve, warn func(string)) (out
 	}
 	untrusted := t.Isolated && !t.CacheKeys
 	if untrusted { // whoever takes over that BuildKit can ask buildctl for every login it finds
-		dc, err := writeNoLogins(filepath.Join(dir, "docker"))
+		dc, err := writeNoLogins(dir)
 		if err != nil {
 			return nil, nil, release, err
 		}

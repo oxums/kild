@@ -65,7 +65,7 @@ type fleetMachines struct {
 }
 
 func (m *fleetMachines) Exists() bool {
-	return m.s.nodes.Exists() && FlagPlacement.On(m.s.cfg, config.Instance)
+	return m.s.nodes.ForServices() && FlagPlacement.On(m.s.cfg, config.Instance)
 }
 
 func (m *fleetMachines) List() []placement.Node {
@@ -79,7 +79,7 @@ func (m *fleetMachines) List() []placement.Node {
 	list, _ := m.s.nodes.Places()
 	off := !FlagPlacement.On(m.s.cfg, config.Instance)
 	for _, p := range list {
-		n := placement.Node{ID: p.ID, Name: p.Name, Region: p.Region, Arch: p.Arch, Out: p.Out, Gone: p.Away, MemoryFree: p.MemoryFree, MemoryTotal: p.MemoryTotal, DiskFree: p.DiskFree}
+		n := placement.Node{ID: p.ID, Name: p.Name, Region: p.Region, Arch: p.Arch, Out: p.Out, Gone: p.Away, OnlyBuilds: p.OnlyBuilds, MemoryFree: p.MemoryFree, MemoryTotal: p.MemoryTotal, DiskFree: p.DiskFree}
 		if off && n.Out == "" {
 			n.Out = "Services on several nodes are switched off (turn it on: kild flags on flags.placement)"
 		}
@@ -541,7 +541,7 @@ func (s *Server) placementOptions() PlacementOptions {
 	out := PlacementOptions{Nodes: []nodes.Option{}, Regions: []PlacementRegion{}, Strategy: placement.SetStrategy.Get(s.cfg, config.Instance)}
 	list := f.List()
 	// Rows outlive the last node: with one machine left there is nothing to choose, unless something is still placed elsewhere.
-	if out.On = f.On() && (len(list) > 1 || f.Book.Away()); !out.On {
+	if out.On = f.On() && (slices.ContainsFunc(list, func(n placement.Node) bool { return n.ID != placement.Server && !n.OnlyBuilds }) || f.Book.Away()); !out.On {
 		return out
 	}
 	for _, n := range list {

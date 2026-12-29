@@ -1,22 +1,160 @@
 ---
-title: Build and run for other processors
-description: Build an ARM64 image on an x86-64 server, or the other way round, without setting anything up, and run images of other processors after one click. What it costs, how to make such builds fast, the command line and the API, settings, and what each message means.
+title: Build machines and other processors
+description: Let another machine build your images, so the server keeps its power for what it runs. Build ARM64 images on an x86-64 machine or the other way round, and run images of other processors after one click. What a build machine gets to see, what happens when it goes away, how to make emulated builds fast, the command line and the API, settings, and what each message means.
 sidebar:
   order: 26
 ---
 
 import { Aside, Steps } from '@astrojs/starlight/components';
 
-An image is built for a processor: x86-64 (Intel and AMD), ARM64 or riscv64. A machine runs the images of its own. With emulation it can do two more things, both several times slower:
+Unless you change it, the server builds every image itself, beside everything it runs. This page has three ways to do it differently:
 
-- **Build** images for the other processors. This works on every Kild server without setting anything up.
-- **Run** them. This takes [one click per machine](#turn-it-on).
+- [**Let another machine build**](#let-another-machine-build), so that a build takes nothing from your services. The images get to where they run by themselves.
+- [**Build for another processor**](#build-for-another-processor) on the machine you have. This works without setting anything up.
+- [**Run images of another processor**](#run-images-of-another-processor). This takes one click per machine.
+
+An image is built for one processor: x86-64 (Intel and AMD), ARM64 or riscv64. A machine builds and runs the images of its own at full speed. For the others it needs emulation, which is several times slower.
+
+## Let another machine build
+
+A [node](/guides/nodes/) can build the images of all projects. There is no registry to set up, no login and no Docker.
+
+<Steps>
+
+1. Open **Settings › Nodes**. For a new machine, choose **Add a node** and pick **Builds only** or **Services and builds**. For a node you have, click it and choose under **What it is for**. Kild says first what that machine [gets to see](#what-a-build-machine-gets-to-see).
+
+2. Deploy something. The build log names the machine: `Building on builder-1 (x86-64)`.
+
+</Steps>
+
+The same on the command line:
+
+```sh
+kild nodes add builder-1 --role builds    # a new machine that only builds
+kild nodes role berlin-1 both             # a node that builds too
+kild nodes role server services           # the server stops building
+```
+
+The choice is in the context menu of each machine too:
+
+| **What it is for** | It runs services | It builds |
+|---|---|---|
+| **Services and builds** | Yes | With what its services leave free |
+| **Services only** | Yes | Never |
+| **Builds only** | What runs there stays. New services start on other machines | Yes |
+
+**Add a node** has **Services and builds** picked. Every node that joined before there was a choice is for **Services only** until you change it, and so is one that a script adds without `--role`. The server is for both. The first build on a machine takes a little longer, because it downloads BuildKit (about 100 MB).
+
+### Example: production on ARM64, builds on x86-64
+
+Your server is an ARM64 machine and runs production. Another machine, with x86-64, has nothing to do. Run this, then run the command it prints on the other machine:
+
+```sh
+kild nodes add builder-1 --role builds
+```
+
+From the next deployment on:
+
+1. `builder-1` builds the image, for ARM64: `Building on builder-1 (for ARM64, emulated)`.
+2. It sends the image to the server: `Sent the image to the server (84 MB) in 6s`.
+3. The server starts the new version. The old one runs until then.
+
+The server spends nothing on compiling. Emulation makes compiling slow, though: [one line in the Dockerfile](#let-the-build-run-on-the-machines-own-processor) avoids that. Or pick **Services and builds** for the second machine. Then the server goes on building the ARM64 images, and the other machine only those for x86-64.
+
+### Which machine builds
+
+Kild takes the first of these that can:
+
+1. a node with the image's processor, one for **Builds only** before one with services
+2. a node for **Builds only** with another processor, emulated
+3. the server, if it has the image's processor
+4. a node that runs services too, with another processor, emulated
+5. the server, emulated
+
+Nodes that are away, closed for new work or short of memory are left out. If the best machine has a build already, the next one waits for it and says so: `Waiting for builder-1: 1st in the queue`. It does not go to a slower machine instead. If no machine can take it, but one may in a moment, it waits up to 10 minutes (`build.nodes.wait`). Then it fails and names each machine with its reason. Waiting does not count for the build's own time limit.
+
+The deployment's page says where it was built, under **Built on**.
+
+### The image travels by itself
+
+The machine sends the finished image to the server's own registry. From there it goes to the machine it runs on, and only then Kild switches to the new version. Layers that are there already are not sent again. While it travels, the deployment shows **Sending** with how much of it, how fast, and how long it still takes.
+
+This works over TCP and over HTTP. Images are large, so [TCP is faster](/guides/nodes/#tcp-or-http) for a machine that builds.
+
+The images stay on the server. Going back to an older version needs no build machine.
+
+### What a build machine gets to see
+
+Of what it builds, and of nothing else:
+
+- **The source code.** The server fetches and packs it. The machine never gets a login for your repository.
+- **The build secrets**: the sealed variables of that service. They are in memory while the build runs, and never on its disk, in a log or in the image.
+- **The logins for private base images** that this project may use. A build of a stranger's code from a fork gets none.
+
+<Aside type="caution">
+Whoever controls that machine sees all of this, and decides what is in the images it builds. Your services then run those images. So let only machines build that you trust as much as the server.
+</Aside>
+
+A build machine can do no more than that. It may hand in one image for each build, under the name and for the processor the server asked for, and only while that build runs. It cannot change, read or delete any other image. Kild runs what is in its own registry, never what the machine says it built. Everything else it tries is refused, and stands in the audit log as `node.build.refused` (at most 20 times an hour for each machine).
+
+On the machine, each build runs as a user without any rights there, apart from the machine's own programs and from other builds.
+
+### How much of the machine builds may take
+
+On a machine that runs services too, all builds together may take half of its processor and half of its memory. When both want the processor, services go first. A machine for **Builds only** gives them 90 %. You can change both numbers (`build.nodes.cpu_percent`, `build.nodes.memory_percent`). [Limits for one build](/guides/build-limits/) count there too.
+
+A machine builds one image at a time. To let it build more, raise `build.nodes.concurrency`. Each of them has a BuildKit and a cache of its own, so more builds at once also need more disk space.
+
+BuildKit starts with the first build and stops 10 minutes after the last one (`build.nodes.idle_timeout`). Its cache stays, in `/var/lib/kild-agent-builds`, and grows up to the builder's **Daemon cache limit** (10 GB). When less than 5 GB of the disk are free, the machine deletes these caches before it builds. A running build ends before the disk is full. The caches also go when you set the machine to **Services only**, and those that nothing uses any more when you lower `build.nodes.concurrency`.
+
+### When something happens during a build
+
+| What happens | What Kild does |
+|---|---|
+| The connection to the machine breaks | The build goes on there. Kild waits for a minute (`build.nodes.reconnect_timeout`) and continues where it was. Of an image that was being sent, only the layers on their way are sent again. After that time the next machine builds it, and the first one stops by itself |
+| The machine is switched off, or its disk is full | The next machine builds it. The build log says what was wrong with the first |
+| There is a mistake in the code or the Dockerfile | The build fails at once. It would fail everywhere |
+| You cancel the deployment | The build ends there, and nothing of it is left but its cache |
+| You move work away from the machine | It finishes the build first. **Stop the rest now** (**Pause the rest now**, when sandboxes run there too) builds it on another machine instead |
+| You remove the machine | The next machine builds it |
+| You set the machine to **Services only** | The build that runs ends as usual. It gets no new one, and deletes its build caches |
+| The server restarts | The build starts again from the beginning |
+
+Each machine gets one try per build.
+
+### What only the server builds
+
+- Code that has to be built in a [microVM](/guides/warm-sandboxes/#builds-in-a-microvm), such as a stranger's from a fork
+- Images that start `FROM` an image in Kild's own registry, and functions that Kild compiles
+- Images that go to a registry of yours (`deploy.build.image_repository`)
+
+If the server may not build, these fail and say so. GitHub Actions, GitLab CI and Forgejo go on building on their own machines.
+
+Two things work on the server only, for now: **Settings › [Build cache](/guides/build-cache/)** shows the server's layers and its rules count for them, and [tool caches](/guides/tool-caches/) such as Turborepo's are not used on other machines.
+
+If a node builds a service from a base image in a registry at a private address, Kild does not look there for newer versions of that image, because only the node says that the build used it. To allow it, an admin [adds that registry](/guides/private-registries/) to `registry.mirror.upstreams`.
+
+### What the machine needs
+
+- Linux with cgroup v2, and the agent as the installer sets it up, which runs it as root. In LXC, such as on Proxmox, turn on **Nesting** for the container.
+- 5 GB of free disk space or more, plus room for the cache.
+- A way to GitHub for BuildKit, and to the registries of your base images. If it does not reach GitHub, name a mirror as **Download mirror** in the builder's settings (**Settings › Components**).
+
+A machine for **Builds only** needs neither containerd nor gVisor, and the installer leaves both out. It is not part of the [network between machines](/guides/nodes/#the-network-between-machines).
+
+To build on another disk, put a folder on it into `/etc/kild/agent.yaml` of that machine, then restart the agent with `sudo systemctl restart kild-agent`:
+
+```yaml
+agent.builds.dir: /mnt/data
+```
 
 ## Build for another processor
 
 You have an x86-64 server and an ARM64 [node](/guides/nodes/), and the service runs on the node. Set the service's **Architecture** to ARM64 (**Settings › Resources**, under **Advanced**) and deploy. Kild builds the image for ARM64 on the server and starts it on the node.
 
 The build log says so: `Building for linux/arm64 (emulated on this amd64 host: slower than a native build)`. Kild uses the emulator that comes with BuildKit. Nothing is installed on the server and nothing changes for its other programs.
+
+If a node with that processor [may build](#let-another-machine-build), the image is built there and nothing is emulated: `kild nodes role berlin-1 both`.
 
 It works with Dockerfiles, Railpack and Nixpacks. The last two make images for x86-64 and ARM64 only. GitHub Actions, GitLab CI and Forgejo build on their own machines, so nothing is emulated here.
 
@@ -155,7 +293,7 @@ Then click **Check again**. The same goes for a machine whose agent does not run
 
 ## A machine without access to GitHub
 
-The download comes from GitHub, to the machine itself. For one that does not reach it, put the file on a web server or into a folder, below the same path as on GitHub, and name that place in `/etc/kild/agent.yaml` of the machine:
+QEMU comes from GitHub, to the machine itself. For one that does not reach it, put the file on a web server or into a folder, below the same path as on GitHub, and name that place in `/etc/kild/agent.yaml` of the machine:
 
 ```yaml
 node.emulation.mirror: https://files.example.com
@@ -163,27 +301,64 @@ node.emulation.mirror: https://files.example.com
 
 The file for an ARM64 machine is then at `https://files.example.com/github.com/tonistiigi/binfmt/releases/download/deploy/v10.2.3-68/qemu_v10.2.3_linux-arm64.tar.gz`. Restart the agent: `sudo systemctl restart kild-agent`. Kild checks the file against the checksum it was built with, wherever it comes from.
 
+BuildKit has a mirror of its own: **Download mirror** in the builder's settings.
+
 ## API
 
 | | |
 |---|---|
+| `PUT /v1/nodes/{id}/role` | What a machine is for: `{"role": "services_and_builds"}`, `services` or `builds`. `server` is the one Kild runs on. Some changes ask first (428): `?confirm=true` |
+| `POST /v1/nodes/join-tokens` | With `role`: what the new machine will be for |
+| `GET /v1/nodes` | Each machine with its `role`, whether it can build (`builds`), and what it builds now (`work` of the kind `build`) |
+| `GET /v1/deployments/{id}` | `builtOn`: the machine that built the image, its processor, whether it emulated, and what the build waits for |
 | `GET /v1/nodes/emulation` | Every machine, its processor, and each other one with its state |
 | `GET /v1/nodes/emulation?node={id}` | One machine. `server` is the one Kild runs on |
 | `POST /v1/nodes/{id}/emulation/{architecture}` | Turns it on and answers at once with `installing`. The event `node.changed` says when to look again |
 | `DELETE /v1/nodes/{id}/emulation/{architecture}` | Turns it off. `?confirm=true` while services need it |
 
-Builds need no call of their own: `architecture` of the service decides.
+Builds need no call of their own: `architecture` of the service decides, and Kild picks the machine.
 
-All of them are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Both changes are in the audit log. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read the same once **Nodes** is among the groups it may use (`mcp.default_groups`).
+All but the deployment are for admins of the instance. A token needs the scope `manage` or `instance:manage` to change something. Every change is in the audit log, what a machine is for as `node.role`. An [AI agent](/guides/connect-an-ai-agent/) that is connected to Kild can read the same once **Nodes** is among the groups it may use (`mcp.default_groups`).
 
-The machine's agent is told the name of a processor and nothing else. What it downloads and runs is fixed in the agent itself.
+For emulation, the machine's agent is told the name of a processor and nothing else. What it downloads and runs is fixed in the agent itself.
 
 ## Settings
 
+Builds on nodes, in **Settings** under **Builders**, for the whole instance:
+
 | Setting | Default | |
 |---|---|---|
-| `build.nodes.emulate` | on | Whether this server builds for other processors. Also for one workspace, project or environment |
-| **Platforms** of a builder (**Settings › Components**) | empty: all | A list takes processors away from this builder. With a BuildKit daemon of your own (`buildkitAddress`) it says what that one can build, because Kild cannot know |
+| `build.nodes.use_server` | on | The server builds too. Set by **What it is for** of the server |
+| `build.nodes.concurrency` | 1 | How many images one node builds at the same time |
+| `build.nodes.cpu_percent`, `build.nodes.memory_percent` | automatic | What all builds on a node may take together. Automatic is 50 % where services run too, and 90 % for **Builds only** |
+| `build.nodes.weight` | 20 | How much of a busy processor and disk builds get beside services, which have 100 each |
+| `build.nodes.min_free_disk` | 5 GB | With less, a node deletes its build caches, and builds nothing if that is not enough |
+| `build.nodes.min_free_memory` | 512 MiB | With less, a node gets no new build |
+| `build.nodes.idle_timeout` | 10 minutes | How long BuildKit stays ready for the next build |
+| `build.nodes.upload_max` | 10 GB | The largest image a node may send |
+| `build.nodes.log_max` | 64 MiB | The longest build log that is kept from a node |
+| `build.nodes.wait` | 10 minutes | How long a build waits for a machine that is away |
+| `build.nodes.reconnect_timeout` | 1 minute | How long a build waits for its machine when the connection breaks |
+| `build.nodes.look_interval` | 5 seconds | How often builds that wait look for a free machine |
+| `build.nodes.audit_refusals` | 20 | How many refused requests of a node go into the audit log in an hour. The rest is only counted in the server's log |
+| `ui.nodes.offer_builds` | on | The offer on the **Nodes** page, while only the server builds and a node could |
+
+In `/etc/kild/agent.yaml` of a machine that builds:
+
+| Setting | Default | |
+|---|---|---|
+| `agent.builds.dir` | empty: `/var/lib` | Where the folder for builds and their cache is made |
+| `agent.builds.first_uid` | 4000000000 | Builds run as users with these numbers, 65,536 for each build at once. Change it only if something else on the machine uses them |
+| `agent.builds.start_timeout` | 30 seconds | How long the builder may take to start |
+| `agent.builds.watch_interval` | 1 second | How often a running build's memory and the disk are looked at |
+| `agent.builds.check_interval` | 1 minute | How often a machine that cannot build tries again |
+
+Other processors:
+
+| Setting | Default | |
+|---|---|---|
+| `build.nodes.emulate` | on | Whether machines build for other processors than their own. Also for one workspace, project or environment |
+| **Platforms** of a builder (**Settings › Components**) | empty: all | A list takes processors away from this builder on the server. With a BuildKit daemon of your own (`buildkitAddress`) it says what that one can build, because Kild cannot know |
 | `deploy.build.timeout` | 30 minutes | How long a build may take. An emulated one may need more |
 | `node.emulation.mirror` | empty | Where the machine downloads QEMU from, in its `agent.yaml` |
 | `node.emulation.timeout` | 10 minutes | How long turning it on may take |
@@ -192,11 +367,93 @@ The machine's agent is told the name of a processor and nothing else. What it do
 
 ## Troubleshooting
 
-### When a build fails
+Copy a few words of the message and search for them on this page. Names in *italics* stand for your own.
+
+### No machine builds it
+
+The deployment waits or fails, and names every machine with its reason.
 
 | What you see | Why | What to do |
 |---|---|---|
-| `A program crashed under emulation (exit code 139): this step ran for arm64 on this amd64 machine.` | Most likely the emulator, and not your code | [Let that stage run on the machine's own processor](#let-the-build-run-on-the-machines-own-processor). Or build the image on a machine with that processor, for example with GitHub Actions, and deploy it from a registry |
+| **Waiting for** *builder-1***: 1st in the queue** | The best machine for this image has other builds, as many as it may | Nothing. Or let it build more at once: `kild config set build.nodes.concurrency 2` |
+| **Waiting for a machine to build on.** | None can take it now, and one may in a moment. Each is named with its reason | What the reason says. After 10 minutes (`build.nodes.wait`) the build fails |
+| **Nothing was built. No machine can build it.**, or **Nothing was built: Kild waited** *10m0s* **for a machine** | No machine may build it, or none can | The end of the message has the command |
+| **It is for services only** | Nobody let that machine build | `kild nodes role berlin-1 both` |
+| **It does not build (build.nodes.use_server)** | Somebody set the server to **Services only** | `kild nodes role server both` |
+| **It is unreachable** | The machine is off, or not connected | [When a node is unreachable](/guides/nodes/#when-a-node-is-unreachable) |
+| **It is closed for new work**, **It is draining** | Somebody closed it | `kild nodes uncordon builder-1` |
+| **It is** *ARM64*, **the image is for** *x86-64*, **and building for other processors is off** | `build.nodes.emulate` is off for the instance, the workspace, the project or the environment | `kild config set build.nodes.emulate true`, or let a machine with that processor build |
+| **It has less free memory than a build needs:** *512 MiB* | The machine is full | Stop something there, or lower `build.nodes.min_free_memory` |
+| **Its disk has less free space than a build needs:** *4.7 GiB* | A build stopped there because of it, and nothing has changed since | Free some space there. Kild notices by itself |
+| **Only the server can build this:** … | [Some images are built on the server only](#what-only-the-server-builds). The reason follows | If the server does not build: `kild nodes role server both` |
+| **It was tried:** … | It had its one try. The reason follows, see below | Fix that, then deploy again |
+
+### A machine did not build it
+
+*builder-1* **did not build it.** in the build log is no failure yet: the next machine builds it. The reason follows.
+
+| What you see | Why | What to do |
+|---|---|---|
+| **The connection to** *builder-1* **is lost. Kild waits for it to come back** | The line between the two broke. The build goes on there | Nothing. *builder-1* **is back, and the build goes on** follows, or the next machine takes over |
+| **The connection to it was lost and did not come back within** *1m0s* | The machine or its line is off | [When a node is unreachable](/guides/nodes/#when-a-node-is-unreachable). If short breaks are normal there, raise `build.nodes.reconnect_timeout` |
+| **Its connection to the server broke while it fetched the source or sent the image** | The same, in the middle of a transfer | The same. A line that breaks often is better with [TCP](/guides/nodes/#tcp-or-http) |
+| **Its disk is too full:** *2 GiB* **free, and a build needs** *4.7 GiB* | It has deleted its build caches already, and that was not enough | Free some space on it, or [build on another disk](#what-the-machine-needs) |
+| **Its disk ran full during the build** | Kild ends a build before the disk is full, for the services there | The same |
+| **BuildKit or the builder did not work there. The agent's log on that machine has more (sudo journalctl -u kild-agent -n 100). It says:** … | Often it could not download BuildKit. The rest of the message says what happened | On that machine: `curl -I https://github.com`. If it does not get there, name a **Download mirror**. For anything else, the log |
+| **Its agent could not start the build. The agent's log on that machine has more (sudo journalctl -u kild-agent -n 100). It says:** … | The agent answered, and had nothing to build with | Update it with `kild nodes update builder-1`. If that does not help, the log |
+| **Its agent was stopped during the build**, **Its agent was started again during the build, or it did not hear from the server for too long** | Somebody updated or restarted the agent | Nothing |
+| **Its agent is older and does not know builds yet** | The node was not updated with the server | `kild nodes update builder-1` |
+| **It has other builds already, as many as it may** | Somebody lowered `build.nodes.concurrency` a moment ago | Nothing |
+| **It is being emptied**, **It was removed from Kild** | Somebody moved its work away, or removed it | Nothing |
+| **It ended the build, and nobody here asked for that**, **Its answer ended without a result** | The machine does not do what Kild's agent does | Look at who else works on it, and at its log: `sudo journalctl -u kild-agent -n 100` |
+| **It sent a message of more than** *1 MiB***, which Kild's builders never do** | The machine does not do what Kild's agent does | Look at who else works on it, then update it: `kild nodes update builder-1` |
+| **The build starts from an image in Kild's own registry, which only the server can read** | The `FROM` line names one | Nothing. The server builds it, if it may |
+| **Its builder does not answer:** … (about the server) | The server's own builder is starting again, or was stopped | Look at it in **Settings › Components** |
+
+### The build failed on another machine
+
+| What you see | Why | What to do |
+|---|---|---|
+| **The build ran out of memory, and the kernel ended one of its processes. All builds on** *builder-1* **together may use** *50%* **of its** *8 GiB* | The build needs more than builds may have on that machine | The command at the end of the message. Or let the build do less at a time, such as `make -j2` |
+| **the server did not take the image: it is larger than** *9.3 GiB* | More than a node may send (`build.nodes.upload_max`) | Make the image smaller: build in one stage and copy only the result into the last one. Or raise the setting |
+| **the disk of the server is full:** *1 GiB* **free at** */var/lib/kild* | Images are kept on the server. It takes none from a node when that disk is nearly full | Free some space on the server, for example in **Settings › Build cache**, then deploy again |
+| *builder-1* **says that the build worked, and Kild does not take what it sent: its image is for** *"linux/arm64"***, and** *linux/amd64* **was asked for** | The last `FROM` of the Dockerfile has a `--platform` | Remove it there, or set the service's **Architecture** to that processor |
+| The same, with **it uploaded no image**, **it uploaded more than one image** or another reason | The machine does not do what Kild's agent does | Treat it as a machine that somebody else controls: look at who works on it, and at `node.build.refused` in the audit log |
+| **the source could not be written to** … **on the server** | The server's disk is full or broken | The rest of the message says which |
+| **What the build prints from here on is not kept** | The log is longer than `build.nodes.log_max`. The build goes on | Nothing, or raise the setting |
+
+### Builds images: what the machine's page says
+
+**Builds images** is one of the checks there. A machine for **Builds only** is **Not ready** until it is green. Kild looks again every minute, and **Run checks** looks at once.
+
+| What you see | Why | What to do |
+|---|---|---|
+| **It has not said yet**, **Its agent is looking whether it can** | The machine just started | Wait a few seconds |
+| **Its agent is older and does not know builds yet** | The node was not updated with the server. What runs there goes on | `kild nodes update berlin-1` |
+| **The kild agent does not run as root there** | Only root can keep builds apart from the machine and from each other | Run it as the service that the installer sets up: `sudo systemctl enable --now kild-agent` |
+| **Builds are held to a part of the machine with cgroup v2, which its agent cannot use** | The system starts with the older cgroup v1, or it is a container that may not use them | Add `systemd.unified_cgroup_hierarchy=1` to the kernel's command line and restart the machine. In LXC or Docker, allow nesting |
+| **Its kernel refuses the namespaces that keep a build apart from the machine** | A setting of the system forbids them, or it is a container without nesting | In LXC or Docker, allow nesting on the machine around it. Elsewhere, run the command from the page |
+| **Builds need Linux, and this machine runs something else** | | Build on another machine |
+| **It says: the folder for builds** … **is not a folder** | Something else has that name | Remove it, or set `agent.builds.dir` to another place |
+| **It says: builds run as a user without rights, who cannot get to** … | A folder above it lets nobody through | `sudo chmod o+x` for each folder above it, or set `agent.builds.dir` to another place |
+| **It says:** …, **could not build and did not say why** | A test on the machine failed | Its log says more: `sudo journalctl -u kild-agent -n 100 --no-pager` |
+
+### When you change what a machine is for
+
+| What you see | Why | What to do |
+|---|---|---|
+| **will build images for every project, and sees the source code, the build secrets and the logins for private base images** | That is what a machine needs to build | Confirm if you trust it as much as the server |
+| **No other machine may build images, so every build fails until one may** | You are taking builds from the last machine that has them | Let another one build first |
+| **What runs on** *berlin-1* **stays there. Services without a volume start on another machine with their next deployment** | It will be for **Builds only** | Confirm. [Move volumes](/guides/nodes/#services-with-a-volume) away first if you want it empty |
+| **No other machine runs services, so every deployment waits until one does** | It is the last one for services | Let another machine run services first |
+| **Set outside Kild** (`setting_locked`) | The server's choice is fixed in `instance.yaml` or by an environment variable. The message names it | Change it there, then restart Kild |
+| **A machine that takes a node's place is for what that node was for** | You gave `--role` together with `--replace` | Leave it out, and change it afterwards |
+
+### When an emulated build fails
+
+| What you see | Why | What to do |
+|---|---|---|
+| `A program crashed under emulation (exit code 139): this step ran for arm64 on this amd64 machine.` | Most likely the emulator, and not your code | [Let that stage run on the machine's own processor](#let-the-build-run-on-the-machines-own-processor). Or build the image on a machine with that processor: [one of your nodes](#let-another-machine-build), or GitHub Actions |
 | `The step did not end after that and said nothing for 2m0s (emulatorHangSeconds), so the build was stopped` | The same. A program that is alone in its step cannot end itself after such a crash, so the step would hang | The same. If a step may be silent for longer, raise **Wait after an emulator crash** of the builder (**Settings › Components**), or set it to 0 |
 | `… has no arm64 build. Start FROM an image that has one` | The base image was never made for that processor. Where the registry says so, the message ends with those it is made for | Another image or tag, or the service's **Architecture** set to one the image has. `kild platforms <image>` lists them |
 | `If the build only copies files out of it, say so: FROM --platform=linux/amd64 …` | The base image is made for one processor only, and Kild ended the build before its first step | The same. For an image that only carries files, the line from the message |
@@ -207,7 +464,7 @@ The machine's agent is told the name of a processor and nothing else. What it do
 | `warning: this build compiles .NET for arm64 under emulation` | The stage with the .NET SDK has no `--platform=$BUILDPLATFORM` | [The Dockerfile for .NET](#let-the-build-run-on-the-machines-own-processor) |
 | `Build timed out after 30m0s` | Compiling under emulation takes several times longer | The same recipes, or raise `deploy.build.timeout` |
 
-### On the machine's page
+### Processors: what the machine's page says
 
 | What you see | Why | What to do |
 |---|---|---|
@@ -225,7 +482,7 @@ The machine's agent is told the name of a processor and nothing else. What it do
 | `QEMU is not on the disk` | It was on, and somebody deleted the agent's files | **Try again** downloads it. **Turn off** if you do not need it any more |
 | **Turn on** is grey | The machine does not answer now | [When a node is unreachable](/guides/nodes/#when-a-node-is-unreachable) |
 
-### From the command line and the API
+### Emulation from the command line and the API
 
 | What you see | Why | What to do |
 |---|---|---|
@@ -248,3 +505,7 @@ The machine's agent is told the name of a processor and nothing else. What it do
 | `this daemon runs … and has no … emulation` | The same for `c/docker` | The same. For a Docker on another machine, install it there and list the processor under **Emulated architectures** |
 | The log ends with `qemu: uncaught target signal …`, and the service does not answer and does not end | Its program crashed under emulation. As the first program of a container it cannot end itself then | Set a health check, so that a deployment like this fails, and use a machine with the right processor |
 | It worked before, and stopped after you installed a package | The package restarted `systemd-binfmt`, which forgets every emulator | Nothing: the agent registers Kild's again within a minute |
+
+<Aside>
+Builds on nodes are in beta. Building on one machine and running on another, over TCP and HTTP, broken connections, a power cut, a cancel, a full disk and a machine that somebody took over have automatic tests. Not tried on real hardware yet: a very slow line, and how long emulated builds take on your machines.
+</Aside>

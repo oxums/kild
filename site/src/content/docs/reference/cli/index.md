@@ -349,6 +349,7 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild nodes mesh test`](/reference/cli/kild-nodes-mesh-test/) | Try every address of two machines now, and measure |
 | [`kild nodes remove`](/reference/cli/kild-nodes-remove/) | Remove a node and delete what is on it |
 | [`kild nodes rename`](/reference/cli/kild-nodes-rename/) | Rename a node |
+| [`kild nodes role`](/reference/cli/kild-nodes-role/) | Choose what a machine is for: services, builds or both |
 | [`kild nodes set`](/reference/cli/kild-nodes-set/) | Change a node's region, how it connects, or whether it serves public traffic |
 | [`kild nodes show`](/reference/cli/kild-nodes-show/) | A node's state, checks and what runs there |
 | [`kild nodes uncordon`](/reference/cli/kild-nodes-uncordon/) | Allow new work on a node again |

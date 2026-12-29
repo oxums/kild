@@ -13,8 +13,8 @@ import { getSetting } from "@/settings/store";
 import { confirm } from "@/ui/confirm";
 import type { MenuEntry } from "@/ui/menu-types";
 import { toast, type ToastOptions } from "@/ui/toast";
-import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type Node, type NodeList, type Via, type WayTo, type Work } from "./api";
-import { archTitle, cannotRemove, dataStays, drainPlan, NOT_OURS, removePlan, WAYS } from "./logic";
+import { nodesApi, SERVER, type Emulator, type JoinToken, type MachineEmulation, type MeshOverview, type MeshPath, type Node, type NodeList, type Role, type Via, type WayTo, type Work } from "./api";
+import { archTitle, builds, cannotRemove, dataStays, drainPlan, failedChecks, isBuild, NOT_OURS, removePlan, rest, restarts, ROLES, runsServices, WAYS } from "./logic";
 import { envCount, latencyText, movesText, pairStart, pairText, pathTitle } from "./mesh-logic";
 import { PlanBody } from "./PlanBody";
 import { readPlacement } from "./placement-queries";
@@ -41,6 +41,39 @@ const called = (n: Node) => (n.server ? "The server" : n.name);
 /** Services ask for replicas per region. What runs already moves with the next deployment. Fails when the server refuses the name. */
 export const setRegion = (n: Node, region: string) =>
   act(nodesApi.configure(n.id, { region }), "Changing its region…", region ? `${called(n)} is in ${region}` : `${called(n)} is in no region`, "Couldn't change its region", "Services that ask for regions use it from their next deployment on.").then(readPlacement);
+
+/**
+ * What a machine is for (D413). The server knows what somebody has to be told
+ * first, such as what a machine that builds gets to see, and is asked for that
+ * before anything changes. Answers whether it is for that now.
+ */
+export async function setRole(was: Node, role: Role): Promise<boolean> {
+  const who = was.server ? "the server" : was.name;
+  const { title } = ROLES.find((r) => r.role === role)!;
+  const begins = !builds(was) && role !== "services";
+  const failed = `Couldn't change what ${who} is for`;
+  const done = `${called(was)} is for ${title.toLowerCase()} now`;
+  const then = [begins && "The next build can run there.", role === "builds" && was.work.some((w) => !isBuild(w)) && "What runs there stays until you move it away."].filter(Boolean).join(" ") || undefined;
+  try {
+    putNode(await nodesApi.setRole(was.id, role, false));
+    toast({ title: done, description: then, tone: "success" });
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.code !== "confirmation_required") {
+      toast({ title: failed, description: errorText(e), tone: "danger" });
+      return false;
+    }
+    const ok = await confirm({
+      title: begins ? `Let ${who} build images?` : `${title} on ${who}?`,
+      body: e.detail?.replace(/\s*Repeat the request with \S+$/, ""),
+      confirmLabel: begins ? "Let it build" : title,
+      approve: begins, // it is about trust, so it asks also where what is dangerous does not
+    });
+    if (!ok || !(await act(nodesApi.setRole(was.id, role, true), `Changing what ${who} is for…`, done, failed, then).then(() => true, () => false))) return false;
+  }
+  void readPlacement(); // where services can go,
+  readChoices(); // and which processors there are for them
+  return true;
+}
 
 /** Where visitors reach it, when that is not where its connection comes from. */
 export const setAddresses = (n: Node, publicAddresses: string[]) =>
@@ -104,18 +137,18 @@ export async function setPublic(n: Node, on: boolean) {
 export async function drainNode(n: Node, force = false) {
   const plan = drainPlan(n, force);
   if (!(await confirm({ title: plan.title, body: createElement(PlanBody, { plan }), confirmLabel: plan.confirmLabel, danger: force }))) return;
-  await act(nodesApi.drain(n.id, force ? "force" : "start"), force ? `Pausing the rest on ${n.name}…` : `Moving work away from ${n.name}…`, `${n.name} is draining`, `Couldn't drain ${n.name}`).catch(swallow);
+  await act(nodesApi.drain(n.id, force ? "force" : "start"), force ? `${rest(n) === "Stop" ? "Stopping" : "Pausing"} the rest on ${n.name}…` : `Moving work away from ${n.name}…`, `${n.name} is draining`, `Couldn't drain ${n.name}`).catch(swallow);
 }
 
 export const cancelDrain = (n: Node) =>
   act(nodesApi.drain(n.id, "cancel"), "Cancelling the drain…", `The drain of ${n.name} is cancelled`, "Couldn't cancel the drain", "What it paused stays paused until someone uses it.").catch(swallow);
 
-/** Runs its checks; answers whether it can take work. */
+/** Runs its checks; answers whether it can do what it is for. */
 export async function checkNode(n: Pick<Node, "id" | "name">): Promise<boolean> {
   try {
     const next = await nodesApi.check(n.id);
     putNode(next);
-    return next.checks.every((c) => c.ok);
+    return !failedChecks(next).length;
   } catch (e) {
     const p = e as { message?: string; detail?: string };
     toast({ title: `Couldn't check ${n.name}`, description: [p.message, p.detail].filter(Boolean).join(". "), tone: "danger" });
@@ -129,7 +162,7 @@ export const checkFromMenu = (n: Node) =>
       loading: `Checking ${n.name}…`,
       success: (x) => {
         putNode(x);
-        const bad = x.checks.filter((c) => !c.ok);
+        const bad = failedChecks(x);
         return bad.length
           ? { title: `${n.name} needs ${bad.length === 1 ? "a fix" : `${bad.length} fixes`}`, description: `${bad[0]!.name}: ${bad[0]!.fix ?? bad[0]!.detail ?? ""}`, tone: "danger", action: { label: "Show", onClick: () => openNode(n.id) } }
           : { title: `${n.name} has everything it needs` };
@@ -139,7 +172,7 @@ export const checkFromMenu = (n: Node) =>
     .catch(swallow);
 
 export const updateNode = (n: Node, version: string) =>
-  act(nodesApi.update(n.id), `Updating ${n.name}…`, `${n.name} is updating to ${version}`, `Couldn't update ${n.name}`, "What runs there keeps running while its agent restarts.").catch(swallow);
+  act(nodesApi.update(n.id), `Updating ${n.name}…`, `${n.name} is updating to ${version}`, `Couldn't update ${n.name}`, restarts(n)).catch(swallow);
 
 /**
  * Asks, removes, and shows what may be left on the machine until dismissed.
@@ -273,7 +306,9 @@ export async function checkEmulation(m: MachineEmulation, arch: string): Promise
 export async function emulateSomewhere(arch: string, only: readonly string[] = []): Promise<boolean> {
   let all: MachineEmulation[];
   try {
-    all = (await readEmulation()).filter((x) => !only.length || only.includes(x.node) || only.includes(x.name));
+    const [machines, { nodes }] = await Promise.all([readEmulation(), nodesApi.list()]);
+    const takes = new Set(nodes.filter(runsServices).map((n) => n.id)); // on one that only builds it would help nobody
+    all = machines.filter((x) => takes.has(x.node) && (!only.length || only.includes(x.node) || only.includes(x.name)));
   } catch (e) {
     toast({ title: `Couldn't turn on ${archTitle(arch)} emulation`, description: errorText(e), tone: "danger" });
     return false;
@@ -399,6 +434,7 @@ const ON_CANVAS = new Set(["service", "service with a volume", "volume"]);
 /** Opens a piece of work where it lives. A sandbox's environment is asked for on click: the nodes list does not carry it. */
 export async function openWork(w: Work) {
   if (ON_CANVAS.has(w.kind) && w.projectId && w.environmentId) return void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: w.projectId, envId: w.environmentId }, search: { sel: w.id } });
+  if (isBuild(w)) return void (cannotOpen(w) || router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: w.projectId!, envId: w.environmentId! }, search: { sel: w.resourceId, dep: w.id } }));
   if (w.kind === "dev box" && w.projectId) return void router.navigate({ to: "/p/$projectId/devboxes", params: { projectId: w.projectId }, search: { box: w.id } });
   try {
     const at = await nodesApi.sandboxHome(w.id);
@@ -408,8 +444,9 @@ export async function openWork(w: Work) {
     toast({ title: `Couldn't open ${w.name}`, description: [p.message, p.detail].filter(Boolean).join(". "), tone: "danger" });
   }
 }
-/** A snapshot has no page, and nobody can ask which environment it is in. */
-export const canOpen = (w: Work) => w.kind !== "snapshot";
+/** Why there is nothing to open, or false. A snapshot has no page, and nobody can ask which environment it is in. */
+export const cannotOpen = (w: Work): string | false =>
+  w.kind === "snapshot" ? "Its environment's Sandboxes page lists it under Snapshots" : isBuild(w) && !(w.projectId && w.environmentId && w.resourceId) && "Its log is shown where it was started";
 
 /** New sandbox with this machine picked, in the environment last looked at, else the first one. */
 export async function newSandboxOn(id: string) {

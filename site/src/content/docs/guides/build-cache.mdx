@@ -98,7 +98,7 @@ kild cache rules --set rules.json        # shows what they delete, then asks
 | Base images | What `FROM` pulls |
 | System packages | `apt-get install`, `apk add` and the like |
 | Dependencies | `npm ci`, `bun install`, `go mod download`, `pip install`… |
-| Build folders | `RUN --mount=type=cache`: folders that stay between builds |
+| Build folders | `RUN --mount=type=cache`: folders that stay between builds. Each service and branch has its own |
 | App layers | Every other step, such as `COPY` and `npm run build` |
 | Source copies | Your repository, as BuildKit was sent it for the build |
 
@@ -115,6 +115,7 @@ Layers from before you updated Kild are there too, until the next build of their
 - **Builds with [limits](/guides/build-limits/) have caches of their own**, one for each build that runs at the same time. They are on the map as well.
 - **Your own BuildKit** (`buildkitAddress`) is shown but never cleaned up. Its own rules decide.
 - **BuildKit stopped?** You see its layers as of its last run. A clean-up starts it.
+- **[Nodes that build](/guides/build-machines/)** keep layers of their own, which are not shown here and which the rules do not reach. Each node keeps them up to the builder's **Daemon cache limit**, and deletes them when its disk gets full.
 - Everything here is in the [API](/reference/api/build-cache/) too.
 
 ## Settings

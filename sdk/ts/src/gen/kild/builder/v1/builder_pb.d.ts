@@ -193,6 +193,14 @@ export declare type ArchiveSource = Message<"kild.builder.v1.ArchiveSource"> & {
    * @generated from field: string digest = 2;
    */
   digest: string;
+
+  /**
+   * PackSource made it from a repository, so its links may lead out of it, as in
+   * a clone. Those of an upload may not.
+   *
+   * @generated from field: bool checkout = 3;
+   */
+  checkout: boolean;
 };
 
 /**
@@ -605,6 +613,13 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
    * @generated from field: kild.builder.v1.CachePolicy cache_policy = 14;
    */
   cachePolicy?: CachePolicy | undefined;
+
+  /**
+   * set when another machine than the server's builds (D412)
+   *
+   * @generated from field: kild.builder.v1.Remote remote = 15;
+   */
+  remote?: Remote | undefined;
 };
 
 /**
@@ -612,6 +627,148 @@ export declare type BuildRequest = Message<"kild.builder.v1.BuildRequest"> & {
  * Use `create(BuildRequestSchema)` to create a new message.
  */
 export declare const BuildRequestSchema: GenMessage<BuildRequest>;
+
+/**
+ * Remote is what the agent of another machine needs to build there (D412). It
+ * answers this service in the builder's place, holds the build to the limits, and
+ * gives the builder addresses of its own for the source and the image. The
+ * builder never sees this message.
+ *
+ * @generated from message kild.builder.v1.Remote
+ */
+export declare type Remote = Message<"kild.builder.v1.Remote"> & {
+  /**
+   * The right of this build, a secret of it: the agent asks the server for
+   * /build/<right>/source and hands the image in at /build/<right>/v2/.
+   *
+   * @generated from field: string right = 1;
+   */
+  right: string;
+
+  /**
+   * what is left of an older build of it is ended first
+   *
+   * @generated from field: string deployment = 2;
+   */
+  deployment: string;
+
+  /**
+   * Go on with the build of this right, as the connection was cut. A machine that
+   * does not have it any more says so (BuildProblem gone) and starts nothing.
+   *
+   * @generated from field: bool attach = 3;
+   */
+  attach: boolean;
+
+  /**
+   * the settings this builder has on the server, as JSON
+   *
+   * @generated from field: string builder_config = 4;
+   */
+  builderConfig: string;
+
+  /**
+   * For all builds on the machine together, so that its services keep room. 0: no limit.
+   *
+   * @generated from field: uint32 cpu_millis = 5;
+   */
+  cpuMillis: number;
+
+  /**
+   * @generated from field: uint64 memory_bytes = 6;
+   */
+  memoryBytes: bigint;
+
+  /**
+   * cgroup cpu.weight and io.weight of all builds; a service has 100
+   *
+   * @generated from field: uint32 weight = 7;
+   */
+  weight: number;
+
+  /**
+   * builds at the same time
+   *
+   * @generated from field: uint32 at_once = 8;
+   */
+  atOnce: number;
+
+  /**
+   * bytes: with less none starts, with less than half a running one ends
+   *
+   * @generated from field: uint64 min_free_disk = 9;
+   */
+  minFreeDisk: bigint;
+
+  /**
+   * BuildKit ends when nothing was built for this long
+   *
+   * @generated from field: int64 idle_ms = 10;
+   */
+  idleMs: bigint;
+
+  /**
+   * how long a build goes on while the server is away
+   *
+   * @generated from field: int64 detach_ms = 11;
+   */
+  detachMs: bigint;
+
+  /**
+   * processes and threads of this build at a time. 0: no limit
+   *
+   * @generated from field: uint32 pids = 12;
+   */
+  pids: number;
+};
+
+/**
+ * Describes the message kild.builder.v1.Remote.
+ * Use `create(RemoteSchema)` to create a new message.
+ */
+export declare const RemoteSchema: GenMessage<Remote>;
+
+/**
+ * BuildProblem is the detail of an error that is the machine's and not the
+ * code's: another machine may build the same. The server words the code;
+ * nothing a machine says is shown as a fix.
+ *
+ * @generated from message kild.builder.v1.BuildProblem
+ */
+export declare type BuildProblem = Message<"kild.builder.v1.BuildProblem"> & {
+  /**
+   * gone, busy, low_disk, disk_full, no_server, start, stopped, or what a machine
+   * can say before any build: not_linux, no_root, no_cgroups, no_namespaces
+   *
+   * @generated from field: string code = 1;
+   */
+  code: string;
+
+  /**
+   * low_disk, disk_full
+   *
+   * @generated from field: uint64 free_bytes = 2;
+   */
+  freeBytes: bigint;
+
+  /**
+   * @generated from field: uint64 need_bytes = 3;
+   */
+  needBytes: bigint;
+
+  /**
+   * the system's own words
+   *
+   * @generated from field: string detail = 4;
+   */
+  detail: string;
+};
+
+/**
+ * Describes the message kild.builder.v1.BuildProblem.
+ * Use `create(BuildProblemSchema)` to create a new message.
+ */
+export declare const BuildProblemSchema: GenMessage<BuildProblem>;
 
 /**
  * CachePolicy is the part of the rules for layers BuildKit does by itself, as
@@ -1073,6 +1230,14 @@ export declare type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
      */
     value: Hold;
     case: "hold";
+  } | {
+    /**
+     * only of a build on another machine, last before the result or the error
+     *
+     * @generated from field: kild.builder.v1.BuildUsage usage = 8;
+     */
+    value: BuildUsage;
+    case: "usage";
   } | { case: undefined; value?: undefined };
 };
 
@@ -1081,6 +1246,96 @@ export declare type BuildResponse = Message<"kild.builder.v1.BuildResponse"> & {
  * Use `create(BuildResponseSchema)` to create a new message.
  */
 export declare const BuildResponseSchema: GenMessage<BuildResponse>;
+
+/**
+ * BuildUsage is what a build on another machine used, all of it together.
+ *
+ * @generated from message kild.builder.v1.BuildUsage
+ */
+export declare type BuildUsage = Message<"kild.builder.v1.BuildUsage"> & {
+  /**
+   * @generated from field: uint64 memory_peak_bytes = 1;
+   */
+  memoryPeakBytes: bigint;
+
+  /**
+   * @generated from field: uint64 cpu_usec = 2;
+   */
+  cpuUsec: bigint;
+
+  /**
+   * @generated from field: int64 duration_ms = 3;
+   */
+  durationMs: bigint;
+
+  /**
+   * of its processes, as memory ran out
+   *
+   * @generated from field: uint32 killed = 4;
+   */
+  killed: number;
+
+  /**
+   * the build's own limit ended them, and not the machine's
+   *
+   * @generated from field: bool over_limit = 5;
+   */
+  overLimit: boolean;
+};
+
+/**
+ * Describes the message kild.builder.v1.BuildUsage.
+ * Use `create(BuildUsageSchema)` to create a new message.
+ */
+export declare const BuildUsageSchema: GenMessage<BuildUsage>;
+
+/**
+ * @generated from message kild.builder.v1.PackSourceRequest
+ */
+export declare type PackSourceRequest = Message<"kild.builder.v1.PackSourceRequest"> & {
+  /**
+   * root_dir, config_path and dockerfile_inline do not matter here
+   *
+   * @generated from field: kild.builder.v1.Source source = 1;
+   */
+  source?: Source | undefined;
+};
+
+/**
+ * Describes the message kild.builder.v1.PackSourceRequest.
+ * Use `create(PackSourceRequestSchema)` to create a new message.
+ */
+export declare const PackSourceRequestSchema: GenMessage<PackSourceRequest>;
+
+/**
+ * @generated from message kild.builder.v1.PackSourceResponse
+ */
+export declare type PackSourceResponse = Message<"kild.builder.v1.PackSourceResponse"> & {
+  /**
+   * @generated from oneof kild.builder.v1.PackSourceResponse.part
+   */
+  part: {
+    /**
+     * @generated from field: kild.builder.v1.BuildLog log = 1;
+     */
+    value: BuildLog;
+    case: "log";
+  } | {
+    /**
+     * the next part of the .tar.gz
+     *
+     * @generated from field: bytes data = 2;
+     */
+    value: Uint8Array;
+    case: "data";
+  } | { case: undefined; value?: undefined };
+};
+
+/**
+ * Describes the message kild.builder.v1.PackSourceResponse.
+ * Use `create(PackSourceResponseSchema)` to create a new message.
+ */
+export declare const PackSourceResponseSchema: GenMessage<PackSourceResponse>;
 
 /**
  * @generated from message kild.builder.v1.CancelRequest
@@ -1477,6 +1732,17 @@ export declare const BuilderService: GenService<{
     methodKind: "unary";
     input: typeof PruneCacheRequestSchema;
     output: typeof PruneCacheResponseSchema;
+  },
+  /**
+   * Fetches a source and packs it as a .tar.gz, for a build on another machine
+   * (D412): that one gets the files, and never a login of the repository.
+   *
+   * @generated from rpc kild.builder.v1.BuilderService.PackSource
+   */
+  packSource: {
+    methodKind: "server_streaming";
+    input: typeof PackSourceRequestSchema;
+    output: typeof PackSourceResponseSchema;
   },
 }>;
 

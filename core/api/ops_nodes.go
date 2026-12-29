@@ -59,6 +59,7 @@ func (s *Server) newNodes() *nodes.Service {
 			s.bus.PublishEphemeral(e)
 			s.forgetRegistryLogin(e.SubjectID)
 			s.mesh.Kick() // who is there, or how it can be reached, may be different now
+			s.builders.Kick()
 		},
 		Host: s.nodeHost, Proxied: s.nodeProxied, Public: s.nodePublic, Inspect: s.inspectNode, Machine: agent.MachineHash,
 		Own: func() []string {
@@ -92,6 +93,9 @@ func (s *Server) startNodes(ctx context.Context) {
 	}
 	s.nodes.SetWorkloads(nodeWork{s})
 	s.nodes.Handle("/v2/", http.HandlerFunc(s.servePulls))
+	if s.builders != nil {
+		s.nodes.Handle("/build/", s.builders)
+	}
 	s.routers.ctx = ctx
 	if err := s.nodes.Start(ctx); err != nil {
 		s.log.Error("nodes could not be started, so other machines stay disconnected until kild restarts", "err", err)
@@ -390,7 +394,7 @@ func (s *Server) workloadLabels(instance string, lb map[string]string) map[strin
 
 // ---- what is on nodes ----
 
-// nodeWork tells core/nodes about the services, sandboxes and dev boxes on each machine.
+// nodeWork tells core/nodes about the services, sandboxes, dev boxes and builds on each machine.
 type nodeWork struct{ s *Server }
 
 const workDevbox = "dev box"
@@ -412,12 +416,18 @@ func (w nodeWork) On(ctx context.Context) (map[string][]nodes.Work, error) {
 		}
 		out[b.Node] = append(on, nodes.Work{Kind: workDevbox, ID: b.ID, Name: b.Name, ProjectID: b.ProjectID, State: b.State})
 	}
+	w.builds(out)
 	return out, w.services(ctx, out)
 }
 
 func (w nodeWork) Clear(ctx context.Context, node string, force bool) ([]string, error) {
 	did, err := w.s.sbx().ClearNode(ctx, node, force)
 	moved, merr := w.s.deploy.ClearNode(ctx, node, force)
+	if force {
+		if n := w.s.builders.Evict(node); n > 0 {
+			moved = append(moved, fmt.Sprintf("%d %s started again on another machine", n, plural(n, "build is", "builds are")))
+		}
+	}
 	return append(did, moved...), errors.Join(err, merr)
 }
 
@@ -430,6 +440,7 @@ func (w nodeWork) Delete(ctx context.Context, node string) error {
 	if err := w.moveAway(ctx, node); err != nil {
 		return err
 	}
+	w.s.builders.Evict(node)
 	boxes, err := w.s.devboxes().OnNodes(ctx)
 	if err != nil {
 		return err
@@ -935,7 +946,7 @@ func (s *Server) nodesAdmin(ctx context.Context, act authz.Action) (context.Cont
 
 func (s *Server) serverNode() nodes.Node {
 	f, u := agent.ThisMachine(cmp.Or(s.dataDir, "."))
-	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Public: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
+	return nodes.Node{ID: nodes.ServerID, Name: nodes.ServerID, Server: true, Role: s.serverRole(), Region: placement.SetServerRegion.Get(s.cfg, config.Instance), Public: true, PublicAddresses: []string{}, State: nodes.StateReady, Usable: true, Facts: nodes.FactsOf(f), Usage: nodes.UsageOf(u),
 		Checks: []nodes.Check{}, Steps: []nodes.Step{}, Warnings: []string{}, Work: []nodes.Work{}}
 }
 
@@ -945,7 +956,7 @@ func notServer(ref, what string) error {
 		return nil
 	}
 	return problem(http.StatusConflict, "server_machine", "This is the server's own machine",
-		"Kild itself runs on it, so it cannot be "+what+". To keep new work off it, set sandbox.node to another node for sandboxes, and turn placement.use_server off for services.")
+		"Kild itself runs on it, so it cannot be "+what+". To keep new work off it, choose what it is for (kild nodes role server builds), and set sandbox.node to another node for sandboxes.")
 }
 
 // joinCommands are the two commands of one way. One for TCP also names the
@@ -963,6 +974,10 @@ func (s *Server) joinCommands(t *nodes.JoinToken, via string) (install, rejoin s
 	if t.Replace != "" {
 		rejoin = " --replace"
 	}
+	needs := "" // the installer does not ask for containerd and gVisor
+	if t.Role == nodes.RoleBuilds {
+		needs = " --only-builds"
+	}
 	version := "" // the server's own: a node newer than the server takes no work
 	if v, ok := update.ParseVersion(s.version); ok {
 		version = " --version " + v.String()
@@ -971,7 +986,7 @@ func (s *Server) joinCommands(t *nodes.JoinToken, via string) (install, rejoin s
 		}
 	}
 	// The token stays out of the process list, which everyone on that machine can read.
-	return "curl -fsSL " + installURL + " | KILD_JOIN_TOKEN=" + t.Token + " sh -s -- --node" + version + args + rejoin,
+	return "curl -fsSL " + installURL + " | KILD_JOIN_TOKEN=" + t.Token + " sh -s -- --node" + version + args + needs + rejoin,
 		"echo " + t.Token + " | sudo kild agent join -" + args + rejoin
 }
 
@@ -1040,6 +1055,7 @@ func (s *Server) registerNodes() {
 	type nodeTokenIn struct {
 		Body struct {
 			Name    string `json:"name,omitempty" maxLength:"40" doc:"What to call the machine. Empty: its host name."`
+			Role    string `json:"role,omitempty" enum:"services_and_builds,services,builds" doc:"What the machine will be for. One that builds sees the source code, the build secrets and the logins for private base images of what it builds. Empty: services, or with replace what that node was for."`
 			Replace string `json:"replace,omitempty" doc:"A node whose place the machine takes, with its name and id: after a new disk, or a restored backup."`
 			Via     string `json:"via,omitempty" enum:"tcp,http" doc:"How the machine connects. tcp: faster, best for moving built images. http: slower, works without an open port. Empty: http where this Kild is reached through a tunnel or proxy, tcp otherwise. The machine keeps to it."`
 			Server  string `json:"server,omitempty" maxLength:"300" doc:"For tcp: an address of this server that the machine reaches directly, such as 192.168.1.5, a Tailscale address or a public IP. Needed behind a tunnel or proxy (422 address_needed names this server's own)."`
@@ -1064,7 +1080,7 @@ func (s *Server) registerNodes() {
 					return nil, s.fail(err)
 				}
 			}
-			t, err := s.nodes.CreateToken(ctx, nodes.NewToken{Name: strings.TrimSpace(in.Body.Name), Replace: strings.TrimSpace(in.Body.Replace),
+			t, err := s.nodes.CreateToken(ctx, nodes.NewToken{Name: strings.TrimSpace(in.Body.Name), Replace: strings.TrimSpace(in.Body.Replace), Role: in.Body.Role,
 				Via: nodes.Via{Via: in.Body.Via, Server: strings.TrimSpace(in.Body.Server), Keep: in.Body.Keep}})
 			if err != nil {
 				return nil, s.fail(err)
@@ -1208,6 +1224,33 @@ func (s *Server) registerNodes() {
 			return show(ctx, n.ID)
 		})
 
+	type nodeRoleIn struct {
+		ID      string `path:"id" doc:"A node's id or name, or server."`
+		Confirm bool   `query:"confirm" doc:"Required when the machine begins to build, ends running services, or is the last one for what it stops doing. The answer without it says what that means (428)."`
+		Body    struct {
+			Role string `json:"role" enum:"services_and_builds,services,builds" doc:"services: services, databases, crons, sandboxes and dev boxes. builds: images are built there."`
+		}
+	}
+	// Not a field of update-node-settings: it decides who sees source code and secrets (lastingOps).
+	huma.Register(s.api, huma.Operation{OperationID: "set-node-role", Method: http.MethodPut, Path: "/v1/nodes/{id}/role", Tags: tags,
+		Summary: "Choose what a machine is for",
+		Description: "Running services, building images, or both. An image is built on a machine that may build and has the processor the image is for, else on one that emulates it, and Kild brings it to where it runs. " +
+			"A machine that builds sees the source code, the build secrets and the logins for private base images of what it builds. What runs there stays, and a build there ends as it would have. " +
+			"For the server's own machine this sets placement.use_server and build.nodes.use_server. In the audit log: node.role."},
+		func(ctx context.Context, in *nodeRoleIn) (*nodeOut, error) {
+			ctx, err := s.nodesAdmin(ctx, authz.Manage)
+			if err == nil {
+				err = s.setRole(ctx, in.ID, in.Body.Role, in.Confirm)
+			}
+			if err != nil {
+				return nil, s.fail(err)
+			}
+			if in.ID == nodes.ServerID {
+				return &nodeOut{s.serverNode()}, nil
+			}
+			return show(ctx, in.ID)
+		})
+
 	type nodeRemoveIn struct {
 		ID      string `path:"id" doc:"A node's id or name."`
 		Confirm string `query:"confirm" doc:"The node's name."`
@@ -1220,7 +1263,7 @@ func (s *Server) registerNodes() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "remove-node", Method: http.MethodDelete, Path: "/v1/nodes/{id}", Tags: tags,
 		Summary: "Remove a node",
-		Description: "Moves services off it and deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. With work=leave nothing there is stopped: what was on it is marked lost, " +
+		Description: "Moves services off it and deletes the sandboxes, snapshots and dev boxes on it (work=delete), then its certificate stops working. An image that is built there is built again on another machine. With work=leave nothing there is stopped: what was on it is marked lost, " +
 			"and the answer says what may still run there. When something cannot be deleted the node stays, closed for new work (502 node_work_stays). Needs confirm=<name>."},
 		func(ctx context.Context, in *nodeRemoveIn) (*nodeRemoveOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
@@ -1283,8 +1326,8 @@ func (s *Server) registerNodes() {
 	}
 	huma.Register(s.api, huma.Operation{OperationID: "drain-node", Method: http.MethodPost, Path: "/v1/nodes/{id}/drain", Tags: tags,
 		Summary: "Move work away from a node",
-		Description: "Closes it for new work, starts its services on other nodes without a gap, and pauses sandboxes nobody uses, with their memory and files kept on the node. Sandboxes in use and services with a volume there are waited for, " +
-			"up to cluster.drain.timeout; then the node asks: force pauses those sandboxes and moves those services with their data, cancel goes back. Drained, the machine can be switched off."},
+		Description: "Closes it for new work, starts its services on other nodes without a gap, and pauses sandboxes nobody uses, with their memory and files kept on the node. Sandboxes in use, services with a volume there and images that are built there are waited for, " +
+			"up to cluster.drain.timeout; then the node asks: force pauses those sandboxes, moves those services with their data and builds those images on another machine, cancel goes back. Drained, the machine can be switched off."},
 		func(ctx context.Context, in *nodeDrainIn) (*nodeOut, error) {
 			ctx, err := s.nodesAdmin(ctx, authz.Manage)
 			if err == nil {
@@ -1318,7 +1361,16 @@ func (s *Server) registerNodes() {
 				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && !w.InUse && w.Kind != workService && w.Kind != workBound }); names != "" {
 					detail += ". Paused now: " + names
 				}
-				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Running && w.InUse && w.Kind != workBound }); names != "" {
+				if names := workNames(n.Work, func(w nodes.Work) bool { return w.Kind == nodes.WorkBuild }); names != "" {
+					if in.Force {
+						detail += ". Built there, and started again on another machine: " + names
+					} else {
+						detail += ". Built there, and waited for: " + names
+					}
+				}
+				if names := workNames(n.Work, func(w nodes.Work) bool {
+					return w.Running && w.InUse && w.Kind != workBound && w.Kind != nodes.WorkBuild
+				}); names != "" {
 					if in.Force {
 						detail += ". In use, and paused now too: " + names
 					} else {

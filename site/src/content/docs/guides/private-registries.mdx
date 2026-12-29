@@ -98,6 +98,8 @@ A machine keeps the images it has pulled. If two projects run on it and one of t
 
 The same goes for the pull-through cache of Kild's registry, which every project shares: it uses only the logins for all of Kild.
 
+A [node that builds](/guides/build-machines/#what-a-build-machine-gets-to-see) gets the logins that the project may use, for its base images, while the build runs. They stay in its memory.
+
 ## Change or remove a login
 
 The pencil in the row replaces the token, the user or the path. Leave the token empty to keep it. Pulls that are running finish with the old one.

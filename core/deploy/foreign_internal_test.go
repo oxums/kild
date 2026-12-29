@@ -314,6 +314,23 @@ func TestFailedInACluster(t *testing.T) {
 	}
 }
 
+// A build that failed on another machine failed there: "How to fix" looks at that one.
+func TestFailedOnTheBuildMachine(t *testing.T) {
+	for state, want := range map[domain.DeploymentState]string{domain.DeployBuilding: "node_1", domain.DeployDeploying: placement.Server} {
+		raw, err := json.Marshal(&Snapshot{BuiltOn: &BuiltOn{Node: "node_1", Name: "x64"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		d := &domain.Deployment{ID: "dep_1", State: state, Snapshot: raw}
+		if err := (&Engine{st: kept{d: d}}).saveNode(t.Context(), d.ID, placement.Server); err != nil {
+			t.Fatal(err)
+		}
+		if got := ReadSnapshot(d); got.Node != want || (got.NodeName == "x64") != (want == "node_1") {
+			t.Errorf("%s: it failed on %q (%s)", state, got.Node, got.NodeName)
+		}
+	}
+}
+
 func TestReach(t *testing.T) {
 	own := &Endpoint{}
 	if got, err := own.Reach("postgres://u:p@10.0.0.2:5432/db"); err != nil || got != "postgres://u:p@10.0.0.2:5432/db" {

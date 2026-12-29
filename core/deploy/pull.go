@@ -51,7 +51,8 @@ var layerRank = map[string]int{"waiting": 0, "downloading": 1, "verifying": 2, "
 type PullState struct {
 	DeploymentID  string      `json:"deploymentId"`
 	ResourceID    string      `json:"resourceId"`
-	Image         string      `json:"image" doc:"The image, as the deployment names it."`
+	Image         string      `json:"image" doc:"The image, as the deployment names it. Empty while it comes from the machine that built it."`
+	To            string      `json:"to,omitempty" doc:"Which machine it is sent to, when it comes from Kild's own registry or from the machine that built it."`
 	Phase         string      `json:"phase" enum:"resolving,downloading,extracting,done,failed"`
 	DoneBytes     uint64      `json:"doneBytes" doc:"Bytes downloaded, over the layers that were not already on the server."`
 	TotalBytes    uint64      `json:"totalBytes" doc:"Sum of the known layer sizes (compressed)."`
@@ -259,6 +260,9 @@ func pullReason(msg string) string {
 
 // pullLine is the deploy log line for a pull that ended (phase done).
 func pullLine(st PullState) string {
+	if st.To != "" {
+		return sentLine(st)
+	}
 	if st.Cached {
 		return fmt.Sprintf("Image %s is already on this server: nothing to pull", st.Image)
 	}
@@ -267,24 +271,29 @@ func pullLine(st PullState) string {
 		took = st.FinishedAt.Sub(st.StartedAt)
 	}
 	s := fmt.Sprintf("Pulled %s (%s) in %s", st.Image, humanize.Bytes(st.TotalBytes), max(took, 0).Round(time.Second))
+	return s + reusedLayers(st, "here")
+}
+
+func reusedLayers(st PullState, where string) string {
 	reused := 0
 	for _, l := range st.Layers {
 		if l.Status == "exists" {
 			reused++
 		}
 	}
-	if reused > 0 {
-		s += fmt.Sprintf("; %d of %d layers were already here", reused, len(st.Layers))
+	if reused == 0 {
+		return ""
 	}
-	return s
+	return fmt.Sprintf("; %d of %d layers were already %s", reused, len(st.Layers), where)
 }
 
 // ---- engine side ----
 
 // startPull begins tracking d's pull; again is true when an earlier wait of
-// this deployment (a restart) tracked one.
-func (e *Engine) startPull(d *domain.Deployment, image string) (t *pullTracker, again bool) {
+// this deployment (a restart) tracked one. to names the machine it is sent to.
+func (e *Engine) startPull(d *domain.Deployment, image, to string) (t *pullTracker, again bool) {
 	t = newPullTracker(d, image)
+	t.st.To = to
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.pulls == nil {
@@ -334,7 +343,8 @@ type pullWatch struct {
 }
 
 func (e *Engine) watchPull(d *domain.Deployment, snap *Snapshot) *pullWatch {
-	t, again := e.startPull(d, firstOf(d.ImageDigest, snap.Image))
+	image := firstOf(d.ImageDigest, snap.Image)
+	t, again := e.startPull(d, image, e.sentTo(d.ID, image))
 	c := e.chain(snap.ProjectID, "")
 	return &pullWatch{t: t, again: again, every: setPullPublishEvery.Get(e.cfg, c), window: setPullSpeedWindow.Get(e.cfg, c)}
 }
@@ -355,7 +365,11 @@ func (e *Engine) observePull(d *domain.Deployment, w *pullWatch, ps []*container
 		}
 	case (is == PullDownloading || is == PullExtracting) && !w.logged: // not on resolving: it may turn out cached
 		w.logged = true
-		e.logs(d.ResourceID, d.ID, "system", logmark.Step("Pulling "+st.Image))
+		if st.To != "" {
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step("Sending the image to "+st.To))
+		} else {
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step("Pulling "+st.Image))
+		}
 	}
 	if is != was || now.Sub(w.sent) >= w.every {
 		w.sent = now

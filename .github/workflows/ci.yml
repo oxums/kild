@@ -343,6 +343,7 @@ jobs:
   # server, a cut link, drain and remove. scripts/two-nodes.sh does it all, here and on a laptop with Docker.
   # Once more with nothing between the two but a reverse proxy on 443 (D425): join over HTTP, services on both,
   # images, over to TCP and back, and how long a big image takes each way (the lines that start with MEASURED).
+  # And twice for builds on the node (D412): over TCP and through that proxy.
   two-nodes:
     name: two nodes (${{ matrix.way }})
     needs: changes
@@ -353,6 +354,8 @@ jobs:
         include:
           - { way: over TCP, args: "" }
           - { way: over HTTP, args: --http }
+          - { way: "builds, over TCP", args: --builds }
+          - { way: "builds, over HTTP", args: --http --builds }
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -368,6 +371,9 @@ jobs:
             ~/.cache/go-build
           key: go-two-nodes-${{ hashFiles('go.sum') }}
           restore-keys: go-two-nodes-
+      - name: Let the server build without root
+        if: contains(matrix.args, '--builds')
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: Two nodes
         run: just two-nodes ${{ matrix.args }}
 

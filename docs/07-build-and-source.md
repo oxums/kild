@@ -142,7 +142,7 @@ Scope keys form a fallback chain: `workspace / project / service / branch`, then
 
 Caches are never shared across workspaces. That is the isolation line for a shared build daemon.
 
-Package-manager cache mounts (npm, pip, cargo, Go modules) are persisted under the same scope.
+Package-manager cache mounts (npm, pip, cargo, Go modules) are persisted under the same scope, and so is every `RUN --mount=type=cache` of a Dockerfile: BuildKit finds such a folder by its name alone, so Kild puts the scope into the name (`BUILDKIT_CACHE_MOUNT_NS`), last, where no build argument can change it (D416).
 
 ### What users see
 

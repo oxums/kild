@@ -189,15 +189,7 @@ var imageInstead = map[string]string{
 	"docker.io/valkey/valkey":   "redis:8",
 }
 
-func archTitle(a string) string {
-	switch a {
-	case "amd64":
-		return "x86-64"
-	case "arm64":
-		return "ARM64"
-	}
-	return a
-}
+func archTitle(a string) string { return placement.ArchTitle(a) }
 
 // imageWarnings looks up the images of doc's services and databases (only:
 // just these resources), all at the same time.
@@ -315,7 +307,7 @@ func (s *Server) native() map[string][]string {
 	out := map[string][]string{runtime.GOARCH: {"the server"}}
 	if s.fleet != nil && s.fleet.Exists() {
 		for _, n := range s.fleet.List() {
-			if n.ID != placement.Server && n.Arch != "" {
+			if n.ID != placement.Server && n.Arch != "" && !n.OnlyBuilds {
 				out[n.Arch] = append(out[n.Arch], n.Name)
 			}
 		}
@@ -333,7 +325,7 @@ func (s *Server) emulated(ctx context.Context, chain config.Chain, doc *domain.D
 	list := []placement.Node{{ID: placement.Server, Name: "the server"}}
 	if s.fleet != nil && s.fleet.Exists() {
 		for _, n := range s.fleet.List() {
-			if n.ID != placement.Server && !n.Gone {
+			if n.ID != placement.Server && !n.Gone && !n.OnlyBuilds {
 				list = append(list, n)
 			}
 		}

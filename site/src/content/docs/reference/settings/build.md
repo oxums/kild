@@ -9,6 +9,49 @@ sidebar:
 
 ## Builders
 
+### `build.nodes.audit_refusals`
+
+**Refused requests in the audit log** · _advanced_
+
+How many requests per hour that a node had no right to are written into the audit log. The rest is only counted in the server's log.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_AUDIT_REFUSALS` |
+
+### `build.nodes.concurrency`
+
+**Builds at once on a node**
+
+How many images one node builds at the same time. More builds wait in a queue. Each has a BuildKit and a cache of its own there, so more at once also need more disk space. The server's own number is Parallel builds in the settings of the builder.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1` |
+| Range | 1 – 64 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_CONCURRENCY` |
+
+### `build.nodes.cpu_percent`
+
+**Processor for builds on a node**
+
+The part of a node's processor that all its builds together may use, so that its services keep the rest. Automatic: 50% where services run too, 90% on a machine that only builds.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_CPU_PERCENT` |
+
 ### `build.nodes.emulate`
 
 **Build for other processors**
@@ -21,6 +64,168 @@ A service that runs on another processor than this server's needs an image for t
 | Default | `true` |
 | Scopes | instance, workspace, project, environment |
 | Environment | `KILD_BUILD_NODES_EMULATE` |
+
+### `build.nodes.idle_timeout`
+
+**Keep BuildKit running on a node**
+
+BuildKit starts on a node with its first build and stops when none came for this long. Its cache stays.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_IDLE_TIMEOUT` |
+
+### `build.nodes.log_max`
+
+**Longest log from a node** · _advanced_
+
+What a build on a node prints beyond this is not kept. The build goes on.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `67108864` |
+| Unit | bytes |
+| Range | 65536 – 17179869184 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_LOG_MAX` |
+
+### `build.nodes.look_interval`
+
+**Look for a free machine** · _advanced_
+
+How often builds that wait look again whether a machine can take them. The end of another build and a node that comes back are noticed at once.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `5000` |
+| Unit | ms |
+| Range | 100 – 600000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_LOOK_INTERVAL` |
+
+### `build.nodes.memory_percent`
+
+**Memory for builds on a node**
+
+The part of a node's memory that all its builds together may use, so that its services keep the rest. A build that needs more is ended and says so. Automatic: 50% where services run too, 90% on a machine that only builds.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `0` |
+| Unit | % |
+| Range | 0 – 100 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_MEMORY_PERCENT` |
+
+### `build.nodes.min_free_disk`
+
+**Free disk space for a build on a node**
+
+A node with less free space deletes its build caches, and starts no build when that is not enough. A build that runs is ended at half of it, before the disk is full. The server takes no image from a node either when it has less than half of it left.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `5000000000` |
+| Unit | bytes |
+| Range | 1073741824 – 1125899906842624 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_MIN_FREE_DISK` |
+
+### `build.nodes.min_free_memory`
+
+**Free memory for a build on a node** · _advanced_
+
+A node with less free memory gets no new build until it has more.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `536870912` |
+| Unit | bytes |
+| Range | 0 – 1099511627776 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_MIN_FREE_MEMORY` |
+
+### `build.nodes.reconnect_timeout`
+
+**Wait for a node during a build** · _advanced_
+
+When the connection to a node breaks during a build, the build goes on there for this long and continues when the node is back. Then the next machine builds it, and the node stops.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `60000` |
+| Unit | ms |
+| Range | 1000 – 3600000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_RECONNECT_TIMEOUT` |
+
+### `build.nodes.upload_max`
+
+**Largest image from a node**
+
+The most a build on a node may upload to the server. Layers that the server has already do not count.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `10000000000` |
+| Unit | bytes |
+| Range | 1048576 – 1125899906842624 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_UPLOAD_MAX` |
+
+### `build.nodes.use_server`
+
+**Build on the server**
+
+Whether images are built on the server's own machine. Off keeps its power for what it runs, and every build waits for another machine that may build (Settings, Nodes). GitHub Actions, GitLab CI and Forgejo build on their own machines and go on.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_USE_SERVER` |
+
+### `build.nodes.wait`
+
+**Wait for a machine to build on**
+
+How long a build waits while every machine that may build it is away or short of memory. Then it fails and says why. A build that waits for others to end is in the queue, for as long as they take.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `600000` |
+| Unit | ms |
+| Range | 0 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_WAIT` |
+
+### `build.nodes.weight`
+
+**Weight of builds on a node** · _advanced_
+
+How much of a busy processor and disk builds get next to services, which have 100 each. While services are idle, builds may use all they are allowed to.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 1 – 10000 |
+| Scopes | instance |
+| Environment | `KILD_BUILD_NODES_WEIGHT` |
 
 ## build.callback_url
 

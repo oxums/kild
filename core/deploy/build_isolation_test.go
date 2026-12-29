@@ -15,6 +15,7 @@ import (
 	"github.com/lu2000luk/kild/core/jobs"
 	"github.com/lu2000luk/kild/core/store"
 	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
 )
 
@@ -102,7 +103,7 @@ func TestUnknownForkGetsNoLogin(t *testing.T) {
 	req, log := &builderv1.BuildRequest{}, ""
 	try := func() (n int) {
 		in := build.IsolatedBuild{Project: w.proj.ID, Environment: w.env.ID, Log: func(l string) { log += l }}
-		must(t, eng.Isolate(w.ctx, in, w.inst["b"], nil, req, func() error { n = len(req.RegistryLogins); return nil }))
+		must(t, eng.Isolate(w.ctx, in, w.inst["b"], nil, req, func(builderv1connect.BuilderServiceClient) error { n = len(req.RegistryLogins); return nil }))
 		return n
 	}
 	if n := try(); n != 1 || log != "" {

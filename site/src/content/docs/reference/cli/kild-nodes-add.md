@@ -19,6 +19,9 @@ it is http where this Kild is reached through a tunnel or proxy, and tcp
 otherwise. Behind one, tcp needs --at: an address of this server that the machine
 reaches directly.
 
+--role says what the machine is for: services, builds or both. A machine that builds sees the source code, the build secrets and the logins for private base images of what it builds.
+On a terminal kild asks. Elsewhere a machine without --role is for services only.
+
 ## Usage
 
 ```sh
@@ -30,6 +33,7 @@ kild nodes add [name] [flags]
 ```sh
   kild nodes add
   kild nodes add berlin-1 --via http
+  kild nodes add builder-1 --role builds
   kild nodes add --via tcp --at 192.168.1.5 --keep
   kild nodes add --replace berlin-1   # the machine takes that node's place
 ```
@@ -44,6 +48,7 @@ kild nodes add [name] [flags]
 | `--keep` | `bool` | `false` | use --at for the next nodes too (the setting cluster.advertise) |
 | `--no-wait` | `bool` | `false` | only print the command |
 | `--replace` | `string` | none | a node whose place the machine takes, with its name: after a new disk or a restored backup |
+| `--role` | `string` | none | what the machine is for: services, builds or both |
 | `--server` | `string` | none | Kild server URL, e.g. https://kild.example.com; env KILD_URL |
 | `--timeout` | `duration` | `30s` | how long one request may take; env KILD_TIMEOUT |
 | `--token` | `string` | none | API token (kild_pat_…) instead of the saved one; env KILD_TOKEN |

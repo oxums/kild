@@ -20,6 +20,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/lu2000luk/kild/core/agent"
+	"github.com/lu2000luk/kild/core/buildhost"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/initsys"
 	"github.com/lu2000luk/kild/core/slowhost"
@@ -94,6 +95,12 @@ Settings come from /etc/kild/agent.yaml and KILD_* variables
 			}
 			sdk.Main(f)
 		},
+	})
+	cmd.AddCommand(&cobra.Command{
+		Use:    agent.BuildInitArg + " <folder> [builder...]",
+		Short:  "First process of a build for another machine (started by the agent)",
+		Hidden: true, DisableFlagParsing: true,
+		RunE: func(_ *cobra.Command, args []string) error { return buildhost.Init(args) },
 	})
 	cmd.AddCommand(agentStatusCmd(&cfgPath), agentImagesCmd(&cfgPath))
 	root.AddCommand(cmd)

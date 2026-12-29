@@ -220,6 +220,7 @@ message ImagePull {
   string error = 14; // phase failed: what happened, why, and the fix
   // phase failed: "auth", "not_found", "platform", "rate_limit", "no_space", "network", "tls", "other"
   string reason = 15;
+  string to = 16; // the machine it is sent to, from Kild's own registry or from the machine that built it; empty: pulled from elsewhere
 }
 
 message PullLayer {

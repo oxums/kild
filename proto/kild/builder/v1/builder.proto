@@ -35,6 +35,9 @@ service BuilderService {
   // Deletes layers by id. What a build uses, or what other layers stand on,
   // stays: the answer has what really went.
   rpc PruneCache(PruneCacheRequest) returns (PruneCacheResponse);
+  // Fetches a source and packs it as a .tar.gz, for a build on another machine
+  // (D412): that one gets the files, and never a login of the repository.
+  rpc PackSource(PackSourceRequest) returns (stream PackSourceResponse);
 }
 
 message Capabilities {
@@ -79,6 +82,9 @@ message GitSource {
 message ArchiveSource {
   string url = 1;
   string digest = 2;
+  // PackSource made it from a repository, so its links may lead out of it, as in
+  // a clone. Those of an upload may not.
+  bool checkout = 3;
 }
 
 message Source {
@@ -178,6 +184,43 @@ message BuildRequest {
   // (D395). Opaque to the builder: it comes back in CacheUse.owner.
   string cache_owner = 13;
   CachePolicy cache_policy = 14; // unset: the builder's own settings alone
+  Remote remote = 15; // set when another machine than the server's builds (D412)
+}
+
+// Remote is what the agent of another machine needs to build there (D412). It
+// answers this service in the builder's place, holds the build to the limits, and
+// gives the builder addresses of its own for the source and the image. The
+// builder never sees this message.
+message Remote {
+  // The right of this build, a secret of it: the agent asks the server for
+  // /build/<right>/source and hands the image in at /build/<right>/v2/.
+  string right = 1;
+  string deployment = 2; // what is left of an older build of it is ended first
+  // Go on with the build of this right, as the connection was cut. A machine that
+  // does not have it any more says so (BuildProblem gone) and starts nothing.
+  bool attach = 3;
+  string builder_config = 4; // the settings this builder has on the server, as JSON
+  // For all builds on the machine together, so that its services keep room. 0: no limit.
+  uint32 cpu_millis = 5;
+  uint64 memory_bytes = 6;
+  uint32 weight = 7; // cgroup cpu.weight and io.weight of all builds; a service has 100
+  uint32 at_once = 8; // builds at the same time
+  uint64 min_free_disk = 9; // bytes: with less none starts, with less than half a running one ends
+  int64 idle_ms = 10; // BuildKit ends when nothing was built for this long
+  int64 detach_ms = 11; // how long a build goes on while the server is away
+  uint32 pids = 12; // processes and threads of this build at a time. 0: no limit
+}
+
+// BuildProblem is the detail of an error that is the machine's and not the
+// code's: another machine may build the same. The server words the code;
+// nothing a machine says is shown as a fix.
+message BuildProblem {
+  // gone, busy, low_disk, disk_full, no_server, start, stopped, or what a machine
+  // can say before any build: not_linux, no_root, no_cgroups, no_namespaces
+  string code = 1;
+  uint64 free_bytes = 2; // low_disk, disk_full
+  uint64 need_bytes = 3;
+  string detail = 4; // the system's own words
 }
 
 // CachePolicy is the part of the rules for layers BuildKit does by itself, as
@@ -297,6 +340,27 @@ message BuildResponse {
     BuildResult result = 5;
     StepProgress progress = 6;
     Hold hold = 7; // only when the request has a cgroup
+    BuildUsage usage = 8; // only of a build on another machine, last before the result or the error
+  }
+}
+
+// BuildUsage is what a build on another machine used, all of it together.
+message BuildUsage {
+  uint64 memory_peak_bytes = 1;
+  uint64 cpu_usec = 2;
+  int64 duration_ms = 3;
+  uint32 killed = 4; // of its processes, as memory ran out
+  bool over_limit = 5; // the build's own limit ended them, and not the machine's
+}
+
+message PackSourceRequest {
+  Source source = 1; // root_dir, config_path and dockerfile_inline do not matter here
+}
+
+message PackSourceResponse {
+  oneof part {
+    BuildLog log = 1;
+    bytes data = 2; // the next part of the .tar.gz
   }
 }
 

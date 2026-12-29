@@ -2050,6 +2050,16 @@
       "go": "TestEmulation"
     },
     {
+      "id": "nodes.builds",
+      "title": "What a machine is for: one that only builds images joins with a command of its own, is ready once it can build and says what is in the way before, gets no other work, and no machine is let at the source code and the build secrets without an answer",
+      "row": "Auto building, git integration, external registries",
+      "phase": "P4",
+      "area": "nodes",
+      "status": "active",
+      "issue": "P4b buildnodes",
+      "go": "TestNodeBuilds"
+    },
+    {
       "id": "iac.terraform",
       "title": "One resource at a time (Terraform, OpenTofu, Pulumi): a service declared by its key changes alone and the same request again changes nothing, the dashboard and kild plan say what Terraform manages, kild pull --terraform writes the project with import blocks, and what holds data is deleted only when that was said",
       "row": "Infrastructure as code",

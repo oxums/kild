@@ -175,6 +175,7 @@ func Run(ctx context.Context, o Options) error {
 	case err := <-errc:
 		return err
 	}
+	a.remote.builds.Close()
 	sctx, cancel := context.WithTimeout(context.Background(), setShutdown.Get(cfg, config.Instance))
 	defer cancel()
 	_ = srv.Shutdown(sctx)

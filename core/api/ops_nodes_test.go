@@ -49,6 +49,12 @@ type nodeView struct {
 	Usage                    *struct{ CPUCores float64 }
 	Checks                   []struct{ Name string }
 	Drain                    *struct{ Done bool }
+	Role                     string
+	Builds                   struct{ OK bool }
+	Work                     []struct {
+		Kind, ID, Name string
+		Running        bool
+	}
 }
 
 // nodeHarness listens for nodes on a free loopback port and gives up on a silent one after half a second.
@@ -110,6 +116,7 @@ func TestNodesAdminOnly(t *testing.T) {
 		{"GET", "/v1/nodes", nil}, {"GET", id, nil}, {"GET", "/v1/nodes/server", nil}, {"POST", "/v1/nodes/join-tokens", map[string]any{}},
 		{"GET", "/v1/nodes/join-tokens/x", nil}, {"DELETE", "/v1/nodes/join-tokens/x", nil}, {"PATCH", "/v1/nodes/join-tokens/x", map[string]any{"via": "http"}},
 		{"PATCH", id, map[string]any{"name": "mine", "via": "http"}}, {"DELETE", id + "?confirm=berlin", nil},
+		{"PUT", id + "/role?confirm=true", map[string]any{"role": "services_and_builds"}},
 		{"POST", id + "/cordon", nil}, {"POST", id + "/uncordon", nil}, {"POST", id + "/check", nil}, {"POST", id + "/update", nil},
 		{"POST", id + "/drain?confirm=true&force=true", nil}, {"POST", id + "/drain?cancel=true", nil},
 		{"GET", "/v1/nodes/mesh", nil}, {"POST", "/v1/nodes/mesh/test", map[string]any{"a": "server", "b": "berlin"}}, {"PUT", "/v1/nodes/mesh/relay", map[string]any{"a": "server", "b": "berlin", "relay": true}},
@@ -140,7 +147,7 @@ func TestNodesAdminOnly(t *testing.T) {
 		}
 	}
 	// Refused means nothing happened.
-	if n := owner.waitNode(m.ID, func(nodeView) bool { return true }); n.Name != "berlin" || n.Cordoned || n.Drain != nil {
+	if n := owner.waitNode(m.ID, func(nodeView) bool { return true }); n.Name != "berlin" || n.Cordoned || n.Drain != nil || n.Role != "services" {
 		t.Fatalf("after refusals: %+v", n)
 	}
 	for _, path := range []string{"/v1/capacity", "/v1/cache/images?node=" + m.ID} {

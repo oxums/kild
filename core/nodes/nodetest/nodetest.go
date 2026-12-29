@@ -4,9 +4,14 @@
 package nodetest
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -22,6 +27,8 @@ import (
 	"github.com/lu2000luk/kild/core/nodes/link"
 	agentv1 "github.com/lu2000luk/kild/gen/kild/agent/v1"
 	"github.com/lu2000luk/kild/gen/kild/agent/v1/agentv1connect"
+	builderv1 "github.com/lu2000luk/kild/gen/kild/builder/v1"
+	"github.com/lu2000luk/kild/gen/kild/builder/v1/builderv1connect"
 	nodev1 "github.com/lu2000luk/kild/gen/kild/node/v1"
 	"github.com/lu2000luk/kild/gen/kild/node/v1/nodev1connect"
 )
@@ -37,6 +44,10 @@ type Machine struct {
 	Check   func(context.Context, *agentv1.RunCheckRequest) (*agentv1.RunCheckResponse, error) // nil: an agent from before checks
 	Emulate func(architecture string, on bool) *agentv1.Emulator                               // nil: an agent from before emulation; on is what is asked, "" only asks
 
+	Builds atomic.Pointer[nodev1.NodeBuilds] // what it says of building images; nil: an agent from before builds
+	// Build is what its builders do.
+	Build func(ctx context.Context, r *builderv1.BuildRequest, send func(*builderv1.BuildResponse) error) error
+
 	agentv1connect.UnimplementedAgentServiceHandler
 	t     testing.TB
 	ident *link.Identity
@@ -48,6 +59,8 @@ type Machine struct {
 	comps []*agentv1.ComponentInstance
 	insts map[string]string // component name to instance id
 	stop  context.CancelFunc
+	boot  string
+	own   *http.Transport // for Ask
 }
 
 // Join makes a machine join with token and connects it. change sees it before that.
@@ -135,7 +148,14 @@ func (m *Machine) Connect() {
 	mux.Handle(nodev1connect.NewNodeAgentServiceHandler(pulse{m: m}))
 	mux.Handle(agentv1connect.NewAgentServiceHandler(m))
 	mux.HandleFunc("/components/{name}/", m.component)
+	_, builds := builderv1connect.NewBuilderServiceHandler(builder{m: m})
+	mux.Handle("/components/dockerfile/", http.StripPrefix("/components/dockerfile", builds))
 	boot := time.Now().String()
+	m.mu.Lock()
+	m.boot, m.own = boot, &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&link.Dialer{RootHash: link.Hash(m.ident.Root), Cert: cert, Timeout: 10 * time.Second}).Dial(ctx, m.addrs)
+	}}
+	m.mu.Unlock()
 	for i := range uint32(2) {
 		c, err := (&link.Dialer{RootHash: link.Hash(m.ident.Root), Cert: cert, Timeout: 10 * time.Second}).Dial(ctx, m.addrs)
 		m.ok(err)
@@ -152,6 +172,69 @@ func (m *Machine) Connect() {
 			_ = c.Close()
 		}()
 	}
+}
+
+// Ask makes a request of the machine's own to the server, as its agent does for a build.
+func (m *Machine) Ask(ctx context.Context, method, path, contentType string, body []byte) (status int, location, answer string, err error) {
+	r, err := http.NewRequestWithContext(ctx, method, "http://"+link.ServerName+path, bytes.NewReader(body))
+	if err != nil {
+		return 0, "", "", err
+	}
+	m.mu.Lock()
+	r.Header.Set(link.BootHeader, m.boot)
+	own := m.own
+	m.mu.Unlock()
+	r.Header.Set("Content-Type", contentType)
+	res, err := own.RoundTrip(r)
+	if err != nil {
+		return 0, "", "", err
+	}
+	defer func() { _ = res.Body.Close() }()
+	b, err := io.ReadAll(res.Body)
+	return res.StatusCode, res.Header.Get("Location"), string(b), err
+}
+
+// HandIn uploads an image with one layer as BuildKit does at the end of a build:
+// the parts, then the manifest under the name the build was asked for.
+func (m *Machine) HandIn(ctx context.Context, r *builderv1.BuildRequest, arch, layer string) (digest string, err error) {
+	sum := func(b []byte) string { h := sha256.Sum256(b); return "sha256:" + hex.EncodeToString(h[:]) }
+	_, image, _ := strings.Cut(r.ImageRef, "/")
+	repo, tag, _ := strings.Cut(image, ":")
+	at := "/build/" + r.GetRemote().GetRight()
+	config := fmt.Appendf(nil, `{"architecture":%q,"os":"linux"}`, arch)
+	for _, b := range [][]byte{config, []byte(layer)} {
+		status, to, said, err := m.Ask(ctx, "POST", at+"/v2/"+repo+"/blobs/uploads/", "", nil)
+		if err == nil && status == http.StatusAccepted {
+			status, _, said, err = m.Ask(ctx, "PUT", at+to+"?digest="+sum(b), "application/octet-stream", b)
+		}
+		if err != nil || status != http.StatusCreated {
+			return "", fmt.Errorf("a layer: %d %s %w", status, said, err)
+		}
+	}
+	const kind = "application/vnd.oci.image.manifest.v1+json"
+	manifest := fmt.Appendf(nil, `{"schemaVersion":2,"mediaType":%q,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":%q,"size":%d},"layers":[{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":%q,"size":%d}]}`,
+		kind, sum(config), len(config), sum([]byte(layer)), len(layer))
+	status, _, said, err := m.Ask(ctx, "PUT", at+"/v2/"+repo+"/manifests/"+tag, kind, manifest)
+	if err != nil || status != http.StatusCreated {
+		return "", fmt.Errorf("the manifest: %d %s %w", status, said, err)
+	}
+	return sum(manifest), nil
+}
+
+type builder struct {
+	builderv1connect.UnimplementedBuilderServiceHandler
+	m *Machine
+}
+
+func (b builder) Build(ctx context.Context, r *connect.Request[builderv1.BuildRequest], out *connect.ServerStream[builderv1.BuildResponse]) error {
+	if b.m.Build == nil {
+		return b.UnimplementedBuilderServiceHandler.Build(ctx, r, out)
+	}
+	return b.m.Build(ctx, r.Msg, out.Send)
+}
+
+func (builder) Cancel(context.Context, *connect.Request[builderv1.CancelRequest]) (*connect.Response[builderv1.CancelResponse], error) {
+	return connect.NewResponse(&builderv1.CancelResponse{Cancelled: true}), nil
 }
 
 // Cut ends the connections, as a machine that loses its network.
@@ -229,8 +312,8 @@ func (p pulse) SetRegistry(_ context.Context, r *connect.Request[nodev1.SetRegis
 	return connect.NewResponse(&nodev1.SetRegistryResponse{}), nil
 }
 
-func (pulse) Heartbeat(context.Context, *connect.Request[nodev1.HeartbeatRequest]) (*connect.Response[nodev1.HeartbeatResponse], error) {
-	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, Load: 0.5, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30}), nil
+func (p pulse) Heartbeat(context.Context, *connect.Request[nodev1.HeartbeatRequest]) (*connect.Response[nodev1.HeartbeatResponse], error) {
+	return connect.NewResponse(&nodev1.HeartbeatResponse{CpuCores: 4, Load: 0.5, MemoryTotal: 8 << 30, MemoryAvailable: 6 << 30, DiskTotal: 100 << 30, DiskFree: 90 << 30, Builds: p.m.Builds.Load()}), nil
 }
 
 func (m *Machine) GetInfo(context.Context, *connect.Request[agentv1.GetInfoRequest]) (*connect.Response[agentv1.GetInfoResponse], error) {

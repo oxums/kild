@@ -316,9 +316,8 @@ func (f *frontend) Prepare(ctx context.Context, b *bk.Builder, j *bk.Job) ([]str
 	}
 	args := []string{"--frontend", "gateway.v0", "--opt", "source=" + f.cfg.Get().FrontendImage,
 		"--local", "context=" + j.Checkout.Root, "--local", "dockerfile=" + out}
-	if ns := r.GetCache().GetMountNamespace(); ns != "" && !r.GetCache().GetDisabled() {
-		sum := sha256.Sum256([]byte(ns))
-		args = append(args, "--opt", "build-arg:cache-key="+hex.EncodeToString(sum[:8])) // isolates cache mounts per scope
+	if ns := bk.MountNamespace(r.GetCache()); ns != "" {
+		args = append(args, "--opt", "build-arg:cache-key="+ns) // its frontend does not know BUILDKIT_CACHE_MOUNT_NS
 	}
 	if len(hashed) > 0 {
 		sort.Strings(hashed)

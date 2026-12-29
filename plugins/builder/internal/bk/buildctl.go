@@ -3,6 +3,8 @@ package bk
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +41,7 @@ type Solve struct {
 	Cache        *buildcachev1.CacheDescriptors
 	Logins       []*builderv1.RegistryLogin // for the base images
 	Dir          string                     // scratch directory for the metadata file
+	LoginDir     string                     // where the logins are written, "" for Dir
 	// StatusLines logs BuildKit's finished transfers (pulls, pushes, context).
 	StatusLines bool
 }
@@ -46,6 +49,17 @@ type Solve struct {
 // maxProgress is how much a BuildKit in a microVM may report. All of it goes
 // through this process, and that BuildKit is not trusted.
 const maxProgress = 128 << 20
+
+// MountNamespace is what the names of a build's cache mounts begin with, ""
+// when nobody said whose build it is. BuildKit finds such a folder by its name
+// alone, so without it every project could read and change those of the others.
+func MountNamespace(c *buildcachev1.CacheDescriptors) string {
+	if c.GetMountNamespace() == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(c.MountNamespace))
+	return hex.EncodeToString(sum[:8])
+}
 
 // SolveResult is what buildctl reported.
 type SolveResult struct {
@@ -56,7 +70,6 @@ type SolveResult struct {
 func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildResponse)) (*SolveResult, error) {
 	meta := filepath.Join(s.Dir, "metadata.json")
 	args := []string{"--addr", t.Addr, "build", "--progress", "rawjson", "--metadata-file", meta}
-	args = append(args, s.Frontend...)
 	output := "type=image,name=" + s.ImageRef + ",push=true"
 	if s.Insecure {
 		output += ",registry.insecure=true"
@@ -72,6 +85,11 @@ func Run(ctx context.Context, t Tools, s Solve, emit func(*builderv1.BuildRespon
 	sort.Strings(keys)
 	for _, k := range keys {
 		args = append(args, "--opt", "build-arg:"+k+"="+s.BuildArgs[k])
+	}
+	// After the service's own arguments: of two with one name BuildKit takes the last.
+	args = append(args, s.Frontend...)
+	if ns := MountNamespace(s.Cache); ns != "" {
+		args = append(args, "--opt", "build-arg:BUILDKIT_CACHE_MOUNT_NS="+ns)
 	}
 	env := os.Environ()
 	for i, sec := range s.Secrets {
@@ -319,6 +337,8 @@ func missingBase(msg, out string, platforms []string) string {
 // ("process ... did not complete successfully").
 func causeOf(line string) string {
 	switch {
+	case strings.HasPrefix(line, "runc run failed: "): // the step never started
+		return line
 	case strings.Contains(line, "feature `edition2024` is required"):
 		return "A dependency needs Rust 1.85 or newer (edition 2024), and the build used an older Rust: Railpack picks the oldest Rust for Cargo.toml's edition when nothing pins a version. " +
 			"Set the service variable RAILPACK_RUST_VERSION (e.g. 1.90), or add rust-version = \"1.90\" under [package] in Cargo.toml, and deploy again"

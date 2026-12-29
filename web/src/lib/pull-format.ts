@@ -17,13 +17,19 @@ export function pullPercent(fraction: number, done: boolean): number {
   return done ? 100 : Math.min(99, Math.floor(fraction * 100));
 }
 
-/** The canvas card's status label while it pulls: "Pulling 42%", "Extracting…"; undefined when not pulling. */
+/** What it is called while it runs: an image Kild built is sent to where it is needed, any other is pulled. */
+const verb = (p: ImagePull) => (p.to ? "Sending" : "Pulling");
+
+/** The canvas card's status label while it pulls: "Pulling 42%", "Sending 42%", "Extracting…"; undefined when not pulling. */
 export function pullStatusLabel(p: ImagePull | undefined): string | undefined {
   if (!pullActive(p)) return undefined;
   if (p.phase === "extracting") return "Extracting…";
   const f = pullFraction(p);
-  return f === undefined ? "Pulling…" : `Pulling ${pullPercent(f, false)}%`;
+  return f === undefined ? `${verb(p)}…` : `${verb(p)} ${pullPercent(f, false)}%`;
 }
+
+/** The card's title, of a pull that has not failed. */
+export const pullTitle = (p: ImagePull) => (p.phase === "done" ? (p.to ? "Sent" : "Pulled") : p.phase === "extracting" ? "Extracting" : verb(p));
 
 /** "640mb of 1.6gb"; "≥" while some layer sizes are still unknown. */
 export function pullSize(p: ImagePull): string {
@@ -89,9 +95,10 @@ export const failureTitle = (p: ImagePull) => failures[p.reason ?? "other"] ?? f
 /**
  * Whether the card shows: while pulling and on failure (until the sheet closes). A success seen
  * live lingers a moment (the card times that itself: server and browser clocks may differ). An
- * image already on the server never shows one; the deploy log says so.
+ * image already on the server never shows one; the deploy log says so. The same for one that did
+ * not get here from the machine that built it (it has no name then): the build log says why.
  */
-export const pullVisible = (p: ImagePull | undefined): p is ImagePull => !!p && !p.cached && (p.phase === "failed" || pullActive(p));
+export const pullVisible = (p: ImagePull | undefined): p is ImagePull => !!p && !p.cached && (p.phase === "failed" ? !!p.image : pullActive(p));
 
 // ---- a starting sandbox (D150): the trace spinner and one line under it ----
 

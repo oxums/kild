@@ -11,7 +11,7 @@
 // one command, the machine dials out and shows up by itself), Nomad (closing a
 // node for new work and draining it are two switches).
 import { Link } from "@tanstack/react-router";
-import { ArrowLeft, Box, Boxes, Camera, Globe, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Box, Boxes, Camera, Globe, Hammer, HardDrive, Laptop, Plus, Server, ShieldAlert, TerminalSquare, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState, type MouseEvent } from "react";
 import { setAppContext } from "@/app/context";
@@ -31,7 +31,8 @@ import { Skeleton } from "@/ui/skeleton";
 import { Truncated } from "@/ui/tooltip";
 import { AddNodeSheet } from "./AddNodeSheet";
 import type { JoinToken, Node, NodeList, Work } from "./api";
-import { asksAddress, byKind, cannotUpdate, clock, countOf, describe, facts, WAYS } from "./logic";
+import { BuildOffer } from "./BuildOffer";
+import { asksAddress, builds, byKind, cannotUpdate, clock, countOf, describe, facts, failedChecks, inNetwork, onlyBuilds, rest, ROLES, WAYS } from "./logic";
 import { nodeMenu, type PageActions } from "./menus";
 import { NodeSheet } from "./NodeSheet";
 import { Mesh, MeshPlaceholder, useMachineCount } from "./Mesh";
@@ -50,7 +51,8 @@ export function NodesPage() {
   const list = q.data;
   const emulation = useEmulation(admin === true);
   const now = useNow();
-  useMachineCount(list?.nodes.length);
+  const connected = list?.nodes.filter(inNetwork).length;
+  useMachineCount(connected);
   const [renaming, setRenaming] = useState<Node>();
   /** Opening is a step back can undo; closing is not one of its own. */
   const set = (s: typeof search) => void navigate({ search: s, replace: Object.keys(s).length === 0 });
@@ -78,7 +80,7 @@ export function NodesPage() {
         )}
       </div>
       <p className="mb-4 max-w-2xl text-xs text-pretty text-fg-subtle">
-        A node is another machine that runs work for this Kild: services, databases, crons, sandboxes, coding tasks and dev boxes.
+        A node is another machine that runs work for this Kild: services, databases, crons, sandboxes, coding tasks, dev boxes and builds.
         {off && (
           <>
             {" "}
@@ -102,8 +104,9 @@ export function NodesPage() {
               <ListenerNotice l={list.listener} />
             </div>
           )}
+          <BuildOffer nodes={list?.nodes} />
           {!list && <MeshPlaceholder />}
-          {list && list.nodes.length > 1 && <Mesh list={list} now={now} page={page} path={search.path} onClosePath={() => set({})} />}
+          {list && connected! > 1 && <Mesh list={list} now={now} page={page} path={search.path} onClosePath={() => set({})} />}
           <ul className="grid gap-3 md:grid-cols-2" aria-label="Nodes" aria-busy={!list}>
             {list ? (
               <AnimatePresence initial={false} mode="popLayout">
@@ -183,6 +186,7 @@ function Card({ n, list, now, page, ref }: { n: Node; list: NodeList; now: numbe
             {n.server && <span className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">This Kild</span>}
             {!n.server && n.public && <span title="Visitors reach your services here too" className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">Public</span>}
             {n.via === "http" && <span title={`How it connects. ${WAYS.http.text}`} className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">HTTP</span>}
+            {list.nodes.length > 1 && builds(n) && <span title={ROLES.find((r) => r.role === n.role)![n.server ? "server" : "text"]} className="shrink-0 rounded-full bg-tint/[0.07] px-1.5 text-[10px] leading-4 font-medium text-fg-muted">{onlyBuilds(n) ? "Builds only" : "Builds"}</span>}
             {n.warnings.length > 0 && <TriangleAlert size={12} aria-label="It has a warning" className="shrink-0 text-warning" />}
           </div>
           <Truncated as="p" className="h-4 text-2xs leading-4 text-fg-subtle">
@@ -227,16 +231,16 @@ function Quick({ n, list, page }: { n: Node; list: NodeList; page: PageActions }
     </Button>
   );
   // store-read-ok: drainNode runs on the click
-  if (n.state === "draining") return n.drain?.asks ? of("Pause the rest…", () => ops.drainNode(n, true)) : of("Cancel drain", () => ops.cancelDrain(n));
+  if (n.state === "draining") return n.drain?.asks ? of(`${rest(n)} the rest…`, () => ops.drainNode(n, true)) : of("Cancel drain", () => ops.cancelDrain(n));
   if (n.state === "drained" || n.state === "cordoned") return of("Allow new work", () => ops.setCordon(n, false));
   if (n.state === "needs_update" && !cannotUpdate(n, list.nodes, list.version)) return of("Update", () => ops.updateNode(n, list.version));
-  if (n.state === "not_ready" && n.checks.some((c) => !c.ok)) return of("Show the fix", () => page.open(n));
+  if ((n.state === "not_ready" || n.state === "ready") && !n.stale && failedChecks(n).length) return of("Show the fix", () => page.open(n));
   if (n.blocked && !n.blocked.switches) return of("Use HTTP instead", () => ops.overHttp(n));
   if (n.state === "unreachable") return of("What to do", () => page.open(n));
   return null;
 }
 
-const KIND_ICON: Record<string, LucideIcon> = { sandbox: Boxes, "dev box": Laptop, service: Box, volume: HardDrive, snapshot: Camera };
+const KIND_ICON: Record<string, LucideIcon> = { sandbox: Boxes, "dev box": Laptop, service: Box, volume: HardDrive, snapshot: Camera, build: Hammer };
 /** Names a chip's menu lists before it sends you to the whole list. */
 const CHIP_NAMES = 12;
 
@@ -246,7 +250,7 @@ function WorkChip({ kind, items, tight, onAll }: { kind: string; items: Work[]; 
   const entries: MenuEntry[] = items.slice(0, CHIP_NAMES).map((w) => ({
     kind: "item",
     label: w.name,
-    disabled: ops.canOpen(w) ? false : "Its environment's Sandboxes page lists it under Snapshots",
+    disabled: ops.cannotOpen(w),
     onSelect: () => void ops.openWork(w),
   }));
   if (items.length > CHIP_NAMES) entries.push({ kind: "separator" }, { kind: "item", label: `Show all ${items.length}`, onSelect: onAll });

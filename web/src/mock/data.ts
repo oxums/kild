@@ -257,8 +257,8 @@ export function seed(now = Date.now()): MockState {
 
   const deployments: Deployment[] = [
     // Web app, exactly the panel in canvas.png (plus older history).
-    dep({ id: "dep_web_6", environmentId: "env_prod", resourceId: "res_web", state: "building", step: "build", title: "feat: Add copy button", repoUrl: "https://github.com/example/web-app", buildStartedAt: iso(15_000) }, 17_000),
-    dep({ id: "dep_web_5", environmentId: "env_prod", resourceId: "res_web", state: "active", title: "Merge #2: Fix build crashing", repoUrl: "https://github.com/example/web-app", finishedAt: iso(2 * hour) }, 2 * hour + min, 45),
+    dep({ id: "dep_web_6", environmentId: "env_prod", resourceId: "res_web", state: "building", step: "build", title: "feat: Add copy button", repoUrl: "https://github.com/example/web-app", buildStartedAt: iso(15_000), builtOn: { node: "node_forge", name: "forge", architecture: "amd64" } }, 17_000),
+    dep({ id: "dep_web_5", environmentId: "env_prod", resourceId: "res_web", state: "active", title: "Merge #2: Fix build crashing", repoUrl: "https://github.com/example/web-app", builtOn: { node: "server", name: "server", architecture: "amd64" }, finishedAt: iso(2 * hour) }, 2 * hour + min, 45),
     dep({ id: "dep_web_4", environmentId: "env_prod", resourceId: "res_web", state: "failed", message: "Build crashed in 30s", title: "feat: Add broken feature", finishedAt: iso(day) }, day + 30_000, 30),
     dep({ id: "dep_web_3", environmentId: "env_prod", resourceId: "res_web", state: "removed", title: "feat: Old deployment", node: undefined, finishedAt: iso(3 * day) }, 3 * day, 40),
     dep({ id: "dep_web_2", environmentId: "env_prod", resourceId: "res_web", state: "cancelled", message: "Cancelled by Ada Lovelace", title: "chore: Bump dependencies", finishedAt: iso(4 * day) }, 4 * day),

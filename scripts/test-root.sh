@@ -6,7 +6,7 @@
 # and WireGuard, btrfs, ZFS, project quotas and cgroups. CI (job linux-root) and a developer run the same:
 #
 #   just test-root               everything
-#   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs builds checks
+#   just test-root btrfs zfs     some groups: container net mesh btrfs zfs quota obs builds nodebuilds checks
 #   just test-kvm                the groups microvm-*, which are not in "everything": they build a kernel first
 #   just test-timetravel         the group timetravel, which is not in it either: it takes some minutes
 #
@@ -51,12 +51,12 @@ case $DIR in
 /*/*) ;;
 *) die "KILD_TEST_ROOT_DIR is '$DIR', and this script deletes that directory: name an absolute path below another directory, e.g. /var/lib/kild-test-root" ;;
 esac
-[ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs builds checks
+[ $# -gt 0 ] || set -- container net mesh btrfs zfs quota obs builds nodebuilds checks
 for g in "$@"; do
 	case $g in
-	container | net | mesh | btrfs | zfs | quota | obs | builds | checks | timetravel) ;;
+	container | net | mesh | btrfs | zfs | quota | obs | builds | nodebuilds | checks | timetravel) ;;
 	microvm-host | microvm-start | microvm-suite | microvm-failures | microvm-state | microvm-snapshots | microvm-builds) ;;
-	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs builds checks, and timetravel microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
+	*) die "there is no group '$g'. Groups: container net mesh btrfs zfs quota obs builds nodebuilds checks, and timetravel microvm-host microvm-start microvm-suite microvm-failures microvm-state microvm-snapshots microvm-builds" ;;
 	esac
 done
 if [ -e "$DIR" ] && [ ! -e "$DIR/pid" ]; then
@@ -358,6 +358,18 @@ group_builds() {
 	userns=$(sysctl -n kernel.apparmor_restrict_unprivileged_userns 2>/dev/null)
 	[ "$userns" != 1 ] || { : >"$DIR/userns" && sysctl -qw kernel.apparmor_restrict_unprivileged_userns=0; } # cleanup turns it on again
 	run "$pkg" "$tests" env KILD_TEST_BUILD_LIMITS="$BUILDER" "$DIR/bin/builds.test" -test.v -test.run "^($(echo "$tests" | tr ' ' '|'))\$" -test.timeout "$TIMEOUT"
+}
+
+# Builds of a node (D412) with a real BuildKit, as root of namespaces of their own whose user nobody here has: they
+# need no setting of the kernel, so Ubuntu's stays on. An agent that is killed leaves no process and no source.
+group_nodebuilds() {
+	pkg=core/buildhost
+	if [ ! -e /sys/fs/cgroup/cgroup.controllers ]; then
+		result skip "$pkg" "this machine has no cgroup v2"
+		return
+	fi
+	build "$DIR/bin/buildhost.test" "$pkg" || return
+	run "$pkg" TestBuildsAsNobody env KILD_TEST_BUILDHOST=1 "$DIR/bin/buildhost.test" -test.v -test.timeout "$TIMEOUT"
 }
 
 # The checks of "How to fix" (D399): run as nobody, and gone with the request that asked for them.

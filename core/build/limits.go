@@ -69,6 +69,12 @@ func MaxLimits(cfg *config.Resolver) (cpu, memory uint64) {
 	return uint64(setLimitMaxCPU.Get(cfg, config.Instance) * 1000), uint64(setLimitMaxMemory.Get(cfg, config.Instance)) //nolint:gosec // bounded by config
 }
 
+// Pids is how many processes and threads a build with limits may have.
+func Pids(cfg *config.Resolver) uint32 { return uint32(setLimitPids.Get(cfg, config.Instance)) } //nolint:gosec // bounded by config
+
+// StopTimeout is how long to wait for a build to be gone.
+func StopTimeout(cfg *config.Resolver) time.Duration { return setLimitStop.Get(cfg, config.Instance) }
+
 // Any says whether there is a limit at all.
 func (l Limits) Any() bool { return l.CPU.Value > 0 || l.Memory.Value > 0 }
 
@@ -181,6 +187,25 @@ func (l Limits) String() string {
 		s = append(s, size(l.Memory.Value)+" of memory ("+l.Memory.where()+")")
 	}
 	return "at most " + strings.Join(s, " and ")
+}
+
+// Used is the last line of a build's log: the most memory it had, in bytes, and
+// its processors on average, in thousandths of a vCPU. "" when nobody measured it.
+func (l Limits) Used(memory, cpu uint64) string {
+	if memory == 0 {
+		return ""
+	}
+	of := func(l Limit, text func(uint64) string) string {
+		if l.Value == 0 {
+			return ""
+		}
+		return " of " + text(l.Value)
+	}
+	s := "The build used at most " + size(memory) + of(l.Memory, size) + " of memory"
+	if cpu > 0 {
+		s += fmt.Sprintf(", and %s on average", cpus(cpu/10*10)+of(l.CPU, func(v uint64) string { return fmt.Sprintf("%g", float64(v)/1000) }))
+	}
+	return s
 }
 
 // Refuse is the error of a build that has limits nothing here can hold it to.

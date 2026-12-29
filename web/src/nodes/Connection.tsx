@@ -17,7 +17,7 @@ import { Field, Input } from "@/ui/input";
 import { SwapLabel } from "@/ui/swap-label";
 import { Switch } from "@/ui/switch";
 import type { Listener, Node, OwnAddress, Via } from "./api";
-import { asksAddress, sentence, WAYS } from "./logic";
+import { asksAddress, builds, sentence, WAYS } from "./logic";
 import * as ops from "./ops";
 
 const KIND: Record<OwnAddress["kind"], string> = { lan: "LAN", tailscale: "Tailscale", public: "Public" };
@@ -116,7 +116,7 @@ export function Connection({ n, listener }: { n: Node; listener: Listener }) {
         </Button>
       </div>
       <p className="mt-0.5 text-xs text-pretty text-fg-muted select-text">
-        {WAYS[via].text}.{via === "tcp" && n.direct && ` It tries ${n.direct} first.`}
+        {WAYS[via].text}.{via === "tcp" ? n.direct && ` It tries ${n.direct} first.` : builds(n) && " TCP is faster for builds."}
       </p>
       <Reveal show={!!failed}>
         <p role="alert" className="flex items-start gap-2 pt-2.5 text-xs text-pretty text-fg select-text">

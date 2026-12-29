@@ -33,6 +33,7 @@ import { bucketSample } from "./bucketMetrics";
 import type { MockHub, MockSocket } from "./socket";
 import { newPullSim, pullEvent, stepPull } from "./pull";
 import { bytes, duration } from "@/lib/format";
+import { archTitle } from "@/nodes/logic";
 import { joinFiles, setMounts, sharedOf, sharedViews, type MockMount } from "./files";
 
 export const STORAGE_KEY = "kild.mock.v3";
@@ -61,6 +62,9 @@ export class MockServer implements MockHub {
   readonly snapshots = new Map<string, DeploymentSpec>();
   /** Image pulls of deployments (D83), for GET /v1/deployments/{id}; and images already pulled this session. */
   readonly pulls = new Map<string, ImagePull>();
+  /** Which machine builds a service's next image, and which node it runs on (src/nodes/mock.ts, once a page asked for the machines). */
+  builder: (resourceId: string) => Deployment["builtOn"] = () => undefined;
+  runsOn: (resourceId: string) => string | undefined = () => undefined;
   private pulledImages = new Set<string>();
   private conns = new Set<MockSocket>();
   private log: Event[] = [];
@@ -735,6 +739,7 @@ export class MockServer implements MockHub {
     d.updatedAt = new Date().toISOString();
     if (isTerminal(state) || state === "active") d.finishedAt = d.updatedAt;
     this.json(`env.${d.environmentId}`, "deployment.updated", d.id, d);
+    if (d.builtOn?.node) this.json("nodes", "node.changed", d.builtOn.node, { id: d.builtOn.node }); // what it builds
     const n = this.headResource(d.resourceId)?.name ?? "a service";
     const done: Partial<Record<DeploymentState, [string, string]>> = {
       active: ["deploy.succeeded", d.revision > 0 ? `Deployed ${n} (revision ${d.revision})` : `Deployed ${n}`],
@@ -764,6 +769,7 @@ export class MockServer implements MockHub {
             this.setDeployment(x, "deploying", x.rollbackOf ? "Rolling back" : "Pulling image");
           } else {
             x.buildStartedAt = new Date().toISOString();
+            x.builtOn = this.builder(x.resourceId);
             this.setDeployment(x, "building");
           }
           this.drive(id);
@@ -776,9 +782,14 @@ export class MockServer implements MockHub {
         const until = fail ? total * rand(0.45, 0.85) : total;
         const r = this.headResource(d.resourceId);
         const script = buildScript(r?.name ?? "app", d.commitSha ?? "latest");
-        const n = Math.max(4, Math.floor(until / 380));
+        // An image that another machine built is sent here in the last part of that time.
+        const send = fail || !d.builtOn?.node || d.builtOn.node === "server" ? 0 : Math.min(7000, until / 3);
+        const built = until - send;
+        const n = Math.max(4, Math.floor(built / 380));
+        this.buildingOn(d);
         for (let i = 0; i < n; i++)
-          at("building", (until * i) / n, (x) => this.pushLogs(x.resourceId, [{ stream: "build", text: script[Math.min(i, script.length - 1)]!, deploymentId: x.id }]));
+          at("building", (built * i) / n, (x) => this.pushLogs(x.resourceId, [{ stream: "build", text: script[Math.min(i, script.length - 1)]!, deploymentId: x.id }]));
+        for (let i = 0; send && i <= SENDS; i++) at("building", built + (send * i) / (SENDS + 1), (x) => this.sendHere(x, i / SENDS));
         at("building", until, (x) => {
           const secs = Math.round((Date.now() - started) / 1000);
           if (fail) {
@@ -824,6 +835,57 @@ export class MockServer implements MockHub {
     }
   }
 
+  /** The line of a build's log that names its machine (core/buildnodes/words.go). */
+  private buildingOn(d: Deployment): void {
+    if (!d.builtOn?.node) return;
+    const { node, name, architecture = "", emulated } = d.builtOn;
+    const set = this.headResource(d.resourceId)?.config?.architecture;
+    const as = emulated ? `for ${archTitle(typeof set === "string" && set !== "default" ? set : "amd64")}, emulated` : archTitle(architecture);
+    this.pushLogs(d.resourceId, [{ stream: "build", text: `[kild:step]Building on ${node === "server" ? "the server" : name} (${as})`, deploymentId: d.id }]);
+  }
+
+  /** A build that cannot go on where it is starts again on another machine. The demo keeps its time. */
+  rebuild(id: string, on: Deployment["builtOn"]): void {
+    const d = this.dep(id);
+    if (!d?.builtOn?.node) return;
+    const { node, name } = d.builtOn;
+    this.pushLogs(d.resourceId, [{ stream: "build", text: `${name} did not build it. It is being emptied`, deploymentId: id }]);
+    d.builtOn = on;
+    this.buildingOn(d);
+    this.setDeployment(d, on ? "building" : "failed", on ? undefined : "Nothing was built. No machine may build images. To build it, let the server build: kild config set build.nodes.use_server true");
+    this.json("nodes", "node.changed", node, { id: node });
+  }
+
+  /** How much of an image has come from the machine that built it (core/deploy/build_nodes.go). */
+  private sendHere(d: Deployment, share: number): void {
+    const from = d.builtOn?.name;
+    const total = 84 * 2 ** 20;
+    const now = Date.now();
+    const was = this.pulls.get(d.id);
+    const startedAtMs = share ? (was?.startedAtMs ?? now) : now;
+    const done = share >= 1;
+    const p: ImagePull = {
+      deploymentId: d.id,
+      resourceId: d.resourceId,
+      image: "",
+      to: "the server",
+      phase: done ? "done" : "downloading",
+      doneBytes: Math.round(total * share),
+      totalBytes: total,
+      layersUnknown: done ? 0 : 1,
+      bytesPerSec: done || now === startedAtMs ? 0 : (total * share * 1000) / (now - startedAtMs),
+      etaMs: -1,
+      layers: [],
+      cached: false,
+      startedAtMs,
+      finishedAtMs: done ? now : undefined,
+    };
+    this.pulls.set(d.id, p);
+    this.publish(`env.${d.environmentId}`, "deployment.pull", d.id, { case: "pull", value: pullEvent(p) }, false);
+    if (!share) this.pushLogs(d.resourceId, [{ stream: "build", text: `[kild:step]Sending the image from ${from} to the server`, deploymentId: d.id }]);
+    if (done) this.pushLogs(d.resourceId, [{ stream: "build", text: `Sent the image to the server (${bytes(total, 1)}) in ${duration(now - startedAtMs)}`, deploymentId: d.id }]);
+  }
+
   /** Like the server: while the service is paused a new deploy builds but doesn't start; it replaces the paused one and stays paused until Resume. */
   private landPaused(d: Deployment): boolean {
     const paused = this.state.deployments.find((o) => o !== d && o.resourceId === d.resourceId && o.state === "paused");
@@ -842,10 +904,16 @@ export class MockServer implements MockHub {
    */
   private pullImage(d: Deployment): boolean {
     const r = this.headResource(d.resourceId);
-    const image = r?.source?.image;
-    if (!image || r?.source?.repo || d.rollbackOf || this.pulls.has(d.id)) return false;
+    // An image Kild built is in its own registry, and is sent to the node it runs on.
+    const to = r?.source?.repo && d.builtOn ? this.runsOn(d.resourceId) : undefined;
+    const image = to ? `registry.internal/${r!.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}:${d.commitSha}` : r?.source?.repo ? undefined : r?.source?.image;
+    if (!image || d.rollbackOf || this.pulls.get(d.id)?.image) return false;
     const log = (text: string) => this.pushLogs(d.resourceId, [{ stream: "system", text, deploymentId: d.id }]);
     const sim = newPullSim(d.id, d.resourceId, image, Math.random() < getSetting("ui.mock.deploy_failure_rate"));
+    if (to) {
+      sim.pull = { ...sim.pull, to };
+      sim.bandwidth *= 4;
+    }
     const publish = (p: ImagePull) => {
       this.pulls.set(d.id, p);
       this.publish(`env.${d.environmentId}`, "deployment.pull", d.id, { case: "pull", value: pullEvent(p) }, false);
@@ -856,7 +924,7 @@ export class MockServer implements MockHub {
       return false;
     }
     publish(sim.pull);
-    log(`Pulling ${image}`);
+    log(to ? `Sending the image to ${to}` : `Pulling ${image}`);
     const tick = 400;
     const next = () =>
       this.later(tick, () => {
@@ -869,7 +937,7 @@ export class MockServer implements MockHub {
         } else if (p.phase === "done") {
           this.pulledImages.add(image);
           const reused = p.layers.filter((l) => l.status === "exists").length;
-          log(`Pulled ${image} (${bytes(p.totalBytes, 1)}) in ${duration((p.finishedAtMs ?? Date.now()) - p.startedAtMs)}${reused ? `; ${reused} of ${p.layers.length} layers were already here` : ""}`);
+          log(`${to ? `Sent the image to ${to}` : `Pulled ${image}`} (${bytes(p.totalBytes, 1)}) in ${duration((p.finishedAtMs ?? Date.now()) - p.startedAtMs)}${reused ? `; ${reused} of ${p.layers.length} layers were already ${to ? "there" : "here"}` : ""}`);
           this.setDeployment(x, "deploying", "Starting container");
           this.drive(x.id);
         } else next();
@@ -1447,6 +1515,9 @@ function parseRange(range: string): number {
   if (!m) return 60 * 60_000;
   return Number(m[1]) * { s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "s" | "m" | "h" | "d"];
 }
+
+/** How often the demo says how much of an image was sent. */
+const SENDS = 14;
 
 function buildScript(name: string, sha: string): string[] {
   const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");

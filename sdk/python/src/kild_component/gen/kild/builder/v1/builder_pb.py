@@ -246,7 +246,7 @@ class GitSource(Message[_GitSourceFields]):
         ssh_private_key: str
         ssh_known_hosts: str
 
-_ArchiveSourceFields: TypeAlias = Literal["url", "digest"]
+_ArchiveSourceFields: TypeAlias = Literal["url", "digest", "checkout"]
 
 class ArchiveSource(Message[_ArchiveSourceFields]):
     """
@@ -263,9 +263,16 @@ class ArchiveSource(Message[_ArchiveSourceFields]):
             ```proto
             string digest = 2;
             ```
+        checkout:
+            PackSource made it from a repository, so its links may lead out of it, as in
+            a clone. Those of an upload may not.
+
+            ```proto
+            bool checkout = 3;
+            ```
     """
 
-    __slots__ = ("url", "digest")
+    __slots__ = ("url", "digest", "checkout")
 
     if TYPE_CHECKING:
 
@@ -274,11 +281,13 @@ class ArchiveSource(Message[_ArchiveSourceFields]):
             *,
             url: str = "",
             digest: str = "",
+            checkout: bool = False,
         ) -> None:
             pass
 
         url: str
         digest: str
+        checkout: bool
 
 _SourceFields: TypeAlias = Literal["git", "archive", "root_dir", "config_path", "dockerfile_inline"]
 
@@ -711,7 +720,7 @@ class DetectResponse(Message[_DetectResponseFields]):
         matched: bool
         plan: Plan | None
 
-_BuildRequestFields: TypeAlias = Literal["build_id", "source", "plan", "build_args", "secrets", "cache", "platforms", "resources", "image_ref", "options", "isolation", "registry_logins", "cache_owner", "cache_policy"]
+_BuildRequestFields: TypeAlias = Literal["build_id", "source", "plan", "build_args", "secrets", "cache", "platforms", "resources", "image_ref", "options", "isolation", "registry_logins", "cache_owner", "cache_policy", "remote"]
 
 class BuildRequest(Message[_BuildRequestFields]):
     """
@@ -795,9 +804,15 @@ class BuildRequest(Message[_BuildRequestFields]):
             ```proto
             optional kild.builder.v1.CachePolicy cache_policy = 14;
             ```
+        remote:
+            set when another machine than the server's builds (D412)
+
+            ```proto
+            optional kild.builder.v1.Remote remote = 15;
+            ```
     """
 
-    __slots__ = ("build_id", "source", "plan", "build_args", "secrets", "cache", "platforms", "resources", "image_ref", "options", "isolation", "registry_logins", "cache_owner", "cache_policy")
+    __slots__ = ("build_id", "source", "plan", "build_args", "secrets", "cache", "platforms", "resources", "image_ref", "options", "isolation", "registry_logins", "cache_owner", "cache_policy", "remote")
 
     if TYPE_CHECKING:
 
@@ -818,6 +833,7 @@ class BuildRequest(Message[_BuildRequestFields]):
             registry_logins: list[RegistryLogin] | None = None,
             cache_owner: str = "",
             cache_policy: CachePolicy | None = None,
+            remote: Remote | None = None,
         ) -> None:
             pass
 
@@ -835,6 +851,187 @@ class BuildRequest(Message[_BuildRequestFields]):
         registry_logins: list[RegistryLogin]
         cache_owner: str
         cache_policy: CachePolicy | None
+        remote: Remote | None
+
+_RemoteFields: TypeAlias = Literal["right", "deployment", "attach", "builder_config", "cpu_millis", "memory_bytes", "weight", "at_once", "min_free_disk", "idle_ms", "detach_ms", "pids"]
+
+class Remote(Message[_RemoteFields]):
+    """
+    Remote is what the agent of another machine needs to build there (D412). It
+    answers this service in the builder's place, holds the build to the limits, and
+    gives the builder addresses of its own for the source and the image. The
+    builder never sees this message.
+
+    ```proto
+    message kild.builder.v1.Remote
+    ```
+
+    Attributes:
+        right:
+            The right of this build, a secret of it: the agent asks the server for
+            /build/<right>/source and hands the image in at /build/<right>/v2/.
+
+            ```proto
+            string right = 1;
+            ```
+        deployment:
+            what is left of an older build of it is ended first
+
+            ```proto
+            string deployment = 2;
+            ```
+        attach:
+            Go on with the build of this right, as the connection was cut. A machine that
+            does not have it any more says so (BuildProblem gone) and starts nothing.
+
+            ```proto
+            bool attach = 3;
+            ```
+        builder_config:
+            the settings this builder has on the server, as JSON
+
+            ```proto
+            string builder_config = 4;
+            ```
+        cpu_millis:
+            For all builds on the machine together, so that its services keep room. 0: no limit.
+
+            ```proto
+            uint32 cpu_millis = 5;
+            ```
+        memory_bytes:
+            ```proto
+            uint64 memory_bytes = 6;
+            ```
+        weight:
+            cgroup cpu.weight and io.weight of all builds; a service has 100
+
+            ```proto
+            uint32 weight = 7;
+            ```
+        at_once:
+            builds at the same time
+
+            ```proto
+            uint32 at_once = 8;
+            ```
+        min_free_disk:
+            bytes: with less none starts, with less than half a running one ends
+
+            ```proto
+            uint64 min_free_disk = 9;
+            ```
+        idle_ms:
+            BuildKit ends when nothing was built for this long
+
+            ```proto
+            int64 idle_ms = 10;
+            ```
+        detach_ms:
+            how long a build goes on while the server is away
+
+            ```proto
+            int64 detach_ms = 11;
+            ```
+        pids:
+            processes and threads of this build at a time. 0: no limit
+
+            ```proto
+            uint32 pids = 12;
+            ```
+    """
+
+    __slots__ = ("right", "deployment", "attach", "builder_config", "cpu_millis", "memory_bytes", "weight", "at_once", "min_free_disk", "idle_ms", "detach_ms", "pids")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            right: str = "",
+            deployment: str = "",
+            attach: bool = False,
+            builder_config: str = "",
+            cpu_millis: int = 0,
+            memory_bytes: int = 0,
+            weight: int = 0,
+            at_once: int = 0,
+            min_free_disk: int = 0,
+            idle_ms: int = 0,
+            detach_ms: int = 0,
+            pids: int = 0,
+        ) -> None:
+            pass
+
+        right: str
+        deployment: str
+        attach: bool
+        builder_config: str
+        cpu_millis: int
+        memory_bytes: int
+        weight: int
+        at_once: int
+        min_free_disk: int
+        idle_ms: int
+        detach_ms: int
+        pids: int
+
+_BuildProblemFields: TypeAlias = Literal["code", "free_bytes", "need_bytes", "detail"]
+
+class BuildProblem(Message[_BuildProblemFields]):
+    """
+    BuildProblem is the detail of an error that is the machine's and not the
+    code's: another machine may build the same. The server words the code;
+    nothing a machine says is shown as a fix.
+
+    ```proto
+    message kild.builder.v1.BuildProblem
+    ```
+
+    Attributes:
+        code:
+            gone, busy, low_disk, disk_full, no_server, start, stopped, or what a machine
+            can say before any build: not_linux, no_root, no_cgroups, no_namespaces
+
+            ```proto
+            string code = 1;
+            ```
+        free_bytes:
+            low_disk, disk_full
+
+            ```proto
+            uint64 free_bytes = 2;
+            ```
+        need_bytes:
+            ```proto
+            uint64 need_bytes = 3;
+            ```
+        detail:
+            the system's own words
+
+            ```proto
+            string detail = 4;
+            ```
+    """
+
+    __slots__ = ("code", "free_bytes", "need_bytes", "detail")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            code: str = "",
+            free_bytes: int = 0,
+            need_bytes: int = 0,
+            detail: str = "",
+        ) -> None:
+            pass
+
+        code: str
+        free_bytes: int
+        need_bytes: int
+        detail: str
 
 _CachePolicyFields: TypeAlias = Literal["rules"]
 
@@ -1411,7 +1608,7 @@ class Hold(Message[_HoldFields]):
 
         pid: int
 
-_BuildResponseFields: TypeAlias = Literal["time_ms", "step_started", "log", "step_finished", "result", "progress", "hold"]
+_BuildResponseFields: TypeAlias = Literal["time_ms", "step_started", "log", "step_finished", "result", "progress", "hold", "usage"]
 
 class BuildResponse(Message[_BuildResponseFields]):
     """
@@ -1438,12 +1635,128 @@ class BuildResponse(Message[_BuildResponseFields]):
             self,
             *,
             time_ms: int = 0,
-            event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | Oneof[Literal["progress"], StepProgress] | Oneof[Literal["hold"], Hold] | None = None,
+            event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | Oneof[Literal["progress"], StepProgress] | Oneof[Literal["hold"], Hold] | Oneof[Literal["usage"], BuildUsage] | None = None,
         ) -> None:
             pass
 
         time_ms: int
-        event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | Oneof[Literal["progress"], StepProgress] | Oneof[Literal["hold"], Hold] | None
+        event: Oneof[Literal["step_started"], StepStarted] | Oneof[Literal["log"], BuildLog] | Oneof[Literal["step_finished"], StepFinished] | Oneof[Literal["result"], BuildResult] | Oneof[Literal["progress"], StepProgress] | Oneof[Literal["hold"], Hold] | Oneof[Literal["usage"], BuildUsage] | None
+
+_BuildUsageFields: TypeAlias = Literal["memory_peak_bytes", "cpu_usec", "duration_ms", "killed", "over_limit"]
+
+class BuildUsage(Message[_BuildUsageFields]):
+    """
+    BuildUsage is what a build on another machine used, all of it together.
+
+    ```proto
+    message kild.builder.v1.BuildUsage
+    ```
+
+    Attributes:
+        memory_peak_bytes:
+            ```proto
+            uint64 memory_peak_bytes = 1;
+            ```
+        cpu_usec:
+            ```proto
+            uint64 cpu_usec = 2;
+            ```
+        duration_ms:
+            ```proto
+            int64 duration_ms = 3;
+            ```
+        killed:
+            of its processes, as memory ran out
+
+            ```proto
+            uint32 killed = 4;
+            ```
+        over_limit:
+            the build's own limit ended them, and not the machine's
+
+            ```proto
+            bool over_limit = 5;
+            ```
+    """
+
+    __slots__ = ("memory_peak_bytes", "cpu_usec", "duration_ms", "killed", "over_limit")
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            memory_peak_bytes: int = 0,
+            cpu_usec: int = 0,
+            duration_ms: int = 0,
+            killed: int = 0,
+            over_limit: bool = False,
+        ) -> None:
+            pass
+
+        memory_peak_bytes: int
+        cpu_usec: int
+        duration_ms: int
+        killed: int
+        over_limit: bool
+
+_PackSourceRequestFields: TypeAlias = Literal["source"]
+
+class PackSourceRequest(Message[_PackSourceRequestFields]):
+    """
+    ```proto
+    message kild.builder.v1.PackSourceRequest
+    ```
+
+    Attributes:
+        source:
+            root_dir, config_path and dockerfile_inline do not matter here
+
+            ```proto
+            optional kild.builder.v1.Source source = 1;
+            ```
+    """
+
+    __slots__ = ("source",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            source: Source | None = None,
+        ) -> None:
+            pass
+
+        source: Source | None
+
+_PackSourceResponseFields: TypeAlias = Literal["log", "data"]
+
+class PackSourceResponse(Message[_PackSourceResponseFields]):
+    """
+    ```proto
+    message kild.builder.v1.PackSourceResponse
+    ```
+
+    Attributes:
+        part:
+            ```proto
+            oneof part
+            ```
+    """
+
+    __slots__ = ("part",)
+
+    if TYPE_CHECKING:
+
+        def __init__(
+            self,
+            *,
+            part: Oneof[Literal["log"], BuildLog] | Oneof[Literal["data"], bytes] | None = None,
+        ) -> None:
+            pass
+
+        part: Oneof[Literal["log"], BuildLog] | Oneof[Literal["data"], bytes] | None
 
 _CancelRequestFields: TypeAlias = Literal["build_id"]
 
@@ -1893,7 +2206,7 @@ class PruneCacheResponse(Message[_PruneCacheResponseFields]):
 
 
 _DESC = file_desc(
-    b'\n\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto"\xf4\x02\n\x0cCapabilities\x12\x1c\n\tlanguages\x18\x01 \x03(\tR\tlanguages\x12\x1c\n\tplatforms\x18\x02 \x03(\tR\tplatforms\x12!\n\x0ccache_import\x18\x03 \x01(\x08R\x0bcacheImport\x12!\n\x0ccache_export\x18\x04 \x01(\x08R\x0bcacheExport\x12\x18\n\x07secrets\x18\x05 \x01(\x08R\x07secrets\x12\x12\n\x04sbom\x18\x06 \x01(\x08R\x04sbom\x12\x1e\n\nprovenance\x18\x07 \x01(\x08R\nprovenance\x12\x16\n\x06detect\x18\x08 \x01(\x08R\x06detect\x12\x1c\n\tisolation\x18\t \x01(\x08R\tisolation\x12\x16\n\x06limits\x18\n \x01(\x08R\x06limits\x12%\n\x0elimits_problem\x18\x0b \x01(\tR\rlimitsProblem\x12\x1f\n\x0bcache_store\x18\x0c \x01(\tR\ncacheStore"\x18\n\x16GetCapabilitiesRequest"\\\n\x17GetCapabilitiesResponse\x12A\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.CapabilitiesR\x0ccapabilities"\xcf\x01\n\tGitSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x16\n\x06commit\x18\x03 \x01(\tR\x06commit\x12\x1a\n\x08username\x18\x04 \x01(\tR\x08username\x12\x1a\n\x08password\x18\x05 \x01(\tR\x08password\x12&\n\x0fssh_private_key\x18\x06 \x01(\tR\rsshPrivateKey\x12&\n\x0fssh_known_hosts\x18\x07 \x01(\tR\rsshKnownHosts"9\n\rArchiveSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\xe5\x01\n\x06Source\x12.\n\x03git\x18\x01 \x01(\x0b2\x1a.kild.builder.v1.GitSourceH\x00R\x03git\x12:\n\x07archive\x18\x02 \x01(\x0b2\x1e.kild.builder.v1.ArchiveSourceH\x00R\x07archive\x12\x19\n\x08root_dir\x18\x03 \x01(\tR\x07rootDir\x12\x1f\n\x0bconfig_path\x18\x04 \x01(\tR\nconfigPath\x12+\n\x11dockerfile_inline\x18\x05 \x01(\tR\x10dockerfileInlineB\x06\n\x04kind"D\n\x04Step\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n\x07command\x18\x03 \x01(\tR\x07command"\xfa\x03\n\x04Plan\x12\x18\n\x07builder\x18\x01 \x01(\tR\x07builder\x12\x1a\n\x08language\x18\x02 \x01(\tR\x08language\x12)\n\x10language_version\x18\x03 \x01(\tR\x0flanguageVersion\x12#\n\rstart_command\x18\x04 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x05 \x03(\rR\x05ports\x12+\n\x05steps\x18\x06 \x03(\x0b2\x15.kild.builder.v1.StepR\x05steps\x12\x1a\n\x08warnings\x18\x07 \x03(\tR\x08warnings\x12\x1c\n\tframework\x18\x08 \x01(\tR\tframework\x12\'\n\x0fdockerfile_path\x18\t \x01(\tR\x0edockerfilePath\x12#\n\rbuild_command\x18\n \x01(\tR\x0cbuildCommand\x12\'\n\x0finstall_command\x18\x0b \x01(\tR\x0einstallCommand\x12<\n\x07options\x18\x0c \x03(\x0b2".kild.builder.v1.Plan.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"E\n\x0bSecretMount\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n\x05value\x18\x03 \x01(\tR\x05value"\x89\x01\n\x0eBuildResources\x12\x1d\n\ncpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12\x1d\n\ntimeout_ms\x18\x03 \x01(\rR\ttimeoutMs\x12\x16\n\x06cgroup\x18\x04 \x01(\tR\x06cgroup"J\n\x0fValidateRequest\x127\n\x07request\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.BuildRequestR\x07request"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"\xc3\x01\n\rDetectRequest\x12/\n\x06source\x18\x01 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12E\n\x07options\x18\x02 \x03(\x0b2+.kild.builder.v1.DetectRequest.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"U\n\x0eDetectResponse\x12\x18\n\x07matched\x18\x01 \x01(\x08R\x07matched\x12)\n\x04plan\x18\x02 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan"\xe5\x06\n\x0cBuildRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId\x12/\n\x06source\x18\x02 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12)\n\x04plan\x18\x03 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12K\n\nbuild_args\x18\x04 \x03(\x0b2,.kild.builder.v1.BuildRequest.BuildArgsEntryR\tbuildArgs\x126\n\x07secrets\x18\x05 \x03(\x0b2\x1c.kild.builder.v1.SecretMountR\x07secrets\x12:\n\x05cache\x18\x06 \x01(\x0b2$.kild.buildcache.v1.CacheDescriptorsR\x05cache\x12\x1c\n\tplatforms\x18\x07 \x03(\tR\tplatforms\x12=\n\tresources\x18\x08 \x01(\x0b2\x1f.kild.builder.v1.BuildResourcesR\tresources\x12\x1b\n\timage_ref\x18\t \x01(\tR\x08imageRef\x12D\n\x07options\x18\n \x03(\x0b2*.kild.builder.v1.BuildRequest.OptionsEntryR\x07options\x128\n\tisolation\x18\x0b \x01(\x0b2\x1a.kild.builder.v1.IsolationR\tisolation\x12G\n\x0fregistry_logins\x18\x0c \x03(\x0b2\x1e.kild.builder.v1.RegistryLoginR\x0eregistryLogins\x12\x1f\n\x0bcache_owner\x18\r \x01(\tR\ncacheOwner\x12?\n\x0ccache_policy\x18\x0e \x01(\x0b2\x1c.kild.builder.v1.CachePolicyR\x0bcachePolicy\x1a<\n\x0eBuildArgsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"?\n\x0bCachePolicy\x120\n\x05rules\x18\x01 \x03(\x0b2\x1a.kild.builder.v1.CacheRuleR\x05rules"\xa6\x01\n\tCacheRule\x12\x18\n\x07filters\x18\x01 \x03(\tR\x07filters\x12!\n\x0ckeep_seconds\x18\x02 \x01(\x03R\x0bkeepSeconds\x12\x10\n\x03all\x18\x03 \x01(\x08R\x03all\x12$\n\x0emax_used_bytes\x18\x04 \x01(\x03R\x0cmaxUsedBytes\x12$\n\x0emin_free_bytes\x18\x05 \x01(\x03R\x0cminFreeBytes"_\n\rRegistryLogin\x12\x16\n\x06server\x18\x01 \x01(\tR\x06server\x12\x1a\n\x08username\x18\x02 \x01(\tR\x08username\x12\x1a\n\x08password\x18\x03 \x01(\tR\x08password"X\n\tIsolation\x12\x18\n\x07address\x18\x01 \x01(\tR\x07address\x12\x1d\n\ncache_keys\x18\x02 \x01(\x08R\tcacheKeys\x12\x12\n\x04note\x18\x03 \x01(\tR\x04note":\n\x0bStepStarted\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name"v\n\x0cStepFinished\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x16\n\x06cached\x18\x02 \x01(\x08R\x06cached\x12\x1f\n\x0bduration_ms\x18\x03 \x01(\x03R\ndurationMs\x12\x14\n\x05error\x18\x04 \x01(\tR\x05error"m\n\x0cStepProgress\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12#\n\rcurrent_bytes\x18\x02 \x01(\x03R\x0ccurrentBytes\x12\x1f\n\x0btotal_bytes\x18\x03 \x01(\x03R\ntotalBytes"O\n\x08BuildLog\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n\x06stream\x18\x03 \x01(\tR\x06stream"\xcd\x04\n\x0bBuildResult\x12\x1b\n\timage_ref\x18\x01 \x01(\tR\x08imageRef\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n\tplatforms\x18\x03 \x03(\tR\tplatforms\x12\x1d\n\nsize_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12#\n\rstart_command\x18\x05 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x06 \x03(\rR\x05ports\x12\x12\n\x04user\x18\x07 \x01(\tR\x04user\x12)\n\x04plan\x18\x08 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12\x12\n\x04sbom\x18\t \x01(\x0cR\x04sbom\x12\x1e\n\nprovenance\x18\n \x01(\x0cR\nprovenance\x12\x18\n\x07skipped\x18\x0b \x01(\x08R\x07skipped\x12\x1f\n\x0bskip_reason\x18\x0c \x01(\tR\nskipReason\x12!\n\x0cexternal_url\x18\r \x01(\tR\x0bexternalUrl\x12;\n\x0bbase_images\x18\x0e \x03(\x0b2\x1a.kild.builder.v1.BaseImageR\nbaseImages\x12#\n\rchanged_files\x18\x0f \x03(\tR\x0cchangedFiles\x12.\n\x13changed_files_total\x18\x10 \x01(\rR\x11changedFilesTotal\x12.\n\x13changed_files_known\x18\x11 \x01(\x08R\x11changedFilesKnown"5\n\tBaseImage\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\x18\n\x04Hold\x12\x10\n\x03pid\x18\x01 \x01(\rR\x03pid"\x8b\x03\n\rBuildResponse\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x12A\n\x0cstep_started\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.StepStartedH\x00R\x0bstepStarted\x12-\n\x03log\x18\x03 \x01(\x0b2\x19.kild.builder.v1.BuildLogH\x00R\x03log\x12D\n\rstep_finished\x18\x04 \x01(\x0b2\x1d.kild.builder.v1.StepFinishedH\x00R\x0cstepFinished\x126\n\x06result\x18\x05 \x01(\x0b2\x1c.kild.builder.v1.BuildResultH\x00R\x06result\x12;\n\x08progress\x18\x06 \x01(\x0b2\x1d.kild.builder.v1.StepProgressH\x00R\x08progress\x12+\n\x04hold\x18\x07 \x01(\x0b2\x15.kild.builder.v1.HoldH\x00R\x04holdB\x07\n\x05event"*\n\rCancelRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId".\n\x0eCancelResponse\x12\x1c\n\tcancelled\x18\x01 \x01(\x08R\tcancelled"_\n\x11ReadCachesRequest\x12\x14\n\x05fresh\x18\x01 \x01(\x08R\x05fresh\x124\n\x06policy\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.CachePolicyR\x06policy"\x86\x01\n\x12ReadCachesResponse\x120\n\x04info\x18\x01 \x01(\x0b2\x1a.kild.builder.v1.CacheInfoH\x00R\x04info\x126\n\x06layers\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.CacheLayersH\x00R\x06layersB\x06\n\x04part"\xb7\x01\n\tCacheInfo\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n\x07running\x18\x02 \x01(\x08R\x07running\x12\x18\n\x07outside\x18\x03 \x01(\x08R\x07outside\x12\x12\n\x04busy\x18\x04 \x01(\x08R\x04busy\x12\x17\n\x07read_ms\x18\x05 \x01(\x03R\x06readMs\x12\x1f\n\x0blimit_bytes\x18\x06 \x01(\x03R\nlimitBytes\x12\x18\n\x07problem\x18\x07 \x01(\tR\x07problem"B\n\x0bCacheLayers\x123\n\x06layers\x18\x01 \x03(\x0b2\x1b.kild.builder.v1.CacheLayerR\x06layers"\xab\x02\n\nCacheLayer\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n\x07parents\x18\x02 \x03(\tR\x07parents\x12\x1d\n\nsize_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x1d\n\ncreated_ms\x18\x04 \x01(\x03R\tcreatedMs\x12 \n\x0clast_used_ms\x18\x05 \x01(\x03R\nlastUsedMs\x12\x12\n\x04uses\x18\x06 \x01(\rR\x04uses\x12\x15\n\x06in_use\x18\x07 \x01(\x08R\x05inUse\x12\x12\n\x04type\x18\x08 \x01(\tR\x04type\x12 \n\x0bdescription\x18\t \x01(\tR\x0bdescription\x122\n\x07used_by\x18\n \x03(\x0b2\x19.kild.builder.v1.CacheUseR\x06usedBy"P\n\x08CacheUse\x12\x14\n\x05owner\x18\x01 \x01(\tR\x05owner\x12\x19\n\x08build_id\x18\x02 \x01(\tR\x07buildId\x12\x13\n\x05at_ms\x18\x03 \x01(\x03R\x04atMs"q\n\x11PruneCacheRequest\x12\x14\n\x05cache\x18\x01 \x01(\tR\x05cache\x12\x10\n\x03ids\x18\x02 \x03(\tR\x03ids\x124\n\x06policy\x18\x03 \x01(\x0b2\x1c.kild.builder.v1.CachePolicyR\x06policy"O\n\x12PruneCacheResponse\x12\x18\n\x07deleted\x18\x01 \x03(\tR\x07deleted\x12\x1f\n\x0bfreed_bytes\x18\x02 \x01(\x03R\nfreedBytes2\xd7\x04\n\x0eBuilderService\x12d\n\x0fGetCapabilities\x12\'.kild.builder.v1.GetCapabilitiesRequest\x1a(.kild.builder.v1.GetCapabilitiesResponse\x12O\n\x08Validate\x12 .kild.builder.v1.ValidateRequest\x1a!.kild.builder.v1.ValidateResponse\x12I\n\x06Detect\x12\x1e.kild.builder.v1.DetectRequest\x1a\x1f.kild.builder.v1.DetectResponse\x12H\n\x05Build\x12\x1d.kild.builder.v1.BuildRequest\x1a\x1e.kild.builder.v1.BuildResponse0\x01\x12I\n\x06Cancel\x12\x1e.kild.builder.v1.CancelRequest\x1a\x1f.kild.builder.v1.CancelResponse\x12W\n\nReadCaches\x12".kild.builder.v1.ReadCachesRequest\x1a#.kild.builder.v1.ReadCachesResponse0\x01\x12U\n\nPruneCache\x12".kild.builder.v1.PruneCacheRequest\x1a#.kild.builder.v1.PruneCacheResponseB9Z7github.com/lu2000luk/kild/gen/kild/builder/v1;builderv1b\x06proto3',
+    b'\n\x1dkild/builder/v1/builder.proto\x12\x0fkild.builder.v1\x1a#kild/buildcache/v1/buildcache.proto\x1a!kild/component/v1/component.proto"\xf4\x02\n\x0cCapabilities\x12\x1c\n\tlanguages\x18\x01 \x03(\tR\tlanguages\x12\x1c\n\tplatforms\x18\x02 \x03(\tR\tplatforms\x12!\n\x0ccache_import\x18\x03 \x01(\x08R\x0bcacheImport\x12!\n\x0ccache_export\x18\x04 \x01(\x08R\x0bcacheExport\x12\x18\n\x07secrets\x18\x05 \x01(\x08R\x07secrets\x12\x12\n\x04sbom\x18\x06 \x01(\x08R\x04sbom\x12\x1e\n\nprovenance\x18\x07 \x01(\x08R\nprovenance\x12\x16\n\x06detect\x18\x08 \x01(\x08R\x06detect\x12\x1c\n\tisolation\x18\t \x01(\x08R\tisolation\x12\x16\n\x06limits\x18\n \x01(\x08R\x06limits\x12%\n\x0elimits_problem\x18\x0b \x01(\tR\rlimitsProblem\x12\x1f\n\x0bcache_store\x18\x0c \x01(\tR\ncacheStore"\x18\n\x16GetCapabilitiesRequest"\\\n\x17GetCapabilitiesResponse\x12A\n\x0ccapabilities\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.CapabilitiesR\x0ccapabilities"\xcf\x01\n\tGitSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x16\n\x06commit\x18\x03 \x01(\tR\x06commit\x12\x1a\n\x08username\x18\x04 \x01(\tR\x08username\x12\x1a\n\x08password\x18\x05 \x01(\tR\x08password\x12&\n\x0fssh_private_key\x18\x06 \x01(\tR\rsshPrivateKey\x12&\n\x0fssh_known_hosts\x18\x07 \x01(\tR\rsshKnownHosts"U\n\rArchiveSource\x12\x10\n\x03url\x18\x01 \x01(\tR\x03url\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1a\n\x08checkout\x18\x03 \x01(\x08R\x08checkout"\xe5\x01\n\x06Source\x12.\n\x03git\x18\x01 \x01(\x0b2\x1a.kild.builder.v1.GitSourceH\x00R\x03git\x12:\n\x07archive\x18\x02 \x01(\x0b2\x1e.kild.builder.v1.ArchiveSourceH\x00R\x07archive\x12\x19\n\x08root_dir\x18\x03 \x01(\tR\x07rootDir\x12\x1f\n\x0bconfig_path\x18\x04 \x01(\tR\nconfigPath\x12+\n\x11dockerfile_inline\x18\x05 \x01(\tR\x10dockerfileInlineB\x06\n\x04kind"D\n\x04Step\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n\x07command\x18\x03 \x01(\tR\x07command"\xfa\x03\n\x04Plan\x12\x18\n\x07builder\x18\x01 \x01(\tR\x07builder\x12\x1a\n\x08language\x18\x02 \x01(\tR\x08language\x12)\n\x10language_version\x18\x03 \x01(\tR\x0flanguageVersion\x12#\n\rstart_command\x18\x04 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x05 \x03(\rR\x05ports\x12+\n\x05steps\x18\x06 \x03(\x0b2\x15.kild.builder.v1.StepR\x05steps\x12\x1a\n\x08warnings\x18\x07 \x03(\tR\x08warnings\x12\x1c\n\tframework\x18\x08 \x01(\tR\tframework\x12\'\n\x0fdockerfile_path\x18\t \x01(\tR\x0edockerfilePath\x12#\n\rbuild_command\x18\n \x01(\tR\x0cbuildCommand\x12\'\n\x0finstall_command\x18\x0b \x01(\tR\x0einstallCommand\x12<\n\x07options\x18\x0c \x03(\x0b2".kild.builder.v1.Plan.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"E\n\x0bSecretMount\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x10\n\x03ref\x18\x02 \x01(\tR\x03ref\x12\x14\n\x05value\x18\x03 \x01(\tR\x05value"\x89\x01\n\x0eBuildResources\x12\x1d\n\ncpu_millis\x18\x01 \x01(\rR\tcpuMillis\x12!\n\x0cmemory_bytes\x18\x02 \x01(\x04R\x0bmemoryBytes\x12\x1d\n\ntimeout_ms\x18\x03 \x01(\rR\ttimeoutMs\x12\x16\n\x06cgroup\x18\x04 \x01(\tR\x06cgroup"J\n\x0fValidateRequest\x127\n\x07request\x18\x01 \x01(\x0b2\x1d.kild.builder.v1.BuildRequestR\x07request"T\n\x10ValidateResponse\x12@\n\x0bdiagnostics\x18\x01 \x01(\x0b2\x1e.kild.component.v1.DiagnosticsR\x0bdiagnostics"\xc3\x01\n\rDetectRequest\x12/\n\x06source\x18\x01 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12E\n\x07options\x18\x02 \x03(\x0b2+.kild.builder.v1.DetectRequest.OptionsEntryR\x07options\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"U\n\x0eDetectResponse\x12\x18\n\x07matched\x18\x01 \x01(\x08R\x07matched\x12)\n\x04plan\x18\x02 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan"\x96\x07\n\x0cBuildRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId\x12/\n\x06source\x18\x02 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source\x12)\n\x04plan\x18\x03 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12K\n\nbuild_args\x18\x04 \x03(\x0b2,.kild.builder.v1.BuildRequest.BuildArgsEntryR\tbuildArgs\x126\n\x07secrets\x18\x05 \x03(\x0b2\x1c.kild.builder.v1.SecretMountR\x07secrets\x12:\n\x05cache\x18\x06 \x01(\x0b2$.kild.buildcache.v1.CacheDescriptorsR\x05cache\x12\x1c\n\tplatforms\x18\x07 \x03(\tR\tplatforms\x12=\n\tresources\x18\x08 \x01(\x0b2\x1f.kild.builder.v1.BuildResourcesR\tresources\x12\x1b\n\timage_ref\x18\t \x01(\tR\x08imageRef\x12D\n\x07options\x18\n \x03(\x0b2*.kild.builder.v1.BuildRequest.OptionsEntryR\x07options\x128\n\tisolation\x18\x0b \x01(\x0b2\x1a.kild.builder.v1.IsolationR\tisolation\x12G\n\x0fregistry_logins\x18\x0c \x03(\x0b2\x1e.kild.builder.v1.RegistryLoginR\x0eregistryLogins\x12\x1f\n\x0bcache_owner\x18\r \x01(\tR\ncacheOwner\x12?\n\x0ccache_policy\x18\x0e \x01(\x0b2\x1c.kild.builder.v1.CachePolicyR\x0bcachePolicy\x12/\n\x06remote\x18\x0f \x01(\x0b2\x17.kild.builder.v1.RemoteR\x06remote\x1a<\n\x0eBuildArgsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a:\n\x0cOptionsEntry\x12\x10\n\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n\x05value\x18\x02 \x01(\tR\x05value:\x028\x01"\xde\x02\n\x06Remote\x12\x14\n\x05right\x18\x01 \x01(\tR\x05right\x12\x1e\n\ndeployment\x18\x02 \x01(\tR\ndeployment\x12\x16\n\x06attach\x18\x03 \x01(\x08R\x06attach\x12%\n\x0ebuilder_config\x18\x04 \x01(\tR\rbuilderConfig\x12\x1d\n\ncpu_millis\x18\x05 \x01(\rR\tcpuMillis\x12!\n\x0cmemory_bytes\x18\x06 \x01(\x04R\x0bmemoryBytes\x12\x16\n\x06weight\x18\x07 \x01(\rR\x06weight\x12\x17\n\x07at_once\x18\x08 \x01(\rR\x06atOnce\x12"\n\rmin_free_disk\x18\t \x01(\x04R\x0bminFreeDisk\x12\x17\n\x07idle_ms\x18\n \x01(\x03R\x06idleMs\x12\x1b\n\tdetach_ms\x18\x0b \x01(\x03R\x08detachMs\x12\x12\n\x04pids\x18\x0c \x01(\rR\x04pids"x\n\x0cBuildProblem\x12\x12\n\x04code\x18\x01 \x01(\tR\x04code\x12\x1d\n\nfree_bytes\x18\x02 \x01(\x04R\tfreeBytes\x12\x1d\n\nneed_bytes\x18\x03 \x01(\x04R\tneedBytes\x12\x16\n\x06detail\x18\x04 \x01(\tR\x06detail"?\n\x0bCachePolicy\x120\n\x05rules\x18\x01 \x03(\x0b2\x1a.kild.builder.v1.CacheRuleR\x05rules"\xa6\x01\n\tCacheRule\x12\x18\n\x07filters\x18\x01 \x03(\tR\x07filters\x12!\n\x0ckeep_seconds\x18\x02 \x01(\x03R\x0bkeepSeconds\x12\x10\n\x03all\x18\x03 \x01(\x08R\x03all\x12$\n\x0emax_used_bytes\x18\x04 \x01(\x03R\x0cmaxUsedBytes\x12$\n\x0emin_free_bytes\x18\x05 \x01(\x03R\x0cminFreeBytes"_\n\rRegistryLogin\x12\x16\n\x06server\x18\x01 \x01(\tR\x06server\x12\x1a\n\x08username\x18\x02 \x01(\tR\x08username\x12\x1a\n\x08password\x18\x03 \x01(\tR\x08password"X\n\tIsolation\x12\x18\n\x07address\x18\x01 \x01(\tR\x07address\x12\x1d\n\ncache_keys\x18\x02 \x01(\x08R\tcacheKeys\x12\x12\n\x04note\x18\x03 \x01(\tR\x04note":\n\x0bStepStarted\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04name\x18\x02 \x01(\tR\x04name"v\n\x0cStepFinished\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x16\n\x06cached\x18\x02 \x01(\x08R\x06cached\x12\x1f\n\x0bduration_ms\x18\x03 \x01(\x03R\ndurationMs\x12\x14\n\x05error\x18\x04 \x01(\tR\x05error"m\n\x0cStepProgress\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12#\n\rcurrent_bytes\x18\x02 \x01(\x03R\x0ccurrentBytes\x12\x1f\n\x0btotal_bytes\x18\x03 \x01(\x03R\ntotalBytes"O\n\x08BuildLog\x12\x17\n\x07step_id\x18\x01 \x01(\tR\x06stepId\x12\x12\n\x04text\x18\x02 \x01(\tR\x04text\x12\x16\n\x06stream\x18\x03 \x01(\tR\x06stream"\xcd\x04\n\x0bBuildResult\x12\x1b\n\timage_ref\x18\x01 \x01(\tR\x08imageRef\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest\x12\x1c\n\tplatforms\x18\x03 \x03(\tR\tplatforms\x12\x1d\n\nsize_bytes\x18\x04 \x01(\x04R\tsizeBytes\x12#\n\rstart_command\x18\x05 \x01(\tR\x0cstartCommand\x12\x14\n\x05ports\x18\x06 \x03(\rR\x05ports\x12\x12\n\x04user\x18\x07 \x01(\tR\x04user\x12)\n\x04plan\x18\x08 \x01(\x0b2\x15.kild.builder.v1.PlanR\x04plan\x12\x12\n\x04sbom\x18\t \x01(\x0cR\x04sbom\x12\x1e\n\nprovenance\x18\n \x01(\x0cR\nprovenance\x12\x18\n\x07skipped\x18\x0b \x01(\x08R\x07skipped\x12\x1f\n\x0bskip_reason\x18\x0c \x01(\tR\nskipReason\x12!\n\x0cexternal_url\x18\r \x01(\tR\x0bexternalUrl\x12;\n\x0bbase_images\x18\x0e \x03(\x0b2\x1a.kild.builder.v1.BaseImageR\nbaseImages\x12#\n\rchanged_files\x18\x0f \x03(\tR\x0cchangedFiles\x12.\n\x13changed_files_total\x18\x10 \x01(\rR\x11changedFilesTotal\x12.\n\x13changed_files_known\x18\x11 \x01(\x08R\x11changedFilesKnown"5\n\tBaseImage\x12\x10\n\x03ref\x18\x01 \x01(\tR\x03ref\x12\x16\n\x06digest\x18\x02 \x01(\tR\x06digest"\x18\n\x04Hold\x12\x10\n\x03pid\x18\x01 \x01(\rR\x03pid"\xc0\x03\n\rBuildResponse\x12\x17\n\x07time_ms\x18\x01 \x01(\x03R\x06timeMs\x12A\n\x0cstep_started\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.StepStartedH\x00R\x0bstepStarted\x12-\n\x03log\x18\x03 \x01(\x0b2\x19.kild.builder.v1.BuildLogH\x00R\x03log\x12D\n\rstep_finished\x18\x04 \x01(\x0b2\x1d.kild.builder.v1.StepFinishedH\x00R\x0cstepFinished\x126\n\x06result\x18\x05 \x01(\x0b2\x1c.kild.builder.v1.BuildResultH\x00R\x06result\x12;\n\x08progress\x18\x06 \x01(\x0b2\x1d.kild.builder.v1.StepProgressH\x00R\x08progress\x12+\n\x04hold\x18\x07 \x01(\x0b2\x15.kild.builder.v1.HoldH\x00R\x04hold\x123\n\x05usage\x18\x08 \x01(\x0b2\x1b.kild.builder.v1.BuildUsageH\x00R\x05usageB\x07\n\x05event"\xab\x01\n\nBuildUsage\x12*\n\x11memory_peak_bytes\x18\x01 \x01(\x04R\x0fmemoryPeakBytes\x12\x19\n\x08cpu_usec\x18\x02 \x01(\x04R\x07cpuUsec\x12\x1f\n\x0bduration_ms\x18\x03 \x01(\x03R\ndurationMs\x12\x16\n\x06killed\x18\x04 \x01(\rR\x06killed\x12\x1d\n\nover_limit\x18\x05 \x01(\x08R\toverLimit"D\n\x11PackSourceRequest\x12/\n\x06source\x18\x01 \x01(\x0b2\x17.kild.builder.v1.SourceR\x06source"a\n\x12PackSourceResponse\x12-\n\x03log\x18\x01 \x01(\x0b2\x19.kild.builder.v1.BuildLogH\x00R\x03log\x12\x14\n\x04data\x18\x02 \x01(\x0cH\x00R\x04dataB\x06\n\x04part"*\n\rCancelRequest\x12\x19\n\x08build_id\x18\x01 \x01(\tR\x07buildId".\n\x0eCancelResponse\x12\x1c\n\tcancelled\x18\x01 \x01(\x08R\tcancelled"_\n\x11ReadCachesRequest\x12\x14\n\x05fresh\x18\x01 \x01(\x08R\x05fresh\x124\n\x06policy\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.CachePolicyR\x06policy"\x86\x01\n\x12ReadCachesResponse\x120\n\x04info\x18\x01 \x01(\x0b2\x1a.kild.builder.v1.CacheInfoH\x00R\x04info\x126\n\x06layers\x18\x02 \x01(\x0b2\x1c.kild.builder.v1.CacheLayersH\x00R\x06layersB\x06\n\x04part"\xb7\x01\n\tCacheInfo\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n\x07running\x18\x02 \x01(\x08R\x07running\x12\x18\n\x07outside\x18\x03 \x01(\x08R\x07outside\x12\x12\n\x04busy\x18\x04 \x01(\x08R\x04busy\x12\x17\n\x07read_ms\x18\x05 \x01(\x03R\x06readMs\x12\x1f\n\x0blimit_bytes\x18\x06 \x01(\x03R\nlimitBytes\x12\x18\n\x07problem\x18\x07 \x01(\tR\x07problem"B\n\x0bCacheLayers\x123\n\x06layers\x18\x01 \x03(\x0b2\x1b.kild.builder.v1.CacheLayerR\x06layers"\xab\x02\n\nCacheLayer\x12\x0e\n\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n\x07parents\x18\x02 \x03(\tR\x07parents\x12\x1d\n\nsize_bytes\x18\x03 \x01(\x03R\tsizeBytes\x12\x1d\n\ncreated_ms\x18\x04 \x01(\x03R\tcreatedMs\x12 \n\x0clast_used_ms\x18\x05 \x01(\x03R\nlastUsedMs\x12\x12\n\x04uses\x18\x06 \x01(\rR\x04uses\x12\x15\n\x06in_use\x18\x07 \x01(\x08R\x05inUse\x12\x12\n\x04type\x18\x08 \x01(\tR\x04type\x12 \n\x0bdescription\x18\t \x01(\tR\x0bdescription\x122\n\x07used_by\x18\n \x03(\x0b2\x19.kild.builder.v1.CacheUseR\x06usedBy"P\n\x08CacheUse\x12\x14\n\x05owner\x18\x01 \x01(\tR\x05owner\x12\x19\n\x08build_id\x18\x02 \x01(\tR\x07buildId\x12\x13\n\x05at_ms\x18\x03 \x01(\x03R\x04atMs"q\n\x11PruneCacheRequest\x12\x14\n\x05cache\x18\x01 \x01(\tR\x05cache\x12\x10\n\x03ids\x18\x02 \x03(\tR\x03ids\x124\n\x06policy\x18\x03 \x01(\x0b2\x1c.kild.builder.v1.CachePolicyR\x06policy"O\n\x12PruneCacheResponse\x12\x18\n\x07deleted\x18\x01 \x03(\tR\x07deleted\x12\x1f\n\x0bfreed_bytes\x18\x02 \x01(\x03R\nfreedBytes2\xb0\x05\n\x0eBuilderService\x12d\n\x0fGetCapabilities\x12\'.kild.builder.v1.GetCapabilitiesRequest\x1a(.kild.builder.v1.GetCapabilitiesResponse\x12O\n\x08Validate\x12 .kild.builder.v1.ValidateRequest\x1a!.kild.builder.v1.ValidateResponse\x12I\n\x06Detect\x12\x1e.kild.builder.v1.DetectRequest\x1a\x1f.kild.builder.v1.DetectResponse\x12H\n\x05Build\x12\x1d.kild.builder.v1.BuildRequest\x1a\x1e.kild.builder.v1.BuildResponse0\x01\x12I\n\x06Cancel\x12\x1e.kild.builder.v1.CancelRequest\x1a\x1f.kild.builder.v1.CancelResponse\x12W\n\nReadCaches\x12".kild.builder.v1.ReadCachesRequest\x1a#.kild.builder.v1.ReadCachesResponse0\x01\x12U\n\nPruneCache\x12".kild.builder.v1.PruneCacheRequest\x1a#.kild.builder.v1.PruneCacheResponse\x12W\n\nPackSource\x12".kild.builder.v1.PackSourceRequest\x1a#.kild.builder.v1.PackSourceResponse0\x01B9Z7github.com/lu2000luk/kild/gen/kild/builder/v1;builderv1b\x06proto3',
     [
         buildcache_pb.desc(),
         component_pb.desc(),
@@ -1914,6 +2227,8 @@ _DESC = file_desc(
         "DetectRequest": DetectRequest,
         "DetectResponse": DetectResponse,
         "BuildRequest": BuildRequest,
+        "Remote": Remote,
+        "BuildProblem": BuildProblem,
         "CachePolicy": CachePolicy,
         "CacheRule": CacheRule,
         "RegistryLogin": RegistryLogin,
@@ -1926,6 +2241,9 @@ _DESC = file_desc(
         "BaseImage": BaseImage,
         "Hold": Hold,
         "BuildResponse": BuildResponse,
+        "BuildUsage": BuildUsage,
+        "PackSourceRequest": PackSourceRequest,
+        "PackSourceResponse": PackSourceResponse,
         "CancelRequest": CancelRequest,
         "CancelResponse": CancelResponse,
         "ReadCachesRequest": ReadCachesRequest,

@@ -1,7 +1,7 @@
 // Domain types as the web app sees them. JSON names follow core/api's views
 // (gen/openapi/kild.json); api/http.ts maps the generated types onto these
 // where they differ (nullable lists, string enums narrowed to unions).
-import type { DocumentDiff } from "@/gen/api/types.gen";
+import type { BuiltOn, DocumentDiff } from "@/gen/api/types.gen";
 
 export type ID = string;
 export type ISODate = string;
@@ -143,6 +143,8 @@ export interface Deployment {
   emulated?: boolean;
   buildStartedAt?: ISODate;
   buildFinishedAt?: ISODate;
+  /** Which machine builds or built its image, and while none does what it waits for (D412). Unset while only the server builds. */
+  builtOn?: BuiltOn;
 }
 
 export type PullPhase = "resolving" | "downloading" | "extracting" | "done" | "failed";
@@ -166,6 +168,8 @@ export interface ImagePull {
   layers: { id: string; status: PullLayerStatus; current: number; total: number }[];
   /** The image was already on the server. */
   cached: boolean;
+  /** Set when the image is no download but is sent there: "the server" from the machine that built it (image is empty then), or the machine it runs on. */
+  to?: string;
   startedAtMs: number;
   finishedAtMs?: number;
   /** Phase failed: what happened, why, and the fix. */

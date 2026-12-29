@@ -17,6 +17,9 @@
 #                             what Cloudflare Tunnel does: joining over HTTP, services that call each other, an image
 #                             from the server's registry and the proxy restarted in the middle; then over TCP and back,
 #                             and how long a big image takes each way
+#   just two-nodes --builds   the node builds images, from a repository too, and the server runs them (D412 to D414); then
+#                             the other way round, a cut connection, a killed server and a node without power in the middle
+#                             of a build, of which nothing may stay on the node, nor a secret; with --http over the proxy
 #   just two-nodes --keep     leave the machines running afterwards, to look around
 #   just two-nodes --clean    only remove what an earlier run left
 #
@@ -26,9 +29,11 @@
 #   KILD_TWO_NODES_BINARY       a Linux kild binary to test instead of building one
 #   KILD_TWO_NODES_TIME_FACTOR  give every step this many times longer (default 1; for a slow machine)
 #   KILD_TWO_NODES_IMAGE        the sandbox's image (default docker.io/library/alpine:3.20)
-#   KILD_TWO_NODES_WEB_IMAGE    the services' image for --placement and --http, and the proxy's (default
+#   KILD_TWO_NODES_WEB_IMAGE    the services' image for --placement, --http and --builds, and the proxy's (default
 #                               docker.io/library/nginx:1.27-alpine)
 #   KILD_TWO_NODES_BIG_MIB      how big the image is that --http times (default 300)
+#   KILD_TWO_NODES_REPO         a public repository for --builds, with an index.html on its branch main (default
+#                               github.com/mdn/beginner-html-site-styled)
 #   KILD_TWO_NODES_LOG_LINES    how many lines of each log to show after a failure (default 200)
 #
 # Exit status: 0 all steps passed, 1 one failed, 2 it could not start.
@@ -42,6 +47,7 @@ FACTOR=${KILD_TWO_NODES_TIME_FACTOR:-1}
 BOX_IMAGE=${KILD_TWO_NODES_IMAGE:-docker.io/library/alpine:3.20}
 WEB_IMAGE=${KILD_TWO_NODES_WEB_IMAGE:-docker.io/library/nginx:1.27-alpine}
 BIG_MIB=${KILD_TWO_NODES_BIG_MIB:-300}
+REPO=${KILD_TWO_NODES_REPO:-github.com/mdn/beginner-html-site-styled}
 LOG_LINES=${KILD_TWO_NODES_LOG_LINES:-200}
 HEARTBEAT=30 # seconds; what cluster.heartbeat.timeout is set to, and its default
 NAME=kild-two-nodes
@@ -56,19 +62,20 @@ die() {
 	exit 2
 }
 
-keep=0 clean=0 mesh=0 placement=0 http=0
+keep=0 clean=0 mesh=0 placement=0 http=0 builds=0
 for arg in "$@"; do
 	case $arg in
 	--mesh) mesh=1 ;;
 	--placement) placement=1 ;;
 	--http) http=1 ;;
+	--builds) builds=1 ;;
 	--keep) keep=1 ;;
 	--clean) clean=1 ;;
 	-h | --help)
-		sed -n '5,37s/^# \{0,1\}//p' "$0"
+		sed -n '5,42s/^# \{0,1\}//p' "$0"
 		exit 0
 		;;
-	*) die "there is no option '$arg'. Options: --mesh, --placement, --http, --keep, --clean, --help" ;;
+	*) die "there is no option '$arg'. Options: --mesh, --placement, --http, --builds, --keep, --clean, --help" ;;
 	esac
 done
 case $FACTOR in
@@ -83,6 +90,8 @@ command -v docker >/dev/null || die "docker is not installed, and the two machin
 cgroups=$(docker info --format '{{.CgroupVersion}}' 2>&1) || die "Docker does not answer: $cgroups" \
 	"Start it: sudo systemctl start docker" "If it says permission denied, join its group and sign in again: sudo usermod -aG docker \"\$USER\""
 [ "$cgroups" = 2 ] || die "Docker runs on cgroup v$cgroups here, and Kild's workloads need v2." "Boot the machine with systemd.unified_cgroup_hierarchy=1 on its kernel command line."
+[ "$builds" = 0 ] || [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" != 1 ] ||
+	die "AppArmor blocks user namespaces here, and the server needs them for its own builds." "Allow them until the next boot: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0"
 
 cleanup() {
 	ids=$(docker ps -aq --filter "label=$LABEL")
@@ -161,7 +170,7 @@ dump() {
 		echo "-- $m: failed units, sandboxes, agent"
 		docker exec "$m" sh -c 'systemctl --no-pager --failed; ctr -n kild-gvisor tasks ls; timeout 10 kild agent status' </dev/null ||
 			{ echo "-- $m: the end of its console" && docker logs --tail 50 "$m"; }
-		[ "$mesh$placement$http" = 000 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
+		[ "$mesh$placement$http$builds" = 0000 ] || docker exec "$m" sh -c 'echo "-- network between nodes"; wg show; ip -br addr; ip route; nft list ruleset; ls /etc/containerd/certs.d' </dev/null
 		for unit in kild kild-agent containerd; do
 			echo "-- $m: journal of $unit"
 			docker exec "$m" journalctl -u "$unit" -n "$LOG_LINES" --no-pager -o short-iso-precise </dev/null
@@ -169,6 +178,12 @@ dump() {
 	done
 	[ "$placement" = 0 ] || a sh -c 'cat /run/two-nodes/load.* 2>/dev/null | sort | uniq -c | sort -rn | head -n 20'
 	[ "$http" = 0 ] || { echo "-- the proxy" && docker logs --tail 50 "$P"; }
+	if [ -n "${DEPLOYMENT:-}" ]; then
+		echo "-- the last build, and the processes and folders of builds on $B"
+		api GET "/v1/deployments/$DEPLOYMENT"
+		api GET "/v1/resources/$ID/logs?deploymentId=$DEPLOYMENT&limit=$LOG_LINES" | pick '.[].text'
+		docker exec "$B" sh -c 'ps -eo uid,pid,ppid,etimes,args; ls -la /var/lib/kild-agent-builds/*/ /var/lib/kild-agent-builds/*/work' </dev/null
+	fi
 	[ -z "${ENVIRONMENT:-}" ] || api GET "/v1/environments/$ENVIRONMENT/placement"
 }
 # fail WHAT [DETAIL...]
@@ -225,6 +240,10 @@ node_is() {
 nodes_are() { # nodes_are COUNT, the server's own machine included
 	seen=$(kild_a nodes list --json 2>/dev/null | pick '.nodes | length' 2>/dev/null)
 	[ "$seen" = "$1" ]
+}
+server_is_back() { # after the end of its process $OLD
+	seen=$(a systemctl show --property MainPID --value kild)
+	[ "${seen:-0}" != 0 ] && [ "$seen" != "$OLD" ] && a curl -fsS http://127.0.0.1:7680/v1/health >/dev/null 2>&1
 }
 in_box() { # in_box COMMAND: $said is what it prints inside the sandbox
 	must_api "run a command in the sandbox" POST "/v1/sandboxes/$BOX/exec" "{\"command\":\"$1\"}"
@@ -462,12 +481,14 @@ wait_until "node-b is not ready" node_is ready
 
 # ---- services on both (D356) ----
 
-if [ "$placement$http" != 00 ]; then
+if [ "$placement$http$builds" != 000 ]; then
 	way=direct
 	[ "$http" = 0 ] || way=carried
 	wait_until "the path between A and B is not $way" path_is "$way"
-	# The setup wizard adds the router; this script has not been through it.
-	must_api "add the router" POST /v1/setup/components '{"components":["n/caddy"]}'
+	# The setup wizard adds the router and the builders; this script has not been through it.
+	add='"n/caddy"'
+	[ "$builds" = 0 ] || add='"n/caddy","b/railpack","b/dockerfile"'
+	must_api "add the router" POST /v1/setup/components "{\"components\":[$add]}"
 	[ "$(printf '%s' "$answer" | pick '[.[] | select(.status == "failed")] | length')" = 0 ] || fail "the router did not start on A" "$answer"
 
 	# deploy NAME IMAGE CONFIG: stages a service, its id in $ID.
@@ -570,6 +591,213 @@ SH
 	}
 	wait_until "an old copy runs on node-b" old_copies
 	runs_on "$WEB" server server || fail "the service moved again when node-b came back" "$seen"
+
+	echo
+	echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"
+	exit 0
+fi
+
+# ---- images built on the other machine (D412 to D414) ----
+
+if [ "$builds" = 1 ]; then
+	SECRET=only-in-memory-$(od -An -N8 -tx1 /dev/urandom | tr -d ' ')
+	# It fails without the secret, whose value is not in the Dockerfile.
+	CHECK="RUN --mount=type=secret,id=API_KEY test \"\$(md5sum </run/secrets/API_KEY | cut -d' ' -f1)\" = $(printf '%s' "$SECRET" | md5sum | cut -d' ' -f1)
+"
+	# built NAME CONFIG CHECK SECONDS: stages a service whose image takes that long to build, its id in $ID.
+	built() {
+		change=$(printf 'FROM %s\n%sRUN sleep %s\n' "$WEB_IMAGE" "$3" "$4" | timeout "$(left)" docker exec -i "$A" jq -cRs --arg name "$1" --argjson config "$2" \
+			'{op: "create", input: {name: $name, kind: "service", config: ($config + {builder: "dockerfile", dockerfileInline: .})}}') || fail "could not write the change (see above)"
+		must_api "add the service $1" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "$change"
+		ID=$(printf '%s' "$answer" | pick '[.changes[] | select(.op == "create")] | last | .resourceId') || fail "the new service $1 has no id" "$answer"
+	}
+	build() { # what is staged; the deployment's id in $DEPLOYMENT
+		apply
+		DEPLOYMENT=$(printf '%s' "$answer" | pick '.deployments[0].id') || fail "nothing is deployed" "$answer"
+	}
+	# again SECONDS: the service web anew. No number may come twice: BuildKit would have that step already.
+	again() {
+		change=$(printf 'FROM %s\n%sRUN sleep %s\n' "$WEB_IMAGE" "$CHECK" "$1" | timeout "$(left)" docker exec -i "$A" jq -cRs --arg id "$WEB" '{op: "update", resourceId: $id, patch: {config: {dockerfileInline: .}}}') || fail "could not write the change (see above)"
+		must_api "change the Dockerfile" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "$change"
+		ID=$WEB
+		build
+	}
+	it_is() { # it_is FILTER: what jq's FILTER says of the deployment is true
+		now=$(api GET "/v1/deployments/$DEPLOYMENT" 2>/dev/null | pick .deployment 2>/dev/null) || return 1
+		seen=$(printf '%s' "$now" | pick '"\(.state), built on \(.builtOn.name // "-"). \(.message // .builtOn.wait // "")"' 2>/dev/null)
+		printf '%s' "$now" | pick "$1" >/dev/null 2>&1 && return
+		case $seen in failed* | crashed*) fail "the deployment failed" "$seen" ;; esac
+		return 1
+	}
+	runs_from() { it_is ".state == \"active\" and .builtOn.name == \"$1\""; }
+	logged() { # logged WORDS: they are in the build's log
+		seen=$(api GET "/v1/resources/$ID/logs?deploymentId=$DEPLOYMENT&limit=1000" 2>/dev/null | pick '.[].text')
+		printf '%s\n' "$seen" | grep -qF "$1" || fail "the build's log does not say \"$1\"" "$seen"
+	}
+	step_on_b() { # step_on_b SECONDS: the process of the step that takes so long, in $seen
+		seen=$(b pgrep -fx "sleep $1")
+		[ -n "$seen" ]
+	}
+	step_ended() { # step_ended SECONDS PROCESS
+		seen=$(b pgrep -fx "sleep $1" | grep -x "$2")
+		[ -z "$seen" ]
+	}
+	# Of builds only: no process of their users, and no source. The cache stays.
+	no_processes() {
+		seen=$(b sh -c 'for p in /proc/[0-9]*; do u=$(stat -c %u "$p" 2>/dev/null) && [ "$u" -ge 4000000000 ] && tr "\\0" " " <"$p/cmdline" && echo; done; true')
+		[ -z "$seen" ]
+	}
+	no_source() {
+		seen=$(b sh -c 'find /var/lib/kild-agent-builds -mindepth 4 -maxdepth 4 -path "*/work/builds/*"; find /var/lib/kild-agent-builds -mindepth 3 -maxdepth 3 -path "*/tmp/*"')
+		[ -z "$seen" ]
+	}
+	# no_secret WHEN: in no file, log or command line of B, and in the environment of no program but buildctl, which hands it to
+	# BuildKit and ends with the build. What looks for it gets it from a file in memory, or it would find itself.
+	no_secret() {
+		printf '%s\n' "$SECRET" | timeout "$(left)" docker exec -i "$B" sh -c 'cat >/run/two-nodes-secret'
+		seen=$(b_sh <<'SH'
+of=/run/two-nodes-secret
+grep -rlsF -D skip -f $of /var/lib/kild-agent /var/lib/kild-agent-builds /var/lib/containerd /var/log /var/tmp /etc /root /tmp
+journalctl --no-pager | grep -cF -f $of | sed '/^0$/d; s/$/ lines of the journal/'
+for p in /proc/[0-9]*; do
+	grep -lsF -f $of "$p/cmdline"
+	[ "$(cat "$p/comm" 2>/dev/null)" = buildctl ] || grep -lsF -f $of "$p/environ"
+done
+rm $of
+SH
+		)
+		[ -z "$seen" ] || fail "the build's secret is on node-b $1" "$seen"
+	}
+	# the connections of node-b's agent, by their ports there. The builder and BuildKit have some to other places, on 443 too.
+	lines() { b ss -Htnp state established '( dport = :7443 or dport = :443 )' | grep -F "pid=$(b systemctl show --property MainPID --value kild-agent)," | awk '{print $3}'; }
+	is_cut() {
+		seen=$(lines | grep -Fxf "$WORK/lines")
+		[ -z "$seen" ]
+	}
+	cut_line() { # it breaks, and can be made anew right after
+		lines >"$WORK/lines"
+		[ -s "$WORK/lines" ] || fail "node-b has no connection to cut"
+		if [ "$http" = 1 ]; then
+			quietly docker restart --time 0 "$P" || fail "the proxy does not restart (see above)"
+			wait_until "the connection of node-b did not break" is_cut
+			return
+		fi
+		echo 'table inet two_nodes { chain in { type filter hook input priority -300; iifname != "lo" tcp dport 7443 reject with tcp reset; }; }' |
+			quietly docker exec -i "$A" nft -f - || fail "could not cut the connection (see above)"
+		wait_until "the connection of node-b did not break" is_cut
+		quietly a nft delete table inet two_nodes || fail "could not restore the connection (see above)"
+	}
+	can_build() {
+		seen=$(kild_a nodes show node-b --json 2>/dev/null | pick '"\(.state), for \(.role): \(.builds | tojson)"' 2>/dev/null)
+		case $seen in 'ready, for '*'"ok":true'*) ;; *) return 1 ;; esac
+	}
+
+	step 480 "node-b builds an image and the server runs it: nobody set up anything on node-b"
+	kild_a nodes role node-b builds >"$WORK/out" 2>&1 && fail "node-b builds for every project now, and nobody was asked" "$(cat "$WORK/out")"
+	tr -s ' \n' ' ' <"$WORK/out" | grep -q 'sees the source code, the build secrets' || fail "kild nodes role does not say what node-b will see" "$(cat "$WORK/out")"
+	quietly kild_a nodes role node-b builds --yes || fail "kild nodes role failed (see above)"
+	wait_until "node-b does not say that it can build" can_build
+	must_api "make a project" POST /v1/projects '{"name":"two-nodes"}'
+	ENVIRONMENT=$(printf '%s' "$answer" | pick .environment.id) || fail "the new project has no environment" "$answer"
+	# It always runs on the server: containerd keeps the variables of what runs on its machine, and no_secret looks for what builds leave.
+	built web '{"placement":{"nodes":["server"]},"healthcheckPath":"/","domains":[{"host":"web.localhost","port":80}]}' "$CHECK" 20
+	WEB=$ID
+	must_api "give it a secret" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"update\",\"resourceId\":\"$WEB\",\"patch\":{\"sealedVariables\":{\"API_KEY\":\"$SECRET\"}}}"
+	build
+	building() { step_on_b 20 || { it_is '.state == "active"' && fail "it was built somewhere else" "$seen"; }; }
+	wait_until "node-b does not build it" building
+	user=$(b stat -c %u "/proc/$seen")
+	[ "$user" -ge 4000000000 ] || fail "a build on node-b runs as user $user, who may have rights there"
+	no_secret "during the build"
+	wait_until "the server does not run what node-b built" runs_from node-b
+	wait_until "the service does not answer on A" answers http://web.localhost/
+	logged "Building on node-b"
+	no_source || fail "the source stayed on node-b after the build" "$seen"
+	no_secret "after the build"
+	seen=$(b sh -c 'for ns in $(ctr namespaces ls -q); do ctr -n "$ns" containers ls -q; done')
+	[ -z "$seen" ] || fail "a machine that only builds has containers" "$seen"
+
+	step 300 "The same from a repository: the server sends the source, and Railpack builds it on node-b"
+	must_api "add the service site" POST "/v1/environments/$ENVIRONMENT/changeset/changes" "{\"op\":\"create\",\"input\":{\"name\":\"site\",\"kind\":\"service\",\"source\":{\"repo\":\"$REPO\",\"branch\":\"main\"},\"config\":{\"builder\":\"auto\",\"healthcheckPath\":\"/\",\"domains\":[{\"host\":\"site.localhost\",\"port\":80}]}}}"
+	ID=$(printf '%s' "$answer" | pick '[.changes[] | select(.op == "create")] | last | .resourceId') || fail "the new service site has no id" "$answer"
+	build
+	wait_until "the server does not run what node-b built" runs_from node-b
+	wait_until "the service does not answer on A" answers http://site.localhost/
+	no_source || fail "the source stayed on node-b after the build" "$seen"
+
+	step 420 "The other way round: the server builds, and node-b runs it"
+	quietly kild_a nodes role node-b services || fail "kild nodes role failed (see above)"
+	no_caches() {
+		seen=$(b ls /var/lib/kild-agent-builds)
+		[ -z "$seen" ] && no_processes
+	}
+	wait_until "node-b builds nothing any more and keeps the caches of its builds" no_caches
+	built far '{"placement":{"nodes":["node-b"]},"healthcheckPath":"/","domains":[{"host":"far.localhost","port":80}]}' '' 1
+	FAR=$ID
+	build
+	wait_until "the server does not build it" it_is '.state == "active"' # a failed build ends the test at once
+	wait_until "node-b does not run what the server built" runs_on "$FAR" node-b
+	wait_until "the service on node-b does not answer on A" answers http://far.localhost/
+	it_is '.builtOn == null' || fail "only the server may build, and the deployment names a machine" "$seen"
+
+	step 240 "The connection breaks in the middle of a build: it goes on, and what runs beside it on node-b answers"
+	quietly kild_a nodes role node-b both --yes || fail "kild nodes role failed (see above)"
+	wait_until "node-b does not say that it can build" can_build
+	again 45
+	wait_until "node-b does not build it" step_on_b 45
+	FIRST=$seen
+	answers http://far.localhost/ || fail "the service on node-b does not answer during a build" "It answered: $seen"
+	cut_line
+	wait_until "the service on node-b does not answer after the connection broke" answers http://far.localhost/
+	step_on_b 45 && [ "$seen" = "$FIRST" ] || fail "the build did not go on while the connection was cut" "Its step was process $FIRST, and is ${seen:-gone}."
+	wait_until "the server does not run what node-b built" runs_from node-b
+	logged "node-b is back, and the build goes on"
+
+	step 300 "The server is killed (kill -9) in the middle of a build: the old build ends on node-b, and a new one is made"
+	again 60
+	wait_until "node-b does not build it" step_on_b 60
+	FIRST=$seen
+	OLD=$(a systemctl show --property MainPID --value kild)
+	a kill -9 "$OLD" || fail "could not kill the server, process '$OLD'"
+	wait_until "the server did not start again" server_is_back
+	wait_until "the old build goes on on node-b" step_ended 60 "$FIRST"
+	it_is '.state == "active"' && fail "the old build was over before it was ended, so this proves nothing"
+	wait_until "the server does not run what node-b built" runs_from node-b
+
+	step 120 "A build is cancelled: its processes and its source are gone on node-b"
+	again 300
+	wait_until "node-b does not build it" step_on_b 300
+	must_api "cancel the deployment" POST "/v1/deployments/$DEPLOYMENT/abort"
+	wait_until "processes of the cancelled build stay on node-b" no_processes
+	no_source || fail "the source of the cancelled build stayed on node-b" "$seen"
+
+	step 360 "node-b is powered off in the middle of a build: the server builds it instead"
+	# So long the server waits for a machine that is away.
+	must_api "set build.nodes.reconnect_timeout" PUT /v1/config/instance/build.nodes.reconnect_timeout '{"value":5000}'
+	again 30
+	wait_until "node-b does not build it" step_on_b 30
+	docker kill "$B" >/dev/null || fail "could not power B off (see above)"
+	wait_until "the server did not take the build over" runs_from server
+	logged "node-b did not build it."
+
+	step 240 "node-b is powered on again: nothing of the build is left, and it builds the next one"
+	docker start "$B" >/dev/null || fail "could not power B on (see above)"
+	wait_until "node-b does not say that it can build" can_build
+	no_processes || fail "processes of a build run on node-b after its start" "$seen"
+	no_source || fail "the source of the build stayed on node-b" "$seen"
+	must_api "set build.nodes.idle_timeout" PUT /v1/config/instance/build.nodes.idle_timeout '{"value":3000}'
+	again 2
+	wait_until "the server does not run what node-b built" runs_from node-b
+	wait_until "what builds on node-b does not stop after build.nodes.idle_timeout" no_processes
+	no_source || fail "the source stayed on node-b after the build" "$seen"
+	no_secret "after all these builds"
+
+	step 120 "node-b leaves: its builds and their caches are gone"
+	must_api "remove node-b" DELETE '/v1/nodes/node-b?confirm=node-b&work=leave'
+	quietly b kild agent leave --yes || fail "kild agent leave failed (see above)"
+	seen=$(b sh -c 'ls -d /var/lib/kild-agent-builds* 2>/dev/null')
+	[ -z "$seen" ] || fail "node-b keeps the folder of its builds" "$seen"
+	answers http://web.localhost/ || fail "the service does not answer any more" "It answered: $seen"
 
 	echo
 	echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"
@@ -768,10 +996,6 @@ fi
 
 # ---- what must not hurt it ----
 
-server_is_back() {
-	seen=$(a systemctl show --property MainPID --value kild)
-	[ "${seen:-0}" != 0 ] && [ "$seen" != "$OLD" ] && a curl -fsS http://127.0.0.1:7680/v1/health >/dev/null 2>&1
-}
 step 120 "The server is killed (kill -9): the sandbox keeps running"
 OLD=$(a systemctl show --property MainPID --value kild)
 a kill -9 "$OLD" || fail "could not kill the server, process '$OLD'"

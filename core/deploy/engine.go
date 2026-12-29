@@ -46,6 +46,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/activity"
 	"github.com/lu2000luk/kild/core/build"
+	"github.com/lu2000luk/kild/core/buildnodes"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/jobs"
@@ -163,6 +164,8 @@ type Options struct {
 	// Limiter holds builds to builder.limits.* (D393). nil: it cannot, and a
 	// build with a limit fails and says so.
 	Limiter *build.Limiter
+	// Builders has other machines build (build_nodes.go, D412). nil: only this one does.
+	Builders *buildnodes.Manager
 	// Untrusted, when set, says whether an environment runs code nobody on the
 	// team wrote (a fork's preview). Its error keeps the build from running.
 	Untrusted func(ctx context.Context, ops store.Ops, envID string) (bool, error)
@@ -213,6 +216,7 @@ type Engine struct {
 	pl          placeState   // what was placed lately (place.go)
 	isolator    *build.Isolator
 	limiter     *build.Limiter
+	builders    *buildnodes.Manager
 	untrusted   func(ctx context.Context, ops store.Ops, envID string) (bool, error)
 	logins      Logins
 	imageArchs  func(ctx context.Context, projectID, ref string) ([]string, error)
@@ -240,7 +244,7 @@ func New(o Options) *Engine {
 		o.Logs = func(string, string, string, ...string) {}
 	}
 	e := &Engine{st: o.Store, cfg: o.Config, jobs: o.Jobs, comps: o.Components, logs: o.Logs, events: o.Events, version: o.Version,
-		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost, imageArchs: o.ImageArchs,
+		log: o.Logger.With("area", "deploy"), hook: o.Hook, admit: o.Admit, onPull: o.Pull, redact: o.Redact, readLog: o.ReadLog, fleet: o.Fleet, isolator: o.Isolator, limiter: o.Limiter, builders: o.Builders, untrusted: o.Untrusted, logins: o.Logins, lookupHost: o.LookupHost, imageArchs: o.ImageArchs,
 		running: map[string]context.CancelCauseFunc{}, restarting: map[string]int{}, backoff: map[string]time.Time{}}
 	if e.lookupHost == nil {
 		e.lookupHost = net.DefaultResolver.LookupHost
@@ -554,7 +558,7 @@ func (e *Engine) insert(ctx context.Context, tx store.Tx, envID, resID, id strin
 	if err := e.mayCreate(ctx, tx, envID, resID, snap); err != nil { // travel_seam.go
 		return nil, err
 	}
-	snap.TriggeredByName, snap.Node, snap.NodeName = "", "", "" // a rollback's are those of the old one
+	snap.TriggeredByName, snap.Node, snap.NodeName, snap.BuiltOn = "", "", "", nil // a rollback's are those of the old one
 	if actor := store.Actor(ctx); strings.HasPrefix(actor, domain.PrefixUser+"_") {
 		if us, err := tx.GetUsers(ctx, []string{actor}); err == nil && us[actor] != nil {
 			snap.TriggeredByName = firstOf(us[actor].Name, us[actor].Email)
@@ -805,7 +809,9 @@ func (e *Engine) saveNode(ctx context.Context, id, node string) error {
 			return nil
 		}
 		snap.Node, snap.NodeName = node, ""
-		if node != placement.Server {
+		if on := snap.BuiltOn; node == placement.Server && d.State == domain.DeployBuilding && on != nil && on.Node != "" && on.Node != node {
+			snap.Node, snap.NodeName = on.Node, on.Name // it had no place yet, and this machine built it
+		} else if node != placement.Server {
 			for _, n := range e.fleet.List() {
 				if n.ID == node {
 					snap.NodeName = n.Name

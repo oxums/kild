@@ -12,6 +12,8 @@ import { getSetting } from "@/settings/store";
 import { errText } from "@/traces/http";
 import { toast } from "@/ui/toast";
 import { parsePresets } from "./brand";
+import { canvasHandle } from "./handle";
+import { evenBoxes } from "./groups-geom";
 import { groupsApi, type Group, type GroupInput, type GroupPatch, type GroupRect } from "./groups-api";
 
 export const gk = (envId: string) => ["canvas-groups", envId] as const;
@@ -20,6 +22,24 @@ export const useGroups = (envId: string) => useQuery(groupsQuery(envId));
 export const useGroup = (envId: string, id: string) => useQuery({ ...groupsQuery(envId), select: (l: Group[]) => l.find((g) => g.id === id) });
 
 export const groupsOf = (envId: string) => queryClient.getQueryData<Group[]>(gk(envId)) ?? [];
+/** The groups as they are drawn, with even margins (ui.canvas.group.hug). */
+export const boxesOf = (envId: string) => evenBoxes(groupsOf(envId), canvasHandle.get()?.cards() ?? [], getSetting("ui.canvas.group.padding"), getSetting("ui.canvas.group.header_height"), getSetting("ui.canvas.group.hug"));
+/**
+ * What one step on the canvas writes: the boxes in `to`, and every other box as it is drawn (`drawn`:
+ * before the step). What is seen is what is stored then, so nested groups stay nested; undo writes
+ * the boxes that were stored.
+ */
+export function boxesStep(envId: string, to: Record<string, GroupRect> = {}, drawn: (GroupRect & { id: string })[] = boxesOf(envId)) {
+  const step: Record<"before" | "after", Record<string, GroupRect>> = { before: {}, after: {} };
+  const rect = ({ x, y, w, h }: GroupRect): GroupRect => ({ x, y, w, h });
+  for (const g of groupsOf(envId)) {
+    const n = to[g.id] ?? drawn.find((d) => d.id === g.id);
+    if (!n || (n.x === g.x && n.y === g.y && n.w === g.w && n.h === g.h)) continue;
+    step.before[g.id] = rect(g);
+    step.after[g.id] = rect(n);
+  }
+  return step;
+}
 export const groupOf = (envId: string, id: string) => groupsOf(envId).find((g) => g.id === id);
 
 function put(envId: string, g: Group) {
@@ -138,9 +158,10 @@ const pending = new Map<string, Map<string, GroupRect>>();
 
 /** Moves (and resizes) groups optimistically; saved together after ui.canvas.save_delay, like node positions. */
 export function moveGroups(envId: string, rects: Record<string, GroupRect>) {
+  if (!Object.keys(rects).length) return;
   queryClient.setQueryData<Group[]>(gk(envId), (l) => l?.map((g) => (rects[g.id] ? { ...g, ...rects[g.id] } : g)));
-  let m = pending.get(envId);
-  if (!m) pending.set(envId, (m = new Map()));
+  const m = new Map(pending.get(envId)); // a copy: a save on its way must not count this change as sent
+  pending.set(envId, m);
   for (const [id, r] of Object.entries(rects)) m.set(id, { ...m.get(id), ...r });
   clearTimeout(moveTimer);
   moveTimer = setTimeout(flushGroupMoves, getSetting("ui.canvas.save_delay"));

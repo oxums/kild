@@ -8,8 +8,9 @@ import { bindingOf } from "@/lib/binding";
 import { getSetting } from "@/settings/store";
 import type { MenuEntry } from "@/ui/menu-types";
 import { canvasHandle } from "./handle";
+import type { Rect } from "./engine/math";
 import { carried, fitAround } from "./groups-geom";
-import { addGroup, colorOf, deleteGroup, groupOf, groupPalette, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup } from "./groups";
+import { addGroup, boxesOf, boxesStep, colorOf, deleteGroup, groupOf, groupPalette, groupsOf, iconGroup, moveGroups, renamingGroup, selectedGroup, updateGroup } from "./groups";
 import { pushUndo } from "@/lib/undo";
 
 const env = (c: ActionCtx) => c.envId ?? canvasHandle.get()?.envId ?? "";
@@ -30,8 +31,10 @@ const cardRects = (c: ActionCtx) => {
 /** The cards inside a group (and inside the groups within it). */
 const membersOf = (envId: string, id: string) => {
   const g = groupOf(envId, id);
-  return g ? carried(g, canvasHandle.get()?.cards() ?? [], []).cards : [];
+  return g ? carried(g, canvasHandle.get()?.cards() ?? [], groupsOf(envId)).cards : [];
 };
+/** What a group has to reach around: its cards, and the groups inside it with their room. */
+const contentsOf = (envId: string, id: string): Rect[] => boxesOf(envId).find((b) => b.id === id)?.contents.rects ?? [];
 
 const swatches = new Map<string, LucideIcon>();
 function swatch(hex: string): LucideIcon {
@@ -70,12 +73,18 @@ const actions: Action[] = [
     },
     disabled: (c) => needCanvas(c) || (cardRects(c).length ? false : "Select cards first") || (typing() ? "Editing text" : false),
     run: async (c) => {
+      const cards = cardRects(c);
+      const ids = new Set(cards.map((x) => x.id));
+      const drawn = boxesOf(env(c));
+      // Groups that are selected with all their cards go inside with their frame.
+      const whole = drawn.filter((g) => g.contents.count && carried(g, canvasHandle.get()?.cards() ?? [], drawn).cards.every((id) => ids.has(id)));
       const box = fitAround(
-        cardRects(c).map((x) => x.rect),
+        [...cards.map((x) => x.rect), ...whole],
         getSetting("ui.canvas.group.padding"),
         getSetting("ui.canvas.group.header_height"),
       );
       if (!box) return;
+      moveGroups(env(c), boxesStep(env(c), {}, drawn).after);
       canvasHandle.get()?.select([]);
       await addGroup(env(c), box, { rename: true });
     },
@@ -118,19 +127,13 @@ const actions: Action[] = [
     group: "Group",
     icon: Shrink,
     keywords: ["resize", "tidy", "shrink", "wrap"],
-    disabled: (c) => needGroup(c) || (membersOf(env(c), gid(c)).length ? false : "The group has no cards"),
+    disabled: (c) => needGroup(c) || (contentsOf(env(c), gid(c)).length ? false : "The group has no cards"),
     run: (c) => {
       const envId = env(c);
       const g = groupOf(envId, gid(c));
-      const ids = new Set(membersOf(envId, gid(c)));
-      const box = fitAround(
-        (canvasHandle.get()?.cards() ?? []).filter((x) => ids.has(x.id)).map((x) => x.rect),
-        getSetting("ui.canvas.group.padding"),
-        getSetting("ui.canvas.group.header_height"),
-      );
+      const box = fitAround(contentsOf(envId, gid(c)), getSetting("ui.canvas.group.padding"), getSetting("ui.canvas.group.header_height"));
       if (!g || !box) return;
-      const before = { [g.id]: { x: g.x, y: g.y, w: g.w, h: g.h } };
-      const after = { [g.id]: box };
+      const { before, after } = boxesStep(envId, { [g.id]: box });
       moveGroups(envId, after);
       pushUndo({ label: "Fitted a group", undo: () => moveGroups(envId, before), redo: () => moveGroups(envId, after) });
     },

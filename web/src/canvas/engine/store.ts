@@ -19,6 +19,8 @@ export class CanvasStore {
   readonly dims = new Map<string, { w: number; h: number }>();
   selected = new Set<string>();
   dragging = new Set<string>();
+  /** Where cards moved by an animation (auto-layout, undo) will stop; the cache must not snap them back mid-flight. */
+  readonly heading = new Map<string, Pt>();
   focused: string | null = null;
   /** The card a dragged card would be dropped onto (a volume onto a service), highlighted. */
   dropTarget: string | null = null;
@@ -136,6 +138,11 @@ export class CanvasStore {
     }
   }
 
+  /** Where the nodes are, or where they are flying to. */
+  resting(): { id: string; rect: Rect }[] {
+    return [...this.rects()].map((n) => ({ id: n.id, rect: { ...n.rect, ...this.heading.get(n.id) } }));
+  }
+
   // ---- selection, drag, focus, drop target
 
   setSelected(ids: Iterable<string>) {
@@ -151,6 +158,7 @@ export class CanvasStore {
   setDragging(ids: Iterable<string>) {
     const prev = this.dragging;
     this.dragging = new Set(ids);
+    for (const id of ids) this.heading.delete(id);
     for (const id of new Set([...prev, ...this.dragging])) this.emit(`drag:${id}`);
   }
 

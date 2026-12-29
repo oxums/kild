@@ -46,7 +46,7 @@ import { NodeIcon } from "./NodeIcon";
 import { NoteCard } from "./NoteCard";
 import { ExportDialog } from "./ExportDialog";
 import { GroupLayer, type GroupMove } from "./GroupLayer";
-import { flushGroupMoves, moveGroups, selectedGroup, useGroupsLive } from "./groups";
+import { boxesStep, flushGroupMoves, moveGroups, selectedGroup, useGroupsLive } from "./groups";
 import { volumeIn } from "./attach";
 import { fileIn } from "@/panel/files/ops";
 import { flushNoteMoves, isNoteId, moveNotes, notesOf, notesQuery, setSelectedNotes, startNoteEdit, useNotesLive } from "./notes";
@@ -149,8 +149,6 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   useLayoutEffect(() => {
     latest.current = { selection, onSelectionChange, onOpenResource, onViewportChange, reduce };
   });
-  /** Cards being moved by an animation (auto-layout, undo): the cache must not snap them back mid-flight. */
-  const animating = useRef(new Set<string>());
 
   useLayoutEffect(() => {
     store.setNodeSize(nodeW, nodeH);
@@ -163,7 +161,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     const notes = notesOf(envId);
     setStandsFor(v.resources, parts);
     const items = [...onCanvas(v.resources, parts).map((r) => ({ id: r.id, p: r.position })), ...notes.map((n) => ({ id: n.id, p: { x: n.x, y: n.y } }))];
-    for (const it of items) if (!store.dragging.has(it.id) && !animating.current.has(it.id)) store.setPos(it.id, it.p);
+    for (const it of items) if (!store.dragging.has(it.id) && !store.heading.has(it.id)) store.setPos(it.id, it.p);
     // Reading order (rows, then columns) so Tab walks the cards (and notes) the way the eye does.
     const ids = items.sort((a, b) => a.p.y - b.p.y || a.p.x - b.p.x).map((it) => it.id);
     store.setIds(ids);
@@ -277,26 +275,32 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   const springPositions = (target: Positions) => {
     const ids = Object.keys(target).filter((id) => store.pos.has(id));
     const from = new Map(ids.map((id) => [id, { ...store.pos.get(id)! }]));
-    const save = () => {
-      ids.forEach((id) => animating.current.delete(id));
-      savePlaces(target);
+    const goals = new Map(ids.map((id) => [id, { ...target[id]! }]));
+    /** Until someone takes the card, or a newer flight does. */
+    const flying = (id: string) => store.heading.get(id) === goals.get(id);
+    const land = () => {
+      for (const id of ids) if (flying(id)) store.heading.delete(id);
     };
+    for (const [id, p] of goals) store.heading.set(id, p);
+    savePlaces(target); // now, not on landing: a card taken on the way is saved where it is dropped
     if (latest.current.reduce) {
       for (const id of ids) store.setPos(id, target[id]!);
-      save();
+      land();
+      store.emit("rest");
       return Promise.resolve();
     }
-    ids.forEach((id) => animating.current.add(id));
+    store.emit("rest");
     return animate(0, 1, {
       ...springOf("gentle"),
       onUpdate: (t) => {
         for (const id of ids) {
+          if (!flying(id)) continue;
           const a = from.get(id)!;
           const b = target[id]!;
           store.setPos(id, { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
         }
       },
-    }).then(save);
+    }).then(land);
   };
 
   // Services stacked on the same spot (a paste, an import, two adds at once): the later ones
@@ -304,7 +308,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
   useEffect(() => {
     const v = ops.view(envId);
     if (!v) return;
-    const free = onCanvas(v.resources, parts).filter((r) => !store.dragging.has(r.id) && !animating.current.has(r.id));
+    const free = onCanvas(v.resources, parts).filter((r) => !store.dragging.has(r.id) && !store.heading.has(r.id));
     const moves = unstack(
       free.map((r) => ({ id: r.id, ...r.position })),
       getSetting("ui.canvas.node.width") + getSetting("ui.canvas.layout.gap_x"),
@@ -314,24 +318,21 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- runs when the cards change; springPositions is rebuilt every render
   }, [store, envId, structure, parts]);
 
-  const rememberMove = (label: string, before: Positions, after: Positions) =>
-    pushUndo({ label, undo: () => springPositions(before), redo: () => springPositions(after) });
+  /** Moved cards as one undo step, together with the group boxes: those are saved as they are drawn around the cards now. */
+  const rememberMove = (label: string, before: Positions, after: Positions, boxes = boxesStep(envId)) => {
+    const go = (rects: GroupMove["groups"]["after"], cards: Positions) => {
+      moveGroups(envId, rects);
+      return springPositions(cards);
+    };
+    moveGroups(envId, boxes.after);
+    store.emit("rest");
+    pushUndo({ label, undo: () => go(boxes.before, before), redo: () => go(boxes.after, after) });
+  };
 
   /** A group box was dragged with its cards (and the boxes inside it): saved, and undone, as one step. */
   const groupMoved = (m: GroupMove) => {
     savePlaces(m.cards.after);
-    moveGroups(envId, m.groups.after);
-    pushUndo({
-      label: "Moved a group",
-      undo: () => {
-        moveGroups(envId, m.groups.before);
-        return springPositions(m.cards.before);
-      },
-      redo: () => {
-        moveGroups(envId, m.groups.after);
-        return springPositions(m.cards.after);
-      },
-    });
+    rememberMove("Moved a group", m.cards.before, m.cards.after, m.groups);
   };
 
   const movedLabel = (ids: string[]) => {
@@ -415,7 +416,7 @@ function Flow({ envId, selection, onSelectionChange, viewport, onViewportChange,
         setAddMode(mode);
       },
       openReview: () => setReview(true),
-      cards: () => [...store.rects()],
+      cards: () => store.resting(),
     });
     return () => canvasHandle.set(null);
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- callbacks read refs and the store

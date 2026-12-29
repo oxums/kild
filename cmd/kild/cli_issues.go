@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -145,7 +146,7 @@ func (s *scope) changeIssues(ctx context.Context, p apiProject, ids []string, ch
 }
 
 func init() {
-	var service, status, deployment, search, sort, assignee string
+	var service, status, deployment, search, sort, assignee, kind string
 	var limit int
 	cmd := &cobra.Command{
 		Use: "issues", Aliases: []string{"errors", "issue"},
@@ -190,7 +191,7 @@ func init() {
 			if q.Get("sort") == "" {
 				return &cliError{What: "--sort takes last or count", Why: "last shows what was seen last first, count what occurs most.", Fix: "For example:", Cmd: "kild issues --sort count", Code: "usage"}
 			}
-			for k, v := range map[string]string{"deployment": deployment, "q": search, "assignee": assignee} {
+			for k, v := range map[string]string{"deployment": deployment, "kind": kind, "q": search, "assignee": assignee} {
 				if v != "" {
 					q.Set(k, v)
 				}
@@ -245,6 +246,7 @@ func init() {
 	cmd.Flags().StringVar(&status, "status", "open", "open, resolved, ignored or all")
 	cmd.Flags().StringVar(&deployment, "deployment", "", "only errors that occurred in this deployment (id)")
 	cmd.Flags().StringVarP(&search, "query", "q", "", "text in the type, the message, the file or the function")
+	cmd.Flags().StringVar(&kind, "kind", "", "log (the logs have it), sdk (only SDKs reported it) or noise (browser extensions, scripts from other sites)")
 	cmd.Flags().StringVar(&assignee, "assignee", "", "a user id, or me")
 	cmd.Flags().StringVar(&sort, "sort", "last", "last (seen last first) or count (most occurrences first)")
 	cmd.Flags().IntVarP(&limit, "limit", "n", 0, "how many (default: issues.page.size)")
@@ -266,13 +268,18 @@ func init() {
 					Exceptions []struct {
 						Type, Message string
 						Frames        []struct {
-							App  bool
-							Text string
+							App      bool
+							Text     string
+							Line     int
+							NoMap    string
+							Code     []string
+							CodeLine int
 						}
 					}
 				}
 				Latest *struct {
 					Text, Replica, TraceID string
+					Report                 *struct{ Page, Browser, OS, Release string }
 				}
 				Hint *struct {
 					Title, Why string
@@ -304,6 +311,14 @@ func init() {
 			if at := i.place(); at != "" {
 				stdout.step("at", gNone, at)
 			}
+			if i.Latest != nil && i.Latest.Report != nil {
+				r := i.Latest.Report
+				for _, x := range [][2]string{{"page", r.Page}, {"browser", strings.TrimSpace(r.Browser + " " + r.OS)}, {"release", r.Release}} {
+					if x[1] != "" {
+						stdout.step(x[0], gNone, oneLine(x[1], 300))
+					}
+				}
+			}
 			if i.Hint != nil {
 				stdout.step("why", gInfo, oneLine(i.Hint.Title+". "+i.Hint.Why, 600))
 				for _, st := range i.Hint.Steps {
@@ -317,6 +332,7 @@ func init() {
 				return nil
 			}
 			stdout.blank()
+			code, reasons := false, []string{}
 			for _, e := range i.Trace.Exceptions {
 				stdout.printf("%s\n", stdout.paint(rBold, plainText(strings.Trim(e.Type+": "+e.Message, ": "))))
 				lib := 0
@@ -333,8 +349,24 @@ func init() {
 					}
 					rest()
 					stdout.printf("%s\n", plainText(f.Text))
+					if f.NoMap != "" && !slices.Contains(reasons, f.NoMap) {
+						reasons = append(reasons, f.NoMap)
+					}
+					if len(f.Code) > 0 && !code { // of the first place in the app's own code
+						code = true
+						for k, l := range f.Code {
+							mark := " "
+							if f.CodeLine+k == f.Line {
+								mark = ">"
+							}
+							stdout.printf("%s\n", stdout.paint(rDim, fmt.Sprintf("  %s %5d  %s", mark, f.CodeLine+k, oneLine(l, 200))))
+						}
+					}
 				}
 				rest()
+			}
+			if len(reasons) > 0 {
+				stdout.note("", "Some places are of the built files, because of their source maps: "+oneLine(strings.Join(reasons, ", "), 100)+". What Kild has: kild issues sourcemaps list")
 			}
 			return nil
 		}}
@@ -467,10 +499,11 @@ func init() {
 			return s.shapeIssue(cmd.Context(), p, args[0], "/split", nil)
 		}}
 
-	for _, c := range []*cobra.Command{show, resolve, ignore, reopen, assign, del, merge, split} {
+	for _, c := range []*cobra.Command{show, resolve, ignore, reopen, assign, del, merge, split, issueKeyCmd()} {
 		envRefFlags(c)
 		cmd.AddCommand(verb(c))
 	}
+	cmd.AddCommand(issueMapsCmd())
 	root.AddCommand(cli(clientFlags(cmd)))
 }
 

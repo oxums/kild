@@ -48,8 +48,9 @@ type Sink func(r io.Reader) (ref string, size int64, err error)
 
 // FileLimits bound what ImageFiles keeps.
 type FileLimits struct {
-	MaxBytes int // the files together; 0: no limit
-	MaxFiles int // 0: no limit
+	MaxBytes int                   // the files together; 0: no limit
+	MaxFiles int                   // 0: no limit
+	Only     func(abs string) bool // set: the files it is false for are stepped over and count for nothing
 }
 
 // Errors ImageFiles wraps, for callers that explain them.
@@ -155,7 +156,7 @@ func (r *Registry) imageLayers(ctx context.Context, ref, dir, arch string, lim F
 	}
 	abs = path.Clean("/" + abs)
 	fs := newLayered(abs, lim)
-	fs.sink = sink
+	fs.sink, fs.stop = sink, ctx.Err
 	for _, l := range m.Layers {
 		res, err := r.upstream(ctx, up, http.MethodGet, repo, "/blobs/"+l.Digest, nil)
 		if err != nil {
@@ -181,7 +182,8 @@ type layered struct {
 	files   map[string]layerFile // absolute path → content
 	size    int
 	skipped []string
-	sink    Sink // set: contents go to it, files hold references
+	sink    Sink         // set: contents go to it, files hold references
+	stop    func() error // set: asked before each entry, so that a small layer with very much in it ends in time
 }
 
 // layerFile is a file's content, or the sink's reference to it.
@@ -199,10 +201,34 @@ func (f *layered) under(p string) bool {
 	return f.root == "/" || p == f.root || strings.HasPrefix(p, f.root+"/")
 }
 
-// drop removes p and everything below it.
-func (f *layered) drop(p string) {
+// maxPath is the longest path of a file: Linux has none longer than 4095. A layer can name longer ones, of up to
+// a megabyte each, that nobody could unpack.
+const maxPath = 4096
+
+// maxWindow is how far back a zstd layer may reach, and so what unpacking it holds in memory: what zstd itself
+// takes without being told to take more.
+const maxWindow = 128 << 20
+
+// parents calls f with every folder that p is in, the nearest first, until it says stop.
+func parents(p string, f func(string) (stop bool)) {
+	for p != "/" {
+		if p = path.Dir(p); f(p) {
+			return
+		}
+	}
+}
+
+// remove drops the files that are in gone, or below something in gone or in emptied: one go over them all.
+func (f *layered) remove(gone, emptied map[string]bool) {
+	if len(gone)+len(emptied) == 0 {
+		return
+	}
 	for k, v := range f.files {
-		if k == p || strings.HasPrefix(k, strings.TrimSuffix(p, "/")+"/") {
+		out := gone[k]
+		if !out {
+			parents(k, func(d string) bool { out = gone[d] || emptied[d]; return out })
+		}
+		if out {
 			f.size -= v.n
 			delete(f.files, k)
 		}
@@ -215,7 +241,7 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 	rd := body
 	switch {
 	case strings.Contains(mediaType, "zstd"):
-		z, err := zstd.NewReader(body)
+		z, err := zstd.NewReader(body, zstd.WithDecoderMaxWindow(maxWindow), zstd.WithDecoderLowmem(true), zstd.WithDecoderConcurrency(1))
 		if err != nil {
 			return err
 		}
@@ -231,9 +257,24 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 	}
 	tr := tar.NewReader(rd)
 	own := map[string]layerFile{}
-	var hide []string // whiteouts and opaque directories of this layer
-	var opaque []string
+	gone, emptied := map[string]bool{}, map[string]bool{} // by whiteouts, and by opaque directories and files that replace one
+	var below map[string]bool                             // the files of the layers below and their folders: only of those is a whiteout worth keeping
+	known := func(p string) bool {
+		if below == nil {
+			below = map[string]bool{}
+			for k := range f.files {
+				below[k] = true
+				parents(k, func(d string) bool { had := below[d]; below[d] = true; return had })
+			}
+		}
+		return below[p]
+	}
 	for {
+		if f.stop != nil {
+			if err := f.stop(); err != nil {
+				return err
+			}
+		}
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
@@ -241,14 +282,21 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 		if err != nil {
 			return err
 		}
+		if len(h.Name) > maxPath {
+			continue
+		}
 		name := path.Clean("/" + strings.TrimPrefix(h.Name, "./"))
 		base, parent := path.Base(name), path.Dir(name)
 		switch {
 		case base == ".wh..wh..opq":
-			opaque = append(opaque, parent)
+			if known(parent) {
+				emptied[parent] = true
+			}
 			continue
 		case strings.HasPrefix(base, ".wh."):
-			hide = append(hide, path.Join(parent, strings.TrimPrefix(base, ".wh.")))
+			if p := path.Join(parent, strings.TrimPrefix(base, ".wh.")); known(p) {
+				gone[p] = true
+			}
 			continue
 		}
 		if !f.under(name) && !strings.HasPrefix(f.root, name+"/") {
@@ -257,7 +305,12 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 		switch h.Typeflag {
 		case tar.TypeReg:
 			if !f.under(name) {
-				hide = append(hide, name) // a file replaces a directory on the way to root
+				if known(name) { // a file replaces a directory on the way to root
+					gone[name] = true
+				}
+				continue
+			}
+			if f.lim.Only != nil && !f.lim.Only(name) {
 				continue
 			}
 			_, had := f.files[name]
@@ -288,19 +341,18 @@ func (f *layered) apply(body io.Reader, mediaType string) error {
 			}
 			own[name] = lf
 		case tar.TypeSymlink, tar.TypeLink:
-			if f.under(name) {
+			if f.under(name) && f.lim.Only == nil { // who asks for some files only is not told
 				f.skipped = append(f.skipped, name)
 			}
 		}
 	}
-	for _, d := range opaque {
-		f.drop(d + "/")
+	for k := range own { // a file replaces a directory of the same name
+		if known(k) {
+			emptied[k] = true
+		}
 	}
-	for _, p := range hide {
-		f.drop(p)
-	}
+	f.remove(gone, emptied)
 	for k, v := range own {
-		f.drop(k + "/") // a file replaces a directory of the same name
 		if old, ok := f.files[k]; ok {
 			f.size -= old.n
 		}

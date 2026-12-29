@@ -92,6 +92,37 @@ func init() {
 			PRIMARY KEY (issue, dep)
 		) WITHOUT ROWID;
 		CREATE INDEX deployments_dep ON deployments (dep);`,
+		// 2. Errors that SDKs send, and source maps (D384).
+		`ALTER TABLE issues ADD COLUMN kind TEXT NOT NULL DEFAULT ''; -- '', sdk or noise (sdk.go)
+		CREATE INDEX issues_kind ON issues (service, kind, made);
+		ALTER TABLE prints ADD COLUMN sdk INTEGER NOT NULL DEFAULT 0; -- 1: only how SDKs show an error of the logs. What the logs find does not follow it
+		ALTER TABLE events ADD COLUMN data TEXT NOT NULL DEFAULT ''; -- what the SDK sent, as IssueReport
+		CREATE TABLE maps ( -- the source map of one built file
+			service TEXT NOT NULL,
+			dep     TEXT NOT NULL,
+			path    TEXT NOT NULL,             -- of the built file: /app/dist/assets/index-a1b2.js
+			env     TEXT NOT NULL,
+			base    TEXT NOT NULL,             -- its last part
+			debug   TEXT NOT NULL DEFAULT '',  -- its Debug ID
+			hash    TEXT NOT NULL,
+			store   TEXT NOT NULL,             -- maps: a file of its own, static: one of the site's
+			size    INTEGER NOT NULL,
+			at      INTEGER NOT NULL,
+			PRIMARY KEY (service, dep, path)
+		) WITHOUT ROWID;
+		CREATE INDEX maps_base ON maps (service, base);
+		CREATE INDEX maps_debug ON maps (service, debug);
+		CREATE INDEX maps_hash ON maps (hash);
+		CREATE TABLE mapruns ( -- the deployments whose files were looked at
+			service TEXT NOT NULL,
+			dep     TEXT NOT NULL,
+			env     TEXT NOT NULL,
+			at      INTEGER NOT NULL,
+			note    TEXT NOT NULL DEFAULT '',
+			done    INTEGER NOT NULL DEFAULT 0, -- not looked at again
+			tries   INTEGER NOT NULL DEFAULT 0, -- begun and not ended: the server went down with it
+			PRIMARY KEY (service, dep)
+		) WITHOUT ROWID;`,
 	}})
 }
 
@@ -111,6 +142,7 @@ type Issue struct {
 	Service     string    `json:"serviceId"`
 	Env         string    `json:"environmentId"`
 	Other       bool      `json:"other,omitempty" doc:"This entry counts the errors past issues.new.max_per_hour, which were too many different ones to list."`
+	Kind        string    `json:"kind,omitempty" enum:"sdk,noise" doc:"sdk: only SDKs reported it, the logs do not have it. noise: the service's one entry for errors of browser extensions and of scripts from other sites, ignored from the start. Absent: from the logs."`
 	Language    string    `json:"language,omitempty"`
 	Type        string    `json:"type,omitempty" doc:"Such as TypeError. Empty for a message without a type."`
 	Message     string    `json:"message"`
@@ -131,7 +163,7 @@ type Issue struct {
 }
 
 const issueCols = `id, service, env, other, language, type, message, fn, file, line, ` + statusNow + `, first_at, last_at, n, resolved_at, resolved_dep,
-	ignore_until, ignore_n, back_at, back_dep, rules, first_dep, last_dep, assignee`
+	ignore_until, ignore_n, back_at, back_dep, rules, first_dep, last_dep, assignee, kind`
 
 // statusNow: an issue ignored until a time that has passed is open, without anybody writing it.
 // Each use takes the time as an argument.
@@ -143,7 +175,7 @@ func scanIssue(r scanner) (*Issue, error) {
 	i := &Issue{}
 	var first, last, resolved, until, target, back int64
 	err := r.Scan(&i.ID, &i.Service, &i.Env, &i.Other, &i.Language, &i.Type, &i.Message, &i.Function, &i.File, &i.Line, &i.Status, &first, &last, &i.Count,
-		&resolved, &i.ResolvedDep, &until, &target, &back, &i.BackDep, &i.Rules, &i.FirstDep, &i.LastDep, &i.Assignee)
+		&resolved, &i.ResolvedDep, &until, &target, &back, &i.BackDep, &i.Rules, &i.FirstDep, &i.LastDep, &i.Assignee, &i.Kind)
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +214,9 @@ type group struct {
 	hours        map[int64]int64
 	deps         map[string]*depCount
 	events       []event // the newest
+	kind         string  // KindLog, KindSDK or KindNoise
+	alias        string  // of an error the logs have too: how the SDK's looks
+	unsure       bool    // it may be one that is known: it makes no entry of its own
 }
 
 type depCount struct{ first, last, n int64 }
@@ -194,6 +229,7 @@ type event struct {
 	traceID, spanID string
 	mixed           bool
 	text            string
+	data            []byte // of an SDK
 	typ, msg        string
 	fn, file        string
 	line            int
@@ -209,27 +245,30 @@ type Deployment struct {
 // news is something worth telling, found while a batch was written.
 type news struct {
 	kind  string // EventNew, EventBack or EventSpike
+	from  string // the kind of what caused it: KindLog or KindSDK
 	issue Issue
 	dep   string
 	n     int64 // of the last ten minutes, for a spike
 }
 
 type writer struct {
-	tx      *sql.Tx
-	ctx     context.Context
-	now     int64
-	set     saveSettings
-	deps    map[string]Deployment
-	news    []news
-	touched []string
-	floods  map[string]*flood                             // by service
-	recent  func(issue string, n int64, last int64) int64 // counts the last ten minutes
+	tx       *sql.Tx
+	ctx      context.Context
+	now      int64
+	set      saveSettings
+	deps     map[string]Deployment
+	news     []news
+	touched  []string
+	counting bool                                          // the file is so full that errors of SDKs are only counted
+	floods   map[string]*flood                             // by service and kind
+	recent   func(issue string, n int64, last int64) int64 // counts the last ten minutes
 }
 
 type saveSettings struct {
 	frames, newMax, keep, max int
 	spikeMin, spikeFactor     int64
 	spikeAgain                time.Duration
+	sdkMax, share             int
 }
 
 func (w *writer) exec(q string, args ...any) error {
@@ -248,7 +287,7 @@ func (w *writer) find(g *group) (id, fp string, err error) {
 	fp = g.base
 	for range 64 { // a split asks for one frame more each time, at most issues.join.max_lines
 		var frames int
-		err := w.tx.QueryRowContext(w.ctx, `SELECT issue, frames FROM prints WHERE service = ? AND fp = ?`, g.service, fp).Scan(&id, &frames)
+		err := w.tx.QueryRowContext(w.ctx, `SELECT issue, frames FROM prints WHERE service = ? AND fp = ? AND sdk <= ?`, g.service, fp, g.kind != KindLog).Scan(&id, &frames)
 		if errors.Is(err, sql.ErrNoRows) {
 			return "", fp, nil
 		}
@@ -267,24 +306,30 @@ func (w *writer) find(g *group) (id, fp string, err error) {
 }
 
 func (w *writer) save(g *group) error {
-	id, fp, err := w.find(g)
-	if err != nil {
-		return err
+	var id, fp string
+	var err error
+	if g.kind != KindNoise {
+		if id, fp, err = w.find(g); err != nil {
+			return err
+		}
+	}
+	if g.n == 0 {
+		return w.join(id, g)
 	}
 	fresh, other := false, false
 	if id == "" {
-		f, err := w.flood(g.service)
+		f, err := w.flood(g.service, g.kind)
 		if err != nil {
 			return err
 		}
-		if other = f.made >= int64(w.set.newMax); other {
+		if other = g.kind == KindNoise || g.unsure || f.made >= int64(w.set.newMax) || w.counting && g.kind == KindSDK; other {
 			id = f.other
 		}
 		if id == "" {
-			if err := w.room(); err != nil {
+			if err := w.room(g); err != nil {
 				return err
 			}
-			if f, err = w.flood(g.service); err != nil { // room may have removed some
+			if f, err = w.flood(g.service, g.kind); err != nil { // room may have removed some
 				return err
 			}
 			id, fresh = domain.NewID("iss"), true
@@ -295,21 +340,61 @@ func (w *writer) save(g *group) error {
 					firstDep, firstAt = d, c.first
 				}
 			}
-			if err := w.exec(`INSERT INTO issues (id, service, env, rules, other, type, message, made, first_at, last_at, first_dep) VALUES (?, ?, ?, ?, ?, '', '', ?, ?, ?, ?)`,
-				id, g.service, g.env, Rules, other, w.now, g.first, g.last, firstDep); err != nil {
+			status := Open
+			if g.kind == KindNoise {
+				status = Ignored
+			}
+			if err := w.exec(`INSERT INTO issues (id, service, env, rules, other, type, message, made, first_at, last_at, first_dep, kind, status) VALUES (?, ?, ?, ?, ?, '', '', ?, ?, ?, ?, ?, ?)`,
+				id, g.service, g.env, Rules, other, w.now, g.first, g.last, firstDep, g.kind, status); err != nil {
 				return err
 			}
 			if other {
 				f.other = id
 			} else {
 				f.made++
-				if err := w.exec(`INSERT INTO prints (service, fp, issue) VALUES (?, ?, ?) ON CONFLICT (service, fp) DO UPDATE SET issue = excluded.issue, frames = 0`, g.service, fp, id); err != nil {
+				if err := w.exec(`INSERT INTO prints (service, fp, issue) VALUES (?, ?, ?) ON CONFLICT (service, fp) DO UPDATE SET issue = excluded.issue, frames = 0, sdk = 0`, g.service, fp, id); err != nil {
 					return err
 				}
 			}
 		}
 	}
 	return w.count(id, g, fresh)
+}
+
+// maxAliases is how many ways SDKs may show one error of the logs. Whoever has the key makes them up.
+const maxAliases = 20
+
+// join adds occurrences of an SDK to the issue that the logs' own made and counted.
+func (w *writer) join(id string, g *group) error {
+	if id == "" { // deleted within these seconds
+		return nil
+	}
+	if !w.counting {
+		if err := w.exec(`INSERT INTO prints (service, fp, issue, sdk) SELECT ?1, ?2, ?3, 1 WHERE (SELECT COUNT(*) FROM prints WHERE issue = ?3 AND sdk = 1) < ?4 ON CONFLICT (service, fp) DO NOTHING`,
+			g.service, g.alias, id, maxAliases); err != nil {
+			return err
+		}
+	}
+	w.touched = append(w.touched, id)
+	return w.events(id, g)
+}
+
+// events keeps the newest occurrences of an issue, those of the logs and those of SDKs apart: neither pushes the other out.
+func (w *writer) events(id string, g *group) error {
+	if w.counting && g.kind != KindLog {
+		return nil
+	}
+	for _, e := range g.events {
+		if err := w.exec(`INSERT INTO events (issue, at, dep, replica, stream, seq, trace, span, mixed, text, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, e.at, e.dep, e.replica, e.stream, int64(e.seq), e.traceID, e.spanID, e.mixed, e.text, string(e.data)); err != nil { //nolint:gosec // microseconds since the epoch
+			return err
+		}
+	}
+	return w.trim(id, g.kind != KindLog, w.set.keep)
+}
+
+func (w *writer) trim(id string, sdk bool, keep int) error {
+	return w.exec(`DELETE FROM events WHERE issue = ?1 AND (stream = 'sdk') = ?2 AND id <= (SELECT id FROM events WHERE issue = ?1 AND (stream = 'sdk') = ?2 ORDER BY id DESC LIMIT 1 OFFSET ?3)`, id, sdk, keep)
 }
 
 // flood is how many issues a service got this hour, and its "Other errors" entry.
@@ -319,33 +404,54 @@ type flood struct {
 }
 
 // flood reads them once per save: a flood has a thousand errors that each ask.
-func (w *writer) flood(service string) (*flood, error) {
-	if f := w.floods[service]; f != nil {
+func (w *writer) flood(service, kind string) (*flood, error) {
+	key := service + " " + kind
+	if f := w.floods[key]; f != nil {
 		return f, nil
 	}
 	f := &flood{}
 	var err error
-	if f.made, err = w.num(`SELECT COUNT(*) FROM issues WHERE service = ? AND made >= ? AND other = 0`, service, w.now-w.now%hourMs); err != nil {
+	if f.made, err = w.num(`SELECT COUNT(*) FROM issues WHERE service = ? AND kind = ? AND made >= ? AND other = 0`, service, kind, w.now-w.now%hourMs); err != nil {
 		return nil, err
 	}
-	err = w.tx.QueryRowContext(w.ctx, `SELECT id FROM issues WHERE service = ? AND other = 1`, service).Scan(&f.other)
+	err = w.tx.QueryRowContext(w.ctx, `SELECT id FROM issues WHERE service = ? AND kind = ? AND other = 1`, service, kind).Scan(&f.other)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, err
 	}
 	if w.floods == nil {
 		w.floods = map[string]*flood{}
 	}
-	w.floods[service] = f
+	w.floods[key] = f
 	return f, nil
 }
 
-// room makes place for a new issue in a project that has issues.max of them.
-func (w *writer) room() error {
+// room makes place for a new issue in a project that has issues.max of them. Those only SDKs reported go
+// first, and one of them never takes the place of one from the logs.
+func (w *writer) room(g *group) error {
 	n, err := w.num(`SELECT COUNT(*) FROM issues`)
-	if err != nil || n < int64(w.set.max) {
+	if err != nil {
 		return err
 	}
-	ids, err := w.strings(`SELECT id FROM issues ORDER BY status <> 'resolved', assignee <> '', last_at LIMIT ?`, n-int64(w.set.max)+int64(max(w.set.max/50, 1)))
+	limit, where := int64(w.set.max), ``
+	if g.kind != KindLog {
+		logs, err := w.num(`SELECT COUNT(*) FROM issues WHERE kind = ''`)
+		if err != nil {
+			return err
+		}
+		n, limit, where = n-logs, max(min(int64(w.set.sdkMax), limit-logs), 1), `WHERE kind <> ''`
+	}
+	if n < limit {
+		return nil
+	}
+	args := []any{}
+	if g.kind != KindLog { // of the service that has the most: the key of one takes nothing from the others
+		most, err := w.strings(`SELECT service FROM issues WHERE kind <> '' GROUP BY service ORDER BY COUNT(*) DESC, service = ? DESC LIMIT 1`, g.service)
+		if err != nil {
+			return err
+		}
+		where, args = where+` AND service = ?`, append(args, most[0])
+	}
+	ids, err := w.strings(`SELECT id FROM issues `+where+` ORDER BY kind = '', status <> 'resolved', assignee <> '', last_at LIMIT ?`, append(args, n-limit+max(limit/50, 1))...)
 	if err != nil {
 		return err
 	}
@@ -404,16 +510,25 @@ func (w *writer) count(id string, g *group, fresh bool) error {
 	last := g.events[len(g.events)-1]
 	i.Count += g.n
 	newest := g.last >= i.LastSeen.UnixMilli() || fresh
-	if newest && !i.Other {
+	found := g.kind == KindLog && i.Kind == KindSDK // so far only SDKs said so, which anybody can
+	if g.kind == KindLog {
+		i.Kind = KindLog
+	}
+	if newest && !i.Other && (g.kind == i.Kind) { // a stranger does not rename what the logs found
 		i.Type, i.Message, i.Function, i.File, i.Line, i.Language = last.typ, last.msg, last.fn, last.file, last.line, g.tr.Language
 	}
 	if i.Other {
 		i.Type, i.Message = "", OtherTitle
+		if i.Kind == KindNoise {
+			i.Message = NoiseTitle
+		}
 	}
 	if newest {
 		i.LastDep, i.LastSeen = last.dep, at(g.last)
 	}
-	i.FirstSeen = at(min(i.FirstSeen.UnixMilli(), g.first))
+	if g.kind == KindLog || i.Kind != KindLog { // a sender's clock does not say since when the logs have it
+		i.FirstSeen = at(min(i.FirstSeen.UnixMilli(), g.first))
+	}
 
 	back, backDep := i.ReturnedAt.UnixMilli(), i.BackDep
 	if i.ReturnedAt.IsZero() {
@@ -428,6 +543,9 @@ func (w *writer) count(id string, g *group, fresh bool) error {
 		// Ids of deployments sort by when they were made.
 		var since int64
 		for dep, c := range g.deps {
+			if dep == "" && g.kind != KindLog { // it may be of a page opened before the fix
+				continue
+			}
 			d, known := w.deps[dep]
 			if known && d.Made.UnixMilli() > resolvedMade && resolvedMade > 0 && dep > i.ResolvedDep || (!known || resolvedMade == 0) && c.last > resolvedAt {
 				if since == 0 || c.first < since {
@@ -442,15 +560,17 @@ func (w *writer) count(id string, g *group, fresh bool) error {
 	case i.Status == Ignored && target > 0 && i.Count >= target:
 		status, backDep = Open, last.dep
 	}
-	if status != i.Status {
+	if i.Kind == KindNoise {
+		i.Status = status // nobody is told
+	} else if status != i.Status {
 		i.Status = status
-		w.news = append(w.news, news{kind: EventBack, issue: *i, dep: backDep})
-	} else if fresh {
-		w.news = append(w.news, news{kind: EventNew, issue: *i, dep: i.FirstDep})
+		w.news = append(w.news, news{kind: EventBack, from: g.kind, issue: *i, dep: backDep})
+	} else if fresh || found && i.Status == Open {
+		w.news = append(w.news, news{kind: EventNew, from: g.kind, issue: *i, dep: orStr(i.FirstDep, last.dep)})
 	}
 	if w.recent != nil {
 		ten := w.recent(id, g.n, g.last)
-		if status == Open && !fresh && ten >= w.set.spikeMin && w.now-spiked >= w.set.spikeAgain.Milliseconds() {
+		if status == Open && !fresh && i.Kind != KindNoise && ten >= w.set.spikeMin && w.now-spiked >= w.set.spikeAgain.Milliseconds() {
 			usual, known, err := w.usual(id, i.FirstSeen.UnixMilli())
 			if err != nil {
 				return err
@@ -458,14 +578,23 @@ func (w *writer) count(id string, g *group, fresh bool) error {
 			// Ten minutes against the hour: six times as many in the same time.
 			if known && float64(ten)*6 >= float64(w.set.spikeFactor)*usual {
 				spiked = w.now
-				w.news = append(w.news, news{kind: EventSpike, issue: *i, dep: last.dep, n: ten})
+				w.news = append(w.news, news{kind: EventSpike, from: g.kind, issue: *i, dep: last.dep, n: ten})
 			}
 		}
 	}
 	if err := w.exec(`UPDATE issues SET n = ?, type = ?, message = ?, fn = ?, file = ?, line = ?, language = ?, first_at = ?, last_at = ?, last_dep = ?, status = ?,
-		back_at = ?, back_dep = ?, spike_at = ? WHERE id = ?`,
-		i.Count, i.Type, i.Message, i.Function, i.File, i.Line, i.Language, i.FirstSeen.UnixMilli(), i.LastSeen.UnixMilli(), i.LastDep, i.Status, back, backDep, spiked, id); err != nil {
+		back_at = ?, back_dep = ?, spike_at = ?, kind = ? WHERE id = ?`,
+		i.Count, i.Type, i.Message, i.Function, i.File, i.Line, i.Language, i.FirstSeen.UnixMilli(), i.LastSeen.UnixMilli(), i.LastDep, i.Status, back, backDep, spiked, i.Kind, id); err != nil {
 		return err
+	}
+	if w.counting && g.kind != KindLog { // no new row: the number, and what is there already
+		for h, n := range g.hours {
+			if err := w.exec(`UPDATE hours SET n = n + ? WHERE issue = ? AND hour = ?`, n, id, h); err != nil {
+				return err
+			}
+		}
+		w.touched = append(w.touched, id)
+		return nil
 	}
 	for h, n := range g.hours {
 		if err := w.exec(`INSERT INTO hours (issue, hour, n) VALUES (?, ?, ?) ON CONFLICT (issue, hour) DO UPDATE SET n = n + excluded.n`, id, h, n); err != nil {
@@ -481,14 +610,8 @@ func (w *writer) count(id string, g *group, fresh bool) error {
 			return err
 		}
 	}
-	for _, e := range g.events {
-		if err := w.exec(`INSERT INTO events (issue, at, dep, replica, stream, seq, trace, span, mixed, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, e.at, e.dep, e.replica, e.stream, int64(e.seq), e.traceID, e.spanID, e.mixed, e.text); err != nil { //nolint:gosec // microseconds since the epoch
-			return err
-		}
-	}
 	w.touched = append(w.touched, id)
-	return w.exec(`DELETE FROM events WHERE issue = ? AND id <= (SELECT id FROM events WHERE issue = ? ORDER BY id DESC LIMIT 1 OFFSET ?)`, id, id, w.set.keep)
+	return w.events(id, g)
 }
 
 // usual is how often the issue occurred per hour over the last seven days,
@@ -511,6 +634,7 @@ type Filter struct {
 	Service    string
 	Deployment string // that occurred in it
 	Status     string // "": every one
+	Kind       string // "log", KindSDK or KindNoise; "": every one
 	Assignee   string
 	Search     string
 	Sort       string // "last" or "count"
@@ -527,6 +651,9 @@ func (f Filter) where(now int64, status bool) (string, []any) {
 	}
 	if f.Deployment != "" {
 		add(`id IN (SELECT issue FROM deployments WHERE dep = ?)`, f.Deployment)
+	}
+	if f.Kind != "" {
+		add(`kind = ?`, strings.TrimPrefix(f.Kind, "log"))
 	}
 	if f.Assignee != "" {
 		add(`assignee = ?`, f.Assignee)
@@ -731,6 +858,7 @@ type Occurrence struct {
 	SpanID     string
 	Mixed      bool
 	Text       string
+	Report     *IssueReport // of an SDK
 }
 
 // Events reads the newest occurrences that are kept, older than before when that is set.
@@ -739,7 +867,7 @@ func (s *Service) Events(ctx context.Context, project, issue string, before int6
 		return nil, nil
 	}
 	err = s.o.DB.Read(ctx, project, File, func(q projdb.Querier) error {
-		rows, err := q.QueryContext(ctx, `SELECT id, at, dep, replica, stream, seq, trace, span, mixed, text FROM events WHERE issue = ? AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`, issue, before, before, limit)
+		rows, err := q.QueryContext(ctx, `SELECT id, at, dep, replica, stream, seq, trace, span, mixed, text, data FROM events WHERE issue = ? AND (? = 0 OR id < ?) ORDER BY id DESC LIMIT ?`, issue, before, before, limit)
 		if err != nil {
 			return err
 		}
@@ -747,9 +875,11 @@ func (s *Service) Events(ctx context.Context, project, issue string, before int6
 		for rows.Next() {
 			var o Occurrence
 			var ms, seq int64
-			if err := rows.Scan(&o.ID, &ms, &o.Deployment, &o.Replica, &o.Stream, &seq, &o.TraceID, &o.SpanID, &o.Mixed, &o.Text); err != nil {
+			var data []byte
+			if err := rows.Scan(&o.ID, &ms, &o.Deployment, &o.Replica, &o.Stream, &seq, &o.TraceID, &o.SpanID, &o.Mixed, &o.Text, &data); err != nil {
 				return err
 			}
+			o.Report = reportOf(data)
 			o.At, o.Seq = at(ms), uint64(max(seq, 0)) //nolint:gosec // not negative
 			out = append(out, o)
 		}
@@ -842,9 +972,9 @@ func (s *Service) Merge(ctx context.Context, project, into string, from []string
 			if id == into {
 				continue
 			}
-			var sv, dep, lastDep, status string
+			var sv, dep, lastDep, status, kind string
 			var first, last, n int64
-			if err := w.tx.QueryRowContext(ctx, `SELECT service, first_dep, last_dep, first_at, last_at, n, `+statusNow+` FROM issues WHERE id = ? AND other = 0`, w.now, id).Scan(&sv, &dep, &lastDep, &first, &last, &n, &status); err != nil {
+			if err := w.tx.QueryRowContext(ctx, `SELECT service, first_dep, last_dep, first_at, last_at, n, `+statusNow+`, kind FROM issues WHERE id = ? AND other = 0`, w.now, id).Scan(&sv, &dep, &lastDep, &first, &last, &n, &status, &kind); err != nil {
 				return notFound(err)
 			}
 			if sv != service {
@@ -853,8 +983,8 @@ func (s *Service) Merge(ctx context.Context, project, into string, from []string
 			// One of them is open, so the whole is.
 			if err := w.exec(`UPDATE issues SET first_dep = CASE WHEN ?2 < first_at THEN ?3 ELSE first_dep END, first_at = MIN(first_at, ?2),
 					last_dep = CASE WHEN ?4 > last_at THEN ?6 ELSE last_dep END, last_at = MAX(last_at, ?4), n = n + ?5,
-					ignore_n = CASE WHEN ignore_n > 0 THEN ignore_n + ?5 ELSE 0 END, status = CASE WHEN ?7 = 'open' THEN 'open' ELSE status END WHERE id = ?1`,
-				into, first, dep, last, n, lastDep, status); err != nil {
+					ignore_n = CASE WHEN ignore_n > 0 THEN ignore_n + ?5 ELSE 0 END, kind = CASE WHEN ?8 = '' THEN '' ELSE kind END, status = CASE WHEN ?7 = 'open' THEN 'open' ELSE status END WHERE id = ?1`,
+				into, first, dep, last, n, lastDep, status, kind); err != nil {
 				return err
 			}
 			for _, q := range []string{
@@ -872,7 +1002,8 @@ func (s *Service) Merge(ctx context.Context, project, into string, from []string
 				return err
 			}
 		}
-		return w.exec(`DELETE FROM events WHERE issue = ?1 AND id <= (SELECT id FROM events WHERE issue = ?1 ORDER BY id DESC LIMIT 1 OFFSET ?2)`, into, SetKeep.Get(s.o.Config, instance))
+		keep := SetKeep.Get(s.o.Config, instance)
+		return errors.Join(w.trim(into, false, keep), w.trim(into, true, keep))
 	})
 	if err == nil {
 		s.changed(project, append(from, into))
@@ -897,14 +1028,14 @@ func (s *Service) Split(ctx context.Context, project, id string) error {
 	err := s.write(ctx, project, func(w *writer) error {
 		var service, text string
 		var mixed bool
+		var data []byte
 		if err := w.tx.QueryRowContext(ctx, `SELECT service FROM issues WHERE id = ? AND other = 0`, id).Scan(&service); err != nil {
 			return notFound(err)
 		}
-		if err := w.tx.QueryRowContext(ctx, `SELECT text, mixed FROM events WHERE issue = ? ORDER BY id DESC LIMIT 1`, id).Scan(&text, &mixed); err != nil {
+		if err := w.tx.QueryRowContext(ctx, `SELECT text, mixed, data FROM events WHERE issue = ? ORDER BY stream = 'sdk', id DESC LIMIT 1`, id).Scan(&text, &mixed, &data); err != nil {
 			return notFound(err)
 		}
-		tr := Parse(text)
-		s.markerOf(project).mark(tr)
+		tr := s.TraceOf(project, Occurrence{Text: text, Report: reportOf(data)})
 		if mixed { // counted without its frames (Service.found)
 			tr = &IssueTrace{Exceptions: []IssueException{{Type: tr.cause().Type, Message: tr.cause().Message}}}
 		}
@@ -933,7 +1064,7 @@ func (s *Service) Split(ctx context.Context, project, id string) error {
 				return err
 			}
 		}
-		return w.exec(`INSERT INTO prints (service, fp, issue) VALUES (?, ?, ?) ON CONFLICT (service, fp) DO UPDATE SET issue = excluded.issue, frames = 0`, service, fingerprint(tr, next), id)
+		return w.exec(`INSERT INTO prints (service, fp, issue) VALUES (?, ?, ?) ON CONFLICT (service, fp) DO UPDATE SET issue = excluded.issue, frames = 0, sdk = 0`, service, fingerprint(tr, next), id)
 	})
 	if err == nil {
 		s.changed(project, []string{id})
@@ -955,6 +1086,7 @@ func (s *Service) deleteWhere(ctx context.Context, project, col, id string) erro
 	if !s.o.DB.Exists(project, File) {
 		return nil
 	}
+	defer s.dropMaps(context.WithoutCancel(ctx), project) // their files
 	return s.write(ctx, project, func(w *writer) error {
 		ids, err := w.strings(`SELECT id FROM issues WHERE `+col+` = ?`, id)
 		if err != nil {
@@ -962,6 +1094,11 @@ func (s *Service) deleteWhere(ctx context.Context, project, col, id string) erro
 		}
 		if err := w.remove(ids); err != nil {
 			return err
+		}
+		for _, t := range []string{"maps", "mapruns"} {
+			if err := w.exec(`DELETE FROM `+t+` WHERE `+col+` = ?`, id); err != nil {
+				return err
+			}
 		}
 		if col == "service" { // the ones that only say "look deeper"
 			return w.exec(`DELETE FROM prints WHERE service = ?`, id)
@@ -985,7 +1122,7 @@ func (s *Service) sweep(ctx context.Context, project string) error {
 		if err := w.exec(`DELETE FROM hours WHERE hour < ?`, cut/hourMs); err != nil {
 			return err
 		}
-		services, err = w.strings(`SELECT DISTINCT service FROM issues`)
+		services, err = w.strings(`SELECT service FROM issues UNION SELECT service FROM mapruns UNION SELECT service FROM maps`)
 		return err
 	})
 	if err != nil {
@@ -1003,7 +1140,7 @@ func (s *Service) sweep(ctx context.Context, project string) error {
 
 // newestEvents reads when each replica printed its newest error. Each issue keeps its newest occurrences, so it is among them.
 func newestEvents(ctx context.Context, q projdb.Querier, into map[[2]string]int64) error {
-	rows, err := q.QueryContext(ctx, `SELECT dep, replica, MAX(at) FROM events WHERE stream != 'otlp' GROUP BY dep, replica`)
+	rows, err := q.QueryContext(ctx, `SELECT dep, replica, MAX(at) FROM events WHERE stream NOT IN ('otlp', 'sdk') GROUP BY dep, replica`)
 	if err != nil {
 		return err
 	}

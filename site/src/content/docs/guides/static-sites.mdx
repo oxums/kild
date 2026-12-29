@@ -53,6 +53,8 @@ Cache headers come by themselves. Files whose names carry a content hash (`app.3
 
 Dot files are left out except `.well-known` (`static.dotfiles`).
 
+The source maps of scripts and styles (`.js.map`, `.css.map`) are not served either, because they hold your source code: they answer 404, and the deployment says how many there are. Kild uses them itself to show [errors in browsers](/guides/errors/#source-maps-your-own-code-instead-of-the-built-one) with your own code. To serve them, turn on **Settings, Public source maps**.
+
 ### _redirects
 
 Put a `_redirects` file at the root of the output folder. The syntax is Netlify's and Cloudflare Pages':

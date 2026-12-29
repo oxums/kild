@@ -1,0 +1,5 @@
+POST /api/1234567890/envelope/?sentry_version=7&sentry_key=0123456789abcdef0123456789abcdef&sentry_client=sentry.javascript.browser%2F11.29.0
+Content-Length: 2424
+User-Agent: Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/161.0.8219.4 Safari/537.36
+Content-Type: text/plain;charset=UTF-8
+Origin: http://localhost:4179

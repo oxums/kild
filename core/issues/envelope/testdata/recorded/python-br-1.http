@@ -1,0 +1,6 @@
+POST /api/1234567890/envelope/
+Content-Length: 1218
+Content-Type: application/x-sentry-envelope
+Content-Encoding: br
+User-Agent: sentry.python/3.1.0
+X-Sentry-Auth: Sentry sentry_key=0123456789abcdef0123456789abcdef, sentry_version=7, sentry_client=sentry.python/3.1.0

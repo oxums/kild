@@ -58,7 +58,7 @@ func (s *Server) Stays(ctx context.Context, env, service, kv string) map[string]
 	if s.static.Needs != nil {
 		needs, _ = s.static.Needs(ctx)
 	}
-	return map[string]bool{"errors": gone == nil, "keys": keys, "addresses": held(s.svcAcc.tcp, "d"), "archive": held(s.pitr, "o"),
+	return map[string]bool{"errors": gone == nil, "key for errors": s.issueKeyOf(service) != nil, "keys": keys, "addresses": held(s.svcAcc.tcp, "d"), "archive": held(s.pitr, "o"),
 		"files": slices.ContainsFunc(needs, func(d *domain.Deployment) bool { return d.ResourceID == service })}
 }
 

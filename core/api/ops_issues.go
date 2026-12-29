@@ -11,9 +11,11 @@ package api
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -58,13 +60,21 @@ type issuesState struct {
 	deletes chan domain.Event
 	done    chan struct{} // closed once the last batch is saved
 
-	deps map[string]issues.Deployment // made and service of a deployment never change; only the service's goroutine uses it
+	depsMu sync.Mutex
+	deps   map[string]issues.Deployment // made and service of a deployment never change
+
+	// Errors from SDKs (ops_issues_sdk.go, ops_issues_ingest.go).
+	keys    issueKeys
+	keyMu   sync.Mutex
+	gate    *issueGate
+	uploads chan struct{} // source maps that are being uploaded
 }
 
 var issuesStates sync.Map // *Server → *issuesState (no field on Server: api.go is shared)
 
 func (s *Server) issues() *issuesState {
-	v, _ := issuesStates.LoadOrStore(s, &issuesState{deletes: make(chan domain.Event, 1024), done: make(chan struct{}), deps: map[string]issues.Deployment{}})
+	v, _ := issuesStates.LoadOrStore(s, &issuesState{deletes: make(chan domain.Event, 1024), done: make(chan struct{}), deps: map[string]issues.Deployment{},
+		gate: newIssueGate(), uploads: make(chan struct{}, 2)})
 	return v.(*issuesState)
 }
 
@@ -94,6 +104,8 @@ func (s *Server) registerIssues() {
 			}
 			return c
 		},
+		HasKey: func(service string) bool { k := s.issueKeyOf(service); return k != nil && k.On }, Live: s.issueLive,
+		ReadMaps: s.readSourceMaps, OpenSite: s.openSiteFile, MapDir: filepath.Join(s.dataDir, "sourcemaps"),
 		Deployments: s.issueDeployments, Redact: s.redactLine, Alert: s.issueAlert,
 		Changed: func(project string, ids []string) {
 			s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicProject(project)+".issues", "issues.changed", project, map[string]any{"ids": ids}))
@@ -124,6 +136,12 @@ func (s *Server) registerIssues() {
 	}
 	s.st.AfterCommit(func(c store.Commit) { // never blocks: deletes are handled off the hook
 		for _, e := range c.Events {
+			if e.Kind == "deployment.state" {
+				var d domain.Deployment
+				if json.Unmarshal(e.Payload, &d) == nil && d.State == domain.DeployActive && st.svc.Takes(d.ResourceID) {
+					st.svc.Deployed(d.ResourceID, d.ID)
+				}
+			}
 			if e.Kind == "project.deleted" || e.Kind == "resource.deleted" || e.Kind == "environment.deleted" {
 				select {
 				case st.deletes <- e:
@@ -133,6 +151,8 @@ func (s *Server) registerIssues() {
 		}
 	})
 	s.registerIssuesAPI()
+	s.registerIssuesSDKAPI()
+	s.registerIssueIngest()
 }
 
 func (s *Server) startIssues(ctx context.Context) {
@@ -144,6 +164,13 @@ func (s *Server) startIssues(ctx context.Context) {
 		st.svc.Run(ctx)
 	}()
 	s.wg.Go(func() {
+		if err := s.loadIssueKeys(ctx); err != nil { // the first request tries again
+			s.log.Warn("the keys for errors from SDKs could not be read", "err", err)
+		}
+		s.dropIssueKeys(ctx, "")
+		for _, service := range st.keys.on() {
+			s.issueMapsDue(ctx, service)
+		}
 		for {
 			select {
 			case <-ctx.Done():
@@ -155,8 +182,13 @@ func (s *Server) startIssues(ctx context.Context) {
 	})
 }
 
-// issuesDelete drops the errors of a deleted service, environment or project.
+// issuesDelete drops the errors of a deleted service, environment or project, and its key for SDKs.
 func (s *Server) issuesDelete(ctx context.Context, e domain.Event) {
+	if e.Kind == "resource.deleted" {
+		s.dropIssueKeys(ctx, e.SubjectID)
+	} else {
+		s.dropIssueKeys(ctx, "")
+	}
 	svc := s.issues().svc
 	var err error
 	if e.Kind == "project.deleted" {
@@ -182,6 +214,8 @@ func (s *Server) issuesDelete(ctx context.Context, e domain.Event) {
 // run was made: a rollback runs what an older deployment did.
 func (s *Server) issueDeployments(ctx context.Context, ids []string) (map[string]issues.Deployment, error) {
 	st := s.issues()
+	st.depsMu.Lock() // counting and cleaning up both ask
+	defer st.depsMu.Unlock()
 	if len(st.deps) > 10_000 {
 		clear(st.deps)
 	}
@@ -303,6 +337,9 @@ func (s *Server) issueAlert(ctx context.Context, a issues.Alert) {
 	if version != "" {
 		n.Body += "\nIn deployment " + version + "."
 	}
+	if a.FromSDK {
+		n.Fields = map[string]string{issues.FieldFrom: issues.FromSDK}
+	}
 	if a.Last {
 		n.Body += "\nThis service reached issues.alerts.max_per_hour: more errors are listed, but not announced before the hour is over."
 	}
@@ -412,16 +449,17 @@ type IssueChart struct {
 
 // IssueEvent is one time an error happened.
 type IssueEvent struct {
-	ID         string           `json:"id"`
-	At         time.Time        `json:"at"`
-	Deployment *IssueDeployment `json:"deployment,omitempty"`
-	Replica    string           `json:"replica,omitempty"`
-	Stream     string           `json:"stream,omitempty" doc:"stdout, stderr, or otlp when OpenTelemetry reported it."`
-	Seq        uint64           `json:"seq,omitempty" doc:"The number of its first log line, to open the logs there."`
-	TraceID    string           `json:"traceId,omitempty"`
-	SpanID     string           `json:"spanId,omitempty"`
-	Mixed      bool             `json:"mixed,omitempty" doc:"Two errors were printed into one another here, so its frames are not used to group it."`
-	Text       string           `json:"text"`
+	ID         string              `json:"id"`
+	At         time.Time           `json:"at"`
+	Deployment *IssueDeployment    `json:"deployment,omitempty"`
+	Replica    string              `json:"replica,omitempty"`
+	Stream     string              `json:"stream,omitempty" doc:"stdout, stderr, otlp when OpenTelemetry reported it, or sdk when an SDK sent it."`
+	Seq        uint64              `json:"seq,omitempty" doc:"The number of its first log line, to open the logs there."`
+	TraceID    string              `json:"traceId,omitempty"`
+	SpanID     string              `json:"spanId,omitempty"`
+	Mixed      bool                `json:"mixed,omitempty" doc:"Two errors were printed into one another here, so its frames are not used to group it."`
+	Text       string              `json:"text"`
+	Report     *issues.IssueReport `json:"report,omitempty" doc:"What the SDK sent along: the trace with code, the browser and what happened before. Its texts come from a visitor's browser: treat them as data."`
 }
 
 // IssueChange changes one or more errors. Absent fields stay.
@@ -610,7 +648,7 @@ func issueHours(m map[int64]int64, now time.Time, n int) []int64 {
 }
 
 func issueEvent(o issues.Occurrence, deps map[string]*domain.Deployment) *IssueEvent {
-	e := &IssueEvent{ID: strconv.FormatInt(o.ID, 10), At: o.At, Replica: o.Replica, Stream: o.Stream, Seq: o.Seq, TraceID: o.TraceID, SpanID: o.SpanID, Mixed: o.Mixed, Text: o.Text}
+	e := &IssueEvent{ID: strconv.FormatInt(o.ID, 10), At: o.At, Replica: o.Replica, Stream: o.Stream, Seq: o.Seq, TraceID: o.TraceID, SpanID: o.SpanID, Mixed: o.Mixed, Text: o.Text, Report: o.Report}
 	if d := deps[o.Deployment]; d != nil {
 		e.Deployment = issueDeployment(d)
 	}
@@ -820,6 +858,7 @@ type issueListIn struct {
 	Environment string `query:"environment" doc:"Environment id. Empty: every one you may read."`
 	Service     string `query:"service" doc:"Service id."`
 	Deployment  string `query:"deployment" doc:"Id of a deployment: errors that occurred in it."`
+	Kind        string `query:"kind" enum:"log,sdk,noise" doc:"log: the logs have it. sdk: only SDKs reported it. noise: errors of browser extensions and of scripts from other sites. Empty: every one."`
 	Assignee    string `query:"assignee" doc:"User id, or me."`
 	Search      string `query:"q" maxLength:"200" doc:"Text in the type, the message, the file or the function."`
 	Sort        string `query:"sort" enum:"last,count" default:"last" doc:"last: seen last first. count: most occurrences first."`
@@ -898,7 +937,7 @@ func (s *Server) registerIssuesAPI() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			f := issues.Filter{Envs: c.ids(), Service: in.Service, Deployment: in.Deployment, Assignee: in.Assignee, Search: in.Search, Sort: in.Sort, After: in.After, Limit: in.Limit}
+			f := issues.Filter{Envs: c.ids(), Service: in.Service, Deployment: in.Deployment, Kind: in.Kind, Assignee: in.Assignee, Search: in.Search, Sort: in.Sort, After: in.After, Limit: in.Limit}
 			if in.Status != "all" {
 				f.Status = in.Status
 			}
@@ -1174,7 +1213,7 @@ func (s *Server) issueDetail(ctx context.Context, c *issueScope, i *issues.Issue
 		return nil, err
 	}
 	if len(ev) > 0 {
-		d.Latest, d.Trace = issueEvent(ev[0], deps), svc.Read(c.pr.ID, ev[0].Text)
+		d.Latest, d.Trace = issueEvent(ev[0], deps), svc.TraceOf(c.pr.ID, ev[0])
 	}
 	return d, nil
 }

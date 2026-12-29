@@ -1,0 +1,6 @@
+POST /api/1234567890/envelope/
+Content-Type: application/x-sentry-envelope
+Content-Encoding: 
+User-Agent: sentry-ruby/7.3.0
+X-Sentry-Auth: Sentry sentry_version=7, sentry_timestamp=1798508315, sentry_key=0123456789abcdef0123456789abcdef, sentry_client=sentry-ruby/7.3.0
+Content-Length: 3672

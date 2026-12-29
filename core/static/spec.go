@@ -24,6 +24,7 @@ type Config struct {
 	CleanURLs       *bool   `json:"cleanUrls,omitempty"`
 	NotFound        *string `json:"notFound,omitempty"`
 	Proxy           []Proxy `json:"proxy,omitempty"`
+	SourceMaps      bool    `json:"publicSourceMaps,omitempty"`
 }
 
 // Proxy sends a path of the site to a service of the environment, through

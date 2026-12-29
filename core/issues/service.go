@@ -21,12 +21,15 @@
 package issues
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
+	"math"
 	"runtime/debug"
 	"slices"
 	"strings"
@@ -50,7 +53,7 @@ const (
 
 func init() {
 	for _, e := range []notify.EventType{
-		{Name: EventNew, Group: "Errors", Title: "New error", Description: "A service printed an error it never printed before. At most issues.alerts.max_per_hour per service.", Severity: notify.Info},
+		{Name: EventNew, Group: "Errors", Title: "New error", Description: "A service printed or reported an error it never had before. At most issues.alerts.max_per_hour per service.", Severity: notify.Info},
 		{Name: EventBack, Group: "Errors", Title: "Error came back", Description: "A resolved error occurred in a newer deployment, or an ignored one as often as you allowed.", Severity: notify.Info},
 		{Name: EventSpike, Group: "Errors", Title: "Error suddenly frequent", Description: "A known error occurs many times more often than usual (issues.spike.min, issues.spike.factor).", Severity: notify.Info},
 	} {
@@ -61,6 +64,13 @@ func init() {
 // ErrGone: the service does not exist any more.
 var ErrGone = errors.New("the service is gone")
 
+// FieldFrom is the field of a notification that says who reported the error, when it was an SDK (FromSDK).
+// Automations look at it: anybody who has a service's key can send errors.
+const (
+	FieldFrom = "Reported by"
+	FromSDK   = "SDK"
+)
+
 // Alert is news about issues of one service.
 type Alert struct {
 	Event      string
@@ -69,6 +79,7 @@ type Alert struct {
 	Deployment string
 	Recent     int64 // occurrences in the last ten minutes, for a spike
 	Last       bool  // issues.alerts.max_per_hour is reached: no more this hour
+	FromSDK    bool  // SDKs caused it, not the logs: anybody who has the key can
 }
 
 // Options connect the service to the server.
@@ -87,15 +98,27 @@ type Options struct {
 	// No ids: more than can be named.
 	Changed func(project string, ids []string)
 	Alert   func(ctx context.Context, a Alert)
-	Now     func() time.Time
+
+	// For errors that SDKs send (sdk.go). HasKey says whether a service takes them; it is asked for every error.
+	HasKey func(service string) bool
+	Live   func(ctx context.Context, service string) (Live, error)
+	// ReadMaps gives the source maps of a deployment that want takes. put stores one that is not a file of a site and
+	// returns its hash, "" for one that is over a limit.
+	ReadMaps func(ctx context.Context, service, dep string, want func(path string) bool, put func(io.Reader) (hash string, size int64, err error)) ([]MapFile, error)
+	OpenSite func(hash string) (io.ReadCloser, error) // a file of a static site
+	MapDir   string                                   // where the source maps from images and uploads are kept
+	Now      func() time.Time
 }
 
 // Service finds, counts and serves the errors of every project.
 type Service struct {
-	o   Options
-	now func() time.Time
-	on  atomic.Bool
-	q   queue
+	o    Options
+	now  func() time.Time
+	on   atomic.Bool
+	q    queue
+	sq   *sdkQueue
+	maps mapState
+	live map[string]liveAt // only runSDK's goroutine uses it
 
 	// Only Run's goroutine uses these.
 	j       *joiner
@@ -111,6 +134,7 @@ type Service struct {
 	start   int64                          // ms
 	before  map[string]map[[2]string]int64 // project → deployment and replica → its newest error of before the start
 	used    [][]Line                       // read chunks of the queue, to use again
+	twins   map[string][]*twin             // service → errors from its logs that an SDK may report too
 
 	recentMu sync.Mutex             // a write that took too long goes on beside the next one
 	minutes  map[string]*[10]minute // issue → its last ten minutes
@@ -156,6 +180,8 @@ func New(o Options) *Service {
 		pending: map[string]map[string]struct{}{}, saidAt: map[string]time.Time{}}
 	s.start, s.before = s.now().UnixMilli(), map[string]map[[2]string]int64{}
 	s.q.wake = make(chan struct{}, 1)
+	s.sq, s.live, s.twins = newSDKQueue(), map[string]liveAt{}, map[string][]*twin{}
+	s.maps.init()
 	s.j = newJoiner(o.Now, s.found)
 	s.j.red = s.redact
 	s.settings()
@@ -344,12 +370,20 @@ func (s *Service) Run(ctx context.Context) {
 	defer t.Stop()
 	s.j.lim.settleTo = s.now().Add(settle)
 	s.saved = s.now()
+	var side sync.WaitGroup
+	side.Go(func() { s.runSDK(ctx) })
+	side.Go(func() { s.runMaps(ctx) })
 	for {
 		select {
 		case <-ctx.Done():
 			s.drain()
 			// What is not complete is dropped: half a trace has another fingerprint than the whole.
+			side.Wait()
+			short, stop := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
+			s.prepareDue(short, true)
+			stop()
 			end, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			s.sdkStep(math.MaxInt, 3*time.Second)
 			s.save(end)
 			cancel()
 			return
@@ -367,6 +401,10 @@ func (s *Service) step(ctx context.Context) {
 	func() {
 		defer s.rescue("")
 		s.j.expire()
+	}()
+	func() {
+		defer s.rescue("")
+		s.sdkStep(200, poll/2)
 	}()
 	if s.full() || s.now().Sub(s.saved) >= SetFlush.Get(s.o.Config, instance) {
 		s.save(context.WithoutCancel(ctx)) // a stop waits for it: what is in the batch is nowhere else
@@ -488,7 +526,7 @@ func (s *Service) Read(project, text string) *IssueTrace {
 // log store, or when that does not answer, the collector reads all that a
 // container printed again.
 func (s *Service) counted(project string, l Line) bool {
-	if l.TimeMs >= s.start || l.Deployment == "" || l.Replica == "" || l.Stream == "otlp" {
+	if l.TimeMs >= s.start || l.Deployment == "" || l.Replica == "" || l.Stream == "otlp" || l.Stream == StreamSDK {
 		return false
 	}
 	m, ok := s.before[project]
@@ -546,23 +584,31 @@ func (s *Service) found(f found) {
 	}
 	ev.fn, ev.file = cut(ev.fn, 300), cut(ev.file, 300)
 
-	byKey := s.batch[p.project]
+	base, full := fingerprint(tr, SetFrames.Get(s.o.Config, instance)), fingerprint(tr, -1)
+	s.remember(f.Line, tr, base, full)
+	s.add(p.project, f.Resource+"\x00"+full, &group{service: f.Resource, env: p.env, tr: tr, base: base}, ev, 1)
+}
+
+// add puts one occurrence into the batch. fresh is the group it starts when there is none under key. n is 0 for one
+// that was counted already.
+func (s *Service) add(project, key string, fresh *group, ev event, n int64) {
+	ev.typ, ev.fn, ev.file = oneLine(ev.typ), oneLine(ev.fn), oneLine(ev.file) // they are lines of notifications
+	byKey := s.batch[project]
 	if byKey == nil {
 		byKey = map[string]*group{}
-		s.batch[p.project] = byKey
+		s.batch[project] = byKey
 	}
-	key := f.Resource + "\x00" + fingerprint(tr, -1)
 	g := byKey[key]
 	if g == nil {
-		g = &group{service: f.Resource, env: p.env, tr: tr, base: fingerprint(tr, SetFrames.Get(s.o.Config, instance)), first: ev.at, last: ev.at,
-			hours: map[int64]int64{}, deps: map[string]*depCount{}}
+		g = fresh
+		g.first, g.last, g.hours, g.deps = ev.at, ev.at, map[int64]int64{}, map[string]*depCount{}
 		byKey[key] = g
 		s.groups++
-		s.bytes += len(text)
+		s.bytes += len(ev.text)
 	}
-	g.n++
+	g.n += n
 	g.first, g.last = min(g.first, ev.at), max(g.last, ev.at)
-	g.hours[ev.at/hourMs]++
+	g.hours[ev.at/hourMs] += n
 	if len(g.deps) >= 100 { // OTLP says which deployment, and may say anything
 		if g.deps[ev.dep] == nil {
 			ev.dep = ""
@@ -573,12 +619,12 @@ func (s *Service) found(f found) {
 		d = &depCount{first: ev.at, last: ev.at}
 		g.deps[ev.dep] = d
 	}
-	d.n++
+	d.n += n
 	d.first, d.last = min(d.first, ev.at), max(d.last, ev.at)
 	g.events = append(g.events, ev)
-	s.bytes += len(ev.text)
-	if n := SetKeep.Get(s.o.Config, instance); len(g.events) > n {
-		s.bytes -= len(g.events[0].text)
+	s.bytes += len(ev.text) + len(ev.data)
+	if keep := SetKeep.Get(s.o.Config, instance); len(g.events) > keep {
+		s.bytes -= len(g.events[0].text) + len(g.events[0].data)
 		g.events = slices.Delete(g.events, 0, 1)
 	}
 }
@@ -628,7 +674,7 @@ func (s *Service) save(ctx context.Context) {
 	}
 	c := s.o.Config
 	set := saveSettings{frames: SetFrames.Get(c, instance), newMax: SetNewMax.Get(c, instance), keep: SetKeep.Get(c, instance), max: SetMax.Get(c, instance),
-		spikeMin: int64(SetSpikeMin.Get(c, instance)), spikeFactor: int64(SetSpikeFactor.Get(c, instance)), spikeAgain: SetSpikeAgain.Get(c, instance)}
+		spikeMin: int64(SetSpikeMin.Get(c, instance)), spikeFactor: int64(SetSpikeFactor.Get(c, instance)), spikeAgain: SetSpikeAgain.Get(c, instance), sdkMax: SetSDKMax.Get(c, instance), share: SetSDKShare.Get(c, instance)}
 	now := s.now().UnixMilli()
 	for project, byKey := range batch {
 		groups := make([]*group, 0, len(byKey))
@@ -647,7 +693,12 @@ func (s *Service) save(ctx context.Context) {
 		if len(groups) == 0 {
 			continue
 		}
-		slices.SortFunc(groups, func(a, b *group) int { return int(a.first - b.first) })
+		slices.SortFunc(groups, func(a, b *group) int { // the logs come first: what an SDK sent joins them
+			if (a.kind == KindLog) != (b.kind == KindLog) {
+				return cmp.Compare(a.kind, b.kind)
+			}
+			return cmp.Compare(a.first, b.first)
+		})
 		deps := map[string]Deployment{}
 		if s.o.Deployments != nil && len(ids) > 0 {
 			var err error
@@ -679,6 +730,12 @@ func (s *Service) save(ctx context.Context) {
 		wctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := s.o.DB.Write(wctx, project, File, func(tx *sql.Tx) error {
 			w = &writer{tx: tx, ctx: wctx, now: now, set: set, deps: deps, recent: s.recent}
+			if groups[len(groups)-1].kind != KindLog {
+				var err error
+				if w.counting, err = w.tight(fileMax(s)); err != nil {
+					return err
+				}
+			}
 			for _, g := range groups {
 				if err := w.save(g); err != nil {
 					return err
@@ -774,8 +831,15 @@ func (s *Service) alert(ctx context.Context, project string, all []news) {
 		return
 	}
 	hour := s.now().UnixMilli() / hourMs
-	send := func(a Alert) {
-		id := a.Issues[0].Service
+	// What SDKs sent has a number of its own, also when it is about an error of the logs: anybody can send it, and what
+	// the logs say must still be told.
+	by := func(n news) string {
+		if n.from == KindLog {
+			return n.issue.Service
+		}
+		return n.issue.Service + " " + n.from
+	}
+	send := func(id string, a Alert) {
 		t := s.told[id]
 		if t.hour != hour {
 			t = told{hour: hour}
@@ -786,20 +850,21 @@ func (s *Service) alert(ctx context.Context, project string, all []news) {
 		if t.n > limit {
 			return
 		}
-		a.Project, a.Last = project, t.n == limit
+		a.Project, a.Last, a.FromSDK = project, t.n == limit, strings.Contains(id, " ")
 		s.o.Alert(ctx, a)
 	}
 	fresh := map[string][]news{}
 	var order []string
 	for _, n := range all {
 		if n.kind != EventNew {
-			send(Alert{Event: n.kind, Issues: []Issue{n.issue}, Deployment: n.dep, Recent: n.n})
+			send(by(n), Alert{Event: n.kind, Issues: []Issue{n.issue}, Deployment: n.dep, Recent: n.n})
 			continue
 		}
-		if fresh[n.issue.Service] == nil {
-			order = append(order, n.issue.Service)
+		id := by(n)
+		if fresh[id] == nil {
+			order = append(order, id)
 		}
-		fresh[n.issue.Service] = append(fresh[n.issue.Service], n)
+		fresh[id] = append(fresh[id], n)
 	}
 	for _, id := range order {
 		a := Alert{Event: EventNew, Deployment: fresh[id][0].dep}
@@ -808,11 +873,11 @@ func (s *Service) alert(ctx context.Context, project string, all []news) {
 		}
 		if len(a.Issues) <= 3 {
 			for i := range a.Issues {
-				send(Alert{Event: EventNew, Issues: a.Issues[i : i+1], Deployment: fresh[id][i].dep})
+				send(id, Alert{Event: EventNew, Issues: a.Issues[i : i+1], Deployment: fresh[id][i].dep})
 			}
 			continue
 		}
-		send(a)
+		send(id, a)
 	}
 }
 
@@ -913,5 +978,5 @@ func (s *Service) DeleteProject(ctx context.Context, project string) error {
 	delete(s.pending, project)
 	delete(s.saidAt, project)
 	s.mu.Unlock()
-	return s.o.DB.Delete(ctx, project, File)
+	return errors.Join(s.o.DB.Delete(ctx, project, File), s.deleteMaps(project))
 }

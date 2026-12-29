@@ -1,0 +1,3 @@
+{"sent_at":"2026-12-29T01:38:08.590Z","sdk":{"name":"sentry.javascript.node","version":"11.29.0"}}
+{"type":"session"}
+{"sid":"0feb9139ee954102821f6e366d0839ea","init":true,"started":"2026-12-29T01:38:08.526Z","timestamp":"2026-12-29T01:38:08.590Z","status":"crashed","errors":1,"duration":0.06453204154968262,"attrs":{"release":"b6f2cbb969f81b3e6f176acd06c7bdb8dcd06d3f","environment":"production","user_agent":"Node.js/24"}}

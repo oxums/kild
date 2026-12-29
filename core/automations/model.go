@@ -37,6 +37,7 @@ type AutomationTrigger struct {
 	Type         string   `json:"type" enum:"event,schedule,incoming"`
 	Events       []string `json:"events,omitempty" maxItems:"50" doc:"event: types (deployment.failed) or groups (deployment.*). See GET /v1/projects/{id}/automations/options."`
 	Environments []string `json:"environments,omitempty" maxItems:"200" doc:"event: only in these environments (ids). Empty: in every one."`
+	SDKErrors    bool     `json:"sdkErrors,omitempty" doc:"event: also start for errors that an SDK sent (issue.*). Everybody who opens a page with the SDK in it can send those, and every start costs money. The logs' errors start it either way."`
 	Schedule     string   `json:"schedule,omitempty" maxLength:"200" doc:"schedule: five cron fields (0 9 * * 1) or @daily, @weekly…"`
 	Timezone     string   `json:"timezone,omitempty" maxLength:"64" doc:"schedule: an IANA name, e.g. Europe/Rome. Empty: UTC."`
 	Path         string   `json:"path,omitempty" readOnly:"true" doc:"incoming: where to POST, below this server's address."`

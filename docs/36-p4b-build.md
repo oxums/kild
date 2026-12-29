@@ -170,7 +170,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords`, D440 to D444 `issues2` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -1772,6 +1772,40 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 
 **Exit checks.** A Vite app built by Kild throws in Chromium, and the issue shows its TypeScript line. Changing only `SENTRY_DSN` is enough for a Node app. The switch off means the address answers 404.
 
+**State (2026-12-29): part 1, the server side, is built, reviewed and tested.** Part 2 is the interface: the sheet with the DSN, the trace with code, the test error. The design is in [01-decisions.md](01-decisions.md) D384 and D440 to D444, the guide is `guides/errors.mdx`.
+
+Tests of the edge cases: 1 `TestRecordedEnvelopes`, 2 `TestUnpackLimit` and 3 `TestEnvelopeFraming` in `core/issues/envelope`; 4 `TestSdkFloodKeepsLogs`, `TestSdkQueueIsFair` and `TestFullFileCountsOnly`, 5 `TestCountedOnce`, 7 `TestOldPageOldMap`, 8 `TestBrowserNoise`, 9 `TestBreadcrumbsRedacted` and 12 `TestFutureEvent` in `core/issues`; 6 `TestHostileSourceMap` in `core/issues/sourcemap`; 10 `TestDsnAddress` and 11 `TestDsnMixedContent` in `core/api`. The exit checks are `TestErrorsFromSDK` (Node, and the switch), `TestSourceMapsOfASite` and `TestSourceMapsOfAService`: they send what a Vite app in Chromium sent, byte for byte, together with the source map of that build.
+
+Different from this brief, and why:
+
+- **No switch in the service's settings.** The switch, the key, its number and the allowed pages are one record of the service (`issues.key`), changed with `POST /v1/services/{id}/errors-key`. In the settings, turning it on would need a deployment and a rollback would bring an ended key back. So `issues.sdk.enabled` and `issues.sdk.origins` do not exist, and neither does a table `keys`. It goes with the service, and stays as long as going back in time can be undone (D379), so that the service comes back with the `SENTRY_DSN` its app has.
+- **`core/build` and `core/deploy` are not touched.** The maps are read on the server once a deployment is live, out of the finished image or the site's files, wherever it was built. Nothing waits for it. A static site keeps its maps in its set of files and leaves them out of what is served, so a rollback finds them again.
+- **There is a migration** (the second one of the `issues` file): the kind of an issue, what an SDK sent with an occurrence, and the tables `maps` and `mapruns`.
+- **"Counted once" is not the same second and replica.** An SDK knows no replica of Kild's. An error from the logs always counts; one from an SDK joins it when type and message or the trace id agree within `issues.sdk.same_within`. From then on both ways lead to the same issue.
+- **Errors from SDKs have limits of their own everywhere**, not only at the door: queue, new entries per hour, "Other errors", notifications, kept occurrences, entries per project and a share of the file.
+- **Maps are kept for the newest `issues.sourcemaps.keep` deployments**, 10, and not for as long as one can be rolled back to: with a few megabytes each that would fill the disk of a service that is deployed often.
+- **An event that names no deployment opens no resolved error** for `issues.sdk.settle` after a deployment went live: it may be from a page of before.
+- **Private addresses have no limit per visitor**: a service on this machine may well report twenty errors in a second. The limit per service holds for them.
+
+Found out while building:
+
+- **Bugsink had the attack this was built against**: a few kilobytes of Brotli that unpack to gigabytes (CVE-2025-64508, CVE-2025-64509), and an event id used as a file name. Here the limit sits in the reader, the id is only compared, and the test measures the memory.
+- **What is refused is counted and never logged one by one.** GlitchTip's log grew by a line for each 429.
+- **Public source maps are a known leak** (Astro's CVE-2024-56159), so `.map` files of scripts and styles are left out of every static site from its next deployment on, with or without an SDK. `publicSourceMaps` brings them back.
+
+Found by the review, which attacked the addresses with tests of its own (`TestAttack*` in `core/issues`, `core/issues/envelope`, `core/registry` and `core/api`):
+
+- **The key comes before everything.** Who shows it only in the envelope (a tunnel) has no more than its first line read before it, in places of their own. Before, nine kilobytes without a key cost the service its errors per second.
+- **What Kild reads out of an image can be an attack too.** Names of a megabyte, a zstd window of 512 MB and thousands of whiteouts are bounded in `core/registry`, for functions and static sites as well. An image that takes the server down twice is left alone.
+- **Whatever strangers send is compared with prepared texts only** where the logs are read, and has a budget of time there. A source is read once for an event, not once for each of its frames.
+- **An SDK decides nothing about an error of the logs**: not since when it is known, not which other error goes into it, not how many notifications are left. What an SDK said first is announced again when the logs have it.
+- **Time is what the sender says it is only for a day** (`issues.sdk.max_age`).
+- **Automations do not start for what only SDKs sent**, unless the trigger says so (`sdkErrors`): each start costs money.
+
+For part 2: a preview or a copied environment has the same `SENTRY_DSN` as its original and reports there. The guide says so. The one click that sets the variable could set a reference to a value of the service itself, so that a copy gets its own.
+
+Not done and not checked: an SDK in a real browser against a running Kild (recorded in CI, played back in the tests); source maps in the bundle of a function (uploading them works); the counts of `errors-key` start again with Kild; every version of every SDK.
+
 **Depends on** `issues`.
 
 #### `couchdb`: the system database in CouchDB (D385)
@@ -1927,6 +1961,9 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [sentry-rl] | Opened | develop.sentry.dev/sdk/expected-features/rate-limiting/ |
 | [sentry-debugid] | Opened | docs.sentry.io/platforms/javascript/sourcemaps/troubleshooting_js/debug-ids/ |
 | [glitchtip] | Opened | glitchtip.com/documentation/error-tracking (short: it says to use the SDKs with its own DSN) |
+| [bugsink-cve] | Opened | advisories.gitlab.com/pypi/bugsink/CVE-2025-64508/ and .../CVE-2025-64509/ |
+| [glitchtip-429] | Opened | gitlab.com/glitchtip/glitchtip-backend/-/work_items/497 |
+| [astro-maps] | Opened | osv.dev/vulnerability/CVE-2024-56159 |
 | [couch-doc] | Opened | docs.couchdb.org/en/stable/api/document/common.html |
 | [couch-bulk] | Opened | docs.couchdb.org/en/stable/api/database/bulk-api.html |
 | [couch-conf] | Opened | docs.couchdb.org/en/stable/config/couchdb.html |
@@ -2031,7 +2068,7 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F7 | Chrome asks before a public page may talk to a private address | `peers` | Corrected with D377: the browser does call the other instances, as the brief says, so the question can appear, and the card explains it. The question itself cannot be answered in a headless run and stays unproven |
 | F8 | btrfs has no snapshot of several subvolumes at one moment, so a point over several volumes has a spread | `timetravel` | **Yes, and it is small (2026-12-28, CI job `timetravel`).** Three volumes and a key-value store are 14 to 35 ms apart on btrfs. On ZFS it is 41 to 89 ms, all of it the copy of the key-value store: the numbers a writer put into the volumes are of one moment there. What was found never lay further apart than the point said |
 | F9 | An image that a sleeping workflow needs survives the registry's cleanup | `workflows` | `TestHeldImageKept` |
-| F10 | The Python and Go SDKs of Sentry still send to `/api/<number>/envelope/` with the DSN's path | `issues2` | Recorded from their current releases |
+| F10 | The Python and Go SDKs of Sentry still send to `/api/<number>/envelope/` with the DSN's path | `issues2` | **Yes, and so do all others** (2026-12-29, CI run 52426529985): browser and Node 11.29.0, Python 3.1.0, Go 0.50.1, PHP 5.0.0, Ruby 7.3.0, Java 9.0.0-alpha.2. The recordings are in `core/issues/envelope/testdata/recorded`, made by `testdata/record/record.sh` |
 | F11 | BuildKit started without root finds `buildkit-qemu-*` in its `PATH` and runs `RUN` steps of another processor with it, without a handler in the kernel | `buildnodes` | **Yes** (2026-12-28, CI job `emulation`, runners with x64 and with ARM, with root and without, nothing registered with the kernel): a Go, a Node and a Python app, one that Railpack plans, and the guide's recipes for Rust and .NET, each for the other processor, in half a minute to three minutes (run 52319476880). Found with it: a program that crashes alone in its step never ends, so Kild ends the build |
 | F12 | The agent may write to `binfmt_misc` under the rights its systemd unit leaves it | `buildnodes` | **Yes** (2026-12-28, CI job `emulation`, x64 and ARM, run 52319476880): under the limits of the agent's unit it mounts and writes `binfmt_misc`, a container of the other processor runs, it is back after the kernel forgot it, and a handler of somebody else is used and stays as it was |
 | F13 | A record of BuildKit can be joined to the service whose build made it, by description and parents | `cacheview` | **Not by description and parents, but by time (proven 2026-12-28).** `TestLayersOfServices` with BuildKit v0.35.2 in `linux-root`: two services with one base and the same command, a third that reuses everything, and two builds at the same time. Nobody gets what is another's; what cannot be told apart is "Shared between services" |
@@ -2045,6 +2082,11 @@ Seen in search results only and not used for a decision: Datadog's regression ru
 | F21 | A session that ended also ends what it has open | `peers-auth` | **It did not**: a web terminal, a log stream and a tunnel went on until somebody closed them, a call over MCP until it was done, and an SSH connection opened with the key of the session until the hour that session would have ended. Fixed for sessions that came through the main instance (`TestCutOff`, `TestCutOffOnHost`), and SSH takes the key of no session any more (`TestMainMarkIsKept`); others end as before |
 | F22 | Going back to an older Kild opens no door | `peers-auth` | **It would have**: the old one takes the row `main` for an ordinary provider, whose addresses count and who lets admins in without this instance's password. Its secret is sealed under a name of its own now, which the old one does not know (`TestMainProviderIsSpecial`). The guide says to switch it off first |
 | F23 | A real Cloudflare Tunnel, with and without Access, passes `/v1/node-link` as nginx does in CI, and its pages carry what `answered` looks for | `nodehttps` | One try on the owner's instance: add a node over HTTP with the command as it stands, then once more with Access in front. An image of some hundred MB over each way says what the difference is on a real line |
+| F30 | How the key arrives | `issues2` | JavaScript, in browsers and in Node, puts it into the query; all others into `X-Sentry-Auth`, with or without a space after the commas. A browser sends `text/plain`, so there is no preflight |
+| F31 | How bodies are packed | `issues2` | Python, PHP and Java with gzip, Python with Brotli when its package is there, the others not at all. Ruby sends an empty `Content-Encoding`. Node sends no length (`chunked`), and a session before its first error |
+| F32 | The event has its id in itself | `issues2` | **Not in PHP**: there only the first line of the envelope has it |
+| F33 | A source map has an entry for every call | `issues2` | **No.** When the current Vite puts a function into its caller, the place of the call points to the end of that function. Every reader of the map gets the same wrong line; the place where it failed is right |
+| F34 | An SDK stops sending traces when an answer with 200 names them in `X-Sentry-Rate-Limits` | `issues2` | Sentry's page on rate limits says so [sentry-rl]. Not tried |
 
 ## Exit (lead, after each wave and after all)
 

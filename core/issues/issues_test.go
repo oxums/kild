@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -38,6 +39,9 @@ type harness struct {
 	alerts []Alert
 	told   []string
 	seq    uint64
+	sdk    bool // the services take errors from SDKs
+	live   Live
+	maps   map[string]map[string]string // deployment → path of a built file → its source map
 }
 
 func newHarness(t *testing.T, set map[string]any) *harness {
@@ -85,7 +89,23 @@ func (h *harness) start() {
 			return strings.ReplaceAll(strings.ReplaceAll(t, "hunter2", "***"), "BEGIN\nEND", "***")
 		},
 		Changed: func(p string, _ []string) { h.told = append(h.told, p) },
-		Alert:   func(_ context.Context, a Alert) { h.alerts = append(h.alerts, a) }})
+		HasKey:  func(string) bool { return h.sdk },
+		Live:    func(context.Context, string) (Live, error) { return h.live, nil },
+		MapDir:  filepath.Join(h.dir, "sourcemaps"),
+		ReadMaps: func(_ context.Context, _, dep string, want func(string) bool, put func(io.Reader) (string, int64, error)) (out []MapFile, err error) {
+			for p, m := range h.maps[dep] {
+				if !want(p + ".map") {
+					continue
+				}
+				hash, n, err := put(strings.NewReader(m))
+				if err != nil {
+					return nil, err
+				}
+				out = append(out, MapFile{Path: p, Hash: hash, Size: n})
+			}
+			return out, nil
+		},
+		Alert: func(_ context.Context, a Alert) { h.alerts = append(h.alerts, a) }})
 	h.s.j.lim.settleTo = h.clock.Add(settle)
 	h.s.saved = h.clock
 }
@@ -117,8 +137,10 @@ func (h *harness) print(dep, text string) {
 
 // pass lets time go by, so that everything printed is joined and saved.
 func (h *harness) pass(d time.Duration) {
+	h.s.prepareDue(context.Background(), false)
 	h.s.step(context.Background())
 	h.clock = h.clock.Add(d)
+	h.s.prepareDue(context.Background(), false)
 	h.s.step(context.Background())
 }
 

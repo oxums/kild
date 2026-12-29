@@ -866,6 +866,7 @@ func TestTravelWorkflows(t *testing.T) {
 		})
 	}
 	has("the error and the requests of later", true)
+	w.owner.ok("POST", "/v1/services/"+later+"/errors-key", map[string]any{"enabled": true}, nil)
 
 	if d := w.plan(map[string]any{"point": p.ID}); !strings.Contains(strings.Join(d.row("api").Notes, " "), "each waits meanwhile and then goes on with the data of then.") {
 		t.Fatalf("the plan: %+v", d.row("api"))
@@ -952,6 +953,9 @@ func TestTravelWorkflows(t *testing.T) {
 		t.Fatal(err)
 	}
 	has("the error and the requests to be gone", false)
+	if w.h.api.Stays(w.ctx, w.id, later, drafts)["key for errors"] {
+		t.Error("the key for errors stays for good")
+	}
 	w.owner.fails(404, "run_not_found", "GET", f.base+"/runs/"+left, nil)
 
 	c := w.until(w.goes("copy", map[string]any{"point": p.ID, "name": "copy"}).ID, "done")

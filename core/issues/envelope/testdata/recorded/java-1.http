@@ -1,0 +1,6 @@
+POST /api/1234567890/envelope/
+User-Agent: sentry.java/9.0.0-alpha.2
+X-Sentry-Auth: Sentry sentry_version=7,sentry_client=sentry.java/9.0.0-alpha.2,sentry_key=0123456789abcdef0123456789abcdef
+Content-Encoding: gzip
+Content-Type: application/x-sentry-envelope
+Content-Length: 836

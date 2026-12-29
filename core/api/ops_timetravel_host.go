@@ -641,7 +641,7 @@ func (h travelHost) Forget(ctx context.Context, envID string, services []string)
 		if errors.Is(errs, issues.ErrNotFound) {
 			errs = nil
 		}
-		err = errors.Join(err, errs, h.s.an.eng.DeleteService(ctx, e.ProjectID, id), h.s.workflows().eng.DropService(e.ProjectID, envID, id))
+		err = errors.Join(err, errs, h.s.an.eng.DeleteService(ctx, e.ProjectID, id), h.s.workflows().eng.DropService(e.ProjectID, envID, id), h.s.dropIssueKey(ctx, id))
 	}
 	return err
 }

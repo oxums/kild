@@ -42,3 +42,11 @@ func (s *Server) Move(ctx context.Context, id string) error {
 
 // RedactLine is a log line as it is kept.
 func (s *Server) RedactLine(resourceID, text string) string { return s.redactLine(resourceID, text) }
+
+// IssuesBeingRead says whether a request of an SDK is being read right now.
+func (s *Server) IssuesBeingRead() bool {
+	g := s.issues().gate
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(g.open) > 0
+}

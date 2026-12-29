@@ -16,6 +16,14 @@ type IssueFrame struct {
 	Line     int    `json:"line,omitempty"`
 	App      bool   `json:"app" doc:"The app's own code. false: a library or the runtime."`
 	Text     string `json:"text" doc:"As it was printed."`
+
+	// Only of an error that an SDK sent.
+	Column   int      `json:"column,omitempty"`
+	Library  bool     `json:"library,omitempty" doc:"The SDK or the source map says that it is not the app's own code."`
+	CodeLine int      `json:"codeLine,omitempty" doc:"The number of the first line of code."`
+	Code     []string `json:"code,omitempty" doc:"The lines of code around it."`
+	Built    string   `json:"built,omitempty" doc:"Where it is in the built file that ran, when file and line are the original ones: /assets/index-a1b2.js:1:1048."`
+	NoMap    string   `json:"noMap,omitempty" enum:"none,missing,off,elsewhere,large,broken,busy,outside" doc:"Why a built file's original place is not known. none: the deployment has no source maps at all. missing: it has none for this file. off: issues.sourcemaps is off. elsewhere: the file is from another server. large, broken, busy: over a limit, unreadable, or issues.sourcemaps.reads was reached. outside: the map does not cover this place."`
 }
 
 // IssueException is one error of a trace, with its frames from the newest call to the oldest.

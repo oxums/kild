@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"errors"
 	"io"
+	"strings"
 	"testing"
 )
 
@@ -82,6 +83,23 @@ func TestLayeredSingleFileAndLimits(t *testing.T) {
 }
 
 // A sink receives each file as it is read; later layers win and limits hold (D208).
+// Only what is wanted is kept and counted, and a later layer still takes it away.
+func TestLayeredOnly(t *testing.T) {
+	const gz = "application/vnd.oci.image.layer.v1.tar+gzip"
+	fs := newLayered("/", FileLimits{MaxFiles: 2, Only: func(p string) bool { return strings.HasSuffix(p, ".map") }})
+	for _, l := range []*bytes.Buffer{
+		layer(t, [2]string{"app/a.js", "x"}, [2]string{"app/a.js.map", "a"}, [2]string{"etc/passwd", "x"}, [2]string{"app/b.js.map", "b"}),
+		layer(t, [2]string{"app/.wh.b.js.map", ""}, [2]string{"app/c.js", "x"}),
+	} {
+		if err := fs.apply(l, gz); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := fs.result(); err != nil || len(got) != 1 || got[0].Path != "app/a.js.map" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestLayeredSink(t *testing.T) {
 	const gz = "application/vnd.oci.image.layer.v1.tar+gzip"
 	var stored []string

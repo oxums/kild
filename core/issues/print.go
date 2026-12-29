@@ -53,7 +53,7 @@ func (m marker) app(lang string, f IssueFrame) bool {
 	if hasPattern(m.include, file, f.Function) {
 		return true
 	}
-	if hasPattern(m.exclude, file, f.Function) || file == "" && f.Function == "" {
+	if hasPattern(m.exclude, file, f.Function) || f.Library || file == "" && f.Function == "" {
 		return false
 	}
 	prefix := func(list []string, s string) bool {
@@ -138,6 +138,23 @@ func fingerprint(tr *IssueTrace, frames int) string {
 	}
 	if len(list) == 0 || frames < 0 || !slices.ContainsFunc(list, func(f string) bool { return f[0] != '|' }) {
 		add(template(e.Message))
+	}
+	return hex.EncodeToString(h.Sum(nil)[:12])
+}
+
+// customPrint is a fingerprint that the app made itself; {{ default }} in it stands for Kild's.
+func customPrint(parts []string, base string) string {
+	byDefault := func(p string) bool { return strings.ReplaceAll(p, " ", "") == "{{default}}" }
+	if len(parts) == 1 && byDefault(parts[0]) {
+		return base
+	}
+	h := sha256.New()
+	h.Write([]byte("custom\x00"))
+	for _, p := range parts {
+		if byDefault(p) {
+			p = base
+		}
+		h.Write([]byte(p + "\x00"))
 	}
 	return hex.EncodeToString(h.Sum(nil)[:12])
 }

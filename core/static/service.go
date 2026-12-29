@@ -309,7 +309,7 @@ func (s *Service) SiteOf(r *domain.Resource, projectID string) Site {
 			dirs = append(dirs, d)
 		}
 	}
-	return Site{SPA: c.SPA, CleanURLs: c.Clean(), NotFound: c.NotFoundPage(), CacheAssetsMs: SetCacheAssets.Get(s.Config, ch).Milliseconds(), ImmutableDirs: dirs}
+	return Site{SPA: c.SPA, CleanURLs: c.Clean(), NotFound: c.NotFoundPage(), CacheAssetsMs: SetCacheAssets.Get(s.Config, ch).Milliseconds(), ImmutableDirs: dirs, SourceMaps: c.SourceMaps}
 }
 
 // deploy is deploy.StaticDeploy: the manifest, the preview, the pointer, the history.

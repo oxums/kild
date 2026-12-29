@@ -458,6 +458,7 @@ func (s *Server) Handler() http.Handler {
 	h = cop.Handler(h)
 	h = s.peerCORS(h) // the Instances pages of other Kilds (cors.go, D377)
 	h = s.limitBody(h)
+	h = s.issueIngest(h) // errors from Sentry's SDKs: before every cookie and token (ops_issues_ingest.go, D384)
 	return s.recover(h)
 }
 

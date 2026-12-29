@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/coding"
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/issues"
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/previews"
 	"github.com/lu2000luk/kild/core/store"
@@ -177,6 +178,9 @@ func (s *Service) handle(ctx context.Context, ev domain.Event, byProject map[str
 func (r *record) matches(m *webhooks.Mapped) *AutomationTrigger {
 	for i, t := range r.Triggers {
 		if t.Type != TriggerEvent || len(t.Environments) > 0 && !slices.Contains(t.Environments, m.EnvironmentID) {
+			continue
+		}
+		if m.Fields[issues.FieldFrom] == issues.FromSDK && !t.SDKErrors { // anybody can send those
 			continue
 		}
 		if slices.ContainsFunc(t.Events, func(p string) bool { return notify.Match(p, m.Type) }) {

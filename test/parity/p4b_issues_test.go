@@ -1,6 +1,10 @@
 package parity
 
 import (
+	"bytes"
+	"fmt"
+	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -93,5 +97,62 @@ func TestIssuesOpenTelemetry(t *testing.T) {
 	})
 	if i := pg.Items[0]; i.Type != "java.sql.SQLException" || i.File != "Db.java" {
 		t.Fatalf("the innermost error names it: %+v", i)
+	}
+}
+
+// TestIssuesFromSDK sends what a Vite app in Chromium sent with Sentry's SDK (core/issues/envelope/testdata), with
+// nothing but the DSN Kild shows.
+func TestIssuesFromSDK(t *testing.T) {
+	c := item(t, "issues.sdk")
+	p := newProject(t, c)
+	id := p.service(t, "web", nil, nil)
+	p.deployOne(t, id)
+	var k struct {
+		Key    string
+		Number int64
+	}
+	path := "/v1/services/" + id + "/errors-key"
+	c.ok(t, "POST", path, map[string]any{"enabled": true}, &k)
+	event, err := os.ReadFile("../../core/issues/envelope/testdata/recorded/browser-1.body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(method, path, key string) int {
+		t.Helper()
+		req, err := http.NewRequestWithContext(t.Context(), method, c.base+path+"?sentry_key="+key, bytes.NewReader(event))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Origin", "https://shop.example.com")
+		req.Header.Set("Authorization", "Bearer "+key)
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = res.Body.Close()
+		return res.StatusCode
+	}
+	at := fmt.Sprintf("/api/%d/envelope/", k.Number)
+	if got := send("POST", at, strings.Repeat("0", 32)); got != http.StatusForbidden {
+		t.Fatalf("a wrong key: %d", got)
+	}
+	if got := send("POST", at, k.Key); got != http.StatusOK {
+		t.Fatalf("the error: %d", got)
+	}
+	if got := send("GET", "/v1/projects", k.Key); got != http.StatusUnauthorized {
+		t.Fatalf("the key opens the API: %d", got)
+	}
+	var all struct{ Items []parityIssue }
+	eventually(t, func() string { return "the error is not listed: " + toJSON(all) }, func() bool {
+		c.ok(t, "GET", "/v1/projects/"+p.ID+"/issues", nil, &all)
+		all.Items = slices.DeleteFunc(all.Items, func(i parityIssue) bool { return i.Type != "TypeError" }) // c/fake makes up others
+		return len(all.Items) == 1
+	})
+	if i := all.Items[0]; i.Count != 1 {
+		t.Fatalf("%+v", i)
+	}
+	c.ok(t, "POST", path, map[string]any{"enabled": false}, nil)
+	if got := send("POST", at, k.Key); got != http.StatusNotFound {
+		t.Fatalf("turned off: %d", got)
 	}
 }

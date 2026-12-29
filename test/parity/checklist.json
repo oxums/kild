@@ -2122,6 +2122,17 @@
       "go": "TestIssuesOpenTelemetry"
     },
     {
+      "id": "issues.sdk",
+      "title": "Errors from Sentry's SDKs: an app needs another SENTRY_DSN and nothing else, the key in it adds errors to one service and opens nothing, and turned off the address answers 404",
+      "row": "Deploy, build and HTTP logs, metrics",
+      "phase": "P4",
+      "area": "observability",
+      "status": "active",
+      "issue": "P4b issues2",
+      "go": "TestIssuesFromSDK",
+      "note": "Sends what the SDKs of browsers and Node sent when they were recorded. No SDK runs in this test."
+    },
+    {
       "id": "runtime.wake-steps",
       "title": "Waking a sleeping service says each step and ends: the status and the deploy logs name what it waits for and how long it took, two wakes at once are one, and every limit of it is a setting",
       "row": "Serverless mode, cron jobs, pre-deploy command",

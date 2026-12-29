@@ -1161,7 +1161,8 @@ var harmless = map[string]string{
 		"create-monitor update-monitor rotate-cron-ping-url create-capture-url rotate-capture-url " +
 		"create-project-notification-channel update-project-notification-channel " +
 		"create-probe update-probe list-monitors get-monitor get-cron-monitor project-alerts",
-	"opens something else for Kild": "create-deploy-key add-registry-login edit-registry-login connect-registry-github move-old-registry-logins",
+	"opens something else for Kild":                        "create-deploy-key add-registry-login edit-registry-login connect-registry-github move-old-registry-logins",
+	"a public key that can only add errors to one service": "get-errors-key set-errors-key",
 	"its secret is never answered": "put-instance-challenge-provider put-workspace-challenge-provider put-project-challenge-provider " +
 		"get-instance-challenge-provider get-workspace-challenge-provider get-project-challenge-provider",
 	"shown once, when it was made": "get-node-join-token list-nodes list-probes get-peer list-peers",

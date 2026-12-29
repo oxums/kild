@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"path"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -59,6 +60,7 @@ type Site struct {
 	NotFound      string   `json:"notFound,omitempty"` // a path of the site ("/404.html"); empty: Kild's page
 	CacheAssetsMs int64    `json:"cacheAssetsMs,omitempty"`
 	ImmutableDirs []string `json:"immutableDirs,omitempty"`
+	SourceMaps    bool     `json:"sourceMaps,omitempty"` // serve them; default: they are left out
 }
 
 // Manifest is what kild static-serve serves for a site: the files (rules
@@ -392,6 +394,11 @@ func (s *Store) Verify(f *FileSet) error {
 // RuleLimits bound a site's rules files.
 type RuleLimits struct{ Redirects, Headers int }
 
+// IsSourceMap reports whether a file is the source map of a script or a style sheet, also a packed copy.
+func IsSourceMap(p string) bool { return reSourceMap.MatchString(p) }
+
+var reSourceMap = regexp.MustCompile(`(?i)\.(?:[cm]?js|css)\.map(?:\.gz|\.br|\.zst)?$`)
+
 // NewManifest makes the manifest of a file set under a site's settings:
 // every blob checked, the rules files parsed (bad lines and loops are
 // warnings), the manifest stored. It returns the manifest and its hash.
@@ -407,10 +414,19 @@ func (s *Store) NewManifest(fsHash string, site Site, lim RuleLimits, now time.T
 		return nil, "", err
 	}
 	m := &Manifest{V: 1, FileSet: fsHash, Files: make(map[string]File, len(set.Files)), Site: site, Warnings: append([]Warning(nil), set.Warnings...), CreatedAt: now.UTC()}
+	maps := 0
 	for p, f := range set.Files {
-		if p != RedirectsFile && p != HeadersFile {
-			m.Files[p] = f
+		if p == RedirectsFile || p == HeadersFile {
+			continue
 		}
+		if !site.SourceMaps && IsSourceMap(p) { // the file set keeps them, for errors in browsers (D384)
+			maps++
+			continue
+		}
+		m.Files[p] = f
+	}
+	if maps > 0 {
+		m.Warnings = append(m.Warnings, Warning{File: "*.map", Text: fmt.Sprintf("%d source maps are not served: they hold your source code. Kild uses them itself for errors in browsers. To serve them, turn on Settings → Public source maps.", maps)})
 	}
 	if f, ok := set.Files[RedirectsFile]; ok {
 		src, err := s.readSmall(f.Hash, 4<<20)

@@ -622,6 +622,56 @@ func (s *Server) savedView(ctx context.Context, p *auth.Principal, q *queries.Sa
 	return SavedQueryView{SavedQuery: *q, CanEdit: s.canEditSaved(ctx, p, q) == nil}
 }
 
+// savedFor is what list-saved-queries answers: p's own queries, and with a project the ones shared with it and its workspace.
+func (s *Server) savedFor(ctx context.Context, p *auth.Principal, projectID string) ([]SavedQueryView, error) {
+	ids := []string{p.UserID()}
+	wsOK, wsID := false, ""
+	if projectID != "" {
+		pr, err := s.Authz.Project(ctx, p, authz.Read, projectID)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.queriesOff(pr.ID); err != nil {
+			return nil, err
+		}
+		ids = append(ids, pr.ID)
+		wsID = pr.WorkspaceID
+		if _, err := s.Authz.Workspace(ctx, p, authz.Read, wsID); err == nil {
+			wsOK = true
+			ids = append(ids, wsID)
+		}
+	}
+	recs, err := s.records(ctx, store.RecordFilter{Kind: queries.KindSaved, ScopeIDs: ids, Newest: true})
+	if err != nil {
+		return nil, err
+	}
+	out := []SavedQueryView{}
+	editProject, editWS := false, false
+	if projectID != "" {
+		_, e1 := s.Authz.Project(ctx, p, authz.Edit, projectID)
+		_, e2 := s.Authz.Workspace(ctx, p, authz.Edit, wsID)
+		editProject, editWS = e1 == nil, e2 == nil
+	}
+	for _, r := range recs {
+		q, err := decodeSaved(r)
+		if err != nil {
+			continue
+		}
+		v := SavedQueryView{SavedQuery: *q, CanEdit: q.OwnerID == p.UserID()}
+		switch { // the scope must match the id it was found by: sharing is checked on every read
+		case r.Scope == "user" && r.ScopeID == p.UserID():
+		case r.Scope == "project" && r.ScopeID == projectID && projectID != "":
+			v.CanEdit = v.CanEdit || editProject
+		case r.Scope == "workspace" && r.ScopeID == wsID && wsOK:
+			v.CanEdit = v.CanEdit || editWS
+		default:
+			continue
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
 // readSaved loads a saved query the caller may see.
 func (s *Server) readSaved(ctx context.Context, id string) (*auth.Principal, *queries.SavedQuery, error) {
 	p, err := me(ctx)
@@ -671,51 +721,9 @@ func (s *Server) registerSavedQueries() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			ids := []string{p.UserID()}
-			wsOK, wsID := false, ""
-			if in.Project != "" {
-				pr, err := s.Authz.Project(ctx, p, authz.Read, in.Project)
-				if err != nil {
-					return nil, s.fail(err)
-				}
-				if err := s.queriesOff(pr.ID); err != nil {
-					return nil, err
-				}
-				ids = append(ids, pr.ID)
-				wsID = pr.WorkspaceID
-				if _, err := s.Authz.Workspace(ctx, p, authz.Read, wsID); err == nil {
-					wsOK = true
-					ids = append(ids, wsID)
-				}
-			}
-			recs, err := s.records(ctx, store.RecordFilter{Kind: queries.KindSaved, ScopeIDs: ids, Newest: true})
-			if err != nil {
-				return nil, s.fail(err)
-			}
 			out := &sqListOut{}
-			out.Body.Queries = []SavedQueryView{}
-			editProject, editWS := false, false
-			if in.Project != "" {
-				_, e1 := s.Authz.Project(ctx, p, authz.Edit, in.Project)
-				_, e2 := s.Authz.Workspace(ctx, p, authz.Edit, wsID)
-				editProject, editWS = e1 == nil, e2 == nil
-			}
-			for _, r := range recs {
-				q, err := decodeSaved(r)
-				if err != nil {
-					continue
-				}
-				v := SavedQueryView{SavedQuery: *q, CanEdit: q.OwnerID == p.UserID()}
-				switch { // the scope must match the id it was found by: sharing is checked on every read
-				case r.Scope == "user" && r.ScopeID == p.UserID():
-				case r.Scope == "project" && r.ScopeID == in.Project && in.Project != "":
-					v.CanEdit = v.CanEdit || editProject
-				case r.Scope == "workspace" && r.ScopeID == wsID && wsOK:
-					v.CanEdit = v.CanEdit || editWS
-				default:
-					continue
-				}
-				out.Body.Queries = append(out.Body.Queries, v)
+			if out.Body.Queries, err = s.savedFor(ctx, p, in.Project); err != nil {
+				return nil, s.fail(err)
 			}
 			return out, nil
 		})

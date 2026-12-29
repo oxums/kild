@@ -28,7 +28,12 @@ import (
 // countingStore counts the reads a live tick could make.
 type countingStore struct {
 	store.Store
-	heads, latest, projects, deployments atomic.Int64
+	heads, latest, projects, deployments, records atomic.Int64
+}
+
+func (c *countingStore) GetRecord(ctx context.Context, kind, id string) (*store.Record, error) {
+	c.records.Add(1)
+	return c.Store.GetRecord(ctx, kind, id)
 }
 
 func (c *countingStore) ListDeployments(ctx context.Context, f store.DeploymentFilter, p store.Page) (store.List[*domain.Deployment], error) {

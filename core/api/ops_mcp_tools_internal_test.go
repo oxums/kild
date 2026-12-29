@@ -243,6 +243,20 @@ func TestMCPCallOperation(t *testing.T) {
 	if !res.IsError || !strings.Contains(res.Text, "confirm") {
 		t.Fatalf("a delete without confirm must not run: %+v", res)
 	}
+	// This delete wants the project's name, which "true" is not.
+	ws := &domain.Workspace{Name: "Team"}
+	must(t, s.st.CreateWorkspace(ctx, ws, ""))
+	pr := &domain.Project{WorkspaceID: ws.ID, Name: "old"}
+	must(t, s.st.CreateProject(ctx, pr))
+	if res, _ = b.Call(ctx, toolCall, json.RawMessage(`{"name":"delete-coding-task","arguments":{"id":"x","confirm":"no"}}`)); !res.IsError || !strings.Contains(res.Text, `"confirm": true`) {
+		t.Fatalf("a no is no confirmation: %+v", res)
+	}
+	if res, _ = b.Call(ctx, toolCall, json.RawMessage(`{"name":"delete-project","arguments":{"id":"`+pr.ID+`","confirm":true}}`)); !res.IsError {
+		t.Fatalf("deleted without its name: %+v", res)
+	}
+	if res, _ = b.Call(ctx, toolCall, json.RawMessage(`{"name":"delete-project","arguments":{"id":"`+pr.ID+`","confirm":"old"}}`)); res.IsError {
+		t.Fatalf("deleting by name: %+v", res)
+	}
 	res, _ = b.Call(ctx, toolCall, json.RawMessage(`{"name":"get-project","arguments":{"id":"prj_missing"}}`))
 	if !res.IsError || !strings.Contains(res.Text, "HTTP 404") || !strings.Contains(res.Text, "Fix:") {
 		t.Fatalf("a failure says what and the fix: %+v", res)

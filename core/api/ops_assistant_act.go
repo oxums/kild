@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"path"
 	"slices"
@@ -48,37 +49,58 @@ var (
 // environments and need an approval card inside them; assistantConfirm
 // always need one.
 var (
-	assistantActs    = []string{"restart-resource", "redeploy-resource", "rollback-deployment", "wake-resource", "sleep-resource", "act-rollout", "exec-sandbox", "exec-resource"}
-	assistantConfirm = []string{"create-coding-task"}
+	assistantActs = []string{"restart-resource", "redeploy-resource", "rollback-deployment", "wake-resource", "sleep-resource", "act-rollout", "exec-sandbox", "exec-resource",
+		"pause-resource", "resume-resource", "sleep-environment", "wake-environment", "take-volume-snapshot", "restore-volume-snapshot", "test-function", "update-issue"}
+	assistantConfirm = append([]string{"create-coding-task"}, assistantManage...)
 	assistantExecs   = []string{"exec-sandbox", "exec-resource"}
 )
 
 // actTarget is what an action acts on.
 type actTarget struct {
-	env    *domain.Environment
-	pr     *domain.Project
-	title  string
-	detail string
+	env     *domain.Environment // nil: it belongs to a project, or is a new one
+	pr      *domain.Project     // nil: a new project
+	title   string
+	detail  string
+	confirm string   // what a delete asks for
+	shown   []string // arguments title and detail tell already; the card lists the others
+	all     bool     // they tell all of them
 }
 
-// flatArgs merges a tool call's "body" object into its top-level arguments.
-func flatArgs(raw json.RawMessage) map[string]json.RawMessage {
-	in := map[string]json.RawMessage{}
-	_ = json.Unmarshal(raw, &in)
-	if b, ok := in["body"]; ok {
+// callArgs reads a tool call the way invokeOp runs it: path and query
+// parameters from the top level alone, everything else from the body (toolBody).
+// in has both side by side, for the target, the checks and the card; run is the
+// call made of just those. What the card shows is so what runs, also when a
+// call names a thing twice.
+func callArgs(t *opTool, raw json.RawMessage) (in map[string]json.RawMessage, run json.RawMessage, err error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &top); len(raw) > 0 && err != nil {
+		return nil, nil, fmt.Errorf("the arguments are not a JSON object: %w", err)
+	}
+	in = map[string]json.RawMessage{}
+	out := map[string]json.RawMessage{}
+	if b := toolBody(t, top); b != nil {
 		var body map[string]json.RawMessage
-		var str string
-		if json.Unmarshal(b, &str) == nil {
-			b = json.RawMessage(str)
+		if err := json.Unmarshal(b, &body); err != nil {
+			return nil, nil, fmt.Errorf("the body is not a JSON object: %w", err)
 		}
-		if json.Unmarshal(b, &body) == nil {
-			delete(in, "body")
-			for k, v := range body {
-				in[k] = v
+		seen := map[string]string{} // encoding/json takes "Name" for name too
+		for k := range body {
+			if o, ok := seen[strings.ToLower(k)]; ok {
+				return nil, nil, fmt.Errorf("the body has both %s and %s: send one", min(o, k), max(o, k))
 			}
+			seen[strings.ToLower(k)] = k
+		}
+		in = maps.Clone(body)
+		out["body"], _ = json.Marshal(body)
+	}
+	for _, p := range t.params {
+		delete(in, p.Name)
+		if v, ok := top[p.Name]; ok && string(v) != "null" {
+			in[p.Name], out[p.Name] = v, v
 		}
 	}
-	return in
+	run, err = json.Marshal(out)
+	return in, run, err
 }
 
 func argString(in map[string]json.RawMessage, k string) string {
@@ -92,11 +114,15 @@ func argString(in map[string]json.RawMessage, k string) string {
 // actTargetOf resolves the environment an action touches (read access is
 // enough here; the operation checks its own role when it runs).
 func (s *Server) actTargetOf(ctx context.Context, p *auth.Principal, op string, in map[string]json.RawMessage) (*actTarget, error) {
+	if t, err := s.manageTarget(ctx, p, op, in); t != nil || err != nil {
+		return t, err
+	}
 	id := argString(in, "id")
 	if id == "" {
 		return nil, fmt.Errorf("id is required")
 	}
-	verb := map[string]string{"restart-resource": "Restart", "redeploy-resource": "Redeploy", "wake-resource": "Wake", "sleep-resource": "Put to sleep", "exec-resource": "Run a command in"}
+	verb := map[string]string{"restart-resource": "Restart", "redeploy-resource": "Redeploy", "wake-resource": "Wake", "sleep-resource": "Put to sleep", "exec-resource": "Run a command in",
+		"pause-resource": "Pause", "resume-resource": "Resume", "test-function": "Run a test of"}
 	switch op {
 	case "rollback-deployment":
 		d, err := s.deployment(ctx, p, authz.Read, id)
@@ -126,13 +152,13 @@ func (s *Server) actTargetOf(ctx context.Context, p *auth.Principal, op string, 
 			name = head.Document.Resources[d.ResourceID].Name
 		}
 		act := argString(in, "action")
-		return &actTarget{env: e, pr: pr, title: upperFirst(strings.ReplaceAll(act, "-", " ")) + " the release of " + name, detail: "Deployment " + d.ID}, nil
+		return &actTarget{env: e, pr: pr, shown: []string{"action"}, title: upperFirst(strings.ReplaceAll(act, "-", " ")) + " the release of " + name, detail: "Deployment " + d.ID}, nil
 	case "exec-sandbox":
 		sb, e, pr, err := s.sandboxAccess(ctx, p, authz.Read, id)
 		if err != nil {
 			return nil, err
 		}
-		return &actTarget{env: e, pr: pr, title: "Run a command in sandbox " + sb.Name}, nil
+		return &actTarget{env: e, pr: pr, all: true, title: "Run a command in sandbox " + sb.Name}, nil
 	case "create-coding-task":
 		e, pr, err := s.Authz.Env(ctx, p, authz.Read, id)
 		if err != nil {
@@ -142,13 +168,13 @@ func (s *Server) actTargetOf(ctx context.Context, p *auth.Principal, op string, 
 		if t == "" {
 			t = "a fix"
 		}
-		return &actTarget{env: e, pr: pr, title: "Start a coding task: " + t, detail: argString(in, "prompt")}, nil
+		return &actTarget{env: e, pr: pr, shown: []string{"title", "prompt"}, title: "Start a coding task: " + t, detail: argString(in, "prompt")}, nil
 	}
 	e, pr, _, r, err := s.resource(ctx, p, authz.Read, id)
 	if err != nil {
 		return nil, err
 	}
-	return &actTarget{env: e, pr: pr, title: verb[op] + " " + r.Name}, nil
+	return &actTarget{env: e, pr: pr, all: op == "exec-resource", title: verb[op] + " " + r.Name}, nil
 }
 
 // execCheck refuses a command that needs a terminal, saying why and what to
@@ -209,7 +235,10 @@ func interactive(cfg *config.Resolver, argv []string) string {
 
 // act runs, or asks approval for, one action tool call.
 func (t *assistantTools) act(ctx context.Context, convID string, call *aiv1.Block, op *opTool) (string, bool) {
-	in := flatArgs(call.Input)
+	in, args, err := callArgs(op, call.Input)
+	if err != nil {
+		return err.Error(), true
+	}
 	tg, err := t.s.actTargetOf(ctx, t.p, call.Name, in)
 	if err != nil {
 		var pr *Problem
@@ -218,8 +247,24 @@ func (t *assistantTools) act(ctx context.Context, convID string, call *aiv1.Bloc
 		}
 		return err.Error(), true
 	}
-	chain := t.s.envChain(ctx, tg.env)
-	args := json.RawMessage(call.Input)
+	var chain config.Chain
+	var projectID, envID, envName string
+	protected := false
+	if tg.pr != nil {
+		projectID = tg.pr.ID
+		chain = config.Chain{{Scope: config.ScopeInstance}, {Scope: config.ScopeWorkspace, ID: tg.pr.WorkspaceID}, {Scope: config.ScopeProject, ID: tg.pr.ID}}
+	}
+	if tg.env != nil {
+		chain = t.s.envChain(ctx, tg.env)
+		envID, envName, protected = tg.env.ID, tg.env.Name, tg.env.Protected
+	}
+	if !tg.all {
+		tg.detail = strings.TrimPrefix(tg.detail+"\n"+restText(in, tg.shown), "\n")
+		tg.detail = strings.TrimSuffix(tg.detail, "\n")
+	}
+	if tg.confirm != "" {
+		args = withConfirm(args, tg.confirm)
+	}
 	if slices.Contains(assistantExecs, call.Name) {
 		checked, why := execCheck(t.s.cfg, chain, in)
 		if why != "" {
@@ -234,16 +279,20 @@ func (t *assistantTools) act(ctx context.Context, convID string, call *aiv1.Bloc
 	}
 	reason := ""
 	switch {
+	case op.method == http.MethodDelete && call.Name != "unsilence-monitor":
+		reason = "It can't be undone."
+	case slices.Contains(assistantManage, call.Name):
+		reason = "It has no draft: it changes at once."
 	case slices.Contains(assistantConfirm, call.Name):
 		reason = "Starting a coding task spends tokens and a sandbox, so it always asks."
-	case tg.env.Protected:
-		reason = tg.env.Name + " is a protected environment."
+	case protected:
+		reason = envName + " is a protected environment."
 	case assistant.SetApproveEverywhere.Get(t.s.cfg, chain):
 		reason = "assistant.approvals.everywhere is on."
 	}
 	if reason != "" {
 		a, err := t.s.aiState().assistant.Propose(ctx, chain, &assistant.Approval{UserID: t.p.User.ID, ConversationID: convID, ToolID: call.Id, Operation: call.Name,
-			Input: args, Title: tg.title, Detail: tg.detail, Reason: reason, ProjectID: tg.pr.ID, EnvironmentID: tg.env.ID, EnvironmentName: tg.env.Name, Production: tg.env.Protected})
+			Input: args, Title: tg.title, Detail: tg.detail, Reason: reason, ProjectID: projectID, EnvironmentID: envID, EnvironmentName: envName, Production: protected})
 		if err != nil {
 			return "Could not ask for approval: " + err.Error(), true
 		}
@@ -306,7 +355,7 @@ func (s *Server) runAct(ctx context.Context, p *auth.Principal, outer *http.Requ
 		s.log.Warn("audit", "action", e.Action, "err", err)
 	}
 	res := opResult(code, body, 1<<30)
-	return res.Text, res.IsError
+	return forModel(res.Text), res.IsError
 }
 
 // runApproved runs an approved action as the person who clicked, with their
@@ -316,6 +365,15 @@ func (s *Server) runApproved(p *auth.Principal, outer *http.Request) func(contex
 		op := s.opTools()[a.Operation]
 		if op == nil {
 			return "The operation " + a.Operation + " no longer exists in this Kild.", true
+		}
+		if strings.HasPrefix(a.Operation, "update-") { // a change replaces what is there: only if that is still what the card showed
+			in, _, err := callArgs(op, a.Input)
+			if err != nil {
+				return err.Error(), true
+			}
+			if tg, err := s.actTargetOf(ctx, p, a.Operation, in); err != nil || tg.title != a.Title || tg.detail != a.Detail {
+				return "Not done: it was changed or deleted after this card was made. Read it again and ask again.", true
+			}
 		}
 		return s.runAct(ctx, p, outer, a.ConversationID, op, a.Input, a.Operation)
 	}

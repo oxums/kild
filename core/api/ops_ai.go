@@ -100,6 +100,8 @@ type AssistantSend struct {
 	ProjectID      string   `json:"projectId,omitempty" doc:"The project, when no environment is open."`
 	Text           string   `json:"text" maxLength:"20000" doc:"May be empty when attachments are given."`
 	Attachments    []string `json:"attachments,omitempty" maxItems:"100" doc:"Ids from POST /v1/assistant/attachments (assistant.attachments.max_files per message)."`
+	// What "@label" in the text points at.
+	Mentions []*assistant.Mention `json:"mentions,omitempty" maxItems:"200" doc:"Things the text mentions as @label, by id (GET /v1/assistant/mentions finds them; assistant.mentions.max per message). They give no rights: each is looked up as you, and the assistant hears of what you may not see only that it is gone."`
 	// What the user is looking at, as hints for the model (its tools still check access).
 	Page      string `json:"page,omitempty" maxLength:"300" doc:"The page the user is on, e.g. \"deployment logs of api\"."`
 	Selection string `json:"selection,omitempty" maxLength:"1000" doc:"What they selected or focused, with ids, e.g. \"deployment dep_1 of api (failed)\"."`
@@ -193,7 +195,7 @@ func (t *assistantTools) List(context.Context) []*aiv1.Tool {
 func (t *assistantTools) Call(ctx context.Context, convID string, call *aiv1.Block) (string, bool) {
 	op := t.s.opTools()[call.Name]
 	if !slices.Contains(t.ids, call.Name) || !assistantMay(op, call.Name) {
-		return fmt.Sprintf("You cannot call %s: you may only read, stage changes into the user's draft, add dashboard panels, and run the lifecycle actions, commands and coding tasks your tools list. Tell the user how to do it themselves (for applying: review the draft in Changes and apply it).", call.Name), true
+		return fmt.Sprintf("You cannot call %s: you may only read, stage changes into the user's draft, add dashboard panels, and run the actions your tools list. Tell the user how to do it themselves (for applying: review the draft in Changes and apply it).", call.Name), true
 	}
 	if slices.Contains(assistantActs, call.Name) || slices.Contains(assistantConfirm, call.Name) {
 		return t.act(ctx, convID, call, op)
@@ -222,7 +224,7 @@ func (t *assistantTools) Call(ctx context.Context, convID string, call *aiv1.Blo
 		}
 	}
 	res := opResult(code, body, 1<<30) // ai.tool_result.max_bytes cuts it in the loop
-	return res.Text, res.IsError
+	return forModel(res.Text), res.IsError
 }
 
 // chat prepares one assistant exchange.
@@ -244,6 +246,9 @@ func (s *Server) chat(ctx context.Context, p *auth.Principal, outer *http.Reques
 		Tools: &assistantTools{s: s, p: p, outer: outer, ids: ids, pr: pr}, Attachments: in.Attachments}
 	if len(in.Attachments) > 0 || in.ConversationID != "" { // the conversation may hold files another model read
 		c.Model, c.Inputs = s.assistantModel(ctx, chain)
+	}
+	if c.Mentions, err = s.mentionsOf(ctx, p, chain, in.Mentions); err != nil {
+		return assistant.Chat{}, err
 	}
 	if pr != nil {
 		c.WorkspaceID, c.ProjectID = pr.WorkspaceID, pr.ID
@@ -333,7 +338,7 @@ func (s *Server) registerAI() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body assistant.ConversationView }{assistant.ViewOf(c)}, nil
+			return &struct{ Body assistant.ConversationView }{s.conversationView(ctx, p, c)}, nil
 		})
 	type patchIn struct {
 		ID   string `path:"id"`
@@ -349,11 +354,15 @@ func (s *Server) registerAI() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			v, err := st.assistant.Update(ctx, p.User.ID, in.ID, in.Body.Title, in.Body.Pinned)
+			if _, err := st.assistant.Update(ctx, p.User.ID, in.ID, in.Body.Title, in.Body.Pinned); err != nil {
+				return nil, s.fail(err)
+			}
+			c, err := st.assistant.Get(ctx, p.User.ID, in.ID)
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			return &struct{ Body *assistant.ConversationView }{v}, nil
+			v := s.conversationView(ctx, p, c)
+			return &struct{ Body *assistant.ConversationView }{&v}, nil
 		})
 	huma.Register(s.api, huma.Operation{OperationID: "delete-assistant-conversation", Method: http.MethodDelete, Path: "/v1/assistant/conversations/{id}", Tags: atags,
 		DefaultStatus: http.StatusNoContent, Summary: "Delete a conversation", Description: "For good. What it staged stays in your draft."},
@@ -385,7 +394,7 @@ func (s *Server) registerAI() {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				s.log.Warn("assistant exchange ended with an error", "conversation", conv.ID, "err", err)
 			}
-			return &struct{ Body assistant.ConversationView }{assistant.ViewOf(conv)}, nil
+			return &struct{ Body assistant.ConversationView }{s.conversationView(ctx, p, conv)}, nil
 		})
 
 	s.mux.HandleFunc("POST /v1/assistant/messages/stream", s.serveAssistantStream)
@@ -401,6 +410,7 @@ func (s *Server) registerAI() {
 	s.registerAISpend()
 	s.registerAssistantAttachments()
 	s.registerAssistantApprovals()
+	s.registerAssistantMentions()
 	s.registerCoding()
 	s.registerMCP()
 }
@@ -413,7 +423,7 @@ func (s *Server) serveAssistantStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in AssistantSend
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&in); err != nil || (strings.TrimSpace(in.Text) == "" && len(in.Attachments) == 0) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10)).Decode(&in); err != nil || (strings.TrimSpace(in.Text) == "" && len(in.Attachments) == 0) {
 		writeProblem(w, http.StatusBadRequest, "invalid", "Body not valid", `Send {"text":"…","environmentId":"…"} (conversationId to continue one; attachments: ids from POST /v1/assistant/attachments).`)
 		return
 	}
@@ -461,7 +471,7 @@ func (s *Server) serveAssistantStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The loop already streamed its error event; the done line carries the stored conversation.
-	send(map[string]any{"type": "done", "conversation": assistant.ViewOf(conv)})
+	send(map[string]any{"type": "done", "conversation": s.conversationView(context.WithoutCancel(ctx), p, conv)})
 }
 
 func (s *Server) startAI(ctx context.Context) {

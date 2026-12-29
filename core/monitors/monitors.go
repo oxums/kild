@@ -502,15 +502,10 @@ func (s *Service) Update(ctx context.Context, m *Monitor) error {
 	if err != nil {
 		return err
 	}
-	carryCron(old, m)
-	m.ProjectID = old.ProjectID
-	if err := s.followSaved(ctx, m); err != nil {
+	if err := s.Prepare(ctx, old, m); err != nil {
 		return err
 	}
-	if err := s.Normalize(m); err != nil {
-		return err
-	}
-	m.ProjectID, m.CreatedBy, m.CreatedAt, m.UpdatedAt, m.State = old.ProjectID, old.CreatedBy, old.CreatedAt, time.Now().UTC(), nil
+	m.UpdatedAt = time.Now().UTC()
 	if _, err := s.put(ctx, KindMonitor, m.ID, "project", m.ProjectID, m); err != nil {
 		return err
 	}
@@ -520,6 +515,20 @@ func (s *Service) Update(ctx context.Context, m *Monitor) error {
 	m.State, _ = s.state(ctx, m)
 	s.emit(ctx, m.ProjectID, "monitor.updated", m.ID, m)
 	s.poke()
+	return nil
+}
+
+// Prepare makes m what Update saves in old's place.
+func (s *Service) Prepare(ctx context.Context, old, m *Monitor) error {
+	carryCron(old, m)
+	m.ID, m.ProjectID = old.ID, old.ProjectID
+	if err := s.followSaved(ctx, m); err != nil {
+		return err
+	}
+	if err := s.Normalize(m); err != nil {
+		return err
+	}
+	m.CreatedBy, m.CreatedAt, m.State = old.CreatedBy, old.CreatedAt, nil
 	return nil
 }
 

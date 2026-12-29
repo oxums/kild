@@ -133,8 +133,8 @@ func TestOpToolCatalog(t *testing.T) {
 // permissions, and stages everything else with a credential that cannot edit (D156).
 func TestAssistantPrincipal(t *testing.T) {
 	s, _ := newInternal(t)
-	if !assistantMay(s.opTools()["add-dashboard-panel"], "add-dashboard-panel") || assistantMay(s.opTools()["update-dashboard"], "update-dashboard") {
-		t.Fatal("add-dashboard-panel is the assistant's only dashboard write")
+	if !assistantMay(s.opTools()["add-dashboard-panel"], "add-dashboard-panel") || !slices.Contains(assistantConfirm, "update-dashboard") {
+		t.Fatal("add-dashboard-panel is the assistant's only dashboard write without a card")
 	}
 	editor := domain.Roles{Project: domain.ProjectEditor}
 	viewer := domain.Roles{Project: domain.ProjectViewer}

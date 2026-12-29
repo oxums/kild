@@ -47,7 +47,18 @@ func actFixture(t *testing.T) (*Server, *assistantTools, map[bool]string, map[bo
 
 func actCall(t *testing.T, tools *assistantTools, name, input string) (string, bool) {
 	t.Helper()
-	return tools.Call(context.Background(), "conv_test", &aiv1.Block{Id: "toolu_" + name, Name: name, Input: []byte(input)})
+	return tools.Call(context.Background(), "conv_test", callBlock(name, input))
+}
+
+func mustArgs(t *testing.T, op *opTool, input string) map[string]json.RawMessage {
+	t.Helper()
+	in, _, err := callArgs(op, json.RawMessage(input))
+	must(t, err)
+	return in
+}
+
+func callBlock(name, input string) *aiv1.Block {
+	return &aiv1.Block{Id: "toolu_" + name, Name: name, Input: []byte(input)}
 }
 
 // Outside production a lifecycle action runs at once (here it reaches the
@@ -150,10 +161,34 @@ func TestAssistantExecRefusesInteractive(t *testing.T) {
 		}
 	}
 	// The timeout is capped at assistant.exec.timeout.
-	in := flatArgs(json.RawMessage(`{"id":"x","body":{"command":"ls","timeoutMs":99999999}}`))
+	in := mustArgs(t, s.opTools()["exec-resource"], `{"id":"x","body":{"command":"ls","timeoutMs":99999999}}`)
 	args, why := execCheck(s.cfg, config.Instance, in)
 	if why != "" || !strings.Contains(string(args), `"timeoutMs":60000`) {
 		t.Fatalf("args %s (%s)", args, why)
+	}
+}
+
+// The card and the checks read the arguments that run: a second id in the body, which the call would ignore, changes nothing.
+func TestAssistantActSeesWhatRuns(t *testing.T) {
+	s, tools, envs, res := actFixture(t)
+	for op, ids := range map[string]map[bool]string{"restart-resource": res, "sleep-environment": envs} {
+		if out, _ := actCall(t, tools, op, `{"id":"`+ids[true]+`","body":{"id":"`+ids[false]+`"}}`); !strings.Contains(out, "awaiting_approval") {
+			t.Errorf("%s in production without a card: %s", op, out)
+		}
+	}
+	list, err := s.aiState().assistant.Approvals(t.Context(), "usr_me", "")
+	must(t, err)
+	for _, a := range list {
+		if strings.Contains(string(a.Input), res[false]) || strings.Contains(string(a.Input), envs[false]) {
+			t.Errorf("the stored call: %s", a.Input)
+		}
+	}
+	if _, _, err := callArgs(s.opTools()["update-monitor"], json.RawMessage(`{"id":"p","monitorId":"m","body":{"threshold":80,"Threshold":0}}`)); err == nil {
+		t.Error("one field twice")
+	}
+	in, run, err := callArgs(s.opTools()["update-monitor"], json.RawMessage(`{"id":"p","monitorId":"m","threshold":80,"body":{"id":"mon_1","enabled":true}}`))
+	if err != nil || string(run) != `{"body":{"enabled":true,"id":"mon_1"},"id":"p","monitorId":"m"}` || in["threshold"] != nil || argString(in, "id") != "p" {
+		t.Errorf("%v %s %v", in, run, err)
 	}
 }
 

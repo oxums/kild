@@ -70,6 +70,7 @@ type opTool struct {
 	method, path string
 	params       []*huma.Param
 	body         bool
+	typed        bool // a delete that wants a name or a word in confirm, not true
 	tags         []string
 	tool         mcp.Tool
 }
@@ -164,7 +165,12 @@ func buildOpTool(method, path string, op *huma.Operation, defs map[string]*huma.
 		}
 	}
 	if method == http.MethodDelete && !slices.Contains(resets, op.OperationID) {
-		props["confirm"] = map[string]any{"type": "boolean", "description": "Must be true: this deletes. Without it the call only explains what it would delete."}
+		conf := map[string]any{"type": "boolean", "description": "Must be true: this deletes. Without it the call only explains what it would delete."}
+		if m, ok := props["confirm"].(map[string]any); ok && m["type"] == "string" { // it wants the name, which a boolean could never give
+			t.typed = true
+			conf = map[string]any{"type": "string", "description": fmt.Sprintf("This deletes, so it must be confirmed. %v", m["description"])}
+		}
+		props["confirm"] = conf
 	}
 	schema := map[string]any{"type": "object", "properties": props}
 	if len(required) > 0 {
@@ -451,11 +457,16 @@ func (b *mcpBackend) Call(ctx context.Context, name string, args json.RawMessage
 	}
 	if t.method == http.MethodDelete && !slices.Contains(resets, name) {
 		var c struct {
-			Confirm bool `json:"confirm"`
+			Confirm any `json:"confirm"`
 		}
 		_ = json.Unmarshal(args, &c)
-		if !c.Confirm {
-			return &mcp.Result{Text: fmt.Sprintf("Not done: %s deletes (%s %s) and cannot be undone. Make sure the user wants this, then call it again with \"confirm\": true.", name, t.method, t.path), IsError: true}, nil
+		typed, _ := c.Confirm.(string)
+		if t.typed && typed == "" || !t.typed && c.Confirm != true && typed != "true" {
+			with := `"confirm": true`
+			if t.typed { // the operation compares it
+				with = `what the tool's description asks for in "confirm"`
+			}
+			return &mcp.Result{Text: fmt.Sprintf("Not done: %s deletes (%s %s) and cannot be undone. Make sure the user wants this, then call it again with %s.", name, t.method, t.path, with), IsError: true}, nil
 		}
 	}
 	code, body, err := b.s.invokeOp(ctx, b.p, b.r, b.ua(), t, args)
@@ -780,7 +791,7 @@ func (s *Server) registerMCP() {
 			"Query: tools (curated: the common jobs plus search-operations, call-operation and check-deployment; operations: every operation as a tool; default mcp.tools.mode), " +
 			"groups (API tags, comma-separated, or all; default mcp.default_groups), read_only=true (only operations that read), project=<id> (act as if the token were bound to that project). " +
 			"options is the same choices in one parameter, e.g. options=project:<id>,read_only,operations, for shells where & in an address breaks the command. " +
-			"Deleting tools need confirm: true. Long lists are cut to their first items with a note on how to get the rest; failures say what happened, why and the fix.",
+			"Deleting tools need confirm: true, or the name where the tool asks for it. Long lists are cut to their first items with a note on how to get the rest; failures say what happened, why and the fix.",
 		Parameters: []*huma.Param{
 			{Name: "tools", In: "query", Schema: &huma.Schema{Type: "string", Enum: []any{"curated", "operations"}}},
 			{Name: "groups", In: "query", Schema: &huma.Schema{Type: "string"}},

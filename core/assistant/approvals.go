@@ -25,7 +25,7 @@ var (
 	SetApprovalTTL = config.NewDuration("assistant.approvals.ttl", 10*time.Minute, scoped, config.UnitOf("ms"), config.Range(10_000, 86_400_000), config.StepOf(10_000),
 		config.GroupOf("AI"), config.Desc("Approval lifetime", "How long an approval card the assistant asks for stays valid. After that it cannot run: ask the assistant again."))
 	SetApproveEverywhere = config.NewBool("assistant.approvals.everywhere", false, config.In(config.ScopeWorkspace, config.ScopeProject, config.ScopeEnvironment), config.GroupOf("AI"),
-		config.Desc("Ask for approval everywhere", "Restarts, redeploys, rollbacks, wake, sleep and commands the assistant runs need your approval in every environment, not only in protected (production) ones."))
+		config.Desc("Ask for approval everywhere", "Restarts, redeploys, rollbacks, pause, wake, sleep, volume snapshots, function tests, changes of errors and commands the assistant runs need your approval in every environment, not only in protected (production) ones."))
 )
 
 // RecordApproval is the kind of approval records (scope user).
@@ -51,7 +51,7 @@ type Approval struct {
 	Input           json.RawMessage `json:"input" doc:"Its exact arguments."`
 	Title           string          `json:"title" doc:"What runs, in a few words (Restart api)."`
 	Detail          string          `json:"detail,omitempty" doc:"More about it: the command line, the deployment rolled back to, the task's prompt."`
-	Reason          string          `json:"reason" doc:"Why it needs a click: production, a coding task, or assistant.approvals.everywhere."`
+	Reason          string          `json:"reason" doc:"Why it needs a click: production, a coding task, something without a draft, or assistant.approvals.everywhere."`
 	ProjectID       string          `json:"projectId,omitempty"`
 	EnvironmentID   string          `json:"environmentId,omitempty"`
 	EnvironmentName string          `json:"environmentName,omitempty"`
@@ -237,7 +237,7 @@ func (s *Service) Outcomes(ctx context.Context, userID, convID string) string {
 		if r := []rune(res); len(r) > 300 {
 			res = string(r[:300]) + "…"
 		}
-		line := fmt.Sprintf("%s (%s, tool call %s): %s", a.Title, a.Operation, a.ToolID, a.State)
+		line := fmt.Sprintf("%q (%s, tool call %s): %s", a.Title, a.Operation, a.ToolID, a.State)
 		if res != "" {
 			line += ": " + res
 		}

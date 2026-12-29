@@ -332,7 +332,7 @@ When the node says **Drained**, you can switch the machine off. Any node may go,
 
 ## When a node is unreachable
 
-After 30 seconds without a sign of life a node counts as unreachable, and admins get a notification. **What runs there keeps running,** but visitors are sent to replicas on other nodes at once. Kild shows the last known state, and the node connects again by itself, also after days. If its certificate ran out in the meantime, it renews it (up to 30 days late, `cluster.cert.expired_grace`).
+After 30 seconds without a sign of life a node counts as unreachable, and admins get a notification. **What runs there keeps running,** but visitors are sent to replicas on other nodes at once, and so are services that call it by name. A service without such a replica keeps its name, so whatever still reaches the node goes on using it. Kild shows the last known state, and the node connects again by itself, also after days. If its certificate ran out in the meantime, it renews it (up to 30 days late, `cluster.cert.expired_grace`).
 
 **Services without a volume** start on another node after 5 minutes (`placement.lost_after`). Most outages are shorter than that, so nothing is started twice for a restart. When the node comes back later, its old replicas are stopped before it gets visitors again.
 

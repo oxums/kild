@@ -366,7 +366,7 @@ func (e *Engine) finish(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		defer s.mu.Unlock()
 		delete(s.leaving, d.ID)
 	}
-	e.unname(ctx, d, snap)
+	away := e.unname(ctx, d, snap)
 	e.releaseRemoved(ctx, d) // it has no share of the traffic any more
 	busy, ends, err := e.settle(ctx, d, snap, until, "")
 	if !busy {
@@ -392,6 +392,9 @@ func (e *Engine) finish(ctx context.Context, d *domain.Deployment, snap *Snapsho
 		defer left()
 		ctx := store.WithActor(run, "system")
 		for sleep(ctx, e.poll(snap)) {
+			if away {
+				away = e.unname(ctx, d, snap)
+			}
 			cut := ""
 			if time.Now().After(end) {
 				cut = fmt.Sprintf("after %s (deploy.hold.finish_timeout)", limit)
@@ -452,21 +455,30 @@ func (e *Engine) settle(ctx context.Context, d *domain.Deployment, snap *Snapsho
 }
 
 // unname takes d's names on the private network away, so that whoever looks one
-// up while it finishes gets the new version.
-func (e *Engine) unname(ctx context.Context, d *domain.Deployment, snap *Snapshot) {
+// up while it finishes gets the new version. away: a machine does not answer.
+// The others forget the names at once, and it still knows them when it is back.
+func (e *Engine) unname(ctx context.Context, d *domain.Deployment, snap *Snapshot) (away bool) {
 	nid := snap.Bindings[KindNetwork]
 	if snap.Hostname == "" || nid == "" || snap.Foreign || isolate(snap) {
-		return
+		return false
 	}
 	at, err := e.attachments(ctx, nid)
 	for i := range e.replicasOf(d.ID, specOf(snap.Resource).Config) {
-		if wid := workloadID(d.ID, i); at[wid] != "" && err == nil {
-			_, _, err = e.attachAs(ctx, d, snap, wid, []string{}, false)
+		wid := workloadID(d.ID, i)
+		if at[wid] == "" || err != nil {
+			continue
 		}
+		if node := e.fleet.Node(wid); node != "" && e.fleet.Reach(node) != nil {
+			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, false))
+			away = true
+			continue
+		}
+		_, _, err = e.attachAs(ctx, d, snap, wid, []string{}, false)
 	}
 	if err != nil && ctx.Err() == nil {
 		e.log.Warn("an old version keeps its private name until it stops", "deployment", d.ID, "err", err)
 	}
+	return away
 }
 
 // rest stops what runs of a kept deployment. The caller holds its sleep lock.

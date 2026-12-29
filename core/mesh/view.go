@@ -525,6 +525,7 @@ func (s *Service) Names(ctx context.Context, node, workload string, aliases []st
 	}
 	s.mu.Unlock()
 	aliases = slices.Sorted(slices.Values(aliases))
+	changed := false
 	for _, key := range keys {
 		if err := s.change(ctx, key, func(x *share) bool {
 			k, ok := x.Work[workload]
@@ -537,12 +538,13 @@ func (s *Service) Names(ctx context.Context, node, workload string, aliases []st
 				k.Aliases = aliases
 				x.Work[workload] = k
 			}
+			changed = true
 			return true
 		}); err != nil {
 			s.log.Warn("changing where a workload is found (the next look at the node repairs it)", "node", node, "workload", workload, "err", err)
 		}
 	}
-	if len(keys) > 0 {
+	if changed {
 		s.Kick()
 	}
 }

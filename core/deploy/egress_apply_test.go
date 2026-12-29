@@ -19,16 +19,22 @@ import (
 	"github.com/lu2000luk/kild/gen/kild/network/v1/networkv1connect"
 )
 
-// ranges is what a machine lets each of its attached services reach, asked at the machine itself: address
-// ranges, "open", "nothing", or "via" a tunnel.
-func (c *cluster) ranges(name string) string {
+// attached is what a machine says it has on its private network, asked at the machine itself.
+func (c *cluster) attached(name string) []*networkv1.Attachment {
 	c.t.Helper()
 	conn, err := c.of(name).host.Conn("bridge")
 	must(c.t, err)
 	res, err := networkv1connect.NewNetworkServiceClient(conn.HTTPClient, conn.BaseURL).ListAttachments(c.ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
 	must(c.t, err)
+	return res.Msg.Attachments
+}
+
+// ranges is what a machine lets each of its attached services reach, asked at the machine itself: address
+// ranges, "open", "nothing", or "via" a tunnel.
+func (c *cluster) ranges(name string) string {
+	c.t.Helper()
 	var out []string
-	for _, a := range res.Msg.Attachments {
+	for _, a := range c.attached(name) {
 		switch p := a.GetEgress(); {
 		case p.GetPath() != nil:
 			out = append(out, "via "+p.GetPath().GetId())

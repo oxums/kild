@@ -59,15 +59,16 @@ type cluster struct {
 
 	routers *testRouters
 
-	mmu  sync.Mutex
-	ms   []*machine // the server first
-	told []string
+	mmu   sync.Mutex
+	ms    []*machine // the server first
+	told  []string
+	names map[string][]string // of workloads, as the others heard them from the server
 }
 
 func newCluster(t *testing.T, nodes ...string) *cluster {
 	t.Helper()
 	w := newWorld(t)
-	c := &cluster{world: w}
+	c := &cluster{world: w, names: map[string][]string{}}
 	for k, v := range map[string]any{
 		"deploy.instance.c": "agent:container", "deploy.instance.net": "agent:bridge", "deploy.instance.v": "agent:dir",
 		"placement.recheck": 1000, "placement.ask_timeout": 1000, "placement.move.tries": 2, "placement.move.progress": 200, "placement.settle": 0,
@@ -254,10 +255,14 @@ func (c *cluster) Path(node string) error { return c.Reach(node) }
 // Where names the machine and the copy, so a test sees which one an address is.
 func (c *cluster) Where(node, workload string) string { return c.of(node).name + "+" + workload }
 
-func (c *cluster) Names(context.Context, string, string, []string) {}
-func (c *cluster) Image(_, ref string) (string, error)             { return ref, nil }
-func (c *cluster) Has(node string) bool                            { m := c.of(node); return m != nil && !m.removed }
-func (c *cluster) Conn(node, name string) component.Conn           { return c.wire(node, name) }
+func (c *cluster) Names(_ context.Context, _, workload string, aliases []string) {
+	c.mmu.Lock()
+	defer c.mmu.Unlock()
+	c.names[workload] = aliases
+}
+func (c *cluster) Image(_, ref string) (string, error)   { return ref, nil }
+func (c *cluster) Has(node string) bool                  { m := c.of(node); return m != nil && !m.removed }
+func (c *cluster) Conn(node, name string) component.Conn { return c.wire(node, name) }
 func (c *cluster) Instance(_ context.Context, node, _, _ string) error {
 	m := c.of(node)
 	c.mmu.Lock()

@@ -947,6 +947,7 @@ NFT
 	takes "directly, by UDP"
 	quietly docker stop --time 0 "$P" || fail "the proxy does not stop (see above)"
 	wait_until "the service on node-b does not answer without the proxy" answers http://web.localhost/
+	sleep 5 # longer than deploy.supervise.interval: the server knows by then that node-b is silent
 	wait_until "the service on the server does not reach the one on node-b without the proxy" calls "$NEAR" far
 	quietly docker start "$P" || fail "the proxy does not start again (see above)"
 	wait_until "node-b did not come back with the proxy" uses http

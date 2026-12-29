@@ -679,11 +679,10 @@ func TestAwakeNotWrittenDown(t *testing.T) {
 	}
 }
 
-// TestEmptiedMachine: an old version that is awake leaves a machine that is being emptied, as soon as no step runs in
-// it, or at once with force. When a run needs it again it starts on another one.
-func TestEmptiedMachine(t *testing.T) {
-	t.Parallel()
-	c := newCluster(t, "fra", "nyc")
+// keepingCluster is a cluster whose service has workflows. Its old versions are needed until left: their runs went on elsewhere.
+func keepingCluster(t *testing.T, nodes ...string) (c *cluster, left *atomic.Bool) {
+	t.Helper()
+	c, left = newCluster(t, nodes...), &atomic.Bool{}
 	for key, v := range map[string]any{
 		"deploy.hold.check_interval": 3_600_000, "deploy.sleep.check_interval": 3_600_000, "deploy.hold.resume_window": 0, "deploy.hold.idle_timeout": 600_000,
 	} {
@@ -692,7 +691,6 @@ func TestEmptiedMachine(t *testing.T) {
 	c.mu.Lock()
 	c.runner = jobs.New(c.st, c.cfg)
 	c.eng = deploy.New(c.options(c.spy, nil, c.runner))
-	var left atomic.Bool // its runs went on elsewhere
 	c.eng.SetHolder(func(_ context.Context, _, _ string, ds []*domain.Deployment) (map[string]bool, error) {
 		need := map[string]bool{}
 		for _, d := range ds {
@@ -703,10 +701,54 @@ func TestEmptiedMachine(t *testing.T) {
 	c.runner.Start(c.ctx)
 	c.eng.Start(c.ctx)
 	c.mu.Unlock()
-	c.service(map[string]any{"workflows": true, "placement": map[string]any{"nodes": []string{"fra", "nyc"}}}, false)
-	old := c.up("v1")
-	c.service(map[string]any{"workflows": true, "placement": map[string]any{"nodes": []string{placement.Server}}}, false)
-	c.up("v2")
+	return c, left
+}
+
+// next deploys a version that runs on these machines.
+func (c *cluster) next(title string, nodes ...string) *domain.Deployment {
+	c.t.Helper()
+	c.service(map[string]any{"workflows": true, "placement": map[string]any{"nodes": nodes}}, false)
+	return c.up(title)
+}
+
+// TestNameOnSilentMachine: the machine of an old version does not answer when the new one takes over. The others find only
+// the new one at once, and the machine gives the name up when it is back, also while the last steps run there.
+func TestNameOnSilentMachine(t *testing.T) {
+	t.Parallel()
+	c, _ := keepingCluster(t, "fra")
+	old := c.next("v1", "fra")
+	defer c.engine().Busy(old.ID)()
+	names := func() (l []string) {
+		for _, a := range c.attached("fra") {
+			l = append(l, a.Aliases...)
+		}
+		return l
+	}
+	first := names()
+	if len(first) != 2 {
+		t.Fatalf("it is found under %v", first)
+	}
+	c.lose("fra", 0)
+	c.next("v2", placement.Server)
+	c.until("the others find only the new version", 5*time.Second, func() bool {
+		c.mmu.Lock()
+		defer c.mmu.Unlock()
+		return slices.Equal(c.names[old.ID+"-0"], first[1:])
+	})
+	if d, err := c.st.GetDeployment(c.ctx, old.ID); err != nil || d.Step != "finishing" {
+		t.Fatalf("version one is at %q, %v", d.Step, err)
+	}
+	c.comeBack("fra")
+	c.until("the machine gives the names up", 5*time.Second, func() bool { return len(names()) == 0 })
+}
+
+// TestEmptiedMachine: an old version that is awake leaves a machine that is being emptied, as soon as no step runs in
+// it, or at once with force. When a run needs it again it starts on another one.
+func TestEmptiedMachine(t *testing.T) {
+	t.Parallel()
+	c, left := keepingCluster(t, "fra", "nyc")
+	old := c.next("v1", "fra", "nyc")
+	c.next("v2", placement.Server)
 	at := func(step string) {
 		t.Helper()
 		c.until("version one is at "+step, 15*time.Second, func() bool {
@@ -771,11 +813,9 @@ func TestEmptiedMachine(t *testing.T) {
 
 	// The last steps of a version run there when the next one comes.
 	for _, want := range []string{rests, "An old version of web ended, no workflow run needs it any more"} {
-		c.service(map[string]any{"workflows": true, "placement": map[string]any{"nodes": []string{"fra", "nyc"}}}, false)
-		old = c.up("before " + want)
+		old = c.next("before "+want, "fra", "nyc")
 		defer c.engine().Busy(old.ID)()
-		c.service(map[string]any{"workflows": true, "placement": map[string]any{"nodes": []string{placement.Server}}}, false)
-		c.up("after " + want)
+		c.next("after "+want, placement.Server)
 		at("finishing")
 		last := c.on(old.ID)
 		if did := empty(last, false); did != "" {

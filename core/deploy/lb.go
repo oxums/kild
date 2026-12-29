@@ -40,6 +40,7 @@ type lbState struct {
 	out  map[string]bool
 	held map[string]bool // got another machine and was not seen ready there yet
 	owed map[string]bool // its names on the private network could not be changed yet
+	last map[string]bool // its machine does not answer, and it is found under the service's name all the same
 }
 
 func (l *lbState) isOut(wid string) bool {
@@ -78,12 +79,27 @@ func (l *lbState) set(wid string, out bool) bool {
 	return true
 }
 
+// stays notes whether a replica keeps the service's name although its machine does not answer, and reports whether that changed.
+func (l *lbState) stays(wid string, is bool) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.last[wid] == is {
+		return false
+	}
+	if l.last == nil {
+		l.last = map[string]bool{}
+	}
+	l.last[wid] = is
+	return true
+}
+
 // forget drops what is known about a replica (it is being replaced).
 func (l *lbState) forget(wid string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	delete(l.out, wid)
 	delete(l.owed, wid)
+	delete(l.last, wid)
 }
 
 // owe has the next pass set a replica's names again, whether or not its readiness changes.
@@ -113,7 +129,13 @@ func ready(w *containerv1.Workload) bool {
 // deployment's replicas: aliases on the private network, then the routes.
 func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Snapshot, byID map[string]*containerv1.Workload) {
 	n := e.replicasOf(d.ID, specOf(snap.Resource).Config)
-	changed := false
+	// none: no replica is ready.
+	// shortcut: of this version. While a release runs, a silent old one keeps the name beside a new one that is ready, until
+	// the resolvers leave its machine out (mesh.handshake.dead_after). Look at the whole service if that ever matters.
+	changed, none := false, true
+	for i := range n {
+		none = none && !ready(byID[workloadID(d.ID, i)])
+	}
 	for i := range n {
 		wid := workloadID(d.ID, i)
 		w := byID[wid]
@@ -122,6 +144,9 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 		}
 		out := !ready(w)
 		moved, owed := e.lb.set(wid, out), e.lb.takeOwed(wid)
+		if e.lb.stays(wid, Silent(w) && none) {
+			owed = true
+		}
 		if !moved && !owed {
 			continue
 		}
@@ -136,7 +161,9 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 			e.logs(d.ResourceID, d.ID, "system", "Replica "+strconv.Itoa(i+1)+" is "+state)
 		}
 		if node, _ := on(w.Handle); Silent(w) { // without asking the machine, which would only time out
-			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, false))
+			// Only its connection to the server may be gone: as long as nobody else has the name, whoever reaches the machine
+			// finds it there. Who does not reach it leaves its names out (net/*).
+			e.fleet.Names(ctx, node, wid, aliasesFor(snap, i, none))
 			continue
 		}
 		if snap.Hostname != "" && snap.Bindings[KindNetwork] != "" {

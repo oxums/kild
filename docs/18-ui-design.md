@@ -60,9 +60,27 @@ The bubble needs per-pair traffic counters (bytes from A to B), not per-service 
 
 Markdown sticky notes (D61): **N** or the canvas menu adds one where you right-clicked and starts editing; double-click or Enter edits, Escape or ⌘Enter finishes. Headings, lists, `- [ ]` checklists (clickable), bold, italic, code and links render. Colours come from the theme's note palette (`--color-note-*`). Notes are selected, dragged, nudged and grouped with services exactly like cards; the corner handle resizes (Shift keeps the shape). The note menu: Edit, Copy text, Duplicate, Colour, Delete (notes with text ask first; every delete can be undone). Notes belong to the project, like positions, and update live for everyone looking.
 
+### Groups
+
+A group (D152) is a calm panel behind its cards: nearly neutral, its colour only in the hairline, in a trace of the fill and in a small square before the title. `ui.canvas.group.padding` is kept on every side and the title stands in the corner. The frame closes in by itself: an edge that is too tight moves out, unless a card or box from outside would come to lie in it, and one that is too loose by `ui.canvas.group.hug` px or less closes in. A larger distance is meant as room and stays. A card belongs to a group when its centre is inside, and so does a smaller group. Moving a card or a group stores the frames as they are seen, in the same undo step; until then the stored box decides who belongs. Frames wait while something is dragged and move together with cards that fly back on undo.
+
+| State | Look |
+|---|---|
+| Hover | a clearer hairline |
+| Selected | a full line in the group's colour, corner handles |
+| A card dragged over it | the line and a stronger tint, before it is dropped; the middle of what is dragged decides |
+| Empty (no card and no group inside) | a dashed line and "Drag services here" |
+| Zoomed out | the title keeps its size on the screen as long as there is room over the cards |
+
+### Card icons
+
+The security shield and the right-sizing gauge have a menu of their own (right-click, ⇧F10): open the findings or the suggestion, Hide on this service, Hide on all services (D451). They come back through Undo, the service's menu › Card icons, the palette, or `ui.canvas.icons.*` in Settings. The findings themselves stay where they are.
+
 ### Architecture export (P2b)
 
-⇧⌘E, the palette or the canvas menu: PNG, SVG, Mermaid or JSON with a live preview; theme (current or fixed), notes, ports and URLs, private wires, the public entry (Internet → public services), background, dot grid, PNG scale and "only the selection". Choices are `ui.export.*` settings, so they are remembered.
+⇧⌘E, the palette or the canvas menu: PNG, SVG, Mermaid or JSON with a live preview; theme (current or fixed), notes, ports and URLs, volumes, private wires, the public entry (Internet → public services), background, dot grid, PNG scale and "only the selection". Choices are `ui.export.*` settings, so they are remembered.
+
+The picture is made for a README (D452): cards with icon, name, addresses and volumes but no state, groups with their title (without the coloured square), and right-angled wires that go around the cards. Its size is what is drawn plus `ui.export.padding`; nothing is ever cropped, in the preview neither. Fonts and icons are inside the SVG.
 
 ### Floating canvas bar
 
@@ -79,7 +97,7 @@ Every surface has a **custom, compact context menu** (D32). The browser's menu i
 | Surface | Entries (at least) |
 |---|---|
 | Empty canvas | Add service (its picker has everything else that can be added), Paste, Select all, Auto-layout, Zoom to fit, Reset view, Add note (P2b), Export architecture (P2b) |
-| Service node | Open URL first when there is an applied domain (a submenu with one row per domain when there are several, O opens the first; D75), Open, Rename, Change icon, Copy (URL, a submenu with several domains; internal hostname, id), Redeploy, Restart, Rollback, Deployments, Variables, Metrics, Shell (P2), Duplicate, Copy to environment, Attach volume…, Mount file… (P2), Settings, Delete |
+| Service node | Open URL first when there is an applied domain (a submenu with one row per domain when there are several, O opens the first; D75), Open, Rename, Change icon, Copy (URL, a submenu with several domains; internal hostname, id), Redeploy, Restart, Rollback, Deployments, Variables, Metrics, Shell (P2), Duplicate, Copy to environment, Attach volume…, Mount file… (P2), Card icons (Security, Right-sizing; D451), Settings, Delete |
 | Several nodes | Redeploy all, Restart all, Group, Copy, Copy to environment, Delete |
 | Wire | Show references (opens the Variables tab filtered to them), Show traffic |
 | Volume tab | Open, Browse files (P2), Snapshot (P2), Resize, Change mount path, Fix permissions… (P2b, D71: confirms, owner editable), Copy (name, mount path, id), Detach, Delete |

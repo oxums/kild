@@ -1,0 +1,87 @@
+---
+title: The canvas
+description: Put services into groups, choose the icons on their cards, and export the architecture as a picture for a README.
+sidebar:
+  order: 12
+---
+
+Every environment has a canvas with a card for each service. Drag cards where you like; the arrangement belongs to the project and never touches a deployment.
+
+## Groups
+
+A group is a box around services. Whatever lies inside it belongs to it.
+
+- **Make one**: select services, right-click, **Group selection**. Or right-click the empty canvas and choose **New group**.
+- **Add a service**: drag its card into the box. The box lights up before you let go.
+- **Move it** by its title or any free spot: its services come along, and so do groups inside it.
+- **Resize it** at an edge or a corner. The box closes around its services with the same space on every side by itself; pull an edge further out than 100 px to keep room for more. Double-click an edge, or choose **Fit to cards** in its menu, to take that room away again.
+- **Title, icon and colour** are in its menu; double-click the title to rename it.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ui.canvas.group.padding` | 20 px | The space around the services. |
+| `ui.canvas.group.hug` | 100 px | An edge this close to the even space snaps to it. 0 keeps every box exactly as you drew it. |
+| `ui.canvas.group.fill_opacity` | 0.02 | How much of its colour fills the box. |
+| `ui.canvas.group.border_opacity` | 0.18 | How much of its colour the line takes. |
+
+## Icons on the cards
+
+Next to its name a card can show two small icons:
+
+- a **shield** when its image has [known vulnerabilities](/guides/image-scanning/),
+- a **gauge** when there is a [right-sizing suggestion](/guides/right-sizing-and-capacity/).
+
+Click one to open what it is about. Right-click it (or focus it and press **Shift+F10**) for **Hide on this service** and **Hide on all services**.
+
+Hiding only takes the icon away, and only for you. The findings stay in the Security tab, the suggestions in Metrics, and notifications still arrive.
+
+To bring one back: **Undo** in the message, right-click the service › **Card icons**, or Settings:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ui.canvas.icons.security` | on | The shield, on all services. |
+| `ui.canvas.icons.security_hidden` | empty | Ids of the services without a shield. |
+| `ui.canvas.icons.sizing` | on | The gauge, on all services. |
+| `ui.canvas.icons.sizing_hidden` | empty | Ids of the services without a gauge. |
+
+## Export a picture
+
+Press **Ctrl+Shift+E** (⇧⌘E on a Mac), or right-click the canvas and choose **Export architecture**.
+
+| Format | Good for |
+|---|---|
+| **PNG** | Anywhere. Scale 2 is sharp on every screen. |
+| **SVG** | READMEs and docs: sharp at any size. Fonts and icons are inside the file. |
+| **Mermaid** | Text that GitHub draws as a diagram, and that shows up well in a diff. |
+| **JSON** | Your own tools. |
+
+The picture always holds the whole architecture with a margin (`ui.export.padding`). It shows what the services are, never their state, so it does not grow old. Switches decide about notes, addresses, volumes, wires, the Internet and the background. With **Background** off the picture is transparent; pick a fixed theme then, so it fits the page you put it on. Everything is remembered.
+
+A solid arrow means that one service uses a variable of the other. A dashed line means that they were only seen talking.
+
+:::caution
+Addresses are part of the picture. Turn off **Ports and URLs** before you publish one that should not show them. Mermaid and JSON also name the variables that connect two services, never their values; turn off **Private wires** to leave them out.
+:::
+
+To show the right one in light and dark on GitHub, export both:
+
+```html
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="architecture-dark.svg">
+  <img alt="Architecture" src="architecture-light.svg">
+</picture>
+```
+
+## Troubleshooting
+
+| Message | Why | Fix |
+|---|---|---|
+| Nothing to export yet. Add a service or a note to the canvas. | The canvas is empty, or **Only the selection** is on and only a volume is selected. | Add a service, or turn off **Only the selection**. |
+| There are only notes here, and Notes is off. Turn it on. | Nothing is left to draw. | Turn on **Notes**. |
+| An icon is a coloured tile with a letter | The icon did not load within `ui.export.fetch_timeout`, its site does not let other pages read it, or the address is no picture. | Upload the icon instead of linking it, or export again. |
+| This browser can't draw the image (no 2-D canvas). Export as SVG instead. | The browser blocks canvases, often a privacy setting. | Export as SVG, or allow canvases for this site. |
+| The browser couldn't encode the PNG. Try a smaller scale or export as SVG. | The picture is larger than this browser can draw. Phones allow less than computers. | Lower **Scale**, or export as SVG. |
+| … px, the most this browser draws. SVG has no limit. | The PNG is smaller than you asked for, because this browser refuses larger ones. | Export as SVG, or use a computer. |
+| Couldn't copy: The browser refused clipboard access | The clipboard is blocked for this site. | Allow it (the lock icon in the address bar), or use **Download**. |
+| Couldn't copy: Browsers copy only on pages opened over https. Open Kild over https, or use Download. | You opened Kild over plain http. | Use **Download**, or open Kild over https. |
+| "…, the largest a browser draws" under **Scale** | At the scale you chose the picture would be over 16,384 pixels on a side. | Nothing to do: it is made at the size shown. Use SVG for more. |

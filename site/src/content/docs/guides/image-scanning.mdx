@@ -11,7 +11,7 @@ Kild can scan the image of every deployment for known vulnerabilities. Scanning 
 
 - After a build or a pull, Kild makes a bill of materials (SBOM) of the image with [Syft](https://github.com/anchore/syft) and matches it against [Grype](https://github.com/anchore/grype)'s vulnerability database.
 - Each image digest is scanned once, however many services run it. Every day the stored SBOMs of running images are matched again against a fresh database, without rescanning, and you are notified of new findings.
-- The deployment page has a **Security** tab, and a service card shows a red shield when its image has findings at or above the project's severity.
+- The deployment page has a **Security** tab, and a service card shows a red shield when its image has findings at or above the project's severity. Click it for the findings; right-click it to [hide it](/guides/canvas/#icons-on-the-cards).
 
 ## Turn it on
 

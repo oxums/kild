@@ -3,10 +3,14 @@
 // (https://web.dev/articles/sign-in-form-best-practices).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, CircleCheck } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { useState, type MouseEvent } from "react";
 import { api } from "@/api/api";
 import { qk, sessionQuery } from "@/api/queries";
+import { useReduce, useSpring } from "@/lib/motion";
+import { Forgot } from "@/password/Forgot";
+import { takeReset } from "@/password/logic";
 import { MainButton } from "@/peers/signin/MainButton";
 import { Button } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
@@ -24,8 +28,13 @@ export function SignInScreen() {
   const [search] = useState(() => new URLSearchParams(location.search));
   const again = search.has("again");
   const known = useQuery({ ...sessionQuery, enabled: again }).data?.user.email;
+  const [fresh] = useState(takeReset); // back from a link that set a new password: whose
+  const [forgot, setForgot] = useState(false);
+  const spring = useSpring("snappy");
+  const reduce = useReduce();
   const [typed, setEmail] = useState<string>();
-  const email = typed ?? (again ? (known ?? "") : "");
+  const email = typed ?? (again ? (known ?? "") : fresh);
+  const knows = !!fresh || (again && !!known); // the address is there, so the cursor goes to the password
   const [password, setPassword] = useState("");
   const [error, setError] = useState<{ title: string; detail?: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -54,6 +63,46 @@ export function SignInScreen() {
     }
   };
 
+  const form = (
+    <>
+      {!again && above && <MainButton next={search.get("next")} />}
+      <form className="flex flex-col" aria-label="Sign in" noValidate>
+        <SignInNotice />
+        {fresh && (
+          <output className="mb-4 flex gap-2.5 rounded-md bg-live/10 px-3 py-2.5 text-[13px] text-pretty text-fg shadow-[inset_0_0_0_1px_color-mix(in_oklab,var(--color-live)_30%,transparent)]">
+            <CircleCheck size={15} aria-hidden className="mt-0.5 shrink-0 text-live" />
+            Your new password is set.
+          </output>
+        )}
+        {again && <p className="mb-4 rounded-md bg-surface-2 px-3 py-2 text-xs text-pretty text-fg-muted">The instance you come from asks for a recent sign-in. Sign in here once more and you go on to it.</p>}
+        <FormError error={error} attempt={attempt} />
+        <Field label="Email" htmlFor="signin-email">
+          <Input
+            ref={knows ? undefined : focusOnMount}
+            id="signin-email"
+            type="email"
+            inputMode="email"
+            autoComplete="username"
+            spellCheck={false}
+            required
+            className="h-9"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+          />
+        </Field>
+        <PasswordField ref={knows ? focusOnMount : undefined} id="signin-password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} />
+        <Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} className="mt-1 w-full" onClick={submit}>
+          Sign in
+        </Button>
+        <button type="button" onClick={() => setForgot(true)} className="k-ring mt-3 self-center rounded-xs text-xs text-fg-muted underline-offset-2 outline-none hover:text-fg hover:underline">
+          Forgot your password?
+        </button>
+      </form>
+      {!again && !above && <MainButton next={search.get("next")} below />}
+      <SsoButtons className="mt-3" />
+    </>
+  );
+
   return (
     <AuthLayout
       footer={
@@ -65,32 +114,11 @@ export function SignInScreen() {
       }
     >
       <AuthCard>
-        {!again && above && <MainButton next={search.get("next")} />}
-        <form className="flex flex-col" aria-label="Sign in" noValidate>
-          <SignInNotice />
-          {again && <p className="mb-4 rounded-md bg-surface-2 px-3 py-2 text-xs text-pretty text-fg-muted">The instance you come from asks for a recent sign-in. Sign in here once more and you go on to it.</p>}
-          <FormError error={error} attempt={attempt} />
-          <Field label="Email" htmlFor="signin-email">
-            <Input
-              ref={again && known ? undefined : focusOnMount}
-              id="signin-email"
-              type="email"
-              inputMode="email"
-              autoComplete="username"
-              spellCheck={false}
-              required
-              className="h-9"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </Field>
-          <PasswordField ref={again && known ? focusOnMount : undefined} id="signin-password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} />
-          <Button type="submit" variant="primary" size="lg" iconRight={ArrowRight} className="mt-1 w-full" onClick={submit}>
-            Sign in
-          </Button>
-        </form>
-        {!again && !above && <MainButton next={search.get("next")} below />}
-        <SsoButtons className="mt-3" />
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={forgot ? "forgot" : "form"} initial={{ opacity: 0, x: reduce ? 0 : forgot ? 12 : -12 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={spring}>
+            {forgot ? <Forgot email={email} onBack={() => setForgot(false)} /> : form}
+          </motion.div>
+        </AnimatePresence>
       </AuthCard>
     </AuthLayout>
   );

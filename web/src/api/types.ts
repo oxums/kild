@@ -44,6 +44,12 @@ export interface Session {
   setupComplete: boolean;
   /** Owner only: the master key's recovery copy is not confirmed saved yet; the app shows that step before anything else. */
   recoveryKeyPending?: boolean;
+  /** false: they came in with another provider and have no password here yet. */
+  hasPassword?: boolean;
+  /** Without a password: how long this session can set one. Later they sign in again first. */
+  firstPasswordUntil?: string;
+  /** Only single sign-on counts for them here: a password would open nothing. */
+  passwordOff?: boolean;
   /** This session came through the main instance (peers/signin). */
   throughMain?: boolean;
   /** And it enters the password for this instance before it makes something that outlives it. */

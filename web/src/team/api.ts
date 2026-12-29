@@ -20,6 +20,11 @@ import type {
   LeftoverUser,
   Member,
   Membership,
+  PasswordChangeInBody,
+  PasswordChangeOutBody,
+  PasswordLinkOutBody,
+  PasswordLinkView,
+  PasswordUseOutBody,
   PublicOutBody,
   QuotaReport,
   SessionView,
@@ -33,7 +38,7 @@ import type {
   Workspace,
 } from "@/gen/api/types.gen";
 
-export type { ComponentGrant, Discovery, GroupMapping, InviteItem, InviteOutBody, InviteView, LeftoverRecord, LeftoverUser, Member, PublicOutBody, QuotaReport, SsoIdentity, SsoPolicy, SsoProviderBody, SsoProviderView, Subject, TeamUser, TeamUserOwned, Workspace };
+export type { ComponentGrant, Discovery, GroupMapping, InviteItem, InviteOutBody, InviteView, LeftoverRecord, LeftoverUser, Member, PasswordLinkView, PublicOutBody, QuotaReport, SsoIdentity, SsoPolicy, SsoProviderBody, SsoProviderView, Subject, TeamUser, TeamUserOwned, Workspace };
 
 export type MemberScope = "workspace" | "project";
 export type LimitScope = "instance" | "workspace" | "project";
@@ -79,6 +84,16 @@ export interface TeamApi {
   revokeInvite(id: string): Promise<void>;
   inspectInvite(token: string): Promise<InviteView>;
   acceptInvite(body: AcceptInBody): Promise<SessionView>;
+
+  /** Without current: a first password, in a session that has just signed in (Session.firstPasswordUntil). */
+  changePassword(body: PasswordChangeInBody): Promise<PasswordChangeOutBody>;
+  /** A link with which somebody sets a new password. send: it is mailed, and url is missing. */
+  createPasswordLink(userId: string, send: boolean): Promise<PasswordLinkOutBody>;
+  revokePasswordLink(userId: string): Promise<void>;
+  /** From the sign-in page. It says nothing about whether there is such an account. */
+  requestPasswordLink(email: string): Promise<void>;
+  inspectPasswordLink(token: string): Promise<PasswordLinkView>;
+  usePasswordLink(token: string, password: string): Promise<PasswordUseOutBody>;
 
   grants(componentId: string): Promise<ComponentGrant[]>;
   setGrants(componentId: string, subjects: Subject[]): Promise<ComponentGrant[]>;
@@ -158,6 +173,13 @@ function createLive(): TeamApi {
     revokeInvite: async (id) => void (await sdk.revokeInvite({ ...o, path: { id } })),
     inspectInvite: async (token) => (await sdk.inspectInvite({ ...o, body: { token } })).data as InviteView,
     acceptInvite: async (body) => (await sdk.acceptInvite({ ...o, body })).data,
+
+    changePassword: async (body) => (await sdk.changePassword({ ...o, body })).data,
+    createPasswordLink: async (id, send) => (await sdk.createPasswordLink({ ...o, path: { id }, body: { send } })).data,
+    revokePasswordLink: async (id) => void (await sdk.revokePasswordLink({ ...o, path: { id } })),
+    requestPasswordLink: async (email) => void (await sdk.requestPasswordLink({ ...o, body: { email } })),
+    inspectPasswordLink: async (token) => (await sdk.inspectPasswordLink({ ...o, body: { token } })).data,
+    usePasswordLink: async (token, password) => (await sdk.usePasswordLink({ ...o, body: { token, password } })).data,
 
     grants: async (id) => (await sdk.listComponentGrants({ ...o, path: { id } })).data ?? [],
     setGrants: async (id, subjects) => (await sdk.setComponentGrants({ ...o, path: { id }, body: { subjects } })).data ?? [],

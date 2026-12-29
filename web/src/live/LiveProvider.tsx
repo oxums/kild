@@ -1,7 +1,7 @@
 // React bindings for the LiveClient that app/boot.ts created.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createContext, use, useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
-import { envQuery, qk } from "@/api/queries";
+import { envQuery, qk, sessionQuery } from "@/api/queries";
 import type { EnvironmentView, ID } from "@/api/types";
 import type { Event } from "@/gen/kild/live/v1/live_pb";
 import { liveClient, type LiveClient, type LiveStatus } from "./client";
@@ -23,9 +23,11 @@ export function LiveProvider({ children, client }: { children: ReactNode; client
     if (!c) return;
     const offSync = connectLiveToQueries(c, qc);
     const offTopics = c.subscribe(GLOBAL_TOPICS);
-    // Session expired on the socket: drop the cached session so the router
-    // sends the user to sign in; once a session is back, reconnect.
-    const offAuth = c.onAuthExpired(() => qc.setQueryData(qk.session, null));
+    // The session the socket was opened with is over. This browser may have
+    // another by now (a changed password renews it), so the server is asked;
+    // without one the router sends the user to sign in. Once a session is
+    // back, reconnect.
+    const offAuth = c.onAuthExpired(() => void qc.fetchQuery({ ...sessionQuery, staleTime: 0 }).catch(() => qc.setQueryData(qk.session, null)));
     const offCache = qc.getQueryCache().subscribe((e) => {
       if (e.type === "updated" && e.query.queryKey[0] === "session" && e.query.state.data && !c.connected) c.retry();
     });

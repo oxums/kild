@@ -152,6 +152,8 @@ it("the password dialog goes on only with the right one, and says so to whoever 
   await click(button("Go on"));
   expect(text()).toContain("That is not your password for this instance.");
   expect(went).toBeUndefined();
+  expect(document.activeElement?.id).toBe("confirm-here-password"); // to be typed over
+  expect((button("Go on") as HTMLButtonElement).form).toBe((document.activeElement as HTMLInputElement).form); // Enter presses it
   confirm.mockResolvedValue({ session: {} as never, until: "" });
   await click(button("Go on"));
   expect(confirm).toHaveBeenLastCalledWith({ again: true, password: "nope" });

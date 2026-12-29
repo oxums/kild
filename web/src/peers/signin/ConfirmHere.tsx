@@ -6,10 +6,10 @@
 // for a while), OWASP ASVS 3.7.1 (sign in again before sensitive changes).
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound } from "lucide-react";
-import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { ApiError } from "@/api/api";
 import { qk, sessionQuery } from "@/api/queries";
-import { PasswordField, problemOf } from "@/screens/fields";
+import { PasswordField, problemOf, retype, useShake } from "@/screens/fields";
 import { ssoStartUrl } from "@/team/logic";
 import { humanDuration } from "@/tokens/logic";
 import { GitHubMark } from "@/tokens/parts";
@@ -32,13 +32,13 @@ function Ask({ open }: { open: boolean }) {
   const w = useQuery({ queryKey: sk.welcome(true), queryFn: () => signInApi.welcome(true), enabled: open, retry: false, gcTime: 0 }).data;
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string>();
-  const [shake, setShake] = useState(0);
+  const [shaking, shake] = useShake();
   const input = useRef<HTMLInputElement>(null);
   // Nearly everybody has one, so the field is there at once and does not wait for the answer.
   const field = w?.password ?? true;
 
-  const submit = async (e?: FormEvent) => {
-    e?.preventDefault();
+  const submit = async (e: MouseEvent) => {
+    e.preventDefault();
     if (!password) return setError("Enter your password for this instance.");
     try {
       await signInApi.confirm({ again: true, password });
@@ -48,8 +48,8 @@ function Ask({ open }: { open: boolean }) {
     } catch (err) {
       const p = problemOf(err);
       setError(err instanceof ApiError && err.code === "wrong_password" ? "That is not your password for this instance." : [p.title, p.detail].filter(Boolean).join(": "));
-      setShake((n) => n + 1);
-      input.current?.select();
+      shake();
+      retype(input.current);
     }
   };
 
@@ -67,7 +67,7 @@ function Ask({ open }: { open: boolean }) {
             Cancel
           </Button>
           {field && (
-            <Button variant="primary" disabled={!password} onClick={() => submit()}>
+            <Button type="submit" form="confirm-here" variant="primary" onClick={submit}>
               Go on
             </Button>
           )}
@@ -75,7 +75,7 @@ function Ask({ open }: { open: boolean }) {
       }
     >
       {field ? (
-        <form onSubmit={submit} key={shake} className={shake ? "k-shake" : undefined}>
+        <form id="confirm-here" noValidate {...shaking}>
           {/* Lets password managers fill the right account (Chrome's "password forms" guidance). */}
           <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
           <PasswordField ref={input} id="confirm-here-password" label="Password for this instance" autoComplete="current-password" value={password} onChange={(v) => (setPassword(v), setError(undefined))} error={error} hint={w && `This browser is not asked again for ${humanDuration(w.everyMs)}.`} />

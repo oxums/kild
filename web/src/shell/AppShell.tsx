@@ -7,6 +7,7 @@ import { UpgradeHost } from "@/data/UpgradeHost";
 import { EnvsHost } from "@/envs/EnvsHost";
 import { FilesHost } from "@/files/FilesHost";
 import { GatesHost } from "@/gates/GatesHost";
+import { ChangePasswordHost } from "@/password/ChangeDialog";
 import { RegistriesHost } from "@/registries/RegistriesHost";
 import { ReleaseHost } from "@/release/ReleaseHost";
 import { RotationHost } from "@/rotation/RotationHost";
@@ -25,6 +26,7 @@ export function AppShell() {
         <Outlet />
       </main>
       <RecoveryKeyDialogHost />
+      <ChangePasswordHost />
       <ComponentDialogHost />
       {/* Create GitHub App and Update URLs: the addresses GitHub is given (src/sources/AppUrls.tsx, D141). */}
       <GitHubUrlsHost />

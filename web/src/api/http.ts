@@ -28,7 +28,6 @@ import type {
   JsonSchema,
   Project,
   Resource,
-  Session,
   SharedFileView,
   WireRef,
 } from "./types";
@@ -85,14 +84,6 @@ const toTransition = (t: ComponentTransitionView): ComponentTransition => ({
   to: t.to as ComponentTransition["to"],
 });
 
-const toSession = (s: Session): Session => ({
-  user: s.user,
-  setupComplete: s.setupComplete,
-  recoveryKeyPending: s.recoveryKeyPending,
-  throughMain: s.throughMain,
-  mustConfirm: s.mustConfirm,
-});
-
 /** RFC 9457 problem (or whatever came back) → ApiError. Field errors (422) are folded into the detail. */
 export function toApiError(err: unknown, res: Response | undefined): unknown {
   if (err instanceof ApiError) return err;
@@ -128,7 +119,7 @@ export function createHttpApi(base = ""): KildApi {
     // ---- auth ----
     async session() {
       try {
-        return toSession((await sdk.getSession(o)).data);
+        return (await sdk.getSession(o)).data;
       } catch (err) {
         if (err instanceof ApiError && err.status === 401) return null;
         throw err;
@@ -143,9 +134,9 @@ export function createHttpApi(base = ""): KildApi {
       return { ...data, code: data.code || undefined, wildcard: data.wildcard ?? undefined } as DomainAvailability;
     },
     testPort: async (rid, kind, port) => (await sdk.testResourcePort({ ...o, path: { id: rid, kind, port } })).data as PortTest,
-    signIn: async (email, password) => toSession((await sdk.signIn({ ...o, body: { email, password } })).data),
+    signIn: async (email, password) => (await sdk.signIn({ ...o, body: { email, password } })).data,
     signOut: async () => void (await sdk.signOut(o)),
-    setup: async (input) => toSession((await sdk.setup({ ...o, body: input })).data),
+    setup: async (input) => (await sdk.setup({ ...o, body: input })).data,
     setupStatus: async () => (await sdk.getSetup(o)).data,
     async checkSetupToken(token) {
       try {

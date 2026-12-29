@@ -3,6 +3,7 @@
 // server's main refusals (last_admin, self_change, owner_protected) so the
 // error paths can be seen too. Lives only in the session.
 import { ApiError } from "@/api/api";
+import { mockPasswords, passwordScene } from "@/password/mock";
 import type { ComponentGrant, InviteItem, LeftoverUser, Member, SsoIdentity, SsoProviderView, TeamApi, TeamUser, Workspace } from "./api";
 
 const now = () => new Date().toISOString();
@@ -41,7 +42,7 @@ export function mockTeam(): TeamApi {
   let providers: SsoProviderView[] = [
     { id: "sso_okta", kind: "oidc", name: "Okta", issuer: "https://acme.okta.com", clientId: "0oa123", hasSecret: true, enabled: true, autoCreate: true, syncRemove: false, mappings: [{ group: "eng", scope: "workspace", workspaceId: "ws_main", role: "deployer" }], allowedDomains: ["example.com"], scopes: ["groups"], redirectUri: `${location.origin}/v1/sso/sso_okta/callback`, createdAt: days(-10), updatedAt: days(-10) },
   ];
-  let policy = { ssoOnly: false };
+  let policy = { ssoOnly: passwordScene.ssoOnly };
   let identities: SsoIdentity[] = [{ providerId: "sso_okta", userId: "usr_owner", subject: "00u1", email: "ada@example.com", hasToken: false, createdAt: days(-10), lastLoginAt: days(-2) }];
   let left = false; // disconnected from the main instance (?signin=on)
   let met = false; // somebody made themselves an account through it
@@ -62,6 +63,7 @@ export function mockTeam(): TeamApi {
   const discovery = (issuer: string) => ({ issuer, authorizationEndpoint: `${issuer}/authorize`, tokenEndpoint: `${issuer}/token`, jwksUri: `${issuer}/keys`, codeChallengeMethods: ["S256"], authorizationResponseIssParameterSupported: true, redirectUri: "" });
 
   return {
+    ...mockPasswords(users),
     workspaces: () => wait(workspaces),
     members: (_s, wsId) => wait(members(wsId)),
     setMember: (_s, wsId, uid, role) => {
@@ -77,7 +79,7 @@ export function mockTeam(): TeamApi {
     users: async () => {
       if (!met && (await signIn()).accounts()) users.push({ id: "usr_dennis", name: "Dennis Ritchie", email: "dennis@shop.example", role: "user", disabled: false, hasPassword: true, addressUnchecked: true, createdAt: days(-2), lastSeenAt: days(-2) });
       met = true;
-      return wait(users);
+      return wait(users.map((u) => ({ ...u, passwordOff: policy.ssoOnly && u.role !== "owner" })));
     },
     updateUser: async (uid, { addressChecked, ...patch }) => {
       const u = users.find((x) => x.id === uid)!;
@@ -153,7 +155,7 @@ export function mockTeam(): TeamApi {
       }),
     setLimit: () => wait(undefined),
     resetLimit: () => wait(undefined),
-    ssoOptions: async () => wait({ main: await mainName(), providers: providers.filter((p) => p.enabled).map((p) => ({ id: p.id, kind: p.kind, name: p.name })), ssoOnly: policy.ssoOnly }),
+    ssoOptions: async () => wait({ main: await mainName(), providers: providers.filter((p) => p.enabled).map((p) => ({ id: p.id, kind: p.kind, name: p.name })), ssoOnly: policy.ssoOnly, passwordMail: passwordScene.mails }),
     providers: () => wait(providers),
     createProvider: (b) => {
       const p: SsoProviderView = { ...b, id: id("sso"), autoCreate: !!b.autoCreate, syncRemove: !!b.syncRemove, mappings: b.mappings ?? [], hasSecret: !!b.clientSecret, redirectUri: "", createdAt: now(), updatedAt: now() };
@@ -174,7 +176,7 @@ export function mockTeam(): TeamApi {
     testProvider: (pid) => wait(discovery(providers.find((p) => p.id === pid)?.issuer ?? "https://github.com")),
     discover: (issuer) => (issuer.startsWith("https://") ? wait(discovery(issuer)) : refuse(502, "sso_discovery_failed", "Discovery failed", "The issuer must be an https:// URL, e.g. https://accounts.google.com.")),
     policy: () => wait(policy),
-    setPolicy: (on) => (on ? refuse(409, "sso_session_required", "Sign in with SSO first", "Your current session signed in with a password. Sign out, sign in with an identity provider, then turn this on.") : wait((policy = { ssoOnly: false }))),
+    setPolicy: (on) => (on ? refuse(409, "sso_session_required", "Sign in with SSO first", "You signed in with a password. Connect your provider under Team → Linked accounts, sign out, sign in with it, then turn SSO-only on. This proves that the provider works, so nobody gets locked out.") : wait((policy = { ssoOnly: false }))),
     identities: async () => wait([...((await mainName()) && !left ? [{ providerId: "main", userId: me, subject: me, email: "ada@shop.example", hasToken: false, createdAt: days(-24), lastLoginAt: days(-9) }] : []), ...identities]),
     unlink: (pid) => {
       left ||= pid === "main";

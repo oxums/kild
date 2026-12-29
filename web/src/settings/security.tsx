@@ -10,13 +10,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Download, KeyRound, Link2, Lock, RefreshCw, type LucideIcon } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { api, ApiError } from "@/api/api";
 import { sessionQuery } from "@/api/queries";
 import type { RecoveryKey } from "@/api/types";
 import { useReduce, useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
-import { PasswordField, problemOf } from "@/screens/fields";
+import { PasswordField, problemOf, retype, useShake } from "@/screens/fields";
 import { RecoveryCode, SavedCheck } from "@/screens/recovery-key";
 import { Button } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
@@ -92,6 +92,7 @@ function RecoveryKeyDialog({ mode, open, onClose }: { mode: Mode; open: boolean;
   const [shake, setShake] = useState(0);
   const [rk, setRk] = useState<(RecoveryKey & { rewrapped?: number }) | null>(null);
   const [saved, setSaved] = useState(false);
+  const [shaking, shakeForm] = useShake();
   const input = useRef<HTMLInputElement>(null);
   const spring = useSpring("gentle");
   const reduce = useReduce();
@@ -99,8 +100,8 @@ function RecoveryKeyDialog({ mode, open, onClose }: { mode: Mode; open: boolean;
   // A rotated key must be confirmed saved: the old one no longer works.
   const mustConfirm = rotate && !!rk && !saved;
 
-  const submit = async (e?: FormEvent) => {
-    e?.preventDefault();
+  const submit = async (e: MouseEvent) => {
+    e.preventDefault();
     if (!password) return setError("Enter your password.");
     try {
       setRk(rotate ? await api.rotateMasterKey(password) : await api.revealRecoveryKey(password));
@@ -108,8 +109,8 @@ function RecoveryKeyDialog({ mode, open, onClose }: { mode: Mode; open: boolean;
       setError(undefined);
     } catch (err) {
       setError(errorFor(err));
-      setShake((n) => n + 1);
-      input.current?.select();
+      shakeForm();
+      retype(input.current);
     }
   };
   const close = () => {
@@ -143,7 +144,7 @@ function RecoveryKeyDialog({ mode, open, onClose }: { mode: Mode; open: boolean;
             <Button variant="ghost" onClick={close}>
               Cancel
             </Button>
-            <Button variant={rotate ? "danger" : "primary"} disabled={!password} onClick={() => submit()}>
+            <Button type="submit" form="recovery-key" variant={rotate ? "danger" : "primary"} onClick={submit}>
               {rotate ? "Rotate key" : "Show key"}
             </Button>
           </>
@@ -164,7 +165,7 @@ function RecoveryKeyDialog({ mode, open, onClose }: { mode: Mode; open: boolean;
               {rotate && <SavedCheck checked={saved} onChange={setSaved} shake={shake} />}
             </div>
           ) : (
-            <form onSubmit={submit} key={shake} className={shake ? "k-shake" : undefined}>
+            <form id="recovery-key" noValidate {...shaking}>
               {/* Lets password managers fill the right account (Chrome's "password forms" guidance). */}
               <input type="text" name="username" autoComplete="username" value={email} readOnly hidden />
               <PasswordField ref={input} id="security-password" label="Password" autoComplete="current-password" value={password} onChange={setPassword} error={error} />

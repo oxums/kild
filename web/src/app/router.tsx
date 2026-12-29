@@ -433,11 +433,12 @@ export type UserFilter = (typeof USER_FILTERS)[number];
 export const teamRoute = createRoute({
   getParentRoute: () => appRoute,
   path: "/team",
-  validateSearch: (s: Record<string, unknown>): { section?: TeamTab; ws?: string; new?: "invite"; show?: UserFilter } => ({
+  validateSearch: (s: Record<string, unknown>): { section?: TeamTab; ws?: string; new?: "invite"; show?: UserFilter; password?: true } => ({
     section: TEAM_TABS.includes(s.section as TeamTab) ? (s.section as TeamTab) : undefined,
     ws: str(s.ws),
     new: s.new === "invite" ? "invite" : undefined,
     show: USER_FILTERS.includes(s.show as UserFilter) ? (s.show as UserFilter) : undefined,
+    password: s.password === true || s.password === "true" ? true : undefined, // opens Change your password: back from another provider, or from a password manager
   }),
   component: lazyRouteComponent(() => import("@/team/TeamPage"), "TeamPage"),
 });
@@ -447,6 +448,13 @@ const inviteRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/invite",
   component: lazyRouteComponent(() => import("@/team/InvitePage"), "InvitePage"),
+});
+
+/** Password links (public, web/src/password); the secret is in the #token= fragment. */
+const resetRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/reset",
+  component: lazyRouteComponent(() => import("@/password/ResetPage"), "ResetPage"),
 });
 
 /** `kild link` approval (public: signs in inline first). ?code= is the RFC 8628 verification_uri_complete user code. */
@@ -587,6 +595,7 @@ const routeTree = rootRoute.addChildren([
   setupRoute,
   galleryRoute,
   inviteRoute,
+  resetRoute,
   cliAuthorizeRoute,
   sshAuthorizeRoute,
   joinRoute,

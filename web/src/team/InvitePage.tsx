@@ -12,11 +12,10 @@ import { useState, type MouseEvent } from "react";
 import { api, ApiError } from "@/api/api";
 import { qk, sessionQuery } from "@/api/queries";
 import type { Session } from "@/api/types";
-import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { focusOnMount } from "@/panel/ops";
 import { AuthCard, AuthLayout } from "@/screens/AuthLayout";
-import { FormError, PasswordField, problemOf } from "@/screens/fields";
+import { FormError, NewPasswordField, PasswordField, problemOf } from "@/screens/fields";
 import { MIN_PASSWORD, passwordStrength } from "@/screens/password";
 import { countdown, fullDate } from "@/tokens/logic";
 import { Button } from "@/ui/button";
@@ -48,7 +47,7 @@ export function InvitePage() {
   );
 }
 
-function Loading() {
+export function Loading() {
   return (
     <div className="flex flex-col gap-3" aria-busy>
       <Skeleton className="h-5 w-48" />
@@ -58,14 +57,17 @@ function Loading() {
   );
 }
 
-function Gone({ icon: Icon, title, body }: { icon: typeof Clock; title: string; body: string }) {
+/** A link that does not work, and what to do. The page behind a password link uses it too. */
+export function Gone({ icon: Icon, title, body }: { icon: typeof Clock; title: string; body: string }) {
   const spring = useSpring("bouncy");
   return (
     <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="flex flex-col items-center gap-2 py-2 text-center">
       <span className="mb-1 grid size-10 place-items-center rounded-md bg-surface-2 text-fg-muted shadow-pop">
         <Icon size={18} strokeWidth={1.75} />
       </span>
-      <h2 className="text-base font-medium text-fg">{title}</h2>
+      <h2 ref={focusOnMount} tabIndex={-1} className="k-no-ring text-base font-medium text-fg outline-none">
+        {title}
+      </h2>
       <p className="text-[13px] text-pretty text-fg-muted">{body}</p>
     </motion.div>
   );
@@ -230,8 +232,6 @@ function SignInAccept({ token, email: fixed, exists }: { token: string; email?: 
   );
 }
 
-const meterTone = ["bg-danger", "bg-danger", "bg-warning", "bg-live", "bg-live"];
-
 function CreateAccount({ token, email: fixed }: { token: string; email?: string }) {
   const finish = useFinish();
   const [name, setName] = useState("");
@@ -239,7 +239,7 @@ function CreateAccount({ token, email: fixed }: { token: string; email?: string 
   const [password, setPassword] = useState("");
   const [error, setError] = useState<Err | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const strength = passwordStrength(password, [name, email.split("@")[0] ?? ""]);
+  const about = [name, email.split("@")[0] ?? ""];
   const fail = (title: string, detail?: string) => {
     setError({ title, detail });
     setAttempt((n) => n + 1);
@@ -248,8 +248,8 @@ function CreateAccount({ token, email: fixed }: { token: string; email?: string 
     e.preventDefault();
     if (!name.trim()) return fail("Enter your name", "It's how teammates see you.");
     if (!fixed && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return fail("Enter your email", "You'll sign in with it.");
-    // Only length is enforced (auth.password.min_length on the server); strength is advice.
-    if (password.length < MIN_PASSWORD) return fail(`Use at least ${MIN_PASSWORD} characters`, strength.tip);
+    // The server has the last word (auth.password.*); the strength is advice.
+    if (password.length < MIN_PASSWORD) return fail(`Use at least ${MIN_PASSWORD} characters`, passwordStrength(password, about).tip);
     try {
       await finish(await teamApi.acceptInvite({ token, name: name.trim(), email: fixed ? undefined : email.trim(), password }));
     } catch (err) {
@@ -257,7 +257,6 @@ function CreateAccount({ token, email: fixed }: { token: string; email?: string 
       setAttempt((n) => n + 1);
     }
   };
-  const score = password ? strength.score : -1;
   return (
     <form className="flex flex-col" noValidate>
       <FormError error={error} attempt={attempt} />
@@ -267,22 +266,8 @@ function CreateAccount({ token, email: fixed }: { token: string; email?: string 
       <Field label="Email" htmlFor="inv-email" hint={fixed ? "The invite is for this address." : undefined}>
         <Input id="inv-email" type="email" inputMode="email" autoComplete="username" spellCheck={false} className="h-9" value={email} readOnly={!!fixed} onChange={(e) => setEmail(e.target.value)} />
       </Field>
-      <PasswordField id="inv-password" label="Password" autoComplete="new-password" value={password} onChange={setPassword} hint={password ? `${strength.label} · ${strength.tip}` : strength.tip} />
-      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a segmented bar; <meter> can't be styled this way across browsers */}
-      <div role="meter" aria-label="Password strength" aria-valuemin={0} aria-valuemax={4} aria-valuenow={Math.max(0, score)} className="-mt-2 mb-4 flex gap-1">
-        {[0, 1, 2, 3].map((i) => (
-          <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-surface-3">
-            <span
-              className={cn(
-                "block h-full w-full origin-left rounded-full transition-[scale,background-color] duration-[calc(320ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.36,0.64,1)]",
-                meterTone[Math.max(0, score)],
-                score >= i && score > 0 ? "scale-x-100" : i === 0 && score === 0 ? "scale-x-50" : "scale-x-0",
-              )}
-            />
-          </span>
-        ))}
-      </div>
-      <Button type="submit" variant="primary" size="lg" icon={UserPlus} className="w-full" onClick={submit}>
+      <NewPasswordField id="inv-password" label="Password" value={password} onChange={setPassword} about={about} />
+      <Button type="submit" variant="primary" size="lg" icon={UserPlus} className="mt-4 w-full" onClick={submit}>
         Create account and accept
       </Button>
     </form>

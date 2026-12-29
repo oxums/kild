@@ -5,9 +5,23 @@ import { Eye, EyeOff, TriangleAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState, type KeyboardEvent, type MouseEvent, type ReactNode, type Ref } from "react";
 import { ApiError } from "@/api/api";
+import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { IconButton } from "@/ui/button";
 import { Field, Input } from "@/ui/input";
+import { passwordStrength } from "./password";
+
+/** A short shake after a failed try. The form is not drawn anew for it, so the field keeps the cursor and a shown password stays shown. */
+export function useShake() {
+  const [on, setOn] = useState(false);
+  return [{ className: on ? "k-shake" : undefined, onAnimationEnd: () => setOn(false) }, () => setOn(true)] as const;
+}
+
+/** To be typed over: after a failed try the cursor is there again, whatever sent the form. */
+export function retype(input: HTMLInputElement | null) {
+  input?.focus();
+  input?.select();
+}
 
 /** Password with show/hide and a Caps Lock hint (web.dev sign-in form best practices). */
 export function PasswordField({
@@ -60,6 +74,33 @@ export function PasswordField({
         />
       </div>
     </Field>
+  );
+}
+
+const meterTone = ["bg-danger", "bg-danger", "bg-warning", "bg-live", "bg-live"];
+
+/** The field for a new password, with what would make it better and four segments that fill with its strength. about: the person's name and address, which are poor ones. */
+export function NewPasswordField({ about, ...field }: Omit<Parameters<typeof PasswordField>[0], "autoComplete" | "hint"> & { about?: string[] }) {
+  const s = passwordStrength(field.value, about);
+  const score = field.value ? s.score : -1;
+  return (
+    <div>
+      <PasswordField {...field} autoComplete="new-password" hint={field.value ? `${s.label} · ${s.tip}` : s.tip} />
+      {/* oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a segmented bar; <meter> can't be styled this way across browsers */}
+      <div role="meter" aria-label="Password strength" aria-valuemin={0} aria-valuemax={4} aria-valuenow={Math.max(0, score)} aria-valuetext={s.label || undefined} className="mt-2 flex gap-1">
+        {[0, 1, 2, 3].map((i) => (
+          <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-surface-3">
+            <span
+              className={cn(
+                "block h-full w-full origin-left rounded-full transition-[scale,background-color] duration-[calc(320ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.36,0.64,1)]",
+                meterTone[Math.max(0, score)],
+                score >= i && score > 0 ? "scale-x-100" : i === 0 && score === 0 ? "scale-x-50" : "scale-x-0",
+              )}
+            />
+          </span>
+        ))}
+      </div>
+    </div>
   );
 }
 

@@ -12,6 +12,7 @@ import { projectsQuery, sessionQuery } from "@/api/queries";
 import { setAppContext, useAppContext } from "@/app/context";
 import { teamRoute, type TeamTab, type UserFilter } from "@/app/router";
 import { useReduce, useSpring } from "@/lib/motion";
+import { dialog } from "@/password/logic";
 import { ProblemCard, problemOf } from "@/tokens/parts";
 import { Button, IconButton } from "@/ui/button";
 import { Select } from "@/ui/select";
@@ -47,6 +48,12 @@ export function TeamPage() {
   const ctx = useAppContext();
   const spring = useSpring("snappy");
   const reduce = useReduce();
+  const wantsPassword = search.password;
+  useEffect(() => {
+    if (!wantsPassword) return;
+    dialog.open();
+    void navigate({ search: (cur) => ({ ...cur, password: undefined }), replace: true }); // a reload does not ask again
+  }, [wantsPassword, navigate]);
 
   const list = ws.data ?? [];
   const valid = (id: string | null | undefined) => (id && list.some((w) => w.id === id) ? id : undefined);

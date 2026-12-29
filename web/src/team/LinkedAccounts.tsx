@@ -1,18 +1,53 @@
-// Your linked sign-in accounts: every enabled provider, connected or not.
+// How you sign in: your password (D435), then every enabled provider, connected or not.
 // Connect is a full page trip through the provider (link=true), unlink
 // confirms (the server refuses when it's your only way in).
-import { KeyRound, Layers, Link2, Unlink } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { KeyRound, Layers, Link2, LogOut, RectangleEllipsis, Unlink } from "lucide-react";
+import { sessionQuery } from "@/api/queries";
+import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
+import { usePasswordOff } from "@/password/ChangeDialog";
+import { dialog } from "@/password/logic";
 import { mayLeave } from "@/peers/signin/again";
-import { disconnect } from "@/peers/signin/ops";
+import { disconnect, signOutElsewhere } from "@/peers/signin/ops";
 import { fullDate } from "@/tokens/logic";
 import { GitHubMark, ProblemCard, problemOf } from "@/tokens/parts";
 import { Button } from "@/ui/button";
+import { useContextMenu } from "@/ui/context-menu";
 import { Tip } from "@/ui/tooltip";
 import { ssoStartUrl } from "./logic";
 import { unlinkIdentity } from "./ops";
 import { card, Chip, Rows, Section, SkeletonRows } from "./parts";
 import { useIdentities, useSsoOptions } from "./queries";
+
+const row = "flex min-h-[52px] items-center gap-3 px-4 py-2";
+const badge = "grid size-7 shrink-0 place-items-center rounded-md bg-surface-3 text-fg-muted";
+
+function PasswordRow() {
+  const has = useQuery(sessionQuery).data?.hasPassword !== false;
+  const off = usePasswordOff();
+  const label = has ? "Change…" : "Set a password…";
+  const menu = useContextMenu(() => [
+    { kind: "item", label: has ? "Change your password…" : label, icon: RectangleEllipsis, disabled: off, onSelect: dialog.open },
+    { kind: "separator" },
+    { kind: "item", label: "Sign out everywhere else…", icon: LogOut, danger: true, onSelect: () => void signOutElsewhere() },
+  ]);
+  return (
+    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; its entries are also a button and in the palette
+    <div onContextMenu={menu} className={row}>
+      <span className={badge}>
+        <RectangleEllipsis size={14} strokeWidth={1.9} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] text-fg">Password</div>
+        <div className="truncate text-2xs text-fg-subtle">{off || (has ? "Lets you in with your email" : "You have none yet")}</div>
+      </div>
+      <Button size="sm" disabled={!!off} onClick={dialog.open}>
+        {label}
+      </Button>
+    </div>
+  );
+}
 
 export function LinkedAccounts({ returnTo = "/team?section=account" }: { returnTo?: string }) {
   const opts = useSsoOptions();
@@ -27,7 +62,10 @@ export function LinkedAccounts({ returnTo = "/team?section=account" }: { returnT
   const connect = async (id: string) => void ((await mayLeave()) && location.assign(ssoStartUrl(id, returnTo, true)));
 
   return (
-    <Section title="Linked accounts" icon={Link2} blurb="Identity providers you can sign in with. Connecting one also lets Kild act on GitHub as you in the repository picker.">
+    <Section title="Ways to sign in" icon={Link2} blurb="Your password and the accounts you connected. A connected GitHub account also lets Kild act as you in the repository picker.">
+      <div className={cn(card, "mb-3")}>
+        <PasswordRow />
+      </div>
       <div className={card}>
         {opts.isPending || ids.isPending ? (
           <SkeletonRows n={2} />
@@ -42,8 +80,8 @@ export function LinkedAccounts({ returnTo = "/team?section=account" }: { returnT
             {(r) => {
               const linked = ids.data?.find((i) => i.providerId === r.id);
               return (
-                <div className="flex min-h-[52px] items-center gap-3 px-4 py-2">
-                  <span className="grid size-7 shrink-0 place-items-center rounded-md bg-surface-3 text-fg-muted">{r.kind === "github" ? <GitHubMark size={14} /> : r.kind === "main" ? <Layers size={14} strokeWidth={1.9} /> : <KeyRound size={14} strokeWidth={1.9} />}</span>
+                <div className={row}>
+                  <span className={badge}>{r.kind === "github" ? <GitHubMark size={14} /> : r.kind === "main" ? <Layers size={14} strokeWidth={1.9} /> : <KeyRound size={14} strokeWidth={1.9} />}</span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 text-[13px] text-fg">
                       <span className="truncate">{r.name}</span>

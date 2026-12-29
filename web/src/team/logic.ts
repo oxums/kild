@@ -52,17 +52,20 @@ export function matchesPerson(p: { name: string; email: string }, q: string): bo
 // ---------------------------------------------------------------- invites
 
 /**
- * The invite secret from a URL fragment (`#token=kild_inv_…`). Fragments never
+ * The secret from a URL fragment (`#token=kild_inv_…`). Fragments never
  * reach the server, so the link stays out of logs and Referer headers.
  * Accepts a bare `#kild_inv_…` too (a link mangled by a chat app).
  */
-export function parseInviteToken(hash: string): string | null {
+function linkToken(hash: string, type: "inv" | "pwd"): string | null {
   const h = hash.replace(/^#/, "").trim();
   if (!h) return null;
   const token = h.includes("=") ? new URLSearchParams(h).get("token") : h;
   const t = token?.trim();
-  return t && /^kild_inv_[A-Za-z0-9_-]+$/.test(t) ? t : null;
+  return t && new RegExp(`^kild_${type}_[A-Za-z0-9_-]+$`).test(t) ? t : null;
 }
+export const parseInviteToken = (hash: string) => linkToken(hash, "inv");
+/** Of a link that sets a new password (web/src/password). */
+export const parsePasswordToken = (hash: string) => linkToken(hash, "pwd");
 
 /** What an invite grants, in words: "Deployer in Acme · Viewer in Billing API". */
 export function grantText(v: Pick<InviteView, "workspaceRole" | "workspaceName" | "workspaceId" | "projectRole" | "projectName" | "projectId" | "instanceRole">): string {

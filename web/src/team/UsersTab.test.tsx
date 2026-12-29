@@ -9,6 +9,7 @@ import { setApi, type KildApi } from "@/api/api";
 import { queryClient } from "@/app/queryClient";
 import type { UserFilter } from "@/app/router";
 import { ConfirmHost } from "@/ui/confirm";
+import { closeContextMenu, ContextMenuHost } from "@/ui/context-menu";
 import { setTeamApi, type TeamApi, type TeamUser } from "./api";
 import { addressChecked } from "./ops";
 import { UsersTab } from "./UsersTab";
@@ -36,6 +37,7 @@ const draw = async (show?: UserFilter) => {
       <QueryClientProvider client={queryClient}>
         <UsersTab show={show} onShow={onShow} />
         <ConfirmHost />
+        <ContextMenuHost />
       </QueryClientProvider>,
     ),
   );
@@ -82,4 +84,29 @@ it("an admin says that it was them, after a question that says what is at stake"
   await settle();
   expect(updateUser).toHaveBeenCalledWith("eve", { addressChecked: true });
   expect(text()).toContain("No account waits for a check.");
+});
+
+it("whose password an admin can reset, and why not", async () => {
+  Element.prototype.scrollIntoView ??= () => {};
+  users = [user("ada", { role: "owner" }), user("grace", { role: "admin" }), user("bo"), user("linus", { hasPassword: false }), user("ken", { disabled: true }), user("eve", { passwordLinkUntil: new Date(Date.now() + 3_600_000).toISOString() }), user("kim", { addressUnchecked: true }), user("dan", { passwordOff: true })];
+  setApi({ session: async () => ({ user: { id: "grace", role: "admin" }, hasPassword: true }), settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
+  await draw();
+  const rows = Object.fromEntries(users.map((u) => [u.id, [...el.querySelectorAll<HTMLElement>("button")].filter((b) => b.getAttribute("aria-label") === "More")[users.indexOf(u)]!]));
+  const entries = async (id: string) => {
+    await act(async () => rows[id]!.click());
+    await settle();
+    const all = [...document.querySelectorAll<HTMLElement>("[data-k-menu] [role^=menuitem]")].map((m) => ({ label: m.textContent, off: m.getAttribute("aria-disabled") === "true" }));
+    await act(async () => closeContextMenu());
+    await settle();
+    return all.filter((e) => /password/i.test(e.label ?? ""));
+  };
+  expect(await entries("ada")).toEqual([{ label: "Reset password…", off: true }]);
+  expect(await entries("grace")).toEqual([{ label: "Change your password…", off: false }]); // themselves
+  expect(await entries("bo")).toEqual([{ label: "Reset password…", off: false }]);
+  expect(await entries("linus")).toEqual([{ label: "Password link…", off: false }]);
+  expect(await entries("ken")).toEqual([{ label: "Reset password…", off: true }]);
+  expect(await entries("eve")).toEqual([{ label: "Reset password…", off: false }, { label: "Withdraw password link", off: false }]);
+  expect(await entries("kim")).toEqual([{ label: "Reset password…", off: true }]);
+  expect(await entries("dan")).toEqual([{ label: "Reset password…", off: true }]);
+  expect(el.textContent?.match(/Password link/g)).toHaveLength(1); // the chip of the one who has one
 });

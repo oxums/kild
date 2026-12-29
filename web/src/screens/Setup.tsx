@@ -34,7 +34,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { Spinner } from "@/ui/spinners";
 import { toast } from "@/ui/toast";
 import { AuthCard, AuthLayout } from "./AuthLayout";
-import { FormError, PasswordField, problemOf } from "./fields";
+import { FormError, NewPasswordField, problemOf } from "./fields";
 import { MIN_PASSWORD, passwordStrength } from "./password";
 import { RecoveryCode, SavedCheck } from "./recovery-key";
 import { FirstStep, HostStep, ReachStep, StorageStep, SummaryStep, type StepProps } from "./SetupSteps";
@@ -72,7 +72,7 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
   const [welcome, setWelcome] = useState<string | null>(null);
   const spring = useSpring("gentle");
   const reduce = useReduce();
-  const strength = passwordStrength(password, [name, email.split("@")[0] ?? ""]);
+  const about = [name, email.split("@")[0] ?? ""];
   const check = useTokenCheck(token.trim());
   // A link with a stale token: back to the token step before the user fills in the account.
   const [bounced, setBounced] = useState(false);
@@ -119,8 +119,8 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
     e.preventDefault();
     if (!name.trim()) return fail("Enter your name");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return fail("Enter a valid email", "You sign in with it.");
-    // Only length is enforced (the server's auth.password.min_length); strength is advice, shown as a hint.
-    if (password.length < MIN_PASSWORD) return fail(`Use at least ${MIN_PASSWORD} characters`, strength.tip);
+    // The server has the last word (auth.password.*); the strength is advice.
+    if (password.length < MIN_PASSWORD) return fail(`Use at least ${MIN_PASSWORD} characters`, passwordStrength(password, about).tip);
     try {
       const created = await api.setup({ token: token.trim(), name: name.trim(), email: email.trim(), password });
       qc.setQueryData(qk.session, created);
@@ -266,15 +266,7 @@ export function SetupScreen({ token: initialToken }: { token?: string }) {
                     onChange={(e) => setEmail(e.target.value)}
                   />
                 </Field>
-                <PasswordField
-                  id="setup-password"
-                  label="Password"
-                  autoComplete="new-password"
-                  value={password}
-                  onChange={setPassword}
-                  hint={password ? `${strength.label} · ${strength.tip}` : strength.tip}
-                />
-                <Meter score={password ? strength.score : -1} />
+                <NewPasswordField id="setup-password" label="Password" value={password} onChange={setPassword} about={about} />
                 <div className="mt-4 flex gap-2">
                   <Button variant="ghost" size="lg" icon={ArrowLeft} onClick={() => go("token")}>
                     Back
@@ -504,28 +496,6 @@ function TokenVerdict({ verdict }: { verdict: Verdict }) {
         )}
       </AnimatePresence>
     </span>
-  );
-}
-
-const meterTone = ["bg-danger", "bg-danger", "bg-warning", "bg-live", "bg-live"];
-
-/** Four segments that fill with the score (ARIA meter). */
-function Meter({ score }: { score: number }) {
-  return (
-    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a segmented bar; <meter> can't be styled this way across browsers
-    <div role="meter" aria-label="Password strength" aria-valuemin={0} aria-valuemax={4} aria-valuenow={Math.max(0, score)} className="mt-2 flex gap-1">
-      {[0, 1, 2, 3].map((i) => (
-        <span key={i} className="h-1 flex-1 overflow-hidden rounded-full bg-surface-3">
-          <span
-            className={cn(
-              "block h-full w-full origin-left rounded-full transition-[scale,background-color] duration-[calc(320ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.36,0.64,1)]",
-              meterTone[Math.max(0, score)],
-              score >= i && score > 0 ? "scale-x-100" : i === 0 && score === 0 ? "scale-x-50" : "scale-x-0",
-            )}
-          />
-        </span>
-      ))}
-    </div>
   );
 }
 

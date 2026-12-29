@@ -6,6 +6,7 @@ import { ApiError, type KildApi, type ResourcePatch } from "@/api/api";
 import type { ComponentCatalogItem, ComponentInstance, Icon, JsonSchema, Project, Resource, StagedChange, Volume } from "@/api/types";
 import { dnsLabelError } from "@/lib/dns";
 import { compileQuery, inRange, levelOf, testLine, type Level } from "@/logs/filter";
+import { passwordScene } from "@/password/mock";
 import { fillGenerated } from "@/publishing/mock";
 import { aiCatalogItems, aiMockDefs, aiTemplate } from "@/settings/ai/mock";
 import { poolMockDefs } from "@/sandboxes/pool/mock";
@@ -42,7 +43,7 @@ export function createMockApi(server: MockServer, settings: { latency: () => [nu
   }
 
   const session = () =>
-    s().signedIn && s().setupComplete ? { user: s().user, setupComplete: true, recoveryKeyPending: s().user.role === "owner" && !!s().recoveryKeyPending } : null;
+    s().signedIn && s().setupComplete ? { user: s().user, setupComplete: true, recoveryKeyPending: s().user.role === "owner" && !!s().recoveryKeyPending, ...passwordScene.session(s().user.role) } : null;
   const ownerOnly = () => {
     if (s().user.role !== "owner") throw new ApiError(403, "Only the owner can do this", "The master key belongs to the instance owner.", "owner_only");
   };

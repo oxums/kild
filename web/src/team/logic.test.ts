@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { adminsAfter, afterSignIn, dropLeftover, formatDim, leftoverSummary, leftoverWho, grantText, initials, meter, ownedRows, parseDim, parseDomains, parseInviteToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
+import { adminsAfter, afterSignIn, dropLeftover, formatDim, leftoverSummary, leftoverWho, grantText, initials, meter, ownedRows, parseDim, parseDomains, parseInviteToken, parsePasswordToken, safeRedirect, ssoStartUrl, validateMappings, hasErrors } from "./logic";
 
 describe("parseInviteToken", () => {
   it("reads #token=", () => expect(parseInviteToken("#token=kild_inv_abc-DEF_123")).toBe("kild_inv_abc-DEF_123"));
@@ -11,6 +11,11 @@ describe("parseInviteToken", () => {
     expect(parseInviteToken("#token=kild_pat_abc")).toBeNull();
     expect(parseInviteToken("#token=kild_inv_<script>")).toBeNull();
   });
+});
+
+it("parsePasswordToken takes password links and nothing else", () => {
+  expect(parsePasswordToken("#token=kild_pwd_abc")).toBe("kild_pwd_abc");
+  expect(parsePasswordToken("#token=kild_inv_abc")).toBeNull();
 });
 
 describe("afterSignIn", () => {

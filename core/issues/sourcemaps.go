@@ -182,6 +182,7 @@ func (s *Service) readMaps(ctx context.Context) {
 				if err := s.readMapsOf(ctx, j.mapJob); err != nil && ctx.Err() == nil {
 					s.o.Log.Warn("the source maps of a deployment could not be read; errors in browsers show the built files", "service", j.service, "deployment", j.dep, "err", err)
 				}
+				s.mapsChanged(j.project, j.service, j.dep)
 				ended <- j
 			}()
 		}
@@ -196,6 +197,12 @@ func (s *Service) readMaps(ctx context.Context) {
 			m.jobs = slices.DeleteFunc(m.jobs, func(j *mapWait) bool { return j == was })
 			m.mu.Unlock()
 		}
+	}
+}
+
+func (s *Service) mapsChanged(project, service, dep string) {
+	if s.o.MapsChanged != nil && project != "" {
+		s.o.MapsChanged(project, service, dep)
 	}
 }
 
@@ -300,7 +307,7 @@ func (s *Service) readMapsOf(ctx context.Context, j mapJob) (err error) {
 		}
 	}
 	if left > 0 && note == "" {
-		note = fmt.Sprintf("%d were left out: they are over issues.sourcemaps.max_bytes, issues.sourcemaps.max_file_bytes or issues.sourcemaps.max_files.", left)
+		note = fmt.Sprintf("%d left out, over issues.sourcemaps.max_bytes, issues.sourcemaps.max_file_bytes or issues.sourcemaps.max_files.", left)
 	}
 	ctx, stop := context.WithTimeout(whole, time.Minute)
 	defer stop()
@@ -568,14 +575,18 @@ func (s *Service) AddMap(ctx context.Context, service, dep, name string, b []byt
 	if _, err := os.Stat(s.mapPath(project, h)); err != nil {
 		return nil, fmt.Errorf("the source map was removed while it was stored, try again: %w", err)
 	}
-	return out, s.o.DB.Write(ctx, project, File, func(tx *sql.Tx) error {
+	if err := s.o.DB.Write(ctx, project, File, func(tx *sql.Tx) error {
 		w := &writer{tx: tx, ctx: ctx, now: s.now().UnixMilli()}
 		if err := fits(tx); err != nil {
 			return err
 		}
 		return w.exec(`INSERT OR REPLACE INTO maps (service, dep, path, env, base, debug, hash, store, size, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			service, dep, name, env, path.Base(name), out.DebugID, h, mapOwn, out.Bytes, w.now)
-	})
+	}); err != nil {
+		return out, err
+	}
+	s.mapsChanged(project, service, dep)
+	return out, nil
 }
 
 // MapsOf lists the source maps of a deployment. read says whether its files were looked at, note what came of it.
@@ -605,6 +616,14 @@ func (s *Service) MapsOf(ctx context.Context, project, service, dep string) (lis
 		return rows.Err()
 	})
 	return list, read, note, err
+}
+
+// MapsOff says why no source maps are read, or "".
+func (s *Service) MapsOff(project, env string) string {
+	if SetMaps.Get(s.o.Config, s.o.Chain(project, env)) {
+		return ""
+	}
+	return "Kild reads no source maps here: issues.sourcemaps is off."
 }
 
 // ---- looking up ----

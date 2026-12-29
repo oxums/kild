@@ -54,6 +54,8 @@ type issueGate struct {
 	ring      []string
 	at        int
 	count     map[string]*IssueKeyCounts // by service that has a key
+	told      map[string]bool            // what is about to be told
+	tell      func(service string)       // its counts changed; at most once a second
 	addresses *issues.Buckets
 	services  *issues.Buckets
 	parse     chan struct{}     // how many are unpacked at the same time
@@ -63,7 +65,7 @@ type issueGate struct {
 const issueSeenMax = 10_000
 
 func newIssueGate() *issueGate {
-	g := &issueGate{open: map[string]int{}, seen: map[string]struct{}{}, ring: make([]string, issueSeenMax), count: map[string]*IssueKeyCounts{},
+	g := &issueGate{open: map[string]int{}, seen: map[string]struct{}{}, ring: make([]string, issueSeenMax), count: map[string]*IssueKeyCounts{}, told: map[string]bool{}, tell: func(string) {},
 		addresses: issues.NewBuckets(1), services: issues.NewBuckets(math.MaxInt), parse: make(chan struct{}, max(runtime.NumCPU()/4, 1))}
 	for i := range g.turns {
 		g.turns[i] = make(chan struct{}, 1)
@@ -111,6 +113,21 @@ func (g *issueGate) add(service string, f func(c *IssueKeyCounts)) {
 		g.count[service] = c
 	}
 	f(c)
+	g.soon(service, func() { g.tell(service) })
+}
+
+// soon runs f in a second, once for whatever asks under the same key until then. The caller holds g.mu.
+func (g *issueGate) soon(key string, f func()) {
+	if g.told[key] {
+		return
+	}
+	g.told[key] = true
+	time.AfterFunc(time.Second, func() {
+		g.mu.Lock()
+		delete(g.told, key)
+		g.mu.Unlock()
+		f()
+	})
 }
 
 // places says who counts a request while it is read, and how many each may have. pool "" is of those with the right key.
@@ -200,6 +217,15 @@ func (s *Server) issueIngest(next http.Handler) http.Handler {
 	})
 }
 
+// issueOriginMay: pages on the service's list, and Kild's own, which sends the test error.
+func (s *Server) issueOriginMay(r *http.Request, k *issueKey, origin string) bool {
+	if k.allows(origin) || origin == s.publicURL() {
+		return true
+	}
+	_, host, _ := strings.Cut(origin, "://")
+	return host != "" && host == r.Host
+}
+
 // issueLimits is Sentry's header that names what to stop sending, and for how many seconds.
 func issueLimits(wait time.Duration, categories string) string {
 	return strconv.Itoa(int(math.Ceil(wait.Seconds()))) + ":" + categories + ":key"
@@ -239,7 +265,7 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request, number int64,
 
 	switch r.Method {
 	case http.MethodOptions:
-		if k == nil || !k.On || !k.allows(origin) {
+		if k == nil || !k.On || !s.issueOriginMay(r, k, origin) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -289,7 +315,7 @@ func (s *Server) takeIssue(w http.ResponseWriter, r *http.Request, number int64,
 		g.add(k.service, func(c *IssueKeyCounts) { c.Refused++ })
 		no(status, code, title, detail)
 	}
-	if !k.allows(origin) {
+	if !s.issueOriginMay(r, k, origin) {
 		refuse(http.StatusForbidden, "origin_not_allowed", "This page may not send errors", "The page's address is not on the service's list. Add it (kild issues key <service> --origins), or empty the list to allow every page.")
 		return
 	}

@@ -28,6 +28,7 @@ sql ^core/dataapi/|^scripts/test-sql\.sh$
 store ^core/(store|dr/dbfile)/
 wake ^plugins/container/docker/|^core/deploy/(wake|sleep)
 terraform ^sdk/terraform/|^core/iac/|^core/api/ops_iac|^scripts/test-terraform\.sh$
+browsersdk ^core/issues/|^core/api/(ops_issues|testdata/browsersdk)
 workflows ^sdk/workflows/|^core/workflows/|^core/api/ops_workflows|^test/parity/p4b_workflows
 P
 }
@@ -58,6 +59,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'tools/kild-tcp/src/main.rs\n' 'kildtcp'
 	t 'core/update/swap_windows.go\n' 'go windows'
 	t 'sdk/workflows/ts/src/index.ts\n' 'workflows'
+	t 'core/issues/sourcemap/map.go\n' 'go browsersdk'
 	[ "$(decide all </dev/null | grep -c '=false')" = 0 ] || { echo "ci-changes: 'all' leaves something out" >&2; exit 1; }
 	echo "ci-changes: ok"
 	exit 0

@@ -51,6 +51,14 @@ var (
 		config.Desc("Ignore until it happened this often", "The numbers offered when you ignore an error until it occurs more often, comma-separated."))...)
 	_ = config.NewDuration("ui.issues.logs_before", time.Minute, obsUI("errors",
 		config.Desc("Log before an error", "Show in logs opens the log this long before the error."), config.Range(0, 3_600_000), config.UnitOf("ms"), config.IsAdvanced())...)
+	_ = config.NewInt("ui.issues.code_open", 3, obsUI("errors",
+		config.Desc("Code shown in a stack trace", "How many of the app's own lines show the code around them right away. The others open with a click."), config.Range(0, 50))...)
+	_ = config.NewInt("ui.issues.crumbs", 6, obsUI("errors",
+		config.Desc("What happened before an error", "How many of the last steps are shown before Show all."), config.Range(1, 100))...)
+	_ = config.NewInt("ui.issues.maps", 100, obsUI("errors",
+		config.Desc("Source maps shown", "How many of a deployment's source maps are listed before Show all."), config.Range(10, 10_000), config.IsAdvanced())...)
+	_ = config.NewDuration("ui.issues.test_wait", 15*time.Second, obsUI("errors",
+		config.Desc("Wait for the test error", "Send a test error waits this long for the answer, and then as long for the error to be in the list, before it says what to check."), config.Range(1000, 300_000), config.UnitOf("ms"), config.IsAdvanced())...)
 	_ = config.NewDuration("ui.issues.logs_after", 15*time.Second, obsUI("errors",
 		config.Desc("Log after an error", "And this long after it."), config.Range(1000, 3_600_000), config.UnitOf("ms"), config.IsAdvanced())...)
 )
@@ -109,7 +117,16 @@ func (s *Server) registerIssues() {
 		Deployments: s.issueDeployments, Redact: s.redactLine, Alert: s.issueAlert,
 		Changed: func(project string, ids []string) {
 			s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicProject(project)+".issues", "issues.changed", project, map[string]any{"ids": ids}))
+		}, MapsChanged: func(project, service, deployment string) { // an upload is many files
+			st.gate.mu.Lock()
+			defer st.gate.mu.Unlock()
+			st.gate.soon(deployment, func() { s.issueSDKChanged(project, service, deployment) })
 		}})
+	st.gate.tell = func(service string) {
+		if k := s.issueKeyOf(service); k != nil {
+			s.issueSDKChanged(k.project, service, "")
+		}
+	}
 	s.logs.errors = func(id string, lines []*livev1.LogLine, m logMeta) {
 		if !m.app { // Kild's own words, which may quote the app's
 			return

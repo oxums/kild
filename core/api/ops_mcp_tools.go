@@ -181,7 +181,7 @@ var mcpDocs = []struct{ key, title, file string }{
 }
 
 // toolDocs is the page a tool's description links.
-var toolDocs = map[string]string{"query-telemetry": "ql", "get-telemetry-query-schema": "ql", "explain-error": "troubleshooting", "list-issues": "errors", "get-issue": "errors",
+var toolDocs = map[string]string{"query-telemetry": "ql", "get-telemetry-query-schema": "ql", "explain-error": "troubleshooting", "list-issues": "errors", "get-issue": "errors", "get-errors-key": "errors", "set-errors-key": "errors", "list-source-maps": "errors",
 	"stage-change": "concepts", "apply-changeset": "concepts", toolSearch: "api", toolCall: "api", toolCheck: "troubleshooting"}
 
 // docsSource: the docs address is the Markdown sources, not the built site.

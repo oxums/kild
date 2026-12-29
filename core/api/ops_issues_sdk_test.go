@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -272,7 +273,7 @@ func TestErrorsFromPages(t *testing.T) {
 	if !slices.Equal(k.Origins, []string{shop, "http://localhost:5173"}) {
 		t.Fatal(k.Origins)
 	}
-	for origin, want := range map[string]int{shop: 200, "http://localhost:5173": 200, "https://anywhere.example.net": 403, "http://shop.example.com": 403, "null": 403, shop + ".evil.example": 403} {
+	for origin, want := range map[string]int{shop: 200, "http://localhost:5173": 200, kildAddress: 200, h.srv.URL: 200 /* its own page sends the test error */, "https://anywhere.example.net": 403, "http://shop.example.com": 403, "null": 403, shop + ".evil.example": 403} {
 		res := send(origin)
 		if res.StatusCode != want || (res.Header.Get("Access-Control-Allow-Origin") != "") != (want == 200) {
 			t.Errorf("%s: %d %v", origin, res.StatusCode, res.Header)
@@ -488,16 +489,157 @@ func TestDsnMixedContent(t *testing.T) {
 	}
 }
 
+// site makes a static site next to the service and goes on with it.
+func (k *errorsKey) site() string {
+	k.owner.h.t.Helper()
+	env := k.p.Environment.ID
+	k.owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": "Site", "kind": "static", "config": map[string]any{}}}, nil)
+	k.owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": false}, nil)
+	k.service = resourcesOrDraft(k.owner, env)["Site"]
+	k.path = "/v1/services/" + k.service + "/errors-key"
+	return k.service
+}
+
+func (k *errorsKey) deploySite(content map[string]string) string {
+	k.owner.h.t.Helper()
+	var files []map[string]any
+	by := map[string]string{}
+	for p, b := range content {
+		files = append(files, map[string]any{"path": p, "hash": sha(b), "size": len(b)})
+		by[sha(b)] = b
+	}
+	var u staticUploadOut
+	k.owner.ok("POST", "/v1/static/"+k.service+"/deploys", map[string]any{"files": files}, &u)
+	for _, m := range u.Missing {
+		if got := k.owner.putBlob(m, u.Deploy, by[m]); got != http.StatusCreated {
+			k.owner.h.t.Fatal(got)
+		}
+	}
+	var c struct{ Deployment struct{ ID string } }
+	k.owner.ok("POST", "/v1/static/"+k.service+"/deploys/"+u.Deploy+"/commit", nil, &c)
+	if st := k.owner.waitDeployment(c.Deployment.ID); st != "active" {
+		k.owner.h.t.Fatal(st)
+	}
+	return c.Deployment.ID
+}
+
+// TestRealBrowserSDK: a Vite app with the newest @sentry/browser throws in Chromium, and its issue shows the line of
+// TypeScript, what was clicked before, and the page. testdata/browsersdk has the app; CI's job browser-sdk runs it.
+func TestRealBrowserSDK(t *testing.T) {
+	if os.Getenv("KILD_TEST_BROWSER_SDK") == "" {
+		t.Skip("KILD_TEST_BROWSER_SDK=1 runs it: it needs bun, node and a network")
+	}
+	h := newHarness(t)
+	k := h.sdkService()
+	h.set("server.public_url", h.srv.URL)
+	k.site()
+	k.change(map[string]any{"enabled": true})
+	dir := t.TempDir()
+	run := func(env, name string, args ...string) {
+		t.Helper()
+		c := exec.Command(name, args...)
+		c.Dir, c.Env = dir, append(os.Environ(), env)
+		if out, err := c.CombinedOutput(); err != nil {
+			t.Fatalf("%s %v: %v\n%s", name, args, err, out)
+		}
+	}
+	if err := os.CopyFS(dir, os.DirFS("testdata/browsersdk")); err != nil {
+		t.Fatal(err)
+	}
+	run("", "bun", "install", "--frozen-lockfile")
+	run("VITE_DSN="+k.DSN, "node", "node_modules/vite/bin/vite.js", "build")
+	run("", "node", "node_modules/playwright/cli.js", "install", "--with-deps", "chromium")
+
+	dist := filepath.Join(dir, "dist")
+	content := map[string]string{}
+	if err := filepath.WalkDir(dist, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(p)
+		rel, _ := filepath.Rel(dist, p)
+		content[filepath.ToSlash(rel)] = string(b)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	dep := k.deploySite(content)
+	var maps struct{ Read bool }
+	eventually(t, "the source maps of the site to be read", func() bool {
+		k.owner.ok("GET", "/v1/deployments/"+dep+"/sourcemaps", nil, &maps)
+		return maps.Read
+	})
+	page := httptest.NewServer(http.FileServer(http.Dir(dist))) // another address than Kild's, as in the world
+	defer page.Close()
+	k.change(map[string]any{"origins": []string{page.URL}})
+	run("PAGE="+page.URL, "node", "drive.mjs")
+
+	i := k.wait("the error of the page", func(p issuePage) bool { return len(p.Items) == 1 }).Items[0]
+	var d struct {
+		Kind  string
+		Trace struct {
+			Exceptions []struct {
+				Frames []struct {
+					File, Built string
+					Line        int
+					Code        []string
+				}
+			}
+		}
+		Latest struct {
+			Report struct {
+				Browser, Page string
+				Breadcrumbs   []struct{ Category, Message string }
+			}
+		}
+	}
+	k.owner.ok("GET", k.base+"/"+i.ID, nil, &d)
+	f, r := d.Trace.Exceptions[0].Frames[0], d.Latest.Report
+	if d.Kind != "sdk" || i.FirstIn == nil || i.FirstIn.ID != dep || f.File != "src/cart.ts" || f.Line != 6 || !strings.HasPrefix(f.Built, "/assets/") || !strings.Contains(strings.Join(f.Code, "\n"), "item.price!.amount") {
+		t.Errorf("the trace: %+v %+v", i, d)
+	}
+	if !strings.HasPrefix(r.Browser, "Chrome ") || r.Page != page.URL+"/" || !slices.ContainsFunc(r.Breadcrumbs, func(b struct{ Category, Message string }) bool {
+		return b.Category == "ui.click" && strings.Contains(b.Message, "buy")
+	}) {
+		t.Errorf("what is around it: %+v", r)
+	}
+}
+
+// TestErrorsKeyIsLive: who looks at the sheet sees what arrives, without asking again and again.
+func TestErrorsKeyIsLive(t *testing.T) {
+	h := newHarness(t)
+	k := h.sdkService()
+	sock := k.owner.dial()
+	if ack := sock.subscribe("project." + k.p.Project.ID + ".issues"); len(ack.Denied) != 0 {
+		t.Fatalf("%+v", ack)
+	}
+	told := func() {
+		t.Helper()
+		for { // read fails after ten seconds
+			for _, ev := range sock.read().GetBatch().GetEvents() {
+				if ev.Kind == "issues.sdk.changed" && strings.Contains(string(ev.GetJson()), k.service) {
+					return
+				}
+			}
+		}
+	}
+	if res, body := h.sends("POST", k.at("envelope")+"?sentry_key="+k.Key, anError("a")); res.StatusCode != 200 {
+		t.Fatal(res.StatusCode, body)
+	}
+	told()
+	if k.read(); k.Counts.Received != 1 {
+		t.Fatalf("%+v", k.Counts)
+	}
+	k.change(map[string]any{"enabled": false})
+	told()
+}
+
 // TestSourceMapsOfASite: the site is deployed with its maps, visitors do not get them, and an error in a browser
 // shows the line of TypeScript.
 func TestSourceMapsOfASite(t *testing.T) {
 	h := newHarness(t)
 	k := h.sdkService()
-	env := k.p.Environment.ID
-	k.owner.ok("POST", "/v1/environments/"+env+"/changeset/changes", map[string]any{"op": "create", "input": map[string]any{"name": "Site", "kind": "static", "config": map[string]any{}}}, nil)
-	k.owner.ok("POST", "/v1/environments/"+env+"/changeset/apply", map[string]any{"deploy": false}, nil)
-	site := resourcesOrDraft(k.owner, env)["Site"]
-	k.service, k.path = site, "/v1/services/"+site+"/errors-key"
+	env, site := k.p.Environment.ID, k.site()
 	k.owner.fails(409, "no_key", "POST", k.path, map[string]any{"renew": true})
 	k.change(map[string]any{"enabled": true})
 
@@ -505,25 +647,7 @@ func TestSourceMapsOfASite(t *testing.T) {
 	deploy := func() string {
 		t.Helper()
 		content := map[string]string{"index.html": "<h1>shop</h1>", js: string(recordedSDK(t, "index-CTMaL58O.js")), js + ".map": string(recordedSDK(t, "index-CTMaL58O.js.map"))}
-		var files []map[string]any
-		by := map[string]string{}
-		for p, b := range content {
-			files = append(files, map[string]any{"path": p, "hash": sha(b), "size": len(b)})
-			by[sha(b)] = b
-		}
-		var u staticUploadOut
-		k.owner.ok("POST", "/v1/static/"+site+"/deploys", map[string]any{"files": files}, &u)
-		for _, m := range u.Missing {
-			if got := k.owner.putBlob(m, u.Deploy, by[m]); got != http.StatusCreated {
-				t.Fatal(got)
-			}
-		}
-		var c struct{ Deployment struct{ ID string } }
-		k.owner.ok("POST", "/v1/static/"+site+"/deploys/"+u.Deploy+"/commit", nil, &c)
-		if st := k.owner.waitDeployment(c.Deployment.ID); st != "active" {
-			t.Fatal(st)
-		}
-		return c.Deployment.ID
+		return k.deploySite(content)
 	}
 	dep := deploy()
 	served := func() (out []string) {

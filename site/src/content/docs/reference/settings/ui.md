@@ -284,6 +284,34 @@ Height of one row of the dashboard grid; panel heights are counted in rows.
 
 ## errors
 
+### `ui.issues.code_open`
+
+**Code shown in a stack trace** · _visible to the dashboard_
+
+How many of the app's own lines show the code around them right away. The others open with a click.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `3` |
+| Range | 0 – 50 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ISSUES_CODE_OPEN` |
+
+### `ui.issues.crumbs`
+
+**What happened before an error** · _visible to the dashboard_
+
+How many of the last steps are shown before Show all.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `6` |
+| Range | 1 – 100 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ISSUES_CRUMBS` |
+
 ### `ui.issues.ignore_counts`
 
 **Ignore until it happened this often** · _visible to the dashboard_
@@ -326,6 +354,35 @@ Show in logs opens the log this long before the error.
 | Range | 0 – 3600000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_ISSUES_LOGS_BEFORE` |
+
+### `ui.issues.maps`
+
+**Source maps shown** · _advanced, visible to the dashboard_
+
+How many of a deployment's source maps are listed before Show all.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `100` |
+| Range | 10 – 10000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ISSUES_MAPS` |
+
+### `ui.issues.test_wait`
+
+**Wait for the test error** · _advanced, visible to the dashboard_
+
+Send a test error waits this long for the answer, and then as long for the error to be in the list, before it says what to check.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `15000` |
+| Unit | ms |
+| Range | 1000 – 300000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ISSUES_TEST_WAIT` |
 
 ## monitors
 

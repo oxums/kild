@@ -139,7 +139,13 @@ func (s *Server) saveIssueKey(ctx context.Context, x *issueKey) error {
 		delete(k.byNumber, old.Number)
 	}
 	k.byService[x.service], k.byNumber[x.Number] = x, x
+	s.issueSDKChanged(x.project, x.service, "")
 	return nil
+}
+
+// issueSDKChanged tells who looks that a service's key or counts changed, or the source maps of a deployment.
+func (s *Server) issueSDKChanged(project, service, deployment string) {
+	s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicProject(project)+".issues", "issues.sdk.changed", project, map[string]any{"service": service, "deployment": deployment}))
 }
 
 // dropIssueKeys removes the keys of services that are gone and that no undo brings back; service "": looks at every one.
@@ -248,8 +254,10 @@ func (s *Server) issueKeyView(ctx context.Context, project, env, service string,
 		v.OldKeyUntil = x.OldEnds
 	}
 	warn := func(format string, a ...any) { v.Warnings = append(v.Warnings, fmt.Sprintf(format, a...)) }
-	if !s.issues().svc.Enabled(project, env) {
-		warn("Grouping errors is off for this project or for all of Kild, so nothing sent is kept. Turn on issues.enabled and issues.project.")
+	if !issues.SetEnabled.Get(s.cfg, config.Instance) {
+		warn("Grouping errors is off for all of Kild, so nothing sent is kept. Turn on issues.enabled.")
+	} else if !s.issues().svc.Enabled(project, env) {
+		warn("Grouping errors is off for this project, so nothing sent is kept. Turn on issues.project.")
 	}
 	u, err := url.Parse(base)
 	switch {
@@ -398,10 +406,11 @@ func (s *Server) registerIssuesSDKAPI() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			v := &SourceMapsView{}
-			if v.Items, v.Read, v.Note, err = s.issues().svc.MapsOf(ctx, s.projectOf(ctx, d.EnvironmentID), d.ResourceID, d.ID); err != nil {
+			v, project := &SourceMapsView{}, s.projectOf(ctx, d.EnvironmentID)
+			if v.Items, v.Read, v.Note, err = s.issues().svc.MapsOf(ctx, project, d.ResourceID, d.ID); err != nil {
 				return nil, s.failIssues(err)
 			}
+			v.Note = cmp.Or(v.Note, s.issues().svc.MapsOff(project, d.EnvironmentID))
 			return &struct{ Body *SourceMapsView }{v}, nil
 		})
 

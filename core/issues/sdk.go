@@ -218,10 +218,16 @@ func (s *Service) sdkItem(service string, ev *envelope.Event, sentAt time.Time, 
 	}
 	tr.Cause = len(tr.Exceptions) - 1
 
+	var shift time.Duration // how far the visitor's clock was off: the steps before the error keep their distance to it
+	if d := time.UnixMilli(it.TimeMs).Sub(ev.Time); !ev.Time.IsZero() && d.Abs() > time.Second {
+		shift = d
+	}
 	rep.Breadcrumbs = make([]IssueBreadcrumb, len(ev.Breadcrumbs))
 	for i, b := range ev.Breadcrumbs {
 		to := &rep.Breadcrumbs[i]
-		to.At = b.Time
+		if at := b.Time.Add(shift); !b.Time.IsZero() && at.Year() >= 1 && at.Year() <= 9999 { // JSON has no other years
+			to.At = at
+		}
 		keep(&to.Category, string(b.Category), 60)
 		keep(&to.Level, string(b.Level), 20)
 		keepLines(&to.Message, plain(string(b.Message)), 500)

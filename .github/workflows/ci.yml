@@ -67,6 +67,7 @@ jobs:
       wake: ${{ steps.parts.outputs.wake }}
       terraform: ${{ steps.parts.outputs.terraform }}
       workflows: ${{ steps.parts.outputs.workflows }}
+      browsersdk: ${{ steps.parts.outputs.browsersdk }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -815,6 +816,29 @@ jobs:
       - name: Together
         run: KILD_PARITY=1 go test -count=1 -v -run TestWorkflowInBun ./test/parity/
 
+  # A page with the current Sentry SDK in Chromium, against Kild's API: the issue shows the line of TypeScript.
+  browser-sdk:
+    name: browser sdk
+    needs: changes
+    if: needs.changes.outputs.browsersdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go node bun
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-browser-sdk-${{ hashFiles('go.sum') }}
+          restore-keys: go-browser-sdk-
+      - name: Test
+        run: KILD_TEST_BROWSER_SDK=1 go test -count=1 -v -run TestRealBrowserSDK ./core/api/
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 
@@ -822,7 +846,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, workflows]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, timetravel, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, workflows, browser-sdk]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

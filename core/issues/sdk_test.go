@@ -595,9 +595,16 @@ func TestFutureEvent(t *testing.T) {
 	}
 	e := inPage(thrown("Error", "x", sdkFrame{"https://shop.example.com/a.js", "y", 1, 1, true}))
 	e.Timestamp = "2031-05-01T10:00:00Z"
+	e.Breadcrumbs = []any{map[string]any{"timestamp": "2031-05-01T09:59:58Z", "message": "two seconds before"}, map[string]any{"message": "says not when"}}
 	h.sent(e)
-	if i := h.one(); i.LastSeen.After(h.clock) {
+	i := h.one()
+	if i.LastSeen.After(h.clock) {
 		t.Fatal(dump(i))
+	}
+	// The steps before it are of the same wrong clock.
+	kept := h.events(i.ID)[0]
+	if b := kept.Report.Breadcrumbs; len(b) != 2 || kept.At.Sub(b[0].At) != 2*time.Second || !b[1].At.IsZero() {
+		t.Fatal(kept.At, dump(b))
 	}
 }
 

@@ -97,7 +97,9 @@ type Options struct {
 	// Changed is told which issues of a project changed, at most once a second per project.
 	// No ids: more than can be named.
 	Changed func(project string, ids []string)
-	Alert   func(ctx context.Context, a Alert)
+	// MapsChanged is told that the source maps of a deployment were read or uploaded. Nil: nobody.
+	MapsChanged func(project, service, deployment string)
+	Alert       func(ctx context.Context, a Alert)
 
 	// For errors that SDKs send (sdk.go). HasKey says whether a service takes them; it is asked for every error.
 	HasKey func(service string) bool

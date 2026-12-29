@@ -9,6 +9,7 @@ import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { Button } from "@/ui/button";
 import type { FnFile } from "./api";
+import { withFile } from "./code";
 import { fileBytes, fileSize } from "./logic";
 
 /** Saves bytes as the browser downloads a file. */
@@ -22,7 +23,7 @@ export function downloadFnFile(f: FnFile) {
   saveBlob(new Blob([fileBytes(f)], { type: "application/octet-stream" }), f.path.split("/").pop() || f.path);
 }
 
-export function BinaryFile({ file, onReplace }: { file: FnFile; onReplace?: () => void }) {
+export function BinaryFile({ id, file, onReplace }: { id: string; file: FnFile; onReplace?: () => void }) {
   const spring = useSpring("bouncy");
   const wasm = file.path.endsWith(".wasm");
   return (
@@ -47,7 +48,7 @@ export function BinaryFile({ file, onReplace }: { file: FnFile; onReplace?: () =
           Binary files aren't edited here.
         </p>
         <div className="mt-1 flex gap-2">
-          <Button size="sm" icon={Download} onClick={() => downloadFnFile(file)}>
+          <Button size="sm" icon={Download} onClick={() => void withFile(id, file, downloadFnFile)}>
             Download
           </Button>
           {onReplace && (

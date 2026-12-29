@@ -14,6 +14,8 @@ import { flushPendingUploads } from "./upload";
 import { flushStaticUploads } from "@/static/deploy";
 import { mergeBindings } from "./backend-logic";
 import { askApproval } from "@/envs/store";
+import * as sdk from "@/gen/api/sdk.gen";
+import { o } from "@/traces/http";
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.detail ? `${e.message}: ${e.detail}` : e.message;
@@ -126,6 +128,7 @@ export function refreshEnv(envId: string) {
 /** Discards one staged change; the toast's Undo stages it again. */
 export async function discard(envId: string, change: StagedChange): Promise<void> {
   try {
+    [change] = (await wholeChanges(envId, [change])) as [StagedChange]; // before it is gone: Undo puts it back
     const cs = await api.discardChange(envId, change.id);
     setChangeset(envId, cs);
     void refreshEnv(envId);
@@ -143,7 +146,16 @@ export async function discard(envId: string, change: StagedChange): Promise<void
 }
 
 /** Stages a previously discarded change again from its "after" value. */
-export function restage(envId: string, c: StagedChange) {
+/** list with what is in its files: the view names that by digest only (D455). */
+export async function wholeChanges(envId: string, list: readonly StagedChange[]): Promise<StagedChange[]> {
+  if (!list.some((c) => c.partial)) return [...list];
+  const cs = (await sdk.getChangeset({ ...o, path: { id: envId } })).data;
+  const by = new Map(((cs?.changes ?? []) as StagedChange[]).map((c) => [c.id, c]));
+  return list.map((c) => (c.partial ? (by.get(c.id) ?? c) : c));
+}
+
+export async function restage(envId: string, c: StagedChange) {
+  if (c.partial) throw new Error(`${c.resourceName}: what was in its files is not known here any more. Make this change again.`);
   const [root, ...rest] = c.path.split(".");
   const sub = rest.join(".");
   if (root === "variables") return stage(envId, c.resourceId, { variables: { [sub]: c.op === "delete" ? null : String(c.after ?? "") } }, "variable");

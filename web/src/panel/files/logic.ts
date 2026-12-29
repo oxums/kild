@@ -3,6 +3,7 @@
 // modes, how an existing file is sent back unchanged, upload decoding, and the
 // two-step "detach keeps the content as a shared file" change.
 import type { FileMountInput, FileView, SharedFileInput, SharedFileView } from "@/api/types";
+import { sha256Hex } from "@/lib/sha256";
 
 /** limits.service.files and limits.file.max_bytes at the server's defaults, for servers that don't send them with the view. */
 export const DEFAULT_FILE_LIMIT = 64;
@@ -86,11 +87,14 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(bin);
 }
 
+/** A text as the view names it (FileView.digest). */
+export const textDigest = (text: string) => `sha256:${sha256Hex(new TextEncoder().encode(text))}`;
+
 /** Text if it is valid UTF-8 without NUL bytes (what an editor can show), else base64. */
 export function decodeBytes(bytes: Uint8Array): FileContent {
   if (!bytes.includes(0)) {
     try {
-      return { content: new TextDecoder("utf-8", { fatal: true }).decode(bytes), encoding: "", size: bytes.length };
+      return { content: new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes), encoding: "", size: bytes.length };
     } catch {
       // not UTF-8: binary
     }

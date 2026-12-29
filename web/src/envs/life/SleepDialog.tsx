@@ -7,7 +7,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlarmClock, Moon, Plus, Sun, X } from "lucide-react";
 import { useId, useMemo, useState } from "react";
-import { useProjects } from "@/api/queries";
+import { envQuery, useProjects } from "@/api/queries";
+import type { EnvironmentView } from "@/api/types";
 import { useNow } from "@/backups/parts";
 import { cn } from "@/lib/cn";
 import { errorText } from "@/panel/ops";
@@ -28,6 +29,11 @@ import {
   type Window,
 } from "./api";
 import { Pill, relative, when } from "./parts";
+
+const applied = (v: EnvironmentView) => {
+  const staged = new Set(v.changeset?.changes.filter((c) => c.op === "create").map((c) => c.resourceId));
+  return v.resources.filter((r) => !staged.has(r.id));
+};
 
 const dayShort: Record<Day, string> = {
   mon: "M",
@@ -132,12 +138,8 @@ export function SleepDialog({
     queryFn: () => lifeApi.sleep(envId),
     enabled: open,
   });
-  const res = useQuery({
-    queryKey: lifeKeys.doc(envId),
-    queryFn: () => lifeApi.resources(envId),
-    enabled: open,
-    staleTime: 30_000,
-  });
+  // What the canvas has already, without what is only staged.
+  const res = useQuery({ ...envQuery(envId), enabled: open, select: applied });
   const v = q.data;
 
   const [form, setForm] = useState<SleepInput | null>(null);
@@ -162,13 +164,13 @@ export function SleepDialog({
   const spans = useMemo(() => weekSpans(form?.windows ?? []), [form?.windows]);
   const runnable = useMemo(
     () =>
-      Object.entries(res.data ?? {})
+      (res.data ?? [])
         .filter(
-          ([, r]) =>
+          (r) =>
             r.kind !== "volume" && r.kind !== "bucket" && r.kind !== "cron" && r.kind !== "vm",
         )
         .sort(
-          ([, a], [, b]) =>
+          (a, b) =>
             (a.kind === "database" ? 0 : 1) - (b.kind === "database" ? 0 : 1) ||
             a.name.localeCompare(b.name),
         ),
@@ -495,7 +497,8 @@ export function SleepDialog({
                 <span className="w-24 text-center">Wakes on request</span>
               </div>
               {res.isLoading && <Skeleton className="h-16" />}
-              {runnable.map(([id, r]) => {
+              {runnable.map((r) => {
+                const id = r.id;
                 const on = !form.exclude.includes(id);
                 return (
                   <div

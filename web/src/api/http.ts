@@ -169,7 +169,7 @@ export function createHttpApi(base = ""): KildApi {
 
     // ---- canvas ----
     async environmentView(envId) {
-      const { data } = await sdk.getEnvironmentView(id(envId));
+      const { data } = await sdk.getEnvironmentView({ ...id(envId), query: { contents: false } }); // no code of functions: who shows it asks for it (functions/code.ts)
       const configSchemas = (data.configSchemas ?? {}) as EnvironmentView["configSchemas"];
       return {
         environment: data.environment,

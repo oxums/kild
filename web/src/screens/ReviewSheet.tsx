@@ -7,7 +7,7 @@
 // same-size plain-text placeholder so nothing shifts when it arrives. Each
 // change carries what applying it needs (D74) as a badge (Deploy, Restart,
 // Instant), and the primary action follows the most of them.
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Braces, Check, ClipboardCopy, Eye, EyeOff, RotateCw, Rocket, Route, Trash2, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
@@ -21,12 +21,13 @@ import { Reveal } from "@/forms/widgets/common";
 import { cn } from "@/lib/cn";
 import { impactBadge, maxImpact } from "@/lib/impact";
 import { useReduce, useSpring } from "@/lib/motion";
-import { applyStaged, copy, discard, errorText, refreshEnv, restage } from "@/panel/ops";
+import { applyStaged, copy, discard, errorText, refreshEnv, restage, wholeChanges } from "@/panel/ops";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { confirm } from "@/ui/confirm";
 import { Sheet } from "@/ui/dialog";
+import { Skeleton } from "@/ui/skeleton";
 import { SwapLabel } from "@/ui/swap-label";
 import { Tip } from "@/ui/tooltip";
 import { EmptyState } from "@/ui/empty-state";
@@ -45,7 +46,10 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
   const qc = useQueryClient();
   const changeset = useChangeset(envId);
   const view = useEnvironmentView(envId).data;
-  const changes = changeset?.changes ?? [];
+  const staged = changeset?.changes ?? [];
+  // What is in staged files is loaded when they are shown (D455). The digests in the key are the texts, so it is never an old one.
+  const texts = useQuery({ queryKey: ["staged-texts", envId, staged.filter((c) => c.partial)], queryFn: () => wholeChanges(envId, staged), enabled: open && staged.some((c) => c.partial), staleTime: Infinity, gcTime: 0 });
+  const changes = staged.map((c) => (c.partial ? (texts.data?.find((x) => x.id === c.id) ?? c) : c));
   const [message, setMessage] = useState("");
   const [reveal, setReveal] = useState(false);
 
@@ -70,6 +74,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
     });
     if (!ok) return;
     try {
+      const whole = await wholeChanges(envId, list); // before they are gone: Undo puts them back
       let cs = null;
       for (const c of list) cs = await api.discardChange(envId, c.id);
       qc.setQueryData<EnvironmentView>(qk.env(envId), (v) => (v ? { ...v, changeset: cs?.state === "draft" && cs.changes.length ? cs : null } : v));
@@ -77,7 +82,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
       toast({
         title: `Discarded ${list.length} changes to ${name}`,
         undo: async () => {
-          for (const c of list) await restage(envId, c);
+          for (const c of whole) await restage(envId, c);
           await refreshEnv(envId);
         },
       });
@@ -119,8 +124,8 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
       danger: true,
     });
     if (!ok) return;
-    const dropped = [...changes];
     try {
+      const dropped = await wholeChanges(envId, changes);
       await api.discardAll(envId);
       qc.setQueryData<EnvironmentView>(qk.env(envId), (v) => (v ? { ...v, changeset: null } : v));
       void refreshEnv(envId);
@@ -226,6 +231,8 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
                       <ChangeRow
                         key={c.id}
                         c={c}
+                        failed={texts.isError ? errorText(texts.error) : undefined}
+                        onRetry={() => void texts.refetch()}
                         schema={r?.configSchema}
                         doc={{ reveal, nameOf }}
                         onDiscard={() => discard(envId, c)}
@@ -260,6 +267,9 @@ const opStyle = {
 
 interface RowProps {
   c: StagedChange;
+  /** Why the contents of its files could not be loaded. */
+  failed?: string;
+  onRetry(): void;
   schema?: JsonSchema;
   doc: Omit<DocOptions, "human">;
   onDiscard(): Promise<void>;
@@ -269,7 +279,7 @@ interface RowProps {
   groupSize: number;
 }
 
-function ChangeRow({ c, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, groupSize }: RowProps) {
+function ChangeRow({ c, failed, onRetry, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, groupSize }: RowProps) {
   const spring = useSpring("snappy");
   const reduce = useReduce();
   const human = useSetting("ui.diff.human_units");
@@ -284,10 +294,10 @@ function ChangeRow({ c, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, 
       kind: "item",
       label: c.op === "delete" ? "Copy removed value" : "Copy new value",
       icon: ClipboardCopy,
-      disabled: isSealed(c.op === "delete" ? c.before : c.after) ? "Sealed values can't be read" : rawValue(c) ? false : "The value is unset",
+      disabled: c.partial ? "Its files are still loading" : isSealed(c.op === "delete" ? c.before : c.after) ? "Sealed values can't be read" : rawValue(c) ? false : "The value is unset",
       onSelect: () => void copy(rawValue(c), "value"),
     },
-    { kind: "item", label: "Copy as YAML", icon: Braces, disabled: yaml() ? false : "Nothing to copy", onSelect: () => void copy(yaml(), "YAML") },
+    { kind: "item", label: "Copy as YAML", icon: Braces, disabled: c.partial ? "Its files are still loading" : yaml() ? false : "Nothing to copy", onSelect: () => void copy(yaml(), "YAML") },
     ...(c.path ? [{ kind: "item" as const, label: "Copy path", icon: Route, onSelect: () => void copy(c.path, "path") }] : []),
     { kind: "separator" },
     {
@@ -335,7 +345,18 @@ function ChangeRow({ c, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, 
           <span className="min-w-0 flex-1 truncate text-2xs text-fg-subtle">{c.summary}</span>
           {c.impact && <ImpactBadge impact={c.impact} />}
         </div>
-        <ChangeDiff before={before} after={after} name={`${c.id}.yaml`} />
+        {!c.partial ? (
+          <ChangeDiff before={before} after={after} name={`${c.id}.yaml`} />
+        ) : failed ? (
+          <p role="alert" className="mt-1 text-xs text-pretty text-danger">
+            Couldn't load what is in these files: {failed}{" "}
+            <button type="button" className="k-ring rounded-xs underline underline-offset-2" onClick={onRetry}>
+              Try again
+            </button>
+          </p>
+        ) : (
+          <Skeleton className="mt-1.5 h-24 w-full" />
+        )}
       </div>
       <IconButton label="Discard this change" icon={Undo2} size="icon-sm" className="opacity-60 group-hover:opacity-100" onClick={onDiscard} />
     </motion.li>

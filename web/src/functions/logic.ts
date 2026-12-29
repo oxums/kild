@@ -1,6 +1,7 @@
 // Pure helpers of the function editor: file names and languages, what changed,
 // test-invoke inputs, invocation tones, the curl line and sources. Tested in
 // logic.test.ts; what is only about .wasm uploads is in artifact.ts.
+import { sha256Hex } from "@/lib/sha256";
 import type { FnArtifact, FnFile, FnSource, FunctionCode, FunctionRunnerView, FunctionView, Invocation, Origin, Spec, Trigger } from "./api";
 
 /** The languages f/source builds from files (plugins/function/source), by preset. */
@@ -55,7 +56,7 @@ function makeSpecKey(s: Spec): string {
     ...rest,
     source: sourceKind(rest.source) === "manual" ? undefined : rest.source,
     artifact: artifact?.digest,
-    files: list(rest.files),
+    files: list(rest.files)?.map((f) => [f.path, isBinary(f), digestOf(f)]),
     schedules: list(rest.schedules),
     queues: list(rest.queues),
     permissions: { net: list(rest.permissions?.net), env: list(rest.permissions?.env), read: list(rest.permissions?.read), write: list(rest.permissions?.write) },
@@ -64,6 +65,26 @@ function makeSpecKey(s: Spec): string {
 }
 
 export const isDirty = (draft: Spec | undefined, saved: Spec | undefined) => !!draft && specKey(draft) !== specKey(saved);
+
+const digests = new WeakMap<FnFile, string>();
+
+/** What is in a file, as the server names it (fileList): the same digest is the same content. */
+export function digestOf(f: FnFile): string {
+  let d = f.digest ?? digests.get(f);
+  if (d === undefined) digests.set(f, (d = `sha256:${sha256Hex(fileBytes(f))}`));
+  return d;
+}
+
+/** A file known by its size and digest: its content was not asked for (code.ts loads it). */
+export const isRef = (f: FnFile): boolean => f.digest !== undefined;
+export const hasRefs = (s: Spec): boolean => !!s.files?.some(isRef);
+
+/** next as the server answers it, with the contents `from` has already: an open editor keeps its text. */
+export function keepContents(next: Spec, from: Spec): Spec {
+  if (next === from || !hasRefs(next)) return next;
+  const known = new Map((from.files ?? []).filter((f) => !isRef(f)).map((f) => [digestOf(f), f]));
+  return { ...next, files: (next.files as FnFile[]).map((f) => { const k = f.digest && known.get(f.digest); return k ? (k.path === f.path ? k : { ...k, path: f.path }) : f; }) };
+}
 
 /** Renames a file, moving the entry with it. */
 export function renameFile(s: Spec, from: string, to: string): Spec {
@@ -76,7 +97,7 @@ export function removeFile(s: Spec, path: string): Spec {
 }
 
 export function setContent(s: Spec, path: string, content: string): Spec {
-  return { ...s, files: (s.files ?? []).map((f) => (f.path === path && !isBinary(f) ? { ...f, content } : f)) };
+  return { ...s, files: (s.files ?? []).map((f) => (f.path === path && !isBinary(f) ? { path, content } : f)) };
 }
 
 /** A binary file (.wasm, data): its content is base64 (D121). Shown with its size, never in the editor. */
@@ -97,6 +118,7 @@ const textSizes = new WeakMap<FnFile, number>();
 
 /** The size in bytes, without decoding: base64 is 4 characters per 3 bytes, less its padding. */
 export function fileSize(f: FnFile): number {
+  if (f.bytes !== undefined) return f.bytes;
   if (!isBinary(f)) {
     let size = textSizes.get(f);
     if (size === undefined) textSizes.set(f, (size = new TextEncoder().encode(f.content).length));

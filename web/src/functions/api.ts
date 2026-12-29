@@ -8,8 +8,10 @@
 import * as sdk from "@/gen/api/sdk.gen";
 import type {
   FunctionCheck,
+  FunctionCode,
   FunctionConnectionsView,
   FunctionConnectionView,
+  FunctionFile,
   FunctionInput,
   FunctionLanguageView,
   FunctionRunnerView,
@@ -31,7 +33,8 @@ import { compileApi } from "./compile-api";
 import { testSocketUrl } from "./socket";
 
 export type { FunctionCheck, FunctionConnectionsView, FunctionConnectionView, FunctionInput, FunctionLanguageView, FunctionRunnerView, FunctionSave, FunctionSaved, FunctionSnippetView, FunctionTest, FunctionTestResult, FunctionView, Invocation, QueueMessageView, QueueView, Spec };
-export type FnFile = NonNullable<Spec["files"]>[number];
+/** digest, bytes: a file by its name and size, content empty (D455). A file with its content has neither. */
+export type FnFile = Pick<NonNullable<Spec["files"]>[number], "path" | "content" | "encoding"> & { digest?: string; bytes?: number };
 export type FnSource = NonNullable<Spec["source"]>;
 /** A function's code as one WebAssembly component (f/wasm). */
 export type FnArtifact = NonNullable<Spec["artifact"]>;
@@ -43,13 +46,34 @@ export type QueueState = QueueMessageView["state"];
 
 const artifactUrl = (id: string, name: string, file: string) => `/v1/functions/${encodeURIComponent(id)}/${file}?name=${encodeURIComponent(name)}`;
 
+type Light = { spec: Spec; fileList?: FunctionFile[] };
+const refs = (l: FunctionFile[]): FnFile[] => l.map((f) => ({ path: f.path, content: "", ...(f.encoding === "base64" && { encoding: "base64" as const }), digest: f.digest, bytes: f.bytes }));
+/** An answer without the code: its files by digest and size where their contents would be. */
+export const lightSpec = <T extends Light>({ fileList, ...v }: T) => (fileList?.length ? { ...v, spec: { ...v.spec, files: refs(fileList) } } : v) as T;
+function lightView(v: FunctionView): FunctionView {
+  const { fileList, ...code } = v.code ?? {};
+  return lightSpec({ ...v, ...(v.workcopy && { workcopy: lightSpec(v.workcopy) }), ...(v.code && { code: { ...(code as FunctionCode), ...(fileList && { files: refs(fileList) }) } }) });
+}
+/** The spec as it is sent: a file nobody edited goes as its digest, and the server puts its content back. */
+export const wireSpec = <T extends Pick<Spec, "files">>(s: T): T =>
+  s.files ? { ...s, files: (s.files as FnFile[]).map(({ path, content, encoding, digest }) => ({ path, content, ...(encoding && { encoding }), ...(digest && { digest }) })) } : s;
+const wire = <T extends { spec: Spec }>(b: T): T => ({ ...b, spec: wireSpec(b.spec) });
+const saved = (s: FunctionSaved): FunctionSaved => ({ ...s, function: lightView(s.function) });
+
+// Everything but `code` asks without the files' contents: moving through the dashboard never loads a function's code (code.ts).
 const live = {
   ...compileApi,
   runners: async () => arr((await sdk.listFunctionRunners(o)).data),
   create: async (envId: string, body: FunctionInput) => (await sdk.createFunction({ ...o, path: { envId }, body })).data,
-  get: async (id: string) => (await sdk.getFunction({ ...o, path: { id } })).data,
-  check: async (id: string, body: FunctionSave, signal?: AbortSignal) => (await sdk.checkFunction({ ...o, path: { id }, body, signal })).data,
-  save: async (id: string, body: FunctionSave) => (await sdk.saveFunction({ ...o, path: { id }, body })).data,
+  get: async (id: string) => lightView((await sdk.getFunction({ ...o, path: { id }, query: { code: false } })).data),
+  /** Every file with its content: your working copy's, or the saved and the fetched ones. */
+  code: async (id: string, from: "workcopy" | "function"): Promise<FnFile[]> => {
+    if (from === "workcopy") return arr((await sdk.getFunctionWorkcopy({ ...o, path: { id } })).data.spec.files);
+    const v = (await sdk.getFunction({ ...o, path: { id } })).data;
+    return [...arr(v.spec.files), ...arr(v.code?.files)];
+  },
+  check: async (id: string, body: FunctionSave, signal?: AbortSignal) => (await sdk.checkFunction({ ...o, path: { id }, body: wire(body), signal })).data,
+  save: async (id: string, body: FunctionSave) => saved((await sdk.saveFunction({ ...o, path: { id }, query: { code: "false" }, body: wire(body) })).data),
   test: async (id: string, body: FunctionTest) => (await sdk.testFunction({ ...o, path: { id }, body })).data,
   /** Uploads a component as the function's code and deploys it. */
   putArtifact: (id: string, file: File, opt?: UploadOptions) => putWithProgress<FunctionSaved>(artifactUrl(id, file.name, "artifact"), file, { ...opt, contentType: "application/wasm" }),

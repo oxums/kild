@@ -17,6 +17,7 @@ import { copy, errorText } from "@/panel/ops";
 import { getPanel, openDeployment } from "@/panel/panel-store";
 import { Button, IconButton } from "@/ui/button";
 import { useContextMenu } from "@/ui/context-menu";
+import { EmptyState } from "@/ui/empty-state";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Skeleton } from "@/ui/skeleton";
 import { SpinnerClassic } from "@/ui/spinners";
@@ -25,7 +26,8 @@ import { Tip } from "@/ui/tooltip";
 import type { FnFile, FunctionCode, FunctionView, Spec } from "./api";
 import { ComponentRow, downloadComponent } from "./ArtifactCard";
 import { BinaryFile, downloadFnFile } from "./BinaryFile";
-import { BUSY_STATES, fileSize, isBinary, originLabel, originText, sourceKind } from "./logic";
+import { useContents, withFile } from "./code";
+import { BUSY_STATES, fileSize, isBinary, isRef, originLabel, originText, sourceKind } from "./logic";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
 
@@ -36,7 +38,10 @@ export function FetchedCode({ fn, spec, component, height, onEditCopy, onManual 
   const SourceIcon = sourceKind(spec.source) === "oci" ? Package : GitBranch;
   // The source was only just picked here: nothing can be fetched again before a deploy saves it.
   const unsaved = sourceKind(fn.spec.source) === "manual";
-  const files = code?.files ?? [];
+  // Shown read-only below, so its contents are loaded here and not with the function (D455).
+  const [read, setRead] = useState<{ of?: string; files: FnFile[] }>({ files: [] });
+  const files = (read.of === code?.deploymentId && read.files.length ? read.files : code?.files) ?? [];
+  const contents = useContents(fn.id, files, (f) => setRead({ of: code?.deploymentId, files: f(files) }), ["function"]);
   const [file, setFile] = useState(code?.entry ?? "");
   const current = files.find((f) => f.path === file) ?? files.find((f) => f.path === code?.entry) ?? files[0];
   const busy = !!fn.latest && BUSY_STATES.has(fn.latest.state);
@@ -126,12 +131,25 @@ export function FetchedCode({ fn, spec, component, height, onEditCopy, onManual 
         <>
           <div className="flex h-9 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5" role="tablist" aria-label="Files">
             {files.map((f) => (
-              <Chip key={f.path} f={f} entry={code?.entry === f.path} active={current?.path === f.path} onPick={() => setFile(f.path)} />
+              <Chip key={f.path} id={fn.id} f={f} entry={code?.entry === f.path} active={current?.path === f.path} onPick={() => setFile(f.path)} />
             ))}
           </div>
           <div style={{ height }} className="relative">
-            {current && isBinary(current) ? (
-              <BinaryFile file={current} />
+            {contents.error ? (
+              <EmptyState
+                icon={FileCode2}
+                title="Couldn't load the code"
+                body={errorText(contents.error)}
+                action={
+                  <Button size="sm" onClick={() => contents.refetch()}>
+                    Try again
+                  </Button>
+                }
+              />
+            ) : current && isRef(current) ? (
+              <Skeleton className="absolute inset-2 rounded-md" />
+            ) : current && isBinary(current) ? (
+              <BinaryFile id={fn.id} file={current} />
             ) : current ? (
               <Suspense fallback={<Skeleton className="absolute inset-2 rounded-md" />}>
                 <CodeEditor className="h-full" path={current.path} value={current.content} readOnly onChange={() => {}} onSave={() => {}} />
@@ -164,9 +182,9 @@ export function FetchedCode({ fn, spec, component, height, onEditCopy, onManual 
   );
 }
 
-function Chip({ f, entry, active, onPick }: { f: FnFile; entry: boolean; active: boolean; onPick(): void }) {
+function Chip({ id, f, entry, active, onPick }: { id: string; f: FnFile; entry: boolean; active: boolean; onPick(): void }) {
   const onContextMenu = useContextMenu(() => [
-    isBinary(f) ? { kind: "item", label: "Download", icon: Download, onSelect: () => downloadFnFile(f) } : { kind: "item", label: "Copy contents", icon: Braces, onSelect: () => void copyText(f.content, f.path) },
+    isBinary(f) ? { kind: "item", label: "Download", icon: Download, onSelect: () => void withFile(id, f, downloadFnFile) } : { kind: "item", label: "Copy contents", icon: Braces, onSelect: () => void withFile(id, f, (x) => copyText(x.content, f.path)) },
   ]);
   return (
     <button

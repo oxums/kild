@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { FunctionWorkcopy } from "@/gen/api/types.gen";
 import type { Spec } from "./api";
-import { specKey } from "./logic";
-import { pushBody, syncStep } from "./workcopy-logic";
+import { digestOf, specKey } from "./logic";
+import { afterPush, pushBody, syncStep } from "./workcopy-logic";
 
 const spec = (content: string): Spec => ({ entry: "index.ts", files: [{ path: "index.ts", content }] });
 const wc = (s: Spec): FunctionWorkcopy => ({ functionId: "f", environmentId: "e", spec: s, baseRevision: 1, head: 1, version: 7, dirty: true, stale: false });
@@ -40,5 +40,29 @@ describe("pushBody", () => {
   it("sends the whole spec when more than files changed", () => {
     const moved = { ...two("a", "b"), entry: "lib.ts" };
     expect(pushBody(moved, two("a", "b"))).toEqual({ spec: moved });
+  });
+});
+
+describe("afterPush", () => {
+  const of = (files: Record<string, string>, more: Partial<Spec> = {}): Spec => ({ entry: "a.ts", files: Object.entries(files).map(([path, content]) => ({ path, content })), ...more });
+  const texts = (s: Spec) => Object.fromEntries((s.files ?? []).map((f) => [f.path, f.content]));
+  const sent = of({ "a.ts": "a2", "b.ts": "b", "c.ts": "c" });
+  // The server merged: b changed and d came in VS Code, c was deleted there.
+  const answer = of({ "a.ts": "a2", "b.ts": "b in VS Code", "d.ts": "d" });
+  it("takes what others saved in the files this tab did not touch", () => {
+    expect(texts(afterPush(sent, sent, answer))).toEqual({ "a.ts": "a2", "b.ts": "b in VS Code", "d.ts": "d" });
+  });
+  it("keeps what was typed while the push was under way, files made and files deleted then", () => {
+    const now = of({ "a.ts": "a3", "b.ts": "b", "new.ts": "n" }); // c deleted
+    expect(texts(afterPush(now, sent, of({ "a.ts": "a2", "b.ts": "b in VS Code", "c.ts": "c" })))).toEqual({ "a.ts": "a3", "b.ts": "b in VS Code", "new.ts": "n" });
+  });
+  it("is the same draft when nobody else saved, with its texts though the answer has digests only", () => {
+    const light = { ...sent, files: sent.files!.map((f) => ({ path: f.path, content: "", digest: digestOf(f) })) } as Spec;
+    expect(afterPush(sent, sent, light)).toBe(sent);
+  });
+  it("takes others' limits unless this tab changed them since", () => {
+    const theirs = { ...answer, limits: { timeoutMs: 9 } } as Spec;
+    expect(afterPush(sent, sent, theirs).limits).toEqual({ timeoutMs: 9 });
+    expect(afterPush({ ...sent, limits: { timeoutMs: 5 } } as Spec, sent, theirs).limits).toEqual({ timeoutMs: 5 });
   });
 });

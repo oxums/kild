@@ -223,8 +223,10 @@ export interface FileView {
   mode: string;
   /** Stored size; 0 for a variable (unknown until deploy) or a secret. */
   sizeBytes: number;
-  /** Small non-secret text comes inline (ui.files.inline_max_bytes); else fetch it. */
+  /** Only from live events and this tab's own edits: the view comes without (D455). */
   content?: string;
+  /** Which text it is, for a text file that is not sealed: sha256:<hex>. */
+  digest?: string;
   /** P2b live reload: what a content change does (default redeploy); signal and command rewrite the file in place. */
   onChange?: "redeploy" | "signal" | "command";
   /** onChange signal: e.g. SIGHUP; empty: deploy.files.reload_signal. */
@@ -241,6 +243,7 @@ export interface SharedFileView {
   binary: boolean;
   sizeBytes: number;
   content?: string;
+  digest?: string;
   /** Resource ids that mount it, sorted. */
   mountedBy: ID[];
 }
@@ -522,6 +525,8 @@ export interface StagedChange {
   summary: string;
   /** What applying it needs (D74): none applies at once, restart reuses the running image, deploy builds. */
   impact?: Impact;
+  /** before and after name what is in their files by digest only (D455): panel/ops.ts wholeChanges has them whole. */
+  partial?: boolean;
 }
 
 /** What applying a change needs (D74, src/lib/impact.ts). */

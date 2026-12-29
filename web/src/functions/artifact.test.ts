@@ -10,7 +10,7 @@ import { componentError, dropUpload, startUpload, uploadLine, useUpload, type Up
 import { ConfigPanel } from "./ConfigPanel";
 import { FunctionTab } from "./FunctionTab";
 import { mockFunctions } from "./mock";
-import { qkf } from "./queries";
+import { putFunction, qkf } from "./queries";
 import { FunctionSourceSection } from "./SourceSection";
 import { toast } from "@/ui/toast";
 import { workcopyApi, type FunctionWorkcopy } from "./workcopy";
@@ -220,6 +220,7 @@ describe("a component's screens", () => {
     const { spec } = await functionsApi.get(resource.id);
     const wc = { functionId: resource.id, version: 7, spec: { ...spec, schedules: [{ cron: "@daily" }] } } as FunctionWorkcopy;
     vi.spyOn(workcopyApi, "get").mockResolvedValue(wc);
+    putFunction(await functionsApi.get(resource.id)); // read before: the tab asks for the working copy by itself
     const put = vi.spyOn(workcopyApi, "put").mockResolvedValue(wc);
     await tab(resource);
     await pickRunner("cmp_wasm");

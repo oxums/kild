@@ -454,7 +454,8 @@ export function mockFunctions(): FunctionsApi {
       const d = body.deploy === false ? undefined : deploy(fn);
       return clone({ function: fn.view, revision: 1, deployment: d, warnings: [] });
     },
-    get: async (id: string) => clone(find(id).view),
+    get: async (id: string) => clone(find(id).view), // with its code: it is in this browser already
+    code: async (id: string) => clone([...(find(id).view.spec.files ?? []), ...(find(id).view.code?.files ?? [])]),
     check: async (id: string, body: FunctionSave, signal?: AbortSignal) => {
       signal?.throwIfAborted();
       return checkSpec(find(id), body);

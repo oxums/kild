@@ -4,6 +4,7 @@
 // content is stored as a mock "ciphertext" so diffs never show it.
 import { ApiError } from "@/api/api";
 import type { FileMountInput, FileView, Resource, SharedFileInput, SharedFileView, Variable } from "@/api/types";
+import { textDigest } from "@/panel/files/logic";
 import type { MockState } from "./data";
 
 /** A stored mount (core/domain FileMount). */
@@ -32,7 +33,6 @@ export interface MockShared {
 export const FILE_LIMIT = 64;
 export const FILE_MAX_BYTES = 1 << 20;
 /** ui.files.inline_max_bytes at its default. */
-const INLINE_MAX = 256 << 10;
 
 const SEALED = "kild:sealed:v1:";
 const toB64 = (s: string) => {
@@ -172,7 +172,7 @@ function viewOf(m: MockMount, shared: Record<string, MockShared>): FileView {
   };
   if (m.variable) v.variable = m.variable;
   if (m.shared) v.shared = m.shared;
-  if (!m.variable && !sealed && !binary && content.length <= INLINE_MAX) v.content = content;
+  if (!m.variable && !sealed && !binary) v.digest = textDigest(content); // no content, as the server answers the dashboard (contents=false)
   return v;
 }
 
@@ -199,7 +199,7 @@ export function sharedViews(list: Resource[], shared: Record<string, MockShared>
         sizeBytes: sf.sealed ? 0 : byteLen(sf.content, sf.encoding),
         mountedBy: list.filter((r) => mountsOf(r).some((m) => m.shared === name)).map((r) => r.id).sort(),
       };
-      if (!sf.sealed && !binary) v.content = sf.content;
+      if (!sf.sealed && !binary) v.digest = textDigest(sf.content);
       return v;
     });
 }

@@ -16,23 +16,24 @@ import { getSetting, useSetting } from "@/settings/store";
 import { currentTheme } from "@/theme/theme";
 import { toast } from "@/ui/toast";
 import { o } from "@/traces/http";
-import type { FunctionView, Spec } from "./api";
-import { specKey, takesComponent } from "./logic";
-import { pushBody, syncStep } from "./workcopy-logic";
+import { lightSpec, wireSpec, type FunctionView, type Spec } from "./api";
+import { keepContents, specKey, takesComponent } from "./logic";
+import { afterPush, pushBody, syncStep } from "./workcopy-logic";
 
 export type { FunctionWorkcopy };
 
 export const workcopyApi = {
-  get: async (id: string) => (await sdk.getFunctionWorkcopy({ ...o, path: { id } })).data,
-  put: async (id: string, body: FunctionWorkcopyPut) => (await sdk.putFunctionWorkcopy({ ...o, path: { id }, body })).data,
-  discard: async (id: string) => (await sdk.discardFunctionWorkcopy({ ...o, path: { id } })).data,
+  get: async (id: string) => lightSpec((await sdk.getFunctionWorkcopy({ ...o, path: { id }, query: { code: false } })).data),
+  put: async (id: string, body: FunctionWorkcopyPut) =>
+    lightSpec((await sdk.putFunctionWorkcopy({ ...o, path: { id }, query: { code: "false" }, body: { ...wireSpec(body), ...(body.spec && { spec: wireSpec(body.spec) }) } })).data),
+  discard: async (id: string) => lightSpec((await sdk.discardFunctionWorkcopy({ ...o, path: { id }, query: { code: false } })).data),
 };
 
 /** A draft that moves a function of files to a component: it has none to share, so the working copy keeps the files as they were. */
 const compiled = (draft: Spec) => takesComponent(undefined, draft);
 
-/** Keeps the Code tab's draft and the server's working copy in step. Returns flush(): push now. */
-export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, setDraft: (s: Spec) => void) {
+/** Keeps the Code tab's draft and the server's working copy in step, by the files' digests. fresh: fn was only just read, and its working copy with it. Returns flush(): push now. */
+export function useWorkcopySync(envId: string, fn: FunctionView, fresh: boolean, draft: Spec, setDraft: (s: Spec) => void) {
   const live = bootMode() !== "mock" && !fn.spec.artifact; // mock mode has no functions backend; a compiled component has no files to share
   const delay = useSetting("ui.functions.workcopy.sync_delay");
   const synced = useRef<string | null>(null); // null until the first read
@@ -51,6 +52,16 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
     synced.current = specKey(wc.spec);
     syncedSpec.current = wc.spec;
   };
+  /** Yours over whatever is there now, also when it changed once more. Kept until it is saved. */
+  const putBack = async (id: string, mine: Spec) => {
+    try {
+      const wc = await workcopyApi.put(id, { spec: mine, baseVersion: (await workcopyApi.get(id)).version, client: "dashboard", session: session.current });
+      take(wc);
+      latest.current.setDraft(keepContents(wc.spec, mine));
+    } catch (x) {
+      toast({ title: "Couldn't put yours back", description: errorText(x), tone: "danger", duration: Infinity, action: { label: "Try again", onClick: () => void putBack(id, mine) } });
+    }
+  };
   const reconcile = async (remote?: FunctionWorkcopy) => {
     const { draft: d, fn: f, setDraft: set } = latest.current;
     if (synced.current === null || compiled(d)) return;
@@ -60,8 +71,13 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
       if (step === "adopt" && remote) {
         take(remote);
         set(remote.spec);
-      } else if (step === "push")
-        take(await workcopyApi.put(f.id, { ...pushBody(d, syncedSpec.current ?? f.spec), baseVersion: version.current, client: "dashboard", session: session.current }));
+      } else if (step === "push") {
+        const wc = await workcopyApi.put(f.id, { ...pushBody(d, syncedSpec.current ?? f.spec), baseVersion: version.current, client: "dashboard", session: session.current });
+        take(wc);
+        const { draft: at, setDraft: put } = latest.current;
+        const next = afterPush(at, d, wc.spec);
+        if (next !== at) put(next);
+      }
       else if (step === "discard" && version.current) take(await workcopyApi.discard(f.id));
       else if (step === "discard") {
         synced.current = specKey(d);
@@ -77,11 +93,7 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
           duration: Infinity,
           action: {
             label: "Use mine",
-            onClick: () =>
-              void workcopyApi.put(f.id, { spec: d, client: "dashboard", session: session.current }).then(
-                (wc) => (take(wc), latest.current.setDraft(wc.spec)),
-                (x) => toast({ title: "Couldn't save", description: errorText(x), tone: "danger" }),
-              ),
+            onClick: () => void putBack(f.id, d),
           },
         });
         take(theirs);
@@ -97,7 +109,8 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
   useEffect(() => {
     if (!live) return;
     let gone = false;
-    workcopyApi.get(fn.id).then(
+    const first = fresh ? Promise.resolve(fn.workcopy ?? { functionId: fn.id, environmentId: envId, spec: fn.spec, baseRevision: fn.revision, head: fn.revision, version: 0, dirty: false, stale: false }) : workcopyApi.get(fn.id);
+    first.then(
       (wc) => {
         if (gone) return;
         take(wc);
@@ -127,7 +140,13 @@ export function useWorkcopySync(envId: string, fn: FunctionView, draft: Spec, se
     void workcopyApi.get(fn.id).then((wc) => (wc.version !== version.current ? run(wc) : undefined), () => undefined);
   });
 
-  return { flush: () => (live ? run() : Promise.resolve()) };
+  /** Theirs, whatever is here. */
+  const reload = async () => {
+    const wc = await workcopyApi.get(fn.id);
+    take(wc);
+    latest.current.setDraft(wc.spec);
+  };
+  return { flush: () => (live ? run() : Promise.resolve()), reload };
 }
 
 /** Opens the VS Code editor on a function (a new tab unless ui.functions.vscode.new_tab is off), after flush. */

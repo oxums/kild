@@ -10,7 +10,7 @@
 // Workers quick editor, Val Town), test-invoke beside the code (AWS Lambda
 // console test events), an invocations list with replay (Vercel/Netlify logs).
 import { Braces, Cable, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, Hammer, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
 import { brandIcon } from "@/canvas/NodeIcon";
 import type { Resource } from "@/api/types";
@@ -50,7 +50,8 @@ import { Exports } from "./Exports";
 import { ImportsPanel, type Uses } from "./ImportsPanel";
 import { InvocationsPanel } from "./InvocationsPanel";
 import { downloadFnFile } from "./BinaryFile";
-import { addFiles, afterUpload, BUSY_STATES, cleanSource, compiles, fileOf, fileSize, forRunner, freshName, isBinary, isDirty, pathError, removeFile, renameFile, sourceKind, takesComponent, withCode, withComponent, withStarter } from "./logic";
+import { addFiles, afterUpload, BUSY_STATES, cleanSource, compiles, fileOf, fileSize, forRunner, freshName, hasRefs, isBinary, isDirty, isRef, keepContents, pathError, removeFile, renameFile, sourceKind, takesComponent, withCode, withComponent, withStarter } from "./logic";
+import { withFile } from "./code";
 import { FetchedCode } from "./FetchedCode";
 
 const VSCodeIcon = brandIcon("vscode");
@@ -84,7 +85,7 @@ export default {
 };
 
 export function FunctionTab({ envId, resource }: { envId: string; resource: Resource }) {
-  const { data: fn, isPending, error, refetch } = useFunction(resource.id);
+  const { data: fn, isPending, error, refetch, isFetchedAfterMount } = useFunction(resource.id);
   useFunctionLive(envId, resource.id);
   if (isPending)
     return (
@@ -106,14 +107,16 @@ export function FunctionTab({ envId, resource }: { envId: string; resource: Reso
         }
       />
     );
-  return <Editor key={fn.id} envId={envId} fn={fn} />;
+  return <Editor key={fn.id} envId={envId} fn={fn} fresh={isFetchedAfterMount} />;
 }
 
 type Check = { state: "idle" | "checking" | "done"; result?: FunctionCheck; error?: string };
 
-function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
+function Editor({ envId, fn, fresh }: { envId: string; fn: FunctionView; fresh: boolean }) {
   const kept = drafts.get(fn.id);
-  const [draft, setDraft] = useState<Spec>(kept?.spec ?? fn.spec);
+  const [draft, putDraft] = useState<Spec>(kept?.spec ?? fn.spec);
+  // The server answers without the files' contents: the ones already here stay.
+  const setDraft = useCallback((next: Spec | ((d: Spec) => Spec)) => putDraft((d) => keepContents(typeof next === "function" ? next(d) : next, d)), []);
   const [base, setBase] = useState(kept?.base ?? fn.revision);
   const [runner, setRunner] = useState<string | undefined>(kept?.runner);
   const [sub, setSub] = useState<Sub>("test");
@@ -138,7 +141,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   }
   const dirty = isDirty(draft, fn.spec) || (!!runner && runner !== fn.runner);
   // The draft is also your working copy on the server: the VS Code editor shows and edits the same code (D122).
-  const workcopy = useWorkcopySync(envId, fn, draft, setDraft);
+  const workcopy = useWorkcopySync(envId, fn, fresh, draft, setDraft);
 
   useEffect(() => {
     if (dirty) drafts.set(fn.id, { spec: draft, base, runner, seen });
@@ -199,7 +202,8 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           duration: Infinity,
           action: { label: "Overwrite", onClick: () => void deploy(true) },
         });
-      toast({ title: "Couldn't deploy", description: errorText(e), tone: "danger" });
+      const gone = e instanceof ApiError && e.code === "function_code_gone";
+      toast({ title: "Couldn't deploy", description: errorText(e), tone: "danger", ...(gone && { duration: Infinity, action: { label: "Reload theirs", onClick: () => void workcopy.reload().catch((x) => toast({ title: "Couldn't load the code", description: errorText(x), tone: "danger" })) } }) });
     }
   };
 
@@ -255,10 +259,10 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
   const running: Uses = { component: reported.data, of: "the component that runs now", isPending: reported.isLoading, error: reported.error, refetch: reported.refetch };
   const lastCompile = compile?.shown?.result.component;
   const sent = compile?.shown?.sent;
-  const behind = !!compile?.run || (!!sent && (sent.size !== files.length || files.some((f) => sent.get(f.path) !== f.content)));
+  const behind = !!compile?.run || (!!sent && (sent.size !== files.length || files.some((f) => !isRef(f) && sent.get(f.path) !== f.content)));
   const [at, setAt] = useState<{ path?: string; jump?: { to: Diagnostic; n: number } }>({});
   const openPath = [at.path, draft.entry, files[0]?.path].find((p) => files.some((f) => f.path === p)) ?? "";
-  const canCompile = compiled && !runner;
+  const canCompile = compiled && !runner && !hasRefs(draft); // the editor below is still loading them
   const canDeploy = !blocked && (dirty || (compiled && !busy)); // a start or a save without a deploy leaves nothing edited, and still has to go live
   const compileActions: CompileActions = {
     compile: () => canCompile && void startCompile(fn.id, draft),
@@ -328,7 +332,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
         <span className="flex-1" />
         <IconButton label="Discard edits" icon={Undo2} size="icon-sm" disabled={!dirty} onClick={discard} />
         {compiled && (
-          <Tip content={canCompile ? "Compile the code as it is here, saved or not" : "Deploy once on this runner first"} shortcut={canCompile && onSave ? ["mod", "s"] : undefined}>
+          <Tip content={runner ? "Deploy once on this runner first" : "Compile the code as it is here, saved or not"} shortcut={canCompile && onSave ? ["mod", "s"] : undefined}>
             <Button size="sm" icon={Hammer} disabled={!canCompile} onClick={compileActions.compile}>
               Compile
             </Button>
@@ -411,6 +415,7 @@ function Editor({ envId, fn }: { envId: string; fn: FunctionView }) {
           }}
         >
           <FileList
+            id={fn.id}
             spec={draft}
             onOpen={openVSCode}
             onUpload={pickFiles}
@@ -572,7 +577,7 @@ interface Here {
 // The function's files as a Finder-style list. Editing happens in VS Code
 // (D122): a row opens it at that file, or in the editor below for code that Kild
 // compiles; the menu renames, sets the entry, downloads, replaces or deletes.
-function FileList({ spec, onOpen, onChange, onUpload, here }: { spec: Spec; onOpen(path?: string): void; onChange(s: Spec): void; onUpload(replace?: string): void; here?: Here }) {
+function FileList({ id, spec, onOpen, onChange, onUpload, here }: { id: string; spec: Spec; onOpen(path?: string): void; onChange(s: Spec): void; onUpload(replace?: string): void; here?: Here }) {
   const files = spec.files ?? [];
   const spring = useSpring("snappy");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -606,8 +611,8 @@ function FileList({ spec, onOpen, onChange, onUpload, here }: { spec: Spec; onOp
       { kind: "item", label: "Rename", icon: FileCode2, onSelect: () => (setRenaming(p), setName(p)) },
       { kind: "item", label: "Make it the entry file", icon: Star, disabled: spec.entry === p ? "It is the entry file" : bin ? "A binary file can't be the entry: import it from a .ts or .js file" : false, onSelect: () => onChange({ ...spec, entry: p }) },
       bin
-        ? { kind: "item", label: "Download", icon: Download, onSelect: () => downloadFnFile(f) }
-        : { kind: "item", label: "Copy contents", icon: Braces, onSelect: () => void copyText(f.content, p) },
+        ? { kind: "item", label: "Download", icon: Download, onSelect: () => void withFile(id, f, downloadFnFile) }
+        : { kind: "item", label: "Copy contents", icon: Braces, onSelect: () => void withFile(id, f, (x) => copyText(x.content, p)) },
       { kind: "item", label: bin ? "Replace with an upload…" : "Upload files…", icon: FileUp, onSelect: () => onUpload(bin ? p : undefined) },
       { kind: "separator" },
       { kind: "item", label: "Delete", icon: Trash2, danger: true, onSelect: () => void remove(p) },

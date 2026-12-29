@@ -197,7 +197,6 @@ export const lifeKeys = {
   branching: (projectId: string) => ["branching", projectId] as const,
   branchPlan: (envId: string, from: string) =>
     ["branch-plan", envId, from] as const,
-  doc: (envId: string) => ["env-doc", envId] as const,
 };
 
 // ---- calls ----
@@ -210,7 +209,7 @@ export const lifeApi = {
       `${e(envId)}/history?limit=100${after ? `&after=${enc(after)}` : ""}`,
     ),
   point: (envId: string, n: number) =>
-    get<HistoryPoint>(`${e(envId)}/history/${n}`),
+    get<HistoryPoint>(`${e(envId)}/history/${n}?contents=false`),
   compare: (envId: string, from: number, to = 0) =>
     get<DocumentDiff>(`${e(envId)}/history/compare?from=${from}&to=${to}`),
   restorePlan: (envId: string, n: number) =>
@@ -256,12 +255,4 @@ export const lifeApi = {
       databases,
       confirm,
     }),
-
-  /** The head document's resources, for per-service pickers. */
-  resources: async (envId: string) =>
-    (
-      await get<{ document: { resources: Record<string, PastResource> } }>(
-        `${e(envId)}/document`,
-      )
-    ).document.resources,
 };

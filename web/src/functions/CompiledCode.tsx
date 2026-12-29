@@ -2,20 +2,23 @@
 // file list: the picked file with the compiler's problems underlined, the
 // toolchain while it is not here, the result and the problems. Other functions
 // keep their list alone and are edited in VS Code (D122).
-import { Languages, PencilLine } from "lucide-react";
+import { FileCode2, Languages, PencilLine } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { Reveal } from "@/forms/widgets/common";
+import { errorText } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { Button } from "@/ui/button";
+import { EmptyState } from "@/ui/empty-state";
 import { formatKeys } from "@/ui/kbd";
 import { Skeleton } from "@/ui/skeleton";
 import type { Spec } from "./api";
 import { BinaryFile } from "./BinaryFile";
+import { useContents } from "./code";
 import { useCompileOnSave, type CompileState } from "./compile";
 import { CompileBar, Problems, type CompileActions } from "./CompileBar";
 import { wasmLanguages } from "./compile-logic";
 import type { Diagnostic } from "./compile-stream";
-import { isBinary, setContent } from "./logic";
+import { isBinary, isRef, setContent } from "./logic";
 import { LanguageRows, ToolchainNotice } from "./Toolchain";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
@@ -25,11 +28,26 @@ export function CompiledCode({ id, spec, setSpec, path, jump, state, dimmed, act
   const onSave = useCompileOnSave();
   const files = spec.files ?? [];
   const file = files.find((f) => f.path === path);
+  // This is an open editor: the one place that loads the function's code (D455).
+  const code = useContents(id, files, (f) => setSpec((s) => ({ ...s, files: f(s.files ?? []) })));
   return (
     <>
       <div style={{ height }} className="relative border-t border-line">
-        {file && isBinary(file) ? (
-          <BinaryFile file={file} />
+        {code.error ? (
+          <EmptyState
+            icon={FileCode2}
+            title="Couldn't load the code"
+            body={errorText(code.error)}
+            action={
+              <Button size="sm" onClick={() => code.refetch()}>
+                Try again
+              </Button>
+            }
+          />
+        ) : file && isRef(file) ? (
+          <Skeleton className="absolute inset-2 rounded-md" />
+        ) : file && isBinary(file) ? (
+          <BinaryFile id={id} file={file} />
         ) : file ? (
           <Suspense fallback={<Skeleton className="absolute inset-2 rounded-md" />}>
             {/* The tab's own Ctrl+S compiles or deploys. */}

@@ -33,6 +33,7 @@ import {
   toBase64,
   undoDetachPlan,
   type FileContent,
+  textDigest,
 } from "./logic";
 
 // shortcut: a constant until the server has a ui.files.default_dir setting (asked of the runtime agent); then getSetting it.
@@ -187,7 +188,7 @@ export async function updateFile(envId: ID, fileId: ID, next: Partial<FileMountI
   if (next.mode) shown.mode = next.mode;
   if (next.template !== undefined) shown.template = next.template;
   if (next.onChange) Object.assign(shown, { onChange: next.onChange, reloadSignal: input.reloadSignal, reloadCommand: input.reloadCommand }); // P2b live reload
-  if (next.content !== undefined && !next.sealed && next.encoding !== "base64") Object.assign(shown, { content: next.content, sizeBytes: new TextEncoder().encode(next.content).length });
+  if (next.content !== undefined && !next.sealed && next.encoding !== "base64") Object.assign(shown, { content: next.content, digest: textDigest(next.content), sizeBytes: new TextEncoder().encode(next.content).length });
   return stageFiles(envId, a.owner.id, replaceInput(a.owner.files ?? [], fileId, input), (cur) => cur.map((f) => (f.id === fileId ? { ...f, ...shown } : f)));
 }
 

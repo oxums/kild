@@ -31,7 +31,7 @@ import { SpinnerFill } from "@/ui/spinners";
 import { Switch } from "@/ui/switch";
 import { toast } from "@/ui/toast";
 import { Tip } from "@/ui/tooltip";
-import { cannotShare, cannotUnshare, cleanFilePath, cleanMode, modeError } from "./logic";
+import { cannotShare, cannotUnshare, cleanFilePath, cleanMode, modeError, textDigest } from "./logic";
 import { fileMenu } from "./menus";
 import { deleteFile, detachFile, downloadFile, fileIn, pathProblem, readContent, readUpload, setFilePath, shareFile, stageShared, unshareFile, updateFile } from "./ops";
 import { DropArea, FileIcon, MountedBy } from "./parts";
@@ -45,6 +45,9 @@ function focusField(what: string | undefined, path: HTMLInputElement | null, edi
 
 /** The query key of a file's fetched content (prefix: its rendered form too). */
 export const fileContentKey = (fileId: string) => ["file-content", fileId] as const;
+
+const textKey = (fileId: string, digest?: string) => [...fileContentKey(fileId), digest ?? ""] as const;
+const asText = (b: ArrayBuffer) => new TextDecoder("utf-8", { ignoreBOM: true }).decode(b); // text() would drop a byte order mark
 
 const sources: { value: FileSource; label: string }[] = [
   { value: "text", label: "Text" },
@@ -128,9 +131,17 @@ export function FilePanel({ envId, fileId, onClose }: { envId: string; fileId: s
   const pickSource = (s: FileSource) => {
     setError(undefined);
     if (s === file.source) return setPending(null);
-    // From a variable or a shared file, Text starts as an own copy of what it showed (shared: its content, when readable).
-    if (s === "text" && file.source !== "upload") return void run(updateFile(envId, fileId, { content: file.source === "shared" ? (shared?.content ?? "") : "", encoding: "", sealed: false }), `${file.name} is now its own text`);
+    if (s === "text" && file.source !== "upload") return void ownText();
     setPending(s);
+  };
+  /** From a variable or a shared file, Text starts as an own copy of what it showed (shared: its content, read first unless it is a secret). */
+  const ownText = async () => {
+    try {
+      const c = file.source === "shared" && !file.sealed ? await readContent(envId, fileId) : { content: "", encoding: "" as const };
+      await run(updateFile(envId, fileId, { content: c.content, encoding: c.encoding, sealed: false }), `${file.name} is now its own text`);
+    } catch (e) {
+      setError(`Couldn't read ${file.name} to copy it: ${errorText(e)}`);
+    }
   };
 
   /** Secret on: the content goes again, sealed (it is read back first: a secret can't be turned on without it). */
@@ -378,7 +389,7 @@ function Toggle({ label, hint, checked, disabled, onChange }: { label: string; h
  * The text editor: ${{ }} completion when the file is a template, a rendered preview, a masked
  * box with Replace… for a secret. Unsaved edits show a bar; ⌘S or ⌘↵ stages them.
  */
-function Editor({
+export function Editor({
   envId,
   ownerId,
   file,
@@ -410,13 +421,13 @@ function Editor({
   const writeOnly = file.sealed || file.binary;
   const needFetch = file.content === undefined && !writeOnly;
   const fetched = useQuery({
-    queryKey: fileContentKey(file.id),
-    queryFn: async () => (await api.fileContent(ownerId, file.id)).text(),
+    queryKey: textKey(file.id, file.digest), // another text is another entry: an old one is never edited and saved over it
+    queryFn: async () => asText(await (await api.fileContent(ownerId, file.id)).arrayBuffer()),
     enabled: needFetch,
     staleTime: 0,
   });
   const rendered = useQuery({
-    queryKey: [...fileContentKey(file.id), "rendered"],
+    queryKey: [...textKey(file.id, file.digest), "rendered"],
     queryFn: async () => (await api.fileContent(ownerId, file.id, { rendered: true })).text(),
     enabled: view === "rendered",
     staleTime: 0,
@@ -426,6 +437,8 @@ function Editor({
   const dirty = draft !== null && draft !== base;
 
   const save = async () => {
+    // The view answers with the new digest; its text is here already, so nothing old shows in between.
+    if (!sealed) queryClient.setQueryData(textKey(file.id, textDigest(text)), text);
     const err = await onSave(text, sealed);
     if (!err) {
       setDraft(null);
@@ -489,14 +502,22 @@ function Editor({
             >
               {rendered.isError ? <span className="text-danger">{errorText(rendered.error)}</span> : rendered.data === undefined ? <Pending /> : rendered.data || <span className="text-fg-subtle">(empty)</span>}
             </motion.pre>
-          ) : needFetch && fetched.isPending && !replacing ? (
+          ) : needFetch && fetched.isError && draft === null && !replacing ? (
+            // No editor: what is typed into an empty one would replace the file.
+            <motion.div key="failed" role="alert" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring} className="flex min-h-56 flex-col items-center justify-center gap-2.5 rounded-md bg-surface-2 p-4 text-center text-xs text-pretty text-danger">
+              Couldn't load the content: {errorText(fetched.error)}
+              <Button size="sm" variant="outline" icon={RotateCcw} onClick={() => fetched.refetch()}>
+                Try again
+              </Button>
+            </motion.div>
+          ) : needFetch && fetched.isPending && draft === null && !replacing ? (
             <motion.div key="loading" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-h-56 flex-col gap-2 rounded-md bg-surface-2 p-2.5">
               <Skeleton className="h-3 w-3/4" />
               <Skeleton className="h-3 w-1/2" />
               <Skeleton className="h-3 w-2/3" />
             </motion.div>
           ) : (
-            <motion.div key="source" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring}>
+            <motion.div key="source" data-keeps-keys initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={spring}>
               {fetched.isError && !replacing ? (
                 <p role="alert" className="mb-2 text-xs text-danger">
                   Couldn't load the content: {errorText(fetched.error)}

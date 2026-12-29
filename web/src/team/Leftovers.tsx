@@ -71,7 +71,7 @@ function OwnerRow({ o }: { o: LeftoverUser }) {
           aria-expanded={open}
           aria-label={`${open ? "Hide" : "Show"} what ${leftoverWho(o)} left`}
           onClick={() => setOpen((v) => !v)}
-          className="k-ring flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-sm text-left"
+          className="k-ring flex min-w-0 flex-1 cursor-pointer items-center gap-x-3 rounded-sm text-left max-[800px]:flex-wrap"
         >
           <motion.span animate={{ rotate: open ? 90 : 0 }} transition={spring} className="grid size-4 shrink-0 place-items-center text-fg-subtle">
             <ChevronRight size={14} />
@@ -79,10 +79,10 @@ function OwnerRow({ o }: { o: LeftoverUser }) {
           <span className="min-w-0 flex-1">
             <Person name={o.name || (o.email ? "" : "Deleted user")} email={o.email || o.userId} dim />
           </span>
-          <span className="shrink-0 text-xs text-fg-muted tabular-nums">{leftoverSummary(o)}</span>
+          <span className="shrink-0 text-xs text-fg-muted tabular-nums max-[800px]:w-full max-[800px]:pl-[66px] max-[800px]:text-2xs">{leftoverSummary(o)}</span>
         </button>
         <Button size="sm" variant="ghost" icon={Trash2} className="text-danger" onClick={() => void deleteLeftovers(o)}>
-          Delete all
+          <span className="max-[800px]:sr-only">Delete all</span>
         </Button>
         <IconButton label="More" icon={MoreHorizontal} size="icon-sm" onClick={(e) => openContextMenu({ clientX: e.clientX, clientY: e.clientY, currentTarget: e.currentTarget }, ownerMenu(o))} />
       </div>
@@ -133,8 +133,8 @@ function RecordRow({ o, r, now }: { o: LeftoverUser; r: LeftoverRecord; now: num
     <div onContextMenu={menu} className="flex h-10 items-center gap-3 pr-4 pl-11 text-[13px]">
       <Icon size={13} className="shrink-0 text-fg-subtle" aria-hidden />
       <span className="min-w-0 truncate text-fg">{r.label}</span>
-      <span className="shrink-0 text-2xs text-fg-subtle">{r.kind === "git_credential" ? "git credential" : "AI key"}</span>
-      {r.hint && <span className="shrink-0 font-mono text-2xs text-fg-muted">{r.hint}</span>}
+      <span className="shrink-0 text-2xs text-fg-subtle max-[800px]:sr-only">{r.kind === "git_credential" ? "git credential" : "AI key"}</span>
+      {r.hint && <span className="shrink-0 font-mono text-2xs text-fg-muted max-[800px]:hidden">{r.hint}</span>}
       <span className="flex-1" />
       <Tip content={`Created ${fullDate(r.createdAt)}${r.lastUsedAt ? ` · last used ${fullDate(r.lastUsedAt)}` : ""}`}>
         <span className={cn("shrink-0 text-xs tabular-nums", r.lastUsedAt ? "text-fg-muted" : "text-fg-faint")}>{r.lastUsedAt ? `used ${ago(r.lastUsedAt, now)}` : `added ${ago(r.createdAt, now)}`}</span>

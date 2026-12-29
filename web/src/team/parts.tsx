@@ -109,7 +109,7 @@ export function Rows<T>({ items, keyOf, children, stagger: staggerProp }: { item
           initial={{ opacity: 0, y: reduce ? 0 : 6 }}
           animate={{ opacity: 1, y: 0, transition: { ...spring, delay: first.current ? (i * stagger) / 1000 : 0 } }}
           exit={{ opacity: 0, height: 0, transition: { duration: 0.18 } }}
-          className="overflow-hidden border-line not-first:border-t"
+          className={cn("overflow-hidden border-line", i > 0 && "border-t")}
         >
           {children(t)}
         </motion.div>

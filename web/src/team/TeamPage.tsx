@@ -88,7 +88,8 @@ export function TeamPage() {
   else body = <LinkedAccounts />;
 
   return (
-    <div className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24" style={{ scrollbarGutter: "stable" }}>
+    // On a phone it is as wide as the screen, though the shell is wider (D30): the lists below have two lines in a row there.
+    <div className="mx-auto h-full max-w-4xl overflow-y-auto px-2 pt-4 pb-24 max-[800px]:mx-0 max-[800px]:max-w-[calc(100vw-2.5rem)]" style={{ scrollbarGutter: "stable" }}>
       <div className="mb-4 flex items-center gap-3">
         <IconButton label="Back to settings" icon={ArrowLeft} onClick={() => navigate({ to: "/settings" })} />
         <h1 className="font-display text-2xl font-semibold">Team</h1>
@@ -98,7 +99,7 @@ export function TeamPage() {
           <Select value={workspaceId} onChange={pickWs} aria-label="Workspace" className="min-w-48" placeholder={ws.isPending ? "Loading…" : "No workspaces"} items={list.map((w) => ({ value: w.id, label: w.name, description: w.personal ? "Personal workspace" : undefined }))} />
         </div>
       </div>
-      <Tabs value={tab} onChange={(t) => go({ section: t, new: undefined, show: undefined })} items={tabs} aria-label="Team sections" className="mb-6" />
+      <Tabs value={tab} onChange={(t) => go({ section: t, new: undefined, show: undefined })} items={tabs} aria-label="Team sections" className="mb-6 [scrollbar-width:none] max-[800px]:overflow-x-auto max-[800px]:overflow-y-hidden max-[800px]:pb-px" />
       <AnimatePresence mode="wait" initial={false}>
         <motion.div key={tab} initial={{ opacity: 0, y: reduce ? 0 : 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, transition: { duration: 0.1 } }} transition={spring}>
           {body}

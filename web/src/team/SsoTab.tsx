@@ -12,7 +12,7 @@ import { Dialog } from "@/ui/dialog";
 import { EmptyState } from "@/ui/empty-state";
 import type { MenuEntry } from "@/ui/menu-types";
 import { Switch } from "@/ui/switch";
-import { Tip } from "@/ui/tooltip";
+import { Tip, Truncated } from "@/ui/tooltip";
 import { teamApi, type Discovery, type SsoProviderView, type Workspace } from "./api";
 import { deleteProvider, setSsoOnly, toggleProvider } from "./ops";
 import { card, Chip, Rows, Section, SkeletonRows } from "./parts";
@@ -164,23 +164,9 @@ function ProviderRow({ p, lastOn, onEdit, onTest }: { p: SsoProviderView; lastOn
             !p.enabled && <Chip>off</Chip>
           )}
         </div>
-        <div className="flex min-w-0 items-center gap-1.5 text-2xs text-fg-subtle">
-          <span className="shrink-0">{where}</span>
-          <span>·</span>
-          <span className="tabular">{(p.mappings ?? []).length} mappings</span>
-          {!!p.allowedDomains?.length && (
-            <>
-              <span>·</span>
-              <span className="truncate">{p.allowedDomains.join(", ")}</span>
-            </>
-          )}
-          {p.autoCreate && (
-            <>
-              <span>·</span>
-              <span>creates accounts</span>
-            </>
-          )}
-        </div>
+        <Truncated as="div" className="text-2xs text-fg-subtle">
+          {[where, p.mappings?.length === 1 ? "1 mapping" : `${p.mappings?.length ?? 0} mappings`, p.autoCreate && "creates accounts", p.allowedDomains?.join(", ")].filter(Boolean).join(" · ")}
+        </Truncated>
       </div>
       <Tip content={lastOn ? "SSO-only needs it: turn SSO-only off first" : linkOnly(p) ? "Allow sign-in with GitHub" : p.enabled ? "Turn off" : "Turn on"}>
         <span>

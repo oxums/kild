@@ -24,7 +24,11 @@ import { fail } from "./ops";
 import { card, MeterBar, Section } from "./parts";
 import { tm, useQuota } from "./queries";
 
-const grid = "grid grid-cols-[20px_150px_minmax(0,1fr)_140px_44px] items-center gap-3";
+const grid = "grid grid-cols-[20px_150px_minmax(0,1fr)_140px_44px] items-center gap-3 max-[800px]:grid-cols-[20px_minmax(0,1fr)_130px] max-[800px]:grid-rows-2 max-[800px]:gap-y-0";
+// On a phone the meter and its percentage are a second line.
+const meterCell = "max-[800px]:col-start-2 max-[800px]:row-start-2";
+const amountCell = "max-[800px]:col-start-3 max-[800px]:row-start-1";
+const pctCell = "max-[800px]:col-start-3 max-[800px]:row-start-2";
 
 const amount = (used: number, limit: number, unit?: string) => (limit > 0 ? `${formatDim(used, unit)} / ${formatDim(limit, unit)}` : `${formatDim(used, unit)} · no limit`);
 
@@ -61,8 +65,8 @@ export function QuotasTab({ workspaceId, workspaceName, isAdmin }: { workspaceId
             <div key={i} className={cn(grid, "h-12 px-4", i > 0 && "border-t border-line")}>
               <span />
               <Skeleton className="h-4 w-24" />
-              <Skeleton className="h-1.5 w-full rounded-full" />
-              <Skeleton className="h-4 w-24" />
+              <Skeleton className={cn("h-1.5 w-full rounded-full", meterCell)} />
+              <Skeleton className={cn("h-4 w-24", amountCell)} />
               <span />
             </div>
           ))
@@ -97,11 +101,11 @@ function DimRow({ report, dim, title, unit, first, open, onToggle }: { report: Q
           <ChevronRight size={14} />
         </motion.span>
         <span className="truncate text-[13px] text-fg">{title}</span>
-        <MeterBar fill={m.fill} tone={m.tone} label={`${title} used`} />
-        <span className="truncate text-right font-mono text-xs text-fg-muted tabular">{unmeasured ? <Tip content="Database sizes are measured every db.size.interval; the first measurement hasn't run yet.">
+        <MeterBar fill={m.fill} tone={m.tone} label={`${title} used`} className={meterCell} />
+        <span className={cn("truncate text-right font-mono text-xs text-fg-muted tabular", amountCell)}>{unmeasured ? <Tip content="Database sizes are measured every db.size.interval; the first measurement hasn't run yet.">
           <span>not measured yet</span>
         </Tip> : amount(used, limit, unit)}</span>
-        <span className={cn("text-right font-mono text-2xs tabular", m.tone === "over" ? "text-crashed" : m.tone === "warn" ? "text-warning" : "text-fg-subtle")}>{m.tone === "unlimited" || unmeasured ? "" : `${m.pct}%`}</span>
+        <span className={cn("text-right font-mono text-2xs tabular", pctCell, m.tone === "over" ? "text-crashed" : m.tone === "warn" ? "text-warning" : "text-fg-subtle")}>{m.tone === "unlimited" || unmeasured ? "" : `${m.pct}%`}</span>
       </button>
       <AnimatePresence initial={false}>
         {open && (
@@ -112,12 +116,12 @@ function DimRow({ report, dim, title, unit, first, open, onToggle }: { report: Q
               rows.map((r) => {
                 const pm = meter(r.used, r.limit, warnAt);
                 return (
-                  <div key={r.pid} className={cn(grid, "h-9 px-4")}>
+                  <div key={r.pid} className={cn(grid, "h-9 px-4 max-[800px]:h-11")}>
                     <span />
                     <span className="truncate text-xs text-fg-muted">{r.name}</span>
-                    <MeterBar fill={pm.fill} tone={pm.tone} label={`${title} used by ${r.name}`} className="h-1" />
-                    <span className="truncate text-right font-mono text-2xs text-fg-subtle tabular">{amount(r.used, r.limit, unit)}</span>
-                    <span className="text-right font-mono text-2xs text-fg-subtle tabular">{pm.tone === "unlimited" ? "" : `${pm.pct}%`}</span>
+                    <MeterBar fill={pm.fill} tone={pm.tone} label={`${title} used by ${r.name}`} className={cn("h-1", meterCell)} />
+                    <span className={cn("truncate text-right font-mono text-2xs text-fg-subtle tabular", amountCell)}>{amount(r.used, r.limit, unit)}</span>
+                    <span className={cn("text-right font-mono text-2xs text-fg-subtle tabular", pctCell)}>{pm.tone === "unlimited" ? "" : `${pm.pct}%`}</span>
                   </div>
                 );
               })

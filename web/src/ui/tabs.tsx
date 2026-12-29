@@ -2,9 +2,9 @@
 // a sliding pill — the service panel. Tabs: text tabs with a sliding underline.
 import type { LucideIcon } from "lucide-react";
 import { motion } from "motion/react";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 import { cn } from "@/lib/cn";
-import { useSpring } from "@/lib/motion";
+import { useReduce, useSpring } from "@/lib/motion";
 import { rovingKeys } from "./roving";
 import { Tip } from "./tooltip";
 import "./ui.css";
@@ -88,8 +88,21 @@ export function Tabs<T extends string>({
 }: Props<T> & { items: TabItem<T>[] }) {
   const id = useId();
   const spring = useSpring("snappy");
+  const reduce = useReduce();
+  const row = useRef<HTMLDivElement>(null);
+  // Where the row scrolls because there is no room for all of them, the chosen one is in its middle.
+  useEffect(() => {
+    const center = () => {
+      const el = row.current;
+      const tab = el?.querySelector<HTMLElement>("[aria-selected=true]");
+      if (el && tab && el.scrollWidth > el.clientWidth) el.scrollTo({ left: tab.offsetLeft - (el.clientWidth - tab.offsetWidth) / 2, behavior: reduce ? "auto" : "smooth" });
+    };
+    center();
+    void document.fonts?.ready.then(center); // on the first page the font comes after the tabs, and is wider
+  }, [value, reduce]);
   return (
     <div
+      ref={row}
       role="tablist"
       tabIndex={-1}
       aria-label={ariaLabel}
@@ -109,7 +122,7 @@ export function Tabs<T extends string>({
               tabIndex={active ? 0 : -1}
               onClick={() => !it.disabled && onChange(it.value)}
               className={cn(
-                "relative inline-flex h-8 items-center gap-1.5 text-[13px] font-medium outline-none",
+                "relative inline-flex h-8 shrink-0 items-center gap-1.5 text-[13px] font-medium outline-none",
                 "transition-colors duration-[calc(160ms*var(--k-dur,1))] ease-out",
                 active ? "text-fg" : "text-fg-subtle hover:not-aria-disabled:text-fg-muted",
                 it.disabled && "cursor-not-allowed opacity-40",

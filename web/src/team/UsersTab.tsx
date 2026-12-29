@@ -27,7 +27,9 @@ import { addressChecked, deleteUser, setUserDisabled, setUserRole } from "./ops"
 import { card, Chip, Person, RoleSelect, Rows, Section, SkeletonRows } from "./parts";
 import { useSsoOptions, useTeamUsers } from "./queries";
 
-const grid = "grid grid-cols-[minmax(0,1fr)_128px_96px_44px_28px] items-center gap-3";
+const grid = "grid grid-cols-[minmax(0,1fr)_128px_96px_44px_28px] items-center gap-3 max-[800px]:grid-cols-[minmax(0,1fr)_44px_28px] max-[800px]:gap-y-1.5";
+const roleCell = "max-[800px]:col-start-1 max-[800px]:row-start-2 max-[800px]:ml-[38px]"; // below the name
+const seenCell = "max-[800px]:col-span-2 max-[800px]:col-start-2 max-[800px]:row-start-2 max-[800px]:text-right";
 /** show: which of them, none: everybody. It is in the address, so a page can point at the accounts to check. */
 export function UsersTab({ show, onShow }: { show?: UserFilter; onShow: (f: UserFilter | undefined) => void }) {
   const q = useTeamUsers();
@@ -43,7 +45,7 @@ export function UsersTab({ show, onShow }: { show?: UserFilter; onShow: (f: User
   return (
     <>
     <Section title="Users" icon={UserCog} blurb="Every account on this instance. Disabling signs someone out everywhere at once; deleting removes their account, sessions, tokens and memberships.">
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex items-center gap-2 max-[800px]:flex-wrap">
         <Segmented
           size="sm"
           value={show ?? "all"}
@@ -57,10 +59,10 @@ export function UsersTab({ show, onShow }: { show?: UserFilter; onShow: (f: User
           ]}
         />
         <span className="flex-1" />
-        <SearchInput value={query} onChange={setQuery} placeholder="Search name or email" aria-label="Search users" className="w-60" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Search name or email" aria-label="Search users" className="w-60 max-[800px]:w-full" />
       </div>
       <div className={card}>
-        <div className={cn(grid, "h-8 border-b border-line px-4 text-2xs text-fg-subtle")}>
+        <div className={cn(grid, "h-8 border-b border-line px-4 text-2xs text-fg-subtle max-[800px]:hidden")}>
           <span>Person</span>
           <span>Instance role</span>
           <span>Last seen</span>
@@ -82,7 +84,7 @@ export function UsersTab({ show, onShow }: { show?: UserFilter; onShow: (f: User
         )}
       </div>
     </Section>
-    <Leftovers />
+    {!q.isPending && <Leftovers /> /* below a list whose length is not known yet it would be pushed away */}
     </>
   );
 }
@@ -155,17 +157,17 @@ function UserRow({ u, me, now, main, there }: { u: TeamUser; me?: { id: string; 
         }
       />
       {u.role === "owner" ? (
-        <Chip tone="accent" className="w-fit">
+        <Chip tone="accent" className={cn("w-fit", roleCell)}>
           owner
         </Chip>
       ) : (
         <Tip content={roleLock || undefined}>
-          <span>
+          <span className={roleCell}>
             <RoleSelect roles={["admin", "user"]} value={u.role} onChange={(r) => void setUserRole(u, r as "admin" | "user")} disabled={!!roleLock} className="w-full" label={`Instance role of ${u.name || u.email}`} />
           </span>
         </Tip>
       )}
-      <span className="truncate text-xs text-fg-muted">
+      <span className={cn("truncate text-xs text-fg-muted", seenCell)}>
         {u.lastSeenAt ? (
           <Tip content={`${fullDate(u.lastSeenAt)} · joined ${fullDate(u.createdAt)}`}>
             <span className="tabular">{ago(u.lastSeenAt, now)}</span>

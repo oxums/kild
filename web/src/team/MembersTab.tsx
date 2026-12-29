@@ -24,7 +24,7 @@ import { addMember, removeMember, setRole } from "./ops";
 import { card, Chip, Person, RoleSelect, Rows, Section, SkeletonRows } from "./parts";
 import { useMembers, useTeamUsers } from "./queries";
 
-const grid = "grid grid-cols-[minmax(0,1fr)_200px_96px_28px] items-center gap-3";
+const grid = "grid grid-cols-[minmax(0,1fr)_200px_96px_28px] items-center gap-3 max-[800px]:grid-cols-[minmax(0,1fr)_64px_28px] max-[800px]:gap-y-1.5";
 
 export function MembersTab({ workspaceId, workspaceName, isAdmin, onInvite }: { workspaceId: string; workspaceName: string; isAdmin: boolean; onInvite(): void }) {
   const projects = (useQuery(projectsQuery).data?.projects ?? []).filter((p) => p.workspaceId === workspaceId);
@@ -49,10 +49,10 @@ export function MembersTab({ workspaceId, workspaceName, isAdmin, onInvite }: { 
       icon={Users}
       headless
     >
-      <div className="mb-2 flex items-center gap-2">
-        <span className="text-xs text-fg-subtle tabular">{q.data ? `${q.data.length} ${q.data.length === 1 ? "member" : "members"}` : " "}</span>
+      <div className="mb-2 flex items-center gap-2 max-[800px]:flex-wrap">
+        <span className="min-w-20 text-xs text-fg-subtle tabular">{q.data ? `${q.data.length} ${q.data.length === 1 ? "member" : "members"}` : " "}</span>
         <span className="flex-1" />
-        <SearchInput value={query} onChange={setQuery} placeholder="Search name or email" aria-label="Search members" className="w-60" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Search name or email" aria-label="Search members" className="w-60 max-[800px]:order-last max-[800px]:w-full" />
           <Select
             value={projectId}
             onChange={setProjectId}
@@ -72,7 +72,7 @@ export function MembersTab({ workspaceId, workspaceName, isAdmin, onInvite }: { 
           </Button>
       </div>
       <div className={card}>
-        <div className={cn(grid, "h-8 border-b border-line px-4 text-2xs text-fg-subtle")}>
+        <div className={cn(grid, "h-8 border-b border-line px-4 text-2xs text-fg-subtle max-[800px]:hidden")}>
           <span>Person</span>
           <span>Role</span>
           <span>Last seen</span>
@@ -137,26 +137,28 @@ function MemberRow({ m, all, scope, scopeId, scopeName, roles, isMe, canManage, 
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a control
     <div onContextMenu={menu} className={cn(grid, "group min-h-[52px] px-4 py-2")}>
-      <Person
-        name={m.name}
-        email={m.email}
-        url={m.avatarUrl}
-        dim={m.disabled}
-        badge={
-          <>
-            {isMe && <Chip>you</Chip>}
-            {m.instanceRole === "owner" && <Chip tone="accent">owner</Chip>}
-            {m.instanceRole === "admin" && <Chip tone="accent">instance admin</Chip>}
-            {m.disabled && <Chip tone="danger">disabled</Chip>}
-          </>
-        }
-      />
+      <div className="min-w-0 max-[800px]:col-span-2">
+        <Person
+          name={m.name}
+          email={m.email}
+          url={m.avatarUrl}
+          dim={m.disabled}
+          badge={
+            <>
+              {isMe && <Chip>you</Chip>}
+              {m.instanceRole === "owner" && <Chip tone="accent">owner</Chip>}
+              {m.instanceRole === "admin" && <Chip tone="accent">instance admin</Chip>}
+              {m.disabled && <Chip tone="danger">disabled</Chip>}
+            </>
+          }
+        />
+      </div>
       <Tip content={lastAdmin("member") ? "The only admin: promote someone else first" : ROLE_INFO[m.role]?.blurb}>
-        <span>
+        <span className="max-[800px]:col-start-1 max-[800px]:row-start-2 max-[800px]:ml-[38px]">
           <RoleSelect roles={roles} value={m.role} onChange={(r) => (lastAdmin(r) ? undefined : void setRole(scope, scopeId, m, r))} disabled={!canManage} className="w-full" label={`Role of ${m.name || m.email}`} />
         </span>
       </Tip>
-      <span className="truncate text-xs text-fg-muted">
+      <span className="truncate text-xs text-fg-muted max-[800px]:col-span-2 max-[800px]:col-start-2 max-[800px]:row-start-2 max-[800px]:text-right">
         {m.lastSeenAt ? (
           <Tip content={`${fullDate(m.lastSeenAt)} · member since ${fullDate(m.since)}`}>
             <span className="tabular">{ago(m.lastSeenAt, now)}</span>

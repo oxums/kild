@@ -29,7 +29,7 @@ import { revokeInvite } from "./ops";
 import { card, Chip, RoleSelect, Rows, Section, SkeletonRows } from "./parts";
 import { tm, upsert, useInvites } from "./queries";
 
-const grid = "grid grid-cols-[minmax(0,1fr)_minmax(0,180px)_84px_88px_28px] items-center gap-3";
+const grid = "grid grid-cols-[minmax(0,1fr)_minmax(0,180px)_84px_88px_28px] items-center gap-3 max-[800px]:grid-cols-[minmax(0,1fr)_60px_40px_28px] max-[800px]:gap-y-1";
 const STATE_TONE = { pending: "live", accepted: "accent", revoked: "danger", expired: "neutral" } as const;
 
 export function InvitesTab({ workspaceId, workspaceName, creating, onCreating }: { workspaceId: string; workspaceName: string; creating: boolean; onCreating(open: boolean): void }) {
@@ -71,7 +71,7 @@ export function InvitesTab({ workspaceId, workspaceName, creating, onCreating }:
         />
       </div>
       <div className={card}>
-        <div className={cn(grid, "h-8 border-b border-line px-4 text-2xs text-fg-subtle")}>
+        <div className={cn(grid, "h-8 border-b border-line px-4 text-2xs text-fg-subtle max-[800px]:hidden")}>
           <span>For</span>
           <span>Grants</span>
           <span>State</span>
@@ -123,7 +123,7 @@ function InviteRow({ inv, now, mine, projectName, workspaceName }: { inv: Invite
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- the menu is a shortcut; every entry is also a control
     <div onContextMenu={menu} className={cn(grid, "group min-h-[52px] px-4 py-2 transition-opacity duration-300", inv.state !== "pending" && "opacity-55")}>
-      <div className="min-w-0">
+      <div className="min-w-0 max-[800px]:col-span-3">
         <div className="flex items-center gap-2 text-[13px] text-fg">
           <span className="truncate">{inv.email || "Anyone with the link"}</span>
           <span className="shrink-0 font-mono text-2xs text-fg-subtle">…{inv.hint}</span>
@@ -133,13 +133,13 @@ function InviteRow({ inv, now, mine, projectName, workspaceName }: { inv: Invite
           {inv.note ? ` · “${inv.note}”` : ""}
         </div>
       </div>
-      <span className="truncate text-xs text-fg-muted" title={grants}>
+      <span className="truncate text-xs text-fg-muted max-[800px]:col-start-1 max-[800px]:row-start-2" title={grants}>
         {grants}
       </span>
-      <span>
+      <span className="max-[800px]:col-start-2 max-[800px]:row-start-2">
         <Chip tone={STATE_TONE[inv.state]}>{inv.state}</Chip>
       </span>
-      <span className="truncate">
+      <span className="truncate max-[800px]:col-span-2 max-[800px]:col-start-3 max-[800px]:row-start-2 max-[800px]:text-right">
         {inv.state === "pending" ? (
           <Tip content={`Expires ${fullDate(inv.expiresAt)}`}>
             <span className={cn("font-mono text-xs tabular transition-colors duration-300", left < DAY ? "text-warning" : "text-fg-muted")}>{countdown(inv.expiresAt, now)}</span>

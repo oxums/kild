@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -131,7 +132,7 @@ type Sent struct {
 	ID      string   `json:"id" doc:"The event's id."`
 	Started []string `json:"started" nullable:"false" doc:"Runs it started."`
 	Woken   int      `json:"woken" doc:"Runs that waited for it."`
-	Again   bool     `json:"again,omitempty" doc:"An event with this id came before (workflows.event.keep), so nothing was done."`
+	Again   bool     `json:"again,omitempty" doc:"An event with this name and id came before (workflows.event.keep), so nothing was done."`
 }
 
 // Send gives an event to the workflows of an environment. from is the run that sends it from inside a step, or empty.
@@ -363,15 +364,6 @@ func (t *tx) retry(r *run, wait int64) error {
 			s.Due = sql.NullInt64{Int64: t.now, Valid: true}
 		case KindSleep, KindWait:
 			s.Due = sql.NullInt64{Int64: s.Detail.Until, Valid: true}
-			if s.Kind == KindWait { // what it waits for may have come meanwhile
-				if err := t.updateStep(s); err != nil {
-					return err
-				}
-				if err := t.kept(r, s); err != nil {
-					return err
-				}
-				continue
-			}
 		case KindCall:
 			if err := t.updateStep(s); err != nil {
 				return err
@@ -397,6 +389,9 @@ func (t *tx) retry(r *run, wait int64) error {
 			return err
 		}
 	}
+	if err := t.hear(r, 0); err != nil { // what they wait for may have come meanwhile
+		return err
+	}
 	r.Due = t.now + wait
 	if err := t.count(r); err != nil {
 		return err
@@ -409,36 +404,63 @@ func (t *tx) count(r *run) error {
 	return t.QueryRowContext(t.ctx, `SELECT coalesce(max(pos), 0), coalesce(sum(length(coalesce(result, '')) + length(coalesce(error, ''))), 0) + ? FROM steps WHERE run = ?`, len(r.Event), r.ID).Scan(&r.Steps, &r.Bytes)
 }
 
-// rerun starts a new run with the same input that takes over what was known when step from was asked for.
+// rerun starts a new run with the same input that takes over what every step before step from has done.
 func (t *tx) rerun(old *run, from int, wait int64) (string, error) {
-	seen := 0
+	var chosen *step
 	if from > 0 {
-		s, err := getStep(t.ctx, t, `run = ? AND pos = ?`, old.ID, from)
-		if errors.Is(err, sql.ErrNoRows) {
+		var err error
+		if chosen, err = getStep(t.ctx, t, `run = ? AND pos = ?`, old.ID, from); errors.Is(err, sql.ErrNoRows) {
 			return "", fmt.Errorf("%w: this run has no step %d", ErrNotFound, from)
-		}
-		if err != nil {
+		} else if err != nil {
 			return "", err
 		}
-		seen = s.Base
 	}
 	var ev Event
 	if err := json.Unmarshal([]byte(old.Event), &ev); err != nil {
 		return "", err
 	}
 	id, _, err := t.start(begin{Service: old.Service, Name: old.Name, Event: ev, After: -1, Origin: old.ID, Depth: old.Depth, Wait: wait})
-	if err != nil || seen == 0 {
+	if err != nil || chosen == nil {
 		return id, err
 	}
-	if err := t.exec(`INSERT INTO steps (`+stepCols+`) SELECT ?, pos, id, kind, state, base, seq, attempt, retries, timeout, due, detail, asked, began, ended, taken, result, error, tries, late
-	    FROM steps WHERE run = ? AND seq BETWEEN 1 AND ?`, id, old.ID, seen); err != nil {
+	// What failed or ran out of time after the function had asked for the step begins again: the new run could end with that
+	// before it comes to the step. So does what the function asked for once it had seen something that is left out.
+	const left = `seq > ?3 AND (pos >= ?4 OR state = 'failed' OR kind IN ('sleep', 'wait') AND result IS NULL)`
+	var first int64 // of those that are left out
+	if err := t.QueryRowContext(t.ctx, `SELECT coalesce(min(seq), ?1) FROM steps WHERE run = ?2 AND `+left, math.MaxInt64, old.ID, chosen.Base, from).Scan(&first); err != nil {
+		return "", err
+	}
+	if err := t.exec(`INSERT INTO steps (`+stepCols+`) SELECT ?1, pos, id, kind, state, base, seq, attempt, retries, timeout, due, detail, asked, began, ended, taken, result, error, tries, late
+	    FROM steps WHERE run = ?2 AND seq > 0 AND NOT (`+left+`) AND base < ?5`, id, old.ID, chosen.Base, from, first); err != nil {
+		return "", err
+	}
+	// And what was still going on when the old run ended, and has finished since: steps, and runs that it called.
+	late, err := getSteps(t.ctx, t, `run = ? AND state = 'skipped' AND (late OR kind = 'call') AND pos < ? AND base < ? ORDER BY ended, pos`, old.ID, from, first)
+	if err != nil {
 		return "", err
 	}
 	r, err := t.run(id)
 	if err != nil {
 		return "", err
 	}
-	r.Seq = seen
+	r.Seq = old.Seq // not the last one that was taken over: after Retry a step may have been asked for behind results that are gone
+	for _, s := range late {
+		if s.Kind == KindCall {
+			called, err := t.run(s.Detail.Run)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return "", err
+			}
+			if err != nil || called.Status != Done {
+				continue // it begins again
+			}
+			s.Result, s.Ended = called.Result, called.Ended.Int64
+		}
+		r.Seq++
+		s.Run, s.State, s.Seq, s.Late = id, StepDone, r.Seq, false
+		if err := t.insertStep(s); err != nil {
+			return "", err
+		}
+	}
 	if err := t.count(r); err != nil {
 		return "", err
 	}

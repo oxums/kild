@@ -84,7 +84,7 @@ func everything(w *world) {
 func TestKillAtEveryPoint(t *testing.T) {
 	t.Parallel()
 	play := func(t *testing.T, at int, after, forgets bool) (writes int) {
-		w := newWorld(t, fast, map[string]any{"workflows.event.keep": 30 * 24 * 3_600_000}) // the reply is there however late its run is
+		w := newWorld(t, fast, map[string]any{"workflows.event.keep": 0}) // the reply waits for its run, however late that is (TestEventWaitsForItsRun)
 		everything(w)
 		if !forgets {
 			w.app.memory = map[string]memo{}
@@ -102,12 +102,10 @@ func TestKillAtEveryPoint(t *testing.T) {
 			})
 			return id
 		}
-		over := func(id string) bool {
-			d, err := w.e.Detail(context.Background(), prj, env, id)
-			return err == nil && d.EndedAt != nil
-		}
 		id := begin()
-		w.until("the end or the kill", func() bool { return k.isDead() || id != "" && over(id) })
+		w.until("the end or the kill", func() bool { // the end of all four: this one may be over before those it started
+			return k.isDead() || id != "" && w.count(`SELECT count(*) FROM runs WHERE ended IS NOT NULL`) == 4
+		})
 		stored := map[string]string{}
 		results := func() map[string]string {
 			out := map[string]string{}
@@ -120,7 +118,7 @@ func TestKillAtEveryPoint(t *testing.T) {
 			}
 			return out
 		}
-		if k.isDead() {
+		if k.spare() {
 			w.stop()
 			stored = results()
 			w.wrap = nil
@@ -490,6 +488,411 @@ func TestEventOnlySinceStart(t *testing.T) {
 	w.check()
 }
 
+// Edge case 69: a run is late, or its code has other things to do first. An event that came since the run began counts when
+// the run asks for it, however long ago that was. It stays in the file for as long as such a run is in progress.
+func TestEventWaitsForItsRun(t *testing.T) {
+	t.Parallel()
+	ok := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	day := func(w *world) { // passes, with other events, and what is old is deleted
+		for range 3 {
+			w.clock.add(8 * time.Hour)
+			w.send("other", "", nil)
+			w.calm()
+		}
+	}
+	gone := func(t *testing.T, w *world) { // nobody can ask for them any more
+		t.Helper()
+		w.pass(20 * time.Minute)
+		if n := w.count(`SELECT count(*) FROM events`); n != 0 {
+			t.Errorf("%d events are left", n)
+		}
+		w.check()
+	}
+	for _, c := range []struct {
+		name string
+		late func(w *world, id string)
+	}{
+		{"its app is away", func(w *world, _ string) { day(w) }},
+		{"Kild is off", func(w *world, _ string) { w.stop(); w.clock.add(24 * time.Hour); w.up().describe(); day(w) }},
+		{"its environment is paused", func(w *world, _ string) {
+			ok(w.e.PauseEnvironment(prj, env, "a restore"))
+			day(w)
+			ok(w.e.ResumeEnvironment(prj, env))
+		}},
+		{"somebody pauses it", func(w *world, id string) {
+			w.act(id, Do{Action: Pause})
+			day(w)
+			w.act(id, Do{Action: Resume})
+		}},
+		{"its version is gone, and somebody moves it", func(w *world, id string) {
+			w.deploy("dep_2", maps.Clone(w.app.code["dep_1"]))
+			w.wait(id, Stopped)
+			day(w)
+			w.act(id, Do{Action: Move})
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, 0, nil)
+			var away atomic.Bool
+			w.app.down = func(req *Request) error {
+				if away.Load() && req.Run != nil {
+					return &Unreached{Reason: "It is starting."}
+				}
+				return nil
+			}
+			w.flow("w", func(c *C) (any, error) {
+				if _, err := c.Run("open the checkout", func() (any, error) { away.Store(true); return 1, nil }); err != nil {
+					return nil, err
+				}
+				if ev := c.Wait("payment", "paid", "7", time.Hour); ev != nil {
+					return ev.Data, nil
+				}
+				return "nobody paid", nil
+			})
+			w.up().describe()
+			id := w.start("w", nil)
+			w.until("the step", func() bool { return w.get(id).StepsDone == 1 })
+			w.calm()
+			if s := w.send("paid", "7", "thanks"); s.Woken != 0 {
+				t.Fatalf("the run waited already: %+v", s)
+			}
+			c.late(w, id)
+			away.Store(false)
+			w.describe()
+			w.pass(2 * time.Hour)
+			if d := w.wait(id, Done); string(d.Result) != `"thanks"` {
+				t.Errorf("result %s", d.Result)
+			}
+			gone(t, w)
+		})
+	}
+
+	w := newWorld(t, 0, nil)
+	w.flow("signup", func(c *C) (any, error) {
+		c.Sleep("wait a day", 24*time.Hour)
+		if ev := c.Wait("reply", "replied", "7", 72*time.Hour); ev != nil {
+			return ev.Data, nil
+		}
+		return "remind", nil
+	})
+	w.flow("inbox", func(c *C) (any, error) {
+		var got []string
+		for range 3 {
+			ev := c.Wait("next", "message", "7", 72*time.Hour)
+			if ev == nil {
+				return got, nil
+			}
+			got = append(got, string(ev.Data))
+			c.Sleep("think", time.Hour)
+		}
+		return got, nil
+	})
+	w.up().describe()
+	signup, inbox := w.start("signup", nil), w.start("inbox", nil)
+	w.quiet()
+	w.send("replied", "7", "yes")
+	for i := range 3 {
+		w.send("message", "7", i)
+	}
+	w.quiet()
+	w.clock.add(10 * time.Minute)
+	w.calm()
+	u := w.e.at(prj, env)
+	passes := func() int { u.mu.Lock(); defer u.mu.Unlock(); return u.passes }
+	was := passes()
+	time.Sleep(20 * time.Millisecond)
+	if n := passes() - was; n > 5 {
+		t.Errorf("Kild looked %d times within 20 ms for events that it keeps", n)
+	}
+	day(w)
+	w.quiet()
+	if d := w.wait(signup, Done); string(d.Result) != `"yes"` {
+		t.Errorf("the reply that came during the sleep: %s", d.Result)
+	}
+	day(w)
+	w.pass(80 * time.Hour)
+	if d := w.wait(inbox, Done); string(d.Result) != `["0","1","2"]` {
+		t.Errorf("three messages at once: %s", d.Result)
+	}
+	gone(t, w)
+}
+
+// Edge case 70: a wait has lost its race, and the code waits for the same event again. Of the open waits of a run the one
+// that was asked for last hears it, and of those that were asked for together the first.
+func TestNewestWaitHearsIt(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, nil)
+	race := func(fns ...func() *Event) (won *Event) {
+		for _, fn := range fns {
+			ends(func() {
+				if ev := fn(); won == nil {
+					won = ev
+				}
+			})
+		}
+		if won == nil {
+			panic(suspended{})
+		}
+		return won
+	}
+	w.flow("approve-twice", func(c *C) (any, error) {
+		var got []string
+		for range 2 {
+			got = append(got, race(func() *Event { return c.Wait("yes", "yes", "7", time.Hour) }, func() *Event { return c.Wait("no", "no", "7", time.Hour) }).Name)
+		}
+		return got, nil
+	})
+	w.flow("vote", func(c *C) (any, error) {
+		return c.All(func() (any, error) { return c.Wait("first", "vote", "", time.Hour).Data, nil }, func() (any, error) { return c.Wait("second", "vote", "", time.Hour).Data, nil })
+	})
+	w.flow("self", func(c *C) (any, error) { // it asks first and sends then, in one answer
+		return c.All(func() (any, error) { return c.Wait("told", "self", "", time.Hour) != nil, nil }, func() (any, error) { return nil, c.Send("tell", "self", "", nil) })
+	})
+	w.up().describe()
+	if d := w.wait(w.start("self", nil), Done); string(d.Result) != "[true,null]" {
+		t.Errorf("a run that waits for its own event: %s", d.Result)
+	}
+	approve, vote := w.start("approve-twice", nil), w.start("vote", nil)
+	w.quiet()
+	for _, answer := range []string{"yes", "no"} {
+		w.send(answer, "7", nil)
+		w.quiet()
+	}
+	if d := w.wait(approve, Done); string(d.Result) != `["yes","no"]` {
+		t.Errorf("answers %s", d.Result)
+	}
+	for i := range 2 {
+		w.send("vote", "", i)
+	}
+	if d := w.wait(vote, Done); string(d.Result) != "[0,1]" {
+		t.Errorf("votes %s", d.Result)
+	}
+	w.check()
+}
+
+// Edge case 71: a run fails while a wait that lost its race and a newer one for the same event are open. Whether the
+// event comes before Retry or after it, the newer one hears it.
+func TestRetryHearsTheNewestWait(t *testing.T) {
+	t.Parallel()
+	for _, before := range []bool{false, true} {
+		t.Run(fmt.Sprint("before Retry ", before), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, 0, nil)
+			var mended atomic.Bool
+			w.flow("w", func(c *C) (any, error) {
+				first := ends(func() { c.Wait("a", "answer", "", 200*time.Hour) })
+				if !ends(func() { c.Sleep("a day", 24*time.Hour) }) {
+					if first {
+						return "a", nil
+					}
+					panic(suspended{})
+				}
+				got, err := c.All(func() (any, error) { return c.Wait("b", "answer", "", 48*time.Hour) != nil, nil }, func() (any, error) {
+					return c.Run("remind", func() (any, error) {
+						if !mended.Load() {
+							return nil, final{errors.New("the mail server is away")}
+						}
+						return 1, nil
+					})
+				})
+				return got, err
+			})
+			w.up().describe()
+			id := w.start("w", nil)
+			w.pass(24*time.Hour + time.Second)
+			w.wait(id, Failed)
+			if before {
+				w.send("answer", "", "yes")
+			}
+			mended.Store(true)
+			w.act(id, Do{Action: Retry})
+			w.quiet()
+			if !before {
+				w.send("answer", "", "yes")
+			}
+			if d := w.wait(id, Done); string(d.Result) != "[true,1]" {
+				t.Errorf("the answer came, and the run says %s", d.Result)
+			}
+			w.check()
+		})
+	}
+}
+
+// Edge case 72: one answer names a wait that has lost its race and the next one for the same event, because the
+// run was done again from there. The next one hears it.
+func TestRerunHearsTheNewestWait(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, nil)
+	w.flow("remind", func(c *C) (any, error) {
+		for i := range 3 {
+			answered := ends(func() { c.Wait("answer", "answer", "", 0) })
+			if ends(func() { c.Sleep("a day", 24*time.Hour) }) {
+				if _, err := c.Run("remind", says(i)); err != nil {
+					return nil, err
+				}
+				continue
+			}
+			if !answered {
+				panic(suspended{})
+			}
+			return i, nil
+		}
+		return "nothing", nil
+	})
+	w.up().describe()
+	old := w.start("remind", nil)
+	w.pass(24*time.Hour + time.Second)
+	id := w.act(old, Do{Action: Rerun, Step: w.get(old).step("answer#2").Position})
+	w.quiet()
+	if s := w.send("answer", "", "yes"); s.Woken != 2 {
+		t.Errorf("woke %d", s.Woken)
+	}
+	for _, id := range []string{old, id} {
+		w.pass(100 * time.Hour)
+		if d := w.wait(id, Done); string(d.Result) != "1" {
+			t.Errorf("the answer came in round 1, and the run says %s", d.Result)
+		}
+	}
+	w.check()
+}
+
+// Edge case 72: the same after an outage in which two sleeps ended. The event comes when both waits are there, or
+// before the app is back, so that they are named after it.
+func TestOutageHearsTheNewestWait(t *testing.T) {
+	t.Parallel()
+	for _, before := range []bool{false, true} {
+		t.Run(fmt.Sprint("before the app is back ", before), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, 0, nil)
+			var away atomic.Bool
+			w.app.down = func(req *Request) error {
+				if away.Load() && req.Run != nil {
+					return &Unreached{Reason: "It is starting."}
+				}
+				return nil
+			}
+			w.flow("w", func(c *C) (any, error) {
+				first := ends(func() { c.Sleep("first", 50*time.Minute); c.Wait("a", "answer", "", 0) })
+				if !ends(func() { c.Sleep("limit", time.Hour) }) {
+					if first {
+						return "a", nil
+					}
+					panic(suspended{})
+				}
+				return c.Wait("b", "answer", "", 24*time.Hour) != nil, nil
+			})
+			w.up().describe()
+			id := w.start("w", nil)
+			w.quiet()
+			w.stop()
+			w.clock.add(70 * time.Minute)
+			away.Store(before)
+			w.up()
+			w.calm()
+			w.send("answer", "", "yes")
+			away.Store(false)
+			w.describe()
+			w.pass(2 * time.Minute)
+			w.pass(25 * time.Hour)
+			if d := w.wait(id, Done); string(d.Result) != "true" {
+				t.Errorf("the answer came, and the run says %s", d.Result)
+			}
+			w.check()
+		})
+	}
+}
+
+// Edge case 73: an event is delivered again after workflows.event.keep, as webhooks are. A run hears it once,
+// whether it waits just then or asks later. Another run hears the second one.
+func TestSameEventCountsOnce(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, nil)
+	w.flow("w", func(c *C) (any, error) {
+		var got []string
+		for range 3 {
+			if ev := c.Wait("paid", "paid", "", 24*time.Hour); ev != nil {
+				got = append(got, ev.ID)
+			}
+			c.Sleep("a month", 24*time.Hour)
+		}
+		return got, nil
+	})
+	w.flow("late", func(c *C) (any, error) { return c.Wait("paid", "paid", "", 100*time.Hour).ID, nil })
+	w.up().describe()
+	id := w.start("w", nil)
+	w.quiet()
+	again := func(woken int) {
+		t.Helper()
+		w.pass(time.Hour)
+		if s, err := w.e.Send(prj, env, Event{ID: "evt_1", Name: "paid"}, ""); err != nil || s.Again || s.Woken != woken {
+			t.Errorf("%+v %v, want %d woken", s, err, woken)
+		}
+		w.quiet()
+	}
+	again(1)
+	again(0)
+	w.pass(24 * time.Hour)
+	late := w.start("late", nil)
+	w.quiet()
+	again(1)
+	if d := w.wait(late, Done); string(d.Result) != `"evt_1"` {
+		t.Errorf("the other run: %s", d.Result)
+	}
+	for range 5 {
+		w.pass(24 * time.Hour)
+	}
+	if d := w.wait(id, Done); string(d.Result) != `["evt_1"]` {
+		t.Errorf("one payment, and the run heard %s", d.Result)
+	}
+	w.check()
+}
+
+// Edge case 83: a shop gives everything that happens to an order the number of the order as its id. Those are different events,
+// whether they come together or a day apart, and whether the run waits already or asks later.
+func TestIdWithAnotherName(t *testing.T) {
+	t.Parallel()
+	for _, apart := range []time.Duration{0, 24 * time.Hour} {
+		for _, later := range []time.Duration{0, 48 * time.Hour} {
+			t.Run(fmt.Sprint(apart, " ", later), func(t *testing.T) {
+				t.Parallel()
+				w := newWorld(t, 0, nil)
+				w.flow("w", func(c *C) (any, error) {
+					paid := c.Wait("paid", "order.paid", "", 0)
+					if later > 0 {
+						c.Sleep("later", later)
+					}
+					shipped := c.Wait("shipped", "order.shipped", "", 100*time.Hour)
+					return []bool{paid != nil, shipped != nil}, nil
+				})
+				w.up().describe()
+				id := w.start("w", nil)
+				w.quiet()
+				for _, name := range []string{"order.paid", "order.shipped"} {
+					if s, err := w.e.Send(prj, env, Event{ID: "order-7", Name: name}, ""); err != nil || s.Again {
+						t.Fatalf("%s: %+v %v", name, s, err)
+					}
+					if s, err := w.e.Send(prj, env, Event{ID: "order-7", Name: name}, ""); err != nil || !s.Again {
+						t.Fatalf("%s again: %+v %v", name, s, err)
+					}
+					w.pass(apart)
+				}
+				w.pass(later)
+				w.pass(100 * time.Hour)
+				if d := w.wait(id, Done); string(d.Result) != "[true,true]" {
+					t.Errorf("the run heard %s", d.Result)
+				}
+				w.check()
+			})
+		}
+	}
+}
+
 // Edge case 12: the event and the timeout at the same moment. Exactly one wins, and both ends agree which.
 func TestWaitRace(t *testing.T) {
 	t.Parallel()
@@ -668,6 +1071,40 @@ func TestClockBehindAtStart(t *testing.T) {
 	w.wait(id, Done)
 	w.wait(meanwhile, Done)
 	w.check()
+}
+
+// Edge case 74: an event that comes while the clock is behind is no old one once the clock is right. The run that
+// began before gets it.
+func TestEventWhileClockIsBehind(t *testing.T) {
+	t.Parallel()
+	for _, behind := range []time.Duration{2 * time.Hour, 40 * 24 * time.Hour} {
+		t.Run(behind.String(), func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, 0, nil)
+			w.flow("w", func(c *C) (any, error) {
+				c.Sleep("nap", 5*time.Hour)
+				return c.Wait("paid", "paid", "", time.Hour) != nil, nil
+			})
+			w.up().describe()
+			id := w.start("w", nil)
+			w.quiet()
+			w.send("other", "", nil)
+			w.stop()
+			w.clock.add(-behind)
+			w.up()
+			w.send("paid", "", "7 euros")
+			w.calm()
+			w.clock.add(behind + 10*time.Minute)
+			w.e.Poke()
+			w.quiet()
+			w.pass(20 * time.Minute) // the next look for what is old
+			w.pass(6 * time.Hour)
+			if d := w.wait(id, Done); string(d.Result) != "true" {
+				t.Errorf("the payment came while the run was in progress, and it says %s", d.Result)
+			}
+			w.check()
+		})
+	}
 }
 
 // What could not be reached while the clock was hours ahead is asked again as soon as the clock is right, and not hours later.
@@ -1727,6 +2164,336 @@ func TestRerun(t *testing.T) {
 	w.check()
 }
 
+// Edge case 77: a run fails while a later step still runs. Run again from that one takes over what the steps before it
+// did, also what the function had not seen when it asked for it, and not the failure that ended the run.
+func TestRerunKeepsWhatWasBefore(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, nil)
+	began, failed := make(chan struct{}), make(chan struct{})
+	var mended atomic.Bool
+	w.flow("w", func(c *C) (any, error) {
+		id := c.req.Run.ID
+		return c.All(func() (any, error) {
+			if _, err := c.Run("a1", says(1)); err != nil {
+				return nil, err
+			}
+			return c.Run("a2", func() (any, error) {
+				if !mended.Load() {
+					close(began)
+					<-failed
+				}
+				return 2, nil
+			})
+		}, func() (any, error) {
+			return c.Run("b1", func() (any, error) { <-began; return 3, nil })
+		}, func() (any, error) {
+			return c.Run("c1", func() (any, error) {
+				if mended.Load() {
+					return 4, nil
+				}
+				w.until("b1 to be stored", func() bool { return w.get(id).step("b1").State == StepDone })
+				return nil, final{errors.New("no")}
+			})
+		})
+	})
+	w.up().describe()
+	id := w.start("w", nil)
+	d := w.wait(id, Failed)
+	mended.Store(true)
+	close(failed)
+	w.quiet()
+	for _, x := range []struct {
+		from string
+		ran  map[string]int
+	}{
+		{"a2", map[string]int{"a1": 0, "b1": 0, "c1": 1, "a2": 1}},
+		{"c1", map[string]int{"a1": 0, "b1": 0, "c1": 1, "a2": 1}},
+		{"b1", map[string]int{"a1": 0, "b1": 1, "c1": 1, "a2": 1}},
+	} {
+		again := w.act(id, Do{Action: Rerun, Step: d.step(x.from).Position})
+		if d := w.wait(again, Done); string(d.Result) != "[2,3,4]" {
+			t.Errorf("from %s: result %s", x.from, d.Result)
+		}
+		for step, n := range x.ran {
+			if got := w.app.ran(again + "/" + step); got != n {
+				t.Errorf("from %s: %s ran %d times, want %d", x.from, step, got, n)
+			}
+		}
+	}
+	w.check()
+}
+
+// Edge case 80: a step takes so long that the workflow gives up. Somebody mends the cause and runs it again from that step:
+// the time begins anew, or it would be over at once.
+func TestRerunAfterTheLimit(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, nil)
+	var mended atomic.Bool
+	w.flow("w", func(c *C) (any, error) {
+		work := ends(func() {
+			_, _ = c.Run("a", says(1))
+			_, _ = c.Run("x", func() (any, error) {
+				if !mended.Load() {
+					return nil, errors.New("the mail server is away")
+				}
+				return 2, nil
+			}, Asked{Retries: ref(1000)})
+		})
+		late := ends(func() { c.Sleep("limit", time.Hour) })
+		switch { // whichever came first, as the SDK hands them out
+		case work && (!late || c.have["x"].Seq < c.have["limit"].Seq):
+			return "sent", nil
+		case late:
+			return "too late", nil
+		}
+		panic(suspended{})
+	})
+	w.up().describe()
+	id := w.start("w", nil)
+	w.pass(time.Hour + time.Second)
+	d := w.wait(id, Done)
+	if string(d.Result) != `"too late"` {
+		t.Fatalf("%s", d.Result)
+	}
+	mended.Store(true)
+	again := w.act(id, Do{Action: Rerun, Step: d.step("x").Position})
+	if d := w.wait(again, Done); string(d.Result) != `"sent"` || !d.step("a").TakenOver || w.app.ran(again+"/a") != 0 {
+		t.Errorf("run again from x: %s, a is taken over: %v", d.Result, d.step("a").TakenOver)
+	}
+	w.check()
+}
+
+// Edge case 81: of steps side by side one fails. The others end in any order, one of them only after the run. Run again from
+// one of them, it takes over what all before that one did, and nothing of those behind it.
+func TestRerunOfFanOut(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, nil)
+	var mended atomic.Bool
+	over := make(chan struct{})
+	w.flow("w", func(c *C) (any, error) {
+		id := c.req.Run.ID
+		one := func(name string, first func() error) func() (any, error) {
+			return func() (any, error) {
+				return c.Run(name, func() (any, error) {
+					if !mended.Load() {
+						if err := first(); err != nil {
+							return nil, err
+						}
+					}
+					return name, nil
+				})
+			}
+		}
+		after := func(name string) {
+			w.until(name+" to be stored", func() bool { return w.get(id).step(name).State == StepDone })
+		}
+		return c.All(
+			one("a", func() error { <-over; return nil }),
+			one("b", func() error { after("d"); return nil }),
+			one("c", func() error {
+				after("b")
+				w.until("a to be at work", func() bool { return w.app.began(id+"/a") > 0 })
+				return final{errors.New("no")}
+			}),
+			one("d", func() error { return nil }),
+		)
+	})
+	w.up().describe()
+	id := w.start("w", nil)
+	d := w.wait(id, Failed)
+	close(over)
+	w.until("the late one to be stored", func() bool { return w.get(id).step("a").Late })
+	w.pass(time.Second)
+	mended.Store(true)
+	for from, want := range map[string]string{"a": "abcd", "b": "bcd", "c": "cd", "d": "cd"} {
+		again := w.act(id, Do{Action: Rerun, Step: d.step(from).Position})
+		d := w.wait(again, Done)
+		ran := ""
+		for _, name := range []string{"a", "b", "c", "d"} {
+			n := w.app.ran(again + "/" + name)
+			if n > 0 {
+				ran += name
+			}
+			if d.step(name).TakenOver != (n == 0) {
+				t.Errorf("from %s: %s ran %d times, and is taken over: %v", from, name, n, d.step(name).TakenOver)
+			}
+		}
+		if ran != want || string(d.Result) != `["a","b","c","d"]` {
+			t.Errorf("from %s: %s ran, want %s. Result %s", from, ran, want, d.Result)
+		}
+	}
+	w.check()
+}
+
+// Edge case 82: the code had dealt with a failure, and another step was retried. Run again from that one, the first one is
+// tried anew, so what the code did instead of it is not taken over: it would not ask for that.
+func TestRerunAfterRetry(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, nil)
+	var retried, mended atomic.Bool
+	w.flow("w", func(c *C) (any, error) {
+		id := c.req.Run.ID
+		return c.All(func() (any, error) {
+			return c.Run("x", func() (any, error) {
+				if retried.Load() {
+					return "x", nil
+				}
+				w.until("the other branch", func() bool { s := w.get(id).step("instead"); return s != nil && s.State == StepDone })
+				return nil, final{errors.New("no")}
+			})
+		}, func() (any, error) {
+			if v, err := c.Run("a", func() (any, error) {
+				if mended.Load() {
+					return "a", nil
+				}
+				return nil, final{errors.New("no")}
+			}); err == nil {
+				return v, nil
+			}
+			return c.Run("instead", says("instead"))
+		})
+	})
+	w.up().describe()
+	id := w.start("w", nil)
+	w.wait(id, Failed)
+	retried.Store(true)
+	w.act(id, Do{Action: Retry})
+	d := w.wait(id, Done)
+	if string(d.Result) != `["x","instead"]` || d.step("x").Position <= d.step("instead").Position {
+		t.Fatalf("%s, %+v", d.Result, d.Timeline)
+	}
+	mended.Store(true)
+	again := w.act(id, Do{Action: Rerun, Step: d.step("x").Position})
+	if d := w.wait(again, Done); string(d.Result) != `["x","a"]` {
+		t.Errorf("%s", d.Result)
+	}
+	w.check()
+}
+
+// Edge case 84: two steps fail at the same moment, somebody tries again, and one of them ends only after the run has failed once
+// more. It was asked for behind results that Retry took back, so in a new run it has to come behind all numbers of the old one.
+func TestRerunTakesLateAfterRetry(t *testing.T) {
+	t.Parallel()
+	for _, then := range []string{Rerun, Retry} {
+		t.Run(then, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, 0, nil)
+			var stage atomic.Int64
+			slow := []chan struct{}{make(chan struct{}), make(chan struct{})}
+			in := make(chan struct{}) // z fails when the other one is at work, and not before that
+			no := final{errors.New("no")}
+			w.flow("w", func(c *C) (any, error) {
+				if _, err := c.Run("a", says(1)); err != nil {
+					return nil, err
+				}
+				v, err := c.All(func() (any, error) {
+					if _, err := c.Run("x", func() (any, error) {
+						switch stage.Load() {
+						case 0:
+							return nil, no
+						case 1:
+							in <- struct{}{}
+							<-slow[0]
+						}
+						return 2, nil
+					}); err != nil {
+						return nil, err
+					}
+					return c.Run("x2", func() (any, error) {
+						if stage.Load() == 2 {
+							in <- struct{}{}
+							<-slow[1]
+						}
+						return 3, nil
+					})
+				}, func() (any, error) {
+					return c.Run("z", func() (any, error) {
+						switch stage.Load() {
+						case 1, 2:
+							<-in
+						case 3:
+							return 4, nil
+						}
+						return nil, no
+					})
+				})
+				if err != nil && stage.Load() == 0 { // both are stored before the function says so
+					w.until("both failures", func() bool { return w.count(`SELECT count(*) FROM steps WHERE state = 'failed'`) == 2 })
+				}
+				return v, err
+			})
+			w.up().describe()
+			id := w.start("w", nil)
+			w.wait(id, Failed)
+			w.quiet()
+			stage.Store(1)
+			w.act(id, Do{Action: Retry})
+			d := w.wait(id, Failed)
+			close(slow[0])
+			w.until("x to end", func() bool { return w.get(id).step("x").Late })
+			w.pass(time.Second)
+			stage.Store(2)
+			again := w.act(id, Do{Action: Rerun, Step: d.step("z").Position})
+			d = w.wait(again, Failed)
+			close(slow[1])
+			w.until("x2 to end", func() bool { return w.get(again).step("x2").Late })
+			w.pass(time.Second)
+			w.check()
+			stage.Store(3)
+			last := w.act(again, Do{Action: then, Step: d.step("z").Position})
+			if d := w.wait(last, Done); string(d.Result) != "[3,4]" {
+				t.Errorf("%s", d.Result)
+			}
+			if x, x2 := w.app.ran(again+"/x")+w.app.ran(last+"/x"), w.app.ran(again+"/x2"); x != 0 || x2 != 1 || then == Rerun && w.app.ran(last+"/x2") != 0 {
+				t.Errorf("a finished step ran again: x %d times, x2 %d times", x, x2)
+			}
+			w.check()
+		})
+	}
+}
+
+// Edge case 85: a run has failed, and the workflow it called goes on by itself and ends. Retry and Run again both take its
+// result, so that the customer pays once.
+func TestCalledRunEndsLater(t *testing.T) {
+	t.Parallel()
+	for _, how := range []string{Retry, Rerun} {
+		t.Run(how, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, 0, nil)
+			var mended atomic.Bool
+			goOn := make(chan struct{})
+			w.flow("charge", func(c *C) (any, error) {
+				return c.Run("pay", func() (any, error) { <-goOn; return "paid", nil })
+			})
+			w.flow("order", func(c *C) (any, error) {
+				return c.All(func() (any, error) { return c.Call("charge", "charge", nil) }, func() (any, error) {
+					return c.Run("x", func() (any, error) {
+						if !mended.Load() {
+							return nil, final{errors.New("no")}
+						}
+						return 1, nil
+					})
+				})
+			})
+			w.up().describe()
+			id := w.start("order", nil)
+			d := w.wait(id, Failed)
+			close(goOn)
+			w.wait(d.step("charge").RunID, Done)
+			w.pass(time.Second)
+			mended.Store(true)
+			id = w.act(id, Do{Action: how, Step: d.step("x").Position})
+			if d := w.wait(id, Done); string(d.Result) != `["paid",1]` {
+				t.Errorf("%s", d.Result)
+			}
+			if n := w.count(`SELECT count(*) FROM runs WHERE name = 'charge'`); n != 1 {
+				t.Errorf("the customer paid %d times", n)
+			}
+			w.check()
+		})
+	}
+}
+
 // A service is deleted. Whoever waited for one of its runs goes on with an error, and nothing of it is left.
 func TestDropService(t *testing.T) {
 	t.Parallel()
@@ -1786,9 +2553,17 @@ func TestRetention(t *testing.T) {
 	w.flow("nap", func(c *C) (any, error) { c.Sleep("nap", 100*24*time.Hour); return 1, nil })
 	w.up().describe()
 	old, nap := w.start("quick", nil), w.start("nap", nil)
+	w.send("go", "", 1) // the sleeping run may ask for it
+	events := func() int { return w.count(`SELECT count(*) FROM events`) }
 	w.pass(29 * 24 * time.Hour)
+	if n := events(); n != 1 {
+		t.Errorf("%d events after 29 days, want 1", n)
+	}
 	young := w.start("quick", nil)
 	w.pass(48 * time.Hour)
+	if n := events(); n != 0 {
+		t.Errorf("%d events after 31 days", n)
+	}
 	if _, err := w.e.Detail(context.Background(), prj, env, old); !errors.Is(err, ErrNotFound) {
 		t.Errorf("the old run: %v", err)
 	}
@@ -2191,6 +2966,8 @@ func TestPlanMatchesState(t *testing.T) {
 				t.Fatal(err)
 			}
 			w.describe()
+			w.clock.add(time.Minute) // an old version that was busy a moment ago is asked again by then
+			w.e.Poke()
 			for range 60 {
 				w.quiet()
 				if _, err := w.e.ActAll(context.Background(), prj, env, ids(), Do{Action: Resume}); err != nil {

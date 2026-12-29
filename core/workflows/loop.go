@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"math"
@@ -224,7 +225,8 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 		do(w.sleeps, &u.sleepsAt, "sleeps", "going on with what was slept or waited for", u.wakeSleepers)
 		do(w.times, &u.timesAt, "schedules", "starting what is scheduled", u.startScheduled)
 	}
-	swept := do(w.old, &u.sweepAt, "sweep", "deleting old runs", u.sweep)
+	n := 0
+	swept := do(w.old, &u.sweepAt, "sweep", "deleting old runs", func() (err error) { n, err = u.sweep(); return err })
 	if did {
 		if w, err = u.look(ctx); err != nil {
 			u.fails("look", "reading what is due", err)
@@ -232,7 +234,7 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 		}
 	}
 	u.works("look")
-	if swept && !is(when(w.old, u.sweepAt)) { // that was the last batch
+	if swept && (n == 0 || !is(when(w.old, u.sweepAt))) { // that was the last batch. An old event may have to stay (eventsUntil)
 		u.sweepAt = now.Add(SetSweep.Get(u.e.o.Config, instance))
 	}
 	sooner(when(w.old, u.sweepAt))
@@ -464,48 +466,82 @@ func (t *tx) dropEvents(until int64) (int, error) {
 	return len(seqs), t.exec(`DELETE FROM events WHERE seq IN `+in(len(seqs)), seqs...)
 }
 
-// sweep deletes a batch of what is over its time: events nobody can wait for any more, and ended runs.
-func (u *unit) sweep() error {
-	lim := u.limits()
-	return u.once(false, func(t *tx) error {
-		if n, err := t.dropEvents(t.now - lim.eventKeep.Milliseconds()); n > 0 || err != nil {
-			return err
-		}
-		_, err := t.drop(`ended <= ? ORDER BY ended`, t.now-lim.retention.Milliseconds())
-		return err
-	})
+// dropOld deletes a batch of what is over its time: events nobody can wait for any more, and ended runs.
+func (t *tx) dropOld() (int, error) {
+	until, err := t.eventsUntil()
+	if err != nil {
+		return 0, err
+	}
+	if n, err := t.dropEvents(until); n > 0 || err != nil {
+		return n, err
+	}
+	return t.drop(`ended <= ? ORDER BY ended`, t.now-t.u.limits().retention.Milliseconds())
 }
 
-// makeRoom deletes a batch before its time, because the runs that go on need
-// the room more: events that are over, then the runs that ended first, then
-// the oldest events. 0: there is nothing left, or it would not help.
-func (u *unit) makeRoom() (n int, err error) {
-	runs := 0
+func (u *unit) sweep() (n int, err error) {
+	err = u.once(false, func(t *tx) (err error) { n, err = t.dropOld(); return err })
+	return n, err
+}
+
+// helps reports whether what may be deleted is about this much. A row takes more than what it holds: it has its own
+// columns, and is in indexes. With very many rows it is taken for enough without adding them up.
+func (t *tx) helps(need int64) (helps bool, err error) {
+	err = t.QueryRowContext(t.ctx, `SELECT count(*) = ?1 OR coalesce(sum(n), 0) >= ?2 FROM (
+	    SELECT bytes + coalesce(length(result), 0) + steps * 500 + 1000 AS n FROM runs WHERE ended IS NOT NULL
+	    UNION ALL SELECT coalesce(length(data), 0) + 500 FROM events LIMIT ?1)`, 10_000, need).Scan(&helps)
+	return helps, err
+}
+
+// makeRoom deletes a batch, because the runs that go on need the room more: what
+// is over, then before its time the oldest of the rest, be it ended runs or
+// events. why is the error for want of room, again that it is not the first one of the same transaction. 0: there is
+// nothing left, or it would not help.
+func (u *unit) makeRoom(why error, again bool) (n int, err error) {
+	early := false
 	err = u.once(true, func(t *tx) (err error) {
-		used, most, err := t.used()
-		if err != nil || used < most/2 {
-			return err // what does not fit into half a file does not fit
+		used, line, most, err := t.used()
+		switch {
+		case err != nil:
+			return err
+		case !errors.Is(why, ErrNearlyFull):
+			if used < most/2 {
+				return nil // what does not fit into half a file does not fit
+			}
+		case used < line && !again:
+			n = 1 // others were refused at the same moment, and one of them has made room for all. Refused again, it needs more itself
+			return nil
+		default:
+			if helps, err := t.helps(used - line); !helps || err != nil {
+				return err // it would be refused all the same, and runs may still need the events
+			}
 		}
 		t.batch = most / 100 // whoever needs more asks again
-		if n, err = t.dropEvents(t.now - u.limits().eventKeep.Milliseconds()); n > 0 || err != nil {
+		if n, err = t.dropOld(); n > 0 || err != nil {
 			return err
 		}
-		if runs, err = t.drop(`true ORDER BY ended`); runs > 0 || err != nil {
-			n = runs
+		var first int64
+		if err := t.QueryRowContext(t.ctx, `SELECT min(coalesce((SELECT min(ended) FROM runs WHERE ended IS NOT NULL), ?1), coalesce((SELECT min(at) FROM events), ?1))`, int64(math.MaxInt64)).Scan(&first); err != nil {
 			return err
 		}
-		n, err = t.dropEvents(math.MaxInt64)
+		until := first + max(0, t.now-first)/100 // a slice of the time, so that neither goes long before the other
+		runs, err := t.drop(`ended <= ? ORDER BY ended`, until)
+		if err != nil {
+			return err
+		}
+		n, err = t.dropEvents(until)
+		n += runs
+		early = n > 0
 		return err
 	})
 	if err != nil {
 		return 0, err
 	}
-	if runs > 0 {
+	if early {
 		u.mu.Lock()
 		u.problems["room"] = problem{until: u.e.o.Now().Add(24 * time.Hour),
-			text: "There was no room left for the runs that go on, so the oldest ended runs were deleted before workflows.retention. Raise projdb.file.max_bytes, or free space on the server's disk if that is full."}
+			text: "There was no room left for the runs that go on, so the oldest ended runs and events were deleted before workflows.retention. Raise projdb.file.max_bytes, or free space on the server's disk if that is full."}
 		u.mu.Unlock()
-		u.e.o.Log.Warn("workflows: no room left for the runs of an environment that go on; the oldest ended ones are deleted before workflows.retention", "project", u.project, "environment", u.env, "deleted", runs)
+		u.e.o.Log.Warn("workflows: no room left for the runs of an environment that go on; the oldest ended ones and events are deleted before workflows.retention", "project", u.project, "environment", u.env, "deleted", n)
 	}
 	return n, nil
 }

@@ -2,8 +2,11 @@ package workflows
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -430,7 +433,9 @@ func TestRunningRunsPassTheLine(t *testing.T) {
 	if _, err := w.e.Send(prj, env, Event{Name: "told"}, ""); !errors.Is(err, ErrNearlyFull) {
 		t.Errorf("an event from outside that starts a run: %v", err)
 	}
-	w.send("late", "", big) // nobody waits for it yet, and there is no room to keep its data
+	if _, err := w.e.Send(prj, env, Event{Name: "late", Data: []byte(big)}, ""); !errors.Is(err, ErrNearlyFull) || !strings.Contains(err.Error(), "no event is kept") {
+		t.Errorf("an event that nobody waits for yet, and that there is no room for: %v", err)
+	}
 	if s := w.send("go", "", big); s.Woken != 1 {
 		t.Errorf("woke %d", s.Woken)
 	}
@@ -479,8 +484,210 @@ func TestTimeGoesOnWhenFull(t *testing.T) {
 		t.Errorf("%d runs of the schedule", n)
 	}
 	o, err := w.e.Overview(context.Background(), prj, []string{env}, 1)
-	if err != nil || len(o.Problems) != 1 || !strings.Contains(o.Problems[0].Problem, "the oldest ended runs were deleted before workflows.retention. Raise projdb.file.max_bytes") {
+	if err != nil || len(o.Problems) != 1 || !strings.Contains(o.Problems[0].Problem, "the oldest ended runs and events were deleted before workflows.retention. Raise projdb.file.max_bytes") {
 		t.Errorf("the page says %+v %v", o.Problems, err)
+	}
+	w.check()
+}
+
+// The file is full of history and of events that a run in progress may still ask for. The oldest goes first, whatever
+// it is: neither pushes the other out, and the run finds what came lately.
+func TestFullFileKeepsTheNewest(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, map[string]any{"projdb.file.max_bytes": 4 << 20})
+	big := strings.Repeat("x", 100<<10)
+	w.flow("early", func(c *C) (any, error) {
+		c.Sleep("most of a month", 29*24*time.Hour)
+		return c.Wait("news", "news", "20", time.Hour) != nil, nil
+	})
+	w.flow("daily", func(c *C) (any, error) { return big, nil })
+	w.up().describe()
+	early := w.start("early", nil)
+	w.quiet()
+	for day := range 28 {
+		w.pass(24 * time.Hour)
+		w.wait(w.start("daily", nil), Done)
+		w.send("news", fmt.Sprint(day), big)
+	}
+	runs, events := w.count(`SELECT count(*) FROM runs WHERE ended IS NOT NULL`), w.count(`SELECT count(*) FROM events`)
+	if runs < 10 || runs > 25 || events < 10 || events > 25 || max(runs, events)-min(runs, events) > 2 {
+		t.Errorf("of 28 days there are %d runs and %d events left", runs, events)
+	}
+	if o, err := w.e.Overview(context.Background(), prj, []string{env}, 1); err != nil || len(o.Problems) != 1 || !strings.Contains(o.Problems[0].Problem, "the oldest ended runs and events were deleted") {
+		t.Errorf("the page says %+v %v", o.Problems, err)
+	}
+	w.pass(25 * time.Hour)
+	if d := w.wait(early, Done); string(d.Result) != "true" {
+		t.Errorf("the news of day 20: %s", d.Result)
+	}
+	w.check()
+}
+
+// Edge case 75: runs in progress alone are above the line. What is refused all the same costs none of the events that they
+// may still ask for, and a run that sends something else does not either.
+func TestNoRoomKeepsEvents(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, map[string]any{"projdb.file.max_bytes": 4 << 20})
+	w.flow("asker", func(c *C) (any, error) {
+		c.Sleep("first", 3*time.Hour)
+		return c.Wait("done", "done", "", time.Hour) != nil, nil
+	})
+	w.flow("teller", func(c *C) (any, error) { c.Sleep("a bit", time.Hour); return nil, c.Send("tell", "done", "", "news") })
+	w.flow("chatter", func(c *C) (any, error) { c.Sleep("longer", 2*time.Hour); return nil, c.Send("noise", "noise", "", 1) })
+	w.flow("nap", func(c *C) (any, error) { c.Sleep("nap", 1000*time.Hour); return nil, nil })
+	w.up().describe()
+	asker := w.start("asker", nil)
+	w.start("teller", nil)
+	w.start("chatter", nil)
+	w.quiet()
+	big := []byte(`"` + strings.Repeat("x", 100<<10) + `"`)
+	refused := func(data []byte) error {
+		_, _, err := w.e.Start(Input{Project: prj, Env: env, Name: "nap", Data: data})
+		return err
+	}
+	for n := 0; refused(big) == nil; n++ {
+		if n == 100 {
+			t.Fatal("never full")
+		}
+	}
+	w.quiet()
+	w.pass(time.Hour + time.Second)
+	if err := refused(nil); !errors.Is(err, ErrNearlyFull) {
+		t.Errorf("a start: %v", err)
+	}
+	if _, err := w.e.Send(prj, env, Event{Name: "else"}, ""); !errors.Is(err, ErrNearlyFull) {
+		t.Errorf("an event from outside: %v", err)
+	}
+	w.pass(time.Hour)
+	w.pass(time.Hour)
+	if d := w.wait(asker, Done); string(d.Result) != "true" {
+		t.Errorf("another run told it, and it says %s", d.Result)
+	}
+	w.check()
+}
+
+// Edge case 76: many requests come to the line at the same moment. What one of them has to delete is enough for all.
+func TestBurstDeletesOneSlice(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, map[string]any{"projdb.file.max_bytes": 32 << 20})
+	w.flow("nap", func(c *C) (any, error) { c.Sleep("nap", 1000*time.Hour); return nil, nil })
+	w.up().describe()
+	w.start("nap", nil)
+	w.quiet()
+	month, total := (29 * 24 * time.Hour).Milliseconds(), 0
+	if err := w.e.at(prj, env).write(func(t *tx) error {
+		for total = 0; t.room() == nil; total++ {
+			if err := t.exec(`INSERT INTO events (name, match, id, at, data) VALUES ('kept', '', ?, 0, zeroblob(3000))`, fmt.Sprint("e", total)); err != nil {
+				return err
+			}
+		}
+		return t.exec(`UPDATE events SET at = ? + seq * ?`, t.now-month, month/int64(total))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 64 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if _, err := w.e.Send(prj, env, Event{Name: "new"}, ""); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+	if left := w.count(`SELECT count(*) FROM events WHERE name = 'kept'`); left < total*97/100 {
+		t.Errorf("%d of %d events are left", left, total)
+	}
+	w.check()
+}
+
+// Edge case 79: a transaction begins under the line and goes over it itself. It makes its own room then, and nobody else will.
+func TestRoomForItself(t *testing.T) {
+	t.Parallel()
+	big := json.RawMessage(`"` + strings.Repeat("x", 100<<10) + `"`)
+	nap := func(c *C) (any, error) { c.Sleep("nap", 1000*time.Hour); return nil, nil }
+	for _, x := range []struct {
+		name  string
+		flows func(w *world)
+		first string // is started before the file is at the line
+		do    func(w *world, first string)
+	}{
+		{"an event that starts a run", func(w *world) { w.flow("job", nap, Trigger{Event: "order"}) }, "nap", func(w *world, _ string) {
+			if s, err := w.e.Send(prj, env, Event{Name: "order", Data: big}, ""); err != nil || len(s.Started) != 1 {
+				w.t.Errorf("%+v %v", s, err)
+			}
+		}},
+		{"an answer that starts two", func(w *world) {
+			w.flow("starter", func(c *C) (any, error) {
+				c.Sleep("first", time.Hour)
+				return c.All(func() (any, error) { return c.Start("s1", "nap", big) }, func() (any, error) { return c.Start("s2", "nap", big) })
+			})
+		}, "starter", func(w *world, first string) {
+			w.pass(time.Hour + time.Second)
+			w.wait(first, Done)
+		}},
+		{"schedules at the same minute", func(w *world) {
+			for i := range 40 {
+				w.flow(fmt.Sprint("tick", i), nap, Trigger{Cron: "0 * * * *"})
+			}
+		}, "nap", func(w *world, _ string) {
+			w.pass(time.Hour)
+			if n := w.count(`SELECT count(*) FROM runs WHERE cause = 'schedule'`); n != 40 {
+				w.t.Errorf("%d of 40 have started", n)
+			}
+		}},
+	} {
+		t.Run(x.name, func(t *testing.T) {
+			t.Parallel()
+			w := newWorld(t, 0, map[string]any{"projdb.file.max_bytes": 4 << 20})
+			var left atomic.Int64
+			left.Store(math.MaxInt64)
+			w.wrap = func(db DB) DB {
+				return &sick{DB: db, bad: func(_ string, write bool) error {
+					if !write || left.Add(-1) != 0 {
+						return nil
+					}
+					t.Error("it goes round and round") // until this makes room, so that the test ends
+					return w.db.Write(context.Background(), prj, fileOf(env), func(x *sql.Tx) error { _, err := x.Exec(`DELETE FROM events`); return err })
+				}}
+			}
+			w.flow("nap", nap)
+			x.flows(w)
+			w.up().describe()
+			first := w.start(x.first, nil)
+			w.quiet()
+			month, total := (29 * 24 * time.Hour).Milliseconds(), 0
+			if err := w.e.at(prj, env).write(func(t *tx) error {
+				for total = 0; ; total++ {
+					if used, line, _, err := t.used(); err != nil || used+4096 >= line { // one more page would reach it
+						return err
+					}
+					if err := t.exec(`INSERT INTO events (name, match, id, at, data) VALUES ('kept', '', ?, ?, zeroblob(3000))`, fmt.Sprint("e", total), t.now-month+int64(total)*month/3000); err != nil {
+						return err
+					}
+				}
+			}); err != nil {
+				t.Fatal(err)
+			}
+			left.Store(2000)
+			x.do(w, first)
+			if n := w.count(`SELECT count(*) FROM events WHERE name = 'kept'`); n == total || n < total*8/10 {
+				t.Errorf("%d of %d events are left", n, total)
+			}
+			w.check()
+		})
+	}
+}
+
+// However low the line is: ended runs make room for new ones.
+func TestLowLine(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t, 0, map[string]any{"projdb.file.max_bytes": 4 << 20, "workflows.store.refuse_at": 20})
+	w.flow("w", func(c *C) (any, error) { return strings.Repeat("x", 100<<10), nil })
+	w.up().describe()
+	for range 20 {
+		w.wait(w.start("w", nil), Done)
 	}
 	w.check()
 }
@@ -660,13 +867,15 @@ func TestEventFindsItsWait(t *testing.T) {
 	}
 	var plan []string
 	w.sql(func(q projdb.Querier) error {
-		rows, err := q.QueryContext(context.Background(), `EXPLAIN QUERY PLAN SELECT run, pos FROM waits WHERE event = ? AND match IN ('', ?) ORDER BY run, pos`, "reply", "7")
+		rows, err := q.QueryContext(context.Background(), `EXPLAIN QUERY PLAN `+waiting, "reply", "7", "evt_1", 1)
 		var a, b, c int
 		var s string
 		return each(rows, err, func() error { err := rows.Scan(&a, &b, &c, &s); plan = append(plan, s); return err })
 	})
-	if !slices.ContainsFunc(plan, func(s string) bool { return strings.Contains(s, "waits_event (event=? AND match=?)") }) {
-		t.Errorf("plan %v", plan)
+	for _, by := range []string{"waits_event (event=? AND match=?)", "(run=? AND pos=?)", "events_id (id=? AND rowid<?)"} {
+		if !slices.ContainsFunc(plan, func(s string) bool { return strings.Contains(s, by) }) {
+			t.Errorf("not by %s: %v", by, plan)
+		}
 	}
 }
 

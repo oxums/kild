@@ -88,6 +88,10 @@ What starts a workflow, besides `start` and the Run button, is its `on`: `{ even
 
 An event starts the workflows that Kild knows when it is sent. A new workflow is known a few seconds after its deployment is live. `match` narrows an event to the runs that wait for it with the same `match`. It is text or a number, and so is `key`.
 
+An event that came since the run began counts too, however long before `waitForEvent` that was. Each one counts once for a run, also when it is sent again with the same name and `id`. When an earlier event must not count, as with a second approval, wait for another `match`. Kild keeps such events for up to `workflows.retention` (30 days), for a shorter time when its file is full, and not for a run that has failed.
+
+Wait for an event in one place, and with a `timeout` instead of in a race with a sleep. A wait that has lost a race stays open and may take the event. Of several waits for it in one run, the newest gets it.
+
 ## Failures
 
 A step that throws is tried again: up to 5 times (`workflows.step.retries`), after 5 seconds, then 10, then 20 and so on (`workflows.step.backoff`), with some chance in it so that a hundred runs do not come back at the same moment. After the last try `step.run` throws a `StepError` in your function, which you can catch:

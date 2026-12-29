@@ -78,7 +78,7 @@ export interface Step {
   /** Waits without using anything: the service may sleep, restart or be deployed meanwhile. */
   sleep(name: string, time: Duration): Promise<void>;
   sleepUntil(name: string, time: Date | string | number): Promise<void>;
-  /** Waits for an event sent after this run began. null: it did not come in time. */
+  /** Waits for an event sent after this run began. One that came before this step counts too, once. null: it did not come in time. */
   waitForEvent<T = any>(name: string, options: { event: string; match?: Key; timeout?: Duration }): Promise<WorkflowEvent<T> | null>;
   /** Starts another workflow and goes on. */
   start(name: string, workflow: string | Workflow, data?: unknown, options?: { service?: string; key?: Key }): Promise<{ id: string }>;
@@ -318,6 +318,9 @@ class Play {
   readonly asked = new Map<string, Wanted>();
   readonly fresh: Wanted[] = [];
   readonly stored: Map<string, StoredStep>;
+  /** `seq` of the last result that was handed out, and of the last one there is. */
+  seen = 0;
+  private readonly last: number;
   private readonly flow: Workflow;
   private readonly req: Ask;
   private readonly counts = new Map<string, number>();
@@ -331,6 +334,7 @@ class Play {
     this.flow = flow;
     this.req = req;
     this.stored = new Map((req.steps ?? []).map((s) => [s.id, s]));
+    this.last = (req.steps ?? []).reduce((n, s) => Math.max(n, s.seq ?? 0), 0);
   }
 
   moved = () => {
@@ -361,7 +365,7 @@ class Play {
     const id = n === 1 ? name : `${name}#${n}`;
     let ok!: Wanted["ok"], no!: Wanted["no"];
     const promise = new StepPromise<any>((a, b) => { ok = a; no = b; });
-    const w: Wanted = { id, kind, wire, fn, promise, ok, no };
+    const w: Wanted = { id, kind, wire: this.seen < this.last ? { ...wire, seen: this.seen } : wire, fn, promise, ok, no };
     Promise.prototype.then.call(promise, undefined, () => {}); // an error nobody waits for does not end the process
     if (this.over) {
       if (!this.stored.has(id)) late(this.flow.name, id);
@@ -447,6 +451,7 @@ async function play(p: Play, flow: Workflow, req: Ask): Promise<Answer> {
       if (next && w) {
         if (next.kind !== w.kind) return mismatch(p, next, w);
         given++;
+        p.seen = next.seq!;
         p.give(next, w);
         seen = -1;
         continue;
@@ -800,7 +805,7 @@ export async function start(to: string | Workflow, data?: unknown, options: Star
 export interface SendOptions {
   /** Only workflows that wait for this event with the same match hear it, and those that name none. */
   match?: Key;
-  /** The same id counts once (workflows.event.keep). */
+  /** The same event with the same id counts once (workflows.event.keep). */
   id?: Key;
 }
 

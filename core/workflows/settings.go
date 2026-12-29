@@ -75,7 +75,7 @@ var (
 	SetKeepWaiting = config.NewBool("workflows.versions.keep_waiting", true, scoped, section, config.ClientVisible(),
 		config.Desc("Keep an old version while its runs sleep", "On: also a run that sleeps, or waits for an event or another run, keeps the version it began in, however long that takes. Off: such a version ends too after workflows.versions.max_age, and workflows.versions.on_gone says what becomes of the run when it goes on."))
 	SetRetention = config.NewDuration("workflows.retention", 30*24*time.Hour, scoped, section, config.Range(hour, 3650*day), config.UnitOf("ms"),
-		config.Desc("Keep ended runs for", "Then a run is deleted with its input and results, sooner only when the file is nearly full (workflows.store.refuse_at). Runs in progress are never deleted."))
+		config.Desc("Keep ended runs for", "Then a run is deleted with its input and results, sooner only when the file is nearly full (workflows.store.refuse_at). Runs in progress are never deleted, and the events that came since they began stay for this time too."))
 	SetSweep = config.NewDuration("workflows.sweep.interval", 10*time.Minute, inst, section, config.IsAdvanced(), config.Range(minute, day), config.UnitOf("ms"),
 		config.Desc("Look for old runs every", "At most this often runs are deleted that ended longer ago than workflows.retention, and events that nobody can wait for any more."))
 	SetLook = config.NewDuration("workflows.clock.interval", time.Minute, inst, section, config.IsAdvanced(), config.Range(second, hour), config.UnitOf("ms"),
@@ -89,9 +89,9 @@ var (
 	SetTolerance = config.NewDuration("workflows.signature.tolerance", 5*time.Minute, inst, section, config.IsAdvanced(), config.Range(second, day), config.UnitOf("ms"),
 		config.Desc("Age of a signed request", "An app refuses a request that was signed longer ago than this, or as far in the future."))
 	SetEventKeep = config.NewDuration("workflows.event.keep", 5*time.Minute, scoped, section, config.Range(0, 30*day), config.UnitOf("ms"),
-		config.Desc("Keep events for", "An event that comes before its run waits for it still counts for this long. An event with the same id is taken once in this time."))
+		config.Desc("Keep every event for", "An event with the same name and id is taken once in this time. An event stays longer, up to workflows.retention, while a run is in progress that began before it: the run may wait for it later."))
 	SetRefuseAt = config.NewInt("workflows.store.refuse_at", 90, inst, section, config.IsAdvanced(), config.Range(10, 100), config.UnitOf("%"),
-		config.Desc("Refuse new runs at", "When the workflow file of an environment is this full (projdb.file.max_bytes), the oldest ended runs are deleted before their time. If that is not enough, no new run starts, so that the running ones have room to finish."))
+		config.Desc("Refuse new runs at", "When the workflow file of an environment is this full (projdb.file.max_bytes), the oldest ended runs and events are deleted before their time. When that would not be enough, no new run starts and no event from outside is kept for later, so that the runs in progress have room to finish."))
 	SetShutdown = config.NewDuration("workflows.shutdown.timeout", 10*time.Second, inst, section, config.IsAdvanced(), config.Range(0, 10*minute), config.UnitOf("ms"),
 		config.Desc("Wait for steps when Kild stops", "Steps that take longer are asked for again after the start. An app that is still running gives the result it has instead of working twice."))
 	SetMaxCoolDown = config.NewDuration("workflows.unreachable.max_wait", time.Minute, inst, section, config.IsAdvanced(), config.Range(second, hour), config.UnitOf("ms"),

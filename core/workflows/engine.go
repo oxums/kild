@@ -476,12 +476,12 @@ func passing(err error) bool { return projdb.IsPassing(err) || errors.Is(err, Er
 // write runs fn in one transaction, and makes room for it if the file has none. On a full disk deleting does not
 // help. fn may run several times, so it changes nothing but the transaction.
 func (u *unit) write(fn func(t *tx) error) error {
-	for tight := false; ; {
+	for tight, again := false, false; ; again = true {
 		err := u.once(tight, fn)
 		if tight || errors.Is(err, projdb.ErrDiskFull) || !projdb.IsFull(err) && !errors.Is(err, ErrNearlyFull) {
 			return err
 		}
-		n, roomErr := u.makeRoom()
+		n, roomErr := u.makeRoom(err, again)
 		if roomErr != nil {
 			u.trouble("making room in the file", roomErr)
 			return err

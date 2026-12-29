@@ -22,7 +22,7 @@
           {"id": "b", "kind": "run", "state": "done", "seq": 1, "result": "b"}
         ]},
       "answer": {"status": 206, "steps": [
-          {"id": "b2", "kind": "run", "state": "new"},
+          {"id": "b2", "kind": "run", "state": "new", "seen": 1},
           {"id": "a2", "kind": "run", "state": "new"}
         ]}
     },
@@ -32,7 +32,7 @@
           {"id": "b", "kind": "run", "state": "done", "seq": 2, "result": "b"}
         ]},
       "answer": {"status": 206, "steps": [
-          {"id": "a2", "kind": "run", "state": "new"},
+          {"id": "a2", "kind": "run", "state": "new", "seen": 1},
           {"id": "b2", "kind": "run", "state": "new"}
         ]}
     },

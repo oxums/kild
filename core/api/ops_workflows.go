@@ -744,7 +744,7 @@ func (s *Server) failWorkflows(err error) error {
 	case errors.Is(err, projdb.ErrDiskFull):
 		return problem(http.StatusInsufficientStorage, "workflows_disk_full", "The server's disk is full", "Nothing about workflows can be stored until there is room ("+err.Error()+"). kild doctor shows the disk. Then try again.")
 	case projdb.IsFull(err):
-		return problem(http.StatusInsufficientStorage, "workflows_storage_full", "The file of workflows is full", "Kild has deleted ended runs to make room, and that was not enough ("+err.Error()+"). Raise projdb.file.max_bytes, or cancel runs nobody needs.")
+		return problem(http.StatusInsufficientStorage, "workflows_storage_full", "The file of workflows is full", "Kild has deleted ended runs and events to make room, and that was not enough ("+err.Error()+"). Raise projdb.file.max_bytes, or cancel runs nobody needs.")
 	case errors.Is(err, projdb.ErrCorrupt):
 		return problem(http.StatusInsufficientStorage, "workflows_storage_damaged", "The file of workflows was damaged", err.Error()+". Try again. A notification says what is lost.")
 	case projdb.IsPassing(err):

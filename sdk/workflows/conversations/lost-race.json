@@ -1,0 +1,43 @@
+{
+  "about": "Two sleeps end before Kild asks again, so one answer names two waits for the same event: one that has lost its race already, and the next one. `seen` says which is which, and the next one hears the event.",
+  "code": [
+    "workflow(\"lost-race\", async ({ step }) => {",
+    "  const asked = step.sleep(\"first\", \"50m\").then(() => step.waitForEvent(\"a\", { event: \"answer\" }));",
+    "  if (await Promise.race([asked, step.sleep(\"limit\", \"1h\")])) return \"a\";",
+    "  return (await step.waitForEvent(\"b\", { event: \"answer\", timeout: \"1d\" })) ? \"b\" : \"nothing\";",
+    "});"
+  ],
+  "definition": {"name": "lost-race"},
+  "event": {"name": "start", "data": null},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "first", "kind": "sleep", "state": "new", "ms": 3000000},
+          {"id": "limit", "kind": "sleep", "state": "new", "ms": 3600000}
+        ]}
+    },
+    {"advance": 3600000},
+    {
+      "ask": {"steps": [
+          {"id": "first", "kind": "sleep", "state": "done", "seq": 1},
+          {"id": "limit", "kind": "sleep", "state": "done", "seq": 2}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "a", "kind": "wait", "state": "new", "seen": 1, "event": "answer"},
+          {"id": "b", "kind": "wait", "state": "new", "event": "answer", "timeoutMs": 86400000}
+        ]}
+    },
+    {"send": {"id": "evt_1", "name": "answer", "data": "yes"}},
+    {
+      "ask": {"steps": [
+          {"id": "first", "kind": "sleep", "state": "done", "seq": 1},
+          {"id": "limit", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "a", "kind": "wait", "state": "open"},
+          {"id": "b", "kind": "wait", "state": "done", "seq": 3, "result": {"id": "evt_1", "name": "answer", "data": "yes", "at": "2026-12-28T11:00:00Z"}}
+        ]},
+      "answer": {"status": 200, "result": "b"}
+    }
+  ],
+  "ends": {"status": "done", "result": "b"}
+}

@@ -957,7 +957,7 @@ func TestFileOfPartOne(t *testing.T) {
 	w.calm()
 	w.stop()
 	err := w.db.Write(context.Background(), prj, fileOf(env), func(x *sql.Tx) error {
-		for _, q := range []string{`UPDATE todo SET lane = '` + svc + `' WHERE lane <> ''`, `DROP INDEX runs_version`, `DROP TABLE versions`, `PRAGMA user_version = 1`} {
+		for _, q := range []string{`UPDATE todo SET lane = '` + svc + `' WHERE lane <> ''`, `DROP INDEX runs_version`, `DROP TABLE versions`, `DROP INDEX runs_after`, `PRAGMA user_version = 1`} {
 			if _, err := x.Exec(q); err != nil {
 				return fmt.Errorf("%s: %w", q, err)
 			}
@@ -1105,7 +1105,7 @@ func TestKillWhileVersionsChange(t *testing.T) {
 		if n := w.count(`SELECT count(*) FROM runs`); n != 6 {
 			t.Errorf("%d runs, want 6", n)
 		}
-		return k.n
+		return k.writes()
 	}
 	n := play(t, 0, false)
 	if n < 30 {

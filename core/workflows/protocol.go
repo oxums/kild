@@ -148,6 +148,8 @@ type Asked struct {
 	ID    string `json:"id"`
 	Kind  string `json:"kind"`
 	State string `json:"state"` // new, done, failed
+	// Seen is the seq of the last result the code had when it asked for this step. nil: all that the request carried.
+	Seen *int `json:"seen,omitempty"`
 
 	Result       rawValue `json:"result,omitempty"`
 	Error        *Error   `json:"error,omitempty"`

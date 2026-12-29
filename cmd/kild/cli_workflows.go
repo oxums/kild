@@ -833,9 +833,9 @@ func init() {
 			}
 			switch {
 			case out.Again:
-				stdout.step("sent", gInfo, "An event with this id came before, so nothing was done")
+				stdout.step("sent", gInfo, "An event with this name and id came before, so nothing was done")
 			case len(out.Started) == 0 && out.Woken == 0:
-				stdout.step("sent", gOK, "Nothing starts with "+args[0]+" or waits for it yet. A run that begins to wait soon still gets it (workflows.event.keep)")
+				stdout.step("sent", gOK, "Nothing starts with "+args[0]+" or waits for it yet. A run that is in progress now still gets it when it waits for it")
 			default:
 				stdout.step("sent", gOK, plural(len(out.Started), "run")+" started, "+plural(out.Woken, "waiting run")+" went on")
 			}
@@ -846,7 +846,7 @@ func init() {
 		}}
 	send.Flags().StringVarP(&eventData, "data", "d", "", "the event's data: JSON, @file or - for standard input")
 	send.Flags().StringVar(&match, "match", "", "only runs that wait for it with the same match go on, and those that name none")
-	send.Flags().StringVar(&eventID, "id", "", "an event with an id is taken once (workflows.event.keep)")
+	send.Flags().StringVar(&eventID, "id", "", "an event with the same name and id is taken once (workflows.event.keep)")
 
 	var from string
 	rerun := &cobra.Command{Use: "rerun <run>", Short: "Run it again as a new run with the same input, whole or from a step on",

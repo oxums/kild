@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -202,6 +203,8 @@ type C struct {
 	names   map[string]int
 	touched map[string]bool
 	asked   []Asked
+	seen    int // seq of the last result that was handed out
+	last    int // and of the last one there is
 	fns     map[string]func() (any, error)
 	ran     *Asked
 }
@@ -232,7 +235,7 @@ func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Reques
 	c := &C{app: a, ctx: ctx, req: req, have: map[string]*StepInfo{}, names: map[string]int{}, touched: map[string]bool{}, fns: map[string]func() (any, error){}}
 	open := 0
 	for i := range req.Steps {
-		c.have[req.Steps[i].ID] = &req.Steps[i]
+		c.have[req.Steps[i].ID], c.last = &req.Steps[i], max(c.last, req.Steps[i].Seq)
 		if req.Steps[i].State == StepOpen {
 			open++
 		}
@@ -253,10 +256,11 @@ func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Reques
 			return &Answer{Status: 409, Mismatch: m}
 		}
 	}
-	if len(c.asked) > 0 {
+	if len(c.asked) > 0 && (!ended || err == nil) { // a function that fails leaves out what it had just asked for
 		if len(c.asked) == 1 && c.asked[0].Kind == KindRun && open == 0 && !req.Announce {
 			doing(c.asked[0].ID)
-			c.asked[0] = c.work(c.asked[0])
+			a, b := &c.asked[0], c.work(c.asked[0]) // the rest goes along, as in the SDK
+			a.State, a.Result, a.Error, a.Final = b.State, b.Result, b.Error, b.Final
 		}
 		return &Answer{Status: 206, Steps: c.asked}
 	}
@@ -288,10 +292,22 @@ func (c *C) play(fn func(c *C) (any, error)) (res any, err error, ended bool) {
 	return res, err, true
 }
 
-// All runs branches side by side and gives their results, or the first error.
+// ends runs a branch as far as it goes and says whether it came to its end, for code that goes on beside one that waits.
+func ends(fn func()) (ended bool) {
+	defer func() {
+		if r := recover(); r != nil && r != any(suspended{}) {
+			panic(r)
+		}
+	}()
+	fn()
+	return true
+}
+
+// All runs branches side by side and gives their results, or the error that came first, as Promise.all does.
 func (c *C) All(fns ...func() (any, error)) ([]any, error) {
 	out, waits := make([]any, len(fns)), false
 	var first error
+	var came int
 	for i, fn := range fns {
 		func() {
 			defer func() {
@@ -303,8 +319,12 @@ func (c *C) All(fns ...func() (any, error)) ([]any, error) {
 				}
 			}()
 			v, err := fn()
-			if out[i] = v; err != nil && first == nil {
-				first = err
+			at := math.MaxInt
+			if se := (*stepError)(nil); errors.As(err, &se) {
+				at = c.have[se.step].Seq
+			}
+			if out[i] = v; err != nil && (first == nil || at < came) {
+				first, came = err, at
 			}
 		}()
 	}
@@ -324,7 +344,11 @@ func (c *C) step(name string, a Asked, fn func() (any, error)) (json.RawMessage,
 	}
 	c.touched[name] = true
 	a.ID, a.State = name, "new"
-	switch s := c.have[name]; {
+	s := c.have[name]
+	if s != nil {
+		c.seen = max(c.seen, s.Seq)
+	}
+	switch {
 	case s != nil && s.State == StepDone:
 		return s.Result, nil
 	case s != nil && s.State == StepFailed:
@@ -337,6 +361,9 @@ func (c *C) step(name string, a Asked, fn func() (any, error)) (json.RawMessage,
 		}
 	case s == nil:
 		c.fns[name] = fn
+		if c.seen < c.last { // else the SDK leaves it out
+			a.Seen = ref(c.seen)
+		}
 		c.asked = append(c.asked, a)
 	}
 	panic(suspended{})
@@ -674,19 +701,23 @@ func (w *world) act(id string, d Do) string {
 // check compares what is planned and counted with what the runs and steps say, and looks for runs nobody will ever go on with.
 func (w *world) check() {
 	w.t.Helper()
+	read := func(x projdb.Querier, q string, out *[]string) error {
+		rows, err := x.QueryContext(context.Background(), q)
+		var s string
+		return each(rows, err, func() error { err := rows.Scan(&s); *out = append(*out, s); return err })
+	}
 	list := func(q string) (out []string) {
-		w.sql(func(x projdb.Querier) error {
-			rows, err := x.QueryContext(context.Background(), q)
-			var s string
-			return each(rows, err, func() error { err := rows.Scan(&s); out = append(out, s); return err })
-		})
+		w.sql(func(x projdb.Querier) error { return read(x, q, &out) })
 		return out
 	}
-	have := list(`SELECT run || '/' || pos || ' "' || lane || '" ' || due FROM todo ORDER BY 1`)
+	var have, want []string
 	lane := `r.service || CASE r.deployment WHEN '' THEN '' ELSE '/' || r.deployment END`
-	want := list(`SELECT s.run || '/' || s.pos || ' "' || CASE s.kind WHEN 'run' THEN ` + lane + ` ELSE '' END || '" ' || s.due FROM steps s JOIN runs r ON r.id = s.run
+	w.sql(func(x projdb.Querier) error { // both in one look, for the engine may be at work
+		return errors.Join(read(x, `SELECT run || '/' || pos || ' "' || lane || '" ' || due FROM todo ORDER BY 1`, &have),
+			read(x, `SELECT s.run || '/' || s.pos || ' "' || CASE s.kind WHEN 'run' THEN `+lane+` ELSE '' END || '" ' || s.due FROM steps s JOIN runs r ON r.id = s.run
 	      WHERE s.state = 'open' AND s.due IS NOT NULL AND r.status IN ('running', 'waiting') AND (s.kind <> 'run' OR r.seen >= 0)
-	    UNION ALL SELECT r.id || '/0 "' || ` + lane + ` || '" ' || r.due FROM runs r WHERE r.status IN ('running', 'waiting') AND r.seen < r.seq ORDER BY 1`)
+	    UNION ALL SELECT r.id || '/0 "' || `+lane+` || '" ' || r.due FROM runs r WHERE r.status IN ('running', 'waiting') AND r.seen < r.seq ORDER BY 1`, &want))
+	})
 	if !slices.Equal(have, want) {
 		w.t.Errorf("planned:\n  %s\nand the runs say:\n  %s", strings.Join(have, "\n  "), strings.Join(want, "\n  "))
 	}
@@ -755,6 +786,14 @@ func (k *killer) writes() int {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	return k.n
+}
+
+// spare says whether Kild is dead. If it is not, nothing kills it any more.
+func (k *killer) spare() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	k.at = 0
+	return k.dead
 }
 
 func (k *killer) isDead() bool {

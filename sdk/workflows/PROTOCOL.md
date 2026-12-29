@@ -97,13 +97,13 @@ Closing the connection does not end the step.
 
 ## Steps
 
-One of `steps` in an answer has `id`, `kind`, `state` and the fields of its kind.
+One of `steps` in an answer has `id`, `kind`, `state`, `seen`? and the fields of its kind.
 
 | `kind` | What it is | Fields | Its result later |
 |---|---|---|---|
 | `run` | The app's own code | `retries`?, `timeoutMs`? | What the code gave |
 | `sleep` | Wait for a time | `ms`, or `until` (RFC 3339) | None |
-| `wait` | Wait for an event | `event`, `match`?, `timeoutMs`? | The event `{ "id", "name", "data", "match"?, "at" }`, or none when the time ran out |
+| `wait` | Wait for an event. One that came since the run began counts too, each once | `event`, `match`?, `timeoutMs`? | The event `{ "id", "name", "data", "match"?, "at" }`, or none when the time ran out |
 | `start` | Start another workflow. It begins in the version that serves, or in that of the run if only that one has it | `workflow`, `service`?, `key`?, `data`? | `{ "id" }` of the run |
 | `call` | Start another workflow in the version of the run, and wait for its end | `workflow`, `service`?, `data`? | Its result |
 | `send` | Send an event | `event`, `match`?, `key`? (the event's id), `data`? | `{ "id" }` of the event |
@@ -112,13 +112,15 @@ One of `steps` in an answer has `id`, `kind`, `state` and the fields of its kind
 
 `id` is the name the code gave. The second step with the same name is `name#2`, the third `name#3`. A name has 1 to 200 characters and no `#`.
 
+`seen` is the `seq` of the last result that was handed out before the code asked for the step, `0` for none. Leave it out when that is the last one of the request, as it is when one step follows the other. A request may carry several new results, and then Kild has to know which one a step came after: of two waits for the same event the later one hears it, because the earlier one may have lost its race, and Retry takes back what was asked for after the failure.
+
 ## Rules for the SDK
 
 1. **Run the function from its start** with the event and the run of the request.
 2. **Hand out results in the order of `seq`, one at a time.** After each one let everything run that can run now, then hand out the next. Code with branches side by side then meets its results in the same order every time and names new steps in the same order.
 3. A step that is `failed` throws its error in the function. The function can catch it.
 4. A step that is `open` gives nothing yet.
-5. **When every step of the request was asked for and nothing moves any more**, answer 206 with the new steps, in the order in which the code asked for them. If there is exactly one new step, it is of the kind `run`, no step is open, and `announce` is not set, do it now and answer with what came of it. This saves a request for each step of a plain workflow. Several steps are only named: Kild asks for each one by itself, several at once.
+5. **When every step of the request was asked for and nothing moves any more**, answer 206 with the new steps, in the order in which the code asked for them, with `seen`. If there is exactly one new step, it is of the kind `run`, no step is open, and `announce` is not set, do it now and answer with what came of it. This saves a request for each step of a plain workflow. Several steps are only named: Kild asks for each one by itself, several at once.
 6. **Check that the code still fits.** If a step of the request is asked for with another `kind`, answer 409, also when it is the `step` to do. If one was not asked for, wait: the code between the steps may take its time. Answer 409 when the function has ended without it, or when it waits for new or open steps and has not moved for `patienceMs`. `is` is the step the code asked for instead.
 7. **`step`**: hand out results as for `run`, and do the step as soon as the code asks for it. Answer 206 with this one step. If the function ends without asking for it, answer 409.
 8. **Remember the steps that run in this process, by `<run id>/<step id>`.** If Kild asks for one that still runs, wait for it instead of starting it again. Keep the result of one that finished until a request shows that Kild has it, or for some minutes: if Kild restarted meanwhile, it asks again and gets it. With several copies of an app, Kild asks the same one again as long as none is added or removed. But when somebody tries a failed run again, Kild takes steps back and asks for others with the same names. So remember with each step the `asked` of its request, and for one that was done in a `run` request, which has none, `retriedAt`. If that is another one now, run the step.

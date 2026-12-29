@@ -30,7 +30,7 @@ func fileOf(env string) string { return File + "_" + env }
 var durable = "FULL"
 
 func init() {
-	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2}, Options: func(*config.Resolver) projdb.FileOptions {
+	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2, schema3}, Options: func(*config.Resolver) projdb.FileOptions {
 		return projdb.FileOptions{Synchronous: durable}
 	}})
 }
@@ -139,6 +139,9 @@ CREATE INDEX runs_version ON runs (deployment, status, updated, service, ended) 
 UPDATE todo SET lane = lane || '/' || (SELECT deployment FROM runs WHERE id = todo.run)
   WHERE lane <> '' AND (SELECT deployment FROM runs WHERE id = todo.run) <> '';
 `
+
+// schema3: which of the runs in progress began first says which events may still be asked for (tx.eventsUntil).
+const schema3 = `CREATE INDEX runs_after ON runs (after) WHERE ended IS NULL;`
 
 // Status of a run.
 type Status string
@@ -472,27 +475,27 @@ func refuse(code, format string, a ...any) *refused {
 	return &refused{Error{Name: "WorkflowError", Code: code, Message: fmt.Sprintf(format, a...)}}
 }
 
-// ErrNearlyFull: new runs have to wait until there is room.
+// ErrNearlyFull: new runs, and events that nobody waits for yet, have to wait until there is room.
 var ErrNearlyFull = errors.New("the workflow file of this environment is nearly full")
 
 // room is for what is new: above the line of workflows.store.refuse_at the runs that go on need
 // what is left. Its error makes unit.write delete what is old and try again; if there is nothing
 // left to delete, t.tight is set, and what a running run asks for goes on all the same.
 func (t *tx) room() error {
-	used, most, err := t.used()
+	used, line, most, err := t.used()
 	if err != nil {
 		return err
 	}
-	if percent := SetRefuseAt.Get(t.u.e.o.Config, instance); most > 0 && used*100 >= most*int64(percent) {
-		return fmt.Errorf("%w (%d %%): its running and waiting runs need the rest, so no new one starts. Cancel runs nobody needs, or raise projdb.file.max_bytes", ErrNearlyFull, used*100/most)
+	if most > 0 && used >= line {
+		return fmt.Errorf("%w (%d %%): its running and waiting runs need the rest, so no new one starts and no event is kept for later. Cancel runs nobody needs, or raise projdb.file.max_bytes", ErrNearlyFull, used*100/most)
 	}
 	return nil
 }
 
-// used is how much of the file holds something, and the most it may have, in bytes.
-func (t *tx) used() (used, most int64, err error) {
+// used is how much of the file holds something, the line above which nothing new begins, and the most the file may have, in bytes.
+func (t *tx) used() (used, line, most int64, err error) {
 	err = t.QueryRowContext(t.ctx, `SELECT (page_count - freelist_count) * page_size, max_page_count * page_size FROM pragma_page_count, pragma_freelist_count, pragma_max_page_count, pragma_page_size`).Scan(&used, &most)
-	return used, most, err
+	return used, most / 100 * int64(SetRefuseAt.Get(t.u.e.o.Config, instance)), most, err
 }
 
 // resolve finds the service that has a workflow: the named one, else the
@@ -580,20 +583,26 @@ type happened struct {
 	ID      string
 	Started []string
 	Woken   int
-	Again   bool // the same id came before, and nothing was done
+	Again   bool // the same one came before, and nothing was done
 }
 
-// event gives an event to whoever waits for it or starts with it, and keeps it for those that will
-// wait for it soon. from is the run that sends it, or nil.
+// waiting finds the waits that an event may end. In a run with several, the one that was asked for last comes first: an
+// earlier one may have lost its race, and the event would be gone without anybody hearing of it
+// (https://github.com/microsoft/durabletask-dotnet/issues/508). The same event (name and id) that came before counts, too:
+// a run that took it then does not hear it again.
+const waiting = `SELECT w.run, w.pos FROM waits w JOIN steps s ON s.run = w.run AND s.pos = w.pos WHERE w.event = ?1 AND w.match IN ('', ?2)
+  AND NOT EXISTS (SELECT 1 FROM events e CROSS JOIN steps t WHERE e.id = ?3 AND e.name = ?1 AND e.seq < ?4 AND t.run = w.run AND t.taken = e.seq) ORDER BY w.run, s.base DESC, w.pos`
+
+// event gives an event to whoever waits for it or starts with it, and keeps it for the runs in progress
+// that will wait for it later. from is the run that sends it, or nil.
 //
 // shortcut: all of it is one transaction. Split it when one event ends more than some ten thousand waits.
 func (t *tx) event(ev Event, from *run) (h happened, err error) {
-	since := t.now - t.u.limits().eventKeep.Milliseconds()
 	if ev.ID == "" {
 		ev.ID = domain.NewID("wev")
 	} else {
 		var again bool
-		if err := t.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE id = ? AND at > ?)`, ev.ID, since).Scan(&again); err != nil {
+		if err := t.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM events WHERE id = ? AND name = ? AND at > ?)`, ev.ID, ev.Name, t.now-t.u.limits().eventKeep.Milliseconds()).Scan(&again); err != nil {
 			return h, err
 		}
 		if again {
@@ -628,15 +637,18 @@ func (t *tx) event(ev Event, from *run) (h happened, err error) {
 		}
 	}
 	var data any = []byte(ev.Data)
-	if err := t.room(); err != nil {
+	full := t.room()
+	if full != nil {
 		if !t.tight || from == nil && len(starts) > 0 {
-			return h, err
+			return h, full
 		}
 		if from == nil {
 			data = nil // whoever waits for it now gets it, and nobody later
 		}
 	}
-	res, err := t.ExecContext(t.ctx, `INSERT INTO events (name, match, id, at, data) VALUES (?, ?, ?, ?, ?)`, ev.Name, ev.Match, ev.ID, t.now, data)
+	// Not before what happened here last: after a power cut the clock may be behind, and once it is right this would be an old one.
+	res, err := t.ExecContext(t.ctx, `INSERT INTO events (name, match, id, at, data) VALUES (?, ?, ?,
+	    max(?, coalesce((SELECT max(at) FROM events), 0), coalesce((SELECT max(updated) FROM runs WHERE ended IS NULL), 0)), ?)`, ev.Name, ev.Match, ev.ID, t.now, data)
 	if err != nil {
 		return h, err
 	}
@@ -644,13 +656,19 @@ func (t *tx) event(ev Event, from *run) (h happened, err error) {
 	if err != nil {
 		return h, err
 	}
-	if err := t.exec(`DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE at <= ? ORDER BY at LIMIT 10)`, since); err != nil {
-		return h, err
-	}
-	// Whoever waits for it.
-	waits, err := list(`SELECT run, pos FROM waits WHERE event = ? AND match IN ('', ?) ORDER BY run, pos`, ev.Name, ev.Match)
+	until, err := t.eventsUntil()
 	if err != nil {
 		return h, err
+	}
+	if err := t.exec(`DELETE FROM events WHERE seq IN (SELECT seq FROM events WHERE at <= ? ORDER BY at LIMIT 10)`, until); err != nil {
+		return h, err
+	}
+	waits, err := list(waiting, ev.Name, ev.Match, ev.ID, seq)
+	if err != nil {
+		return h, err
+	}
+	if data == nil && len(waits) == 0 {
+		return h, full // it would reach nobody, and who sends it has to know
 	}
 	last, spread := "", t.u.spread(len(waits)+len(starts))
 	for _, w := range waits {
@@ -704,17 +722,31 @@ func (t *tx) took(r *run, s *step, ev Event, seq int64) error {
 	return t.finish(r, s, StepDone, res, nil)
 }
 
-// kept ends a wait with an event that came before it, if there is one.
+// eventsUntil is up to when events are over. Those that came since the first run in progress began stay as long as
+// ended runs do, because it may still ask for them.
+func (t *tx) eventsUntil() (int64, error) {
+	lim := t.u.limits()
+	until := t.now - lim.eventKeep.Milliseconds()
+	var first sql.NullInt64 // when the oldest of them came
+	err := t.QueryRowContext(t.ctx, `SELECT (SELECT at FROM events WHERE seq > (SELECT min(after) FROM runs WHERE ended IS NULL) ORDER BY seq LIMIT 1)`).Scan(&first)
+	if first.Valid { // less what the clock may have gone back since then (ahead)
+		until = max(min(until, first.Int64-minute), t.now-max(lim.eventKeep, lim.retention).Milliseconds())
+	}
+	return until, err
+}
+
+// kept ends a wait with an event that came before it, if there is one. It counts however long ago it came, once for
+// every run that began before it: the app was away, or the code had something else to do first.
 func (t *tx) kept(r *run, s *step) error {
 	var ev Event
 	var seq, at int64
 	var data []byte
-	where, args := `name = ? AND seq > ? AND at > ? AND data IS NOT NULL`, []any{s.Detail.Event, r.After, t.now - t.u.limits().eventKeep.Milliseconds()}
+	where, args := `name = ? AND seq > ? AND data IS NOT NULL`, []any{s.Detail.Event, r.After}
 	if s.Detail.Match != "" {
 		where, args = where+` AND match = ? AND match <> ''`, append(args, s.Detail.Match) // the second is for the index
 	}
 	err := t.QueryRowContext(t.ctx, `SELECT seq, name, match, id, at, data FROM events
-	    WHERE `+where+` AND seq NOT IN (SELECT taken FROM steps WHERE run = ? AND taken IS NOT NULL) ORDER BY seq LIMIT 1`, append(args, r.ID)...).
+	    WHERE `+where+` AND id NOT IN (SELECT e.id FROM steps s JOIN events e ON e.seq = s.taken WHERE s.run = ? AND e.name = ?) ORDER BY seq LIMIT 1`, append(args, r.ID, s.Detail.Event)...).
 		Scan(&seq, &ev.Name, &ev.Match, &ev.ID, &at, &data)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -724,6 +756,18 @@ func (t *tx) kept(r *run, s *step) error {
 	}
 	ev.Data, ev.At = data, time.UnixMilli(at).UTC()
 	return t.took(r, s, ev, seq)
+}
+
+// hear gives the events that are kept to the open waits of a run behind step pos, the one that was asked for last first (waiting).
+func (t *tx) hear(r *run, pos int) error {
+	waits, err := getSteps(t.ctx, t, `run = ? AND pos > ? AND state = 'open' AND kind = 'wait' ORDER BY base DESC, pos`, r.ID, pos)
+	for _, s := range waits {
+		if err != nil || r.settled {
+			break
+		}
+		err = t.kept(r, s)
+	}
+	return err
 }
 
 // ---- answers ----
@@ -738,7 +782,15 @@ type sent struct {
 	asked      int64 // when its step was asked for: a step that was taken back and asked for again is another one
 }
 
-// ask stores a step the function asked for, and does what Kild does itself.
+// base is how many results the code had when it asked for the step, of the seq that the request carried.
+func (a *Asked) base(seq int) int {
+	if a.Seen == nil {
+		return seq
+	}
+	return min(seq, max(0, *a.Seen))
+}
+
+// ask stores a step the function asked for, and does what Kild does itself. What a wait may have missed: hear.
 func (t *tx) ask(r *run, q sent, a *Asked) error {
 	lim := t.u.limits()
 	s, err := getStep(t.ctx, t, `run = ? AND id = ?`, r.ID, a.ID)
@@ -754,7 +806,7 @@ func (t *tx) ask(r *run, q sent, a *Asked) error {
 			return t.fail(r, &Error{Name: "WorkflowError", Code: "too_many_steps",
 				Message: fmt.Sprintf("this run asks for more than %d steps (workflows.run.max_steps). Split the work into several workflows that this one starts", lim.maxSteps)})
 		}
-		s = &step{Run: r.ID, Pos: r.Steps + 1, ID: a.ID, Kind: a.Kind, State: StepOpen, Base: q.seq, Asked: t.now, Detail: Detail{Event: a.Event, Match: a.Match, Workflow: a.Workflow, Service: a.Service}}
+		s = &step{Run: r.ID, Pos: r.Steps + 1, ID: a.ID, Kind: a.Kind, State: StepOpen, Base: a.base(q.seq), Asked: t.now, Detail: Detail{Event: a.Event, Match: a.Match, Workflow: a.Workflow, Service: a.Service}}
 		due := func(ms int64) { s.Due = sql.NullInt64{Int64: ms, Valid: true} }
 		switch a.Kind {
 		case KindRun:
@@ -787,8 +839,6 @@ func (t *tx) ask(r *run, q sent, a *Asked) error {
 			if s.Due.Int64 <= t.now {
 				return t.finish(r, s, StepDone, nil, nil)
 			}
-		case KindWait:
-			return t.kept(r, s)
 		case KindStart, KindCall:
 			id, err := t.child(r, s, a)
 			if err != nil {
@@ -941,6 +991,9 @@ func (t *tx) answered(r *run, q sent, a *Answer) error {
 				return nil // this answer ended or stopped it. If something else has stopped it, the steps count all the same
 			}
 		}
+		if err := t.hear(r, steps); err != nil || r.settled {
+			return err
+		}
 		if steps == r.Steps && seq == r.Seq && q.seq == r.Seq {
 			var open int
 			if err := t.QueryRowContext(t.ctx, `SELECT count(*) FROM steps WHERE run = ? AND state = 'open'`, r.ID).Scan(&open); err != nil {
@@ -1013,7 +1066,7 @@ func (t *tx) ran(r *run, q sent, a *Answer) error {
 			return err // it is there already
 		}
 		r.Steps++
-		s := &step{Run: r.ID, Pos: r.Steps, ID: x.ID, Kind: x.Kind, State: StepSkipped, Base: q.seq, Asked: q.at, Began: q.at, Ended: t.now, Result: x.Result, Late: true}
+		s := &step{Run: r.ID, Pos: r.Steps, ID: x.ID, Kind: x.Kind, State: StepSkipped, Base: x.base(q.seq), Asked: q.at, Began: q.at, Ended: t.now, Result: x.Result, Late: true}
 		s.Retries, s.Timeout = t.u.tries(t.ctx, t, r, x)
 		if err := t.insertStep(s); err != nil {
 			return err

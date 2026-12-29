@@ -92,7 +92,7 @@ type WorkflowEventIn struct {
 	Name  string          `json:"name" minLength:"1" maxLength:"200" doc:"Workflows start with it or wait for it."`
 	Data  json.RawMessage `json:"data,omitempty" doc:"Any JSON, at most workflows.step.max_result."`
 	Match string          `json:"match,omitempty" maxLength:"200" doc:"Only runs that wait for the event with the same match go on, and those that name none."`
-	ID    string          `json:"id,omitempty" maxLength:"200" doc:"An event with an id is taken once within workflows.event.keep."`
+	ID    string          `json:"id,omitempty" maxLength:"200" doc:"An event with the same name and id is taken once within workflows.event.keep."`
 }
 
 // WorkflowsChanged is how many runs an action on many changed.
@@ -445,7 +445,7 @@ func (s *Server) registerWorkflowsAPI() {
 		{workflows.Pause, "paused", "Pause a run", "Nothing more is asked of the app for it until it is continued. A step that runs at this moment finishes. Time goes on: a sleep that ends meanwhile is over when the run continues."},
 		{workflows.Resume, "resumed", "Continue a run that is paused or stopped", "A stopped run says why in reason. If that is still so, it stops again."},
 		{workflows.Retry, "retried", "Try the step that failed again", "The run goes on at that step with new tries. Finished steps stay done, except those the code asked for after it had seen the failure: repeats in the run names them."},
-		{workflows.Rerun, "rerun", "Run it again", "A new run with the same input. With step, it takes over the results of the steps before that one and goes on from there."},
+		{workflows.Rerun, "rerun", "Run it again", "A new run with the same input. With step, it takes over the results of the steps before that one and goes on from there. What failed or ran out of time beside it, after the code had asked for that step, begins again."},
 		{workflows.Move, "moved", "Move a run to the current version of the app", "Its finished steps stay done. If the code of the current version asks for other steps than the run has, it stops and says where they part."},
 	} {
 		huma.Register(s.api, huma.Operation{OperationID: a.action + "-workflow-run", Method: http.MethodPost, Path: "/v1/projects/{id}/workflows/runs/{run}/" + a.action, Tags: tags,
@@ -552,7 +552,7 @@ func (s *Server) registerWorkflowsAPI() {
 
 	huma.Register(s.api, huma.Operation{OperationID: "send-workflow-event", Method: http.MethodPost, Path: "/v1/environments/{id}/workflows/events", Tags: tags, MaxBodyBytes: maxWorkflowBody,
 		Summary:     "Send an event to the workflows of an environment",
-		Description: "Workflows that start with it start, and runs that wait for it go on. A run that begins to wait for it within workflows.event.keep gets it too."},
+		Description: "Workflows that start with it start, and runs that wait for it go on. A run that is in progress now and waits for it later gets it too, unless the file of workflows is nearly full (workflows.store.refuse_at)."},
 		func(ctx context.Context, in *workflowSendIn) (*struct{ Body workflows.Sent }, error) {
 			p, err := me(ctx)
 			if err != nil {

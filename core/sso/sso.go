@@ -16,7 +16,8 @@
 //     audience, expiry) by go-oidc;
 //   - accounts are linked by email only when the provider says the email is
 //     verified, so an attacker cannot claim someone's account by typing their
-//     address at a lax provider.
+//     address at a lax provider. Never the owner's: every admin can add a
+//     provider, and it says what they like.
 //
 // SSO-only mode refuses password sign-in except the owner's (break-glass,
 // as GitHub keeps for organisation owners when the IdP is down); every
@@ -62,7 +63,7 @@ var (
 		config.Desc("Identity provider timeout", "How long a call to a provider (discovery, token, user info) may take."),
 		config.UnitOf("ms"), config.Range(1000, 120_000))
 	setLinkByEmail = config.NewBool("sso.link_by_email", true,
-		config.Desc("Link accounts by verified email", "A first SSO sign-in whose verified email matches an existing account signs into that account. Off: only identities linked before, or new accounts."))
+		config.Desc("Link accounts by verified email", "A first SSO sign-in whose verified email matches an existing account signs into that account, but never into the owner's: they connect a provider themselves. Off: only identities linked before, or new accounts."))
 	setBreakGlassAdmins = config.NewBool("sso.break_glass.admins", false,
 		config.Desc("Admins may use break-glass", "In SSO-only mode the owner can always sign in with a password. On: instance admins can too."), config.IsDangerous())
 	setRedirectBase = config.NewString("sso.redirect_base_url", "",
@@ -277,7 +278,7 @@ func (s *Service) SetSSOOnly(ctx context.Context, p *auth.Principal, on bool) (*
 		prov, err := st.SSOSessionProvider(ctx, p.Session.ID)
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, problem(409, "sso_session_required", "Sign in with SSO first",
-				"You signed in with a password. Sign out, sign in with your provider, then enable SSO-only. This proves the provider works so nobody gets locked out.")
+				"You signed in with a password. Connect your provider under Team → Linked accounts, sign out, sign in with it, then turn SSO-only on. This proves that the provider works, so nobody gets locked out.")
 		} else if err != nil {
 			return nil, err
 		}
@@ -577,6 +578,11 @@ func (s *Service) UpdateProvider(ctx context.Context, p *auth.Principal, id stri
 				return err
 			}
 		}
+		if pv.Kind != in.Kind || pv.Issuer != in.Issuer || pv.SourceInstanceID != in.SourceInstanceID {
+			if err := forgetOwner(ctx, tx, ts, id); err != nil {
+				return err
+			}
+		}
 		pv.Kind, pv.Name, pv.Issuer, pv.ClientID, pv.Scopes, pv.GroupsClaim = in.Kind, in.Name, in.Issuer, in.ClientID, in.Scopes, in.GroupsClaim
 		pv.SourceInstanceID = in.SourceInstanceID
 		if pv.Kind == domain.SSOGitHub {
@@ -608,6 +614,31 @@ func (s *Service) UpdateProvider(ctx context.Context, p *auth.Principal, id stri
 		}
 	}
 	return out, err
+}
+
+// forgetOwner disconnects the owner from a provider that is another one now: its user ids are given out by
+// somebody else, who may be the admin that changed it.
+func forgetOwner(ctx context.Context, tx store.Tx, ts Store, providerID string) error {
+	ids, err := ts.ListSSOProviderIdentities(ctx, providerID)
+	if err != nil {
+		return err
+	}
+	people := make([]string, len(ids))
+	for i, id := range ids {
+		people[i] = id.UserID
+	}
+	users, err := tx.GetUsers(ctx, people)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if u := users[id.UserID]; u != nil && u.Role == domain.InstanceOwner {
+			if err := ts.DeleteSSOIdentity(ctx, providerID, id.Subject); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (s *Service) keepsOne(ctx context.Context, ts Store, removing string) error {
@@ -922,6 +953,10 @@ func (s *Service) signIn(ctx context.Context, pv *domain.SSOProvider, c *Claims,
 				return problem(403, "sso_no_email", "The provider sent no email", "Kild needs an email to create or find your account. Allow the email scope at the provider, or make your email public (GitHub).")
 			}
 			if existing, err := tx.GetUserByEmail(ctx, email); err == nil {
+				if existing.Role == domain.InstanceOwner { // or every admin gets in with a provider of their own
+					return problem(409, "sso_unverified_link", "Sign in with your password once",
+						"The account with "+email+" is the owner's. An address alone never opens it, because every admin can add a provider that says whatever they like. Sign in with your password, open Team → Linked accounts and connect "+pv.Name+". Then it lets you in.")
+				}
 				if !c.EmailVerified || !setLinkByEmail.Get(s.cfg, config.Instance) {
 					return problem(409, "sso_unverified_link", "Sign in with your password once",
 						"An account with "+email+" exists, but the provider did not confirm the address is verified (or linking by email is off), so it cannot be linked automatically. Sign in with your password and link the provider under your account settings, or ask an admin.")

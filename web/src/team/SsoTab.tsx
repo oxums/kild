@@ -83,7 +83,7 @@ export function SsoTab({ workspaces }: { workspaces: Workspace[] }) {
           <div className="flex items-start gap-4">
             <div className="min-w-0 flex-1 text-xs text-pretty text-fg-muted">
               <p className="text-[13px] text-fg">{ssoOnly ? "On: people sign in through an identity provider." : "Off: people may sign in with a password or a provider."}</p>
-              <p className="mt-1">You can only turn this on from a browser session that signed in through an enabled provider, which proves it works. If you signed in with a password, sign out and back in with SSO first.</p>
+              <p className="mt-1">You can only turn this on after you signed in through an enabled provider, which proves that it works. Signed in with a password? Connect the provider under Linked accounts, then sign out and in with it.</p>
             </div>
             {pol.isPending ? (
               <span className="h-[18px] w-[30px]" />

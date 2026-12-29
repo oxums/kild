@@ -342,7 +342,8 @@ func TestAccountLinkingRules(t *testing.T) {
 		t.Fatalf("verified link: %+v %v", res, err)
 	}
 	f.Set(t, config.Ref{Scope: config.ScopeInstance}, "sso.link_by_email", false)
-	_, err = f.login(t, pv, map[string]any{"sub": "o-1", "email": f.Owner.Email, "email_verified": true}, "")
+	bo := f.NewUser(t, "bo@example.com", domain.InstanceUser)
+	_, err = f.login(t, pv, map[string]any{"sub": "b-1", "email": bo.Email, "email_verified": true}, "")
 	wantCode(t, err, "sso_unverified_link")
 
 	_, err = f.login(t, pv, map[string]any{"sub": "nomail"}, "")
@@ -365,6 +366,48 @@ func TestAccountLinkingRules(t *testing.T) {
 	}
 	if _, err := f.login(t, pv, map[string]any{"sub": "u-1", "email": f.User.Email}, ""); !errors.Is(err, auth.ErrDisabled) {
 		t.Fatalf("disabled: %v", err)
+	}
+}
+
+// TestProviderOpensNotTheOwner: every admin can add a provider, or point one somewhere else, and it says what they
+// like. So neither an address nor a user id from before opens the owner's account. They connect it themselves.
+func TestProviderOpensNotTheOwner(t *testing.T) {
+	f := setup(t)
+	pv := f.provider(t, nil)
+	claims := map[string]any{"sub": "o-1", "email": f.Owner.Email, "email_verified": true}
+	_, err := f.login(t, pv, claims, "")
+	wantCode(t, err, "sso_unverified_link")
+	if !strings.Contains(err.Error(), "connect Corp") {
+		t.Errorf("no way out: %v", err)
+	}
+	if _, err := f.login(t, pv, claims, f.Owner.ID); err != nil { // from their account page
+		t.Fatal(err)
+	}
+	if res, err := f.login(t, pv, claims, ""); err != nil || res.Principal.User.ID != f.Owner.ID {
+		t.Fatalf("connected: %+v %v", res, err)
+	}
+	if _, err := f.login(t, pv, alice(), ""); err != nil {
+		t.Fatal(err)
+	}
+
+	in := sso.ProviderInput{Kind: domain.SSOOIDC, Name: "Corp SSO", Issuer: f.idp.srv.URL, ClientID: clientID, Enabled: true, AutoCreate: true}
+	ctx := f.Ctx(f.Owner)
+	if _, err := f.svc.UpdateProvider(ctx, f.P(t, f.Owner), pv.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.login(t, pv, claims, ""); err != nil {
+		t.Errorf("only its name changed: %v", err)
+	}
+	other := newIDP(t)
+	in.Issuer = other.srv.URL
+	if _, err := f.svc.UpdateProvider(ctx, f.P(t, f.Owner), pv.ID, in); err != nil {
+		t.Fatal(err)
+	}
+	f.idp = other
+	_, err = f.login(t, pv, claims, "")
+	wantCode(t, err, "sso_unverified_link")
+	if res, err := f.login(t, pv, alice(), ""); err != nil || res.Created {
+		t.Errorf("everybody else stays connected, for a provider that only moved: %+v %v", res, err)
 	}
 }
 
@@ -399,6 +442,9 @@ func TestGroupMappings(t *testing.T) {
 		t.Fatalf("sync remove: %q", r)
 	}
 	// The owner is never demoted, and a workspace keeps its only admin.
+	if _, err := f.login(t, pv, map[string]any{"sub": "owner-1"}, f.Owner.ID); err != nil {
+		t.Fatal(err)
+	}
 	own, err := f.login(t, pv, map[string]any{"sub": "owner-1", "email": f.Owner.Email, "email_verified": true}, "")
 	if err != nil || own.Principal.User.Role != domain.InstanceOwner || role(f.Owner.ID) != "admin" {
 		t.Fatalf("owner: %+v %v %q", own, err, role(f.Owner.ID))
@@ -415,6 +461,9 @@ func TestSSOOnlyAndBreakGlass(t *testing.T) {
 	wantCode(t, err, "sso_session_required")
 	if _, err := f.svc.SetSSOOnly(ctx, f.P(t, f.User), true); err == nil {
 		t.Fatal("a user changed the policy")
+	}
+	if _, err := f.login(t, pv, map[string]any{"sub": "owner-1"}, f.Owner.ID); err != nil {
+		t.Fatal(err)
 	}
 	res, err := f.login(t, pv, map[string]any{"sub": "owner-1", "email": f.Owner.Email, "email_verified": true}, "")
 	if err != nil {

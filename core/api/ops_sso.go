@@ -92,7 +92,7 @@ func (s *Server) registerSSO() {
 	oapi.AddOperation(&huma.Operation{OperationID: "sso-start", Method: http.MethodGet, Path: "/v1/sso/{id}/start", Tags: tags,
 		Summary: "Start single sign-on (browser)",
 		Description: "Redirects to the provider with a one-time state (also set as an HttpOnly cookie), an OIDC nonce and a PKCE S256 challenge. " +
-			"With link=true (signed in) the identity is connected to your account instead of signing in.",
+			"With link=true (signed in) the identity is connected to your account instead of signing in. That starts only from the dashboard itself: a link from another site leads to the account page.",
 		Parameters: []*huma.Param{{Name: "id", In: "path", Required: true, Schema: &huma.Schema{Type: "string"}},
 			{Name: "redirect", In: "query", Description: "Same-origin path to return to (default /).", Schema: &huma.Schema{Type: "string"}},
 			{Name: "link", In: "query", Description: "Connect the identity to the signed-in account.", Schema: &huma.Schema{Type: "boolean"}}},
@@ -315,6 +315,10 @@ func (s *Server) ssoStart(w http.ResponseWriter, r *http.Request) {
 		p := principalFrom(r.Context())
 		if p == nil || p.Session == nil {
 			http.Redirect(w, r, "/signin?sso_error="+url.QueryEscape("Sign in first, then connect the account."), http.StatusFound)
+			return
+		}
+		if from := r.Header.Get("Sec-Fetch-Site"); from != "" && from != "same-origin" {
+			http.Redirect(w, r, accountPage, http.StatusFound) // a link from elsewhere connects nothing: they press Connect there
 			return
 		}
 		if err := s.Auth.Lasting(p); err != nil { // another way in, which stays when the main instance is cut off (lasting.go)

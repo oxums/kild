@@ -139,7 +139,7 @@ export function IconButton({
   ...rest
 }: Omit<ButtonProps, "children" | "iconRight"> & {
   label: string;
-  shortcut?: string[];
+  shortcut?: string[] | string[][];
   tipSide?: "top" | "bottom" | "left" | "right";
 }) {
   return (

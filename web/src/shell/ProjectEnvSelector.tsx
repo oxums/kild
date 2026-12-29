@@ -3,7 +3,6 @@ import { Copy, Lock, Plus } from "lucide-react";
 import { useState } from "react";
 import { actionItem } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
-import { lastLocation } from "@/app/last";
 import { useProjects } from "@/api/queries";
 import { ExportCodeDialog } from "@/iac/ExportCodeDialog";
 import { IconPicker } from "@/panel/IconPicker";
@@ -13,11 +12,15 @@ import { ResourceIcon } from "@/panel/ResourceIcon";
 import { useContextMenu } from "@/ui/context-menu";
 import { Select } from "@/ui/select";
 import { patchProject } from "./actions";
+import { SwitcherList } from "./SwitcherList";
+import { envOfProject, useSwitch } from "./switcher";
 
 /** Project and environment, two dropdowns in one pill (docs/18-ui-design.md "Top bar"). */
 export function ProjectEnvSelector() {
   const { data } = useProjects();
-  const ctx = useAppContext();
+  const app = useAppContext();
+  // While the keyboard moves through them, the one it will open.
+  const ctx = useSwitch()?.to ?? app;
   const navigate = useNavigate();
   const projects = data?.projects ?? [];
   const envs = (data?.environments ?? []).filter(
@@ -40,16 +43,11 @@ export function ProjectEnvSelector() {
 
   const openProject = (projectId: string) => {
     if (projectId === "__new") return void navigate({ to: "/new" });
-    const all = (data?.environments ?? []).filter(
-      (e) => e.projectId === projectId,
-    );
-    const env =
-      all.find((e) => e.id === lastLocation().envByProject[projectId]) ??
-      all[0];
-    if (env)
+    const envId = envOfProject(data?.environments ?? [], projectId);
+    if (envId)
       void navigate({
         to: "/p/$projectId/e/$envId",
-        params: { projectId, envId: env.id },
+        params: { projectId, envId },
       });
   };
 
@@ -109,6 +107,7 @@ export function ProjectEnvSelector() {
       onContextMenu={menu}
       className="relative flex h-9 w-[400px] items-center rounded-xl bg-surface p-[3px] shadow-[0_0_0_1px_var(--color-line)]"
     >
+      <SwitcherList projects={projects} environments={data?.environments ?? []} />
       <ExportCodeDialog project={exporting} onClose={() => setExporting(null)} />
       <IconPicker
         value={project?.icon}

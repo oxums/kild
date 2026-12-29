@@ -43,7 +43,7 @@ const tabs = [
   { value: "connect" as const, label: "Connect", icon: Plug },
   { value: "access" as const, label: "Access", icon: ShieldCheck },
 ];
-/** Alt+1…5 run the service panel's tab actions; they map onto these by position. */
+/** Alt+Shift+1…5 run the service panel's tab actions; they map onto these by position. */
 const SERVICE_TABS = ["deployments", "variables", "metrics", "shell", "settings"];
 
 /** Whether the selected resource is a bucket (CanvasPage picks the panel with it). */

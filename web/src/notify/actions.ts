@@ -1,5 +1,5 @@
 // Notification actions for the palette and shortcuts (`g n` like GitHub,
-// Shift+N toggles the bell). Registered from shell/actions.ts.
+// Shift+N and Alt+N toggle the bell). Registered from shell/actions.ts.
 import { Bell, BellRing, CheckCheck, Settings2 } from "lucide-react";
 import { registerActions } from "@/actions/registry";
 import { queryClient } from "@/app/queryClient";
@@ -25,6 +25,5 @@ registerActions([
     disabled: () => ((queryClient.getQueryData<UnreadCount>(nk.unread)?.unread ?? 1) > 0 ? false : "Nothing unread"),
     run: () => markAllRead(queryClient),
   },
-  // In the shortcut sheet, not the palette (the palette has "Notifications").
-  { id: "notify.bell", title: "Show latest notifications", group: "Notifications", icon: BellRing, shortcut: ["shift", "n"], when: () => false, run: () => toggleBell() },
+  { id: "notify.bell", title: "Show latest notifications", group: "Notifications", icon: BellRing, shortcut: ["shift", "n"], also: ["ui.shortcuts.notifications"], toggle: true, keywords: ["bell", "inbox"], run: () => toggleBell() },
 ]);

@@ -5,13 +5,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Command } from "cmdk";
 import { Box, Flag, FolderClosed, KeyRound, Layers, Search, SlidersHorizontal } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { actionCtx, actionTitle, allActions, runAction, type Action } from "@/actions/registry";
+import { actionCtx, actionTitle, allActions, runAction, shortcutsOf, type Action } from "@/actions/registry";
 import { router } from "@/app/router";
 import { useAppContext } from "@/app/context";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, Environment, Project } from "@/api/types";
 import { ensureAllDefs, useAllDefs, useSetting } from "@/settings/store";
-import { Kbd } from "@/ui/kbd";
+import { Kbd, Keys } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { rankGroups, topSettings } from "./palette-rank";
@@ -62,7 +62,7 @@ function ActionRow({ a, onRun }: { a: Action; onRun(): void }) {
       </span>
       <span className="min-w-0 flex-1 truncate">{actionTitle(a, c)}</span>
       {reason ? <span className="truncate text-2xs text-fg-subtle">{reason}</span> : null}
-      {a.shortcut ? <Kbd keys={a.shortcut} /> : null}
+      <Keys of={shortcutsOf(a)} />
     </Command.Item>
   );
 }
@@ -120,7 +120,7 @@ function Palette() {
   };
 
   return (
-    <div className="fixed inset-0 z-50" role="presentation">
+    <div data-modal className="fixed inset-0 z-50" role="presentation">
       <button type="button" tabIndex={-1} aria-label="Close command palette" className="absolute inset-0 cursor-default bg-scrim/40 backdrop-blur-[2px]" onClick={close} />
       <Command
         label="Command palette"

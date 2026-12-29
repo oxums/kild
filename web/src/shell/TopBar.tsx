@@ -1,5 +1,6 @@
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Boxes, ChartSpline, Grip, Settings } from "lucide-react";
+import { useShortcuts } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
 import { Segmented } from "@/ui/segmented";
 import { ProjectEnvSelector } from "./ProjectEnvSelector";
@@ -42,10 +43,10 @@ export function TopBar() {
         size="lg"
         showLabel="active"
         items={[
-          { value: "canvas", label: "Canvas", icon: Grip, title: "Canvas  (G then C)" },
-          { value: "metrics", label: "Metrics", icon: ChartSpline, title: "Metrics  (G then M)", disabled: hasEnv ? undefined : "Open a project first" },
-          { value: "sandboxes", label: "Sandboxes", icon: Boxes, title: "Sandboxes  (G then X)", disabled: hasEnv ? undefined : "Open a project first" },
-          { value: "settings", label: "Settings", icon: Settings, title: "Settings  (G then S)" },
+          { value: "canvas", label: "Canvas", icon: Grip, title: "Canvas", shortcut: useShortcuts("nav.canvas") },
+          { value: "metrics", label: "Metrics", icon: ChartSpline, title: "Metrics", shortcut: useShortcuts("nav.metrics"), disabled: hasEnv ? undefined : "Open a project first" },
+          { value: "sandboxes", label: "Sandboxes", icon: Boxes, title: "Sandboxes", shortcut: useShortcuts("nav.sandboxes"), disabled: hasEnv ? undefined : "Open a project first" },
+          { value: "settings", label: "Settings", icon: Settings, title: "Settings", shortcut: useShortcuts("nav.settings") },
         ]}
       />
       <InboxBell />

@@ -3,6 +3,7 @@
 // open; the panel drops down from it. A minimized chat folds back into it,
 // leaving a dot (pulsing while it is still answering).
 import { AnimatePresence, motion } from "motion/react";
+import { useShortcuts } from "@/actions/registry";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { IconButton } from "@/ui/button";
@@ -21,7 +22,7 @@ export function AssistantButton() {
       <IconButton
         id={ASSISTANT_BUTTON_ID}
         label={shown ? "Close the assistant" : minimized ? "Open the minimized chat" : "Ask the assistant"}
-        shortcut={["mod", "j"]}
+        shortcut={useShortcuts("assistant.toggle")}
         icon={AgentIcon}
         tipSide="bottom"
         aria-pressed={shown}

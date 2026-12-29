@@ -395,7 +395,7 @@ function Screen({ projectId, envId, id }: { projectId: string; envId: string; id
   return (
     // Over the picture a right click is the machine's; without one the menu is everywhere.
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- right-click shortcut only: every entry is also in the bar or on the card
-    <main className="relative h-dvh overflow-hidden bg-canvas" data-testid="vm-display" onContextMenu={open ? undefined : onContextMenu}>
+    <main className="relative h-dvh overflow-hidden bg-canvas" data-testid="vm-display" data-keeps-keys={open ? "" : undefined} onContextMenu={open ? undefined : onContextMenu}>
       <h1 className="sr-only">Screen of {name}</h1>
       <div ref={room} className={cn("absolute inset-0 overscroll-none", over ? "overflow-auto" : "overflow-hidden")} style={{ bottom: covered }}>
         <div className="grid min-h-full min-w-full place-items-center" style={{ width: over ? Math.floor(guest.width * scale) : undefined, height: over ? Math.floor(guest.height * scale) : undefined }}>

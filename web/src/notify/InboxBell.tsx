@@ -15,6 +15,7 @@ import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Bell, CheckCheck, PartyPopper, RotateCw, Settings2 } from "lucide-react";
 import { AnimatePresence, motion, useAnimationControls } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { useShortcuts } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -46,6 +47,7 @@ export function InboxBell() {
   const here = useAppContext().view === "notifications";
   const unread = useUnread().data?.unread ?? 0;
   const [warm, setWarm] = useState(false);
+  const keys = useShortcuts("notify.bell");
 
   // A wiggle when the count goes up (a new notification), not on reads.
   const bell = useAnimationControls();
@@ -59,7 +61,7 @@ export function InboxBell() {
   const label = unread ? `Notifications, ${unreadLabel(unread)} unread` : "Notifications";
   return (
     <Popover.Root open={open} onOpenChange={(o) => setBellOpen(o)} triggerId={BELL_ID}>
-      <Tip content={open ? undefined : "Notifications"} shortcut={open ? undefined : ["shift", "n"]} side="bottom">
+      <Tip content={open ? undefined : "Notifications"} shortcut={open ? undefined : keys} side="bottom">
         <span className="grid">
         <Popover.Trigger
           id={BELL_ID}

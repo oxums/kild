@@ -43,7 +43,7 @@ const tabs = [
   { value: "consumers" as const, label: "Consumers", icon: Users },
   { value: "settings" as const, label: "Settings", icon: Settings },
 ];
-/** Alt+1…5 run the service panel's tab actions; they map onto these by position. */
+/** Alt+Shift+1…5 run the service panel's tab actions; they map onto these by position. */
 const SERVICE_TABS = ["deployments", "variables", "metrics", "shell", "settings"];
 
 /** Whether the selected resource is a queue (CanvasPage picks the panel with it). */

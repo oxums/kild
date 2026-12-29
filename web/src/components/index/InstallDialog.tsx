@@ -48,6 +48,7 @@ export function InstallDialog({ target, list, onClose, onInstalled }: { target?:
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 z-50 bg-scrim/45 backdrop-blur-[2px] transition-opacity duration-[calc(200ms*var(--k-dur,1))] ease-out data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Base.Popup
+          data-modal
           initialFocus={() => document.querySelector<HTMLElement>(".k-index-install [data-autofocus]")}
           style={{ width: `min(${width}px, calc(100vw - 32px))`, height: height + 96, maxHeight: "calc(100vh - min(16vh, 140px) - 16px)" }}
           className="k-no-ring fixed top-[min(16vh,140px)] left-1/2 z-50 -translate-x-1/2 overflow-hidden rounded-xl bg-overlay shadow-float outline-none backdrop-blur-xl transition-[opacity,scale,translate] duration-[calc(260ms*var(--k-dur,1))] ease-[cubic-bezier(0.34,1.3,0.64,1)] data-starting-style:translate-y-1 data-starting-style:scale-[0.96] data-starting-style:opacity-0 data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-[calc(150ms*var(--k-dur,1))] data-ending-style:ease-out"

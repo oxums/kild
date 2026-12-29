@@ -40,6 +40,35 @@ export function formatKeys(keys: string[]): string {
   return sorted(keys).map(keyLabel).join(isMac ? "" : "+");
 }
 
+/** One modifier pressed twice (["alt", "alt"]), or two plain keys in turn (["g", "c"]). */
+const plainKey = (k: string) => !order.includes(k.toLowerCase());
+const twice = (keys: string[]) => keys.length === 2 && keys[0] === keys[1] && !plainKey(keys[0]!);
+const inTurn = (keys: string[]) => keys.length === 2 && keys.every(plainKey);
+
+/** Every way to press one shortcut, or several: "G then C or Alt+1". */
+export function Keys({ of, className }: { of: string[][]; className?: string }) {
+  return (
+    <span className={cn("inline-flex shrink-0 items-center gap-1 text-2xs whitespace-nowrap text-fg-subtle", className)}>
+      {of.map((keys, i) => (
+        <span key={keys.join("+")} className="inline-flex items-center gap-1">
+          {i > 0 && <span className="px-0.5">or</span>}
+          {twice(keys) ? (
+            <>
+              <Kbd keys={[keys[0]!]} /> twice
+            </>
+          ) : inTurn(keys) ? (
+            <>
+              <Kbd keys={[keys[0]!]} /> then <Kbd keys={[keys[1]!]} />
+            </>
+          ) : (
+            <Kbd keys={keys} />
+          )}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 export function Kbd({ keys, className }: { keys: string[]; className?: string }) {
   return (
     <kbd

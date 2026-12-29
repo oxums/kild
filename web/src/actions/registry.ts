@@ -3,6 +3,9 @@
 // run through runAction, so all surfaces behave the same.
 import type { LucideIcon } from "lucide-react";
 import { getAppContext, type AppContext } from "@/app/context";
+import { bindingOf } from "@/lib/binding";
+import type { SettingKey } from "@/settings/defs.gen";
+import { useSettingReader, type getSetting } from "@/settings/store";
 import type { MenuEntry } from "@/ui/menu-types";
 
 export interface ActionCtx extends AppContext {
@@ -19,12 +22,16 @@ export interface Action {
   icon?: LucideIcon;
   /** Key combo, e.g. ["mod", "k"], ["shift", "r"], ["?"]. "mod" is ⌘ on Mac, Ctrl elsewhere. */
   shortcut?: string[];
+  /** Further shortcuts for the same action: fixed ones, or the settings that hold them. */
+  also?: readonly (string[] | SettingKey)[];
   keywords?: string[];
   /** Shown in the palette only when true (default: always). */
   when?: (c: ActionCtx) => boolean;
   /** A reason string disables the action and is shown next to it. */
   disabled?: (c: ActionCtx) => string | false;
   danger?: boolean;
+  /** Opens and closes the same thing: a key held down does it once. */
+  toggle?: boolean;
   run: (c: ActionCtx) => void | Promise<unknown>;
 }
 
@@ -53,6 +60,18 @@ export function actionCtx(over?: Partial<ActionCtx>): ActionCtx {
 
 export function actionTitle(a: Action, c: ActionCtx) {
   return typeof a.title === "function" ? a.title(c) : a.title;
+}
+
+/** Every shortcut of an action, the main one first. In render pass `get` from useSettingReader (or useShortcuts). */
+export function shortcutsOf(a: Action, get?: typeof getSetting): string[][] {
+  return [a.shortcut, ...(a.also ?? []).map((s) => (typeof s === "string" ? bindingOf(s, get) : s))].filter((s) => s !== undefined);
+}
+
+/** An action's shortcuts for its tooltip; they follow the settings live. */
+export function useShortcuts(id: string): string[][] {
+  const get = useSettingReader();
+  const a = actions.get(id);
+  return a ? shortcutsOf(a, get) : [];
 }
 
 export function runAction(id: string, over?: Partial<ActionCtx>) {

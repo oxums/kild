@@ -5,7 +5,7 @@ import { Tooltip } from "@base-ui/react/tooltip";
 import { useRef, useState, type ReactElement, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import { useSetting } from "@/settings/store";
-import { Kbd } from "./kbd";
+import { Keys } from "./kbd";
 
 export function TooltipProvider({ children }: { children: ReactNode }) {
   const delay = useSetting("ui.feedback.tooltip_delay");
@@ -31,12 +31,14 @@ export function Tip({
   children,
 }: {
   content: ReactNode;
-  shortcut?: string[];
+  /** One shortcut, or every one the action has. */
+  shortcut?: string[] | string[][];
   side?: "top" | "bottom" | "left" | "right";
   disabled?: boolean;
   children: ReactElement;
 }) {
-  if (disabled || (content == null && !shortcut)) return children;
+  const keys = typeof shortcut?.[0] === "string" ? [shortcut as string[]] : (shortcut as string[][] | undefined);
+  if (disabled || (content == null && !keys?.length)) return children;
   return (
     <Tooltip.Root>
       <Tooltip.Trigger render={children} />
@@ -44,7 +46,7 @@ export function Tip({
         <Tooltip.Positioner side={side} sideOffset={6} collisionPadding={8} className="z-50">
           <Tooltip.Popup className={tipPopupClass}>
             {content}
-            {shortcut && <Kbd keys={shortcut} className="-mr-0.5" />}
+            {!!keys?.length && <Keys of={keys} className="-mr-0.5" />}
           </Tooltip.Popup>
         </Tooltip.Positioner>
       </Tooltip.Portal>

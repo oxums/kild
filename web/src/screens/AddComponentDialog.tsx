@@ -92,6 +92,7 @@ export function AddComponentDialog({ component, onClose, onPick }: { component?:
       <Base.Portal>
         <Base.Backdrop className="fixed inset-0 z-50 bg-scrim/45 backdrop-blur-[2px] transition-opacity duration-[calc(200ms*var(--k-dur,1))] ease-out data-starting-style:opacity-0 data-ending-style:opacity-0" />
         <Base.Popup
+          data-modal
           aria-label="Add a component"
           initialFocus={() => document.querySelector<HTMLElement>(`.k-add-component :is(${focusable})`)}
           style={{ width: `min(${width}px, calc(100vw - 32px))`, height: height + 96 }}

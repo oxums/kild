@@ -50,7 +50,7 @@ const tabs = [
   { value: "backups" as const, label: "Backups", icon: DatabaseBackup },
   { value: "settings" as const, label: "Settings", icon: Settings },
 ];
-/** What a service's tab is called here (links, Alt+1…5 and the palette ask for a service's). */
+/** What a service's tab is called here (links, Alt+Shift+1…5 and the palette ask for a service's). */
 const alias: Record<string, Tab> = { shell: "console", variables: "snapshots", files: "backups" };
 
 export function VMPanel({ envId, vmId, tab, onTabChange, onClose }: { envId: string; vmId: string; tab: string; onTabChange(tab: string): void; onClose(): void }) {

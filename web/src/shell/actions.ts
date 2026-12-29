@@ -15,6 +15,7 @@ import { confirm } from "@/ui/confirm";
 import { toast } from "@/ui/toast";
 import { isMac, typingNow } from "./hotkeys";
 import { setOverlay, toggleOverlay } from "./overlays";
+import { noSwitch, step as stepTo } from "./switcher";
 // GitHub source actions ("Create GitHub App…", "Connect your GitHub account…") and the ?github= return toast.
 import "@/sources/actions";
 import "@/notify/actions";
@@ -84,15 +85,6 @@ import "@/coding/actions";
 import "@/functions/editor-actions";
 
 const needEnv = (c: ActionCtx) => (c.projectId && c.envId ? false : "Open a project first");
-
-function cycleEnv(c: ActionCtx, dir: 1 | -1) {
-  const data = queryClient.getQueryData<{ projects: Project[]; environments: Environment[] }>(qk.projects);
-  const envs = data?.environments.filter((e) => e.projectId === c.projectId) ?? [];
-  const i = envs.findIndex((e) => e.id === c.envId);
-  const next = envs[(i + dir + envs.length) % envs.length];
-  if (next && next.id !== c.envId)
-    void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: next.projectId, envId: next.id } });
-}
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -185,30 +177,19 @@ registerActions([
     get shortcut() {
       return bindingOf("ui.shortcuts.redo");
     },
+    also: isMac ? [] : ["ui.shortcuts.redo_alt"], // Ctrl+Y, the classic Windows redo
     disabled: redoReason,
     run: () => step("redo"),
   },
-  {
-    // Ctrl+Y, the classic Windows redo; listed in the shortcut sheet, hidden from the palette.
-    id: "edit.redo.alt",
-    title: redoTitle,
-    group: "Edit",
-    icon: Redo2,
-    get shortcut() {
-      return isMac ? undefined : bindingOf("ui.shortcuts.redo_alt");
-    },
-    when: () => false,
-    disabled: redoReason,
-    run: () => step("redo"),
-  },
-  { id: "view.palette", title: "Command palette", group: "View", icon: Command, shortcut: ["mod", "k"], run: () => toggleOverlay("palette") },
-  { id: "view.shortcuts", title: "Keyboard shortcuts", group: "View", icon: Keyboard, shortcut: ["?"], run: () => toggleOverlay("shortcuts") },
+  { id: "view.palette", title: "Command palette", group: "View", icon: Command, shortcut: ["mod", "k"], toggle: true, run: () => toggleOverlay("palette") },
+  { id: "view.shortcuts", title: "Keyboard shortcuts", group: "View", icon: Keyboard, shortcut: ["?"], toggle: true, run: () => toggleOverlay("shortcuts") },
   {
     id: "nav.canvas",
     title: "Go to canvas",
     group: "Navigate",
     icon: Grip,
     shortcut: ["g", "c"],
+    also: ["ui.shortcuts.canvas"],
     disabled: needEnv,
     run: (c) => void router.navigate({ to: "/p/$projectId/e/$envId", params: { projectId: c.projectId!, envId: c.envId! } }),
   },
@@ -218,6 +199,7 @@ registerActions([
     group: "Navigate",
     icon: ChartSpline,
     shortcut: ["g", "m"],
+    also: ["ui.shortcuts.metrics"],
     disabled: needEnv,
     run: (c) => void router.navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId: c.projectId!, envId: c.envId! } }),
   },
@@ -231,8 +213,7 @@ registerActions([
     disabled: needEnv,
     run: (c) => void router.navigate({ to: "/p/$projectId/monitors", params: { projectId: c.projectId! }, search: { env: c.envId } }),
   },
-  { id: "nav.settings", title: "Open settings", group: "Navigate", icon: Settings, shortcut: ["mod", ","], run: () => void router.navigate({ to: "/settings" }) },
-  { id: "nav.settings.g", title: "Go to settings", group: "Navigate", icon: Settings, shortcut: ["g", "s"], when: () => false, run: () => void router.navigate({ to: "/settings" }) },
+  { id: "nav.settings", title: "Open settings", group: "Navigate", icon: Settings, shortcut: ["mod", ","], also: [["g", "s"], "ui.shortcuts.settings"], run: () => void router.navigate({ to: "/settings" }) },
   { id: "nav.components", title: "Go to components", group: "Navigate", icon: Box, shortcut: ["g", "o"], run: () => void router.navigate({ to: "/components" }) },
   { id: "nav.doctor", title: "Open doctor", group: "Navigate", icon: Stethoscope, keywords: ["health", "diagnostics", "checks", "dns", "bundle"], run: () => void router.navigate({ to: "/doctor" }) },
   {
@@ -241,6 +222,7 @@ registerActions([
     group: "Navigate",
     icon: Boxes,
     shortcut: ["g", "x"],
+    also: ["ui.shortcuts.sandboxes"],
     keywords: ["sandbox", "exec", "code", "agent"],
     disabled: needEnv,
     run: (c) => void router.navigate({ to: "/p/$projectId/e/$envId/sandboxes", params: { projectId: c.projectId!, envId: c.envId! } }),
@@ -293,8 +275,32 @@ registerActions([
     disabled: ownerReason,
     run: () => rotateMasterKey(),
   },
-  { id: "env.next", title: "Next environment", group: "Project", icon: ArrowLeftRight, shortcut: ["alt", "]"], disabled: needEnv, run: (c) => cycleEnv(c, 1) },
-  { id: "env.prev", title: "Previous environment", group: "Project", icon: ArrowLeftRight, shortcut: ["alt", "["], disabled: needEnv, run: (c) => cycleEnv(c, -1) },
+  {
+    id: "project.next",
+    title: "Next project",
+    group: "Project",
+    icon: ArrowLeftRight,
+    get shortcut() {
+      return bindingOf("ui.shortcuts.next_project");
+    },
+    keywords: ["switch"],
+    disabled: noSwitch("project"),
+    run: () => stepTo("project", 1),
+  },
+  {
+    id: "project.prev",
+    title: "Previous project",
+    group: "Project",
+    icon: ArrowLeftRight,
+    get shortcut() {
+      return bindingOf("ui.shortcuts.previous_project");
+    },
+    keywords: ["switch"],
+    disabled: noSwitch("project"),
+    run: () => stepTo("project", -1),
+  },
+  { id: "env.next", title: "Next environment", group: "Project", icon: ArrowLeftRight, shortcut: ["alt", "]"], also: ["ui.shortcuts.next_environment"], keywords: ["switch"], disabled: noSwitch("environment"), run: () => stepTo("environment", 1) },
+  { id: "env.prev", title: "Previous environment", group: "Project", icon: ArrowLeftRight, shortcut: ["alt", "["], also: ["ui.shortcuts.previous_environment"], keywords: ["switch"], disabled: noSwitch("environment"), run: () => stepTo("environment", -1) },
   {
     id: "view.copyLink",
     title: "Copy link to this view",

@@ -82,7 +82,7 @@ function variable(c: ActionCtx): Variable | undefined {
   return queryClient.getQueryData<Variable[]>(qk.variables(rid))?.find((v) => v.name === name);
 }
 
-/** Service panel tabs in panel order; Alt+1…5 by default (ui.shortcuts.panel_tab_N). */
+/** Service panel tabs in panel order; Alt+Shift+1…5 by default (ui.shortcuts.panel_tab_N). */
 export const panelTabs = [
   { tab: "deployments", title: "Show deployments", icon: Layers },
   { tab: "variables", title: "Show variables", icon: Asterisk },
@@ -118,7 +118,7 @@ const commitUrl = (d?: Deployment) => (d?.repoUrl && d.commitSha ? `${d.repoUrl.
 registerActions([
   // ---- panel ----
   ...tabActions,
-  // shortcut: no Alt+N slot (ui.shortcuts.panel_tab_1..5 are taken; a panel_tab_6 needs a Go config key). Palette only.
+  // shortcut: no Alt+Shift+N slot (ui.shortcuts.panel_tab_1..5 are taken; a panel_tab_6 needs a Go config key). Palette only.
   {
     id: "panel.tab.analytics",
     title: "Show analytics",

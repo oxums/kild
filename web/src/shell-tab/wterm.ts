@@ -8,6 +8,7 @@ export async function openWterm(el: HTMLElement, o: TerminalOptions): Promise<Te
   el.style.setProperty("--term-font-size", `${o.fontSize}px`);
   el.style.setProperty("--term-line-height", String(o.lineHeight));
   el.setAttribute("aria-label", o.label);
+  el.dataset.keepsKeys = ""; // Alt and its double tap are the shell's (shell/hotkeys.ts)
   const t = new WTerm(el, {
     autoResize: true, // wterm's own ResizeObserver fits the grid to the container
     scrollbackLines: o.scrollback,

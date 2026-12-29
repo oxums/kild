@@ -79,6 +79,8 @@ export interface SegmentedItem<T extends string> {
   icon?: LucideIcon;
   disabled?: string;
   title?: string;
+  /** Every shortcut that picks it, for its tooltip. */
+  shortcut?: string[][];
   /** Something waits there: a dot in the corner, which moves nothing. Say what in title. */
   dot?: boolean;
 }
@@ -125,7 +127,7 @@ export function Segmented<T extends string>({
         const labelShown = !!it.label && (showLabel === "all" || active || !Icon);
         const tip = it.disabled || (!labelShown ? (it.title ?? it.label) : it.title);
         return (
-          <Tip key={it.value} content={tip} side="bottom">
+          <Tip key={it.value} content={tip} shortcut={it.disabled ? undefined : it.shortcut} side="bottom">
             <button
               type="button"
               // a button with role=radio is the APG radio-group pattern

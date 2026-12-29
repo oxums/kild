@@ -1,11 +1,10 @@
 // "?" cheat sheet: every action that has a shortcut, grouped, searchable.
 import { useState } from "react";
-import { actionCtx, actionTitle, allActions } from "@/actions/registry";
+import { actionCtx, actionTitle, allActions, shortcutsOf } from "@/actions/registry";
 import { useSetting } from "@/settings/store";
 import { Dialog } from "@/ui/dialog";
 import { SearchInput } from "@/ui/input";
-import { Kbd } from "@/ui/kbd";
-import { isSequence } from "./hotkeys";
+import { Keys } from "@/ui/kbd";
 import { setOverlay, useOverlay } from "./overlays";
 
 export function ShortcutSheet() {
@@ -18,7 +17,7 @@ export function ShortcutSheet() {
       open={open}
       onOpenChange={(o) => setOverlay(o ? "shortcuts" : null)}
       title="Keyboard shortcuts"
-      description={singles ? "Single-key shortcuts work anywhere outside a text field." : "Single-key shortcuts are off (Settings › Shortcuts)."}
+      description={singles ? "Single-key shortcuts work anywhere outside a text field." : "Single-key shortcuts are off (Settings › Keyboard)."}
       size="lg"
     >
       <SearchInput value={q} onChange={setQ} placeholder="Filter shortcuts" autoFocus />
@@ -34,12 +33,13 @@ export function ShortcutSheet() {
 function ShortcutGroups({ q }: { q: string }) {
   const c = actionCtx(); // store-read-ok: read on each opening (see above); nothing can rebind while the sheet is open
   const list = allActions()
-    .filter((a) => a.shortcut)
-    .filter((a) => actionTitle(a, c).toLowerCase().includes(q.toLowerCase()));
+    .filter((a) => shortcutsOf(a).length)
+    .filter((a) => `${actionTitle(a, c)} ${shortcutsOf(a).map((k) => k.join(" ")).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase().replaceAll("+", " "))); // "alt w" finds what it does
   const groups = new Map<string, typeof list>();
   for (const a of list) groups.set(a.group, [...(groups.get(a.group) ?? []), a]);
   return (
-    <div className="mt-3 grid max-h-[60vh] grid-cols-2 gap-x-8 gap-y-4 overflow-y-auto pr-1">
+    <div className="mt-3 grid max-h-[60vh] grid-cols-1 gap-x-8 gap-y-4 overflow-y-auto pr-1 sm:grid-cols-2">
+      {!list.length && <p className="col-span-full py-2 text-[13px] text-fg-subtle">No shortcut matches. Try a name or keys, such as alt w.</p>}
       {[...groups].map(([g, items]) => (
         <section key={g}>
           <h3 className="mb-1 text-2xs font-medium text-fg-subtle">{g}</h3>
@@ -47,15 +47,7 @@ function ShortcutGroups({ q }: { q: string }) {
             {items.map((a) => (
               <li key={a.id} className="flex h-8 items-center justify-between gap-3 border-b border-line text-[13px] last:border-0">
                 <span className="truncate text-fg-muted">{actionTitle(a, c)}</span>
-                <span className="flex items-center gap-1 text-2xs text-fg-subtle">
-                  {isSequence(a.shortcut!) ? (
-                    <>
-                      <Kbd keys={[a.shortcut![0]!]} /> then <Kbd keys={[a.shortcut![1]!]} />
-                    </>
-                  ) : (
-                    <Kbd keys={a.shortcut!} />
-                  )}
-                </span>
+                <Keys of={shortcutsOf(a)} />
               </li>
             ))}
           </ul>

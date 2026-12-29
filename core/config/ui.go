@@ -110,7 +110,7 @@ var (
 	UIPaletteSettings = NewInt("ui.palette.settings_limit", 12, ui(Desc("Settings in search", "How many matching settings the palette lists; the Settings screen's search shows them all."), Range(1, 100))...)
 	UIPaletteRecent   = NewInt("ui.palette.recent", 6, ui(Desc("Recent commands", "How many recent commands the palette lists first."), Range(0, 20))...)
 	UISequenceWindow  = NewDuration("ui.shortcuts.sequence_window", 1200*time.Millisecond, ui(Desc("Two-key shortcut window", "Time allowed between the keys of a two-key shortcut like G then C."), Range(300, 5000), StepOf(100), UnitOf("ms"), IsAdvanced())...)
-	UIShortcutsOn     = NewBool("ui.shortcuts.enabled", true, ui(Desc("Single-key shortcuts", "Shortcuts without a modifier (like R to redeploy). Turn off if they get in your way."))...)
+	UIShortcutsOn     = NewBool("ui.shortcuts.enabled", true, ui(Desc("Single-key shortcuts", "Shortcuts without a modifier (like R to redeploy) and double taps (like Alt Alt). Turn off if they get in your way."))...)
 
 	// ---- dangerous ----
 	UIConfirmSkip = NewBool("ui.danger.skip_confirm", false, ui(Desc("Skip confirmations", "Dangerous actions run without asking. Not recommended."), IsDangerous())...)

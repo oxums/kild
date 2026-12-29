@@ -1,6 +1,7 @@
 // Modal dialog and side sheet on Base UI Dialog (focus trap, Escape, scroll
 // lock, return focus). Enter/exit are CSS transitions on Base UI's
-// data-starting/ending-style, so they stay interruptible.
+// data-starting/ending-style, so they stay interruptible. data-modal: shortcuts
+// that lead elsewhere wait until it is closed (shell/hotkeys.ts).
 import { Dialog as Base } from "@base-ui/react/dialog";
 import { X } from "lucide-react";
 import type { ReactNode, RefObject } from "react";
@@ -42,6 +43,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
       <Base.Portal>
         <Base.Backdrop className={backdrop} />
         <Base.Popup
+          data-modal
           initialFocus={initialFocus}
           className={cn(
             "fixed top-[min(18vh,160px)] left-1/2 z-50 flex max-h-[calc(100vh-min(18vh,160px)-32px)] -translate-x-1/2 flex-col overflow-hidden rounded-lg bg-surface shadow-float outline-none k-no-ring",
@@ -54,7 +56,7 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
         >
           <Header title={title} description={description} />
           {children && <div className="min-h-0 overflow-y-auto px-5 pt-3 pb-4 text-[13px]">{children}</div>}
-          {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
+          {footer && <div className="relative flex flex-wrap items-center justify-end gap-2 border-t border-line bg-canvas/60 px-5 py-3">{footer}</div>}
           {!children && !footer && <div className="h-4" />}
         </Base.Popup>
       </Base.Portal>
@@ -68,6 +70,7 @@ export function Sheet({ open, onOpenChange, side = "right", title, description, 
       <Base.Portal>
         <Base.Backdrop className={backdrop} />
         <Base.Popup
+          data-modal
           initialFocus={initialFocus}
           className={cn(
             "k-no-ring fixed z-50 flex flex-col overflow-hidden bg-surface shadow-float outline-none",

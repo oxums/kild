@@ -18,6 +18,9 @@ function deploymentOf(c: ActionCtx): Deployment | undefined {
   return rid ? queryClient.getQueryData<Deployment[]>(qk.deployments(rid))?.find((d) => d.id === c.subject?.deploymentId) : undefined;
 }
 
+/** Where the focus was when it opened; closing it from the keyboard gives it back. */
+let from: HTMLElement | null = null;
+
 registerActions([
   {
     id: "assistant.toggle",
@@ -25,8 +28,15 @@ registerActions([
     group: "Assistant",
     icon: AgentIcon,
     shortcut: ["mod", "j"],
+    also: ["ui.shortcuts.assistant"],
     keywords: ["ai", "chat", "claude", "help", "ask", "copilot", "agent"],
-    run: toggleAssistant,
+    toggle: true,
+    run: () => {
+      const open = getAssistant().open && !getAssistant().minimized;
+      if (!open) from = document.activeElement as HTMLElement | null;
+      toggleAssistant();
+      if (open && from?.isConnected) from.focus({ preventScroll: true });
+    },
   },
   {
     id: "assistant.new",

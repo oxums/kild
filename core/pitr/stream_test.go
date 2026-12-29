@@ -515,7 +515,9 @@ func TestDisableDropsSlot(t *testing.T) {
 	r := newRig(t, newFakePG(170002, segTest))
 	r.on()
 	r.protected()
-	if v := r.pg.settings["max_slot_wal_keep_size"]; v.Value == "-1" {
+	var limit setting
+	r.pg.with(func() { limit = r.pg.settings["max_slot_wal_keep_size"] })
+	if limit.Value == "-1" {
 		t.Fatal("the kept log has no limit")
 	}
 	last := r.pg.commit("the last change", 0)
@@ -523,8 +525,9 @@ func TestDisableDropsSlot(t *testing.T) {
 	if s := r.pg.slotList(); len(s) != 0 {
 		t.Fatalf("slots after turning it off: %v", s)
 	}
-	if v := r.pg.settings["max_slot_wal_keep_size"]; v.Value != "-1" {
-		t.Fatalf("Kild's limit stayed: %v", v)
+	r.pg.with(func() { limit = r.pg.settings["max_slot_wal_keep_size"] })
+	if limit.Value != "-1" {
+		t.Fatalf("Kild's limit stayed: %v", limit)
 	}
 	if s := r.status(); s.State != StateOff || s.Enabled || s.CoveredAt == nil || s.CoveredAt.Before(last.Ack) {
 		t.Fatalf("status: %+v, covered %v, last commit %s", s, s.CoveredAt, last.Ack)

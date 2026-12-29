@@ -235,7 +235,7 @@ func (s *Server) registerProjects() {
 				return nil, s.fail(err)
 			}
 			if in.Confirm != pr.Name {
-				return nil, confirmRequired(fmt.Sprintf("Deleting project “%s” and all its environments", pr.Name), fmt.Sprintf("?confirm=%s (the project name)", pr.Name))
+				return nil, confirmRequired(fmt.Sprintf("Deleting project “%s” and all its environments", pr.Name)+s.andRuns(ctx, pr.ID, pr.ID), fmt.Sprintf("?confirm=%s (the project name)", pr.Name))
 			}
 			if err := s.st.DeleteProject(ctx, pr.ID); err != nil {
 				return nil, s.fail(err)
@@ -359,7 +359,7 @@ func (s *Server) registerProjects() {
 				return nil, s.fail(err)
 			}
 			if in.Confirm != e.Name {
-				return nil, confirmRequired(fmt.Sprintf("Deleting environment “%s” and its history", e.Name), fmt.Sprintf("?confirm=%s (the environment name)", e.Name))
+				return nil, confirmRequired(fmt.Sprintf("Deleting environment “%s” and its history", e.Name)+s.andRuns(ctx, e.ProjectID, e.ID), fmt.Sprintf("?confirm=%s (the environment name)", e.Name))
 			}
 			if err := s.st.DeleteEnvironment(ctx, e.ID); err != nil {
 				return nil, s.fail(err)

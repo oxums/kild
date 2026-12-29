@@ -118,10 +118,14 @@ func (r *Runner) invoke(ctx context.Context, req *functionv1.InvokeRequest, newI
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 	var not *proc
-	for {
+	for came := time.Now(); ; {
 		p, timeout, err := r.take(ctx, req.FunctionId, not)
 		if err != nil {
 			return nil, err
+		}
+		if wait := ms(req.WaitMs); wait > 0 && time.Since(came) > wait {
+			r.release(p)
+			return nil, unavailable("the function was not ready within %s: try again", wait)
 		}
 		if t := ms(req.TimeoutMs); t > 0 {
 			timeout = min(timeout, t)

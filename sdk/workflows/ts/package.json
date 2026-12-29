@@ -1,0 +1,11 @@
+{
+  "name": "@kild/workflows",
+  "version": "0.1.0",
+  "description": "Durable workflows for Kild: functions whose steps are stored, so they go on after a crash, a deploy or a week of waiting. Zero dependencies.",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "license": "MIT",
+  "scripts": { "test": "bun test" }
+}

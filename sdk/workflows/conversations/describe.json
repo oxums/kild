@@ -1,0 +1,27 @@
+{
+  "about": "Which workflows an app has, and a request for one that it has not. Only an SDK is asked this. The app of this conversation has every workflow of the folder; only its own is compared.",
+  "code": [
+    "workflow(\"nightly\", { on: [{ cron: \"0 3 * * *\", timezone: \"Europe/Berlin\" }, { event: \"clean.up\" }], retries: 1, timeout: \"10m\" }, async () => \"clean\");"
+  ],
+  "definition": {"name": "nightly", "on": [{"cron": "0 3 * * *", "timezone": "Europe/Berlin"}, {"event": "clean.up"}], "retries": 1, "timeoutMs": 600000},
+  "event": {"name": "start", "data": null},
+  "kild": false,
+  "turns": [
+    {
+      "ask": {"type": "describe"},
+      "answer": {"status": 200, "workflows": [{"name": "nightly", "on": [{"cron": "0 3 * * *", "timezone": "Europe/Berlin"}, {"event": "clean.up"}], "retries": 1, "timeoutMs": 600000}]}
+    },
+    {
+      "ask": {"workflow": "weekly", "steps": []},
+      "answer": {"status": 404, "workflows": [{"name": "nightly"}]}
+    },
+    {
+      "ask": {"protocol": 2, "steps": []},
+      "answer": {"status": 400, "error": {"code": "protocol"}}
+    },
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 200, "result": "clean"}
+    }
+  ]
+}

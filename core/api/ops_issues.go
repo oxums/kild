@@ -451,6 +451,8 @@ type issueScope struct {
 	pr   *domain.Project
 	envs map[string]*domain.Environment // that they may read
 	edit map[string]bool
+
+	roles domain.Roles
 }
 
 func (c *issueScope) ids() []string {
@@ -483,6 +485,7 @@ func (s *Server) issueScope(ctx context.Context, project string) (*issueScope, e
 			return nil, err
 		}
 	}
+	c.roles = roles
 	for _, e := range envs {
 		if r := authz.EnvResource(e, c.pr); authz.Decide(roles, p, authz.Read, r) {
 			c.envs[e.ID], c.edit[e.ID] = e, authz.Decide(roles, p, authz.Edit, r)

@@ -132,7 +132,7 @@ kild project shop rename store is kild project rename shop store.`,
 			if err != nil {
 				return err
 			}
-			if err := confirmDanger(fmt.Sprintf("delete project %s and its %s on %s", p.Name, plural(len(s.tree.envsOf(p.ID)), "environment"), s.c.base.Host), p.Name, "kild project delete "+quoteArg(p.Name)); err != nil {
+			if err := confirmDanger(fmt.Sprintf("delete project %s and its %s%s on %s", p.Name, plural(len(s.tree.envsOf(p.ID)), "environment"), s.runsInProgress(p.ID, func(_, _ string) bool { return true }), s.c.base.Host), p.Name, "kild project delete "+quoteArg(p.Name)); err != nil {
 				return err
 			}
 			if err := s.c.do(cmd.Context(), http.MethodDelete, "/v1/projects/"+url.PathEscape(p.ID), url.Values{"confirm": {p.Name}}, nil, nil); err != nil {
@@ -374,7 +374,7 @@ func envVerbs() []*cobra.Command {
 				return err
 			}
 			rs, _ := s.tree.resourcesOf(cmd.Context(), s.c, e.ID)
-			if err := confirmDanger(fmt.Sprintf("delete environment %s/%s (%s) on %s", p.Name, e.Name, plural(len(rs), "resource"), s.c.base.Host), e.Name,
+			if err := confirmDanger(fmt.Sprintf("delete environment %s/%s (%s)%s on %s", p.Name, e.Name, plural(len(rs), "resource"), s.runsInProgress(p.ID, func(env, _ string) bool { return env == e.ID }), s.c.base.Host), e.Name,
 				"kild environment delete "+quoteArg(p.Name+"/"+e.Name)); err != nil {
 				return err
 			}

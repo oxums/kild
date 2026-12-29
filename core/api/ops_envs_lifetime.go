@@ -272,7 +272,7 @@ func (s *Server) registerEnvsLifetime() {
 				return nil, problem(http.StatusConflict, "protected_environment", "Protected environments cannot expire", "Turn protection off first.")
 			}
 			if l.Action == envs.ExpireDelete && in.Body.Confirm != e.Name {
-				return nil, confirmRequired(fmt.Sprintf("Deleting “%s” now", e.Name), fmt.Sprintf(`"confirm": %q (the environment name)`, e.Name))
+				return nil, confirmRequired(fmt.Sprintf("Deleting “%s” now", e.Name)+s.andRuns(ctx, e.ProjectID, e.ID), fmt.Sprintf(`"confirm": %q (the environment name)`, e.Name))
 			}
 			if l.State == envs.LifeDeleting || l.State == envs.LifeBackingUp {
 				return nil, problem(http.StatusConflict, "being_deleted", "Already being deleted", "Wait for it to finish; the environment's activity shows each step.")

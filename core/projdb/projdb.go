@@ -49,6 +49,7 @@ import (
 	sqlite "modernc.org/sqlite"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/helpers"
 )
 
 var (
@@ -73,6 +74,8 @@ const pageSize = 4096
 var (
 	// ErrFull: the file reached projdb.file.max_bytes, or the disk is full.
 	ErrFull = errors.New("project data file is full")
+	// ErrDiskFull is the ErrFull of a disk. Deleting something from the file does not help then.
+	ErrDiskFull = fmt.Errorf("%w", ErrFull)
 	// ErrCorrupt: SQLite found the file damaged; it is quarantined once its
 	// current users are done, and the next call gets a fresh file.
 	ErrCorrupt = errors.New("project data file is corrupt")
@@ -83,6 +86,25 @@ var (
 // IsFull reports whether err means the file or the disk ran out of room.
 func IsFull(err error) bool { return errors.Is(err, ErrFull) }
 
+// IsPassing reports whether err is about the disk, a lock or memory and not
+// about what was asked: the same may work later. SQLite may have taken the
+// whole transaction back by then, so inside of one there is nothing left to do
+// but return it.
+func IsPassing(err error) bool {
+	if IsFull(err) || errors.As(err, new(*os.PathError)) {
+		return true
+	}
+	var se *sqlite.Error
+	if !errors.As(err, &se) {
+		return false
+	}
+	switch se.Code() & 0xff {
+	case 5, 6, 7, 8, 10, 13, 14: // BUSY, LOCKED, NOMEM, READONLY, IOERR, FULL, CANTOPEN
+		return true
+	}
+	return false
+}
+
 // Schema is one named file kind: its migrations, applied in order, each once,
 // recorded in the file's user_version. Never edit or reorder a shipped step:
 // add a new one.
@@ -91,7 +113,7 @@ type Schema struct {
 	Migrations []string
 	// Family makes the schema serve every file named "<Name>_<suffix>" too
 	// (suffix: lowercase letters, digits, underscores), for features that keep
-	// one file per resource: built-in queues use "queue_<resource>" (D251).
+	// one file per resource or environment: built-in queues use "queue_<resource>" (D251).
 	Family bool
 	// Options, when set, is read each time a file opens (its size limit and
 	// durability); nil: projdb.file.max_bytes and synchronous NORMAL.
@@ -112,7 +134,7 @@ var (
 	regMu    sync.RWMutex
 	registry = map[string]Schema{}
 	validID  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
-	validNm  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
+	validNm  = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`) // a family's name and an id
 )
 
 // Register adds a file kind. Call it from init; a bad or repeated name panics.
@@ -157,6 +179,7 @@ type Options struct {
 	// fresh one made. It must not block.
 	OnQuarantine func(project, name, moved string, cause error)
 	now          func() time.Time
+	free         func(dir string) (uint64, error) // bytes on its disk
 }
 
 type key struct{ project, name string }
@@ -202,9 +225,31 @@ func New(o Options) *Manager {
 	if o.now == nil {
 		o.now = time.Now
 	}
+	if o.free == nil {
+		o.free = helpers.FreeSpace
+	}
 	m := &Manager{o: o, open: map[key]*file{}}
 	m.cond = sync.NewCond(&m.mu)
+	o.Config.OnChange(func(_ config.Ref, key string) { m.limitChanged(key) })
 	return m
+}
+
+// limitChanged closes the files whose size limit is this setting, busy ones
+// once they are idle: the limit is read when a file opens, and whoever raises
+// it for a full file waits for it to help.
+func (m *Manager) limitChanged(setting string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for k, f := range m.open {
+		if f.setting != setting {
+			continue
+		}
+		f.evict = true
+		if f.refs == 0 {
+			delete(m.open, k)
+			f.close()
+		}
+	}
 }
 
 // Path is where a project's file lives (whether or not it exists yet).
@@ -303,7 +348,30 @@ func (m *Manager) Exists(project, name string) bool {
 	return err == nil
 }
 
-// Projects lists the projects that have a file of this name on disk.
+// Files lists the names of a project's files on disk that a schema serves: its
+// own, and those of its family.
+func (m *Manager) Files(project, name string) []string {
+	if !validID.MatchString(project) {
+		return nil
+	}
+	ents, err := os.ReadDir(filepath.Join(m.o.Dir, project))
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, e := range ents {
+		f, ok := strings.CutSuffix(e.Name(), ".db")
+		if !ok || !validNm.MatchString(f) {
+			continue
+		}
+		if sc, err := schema(f); err == nil && sc.Name == name {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// Projects lists the projects that have a file of this name, or of this family, on disk.
 func (m *Manager) Projects(name string) []string {
 	ents, err := os.ReadDir(m.o.Dir)
 	if err != nil {
@@ -311,7 +379,7 @@ func (m *Manager) Projects(name string) []string {
 	}
 	var out []string
 	for _, e := range ents {
-		if e.IsDir() && validID.MatchString(e.Name()) && m.Exists(e.Name(), name) {
+		if e.IsDir() && len(m.Files(e.Name(), name)) > 0 {
 			out = append(out, e.Name())
 		}
 	}
@@ -403,13 +471,13 @@ func (m *Manager) classify(f *file, err error) error {
 		return err
 	}
 	switch se.Code() & 0xff {
-	case 13: // SQLITE_FULL
-		size, _ := m.Size(f.k.project, f.k.name)
-		limit := int64(f.maxPages) * pageSize
-		if size >= limit-pageSize*16 {
-			return fmt.Errorf("%w: %s reached %s (%d bytes); shorten the retention of what it keeps or raise the setting (%v)", ErrFull, f.path, f.setting, limit, err)
+	case 13: // SQLITE_FULL: of the file with its limit and the disk, the one that has less left has run out
+		limit, used := int64(f.maxPages)*pageSize, int64(0)
+		_ = f.w.QueryRowContext(context.Background(), `SELECT (page_count - freelist_count) * page_size FROM pragma_page_count, pragma_freelist_count, pragma_page_size`).Scan(&used) // when not even this works, it is the disk
+		if free, e := m.o.free(filepath.Dir(f.path)); e == nil && int64(free) < limit-used {
+			return fmt.Errorf("%w: the disk holding %s is full; free space there (%v)", ErrDiskFull, f.path, err)
 		}
-		return fmt.Errorf("%w: the disk holding %s is full; free space there (%v)", ErrFull, f.path, err)
+		return fmt.Errorf("%w: %s reached %s (%d bytes); shorten the retention of what it keeps or raise the setting (%v)", ErrFull, f.path, f.setting, limit, err)
 	case 11, 26: // SQLITE_CORRUPT, SQLITE_NOTADB
 		m.mu.Lock()
 		if f.corrupt == nil {

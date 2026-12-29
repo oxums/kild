@@ -1,0 +1,61 @@
+{
+  "about": "A step fails, is tried again, and fails for good before its tries are used up. The code deals with it in another step and then fails with the same error, which still names the step.",
+  "code": [
+    "workflow(\"pay\", { retries: 5 }, async ({ step }) => {",
+    "  try {",
+    "    await step.run(\"charge\", ({ attempt }) => {",
+    "      if (attempt === 2) throw new RetryAfterError(\"The bank does not answer\", \"1m\");",
+    "      if (attempt === 1) throw new Error(\"The bank does not answer\");",
+    "      throw new NoRetryError(\"The card has expired\");",
+    "    });",
+    "  } catch (e) {",
+    "    await step.run(\"undo\", () => `undone: ${e.message}`);",
+    "    throw e;",
+    "  }",
+    "});"
+  ],
+  "definition": {"name": "pay", "retries": 5},
+  "event": {"name": "start", "data": null},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "charge", "kind": "run", "state": "failed", "error": {"name": "Error", "message": "The bank does not answer"}}
+        ]}
+    },
+    {"advance": 5000},
+    {
+      "ask": {"type": "step", "step": "charge", "attempt": 2, "steps": [
+          {"id": "charge", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "charge", "kind": "run", "state": "failed", "error": {"name": "RetryAfterError", "message": "The bank does not answer"}, "retryAfterMs": 60000}
+        ]}
+    },
+    {"advance": 60000},
+    {
+      "ask": {"type": "step", "step": "charge", "attempt": 3, "steps": [
+          {"id": "charge", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "charge", "kind": "run", "state": "failed", "error": {"name": "NoRetryError", "message": "The card has expired"}, "final": true}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "charge", "kind": "run", "state": "failed", "seq": 1, "error": {"name": "NoRetryError", "message": "The card has expired"}}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "undo", "kind": "run", "state": "done", "result": "undone: The card has expired"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "charge", "kind": "run", "state": "failed", "seq": 1, "error": {"name": "NoRetryError", "message": "The card has expired"}},
+          {"id": "undo", "kind": "run", "state": "done", "seq": 2, "result": "undone: The card has expired"}
+        ]},
+      "answer": {"status": 422, "error": {"name": "NoRetryError", "message": "The card has expired", "step": "charge"}}
+    }
+  ],
+  "ends": {"status": "failed", "error": {"name": "NoRetryError", "message": "The card has expired", "step": "charge"}}
+}

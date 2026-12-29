@@ -32,6 +32,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -110,6 +111,9 @@ type Service struct {
 	// OTEL is the OTEL_* variables of the OTLP receiver for an isolate
 	// function on this host (nil: the receiver is off or not injected).
 	OTEL func(projectID, envID, resID, depID, name string) map[string]string
+	// WorkflowEnv is what a deployment with Workflows turned on needs to know
+	// (core/api/ops_workflows.go), here for isolates; nil: nothing.
+	WorkflowEnv func(projectID, envID, resID, depID string, r *domain.Resource) map[string]string
 	// Spans takes Kild's invocation spans (the telemetry pipeline); nil: none are sent.
 	Spans   func(sp ...*telemetryv1.Span)
 	Publish func(domain.Event) // ephemeral events
@@ -422,6 +426,13 @@ func (s *Service) manifest(ctx context.Context, caps *functionv1.Capabilities, p
 // bareManifest is manifest without the egress policy.
 func (s *Service) bareManifest(projectID, envID, resID, version string, r *domain.Resource, env map[string]string) (*functionv1.Manifest, error) {
 	sp := Of(r)
+	if s.WorkflowEnv != nil && sp.Tier == TierIsolate {
+		env = maps.Clone(env)
+		if env == nil {
+			env = map[string]string{}
+		}
+		maps.Copy(env, s.WorkflowEnv(projectID, envID, resID, version, r))
+	}
 	m := &functionv1.Manifest{FunctionId: resID, ProjectId: projectID, EnvironmentId: envID, Name: r.Name, Entry: sp.Entry, Preset: sp.Preset,
 		Env: env, Image: sp.Image, Port: uint32(max(sp.Port, 0)), CompatibilityDate: sp.CompatibilityDate, Version: version, //nolint:gosec // checked range
 		TriggerToken: s.Token(envID, resID),

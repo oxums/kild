@@ -430,19 +430,34 @@ func timeoutOf(req *functionv1.InvokeRequest, f *fn, cfg *Config) time.Duration 
 
 // Invoke calls a deployed function over HTTP on its loopback port.
 func (a *Adapter) Invoke(ctx context.Context, req *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) {
+	came := time.Now()
 	f, cfg, err := a.ready(ctx, req.FunctionId)
 	if err != nil {
 		return nil, err
 	}
 	timeout := timeoutOf(req, f, cfg)
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	wait, end := timeout, time.Now().Add(timeout) // the wait for a slot is part of its time
+	if req.WaitMs > 0 {
+		wait = time.Duration(req.WaitMs) * time.Millisecond
+		end = came.Add(wait)
+	}
+	slot, stop := context.WithDeadline(ctx, end)
+	defer stop()
+	busy := fmt.Sprintf("all %d concurrent slots of this function stayed busy for %s: raise its concurrency limit or make calls faster", cap(f.sem), wait)
 	select {
 	case f.sem <- struct{}{}:
 		defer func() { <-f.sem }()
-	case <-ctx.Done():
-		return &functionv1.InvokeResponse{Status: 429, Error: fmt.Sprintf("all %d concurrent slots of this function stayed busy for %s: raise its concurrency limit or make calls faster", cap(f.sem), timeout)}, nil
+		busy = fmt.Sprintf("the function took longer than %s to start: try again", wait)
+	case <-slot.Done():
 	}
+	if slot.Err() != nil { // also with a slot: whoever asked may count on it that it does not begin any more
+		return &functionv1.InvokeResponse{Status: 429, Error: busy}, nil
+	}
+	if req.WaitMs > 0 {
+		end = time.Now().Add(timeout)
+	}
+	ctx, cancel := context.WithDeadline(ctx, end)
+	defer cancel()
 	hr := req.GetRequest()
 	method := hr.GetMethod()
 	if method == "" {

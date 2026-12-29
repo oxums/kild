@@ -331,6 +331,8 @@ func (e *Engine) deployIsolate(ctx context.Context, d *domain.Deployment, snap *
 		return ferr
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Deploying the function on its runner"))
+	e.markRestarting(swapping(d.ResourceID), 1) // the runner may end what runs before cutover says so (Ended)
+	defer e.markRestarting(swapping(d.ResourceID), -1)
 	msg, err := DeployIsolate(ctx, d, snap.Resource, env)
 	if err != nil {
 		return err

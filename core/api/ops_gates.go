@@ -344,7 +344,7 @@ func (s *Server) registerGates() {
 					return problem(http.StatusUnprocessableEntity, "nothing_staged", "Nothing to schedule", "Stage a change first, then schedule it.")
 				}
 				if _, diff, err := tx.DraftDocument(ctx, cs.ID); err == nil && removes(diff) && !in.Body.ConfirmDestructive {
-					return confirmRequired("Deleting resources", `"confirmDestructive": true`)
+					return confirmRequired("Deleting resources"+s.andRuns(ctx, e.ProjectID, removed(diff)...), `"confirmDestructive": true`)
 				}
 				out, err = s.gates.Put(ctx, tx, e, cs, p.User.ID, in.Body.ScheduleInput)
 				return err

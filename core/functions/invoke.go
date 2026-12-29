@@ -28,7 +28,8 @@ const (
 	TriggerHTTP     = "http"
 	TriggerSchedule = "schedule"
 	TriggerQueue    = "queue"
-	TriggerTest     = "test" // the editor's Test button: an HTTP request, always recorded
+	TriggerTest     = "test"     // the editor's Test button: an HTTP request, always recorded
+	TriggerWorkflow = "workflow" // a step of a workflow (workflow.go)
 )
 
 // RecordKind is the store record kind of invocations (scope "resource").
@@ -47,6 +48,10 @@ type Request struct {
 	Body    []byte
 	Timeout time.Duration // 0: the function's limit, else functions.invoke.timeout
 	Detail  string        // recorded: the schedule, or the queue and batch size
+
+	// For workflow.go. wait: it begins within this time after the runner has it, or never.
+	open func(ctx context.Context, r *functionv1.HttpRequest, wait time.Duration) (context.Context, error)
+	wait time.Duration
 }
 
 // Invocation is a finished invocation, as recorded and published.
@@ -54,7 +59,7 @@ type Invocation struct {
 	ID           string    `json:"id"`
 	FunctionID   string    `json:"functionId"`
 	DeploymentID string    `json:"deploymentId,omitempty"`
-	Trigger      string    `json:"trigger" enum:"http,schedule,queue,test"`
+	Trigger      string    `json:"trigger" enum:"http,schedule,queue,test,workflow"`
 	Method       string    `json:"method,omitempty"`
 	Path         string    `json:"path,omitempty"`
 	Status       int       `json:"status" doc:"HTTP status the function answered; 0 when it could not be reached."`
@@ -137,6 +142,13 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 	if err != nil {
 		return nil, err
 	}
+	res, _ := s.invokeOn(ctx, d, snap, req, nil) // the error is in res
+	return res, nil
+}
+
+// invokeOn runs deployment d once. own sends the request to a function that has a container of its own; nil: as usual.
+func (s *Service) invokeOn(ctx context.Context, d *domain.Deployment, snap *deploy.Snapshot, req Request, own func(ctx context.Context, h http.Header) (*Response, error)) (*Response, error) {
+	envID, resID := d.EnvironmentID, d.ResourceID
 	sp := Of(snap.Resource)
 	timeout := s.callTimeout(req, sp, s.chain(snap.ProjectID, envID))
 	if req.Header == nil {
@@ -149,10 +161,17 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 	trace := s.traceInvocation(snap.ProjectID, envID, sp, req.Header)
 	start := time.Now()
 	var res *Response
-	if sp.Tier == TierIsolate {
+	var err error
+	switch {
+	case sp.Tier == TierIsolate:
 		res, err = s.invokeIsolate(ctx, d, snap, req, timeout)
-	} else {
+	case own != nil:
+		res, err = own(ctx, req.Header)
+	default:
 		res, err = s.invokeProcess(ctx, d, snap, req, timeout)
+	}
+	if errors.As(err, new(unmade)) { // nothing was sent, so there was no invocation
+		return nil, err
 	}
 	if err != nil {
 		res = &Response{Invocation: Invocation{Error: err.Error()}}
@@ -171,7 +190,7 @@ func (s *Service) Invoke(ctx context.Context, envID, resID string, req Request) 
 		res.maskAnswer()
 	}
 	res.serverTiming = deploy.SetServerTiming.Get(s.Config, s.chain(snap.ProjectID, envID))
-	return res, nil
+	return res, err
 }
 
 // callTimeout is one call's limit: the request's, the function's, else functions.invoke.timeout, up to functions.invoke.max_timeout.
@@ -206,10 +225,19 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 		trig = functionv1.Trigger_TRIGGER_HTTP
 	}
 	in := &functionv1.InvokeRequest{FunctionId: d.ResourceID, InvocationId: domain.NewID("inv"), Trigger: trig, Request: hr,
-		TimeoutMs: uint32(timeout.Milliseconds()), Traceparent: req.Header.Get("traceparent")} //nolint:gosec // bounded by max_timeout
-	limit := timeout + s.maxWait(ctx, runner) + 5*time.Second
+		TimeoutMs: uint32(timeout.Milliseconds()), WaitMs: uint32(req.wait.Milliseconds()), Traceparent: req.Header.Get("traceparent")} //nolint:gosec // bounded by max_timeout, and minutes
+	wait := req.wait + s.maxWait(ctx, runner)
+	limit := timeout + wait + 5*time.Second
 	call := func() (*connect.Response[functionv1.InvokeResponse], error) {
-		cctx, cancel := context.WithTimeout(ctx, limit) // the runner enforces timeout; this is the backstop
+		cctx, end := context.WithCancel(ctx)
+		defer end()
+		if req.open != nil { // it may have to wait, which is not the function's time
+			var err error
+			if cctx, err = req.open(cctx, hr, wait); err != nil {
+				return nil, err
+			}
+		}
+		cctx, cancel := context.WithTimeout(cctx, limit) // the runner enforces timeout; this is the backstop
 		defer cancel()
 		return c.Invoke(cctx, connect.NewRequest(in))
 	}
@@ -228,7 +256,7 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 		case connect.CodeDeadlineExceeded:
 			return &Response{Invocation: Invocation{Status: http.StatusGatewayTimeout, Error: fmt.Sprintf("Timed out after %s: make it faster or raise its timeout (limits.timeoutMs)", timeout)}}, nil
 		}
-		return nil, fmt.Errorf("the runner %s could not run it: %v", runner, err)
+		return nil, fmt.Errorf("the runner %s could not run it: %w", runner, err)
 	}
 	m := out.Msg
 	res := &Response{Invocation: Invocation{Status: int(m.Status), DurationMs: int64(m.DurationMs), Error: m.Error, Fuel: m.GetUsage().GetFuel()}, Header: http.Header{}, Body: m.Body,

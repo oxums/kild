@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -19,6 +21,7 @@ func init() {
 		`CREATE TABLE kv (k TEXT PRIMARY KEY, v BLOB)`,
 		`CREATE TABLE log (n INTEGER)`,
 	}})
+	Register(Schema{Name: "pfamily", Family: true})
 }
 
 func newTest(t *testing.T, set map[string]any) (*Manager, string) {
@@ -260,5 +263,104 @@ func TestDeleteProject(t *testing.T) {
 	}
 	if m.Exists("prj_a", "ptest") {
 		t.Fatal("file still exists")
+	}
+}
+
+// A family has a file for each of its members, with names as long as an id needs.
+func TestFamilyFiles(t *testing.T) {
+	m, dir := newTest(t, nil)
+	long := "pfamily_env_01jgabcdefghjkmnpqrstvwxyz"
+	for project, names := range map[string][]string{"prj_a": {"pfamily_env_1", long}, "prj_b": {"pfamily"}, "prj_c": {"ptest"}} {
+		for _, name := range names {
+			if err := m.Write(context.Background(), project, name, func(*sql.Tx) error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "prj_a", "pfamily_env_2.db.corrupt-20261228T100000.000"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Files("prj_a", "pfamily"); !slices.Equal(got, []string{long, "pfamily_env_1"}) {
+		t.Errorf("files of prj_a: %v", got)
+	}
+	if got := m.Files("prj_c", "pfamily"); len(got) != 0 {
+		t.Errorf("files of prj_c: %v", got)
+	}
+	if got := m.Files("../prj_a", "pfamily"); len(got) != 0 {
+		t.Errorf("files outside: %v", got)
+	}
+	if got := m.Projects("pfamily"); !slices.Equal(got, []string{"prj_a", "prj_b"}) {
+		t.Errorf("projects %v", got)
+	}
+}
+
+// Whoever raises the limit for a full file is not told to restart Kild: it helps at once, also while somebody reads.
+func TestRaisedLimitHelpsAtOnce(t *testing.T) {
+	m, _ := newTest(t, map[string]any{"projdb.file.max_bytes": float64(1 << 20)})
+	fill := func() (err error) {
+		for i := 0; i < 40 && err == nil; i++ {
+			err = put(m, "prj_a", string(rune('a'+i)), make([]byte, 64<<10))
+		}
+		return err
+	}
+	if err := fill(); !IsFull(err) {
+		t.Fatalf("err %v", err)
+	}
+	reading, read := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = m.Read(context.Background(), "prj_a", "ptest", func(Querier) error { close(reading); <-read; return nil })
+	}()
+	<-reading
+	if err := m.o.Config.Set(config.Ref{Scope: config.ScopeInstance}, "projdb.file.max_bytes", float64(8<<20), "test"); err != nil {
+		t.Fatal(err)
+	}
+	close(read)
+	if err := fill(); err != nil {
+		t.Fatalf("after the limit was raised: %v", err)
+	}
+}
+
+// Whoever is told that a file is full learns what has to grow: the limit, or the disk. Only the first is helped by deleting.
+func TestFullFileOrDisk(t *testing.T) {
+	m, _ := newTest(t, map[string]any{"projdb.file.max_bytes": float64(4 << 20)})
+	if err := put(m, "prj_a", "a", make([]byte, 2<<20)); err != nil {
+		t.Fatal(err)
+	}
+	much := make([]byte, 3<<20) // far from the limit until this
+	if err := put(m, "prj_a", "b", much); !IsFull(err) || errors.Is(err, ErrDiskFull) || !strings.Contains(err.Error(), "projdb.file.max_bytes") {
+		t.Errorf("the file is at its limit, and the error is: %v", err)
+	}
+	m.o.free = func(string) (uint64, error) { return 1 << 20, nil }
+	if err := put(m, "prj_a", "b", much); !IsFull(err) || !errors.Is(err, ErrDiskFull) || !strings.Contains(err.Error(), "the disk holding") {
+		t.Errorf("the disk is full, and the error is: %v", err)
+	}
+}
+
+// Errors of the disk are told apart from errors of a statement, also before the file knows of them.
+func TestPassingErrors(t *testing.T) {
+	m, _ := newTest(t, map[string]any{"projdb.file.max_bytes": float64(1 << 20)})
+	var full, readOnly, twice error
+	_ = m.Write(context.Background(), "prj_a", "ptest", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`INSERT INTO kv (k) VALUES ('a')`); err != nil {
+			return err
+		}
+		_, twice = tx.Exec(`INSERT INTO kv (k) VALUES ('a')`)
+		_, full = tx.Exec(`INSERT INTO kv (k, v) VALUES ('b', zeroblob(2000000))`)
+		return full
+	})
+	_ = m.Read(context.Background(), "prj_a", "ptest", func(q Querier) error {
+		var n int
+		readOnly = q.QueryRowContext(context.Background(), `INSERT INTO log (n) VALUES (1) RETURNING n`).Scan(&n)
+		return readOnly
+	})
+	for name, err := range map[string]error{"full": full, "read only": readOnly, "told by the file": ErrFull, "no permission": &os.PathError{Op: "mkdir", Err: os.ErrPermission}} {
+		if !IsPassing(fmt.Errorf("while storing: %w", err)) {
+			t.Errorf("%s: %v is taken for a mistake in the statement", name, err)
+		}
+	}
+	for name, err := range map[string]error{"the same key twice": twice, "damaged": ErrCorrupt, "nothing found": sql.ErrNoRows, "nothing": nil} {
+		if IsPassing(err) {
+			t.Errorf("%s: %v is taken for a passing error", name, err)
+		}
 	}
 }

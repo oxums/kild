@@ -136,7 +136,7 @@ func TestFixCheckRun(t *testing.T) {
 			t.Errorf("the audit log misses %s: %s", want, raw)
 		}
 	}
-	for _, never := range []string{"Xeon", "avx", sealedNote} {
+	for _, never := range []string{"Xeon", "sse4_2", sealedNote} { // none that a random id may contain
 		if strings.Contains(string(raw), never) {
 			t.Errorf("the audit log holds the output (%s): %s", never, raw)
 		}

@@ -60,10 +60,13 @@ const (
 	VerbConsume = "consume" // queues: pull, ack, nack, extend
 	VerbRead    = "read"    // key-value: get, list, watch
 	VerbWrite   = "write"   // key-value: put, delete
+
+	VerbWorkflowStart = "workflow.start" // workflows (D380): start one
+	VerbWorkflowEvent = "workflow.event" // workflows: send an event
 )
 
 // Verbs lists every verb, for validation.
-var Verbs = []string{VerbPublish, VerbConsume, VerbRead, VerbWrite}
+var Verbs = []string{VerbPublish, VerbConsume, VerbRead, VerbWrite, VerbWorkflowStart, VerbWorkflowEvent}
 
 var group = config.GroupOf("Data API")
 
@@ -147,7 +150,7 @@ func New(o Options) *Server {
 	}
 	s := &Server{o: o, mux: http.NewServeMux(), bodyMax: map[string]func(config.Chain) int64{}, buckets: map[string]*bucket{}}
 	s.mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		Problem(w, http.StatusNotFound, "not_found", "No such data endpoint", fmt.Sprintf("%s %s is not part of the data API. Queues: POST /v1/data/queues/{id}/messages, /pull, /ack, /nack, /extend. Key-value: GET, PUT and DELETE /v1/data/kv/{id}/keys/{key}, GET /v1/data/kv/{id}/keys, POST /v1/data/kv/{id}/bulk. Buckets: GET, PUT and DELETE /v1/data/buckets/{id}/objects/{key}, GET /v1/data/buckets/{id}/objects. Databases: POST /v1/data/sql/{id}, POST /v1/data/sql/{id}/batch.", r.Method, r.URL.Path))
+		Problem(w, http.StatusNotFound, "not_found", "No such data endpoint", fmt.Sprintf("%s %s is not part of the data API. Queues: POST /v1/data/queues/{id}/messages, /pull, /ack, /nack, /extend. Key-value: GET, PUT and DELETE /v1/data/kv/{id}/keys/{key}, GET /v1/data/kv/{id}/keys, POST /v1/data/kv/{id}/bulk. Buckets: GET, PUT and DELETE /v1/data/buckets/{id}/objects/{key}, GET /v1/data/buckets/{id}/objects. Databases: POST /v1/data/sql/{id}, POST /v1/data/sql/{id}/batch. Workflows: POST /v1/data/workflows/{id}/runs, POST /v1/data/workflows/{id}/events.", r.Method, r.URL.Path))
 	})
 	return s
 }

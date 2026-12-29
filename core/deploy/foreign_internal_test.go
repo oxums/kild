@@ -56,7 +56,7 @@ func (c *cluster) List(_ context.Context, r *connect.Request[containerv1.ListReq
 	defer c.mu.Unlock()
 	c.lists++
 	out := &containerv1.ListResponse{}
-	if r.Msg.Labels[LabelDeployment] == "dep_1" {
+	if r.Msg.Labels[LabelDeployment] == "dep_1" && c.handle != "" {
 		out.Workloads = []*containerv1.Workload{{Handle: c.handle, WorkloadId: workloadID("dep_1", 0), State: containerv1.WorkloadState_WORKLOAD_STATE_RUNNING}}
 	}
 	return connect.NewResponse(out), nil
@@ -73,11 +73,15 @@ func (c *cluster) PortForward(_ context.Context, st *connect.BidiStream[containe
 	if m.GetStart().GetHandle() != h {
 		return connect.NewError(connect.CodeNotFound, errors.New("no such workload"))
 	}
-	if m.GetStart().GetPort() != 8080 {
+	port := m.GetStart().GetPort()
+	if port != 8080 && port != 8081 {
 		return connect.NewError(connect.CodeUnavailable, errors.New("connection refused"))
 	}
 	if err := st.Send(&containerv1.PortForwardResponse{Msg: &containerv1.PortForwardResponse_Connected{Connected: true}}); err != nil {
 		return err
+	}
+	if port == 8081 { // as a real cluster says it
+		return connect.NewError(connect.CodeUnavailable, errors.New("failed to connect to localhost:8081 inside namespace"))
 	}
 	var sent strings.Builder
 	for {
@@ -105,6 +109,56 @@ func foreignEngine(t *testing.T) (*Engine, *cluster) {
 	e := &Engine{log: slog.New(slog.DiscardHandler), cfg: config.NewResolver(config.NewMemStore(), nil), comps: oneBackend{client: client}, logs: func(string, string, string, ...string) {}}
 	t.Cleanup(func() { e.idleForwards(0) })
 	return e, c
+}
+
+// TestDialIntoACluster: whoever has to know whether a request arrived does not
+// get the listener, which takes every connection.
+func TestDialIntoACluster(t *testing.T) {
+	e, c := foreignEngine(t)
+	snap := &Snapshot{Foreign: true, Bindings: map[string]string{KindContainer: "k8s"}}
+	wid := workloadID("dep_1", 0)
+	dial := func(port int) (net.Conn, error) {
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		conn, err := e.Dial(ctx, e.address(snap, nil, wid, port))
+		if err == nil {
+			t.Cleanup(func() { _ = conn.Close() }) // the cluster's server waits for it when the test ends
+		}
+		return conn, err
+	}
+	conn, err := dial(8080)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(conn, "hello"); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.Close()
+	if _, err := dial(9999); err == nil {
+		t.Fatal("connected to a port nobody listens on")
+	}
+	if conn, err = dial(8081); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.Read(make([]byte, 1)); !errors.Is(err, ErrRefused) {
+		t.Fatalf("a port nobody listens on, found out after connecting: %v", err)
+	}
+	_ = conn.Close()
+	c.mu.Lock()
+	c.handle = "" // the pod is gone
+	c.mu.Unlock()
+	if _, err := dial(8080); err == nil {
+		t.Fatal("connected to a workload that is gone")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	if conn, err = e.Dial(t.Context(), ln.Addr().String()); err != nil {
+		t.Fatalf("an address on Kild's own machines: %v", err)
+	}
+	_ = conn.Close()
 }
 
 // A route, the database explorer and a function reach a workload in a cluster

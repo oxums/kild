@@ -1,0 +1,54 @@
+{
+  "about": "Two steps side by side: they are named first, and then each is asked for by itself. A request in between finds nothing new.",
+  "code": [
+    "workflow(\"order\", async ({ step }) => {",
+    "  const [stock, price] = await Promise.all([",
+    "    step.run(\"stock\", () => 3, { timeout: \"1m\" }),",
+    "    step.run(\"price\", () => 20, { retries: 0 }),",
+    "  ]);",
+    "  return stock * price;",
+    "});"
+  ],
+  "definition": {"name": "order"},
+  "event": {"name": "start", "data": null},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "stock", "kind": "run", "state": "new", "timeoutMs": 60000},
+          {"id": "price", "kind": "run", "state": "new", "retries": 0}
+        ]}
+    },
+    {
+      "ask": {"type": "step", "step": "stock", "steps": [
+          {"id": "stock", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "stock", "kind": "run", "state": "done", "result": 3}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "stock", "kind": "run", "state": "done", "seq": 1, "result": 3},
+          {"id": "price", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": []}
+    },
+    {
+      "ask": {"type": "step", "step": "price", "retries": 0, "steps": [
+          {"position": 2, "id": "price", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "price", "kind": "run", "state": "done", "result": 20}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "stock", "kind": "run", "state": "done", "seq": 1, "result": 3},
+          {"id": "price", "kind": "run", "state": "done", "seq": 2, "result": 20}
+        ]},
+      "answer": {"status": 200, "result": 60}
+    }
+  ],
+  "ends": {"status": "done", "result": 60}
+}

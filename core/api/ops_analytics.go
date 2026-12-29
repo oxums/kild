@@ -116,6 +116,9 @@ func (s *Server) registerAnalytics() {
 	}
 	a.db = projdb.New(projdb.Options{Dir: dir, Config: s.cfg, Log: s.log,
 		OnQuarantine: func(project, name, moved string, cause error) {
+			if s.workflowsDamaged(project, name, moved, cause) {
+				return
+			}
 			go s.analyticsAlert(context.Background(), project, "A project data file was damaged and replaced",
 				fmt.Sprintf("SQLite reported %s.db of this project corrupt (%v). Kild moved it to %s and started a fresh one, so %s counts again from now. Restore the moved file from a backup if you need its history (with Kild stopped, copy it back over the new one).", name, cause, moved, name))
 		}})
@@ -175,6 +178,7 @@ func (s *Server) startAnalytics(ctx context.Context) {
 			case <-ctx.Done():
 				<-ran             // Run's last flush writes before the files close
 				<-s.issues().done // and that of the errors (ops_issues.go)
+				<-s.workflows().done
 				_ = s.an.db.Close()
 				if s.an.tmp != "" {
 					_ = os.RemoveAll(s.an.tmp)

@@ -113,6 +113,9 @@ and the router's certificates, encrypted for the instance master key. The file n
 contains the master key: keep the recovery key (offered at setup, or Settings ›
 Security) somewhere else. Restore it on a fresh host with kild import.
 
+The folder appdata of the data directory is not in it: runs of workflows, issues and
+visitor statistics. To take those along, copy it too while Kild is stopped.
+
 Against a running server (default): the server makes the export (it also appears in
 Settings › Backups) and the file is downloaded; needs an admin login or token.
 Offline: --data-dir reads the data directory directly; it is safe while the server

@@ -14,6 +14,7 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/router"
+	"github.com/lu2000luk/kild/core/workflows"
 )
 
 // The function gateway serves isolate functions' domains. An isolate function
@@ -192,6 +193,10 @@ var hopHeaders = []string{"Connection", "Keep-Alive", "Proxy-Authenticate", "Pro
 // come (stream.go). Shared by /fn/, /v1/functions/{id}/invoke/ (core/api) and
 // the gateway.
 func (s *Service) ServeTrigger(w http.ResponseWriter, r *http.Request, envID, id string, c HTTPCall) {
+	if workflows.IsPath(c.path()) { // only Kild itself asks there, and it does not come this way
+		WriteProblem(w, http.StatusNotFound, "not_found", "Not found", "There is nothing here.")
+		return
+	}
 	if IsWebSocket(r) {
 		s.ServeSocket(w, r, envID, id, c)
 		return

@@ -102,6 +102,7 @@ func (s *Server) register() {
 	s.registerStatic()          // static sites: uploads, rollback, files (ops_static.go, D208)
 	s.registerConnect()         // kild connect: ports sessions, tunnel peers, devices (ops_connect.go, D211)
 	s.registerFunctions()       // functions: editor, HTTP triggers, invocations (ops_functions.go)
+	s.registerWorkflows()       // durable workflows, over all of these (ops_workflows.go, D380)
 	s.registerFunctionEditor()  // VS Code editor, working copies, development tests, function agent (ops_function_editor.go, D122)
 	s.registerQueues()          // message queues (ops_queue.go)
 	s.registerIngress()         // Cloudflare Tunnel and Tailscale exposures (ops_ingress.go, D88)

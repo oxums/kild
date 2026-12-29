@@ -170,7 +170,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 
 | Where | Reserved | For |
 |---|---|---|
-| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D425 to D429 `nodehttps`, D435 `passwords` | one each; a second one is D386 and up, added here |
+| Decisions | D375 `issues`, D376 `terraform`, D377 `peers`, D378 `riscv`, D379 `timetravel`, D380 `workflows`, D381 `gpu`, D382 `workflows2`, D383 `gpu2`, D384 `issues2`, D385 `couchdb`, D388 `peers-auth`, D391 `buildnodes`, D392 `kql`, D393 `buildlimits`, D394 the MCP screen, D395 `cacheview`, D396 `vmdisplay`, D397 `buildmachine`, D398 chat commands, D399 "How to fix", D400 and D401 TCP states, D402 Share terminal, D406 and D407 `cacheview`, D425 to D429 `nodehttps`, D430 to D434 `workflows`, D435 `passwords` | one each; a second one is D386 and up, added here |
 | Migrations | 00017 `timetravel`, 00018 `peers`, 00019 `workflows`, for SQLite, Postgres and MySQL together | **only if the package proves it needs a table.** The design below needs none: issues and workflow runs live in `core/projdb` files, peers and time travel in records. 00020 and up are free. A number that is not used stays unused |
 | `container.v1 Capabilities` | 22 `gpu_support` (21 is `vm`) | `gpu` |
 | | 23 | `gpu2`, if it needs one |
@@ -180,8 +180,9 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | `container.v1 WorkloadSpec` | nothing; 21 and up stay free (17 to 20 are taken) | |
 | `live.v1 ResourceMetrics` | 14 `gpu_percent`, 15 `gpu_memory_bytes`, 16 `gpu_memory_total_bytes` | `gpu` |
 | `volume.v1` | rpc `SnapshotGroup`; `Capabilities` 11 `snapshot_group` (8 stays reserved) | `timetravel` |
-| `function.v1`, `node.v1`, `telemetry.v1` | nothing | |
-| `projdb` schemas | `issues`, `workflows` | the two packages |
+| `function.v1 InvokeRequest` | 7 `wait_ms` | `workflows` |
+| `node.v1`, `telemetry.v1` | nothing | |
+| `projdb` schemas | `issues`, `workflows` (a file for each environment) | the two packages |
 | Record kinds | `peer.client`, `peer.signkey`, `peer.visit` on the main instance; `peer.main`, `sso.unproven` on the others | `peers-auth` |
 | | `peer`, `peer.token`, and `peer.link` on the other side: which page a token is for (a sign-in in progress is kept in memory) | `peers` |
 | | `auth.password_link` | `passwords` |
@@ -193,7 +194,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 | Service settings | `config.gpu` | `gpu` |
 | | `config.workflows` | `workflows` |
 | | `config.timeTravel` (`auto` or `stays`) | `timetravel` |
-| Platform variables | `KILD_WORKFLOW_KEY` | `workflows` |
+| Platform variables | `KILD_WORKFLOW_KEY`, `KILD_WORKFLOW_URL`, `KILD_WORKFLOW_TOKEN` | `workflows` |
 | Repository folders | `sdk/terraform/` (a Go module of its own), `sdk/workflows/{ts,python,go}/` | `terraform`, `workflows`, `workflows2` |
 | Helper programs | names in `core/helpers/manifest.json`: `victoria-metrics`, `victoria-logs` and a new `victoria-traces` | `riscv` |
 
@@ -206,7 +207,7 @@ Everything in [33-p4-build.md](33-p4-build.md) "Shared rules and seams" still ho
 - **Stop first (D381).** `core/deploy/run.go` already stops the old deployment first when there is a volume. `gpu` adds its reason through a function in a new file `core/deploy/gpu.go` and one line at that place.
 - **Inventory comes from the backend (D381).** What GPUs a machine has is asked through `Fingerprint` on each node's backend, over `component.Conn`, like every other question to a node. No field in `node.v1`.
 - **Decide stays the only one that picks a machine.** `gpu` adds facts to `placement.Node` and `placement.Request`; it does not choose.
-- **Runs do not go back in time.** `timetravel` never touches the files `issues` and `workflows`. After a switch it pauses the workflows of that environment and says so; `workflows` owns the function that does it.
+- **Runs do not go back in time.** `timetravel` never touches the files `issues` and `workflows_<environment>`. It pauses the workflows of that environment before a switch and says so; `workflows` owns the function that does it (`(*workflows.Engine).PauseEnvironment` and `ResumeEnvironment`).
 - **Generated files.** `gen/`, `web/src/gen/`, `gen/openapi/kild.json` and the generated reference pages change in almost every package. Each builder commits them last, in a commit of their own; the lead regenerates after merging. Always `just gen`, never `just gen-proto` alone.
 
 ### Files P4b shares with the P4c builders
@@ -766,18 +767,20 @@ Menu of a point: Open as a copy, Go back here, Keep (a kept point is never delet
 
 #### `workflows`: code that survives (D380)
 
+**State.** Started 2026-12-28, in three parts. **Part 1 is built**: the engine with its files, the protocol, the TypeScript SDK with the recorded conversations, the API, the CLI and a CI job with a real Kild (CI green on 2026-12-29, run 52432098628). No version is held yet: a run whose version is gone stops or moves, as `workflows.versions.on_gone` says. Still a plan: part 2, a run stays on its version; part 3, the pages, the menus, the template, the guide and the MCP tools.
+
 **Scope.** A workflow is a function of the app, written with a small SDK. Each step's result is stored, so after a crash, a deploy or a week of waiting the run goes on after the last finished step. Steps, retries, sleeping, waiting for an event, steps in parallel, starting other workflows. Triggers: the API, an event, a schedule. A run stays on the deployment it began on. The TypeScript SDK. The runs on screen. Out, for `workflows2`: Python and Go, queue and webhook triggers, limits per key, compensation.
 
-**Owns.** New `core/workflows/` (engine, store, protocol, holds), new `core/deploy/hold.go`, new `core/api/ops_workflows.go`, new `sdk/workflows/ts/` with `sdk/workflows/PROTOCOL.md` and a set of recorded conversations every SDK has to pass, new `web/src/workflows/`, new `cmd/kild/cli_workflows.go`, guide `guides/workflows.mdx`, a CI job `workflows`. Seams: `core/deploy/run.go` and `engine.go` (ask the holds before a deployment ends), `core/deploy/sleep.go`, `core/deploy/function_seam.go`, `core/functions/invoke.go`, `core/registry/registry.go` (an image that is held is not deleted), `core/api/ops_functions.go` (spans), `core/dataapi/dataapi.go` and `core/functions/token.go` (start a run and send an event from inside an app), `core/api/schemas.go`, `sdk/envnames.json`.
+**Owns.** `core/workflows/` (engine, store, protocol), `sdk/workflows/` (`PROTOCOL.md`, `conversations/`, `ts/`), `core/api/ops_workflows.go` and `ops_workflows_api.go`, `core/deploy/workflow_seam.go`, `core/functions/workflow.go`, `cmd/kild/cli_workflows.go`, the CI job `workflows`; then `core/deploy/hold.go` (part 2), `web/src/workflows/` and the guide `guides/workflows.mdx` (part 3). Seams of part 1: `core/deploy/sleep.go` (a step that runs keeps its service awake, a repeated request reaches the same replica) and `wake_guard.go`, `core/functions/{functions,gateway,invoke,telemetry}.go`, `core/deploy/function_seam.go` (a function is getting a new version), `InvokeRequest.wait_ms` in `function.proto` with the runners in `plugins/function/` (a call begins within that time or never), `core/dataapi/dataapi.go` (two verbs), `core/inspector/proxy.go`, and the questions before something is deleted in `core/api/ops_*.go`. Of part 2: `core/deploy/run.go` and `engine.go` (ask the holds before a deployment ends), `core/registry/registry.go` (an image that is held is not deleted).
 
 **Design.** There is no new kind of box on the canvas. A service or function gets a switch "Workflows"; after the next deployment Kild asks it which workflows it has and lists them. That costs the reader nothing to learn, and the code stays where the app's code is.
 
 ```ts
-export const signup = workflow("signup", async ({ event, step }) => {
-  const user = await step.run("create-user", () => db.createUser(event.data));
-  await step.sleep("wait-a-day", "1d");
+export const signup = workflow("signup", { on: { event: "user.created" } }, async ({ event, step }) => {
+  const user = await step.run("create user", () => db.users.create(event.data));
+  await step.sleep("wait a day", "1d");
   const reply = await step.waitForEvent("reply", { event: "mail.replied", match: user.id, timeout: "3d" });
-  if (!reply) await step.run("remind", () => mail.remind(user));
+  if (!reply) await step.run("remind", ({ key }) => mail.remind(user.id, { idempotencyKey: key }));
 });
 ```
 
@@ -787,55 +790,129 @@ Actions on a run: Cancel, Pause, Continue, Retry from the failed step, Run again
 
 Empty state: the snippet above with a copy button, and a template that has it working. Before the first deployment with the SDK it says "No workflows found in the running version", with what was asked and what came back.
 
-CLI: `kild workflows list|runs|show|start|send|cancel|pause|retry`; `kild workflows show` follows a run live in the terminal. MCP: list, show, start, retry.
+CLI: `kild workflows list|runs|show|start|send|cancel|pause|resume|retry|move|rerun|refresh`, `pause-environment|resume-environment` and `rotate-token`; `show --follow` follows a run live in the terminal. MCP: list, show, start, retry.
 
 **Engineering.**
 
-- **State in one file per project.** docs/17 says state lives in the queue and KV stores. A run needs "store this step's result, and plan the next one" as one act, and neither can do both at once: KV compares one key, and a queue message is at most 256 KiB. The engine therefore uses `core/projdb`, which is the same technology both are built on, and writes one transaction per step. DBOS works like that in Postgres, with one write per step and two per run [dbos-arch].
-- **The protocol**, version 1, plain HTTP and JSON, so any language can speak it. Kild sends `POST /.kild/workflows/<name>` with the run, the event and the results so far. The SDK runs the function from its start; `step.run` with a stored result returns it at once. The first new step runs and its result goes back in the answer. Several new steps side by side are only announced, and Kild then asks for each on its own. Answers: 200 finished, 206 "here is what comes next", 4xx "do not repeat", 5xx "repeat". Inngest's public specification has this shape and it has proven itself [inngest-spec] [inngest-exec]; Kild's names and fields are its own.
-- **A step is known by its name** and, in a loop, by its name and count. Names must not depend on time or chance [cf-wf-rules]. Code between steps runs again on every request, so the SDK documentation says on its first page: anything that is not the same each time belongs in a step [temporal-det]. The SDK compares the order of names with the stored one and stops the run with "step 3 was `charge-card` and is now `send-mail`" instead of going on wrongly.
-- **At least once.** A step that finished but whose answer was lost runs again. Every step gets a key (`run/step`) for services that know idempotency keys, and the guide shows it with a payment.
-- **Proof of origin.** Each request is signed as Kild's outgoing webhooks are, over id, time and body, with a key only this service has (`KILD_WORKFLOW_KEY`, `core/webhooks/outbound/sign.go`). The SDK refuses anything unsigned or older than five minutes. The existing trigger token would not do: it never changes and does not cover the body. The path is not reachable through the router from outside.
-- **A run stays on its version.** Restate and Inngest show the two ways: an old deployment stays until its runs are done [restate-ver], or the run moves and unknown steps are matched by name [inngest-ver]. Kild does the first, and the second when someone asks. `core/deploy/hold.go`: when a deployment is replaced, holders are asked. A held deployment leaves the routes as always, its containers stop, and it stays in the state Draining with the step `held` instead of ending. When one of its runs is due, the existing wake-up starts exactly that deployment (`wakeOnce` takes its id). An isolate function is kept under a second id made of its own and the deployment's, so `function.v1` needs no new field. The hold ends with its last run, after `workflows.versions.max_age`, or when there are more than `workflows.versions.max`.
+- **State in one file per environment.** docs/17 said state lives in the queue and KV stores. A run needs "store this step's result, and plan the next one" as one act, and neither can do both at once: KV compares one key, and a queue message is at most 256 KiB. The engine therefore uses `core/projdb`, which is the same technology both are built on, and writes one transaction per answer. DBOS works like that in Postgres, with one write per step and two per run [dbos-arch]. The file is the environment's and not the project's: so a preview cannot fill, slow down or damage the file of production, and a deleted environment is a deleted file.
+- **What comes next is stored with what was done.** The table `todo` follows from the runs and their open steps alone, and is brought in line in every transaction that changes one. Nothing is marked as running. After a crash, whatever was asked and not answered is simply asked again, and no lease has to run out.
+- **A request is made at the last moment.** An app may take a minute to wake, and meanwhile people pause, cancel, deploy and restore. So what a request says is read and signed when the app is awake, right before it is sent, and a request for something that is not wanted any more is not sent. A run is tied to its version in the same step, before anything of it can run there. When the app did not get the request, that is taken back.
+- **The protocol**, version 1, plain HTTP and JSON, so any language can speak it: `sdk/workflows/PROTOCOL.md`. Kild sends the run, the event and the results so far to `POST /.kild/workflows`. The SDK runs the function from its start; `step.run` with a stored result returns it at once. The first new step runs and its result goes back in the answer. Several new steps side by side are only announced, and Kild then asks for each on its own. Answers: 200 finished, 206 "here is what comes next", 4xx "do not repeat", 5xx "repeat". Inngest's public specification has this shape and it has proven itself [inngest-spec] [inngest-exec]; Kild's names and fields are its own.
+- **Results come back in the order they were stored**, one at a time, and every step keeps which results the function had seen when it asked for it (`base`). So branches side by side meet their results in the same order every time, and Retry and Run again know exactly what belongs to what.
+- **A step is known by its name** and, in a loop, by its name and count (`charge`, `charge#2`). Names must not depend on time or chance [cf-wf-rules]. Code between steps runs again on every request, so the SDK documentation says on its first page: anything that is not the same each time belongs in a step [temporal-det]. The SDK compares the steps with the stored ones and stops the run with "step 3 was `charge-card` and is now `send-mail`" instead of going on wrongly.
+- **At least once.** A step that finished but whose answer was lost runs again. Every step gets a key (`run/step`) for services that know idempotency keys, and the guide shows it with a payment. Where it can be avoided it is: the SDK remembers the steps that run and their results for some minutes, a request that is repeated reaches the same replica, and a step that finishes while its run is cancelled or moved is kept.
+- **Not reached costs no try.** An app that is starting, asleep, paused, full (429 or 503 of its framework) or replaced in the middle has done nothing wrong. Its service waits as a whole, a second at first and up to a minute, one request finds out whether it is back, and a new deployment ends the wait at once. An answer that breaks off is the app's fault only when the app should have been running: `deploy.Ended` knows whether Kild itself replaced, paused or restarted it or put it to sleep, because a deployment changes its state before its containers stop. After `workflows.stuck.after` people are told.
+- **Proof of origin.** Each request is signed as Kild's outgoing webhooks are, over id, time and body. The key belongs to one deployment (D430). The SDK refuses anything unsigned or older than five minutes. The existing trigger token would not do: it never changes and does not cover the body. The path is closed at the router, at the gateway of functions and at the capture proxy.
+- **A run stays on its version.** Restate and Inngest show the two ways: an old deployment stays until its runs are done [restate-ver], or the run moves and unknown steps are matched by name [inngest-ver]. Kild does the first, and the second when someone asks. `core/deploy/hold.go`: when a deployment is replaced, holders are asked. A held deployment leaves the routes as always, its containers stop, and it stays in the state Draining with the step `held` instead of ending. When one of its runs is due, the existing wake-up starts exactly that deployment (`wakeOnce` takes its id). An isolate function is kept under a second id made of its own and the deployment's, so `function.v1` needs no new field. The hold ends with its last run, after `workflows.versions.max_age`, or when there are more than `workflows.versions.max`. The owner decided (Q7): 3 days unless set otherwise, at least 1 hour, at most 1 year, and a version with a run in progress is never deleted. A new deployment of the same code needs no hold.
+- **A new deployment is not always a new version.** A rollback, a changed variable, a new secret and a move to another machine each make a deployment with a name of its own, and Kild does the last two by itself. `deploy.SameCode` compares what decides which program runs: the image's digest, the start command and mounted files, or the files of an isolate function. When they are the same, a run goes on. What cannot be told counts as different.
 - **Services with a volume** cannot run twice, so their runs always move to the new version, and the page says so before anyone relies on it.
-- **Time.** The engine keeps the next due moment of each project in memory and reads the file only then. A sleeping run costs a row. After a restart the due ones start over `workflows.catch_up.spread`, not all at once.
-- **Why not the job table.** Eight workers serve all of Kild, a crash there uses up a try, and it lives in the system database. The engine has its own workers and touches that table only for schedules, the same way functions do (`book` in `core/functions/triggers.go`).
-- **Limits** close to Cloudflare's, who had to find them [cf-wf-limits]: a result and an event 1 MiB, one run 32 MiB, 1 000 steps, sleeping up to a year. A result over the limit fails that step with "store it in a bucket and return its name".
-- **Traces.** A run is one trace, each step a span, sent the way function calls are. Lines printed during a step carry the run's trace id, so "logs of this step" is a filter that exists.
-- **Secrets.** Inputs and results are the app's data. They pass the redactor before they are shown, not before they are stored, and are readable only with the right to read the environment's logs. Retention deletes them.
+- **Time.** The engine keeps the next due moment of each environment in memory and reads the file only then. A sleeping run costs a row. After a restart the due ones start over `workflows.catch_up.spread`, not all at once. Times that were planned while the clock was ahead are repaired when it is set back. A clock that goes back while Kild runs is believed at once. One that is behind at the start is not: a machine without a battery starts in the past and gets the time from the network a little later, and repairing right times by such a clock would run a schedule twice and end a sleep of a day after an hour. So the environment waits for `workflows.clock.wait`, and its page says what the clock shows and how to set it.
+- **Why not the job table.** Eight workers serve all of Kild, a crash there uses up a try, and it lives in the system database. The engine has places of its own. Schedules are in the environment's file too: the next time is written in the transaction that starts the run, so no chain can break.
+- **An app is not overrun.** At most `workflows.service.concurrency` requests per service and `workflows.workers` for the whole server, for which environments take turns. A request is a connection that waits, which costs little, so there are 100 places, as many as a self-hosted Inngest has [inngest-host]; a fifth is only for projects of which nothing runs, so that long steps of one never hold up the first step of another. Results are in memory until the app has taken the request, so memory has a limit and turns as well, with a quarter kept for small requests.
+- **A full file.** What goes on and what is new takes the place of the oldest ended runs, about a hundredth of the file at a time, and the page says so. When there is nothing old left, new runs are refused with what to do and the ones in progress go on. A result that cannot be stored keeps waiting in memory, gives its place back and holds up no other environment. A full disk is not a full file: rows that are deleted give nothing back to the disk, so nothing is deleted, and the message names the disk.
+- **Limits** close to Cloudflare's, who had to find them [cf-wf-limits]: a result and an event 1 MiB, one run 32 MiB, 1 000 steps, sleeping up to a year. A result over the limit fails that step with "store it in a bucket and return its name"; the step has run and is not repeated.
+- **Traces.** A run is one trace, each request a span of it, sent the way function calls are. The app gets the trace's id with the request, so lines printed during a step carry it, and "logs of this step" is a filter that exists.
+- **Secrets.** Inputs and results are the app's data. They pass the redactor before they are shown, not before they are stored, and are readable only with the right to read the environment. Of an error only name, message, code and stack are kept: its other fields may hold a request with its passwords. Retention deletes runs.
 
-**API and data.** `GET /v1/projects/{id}/workflows`, `GET …/workflows/runs` (filters, page), `POST /v1/environments/{id}/workflows/{service}/{name}/runs` (with an optional run id, which makes starting repeatable), `GET /v1/workflows/runs/{run}`, `POST …/cancel|pause|resume|retry|rerun|move`, `POST /v1/environments/{id}/events` (name, data). Data API verbs `workflow.start` and `workflow.event`. Live topics `project.<id>.workflows` and `workflow.run.<id>`. Events `workflow.failed`, `workflow.stuck`. `projdb` file `workflows`: `runs`, `steps`, `waits`, `definitions`. No migration.
+**What went wrong elsewhere.** Read before the design, on 2026-12-28. Each line is a rule of the engine with the test that holds it.
 
-**Settings.** `workflows.enabled` true (instance switch; each service turns it on itself); `workflows.workers` 32; `workflows.service.concurrency` 10; `workflows.step.timeout` 5 min; `workflows.step.retries` 4; `workflows.step.backoff` 1 s doubled up to 1 h, with some chance; `workflows.step.max_result` 1 MiB; `workflows.run.max_state` 32 MiB; `workflows.run.max_steps` 1 000; `workflows.sleep.max` 365 days; `workflows.versions.max` 3; `workflows.versions.max_age` 7 days; `workflows.versions.on_gone` `stop` or `move`; `workflows.retention` 30 days after the end; `workflows.catch_up.spread` 30 s; `workflows.signature.tolerance` 5 min; `workflows.event.keep` 5 min; `workflows.depth.max` 20.
+| Elsewhere | Here |
+|---|---|
+| Runs were taken off a queue and never marked as started: two stores and a crash between them. Error texts of 1.4 MB filled the memory [trigger-sep26] | One file, one transaction per answer (`TestKillAtEveryPoint`). Errors are cut (`TestLimits`) |
+| Runs over the limit asked again in a tight loop [trigger-may10] | A run waits for a place, environments take turns (`TestPlacesTakeTurns`) |
+| The next time of a schedule was booked at the end of the last run: 35 seconds without a database stopped 8 of 123 for good (triggerdotdev/trigger.dev#5120). A start in three steps was lost or came twice (hatchet-dev/hatchet#4129) | Start and next time are one transaction (`TestScheduleSurvivesOutage`) |
+| A parallel step was started again while it ran (inngest/inngest#4897) | The request says which steps are open (conversation `parallel`), and the SDK joins one that runs (`TestRunningStepNotStartedTwice`) |
+| A second event for a wait that was over: the run never ended (inngest/inngest#5216) | An event ends a wait once (`TestSecondEventChangesNothing`) |
+| The event came right after the start, before the wait existed (inngest/inngest#1433) | Events are kept for a while (`TestEventBeforeWait`) |
+| Waits that had timed out stayed in memory: 5 GB (inngest/inngest#4909) | Waits are rows and go when they are over (`TestTimedOutWaitIsGone`) |
+| A restart lost all sleeping runs: the documented snapshots were never on (inngest/inngest#5492) | CI kills the real processes (`TestWorkflowInBun`) |
+| Results of two branches were swapped, and the run "completed" (vercel/workflow#4264, #4770, dbos-inc/dbos-transact-ts#1404) | The order of `seq`, one at a time (conversation `branches`) |
+| An answer that changed nothing: running for 15 hours (vercel/workflow#3747) | It counts as a failed try (`TestAnswerWithoutProgress`) |
+| A restart waited 860 seconds for the lease of a dead process (vercel/workflow#4939) | There is no lease (`TestKildRestartDuringStep`) |
+| One bad run took the process down (vercel/workflow#4231) | A run that cannot be read stops alone, on every path (`TestBadRunHarmsNoOther`) |
+| A timeout before the query was stored as the result of the step (dbos-inc/dbos-transact-ts#1490) | Not reached costs no try and is never a result (`TestUnreachableCostsNoTry`) |
+| An error that the code had caught was not stored, and the replay went the other way (dbos-inc/dbos-transact-ts#1399, hatchet-dev/hatchet#4589) | A failed step is a result and comes back the same (`TestFailedStepComesBackTheSame`) |
+| Cancel did nothing for a run that waited for its next try (restatedev/restate#3656) | Cancel works in every state (`TestCancelWhileWaitingForRetry`) |
+| Two forms of the same id were compared: 11 920 runs ended without doing anything, found after 23 days [posthog-wait] | Both ends of the protocol play the same conversations, and CI runs both together |
+| A wait that could not work was tried for ever and blocked the rest [inngest-aug31] | An answer that makes no sense ends or stops its run, with the reason (`TestLimits`, `TestNotAWorkflowAnswer`) |
+| The run was deleted before anybody heard of its end (inngest/inngest#4652) | What was not told is in the file (`TestEndIsToldAfterCrash`) |
 
-**Edge cases.**
+**Different from the first plan, and why.**
 
-1. Kild is killed after each write and each answer: every step ran at least once, none was forgotten, a stored result never changes. Pins `TestKillAtEveryPoint`.
-2. The app is killed inside a step. Pins `TestAppDiesInStep`.
-3. The answer is lost, and the step runs twice with the same key. Pins `TestStepKeyStable`.
-4. A new deployment while 100 runs sleep: they wake on the old one, new runs use the new one. Pins `TestRunsStayOnVersion`.
-5. A fourth version, with the limit at three. Pins `TestOldestVersionStops`.
-6. The image of a held version must survive the registry's cleanup. Pins `TestHeldImageKept`.
-7. A held version cannot start, because its variables or volume are gone: the run stops with the reason, and does not repeat forever. Pins `TestHeldVersionBroken`.
-8. Rollback to a version that is held: it becomes the serving one again and the hold goes. Pins `TestRollbackToHeld`.
-9. The steps changed their order in a run that was moved. Pins `TestMovedRunMismatch`.
-10. `Promise.all` with 50 steps, one fails for good. Pins `TestParallelOneFails`.
-11. The event arrives before the run waits for it: events are kept for `workflows.event.keep` (5 min) and matched. Pins `TestEventBeforeWait`.
-12. The event and the timeout at the same moment: exactly one wins. Pins `TestWaitRace`.
-13. The machine's clock jumps an hour forward, then back. Pins `TestClockJump`.
-14. Kild was off for two days, 5 000 runs are due. Pins `TestCatchUpSpread`.
-15. A service that sleeps when idle is woken for a step, and a sleep schedule that forbids waking delays it, with the reason on the page. Pins `TestSleepingService`.
-16. A request to the workflow path from the internet. Pins `TestPathNotPublic`, `TestUnsignedRefused`, `TestOldSignatureRefused`.
-17. A run with the same id is started twice. Pins `TestStartIsRepeatable`.
-18. Cancel while a step runs: the step's answer is ignored, the row says "finished after the cancel". Pins `TestCancelDuringStep`.
-19. A workflow that starts itself: stops at `workflows.depth.max` (20). Pins `TestSelfStarting`.
-20. The service is deleted with waiting runs: the question names the count. Pins `TestDeleteWithRuns`.
-21. The project file is full. Pins `TestStoreFull`.
-22. A preview environment ends. Its holds end too. Pins `TestPreviewEnds`.
+- **One path for all, the name in the body.** The signature covers the body and not the path, and a framework needs one route.
+- **Three variables**: `KILD_WORKFLOW_KEY`, and `KILD_WORKFLOW_URL` with `KILD_WORKFLOW_TOKEN` so that the app can start and send.
+- **5 tries after the first, 5 s doubled**, not 4 with 1 s. That covers about two and a half minutes instead of 15 seconds: a database that restarts takes longer than that.
+- **An answer can come in parts** (D432). Bun closes a connection that is silent for 10 seconds, also while the handler works [bun-idle], and nobody would see which step runs.
+- **A state `stopped`** beside `failed`: the run cannot go on until a person decides, because the code has changed or its version is gone. Nothing of it is lost, and Continue tries again.
+- **Runs are under their project** in the API, since that is where its pages are. One live topic, `project.<id>.workflows`, which names the runs that changed; a topic per run would say the same.
+- **Retry takes back what the code did because of the failure** (D433), and goes on in the version that runs now: the fix has to be deployed first, and the version with the mistake may be gone. As after a move, the steps are compared before anything runs.
+- **One file for each environment**, and 100 places with a reserve in the place of 32 without one. A review of the first build showed how one project could hold up all others: with long steps, with large results, or with a file that cannot be read.
+- **`match` and `key` may be numbers** in the SDK, since ids of a database often are. Other wrong types fail with the name of the option. The protocol knows text only.
+- **While a release moves traffic in steps, new runs begin in the old version**, which stays if the release is aborted.
+- **Start and Send are not in the audit log**: every run is a record of its own. Changes to runs, environments and tokens are.
+- **An event starts the workflows Kild knows at that moment.** A new one is known a few seconds after its deployment is live.
+- **The pages come with part 3**, and the CI job runs a real `kild dev` with an app in Bun now, on a pretend network. 200 runs and a new version in the middle come with part 2.
+- `sdk/envnames.json` is not touched: it names variables that people choose a prefix for.
 
-**Proof.** Unit: the engine with a fake clock and a fake app; a test that stops the engine at every write. CI job `workflows`: real `kild` with a Node and a Bun app on `c/container`, 200 runs, the server and the app killed at random with a fixed seed, a new version in the middle, then a count of what ran. The recorded conversations are the contract for the next SDKs. Not proven: runs that really last weeks.
+**For `timetravel`.** The files `workflows_<environment>` never go back in time. `(*workflows.Engine).PauseEnvironment(project, env, reason)` holds all runs of an environment before its data is replaced or copied, also those that start later, and also for an environment that has none yet. When it returns, no new request is on its way; steps that run at that moment finish, and their results are kept. If it cannot be sure of that, it answers with an error that says so, and the environment stays held. Kild wakes no app for a workflow meanwhile, but one that was being woken before may still start, as it may for a visitor: whoever replaces its data has to hold the service itself. `ResumeEnvironment(project, env)` lets them go on, spread out. Schedules do not make up for the pause. It is a pause beside the one a person makes: neither ends the other. It is stored, so it outlives a crash, and a restore that is picked up again has to end it. If nobody does, a person can (`kild workflows resume-environment --force`).
 
-**Cite in commits.** [inngest-spec], [inngest-exec], [inngest-ver], [cf-wf-limits], [cf-wf-rules], [restate-ver], [dbos-arch], [temporal-det].
+**API and data.** Under `/v1/projects/{id}/workflows`: `GET` (all workflows at a glance), `GET …/runs`, `GET …/runs/{run}`, `GET …/runs/{run}/steps/{position}`, `POST …/runs/{run}/cancel|pause|resume|retry|rerun|move`, `POST …/runs/bulk` (a filter, with a dry run for the question). `POST /v1/environments/{id}/workflows/runs` (with an optional key, which makes starting repeatable), `…/events`, `…/pause`, `…/resume`. `POST /v1/services/{id}/workflows/refresh` and `…/rotate-token`. From inside an app `POST /v1/data/workflows/{service}/runs` and `…/events`, verbs `workflow.start` and `workflow.event`. Live topic `project.<id>.workflows`. Events `workflow.failed`, `workflow.stuck`. Resuming an environment that Kild itself holds is answered with 409, unless `force` is set. `projdb` files `workflows_<environment>`: `runs`, `steps`, `todo`, `waits`, `events`, `definitions`, `triggers`, `apps`, `pauses`. No migration.
+
+**Settings.** `workflows.enabled` true (instance switch; each service turns it on itself with `config.workflows`); `workflows.workers` 100 and `.reserve` 20 %; `workflows.memory` 256 MiB; `workflows.service.concurrency` 10; `workflows.step.timeout` 5 min and `.max_timeout` 1 h; `workflows.step.retries` 5; `workflows.step.backoff` 5 s doubled up to `.backoff_max` 1 h, with some chance; `workflows.step.max_result` 1 MiB; `workflows.step.max_error` 16 KiB; `workflows.step.keep_tries` 20; `workflows.step.heartbeat` 5 s; `workflows.list.timeout` 30 s, `.tries` 14, `.max` 500 and `.max_triggers` 20; `workflows.connect.timeout` 10 s; `workflows.send.timeout` 1 min; `workflows.replay.patience` 5 s; `workflows.run.max_state` 32 MiB; `workflows.run.max_steps` 1 000; `workflows.sleep.max` 365 days; `workflows.depth.max` 20; `workflows.versions.on_gone` `stop` or `move`; `workflows.retention` 30 days after the end; `workflows.catch_up.spread` 30 s; `workflows.sweep.interval` 10 min; `workflows.clock.interval` 1 min and `workflows.clock.wait` 5 min; `workflows.signature.tolerance` 5 min; `workflows.event.keep` 5 min; `workflows.traces` true; `workflows.store.refuse_at` 90 %; `workflows.shutdown.timeout` 10 s; `workflows.unreachable.max_wait` 1 min; `workflows.stuck.after` 1 h; `workflows.notify.interval` 10 min; `workflows.live.interval` 250 ms; `workflows.show.max_bytes` 4 KiB; `workflows.page.size` 50; `workflows.overview.runs` 30; `workflows.bulk.max` 10 000. Part 2: `workflows.versions.max` 3; `workflows.versions.max_age` 3 days (1 hour to 1 year).
+
+**Edge cases.** Those of part 1 are pinned by tests that exist, the others by the name their test will have.
+
+1. Kild is killed after each write and each answer: every step ran at least once, none was forgotten, a stored result never changes. `TestKillAtEveryPoint`.
+2. The app is killed inside a step. `TestAppDiesInStep`.
+3. The answer is lost, and the step runs twice with the same key. `TestStepKeyStable`.
+4. A new deployment while 100 runs sleep: they wake on the old one, new runs use the new one. Part 2, `TestRunsStayOnVersion`.
+5. A fourth version, with the limit at three. Part 2, `TestOldestVersionStops`.
+6. The image of a held version must survive the registry's cleanup. Part 2, `TestHeldImageKept`.
+7. A held version cannot start, because its variables or volume are gone: the run stops with the reason, and does not repeat forever. Part 2, `TestHeldVersionBroken`.
+8. Rollback to a version that is held: it becomes the serving one again and the hold goes. Part 2, `TestRollbackToHeld`.
+9. The steps changed their order in a run that was moved. `TestMovedRunMismatch`. The function is asked before any of its open steps runs. `TestMoveComparesFirst`. The version is gone: stop or move. `TestGoneVersionMoves`. A rollback, a changed variable, a new secret or a move to another machine makes a new deployment of the same code: the runs go on in it, and those that had stopped go on when somebody continues them. `TestSameCodeGoesOn`, `TestSameCode`.
+10. `Promise.all` with 50 steps, one fails for good. `TestParallelOneFails`.
+11. The event arrives before the run waits for it: events are kept for `workflows.event.keep` and matched. `TestEventBeforeWait`. One from before the run began does not count. `TestEventOnlySinceStart`.
+12. The event and the timeout at the same moment: exactly one wins. `TestWaitRace`.
+13. The machine's clock jumps a day forward, then back, while Kild runs and while it is off. `TestClockJump`. It is behind when the machine starts, and right some minutes later: nothing is done too early or twice. `TestClockBehindAtStart`. An app was away while the clock was ahead. `TestUnreachableWhileClockAhead`.
+14. Kild was off for two days, 1 200 runs are due. `TestCatchUpSpread`. A pause of a whole environment ends. `TestResumeSpreads`.
+15. A service that sleeps when idle is woken for a step, a step that runs keeps it awake, and a sleep schedule that forbids waking delays it, with the reason on the run. Somebody wakes it by hand: its workflows go on too. `TestSleepingService`, `TestLongStepKeepsServiceAwake`.
+16. A request to the workflow path from the internet, in several spellings, over a service that routes to another one, over a function's gateway. `TestPathNotPublic`, `TestWorkflowPathOfFunctions`, `TestUnsignedRefused`, `TestOldSignatureRefused`.
+17. A run with the same key is started a hundred times at once. `TestStartIsRepeatable`.
+18. Cancel, Pause or Move while a step runs: what it did is kept with the note "finished after the run had ended", and is not repeated when somebody retries. `TestCancelDuringStep`, `TestRunChangesDuringStep`.
+19. A workflow that starts itself, also by its own event: stops at `workflows.depth.max` (20). `TestSelfStarting`.
+20. The service, the environment or the project is deleted with waiting runs: the question names the count. `TestDeleteWithRuns`. Whoever waited for one of its runs goes on with an error, and an answer that was on its way brings nothing back. `TestDropService`, `TestAnswerAfterDelete`.
+21. The file is full: old runs make room, then no new run starts at 90 %, and the running ones finish. `TestStoreFull`, `TestRunningRunsPassTheLine`, `TestTimeGoesOnWhenFull`. A start that is repeated with its key gets its run also then. `TestStoreFull`. A raised limit helps at once. `TestRaisedLimitHelpsAtOnce`. The disk fails or is full: results wait and are stored later, runs do not stop, no history is deleted, and other environments go on. `TestResultThatCannotBeStored`, `TestPassingReadErrorStopsNothing`, `TestFullProjectHoldsUpNoOther`, `TestFullFileOrDisk`.
+22. A preview environment ends. Its holds end too. Part 2, `TestPreviewEnds`.
+23. An event whose result makes the receiving run too large ends that run, and with it changes the sender that waited for it. `TestEventComesBackToItsSender`.
+24. An app that always refuses one request: that one goes to the back, the others go on. `TestRefusedOneGoesToTheBack`.
+25. Something else answers at the path: a catch-all page, a proxy, a framework's error. `TestNotAWorkflowAnswer`.
+26. Two replicas: what is asked again after a lost answer or a restart of Kild reaches the replica that was asked before, and steps side by side spread. `TestSameKeySameReplica`, `TestSameWorkSameKey`.
+27. Whatever people, events and time do in whatever order, what is planned is what the runs say, and no run is forgotten. `TestPlanMatchesState`.
+28. Rights: somebody who may not see an environment sees none of its runs, and one who may only look can change nothing. `TestWorkflowRights`. A token that was made invalid. `TestWorkflowToken`.
+29. News that came while Kild was off, or too fast to take in. `TestWorkflowSurvey`.
+30. A run is paused, cancelled or moved, or its environment is held, while its request waits for the app to wake: nothing is sent. `TestNothingBeginsAfterPause`, `TestStoppedWhileAsked`, `TestWorkflowRequestMadeLate`. A request is being sent, or waits in the runner of a function, and the environment is held: Kild waits until it is known whether it has begun, or says that it is not. `TestPauseThatIsNotSure`, `TestCallWaitsForItsSlot`, `TestLateCallNeverBegins`.
+31. The first step ran in version 1 and its answer was lost, then version 2 comes: the run belongs to version 1. `TestFirstStepBindsTheRun`. Version 1 never got the request: the run begins in version 2. `TestUnansweredVersionBindsNothing`.
+32. Kild itself stops the app in the middle of a step, for a new version, a pause, a restart or sleep: no try is used up. `TestEndedOnPurpose`, `TestEndedOnPurposeCostsNoTry`, `TestAppNotReached`. The runner of a function ends the old version before Kild has noted that it is replaced. `TestEndedWhileFunctionIsReplaced`. Ten steps were cut off at once: all go on at the first sign of life. `TestAllGoOnAtTheFirstSignOfLife`.
+33. The app takes the connection and not the request, hangs up, or a tunnel into a cluster opens where nobody listens. `TestAppNotReached`, `TestDialIntoACluster`.
+34. The long steps of one project take every place, or its large results all the memory. `TestLongStepsLeavePlaces`, `TestPlacesTakeTurns`, `TestLargeRequestsHoldUpNoSmall`, `TestLongFunctionsLeaveMemory`.
+35. The file of one environment cannot be read, or is damaged: the others go on, the owner is told what is lost and how to get it back, and the workflows are known again. `TestUnreadableFileHoldsUpNoOther`, `TestEnvironmentsShareNoFile`, `TestDamagedWorkflows`.
+36. A failed run is tried again with the fix deployed. `TestRetryTakesTheNewVersion`. What it waits for came while it had failed. `TestRetryHearsWhatCame`. The app still remembers the result of a step that was taken back. `TestTakenBackStepRunsAgain`.
+37. A schedule fires while the app is away: one run waits for it, and no second one comes. A person pauses that run: the schedule goes on without it. `TestScheduleWaitsForItsRun`. The next time was planned by a clock that was wrong. `TestScheduleFromAWrongClock`.
+38. The SDK says that a step it was asked to do is new. `TestStepAnsweredAsNew`. The code gives a value of the wrong type. `TestValuesOfTheWrongType`.
+39. A person resumes an environment that Kild itself holds. `TestPauseEnvironment`, `TestWorkflowActions`.
+40. An input or an event is nested deeper than the database can read. Its run starts, is listed and shows it. `TestDeepData`.
+41. A run fails while people are being told about others. They hear of it too, and of none twice. `TestFailsWhileOthersAreTold`.
+42. The request for a step of a function waits for its turn longer than the step may take: it is sent all the same, with its whole time. `TestWorkflowWaitIsNotTheFunctionsTime`. All slots of the function are taken: the step waits for up to `workflows.connect.timeout`, which is no part of its time either, and then it was not reached. `TestCallWaitsForItsSlot`.
+43. A secret is in the name of a step or an event, or in an error: nobody sees it. `TestWorkflowMaskMissesNothing`.
+44. A run is paused while the app takes its first request a second time: it stays bound to no version in which nothing of it ran. `TestPausedBeforeItIsSentAgain`.
+45. A file with very many runs, or a run with hundreds of open steps: what is read at every pass comes from an index, and an answer writes what it is about. `TestCostsStaySmall`, `TestEventFindsItsWait`.
+
+**Proof.** Unit: the engine with a fake clock and a fake app; `TestKillAtEveryPoint` stops it before and after every single write. The recorded conversations are the contract for the next SDKs: Kild has to ask what they say, and an SDK has to answer what they say. CI job `workflows`: the SDK's types and tests, its file in a real Node, and `TestWorkflowInBun` with a real `kild dev` and an app in Bun, both killed in the middle. With part 2 it gets `c/container`, 200 runs, the server and the app killed at random with a fixed seed, a new version in the middle, then a count of what ran. Not proven: runs that really last weeks; Deno and Workers beyond the web `Request` they share; an app in WebAssembly.
+
+**Known limits.** When a node is lost, a replica is taken away or a replica is restarted because it was unhealthy in the middle of a step, that uses up a try. An event that ends more than some ten thousand waits is one long transaction. The SDK remembers a result for some minutes: if Kild was away for longer than that at the moment a step finished, the step runs again. An image that is named only by its tag counts as a new version at every deployment, because the tag may point to another image by now; with its digest it does not. Several processes behind one port (a Node cluster): a step that was asked again may reach another of them and run beside the first. An isolate function answers in one piece, so its running step has no name on the page, and its request stays in memory until the step has ended: long steps of functions with large results make other large requests wait, never small ones. `functions.invoke.max_timeout` (30 min), and for Deno and Workers `maxTimeoutMs` in the settings of their runner (5 min), end a step of a function before `workflows.step.max_timeout` does; the error says so. A run that is started in the minutes in which a machine's clock is behind waits with the others. An export of the instance holds no files of `core/projdb`, so runs, like issues and visitor statistics, do not come along to another machine unless somebody copies the folder `appdata`; `kild export --help` says so. Public TCP ports and percent signs in a path reach the app, where the signature decides.
+
+**Cite in commits.** [inngest-spec], [inngest-exec], [inngest-ver], [cf-wf-limits], [cf-wf-rules], [restate-ver], [dbos-arch], [temporal-det], [trigger-sep26], [trigger-may10], [posthog-wait], [inngest-aug31], [bun-idle], [cf-wf-retry], [wf-retries], [wf-frameworks], [inngest-host].
 
 **Exit checks.** The CI job loses no run and repeats no finished step. A deploy in the middle changes nothing for running ones. A machine with 1 000 sleeping runs has no measurable work to do.
 
@@ -1176,7 +1253,7 @@ A machine that is off comes with `buildnodes`; the ledger with its time is what 
 
 **Engineering.**
 
-- **Python**: `async` first, with a plain version for Flask and Django; ASGI and WSGI adapters, no dependency outside the standard library, as `sdk/queue/python` does. **Go**: one `http.Handler`, `workflow.Run(ctx, "name", func(ctx) (T, error))` with a type parameter for the result. Both run the recorded conversations of `sdk/workflows/ts` and must answer byte for byte the same decisions.
+- **Python**: `async` first, with a plain version for Flask and Django; ASGI and WSGI adapters, no dependency outside the standard library, as `sdk/queue/python` does. **Go**: one `http.Handler`, `workflow.Run(ctx, "name", func(ctx) (T, error))` with a type parameter for the result. Both run the recorded conversations in `sdk/workflows/conversations` and must answer byte for byte the same decisions.
 - **Queue.** The engine reads the queue as a function's consumer does (`syncConsumers` in `core/functions/triggers.go`), and acknowledges a message only after the run is stored. The message's id becomes the run's id, so a message that is delivered twice starts one run.
 - **Webhook.** `POST /wf/{id}` on Kild's address, with an unguessable id. The signature is checked by a small list of known senders (GitHub, Stripe, the "standard webhooks" form that `core/webhooks/outbound/sign.go` writes) or a shared secret in a header. Without a check configured the page says "anyone with this address can start it". The body is stored as it came, and the run sees its headers without `Authorization` and cookies.
 - **Limits per key.** The code names a key from the event (`event.data.customer`). Three choices when the limit is reached: wait in turn with each key served in rotation, cancel the running one, or drop the new one. Hatchet offers the same strategies plus two more that only differ in which waiting run is dropped [hatchet-conc]. Counting happens in the project's own file in the transaction that starts a run, so it is exact.
@@ -1716,11 +1793,20 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 | [inngest-spec] | Opened | github.com/inngest/inngest, `docs/SDK_SPEC.md` |
 | [inngest-exec] | Opened | www.inngest.com/docs/learn/how-functions-are-executed |
 | [inngest-ver] | Opened | www.inngest.com/docs/learn/versioning |
+| [inngest-host] | Opened | www.inngest.com/docs/self-hosting ("each Inngest server only runs 100 queue workers in parallel") |
 | [cf-wf-limits] | Opened | developers.cloudflare.com/workflows/reference/limits/ |
 | [cf-wf-rules] | Opened | developers.cloudflare.com/workflows/build/rules-of-workflows/ |
 | [restate-ver] | Opened | docs.restate.dev/services/versioning |
 | [dbos-arch] | Opened | docs.dbos.dev/architecture |
 | [temporal-det] | Opened | docs.temporal.io/workflow-definition |
+| [cf-wf-retry] | Opened | developers.cloudflare.com/workflows/build/sleeping-and-retrying/ |
+| [wf-retries] | Opened | How often the others try: www.inngest.com/docs/features/inngest-functions/error-retries/retries, docs.temporal.io/encyclopedia/retry-policies, docs.restate.dev/services/configuration |
+| [wf-frameworks] | Opened | nextjs.org/docs/app/guides/backend-for-frontend (`proxy.ts`), github.com/vercel/mcp-handler `docs/AUTHORIZATION.md` (a folder with a dot is a route), fastify.dev/docs/latest/Reference/ContentTypeParser |
+| [trigger-sep26] | Opened | trigger.dev/blog/incident-report-sep-26-2025 |
+| [trigger-may10] | Opened | trigger.dev/blog/incident-report-may-10-2024 |
+| [posthog-wait] | Opened | posthog.com/handbook/company/post-mortems/2026-04-27-workflow-wait-until-condition |
+| [inngest-aug31] | Opened | inngest.com/blog/postmortem-2023-08-31 |
+| [bun-idle] | Opened | bun.com/docs/runtime/http/server (`idleTimeout`) |
 | [hatchet-conc] | Opened | docs.hatchet.run/v1/concurrency |
 | [hatchet-dur] | Opened | docs.hatchet.run/v1/patterns/durable-task-execution |
 | [cdi-readme] | Opened | github.com/cncf-tags/container-device-interface, README |

@@ -60,6 +60,7 @@ type sleepState struct {
 	waking map[string]*wakeCall
 	failed map[string]wakeFailure // deployment → why its last wake failed, for retry_after
 	rr     atomic.Uint64
+	busy   map[string]int // deployment → steps of workflows that run in it (workflow_seam.go)
 }
 
 type idleSeen struct {
@@ -193,7 +194,7 @@ func (e *Engine) CheckIdle(ctx context.Context) error {
 		e.mu.Lock()
 		_, stepping := e.running[d.ID]
 		e.mu.Unlock()
-		if idleFor < after || stepping || e.Restarting(d.ResourceID) || (e.sleep.act != nil && e.sleep.act.Held(d.ID) > 0) {
+		if idleFor < after || stepping || e.sleep.isBusy(d.ID) || e.Restarting(d.ResourceID) || (e.sleep.act != nil && e.sleep.act.Held(d.ID) > 0) {
 			continue
 		}
 		if err := e.Sleep(ctx, d, fmt.Sprintf("Sleeping: no traffic for %s. The next request wakes it", strings.Replace(idleFor.Round(time.Second).String(), "m0s", "m", 1))); err != nil {
@@ -308,7 +309,12 @@ func (e *Engine) serving(ctx context.Context, envID, resID string, state domain.
 }
 
 // wakeTarget is the activator's WakeFunc: wake once, then pick a ready replica.
-func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (_ string, err error) {
+func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error) {
+	return e.wakeReplica(ctx, k, e.sleep.rr.Add(1))
+}
+
+// wakeReplica is wakeTarget for one that chooses the replica: the same turn leads to the same one while none comes or goes.
+func (e *Engine) wakeReplica(ctx context.Context, k activator.Key, turn uint64) (_ string, err error) {
 	defer func() { // a stranger reads every other error word for word
 		if f := (*activator.Failure)(nil); err != nil && !errors.As(err, &f) && !errors.Is(err, ErrStillWaking) {
 			err = &activator.Failure{Reason: "start", Visitor: visitorText("start"), Err: err}
@@ -336,8 +342,8 @@ func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (_ string, err
 		}
 	}
 	idx := e.inRotation(d.ID, specOf(snap.Resource).Config.replicas())
-	for range idx {
-		i := idx[int(e.sleep.rr.Add(1)%uint64(len(idx)))]
+	for n := range idx {
+		i := idx[int((turn+uint64(n))%uint64(len(idx)))]
 		if addr := e.address(&snap, addrs, workloadID(d.ID, i), k.Port); addr != "" {
 			return addr, nil
 		}

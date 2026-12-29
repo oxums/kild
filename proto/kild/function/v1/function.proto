@@ -322,6 +322,10 @@ message InvokeRequest {
   HttpRequest request = 4;
   uint32 timeout_ms = 5; // 0: the manifest's limit
   string traceparent = 6; // W3C trace context, passed through
+  // Begin within this time after the call has arrived, or answer "busy" or
+  // "unavailable" and never begin. That time is not part of timeout_ms. The wait
+  // of max_wait_ms may come on top. 0: as long as the runner lets calls wait.
+  uint32 wait_ms = 7;
 }
 
 message LogLine {

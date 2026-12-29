@@ -207,7 +207,7 @@ func (s *Server) registerEnvs() {
 				}
 				diff := domain.Diff(head.Document, doc)
 				if removes(diff) && !in.Body.ConfirmDestructive {
-					return confirmRequired("Removing resources", `"confirmDestructive": true`)
+					return confirmRequired("Removing resources"+s.andRuns(ctx, e.ProjectID, removed(diff)...), `"confirmDestructive": true`)
 				}
 				rev, err = tx.AppendRevision(ctx, e.ID, expect, doc, in.Body.Message)
 				if err != nil {
@@ -913,7 +913,7 @@ func (s *Server) apply(ctx context.Context, p *auth.Principal, e *domain.Environ
 			return err
 		}
 		if removes(diff) && !confirm {
-			return confirmRequired("Deleting resources", `"confirmDestructive": true`)
+			return confirmRequired("Deleting resources"+s.andRuns(ctx, e.ProjectID, removed(diff)...), `"confirmDestructive": true`)
 		}
 		if message != "" {
 			if err := tx.SetChangesetMessage(ctx, cs.ID, message); err != nil {

@@ -519,7 +519,7 @@ func (s *Server) iacApply(ctx context.Context, p *auth.Principal, projectID stri
 					gone = append(gone, "automation "+c.Key)
 				}
 			}
-			return confirmRequired(fmt.Sprintf("Destroying %d resource(s) (%s)", len(gone), strings.Join(gone, ", ")), `"confirmDestructive": true (kild apply --confirm-destructive)`)
+			return confirmRequired(fmt.Sprintf("Destroying %d resource(s) (%s)", len(gone), strings.Join(gone, ", "))+s.andRunsOf(ctx, projectID, plan), `"confirmDestructive": true (kild apply --confirm-destructive)`)
 		}
 		if !plan.Changes {
 			return nil

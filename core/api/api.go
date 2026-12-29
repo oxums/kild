@@ -354,6 +354,7 @@ func (s *Server) Start(ctx context.Context) {
 	s.gates.Start(ctx)    // re-checks waiting deployments (ops_gates.go)
 	s.startScan(ctx)      // scanner tools, daily re-check (ops_scan.go)
 	s.startIssues(ctx)    // before startAnalytics, which closes the project data files at the end (ops_issues.go, D375)
+	s.startWorkflows(ctx) // likewise (ops_workflows.go, D380)
 	s.startAnalytics(ctx) // counting and flushing (ops_analytics.go, D202)
 	s.startCache(ctx)
 	s.startObsP2(ctx)
@@ -620,7 +621,7 @@ func schemaNamer(t reflect.Type, hint string) string {
 	for t.Kind() == reflect.Pointer || t.Kind() == reflect.Slice || t.Kind() == reflect.Array || t.Kind() == reflect.Map {
 		t = t.Elem()
 	}
-	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "peerauth": "Issuer", "layers": "Layer"}[path.Base(t.PkgPath())]
+	prefix := map[string]string{"pgupgrade": "Upgrade", "pgha": "HA", "livev1": "Live", "component": "Component", "componentv1": "ComponentV1", "schema": "Schema", "templates": "Template", "dbx": "DB", "tokens": "Tokens", "iac": "IaC", "gates": "Gate", "scan": "Scan", "geoip": "GeoIP", "analytics": "Analytics", "dns": "DNS", "rotation": "Rotation", "queues": "Queue", "chatops": "Chat", "connect": "Connect", "insight": "Insight", "checks": "Check", "probe": "Probe", "index": "Index", "peers": "Peer", "peerauth": "Issuer", "layers": "Layer", "workflows": "Workflow"}[path.Base(t.PkgPath())]
 	if prefix != "" && !strings.HasPrefix(name, prefix) {
 		name = prefix + name
 	}

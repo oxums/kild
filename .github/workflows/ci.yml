@@ -65,6 +65,7 @@ jobs:
       store: ${{ steps.parts.outputs.store }}
       wake: ${{ steps.parts.outputs.wake }}
       terraform: ${{ steps.parts.outputs.terraform }}
+      workflows: ${{ steps.parts.outputs.workflows }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -755,6 +756,36 @@ jobs:
         if: matrix.part != 'provider'
         run: just test-terraform ${{ matrix.part }}
 
+  # The SDK of workflows, Kild's end of the conversations both are tested against (sdk/workflows/PROTOCOL.md),
+  # and the two together: a real Kild with an app in Bun.
+  workflows:
+    name: workflows
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go node bun
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-workflows-${{ hashFiles('go.sum') }}
+          restore-keys: go-workflows-
+      - name: Types
+        run: bunx --package typescript@7.0.2 tsc -p sdk/workflows/ts
+      - name: Test
+        run: cd sdk/workflows/ts && bun test
+      - name: Kild's end
+        run: go test -run TestConversations ./core/workflows/
+      - name: Together
+        run: KILD_PARITY=1 go test -count=1 -v -run TestWorkflowInBun ./test/parity/
+
   # The end-to-end job (Playwright against `kild dev`) is added with test/e2e at the end of P0;
   # `just e2e` is the entry point it will call.
 
@@ -762,7 +793,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes, workflows]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

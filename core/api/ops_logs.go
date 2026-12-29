@@ -251,6 +251,7 @@ var tokenPatterns = []*regexp.Regexp{
 		`SG\.[\w-]{16,}\.[\w-]{16,}`,     // SendGrid
 		`\d{8,10}:[\w-]{35}\b`,           // a Telegram bot
 		`kild_[a-z]+_[A-Za-z0-9_-]{16,}`, // Kild tokens
+		`kdt_[\w-]{16,}\.[\w-]{16,}`,     // and those of its data API
 	}, "|") + `)`),
 	regexp.MustCompile(`(://hooks\.slack\.com/\w+/|://(?:\w+\.)?discord(?:app)?\.com/api/webhooks/)[^\s"'<>]+`),
 	regexp.MustCompile(`(://)[^\s:/@"'<>\[]{16,}(@)`), // token@ in URLs (groups 1 and 2 kept)

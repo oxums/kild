@@ -1,0 +1,44 @@
+{
+  "about": "The code is not the one the run began with. The answer says where they part. Only an SDK is asked this.",
+  "code": [
+    "workflow(\"changed\", async ({ step }) => {",
+    "  await step.run(\"one\", () => 1);",
+    "  await step.sleep(\"two\", \"1h\");",
+    "  return \"done\";",
+    "});"
+  ],
+  "definition": {"name": "changed"},
+  "event": {"name": "start", "data": null},
+  "kild": false,
+  "turns": [
+    {
+      "ask": {"steps": [
+          {"id": "one", "kind": "run", "state": "done", "seq": 1, "result": 1},
+          {"id": "zwei", "kind": "sleep", "state": "done", "seq": 2}
+        ]},
+      "answer": {"status": 409, "mismatch": {"position": 2, "was": "zwei", "is": "two"}}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "one", "kind": "run", "state": "done", "seq": 1, "result": 1},
+          {"id": "two", "kind": "run", "state": "done", "seq": 2, "result": 2}
+        ]},
+      "answer": {"status": 409, "mismatch": {"position": 2, "was": "two (run)", "is": "two (sleep)"}}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "one", "kind": "run", "state": "done", "seq": 1, "result": 1},
+          {"id": "two", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "three", "kind": "run", "state": "done", "seq": 3}
+        ]},
+      "answer": {"status": 409, "mismatch": {"position": 3, "was": "three"}}
+    },
+    {
+      "ask": {"type": "step", "step": "three", "steps": [
+          {"id": "one", "kind": "run", "state": "done", "seq": 1, "result": 1},
+          {"position": 3, "id": "three", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 409, "mismatch": {"position": 3, "was": "three", "is": "two"}}
+    }
+  ]
+}

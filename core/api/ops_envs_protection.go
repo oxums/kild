@@ -522,7 +522,7 @@ func (s *Server) applyChangeset(ctx context.Context, p *auth.Principal, e *domai
 			return err
 		}
 		if removes(diff) && !confirm {
-			return confirmRequired("Deleting resources", `"confirmDestructive": true`)
+			return confirmRequired("Deleting resources"+s.andRuns(ctx, e.ProjectID, removed(diff)...), `"confirmDestructive": true`)
 		}
 		if rev, err = tx.ApplyChangeset(ctx, cs.ID); err != nil {
 			return err

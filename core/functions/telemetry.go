@@ -169,6 +169,8 @@ func (s *Service) endInvocation(in *invSpan, projectID, envID, depID string, inv
 		kind, name, attrs["faas.trigger"] = "internal", "schedule "+inv.Detail, "timer"
 	case TriggerQueue:
 		kind, name, attrs["faas.trigger"] = "consumer", "queue "+inv.Detail, "pubsub"
+	case TriggerWorkflow:
+		kind, name, attrs["faas.trigger"] = "consumer", "workflow "+inv.Detail, "other"
 	default:
 		attrs["http.request.method"], attrs["url.path"] = inv.Method, inv.Path
 		if query != "" {

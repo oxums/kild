@@ -260,12 +260,20 @@ func (e *Engine) serveForward(k forwardKey, l *forward) {
 // router tries another replica or answers 502.
 func (e *Engine) carry(k forwardKey, conn net.Conn) error {
 	defer func() { _ = conn.Close() }()
-	c, err := e.comps.Container(k.backend)
+	ctx, cancel := context.WithTimeout(context.Background(), setForwardConnect.Get(e.cfg, config.Instance))
+	defer cancel()
+	st, reset, err := e.openForward(ctx, k)
 	if err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), setForwardConnect.Get(e.cfg, config.Instance))
-	defer cancel()
+	return pump(conn, st, reset)
+}
+
+func (e *Engine) openForward(ctx context.Context, k forwardKey) (*portfwd.Stream, func(), error) {
+	c, err := e.comps.Container(k.backend)
+	if err != nil {
+		return nil, nil, err
+	}
 	open := func() (*portfwd.Stream, func(), error) {
 		h, err := e.handleOf(ctx, c, k.workload)
 		if err != nil {
@@ -280,9 +288,14 @@ func (e *Engine) carry(k forwardKey, conn net.Conn) error {
 		e.forwards.mu.Unlock()
 		st, reset, err = open()
 	}
-	if err != nil {
-		return err
-	}
+	return st, reset, err
+}
+
+// ErrRefused: the workload runs, and nothing in it listens on the port.
+var ErrRefused = errors.New("nothing listens on the port")
+
+// pump copies until either side ends. ErrRefused: a cluster connects first and finds out afterwards.
+func pump(conn net.Conn, st *portfwd.Stream, reset func()) error {
 	defer reset()
 	go func() { // to the workload
 		buf := make([]byte, 32<<10)
@@ -303,6 +316,9 @@ func (e *Engine) carry(k forwardKey, conn net.Conn) error {
 	}()
 	for {
 		m, err := st.Receive()
+		if connect.CodeOf(err) == connect.CodeUnavailable && connect.IsWireError(err) { // said by the backend, and not that it is gone
+			return fmt.Errorf("%w (%v)", ErrRefused, err)
+		}
 		if err != nil {
 			return nil //nolint:nilerr // either side closed it
 		}
@@ -310,6 +326,63 @@ func (e *Engine) carry(k forwardKey, conn net.Conn) error {
 			return nil //nolint:nilerr // the client is gone
 		}
 	}
+}
+
+// Dial connects to an address that AddressOf gave. Into a cluster that is a
+// connection to the workload itself, and not to the listener on this machine,
+// which takes every connection before it knows whether there is anybody.
+func (e *Engine) Dial(ctx context.Context, addr string) (net.Conn, error) {
+	f := &e.forwards
+	f.mu.Lock()
+	var into *forwardKey
+	for k, l := range f.lis {
+		if l.ln.Addr().String() == addr {
+			into = &k
+		}
+	}
+	f.mu.Unlock()
+	if into == nil {
+		return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
+	}
+	st, reset, err := e.openForward(ctx, *into)
+	if err != nil {
+		return nil, err
+	}
+	near, far := net.Pipe()
+	c := &carried{Conn: near, end: reset}
+	go func() {
+		err := pump(far, st, reset)
+		c.mu.Lock()
+		c.err = err
+		c.mu.Unlock()
+		_ = far.Close()
+	}()
+	return c, nil
+}
+
+// carried is a connection into a cluster. At its end it knows whether there was anybody.
+type carried struct {
+	net.Conn
+	end func()
+	mu  sync.Mutex
+	err error
+}
+
+func (c *carried) Close() error {
+	defer c.end() // the workload need not notice by itself
+	return c.Conn.Close()
+}
+
+func (c *carried) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if err != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		if c.err != nil {
+			err = c.err
+		}
+	}
+	return n, err
 }
 
 func (e *Engine) handleOf(ctx context.Context, c containerv1connect.ContainerServiceClient, wid string) (string, error) {

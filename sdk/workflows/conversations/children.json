@@ -1,0 +1,48 @@
+{
+  "about": "Other workflows and events: Kild starts them, waits for the one that was called, and sends the event once. run_* stands for any run's id.",
+  "code": [
+    "workflow(\"parent\", async ({ step }) => {",
+    "  await step.start(\"log\", \"audit\", { what: \"order\" }, { key: \"order-1\" });",
+    "  const total = await step.call(\"sum\", \"add\", [1, 2]);",
+    "  await step.send(\"tell\", \"order.done\", { total }, { match: 7, id: \"order-1\" });",
+    "  return total;",
+    "});"
+  ],
+  "definition": {"name": "parent"},
+  "others": {"audit": null, "add": 3},
+  "event": {"name": "start", "data": null},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "log", "kind": "start", "state": "new", "workflow": "audit", "key": "order-1", "data": {"what": "order"}}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "log", "kind": "start", "state": "done", "seq": 1, "result": {"id": "run_*"}}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "sum", "kind": "call", "state": "new", "workflow": "add", "data": [1, 2]}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "log", "kind": "start", "state": "done", "seq": 1, "result": {"id": "run_*"}},
+          {"id": "sum", "kind": "call", "state": "done", "seq": 2, "result": 3}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "tell", "kind": "send", "state": "new", "event": "order.done", "match": "7", "key": "order-1", "data": {"total": 3}}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "log", "kind": "start", "state": "done", "seq": 1, "result": {"id": "run_*"}},
+          {"id": "sum", "kind": "call", "state": "done", "seq": 2, "result": 3},
+          {"id": "tell", "kind": "send", "state": "done", "seq": 3, "result": {"id": "order-1"}}
+        ]},
+      "answer": {"status": 200, "result": 3}
+    }
+  ],
+  "ends": {"status": "done", "result": 3}
+}

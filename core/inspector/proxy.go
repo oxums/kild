@@ -22,6 +22,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/router"
+	"github.com/lu2000luk/kild/core/workflows"
 )
 
 // CaptureTarget is the rule target id of the recording listener in a route's
@@ -206,6 +207,10 @@ func (t *Target) rule(path string) CaptureRule {
 }
 
 func (s *Service) serve(l *listener, w http.ResponseWriter, r *http.Request) {
+	if workflows.IsPath(r.URL.Path) { // only Kild asks there, and capture rules come before the one that says so (D380)
+		http.NotFound(w, r)
+		return
+	}
 	t := l.t.Load()
 	// Upgrades (WebSocket) and request streams pass through, never recorded.
 	if upgrade(r) || (r.ContentLength < 0 && streaming(r.Header.Get("Content-Type"))) || !Flag.OnFor(s.o.Config, t.Project) {

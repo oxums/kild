@@ -406,6 +406,7 @@ type spy struct {
 	limits  *builderv1.Capabilities         // what the builder says it can, instead of its own answer
 	vmLists atomic.Int64                    // how often the engine looked at the virtual machines
 	onList  func([]*containerv1.Workload)   // may change what the backend reports (wake_test.go)
+	onStop  func(workload string)           // before a stop or a delete reaches the backend (workflow_seam_test.go)
 	applied []*containerv1.ApplyRequest
 }
 
@@ -472,6 +473,9 @@ func (s *spy) stopping(handle, what string) {
 		}
 	}
 	s.dead[wid] = true
+	if s.onStop != nil {
+		s.onStop(wid)
+	}
 }
 
 type spyContainer struct {

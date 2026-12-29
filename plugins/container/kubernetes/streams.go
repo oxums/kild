@@ -384,16 +384,30 @@ func (b *backend) PortForward(ctx context.Context, stream *connect.BidiStream[co
 		b.retire(p)
 		return l.fail("connect to the workload", err)
 	}
+	refused := make(chan string, 1)
 	go func() {
 		// The cluster says "connected" to nobody; a port nobody listens on is told here, after which the runtime may end the whole connection.
-		if msg, _ := io.ReadAll(io.LimitReader(errs, 4<<10)); len(msg) > 0 {
+		msg, _ := io.ReadAll(io.LimitReader(errs, 4<<10))
+		if len(msg) > 0 {
 			b.retire(p)
 		}
+		refused <- strings.TrimSpace(string(msg))
 	}()
-	return portfwd.Pipe(ctx, &tunnel{data: data, end: func() {
+	if err := portfwd.Pipe(ctx, &tunnel{data: data, end: func() {
 		_ = data.Reset()
 		p.conn.RemoveStreams(data, errs)
-	}}, stream)
+	}}, stream); err != nil {
+		return err
+	}
+	select { // the workload's side has ended. The runtime tells why before it ends it
+	case msg := <-refused:
+		if msg != "" {
+			return connect.NewError(connect.CodeUnavailable, errors.New(msg))
+		}
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+	}
+	return nil
 }
 
 // ---- Logs ----

@@ -1,0 +1,61 @@
+{
+  "about": "The wait ends without its event: the step is done and has no result.",
+  "code": [
+    "workflow(\"signup\", { on: { event: \"user.created\" } }, async ({ event, step }) => {",
+    "  const user = await step.run(\"create-user\", () => ({ id: 7, name: event.data.name }));",
+    "  await step.sleep(\"wait-a-day\", \"1d\");",
+    "  const reply = await step.waitForEvent(\"reply\", { event: \"mail.replied\", match: user.id, timeout: \"3d\" });",
+    "  if (!reply) await step.run(\"remind\", () => \"sent\");",
+    "  return { user: user.id, replied: reply?.data ?? null };",
+    "});"
+  ],
+  "definition": {"name": "signup", "on": [{"event": "user.created"}]},
+  "event": {"name": "user.created", "data": {"name": "Kim"}},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "result": {"id": 7, "name": "Kim"}}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "seq": 1, "result": {"id": 7, "name": "Kim"}}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "wait-a-day", "kind": "sleep", "state": "new", "ms": 86400000}
+        ]}
+    },
+    {"advance": 86400000},
+    {
+      "ask": {"steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "seq": 1, "result": {"id": 7, "name": "Kim"}},
+          {"id": "wait-a-day", "kind": "sleep", "state": "done", "seq": 2}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "reply", "kind": "wait", "state": "new", "event": "mail.replied", "match": "7", "timeoutMs": 259200000}
+        ]}
+    },
+    {"advance": 259200000},
+    {
+      "ask": {"steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "seq": 1, "result": {"id": 7, "name": "Kim"}},
+          {"id": "wait-a-day", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "reply", "kind": "wait", "state": "done", "seq": 3}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "remind", "kind": "run", "state": "done", "result": "sent"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "seq": 1, "result": {"id": 7, "name": "Kim"}},
+          {"id": "wait-a-day", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "reply", "kind": "wait", "state": "done", "seq": 3},
+          {"id": "remind", "kind": "run", "state": "done", "seq": 4, "result": "sent"}
+        ]},
+      "answer": {"status": 200, "result": {"user": 7, "replied": null}}
+    }
+  ],
+  "ends": {"status": "done", "result": {"user": 7, "replied": null}}
+}

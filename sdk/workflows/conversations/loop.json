@@ -1,0 +1,73 @@
+{
+  "about": "The same name again: the second one is name#2.",
+  "code": [
+    "workflow(\"poll\", async ({ step }) => {",
+    "  for (let i = 1; ; i++) {",
+    "    const state = await step.run(\"check\", () => (i < 3 ? \"busy\" : \"ready\"));",
+    "    if (state === \"ready\") return i;",
+    "    await step.sleep(\"pause\", \"30s\");",
+    "  }",
+    "});"
+  ],
+  "definition": {"name": "poll"},
+  "event": {"name": "start", "data": null},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "check", "kind": "run", "state": "done", "result": "busy"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "check", "kind": "run", "state": "done", "seq": 1, "result": "busy"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "pause", "kind": "sleep", "state": "new", "ms": 30000}
+        ]}
+    },
+    {"advance": 30000},
+    {
+      "ask": {"steps": [
+          {"id": "check", "kind": "run", "state": "done", "seq": 1, "result": "busy"},
+          {"id": "pause", "kind": "sleep", "state": "done", "seq": 2}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "check#2", "kind": "run", "state": "done", "result": "busy"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "check", "kind": "run", "state": "done", "seq": 1, "result": "busy"},
+          {"id": "pause", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "check#2", "kind": "run", "state": "done", "seq": 3, "result": "busy"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "pause#2", "kind": "sleep", "state": "new", "ms": 30000}
+        ]}
+    },
+    {"advance": 30000},
+    {
+      "ask": {"steps": [
+          {"id": "check", "kind": "run", "state": "done", "seq": 1, "result": "busy"},
+          {"id": "pause", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "check#2", "kind": "run", "state": "done", "seq": 3, "result": "busy"},
+          {"id": "pause#2", "kind": "sleep", "state": "done", "seq": 4}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "check#3", "kind": "run", "state": "done", "result": "ready"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "check", "kind": "run", "state": "done", "seq": 1, "result": "busy"},
+          {"id": "pause", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "check#2", "kind": "run", "state": "done", "seq": 3, "result": "busy"},
+          {"id": "pause#2", "kind": "sleep", "state": "done", "seq": 4},
+          {"id": "check#3", "kind": "run", "state": "done", "seq": 5, "result": "ready"}
+        ]},
+      "answer": {"status": 200, "result": 3}
+    }
+  ],
+  "ends": {"status": "done", "result": 3}
+}

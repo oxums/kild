@@ -3,6 +3,8 @@ package deploy
 import (
 	"context"
 	"sync"
+
+	"github.com/lu2000luk/kild/core/domain"
 )
 
 // Wake guard (envlife seam, core/api/ops_envs_sleep.go): a sleep schedule
@@ -26,6 +28,9 @@ func (e *Engine) wakeAllowed(ctx context.Context, depID string) error {
 	d, err := e.st.GetDeployment(ctx, depID)
 	if err != nil {
 		return err
+	}
+	if d.State == domain.DeployActive {
+		return nil // somebody woke it already
 	}
 	return g.(WakeGuard)(ctx, d.EnvironmentID, d.ResourceID)
 }

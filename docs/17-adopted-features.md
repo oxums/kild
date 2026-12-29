@@ -528,7 +528,7 @@ Multi-step jobs that survive restarts.
 - Triggers: event, schedule, queue message, webhook, API.
 - Dashboard: runs, a timeline per run, retry from the failed step, cancel, pause. Each step is a trace span.
 - Concurrency and rate limits per workflow. A run stays on the deployment it started on.
-- State lives in the queue and key-value stores.
+- State lives in one file per environment (D380): the queue and key-value stores cannot store a result and plan the next step in one act.
 - Until this ships, existing workflow engines are offered as templates.
 
 ## Ecosystem

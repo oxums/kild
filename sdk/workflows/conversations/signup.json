@@ -1,0 +1,52 @@
+{
+  "about": "One step after the other: a single new step runs in the same request, a sleep and a wait are Kild's to end.",
+  "code": [
+    "workflow(\"signup\", { on: { event: \"user.created\" } }, async ({ event, step }) => {",
+    "  const user = await step.run(\"create-user\", () => ({ id: 7, name: event.data.name }));",
+    "  await step.sleep(\"wait-a-day\", \"1d\");",
+    "  const reply = await step.waitForEvent(\"reply\", { event: \"mail.replied\", match: user.id, timeout: \"3d\" });",
+    "  if (!reply) await step.run(\"remind\", () => \"sent\");",
+    "  return { user: user.id, replied: reply?.data ?? null };",
+    "});"
+  ],
+  "definition": {"name": "signup", "on": [{"event": "user.created"}]},
+  "event": {"name": "user.created", "data": {"name": "Kim"}},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "result": {"id": 7, "name": "Kim"}}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "seq": 1, "result": {"id": 7, "name": "Kim"}}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "wait-a-day", "kind": "sleep", "state": "new", "ms": 86400000}
+        ]}
+    },
+    {"advance": 86400000},
+    {
+      "ask": {"steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "seq": 1, "result": {"id": 7, "name": "Kim"}},
+          {"id": "wait-a-day", "kind": "sleep", "state": "done", "seq": 2}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "reply", "kind": "wait", "state": "new", "event": "mail.replied", "match": "7", "timeoutMs": 259200000}
+        ]}
+    },
+    {"send": {"name": "mail.other", "match": "7", "data": "not this one"}},
+    {"send": {"name": "mail.replied", "match": "8", "data": "nor this one"}},
+    {"send": {"id": "evt_1", "name": "mail.replied", "match": "7", "data": "thanks"}},
+    {
+      "ask": {"steps": [
+          {"id": "create-user", "kind": "run", "state": "done", "seq": 1, "result": {"id": 7, "name": "Kim"}},
+          {"id": "wait-a-day", "kind": "sleep", "state": "done", "seq": 2},
+          {"id": "reply", "kind": "wait", "state": "done", "seq": 3, "result": {"id": "evt_1", "name": "mail.replied", "match": "7", "data": "thanks", "at": "2026-12-29T10:00:00Z"}}
+        ]},
+      "answer": {"status": 200, "result": {"user": 7, "replied": "thanks"}}
+    }
+  ],
+  "ends": {"status": "done", "result": {"user": 7, "replied": "thanks"}}
+}

@@ -1086,7 +1086,7 @@ func (w *iacWrite) run(ctx context.Context, tx store.Tx) error {
 			res.Warnings = append(res.Warnings, fmt.Sprintf("These variables still read values of %s and will be empty: %s.", c.key, strings.Join(readers, ", ")))
 		}
 		if !c.confirm && !c.DryRun {
-			what := "Deleting " + string(r.Kind) + " “" + r.Name + "”"
+			what := "Deleting " + string(r.Kind) + " “" + r.Name + "”" + w.s.andRuns(ctx, w.e.ProjectID, id)
 			if res.Loses != "" {
 				what += " also deletes " + res.Loses + ", and"
 			}

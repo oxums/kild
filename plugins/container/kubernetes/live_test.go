@@ -252,6 +252,9 @@ func TestLive(t *testing.T) {
 			if ok := err == nil && strings.Contains(string(r.GetData()), "200 OK"); ok != (port == 80) {
 				t.Errorf("stream %d to port %d: %v %v", i, port, r, err)
 			}
+			if port != 80 && connect.CodeOf(err) != connect.CodeUnavailable { // core tells it from a workload that ended the connection
+				t.Errorf("stream %d to a port nobody listens on: %v", i, err)
+			}
 			reset()
 		}
 		stats, err := c.Stats(ctx, connect.NewRequest(&containerv1.StatsRequest{Handles: []string{web}}))

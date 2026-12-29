@@ -1,0 +1,38 @@
+{
+  "about": "The app ends while it works on the first request. Nobody knows on what, so with the next request it says which step comes (announce) before it runs it.",
+  "code": [
+    "workflow(\"import\", async ({ step }) => {",
+    "  return await step.run(\"rows\", () => 12);",
+    "});"
+  ],
+  "definition": {"name": "import"},
+  "event": {"name": "start", "data": null},
+  "turns": [
+    {
+      "ask": {"steps": []},
+      "answer": null
+    },
+    {"advance": 5000},
+    {
+      "ask": {"announce": true, "attempt": 2, "steps": []},
+      "answer": {"status": 206, "steps": [
+          {"id": "rows", "kind": "run", "state": "new"}
+        ]}
+    },
+    {
+      "ask": {"type": "step", "step": "rows", "steps": [
+          {"id": "rows", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "rows", "kind": "run", "state": "done", "result": 12}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "rows", "kind": "run", "state": "done", "seq": 1, "result": 12}
+        ]},
+      "answer": {"status": 200, "result": 12}
+    }
+  ],
+  "ends": {"status": "done", "result": 12}
+}

@@ -1,0 +1,67 @@
+{
+  "about": "Results are handed out in the order in which the steps finished (seq), one after the other, so branches side by side go the same way every time. Only an SDK is asked this: which one finishes first is chance.",
+  "code": [
+    "workflow(\"race\", async ({ step }) => {",
+    "  const order = [];",
+    "  const branch = async (name) => {",
+    "    await step.run(name, () => name);",
+    "    order.push(name);",
+    "    await step.run(`${name}2`, () => name);",
+    "  };",
+    "  await Promise.all([branch(\"a\"), branch(\"b\")]);",
+    "  return order;",
+    "});"
+  ],
+  "definition": {"name": "race"},
+  "event": {"name": "start", "data": null},
+  "kild": false,
+  "turns": [
+    {
+      "ask": {"steps": [
+          {"id": "a", "kind": "run", "state": "done", "seq": 2, "result": "a"},
+          {"id": "b", "kind": "run", "state": "done", "seq": 1, "result": "b"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "b2", "kind": "run", "state": "new"},
+          {"id": "a2", "kind": "run", "state": "new"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "a", "kind": "run", "state": "done", "seq": 1, "result": "a"},
+          {"id": "b", "kind": "run", "state": "done", "seq": 2, "result": "b"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "a2", "kind": "run", "state": "new"},
+          {"id": "b2", "kind": "run", "state": "new"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "a", "kind": "run", "state": "open"},
+          {"id": "b", "kind": "run", "state": "done", "seq": 1, "result": "b"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "b2", "kind": "run", "state": "new"}
+        ]}
+    },
+    {
+      "ask": {"steps": [
+          {"id": "a", "kind": "run", "state": "done", "seq": 2, "result": "a"},
+          {"id": "b", "kind": "run", "state": "done", "seq": 1, "result": "b"},
+          {"id": "b2", "kind": "run", "state": "done", "seq": 3, "result": "b"},
+          {"id": "a2", "kind": "run", "state": "done", "seq": 4, "result": "a"}
+        ]},
+      "answer": {"status": 200, "result": ["b", "a"]}
+    },
+    {
+      "ask": {"type": "step", "step": "b2", "steps": [
+          {"position": 2, "id": "b", "kind": "run", "state": "done", "seq": 1, "result": "b"},
+          {"position": 3, "id": "b2", "kind": "run", "state": "open"}
+        ]},
+      "answer": {"status": 206, "steps": [
+          {"id": "b2", "kind": "run", "state": "done", "result": "b"}
+        ]}
+    }
+  ]
+}

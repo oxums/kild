@@ -1153,7 +1153,10 @@ var harmless = map[string]string{
 	"opens a project's data, which the session reads and writes as it is": "create-bucket-key rotate-bucket-keys presign-bucket-object set-bucket-access connect-resources " +
 		"create-compat-key rotate-compat-key reveal-compat rotate-kv-tokens rotate-queue-resource-tokens rotate-gate-keys expire-kv-key import-kv " +
 		"kv-connection queue-resource-connection get-superuser list-environment-secrets get-document put-document get-history-point list-revisions " +
-		"set-variable-rotation iac-put-shared-variable iac-delete-shared-variable get-webhook-delivery list-resource-cron-monitors",
+		"set-variable-rotation iac-put-shared-variable iac-delete-shared-variable get-webhook-delivery list-resource-cron-monitors " +
+		"rotate-workflow-token list-workflows list-workflow-runs get-workflow-run get-workflow-step",
+	"runs the project's own code, as a deployment does": "start-workflow send-workflow-event refresh-workflows pause-workflows resume-workflows bulk-workflow-runs " +
+		"cancel-workflow-run pause-workflow-run resume-workflow-run retry-workflow-run rerun-workflow-run move-workflow-run",
 	"signs what Kild sends out, or lets something in to one project": "create-webhook update-webhook rotate-webhook-secret reveal-webhook-secret redeliver-webhook-delivery resend-failed-webhook-deliveries resume-webhook " +
 		"create-monitor update-monitor rotate-cron-ping-url create-capture-url rotate-capture-url " +
 		"create-project-notification-channel update-project-notification-channel " +

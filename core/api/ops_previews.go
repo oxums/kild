@@ -158,7 +158,7 @@ func (s *Server) registerPreviews() {
 				return nil, s.fail(err)
 			}
 			if in.Confirm != e.Name {
-				return nil, confirmRequired(fmt.Sprintf("Removing preview “%s”", e.Name), fmt.Sprintf("?confirm=%s (the environment name)", e.Name))
+				return nil, confirmRequired(fmt.Sprintf("Removing preview “%s”", e.Name)+s.andRuns(ctx, e.ProjectID, e.ID), fmt.Sprintf("?confirm=%s (the environment name)", e.Name))
 			}
 			return nil, s.failPreview(s.previews.Close(ctx, e.ID, "Removed by hand"))
 		})

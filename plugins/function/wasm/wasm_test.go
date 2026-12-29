@@ -642,6 +642,25 @@ func TestCrash(t *testing.T) {
 	}
 }
 
+// TestLateCallNeverBegins: a call may say within which time it has to begin. A function that is ready later does not get it.
+func TestLateCallNeverBegins(t *testing.T) {
+	b := newBench(t, "")
+	b.deploy("f", "1", "x")
+	call := func(wait uint32) (*functionv1.InvokeResponse, error) {
+		res, err := b.c.Invoke(b.Context(), connect.NewRequest(&functionv1.InvokeRequest{FunctionId: "f", WaitMs: wait, Request: &functionv1.HttpRequest{Method: "POST", Path: "/"}}))
+		if err != nil {
+			return nil, err
+		}
+		return res.Msg, nil
+	}
+	_, _ = b.invoke("f", "/crash") // the next call waits for another process
+	_, err := call(1)
+	wantErr(t, err, connect.CodeUnavailable, "was not ready within 1ms")
+	if res, err := call(15_000); err != nil || res.Status != 200 {
+		t.Errorf("one that can wait: %v, %v", res, err)
+	}
+}
+
 func TestHangs(t *testing.T) {
 	b := newBench(t, "")
 	b.mode(fakeMode{Deaf: true})

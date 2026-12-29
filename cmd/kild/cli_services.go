@@ -184,7 +184,7 @@ change: your other staged changes stay in your draft. --stage only stages it.`,
 	svc.AddCommand(one("delete [service]", "Delete a service (asks you to type its name)", "  kild service web delete\n  kild service delete shop/staging/worker --yes",
 		func(cmd *cobra.Command, s *scope, p apiProject, e apiEnv, r treeRes, _ []string) error {
 			if !delO.stage {
-				if err := confirmDanger(fmt.Sprintf("delete %s %s from %s on %s", r.Kind, r.Name, s.envLabel(e), s.c.base.Host), r.Name, "kild service delete "+quoteArg(s.envLabel(e)+"/"+r.Name)); err != nil {
+				if err := confirmDanger(fmt.Sprintf("delete %s %s%s from %s on %s", r.Kind, r.Name, s.runsInProgress(p.ID, func(_, service string) bool { return service == r.ID }), s.envLabel(e), s.c.base.Host), r.Name, "kild service delete "+quoteArg(s.envLabel(e)+"/"+r.Name)); err != nil {
 					return err
 				}
 			}

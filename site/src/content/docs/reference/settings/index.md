@@ -18,7 +18,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`api`](/reference/settings/api/) | 11 |
 | [`assistant`](/reference/settings/assistant/) | 45 |
 | [`audit`](/reference/settings/audit/) | 4 |
-| [`auth`](/reference/settings/auth/) | 23 |
+| [`auth`](/reference/settings/auth/) | 27 |
 | [`automations`](/reference/settings/automations/) | 17 |
 | [`autoupdate`](/reference/settings/autoupdate/) | 17 |
 | [`backup`](/reference/settings/backup/) | 38 |

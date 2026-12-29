@@ -1079,6 +1079,7 @@ Enabled providers for the sign-in page, and whether password sign-in is off.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `main` | `string` |  | The main instance: people sign in here with their account there too (GET /v1/peers/signin/start). Whether it answers right now: GET /v1/peers/signin. |
+| `passwordMail` | `boolean` | yes | Whoever forgot their password can have a link mailed (POST /v1/password-links/request). false: an admin makes one. |
 | `providers` | `PublicProvider[]` | yes |  |
 | `ssoOnly` | `boolean` | yes | Password sign-in is off (the owner keeps an emergency password sign-in). |
 
@@ -1090,7 +1091,7 @@ GET /v1/sso/{id}/start
 
 Operation id `sso-start` · token or session
 
-Redirects to the provider with a one-time state (also set as an HttpOnly cookie), an OIDC nonce and a PKCE S256 challenge. With link=true (signed in) the identity is connected to your account instead of signing in.
+Redirects to the provider with a one-time state (also set as an HttpOnly cookie), an OIDC nonce and a PKCE S256 challenge. With link=true (signed in) the identity is connected to your account instead of signing in. That starts only from the dashboard itself: a link from another site leads to the account page.
 
 ### Parameters
 

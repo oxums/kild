@@ -93,7 +93,7 @@ How long a call to a provider (discovery, token, user info) may take.
 
 **Link accounts by verified email**
 
-A first SSO sign-in whose verified email matches an existing account signs into that account. Off: only identities linked before, or new accounts.
+A first SSO sign-in whose verified email matches an existing account signs into that account, but never into the owner's: they connect a provider themselves. Off: only identities linked before, or new accounts.
 
 | | |
 |---|---|

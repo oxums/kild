@@ -201,7 +201,7 @@ How long failed sign-ins are remembered, and how long a locked-out sign-in waits
 
 **Sign-in attempts before lockout**
 
-Failed sign-ins allowed per email and address within the lockout window.
+Failed sign-ins allowed per email and address within the lockout window. As many wrong password links, and requests for one, are allowed per address. An IPv6 address counts as its whole /64 network.
 
 | | |
 |---|---|
@@ -212,6 +212,51 @@ Failed sign-ins allowed per email and address within the lockout window.
 | Environment | `KILD_AUTH_LOGIN_MAX_FAILURES` |
 
 ## auth.password
+
+### `auth.password.first_within`
+
+**First password after a sign-in**
+
+Whoever has no password here yet can set one this long after they signed in. Later they sign in again first: a stolen session is not enough for a way in that stays.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `900000` |
+| Unit | ms |
+| Range | 60000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_PASSWORD_FIRST_WITHIN` |
+
+### `auth.password.link_ttl`
+
+**Password link lifetime**
+
+How long a link to set a new password works. It works once, and a new password ends it too. NIST SP 800-63B allows at most 24 hours for one that is sent by mail.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `86400000` |
+| Unit | ms |
+| Range | 300000 – 604800000 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_PASSWORD_LINK_TTL` |
+
+### `auth.password.mail_every`
+
+**Pause between password mails**
+
+Somebody who forgot their password can have a link sent to them from the sign-in page. One account gets at most one such mail in this time, whoever asks. While nobody uses one, the next waits twice as long each time, but not longer than a link works (auth.password.link_ttl).
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `300000` |
+| Unit | ms |
+| Range | 60000 – 86400000 |
+| Scopes | instance |
+| Environment | `KILD_AUTH_PASSWORD_MAIL_EVERY` |
 
 ### `auth.password.max_length`
 
@@ -240,6 +285,19 @@ Shorter passwords are refused at setup, sign-up and password change (NIST SP 800
 | Range | 8 – 128 |
 | Scopes | instance |
 | Environment | `KILD_AUTH_PASSWORD_MIN_LENGTH` |
+
+### `auth.password.refuse_common`
+
+**Refuse common passwords**
+
+Refuses the 10,000 most used passwords, and those made of nothing but the person's name, address or "kild" (NIST SP 800-63B). They are what somebody tries first.
+
+| | |
+|---|---|
+| Type | `bool` |
+| Default | `true` |
+| Scopes | instance |
+| Environment | `KILD_AUTH_PASSWORD_REFUSE_COMMON` |
 
 ## auth.session
 

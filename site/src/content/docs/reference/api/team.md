@@ -178,7 +178,10 @@ Signed in: adds the invite's roles to your account (the invite's email must be y
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `expiresAt` | `string (date-time)` |  |  |
+| `firstPasswordUntil` | `string (date-time)` |  | Without a password: how long this session can set one (auth.password.first_within). Later, sign in again first. |
+| `hasPassword` | `boolean` | yes | false: you came in with another provider and have no password here yet. POST /v1/me/password sets one. |
 | `mustConfirm` | `boolean` |  | What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm. |
+| `passwordOff` | `boolean` |  | A password would let you in nowhere: only single sign-on is allowed here, and you are not among those who keep one for emergencies. |
 | `recoveryKeyPending` | `boolean` |  |  |
 | `sessionId` | `string` |  |  |
 | `setupComplete` | `boolean` | yes |  |
@@ -470,6 +473,8 @@ Nobody changes the owner or themselves here. Audited.
 | `id` | `string` | yes |  |
 | `lastSeenAt` | `string (date-time)` |  |  |
 | `name` | `string` | yes |  |
+| `passwordLinkUntil` | `string (date-time)` |  | A link to set a new password works until then. |
+| `passwordOff` | `boolean` |  | A password would let them in nowhere: only single sign-on is allowed here, and they are not among those who keep one for emergencies. |
 | `personalWorkspaceId` | `string` |  |  |
 | `role` | `"owner" \| "admin" \| "user"` | yes |  |
 

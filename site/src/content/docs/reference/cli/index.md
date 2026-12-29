@@ -353,6 +353,8 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild notifications smtp-test`](/reference/cli/kild-notifications-smtp-test/) | Send a test email with the SMTP settings (admins) |
 | [`kild openapi`](/reference/cli/kild-openapi/) | Print the API's OpenAPI 3.1 document |
 | [`kild otel`](/reference/cli/kild-otel/) | OTEL_* variables to send telemetry as a service from your machine |
+| [`kild password`](/reference/cli/kild-password/) | Change your password, or make a link for somebody who forgot theirs |
+| [`kild password reset`](/reference/cli/kild-password-reset/) | A link for somebody who forgot theirs, or on the server itself a new one for the owner |
 | [`kild pause`](/reference/cli/kild-pause/) | Pause a running service or function until you resume it (nothing wakes it on a request) |
 | [`kild peers`](/reference/cli/kild-peers/) | Your other Kild instances: state, sign-in, watching, updates |
 | [`kild peers add`](/reference/cli/kild-peers-add/) | Put an instance on the page and sign in there |

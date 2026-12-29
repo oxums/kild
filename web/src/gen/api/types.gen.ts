@@ -14949,11 +14949,89 @@ export type Part = {
     works: boolean;
 };
 
+export type PasswordAskInBody = {
+    email: string;
+};
+
+export type PasswordChangeInBody = {
+    /**
+     * The password you have now. Without one yet, leave it out: then this needs a browser that signed in within auth.password.first_within.
+     */
+    current?: string;
+    /**
+     * true: your other browsers stay signed in.
+     */
+    keepSessions?: boolean;
+    /**
+     * The new one (auth.password.*).
+     */
+    password: string;
+};
+
+export type PasswordChangeOutBody = {
+    /**
+     * Other browsers that were signed out.
+     */
+    ended: number;
+};
+
 export type PasswordInBody = {
     /**
      * Your current password, to confirm it is you.
      */
     password: string;
+};
+
+export type PasswordLinkInBody = {
+    /**
+     * true: mail it to the person instead of answering with it (notify.smtp.*).
+     */
+    send?: boolean;
+};
+
+export type PasswordLinkOutBody = {
+    expiresAt: string;
+    /**
+     * The link to pass on. Shown once. Empty when it was mailed.
+     */
+    url?: string;
+};
+
+export type PasswordLinkView = {
+    /**
+     * Whose password it sets.
+     */
+    email: string;
+    expiresAt: string;
+    /**
+     * false: they have none yet, so far they came in with another provider.
+     */
+    hasPassword: boolean;
+    /**
+     * The admin who made the link. Empty: it was asked for on the sign-in page.
+     */
+    madeBy?: string;
+    name: string;
+};
+
+export type PasswordTokenInBody = {
+    token: string;
+};
+
+export type PasswordUseInBody = {
+    /**
+     * The new one (auth.password.*).
+     */
+    password: string;
+    token: string;
+};
+
+export type PasswordUseOutBody = {
+    email: string;
+    /**
+     * Browsers that were signed out.
+     */
+    ended: number;
 };
 
 export type PatchInBody = {
@@ -16367,6 +16445,10 @@ export type PublicOutBody = {
      * The main instance: people sign in here with their account there too (GET /v1/peers/signin/start). Whether it answers right now: GET /v1/peers/signin.
      */
     main?: string;
+    /**
+     * Whoever forgot their password can have a link mailed (POST /v1/password-links/request). false: an admin makes one.
+     */
+    passwordMail: boolean;
     providers: Array<PublicProvider> | null;
     /**
      * Password sign-in is off (the owner keeps an emergency password sign-in).
@@ -20442,9 +20524,21 @@ export type SessionItem = {
 export type SessionView = {
     expiresAt?: string;
     /**
+     * Without a password: how long this session can set one (auth.password.first_within). Later, sign in again first.
+     */
+    firstPasswordUntil?: string;
+    /**
+     * false: you came in with another provider and have no password here yet. POST /v1/me/password sets one.
+     */
+    hasPassword: boolean;
+    /**
      * What still works when this session is over asks for your password on this instance first: 403 confirm_password. Send it to POST /v1/peers/main/confirm.
      */
     mustConfirm?: boolean;
+    /**
+     * A password would let you in nowhere: only single sign-on is allowed here, and you are not among those who keep one for emergencies.
+     */
+    passwordOff?: boolean;
     recoveryKeyPending?: boolean;
     sessionId?: string;
     setupComplete: boolean;
@@ -22243,6 +22337,14 @@ export type TeamUser = {
     id: string;
     lastSeenAt?: string;
     name: string;
+    /**
+     * A link to set a new password works until then.
+     */
+    passwordLinkUntil?: string;
+    /**
+     * A password would let them in nowhere: only single sign-on is allowed here, and they are not among those who keep one for emergencies.
+     */
+    passwordOff?: boolean;
     personalWorkspaceId?: string;
     role: 'owner' | 'admin' | 'user';
 };
@@ -40543,6 +40645,31 @@ export type DeleteNotificationResponses = {
 
 export type DeleteNotificationResponse = DeleteNotificationResponses[keyof DeleteNotificationResponses];
 
+export type ChangePasswordData = {
+    body: PasswordChangeInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/me/password';
+};
+
+export type ChangePasswordErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ChangePasswordError = ChangePasswordErrors[keyof ChangePasswordErrors];
+
+export type ChangePasswordResponses = {
+    /**
+     * OK
+     */
+    200: PasswordChangeOutBody;
+};
+
+export type ChangePasswordResponse = ChangePasswordResponses[keyof ChangePasswordResponses];
+
 export type ListSessionsData = {
     body?: never;
     path?: never;
@@ -41454,6 +41581,79 @@ export type ListNotificationEventsResponses = {
 };
 
 export type ListNotificationEventsResponse = ListNotificationEventsResponses[keyof ListNotificationEventsResponses];
+
+export type InspectPasswordLinkData = {
+    body: PasswordTokenInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/password-links/inspect';
+};
+
+export type InspectPasswordLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type InspectPasswordLinkError = InspectPasswordLinkErrors[keyof InspectPasswordLinkErrors];
+
+export type InspectPasswordLinkResponses = {
+    /**
+     * OK
+     */
+    200: PasswordLinkView;
+};
+
+export type InspectPasswordLinkResponse = InspectPasswordLinkResponses[keyof InspectPasswordLinkResponses];
+
+export type RequestPasswordLinkData = {
+    body: PasswordAskInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/password-links/request';
+};
+
+export type RequestPasswordLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RequestPasswordLinkError = RequestPasswordLinkErrors[keyof RequestPasswordLinkErrors];
+
+export type RequestPasswordLinkResponses = {
+    /**
+     * Accepted
+     */
+    202: unknown;
+};
+
+export type UsePasswordLinkData = {
+    body: PasswordUseInBody;
+    path?: never;
+    query?: never;
+    url: '/v1/password-links/use';
+};
+
+export type UsePasswordLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type UsePasswordLinkError = UsePasswordLinkErrors[keyof UsePasswordLinkErrors];
+
+export type UsePasswordLinkResponses = {
+    /**
+     * OK
+     */
+    200: PasswordUseOutBody;
+};
+
+export type UsePasswordLinkResponse = UsePasswordLinkResponses[keyof UsePasswordLinkResponses];
 
 export type ListPeersData = {
     body?: never;
@@ -52808,6 +53008,60 @@ export type GetTeamUserOwnedResponses = {
 };
 
 export type GetTeamUserOwnedResponse = GetTeamUserOwnedResponses[keyof GetTeamUserOwnedResponses];
+
+export type RevokePasswordLinkData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/team/users/{id}/password-link';
+};
+
+export type RevokePasswordLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RevokePasswordLinkError = RevokePasswordLinkErrors[keyof RevokePasswordLinkErrors];
+
+export type RevokePasswordLinkResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type RevokePasswordLinkResponse = RevokePasswordLinkResponses[keyof RevokePasswordLinkResponses];
+
+export type CreatePasswordLinkData = {
+    body: PasswordLinkInBody;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/v1/team/users/{id}/password-link';
+};
+
+export type CreatePasswordLinkErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CreatePasswordLinkError = CreatePasswordLinkErrors[keyof CreatePasswordLinkErrors];
+
+export type CreatePasswordLinkResponses = {
+    /**
+     * Created
+     */
+    201: PasswordLinkOutBody;
+};
+
+export type CreatePasswordLinkResponse = CreatePasswordLinkResponses[keyof CreatePasswordLinkResponses];
 
 export type GetTelemetryQuerySchemaData = {
     body?: never;

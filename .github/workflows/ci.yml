@@ -97,7 +97,8 @@ jobs:
         include:
           - { os: ubuntu-latest, part: api A-M, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-run ^Test[A-M]" }
           - { os: ubuntu-latest, part: api N-Z, packages: '^[^/]+/[^/]+/[^/]+/core/api(/|$)', args: "-skip ^Test[A-M]" }
-          - { os: ubuntu-latest, part: core, packages: '^[^/]+/[^/]+/[^/]+/core/', but: '/core/api(/|$)' }
+          - { os: ubuntu-latest, part: core, packages: '^[^/]+/[^/]+/[^/]+/core/', but: '/core/(api|timetravel|pitr|pgha|pgupgrade|workflows)(/|$)' }
+          - { os: ubuntu-latest, part: core data, packages: '^[^/]+/[^/]+/[^/]+/core/(timetravel|pitr|pgha|pgupgrade|workflows)(/|$)' }
           - { os: ubuntu-latest, part: rest, packages: ., but: '^[^/]+/[^/]+/[^/]+/core/' }
           - { os: ubuntu-latest, part: lint }
     runs-on: ${{ matrix.os }}

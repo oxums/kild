@@ -799,11 +799,13 @@ func TestCronAfterSwitch(t *testing.T) {
 	w.until(r.ID, "ready")
 	w.owner.ok("POST", "/v1/time-travel/"+r.ID+"/switch", nil, nil)
 	w.until(r.ID, "done")
+	w.settle(w.id)
 	w.wantImages(w.id, map[string]string{"job": "nginx:1 active"})
 	fire(w.serving(w.id)["job"].ID)
 
 	w.owner.ok("POST", "/v1/time-travel/"+r.ID+"/undo", map[string]any{"confirm": "production"}, nil)
 	w.until(r.ID, "undone")
+	w.settle(w.id)
 	w.wantImages(w.id, map[string]string{"job": "nginx:2 active"})
 	fire(w.serving(w.id)["job"].ID)
 }

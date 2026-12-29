@@ -36,7 +36,7 @@ import (
 	sdk "github.com/lu2000luk/kild/sdk/go"
 )
 
-const hub = "public.ecr.aws/docker/library/" // Docker's own images, without Docker Hub's limits
+const hub = "mirror.gcr.io/library/" // Docker's own images, without the limits of Docker Hub and of public.ecr.aws
 
 // machine is what uname -m says there.
 var machine = map[string]string{"amd64": "x86_64", "arm64": "aarch64"}

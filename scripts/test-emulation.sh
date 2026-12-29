@@ -12,6 +12,6 @@ limits=$(sed -n 's/^\(LockPersonality\|Protect[A-Za-z]*\|Private[A-Za-z]*\|Restr
 echo "limits of the unit:" $limits
 # shellcheck disable=SC2086 # one word each
 sudo systemd-run --quiet --wait --pipe --collect $limits -p WorkingDirectory="$PWD/core/agent" \
-	-E KILD_TEST_EMULATION=1 -E KILD_TEST_EMULATION_IMAGE="${KILD_TEST_EMULATION_IMAGE:-public.ecr.aws/docker/library/alpine:3.20}" \
+	-E KILD_TEST_EMULATION=1 -E KILD_TEST_EMULATION_IMAGE="${KILD_TEST_EMULATION_IMAGE:-mirror.gcr.io/library/alpine:3.20}" \
 	-E PATH="$PATH" -E HOME=/root "$bin/agent.test" -test.run '^TestEmulationReal$' -test.v -test.timeout 10m | tee "$bin/out"
 grep -q '^--- PASS: TestEmulationReal' "$bin/out" # a test that was skipped or not found is no proof

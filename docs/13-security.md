@@ -116,7 +116,8 @@ Whoever may talk to Incus' socket is root on the host: Incus gives an instance a
 
 - Logs, variables and file contents returned to a model are untrusted data and are marked as such.
 - Secrets are redacted before they reach a model.
-- The assistant cannot apply changes; it can only stage them.
+- The assistant cannot apply changes; it can only stage them. What has no draft (projects, environments, dashboards, monitors, saved queries, deleting errors and volume snapshots) needs the user's click on a card with exactly those arguments.
+- A mention gives no rights: it is looked up as the person who asks, and what they may not see reaches the model as gone, like what was deleted. Names and summaries go to the model as JSON data in the context block, never as text of their own (D453).
 - MCP sessions carry scopes, and destructive tools need confirmation.
 - Coding workspaces have a restricted egress allow-list and a token scoped to one project.
 

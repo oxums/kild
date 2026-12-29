@@ -88,6 +88,7 @@ Every surface has a **custom, compact context menu** (D32). The browser's menu i
 | Variable row | Copy name, Copy value, Reveal, Reference, Seal, Delete |
 | Panel header | Rename, Change icon, Copy id, Open URL |
 | Log line | Copy line, Copy timestamp, Only this level, Show from here, Show until here, Search for selection, Wrap long lines, Timestamps, Line numbers, Copy as text, Download .log, Copy link to this view, Upload to a paste service |
+| Service, volume, environment, project, variable, function file, chart, query result, dashboard, trace, error, monitor | Also **Mention to agent** (D453), one entry with one icon from `mentionItem` (`web/src/assistant/mention-menu.ts`); disabled with the reason while the assistant is off |
 
 ## Service panel
 

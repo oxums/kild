@@ -1,0 +1,102 @@
+---
+title: Ask the assistant about a thing
+description: "Right-click a service, variable, chart, trace, error and more, choose Mention to agent, or type @ in the assistant. What it gets to know about the thing, what it may do with it, and what to do when a mention can't be found."
+sidebar:
+  order: 16
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+A mention tells the assistant exactly which thing you mean, also when two have the same name.
+
+## Mention something
+
+- **Right-click it** and choose **Mention to agent**. The assistant opens if it is closed, and the mention goes behind what you have already written. Your chat stays.
+- **Type `@`** in the assistant and a part of the name. **+ › Mention** does the same.
+
+With several services selected on the canvas, the entry mentions all of them.
+
+A service or project shows its own icon in its own colour. Something in another environment starts with its name, such as `production: api`, and something in another project with both: `shop/production: api`. Open another environment before you send, and the names follow.
+
+| You can mention | What the assistant gets with it |
+|---|---|
+| Services, volumes, environments, projects | The name and where it is |
+| Variables | The name, never the value |
+| Function files | The path and its function |
+| Charts | The query and the time shown |
+| Query results | The query and a line about the result. It runs the query itself to see more |
+| Dashboards, monitors | The name and, for a monitor, its state |
+| Traces, errors | A short summary |
+
+In the sent message a mention links to the thing. When you open the chat again it shows the name the thing has now, and one that was deleted is struck through.
+
+<Aside type="note">
+A mention gives no rights. The assistant sees what you may see, and nothing more.
+</Aside>
+
+## What it can do with it
+
+Ask in your own words: "why is @api slow", "raise the limit of @checkout p95", "delete @old-dashboard".
+
+| Kind | How a change is made |
+|---|---|
+| Services, volumes, variables, function files | It goes into your draft. You review and apply it |
+| Projects, environments, dashboards, monitors, saved queries | A card shows the change. Nothing happens until you press **Approve**. Adding a panel to a dashboard needs no card: the answer has an **Undo** |
+| Deleting errors and volume snapshots | The same card |
+| Restarts, sleep and wake, snapshots, resolving errors | At once. In a protected environment with a card |
+
+To delete a project or an environment you also type its name.
+
+## Coding tasks
+
+The code button beside the plus opens the [coding tasks](/reference/api/coding/) of the open environment.
+
+## Limits
+
+| Setting | Default | |
+|---|---|---|
+| `assistant.mentions.max` | 20 | Mentions in one message |
+| `assistant.mentions.max_chars` | 1500 | Longest query and summary that go along |
+| `assistant.mentions.results` | 6 | Suggestions of each kind behind `@` |
+| `assistant.mentions.timeout` | 1.5 s | Wait for a mentioned trace |
+| `assistant.tools` | | The operations the assistant may use. Shorten it for a small model |
+
+## Troubleshooting
+
+### Mention to agent is grey: "The assistant is turned off here."
+
+An admin turned it off for the project or for everybody. Turn it on in **Settings › AI**, or on the server:
+
+```sh
+kild config set assistant.enabled true
+```
+
+For one project, add `--scope project --id prj_…`.
+
+### "deleted, or you may not see it"
+
+Kild does not say which of the two it is. If the thing still exists, ask a project admin for access.
+
+### "Nothing called “…” here"
+
+`@` finds services, volumes, variables and function files of the open environment, and what else the open project has. Open the environment the thing is in, or right-click it there.
+
+### "Not everything could be searched."
+
+A part of the search failed; the reason stands behind it. What was found can still be mentioned.
+
+### "this message mentions 21 things and may mention 20 (assistant.mentions.max)"
+
+Remove some, send them in a second message, or raise the setting.
+
+### "Not done: it was changed or deleted after this card was made. Read it again and ask again."
+
+Somebody changed the thing between the card and your click, and approving would have undone their change. Tell the assistant to look again.
+
+### "Coding tasks: Open a project first"
+
+Coding tasks belong to a project. Open one and press the button again.
+
+### "Coding tasks are turned off here. Turn on coding.enabled in Settings → Coding."
+
+An admin can turn them on there, or with `kild config set coding.enabled true`. For one project, add `--scope project --id prj_…`.

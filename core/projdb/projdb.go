@@ -753,7 +753,7 @@ func (m *Manager) tryOpen(ctx context.Context, k key, path string, sc Schema) (*
 	w.SetMaxIdleConns(1)
 	w.SetConnMaxLifetime(0)
 	w.SetConnMaxIdleTime(0)
-	if err := migrate(ctx, w, sc); err != nil {
+	if err := migrate(ctx, w, sc, maxPages); err != nil {
 		_ = w.Close() // the migration error is the one to report
 		return nil, err
 	}
@@ -791,14 +791,21 @@ func (f *file) close() {
 }
 
 // migrate applies the schema's missing steps, each in its own transaction
-// with the user_version bump, so a crash leaves a whole step or none.
-func migrate(ctx context.Context, db *sql.DB, sc Schema) error {
+// with the user_version bump, so a crash leaves a whole step or none. It may
+// go over the limit: a file that is full to its last page has to open too.
+func migrate(ctx context.Context, db *sql.DB, sc Schema, maxPages int) error {
 	var v int
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
 	if v > len(sc.Migrations) {
 		return fmt.Errorf("projdb: %s.db is at schema version %d, newer than this Kild knows (%d); it was written by a newer Kild: update Kild, or restore the file from before the downgrade", sc.Name, v, len(sc.Migrations))
+	}
+	if v == len(sc.Migrations) {
+		return nil
+	}
+	if _, err := db.ExecContext(ctx, `PRAGMA max_page_count = 4294967294`); err != nil {
+		return err
 	}
 	for i := v; i < len(sc.Migrations); i++ {
 		tx, err := db.BeginTx(ctx, nil)
@@ -817,7 +824,8 @@ func migrate(ctx context.Context, db *sql.DB, sc Schema) error {
 			return err
 		}
 	}
-	return nil
+	_, err := db.ExecContext(ctx, fmt.Sprintf(`PRAGMA max_page_count = %d`, maxPages))
+	return err
 }
 
 func removeFiles(path string) error {

@@ -118,6 +118,42 @@ func TestNewerSchemaRefused(t *testing.T) {
 	}
 }
 
+// An update brings a table to a file that is full to its last page: the file opens, and is as full as before.
+func TestFullFileIsMigrated(t *testing.T) {
+	m, _ := newTest(t, map[string]any{"projdb.file.max_bytes": float64(1 << 20)})
+	if err := put(m, "prj_a", "x", []byte("1")); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Write(context.Background(), "prj_a", "ptest", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`DROP TABLE log; PRAGMA user_version = 1`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, size := range []int{64 << 10, 4 << 10, 100} {
+		var err error
+		for ; err == nil; n++ {
+			err = put(m, "prj_a", fmt.Sprint(n), make([]byte, size))
+		}
+		if !errors.Is(err, ErrFull) {
+			t.Fatal(err)
+		}
+	}
+	m.closeWhere(func(k key) bool { return k.project == "prj_a" })
+	if got := get(t, m, "prj_a", "x"); got != "1" {
+		t.Fatalf("got %q", got)
+	}
+	if err := m.Read(context.Background(), "prj_a", "ptest", func(q Querier) error {
+		return q.QueryRowContext(context.Background(), `SELECT count(*) FROM log`).Scan(new(int))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := put(m, "prj_a", "big", make([]byte, 64<<10)); !errors.Is(err, ErrFull) || !strings.Contains(err.Error(), "projdb.file.max_bytes") {
+		t.Fatalf("err %v, want ErrFull naming the setting", err)
+	}
+}
+
 func TestQuota(t *testing.T) {
 	m, _ := newTest(t, map[string]any{"projdb.file.max_bytes": float64(1 << 20)})
 	big := make([]byte, 64<<10)

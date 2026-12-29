@@ -2629,6 +2629,17 @@
           "order": 1
         }
       },
+      "tokenGeneration": {
+        "default": 0,
+        "description": "Bumped by rotating the workflow token: tokens of an older generation are refused.",
+        "minimum": 0,
+        "title": "Token generation",
+        "type": "integer",
+        "x-kild-impact": "none",
+        "x-ui": {
+          "hidden": true
+        }
+      },
       "volumeOwner": {
         "default": "",
         "examples": [
@@ -2734,6 +2745,18 @@
           "order": 3,
           "placeholder": "Add pattern, e.g. /src/**",
           "widget": "stringlist"
+        }
+      },
+      "workflows": {
+        "default": false,
+        "description": "Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of @kild/workflows.",
+        "title": "Workflows",
+        "type": "boolean",
+        "x-kild-impact": "restart",
+        "x-ui": {
+          "docs": "20-service-settings.md#workflows",
+          "group": "Deploy",
+          "order": 30
         }
       }
     },

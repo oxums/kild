@@ -11201,7 +11201,7 @@ export type Invocation = {
      * Its trace (W3C trace id, 32 hex) when it was traced (functions.telemetry.*): open it in Traces.
      */
     traceId?: string;
-    trigger: 'http' | 'schedule' | 'queue' | 'test';
+    trigger: 'http' | 'schedule' | 'queue' | 'test' | 'workflow';
     websocket?: SocketStats;
 };
 
@@ -18816,6 +18816,10 @@ export type RolloutView = {
     weight: number;
 };
 
+export type RotateWorkflowTokenResponse = {
+    redeployed: boolean;
+};
+
 export type RotateBody = {
     /**
      * Must be true: rotating replaces a live credential.
@@ -25789,6 +25793,552 @@ export type Work = {
      */
     running: boolean;
     state: string;
+};
+
+export type Workflow = {
+    counts: WorkflowCounts;
+    environmentId: string;
+    /**
+     * Events that start it.
+     */
+    events: Array<string>;
+    /**
+     * Its newest runs, the newest first.
+     */
+    last: Array<WorkflowGlance>;
+    name: string;
+    schedules: Array<WorkflowSchedule>;
+    serviceId: string;
+    serviceName: string;
+};
+
+export type WorkflowApp = {
+    /**
+     * The next try to reach it.
+     */
+    again?: string;
+    askedAt?: string;
+    deploymentId?: string;
+    environmentId: string;
+    /**
+     * Why its workflows are not known, and what to do.
+     */
+    problem?: string;
+    /**
+     * The SDK and its version.
+     */
+    sdk?: string;
+    serviceId: string;
+    serviceName: string;
+    /**
+     * Unreachable since.
+     */
+    since?: string;
+    /**
+     * Why its runs wait right now, and what to do. They use up no tries.
+     */
+    unreachable?: string;
+};
+
+export type WorkflowBulkInBody = {
+    action: 'cancel' | 'pause' | 'resume' | 'retry' | 'move';
+    /**
+     * Only count them.
+     */
+    dryRun?: boolean;
+    environment?: string;
+    /**
+     * These runs. Without them: all that fit the filters below.
+     */
+    ids?: Array<string> | null;
+    q?: string;
+    service?: string;
+    status?: Array<string> | null;
+    workflow?: string;
+};
+
+export type WorkflowCounts = {
+    failed: number;
+    paused: number;
+    running: number;
+    stopped: number;
+    waiting: number;
+};
+
+export type WorkflowEnvProblem = {
+    environmentId: string;
+    problem: string;
+};
+
+export type WorkflowError = {
+    code?: string;
+    message: string;
+    name?: string;
+    stack?: string;
+    step?: string;
+};
+
+export type WorkflowEventIn = {
+    /**
+     * Any JSON, at most workflows.step.max_result.
+     */
+    data?: unknown;
+    /**
+     * An event with an id is taken once within workflows.event.keep.
+     */
+    id?: string;
+    /**
+     * Only runs that wait for the event with the same match go on, and those that name none.
+     */
+    match?: string;
+    /**
+     * Workflows start with it or wait for it.
+     */
+    name: string;
+};
+
+export type WorkflowGlance = {
+    createdAt: string;
+    endedAt?: string;
+    id: string;
+    status: string;
+};
+
+export type WorkflowOverview = {
+    /**
+     * The services that have Workflows turned on.
+     */
+    apps: Array<WorkflowApp>;
+    /**
+     * Environments whose runs wait until someone continues them.
+     */
+    paused: Array<WorkflowPausedEnv>;
+    /**
+     * What cannot be stored or read right now, and what to do.
+     */
+    problems: Array<WorkflowEnvProblem>;
+    workflows: Array<Workflow>;
+};
+
+export type WorkflowPause = {
+    /**
+     * Shown with every run that waits.
+     */
+    reason?: string;
+};
+
+export type WorkflowPausedEnv = {
+    at: string;
+    /**
+     * Kild holds it itself, for example during a restore, and lets it go on when that is done.
+     */
+    byKild?: boolean;
+    environmentId: string;
+    reason: string;
+};
+
+export type WorkflowResume = {
+    /**
+     * Also if Kild itself holds them. It lets them go on when it is done: this is for work that broke off, such as a restore.
+     */
+    force?: boolean;
+};
+
+export type WorkflowRotateInBody = {
+    /**
+     * The service's name: until it is deployed again, the running app cannot start workflows or send events.
+     */
+    confirm: string;
+    /**
+     * Deploy it again right away, so that it gets the new token.
+     */
+    redeploy?: boolean;
+};
+
+export type WorkflowRun = {
+    createdAt: string;
+    /**
+     * The version it runs on. Empty until that is asked for the first time.
+     */
+    deploymentId?: string;
+    endedAt?: string;
+    environmentId: string;
+    error?: WorkflowError;
+    /**
+     * What started it: start, schedule or the event's name.
+     */
+    event: string;
+    id: string;
+    key?: string;
+    /**
+     * When it goes on by itself.
+     */
+    nextAt?: string;
+    /**
+     * The step it is at.
+     */
+    now?: string;
+    /**
+     * The run it repeats.
+     */
+    originId?: string;
+    /**
+     * The run that started it.
+     */
+    parentId?: string;
+    /**
+     * Why it is stopped, paused or cancelled.
+     */
+    reason?: string;
+    serviceId: string;
+    serviceName: string;
+    startedAt?: string;
+    /**
+     * waiting: for a time, an event or another run. stopped: it cannot go on until someone decides, see reason.
+     */
+    status: 'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled';
+    /**
+     * Steps the code has asked for so far.
+     */
+    steps: number;
+    stepsDone: number;
+    updatedAt: string;
+    workflow: string;
+};
+
+export type WorkflowRunPage = {
+    items: Array<WorkflowRun>;
+    /**
+     * Pass as before for the next page.
+     */
+    next?: string;
+};
+
+export type WorkflowRunView = {
+    /**
+     * Failed tries in a row of the code between the steps.
+     */
+    attempt: number;
+    /**
+     * The app works on it right now.
+     */
+    busy: boolean;
+    /**
+     * Everything it holds, of workflows.run.max_state.
+     */
+    bytes: number;
+    canAct: boolean;
+    createdAt: string;
+    /**
+     * The version new runs begin in, where Move would take this one. Absent while the service does not run.
+     */
+    current?: WorkflowVersion;
+    /**
+     * The version it runs on. Empty until that is asked for the first time.
+     */
+    deploymentId?: string;
+    endedAt?: string;
+    environmentId: string;
+    error?: WorkflowError;
+    /**
+     * What started it: start, schedule or the event's name.
+     */
+    event: string;
+    /**
+     * Why it does not go on although it is due: the app cannot be reached, the environment is paused.
+     */
+    held?: string;
+    id: string;
+    /**
+     * The data of the event that started it.
+     */
+    input: unknown;
+    inputSize: number;
+    key?: string;
+    /**
+     * When it goes on by itself.
+     */
+    nextAt?: string;
+    /**
+     * The step it is at.
+     */
+    now?: string;
+    /**
+     * The run it repeats.
+     */
+    originId?: string;
+    /**
+     * The run that started it.
+     */
+    parentId?: string;
+    /**
+     * Why it is stopped, paused or cancelled.
+     */
+    reason?: string;
+    /**
+     * Finished steps that Retry runs once more, because the code asked for them after it had seen the failure. Everything else that finished stays done.
+     */
+    repeats: Array<string>;
+    result?: unknown;
+    resultSize: number;
+    serviceId: string;
+    serviceName: string;
+    startedAt?: string;
+    /**
+     * waiting: for a time, an event or another run. stopped: it cannot go on until someone decides, see reason.
+     */
+    status: 'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled';
+    /**
+     * Steps the code has asked for so far.
+     */
+    steps: number;
+    stepsDone: number;
+    timeline: Array<WorkflowStep>;
+    /**
+     * Its trace, with every request to the app as a span (workflows.traces).
+     */
+    traceId?: string;
+    updatedAt: string;
+    /**
+     * The version of the app it runs on. Absent before its first step, and when that deployment was deleted.
+     */
+    version?: WorkflowVersion;
+    workflow: string;
+};
+
+export type WorkflowSchedule = {
+    cron: string;
+    next?: string;
+    /**
+     * Empty: UTC.
+     */
+    timezone?: string;
+};
+
+export type WorkflowSent = {
+    /**
+     * An event with this id came before (workflows.event.keep), so nothing was done.
+     */
+    again?: boolean;
+    /**
+     * The event's id.
+     */
+    id: string;
+    /**
+     * Runs it started.
+     */
+    started: Array<string>;
+    /**
+     * Runs that waited for it.
+     */
+    woken: number;
+};
+
+export type WorkflowStart = {
+    /**
+     * What the code gets as event.data: any JSON, at most workflows.step.max_result.
+     */
+    data?: unknown;
+    /**
+     * Starting again with the same key gives the run there is and starts none.
+     */
+    key?: string;
+    /**
+     * The service or function that has it, by id or name. Needed when several of the environment have one of this name.
+     */
+    service?: string;
+    /**
+     * Its name in the code.
+     */
+    workflow: string;
+};
+
+export type WorkflowStarted = {
+    /**
+     * False: the key was used before, and this is the run it started then.
+     */
+    created: boolean;
+    /**
+     * The run's id.
+     */
+    id: string;
+};
+
+export type WorkflowStep = {
+    askedAt: string;
+    /**
+     * Failed tries so far.
+     */
+    attempt: number;
+    /**
+     * The app works on it right now.
+     */
+    busy?: boolean;
+    /**
+     * The next try, the end of a sleep, or when waiting for an event ends.
+     */
+    dueAt?: string;
+    endedAt?: string;
+    error?: WorkflowError;
+    event?: string;
+    kind: 'run' | 'sleep' | 'wait' | 'start' | 'call' | 'send';
+    /**
+     * It finished after the end of the run.
+     */
+    late?: boolean;
+    match?: string;
+    name: string;
+    /**
+     * In the order the code asked for them. 1 is the first.
+     */
+    position: number;
+    /**
+     * Left out when it is larger than workflows.show.max_bytes: load the step.
+     */
+    result?: unknown;
+    /**
+     * Tries after the first.
+     */
+    retries: number;
+    /**
+     * The run it started.
+     */
+    runId?: string;
+    runStatus?: string;
+    /**
+     * Of the result, in bytes.
+     */
+    size: number;
+    startedAt?: string;
+    /**
+     * skipped: the run ended without it.
+     */
+    state: 'open' | 'done' | 'failed' | 'skipped';
+    /**
+     * Its result comes from the run that this one repeats.
+     */
+    takenOver?: boolean;
+    timeoutMs?: number;
+    /**
+     * Failed tries, the oldest first.
+     */
+    tries: Array<WorkflowTry>;
+    workflow?: string;
+};
+
+export type WorkflowStepView = {
+    askedAt: string;
+    /**
+     * Failed tries so far.
+     */
+    attempt: number;
+    /**
+     * The app works on it right now.
+     */
+    busy?: boolean;
+    /**
+     * The next try, the end of a sleep, or when waiting for an event ends.
+     */
+    dueAt?: string;
+    endedAt?: string;
+    error?: WorkflowError;
+    event?: string;
+    /**
+     * Position 0, which is the run itself: what it was started with.
+     */
+    input?: unknown;
+    kind: 'run' | 'sleep' | 'wait' | 'start' | 'call' | 'send';
+    /**
+     * It finished after the end of the run.
+     */
+    late?: boolean;
+    match?: string;
+    name: string;
+    /**
+     * In the order the code asked for them. 1 is the first.
+     */
+    position: number;
+    /**
+     * Left out when it is larger than workflows.show.max_bytes: load the step.
+     */
+    result?: unknown;
+    /**
+     * Tries after the first.
+     */
+    retries: number;
+    /**
+     * The run it started.
+     */
+    runId?: string;
+    runStatus?: string;
+    /**
+     * Of the result, in bytes.
+     */
+    size: number;
+    startedAt?: string;
+    /**
+     * skipped: the run ended without it.
+     */
+    state: 'open' | 'done' | 'failed' | 'skipped';
+    /**
+     * Its result comes from the run that this one repeats.
+     */
+    takenOver?: boolean;
+    timeoutMs?: number;
+    /**
+     * Failed tries, the oldest first.
+     */
+    tries: Array<WorkflowTry>;
+    workflow?: string;
+};
+
+export type WorkflowTry = {
+    at: string;
+    error: WorkflowError;
+    ms: number;
+};
+
+export type WorkflowVersion = {
+    commitSha?: string;
+    createdAt: string;
+    id: string;
+    state: string;
+    title: string;
+};
+
+export type WorkflowsChanged = {
+    /**
+     * Runs it changed: 0 with dryRun, and at most workflows.bulk.max at once.
+     */
+    changed: number;
+    /**
+     * Runs it fits.
+     */
+    count: number;
+};
+
+export type WorkflowsView = {
+    /**
+     * The services that have Workflows turned on.
+     */
+    apps: Array<WorkflowApp>;
+    /**
+     * Ids of the environments in which you may start workflows and change runs.
+     */
+    canAct: Array<string>;
+    /**
+     * False: an administrator turned workflows off for this server (workflows.enabled).
+     */
+    enabled: boolean;
+    /**
+     * Environments whose runs wait until someone continues them.
+     */
+    paused: Array<WorkflowPausedEnv>;
+    /**
+     * What cannot be stored or read right now, and what to do.
+     */
+    problems: Array<WorkflowEnvProblem>;
+    workflows: Array<Workflow>;
 };
 
 export type Workspace = {
@@ -37628,6 +38178,126 @@ export type WakeEnvironmentResponses = {
 
 export type WakeEnvironmentResponse = WakeEnvironmentResponses[keyof WakeEnvironmentResponses];
 
+export type SendWorkflowEventData = {
+    body: WorkflowEventIn;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/workflows/events';
+};
+
+export type SendWorkflowEventErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SendWorkflowEventError = SendWorkflowEventErrors[keyof SendWorkflowEventErrors];
+
+export type SendWorkflowEventResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowSent;
+};
+
+export type SendWorkflowEventResponse = SendWorkflowEventResponses[keyof SendWorkflowEventResponses];
+
+export type PauseWorkflowsData = {
+    body?: WorkflowPause;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/workflows/pause';
+};
+
+export type PauseWorkflowsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PauseWorkflowsError = PauseWorkflowsErrors[keyof PauseWorkflowsErrors];
+
+export type PauseWorkflowsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type PauseWorkflowsResponse = PauseWorkflowsResponses[keyof PauseWorkflowsResponses];
+
+export type ResumeWorkflowsData = {
+    body?: WorkflowResume;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/workflows/resume';
+};
+
+export type ResumeWorkflowsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ResumeWorkflowsError = ResumeWorkflowsErrors[keyof ResumeWorkflowsErrors];
+
+export type ResumeWorkflowsResponses = {
+    /**
+     * No Content
+     */
+    204: void;
+};
+
+export type ResumeWorkflowsResponse = ResumeWorkflowsResponses[keyof ResumeWorkflowsResponses];
+
+export type StartWorkflowData = {
+    body: WorkflowStart;
+    path: {
+        /**
+         * Environment id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/environments/{id}/workflows/runs';
+};
+
+export type StartWorkflowErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type StartWorkflowError = StartWorkflowErrors[keyof StartWorkflowErrors];
+
+export type StartWorkflowResponses = {
+    /**
+     * Created
+     */
+    201: WorkflowStarted;
+};
+
+export type StartWorkflowResponse = StartWorkflowResponses[keyof StartWorkflowResponses];
+
 export type ListEventsData = {
     body?: never;
     path?: never;
@@ -46701,6 +47371,431 @@ export type CreateWebhookResponses = {
 
 export type CreateWebhookResponse = CreateWebhookResponses[keyof CreateWebhookResponses];
 
+export type ListWorkflowsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/workflows';
+};
+
+export type ListWorkflowsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListWorkflowsError = ListWorkflowsErrors[keyof ListWorkflowsErrors];
+
+export type ListWorkflowsResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowsView;
+};
+
+export type ListWorkflowsResponse = ListWorkflowsResponses[keyof ListWorkflowsResponses];
+
+export type ListWorkflowRunsData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Environment id. Empty: every one you may see.
+         */
+        environment?: string;
+        /**
+         * Service id.
+         */
+        service?: string;
+        /**
+         * Name of a workflow.
+         */
+        workflow?: string;
+        /**
+         * Only these (repeat or comma-separate).
+         */
+        status?: Array<'running' | 'waiting' | 'paused' | 'stopped' | 'done' | 'failed' | 'cancelled'> | null;
+        /**
+         * The beginning of a run's id, or a key.
+         */
+        q?: string;
+        /**
+         * The next value of the previous page.
+         */
+        before?: string;
+        /**
+         * Page size (0: workflows.page.size).
+         */
+        limit?: number;
+    };
+    url: '/v1/projects/{id}/workflows/runs';
+};
+
+export type ListWorkflowRunsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ListWorkflowRunsError = ListWorkflowRunsErrors[keyof ListWorkflowRunsErrors];
+
+export type ListWorkflowRunsResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunPage;
+};
+
+export type ListWorkflowRunsResponse = ListWorkflowRunsResponses[keyof ListWorkflowRunsResponses];
+
+export type BulkWorkflowRunsData = {
+    body: WorkflowBulkInBody;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/workflows/runs/bulk';
+};
+
+export type BulkWorkflowRunsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type BulkWorkflowRunsError = BulkWorkflowRunsErrors[keyof BulkWorkflowRunsErrors];
+
+export type BulkWorkflowRunsResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowsChanged;
+};
+
+export type BulkWorkflowRunsResponse = BulkWorkflowRunsResponses[keyof BulkWorkflowRunsResponses];
+
+export type GetWorkflowRunData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/workflows/runs/{run}';
+};
+
+export type GetWorkflowRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkflowRunError = GetWorkflowRunErrors[keyof GetWorkflowRunErrors];
+
+export type GetWorkflowRunResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunView;
+};
+
+export type GetWorkflowRunResponse = GetWorkflowRunResponses[keyof GetWorkflowRunResponses];
+
+export type CancelWorkflowRunData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+    };
+    query?: {
+        /**
+         * rerun: the position of the step from which it is done again. 0: from the start.
+         */
+        step?: number;
+    };
+    url: '/v1/projects/{id}/workflows/runs/{run}/cancel';
+};
+
+export type CancelWorkflowRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type CancelWorkflowRunError = CancelWorkflowRunErrors[keyof CancelWorkflowRunErrors];
+
+export type CancelWorkflowRunResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunView;
+};
+
+export type CancelWorkflowRunResponse = CancelWorkflowRunResponses[keyof CancelWorkflowRunResponses];
+
+export type MoveWorkflowRunData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+    };
+    query?: {
+        /**
+         * rerun: the position of the step from which it is done again. 0: from the start.
+         */
+        step?: number;
+    };
+    url: '/v1/projects/{id}/workflows/runs/{run}/move';
+};
+
+export type MoveWorkflowRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type MoveWorkflowRunError = MoveWorkflowRunErrors[keyof MoveWorkflowRunErrors];
+
+export type MoveWorkflowRunResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunView;
+};
+
+export type MoveWorkflowRunResponse = MoveWorkflowRunResponses[keyof MoveWorkflowRunResponses];
+
+export type PauseWorkflowRunData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+    };
+    query?: {
+        /**
+         * rerun: the position of the step from which it is done again. 0: from the start.
+         */
+        step?: number;
+    };
+    url: '/v1/projects/{id}/workflows/runs/{run}/pause';
+};
+
+export type PauseWorkflowRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type PauseWorkflowRunError = PauseWorkflowRunErrors[keyof PauseWorkflowRunErrors];
+
+export type PauseWorkflowRunResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunView;
+};
+
+export type PauseWorkflowRunResponse = PauseWorkflowRunResponses[keyof PauseWorkflowRunResponses];
+
+export type RerunWorkflowRunData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+    };
+    query?: {
+        /**
+         * rerun: the position of the step from which it is done again. 0: from the start.
+         */
+        step?: number;
+    };
+    url: '/v1/projects/{id}/workflows/runs/{run}/rerun';
+};
+
+export type RerunWorkflowRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RerunWorkflowRunError = RerunWorkflowRunErrors[keyof RerunWorkflowRunErrors];
+
+export type RerunWorkflowRunResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunView;
+};
+
+export type RerunWorkflowRunResponse = RerunWorkflowRunResponses[keyof RerunWorkflowRunResponses];
+
+export type ResumeWorkflowRunData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+    };
+    query?: {
+        /**
+         * rerun: the position of the step from which it is done again. 0: from the start.
+         */
+        step?: number;
+    };
+    url: '/v1/projects/{id}/workflows/runs/{run}/resume';
+};
+
+export type ResumeWorkflowRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type ResumeWorkflowRunError = ResumeWorkflowRunErrors[keyof ResumeWorkflowRunErrors];
+
+export type ResumeWorkflowRunResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunView;
+};
+
+export type ResumeWorkflowRunResponse = ResumeWorkflowRunResponses[keyof ResumeWorkflowRunResponses];
+
+export type RetryWorkflowRunData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+    };
+    query?: {
+        /**
+         * rerun: the position of the step from which it is done again. 0: from the start.
+         */
+        step?: number;
+    };
+    url: '/v1/projects/{id}/workflows/runs/{run}/retry';
+};
+
+export type RetryWorkflowRunErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RetryWorkflowRunError = RetryWorkflowRunErrors[keyof RetryWorkflowRunErrors];
+
+export type RetryWorkflowRunResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowRunView;
+};
+
+export type RetryWorkflowRunResponse = RetryWorkflowRunResponses[keyof RetryWorkflowRunResponses];
+
+export type GetWorkflowStepData = {
+    body?: never;
+    path: {
+        /**
+         * Project id.
+         */
+        id: string;
+        /**
+         * The run's id.
+         */
+        run: string;
+        /**
+         * Of the step. 0: the run itself, with its whole input and result.
+         */
+        position: number;
+    };
+    query?: never;
+    url: '/v1/projects/{id}/workflows/runs/{run}/steps/{position}';
+};
+
+export type GetWorkflowStepErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type GetWorkflowStepError = GetWorkflowStepErrors[keyof GetWorkflowStepErrors];
+
+export type GetWorkflowStepResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowStepView;
+};
+
+export type GetWorkflowStepResponse = GetWorkflowStepResponses[keyof GetWorkflowStepResponses];
+
 export type GetPublishingData = {
     body?: never;
     path?: never;
@@ -51470,6 +52565,66 @@ export type ClearServiceCapturesResponses = {
 };
 
 export type ClearServiceCapturesResponse = ClearServiceCapturesResponses[keyof ClearServiceCapturesResponses];
+
+export type RefreshWorkflowsData = {
+    body?: never;
+    path: {
+        /**
+         * Object id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/workflows/refresh';
+};
+
+export type RefreshWorkflowsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RefreshWorkflowsError = RefreshWorkflowsErrors[keyof RefreshWorkflowsErrors];
+
+export type RefreshWorkflowsResponses = {
+    /**
+     * OK
+     */
+    200: WorkflowOverview;
+};
+
+export type RefreshWorkflowsResponse = RefreshWorkflowsResponses[keyof RefreshWorkflowsResponses];
+
+export type RotateWorkflowTokenData = {
+    body: WorkflowRotateInBody;
+    path: {
+        /**
+         * Service id.
+         */
+        id: string;
+    };
+    query?: never;
+    url: '/v1/services/{id}/workflows/rotate-token';
+};
+
+export type RotateWorkflowTokenErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type RotateWorkflowTokenError = RotateWorkflowTokenErrors[keyof RotateWorkflowTokenErrors];
+
+export type RotateWorkflowTokenResponses = {
+    /**
+     * OK
+     */
+    200: RotateWorkflowTokenResponse;
+};
+
+export type RotateWorkflowTokenResponse2 = RotateWorkflowTokenResponses[keyof RotateWorkflowTokenResponses];
 
 export type SignOutData = {
     body?: never;

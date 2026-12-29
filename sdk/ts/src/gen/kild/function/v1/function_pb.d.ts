@@ -994,6 +994,15 @@ export declare type InvokeRequest = Message<"kild.function.v1.InvokeRequest"> & 
    * @generated from field: string traceparent = 6;
    */
   traceparent: string;
+
+  /**
+   * Begin within this time after the call has arrived, or answer "busy" or
+   * "unavailable" and never begin. That time is not part of timeout_ms. The wait
+   * of max_wait_ms may come on top. 0: as long as the runner lets calls wait.
+   *
+   * @generated from field: uint32 wait_ms = 7;
+   */
+  waitMs: number;
 };
 
 /**

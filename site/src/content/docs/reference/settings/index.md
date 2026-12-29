@@ -122,3 +122,4 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`volumes`](/reference/settings/volumes/) | 7 |
 | [`waf`](/reference/settings/waf/) | 13 |
 | [`webhooks`](/reference/settings/webhooks/) | 16 |
+| [`workflows`](/reference/settings/workflows/) | 44 |

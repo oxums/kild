@@ -604,3 +604,19 @@ Every role (server, agent, CLI, dev) is the same `kild` binary. Run `kild <comma
 | [`kild webhooks test`](/reference/cli/kild-webhooks-test/) | Send a webhook.test event now and show the result |
 | [`kild webhooks verify`](/reference/cli/kild-webhooks-verify/) | Check a delivery's signature: body on stdin, headers as flags |
 | [`kild whoami`](/reference/cli/kild-whoami/) | Who the saved token signs you in as, its scopes and expiry |
+| [`kild workflows`](/reference/cli/kild-workflows/) | Durable workflows: what runs, waits and failed, and how to go on |
+| [`kild workflows cancel`](/reference/cli/kild-workflows-cancel/) | End runs now |
+| [`kild workflows list`](/reference/cli/kild-workflows-list/) | The workflows of the project |
+| [`kild workflows move`](/reference/cli/kild-workflows-move/) | Move runs to the version of the app that is current now |
+| [`kild workflows pause`](/reference/cli/kild-workflows-pause/) | Hold runs: nothing more is asked of the app for them until they are resumed |
+| [`kild workflows pause-environment`](/reference/cli/kild-workflows-pause-environment/) | Hold all workflows of an environment: new runs can start, and wait |
+| [`kild workflows refresh`](/reference/cli/kild-workflows-refresh/) | Ask a service now which workflows it has, and say what is wrong with its handler |
+| [`kild workflows rerun`](/reference/cli/kild-workflows-rerun/) | Run it again as a new run with the same input, whole or from a step on |
+| [`kild workflows resume`](/reference/cli/kild-workflows-resume/) | Let runs go on that are paused or stopped |
+| [`kild workflows resume-environment`](/reference/cli/kild-workflows-resume-environment/) | Let the workflows of an environment go on |
+| [`kild workflows retry`](/reference/cli/kild-workflows-retry/) | Try the step that failed again, in the version that runs now; finished steps stay done |
+| [`kild workflows rotate-token`](/reference/cli/kild-workflows-rotate-token/) | Make the token invalid with which a service starts workflows; the next deployment brings a new one |
+| [`kild workflows runs`](/reference/cli/kild-workflows-runs/) | Runs of workflows, the newest first |
+| [`kild workflows send`](/reference/cli/kild-workflows-send/) | Send an event: it starts workflows, and runs that wait for it go on |
+| [`kild workflows show`](/reference/cli/kild-workflows-show/) | One run: its steps, what they returned and what it waits for |
+| [`kild workflows start`](/reference/cli/kild-workflows-start/) | Start a workflow |

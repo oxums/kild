@@ -122,7 +122,8 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Volumes](/reference/api/volumes/) | 8 |
 | [Webhook inspector](/reference/api/webhook-inspector/) | 12 |
 | [Webhooks](/reference/api/webhooks/) | 16 |
+| [Workflows](/reference/api/workflows/) | 17 |
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-942 operations in all.
+959 operations in all.

@@ -1758,13 +1758,17 @@ func (x *HttpRequest) GetBody() []byte {
 }
 
 type InvokeRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	FunctionId    string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
-	InvocationId  string                 `protobuf:"bytes,2,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
-	Trigger       Trigger                `protobuf:"varint,3,opt,name=trigger,proto3,enum=kild.function.v1.Trigger" json:"trigger,omitempty"`
-	Request       *HttpRequest           `protobuf:"bytes,4,opt,name=request,proto3" json:"request,omitempty"`
-	TimeoutMs     uint32                 `protobuf:"varint,5,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"` // 0: the manifest's limit
-	Traceparent   string                 `protobuf:"bytes,6,opt,name=traceparent,proto3" json:"traceparent,omitempty"`               // W3C trace context, passed through
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	FunctionId   string                 `protobuf:"bytes,1,opt,name=function_id,json=functionId,proto3" json:"function_id,omitempty"`
+	InvocationId string                 `protobuf:"bytes,2,opt,name=invocation_id,json=invocationId,proto3" json:"invocation_id,omitempty"`
+	Trigger      Trigger                `protobuf:"varint,3,opt,name=trigger,proto3,enum=kild.function.v1.Trigger" json:"trigger,omitempty"`
+	Request      *HttpRequest           `protobuf:"bytes,4,opt,name=request,proto3" json:"request,omitempty"`
+	TimeoutMs    uint32                 `protobuf:"varint,5,opt,name=timeout_ms,json=timeoutMs,proto3" json:"timeout_ms,omitempty"` // 0: the manifest's limit
+	Traceparent  string                 `protobuf:"bytes,6,opt,name=traceparent,proto3" json:"traceparent,omitempty"`               // W3C trace context, passed through
+	// Begin within this time after the call has arrived, or answer "busy" or
+	// "unavailable" and never begin. That time is not part of timeout_ms. The wait
+	// of max_wait_ms may come on top. 0: as long as the runner lets calls wait.
+	WaitMs        uint32 `protobuf:"varint,7,opt,name=wait_ms,json=waitMs,proto3" json:"wait_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1839,6 +1843,13 @@ func (x *InvokeRequest) GetTraceparent() string {
 		return x.Traceparent
 	}
 	return ""
+}
+
+func (x *InvokeRequest) GetWaitMs() uint32 {
+	if x != nil {
+		return x.WaitMs
+	}
+	return 0
 }
 
 type LogLine struct {
@@ -3470,7 +3481,7 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\x04path\x18\x02 \x01(\tR\x04path\x12\x14\n" +
 	"\x05query\x18\x03 \x01(\tR\x05query\x122\n" +
 	"\aheaders\x18\x04 \x03(\v2\x18.kild.function.v1.HeaderR\aheaders\x12\x12\n" +
-	"\x04body\x18\x05 \x01(\fR\x04body\"\x84\x02\n" +
+	"\x04body\x18\x05 \x01(\fR\x04body\"\x9d\x02\n" +
 	"\rInvokeRequest\x12\x1f\n" +
 	"\vfunction_id\x18\x01 \x01(\tR\n" +
 	"functionId\x12#\n" +
@@ -3479,7 +3490,8 @@ const file_kild_function_v1_function_proto_rawDesc = "" +
 	"\arequest\x18\x04 \x01(\v2\x1d.kild.function.v1.HttpRequestR\arequest\x12\x1d\n" +
 	"\n" +
 	"timeout_ms\x18\x05 \x01(\rR\ttimeoutMs\x12 \n" +
-	"\vtraceparent\x18\x06 \x01(\tR\vtraceparent\"\xa9\x02\n" +
+	"\vtraceparent\x18\x06 \x01(\tR\vtraceparent\x12\x17\n" +
+	"\await_ms\x18\a \x01(\rR\x06waitMs\"\xa9\x02\n" +
 	"\aLogLine\x12\x10\n" +
 	"\x03seq\x18\x01 \x01(\x04R\x03seq\x12\x17\n" +
 	"\atime_ms\x18\x02 \x01(\x03R\x06timeMs\x12\x14\n" +

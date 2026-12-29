@@ -1364,6 +1364,13 @@
     "title": "Drain the old deployment",
     "type": "boolean"
    },
+   "tokenGeneration": {
+    "default": 0,
+    "description": "Bumped by rotating the workflow token: tokens of an older generation are refused.",
+    "minimum": 0,
+    "title": "Token generation",
+    "type": "integer"
+   },
    "volumeOwner": {
     "default": "",
     "examples": [
@@ -1438,6 +1445,12 @@
     },
     "title": "Watch paths",
     "type": "array"
+   },
+   "workflows": {
+    "default": false,
+    "description": "Kild asks this app which workflows it has and runs them: a run goes on after a crash, a deployment or a week of waiting. The app needs the handler of @kild/workflows.",
+    "title": "Workflows",
+    "type": "boolean"
    }
   },
   "type": "object"

@@ -15,6 +15,7 @@ import (
 	"github.com/coder/websocket"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/sdk/go/cutoff"
 )
 
 // The console of a machine is its serial port, and Incus gives it to one
@@ -467,8 +468,9 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 			return connect.NewError(connect.CodeInvalidArgument, errors.New("a variable's name is empty or has a '=' in it"))
 		}
 	}
+	env, mark := cutoff.Mark(start.Env, start.Tty)
 	body := execBody{Command: start.Command, Environment: map[string]string{}, Interactive: start.Tty, Width: int(start.Cols), Height: int(start.Rows)}
-	for k, v := range start.Env {
+	for k, v := range env {
 		body.Environment[k] = v
 	}
 	if start.Tty && body.Environment["TERM"] == "" {
@@ -478,28 +480,15 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	if err != nil {
 		return answer(err)
 	}
-	defer s.close()
-	go func() {
-		for {
-			req, err := stream.Receive()
-			if err != nil {
-				_ = s.closeInput(ctx)
-				return
-			}
-			switch m := req.Msg.(type) {
-			case *containerv1.ExecRequest_Stdin:
-				if s.write(ctx, m.Stdin) != nil {
-					return
-				}
-			case *containerv1.ExecRequest_Resize:
-				if start.Tty {
-					s.resize(ctx, m.Resize.Cols, m.Resize.Rows)
-				}
-			case *containerv1.ExecRequest_CloseStdin:
-				_ = s.closeInput(ctx)
-			}
+	// Incus kills the command when its connection goes, but not what that started.
+	cmd := cutoff.Guard(ctx, mark, secs(b.cfg.Get().GuestTimeout), func(ctx context.Context, line string) { _, _, _ = cl.guest(ctx, start.Handle, line) })
+	defer func() { cmd.End(); s.close() }()
+	ctx = cmd.Context
+	go cmd.Feed(stream, func(p []byte) error { return s.write(ctx, p) }, func() { _ = s.closeInput(ctx) }, func(cols, rows uint32) {
+		if start.Tty {
+			s.resize(ctx, cols, rows)
 		}
-	}()
+	})
 	var mu sync.Mutex
 	send := func(m *containerv1.ExecResponse) error {
 		mu.Lock()
@@ -532,6 +521,7 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 		}
 		return answer(err)
 	}
+	cmd.Ended()
 	return send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_ExitCode{ExitCode: int32(code)}}) //nolint:gosec // exit codes fit
 }
 

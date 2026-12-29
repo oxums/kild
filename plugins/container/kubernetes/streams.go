@@ -11,6 +11,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -32,6 +33,7 @@ import (
 	"k8s.io/utils/ptr"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/sdk/go/cutoff"
 	"github.com/lu2000luk/kild/sdk/go/portfwd"
 )
 
@@ -147,17 +149,21 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	if err != nil {
 		return err
 	}
-	cmd, head, err := withEnv(st.Command, st.Env, st.Tty)
+	env, mark := cutoff.Mark(st.Env, st.Tty)
+	if len(st.Env) == 0 && !slices.Contains([]string{"sh", "bash", "ash", "dash"}, path.Base(st.Command[0])) {
+		env = nil // withEnv needs a shell, and so does ending the command: the image may have none
+	}
+	cmd, head, err := withEnv(st.Command, env, st.Tty)
 	if err != nil {
 		return connect.NewError(connect.CodeInvalidArgument, err)
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	run := cutoff.Guard(ctx, mark, time.Duration(max(1, l.cfg.InsideSecs))*time.Second, func(ctx context.Context, line string) { _, _ = l.run(ctx, pod, line) })
+	ctx = run.Context
 	in, feed := io.Pipe()
+	defer func() { run.End(); _ = in.Close() }()
 	size := make(sizes, 1)
 	go func() {
 		defer close(size)
-		defer func() { _ = feed.Close() }()
 		if len(head) > 0 {
 			if _, err := feed.Write(head); err != nil {
 				return
@@ -166,36 +172,25 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 		if st.Tty && st.Cols > 0 && st.Rows > 0 {
 			size <- &remotecommand.TerminalSize{Width: uint16(st.Cols), Height: uint16(st.Rows)} //nolint:gosec // a terminal's size
 		}
-		for {
-			m, err := stream.Receive()
-			if err != nil {
-				if !errors.Is(err, io.EOF) {
-					cancel() // the caller is gone, not only its input
-				}
+		run.Feed(stream, func(p []byte) error { _, err := feed.Write(p); return err }, func() { _ = feed.Close() }, func(cols, rows uint32) {
+			if !st.Tty {
 				return
 			}
-			switch {
-			case m.GetStdin() != nil:
-				if _, err := feed.Write(m.GetStdin()); err != nil {
-					return
-				}
-			case m.GetCloseStdin():
-				_ = feed.Close()
-			case m.GetResize() != nil && st.Tty:
-				select {
-				case size <- &remotecommand.TerminalSize{Width: uint16(m.GetResize().Cols), Height: uint16(m.GetResize().Rows)}: //nolint:gosec // a terminal's size
-				case <-ctx.Done():
-					return
-				}
+			select {
+			case size <- &remotecommand.TerminalSize{Width: uint16(cols), Height: uint16(rows)}: //nolint:gosec // a terminal's size
+			case <-ctx.Done():
 			}
-		}
+		})
 	}()
-	defer func() { _ = in.Close() }()
 	var mu sync.Mutex
 	send := func(r *containerv1.ExecResponse) error {
 		mu.Lock()
 		defer mu.Unlock()
-		return stream.Send(r)
+		err := stream.Send(r)
+		if err != nil {
+			run.End() // the connection to the command ends with the first output that nobody takes
+		}
+		return err
 	}
 	o := remotecommand.StreamOptions{Stdin: in, Tty: st.Tty,
 		Stdout: writer(func(p []byte) error {
@@ -220,6 +215,7 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	default:
 		return l.fail("run a command in the workload", err)
 	}
+	run.Ended()
 	return send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_ExitCode{ExitCode: int32(code.Code)}}) //nolint:gosec // an exit code
 }
 

@@ -17,6 +17,7 @@ import (
 	"connectrpc.com/connect"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/sdk/go/cutoff"
 )
 
 const logBatch = 500
@@ -333,11 +334,12 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("workload %s is not running", start.Handle))
 	}
 	var env []string
-	for _, k := range sortedKeys(start.Env) {
+	vars, mark := cutoff.Mark(start.Env, start.Tty)
+	for _, k := range sortedKeys(vars) {
 		if k == "" || strings.ContainsAny(k, "=\x00") {
 			return connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("bad variable name %q", k))
 		}
-		env = append(env, k+"="+start.Env[k])
+		env = append(env, k+"="+vars[k])
 	}
 	cl, _ := b.conn()
 	var created struct {
@@ -352,37 +354,22 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	if err != nil {
 		return connect.NewError(connect.CodeFailedPrecondition, fmt.Errorf("start %q: %w (is it installed in the image?)", strings.Join(start.Command, " "), err))
 	}
-	defer func() { _ = conn.Close() }()
+	cmd := cutoff.Guard(ctx, mark, time.Duration(b.cfg.Get().RequestTimeoutMs)*time.Millisecond, func(ctx context.Context, line string) {
+		_, _, _ = b.runExec(ctx, cl, start.Handle, []string{"/bin/sh", "-c", line}, "")
+	})
+	defer func() { cmd.End(); _ = conn.Close() }()
+	context.AfterFunc(cmd.Context, func() { _ = conn.Close() }) // which ends the loops below
 	resize := func(cols, rows uint32) {
 		if start.Tty && cols > 0 && rows > 0 {
 			_ = cl.do(ctx, "POST", "/exec/"+created.ID+"/resize", url.Values{"h": {strconv.Itoa(int(rows))}, "w": {strconv.Itoa(int(cols))}}, nil, nil)
 		}
 	}
 	resize(start.Cols, start.Rows)
-	closeWrite := func() {
+	go cmd.Feed(stream, func(p []byte) error { _, err := conn.Write(p); return err }, func() {
 		if cw, ok := conn.(interface{ CloseWrite() error }); ok {
 			_ = cw.CloseWrite()
 		}
-	}
-	go func() { // stdin, resizes and close from the client
-		for {
-			req, err := stream.Receive()
-			if err != nil {
-				closeWrite()
-				return
-			}
-			switch m := req.Msg.(type) {
-			case *containerv1.ExecRequest_Stdin:
-				if _, err := conn.Write(m.Stdin); err != nil {
-					return
-				}
-			case *containerv1.ExecRequest_Resize:
-				resize(m.Resize.Cols, m.Resize.Rows)
-			case *containerv1.ExecRequest_CloseStdin:
-				closeWrite()
-			}
-		}
-	}()
+	}, resize)
 	var mu sync.Mutex
 	out := func(s byte, p []byte) error {
 		buf := append([]byte(nil), p...)
@@ -407,10 +394,16 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 				break
 			}
 		}
-	} else if err := demux(br, out); err != nil && !errors.Is(err, io.EOF) && ctx.Err() == nil {
+	} else if err := demux(br, out); err != nil && !errors.Is(err, io.EOF) && cmd.Context.Err() == nil {
+		return err
+	}
+	if err := cmd.Context.Err(); err != nil { // the caller is gone
 		return err
 	}
 	code := b.execExit(ctx, cl, created.ID)
+	if code >= 0 {
+		cmd.Ended()
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	return stream.Send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_ExitCode{ExitCode: code}})

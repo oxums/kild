@@ -82,8 +82,10 @@ func guestExec(ctx context.Context, sock string, wait time.Duration, x container
 				if n > 0 && c.sendData(buf[:n]) != nil {
 					return
 				}
-				if err != nil {
+				if errors.Is(err, io.EOF) {
 					break
+				} else if err != nil { // it broke off, and this is no end of it
+					return
 				}
 			}
 		}

@@ -14,6 +14,7 @@ import (
 	"github.com/containerd/containerd/v2/pkg/cio"
 
 	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/sdk/go/cutoff"
 )
 
 // streamWriter sends what a process writes as Exec output messages.
@@ -55,36 +56,21 @@ func (b *backend) Exec(ctx context.Context, stream *connect.BidiStream[container
 	}
 	var mu sync.Mutex
 	stdinR, stdinW := io.Pipe()
-	defer func() { _ = stdinW.Close() }()
-	code, err := b.runProcess(ctx, ctr, t, start.Command, start.Env, start.Tty, start.Cols, start.Rows,
+	env, mark := cutoff.Mark(start.Env, start.Tty)
+	cmd := cutoff.Guard(ctx, mark, time.Duration(max(1000, b.cfg.Get().CleanupTimeoutMs))*time.Millisecond, func(ctx context.Context, line string) {
+		_, _ = b.runProcess(ctx, ctr, t, []string{"/bin/sh", "-c", line}, nil, false, 0, 0, nil, io.Discard, io.Discard, nil)
+	})
+	defer func() { cmd.End(); _ = stdinW.Close() }()
+	code, err := b.runProcess(cmd.Context, ctr, t, start.Command, env, start.Tty, start.Cols, start.Rows,
 		stdinR, streamWriter{&mu, stream, false}, streamWriter{&mu, stream, true},
 		func(p resizer) {
-			go func() { // stdin, resizes and close from the client
-				for {
-					req, err := stream.Receive()
-					if err != nil { // without close_stdin before it, the input broke off, and the command must not take it for a whole one
-						if errors.Is(err, io.EOF) {
-							err = io.ErrUnexpectedEOF
-						}
-						_ = stdinW.CloseWithError(err)
-						return
-					}
-					switch m := req.Msg.(type) {
-					case *containerv1.ExecRequest_Stdin:
-						if _, err := stdinW.Write(m.Stdin); err != nil {
-							return
-						}
-					case *containerv1.ExecRequest_Resize:
-						_ = p.Resize(ctx, m.Resize.Cols, m.Resize.Rows)
-					case *containerv1.ExecRequest_CloseStdin:
-						_ = stdinW.Close()
-					}
-				}
-			}()
+			go cmd.Feed(stream, func(b []byte) error { _, err := stdinW.Write(b); return err }, func() { _ = stdinW.Close() },
+				func(cols, rows uint32) { _ = p.Resize(cmd.Context, cols, rows) })
 		})
 	if err != nil {
 		return err
 	}
+	cmd.Ended()
 	mu.Lock()
 	defer mu.Unlock()
 	return stream.Send(&containerv1.ExecResponse{Msg: &containerv1.ExecResponse_ExitCode{ExitCode: code}})

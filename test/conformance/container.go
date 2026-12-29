@@ -3,7 +3,9 @@
 package conformance
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -349,6 +351,55 @@ func init() {
 			_ = stream.CloseResponse()
 			if code != 0 || !strings.Contains(out.String(), "kild") {
 				t.Errorf("echo kild returned code %d, output %q", code, out.String())
+			}
+		}},
+		Scenario{Name: "exec-input", Description: "Only close_stdin ends a command's input: when the caller is gone in the middle, the command ends with all it started, and takes no half for a whole", Run: func(t *T) {
+			w := apply(t, spec("exec-input"))
+			waitState(t, w.Handle, containerv1.WorkloadState_WORKLOAD_STATE_RUNNING)
+			sh := func(script string) string {
+				out, code := execOut(t, w.Handle, false, "/bin/sh", "-c", script)
+				return fmt.Sprintf("%s (%d)", strings.TrimSpace(out), code)
+			}
+			if sh("echo a | tr a b") != "b (0)" {
+				t.Skipf("nothing here runs a shell")
+			}
+			// Three processes, and the input reaches the one that says whether it was whole through another.
+			const script = `rm -f /tmp/got /tmp/whole; cat | { cat >/tmp/got; touch /tmp/whole; }`
+			start := func(ctx context.Context, input string) *connect.BidiStreamForClient[containerv1.ExecRequest, containerv1.ExecResponse] {
+				s := containerClient(t).Exec(ctx)
+				t.Must(s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Start{Start: &containerv1.ExecStart{
+					Handle: w.Handle, Command: []string{"/bin/sh", "-c", script, "kild-input"}}}}), "Exec start")
+				t.Must(s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: []byte(input)}}), "Exec stdin")
+				return s
+			}
+			s := start(t.Context(), "all of it")
+			t.Must(s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_CloseStdin{CloseStdin: true}}), "Exec close_stdin")
+			for {
+				res, err := s.Receive()
+				if err != nil {
+					t.Fatalf("a command with a whole input ended without an exit code: %v", err)
+				}
+				if _, ok := res.Msg.(*containerv1.ExecResponse_ExitCode); ok {
+					break
+				}
+			}
+			_ = s.CloseRequest()
+			_ = s.CloseResponse()
+			if got := sh("cat /tmp/got; ls /tmp/whole"); got != "all of it/tmp/whole (0)" {
+				t.Fatalf("a whole input: %q", got)
+			}
+
+			ctx, gone := context.WithCancel(t.Context())
+			defer gone()
+			s = start(ctx, "half")
+			t.Eventually(20*time.Second, "the command has the first half", func() bool { return sh("cat /tmp/got; ls /tmp/whole 2>/dev/null; true") == "half (0)" })
+			gone()
+			_ = s.CloseResponse()
+			t.Eventually(20*time.Second, "something of the command is left", func() bool {
+				return sh(`cat /proc/[0-9]*/cmdline 2>/dev/null | tr '\0' ' ' | grep -c 'kild-[i]nput'`) == "0 (1)"
+			})
+			if got := sh("sleep 1; cat /tmp/got; ls /tmp/whole 2>/dev/null; true"); got != "half (0)" {
+				t.Errorf("half of an input was taken for all of it: %q", got)
 			}
 		}},
 	)

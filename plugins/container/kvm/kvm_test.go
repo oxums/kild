@@ -965,9 +965,47 @@ func TestVmExec(t *testing.T) {
 	if code != 7 {
 		t.Errorf("exit code %d", code)
 	}
-	f.set(func() { in.agent = false })
+	f.set(func() {
+		if !slices.Equal(f.inputs, []string{"uname: whole true"}) {
+			t.Errorf("inputs: %q", f.inputs)
+		}
+		in.agent = false
+	})
 	_, err := openExec(t, c, &containerv1.ExecStart{Handle: in.Name, Command: []string{"true"}}).Receive()
 	wantErr(t, err, connect.CodeFailedPrecondition, "incus-agent")
+}
+
+// TestVmExecCut: the caller is gone in the middle of a command's input. A second
+// command ends that one with all it started, and only then its connection
+// closes. It is never told that its input is complete.
+func TestVmExecCut(t *testing.T) {
+	f := newFake(t)
+	_, c := f.start(nil)
+	in := box(t, f, c)
+	s := openExec(t, c, &containerv1.ExecStart{Handle: in.Name, Command: []string{"restore"}})
+	until(t, s, "restore")
+	_ = s.Send(&containerv1.ExecRequest{Msg: &containerv1.ExecRequest_Stdin{Stdin: []byte("half")}})
+	until(t, s, "got half")
+	_ = s.CloseResponse()
+	var got []string
+	for end := time.Now().Add(10 * time.Second); len(got) < 2 && time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+		f.set(func() { got = slices.Clone(f.inputs) })
+	}
+	if !slices.Equal(got, []string{"sh: whole true", "restore: whole false"}) {
+		t.Fatalf("inputs: %q", got)
+	}
+	var mark, line string
+	for _, r := range f.sent("POST", "/exec") {
+		command, env := r.Body["command"].([]any), stringMap(r.Body["environment"])
+		if command[0] == "restore" {
+			mark = env["KILD_EXEC"]
+		} else if script, _ := command[len(command)-1].(string); strings.Contains(script, "KILD_EXEC") {
+			line = script
+		}
+	}
+	if mark == "" || !strings.Contains(line, mark) {
+		t.Errorf("the second command looks for another one: mark %q, script %q", mark, line)
+	}
 }
 
 func exportAll(t *testing.T, c containerv1connect.ContainerServiceClient, handle string) (*containerv1.VmArchive, int, error) {

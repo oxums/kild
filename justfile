@@ -222,12 +222,12 @@ test-pitr *images="postgres:13 postgres:19":
 test-timetravel:
     '{{ just_executable() }}' test-root timetravel
 
-# How long a sleeping service takes to wake (D373), and that a missing image is pulled and told. A minute. The same for
-# containerd is part of `just test-root container`.
+# How long a sleeping service takes to wake (D373), and that a missing image is pulled and told; and that a command whose
+# input breaks off never takes it for a whole one. A minute. The same for containerd is part of `just test-root container`.
 # Prove waking on a real Docker daemon (25 or newer)
 [group('test')]
 test-wake-docker:
-    KILD_DOCKER_CONFORMANCE=1 go test ./plugins/container/docker -run '^TestWakeLive$' -count=1 -v -timeout 10m
+    KILD_DOCKER_CONFORMANCE=1 KILD_DOCKER_RUN=container/exec-input go test ./plugins/container/docker -run '^(TestWakeLive|TestConformance)$' -count=1 -v -timeout 10m
 
 # The attack list, cancelling, limits, types and roles of SQL over HTTP, each image in a container of its own.
 # Test functions' SQL against real databases (Docker): `just test-sql` or `just test-sql postgres:17`

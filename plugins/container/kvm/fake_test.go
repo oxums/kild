@@ -102,6 +102,7 @@ type fakeIncus struct {
 	used, then uint64          // what a copy of a machine's disk takes, and one of its snapshot's
 	free       uint64          // in the pool
 	reserve    uint64          // of that, only root may fill
+	inputs     []string        // of commands, as they ended
 	net        *fakeNet
 	conns      map[net.Conn]bool
 }
@@ -818,6 +819,7 @@ func (f *fakeIncus) serveExec(w http.ResponseWriter, in *fakeInstance, body map[
 			for {
 				kind, p, err := c["0"].Read(ctx)
 				if err != nil || kind == websocket.MessageText {
+					f.set(func() { f.inputs = append(f.inputs, fmt.Sprintf("%s: whole %v", command[0], err == nil)) })
 					return
 				}
 				take(string(p))

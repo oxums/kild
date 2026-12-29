@@ -288,7 +288,7 @@ func Build(body *Body, live *domain.Document, o Options) (*domain.Document, []Se
 		doc.Resources[id] = dr
 	}
 	keepDependsOn(live, doc)
-	keepRotation(live, doc)
+	doc.KeepTokens(live) // else a file without the number would show a change that does not happen
 	keepSize(live, doc)
 	if len(body.SharedVariables) > 0 {
 		doc.SharedVariables = map[string]domain.Variable{}
@@ -341,24 +341,6 @@ func keepDependsOn(live, doc *domain.Document) {
 				r.DependsOn = append(r.DependsOn, d)
 			}
 		}
-	}
-}
-
-// keepRotation never takes back "Rotate tokens" of a queue or key-value store:
-// with a lower generation the tokens that were meant to die work again.
-func keepRotation(live, doc *domain.Document) {
-	for id, r := range doc.Resources {
-		lr := live.Resources[id]
-		if lr == nil || r.Kind != domain.KindQueue && r.Kind != domain.KindKV {
-			continue
-		}
-		var was, now struct {
-			Config struct{ TokenGeneration int64 }
-		}
-		if json.Unmarshal(lr.Spec, &was) != nil || json.Unmarshal(r.Spec, &now) != nil && len(r.Spec) > 0 || was.Config.TokenGeneration <= now.Config.TokenGeneration {
-			continue
-		}
-		setConfig(r, "tokenGeneration", was.Config.TokenGeneration)
 	}
 }
 

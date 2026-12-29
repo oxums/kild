@@ -158,9 +158,13 @@ func (c *conn) RevisionAt(ctx context.Context, envID string, at time.Time) (*dom
 	return queryOne(ctx, c.db, scanRev(true), `SELECT `+revCols+`, document FROM revisions WHERE environment_id = ? AND created_at <= ? ORDER BY number DESC LIMIT 1`, envID, ms(at))
 }
 
-// Only the resources are objects by their id in a document.
+// Only the resources are objects by their id in a document. What is older than
+// the id is not read (by a day, for a clock that was set back).
 func (c *conn) LastRevisionWith(ctx context.Context, envID, resourceID string) (*domain.Revision, error) {
-	return queryOne(ctx, c.db, scanRev(true), `SELECT `+revCols+`, document FROM revisions WHERE environment_id = ? AND document LIKE ? ORDER BY number DESC LIMIT 1`, envID, `%"`+resourceID+`":{%`)
+	made, _ := domain.IDTime(resourceID)
+	return queryOne(ctx, c.db, scanRev(true), `SELECT `+revCols+`, document FROM revisions WHERE environment_id = ? AND document LIKE ? AND number > COALESCE(
+		(SELECT number FROM revisions WHERE environment_id = ? AND created_at < ? ORDER BY number DESC LIMIT 1), 0) ORDER BY number DESC LIMIT 1`,
+		envID, `%"`+resourceID+`":{%`, envID, ms(made.Add(-24*time.Hour)))
 }
 
 func (c *conn) ListRevisions(ctx context.Context, envID string, p store.Page) (store.List[*domain.Revision], error) {
@@ -208,6 +212,9 @@ func (c *conn) appendRevision(ctx context.Context, envID string, expectHead int6
 		}
 		return nil, mapErr(err)
 	}
+	if err := c.keepTokens(ctx, envID, prev.Document, doc); err != nil {
+		return nil, err
+	}
 	rev := &domain.Revision{EnvironmentID: envID, Number: expectHead + 1, Document: doc, Message: message,
 		AuthorID: store.Actor(ctx), ChangesetID: changesetID, CreatedAt: t}
 	if err := c.insertRevision(ctx, rev); err != nil {
@@ -221,6 +228,26 @@ func (c *conn) appendRevision(ctx context.Context, envID string, expectHead int6
 		Patches  []domain.Patch   `json:"patches"`
 	}{&meta, domain.PatchesBetween(prev.Document, doc)}
 	return rev, c.emit(ctx, domain.TopicEnv(envID), "revision.created", envID, payload)
+}
+
+// keepTokens keeps the tokens revoked that somebody revoked, whatever brings
+// older settings: the history, another environment, a draft of last week. What
+// comes back after it was deleted gets the last generation it had.
+func (c *conn) keepTokens(ctx context.Context, envID string, prev, doc *domain.Document) error {
+	doc.KeepTokens(prev)
+	for id, r := range doc.Resources {
+		if r.Kind == domain.KindVolume || prev.Resources[id] != nil {
+			continue
+		}
+		last, err := c.LastRevisionWith(ctx, envID, id)
+		if errors.Is(err, store.ErrNotFound) { // it is new
+			continue
+		} else if err != nil {
+			return err
+		}
+		doc.KeepTokens(last.Document)
+	}
+	return nil
 }
 
 // ---- changesets ----

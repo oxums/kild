@@ -984,7 +984,7 @@ func TestRevokedTokens(t *testing.T) {
 	want := func(n int64) {
 		t.Helper()
 		for _, name := range []string{"cache", "api"} {
-			if g := generation(r.doc().Resources[r.id[name]]); g != n {
+			if g := r.doc().Resources[r.id[name]].TokenGeneration(); g != n {
 				t.Fatalf("%s: tokens of generation %d are valid, want %d", name, g, n)
 			}
 		}
@@ -1032,7 +1032,7 @@ func TestRevokedThenDeleted(t *testing.T) {
 	r.edit(func(doc *domain.Document) { configure(doc.Resources[r.id["cache"]], "tokenGeneration", 1) })
 	r.edit(func(doc *domain.Document) { delete(doc.Resources, r.id["cache"]) })
 	r.is(r.undo(x.ID), Undone)
-	if g := generation(r.doc().Resources[r.id["cache"]]); g != 1 {
+	if g := r.doc().Resources[r.id["cache"]].TokenGeneration(); g != 1 {
 		t.Fatalf("the revoked tokens of generation %d are valid again", g)
 	}
 }

@@ -80,8 +80,8 @@ func Plan(from, to *domain.Document, suffix string) *SyncPlan {
 }
 
 // keepLocal copies the target's environment-local spec values into the
-// desired resource: domains, who reaches its connection string from outside,
-// and the followed branch.
+// desired resource: domains, its tokens' generation, who reaches its connection
+// string from outside, and the followed branch.
 func keepLocal(dr, tr *domain.Resource) {
 	ds, okD := specMap(dr)
 	ts, okT := specMap(tr)
@@ -95,10 +95,12 @@ func keepLocal(dr, tr *domain.Resource) {
 		ts = map[string]any{}
 	}
 	tcfg, _ := ts["config"].(map[string]any)
-	if d, ok := tcfg["domains"]; ok {
-		cfgOf(ds)["domains"] = d
-	} else if dcfg, _ := ds["config"].(map[string]any); dcfg != nil {
-		delete(dcfg, "domains")
+	for _, k := range []string{"domains", "tokenGeneration"} { // the source's generation would revoke the target's tokens
+		if v, ok := tcfg[k]; ok {
+			cfgOf(ds)[k] = v
+		} else if dcfg, _ := ds["config"].(map[string]any); dcfg != nil {
+			delete(dcfg, k)
+		}
 	}
 	tcs, _ := tcfg["compat"].(map[string]any)
 	dcfg, _ := ds["config"].(map[string]any)

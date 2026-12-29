@@ -184,7 +184,8 @@ type Ops interface {
 	// ListRevisions returns history, newest first, without documents. Page.After is a revision number.
 	ListRevisions(ctx context.Context, envID string, p Page) (List[*domain.Revision], error)
 	// AppendRevision appends doc as revision expectHead+1 if the head is still
-	// expectHead; otherwise ErrConflict. For imports, IaC apply and undo.
+	// expectHead; otherwise ErrConflict. For imports, IaC apply and undo. A token
+	// generation never goes back: one that would is raised, in doc too.
 	AppendRevision(ctx context.Context, envID string, expectHead int64, doc *domain.Document, message string) (*domain.Revision, error)
 
 	// ---- changesets ----

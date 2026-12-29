@@ -307,6 +307,7 @@ func (s *Server) restorePlan(ctx context.Context, ops store.Ops, userID string, 
 			}
 		}
 	}
+	old.Document.KeepTokens(target) // the store would (AppendRevision); the draft shows no change that does not happen
 	diff := domain.Diff(target, old.Document)
 	plan := &RestorePlan{Revision: number, Diff: envs.RedactDiff(diff), Removes: []string{}, Empty: []string{}}
 	for _, r := range diff.Resources {

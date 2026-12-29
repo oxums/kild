@@ -237,6 +237,36 @@ func (d *Document) Clone() *Document {
 	return c
 }
 
+// TokenGeneration is the one of a resource's tokens: of a key-value store, a
+// queue, or a service or function with workflows. "Rotate tokens" raises it, and
+// tokens of any other one are refused.
+func (r *Resource) TokenGeneration() int64 {
+	var s struct {
+		Config struct {
+			TokenGeneration int64 `json:"tokenGeneration"`
+		} `json:"config"`
+	}
+	_ = json.Unmarshal(r.Spec, &s)
+	return s.Config.TokenGeneration
+}
+
+// KeepTokens raises each token generation of d that is lower than the one the
+// same resource has in was: with that one, tokens that somebody revoked would be
+// valid again. Unsigned, so that rotating goes on after the highest number.
+func (d *Document) KeepTokens(was *Document) {
+	for id, old := range was.Resources {
+		r := d.Resources[id]
+		if r == nil || old == nil || bytes.Equal(r.Spec, old.Spec) {
+			continue
+		}
+		if g := old.TokenGeneration(); uint64(g) > uint64(r.TokenGeneration()) { //nolint:gosec // on purpose, see above
+			next := *r // another document may have this one too
+			next.setConfig(map[string]any{"tokenGeneration": g})
+			d.Resources[id] = &next
+		}
+	}
+}
+
 // Validate checks what every revision must satisfy.
 func (d *Document) Validate() error {
 	var errs []error

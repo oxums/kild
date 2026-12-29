@@ -154,32 +154,7 @@ func (m *Manager) target(ctx context.Context, r *run, now *domain.Revision) (nex
 	if then, err = m.settings(ctx, r); err != nil {
 		return nil, nil, err
 	}
-	back, err := m.revoked(ctx, r.EnvironmentID, then, now.Document)
-	if err != nil {
-		return nil, nil, err
-	}
-	return goBack(back, now.Document, r.Work.Fresh, r.Work.Label, keptBy(now.Document)), then, nil
-}
-
-// revoked is then with the last tokens of what was deleted since, because
-// somebody may have revoked those of then before that. goBack does it for what
-// is still there. One query for each, and few are deleted between two moments.
-func (m *Manager) revoked(ctx context.Context, envID string, then, now *domain.Document) (*domain.Document, error) {
-	then = then.Clone()
-	for _, id := range sortedIDs(then) {
-		r := then.Resources[id]
-		if r.Kind == domain.KindVolume || now.Resources[id] != nil {
-			continue
-		}
-		last, err := m.Store.LastRevisionWith(ctx, envID, id)
-		if err != nil {
-			return nil, err
-		}
-		if g := generation(last.Document.Resources[id]); g > generation(r) {
-			configure(r, "tokenGeneration", g)
-		}
-	}
-	return then, nil
+	return goBack(then, now.Document, r.Work.Fresh, r.Work.Label, keptBy(now.Document)), then, nil
 }
 
 // settings are those of the moment, as they ran.
@@ -1169,11 +1144,7 @@ func (m *Manager) before(ctx context.Context, r *run, head *domain.Document) (ne
 		return nil, nil, err
 	}
 	kept = keptBy(rev.Document, head)
-	back, err := m.revoked(ctx, r.EnvironmentID, rev.Document, head)
-	if err != nil {
-		return nil, nil, err
-	}
-	return goBack(back, head, nil, "from "+r.At.In(backup.Timezone(m.Config, nil)).Format("2 Jan 15:04"), kept), kept, nil
+	return goBack(rev.Document, head, nil, "from "+r.At.In(backup.Timezone(m.Config, nil)).Format("2 Jan 15:04"), kept), kept, nil
 }
 
 // undoFits refuses an undo that could not be done, before anything is stopped

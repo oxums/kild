@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/oklog/ulid/v2"
+
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/store"
@@ -34,6 +36,7 @@ func Run(t *testing.T, open func(t *testing.T) store.Store) {
 		{"Tenancy", testTenancy},
 		{"Pagination", testPagination},
 		{"Revisions", testRevisions},
+		{"RevokedTokens", testRevokedTokens},
 		{"Changesets", testChangesets},
 		{"ChangesetConflict", testChangesetConflict},
 		{"Layout", testLayout},
@@ -369,6 +372,73 @@ func testRevisions(t *testing.T, s store.Store) {
 	}
 	_, err = s.LastRevisionWith(ctx, e.ID, "res_c")
 	wantErr(t, err, store.ErrNotFound)
+}
+
+// testRevokedTokens: no older settings make tokens valid again that Rotate
+// tokens revoked: not those of what is there, not those of what was deleted, and
+// not a draft from before all that.
+func testRevokedTokens(t *testing.T, s store.Store) {
+	_, _, e := newEnv(t, s)
+	at := func(generation string) json.RawMessage {
+		return json.RawMessage(`{"kind":"kv","name":"cache","spec":{"config":{` + generation + `}}}`)
+	}
+	ahead := "res_" + strings.ToLower(ulid.MustNew(ulid.Timestamp(time.Now().Add(23*time.Hour)), ulid.DefaultEntropy()).String()) // by a clock that was set back since
+	for _, id := range []string{domain.NewID(domain.PrefixResource), ahead, "res_a"} {
+		is := func(what string, want int64) {
+			t.Helper()
+			head, err := s.GetRevision(ctx, e.ID, 0)
+			must(t, err)
+			if r := head.Document.Resources[id]; r == nil || r.TokenGeneration() != want {
+				t.Fatalf("%s: %+v, want generation %d", what, r, want)
+			}
+		}
+		write := func(generation string) { // "-": it is deleted
+			t.Helper()
+			head, err := s.GetRevision(ctx, e.ID, 0)
+			must(t, err)
+			doc := head.Document.Clone()
+			if delete(doc.Resources, id); generation != "-" {
+				doc.Resources[id] = new(domain.Resource)
+				must(t, json.Unmarshal(at(generation), doc.Resources[id]))
+			}
+			rev, err := s.AppendRevision(ctx, e.ID, head.Number, doc, "")
+			must(t, err)
+			if stored, err := s.GetRevision(ctx, e.ID, 0); err != nil || len(domain.PatchesBetween(stored.Document, doc)) > 0 || len(domain.PatchesBetween(stored.Document, rev.Document)) > 0 {
+				t.Fatalf("the caller has other settings than the store: %v", err)
+			}
+			// What browsers are told makes the same of the settings they have.
+			evs, err := s.EventsAfter(ctx, 0, []string{domain.TopicEnv(e.ID)}, 0)
+			must(t, err)
+			var told struct{ Patches []domain.Patch }
+			must(t, json.Unmarshal(evs[len(evs)-1].Payload, &told))
+			if seen, err := domain.ApplyPatches(head.Document, told.Patches); err != nil || len(domain.PatchesBetween(seen, rev.Document)) > 0 {
+				t.Fatalf("browsers were told something else: %v %+v", err, told.Patches)
+			}
+		}
+		write(`"tokenGeneration":1`)
+		write(`"tokenGeneration":2`)
+		is("rotated", 2)
+		write(`"tokenGeneration":1`)
+		is("older settings", 2)
+		write(``)
+		is("settings from before the first rotation", 2)
+		write("-")
+		write(`"tokenGeneration":1`)
+		is("back after it was deleted", 2)
+
+		write("-")
+		d, err := s.OpenChangeset(ctx, e.ID, "usr_late")
+		must(t, err)
+		_, err = s.AddPatch(ctx, d.ID, domain.Patch{ResourceID: id, Op: domain.PatchPut, Value: at(`"tokenGeneration":2`)})
+		must(t, err)
+		write(`"tokenGeneration":2`) // meanwhile somebody else brings it back, revokes its tokens and deletes it again
+		write(`"tokenGeneration":3`)
+		write("-")
+		_, err = s.ApplyChangeset(ctx, d.ID)
+		must(t, err)
+		is("a draft from before", 3)
+		write("-") // the next one has the same name
+	}
 }
 
 func testChangesets(t *testing.T, s store.Store) {

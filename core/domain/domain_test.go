@@ -3,6 +3,7 @@ package domain
 import (
 	"encoding/json"
 	"errors"
+	"math"
 	"strings"
 	"testing"
 )
@@ -135,3 +136,37 @@ func TestDiffAndValidate(t *testing.T) {
 }
 
 func mustJSON(v any) string { b, _ := json.Marshal(v); return string(b) }
+
+// TestKeepTokens: tokens that somebody revoked stay revoked, whatever the older settings say.
+func TestKeepTokens(t *testing.T) {
+	for name, c := range map[string]struct {
+		was, now string
+		want     int64
+	}{
+		"never rotated":            {`{}`, `{"a":1}`, 0},
+		"as it was":                {`{"tokenGeneration":2}`, `{"tokenGeneration":2}`, 2},
+		"from before the rotation": {`{"tokenGeneration":2}`, `{"tokenGeneration":1,"a":1}`, 2},
+		"from before the first":    {`{"tokenGeneration":1}`, `{"a":1}`, 1},
+		"rotated now":              {`{"tokenGeneration":2}`, `{"tokenGeneration":3,"a":1}`, 3},
+		"not a number":             {`{"tokenGeneration":2}`, `{"tokenGeneration":"9"}`, 2},
+		"too big for one":          {`{"tokenGeneration":2}`, `{"tokenGeneration":1e30}`, 2},
+		"past the highest number":  {`{"tokenGeneration":9223372036854775807}`, `{"tokenGeneration":-9223372036854775808}`, math.MinInt64},
+		"back from there":          {`{"tokenGeneration":-9223372036854775808}`, `{"tokenGeneration":5}`, math.MinInt64},
+	} {
+		was := &Document{Resources: map[string]*Resource{"res_a": {Kind: KindKV, Name: "a", Spec: json.RawMessage(`{"config":` + c.was + `}`)}, "res_gone": {Kind: KindKV, Name: "gone"}}}
+		older := &Resource{Kind: KindKV, Name: "a", Spec: json.RawMessage(`{"config":` + c.now + `}`)}
+		before := string(older.Spec)
+		doc := &Document{Resources: map[string]*Resource{"res_a": older, "res_new": {Kind: KindQueue, Name: "new"}}}
+		doc.KeepTokens(was)
+		r := doc.Resources["res_a"]
+		if r.TokenGeneration() != c.want || len(doc.Resources) != 2 || doc.Resources["res_new"].TokenGeneration() != 0 {
+			t.Errorf("%s: generation %d, want %d: %+v", name, r.TokenGeneration(), c.want, doc.Resources)
+		}
+		if strings.Contains(c.now, `"a"`) && r.config()["a"] != 1.0 {
+			t.Errorf("%s: another setting changed: %s", name, r.Spec)
+		}
+		if string(older.Spec) != before {
+			t.Errorf("%s: it changed what another document may have too", name)
+		}
+	}
+}

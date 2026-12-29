@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/lu2000luk/kild/core/domain"
-	"github.com/lu2000luk/kild/core/kvs"
 )
 
 // The settings of an environment after it went back. All of this is pure: what
@@ -31,6 +30,7 @@ func goBack(then, now *domain.Document, fresh map[string]string, label string, k
 	if next.Resources == nil {
 		next.Resources = map[string]*domain.Resource{}
 	}
+	next.KeepTokens(now)      // of what was deleted since, the store does (AppendRevision)
 	take := func(id string) { // as it is now
 		next.Resources[id] = clone(now.Resources[id])
 		if g := now.Resources[id].VolumeGroup; g != "" {
@@ -52,13 +52,8 @@ func goBack(then, now *domain.Document, fresh map[string]string, label string, k
 				delete(next.Resources, v.Volume)
 			}
 			delete(next.Resources, id)
-		case cur != nil:
-			if marked(r) { // the marks are those of now: with this one nobody would start it again
-				configure(r, "timeTravel", nil)
-			}
-			if g := generation(cur); g > generation(r) { // the tokens of then were revoked since
-				configure(r, "tokenGeneration", g)
-			}
+		case cur != nil && marked(r): // the marks are those of now: with this one nobody would start it again
+			configure(r, "timeTravel", nil)
 		}
 	}
 	for _, id := range sortedIDs(now) {
@@ -183,10 +178,6 @@ func configure(r *domain.Resource, key string, value any) {
 	spec["config"] = cfg
 	r.Spec, _ = json.Marshal(spec)
 }
-
-// generation is the one of the tokens of a queue, a key-value store or a service
-// with workflows: older ones are refused.
-func generation(r *domain.Resource) int64 { return kvs.ConfigOf(r).TokenGeneration } // the same for all of them
 
 // mustStay says why a resource of now can't go or change by going back to next.
 // code "": it can.

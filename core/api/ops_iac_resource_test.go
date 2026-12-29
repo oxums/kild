@@ -772,6 +772,13 @@ func TestRotationStays(t *testing.T) {
 	if got := o.patch("cache", kv(iacMap{"tokenGeneration": nil})).State.Resource.Spec.Config["tokenGeneration"]; got != 2.0 {
 		t.Errorf("generation %v", got)
 	}
+	app := func(cfg iacMap) iacMap {
+		return webRes(iacMap{"spec": iacMap{"source": image("nginx:1")["source"], "config": cfg}})
+	}
+	o.put("app", app(iacMap{"workflows": true, "tokenGeneration": 2}))
+	if r := o.put("app", app(iacMap{"workflows": true})); r.Change != "none" || r.State.Resource.Spec.Config["tokenGeneration"] != 2.0 {
+		t.Errorf("a service with workflows: %+v", r)
+	}
 }
 
 // A volume has a size, said or not: the default one, or its size group's when it leaves that. It keeps it when the

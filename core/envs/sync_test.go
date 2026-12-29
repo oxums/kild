@@ -150,3 +150,22 @@ func TestSyncPairsByName(t *testing.T) {
 		t.Fatal("StableID ignores the salt")
 	}
 }
+
+// TestSyncKeepsTokens: a sync neither revokes the target's tokens nor makes old ones valid again.
+func TestSyncKeepsTokens(t *testing.T) {
+	doc := func(config string) *domain.Document {
+		return &domain.Document{Resources: map[string]*domain.Resource{"res_01kv": {Kind: domain.KindKV, Name: "cache", Spec: json.RawMessage(`{"config":{` + config + `}}`)}}}
+	}
+	for _, c := range []struct {
+		from, to string
+		want     int64
+	}{{``, `"tokenGeneration":3`, 3}, {`"tokenGeneration":3`, ``, 0}, {`"tokenGeneration":3`, `"tokenGeneration":1`, 1}} {
+		if p := Plan(doc(c.from), doc(c.to), ""); len(p.Diff.Resources) > 0 {
+			t.Errorf("%q into %q: %+v", c.from, c.to, p.Diff.Resources)
+		}
+		p := Plan(doc(strings.TrimPrefix(c.from+`,"defaultTtl":5`, ",")), doc(c.to), "")
+		if r := p.desired.Resources["res_01kv"]; len(p.Diff.Resources) != 1 || r.TokenGeneration() != c.want {
+			t.Errorf("%q into %q: %s, want generation %d", c.from, c.to, r.Spec, c.want)
+		}
+	}
+}

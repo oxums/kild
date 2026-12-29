@@ -86,7 +86,7 @@ A message is never delivered exactly once. A consumer that charges a card or sen
 
 The queue's card shows its depth, the age of its oldest message and its rates, sampled every `queue.metrics.interval`. Its page lists the messages by state, its consumers and its push targets with their state.
 
-Right-click a queue or a message for the fast actions: **Send a test message**, **Peek**, **Retry** (dead letters back to ready, with Undo), **Move to dead letter**, **Purge** (asks for the queue's name first) and **Copy**. **Rotate tokens** makes every token of the queue stop working at once and can redeploy the services that reference it.
+Right-click a queue or a message for the fast actions: **Send a test message**, **Peek**, **Retry** (dead letters back to ready, with Undo), **Move to dead letter**, **Purge** (asks for the queue's name first) and **Copy**. **Rotate tokens** makes every token of the queue stop working at once and can redeploy the services that reference it. They stay invalid, also when you restore older settings of the environment.
 
 Deleting a queue keeps its messages for `queue.delete_grace` (7 days), so undoing the delete brings them back.
 

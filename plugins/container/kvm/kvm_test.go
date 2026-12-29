@@ -76,10 +76,13 @@ func TestIncusRequirements(t *testing.T) {
 			if res.Ok != (c.says == "") || !strings.Contains(res.Message, c.says) {
 				t.Errorf("ok %v: %q, want %q", res.Ok, res.Message, c.says)
 			}
+			if n := len(f.sent("", "")); n > 0 {
+				t.Errorf("a look changed something: %d requests", n)
+			}
 			if err := b.configure(t.Context(), config(c.conf)); (err == nil) != c.start || err != nil && !strings.HasSuffix(err.Error(), "sudo systemctl restart kild-agent") {
 				t.Errorf("configure: %v", err)
 			}
-			if n := len(f.sent("", "")); n > 0 {
+			if n := len(f.sent("", "")); n > 0 && !c.start { // one that starts makes its project meanwhile
 				t.Errorf("a look changed something: %d requests", n)
 			}
 		})

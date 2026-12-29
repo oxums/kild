@@ -552,15 +552,28 @@ export interface SettingValues {
   "ui.setup.doctor_stale": number;
   "ui.setup.token_check_delay": number;
   "ui.share.lifetime_presets": string;
+  "ui.shortcuts.assistant": string;
+  "ui.shortcuts.canvas": string;
+  "ui.shortcuts.double_tap_window": number;
   "ui.shortcuts.enabled": boolean;
+  "ui.shortcuts.metrics": string;
+  "ui.shortcuts.next_environment": string;
+  "ui.shortcuts.next_project": string;
+  "ui.shortcuts.notifications": string;
   "ui.shortcuts.panel_tab_1": string;
   "ui.shortcuts.panel_tab_2": string;
   "ui.shortcuts.panel_tab_3": string;
   "ui.shortcuts.panel_tab_4": string;
   "ui.shortcuts.panel_tab_5": string;
+  "ui.shortcuts.previous_environment": string;
+  "ui.shortcuts.previous_project": string;
   "ui.shortcuts.redo": string;
   "ui.shortcuts.redo_alt": string;
+  "ui.shortcuts.sandboxes": string;
   "ui.shortcuts.sequence_window": number;
+  "ui.shortcuts.settings": string;
+  "ui.shortcuts.switch_delay": number;
+  "ui.shortcuts.switch_linger": number;
   "ui.shortcuts.undo": string;
   "ui.snapshots.undo_window": number;
   "ui.sources.access_prompt_hidden": string;
@@ -8861,11 +8874,99 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.shortcuts.assistant",
+    "kind": "string",
+    "default": "alt+alt",
+    "title": "Assistant shortcut",
+    "description": "Opens and closes the assistant, beside ⌘J or Ctrl+J. alt+alt is Alt pressed twice. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.canvas",
+    "kind": "string",
+    "default": "alt+1",
+    "title": "Canvas shortcut",
+    "description": "Opens the canvas, beside G then C. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.double_tap_window",
+    "kind": "duration",
+    "default": 400,
+    "title": "Double tap window",
+    "description": "Time from the first press to the second for a double tap like Alt Alt.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "min": 150,
+    "max": 1000,
+    "step": 50,
+    "unit": "ms",
+    "client": true
+  },
+  {
     "key": "ui.shortcuts.enabled",
     "kind": "bool",
     "default": true,
     "title": "Single-key shortcuts",
-    "description": "Shortcuts without a modifier (like R to redeploy). Turn off if they get in your way.",
+    "description": "Shortcuts without a modifier (like R to redeploy) and double taps (like Alt Alt). Turn off if they get in your way.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.metrics",
+    "kind": "string",
+    "default": "alt+2",
+    "title": "Metrics shortcut",
+    "description": "Opens Metrics, beside G then M. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.next_environment",
+    "kind": "string",
+    "default": "alt+d",
+    "title": "Next environment shortcut",
+    "description": "Goes to the project's next environment, beside Alt+]. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.next_project",
+    "kind": "string",
+    "default": "alt+w",
+    "title": "Next project shortcut",
+    "description": "Goes to the next project of the list, on the tab you are on. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.notifications",
+    "kind": "string",
+    "default": "alt+n",
+    "title": "Notifications shortcut",
+    "description": "Opens and closes the latest notifications, beside Shift+N. Empty turns it off.",
     "group": "ui.shortcuts",
     "scopes": [
       "user"
@@ -8875,7 +8976,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.shortcuts.panel_tab_1",
     "kind": "string",
-    "default": "alt+1",
+    "default": "alt+shift+1",
     "title": "Deployments tab shortcut",
     "description": "Shows the open service's Deployments tab. Empty turns it off.",
     "group": "ui.shortcuts",
@@ -8887,7 +8988,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.shortcuts.panel_tab_2",
     "kind": "string",
-    "default": "alt+2",
+    "default": "alt+shift+2",
     "title": "Variables tab shortcut",
     "description": "Shows the open service's Variables tab. Empty turns it off.",
     "group": "ui.shortcuts",
@@ -8899,7 +9000,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.shortcuts.panel_tab_3",
     "kind": "string",
-    "default": "alt+3",
+    "default": "alt+shift+3",
     "title": "Metrics tab shortcut",
     "description": "Shows the open service's Metrics tab. Empty turns it off.",
     "group": "ui.shortcuts",
@@ -8911,7 +9012,7 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.shortcuts.panel_tab_4",
     "kind": "string",
-    "default": "alt+4",
+    "default": "alt+shift+4",
     "title": "Shell tab shortcut",
     "description": "Shows the open service's Shell tab. Empty turns it off.",
     "group": "ui.shortcuts",
@@ -8923,9 +9024,33 @@ export const settingDefs: readonly SettingDef[] = [
   {
     "key": "ui.shortcuts.panel_tab_5",
     "kind": "string",
-    "default": "alt+5",
+    "default": "alt+shift+5",
     "title": "Settings tab shortcut",
     "description": "Shows the open service's Settings tab. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.previous_environment",
+    "kind": "string",
+    "default": "alt+a",
+    "title": "Previous environment shortcut",
+    "description": "Goes to the project's previous environment, beside Alt+[. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.previous_project",
+    "kind": "string",
+    "default": "alt+s",
+    "title": "Previous project shortcut",
+    "description": "Goes to the previous project of the list, on the tab you are on. Empty turns it off.",
     "group": "ui.shortcuts",
     "scopes": [
       "user"
@@ -8957,6 +9082,18 @@ export const settingDefs: readonly SettingDef[] = [
     "client": true
   },
   {
+    "key": "ui.shortcuts.sandboxes",
+    "kind": "string",
+    "default": "alt+3",
+    "title": "Sandboxes shortcut",
+    "description": "Opens Sandboxes, beside G then X. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
     "key": "ui.shortcuts.sequence_window",
     "kind": "duration",
     "default": 1200,
@@ -8967,6 +9104,52 @@ export const settingDefs: readonly SettingDef[] = [
       "user"
     ],
     "min": 300,
+    "max": 5000,
+    "step": 100,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.shortcuts.settings",
+    "kind": "string",
+    "default": "alt+4",
+    "title": "Settings shortcut",
+    "description": "Opens Settings, beside ⌘, or Ctrl+comma. Empty turns it off.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "client": true
+  },
+  {
+    "key": "ui.shortcuts.switch_delay",
+    "kind": "duration",
+    "default": 250,
+    "title": "Switch after",
+    "description": "How long the project and environment shortcuts wait for another press before they open the one you stopped on.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 1500,
+    "step": 50,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
+  },
+  {
+    "key": "ui.shortcuts.switch_linger",
+    "kind": "duration",
+    "default": 700,
+    "title": "Switch list length",
+    "description": "How long the small list of projects or environments stays after the last press.",
+    "group": "ui.shortcuts",
+    "scopes": [
+      "user"
+    ],
+    "min": 200,
     "max": 5000,
     "step": 100,
     "unit": "ms",

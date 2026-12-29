@@ -6305,6 +6305,8 @@ export const getFunctionToolchainStarter = <ThrowOnError extends boolean = false
 
 /**
  * A function: code, runner, triggers, deployments
+ *
+ * Everything about a function, its code with it. With code=false the files come without their contents (fileList: path, size and digest), with your working copy in the same form when you have one: what a screen needs to show the function without loading its code.
  */
 export const getFunction = <ThrowOnError extends boolean = false>(options: Options<GetFunctionData, ThrowOnError>): RequestResult<GetFunctionResponses, GetFunctionErrors, ThrowOnError> => (options.client ?? client).get<GetFunctionResponses, GetFunctionErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {
@@ -6319,7 +6321,7 @@ export const getFunction = <ThrowOnError extends boolean = false>(options: Optio
 /**
  * Save a function's code and triggers, and deploy
  *
- * Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision. spec.source picks where the code comes from: manual (spec.files; spec.artifact on f/wasm), git (a file or folder of a repository), build (a file or folder of the repository's build) or oci (f/wasm: a component in a registry); they fetch the code at every deploy, a push to the branch redeploys git and build, and each deployment keeps what it fetched (code, in GET /v1/functions/{id}). To fetch again without changing anything, POST /v1/resources/{id}/redeploy.
+ * Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision. spec.source picks where the code comes from: manual (spec.files; spec.artifact on f/wasm), git (a file or folder of a repository), build (a file or folder of the repository's build) or oci (f/wasm: a component in a registry); they fetch the code at every deploy, a push to the branch redeploys git and build, and each deployment keeps what it fetched (code, in GET /v1/functions/{id}). A file that did not change can be sent as its digest instead of its content (digest, from fileList). To fetch again without changing anything, POST /v1/resources/{id}/redeploy.
  */
 export const saveFunction = <ThrowOnError extends boolean = false>(options: Options<SaveFunctionData, ThrowOnError>): RequestResult<SaveFunctionResponses, SaveFunctionErrors, ThrowOnError> => (options.client ?? client).put<SaveFunctionResponses, SaveFunctionErrors, ThrowOnError>({
     security: [{ scheme: 'bearer', type: 'http' }, {

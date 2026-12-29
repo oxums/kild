@@ -414,6 +414,7 @@ Resources with layout and status, wires, your draft changeset, and the event seq
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | Object id. |
+| `contents` | query | `boolean` |  | false: leave out the text of files (read one with get-file-content), your draft's raw diff, and the values in other people's drafts. |
 
 ### Responses
 

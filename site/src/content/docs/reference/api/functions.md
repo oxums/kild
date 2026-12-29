@@ -286,11 +286,14 @@ GET /v1/functions/{id}
 
 Operation id `get-function` · token or session
 
+Everything about a function, its code with it. With code=false the files come without their contents (fileList: path, size and digest), with your working copy in the same form when you have one: what a screen needs to show the function without loading its code.
+
 ### Parameters
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | The function's resource id. |
+| `code` | query | `boolean` |  | false: leave the files' contents out. |
 
 ### Responses
 
@@ -305,6 +308,7 @@ Operation id `get-function` · token or session
 | `deployedFromRevision` | `integer (int64)` |  |  |
 | `environmentId` | `string` | yes |  |
 | `exports` | `string[]` |  | f/wasm: what the serving component answers: http, schedule, queue. Without the last two, schedules and queue batches reach it as HTTP POST requests. |
+| `fileList` | `FunctionFile[]` |  | With code=false: the files of spec without their contents. |
 | `id` | `string` | yes |  |
 | `invokePath` | `string` | yes | Where members and API tokens reach it: /v1/functions/{id}/invoke/. |
 | `latest` | `DeploymentView` |  | The newest deployment (it may still be deploying, or have failed). |
@@ -317,6 +321,7 @@ Operation id `get-function` · token or session
 | `schedules` | `ScheduleView[]` | yes |  |
 | `serving` | `DeploymentView` |  | The deployment that answers now. |
 | `spec` | `Spec` | yes |  |
+| `workcopy` | `FunctionWorkcopy` |  | With code=false: your working copy, also without contents, when you have one. |
 
 ## Save a function's code and triggers, and deploy
 
@@ -326,13 +331,14 @@ PUT /v1/functions/{id}
 
 Operation id `save-function` · token or session
 
-Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision. spec.source picks where the code comes from: manual (spec.files; spec.artifact on f/wasm), git (a file or folder of a repository), build (a file or folder of the repository's build) or oci (f/wasm: a component in a registry); they fetch the code at every deploy, a push to the branch redeploys git and build, and each deployment keeps what it fetched (code, in GET /v1/functions/{id}). To fetch again without changing anything, POST /v1/resources/{id}/redeploy.
+Saves the spec as a new revision of the environment (its history is the function's version history; roll back like any deployment) and deploys it. Refused when the runner finds errors, or when someone saved a newer revision since baseRevision. spec.source picks where the code comes from: manual (spec.files; spec.artifact on f/wasm), git (a file or folder of a repository), build (a file or folder of the repository's build) or oci (f/wasm: a component in a registry); they fetch the code at every deploy, a push to the branch redeploys git and build, and each deployment keeps what it fetched (code, in GET /v1/functions/{id}). A file that did not change can be sent as its digest instead of its content (digest, from fileList). To fetch again without changing anything, POST /v1/resources/{id}/redeploy.
 
 ### Parameters
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes |  |
+| `code` | query | `"true" \| "false"` |  | false: answer without the files' contents (fileList instead). |
 
 ### Request body
 
@@ -790,6 +796,7 @@ Drops your unsaved code: the editor shows the head revision's code again. After 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | The function's resource id. |
+| `code` | query | `boolean` |  | false: answer without the files' contents (fileList instead). |
 
 ### Responses
 
@@ -803,6 +810,7 @@ Drops your unsaved code: the editor shows the head revision's code again. After 
 | `client` | `string` |  | What saved it last: vscode, dashboard, assistant or api. |
 | `dirty` | `boolean` | yes | It differs from the head revision's code. |
 | `environmentId` | `string` | yes |  |
+| `fileList` | `FunctionFile[]` |  | With code=false: the files of spec without their contents. |
 | `functionId` | `string` | yes |  |
 | `head` | `integer (int64)` | yes | The environment's head revision now. |
 | `session` | `string` |  | The session id the last save sent (an editor ignores its own saves' events). |
@@ -826,6 +834,7 @@ The code you are editing (in the VS Code editor or the Code tab), not deployed y
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes | The function's resource id. |
+| `code` | query | `boolean` |  | false: answer without the files' contents (fileList instead). |
 
 ### Responses
 
@@ -839,6 +848,7 @@ The code you are editing (in the VS Code editor or the Code tab), not deployed y
 | `client` | `string` |  | What saved it last: vscode, dashboard, assistant or api. |
 | `dirty` | `boolean` | yes | It differs from the head revision's code. |
 | `environmentId` | `string` | yes |  |
+| `fileList` | `FunctionFile[]` |  | With code=false: the files of spec without their contents. |
 | `functionId` | `string` | yes |  |
 | `head` | `integer (int64)` | yes | The environment's head revision now. |
 | `session` | `string` |  | The session id the last save sent (an editor ignores its own saves' events). |
@@ -862,6 +872,7 @@ Saves code into your working copy without deploying it: the VS Code editor calls
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | `string` | yes |  |
+| `code` | query | `"true" \| "false"` |  | false: answer without the files' contents (fileList instead). |
 
 ### Request body
 
@@ -892,6 +903,7 @@ Saves code into your working copy without deploying it: the VS Code editor calls
 | `client` | `string` |  | What saved it last: vscode, dashboard, assistant or api. |
 | `dirty` | `boolean` | yes | It differs from the head revision's code. |
 | `environmentId` | `string` | yes |  |
+| `fileList` | `FunctionFile[]` |  | With code=false: the files of spec without their contents. |
 | `functionId` | `string` | yes |  |
 | `head` | `integer (int64)` | yes | The environment's head revision now. |
 | `session` | `string` |  | The session id the last save sent (an editor ignores its own saves' events). |

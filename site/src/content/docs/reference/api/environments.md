@@ -621,6 +621,7 @@ Its canvas, settings, variable names (values masked, marked when they differ fro
 |---|---|---|---|---|
 | `id` | path | `string` | yes |  |
 | `number` | path | `integer (int64)` | yes |  |
+| `contents` | query | `boolean` |  | false: leave the text of files and the code of functions out of document, and the values out of diff (it still names every field). |
 
 ### Responses
 

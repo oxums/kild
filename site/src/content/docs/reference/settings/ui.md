@@ -4804,7 +4804,7 @@ How long the file filter waits after you stop typing.
 
 **File content in the canvas view** · _advanced_
 
-Text files up to this size come with the environment view, so the editor opens at once; larger ones load when opened.
+Text files up to this size come with the environment view and its live events when an app asks for the view with contents. The dashboard loads a text when its editor opens.
 
 | | |
 |---|---|
@@ -8063,11 +8063,52 @@ The lifetimes the Share dialog and Extend offer, comma-separated (m, h, d). Long
 
 ## ui.shortcuts
 
+### `ui.shortcuts.assistant`
+
+**Assistant shortcut** · _visible to the dashboard_
+
+Opens and closes the assistant, beside ⌘J or Ctrl+J. alt+alt is Alt pressed twice. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+alt"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_ASSISTANT` |
+
+### `ui.shortcuts.canvas`
+
+**Canvas shortcut** · _visible to the dashboard_
+
+Opens the canvas, beside G then C. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+1"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_CANVAS` |
+
+### `ui.shortcuts.double_tap_window`
+
+**Double tap window** · _visible to the dashboard_
+
+Time from the first press to the second for a double tap like Alt Alt.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `400` |
+| Unit | ms |
+| Range | 150 – 1000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_DOUBLE_TAP_WINDOW` |
+
 ### `ui.shortcuts.enabled`
 
 **Single-key shortcuts** · _visible to the dashboard_
 
-Shortcuts without a modifier (like R to redeploy). Turn off if they get in your way.
+Shortcuts without a modifier (like R to redeploy) and double taps (like Alt Alt). Turn off if they get in your way.
 
 | | |
 |---|---|
@@ -8075,6 +8116,58 @@ Shortcuts without a modifier (like R to redeploy). Turn off if they get in your 
 | Default | `true` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_ENABLED` |
+
+### `ui.shortcuts.metrics`
+
+**Metrics shortcut** · _visible to the dashboard_
+
+Opens Metrics, beside G then M. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+2"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_METRICS` |
+
+### `ui.shortcuts.next_environment`
+
+**Next environment shortcut** · _visible to the dashboard_
+
+Goes to the project's next environment, beside Alt+]. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+d"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_NEXT_ENVIRONMENT` |
+
+### `ui.shortcuts.next_project`
+
+**Next project shortcut** · _visible to the dashboard_
+
+Goes to the next project of the list, on the tab you are on. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+w"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_NEXT_PROJECT` |
+
+### `ui.shortcuts.notifications`
+
+**Notifications shortcut** · _visible to the dashboard_
+
+Opens and closes the latest notifications, beside Shift+N. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+n"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_NOTIFICATIONS` |
 
 ### `ui.shortcuts.panel_tab_1`
 
@@ -8085,7 +8178,7 @@ Shows the open service's Deployments tab. Empty turns it off.
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"alt+1"` |
+| Default | `"alt+shift+1"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_PANEL_TAB_1` |
 
@@ -8098,7 +8191,7 @@ Shows the open service's Variables tab. Empty turns it off.
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"alt+2"` |
+| Default | `"alt+shift+2"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_PANEL_TAB_2` |
 
@@ -8111,7 +8204,7 @@ Shows the open service's Metrics tab. Empty turns it off.
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"alt+3"` |
+| Default | `"alt+shift+3"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_PANEL_TAB_3` |
 
@@ -8124,7 +8217,7 @@ Shows the open service's Shell tab. Empty turns it off.
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"alt+4"` |
+| Default | `"alt+shift+4"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_PANEL_TAB_4` |
 
@@ -8137,9 +8230,35 @@ Shows the open service's Settings tab. Empty turns it off.
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"alt+5"` |
+| Default | `"alt+shift+5"` |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_PANEL_TAB_5` |
+
+### `ui.shortcuts.previous_environment`
+
+**Previous environment shortcut** · _visible to the dashboard_
+
+Goes to the project's previous environment, beside Alt+[. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+a"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_PREVIOUS_ENVIRONMENT` |
+
+### `ui.shortcuts.previous_project`
+
+**Previous project shortcut** · _visible to the dashboard_
+
+Goes to the previous project of the list, on the tab you are on. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+s"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_PREVIOUS_PROJECT` |
 
 ### `ui.shortcuts.redo`
 
@@ -8167,6 +8286,19 @@ The classic Windows redo, alongside the one above. Windows and Linux only (on ma
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_REDO_ALT` |
 
+### `ui.shortcuts.sandboxes`
+
+**Sandboxes shortcut** · _visible to the dashboard_
+
+Opens Sandboxes, beside G then X. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+3"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_SANDBOXES` |
+
 ### `ui.shortcuts.sequence_window`
 
 **Two-key shortcut window** · _advanced, visible to the dashboard_
@@ -8181,6 +8313,49 @@ Time allowed between the keys of a two-key shortcut like G then C.
 | Range | 300 – 5000 |
 | Scopes | instance, user |
 | Environment | `KILD_UI_SHORTCUTS_SEQUENCE_WINDOW` |
+
+### `ui.shortcuts.settings`
+
+**Settings shortcut** · _visible to the dashboard_
+
+Opens Settings, beside ⌘, or Ctrl+comma. Empty turns it off.
+
+| | |
+|---|---|
+| Type | `string` |
+| Default | `"alt+4"` |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_SETTINGS` |
+
+### `ui.shortcuts.switch_delay`
+
+**Switch after** · _advanced, visible to the dashboard_
+
+How long the project and environment shortcuts wait for another press before they open the one you stopped on.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `250` |
+| Unit | ms |
+| Range | 0 – 1500 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_SWITCH_DELAY` |
+
+### `ui.shortcuts.switch_linger`
+
+**Switch list length** · _advanced, visible to the dashboard_
+
+How long the small list of projects or environments stays after the last press.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `700` |
+| Unit | ms |
+| Range | 200 – 5000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_SHORTCUTS_SWITCH_LINGER` |
 
 ### `ui.shortcuts.undo`
 

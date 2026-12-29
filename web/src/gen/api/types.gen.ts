@@ -5205,6 +5205,10 @@ export type Defaults = {
      * sandbox.run_forever: whether Run forever may be switched on here.
      */
     runForever: boolean;
+    /**
+     * sandbox.timeout_action: what its timeout does unless the request says.
+     */
+    timeoutAction: 'pause' | 'delete';
     timeoutSeconds: number;
 };
 
@@ -7178,6 +7182,10 @@ export type FileView = {
      * Text content when small enough (ui.files.inline_max_bytes) and not sealed or binary; else fetch get-file-content.
      */
     content?: string;
+    /**
+     * sha256: and the hash of its text in hex, for a text file that is not sealed: the same digest is the same text.
+     */
+    digest?: string;
     id: string;
     /**
      * Octal, e.g. 0444.
@@ -7607,6 +7615,10 @@ export type FunctionCode = {
     artifact?: Artifact;
     deploymentId: string;
     entry: string;
+    /**
+     * With code=false: the files without their contents.
+     */
+    fileList?: Array<FunctionFile>;
     files: Array<FunctionsFile> | null;
     origin: Origin;
     revision: number;
@@ -7758,6 +7770,22 @@ export type FunctionEditorStatus = {
      * The VS Code version, once unpacked.
      */
     version?: string;
+};
+
+export type FunctionFile = {
+    /**
+     * Its size.
+     */
+    bytes: number;
+    /**
+     * sha256: and the hash of its bytes in hex: two files with the same digest are the same.
+     */
+    digest: string;
+    /**
+     * base64: a binary file.
+     */
+    encoding?: string;
+    path: string;
 };
 
 export type FunctionInput = {
@@ -7980,6 +8008,10 @@ export type FunctionView = {
      * f/wasm: what the serving component answers: http, schedule, queue. Without the last two, schedules and queue batches reach it as HTTP POST requests.
      */
     exports?: Array<string> | null;
+    /**
+     * With code=false: the files of spec without their contents.
+     */
+    fileList?: Array<FunctionFile>;
     id: string;
     /**
      * Where members and API tokens reach it: /v1/functions/{id}/invoke/.
@@ -8013,6 +8045,10 @@ export type FunctionView = {
      */
     serving?: DeploymentView;
     spec: Spec;
+    /**
+     * With code=false: your working copy, also without contents, when you have one.
+     */
+    workcopy?: FunctionWorkcopy;
 };
 
 export type FunctionWorkcopy = {
@@ -8029,6 +8065,10 @@ export type FunctionWorkcopy = {
      */
     dirty: boolean;
     environmentId: string;
+    /**
+     * With code=false: the files of spec without their contents.
+     */
+    fileList?: Array<FunctionFile>;
     functionId: string;
     /**
      * The environment's head revision now.
@@ -21199,6 +21239,10 @@ export type SharedFileView = {
     binary: boolean;
     content?: string;
     /**
+     * sha256: and the hash of its text in hex, for a text file that is not sealed.
+     */
+    digest?: string;
+    /**
      * Resource ids that mount it, sorted.
      */
     mountedBy: Array<string> | null;
@@ -21747,6 +21791,10 @@ export type StagedChange = {
      */
     impact: 'none' | 'restart' | 'deploy';
     op: 'create' | 'update' | 'delete';
+    /**
+     * With contents=false: before and after name what is in their files by digest only. get-changeset has them whole.
+     */
+    partial?: boolean;
     path: string;
     resourceId: string;
     resourceName: string;
@@ -27453,6 +27501,37 @@ export type FunctionAgentResultWritable = {
     conversation: ConversationView;
 };
 
+export type FunctionCodeWritable = {
+    /**
+     * f/wasm: the component; files is empty.
+     */
+    artifact?: Artifact;
+    deploymentId: string;
+    entry: string;
+    /**
+     * With code=false: the files without their contents.
+     */
+    fileList?: Array<FunctionFile>;
+    files: Array<FunctionsFileWritable> | null;
+    origin: Origin;
+    revision: number;
+};
+
+export type FunctionCompileWritable = {
+    /**
+     * The file that exports the handlers. Empty: the working copy's.
+     */
+    entry?: string;
+    /**
+     * Every file of the function as it is in your editor. Left out: your working copy, or the saved code.
+     */
+    files?: Array<FunctionsFileWritable>;
+    /**
+     * Empty: the working copy's (spec.preset).
+     */
+    language?: 'rust' | 'go' | 'javascript' | 'python' | '';
+};
+
 export type FunctionSaveWritable = {
     /**
      * The revision the editor loaded: a newer one is refused (someone else saved meanwhile) unless 0.
@@ -27480,6 +27559,12 @@ export type FunctionSavedWritable = {
     warnings: Array<string> | null;
 };
 
+export type FunctionStarterWritable = {
+    entry: string;
+    files: Array<FunctionsFileWritable>;
+    preset: string;
+};
+
 export type FunctionViewWritable = {
     bindings?: {
         [key: string]: string;
@@ -27487,13 +27572,17 @@ export type FunctionViewWritable = {
     /**
      * When the source is git, build or oci: the code the serving deployment (else the newest one that fetched) runs, read-only. Change it at its source, or switch the source to manual.
      */
-    code?: FunctionCode;
+    code?: FunctionCodeWritable;
     deployedFromRevision?: number;
     environmentId: string;
     /**
      * f/wasm: what the serving component answers: http, schedule, queue. Without the last two, schedules and queue batches reach it as HTTP POST requests.
      */
     exports?: Array<string> | null;
+    /**
+     * With code=false: the files of spec without their contents.
+     */
+    fileList?: Array<FunctionFile>;
     id: string;
     /**
      * Where members and API tokens reach it: /v1/functions/{id}/invoke/.
@@ -27527,6 +27616,10 @@ export type FunctionViewWritable = {
      */
     serving?: DeploymentView;
     spec: SpecWritable;
+    /**
+     * With code=false: your working copy, also without contents, when you have one.
+     */
+    workcopy?: FunctionWorkcopyWritable;
 };
 
 export type FunctionWorkcopyWritable = {
@@ -27543,6 +27636,10 @@ export type FunctionWorkcopyWritable = {
      */
     dirty: boolean;
     environmentId: string;
+    /**
+     * With code=false: the files of spec without their contents.
+     */
+    fileList?: Array<FunctionFile>;
     functionId: string;
     /**
      * The environment's head revision now.
@@ -27584,7 +27681,7 @@ export type FunctionWorkcopyPutWritable = {
     /**
      * Files to add or replace, by path; the others stay.
      */
-    files?: Array<FunctionsFile> | null;
+    files?: Array<FunctionsFileWritable> | null;
     /**
      * Old path → new path (the entry follows its file).
      */
@@ -27599,6 +27696,25 @@ export type FunctionWorkcopyPutWritable = {
      * The whole new spec (code, entry, triggers, limits).
      */
     spec?: SpecWritable;
+};
+
+export type FunctionsFileWritable = {
+    /**
+     * The text; with encoding base64, the file's bytes in standard base64.
+     */
+    content: string;
+    /**
+     * Instead of content (leave that empty): the digest from fileList of a file this function already has, so its code need not be sent again. Never stored.
+     */
+    digest?: string;
+    /**
+     * base64: a binary file (e.g. add.wasm), its content base64-encoded. Empty or utf8: text.
+     */
+    encoding?: 'utf8' | 'base64' | '';
+    /**
+     * Relative, slash-separated: index.ts, lib/util.ts.
+     */
+    path: string;
 };
 
 export type GatePolicyWritable = {
@@ -28217,7 +28333,7 @@ export type SpecWritable = {
      * The file that exports the handlers, e.g. index.ts.
      */
     entry?: string;
-    files?: Array<FunctionsFile> | null;
+    files?: Array<FunctionsFileWritable> | null;
     http?: Http;
     /**
      * f/oci: the image to run.
@@ -37211,7 +37327,12 @@ export type GetHistoryPointData = {
         id: string;
         number: number;
     };
-    query?: never;
+    query?: {
+        /**
+         * false: leave the text of files and the code of functions out of document, and the values out of diff (it still names every field).
+         */
+        contents?: boolean;
+    };
     url: '/v1/environments/{id}/history/{number}';
 };
 
@@ -39341,7 +39462,12 @@ export type GetEnvironmentViewData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * false: leave out the text of files (read one with get-file-content), your draft's raw diff, and the values in other people's drafts.
+         */
+        contents?: boolean;
+    };
     url: '/v1/environments/{id}/view';
 };
 
@@ -40011,7 +40137,12 @@ export type GetFunctionData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * false: leave the files' contents out.
+         */
+        code?: boolean;
+    };
     url: '/v1/functions/{id}';
 };
 
@@ -40038,7 +40169,12 @@ export type SaveFunctionData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * false: answer without the files' contents (fileList instead).
+         */
+        code?: 'true' | 'false';
+    };
     url: '/v1/functions/{id}';
 };
 
@@ -40178,7 +40314,7 @@ export type CheckFunctionResponses = {
 export type CheckFunctionResponse = CheckFunctionResponses[keyof CheckFunctionResponses];
 
 export type CompileFunctionData = {
-    body?: FunctionCompile;
+    body?: FunctionCompileWritable;
     path: {
         /**
          * The function's resource id.
@@ -40399,7 +40535,12 @@ export type DiscardFunctionWorkcopyData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * false: answer without the files' contents (fileList instead).
+         */
+        code?: boolean;
+    };
     url: '/v1/functions/{id}/workcopy';
 };
 
@@ -40429,7 +40570,12 @@ export type GetFunctionWorkcopyData = {
          */
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * false: answer without the files' contents (fileList instead).
+         */
+        code?: boolean;
+    };
     url: '/v1/functions/{id}/workcopy';
 };
 
@@ -40456,7 +40602,12 @@ export type PutFunctionWorkcopyData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * false: answer without the files' contents (fileList instead).
+         */
+        code?: 'true' | 'false';
+    };
     url: '/v1/functions/{id}/workcopy';
 };
 

@@ -36,7 +36,7 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Activity](/reference/api/activity/) | 1 |
 | [Admin](/reference/api/admin/) | 2 |
 | [Analytics](/reference/api/analytics/) | 5 |
-| [Assistant](/reference/api/assistant/) | 17 |
+| [Assistant](/reference/api/assistant/) | 18 |
 | [Audit](/reference/api/audit/) | 3 |
 | [Auth](/reference/api/auth/) | 16 |
 | [Automatic updates](/reference/api/automatic-updates/) | 7 |
@@ -126,4 +126,4 @@ Every server serves its own document at `/v1/openapi.json` and interactive docs 
 | [Workspaces](/reference/api/workspaces/) | 3 |
 | [kild connect](/reference/api/kild-connect/) | 7 |
 
-979 operations in all.
+980 operations in all.

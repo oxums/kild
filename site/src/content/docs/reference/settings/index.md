@@ -16,7 +16,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`ai`](/reference/settings/ai/) | 28 |
 | [`analytics`](/reference/settings/analytics/) | 20 |
 | [`api`](/reference/settings/api/) | 11 |
-| [`assistant`](/reference/settings/assistant/) | 45 |
+| [`assistant`](/reference/settings/assistant/) | 49 |
 | [`audit`](/reference/settings/audit/) | 4 |
 | [`auth`](/reference/settings/auth/) | 27 |
 | [`automations`](/reference/settings/automations/) | 17 |
@@ -115,7 +115,7 @@ Every setting Kild knows, generated from the settings registry. Set them in `ins
 | [`tokens`](/reference/settings/tokens/) | 19 |
 | [`toolcache`](/reference/settings/toolcache/) | 26 |
 | [`traces`](/reference/settings/traces/) | 2 |
-| [`ui`](/reference/settings/ui/) | 691 |
+| [`ui`](/reference/settings/ui/) | 692 |
 | [`update`](/reference/settings/update/) | 22 |
 | [`updates`](/reference/settings/updates/) | 2 |
 | [`vars`](/reference/settings/vars/) | 1 |

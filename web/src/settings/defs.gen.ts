@@ -51,6 +51,7 @@ export interface SettingValues {
   "ui.assistant.enter_sends": boolean;
   "ui.assistant.expanded_width": number;
   "ui.assistant.height": number;
+  "ui.assistant.mentions.debounce": number;
   "ui.assistant.motion.bounce": number;
   "ui.assistant.motion.duration": number;
   "ui.assistant.suggestions": string;
@@ -1384,6 +1385,23 @@ export const settingDefs: readonly SettingDef[] = [
     "step": 10,
     "unit": "px",
     "client": true
+  },
+  {
+    "key": "ui.assistant.mentions.debounce",
+    "kind": "duration",
+    "default": 150,
+    "title": "Mention search delay",
+    "description": "After @ in the assistant's composer, the server is asked for matching variables, errors, dashboards and so on once you stop typing for this long.",
+    "group": "ui.assistant",
+    "scopes": [
+      "user"
+    ],
+    "min": 0,
+    "max": 2000,
+    "step": 10,
+    "unit": "ms",
+    "client": true,
+    "advanced": true
   },
   {
     "key": "ui.assistant.motion.bounce",

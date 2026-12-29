@@ -1184,6 +1184,21 @@ Height of the floating assistant panel; it never grows past the window.
 | Scopes | instance, user |
 | Environment | `KILD_UI_ASSISTANT_HEIGHT` |
 
+### `ui.assistant.mentions.debounce`
+
+**Mention search delay** · _advanced, visible to the dashboard_
+
+After @ in the assistant's composer, the server is asked for matching variables, errors, dashboards and so on once you stop typing for this long.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `150` |
+| Unit | ms |
+| Range | 0 – 2000 |
+| Scopes | instance, user |
+| Environment | `KILD_UI_ASSISTANT_MENTIONS_DEBOUNCE` |
+
 ### `ui.assistant.motion.bounce`
 
 **Panel spring bounce** · _advanced, visible to the dashboard_

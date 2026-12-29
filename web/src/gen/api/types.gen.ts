@@ -1070,7 +1070,7 @@ export type AssistantApproval = {
     production: boolean;
     projectId?: string;
     /**
-     * Why it needs a click: production, a coding task, or assistant.approvals.everywhere.
+     * Why it needs a click: production, a coding task, something without a draft, or assistant.approvals.everywhere.
      */
     reason: string;
     resolvedAt?: string;
@@ -1110,6 +1110,10 @@ export type AssistantSend = {
      * The environment the user is looking at (its project, settings and spend apply).
      */
     environmentId?: string;
+    /**
+     * Things the text mentions as @label, by id (GET /v1/assistant/mentions finds them; assistant.mentions.max per message). They give no rights: each is looked up as you, and the assistant hears of what you may not see only that it is gone.
+     */
+    mentions?: Array<Mention> | null;
     /**
      * The page the user is on, e.g. "deployment logs of api".
      */
@@ -4540,6 +4544,7 @@ export type Consumer = {
 
 export type ConversationItem = {
     attachments?: Array<Attachment> | null;
+    mentions?: Array<Mention> | null;
     /**
      * The model id that served this answer, as the provider reported it.
      */
@@ -13868,6 +13873,68 @@ export type Membership = {
     scope: string;
     scopeId: string;
     userId: string;
+};
+
+export type Mention = {
+    readonly environment?: string;
+    /**
+     * Of a service, volume, variable or file it is found by the id when it is left out, but not for a shared variable.
+     */
+    environmentId?: string;
+    /**
+     * It was deleted, or you may not see it.
+     */
+    readonly gone?: boolean;
+    readonly icon?: Icon;
+    /**
+     * Its id. variable: its name. file: its path. metric: <dashboard id>/<panel id>, or empty with query or resourceId. query: a saved query's id, or empty with query.
+     */
+    id?: string;
+    /**
+     * service: anything on the canvas but a volume. file: a file of a function. metric: a chart. query: a query and its result, or a saved query. error: an entry of Errors.
+     */
+    kind: 'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor';
+    /**
+     * What stands behind the @ in the text.
+     */
+    label?: string;
+    /**
+     * Its name now (it may have been renamed since).
+     */
+    name?: string;
+    readonly project?: string;
+    /**
+     * Required for all but service, volume, environment, variable and file.
+     */
+    projectId?: string;
+    /**
+     * metric and query: the query, cut at assistant.mentions.max_chars for the model.
+     */
+    query?: string;
+    /**
+     * metric and query: the time shown, such as 1h.
+     */
+    range?: string;
+    /**
+     * The name of resourceId.
+     */
+    readonly resource?: string;
+    /**
+     * variable: its service, empty for a shared one. file: its function. metric: the service it shows.
+     */
+    resourceId?: string;
+    readonly resourceKind?: string;
+    /**
+     * A few words about it. query: what the result was, cut at assistant.mentions.max_chars. For the other kinds Kild writes it.
+     */
+    summary?: string;
+};
+
+export type MentionList = {
+    /**
+     * Grouped by kind, the best matches of each first.
+     */
+    items: Array<Mention>;
 };
 
 export type MeshMember = {
@@ -27266,6 +27333,45 @@ export type AlertsOutBodyWritable = {
     next?: string;
 };
 
+export type AssistantListWritable = {
+    items: Array<ConversationViewWritable> | null;
+};
+
+export type AssistantSendWritable = {
+    /**
+     * Ids from POST /v1/assistant/attachments (assistant.attachments.max_files per message).
+     */
+    attachments?: Array<string> | null;
+    /**
+     * Continue this conversation; empty starts one.
+     */
+    conversationId?: string;
+    /**
+     * The environment the user is looking at (its project, settings and spend apply).
+     */
+    environmentId?: string;
+    /**
+     * Things the text mentions as @label, by id (GET /v1/assistant/mentions finds them; assistant.mentions.max per message). They give no rights: each is looked up as you, and the assistant hears of what you may not see only that it is gone.
+     */
+    mentions?: Array<MentionWritable> | null;
+    /**
+     * The page the user is on, e.g. "deployment logs of api".
+     */
+    page?: string;
+    /**
+     * The project, when no environment is open.
+     */
+    projectId?: string;
+    /**
+     * What they selected or focused, with ids, e.g. "deployment dep_1 of api (failed)".
+     */
+    selection?: string;
+    /**
+     * May be empty when attachments are given.
+     */
+    text: string;
+};
+
 export type AutomationWritable = {
     activeRun?: string;
     /**
@@ -27418,6 +27524,37 @@ export type AutomationTriggerWritable = {
     type: 'event' | 'schedule' | 'incoming';
 };
 
+export type ConversationItemWritable = {
+    attachments?: Array<Attachment> | null;
+    mentions?: Array<MentionWritable> | null;
+    /**
+     * The model id that served this answer, as the provider reported it.
+     */
+    model?: string;
+    role: 'user' | 'assistant';
+    text: string;
+    /**
+     * How long the answer took, tool calls included, in milliseconds.
+     */
+    tookMs?: number;
+    tools?: Array<ConversationTool> | null;
+    /**
+     * Tokens the answer's model turns used: input (after the cached prefix), output, cache reads and cache writes.
+     */
+    usage?: TokenUsage;
+};
+
+export type ConversationViewWritable = {
+    createdAt: string;
+    environmentId?: string;
+    id: string;
+    items?: Array<ConversationItemWritable> | null;
+    pinned?: boolean;
+    projectId?: string;
+    title: string;
+    updatedAt: string;
+};
+
 export type CronMonitorViewWritable = {
     /**
      * Why the job could not be read (the monitor keeps its state).
@@ -27498,7 +27635,7 @@ export type FunctionAgentResultWritable = {
      * Paths the assistant added, changed or removed.
      */
     changed: Array<string> | null;
-    conversation: ConversationView;
+    conversation: ConversationViewWritable;
 };
 
 export type FunctionCodeWritable = {
@@ -27997,6 +28134,56 @@ export type LogMetricViewWritable = {
      * The name in the metrics store: query it with metric <stored>.
      */
     stored: string;
+};
+
+export type MentionWritable = {
+    /**
+     * Of a service, volume, variable or file it is found by the id when it is left out, but not for a shared variable.
+     */
+    environmentId?: string;
+    /**
+     * Its id. variable: its name. file: its path. metric: <dashboard id>/<panel id>, or empty with query or resourceId. query: a saved query's id, or empty with query.
+     */
+    id?: string;
+    /**
+     * service: anything on the canvas but a volume. file: a file of a function. metric: a chart. query: a query and its result, or a saved query. error: an entry of Errors.
+     */
+    kind: 'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor';
+    /**
+     * What stands behind the @ in the text.
+     */
+    label?: string;
+    /**
+     * Its name now (it may have been renamed since).
+     */
+    name?: string;
+    /**
+     * Required for all but service, volume, environment, variable and file.
+     */
+    projectId?: string;
+    /**
+     * metric and query: the query, cut at assistant.mentions.max_chars for the model.
+     */
+    query?: string;
+    /**
+     * metric and query: the time shown, such as 1h.
+     */
+    range?: string;
+    /**
+     * variable: its service, empty for a shared one. file: its function. metric: the service it shows.
+     */
+    resourceId?: string;
+    /**
+     * A few words about it. query: what the result was, cut at assistant.mentions.max_chars. For the other kinds Kild writes it.
+     */
+    summary?: string;
+};
+
+export type MentionListWritable = {
+    /**
+     * Grouped by kind, the best matches of each first.
+     */
+    items: Array<MentionWritable>;
 };
 
 export type MonitorWritable = {
@@ -29992,8 +30179,50 @@ export type ListAssistantApprovalsResponses = {
 
 export type ListAssistantApprovalsResponse = ListAssistantApprovalsResponses[keyof ListAssistantApprovalsResponses];
 
+export type SearchAssistantMentionsData = {
+    body?: never;
+    path?: never;
+    query?: {
+        /**
+         * Part of the name. Traces: words in a span's name, or a trace id.
+         */
+        q?: string;
+        /**
+         * Services, volumes, variables and function files come from here.
+         */
+        environmentId?: string;
+        /**
+         * The project, when no environment is given.
+         */
+        projectId?: string;
+        /**
+         * Only these kinds. Default: every one.
+         */
+        kinds?: Array<'service' | 'volume' | 'environment' | 'variable' | 'file' | 'project' | 'metric' | 'query' | 'dashboard' | 'trace' | 'error' | 'monitor'> | null;
+    };
+    url: '/v1/assistant/mentions';
+};
+
+export type SearchAssistantMentionsErrors = {
+    /**
+     * Error
+     */
+    default: Problem;
+};
+
+export type SearchAssistantMentionsError = SearchAssistantMentionsErrors[keyof SearchAssistantMentionsErrors];
+
+export type SearchAssistantMentionsResponses = {
+    /**
+     * OK
+     */
+    200: MentionList;
+};
+
+export type SearchAssistantMentionsResponse = SearchAssistantMentionsResponses[keyof SearchAssistantMentionsResponses];
+
 export type SendAssistantMessageData = {
-    body: AssistantSend;
+    body: AssistantSendWritable;
     path?: never;
     query?: never;
     url: '/v1/assistant/messages';
@@ -30018,7 +30247,7 @@ export type SendAssistantMessageResponses = {
 export type SendAssistantMessageResponse = SendAssistantMessageResponses[keyof SendAssistantMessageResponses];
 
 export type StreamAssistantMessageData = {
-    body: AssistantSend;
+    body: AssistantSendWritable;
     path?: never;
     query?: never;
     url: '/v1/assistant/messages/stream';

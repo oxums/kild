@@ -13,7 +13,7 @@ sidebar:
 
 **Ask for approval everywhere**
 
-Restarts, redeploys, rollbacks, wake, sleep and commands the assistant runs need your approval in every environment, not only in protected (production) ones.
+Restarts, redeploys, rollbacks, pause, wake, sleep, volume snapshots, function tests, changes of errors and commands the assistant runs need your approval in every environment, not only in protected (production) ones.
 
 | | |
 |---|---|
@@ -490,6 +490,64 @@ Facts about this project the assistant should always know, one per line ("stagin
 | Scopes | instance, project |
 | Environment | `KILD_ASSISTANT_MEMORY_PROJECT` |
 
+### `assistant.mentions.max`
+
+**Mentions per message** · _advanced_
+
+Most things one message to the assistant can mention with @.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `20` |
+| Range | 1 – 200 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_MENTIONS_MAX` |
+
+### `assistant.mentions.max_chars`
+
+**Longest text of a mention** · _advanced_
+
+The query and the short summary the assistant gets with a mentioned chart, query result, trace or error are cut here. It reads the rest with its tools.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `1500` |
+| Unit | chars |
+| Range | 100 – 20000 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_MENTIONS_MAX_CHARS` |
+
+### `assistant.mentions.results`
+
+**Mention suggestions per kind** · _advanced_
+
+Most variables, errors, monitors and so on that the @ menu of the assistant lists of each kind.
+
+| | |
+|---|---|
+| Type | `int` |
+| Default | `6` |
+| Range | 1 – 50 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_MENTIONS_RESULTS` |
+
+### `assistant.mentions.timeout`
+
+**Wait for mentioned traces** · _advanced_
+
+Looking up mentioned traces in the telemetry store takes at most this long. Then the message goes out with their ids alone.
+
+| | |
+|---|---|
+| Type | `duration` (milliseconds) |
+| Default | `1500` |
+| Unit | ms |
+| Range | 100 – 30000 |
+| Scopes | instance |
+| Environment | `KILD_ASSISTANT_MENTIONS_TIMEOUT` |
+
 ### `assistant.query.docs_bytes`
 
 **Query writer reference size** · _advanced_
@@ -633,12 +691,12 @@ A message sent right after Stop waits this long for the stopped answer to be put
 
 **Assistant tools** · _advanced_
 
-API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function) or runs telemetry queries and router rule checks (query-telemetry, validate-telemetry-query, try-router-rules), with a credential that cannot apply. add-dashboard-panel is a direct write: dashboards are not deploys, so it adds the panel itself, with the user's own permissions. restart-resource, redeploy-resource, rollback-deployment, wake-resource, sleep-resource, act-rollout, exec-sandbox and exec-resource run with the user's own permissions outside protected environments and need the user's click on an approval card inside them (assistant.approvals.everywhere: always); create-coding-task always needs that click. Order matters for prompt caching: keep it stable.
+API operations (operation ids, comma-separated) the assistant may call. Whatever is listed, it only reads (GET operations) and stages into the user's draft (stage-change, discard-change, discard-changeset, render-template, deploy-template, stage-function, check-function) or runs telemetry queries and router rule checks (query-telemetry, run-saved-query, validate-telemetry-query, try-router-rules), with a credential that cannot apply. add-dashboard-panel is a direct write: dashboards are not deploys, so it adds the panel itself, with the user's own permissions. restart-resource, redeploy-resource, rollback-deployment, wake-resource, sleep-resource, pause-resource, resume-resource, sleep-environment, wake-environment, take-volume-snapshot, restore-volume-snapshot, test-function, update-issue, act-rollout, exec-sandbox and exec-resource run with the user's own permissions outside protected environments and need the user's click on an approval card inside them (assistant.approvals.everywhere: always); create-coding-task, and creating, changing or deleting what has no draft (projects, environments, dashboards, monitors, saved queries, and deleting errors and volume snapshots), always needs that click. Order matters for prompt caching: keep it stable.
 
 | | |
 |---|---|
 | Type | `string` |
-| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema,list-dashboards,add-dashboard-panel,explain-error,list-fixes,search-docs,get-docs-page,restart-resource,redeploy-resource,rollback-deployment,wake-resource,sleep-resource,list-sandboxes,exec-sandbox,exec-resource,list-coding-tasks,get-coding-task,create-coding-task,get-router-format,try-router-rules,router-rule-hits,get-rollout,act-rollout,list-registry-logins"` |
+| Default | `"list-projects,get-project,list-environments,get-environment-view,get-changeset,stage-change,discard-change,list-templates,get-template,render-template,deploy-template,list-environment-deployments,list-resource-deployments,get-deployment,resource-logs,search-project-logs,resource-variables,variable-catalog,list-project-activity,get-function,check-function,stage-function,list-function-invocations,query-telemetry,validate-telemetry-query,get-telemetry-query-schema,list-dashboards,add-dashboard-panel,explain-error,list-fixes,search-docs,get-docs-page,restart-resource,redeploy-resource,rollback-deployment,wake-resource,sleep-resource,list-sandboxes,exec-sandbox,exec-resource,list-coding-tasks,get-coding-task,create-coding-task,get-router-format,try-router-rules,router-rule-hits,get-rollout,act-rollout,list-registry-logins,create-project,update-project,delete-project,create-environment,update-environment,delete-environment,sleep-environment,wake-environment,pause-resource,resume-resource,test-function,list-volume-snapshots,take-volume-snapshot,restore-volume-snapshot,delete-volume-snapshot,get-dashboard,update-dashboard,delete-dashboard,list-saved-queries,get-saved-query,run-saved-query,create-saved-query,update-saved-query,delete-saved-query,search-traces,get-trace,list-issues,get-issue,list-issue-events,update-issue,delete-issue,list-monitors,get-monitor,monitor-history,create-monitor,update-monitor,delete-monitor,ack-monitor,silence-monitor,unsilence-monitor"` |
 | Scopes | instance |
 | Environment | `KILD_ASSISTANT_TOOLS` |
 

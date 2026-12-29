@@ -24,6 +24,7 @@ pgha ^core/pgha/|^images/postgres-ha/
 kubernetes ^plugins/container/kubernetes/|^sdk/go/|^test/conformance/|^scripts/test-kubernetes\.sh$
 presets ^plugins/function/source/
 sql ^core/dataapi/|^scripts/test-sql\.sh$
+store ^core/(store|dr/dbfile)/
 wake ^plugins/container/docker/|^core/deploy/(wake|sleep)
 terraform ^sdk/terraform/|^core/iac/|^core/api/ops_iac|^scripts/test-terraform\.sh$
 P
@@ -47,6 +48,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'web/src/app.tsx\n' 'web'
 	t 'core/pitr/retention.go\ndocs/a.md\n' 'go pitr'
 	t 'core/deploy/wake.go\n' 'go wake'
+	t 'core/store/sqlite/users.go\n' 'go store'
 	t 'core/emulation/emulation.go\n' 'go emulation'
 	t 'plugins/container/microvm/vm.go\n' 'go kvm'
 	t 'tools/kild-tcp/src/main.rs\n' 'kildtcp'

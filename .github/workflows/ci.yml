@@ -62,6 +62,7 @@ jobs:
       kubernetes: ${{ steps.parts.outputs.kubernetes }}
       presets: ${{ steps.parts.outputs.presets }}
       sql: ${{ steps.parts.outputs.sql }}
+      store: ${{ steps.parts.outputs.store }}
       wake: ${{ steps.parts.outputs.wake }}
       terraform: ${{ steps.parts.outputs.terraform }}
     steps:
@@ -646,6 +647,50 @@ jobs:
       - name: Attack, cancel, limit, convert
         run: just test-sql ${{ matrix.image }}
 
+  # Kild's own database on Postgres and MariaDB, the oldest it takes and a new one. On SQLite it is in the Go tests,
+  # where these skip themselves for want of a server.
+  store:
+    name: store (${{ matrix.postgres }}, ${{ matrix.mariadb }})
+    needs: changes
+    if: needs.changes.outputs.store == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { postgres: "postgres:13", mariadb: "mariadb:10.5" }
+          - { postgres: "postgres:19", mariadb: "mariadb:11.8" }
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: ${{ matrix.postgres }}
+        env: { POSTGRES_PASSWORD: kild }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 2s --health-retries 30
+      mariadb:
+        image: ${{ matrix.mariadb }}
+        env: { MARIADB_ROOT_PASSWORD: kild }
+        ports: ["3306:3306"]
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v5
+        with:
+          install_args: go
+      - name: Cache Go modules and build cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-store-${{ hashFiles('go.sum') }}
+          restore-keys: go-store-
+      - name: The store's tests, and copying between databases
+        run: go test ./core/store/postgres ./core/store/mysql ./core/dr/dbfile -count=1
+        env:
+          KILD_TEST_POSTGRES_URL: postgres://postgres:kild@127.0.0.1:5432/postgres
+          KILD_TEST_MARIADB_URL: mariadb://root:kild@127.0.0.1:3306/mysql
+
   # Waking a sleeping service on a real Docker daemon (D373): how long it takes, and an image that is gone.
   # containerd's half is TestWakeLive in linux-root.
   wake-docker:
@@ -709,7 +754,7 @@ jobs:
   ok:
     name: ci ok
     if: always()
-    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
+    needs: [changes, go, go-windows, proto, web, kild-tcp, linux-root, linux-kvm, two-nodes, mesh, placement, pitr, presets, sql, store, wake-docker, terraform, pgupgrade, pgha, kubernetes-unit, kubernetes]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

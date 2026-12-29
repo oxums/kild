@@ -1,5 +1,6 @@
 // Context menus of the layer screens. Every entry is also a button somewhere.
 import { ClipboardCopy, Fingerprint, Focus, Hammer, History, Layers, ListTree, Maximize2, Pin, PinOff, RefreshCcw, Scissors, SlidersHorizontal, Trash2 } from "lucide-react";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { hoursText, lastBuild } from "./logic";
 import * as ops from "./ops";
@@ -98,6 +99,7 @@ export function serviceLayersMenu(s: Pick<LayerService, "projectId" | "serviceId
   return [
     { kind: "item", label: "Show on the map", icon: Focus, onSelect: () => go.project(s.projectId) },
     { kind: "item", label: "Rules of its project", icon: SlidersHorizontal, onSelect: () => go.tab("rules", s.projectId) },
+    mentionItem(resourceMention("", s.serviceId, s.service)),
     { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(s.serviceId, "service id") },
     sep,
     { kind: "item", label: "Delete its layers…", icon: Trash2, danger: true, disabled: go.readOnly ? NOT_OURS : s.mayDelete ? false : NO_DEPLOY, onSelect: () => void ops.cleanUp({ projectId: s.projectId, serviceId: s.serviceId, unusedHours: 0 }, `Delete the layers of ${s.service}?`) },

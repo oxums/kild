@@ -10,7 +10,10 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Activity, BellPlus, Bookmark, Building2, Copy, CopyPlus, LayoutDashboard, Link2, Lock, Pencil, Play, TextCursorInput, Trash2, Users } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState, type ComponentProps } from "react";
+import { getAppContext } from "@/app/context";
+import { queryMention } from "./mention";
 import { ApiError } from "@/api/api";
+import { mentionItem } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy } from "@/panel/ops";
@@ -65,6 +68,7 @@ export function savedMenu(qc: ReturnType<typeof useQueryClient>, q: SavedQueryVi
     { kind: "item", label: "Duplicate", icon: CopyPlus, onSelect: () => void duplicate(qc, q) },
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => copy(savedLink(q), "a link to it") },
     { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(q.query, "the query") },
+    mentionItem(queryMention(q.name, q.query, { projectId: getAppContext().projectId ?? q.projectId, environmentId: getAppContext().envId, range: q.range, id: q.id })),
     { kind: "separator" },
     { kind: "item", label: "Pin to dashboard…", icon: LayoutDashboard, onSelect: () => a.pin(q) },
     { kind: "item", label: "Create metric…", icon: Activity, onSelect: () => a.metric(q) },

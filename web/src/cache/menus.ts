@@ -4,6 +4,7 @@
 import { Box, Check, ClipboardCopy, Eraser, Fingerprint, Link, Power, PowerOff, Rocket, Scissors, SkipForward, SquareTerminal, Trash2, Wifi, RefreshCcwDot } from "lucide-react";
 import { actionItem } from "@/actions/registry";
 import { router } from "@/app/router";
+import { mentionItem, projectMention, resourceMention } from "@/assistant/mention-menu";
 import { resourceOf } from "@/canvas/ops";
 import type { MenuEntry } from "@/ui/menu-types";
 import { cannotApply, updateBusy, type ToolShell } from "./logic";
@@ -25,6 +26,7 @@ export function cacheMenu(envId: string, id: string): MenuEntry[] {
 export function projectMenu(p: CacheProjectUsage, maxAgeMs: number): MenuEntry[] {
   return [
     { kind: "item", label: "Prune now…", icon: Scissors, onSelect: () => void ops.pruneProject(p, maxAgeMs) },
+    mentionItem(projectMention(p.id, p.name)),
     { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(p.id, "project id") },
     sep,
     { kind: "item", label: "Clear every cache…", icon: Trash2, danger: true, disabled: p.bytes ? false : "Nothing cached", onSelect: () => void ops.clearCache(p.id, p.name) },
@@ -33,6 +35,7 @@ export function projectMenu(p: CacheProjectUsage, maxAgeMs: number): MenuEntry[]
 
 export function serviceMenu(projectId: string, s: CacheServiceUsage): MenuEntry[] {
   return [
+    mentionItem(resourceMention("", s.id, s.name)),
     { kind: "item", label: "Copy id", icon: Fingerprint, onSelect: () => void ops.copy(s.id, "service id") },
     sep,
     { kind: "item", label: "Clear build cache…", icon: Eraser, danger: true, disabled: s.bytes || s.entries ? false : "Nothing cached", onSelect: () => void ops.clearCache(projectId, s.name, s.id) },

@@ -3,6 +3,7 @@
 import { Copy, ExternalLink, Globe, ListChecks, PauseCircle, RotateCw, Server, TriangleAlert, Truck, Undo2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { useKeepFocus } from "@/fixes/keep-focus";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/cn";
@@ -306,6 +307,7 @@ function WorkRow({ w }: { w: Work }) {
   const menu = useContextMenu(() => [
     { kind: "item", label: isBuild(w) ? "Open its deployment" : "Open", icon: ExternalLink, disabled: why, onSelect: () => void ops.openWork(w) },
     { kind: "separator" },
+    ...(ops.ON_CANVAS.has(w.kind) && w.environmentId ? [mentionItem(resourceMention(w.environmentId, w.id, w.name))] : []),
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void ops.copy(w.name, "the name") },
     { kind: "item", label: "Copy ID", onSelect: () => void ops.copy(w.id, "the ID") },
   ]);

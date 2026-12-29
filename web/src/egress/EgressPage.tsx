@@ -16,6 +16,7 @@ import { useEffect, useState } from "react";
 import { projectsQuery, useEnvironmentView } from "@/api/queries";
 import { egressRoute } from "@/app/router";
 import { setAppContext, useAppContext } from "@/app/context";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { AutoHeight } from "@/dns/parts";
 import { StringList } from "@/forms/widgets/StringList";
 import { cn } from "@/lib/cn";
@@ -453,7 +454,7 @@ function UsageCard({ projectId, envs, envId }: { projectId: string; envs: { id: 
               </thead>
               <tbody>
                 {u.data.services.map((s) => (
-                  <tr key={s.environmentId + s.resourceId} className="border-t border-line" onContextMenu={(e) => openContextMenu(e, [{ kind: "item", label: "Copy service id", icon: Copy, onSelect: () => void copy(s.resourceId, "Service id") }])}>
+                  <tr key={s.environmentId + s.resourceId} className="border-t border-line" onContextMenu={(e) => openContextMenu(e, [mentionItem(resourceMention(s.environmentId, s.resourceId, name(s.resourceId, s.environmentId))), { kind: "item", label: "Copy service id", icon: Copy, onSelect: () => void copy(s.resourceId, "Service id") }])}>
                     <td className="truncate py-1.5">{name(s.resourceId, s.environmentId)}</td>
                     <td className="py-1.5 text-right">{bytes(s.txBytes, 1)}</td>
                     <td className="py-1.5 text-right text-fg-muted">{bytes(s.rxBytes, 1)}</td>

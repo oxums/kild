@@ -2,13 +2,15 @@
 // palette. Round like the notifications bell, pressed while the panel is
 // open; the panel drops down from it. A minimized chat folds back into it,
 // leaving a dot (pulsing while it is still answering).
+import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useShortcuts } from "@/actions/registry";
+import { useAppContext } from "@/app/context";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { IconButton } from "@/ui/button";
 import { AgentIcon } from "./AgentIcon";
-import { toggleAssistant, useAssistant } from "./store";
+import { statusQuery, toggleAssistant, useAssistant } from "./store";
 
 /** The panel reads this button's position to open under it. */
 export const ASSISTANT_BUTTON_ID = "kild-assistant-button";
@@ -16,6 +18,9 @@ export const ASSISTANT_BUTTON_ID = "kild-assistant-button";
 export function AssistantButton() {
   const { open, minimized, streaming } = useAssistant();
   const spring = useSpring("bouncy");
+  // Loaded once for each project: the menus say why nothing can be mentioned when the assistant is off here.
+  const { envId, projectId } = useAppContext();
+  useQuery({ ...statusQuery({ environmentId: envId || undefined, projectId: projectId || undefined }), enabled: !!projectId, staleTime: 5 * 60_000 });
   const shown = open && !minimized;
   return (
     <span className="relative grid shrink-0">

@@ -6,6 +6,8 @@ import { ArrowDownRight, ArrowUpRight, BarChart3, ChartLine, ChartPie, Grid3x3, 
 import { AnimatePresence, motion } from "motion/react";
 import type { ReactNode } from "react";
 import type uPlot from "uplot";
+import { getAppContext } from "@/app/context";
+import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { ChartStep, Donut, SeriesTable } from "@/dashboards/Breakdown";
@@ -14,6 +16,7 @@ import { align, classColor, seriesColor, summarize, withSpan, zeroGrid } from "@
 import { PanelChart } from "@/dashboards/PanelChart";
 import { useSetting } from "@/settings/store";
 import { useObsSetting } from "@/traces/settings";
+import { openContextMenu } from "@/ui/context-menu";
 import type { SegmentedItem } from "@/ui/segmented";
 import type { QueryResult, ResultSeries } from "./api";
 import { bars, fmtUnit, heatGrid, spanGrid, line, LINE_KEYS, type LineKey } from "./heat";
@@ -264,7 +267,7 @@ function Rows({ r, names, height }: { r: QueryResult; names: Record<string, stri
     return (
       <div className="h-full overflow-auto text-xs" style={{ maxHeight: height }}>
         {r.traces.map((t) => (
-          <div key={t.traceId} className="flex h-7 items-center gap-3 border-b border-line px-1">
+          <div key={t.traceId} onContextMenu={(e) => openContextMenu(e, [mentionItem(traceMention(getAppContext().projectId ?? "", { traceId: t.traceId, name: t.rootName }))])} className="flex h-7 items-center gap-3 border-b border-line px-1">
             <span className="w-28 shrink-0 font-mono text-2xs text-fg-subtle">{rowTime.format(t.startMs)}</span>
             <span className={cn("min-w-0 flex-1 truncate", t.error && "text-danger")}>{t.rootName}</span>
             <span className="font-mono text-2xs text-fg-muted tabular-nums">{(t.durationUs / 1000).toFixed(1)}ms</span>

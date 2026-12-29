@@ -3,8 +3,9 @@
 // ./mock.ts, loaded on first use.
 import { toApiError } from "@/api/http";
 import * as sdk from "@/gen/api/sdk.gen";
-import type { AiStatus, AssistantApproval, AssistantSend, Attachment, ConversationItem, ConversationTool, ConversationView, LoopEvent, TokenUsage } from "@/gen/api/types.gen";
+import type { AiStatus, AssistantApproval, AssistantSend, SearchAssistantMentionsData, Attachment, ConversationItem, ConversationTool, ConversationView, LoopEvent, TokenUsage } from "@/gen/api/types.gen";
 import { arr, backendOf, o } from "@/traces/http";
+import type { Mention } from "./mentions";
 
 export type { AiStatus, AssistantApproval, AssistantSend, Attachment, ConversationItem, ConversationTool, ConversationView, LoopEvent, TokenUsage };
 
@@ -23,6 +24,8 @@ export interface AssistantApi {
   upload(file: File, onProgress: (p: number) => void, signal?: AbortSignal): Promise<Attachment>;
   /** Deletes an attachment (a chip removed before sending). */
   removeAttachment(id: string): Promise<void>;
+  /** What a message can mention (D453): names that hold q, a few of each kind. */
+  mentions(q: NonNullable<SearchAssistantMentionsData["query"]>, signal?: AbortSignal): Promise<Mention[]>;
   /** An approval card's state (D157). */
   approval(id: string): Promise<AssistantApproval>;
   /** Approves (runs it once, as you) or declines an approval card. */
@@ -77,6 +80,7 @@ const live: AssistantApi = {
   remove: async (id) => void (await sdk.deleteAssistantConversation({ ...o, path: { id } })),
   upload: uploadLive,
   removeAttachment: async (id) => void (await sdk.deleteAssistantAttachment({ ...o, path: { id } })),
+  mentions: async (query, signal) => arr((await sdk.searchAssistantMentions({ ...o, query, signal })).data.items),
   approval: async (id) => (await sdk.getAssistantApproval({ ...o, path: { id } })).data,
   decide: async (id, approve) => (await (approve ? sdk.approveAssistantAction : sdk.denyAssistantAction)({ ...o, path: { id } })).data,
   async send(body, onLine, signal) {

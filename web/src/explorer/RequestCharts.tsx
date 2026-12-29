@@ -5,10 +5,13 @@
 // row. Each is a query; "Open in explorer" carries it to the explorer.
 import { ArrowUpRight, Grid3x3, ChartColumn, ChartLine } from "lucide-react";
 import type uPlot from "uplot";
+import { chartMention, mentionItem } from "@/assistant/mention-menu";
 import { PanelChart } from "@/dashboards/PanelChart";
 import { align, classColor, zeroGrid } from "@/dashboards/logic";
 import { useObsSetting } from "@/traces/settings";
 import { IconButton } from "@/ui/button";
+import { useContextMenu } from "@/ui/context-menu";
+import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { useState, type ReactNode } from "react";
@@ -54,6 +57,10 @@ export function RequestCharts({
   const linesSpec = useSetting("ui.query.percentile_lines");
   const zero = useSetting("ui.metrics.zero_fill");
   const [view, setView] = useState<Viz>("heatmap");
+  const menu = (title: string, q: string) => (): MenuEntry[] => [
+    mentionItem(chartMention(title, q, { projectId, environmentId: envId, resourceId: serviceId, range })),
+    ...(onOpen ? [{ kind: "item" as const, label: "Open in explorer", icon: ArrowUpRight, onSelect: () => onOpen(q) }] : []),
+  ];
   const color = (cls: string) => classColor(palette, cls) ?? "#8b8b90";
 
   const rateChart = rate.data && (
@@ -75,15 +82,16 @@ export function RequestCharts({
   return (
     <div className="@container flex flex-col gap-3">
       <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">
-        <Card title="Requests per second" onOpen={onOpen && (() => onOpen(qs.rate))} height={height} error={rate.error}>
+        <Card title="Requests per second" menu={menu("Requests per second", qs.rate)} onOpen={onOpen && (() => onOpen(qs.rate))} height={height} error={rate.error}>
           {rateChart}
         </Card>
-        <Card title="Error share (5xx)" onOpen={onOpen && (() => onOpen(qs.errors))} height={height} error={errors.error}>
+        <Card title="Error share (5xx)" menu={menu("Error share (5xx)", qs.errors)} onOpen={onOpen && (() => onOpen(qs.errors))} height={height} error={errors.error}>
           {errChart}
         </Card>
       </div>
       <Card
         title="Latency"
+        menu={menu("Latency", qs.latency)}
         onOpen={onOpen && (() => onOpen(qs.latency))}
         height={height * 1.6}
         error={latency.error}
@@ -109,9 +117,11 @@ export function RequestCharts({
   );
 }
 
-function Card({ title, children, onOpen, height, error, tools, footer }: { title: string; children?: ReactNode; onOpen?: () => void; height: number; error: unknown; tools?: ReactNode; footer?: ReactNode }) {
+function Card({ title, menu, children, onOpen, height, error, tools, footer }: { title: string; menu: () => MenuEntry[]; children?: ReactNode; onOpen?: () => void; height: number; error: unknown; tools?: ReactNode; footer?: ReactNode }) {
+  const onMenu = useContextMenu(menu);
   return (
-    <article className="flex flex-col gap-2 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; Open in explorer is a button
+    <article onContextMenu={onMenu} className="flex flex-col gap-2 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
       <header className="flex h-7 items-center gap-2">
         <h3 className="min-w-0 flex-1 truncate font-display text-[15px] font-semibold">{title}</h3>
         {tools}

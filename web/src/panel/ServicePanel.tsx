@@ -11,6 +11,7 @@ import { useQuery } from "@tanstack/react-query";
 import { envQuery, qk, useResource, useStagedIds } from "@/api/queries";
 import type { Icon, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { useSettingReader } from "@/settings/store";
@@ -262,6 +263,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
     actionItem("panel.rename"),
     actionItem("panel.icon"),
     { kind: "separator" },
+    mentionItem(resourceMention(envId, r.id, r.name)),
     actionItem("panel.copy_id"),
     actionItem("panel.copy_host"),
     actionItem("panel.copy_url"),

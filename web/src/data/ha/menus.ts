@@ -6,6 +6,7 @@ import { actionItem } from "@/actions/registry";
 import { qk } from "@/api/queries";
 import type { EnvironmentView, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { copyText } from "@/panel/CopyButton";
 import { openDeployment } from "@/panel/panel-store";
 import { refreshContextMenu } from "@/ui/context-menu";
@@ -65,6 +66,7 @@ export function memberMenu(envId: string, dbId: string, m: HaMember, s: HaState)
     actionItem("service.metrics", { targets: [m.id], envId }, "Metrics"),
     actionItem("service.open", { targets: [m.id], envId }, "Open its page"),
     sep,
+    mentionItem(resourceMention(envId, m.id, m.name)),
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void copyText(m.name, "the name") },
   ];
 }
@@ -82,6 +84,7 @@ export function partMenu(envId: string, r: Resource): MenuEntry[] {
     logsItem(envId, r.id),
     actionItem("service.metrics", t),
     sep,
+    mentionItem(resourceMention(envId, r.id, r.name)),
     actionItem("service.rename", t),
     actionItem("service.copyHost", t, "Copy internal hostname"),
     actionItem("service.copyId", t, "Copy id"),

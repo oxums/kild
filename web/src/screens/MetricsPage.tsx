@@ -10,13 +10,14 @@ import { useEffect, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
 import { useEnvironmentView } from "@/api/queries";
+import { chartMention, mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { useTopic } from "@/live/LiveProvider";
 import { useLogLines } from "@/live/logs";
 import { LogView } from "@/logs/LogView";
 import { SpinnerScan } from "@/ui/spinners";
 import type { Resource } from "@/api/types";
 import { whole } from "@/data/ha/parts";
-import { cpuAndMemory, cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
+import { chartQueries, cpuAndMemory, cpuSeries, memSeries, netSeries, RANGES, useMetricSeries, type Range } from "@/panel/MetricsTab";
 import { ResourceIcon } from "@/panel/ResourceIcon";
 import { TimeChart, type ChartStyle } from "@/panel/TimeChart";
 import { ChartStep } from "@/dashboards/Breakdown";
@@ -203,6 +204,7 @@ export function MetricsPage({
           {shown.map((r) => (
             <ResourceCharts
               key={r.id}
+              projectId={projectId}
               r={r}
               range={range}
               envId={envId}
@@ -230,6 +232,7 @@ export function MetricsPage({
 }
 
 function ResourceCharts({
+  projectId,
   r,
   range,
   envId,
@@ -240,6 +243,7 @@ function ResourceCharts({
   onExplore,
   onHide,
 }: {
+  projectId: string;
   r: Resource;
   range: Range;
   envId: string;
@@ -258,7 +262,7 @@ function ResourceCharts({
   const key = `page-${envId}`;
   const on = CHARTS.filter((c) => charts.includes(c.id));
   const cols = { gridTemplateColumns: `repeat(${Math.max(on.length, 1)}, minmax(0, 1fr))` };
-  const menu: MenuEntry[] = [
+  const own: MenuEntry[] = [
     ...(onExplore ? [{ kind: "item" as const, label: "CPU and memory in one graph", icon: ChartSpline, onSelect: onExplore }, { kind: "separator" as const }] : []),
     { kind: "label", label: "Charts" },
     ...CHARTS.map(
@@ -278,6 +282,8 @@ function ResourceCharts({
     { kind: "separator" },
     { kind: "item", label: "Hide from this page", icon: EyeOff, onSelect: onHide },
   ];
+  const menu = () => [mentionItem(resourceMention(envId, r.id, r.name)), ...own];
+  const chart = (title: string, q: string) => () => [mentionItem(chartMention(`${title} of ${r.name}`, q, { projectId, environmentId: envId, resourceId: r.id, range })), ...own];
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; every entry is also in the card's menu button
     <article onContextMenu={(e) => openContextMenu(e, menu)} className="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
@@ -296,9 +302,9 @@ function ResourceCharts({
       {series ? (
         // keyed by style: a new style settles in with a spring; the card keeps its height
         <motion.div key={style} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={spring} className="grid gap-3" style={cols}>
-          {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact style={style} />}
-          {charts.includes("mem") && <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={key} compact style={style} />}
-          {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact style={style} />}
+          {charts.includes("cpu") && <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={key} compact style={style} menu={chart("CPU", chartQueries(r.id).cpu)} />}
+          {charts.includes("mem") && <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={key} compact style={style} menu={chart("Memory", chartQueries(r.id).memory)} />}
+          {charts.includes("net") && <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={key} compact style={style} menu={chart("Network", chartQueries(r.id).network)} />}
         </motion.div>
       ) : (
         <div className="grid gap-3" style={{ ...cols, height: height + 24 }}>

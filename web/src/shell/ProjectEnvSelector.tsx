@@ -4,6 +4,7 @@ import { useState } from "react";
 import { actionItem } from "@/actions/registry";
 import { useAppContext } from "@/app/context";
 import { useProjects } from "@/api/queries";
+import { environmentMention, mentionItem, projectMention } from "@/assistant/mention-menu";
 import { ExportCodeDialog } from "@/iac/ExportCodeDialog";
 import { IconPicker } from "@/panel/IconPicker";
 import { copy } from "@/panel/ops";
@@ -27,6 +28,7 @@ export function ProjectEnvSelector() {
     (e) => e.projectId === ctx.projectId,
   );
   const project = projects.find((p) => p.id === ctx.projectId);
+  const env = envs.find((e) => e.id === ctx.envId);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
   useOnSignal("project.rename", () => project && setRenaming(project.name));
@@ -55,6 +57,7 @@ export function ProjectEnvSelector() {
   // half. Every entry is also in the command palette.
   const menu = useContextMenu(() => [
     actionItem("project.new"),
+    ...(project ? [mentionItem(projectMention(project.id, project.name))] : []),
     {
       kind: "item",
       label: "Copy project id",
@@ -72,6 +75,7 @@ export function ProjectEnvSelector() {
   // Environment actions (src/envs/actions.ts).
   const envMenu = useContextMenu(() => [
     actionItem("env.new"),
+    ...(env ? [mentionItem(environmentMention(env.id, env.name, env.projectId))] : []),
     actionItem("env.duplicate"),
     actionItem("env.sync"),
     actionItem("env.branch"),

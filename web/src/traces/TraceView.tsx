@@ -14,6 +14,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { setAppContext } from "@/app/context";
 import { traceRoute } from "@/app/router";
+import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { CopyButton } from "@/panel/CopyButton";
@@ -47,7 +48,17 @@ export function TraceView() {
 
   return (
     <div className="mx-auto flex h-full max-w-[1440px] flex-col px-2 pt-5 pb-2">
-      <header className="flex shrink-0 flex-col gap-1 pb-3">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut; the id has a copy button and the spans have the entry too */}
+      <header
+        onContextMenu={(e) =>
+          openContextMenu(e, [
+            mentionItem(traceMention(projectId, { traceId, name: root?.name })),
+            { kind: "item", label: "Copy trace id", icon: Copy, onSelect: () => void copy(traceId, "the trace id") },
+            { kind: "item", label: "Copy link", icon: Link2, onSelect: () => void copy(`${location.origin}/p/${projectId}/traces/${traceId}`, "the link") },
+          ])
+        }
+        className="flex shrink-0 flex-col gap-1 pb-3"
+      >
         <Link to="/p/$projectId/traces" params={{ projectId }} className="inline-flex w-fit items-center gap-1 rounded-xs text-xs text-fg-subtle outline-none k-ring hover:text-fg">
           <ArrowLeft size={12} aria-hidden /> Traces
         </Link>
@@ -253,6 +264,7 @@ function Waterfall({
     { kind: "item", label: "Copy span name", icon: Copy, onSelect: () => void copy(r.span.name, "the span name") },
     { kind: "item", label: "Copy span id", icon: Copy, onSelect: () => void copy(r.span.spanId, "the span id") },
     { kind: "item", label: "Copy link to this span", icon: Link2, onSelect: () => void copy(`${location.origin}/p/${projectId}/traces/${r.span.traceId}?span=${r.span.spanId}`, "the link") },
+    mentionItem(traceMention(projectId, { traceId: r.span.traceId, name: rows[0]?.span.name })),
     { kind: "separator" },
     { kind: "item", label: `Traces with “${r.span.name}”`, icon: Filter, onSelect: () => void navigate({ to: "/p/$projectId/traces", params: { projectId }, search: { q: `name="${r.span.name}"` } }) },
     {

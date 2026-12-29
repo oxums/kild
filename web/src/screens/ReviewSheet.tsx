@@ -14,6 +14,7 @@ import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { api } from "@/api/api";
 import { qk, useChangeset, useEnvironmentView } from "@/api/queries";
 import type { EnvironmentView, Impact, JsonSchema, StagedChange } from "@/api/types";
+import { mentionItem, resourceMention, variableMention } from "@/assistant/mention-menu";
 import { PlatformWarning } from "@/images/PlatformNote";
 import { RunEmulated } from "@/images/RunEmulated";
 import { useEnvironmentImages } from "@/images/platforms";
@@ -31,7 +32,7 @@ import { Skeleton } from "@/ui/skeleton";
 import { SwapLabel } from "@/ui/swap-label";
 import { Tip } from "@/ui/tooltip";
 import { EmptyState } from "@/ui/empty-state";
-import { useContextMenu } from "@/ui/context-menu";
+import { openContextMenu, useContextMenu } from "@/ui/context-menu";
 import { Input } from "@/ui/input";
 import { Kbd } from "@/ui/kbd";
 import { toast } from "@/ui/toast";
@@ -215,7 +216,8 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
             const warning = cannotRun.find((w) => w.resourceId === rid);
             return (
               <section key={rid} className="flex flex-col gap-1.5">
-                <h3 className="flex items-center gap-2 text-[13px] font-medium text-fg">
+                {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the context menu is a shortcut: every change below has the entry too */}
+                <h3 onContextMenu={(e) => rid && openContextMenu(e, [mentionItem(resourceMention(envId, rid, name))])} className="flex items-center gap-2 text-[13px] font-medium text-fg">
                   <ResourceIcon icon={r?.icon} size={16} />
                   {name}
                   <span className="text-2xs text-fg-subtle tabular">{list.length}</span>
@@ -233,6 +235,7 @@ export function ReviewSheet({ envId, open, onOpenChange }: { envId: string; open
                         c={c}
                         failed={texts.isError ? errorText(texts.error) : undefined}
                         onRetry={() => void texts.refetch()}
+                        envId={envId}
                         schema={r?.configSchema}
                         doc={{ reveal, nameOf }}
                         onDiscard={() => discard(envId, c)}
@@ -277,14 +280,16 @@ interface RowProps {
   /** Set when the resource has other changes too. */
   onDiscardGroup?: () => Promise<void>;
   groupSize: number;
+  envId: string;
 }
 
-function ChangeRow({ c, failed, onRetry, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, groupSize }: RowProps) {
+function ChangeRow({ c, envId, failed, onRetry, schema, doc, onDiscard, onToggleReveal, onDiscardGroup, groupSize }: RowProps) {
   const spring = useSpring("snappy");
   const reduce = useReduce();
   const human = useSetting("ui.diff.human_units");
   const { before, after } = changeDocs(c, schema, { ...doc, human });
   const isVar = c.path.startsWith("variables.") || c.op !== "update";
+  const variable = /^variables\.([^.]+)$/.exec(c.path)?.[1];
   const yaml = () => {
     const d = changeDocs(c, schema, { ...doc, reveal: true, human: false });
     return (c.op === "delete" ? d.before : d.after) ?? "";
@@ -308,6 +313,7 @@ function ChangeRow({ c, failed, onRetry, schema, doc, onDiscard, onToggleReveal,
       onSelect: onToggleReveal,
     },
     { kind: "separator" },
+    ...(c.resourceId ? [mentionItem(variable ? variableMention(variable, envId, c.resourceId, c.resourceName) : resourceMention(envId, c.resourceId, c.resourceName))] : []), // without: the project's own
     { kind: "item", label: "Discard change", icon: Undo2, shortcut: ["backspace"], onSelect: () => void onDiscard() },
     ...(onDiscardGroup
       ? [{ kind: "item" as const, label: `Discard all ${groupSize} changes to ${c.resourceName}…`, icon: Trash2, danger: true, onSelect: () => void onDiscardGroup() }]

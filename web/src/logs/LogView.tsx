@@ -33,6 +33,7 @@ import { Link as RouterLink, useRouter } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ButtonHTMLAttributes, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from "react";
 import type { LogQuery } from "@/api/api";
+import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { copyText } from "@/canvas/ops";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
@@ -267,6 +268,7 @@ export function LogView({ viewKey, lines: live, resourceId, deploymentStart, dep
       ...(l.traceId && projectId
         ? ([
             { kind: "item", label: "Open trace", icon: Waypoints, onSelect: () => void router?.navigate({ to: "/p/$projectId/traces/$traceId", params: { projectId, traceId: l.traceId! }, search: { span: l.spanId || undefined } }) },
+            mentionItem(traceMention(projectId, { traceId: l.traceId })),
             { kind: "separator" },
           ] as MenuEntry[])
         : []),

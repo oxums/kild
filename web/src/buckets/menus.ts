@@ -2,6 +2,7 @@
 // fastest actions first, then copy, keys, settings, and the dangerous ones last.
 import { Code, Copy } from "lucide-react";
 import { actionItem } from "@/actions/registry";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { backupMenu } from "@/backups/menus";
 import type { MenuEntry } from "@/ui/menu-types";
 // oxlint-disable-next-line import/no-unassigned-import -- registers the bucket actions
@@ -22,6 +23,7 @@ export function bucketMenu(envId: string, id: string): MenuEntry[] {
     actionItem("bucket.browse", t),
     actionItem("bucket.upload", t),
     sep,
+    mentionItem(resourceMention(envId, id)),
     {
       kind: "submenu",
       label: "Copy",

@@ -5,6 +5,7 @@
 // derived (D42), so there is no Connect or Disconnect anywhere.
 import { ArrowUpRight, Boxes, Copy, HardDrive, Link2, LogOut, Plus, Scaling, Smile, Trash2 } from "lucide-react";
 import { actionItem } from "@/actions/registry";
+import { getAppContext } from "@/app/context";
 import { backupMenu } from "@/backups/menus";
 import { cacheMenu } from "@/cache/menus";
 import { bucketMenu } from "@/buckets/menus";
@@ -16,6 +17,7 @@ import { bytes } from "@/lib/format";
 import { signal } from "@/panel/panel-store";
 import { emojiIcon } from "@/panel/Twemoji";
 import type { MenuEntry } from "@/ui/menu-types";
+import { hereMention, mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { colourMenu } from "./brand";
 import { canvasHandle } from "./handle";
 import { cardLinks, openUrl } from "./domains";
@@ -55,6 +57,7 @@ export function paneMenu(): MenuEntry[] {
     actionItem("canvas.addGroup"),
     actionItem("canvas.export"),
     actionItem("env.saveTemplate"),
+    mentionItem(hereMention(canvasHandle.get()?.envId ?? "")),
   ];
 }
 
@@ -128,21 +131,22 @@ function urlEntries(envId: string, id: string): { open: MenuEntry; copy: MenuEnt
 }
 
 export function nodeMenu(envId: string, id: string): MenuEntry[] {
+  const agent = mentionItem(resourceMention(envId, id));
   const part = ops.resourceOf(envId, id);
   if (part && isPart(part)) return partMenu(envId, part);
   if (ops.resourceOf(envId, id)?.kind === "bucket") return bucketMenu(envId, id);
   if (ops.resourceOf(envId, id)?.kind === "queue") {
     const q = { targets: [id] };
-    return [...queueMenu(envId, id), sep, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
+    return [...queueMenu(envId, id), sep, agent, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
   }
   if (ops.resourceOf(envId, id)?.kind === "kv") {
     const q = { targets: [id] };
-    return [...kvMenu(envId, id), sep, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
+    return [...kvMenu(envId, id), sep, agent, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
   }
   if (ops.resourceOf(envId, id)?.kind === "vm") {
     const q = { targets: [id] };
     const url = urlEntries(envId, id);
-    return [...(url.any ? [url.open, sep] : []), ...vmMenu(envId, id), sep, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.redeploy", q), actionItem("service.duplicate", q), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
+    return [...(url.any ? [url.open, sep] : []), ...vmMenu(envId, id), sep, agent, actionItem("service.rename", q), iconMenu(envId, id), colourMenu(envId, id), actionItem("service.redeploy", q), actionItem("service.duplicate", q), actionItem("service.group", q, "Group"), sep, actionItem("service.delete", q, "Delete…")];
   }
   const t = { targets: [id] };
   const url = urlEntries(envId, id);
@@ -151,6 +155,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     ...(url.any ? [url.open, sep] : []),
     ...functionEditorMenu(envId, id),
     ...dataMenu(envId, id),
+    agent,
     actionItem("service.rename", t),
     iconMenu(envId, id),
     colourMenu(envId, id),
@@ -194,6 +199,7 @@ export function multiMenu(ids: string[]): MenuEntry[] {
     actionItem("bulk.restart", t),
     actionItem("bulk.stop", t),
     sep,
+    mentionItem(...ids.map((id) => resourceMention(canvasHandle.get()?.envId ?? "", id))),
     actionItem("service.group", t),
     actionItem("service.copy", t),
     actionItem("service.duplicate", t),
@@ -219,6 +225,7 @@ export function volumeMenu(id: string): MenuEntry[] {
   return [
     actionItem("volume.open", t),
     actionItem("volume.browse", t),
+    mentionItem(resourceMention(canvasHandle.get()?.envId ?? getAppContext().envId ?? "", id)),
     actionItem("volume.snapshot", t),
     ...backupMenu(canvasHandle.get()?.envId ?? "", id),
     sep,

@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Boxes, Copy, Database, Eye, EyeOff, Focus, Layers, RotateCcw, Server } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useRef, useState } from "react";
+import { environmentMention, mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useSpring } from "@/lib/motion";
 import { copy, errorText } from "@/panel/ops";
@@ -196,6 +197,8 @@ function EnvBlock({
     { kind: "separator" },
     { kind: "item", label: "Switch every service on", icon: Eye, disabled: count === env.services.length ? "Every service is on" : false, onSelect: () => all(true) },
     { kind: "item", label: "Switch every service off", icon: EyeOff, disabled: count === 0 ? "Every service is off" : false, onSelect: () => all(false) },
+    { kind: "separator" },
+    mentionItem(environmentMention(env.id, env.name)),
   ]);
   // Services of a hidden environment fold away; a search shows its matches anyway.
   const open = shown || searching;
@@ -236,6 +239,7 @@ function ServiceRow({ env, s, on, newServices, onChange, onOnly }: { env: Choice
     { kind: "item", label: on ? "Hide from the status page" : "Show on the status page", icon: on ? EyeOff : Eye, onSelect: () => onChange(!on) },
     { kind: "item", label: `Show only this one in ${env.name}`, icon: Focus, onSelect: onOnly },
     { kind: "separator" },
+    mentionItem(resourceMention(env.id, s.id, s.name)),
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void copy(s.name, "name") },
   ]);
   return (

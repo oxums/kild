@@ -3,6 +3,9 @@
 // next. Tested in logic.test.ts.
 import type { PixelKind } from "@/ui/spinners";
 import type { Attachment, ConversationView, StreamLine, TokenUsage } from "./api";
+import type { Mention } from "./mentions";
+
+export const ASSISTANT_OFF = "The assistant is turned off here. Turn on assistant.enabled in Settings → AI.";
 
 export interface ToolUI {
   id: string;
@@ -30,6 +33,8 @@ export interface ItemUI {
   errorCode?: string;
   /** Files sent with a user message. */
   attachments?: Attachment[];
+  /** What "@label" in a user message points at. */
+  mentions?: Mention[];
   /** Tokens the answer used, cache reads and writes included (assistant items, once stored). */
   usage?: TokenUsage;
 }
@@ -44,6 +49,7 @@ export function itemsOf(v: ConversationView | undefined): ItemUI[] {
     tookMs: (it as { tookMs?: number }).tookMs,
     ...(it.usage ? { usage: it.usage } : {}),
     ...(it.attachments?.length ? { attachments: it.attachments } : {}),
+    ...(it.mentions?.length ? { mentions: it.mentions } : {}),
   }));
 }
 
@@ -122,11 +128,25 @@ const verbs: [RegExp, string][] = [
   [/^explain-error$/, "Explained an error"],
   [/^create-coding-task$/, "Asked to start a coding task"],
   [/^remember$/, "Suggested a note"],
+  [/^run-saved-query$/, "Ran a saved query"],
+  [/^monitor-history$/, "Read alert history"],
+  [/^update-issue$/, "Changed an error"],
+  [/^take-volume-snapshot$/, "Took a snapshot"],
+  [/^restore-volume-snapshot$/, "Restored a snapshot"],
+  [/^test-function$/, "Tested a function"],
+  [/^pause-resource$/, "Paused"],
+  [/^resume-resource$/, "Resumed"],
+  [/^sleep-environment$/, "Put to sleep"],
+  [/^wake-environment$/, "Woke an environment"],
   [/^web_search$/, "Searched the web"],
   [/^try-router-rules$/, "Tried router rules"],
   [/^router-rule-hits$/, "Read router rule hits"],
   [/^variable-catalog$/, "Read variable references"],
 ];
+
+// These wait for a click on their card (core/api assistantManage).
+const asks = /^(create|update|delete|ack|silence|unsilence)-(project|environment|dashboard|monitor|saved-query|issue|volume-snapshot)$/;
+const askVerbs: Record<string, string> = { update: "change", ack: "acknowledge" };
 
 // The coding agent's tools (core/coding): verb and the argument to show.
 const codingVerbs: Record<string, [string, string]> = {
@@ -138,8 +158,12 @@ const codingVerbs: Record<string, [string, string]> = {
   delete_file: ["Deleted", "path"],
 };
 
+/** Its call became a card that waits for a click. */
+export const waits = (result?: string) => !!result?.includes('"status":"awaiting_approval"');
+
 /** A tool call in a few words: "Staged template postgres", "Listed environments", "Ran npm test". */
-export function toolLabel(name: string, input?: unknown): string {
+export function toolLabel(name: string, input?: unknown, asked = false): string {
+  if (asked && !asks.test(name) && name !== "create-coding-task") return `Asked to ${name.startsWith("exec-") ? "run a command" : name.replace(/-/g, " ").replace("issue", "error")}`;
   const args = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const cv = codingVerbs[name];
   if (cv) return `${cv[0]} ${preview(String(args[cv[1]] ?? (cv[1] === "path" ? "." : "")), 60)}`.trim();
@@ -147,6 +171,8 @@ export function toolLabel(name: string, input?: unknown): string {
   if (name === "add-dashboard-panel") return `Added panel ${preview(String(body.title ?? ""), 60)}`.trim();
   if (name === "exec-sandbox" || name === "exec-resource") return `Ran ${preview(String(args.command ?? body.command ?? ""), 60)}`.trim();
   if (name === "web_search" && args.query) return `Searched the web for ${preview(String(args.query), 60)}`;
+  const ask = name === "update-issue" ? null : asks.exec(name);
+  if (ask) return `Asked to ${askVerbs[ask[1]!] ?? ask[1]} ${ask[2] === "issue" ? "error" : ask[2]!.replace("-", " ")}`;
   for (const [re, verb] of verbs) {
     if (!re.test(name)) continue;
     if (name === "deploy-template" || name === "render-template") return `${verb} ${String(body.templateId ?? body.name ?? "")}`.trim();
@@ -195,6 +221,7 @@ const toolKinds: [RegExp, PixelKind, string][] = [
   [/(^|[-_])logs?([-_]|$)/, "knot", "Reading logs"],
   [/variable|secret/, "vault", "Reading variables"],
   [/^(stage|discard|propose)-|^deploy-template$/, "beacon", "Staging a change"],
+  [/^(create|update|delete|take|restore|pause|resume|sleep|ack|silence|unsilence)-(?!coding)/, "beacon", "Preparing a change"],
   // Before listing, so list-dashboards reads as metrics.
   [/metric|telemetr|dashboard|chart|usage|stats$/, "lockstep", "Reading metrics"],
   [/^(list|search)[-_]/, "lenticular", "Listing"],
@@ -329,10 +356,4 @@ export function pretty(v: unknown): string {
 export function mentionAt(text: string, caret: number): { start: number; query: string } | null {
   const m = /(^|\s)@([^\s@]*)$/.exec(text.slice(0, caret));
   return m ? { start: caret - m[2]!.length - 1, query: m[2]! } : null;
-}
-
-/** Replaces the @mention being typed with `@name `; returns the new text and caret. */
-export function insertMention(text: string, start: number, caret: number, name: string): { text: string; caret: number } {
-  const ins = `@${name} `;
-  return { text: text.slice(0, start) + ins + text.slice(caret), caret: start + ins.length };
 }

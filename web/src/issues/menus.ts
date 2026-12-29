@@ -2,6 +2,7 @@
 // the fastest first, what deletes last. What cannot be done now stays in place
 // with the reason, so nothing jumps.
 import { Bot, Check, ClipboardCopy, EyeOff, Link2, Merge, PanelRightOpen, RotateCcw, ScrollText, Split, Trash2, UserRound, UserRoundCheck } from "lucide-react";
+import { errorMention, mentionItem } from "@/assistant/mention-menu";
 import type { silencePresets } from "@/monitors/queries";
 import { numList } from "@/traces/settings";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -70,6 +71,7 @@ export function issueMenu(i: IssueView, ui: IssueUi, open?: () => void, gone?: (
     sep,
     { kind: "item", label: "Show in logs", icon: ScrollText, disabled: noLogs(ops.latestOf(ui.projectId, i) ?? { deployment: i.lastIn, stream: i.kind && "sdk" }), onSelect: () => void ops.showLatest(ui.projectId, i, gone) },
     { kind: "item", label: "Look into it", icon: Bot, onSelect: () => ops.lookInto(ui.projectId, i) },
+    mentionItem(errorMention(ui.projectId, i)),
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => ops.copyLink(ui.projectId, i) },
     { kind: "item", label: "Copy as text", icon: ClipboardCopy, onSelect: () => ops.copyText(ui.projectId, i) },
     sep,
@@ -89,6 +91,7 @@ export function bulkMenu(list: IssueView[], ui: IssueUi, done: () => void): Menu
     over ? { kind: "item", label: "Reopen", icon: RotateCcw, disabled: no, onSelect: () => void ops.reopen(ui.projectId, list) } : { kind: "submenu", label: "Resolve", icon: Check, disabled: no, items: resolveEntries(list, ui) },
     { kind: "submenu", label: "Ignore", icon: EyeOff, disabled: no, items: ignoreEntries(list, ui) },
     { kind: "submenu", label: "Assign", icon: UserRound, disabled: no, items: assignEntries(list, ui) },
+    mentionItem(...list.map((i) => errorMention(ui.projectId, i))),
     { kind: "item", label: "Merge…", icon: Merge, disabled: noMerge(list), onSelect: () => void ops.merge(ui.projectId, list).then((ok) => ok && done()) },
     sep,
     { kind: "item", label: `Delete ${list.length}…`, icon: Trash2, danger: true, disabled: no, onSelect: () => void ops.remove(ui.projectId, list).then((ok) => ok && done()) },

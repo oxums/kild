@@ -12,6 +12,7 @@
 import { Braces, Cable, ChevronDown, ChevronRight, CircleAlert, CircleCheck, Download, FileCode2, FileDigit, FilePlus2, FileUp, Hammer, History, Play, ScrollText, Settings2, Star, Trash2, Undo2, Upload } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/api/api";
+import { mentionItem } from "@/assistant/mention-menu";
 import { brandIcon } from "@/canvas/NodeIcon";
 import type { Resource } from "@/api/types";
 import { useNavigate } from "@tanstack/react-router";
@@ -21,7 +22,7 @@ import { bytes } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
 import { copyText } from "@/panel/CopyButton";
 import { errorText } from "@/panel/ops";
-import { openDeployment } from "@/panel/panel-store";
+import { openDeployment, takeFunctionFile, useOnSignal } from "@/panel/panel-store";
 import { settingNode } from "@/settings/SettingLink";
 import { getSetting, useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
@@ -260,11 +261,18 @@ function Editor({ envId, fn, fresh }: { envId: string; fn: FunctionView; fresh: 
   const lastCompile = compile?.shown?.result.component;
   const sent = compile?.shown?.sent;
   const behind = !!compile?.run || (!!sent && (sent.size !== files.length || files.some((f) => !isRef(f) && sent.get(f.path) !== f.content)));
-  const [at, setAt] = useState<{ path?: string; jump?: { to: Diagnostic; n: number } }>({});
+  // A file somebody mentioned opens here, also when this tab is just opening.
+  const [at, setAt] = useState<{ path?: string; jump?: { to: Diagnostic; n: number } }>(() => ({ path: takeFunctionFile(fn.id) }));
+  useOnSignal("function.file", () => {
+    const path = takeFunctionFile(fn.id);
+    if (path) setAt({ path });
+  });
   const openPath = [at.path, draft.entry, files[0]?.path].find((p) => files.some((f) => f.path === p)) ?? "";
   const canCompile = compiled && !runner && !hasRefs(draft); // the editor below is still loading them
   const canDeploy = !blocked && (dirty || (compiled && !busy)); // a start or a save without a deploy leaves nothing edited, and still has to go live
+  const agent = (path: string) => mentionItem({ kind: "file", id: path, name: path, environmentId: envId, resourceId: fn.id, resource: fn.name });
   const compileActions: CompileActions = {
+    agent,
     compile: () => canCompile && void startCompile(fn.id, draft),
     deploy: () => void deploy(),
     noDeploy: canDeploy ? undefined : "A deploy is running",
@@ -416,6 +424,7 @@ function Editor({ envId, fn, fresh }: { envId: string; fn: FunctionView; fresh: 
         >
           <FileList
             id={fn.id}
+            agent={agent}
             spec={draft}
             onOpen={openVSCode}
             onUpload={pickFiles}
@@ -577,7 +586,7 @@ interface Here {
 // The function's files as a Finder-style list. Editing happens in VS Code
 // (D122): a row opens it at that file, or in the editor below for code that Kild
 // compiles; the menu renames, sets the entry, downloads, replaces or deletes.
-function FileList({ id, spec, onOpen, onChange, onUpload, here }: { id: string; spec: Spec; onOpen(path?: string): void; onChange(s: Spec): void; onUpload(replace?: string): void; here?: Here }) {
+function FileList({ id, spec, agent, onOpen, onChange, onUpload, here }: { id: string; spec: Spec; /** Its entry "Mention to agent". */ agent(path: string): MenuEntry; onOpen(path?: string): void; onChange(s: Spec): void; onUpload(replace?: string): void; here?: Here }) {
   const files = spec.files ?? [];
   const spring = useSpring("snappy");
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -607,6 +616,7 @@ function FileList({ id, spec, onOpen, onChange, onUpload, here }: { id: string; 
     return [
       ...(here ? [{ kind: "item" as const, label: "Open", icon: FileCode2, onSelect: () => here.onOpen(p) }] : []),
       { kind: "item", label: "Open in VS Code", icon: VSCodeIcon, onSelect: () => onOpen(p) },
+      agent(p),
       { kind: "separator" },
       { kind: "item", label: "Rename", icon: FileCode2, onSelect: () => (setRenaming(p), setName(p)) },
       { kind: "item", label: "Make it the entry file", icon: Star, disabled: spec.entry === p ? "It is the entry file" : bin ? "A binary file can't be the entry: import it from a .ts or .js file" : false, onSelect: () => onChange({ ...spec, entry: p }) },

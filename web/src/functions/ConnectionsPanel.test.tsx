@@ -79,7 +79,7 @@ beforeEach(() => {
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } });
   setApi({ settings: async () => ({ defs: [], values: [] }) } as unknown as KildApi);
   setFunctionsApi({ connections } as unknown as FunctionsApi);
-  queryClient.setQueryData(qk.env("env_1"), { resources: [{ id: "fn_1", references: ["res_kv"] }], changeset: null });
+  queryClient.setQueryData(qk.env("env_1"), { resources: [{ id: "fn_1", references: ["res_kv"], volumes: [] }], changeset: null });
   el = document.createElement("div");
   document.body.append(el);
   root = createRoot(el);
@@ -172,7 +172,7 @@ describe("ConnectionsPanel", () => {
   });
 
   it("counts what is only staged", async () => {
-    queryClient.setQueryData(qk.env("env_1"), { resources: [{ id: "fn_1", references: ["res_db", "res_kv"] }], changeset: { changes: [{ resourceId: "fn_1" }] } });
+    queryClient.setQueryData(qk.env("env_1"), { resources: [{ id: "fn_1", references: ["res_db", "res_kv"], volumes: [] }], changeset: { changes: [{ resourceId: "fn_1" }] } });
     await draw(view([kv()]));
     expect(text()).toContain("1 connection is staged. It works once you apply the changes.");
   });

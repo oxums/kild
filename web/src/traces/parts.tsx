@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { useEnvironmentView, useProjects } from "@/api/queries";
 import type { Environment, Resource } from "@/api/types";
 import { lastLocation } from "@/app/last";
+import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { whole } from "@/data/ha/parts";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
@@ -76,7 +77,7 @@ export function LogRows({ items, projectId, names, currentTrace, dense }: { item
             openContextMenu(e, [
               { kind: "item", label: "Copy line", onSelect: () => void copy(l.body, "the line") },
               { kind: "item", label: "Copy timestamp", onSelect: () => void copy(new Date(l.timeMs).toISOString(), "the timestamp") },
-              ...(l.traceId ? [{ kind: "item" as const, label: "Copy trace id", onSelect: () => void copy(l.traceId!, "the trace id") }] : []),
+              ...(l.traceId ? [{ kind: "item" as const, label: "Copy trace id", onSelect: () => void copy(l.traceId!, "the trace id") }, mentionItem(traceMention(projectId, { traceId: l.traceId }))] : []),
             ])
           }
           className={cn("group flex min-w-0 items-baseline gap-2 rounded-xs px-2 hover:bg-tint/[0.04]", dense ? "py-px" : "py-0.5")}
@@ -110,7 +111,13 @@ export function TraceRows({ items, projectId }: { items: TraceSummary[]; project
   return (
     <ul className="flex flex-col text-xs">
       {items.map((t) => (
-        <li key={t.traceId}>
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the context menu is a shortcut
+        <li
+          key={t.traceId}
+          onContextMenu={(e) =>
+            openContextMenu(e, [mentionItem(traceMention(projectId, { traceId: t.traceId, name: t.rootName })), { kind: "item", label: "Copy trace id", onSelect: () => void copy(t.traceId, "the trace id") }])
+          }
+        >
           <Link
             to="/p/$projectId/traces/$traceId"
             params={{ projectId, traceId: t.traceId }}

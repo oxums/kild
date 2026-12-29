@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ndjsonLines, type StreamLine } from "./api";
-import { applyLine, changedDraft, insertMention, mentionAt, panelAdded, preview, suggestionsOf, toolLabel, toolSpinner, type ItemUI } from "./logic";
+import { applyLine, changedDraft, mentionAt, panelAdded, preview, suggestionsOf, toolLabel, toolSpinner, type ItemUI } from "./logic";
 
 const at = "2026-12-16T00:00:00Z";
 
@@ -78,8 +78,12 @@ describe("words", () => {
   it("names tool calls", () => {
     expect(toolLabel("deploy-template", { body: { templateId: "postgres" } })).toBe("Staged template postgres");
     expect(toolLabel("list-environments")).toBe("Listed environments");
+    expect(toolLabel("sleep-environment", {}, true)).toBe("Asked to sleep environment");
+    expect(toolLabel("delete-issue", {}, true)).toBe("Asked to delete error");
     expect(toolLabel("get-environment-view")).toBe("Read environment view");
     expect(toolLabel("resource-logs")).toBe("Read logs");
+    expect(toolLabel("delete-monitor")).toBe("Asked to delete monitor");
+    expect(toolLabel("update-saved-query")).toBe("Asked to change saved query");
     expect(toolLabel("frobnicate-things")).toBe("frobnicate things");
     expect(toolLabel("run", { command: "npm   test" })).toBe("Ran npm test");
     expect(toolLabel("write_file", { path: "src/health.js", content: "x" })).toBe("Wrote src/health.js");
@@ -112,12 +116,11 @@ describe("panelAdded", () => {
 });
 
 describe("mentions", () => {
-  it("finds the @token before the caret and replaces it", () => {
+  it("finds the @token before the caret", () => {
     expect(mentionAt("hi @we", 6)).toEqual({ start: 3, query: "we" });
     expect(mentionAt("@", 1)).toEqual({ start: 0, query: "" });
     expect(mentionAt("mail a@b", 8)).toBeNull();
     expect(mentionAt("hi @web now", 11)).toBeNull();
-    expect(insertMention("hi @we and", 3, 6, "web")).toEqual({ text: "hi @web  and", caret: 8 });
   });
 });
 
@@ -126,7 +129,7 @@ describe("toolSpinner", () => {
   it("maps tools to their spinner", () => {
     for (const n of ["resource-logs", "search-project-logs", "count-project-logs", "share-resource-logs", "log-share-providers"]) expect(toolSpinner(n).kind).toBe("knot");
     for (const n of ["resource-variables", "variable-catalog", "resolve-resource-variables", "reveal-webhook-secret"]) expect(toolSpinner(n).kind).toBe("vault");
-    for (const n of ["stage-change", "discard-change", "discard-changeset", "deploy-template", "stage-function", "stage-import", "propose-coding-task"]) expect(toolSpinner(n).kind).toBe("beacon");
+    for (const n of ["stage-change", "discard-change", "discard-changeset", "deploy-template", "stage-function", "stage-import", "propose-coding-task", "delete-project", "update-dashboard", "create-monitor", "take-volume-snapshot"]) expect(toolSpinner(n).kind).toBe("beacon");
     for (const n of ["list-projects", "list-environments", "list-templates", "list-environment-deployments", "list-resource-deployments", "list-project-activity", "list-function-invocations", "list-component-catalog"]) expect(toolSpinner(n).kind).toBe("lenticular");
     for (const n of ["query-telemetry", "validate-telemetry-query", "get-telemetry-query-schema", "telemetry-status", "resource-metrics", "sandbox-metrics", "query-project-metrics", "list-dashboards", "get-dashboard", "add-dashboard-panel", "get-project-egress-usage", "live-stats"]) expect(toolSpinner(n).kind).toBe("lockstep");
     expect(toolSpinner("search-project-logs").kind).toBe("knot"); // logs still win

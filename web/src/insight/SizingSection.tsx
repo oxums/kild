@@ -9,6 +9,7 @@ import { AlertTriangle, Cpu, Gauge, Layers, MemoryStick, MoonStar, MoreHorizonta
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useEffectEvent, useRef, useState, type MouseEvent } from "react";
 import { ApiError } from "@/api/api";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { Problem } from "@/data/parts";
 import { openReview } from "@/envs/review";
 import { cn } from "@/lib/cn";
@@ -104,8 +105,8 @@ function Row({ sg, envId, list, refresh, open, onToggle }: { sg: InsightSuggesti
   const Icon = sg.oom ? Skull : (dimIcon[sg.dimension as keyof typeof dimIcon] ?? Gauge);
   const c = changeText(sg);
   const days = Math.round(list.windowMs / 86_400_000);
-  const menu = () =>
-    suggestionMenu(
+  const menu = () => [
+    ...suggestionMenu(
       sg,
       list.dismissDays,
       {
@@ -117,7 +118,9 @@ function Row({ sg, envId, list, refresh, open, onToggle }: { sg: InsightSuggesti
         copyId: () => copy(sg.id, "the id"),
       },
       true,
-    );
+    ),
+    mentionItem(resourceMention(envId, sg.resourceId)),
+  ];
   const onMenu = (e: MouseEvent) => openContextMenu(e, menu);
   return (
     <motion.li layout={!reduce} transition={spring} data-sizing={sg.resourceId} className="rounded-md" onContextMenu={onMenu}>

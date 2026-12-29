@@ -91,6 +91,20 @@ export function clearVariableFilter(resourceId: string) {
   if (filterFor?.resourceId === resourceId) filterFor = null;
 }
 
+// A mentioned function file: the Code tab opens it. Read when the tab mounts, or on the signal if it is open.
+let fileFor: { resourceId: string; path: string } | null = null;
+export function requestFunctionFile(resourceId: string, path: string) {
+  fileFor = { resourceId, path };
+  signal("function.file");
+}
+/** The file asked for, once. */
+export function takeFunctionFile(resourceId: string): string | undefined {
+  if (fileFor?.resourceId !== resourceId) return undefined;
+  const { path } = fileFor;
+  fileFor = null;
+  return path;
+}
+
 // "Superuser setup…": the Deployments tab's card scrolls into view and flashes.
 // Read when the card mounts (or on the signal if it is already showing), cleared after.
 let superuserFor: string | null = null;

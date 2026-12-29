@@ -8,6 +8,7 @@ import { CircleAlert, Copy, Filter, Link2, ScrollText, Search, Waypoints, X } fr
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { setAppContext } from "@/app/context";
 import { tracesRoute, type TracesSearch } from "@/app/router";
+import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { moveFocus } from "@/notify/parts";
@@ -158,7 +159,7 @@ export function TracesPage() {
         />
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <Scatter items={items} span={TRACE_RANGES[range]} hover={hover} onHover={setHover} onOpen={open} loading={!res.data} />
+          <Scatter projectId={projectId} items={items} span={TRACE_RANGES[range]} hover={hover} onHover={setHover} onOpen={open} loading={!res.data} />
           <TraceList items={items} loading={!res.data} hover={hover} onHover={setHover} onOpen={open} projectId={projectId} names={names} onFilter={go} />
         </div>
       )}
@@ -182,7 +183,7 @@ export function SlowSpinner({ on }: { on: boolean }) {
 
 // ---------------------------------------------------------------- scatter
 
-function Scatter({ items, span, hover, onHover, onOpen, loading }: { items: TraceSummary[]; span: number; hover: string | null; onHover: (id: string | null) => void; onOpen: (t: TraceSummary) => void; loading: boolean }) {
+function Scatter({ projectId, items, span, hover, onHover, onOpen, loading }: { projectId: string; items: TraceSummary[]; span: number; hover: string | null; onHover: (id: string | null) => void; onOpen: (t: TraceSummary) => void; loading: boolean }) {
   const now = useNow(30_000);
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(800);
@@ -222,6 +223,7 @@ function Scatter({ items, span, hover, onHover, onOpen, loading }: { items: Trac
               onMouseEnter={() => onHover(t.traceId)}
               onMouseLeave={() => onHover(null)}
               onClick={() => onOpen(t)}
+              onContextMenu={(e) => openContextMenu(e, [{ kind: "item", label: "Open trace", icon: Waypoints, onSelect: () => onOpen(t) }, mentionItem(traceMention(projectId, { traceId: t.traceId, name: t.rootName }))])}
             >
               <title>{`${t.rootName} · ${fmtUs(t.durationUs)} · ${ago(t.startMs, now)}`}</title>
             </circle>
@@ -270,6 +272,7 @@ function TraceList({
     { kind: "item" as const, label: "Open trace", icon: Waypoints, shortcut: ["enter"], onSelect: () => onOpen(t) },
     { kind: "item" as const, label: "Copy trace id", icon: Copy, onSelect: () => void copy(t.traceId, "the trace id") },
     { kind: "item" as const, label: "Copy link", icon: Link2, onSelect: () => void copy(link(t), "the link") },
+    mentionItem(traceMention(projectId, { traceId: t.traceId, name: t.rootName })),
     { kind: "separator" as const },
     { kind: "item" as const, label: `Only “${t.rootName}”`, icon: Filter, onSelect: () => onFilter({ q: `name="${t.rootName}"` }) },
     { kind: "item" as const, label: `Only ${names[t.resourceId ?? ""] ?? t.service}`, icon: Filter, disabled: t.resourceId ? (false as const) : "This trace's root isn't a Kild service", onSelect: () => onFilter({ service: t.resourceId }) },

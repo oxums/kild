@@ -12,6 +12,7 @@ import { motion } from "motion/react";
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { setAppContext } from "@/app/context";
 import { dashboardRoute, type DashboardSearch } from "@/app/router";
+import { dashboardMention, mentionItem } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { useObsLive } from "@/monitors/live";
@@ -101,10 +102,11 @@ export function DashboardView() {
   });
   const removePanel = (id: string) => setDraft((cur) => (cur ?? []).filter((x) => x.id !== id));
 
-  const moreMenu: MenuEntry[] = d
+  const moreMenu = (): MenuEntry[] => d
     ? [
         { kind: "item", label: "Duplicate…", icon: Copy, onSelect: () => setDup(true) },
         { kind: "item", label: "Copy link to this view", icon: Link2, onSelect: () => void copy(location.href, "the link") },
+        mentionItem(dashboardMention(projectId, d)),
         { kind: "separator" },
         { kind: "item", label: d.shared ? "Make private" : "Share with the project", icon: d.shared ? Lock : Share2, disabled: d.builtin ? "Built-in dashboards are always shared" : false, onSelect: () => void setShared(qc, d, !d.shared) },
         {
@@ -122,7 +124,8 @@ export function DashboardView() {
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-2 pt-5 pb-10">
-      <header className="flex shrink-0 flex-wrap items-end justify-between gap-3 pb-4">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the same menu as the More button */}
+      <header onContextMenu={(e) => d && openContextMenu(e, moreMenu)} className="flex shrink-0 flex-wrap items-end justify-between gap-3 pb-4">
         <div className="min-w-0">
           <button
             type="button"
@@ -200,6 +203,7 @@ export function DashboardView() {
       ) : (
         <Grid
           d={d}
+          agent={(p) => mentionItem({ kind: "metric", id: `${d.id}/${p.id}`, name: p.title || KIND_LABEL[p.kind], projectId, environmentId: envId, range })}
           panels={panels}
           editing={!!draft}
           onLayout={setDraft}
@@ -248,6 +252,7 @@ export function DashboardView() {
 
 function Grid({
   d,
+  agent,
   panels,
   editing,
   onLayout,
@@ -258,6 +263,8 @@ function Grid({
   render,
 }: {
   d: Dashboard;
+  /** A panel's entry "Mention to agent". */
+  agent: (p: Panel) => MenuEntry;
   panels: Panel[];
   editing: boolean;
   onLayout: (p: Panel[]) => void;
@@ -354,6 +361,7 @@ function Grid({
         ? ([{ kind: "item", label: "Open in explorer", icon: ArrowUpRight, disabled: onExplore ? false : "Choose one environment above first: the explorer shows one at a time", onSelect: () => onExplore?.(p) }] satisfies MenuEntry[])
         : []),
       { kind: "item", label: "Copy query", icon: Copy, disabled: p.query ? false : "This panel has no query", onSelect: () => void copy(p.query, "the query") },
+      agent(p),
       { kind: "separator" },
       { kind: "item", label: "Remove panel", icon: Trash2, danger: true, shortcut: ["delete"], disabled: ro, onSelect: () => onRemove(p.id) },
     ];

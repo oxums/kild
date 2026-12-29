@@ -10,6 +10,7 @@ import { api } from "@/api/api";
 import { router } from "@/app/router";
 import { envQuery, qk, useProjects } from "@/api/queries";
 import type { ActivityItem, EnvironmentView } from "@/api/types";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { ago } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
@@ -160,6 +161,7 @@ function Entry({ a, envId, envName, onOpen }: { a: ActivityItem; envId: string; 
     { kind: "item", label: "Build logs", icon: Hammer, disabled: noLink, onSelect: () => open("build") },
     { kind: "item", label: "Runtime logs", icon: ScrollText, disabled: noLink, onSelect: () => open("runtime") },
     { kind: "separator" },
+    ...(a.resourceId ? [mentionItem(resourceMention(a.environmentId || envId, a.resourceId))] : []),
     { kind: "item", label: "Copy text", icon: Copy, onSelect: () => copyText([a.text, a.message].filter(Boolean).join("\n"), "the entry") },
   ]);
   const body = (

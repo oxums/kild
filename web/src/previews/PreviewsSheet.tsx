@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight, Check, Copy, ExternalLink, GitFork, GitPullRequest, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { hereMention, mentionItem } from "@/assistant/mention-menu";
 import { previewsKey } from "@/envs/api";
 import { ErrorNote } from "@/envs/parts";
 import { ago } from "@/lib/format";
@@ -139,6 +140,7 @@ function Card({ p, index, focused, onNavigate }: { p: Preview; index: number; fo
 
   const menu = useContextMenu(() => [
     { kind: "item", label: "Open environment", icon: ArrowUpRight, onSelect: openEnv },
+    mentionItem(hereMention(p.environmentId)),
     ...(p.urls[0] ? [{ kind: "item" as const, label: "Open URL", icon: ExternalLink, onSelect: () => void window.open(p.urls[0]!.url, "_blank", "noopener") }] : []),
     ...(p.urls[0] ? [{ kind: "item" as const, label: "Copy URL", icon: Copy, onSelect: () => void copy(p.urls[0]!.url, "URL") }] : []),
     ...(prUrl ? [{ kind: "item" as const, label: "Open pull request", icon: GitPullRequest, onSelect: () => void window.open(prUrl, "_blank", "noopener") }] : []),

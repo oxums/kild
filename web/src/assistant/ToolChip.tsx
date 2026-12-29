@@ -11,6 +11,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowUpRight, Check, ChevronDown, ChevronRight, Copy, LayoutDashboard, Undo2, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
+import { dashboardMention, mentionItem } from "./mention-menu";
 import { dashboardsApi } from "@/dashboards/api";
 import { dropDashboard, saveDashboard, toInput } from "@/dashboards/queries";
 import { errText } from "@/traces/http";
@@ -24,7 +25,7 @@ import { useSetting } from "@/settings/store";
 import { useContextMenu } from "@/ui/context-menu";
 import { SpinnerFill } from "@/ui/spinners";
 import { ApprovalCards, NoteCards, WebSources } from "./AssistantCards";
-import { panelAdded, preview, pretty, routerTryOf, toolLabel, type PanelAdded, type ToolUI } from "./logic";
+import { panelAdded, preview, pretty, routerTryOf, toolLabel, waits, type PanelAdded, type ToolUI } from "./logic";
 
 const rowClass =
   "k-ring group/tool flex w-full min-w-0 items-center gap-2 rounded-sm px-1.5 py-1 text-left text-[12.5px] text-fg-muted " +
@@ -48,7 +49,7 @@ export function ToolChip({ t }: { t: ToolUI }) {
           {t.pending ? <SpinnerFill size={11} /> : t.isError ? <X size={12} strokeWidth={2.2} /> : <Check size={12} strokeWidth={2.2} className="text-live" />}
         </span>
         <span className="min-w-0 truncate">
-          {toolLabel(t.name, t.input)}
+          {toolLabel(t.name, t.input, waits(t.result))}
           {t.name === "try-router-rules" && routerTryOf(t.result) && <span className="text-fg-subtle"> · {routerTryOf(t.result)}</span>}
         </span>
         <ChevronDown
@@ -119,6 +120,7 @@ function PanelAddedRow({ a }: { a: PanelAdded }) {
   };
   const menu = useContextMenu(() => [
     { kind: "item", label: "Open dashboard", icon: ArrowUpRight, disabled: undone && a.created ? "The dashboard was removed" : false, onSelect: open },
+    ...(undone && a.created ? [] : [mentionItem(dashboardMention(a.projectId, { id: a.dashboardId, name: a.dashboardName }))]),
     { kind: "item", label: "Undo", icon: Undo2, disabled: undone ? "Already removed" : false, onSelect: () => void undo() },
   ]);
   return (

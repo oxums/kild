@@ -14,6 +14,7 @@ import { useSpring } from "@/lib/motion";
 import { SettingText } from "@/settings/SettingLink";
 import { Chip } from "@/team/parts";
 import { Button, IconButton } from "@/ui/button";
+import { openContextMenu } from "@/ui/context-menu";
 import { Sheet } from "@/ui/dialog";
 import { DropdownMenu } from "@/ui/dropdown";
 import { EmptyState } from "@/ui/empty-state";
@@ -55,7 +56,7 @@ export function IssueSheet({ projectId, id, known, now, onClose }: Props) {
         open={!!id}
         onOpenChange={(o) => !o && onClose()}
         className="w-[min(720px,calc(100vw-16px))]"
-        title={head ? <span className="line-clamp-2 wrap-anywhere">{head.other ? "Other errors" : nameOf(head)}</span> : "Error"}
+        title={head ? <span onContextMenu={(e) => openContextMenu(e, () => issueMenu(head, ui, undefined, onClose))} className="line-clamp-2 wrap-anywhere">{head.other ? "Other errors" : nameOf(head)}</span> : "Error"}
         // Its line is there without it too, so what comes moves nothing.
         description={head ? <span className="line-clamp-2 wrap-anywhere" title={placeOf(head)}>{`${head.serviceName} in ${head.environmentName}${head.function || head.file ? `, ${placeOf(head)}` : ""}`}</span> : "\u00a0"}
         footer={head && <Actions i={head} ui={ui} onClose={onClose} />}

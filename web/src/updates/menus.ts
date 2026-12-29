@@ -1,6 +1,7 @@
 // Context menu of a followed service on the Updates screen. Every entry is
 // also a button or a link on the row or in its details.
 import { ArchiveRestore, ClipboardCopy, ExternalLink, Fingerprint, RefreshCcwDot, Rocket, Settings2, SkipForward } from "lucide-react";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import type { MenuEntry } from "@/ui/menu-types";
 import { cannotApply, hasUpdate, inFlight, showVersion } from "./logic";
 import * as ops from "./ops";
@@ -17,6 +18,7 @@ export function updateMenu(u: UpdateState): MenuEntry[] {
     { kind: "item", label: "Skip this version…", icon: SkipForward, disabled: pending ? false : "No new version to skip", onSelect: () => void ops.skip(u) },
     { kind: "item", label: "Open changelog", icon: ExternalLink, disabled: u.changelog ? false : "The image declares no source (org.opencontainers.image.source)", onSelect: () => ops.openChangelog(u.changelog!) },
     sep,
+    mentionItem(resourceMention(u.environmentId, u.resourceId, u.name)),
     { kind: "item", label: "Update settings", icon: Settings2, onSelect: () => ops.openSettings(u) },
     { kind: "item", label: "Copy image", icon: ClipboardCopy, onSelect: () => void ops.copy(u.image, "image") },
     { kind: "item", label: "Copy newest version", icon: Fingerprint, disabled: u.latest ? false : "Not checked yet", onSelect: () => void ops.copy(u.latestImage ?? u.latest ?? "", "version") },

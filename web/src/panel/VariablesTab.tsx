@@ -10,6 +10,7 @@ import { actionItem } from "@/actions/registry";
 import { ApiError } from "@/api/api";
 import { useChangeset, useVariables } from "@/api/queries";
 import type { Resource, StagedChange, Variable, VariableCatalog } from "@/api/types";
+import { mentionItem, variableMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { useSetting } from "@/settings/store";
@@ -197,8 +198,8 @@ export function VariablesTab({ envId, resource }: { envId: string; resource: Res
         </>
       )}
 
-      {shared.length > 0 && <ReadOnlyGroup vars={shared} kind="shared" />}
-      {platform.length > 0 && <ReadOnlyGroup vars={platform} kind="platform" />}
+      {shared.length > 0 && <ReadOnlyGroup vars={shared} kind="shared" envId={envId} resourceId={resource.id} />}
+      {platform.length > 0 && <ReadOnlyGroup vars={platform} kind="platform" envId={envId} resourceId={resource.id} />}
     </div>
   );
 }
@@ -277,6 +278,7 @@ function VarRow({ row, envId, resourceId, refs, onStage }: { row: Row; envId: st
     actionItem("variable.reveal", { subject }),
     actionItem("variable.reference", { subject }),
     actionItem("variable.seal", { subject }),
+    mentionItem(variableMention(row.name, envId, resourceId)),
     ...(row.sealed ? rotationMenu({ ...subject, staged: row.change?.op ?? "" }) : []),
     { kind: "separator" },
     actionItem("variables.importEnv", { targets: [resourceId] }),
@@ -656,7 +658,7 @@ function RawEditor({ rows, refs, onStage, onDone }: { rows: Row[]; refs: Refs; o
 }
 
 /** Variables this service gets but doesn't own: Kild's KILD_* ones, or the environment's shared ones attached to it. */
-function ReadOnlyGroup({ vars, kind }: { vars: Variable[]; kind: "platform" | "shared" }) {
+function ReadOnlyGroup({ vars, kind, envId, resourceId }: { vars: Variable[]; kind: "platform" | "shared"; envId: string; resourceId: string }) {
   const platformOpen = useSetting("ui.variables.platform_open");
   const initial = kind === "shared" || platformOpen;
   const [open, setOpen] = useState(initial);
@@ -682,7 +684,7 @@ function ReadOnlyGroup({ vars, kind }: { vars: Variable[]; kind: "platform" | "s
             className="overflow-hidden"
           >
             {vars.map((v) => (
-              <ReadOnlyRow key={v.name} v={v} kind={kind} />
+              <ReadOnlyRow key={v.name} v={v} kind={kind} envId={envId} resourceId={resourceId} />
             ))}
           </motion.ul>
         )}
@@ -691,12 +693,13 @@ function ReadOnlyGroup({ vars, kind }: { vars: Variable[]; kind: "platform" | "s
   );
 }
 
-function ReadOnlyRow({ v, kind }: { v: Variable; kind: "platform" | "shared" }) {
+function ReadOnlyRow({ v, kind, envId, resourceId }: { v: Variable; kind: "platform" | "shared"; envId: string; resourceId: string }) {
   const why = kind === "shared" ? "Shared by the environment: edit it in the environment's shared variables" : "Added by Kild";
   const menu = useContextMenu(() => [
     { kind: "item", label: "Copy name", icon: Copy, onSelect: () => void copy(v.name, "name") },
     { kind: "item", label: "Copy value", icon: Copy, disabled: v.sealed ? "Sealed values can't be read" : false, onSelect: () => void copy(v.value ?? "", "value") },
     { kind: "item", label: "Copy reference", icon: Asterisk, onSelect: () => void copy(`\${{ ${v.name} }}`, "reference") },
+    mentionItem(variableMention(v.name, envId, kind === "shared" ? undefined : resourceId)),
     ...(v.sealed && kind === "shared" ? rotationMenu({ owner: "shared", name: v.name }) : []),
     { kind: "separator" },
     { kind: "item", label: "Delete", icon: Trash2, disabled: why, onSelect: () => {} },

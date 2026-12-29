@@ -22,6 +22,7 @@ import {
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef } from "react";
 import type { Resource } from "@/api/types";
+import { mentionItem, monitorMention } from "@/assistant/mention-menu";
 import type { Event } from "@/gen/kild/live/v1/live_pb";
 import { cn } from "@/lib/cn";
 import { duration } from "@/lib/format";
@@ -213,6 +214,7 @@ function MonitorCard({
       icon: m.enabled ? Pause : Play,
       onSelect: () => void setEnabled(qc, m, !m.enabled).then(after),
     },
+    mentionItem(monitorMention(m)),
     {
       kind: "item",
       label: "Copy monitor ID",

@@ -9,6 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 
 import { actionItem, runAction } from "@/actions/registry";
 import { envQuery, useStagedIds } from "@/api/queries";
 import type { Icon, Resource } from "@/api/types";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { useNow } from "@/backups/parts";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -182,7 +183,7 @@ function Header({ envId, r, tab, onTabChange }: { envId: string; r: Resource; ta
   }, [served]);
 
   const entries = () => vmMenu(envId, id);
-  const menu = useContextMenu(() => [actionItem("panel.rename"), actionItem("panel.icon"), { kind: "separator" }, ...entries(), { kind: "separator" }, actionItem("panel.close")]);
+  const menu = useContextMenu(() => [actionItem("panel.rename"), actionItem("panel.icon"), mentionItem(resourceMention(envId, id)), { kind: "separator" }, ...entries(), { kind: "separator" }, actionItem("panel.close")]);
   const setIcon = (icon: Icon | null) => void stage(envId, id, { icon: icon ?? vmIcon(r.source?.image ?? "") }, "icon");
   const off = !m.on && m.state !== "unknown";
   const why = (a: Parameters<typeof cannot>[0]) => cannot(a, m, pending);

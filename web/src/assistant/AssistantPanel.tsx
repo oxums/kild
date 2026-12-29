@@ -11,12 +11,13 @@
 // Files dropped anywhere on the panel attach to the message (a dashed drop
 // zone shows while they are dragged over it, NN/g "Drag–and–Drop").
 import { useQuery } from "@tanstack/react-query";
-import { Copy, Crosshair, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plug, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
+import { Code2, Copy, Crosshair, FileStack, History, Maximize2, MessageSquarePlus, Minimize2, Minus, MoreHorizontal, Paperclip, Pencil, Pin, PinOff, Plug, Plus, Reply, RotateCcw, Trash2, X } from "lucide-react";
 import { AnimatePresence, motion, useDragControls, useMotionValue, type Transition } from "motion/react";
 import { useEffect, useRef, useState, useSyncExternalStore, type DragEvent } from "react";
 import { runAction } from "@/actions/registry";
-import { envQuery } from "@/api/queries";
+import { envQuery, useProjects } from "@/api/queries";
 import { useAppContext } from "@/app/context";
+import { envHere } from "@/app/last";
 import { queryClient } from "@/app/queryClient";
 import { router } from "@/app/router";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -34,11 +35,13 @@ import { assistantApi, type Attachment, type ConversationView } from "./api";
 import { SentFiles } from "./AttachmentChips";
 import { ASSISTANT_BUTTON_ID } from "./AssistantButton";
 import { Composer } from "./Composer";
-import { changedDraft, suggestionsOf, usageText, type ItemUI } from "./logic";
+import { ASSISTANT_OFF, changedDraft, suggestionsOf, usageText, type ItemUI } from "./logic";
 import { Markdown } from "./Markdown";
+import type { Mention } from "./mentions";
+import { MentionText } from "./MentionText";
 import { Thinking } from "./Thinking";
 import { ToolStack } from "./ToolChip";
-import { attachFiles, closeAssistant, forget, loadConversation, newConversation, openAssistant, qks, renamed, send, setDragging, setLookingAt, setMinimized, toggleExpanded, useAssistant } from "./store";
+import { attachFiles, closeAssistant, forget, loadConversation, newConversation, openAssistant, qks, renamed, send, setDragging, setLookingAt, setMinimized, showPage, statusQuery, toggleExpanded, useAssistant } from "./store";
 
 function useWhere() {
   const c = useAppContext();
@@ -130,24 +133,25 @@ function useAnchor(): { left: number; top: number; vw: number; vh: number; cx: n
   return { left, top, vw, vh, cx, cy };
 }
 
-function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; prev?: ItemUI; last: boolean; streaming: boolean; onRetry(text: string, files?: Attachment[]): void; onQuote(text: string): void }) {
+function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; prev?: ItemUI; last: boolean; streaming: boolean; onRetry(text: string, files?: Attachment[], mentions?: Mention[]): void; onQuote(text: string): void }) {
   const spring = useSpring("bouncy");
   const where = useWhere();
   const ask = prev?.role === "user" ? prev.text : "";
   const askFiles = prev?.role === "user" ? prev.attachments : undefined;
+  const askMentions = prev?.role === "user" ? prev.mentions : undefined;
   const entries = (): MenuEntry[] => [
     { kind: "item", label: "Copy text", icon: Copy, disabled: it.text ? false : "Nothing to copy", onSelect: () => copy(it.text, "Text") },
     { kind: "item", label: "Reply to this", icon: Reply, disabled: it.text ? false : "Nothing to quote", onSelect: () => onQuote(it.text) },
     it.role === "user"
-      ? { kind: "item", label: "Ask again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : false, onSelect: () => onRetry(it.text, it.attachments) }
-      : { kind: "item", label: "Answer again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : ask || askFiles?.length ? false : "No question to ask again", onSelect: () => onRetry(ask, askFiles) },
+      ? { kind: "item", label: "Ask again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : false, onSelect: () => onRetry(it.text, it.attachments, it.mentions) }
+      : { kind: "item", label: "Answer again", icon: RotateCcw, disabled: streaming ? "Wait for the answer" : ask || askFiles?.length ? false : "No question to ask again", onSelect: () => onRetry(ask, askFiles, askMentions) },
   ];
   const menu = useContextMenu(entries);
   if (it.role === "user") {
     return (
       <motion.div initial={{ opacity: 0, y: 8, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={spring} style={{ originX: 1 }} className="flex flex-col items-end gap-1.5" onContextMenu={menu}>
         {!!it.attachments?.length && <SentFiles files={it.attachments} />}
-        {it.text && <div className="max-w-[85%] rounded-[12px] bg-surface-3 px-3 py-2 whitespace-pre-wrap text-fg">{it.text}</div>}
+        {it.text && <div className="max-w-[85%] rounded-[12px] bg-surface-3 px-3 py-2 whitespace-pre-wrap wrap-anywhere text-fg"><MentionText text={it.text} mentions={it.mentions} /></div>}
       </motion.div>
     );
   }
@@ -182,7 +186,7 @@ function Message({ it, prev, last, streaming, onRetry, onQuote }: { it: ItemUI; 
       {!busy && it.text && (
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={spring} className="-ml-1.5 flex gap-0.5 text-fg-subtle [&_button]:size-7 [&_svg]:size-[14px]">
           <IconButton label="Copy" icon={Copy} size="icon-sm" onClick={() => copy(it.text, "Text")} />
-          <IconButton label="Answer again" icon={RotateCcw} size="icon-sm" disabled={(!ask && !askFiles?.length) || streaming} onClick={() => onRetry(ask, askFiles)} />
+          <IconButton label="Answer again" icon={RotateCcw} size="icon-sm" disabled={(!ask && !askFiles?.length) || streaming} onClick={() => onRetry(ask, askFiles, askMentions)} />
           <IconButton label="Reply to this" icon={Reply} size="icon-sm" onClick={() => onQuote(it.text)} />
           {it.model && (
             <button
@@ -204,6 +208,7 @@ export function AssistantPanel() {
   const s = useAssistant();
   const c = useAppContext();
   const w = useWhere();
+  const projects = useProjects().data;
   const width = useSetting("ui.assistant.width");
   const height = useSetting("ui.assistant.height");
   const wide = useSetting("ui.assistant.expanded_width");
@@ -213,7 +218,7 @@ export function AssistantPanel() {
   const openScale = useSetting("ui.motion.app_open_scale");
   const speed = useSetting("ui.motion.speed");
   const anchor = useAnchor();
-  const status = useQuery({ queryKey: qks.status(w.environmentId, w.projectId), queryFn: () => assistantApi.status(w), staleTime: 30_000, enabled: s.open });
+  const status = useQuery({ ...statusQuery(w), enabled: s.open });
   const list = useQuery({ queryKey: qks.list, queryFn: () => assistantApi.list(), staleTime: 30_000, enabled: s.open });
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
@@ -237,7 +242,7 @@ export function AssistantPanel() {
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies -- follow the conversation as it grows
   }, [s.items]);
 
-  const problem = status.data?.problem || (status.data && !status.data.assistant ? "The assistant is turned off here. Turn on assistant.enabled in Settings → AI." : "");
+  const problem = status.data?.problem || (status.data && !status.data.assistant ? ASSISTANT_OFF : "");
   const model = status.data?.models?.find((m) => m.id === status.data?.model);
   const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes("Files");
   const disabled: string | false = problem ? "Set up a model provider first" : false;
@@ -250,8 +255,16 @@ export function AssistantPanel() {
   const size = s.expanded ? { width: Math.min(wide, anchor.vw - 24), height: room } : { width: Math.min(width, anchor.vw - 24), height: Math.min(height, room) };
   const left = Math.max(12, Math.min(anchor.left, anchor.vw - size.width - 12));
 
+  const envId = envHere(c, projects?.environments);
+  const noCoding = !envId ? "Open a project first" : status.data && !status.data.coding ? "Coding tasks are turned off here. Turn on coding.enabled in Settings → Coding." : false;
+  const openCoding = () => {
+    if (noCoding || !c.projectId || !envId) return;
+    void router.navigate({ to: "/p/$projectId/e/$envId/coding", params: { projectId: c.projectId, envId } });
+    showPage();
+  };
   const headerEntries = (): MenuEntry[] => [
     { kind: "item", label: "New chat", icon: MessageSquarePlus, onSelect: newConversation },
+    { kind: "item", label: "Coding tasks", icon: Code2, disabled: noCoding, onSelect: openCoding },
     { kind: "item", label: "Rename…", icon: Pencil, disabled: s.conversationId ? false : "Send a message first", onSelect: () => setRenaming(true) },
     ...(current ? [current.pinned ? { kind: "item" as const, label: "Unpin", icon: PinOff, onSelect: () => void pin(current, false) } : { kind: "item" as const, label: "Pin", icon: Pin, onSelect: () => void pin(current, true) }] : []),
     { kind: "submenu", label: "Recent chats", icon: History, items: recentEntries(list.data ?? [], s.away, s.conversationId) },
@@ -364,6 +377,8 @@ export function AssistantPanel() {
             )}
             {!renaming && <DropdownMenu entries={headerEntries()} trigger={<IconButton label="Chat options" icon={MoreHorizontal} size="icon-sm" />} />}
             <div className="flex-1" />
+            {/* aria-disabled: a disabled button would not show why */}
+            <IconButton label={!envId ? `Coding tasks: ${noCoding}` : noCoding || "Coding tasks"} icon={Code2} size="icon-sm" aria-disabled={!!noCoding || undefined} onClick={openCoding} className="aria-disabled:cursor-not-allowed aria-disabled:opacity-45" />
             <IconButton label="New chat" icon={Plus} size="icon-sm" onClick={newConversation} />
             <IconButton label={s.expanded ? "Shrink" : "Expand"} icon={s.expanded ? Minimize2 : Maximize2} size="icon-sm" onClick={toggleExpanded} />
             <IconButton label="Close" shortcut={["mod", "j"]} icon={X} size="icon-sm" onClick={closeAssistant} />
@@ -392,7 +407,7 @@ export function AssistantPanel() {
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ ...pop, delay: i * 0.03 }}
-                      onClick={() => void send(q, w)}
+                      onClick={() => void send(q, w, [])}
                       className="k-ring rounded-[10px] px-3 py-2 text-left text-fg-muted transition-[background-color,color,scale] duration-[calc(140ms*var(--k-dur,1))] ease-out hover:bg-tint/[0.05] hover:text-fg active:scale-[0.98]"
                     >
                       {q}
@@ -409,7 +424,7 @@ export function AssistantPanel() {
                 prev={s.items[i - 1]}
                 last={i === s.items.length - 1}
                 streaming={s.streaming}
-                onRetry={(text, files) => void send(text, w, files ?? [])}
+                onRetry={(text, files, mentions) => void send(text, w, files ?? [], mentions)}
                 onQuote={quote}
               />
             ))}
@@ -435,7 +450,7 @@ export function AssistantPanel() {
 
           {lastUser && !s.streaming && s.items[s.items.length - 1]?.error && (
             <div className="px-3 pb-1.5">
-              <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => send(lastUser.text, w, lastUser.attachments ?? [])}>
+              <Button size="xs" variant="ghost" icon={RotateCcw} onClick={() => send(lastUser.text, w, lastUser.attachments ?? [], lastUser.mentions)}>
                 Try again
               </Button>
             </div>
@@ -454,7 +469,7 @@ export function AssistantPanel() {
               </motion.div>
             )}
           </AnimatePresence>
-          <Composer disabled={disabled} where={w} model={model?.id ?? status.data?.model} inputs={model?.inputs} />
+          <Composer disabled={disabled} where={w} here={{ projectId: w.projectId, environmentId: envId }} model={model?.id ?? status.data?.model} inputs={model?.inputs} />
         </motion.aside>
       )}
     </AnimatePresence>

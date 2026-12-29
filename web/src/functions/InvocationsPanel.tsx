@@ -6,6 +6,7 @@ import { Link, useRouter } from "@tanstack/react-router";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
 import { queryClient } from "@/app/queryClient";
+import { mentionItem, traceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -98,7 +99,7 @@ function Row({ inv, open, toggle, onReplay, onLogs }: { inv: Invocation; open: b
   const onContextMenu = useContextMenu(() => [
     { kind: "item", label: "Replay in Test", icon: Repeat, onSelect: onReplay },
     { kind: "item", label: "Show logs", icon: ScrollText, onSelect: onLogs },
-    ...(trace ? [{ kind: "item" as const, label: "Open trace", icon: Waypoints, onSelect: () => void router?.navigate(trace) }] : []),
+    ...(trace ? [{ kind: "item" as const, label: "Open trace", icon: Waypoints, onSelect: () => void router?.navigate(trace) }, mentionItem(traceMention(trace.params.projectId, trace.params))] : []),
     { kind: "separator" },
     { kind: "item", label: "Copy invocation ID", icon: Copy, onSelect: () => void copyText(inv.id, "invocation ID") },
   ]);

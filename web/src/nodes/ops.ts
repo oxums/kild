@@ -429,7 +429,8 @@ export async function renumber(o: MeshOverview, show: () => void) {
 
 export const openNode = (id: string) => void router.navigate({ to: "/settings/nodes", search: { node: id } });
 
-const ON_CANVAS = new Set(["service", "service with a volume", "volume"]);
+/** Work that is a card on a canvas. */
+export const ON_CANVAS = new Set(["service", "service with a volume", "volume"]);
 
 /** Opens a piece of work where it lives. A sandbox's environment is asked for on click: the nodes list does not carry it. */
 export async function openWork(w: Work) {

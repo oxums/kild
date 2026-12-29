@@ -7,12 +7,14 @@ import { useEffect, useState } from "react";
 import type uPlot from "uplot";
 import { api } from "@/api/api";
 import { qk, useResource } from "@/api/queries";
+import { chartMention, mentionItem } from "@/assistant/mention-menu";
 import { bytes, cores, rate } from "@/lib/format";
 import { metricsStore } from "@/live/stores";
 import type { SettingValues } from "@/settings/defs.gen";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
 import { EmptyState } from "@/ui/empty-state";
+import type { MenuEntry } from "@/ui/menu-types";
 import { Segmented } from "@/ui/segmented";
 import { Skeleton } from "@/ui/skeleton";
 import { useNavigate } from "@tanstack/react-router";
@@ -107,6 +109,18 @@ export function cpuAndMemory(service: string): string {
   return `metric cpu{service=${s}} | sum as "CPU" ;\nmetric memory{service=${s}} | sum as "Memory"`;
 }
 
+/** The query of each chart of one service, for the explorer and the assistant. */
+export function chartQueries(service: string) {
+  const s = `{service=${quoteValue(service)}}`;
+  return {
+    cpu: `metric cpu${s} | sum as "CPU"`,
+    memory: `metric memory${s} | sum as "Memory"`,
+    network: `metric net_rx_bps${s} | sum as "In" & metric net_tx_bps${s} | sum as "Out"`,
+    requests: `http${s} rollup count by http_status_class`,
+    previews: `http{preview=true and service=${quoteValue(service)}} rollup count by http_status_class`,
+  };
+}
+
 export function MetricsTab({ resourceId, requests, process = true }: { resourceId: string; /** Also show the router's request charts (services and functions). */ requests?: boolean; /** CPU, memory and network charts; false for a static site, which runs no process. */ process?: boolean }) {
   const initial = useSetting("ui.metrics.default_range");
   const [range, setRange] = useState<Range>(initial);
@@ -117,6 +131,12 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
   const name = useResource(envId ?? "", resourceId)?.name;
   const navigate = useNavigate();
   const { query, series } = useMetricSeries(resourceId, range);
+  const queries = chartQueries(resourceId);
+  const chart = (title: string, q: string) => (): MenuEntry[] => [
+    mentionItem(chartMention(`${title} of ${name ?? "the service"}`, q, { projectId, environmentId: envId, resourceId, range })),
+    ...(explorer && projectId && envId ? [{ kind: "item" as const, label: "Open in explorer", icon: ChartSpline, onSelect: () => void navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId }, search: { q, range } }) }] : []),
+    { kind: "item", label: "Refresh charts", icon: RefreshCw, onSelect: () => void query.refetch() },
+  ];
 
   return (
     <div className="flex flex-col gap-4">
@@ -157,6 +177,7 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
               data={[query.data.t, query.data.invocations, query.data.invocationErrors ?? query.data.invocations.map(() => 0)] as uPlot.AlignedData}
               series={callSeries}
               height={height}
+              menu={chart("Invocations", queries.requests)}
               syncKey={`m-${resourceId}`}
             />
           )}
@@ -166,6 +187,7 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
               data={[query.data.t, query.data.requests, query.data.requestErrors ?? query.data.requests.map(() => 0)] as uPlot.AlignedData}
               series={requestSeries}
               height={height}
+              menu={chart("Requests", queries.requests)}
               syncKey={`m-${resourceId}`}
             />
           )}
@@ -175,6 +197,7 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
               data={[query.data.t, query.data.previewRequests, query.data.previewRequestErrors ?? query.data.previewRequests.map(() => 0)] as uPlot.AlignedData}
               series={previewRequestSeries}
               height={height}
+              menu={chart("Preview requests", queries.previews)}
               syncKey={`m-${resourceId}`}
             />
           )}
@@ -183,9 +206,9 @@ export function MetricsTab({ resourceId, requests, process = true }: { resourceI
           )}
           {process && (
             <>
-              <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={`m-${resourceId}`} />
-              <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={`m-${resourceId}`} />
-              <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} />
+              <TimeChart title="CPU" data={[series.t, series.cpu] as uPlot.AlignedData} series={cpuSeries} height={height} syncKey={`m-${resourceId}`} menu={chart("CPU", queries.cpu)} />
+              <TimeChart title="Memory" data={[series.t, series.mem] as uPlot.AlignedData} series={memSeries} height={height} syncKey={`m-${resourceId}`} menu={chart("Memory", queries.memory)} />
+              <TimeChart title="Network" data={[series.t, series.rx, series.tx] as uPlot.AlignedData} series={netSeries} height={height} syncKey={`m-${resourceId}`} menu={chart("Network", queries.network)} />
             </>
           )}
         </>

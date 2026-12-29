@@ -23,6 +23,15 @@ export function rememberLocation(projectId: string, envId: string) {
   localStorage.setItem(KEY, JSON.stringify(l));
 }
 
+/** The environment a page stands for: its own, else (pages of a whole project name none) the one last used in the project, or its first. */
+export function envHere(c: { projectId?: string; envId?: string }, environments: readonly { id: string; projectId: string }[] | undefined): string | undefined {
+  if (!c.projectId) return undefined;
+  const mine = (id: string | undefined) => !!id && (environments?.find((e) => e.id === id)?.projectId ?? c.projectId) === c.projectId;
+  if (mine(c.envId)) return c.envId;
+  const last = read().envByProject[c.projectId];
+  return mine(last) ? last : environments?.find((e) => e.projectId === c.projectId)?.id;
+}
+
 export function lastLocation(): Last {
   return read();
 }

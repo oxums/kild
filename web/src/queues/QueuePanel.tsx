@@ -10,6 +10,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { actionItem, runAction } from "@/actions/registry";
 import { envQuery, useResource, useStagedIds } from "@/api/queries";
 import type { EnvironmentView, Icon } from "@/api/types";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { SettingText } from "@/settings/SettingLink";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -187,7 +188,7 @@ function Header({ envId, id, tab, onTabChange, onClose }: { envId: string; id: s
   const [picking, setPicking] = useState(false);
   useOnSignal("panel.rename", () => setRenaming(true));
   useOnSignal("panel.icon", () => setPicking(true));
-  const menu = useContextMenu(() => [actionItem("panel.rename"), actionItem("panel.icon"), { kind: "separator" }, ...queueMenu(envId, id)]);
+  const menu = useContextMenu(() => [actionItem("panel.rename"), actionItem("panel.icon"), mentionItem(resourceMention(envId, id)), { kind: "separator" }, ...queueMenu(envId, id)]);
   const setIcon = (icon: Icon | null) => void stage(envId, id, { icon: icon ?? { ...QUEUE_ICON } }, "icon");
 
   return (

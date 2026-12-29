@@ -20,6 +20,7 @@ import { confirmRefused } from "@/peers/signin/again";
 import { copy } from "@/sandboxes/actions";
 import { errText, o } from "@/traces/http";
 import { Button } from "@/ui/button";
+import { confirm } from "@/ui/confirm";
 import { useContextMenu } from "@/ui/context-menu";
 import { toast } from "@/ui/toast";
 import { assistantApi, type AssistantApproval } from "./api";
@@ -61,6 +62,8 @@ function ApprovalCard({ id, where }: { id: string; where: { environmentId?: stri
   const left = useCountdown(a?.state === "pending" ? a.expiresAt : undefined);
   const state = a?.state === "pending" && a.expiresAt && !left ? "expired" : (a?.state ?? "pending");
   const decide = async (approve: boolean) => {
+    const name = a?.operation === "delete-project" || a?.operation === "delete-environment" ? (a.input as { confirm?: string } | null)?.confirm : undefined;
+    if (approve && name && !(await confirm({ title: `${a!.title}?`, body: a!.detail, confirmLabel: "Delete", danger: true, typeToConfirm: name }))) return;
     setBusy(approve ? "approve" : "deny");
     qc.setQueryData<AssistantApproval>(key, (x) => (x && approve ? { ...x, state: "running" } : x));
     try {
@@ -83,7 +86,7 @@ function ApprovalCard({ id, where }: { id: string; where: { environmentId?: stri
     { kind: "item", label: "Approve", icon: ShieldCheck, disabled: pending ? false : "Not waiting for approval", onSelect: () => void decide(true) },
     { kind: "item", label: "Decline", icon: X, disabled: pending ? false : "Not waiting for approval", onSelect: () => void decide(false) },
     { kind: "separator" },
-    { kind: "item", label: "Copy command", icon: Copy, disabled: a?.detail ? false : "Nothing to copy", onSelect: () => copy(a?.detail ?? "", "Command") },
+    { kind: "item", label: "Copy details", icon: Copy, disabled: a?.detail ? false : "Nothing to copy", onSelect: () => copy(a?.detail ?? "", "Details") },
     { kind: "item", label: "Copy result", icon: Copy, disabled: a?.result ? false : "No result yet", onSelect: () => copy(a?.result ?? "", "Result") },
   ]);
   if (!a) return <div className={cn(card, "h-[92px] animate-pulse")} aria-busy />; // same height as the card, so nothing jumps
@@ -93,15 +96,15 @@ function ApprovalCard({ id, where }: { id: string; where: { environmentId?: stri
       <div className="flex items-start gap-2">
         <ShieldAlert size={15} aria-hidden className={cn("mt-px shrink-0", a.production ? "text-warning" : "text-fg-subtle")} />
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-1.5">
-            <span className="truncate font-medium text-fg">{a.title}</span>
+          <div className="flex items-start gap-1.5">
+            <span className="min-w-0 font-medium wrap-anywhere text-fg">{a.title}</span>
             {a.environmentName && (
               <span className={cn("shrink-0 rounded-full px-1.5 text-[10px] leading-4 font-medium", a.production ? "bg-warning/15 text-warning" : "bg-tint/[0.06] text-fg-muted")}>
                 {a.environmentName}
               </span>
             )}
           </div>
-          {a.detail && <pre className="mt-1 max-h-24 overflow-auto rounded-sm bg-surface-3 px-1.5 py-1 font-mono text-[11px] whitespace-pre-wrap text-fg">{a.detail}</pre>}
+          {a.detail && <pre className="mt-1 max-h-40 overflow-auto rounded-sm bg-surface-3 px-1.5 py-1 font-mono text-[11px] whitespace-pre-wrap text-fg">{a.detail}</pre>}
           <p className="mt-1 text-[11.5px] text-fg-subtle">{a.reason} It runs once, as you.</p>
         </div>
       </div>
@@ -132,7 +135,7 @@ function ApprovalCard({ id, where }: { id: string; where: { environmentId?: stri
                 </Button>
               )}
               {(state === "done" || state === "failed" || state === "denied") && (
-                <Button size="xs" variant="ghost" className="ml-auto" onClick={() => void send(state === "denied" ? "I declined it." : "I approved it. Continue.", where)}>
+                <Button size="xs" variant="ghost" className="ml-auto" onClick={() => void send(state === "denied" ? "I declined it." : "I approved it. Continue.", where, [])}>
                   Tell the assistant
                 </Button>
               )}

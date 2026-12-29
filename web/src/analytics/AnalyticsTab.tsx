@@ -20,6 +20,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useState, type ReactNode } from "react";
 import { useAppContext } from "@/app/context";
 import type { Resource } from "@/api/types";
+import { chartMention, mentionItem } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { duration } from "@/lib/format";
 import { useReduce, useSpring } from "@/lib/motion";
@@ -103,7 +104,7 @@ export function AnalyticsTab({ envId, resource }: { envId: string; resource: Res
       ) : !v ? (
         <Loading />
       ) : (
-        <Body envId={envId} resource={resource} v={v} stale={q.isPlaceholderData} onEdit={() => setEditing(true)} onRecount={() => void recount()} />
+        <Body range={range} envId={envId} resource={resource} v={v} stale={q.isPlaceholderData} onEdit={() => setEditing(true)} onRecount={() => void recount()} />
       )}
       <FiltersDialog open={editing} onOpenChange={setEditing} envId={envId} resource={resource} view={v} onRecount={() => void recount()} />
     </div>
@@ -127,7 +128,7 @@ function Loading() {
   );
 }
 
-function Body({ envId, resource, v, stale, onEdit, onRecount }: { envId: string; resource: Resource; v: AnalyticsView; stale: boolean; onEdit: () => void; onRecount: () => void }) {
+function Body({ envId, resource, v, range, stale, onEdit, onRecount }: { envId: string; resource: Resource; v: AnalyticsView; range: AnalyticsRange; stale: boolean; onEdit: () => void; onRecount: () => void }) {
   const height = useSetting("ui.analytics.chart_height");
   const showDefault = useSetting("ui.analytics.show_filtered");
   const [withFiltered, setWithFiltered] = useState<boolean | null>(null);
@@ -140,6 +141,7 @@ function Body({ envId, resource, v, stale, onEdit, onRecount }: { envId: string;
 
   const explore = (q: string) => projectId && void navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId }, search: { q } });
   const chartMenu = useContextMenu(() => [
+    mentionItem(chartMention(`Requests of ${resource.name}`, `http{service=${resource.id}} rollup count | rate`, { projectId, environmentId: envId, resourceId: resource.id, range })),
     { kind: "item", label: filtered ? "Hide filtered requests" : "Show filtered requests", icon: filtered ? EyeOff : Eye, onSelect: () => setWithFiltered(!filtered) },
     { kind: "item", label: "Show these requests", icon: Telescope, disabled: projectId ? false : "Open a project first", onSelect: () => explore(`http{service=${resource.id}} rollup count | rate`) },
     { kind: "separator" },

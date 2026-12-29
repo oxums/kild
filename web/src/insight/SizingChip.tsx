@@ -9,6 +9,7 @@ import { AnimatePresence, motion } from "motion/react";
 import type { MouseEvent } from "react";
 import { router } from "@/app/router";
 import { useAppContext } from "@/app/context";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { useSpring } from "@/lib/motion";
 import { openContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -46,6 +47,7 @@ export function SizingChip({ envId, resourceId }: { envId: string; resourceId: s
         true,
       ),
       ...(mine.length > 1 ? [{ kind: "separator" } as const, { kind: "item", label: `All ${mine.length} suggestions`, icon: Gauge, onSelect: open } as const] : []),
+      mentionItem(resourceMention(envId, resourceId)),
     ];
   };
   const tip = top ? `${top.summary}${mine.length > 1 ? ` (+${mine.length - 1} more)` : ""}. Click to review, right-click for actions.` : "";

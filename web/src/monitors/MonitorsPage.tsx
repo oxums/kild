@@ -9,6 +9,7 @@ import { Activity, Bell, Sigma, CalendarClock, BellOff, BellRing, Copy, CopyPlus
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type KeyboardEvent } from "react";
 import { setAppContext } from "@/app/context";
+import { mentionItem, monitorMention } from "@/assistant/mention-menu";
 import { MetricsTabs } from "@/screens/MetricsTabs";
 import { monitorsRoute, type MonitorsSearch } from "@/app/router";
 import { cn } from "@/lib/cn";
@@ -162,7 +163,7 @@ export function MonitorsPage() {
             <AnimatePresence initial={false} mode="popLayout">
               {selected ? (
                 <Fade key={selected.id}>
-                  <MonitorDetail m={selected} menu={menu(selected)} onEdit={() => setEditing(selected)} onSilence={() => setSilencing(selected)} />
+                  <MonitorDetail m={selected} menu={() => menu(selected)} onEdit={() => setEditing(selected)} onSilence={() => setSilencing(selected)} />
                 </Fade>
               ) : probesOpen ? (
                 <Fade key="probes">
@@ -170,7 +171,7 @@ export function MonitorsPage() {
                 </Fade>
               ) : (
                 <Fade key="feed">
-                  <AlertsFeed projectId={projectId} monitors={all} onOpen={(id) => go({ monitor: id })} />
+                  <AlertsFeed menu={menu} projectId={projectId} monitors={all} onOpen={(id) => go({ monitor: id })} />
                 </Fade>
               )}
             </AnimatePresence>
@@ -246,6 +247,7 @@ function monitorMenu(m: Monitor, a: { presets: string; edit: () => void; silence
     { kind: "item", label: m.enabled ? "Pause" : "Resume", icon: m.enabled ? Pause : Play, shortcut: ["p"], onSelect: () => void setEnabled(a.qc, m, !m.enabled) },
     { kind: "separator" },
     ...(target ? [{ kind: "item", label: "Copy address", icon: Copy, onSelect: () => void copy(target, "the address") } as MenuEntry] : []),
+    mentionItem(monitorMention(m)),
     { kind: "item", label: "Copy id", icon: Copy, onSelect: () => void copy(m.id, "the monitor id") },
     { kind: "item", label: "Delete…", icon: Trash2, danger: true, shortcut: ["delete"], onSelect: a.del },
   ];
@@ -321,7 +323,7 @@ function MonitorList({ monitors, selected, onSelect, menu, onEdit }: { monitors:
 
 // ---------------------------------------------------------------- detail
 
-function MonitorDetail({ m, menu, onEdit, onSilence }: { m: Monitor; menu: MenuEntry[]; onEdit: () => void; onSilence: () => void }) {
+function MonitorDetail({ m, menu, onEdit, onSilence }: { m: Monitor; menu: () => MenuEntry[]; onEdit: () => void; onSilence: () => void }) {
   const qc = useQueryClient();
   const now = useNow(useObsSetting("ui.monitors.clock"));
   const presets = useObsSetting("ui.monitors.silence_presets");
@@ -337,7 +339,8 @@ function MonitorDetail({ m, menu, onEdit, onSilence }: { m: Monitor; menu: MenuE
   const Icon = KIND_ICON[m.kind];
   return (
     <>
-      <section className="rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
+      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the same menu as the More button */}
+      <section onContextMenu={(e) => openContextMenu(e, menu)} className="rounded-lg bg-surface p-4 shadow-[0_0_0_1px_var(--color-line)]">
         <div className="flex items-start gap-3">
           <StateGlyph state={st} className="size-8" />
           <div className="min-w-0 flex-1">
@@ -436,7 +439,7 @@ function Fact({ label, value }: { label: string; value: string }) {
 
 const EVENT_TEXT: Record<AlertEvent["kind"], string> = { state: "", ack: "Acknowledged", unack: "Unacknowledged", silence: "Silenced", unsilence: "Unsilenced", test: "Tested" };
 
-function EventRow({ e, name, unit, onOpen }: { e: AlertEvent; name?: string; unit: Parameters<typeof fmtValue>[1]; onOpen?: () => void }) {
+function EventRow({ e, name, unit, onOpen, menu }: { menu?: () => MenuEntry[]; e: AlertEvent; name?: string; unit: Parameters<typeof fmtValue>[1]; onOpen?: () => void }) {
   const to = e.to as keyof typeof STATE_LABEL | undefined;
   const body = (
     <>
@@ -457,7 +460,7 @@ function EventRow({ e, name, unit, onOpen }: { e: AlertEvent; name?: string; uni
     </>
   );
   return onOpen ? (
-    <button type="button" onClick={onOpen} className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-tint/[0.04]">
+    <button type="button" onClick={onOpen} onContextMenu={menu && ((ev) => openContextMenu(ev, menu))} className="flex w-full items-start gap-2 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-tint/[0.04]">
       {body}
     </button>
   ) : (
@@ -495,7 +498,7 @@ function History({ projectId, id, unit }: { projectId: string; id: string; unit:
 
 // ---------------------------------------------------------------- alerts feed
 
-function AlertsFeed({ projectId, monitors, onOpen }: { projectId: string; monitors: Monitor[]; onOpen: (id: string) => void }) {
+function AlertsFeed({ projectId, monitors, menu, onOpen }: { menu: (m: Monitor) => MenuEntry[]; projectId: string; monitors: Monitor[]; onOpen: (id: string) => void }) {
   const a = useAlerts(projectId);
   const first = a.data?.pages[0];
   const history = a.data?.pages.flatMap((p) => p.history) ?? [];
@@ -514,7 +517,7 @@ function AlertsFeed({ projectId, monitors, onOpen }: { projectId: string; monito
           </p>
         ) : (
           first.active.map((m) => (
-            <button key={m.id} type="button" onClick={() => onOpen(m.id)} className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-tint/[0.04]">
+            <button key={m.id} type="button" onClick={() => onOpen(m.id)} onContextMenu={(e) => openContextMenu(e, menu(m))} className="flex w-full items-center gap-2.5 rounded-sm px-2 py-1.5 text-left outline-none k-ring hover:bg-tint/[0.04]">
               <StateGlyph state={stateOf(m)} />
               <div className="min-w-0 flex-1">
                 <div className="truncate text-[13px] text-fg">{m.name}</div>
@@ -530,7 +533,7 @@ function AlertsFeed({ projectId, monitors, onOpen }: { projectId: string; monito
         {first && !history.length && <p className="px-2 pb-2 text-xs text-fg-subtle">No alert history yet.</p>}
         {history.map((e) => {
           const m = byId.get(e.monitorId);
-          return <EventRow key={e.id} e={e} name={m?.name ?? "Deleted monitor"} unit={m ? unitOf(m) : "none"} onOpen={m ? () => onOpen(m.id) : undefined} />;
+          return <EventRow key={e.id} e={e} name={m?.name ?? "Deleted monitor"} unit={m ? unitOf(m) : "none"} onOpen={m ? () => onOpen(m.id) : undefined} menu={m && (() => menu(m))} />;
         })}
         {a.hasNextPage && (
           <Button size="xs" variant="ghost" className="m-1" pending={a.isFetchingNextPage} onClick={() => a.fetchNextPage()}>

@@ -33,6 +33,8 @@ export interface CompileActions {
   /** Why it can't deploy now. */
   noDeploy?: string;
   jump(d: Diagnostic): void;
+  /** The entry "Mention to agent" of a file. */
+  agent(path: string): MenuEntry;
 }
 
 /** Seconds since start, in the width of the longest it has been. Not read out: it would never stop. */
@@ -220,6 +222,7 @@ function Problem({ d, here, actions }: { d: Diagnostic; here: boolean; actions: 
   const menu = useContextMenu(() => [
     { kind: "item", label: "Go to it", icon: CornerDownRight, disabled: here ? false : d.generated ? "It is in code that Kild or a tool generated" : "It has no place in your files", onSelect: () => actions.jump(d) },
     { kind: "item", label: "Copy the problem", icon: Copy, onSelect: () => void copy(diagnosticText(d), "problem") },
+    ...(here && d.file ? [actions.agent(d.file)] : []),
     ...(d.hint ? [{ kind: "item" as const, label: "Copy the hint", icon: Copy, onSelect: () => void copy(d.hint!, "hint") }] : []),
     { kind: "separator" },
     { kind: "item", label: "Compile again", icon: Hammer, onSelect: actions.compile },

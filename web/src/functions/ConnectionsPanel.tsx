@@ -14,6 +14,7 @@ import { ArrowUpRight, Asterisk, Braces, Cable, ChevronRight, Focus, Link2, More
 import { AnimatePresence, motion } from "motion/react";
 import { lazy, Suspense, useId, useState, type ReactNode } from "react";
 import { useResource, useStagedIds } from "@/api/queries";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { canvasHandle } from "@/canvas/handle";
 import { NodeIcon } from "@/canvas/NodeIcon";
 import { DocsLink, Reveal } from "@/forms/widgets/common";
@@ -159,7 +160,7 @@ function Notice({ warn, children }: { warn: boolean; children: ReactNode }) {
 }
 
 /** blocked: why there is no code to copy. */
-function rowMenu(c: FunctionConnectionView, snippet: FunctionSnippetView | undefined, language: string, blocked: string | false): MenuEntry[] {
+function rowMenu(envId: string, c: FunctionConnectionView, snippet: FunctionSnippetView | undefined, language: string, blocked: string | false): MenuEntry[] {
   const names = c.variables.map((v): MenuEntry => ({ kind: "item", label: v, onSelect: () => void copy(v, "variable name") }));
   return [
     { kind: "item", label: snippet ? `Copy code (${snippet.label}, ${language})` : "Copy code", icon: Braces, disabled: blocked || (snippet ? false : "There is no code for this one"), onSelect: () => void (snippet && copy(snippet.code, "code")) },
@@ -170,6 +171,7 @@ function rowMenu(c: FunctionConnectionView, snippet: FunctionSnippetView | undef
     { kind: "separator" },
     { kind: "item", label: `Open ${c.name}`, icon: ArrowUpRight, onSelect: () => canvasHandle.get()?.openResource(c.id) },
     { kind: "item", label: "Show on canvas", icon: Focus, onSelect: () => canvasHandle.get()?.fit([c.id]) },
+    mentionItem(resourceMention(envId, c.id, c.name)),
     editVariables,
   ];
 }
@@ -187,7 +189,7 @@ function Row({ envId, c, open, onToggle, noToken, languages, lang, onLang }: { e
   const actions = c.snippets.filter((s) => s.language === lang);
   const snippet = byHand ? undefined : (actions.find((s) => s.action === action) ?? actions[0]);
   const language = languages.find((l) => l.id === lang)?.label ?? lang;
-  const menu = () => rowMenu(c, snippet, language, unreachable ? "The data API does not lead here: use its variables" : byHand && "The function gets no token: use its variables");
+  const menu = () => rowMenu(envId, c, snippet, language, unreachable ? "The data API does not lead here: use its variables" : byHand && "The function gets no token: use its variables");
   const onContextMenu = useContextMenu(menu);
 
   return (
@@ -219,7 +221,7 @@ function Row({ envId, c, open, onToggle, noToken, languages, lang, onLang }: { e
           </span>
           <ChevronRight size={13} aria-hidden className={cn("shrink-0 text-fg-faint transition-[rotate,color] duration-[calc(180ms*var(--k-dur,1))] ease-out group-hover:text-fg-muted", open && "rotate-90")} />
         </button>
-        <DropdownMenu align="end" entries={menu()} trigger={<IconButton label={`More for ${c.name}`} size="icon-sm" icon={MoreHorizontal} />} />
+        <DropdownMenu align="end" entries={menu} trigger={<IconButton label={`More for ${c.name}`} size="icon-sm" icon={MoreHorizontal} />} />
       </div>
       <AnimatePresence initial={false}>
         {open && (

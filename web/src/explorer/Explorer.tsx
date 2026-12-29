@@ -13,6 +13,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Activity, ArrowDown, ArrowUp, BellPlus, Bookmark, ChevronDown, CircleAlert, Copy, Download, Ellipsis, History, LayoutDashboard, LineChart, Link2, Maximize2, Play, Plus, Radio, Shapes, SquarePen, Trash2, Workflow, X, ZoomOut } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useRef, useState } from "react";
+import { queryMention } from "./mention";
+import { mentionItem } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { useReduce, useSpring } from "@/lib/motion";
 import { MonitorEditor } from "@/monitors/Editor";
@@ -317,6 +319,7 @@ export function Explorer({
       { kind: "item", label: "Move down", icon: ArrowDown, disabled: stale || (i < graphs.length - 1 ? false : "It is the last graph"), onSelect: () => move(i, 1) },
       { kind: "separator" },
       { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(q, "the query of this graph") },
+      mentionItem(queryMention(graphTitle(g), q, { projectId, environmentId: envId, range }, g.result, names)),
       { kind: "item", label: "Add to dashboard…", icon: LayoutDashboard, disabled: g.result ? false : "This graph could not be read", onSelect: pick(() => setAdding(true)) },
       { kind: "item", label: "Create alert…", icon: BellPlus, disabled: !comparable(i) ? "Alerts need numbers: read one from the histogram (| p95) or roll the rows up" : g.parts.length > 1 ? "An alert watches one line, and this graph draws several queries" : false, onSelect: pick(() => (setScope((s) => s && { ...s, query: readCompare(s.query).bare }), setAlerting(true))) },
       { kind: "separator" },
@@ -355,12 +358,13 @@ export function Explorer({
     ...compareItems(groups.map((_, i) => i)),
   ];
   const resetZoom = () => onSearch({ from: undefined, to: undefined });
-  const menu: MenuEntry[] = [
+  const menu = (): MenuEntry[] => [
     { kind: "item", label: "Add to dashboard…", icon: LayoutDashboard, disabled: r ? false : "Run the query first", onSelect: forRan(() => setAdding(true)) },
     { kind: "item", label: "Create alert…", icon: BellPlus, disabled: several ? "An alert watches one graph: use the menu of that graph" : total > 1 ? "An alert watches one line, and this graph draws several queries" : r && r.kind !== "histogram" && r.kind !== "rows" ? false : "Alerts need numbers: read one from the histogram (| p95) or roll the rows up", onSelect: forRan(() => setAlerting(true)) },
     { kind: "separator" },
     { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(ran, "the query") },
     { kind: "item", label: "Copy link", icon: Link2, onSelect: () => copy(link(), "a link to this chart") },
+    mentionItem(queryMention(titleOf(ran), ran, { projectId, environmentId: envId, range }, r, names)),
     savedHere
       ? { kind: "item", label: `Saved as “${savedHere.name}”…`, icon: Bookmark, checked: true, disabled: savedHere.canEdit ? false : "Someone else saved it; save your own copy from its menu", onSelect: () => actions.rename(savedHere) }
       : { kind: "item", label: "Save query…", icon: Bookmark, onSelect: forRan(() => setDialog("save")) },
@@ -421,6 +425,7 @@ export function Explorer({
                   { kind: "item", label: "Run", icon: Play, onSelect: () => void run(c.query) },
                   { kind: "item", label: "Edit in the bar", onSelect: () => setDraft(c.query) },
                   { kind: "item", label: "Copy query", icon: Copy, onSelect: () => copy(c.query, "the query") },
+                  mentionItem(queryMention(c.title, c.query, { projectId, environmentId: envId, range })),
                   { kind: "item", label: "Save query…", icon: Bookmark, onSelect: () => (setTarget(undefined), setDraft(c.query), void run(c.query), setDialog("save")) },
                 ])
               }

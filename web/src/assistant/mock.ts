@@ -7,6 +7,8 @@
 import { ApiError } from "@/api/api";
 import type { AiStatus, AssistantApi, AssistantApproval, Attachment, ConversationView, StreamLine } from "./api";
 import { kindOf, mockUrls } from "./attachments";
+import { mockMentions } from "./mock-mentions";
+import { placed } from "./store";
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((res, rej) => {
@@ -16,6 +18,24 @@ const sleep = (ms: number, signal?: AbortSignal) =>
 
 export function mockAssistant(): AssistantApi {
   const convs = new Map<string, ConversationView>();
+  convs.set("conv_mention", {
+    id: "conv_mention",
+    title: "Slow checkout",
+    createdAt: "2026-12-28T09:12:00Z",
+    updatedAt: "2026-12-28T09:13:00Z",
+    items: [
+      {
+        role: "user",
+        text: "Did @old-worker or @production: Redis have anything to do with @checkout p95 ?",
+        mentions: [
+          { kind: "service", id: "res_gone", label: "old-worker", name: "old-worker", gone: true },
+          { kind: "service", id: "res_redis", label: "production: Redis", name: "Redis", icon: { kind: "svgl", value: "redis" }, projectId: "prj_example", project: "example", environmentId: "env_prod", environment: "production" },
+          { kind: "monitor", id: "mon_checkout", label: "checkout p95", name: "checkout p95", projectId: "prj_example", project: "example" },
+        ],
+      },
+      { role: "assistant", text: "**old-worker** was deleted, so I can't read it any more. Redis and the monitor have been fine since." },
+    ],
+  });
   let n = 0;
   const now = () => new Date().toISOString();
   const status: AiStatus = {
@@ -75,6 +95,7 @@ export function mockAssistant(): AssistantApi {
       if (url) URL.revokeObjectURL(url);
       mockUrls.delete(id);
     },
+    mentions: mockMentions,
     status: async () => status,
     list: async () => [...convs.values()].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt.localeCompare(a.updatedAt)),
     get: async (id) => {
@@ -154,7 +175,7 @@ export function mockAssistant(): AssistantApi {
         createdAt: prev?.createdAt ?? at,
         updatedAt: now(),
         environmentId: body.environmentId,
-        items: [...(prev?.items ?? []), { role: "user", text: body.text, attachments: atts }, { role: "assistant", text, tools }],
+        items: [...(prev?.items ?? []), { role: "user", text: body.text, attachments: atts, mentions: body.mentions?.map(placed) }, { role: "assistant", text, tools }],
       };
       convs.set(id, conv);
       onLine({ type: "done", conversation: conv });

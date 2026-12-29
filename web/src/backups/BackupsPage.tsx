@@ -13,6 +13,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { projectsQuery } from "@/api/queries";
 import { setAppContext, useAppContext } from "@/app/context";
 import { backupsSettingsRoute } from "@/app/router";
+import { mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { ago, bytes, duration } from "@/lib/format";
 import { useSpring } from "@/lib/motion";
@@ -405,7 +406,7 @@ function Policies({ envId, onEnv }: { envId: string; onEnv(id: string): void }) 
             return (
               <div key={r.resourceId}>
                 {i > 0 && <Divider />}
-                <button type="button" onClick={() => openBackups(envId, subjectFromRow(envId, r), "policy")} className={cn(rowCls, "w-full text-left hover:bg-tint/[0.02]")}>
+                <button type="button" onContextMenu={(e) => openContextMenu(e, [{ kind: "item", label: "Edit policy…", icon: Pencil, onSelect: () => openBackups(envId, subjectFromRow(envId, r), "policy") }, mentionItem(resourceMention(envId, r.resourceId, r.resourceName, r.kind))])} onClick={() => openBackups(envId, subjectFromRow(envId, r), "policy")} className={cn(rowCls, "w-full text-left hover:bg-tint/[0.02]")}>
                   <StateDot tone={!t ? "queued" : t.state === "passed" ? "live" : testRunning(t) ? "building" : "crashed"} />
                   <span className="flex-1 truncate text-[13px]">{r.resourceName}</span>
                   <span className="truncate text-xs text-fg-subtle">{t ? `${t.state === "passed" ? "Passed" : testRunning(t) ? (t.state === "queued" ? "Queued" : "Running") : "Failed"} ${ago(t.at)}${t.durationMs ? ` in ${duration(t.durationMs)}` : ""}: ${t.message}` : "No test yet"}</span>
@@ -429,6 +430,7 @@ function PolicyRowView({ envId, row: r, dest, stale }: { envId: string; row: Pol
     { kind: "item", label: "Back up now", icon: HardDriveDownload, onSelect: () => void ops.backUpNow(s) },
     { kind: "item", label: "Backups…", icon: Database, onSelect: () => openBackups(envId, s) },
     { kind: "item", label: "Edit policy…", icon: Pencil, onSelect: () => openBackups(envId, s, "policy") },
+    mentionItem(resourceMention(envId, r.resourceId, r.resourceName, r.kind)),
   ]);
   const last = r.lastBackup;
   return (

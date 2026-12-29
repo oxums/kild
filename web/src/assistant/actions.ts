@@ -4,12 +4,13 @@ import { MessageSquarePlus, Stethoscope } from "lucide-react";
 import { AgentIcon } from "./AgentIcon";
 import { registerActions, type ActionCtx } from "@/actions/registry";
 import { qk } from "@/api/queries";
-import type { Deployment } from "@/api/types";
+import type { Deployment, Project } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { hintFor } from "@/fixes/logic";
 import { reportOf } from "@/fixes/runs";
 import { closeDeployment } from "@/panel/panel-store";
-import { askAssistant, getAssistant, newConversation, openAssistant, toggleAssistant } from "./store";
+import { assistantOff, hereMention, projectMention, resourceMention } from "./mention-menu";
+import { askAssistant, getAssistant, mention, newConversation, openAssistant, toggleAssistant } from "./store";
 
 const failedStates = new Set(["failed", "crashed"]);
 
@@ -45,6 +46,16 @@ registerActions([
     icon: MessageSquarePlus,
     keywords: ["ai", "chat", "new chat"],
     run: newConversation,
+  },
+  {
+    id: "assistant.mention",
+    title: (c) => (c.targets.length > 1 ? `Mention ${c.targets.length} selected to agent` : "Mention to agent"),
+    group: "Assistant",
+    icon: AgentIcon,
+    keywords: ["ai", "assistant", "ask about", "@"],
+    disabled: (c) => assistantOff() || (c.projectId ? false : "Open a project first"),
+    // What is selected on the canvas, else the environment, else the project.
+    run: (c) => mention(...(c.targets.length ? c.targets.map((id) => resourceMention(c.envId!, id)) : [c.envId ? hereMention(c.envId) : projectMention(c.projectId!, queryClient.getQueryData<{ projects: Project[] }>(qk.projects)?.projects.find((p) => p.id === c.projectId)?.name ?? c.projectId!)])),
   },
   {
     id: "assistant.addDatabase",

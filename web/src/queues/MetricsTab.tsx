@@ -8,6 +8,8 @@
 // grey, in progress purple, failed red.
 import { useMemo, type ReactNode } from "react";
 import type uPlot from "uplot";
+import { getAppContext } from "@/app/context";
+import { chartMention, mentionItem } from "@/assistant/mention-menu";
 import { useCompat } from "@/compat/api";
 import { CompatTraffic } from "@/compat/Traffic";
 import { bytes } from "@/lib/format";
@@ -58,6 +60,8 @@ export function QueueMetricsTab({ envId, queueId }: { envId: string; queueId: st
     };
   }, [m.data]);
   const s = v?.stats;
+  // No query reads these: the assistant asks the queue itself.
+  const menu = (title: string) => () => [mentionItem(chartMention(`${title} of ${v?.name ?? "the queue"}`, "", { projectId: getAppContext().projectId, environmentId: envId, resourceId: queueId }))];
   const old = !!s && s.ready > 0 && warnAfter > 0 && s.oldestAgeMs > warnAfter;
 
   return (
@@ -80,9 +84,9 @@ export function QueueMetricsTab({ envId, queueId }: { envId: string; queueId: st
         </div>
       ) : (
         <>
-          <TimeChart title="Depth" data={data.depth} series={depth} height={height} syncKey={`queue-${queueId}`} stacked />
-          <TimeChart title="Oldest waiting message" data={data.age} series={age} height={height} syncKey={`queue-${queueId}`} style="line" />
-          <TimeChart title="Rates" data={data.rates} series={rates} height={height} syncKey={`queue-${queueId}`} style="line" />
+          <TimeChart title="Depth" data={data.depth} series={depth} height={height} syncKey={`queue-${queueId}`} stacked menu={menu("Depth")} />
+          <TimeChart title="Oldest waiting message" data={data.age} series={age} height={height} syncKey={`queue-${queueId}`} style="line" menu={menu("Oldest waiting message")} />
+          <TimeChart title="Rates" data={data.rates} series={rates} height={height} syncKey={`queue-${queueId}`} style="line" menu={menu("Rates")} />
           <p className="text-2xs text-fg-subtle">
             <SettingText text="One sample every queue.metrics.interval, the last queue.metrics.points of them; new ones arrive live." />
           </p>

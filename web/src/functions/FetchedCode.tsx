@@ -10,6 +10,7 @@
 import { Braces, Copy, Download, ExternalLink, FileCode2, FileUp, GitBranch, Package, PencilLine, RotateCw, Settings2, Star } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { api } from "@/api/api";
+import { mentionItem } from "@/assistant/mention-menu";
 import { cn } from "@/lib/cn";
 import { ago, bytes } from "@/lib/format";
 import { copyText } from "@/panel/CopyButton";
@@ -131,7 +132,7 @@ export function FetchedCode({ fn, spec, component, height, onEditCopy, onManual 
         <>
           <div className="flex h-9 items-center gap-0.5 overflow-x-auto border-b border-line px-1.5" role="tablist" aria-label="Files">
             {files.map((f) => (
-              <Chip key={f.path} id={fn.id} f={f} entry={code?.entry === f.path} active={current?.path === f.path} onPick={() => setFile(f.path)} />
+              <Chip key={f.path} id={fn.id} f={f} agent={() => mentionItem({ kind: "file", id: f.path, name: f.path, environmentId: fn.environmentId, resourceId: fn.id, resource: fn.name })} entry={code?.entry === f.path} active={current?.path === f.path} onPick={() => setFile(f.path)} />
             ))}
           </div>
           <div style={{ height }} className="relative">
@@ -182,9 +183,10 @@ export function FetchedCode({ fn, spec, component, height, onEditCopy, onManual 
   );
 }
 
-function Chip({ id, f, entry, active, onPick }: { id: string; f: FnFile; entry: boolean; active: boolean; onPick(): void }) {
+function Chip({ id, f, agent, entry, active, onPick }: { id: string; f: FnFile; agent: () => MenuEntry; entry: boolean; active: boolean; onPick(): void }) {
   const onContextMenu = useContextMenu(() => [
     isBinary(f) ? { kind: "item", label: "Download", icon: Download, onSelect: () => void withFile(id, f, downloadFnFile) } : { kind: "item", label: "Copy contents", icon: Braces, onSelect: () => void withFile(id, f, (x) => copyText(x.content, f.path)) },
+    agent(),
   ]);
   return (
     <button

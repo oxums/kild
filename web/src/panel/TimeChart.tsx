@@ -7,6 +7,8 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import uPlot from "uplot";
 import "uplot/dist/uPlot.min.css";
 import { cn } from "@/lib/cn";
+import { useContextMenu } from "@/ui/context-menu";
+import type { MenuEntry } from "@/ui/menu-types";
 import { alignCursorPoints } from "./cursorPoints";
 import type { SettingKey } from "@/settings/defs.gen";
 import { useSetting, useSettingReader } from "@/settings/store";
@@ -57,6 +59,7 @@ export function TimeChart({
   compact,
   style = "area",
   stacked,
+  menu,
 }: {
   title: string;
   /** [times in ms, ...one array per series]. */
@@ -71,6 +74,8 @@ export function TimeChart({
   style?: ChartStyle;
   /** Stack the series (parts of one total, the first at the bottom); hover shows each part's own value. */
   stacked?: boolean;
+  /** Its context menu. */
+  menu?: () => MenuEntry[];
 }) {
   const box = useRef<HTMLDivElement>(null);
   const plot = useRef<uPlot | null>(null);
@@ -170,9 +175,11 @@ export function TimeChart({
     plot.current?.setData(stacked ? stack(data) : data);
   }, [data, stacked]);
 
+  const onMenu = useContextMenu(() => menu?.() ?? []);
   const empty = !data[0]?.length;
   return (
-    <figure className={cn("flex flex-col gap-1", className)}>
+    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- the menu is a shortcut: its entries are buttons of the page too
+    <figure onContextMenu={menu && onMenu} className={cn("flex flex-col gap-1", className)}>
       <figcaption className={cn("flex h-5 min-w-0 items-center overflow-hidden text-xs", compact ? "gap-2" : "gap-3")}>
         <span className="truncate font-medium text-fg-muted">{title}</span>
         {!compact && <span ref={when} className="font-mono text-2xs text-fg-subtle tabular" />}

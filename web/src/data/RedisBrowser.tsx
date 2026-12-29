@@ -5,8 +5,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Copy, KeyRound, Play, RefreshCw, Terminal } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { cn } from "@/lib/cn";
+import { useDebounced } from "@/lib/debounced";
 import { copy } from "@/panel/ops";
 import { useSetting } from "@/settings/store";
 import { Button, IconButton } from "@/ui/button";
@@ -23,15 +24,6 @@ import { dk, useBrowse, type useObjects } from "./queries";
 import { openQuery } from "./store";
 
 const TYPES = ["string", "hash", "list", "set", "zset", "stream"] as const;
-
-function useDebounced<T>(v: T, ms: number): T {
-  const [d, setD] = useState(v);
-  useEffect(() => {
-    const t = setTimeout(() => setD(v), ms);
-    return () => clearTimeout(t);
-  }, [v, ms]);
-  return d;
-}
 
 export function RedisBrowser({ resourceId, objects }: { resourceId: string; objects: ReturnType<typeof useObjects> }) {
   const qc = useQueryClient();

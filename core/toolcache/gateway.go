@@ -14,6 +14,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/s3gw"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
 	"github.com/lu2000luk/kild/gen/kild/buildcache/v1/buildcachev1connect"
 )
@@ -392,18 +393,17 @@ func (rq *request) putBlob(k, sha string, meta map[string]string) (*buildcachev1
 		Key: key, Size: size, Sha256: sha, Meta: meta, MaxBytes: limit}}}); err == nil {
 		buf := make([]byte, 256<<10)
 		for {
-			n, rerr := io.ReadFull(rq.r.Body, buf)
+			n, rerr := s3gw.Fill(rq.r.Body, buf)
 			if n > 0 {
 				if err := st.Send(&buildcachev1.BlobPutRequest{Part: &buildcachev1.BlobPutRequest_Chunk{Chunk: buf[:n]}}); err != nil {
 					break // the store answered early: CloseAndReceive has why
 				}
 			}
-			if errors.Is(rerr, io.EOF) || errors.Is(rerr, io.ErrUnexpectedEOF) {
+			if rerr == io.EOF {
 				break
 			}
 			if rerr != nil {
-				cancel() // the store sees a broken stream and keeps nothing
-				_, _ = st.CloseAndReceive()
+				cancel() // without ending the request, which can overtake this: the store would keep half of the entry
 				rq.fail(http.StatusBadRequest, "cut", "The upload was cut before its end; nothing was stored.", ResError)
 				return nil, false
 			}

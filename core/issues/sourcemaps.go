@@ -230,7 +230,10 @@ func (s *Service) beginMaps(ctx context.Context, project, env string, j mapJob) 
 		begin = true
 		return w.exec(`INSERT INTO mapruns (service, dep, env, at, tries) VALUES (?, ?, ?, ?, 1) ON CONFLICT (service, dep) DO UPDATE SET tries = tries + 1`, j.service, j.dep, env, w.now)
 	})
-	return begin, err
+	if err != nil {
+		return false, err // a write that was given up may still run, and set begin
+	}
+	return begin, nil
 }
 
 func (s *Service) readMapsOf(ctx context.Context, j mapJob) (err error) {

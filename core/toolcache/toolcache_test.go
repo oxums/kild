@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"connectrpc.com/connect"
@@ -453,6 +454,21 @@ func TestBlobTooLarge(t *testing.T) {
 	w := do(t, s, req{method: http.MethodPut, path: "/v1/cache/gradle/chunked", token: tk, basic: true, body: strings.Repeat("z", 1<<20+1), length: -1})
 	want(t, w, http.StatusRequestEntityTooLarge, "a chunked upload over the limit")
 	want(t, do(t, s, req{method: http.MethodGet, path: "/v1/cache/gradle/chunked", token: tk, basic: true}), http.StatusNotFound, "nothing kept")
+}
+
+// An upload that breaks off is never kept, also when it did not say its size: the next build would unpack half an entry.
+func TestBlobCutOff(t *testing.T) {
+	s := testService(t, nil, true)
+	tk := tok(s, nil)
+	const path = "/v1/cache/gradle/half"
+	for range 100 {
+		for _, cut := range []error{io.ErrUnexpectedEOF, errors.New("connection reset")} {
+			w := do(t, s, req{method: http.MethodPut, path: path, token: tk, basic: true, reader: io.MultiReader(strings.NewReader("half"), iotest.ErrReader(cut)), length: -1})
+			want(t, w, http.StatusBadRequest, cut.Error())
+		}
+	}
+	time.Sleep(100 * time.Millisecond) // the store hears of the last one after its answer
+	want(t, do(t, s, req{method: http.MethodGet, path: path, token: tk, basic: true}), http.StatusNotFound, "nothing kept")
 }
 
 func TestTurboArtifactTag(t *testing.T) {

@@ -115,6 +115,12 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 	if d, err = e.st.GetDeployment(ctx, d.ID); err != nil {
 		return nil, err
 	}
+	if force && d.State == domain.DeployPaused { // its power is cut, and whoever watches it noted that first (superviseVM)
+		if onTx != nil {
+			err = e.st.Tx(ctx, func(tx store.Tx) error { return onTx(tx, d) })
+		}
+		return d, err
+	}
 	if d.State != domain.DeployActive && d.State != domain.DeploySleeping {
 		return nil, fmt.Errorf("%w: its deployment is %s now; try again", store.ErrConflict, d.State)
 	}

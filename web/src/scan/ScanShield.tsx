@@ -1,12 +1,15 @@
 // The shield on a service card (D203): shown when the running image has
 // findings at or above the policy severity, after the project's ignores.
+// Right-click opens the findings or hides the icon (canvas/card-icons.ts).
 // One environment query feeds every card; scan.report on env.<id> refreshes it.
 import { ShieldAlert } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { hideEntries, useCardIcon } from "@/canvas/card-icons";
 import { useSpring } from "@/lib/motion";
 import { useTopic } from "@/live/LiveProvider";
 import { openDeployment } from "@/panel/panel-store";
+import { openContextMenu } from "@/ui/context-menu";
 import { Tip } from "@/ui/tooltip";
 import { scanApi, scanKey } from "./api";
 
@@ -19,7 +22,10 @@ export function ScanShield({ envId, resourceId }: { envId: string; resourceId: s
   });
   const env = useQuery({ queryKey: scanKey.env(envId), queryFn: () => scanApi.environment(envId), retry: false, enabled: !!envId });
   const row = env.data?.enabled ? env.data.services?.find((s) => s.resourceId === resourceId) : undefined;
-  const flagged = row?.flagged ?? 0;
+  const visible = useCardIcon("security", resourceId);
+  const flagged = visible ? (row?.flagged ?? 0) : 0;
+  const what = `${flagged} ${flagged === 1 ? "vulnerability" : "vulnerabilities"}`;
+  const open = () => row && openDeployment(resourceId, row.deploymentId, "security");
   return (
     <AnimatePresence>
       {row && flagged > 0 && (
@@ -31,13 +37,14 @@ export function ScanShield({ envId, resourceId }: { envId: string; resourceId: s
           exit={{ scale: 0.4, opacity: 0, transition: { duration: 0.12 } }}
           transition={spring}
         >
-          <Tip content={`${flagged} ${flagged === 1 ? "vulnerability" : "vulnerabilities"} at ${env.data?.severity} or above. Click to review.`}>
+          <Tip content={`${what} at ${env.data?.severity} or above. Click to review, right-click for actions.`}>
             <button
               type="button"
-              aria-label={`${flagged} vulnerabilities, open the security report`}
+              aria-label={`${what}, open the security report`}
               className="grid size-5 place-items-center rounded-xs text-danger transition-transform hover:bg-tint/[0.06] active:scale-90"
-              onClick={(e) => (e.stopPropagation(), openDeployment(resourceId, row.deploymentId, "security"))}
+              onClick={(e) => (e.stopPropagation(), open())}
               onPointerDown={(e) => e.stopPropagation()}
+              onContextMenu={(e) => (e.stopPropagation(), openContextMenu(e, () => [{ kind: "label", label: what }, { kind: "item", label: "Open findings", icon: ShieldAlert, onSelect: open }, ...hideEntries("security", resourceId)]))}
             >
               <ShieldAlert className="size-3.5" />
             </button>

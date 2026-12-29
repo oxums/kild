@@ -7,6 +7,7 @@ import { qk } from "@/api/queries";
 import type { EnvironmentView, Resource } from "@/api/types";
 import { queryClient } from "@/app/queryClient";
 import { mentionItem, resourceMention } from "@/assistant/mention-menu";
+import { cardIconsMenu } from "@/canvas/card-icons";
 import { copyText } from "@/panel/CopyButton";
 import { openDeployment } from "@/panel/panel-store";
 import { refreshContextMenu } from "@/ui/context-menu";
@@ -86,6 +87,7 @@ export function partMenu(envId: string, r: Resource): MenuEntry[] {
     sep,
     mentionItem(resourceMention(envId, r.id, r.name)),
     actionItem("service.rename", t),
+    cardIconsMenu(r.id),
     actionItem("service.copyHost", t, "Copy internal hostname"),
     actionItem("service.copyId", t, "Copy id"),
     sep,

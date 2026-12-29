@@ -25,6 +25,12 @@ var (
 	UICanvasNudge        = NewInt("ui.canvas.nudge", 8, ui(Desc("Arrow-key nudge", "How far the arrow keys move selected services. Shift moves ten times as far."), Range(1, 100), UnitOf("px"), IsAdvanced())...)
 	UICanvasDupOffset    = NewInt("ui.canvas.duplicate_offset", 32, ui(Desc("Duplicate offset", "Where a duplicated or pasted service lands relative to the original."), Range(0, 400), UnitOf("px"), IsAdvanced())...)
 
+	// The security and right-sizing icons of the cards. The *_hidden lists are written by Hide in an icon's menu.
+	UICanvasIconSecurity       = NewBool("ui.canvas.icons.security", true, ui(Desc("Security icons", "A shield on the card of a service whose image has vulnerabilities. The findings themselves stay in the deployment's Security tab."))...)
+	UICanvasIconSecurityHidden = NewString("ui.canvas.icons.security_hidden", "", ui(Desc("Services without a security icon", "Ids of the services whose icon you hid, separated by commas. Reset shows them all again."))...)
+	UICanvasIconSizing         = NewBool("ui.canvas.icons.sizing", true, ui(Desc("Right-sizing icons", "A gauge on the card of a service that has a suggestion for its memory or CPU. The suggestions themselves stay in Metrics."))...)
+	UICanvasIconSizingHidden   = NewString("ui.canvas.icons.sizing_hidden", "", ui(Desc("Services without a right-sizing icon", "Ids of the services whose icon you hid, separated by commas. Reset shows them all again."))...)
+
 	UINodeStatusRing = NewFloat("ui.canvas.node.status_ring", 2, ui(Desc("Status border width", "Width of the coloured border a card gets while building, restarting, queued or crashed."), Range(0, 6), StepOf(0.5), UnitOf("px"))...)
 	UIWireHitWidth   = NewFloat("ui.canvas.wire.hit_width", 32, ui(Desc("Wire hover width", "Width of the invisible area around a wire that shows its traffic bubble."), Range(4, 60), StepOf(1), UnitOf("px"), IsAdvanced())...)
 	UIWireTint       = NewFloat("ui.canvas.wire.tint", 0.5, ui(Desc("Wire colour strength", "How much of each service's colour a wire takes. 0 is grey, 1 is full colour."), Range(0, 1), StepOf(0.05))...)

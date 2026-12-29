@@ -2,6 +2,7 @@
 // envs: session cookie, Idempotency-Key on POST, problems as ApiError with
 // the server's what / why / fix. Live: scan.report on env.<id>, scan.tool on
 // instance.
+import { bootMode } from "@/app/boot";
 import { call, enc, get, send } from "@/envs/api";
 import type {
   ScanCounts,
@@ -39,10 +40,18 @@ export const scanKey = {
   tools: ["scan", "tools"] as const,
 };
 
+/** ?mock=1: one service of the demo project has findings, so its card shows the shield. */
+const mockEnvironment = async (id: string): Promise<ScanEnvironmentScan> => ({
+  enabled: true,
+  policy: "warn",
+  severity: "high",
+  services: id === "env_prod" ? [{ resourceId: "res_redis", deploymentId: "dep_redis_2", state: "done", flagged: 3, counts: { critical: 1, high: 2, medium: 4, low: 9, negligible: 0, unknown: 0, total: 16, fixable: 5 } }] : [],
+});
+
 export const scanApi = {
   deployment: (id: string) => get<ScanDeploymentScan>(`/v1/deployments/${enc(id)}/scan`),
   rescan: (id: string) => send<ScanDeploymentScan>("POST", `/v1/deployments/${enc(id)}/scan`, {}),
-  environment: (id: string) => get<ScanEnvironmentScan>(`/v1/environments/${enc(id)}/scan`),
+  environment: (id: string) => (bootMode() === "mock" ? mockEnvironment(id) : get<ScanEnvironmentScan>(`/v1/environments/${enc(id)}/scan`)),
   ignores: async (projectId: string) => (await get<{ ignores: ScanIgnore[] | null }>(`/v1/projects/${enc(projectId)}/scan/ignores`)).ignores ?? [],
   ignore: (projectId: string, body: { vuln: string; reason: IgnoreReason; note?: string; expires: string }) =>
     send<ScanIgnore>("POST", `/v1/projects/${enc(projectId)}/scan/ignores`, body),

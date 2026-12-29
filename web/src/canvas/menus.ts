@@ -19,6 +19,7 @@ import { emojiIcon } from "@/panel/Twemoji";
 import type { MenuEntry } from "@/ui/menu-types";
 import { hereMention, mentionItem, resourceMention } from "@/assistant/mention-menu";
 import { colourMenu } from "./brand";
+import { cardIconsMenu } from "./card-icons";
 import { canvasHandle } from "./handle";
 import { cardLinks, openUrl } from "./domains";
 import { brandIcon, brands } from "./NodeIcon";
@@ -159,6 +160,7 @@ export function nodeMenu(envId: string, id: string): MenuEntry[] {
     actionItem("service.rename", t),
     iconMenu(envId, id),
     colourMenu(envId, id),
+    ...(part?.kind === "volume" ? [] : [cardIconsMenu(id)]),
     {
       kind: "submenu",
       label: "Copy",

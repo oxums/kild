@@ -234,7 +234,7 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
             </motion.div>
           )}
         </AnimatePresence>
-        <div className="flex h-6 items-center gap-2 pr-14">
+        <div className="flex h-6 items-center gap-2 pr-10">
           <NodeIcon icon={r.icon} name={r.name} size={20} />
           {renaming ? (
             <RenameInput envId={envId} id={id} name={r.name} />
@@ -245,8 +245,11 @@ export const ServiceNode = memo(function ServiceNode({ id, store }: { id: string
           )}
           {r.kind === "static" && <StaticBadge />}
           {isGroup(r) && <HaBadge envId={envId} id={id} />}
-          {!isVolume && <ScanShield envId={envId} resourceId={id} />}
-          {(r.kind === "service" || r.kind === "database" || r.kind === "cron") && <SizingChip envId={envId} resourceId={id} />}
+          {/* Close to the name and to each other, so the name keeps the room. */}
+          <span className="-ml-1.5 flex shrink-0 -space-x-1 empty:hidden">
+            {!isVolume && <ScanShield envId={envId} resourceId={id} />}
+            {(r.kind === "service" || r.kind === "database" || r.kind === "cron") && <SizingChip envId={envId} resourceId={id} />}
+          </span>
         </div>
         <DomainLine links={cardLinks(r)} name={r.name} />
         {isVolume ? (

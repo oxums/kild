@@ -1,7 +1,7 @@
 // The right-sizing chip on a service card (D214): a small gauge when the
 // service has a suggestion, red with a skull after an out-of-memory kill.
 // Click opens its rows on the Metrics page; right-click has the top
-// suggestion's actions. One environment query feeds every card; the slot is
+// suggestion's actions and hides the icon. One environment query feeds every card; the slot is
 // reserved by AnimatePresence only while shown, inside the title row's gap.
 import { useQueryClient } from "@tanstack/react-query";
 import { Gauge, Skull } from "lucide-react";
@@ -10,6 +10,7 @@ import type { MouseEvent } from "react";
 import { router } from "@/app/router";
 import { useAppContext } from "@/app/context";
 import { mentionItem, resourceMention } from "@/assistant/mention-menu";
+import { hideEntries, useCardIcon } from "@/canvas/card-icons";
 import { useSpring } from "@/lib/motion";
 import { openContextMenu } from "@/ui/context-menu";
 import type { MenuEntry } from "@/ui/menu-types";
@@ -24,7 +25,8 @@ export function SizingChip({ envId, resourceId }: { envId: string; resourceId: s
   const spring = useSpring("bouncy");
   const { projectId } = useAppContext();
   const q = useSuggestions(envId);
-  const mine = q.data ? sortSuggestions((q.data.suggestions ?? []).filter((s) => s.resourceId === resourceId)) : [];
+  const visible = useCardIcon("sizing", resourceId);
+  const mine = visible && q.data ? sortSuggestions((q.data.suggestions ?? []).filter((s) => s.resourceId === resourceId)) : [];
   const top = mine[0];
   const refresh = () => void qc.invalidateQueries({ queryKey: insightKey.env(envId) });
   const open = () => projectId && void router.navigate({ to: "/p/$projectId/e/$envId/metrics", params: { projectId, envId }, search: { svc: resourceId } });
@@ -33,6 +35,7 @@ export function SizingChip({ envId, resourceId }: { envId: string; resourceId: s
     const list = q.data;
     return [
       { kind: "label", label: `${dimLabel(top)}: ${changeText(top).from} → ${changeText(top).to}` },
+      { kind: "item", label: mine.length > 1 ? `Open all ${mine.length} suggestions` : "Open suggestion", icon: Gauge, onSelect: open },
       ...suggestionMenu(
         top,
         list.dismissDays,
@@ -46,8 +49,8 @@ export function SizingChip({ envId, resourceId }: { envId: string; resourceId: s
         },
         true,
       ),
-      ...(mine.length > 1 ? [{ kind: "separator" } as const, { kind: "item", label: `All ${mine.length} suggestions`, icon: Gauge, onSelect: open } as const] : []),
       mentionItem(resourceMention(envId, resourceId)),
+      ...hideEntries("sizing", resourceId),
     ];
   };
   const tip = top ? `${top.summary}${mine.length > 1 ? ` (+${mine.length - 1} more)` : ""}. Click to review, right-click for actions.` : "";

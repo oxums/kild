@@ -34,6 +34,7 @@ import (
 	"github.com/lu2000luk/kild/core/notify"
 	"github.com/lu2000luk/kild/core/projdb"
 	"github.com/lu2000luk/kild/core/queues"
+	"github.com/lu2000luk/kild/core/registry"
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/store"
@@ -114,6 +115,12 @@ func (s *Server) registerWorkflows() {
 			s.bus.PublishEphemeral(store.NewEvent(context.Background(), domain.TopicProject(project)+".workflows", "workflows.changed", project, map[string]any{"environmentId": env, "ids": runs}))
 		},
 		Tell: s.workflowNotice, Called: s.workflowSpan})
+	s.deploy.SetHolder(s.workflowVersions, func(d *domain.Deployment) {
+		w.eng.Rested(deploy.ReadSnapshot(d).ProjectID, d.EnvironmentID, d.ResourceID, d.ID)
+	})
+	s.deploy.SetImageDigest(func(ctx context.Context, projectID, ref string) (string, error) {
+		return updateHost{s}.Digest(registry.InProject(ctx, projectID), ref)
+	})
 	s.st.AfterCommit(func(c store.Commit) { // never blocks: the work is done off the hook
 		for _, e := range c.Events {
 			switch e.Kind {
@@ -144,14 +151,19 @@ func (s *Server) registerWorkflows() {
 			return
 		}
 		if workflowsOn(deploy.ReadSnapshot(d).Resource) {
-			maps.Copy(env, s.workflowVars(ctx, projectID, envID, resID, depID))
+			maps.Copy(env, s.workflowVars(ctx, projectID, envID, d))
 		}
 	}
 	s.fn.WorkflowEnv = func(projectID, envID, resID, depID string, r *domain.Resource) map[string]string {
 		if !workflowsOn(r) || !strings.HasPrefix(depID, domain.PrefixDeployment+"_") { // else a check or a working copy, which Kild asks for nothing
 			return nil
 		}
-		return s.workflowVars(context.Background(), projectID, envID, resID, depID)
+		d, err := s.st.GetDeployment(context.Background(), depID)
+		if err != nil {
+			s.log.Error("a function starts without its workflow key, because its deployment could not be read; deploy it again", "deployment", depID, "err", err)
+			return nil
+		}
+		return s.workflowVars(context.Background(), projectID, envID, d)
 	}
 
 	rules := edge.ManagedRules
@@ -277,8 +289,8 @@ func (s *Server) workflowsDamaged(project, name, moved string, cause error) bool
 		if err := (lazyNotify{s}).Send(ctx, notify.Notification{Event: workflows.EventStuck, Severity: notify.Critical, ProjectID: project, EnvironmentID: env,
 			Title: "The workflow runs of " + called + " are gone",
 			Body: fmt.Sprintf("SQLite found the file %s damaged (%v). Kild moved it to %s and began an empty one. Runs in progress and the history are gone, and if the environment was paused, it is not any more. "+
-				"Kild asks the apps for their workflows again, so schedules and events work. To get the runs back, stop Kild, delete the new file and the ones beside it that end in -wal and -shm, put the file from before in its place, and start Kild. "+
-				"Take it from your own backup of Kild's data folder (kild export does not contain it), or save what sqlite3 3.40 or newer can still read: sqlite3 '%[3]s' .recover | sqlite3 '%[1]s'", file, cause, moved),
+				"Kild asks the apps for their workflows again, so schedules and events work. Older versions of the apps stay for %s more (workflows.versions.max_age), in case the runs come back. To get them back, stop Kild, delete the new file and the ones beside it that end in -wal and -shm, put the file from before in its place, and start Kild. "+
+				"Take it from your own backup of Kild's data folder (kild export does not contain it), or save what sqlite3 3.40 or newer can still read: sqlite3 '%[3]s' .recover | sqlite3 '%[1]s'", file, cause, moved, travelDays(workflows.SetVersionAge.Get(s.cfg, s.envChain(ctx, &domain.Environment{ID: env, ProjectID: project})))),
 			DedupKey: workflows.EventStuck + ":" + moved, Link: "/p/" + project + "/workflows"}); err != nil {
 			s.log.Warn("a notification about a damaged workflow file was not sent", "project", project, "environment", env, "err", err)
 		}
@@ -388,7 +400,8 @@ func workflowKey(root dataapi.Key, env, service, deployment string) string {
 
 // workflowVars are what an app with workflows needs: the key it checks Kild's
 // requests with, and where it starts workflows and sends events.
-func (s *Server) workflowVars(ctx context.Context, project, env, service, deployment string) map[string]string {
+func (s *Server) workflowVars(ctx context.Context, project, env string, d *domain.Deployment) map[string]string {
+	service, deployment := d.ResourceID, d.ID
 	root, err := s.workflowRoot()
 	if err != nil {
 		s.log.Error("a deployment starts without its workflow key: its workflows wait until it is deployed again", "deployment", deployment, "err", err)
@@ -400,11 +413,15 @@ func (s *Server) workflowVars(ctx context.Context, project, env, service, deploy
 	} else if doc.Resources[service] != nil {
 		generation = queues.ConfigOf(doc.Resources[service]).TokenGeneration // spec.config.tokenGeneration, the same for all
 	}
-	return map[string]string{
+	out := map[string]string{
 		"KILD_WORKFLOW_KEY":   workflowKey(root, env, service, deployment),
 		"KILD_WORKFLOW_URL":   s.dataURL(project) + dataapi.Prefix + "workflows/" + service,
 		"KILD_WORKFLOW_TOKEN": dataapi.Mint(dataapi.EnvKey(root, env), service, generation, []string{dataapi.VerbWorkflowStart, dataapi.VerbWorkflowEvent}),
 	}
+	if deploy.Kept(d) { // the whole old app starts, and has to know that a newer one does everything else
+		out["KILD_WORKFLOWS_ONLY"] = "true"
+	}
+	return out
 }
 
 // ---- asking an app ----
@@ -413,23 +430,30 @@ func (s *Server) workflowVars(ctx context.Context, project, env, service, deploy
 type workflowApps struct{ s *Server }
 
 func (a workflowApps) Current(ctx context.Context, project, env, service string) (workflows.Place, error) {
+	_, to, err := a.current(ctx, project, env, service)
+	return to, err
+}
+
+func (a workflowApps) current(ctx context.Context, project, env, service string) (*domain.Deployment, workflows.Place, error) {
 	d, err := a.s.deploy.Current(ctx, env, service)
 	if errors.Is(err, deploy.ErrNotServing) {
-		reason := "The service is not running. Deploy it, or resume it if it was paused."
 		if a.s.notThere(ctx, env, service) {
-			reason = "The service is gone. The run goes on if going back in time is undone, and is deleted when that is not possible any more."
+			return nil, workflows.Place{}, errTravelled
 		}
-		return workflows.Place{}, &workflows.Unreached{Reason: reason}
+		return nil, workflows.Place{}, &workflows.Unreached{Reason: "The service is not running. Deploy it, or resume it if it was paused."}
 	}
 	if err != nil {
-		return workflows.Place{}, err
+		return nil, workflows.Place{}, err
 	}
 	snap := deploy.ReadSnapshot(d)
 	if !workflowsOn(snap.Resource) {
-		return workflows.Place{}, &workflows.Unreached{Reason: "Workflows is off in the version of the service that runs. Turn it on in the service's settings and deploy, or cancel its runs."}
+		return nil, workflows.Place{}, &workflows.Unreached{Reason: "Workflows is off in the version of the service that runs. Turn it on in the service's settings and deploy, or cancel its runs."}
 	}
-	return workflows.Place{Project: project, Env: env, Service: service, Deployment: d.ID, Moves: len(snap.Volumes) > 0}, nil
+	return d, workflows.Place{Project: project, Env: env, Service: service, Deployment: d.ID, Moves: len(snap.Volumes) > 0}, nil
 }
+
+// errTravelled is about the runs of a service that is not in its environment any more, and are still there.
+var errTravelled = &workflows.Unreached{Reason: "The service is gone. The run goes on if going back in time is undone, and is deleted when that is not possible any more."}
 
 // notThere says that the settings do not have a service, whose runs wait for an undo.
 func (s *Server) notThere(ctx context.Context, env, service string) bool {
@@ -437,12 +461,62 @@ func (s *Server) notThere(ctx context.Context, env, service string) bool {
 	return err == nil && doc.Resources[service] == nil
 }
 
-func (a workflowApps) SameCode(ctx context.Context, was, now string) (bool, error) {
-	got, err := a.s.readDeployments(ctx, []string{was, now})
-	if err != nil || got[was] == nil || got[now] == nil {
-		return false, err
+func (a workflowApps) GoesOn(ctx context.Context, project, env, service, began string) (workflows.Place, error) {
+	d, err := a.s.st.GetDeployment(ctx, began)
+	if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return workflows.Place{}, err
 	}
-	return deploy.SameCode(got[was], got[now]), nil
+	here, soon := workflows.Place{Project: project, Env: env, Service: service, Deployment: began}, false
+	if err == nil {
+		var now bool
+		if now, soon = a.s.deploy.GoesOn(d); now && !deploy.Kept(d) {
+			return here, nil
+		}
+		here.Old = now
+	}
+	cur, to, err := a.current(ctx, project, env, service)
+	switch {
+	case err == nil && d != nil && (cur.ID == began || deploy.SameCode(d, cur)): // a kept one need not start then
+		return to, nil
+	case here.Old && !errors.Is(err, errTravelled):
+		return here, nil
+	case soon:
+		return workflows.Place{}, leaves()
+	case err != nil:
+		return workflows.Place{}, err
+	}
+	return to, workflows.ErrVersionGone
+}
+
+// leaves is for a version that was replaced a moment ago, or stops.
+func leaves() *workflows.Unreached {
+	return &workflows.Unreached{Planned: true,
+		Reason: "The version of the app this belongs to was replaced or stopped just now, and what runs in it comes to its end. It is asked again when that is done."}
+}
+
+// workflowVersions says which replaced deployments the runs of workflows still need (deploy.Holder).
+func (s *Server) workflowVersions(ctx context.Context, project, env string, ds []*domain.Deployment) (map[string]bool, error) {
+	if project == "" {
+		return nil, errors.New("the deployments do not say which project they are in")
+	}
+	now := map[string]*domain.Deployment{}
+	var l []workflows.Version
+	for _, d := range ds {
+		cur, asked := now[d.ResourceID]
+		if !asked {
+			var err error
+			if cur, _, err = (workflowApps{s}).current(ctx, project, env, d.ResourceID); err != nil && !errors.As(err, new(*workflows.Unreached)) {
+				return nil, err
+			}
+			now[d.ResourceID] = cur
+		}
+		v := workflows.Version{Service: d.ResourceID, Deployment: d.ID}
+		if cur != nil && deploy.SameCode(d, cur) {
+			v.Into = cur.ID
+		}
+		l = append(l, v)
+	}
+	return s.workflows().eng.Keep(ctx, project, env, l)
 }
 
 func (a workflowApps) Ended(ctx context.Context, p workflows.Place) (string, error) {
@@ -474,6 +548,17 @@ func (a workflowApps) Call(ctx context.Context, to workflows.Place, p workflows.
 	}
 	snap := deploy.ReadSnapshot(d)
 	defer a.s.deploy.Busy(d.ID)() // it does not fall asleep in the middle of a long step
+	if now, _ := a.s.deploy.GoesOn(d); !now {
+		return nil, leaves()
+	}
+	if deploy.Kept(d) && snap.Resource.Kind == domain.KindFunction { // one without a container has no address that would wake it
+		awake, cancel := context.WithTimeout(ctx, deploy.WakeTimeout(a.s.cfg))
+		err := a.s.deploy.Rouse(awake, d)
+		cancel()
+		if err != nil {
+			return nil, notStarted(err)
+		}
+	}
 	send := func(ctx context.Context, p workflows.Post) (*workflows.Raw, error) {
 		return a.s.askWorkflow(ctx, d, &snap, p)
 	}
@@ -481,6 +566,23 @@ func (a workflowApps) Call(ctx context.Context, to workflows.Place, p workflows.
 		return a.s.fn.Workflow(ctx, d, &snap, p, send)
 	}
 	return send(ctx, p)
+}
+
+// notStarted says why a deployment could not be woken. What is meant to be so is no trouble.
+func notStarted(err error) *workflows.Unreached {
+	no := &workflows.Unreached{Reason: "The service could not be started: " + err.Error()}
+	f := (*activator.Failure)(nil)
+	if !errors.As(err, &f) {
+		return no
+	}
+	no.Again = f.Again
+	switch f.Reason {
+	case "schedule", "paused", "turn":
+		no.Planned, no.Reason = true, upperFirst(f.Error())+"."
+	case "gone":
+		return leaves()
+	}
+	return no
 }
 
 // askWorkflow posts a request to a deployment that has containers, and wakes it
@@ -491,11 +593,7 @@ func (s *Server) askWorkflow(ctx context.Context, d *domain.Deployment, snap *de
 	addr, err := s.deploy.AddressOf(awake, d.ID, port, p.Key)
 	cancel()
 	if err != nil {
-		no := &workflows.Unreached{Reason: "The service could not be started: " + err.Error()}
-		if f := (*activator.Failure)(nil); errors.As(err, &f) {
-			no.Again = f.Again
-		}
-		return nil, no
+		return nil, notStarted(err)
 	}
 	more, body, err := p.Open()
 	if err != nil {
@@ -564,7 +662,7 @@ func (s *Server) registerWorkflowData() {
 			WorkflowStart
 			From string `json:"from"`
 		}
-		if !s.readWorkflowData(w, r, res, &in) {
+		if !s.readWorkflowData(w, r, res, &in, &in.From) {
 			return
 		}
 		id, created, err := s.workflows().eng.Start(workflows.Input{Project: res.Project, Env: res.Env, Self: res.ID, Service: in.Service, Name: in.Workflow, Data: in.Data, Key: in.Key, From: in.From})
@@ -583,7 +681,7 @@ func (s *Server) registerWorkflowData() {
 			WorkflowEventIn
 			From string `json:"from"`
 		}
-		if !s.readWorkflowData(w, r, res, &in) {
+		if !s.readWorkflowData(w, r, res, &in, &in.From) {
 			return
 		}
 		sent, err := s.workflows().eng.Send(res.Project, res.Env, workflows.Event{ID: in.ID, Name: in.Name, Data: in.Data, Match: in.Match}, in.From)
@@ -595,11 +693,8 @@ func (s *Server) registerWorkflowData() {
 	})
 }
 
-func (s *Server) readWorkflowData(w http.ResponseWriter, r *http.Request, res dataapi.Resource, in any) bool {
-	if !workflowsOn(&domain.Resource{Kind: res.Kind, Spec: res.Spec}) {
-		dataapi.Problem(w, http.StatusConflict, "workflows_off", "Workflows is off", "Workflows was turned off for "+res.Name+", so it starts none and sends no events. Turn it on in the service's settings and deploy.")
-		return false
-	}
+// readWorkflowData reads what an app sends. from is the run it says it is in, a part of in.
+func (s *Server) readWorkflowData(w http.ResponseWriter, r *http.Request, res dataapi.Resource, in any, from *string) bool {
 	limit := workflows.SetMaxResult.Get(s.cfg, s.envChain(r.Context(), &domain.Environment{ID: res.Env, ProjectID: res.Project}))
 	r.Body = http.MaxBytesReader(w, r.Body, int64(limit)+64<<10)
 	err := json.NewDecoder(r.Body).Decode(in)
@@ -608,6 +703,14 @@ func (s *Server) readWorkflowData(w http.ResponseWriter, r *http.Request, res da
 		dataapi.Problem(w, http.StatusRequestEntityTooLarge, "too_large", "Too much data", fmt.Sprintf("%s is the most (workflows.step.max_result). Store it in a bucket and send its name.", workflows.Bytes(int64(limit))))
 	case err != nil:
 		dataapi.Problem(w, http.StatusBadRequest, "invalid_body", "Not valid JSON", "The body has to be a JSON object: "+err.Error()+".")
+	case !workflowsOn(&domain.Resource{Kind: res.Kind, Spec: res.Spec}): // but the runs of a version from before go on (D434)
+		on, err := s.workflows().eng.InProgress(r.Context(), res.Project, res.Env, res.ID, *from)
+		if err != nil {
+			writeErr(w, s.failWorkflows(err))
+		} else if !on {
+			dataapi.Problem(w, http.StatusConflict, "workflows_off", "Workflows is off", "Workflows was turned off for "+res.Name+", so it starts none and sends no events, except from inside a run that is still in progress. Turn it on in the service's settings and deploy.")
+		}
+		return on
 	}
 	return err == nil
 }

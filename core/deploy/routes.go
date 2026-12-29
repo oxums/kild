@@ -112,6 +112,9 @@ func (e *Engine) routeTables(ctx context.Context) (map[string]*ingressv1.RouteSn
 	// furthest along. They give routes only to resources nothing serves.
 	pending := map[string]*domain.Deployment{}
 	deps = slices.DeleteFunc(deps, func(d *domain.Deployment) bool {
+		if unrouted(d) {
+			return true // only its workflow runs reach it (hold.go)
+		}
 		r := pendingRank[d.State]
 		if r == 0 {
 			return false

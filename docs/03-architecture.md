@@ -111,7 +111,7 @@ Each transition is stored in the database with the current step, attempt count, 
 - **One deployment in flight per resource per environment.** A newer one marks older queued ones Skipped and can cancel a build that is still running.
 - **Health-gated cutover.** The new deployment must pass its healthcheck before it receives traffic. If it fails, the old one keeps serving.
 - **Overlap and drain.** After cutover the old deployment keeps running for `overlapSeconds`, then gets the stop signal, then is killed after `drainingSeconds`.
-- **Volumes force stop-before-start.** A volume cannot be mounted twice, so a resource with a volume has a short gap on redeploy. The UI says so before the user deploys.
+- **Volumes force stop-before-start.** A volume cannot be mounted twice, so a resource with a volume has a short gap on redeploy. The UI says so before the user deploys. The deployment that adds the first volume has none: the version before it uses no volume.
 - **Pre-deploy commands** run once before cutover. A failure fails the deployment and leaves the old one serving.
 - **Restart policy** (`on-failure` with a retry count, `always`, `never`) is enforced by the agent, not the backend, so it behaves the same everywhere and still works when the server is down. Backoff is exponential with a cap, and a crash loop marks the deployment Crashed and raises an event.
 - **Image retention.** Images referenced by the last N deployments are kept so rollback always works. Garbage collection counts references before deleting.

@@ -1073,11 +1073,15 @@ func TestWhatRunsDo(t *testing.T) {
 	}
 	on, off, stays := set("api", "workflows", true), set("api", "workflows", nil), set("api", "timeTravel", Stays)
 	up := func(r *rig) { r.deploy("api") }
-	stop := func(forGood bool) func(r *rig) {
-		return func(r *rig) { must(r.t, r.h.Stop(r.ctx, r.env.ID, r.id["api"], forGood)) }
+	stopped := func(name string, forGood bool) func(r *rig) {
+		return func(r *rig) { must(r.t, r.h.Stop(r.ctx, r.env.ID, r.id[name], forGood)) }
 	}
+	stop := func(forGood bool) func(r *rig) { return stopped("api", forGood) }
 	image := func(name, image string) func(r *rig) { return func(r *rig) { r.version(name, image) } }
 	same, tag, none := image("api", "api:3@sha256:aa"), image("api", "api:3"), func(*rig) {}
+	// web has no volume, so its version of now stays beside the one of then, for its runs (D434).
+	web, onWeb, upWeb := image("web", "web:1"), set("web", "workflows", true), func(r *rig) { r.deploy("web") }
+	other := all(image("web", "web:2"), onWeb, upWeb)
 	for name, c := range map[string]struct {
 		what      string
 		then, now func(r *rig) // before the moment, and after it
@@ -1093,7 +1097,7 @@ func TestWhatRunsDo(t *testing.T) {
 		"only the data":                           {OnlyData, all(same, on, up), none, goes, ""},
 		"only the data, another program then":     {OnlyData, all(same, on, up), all(image("api", "api:4@sha256:bb"), on, up), goes, ""},
 		"only the data, nobody knows":             {OnlyData, all(tag, on, up), none, asks, ""},
-		"only the data, and it has none":          {OnlyData, all(image("web", "web:1"), set("web", "workflows", true), func(r *rig) { r.deploy("web") }), none, goes, "web"},
+		"only the data, and it has none":          {OnlyData, all(web, onWeb, upWeb), none, goes, "web"},
 		"only the data, paused now":               {OnlyData, all(same, on, up), stop(false), again, ""},
 		"only the data, off now":                  {OnlyData, all(same, on, up), all(off, up), turned, ""},
 		"only the data, off and not deployed":     {OnlyData, all(same, on, up), off, turned, ""},
@@ -1103,6 +1107,12 @@ func TestWhatRunsDo(t *testing.T) {
 		"it stays, stopped now":                   {Everything, all(same, on, stays, up), stop(true), again, ""},
 		"it stays, off now":                       {Everything, all(same, on, stays, up), all(off, up), turned, ""},
 		"it stays as it runs, whatever is staged": {Everything, all(same, on, stays, up), off, goes, ""},
+		"kept, another program":                   {Everything, all(web, onWeb, upWeb), other, goes, "web"},
+		"kept, nobody knows which program":        {Everything, all(web, onWeb, upWeb), none, goes, "web"},
+		"kept, off then":                          {Everything, all(web, upWeb), other, goes, "web"},
+		"kept, stopped then":                      {Everything, all(web, onWeb, stopped("web", true)), other, again, "web"},
+		"kept, paused then":                       {Everything, all(web, onWeb, upWeb, stopped("web", false)), other, again, "web"},
+		"kept, stopped and off then":              {Everything, all(web, stopped("web", true)), other, again, "web"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -1121,8 +1131,13 @@ func TestWhatRunsDo(t *testing.T) {
 			row := r.plan(p.At, c.what).row(who)
 			r.is(r.drive(r.start(p.At, ModeBack, c.what).ID), Done)
 
-			// The engine asks for what serves, whether that has Workflows on, and whether it is the same program.
-			d, happens := has(), goes
+			// The engine asks for what serves, whether that has Workflows on, and whether it is the same program. When the
+			// version they began in is kept, only whether something serves.
+			d, happens, kept := has(), goes, false
+			if was != nil {
+				snap := deploy.ReadSnapshot(was)
+				kept = deploy.KeepsRuns(&snap)
+			}
 			serves := d != nil && d.State != domain.DeployPaused
 			if d != nil && !serves {
 				must(t, r.h.Start(r.ctx, r.env.ID, r.id[who], d.ID, false))
@@ -1130,11 +1145,11 @@ func TestWhatRunsDo(t *testing.T) {
 				r.deploy(who)
 			}
 			switch d = has(); {
-			case !flows(deploy.ReadSnapshot(d).Resource):
+			case !kept && !flows(deploy.ReadSnapshot(d).Resource):
 				happens = turned
 			case !serves:
 				happens = again
-			case d.ID != was.ID && !deploy.SameCode(was, d):
+			case !kept && d.ID != was.ID && !deploy.SameCode(was, d):
 				happens = asks
 			}
 			if says := strings.Join(row.Notes, "\n"); happens != c.says || !strings.Contains(says, "Workflow runs in progress: 2. Going back in place, ") || !strings.Contains(says, c.says) {

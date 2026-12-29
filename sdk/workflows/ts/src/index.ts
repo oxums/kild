@@ -236,7 +236,7 @@ async function findScopes(): Promise<void> {
     const Als = g.AsyncLocalStorage ?? g.process?.getBuiltinModule?.(name)?.AsyncLocalStorage ?? (await import(/* @vite-ignore */ /* webpackIgnore: true */ name)).AsyncLocalStorage;
     scopes = new Als() as Storage;
   } catch {
-    scopes = null; // only the depth of workflows that start each other is not known then
+    scopes = null; // Kild does not know then which run a start() or a send() comes from
   }
 }
 const within = <T>(scope: Scope, fn: () => T): T => (scopes ? scopes.run(scope, fn) : fn());

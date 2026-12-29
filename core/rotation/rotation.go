@@ -973,10 +973,10 @@ func (e *Engine) finish(ctx context.Context, r *Run) error {
 		if now.Sub(r.GraceUntil) > max && !r.Warned {
 			r.Warned = true
 			e.host.Notify(ctx, r, EventWaiting, "warning", "Old value of "+r.Name+" still in use",
-				fmt.Sprintf("%s still run with the old value of %s, %s after the rotation. It stays valid until they stop: redeploy or resume them, or remove them.", strings.Join(names, ", "), r.Name, max),
+				fmt.Sprintf("%s still run with the old value of %s, %s after the rotation. It stays valid until they stop: redeploy or resume them, or remove them. An older version that is kept for its workflow runs ends with them: `kild workflows` lists it, and `kild workflows move --all --deployment <id>` takes the runs to the current version.", strings.Join(names, ", "), r.Name, max),
 				"rotation.waiting:"+r.ID)
 		}
-		return e.wait(ctx, r, strings.Join(names, ", ")+" still run with the old value (paused, or not redeployed). The old value is retired once they are redeployed or removed.",
+		return e.wait(ctx, r, strings.Join(names, ", ")+" still run with the old value (paused, not redeployed, or an older version that is kept for its workflow runs). The old value is retired once they are redeployed or removed, and those runs are over or moved (kild workflows).",
 			e.Now().Add(SetTick.Get(e.cfg, config.Instance)))
 	}
 	r.OldUsers = nil

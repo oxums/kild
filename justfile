@@ -209,6 +209,11 @@ test-incus:
 two-nodes *args:
     sh scripts/two-nodes.sh {{ args }}
 
+# 200 runs of a workflow go on while Kild and the app are killed again and again and a new version comes (Linux with Docker; --keep)
+[group('test')]
+test-workflows *args:
+    sh scripts/two-nodes.sh {{ args }} "--run=bun test/workflows/crash.ts"
+
 # The archive and the restore on real servers: twenty kills, a stop, a crash, a blocked destination. About 10 minutes each.
 # Prove point-in-time recovery against Postgres images (Linux with Docker): `just test-pitr` or `just test-pitr postgres:17`
 [group('test')]

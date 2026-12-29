@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"runtime/debug"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/lu2000luk/kild/core/projdb"
@@ -75,8 +77,8 @@ func (u *unit) safePass(now time.Time) (next time.Time) {
 }
 
 type laneRow struct {
-	service string
-	due     int64
+	name string // of the lane in memory
+	due  int64
 }
 
 // what is what there is to do in an environment. Times are ms, not valid: never.
@@ -88,21 +90,62 @@ type what struct {
 	paused, untold bool
 }
 
+// remember takes the version of each service that ran last for the one that runs now, until the server
+// says which one it is: so its runs share one limit from the start.
+func (u *unit) remember(ctx context.Context, q projdb.Querier) error {
+	u.mu.Lock()
+	done := u.remembers
+	u.mu.Unlock()
+	if done {
+		return nil
+	}
+	last := map[string]string{}
+	rows, err := q.QueryContext(ctx, `SELECT service, deployment FROM apps`)
+	if err := each(rows, err, func() error {
+		var service, deployment string
+		err := rows.Scan(&service, &deployment)
+		last[service] = deployment
+		return err
+	}); err != nil {
+		return err
+	}
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if !u.remembers {
+		maps.Copy(last, u.current)
+		u.current, u.remembers = last, true
+	}
+	return nil
+}
+
 func (u *unit) look(ctx context.Context) (w what, err error) {
 	err = u.read(ctx, func(q projdb.Querier) error {
+		if err := u.remember(ctx, q); err != nil {
+			return err
+		}
 		// One step through the index per lane, however many runs sleep.
 		rows, err := q.QueryContext(ctx, `WITH RECURSIVE l (lane) AS (
 		    SELECT min(lane) FROM todo UNION ALL SELECT (SELECT min(t.lane) FROM todo t WHERE t.lane > l.lane) FROM l WHERE l.lane IS NOT NULL)
 		  SELECT lane, (SELECT min(due) FROM todo t WHERE t.lane = l.lane) FROM l WHERE lane IS NOT NULL`)
 		if err := each(rows, err, func() error {
 			var l laneRow
-			err := rows.Scan(&l.service, &l.due)
-			if l.service == "" {
-				w.sleeps = sql.NullInt64{Int64: l.due, Valid: true}
-			} else {
-				w.lanes = append(w.lanes, l)
+			if err := rows.Scan(&l.name, &l.due); err != nil {
+				return err
 			}
-			return err
+			if l.name == "" {
+				w.sleeps = sql.NullInt64{Int64: l.due, Valid: true}
+				return nil
+			}
+			service, deployment, _ := strings.Cut(l.name, "/")
+			u.mu.Lock()
+			l.name = u.laneName(service, deployment)
+			u.mu.Unlock()
+			if i := slices.IndexFunc(w.lanes, func(x laneRow) bool { return x.name == l.name }); i >= 0 {
+				w.lanes[i].due = min(w.lanes[i].due, l.due)
+				return nil
+			}
+			w.lanes = append(w.lanes, l)
+			return nil
 		}); err != nil {
 			return err
 		}
@@ -202,17 +245,12 @@ func (u *unit) pass(now time.Time) (next time.Time, refused bool) {
 	}
 	sooner(when(w.sleeps, u.sleepsAt))
 	sooner(when(w.times, u.timesAt))
-	flying := func(service string) int {
-		if l := u.lanes[service]; l != nil {
-			return l.flying
-		}
-		return 0
-	}
-	u.mu.Lock() // with few places left, no service takes all of them
-	slices.SortStableFunc(w.lanes, func(a, b laneRow) int {
-		return cmp.Or(flying(a.service)-flying(b.service), cmp.Compare(a.due, b.due))
-	})
+	u.mu.Lock()
+	flying := u.flying()
 	u.mu.Unlock()
+	slices.SortStableFunc(w.lanes, func(a, b laneRow) int { // with few places left, no service takes all of them
+		return cmp.Or(flying[a.name]-flying[b.name], cmp.Compare(a.due, b.due))
+	})
 	for _, l := range w.lanes {
 		at, no := u.pick(ctx, l, now)
 		sooner(at)
@@ -562,22 +600,38 @@ func (u *unit) stuck(ctx context.Context, now time.Time, w what) {
 	after := SetStuckAfter.Get(u.e.o.Config, instance)
 	asked := map[string]bool{}
 	for _, l := range w.lanes {
-		asked[l.service] = !w.paused
+		asked[l.name] = !w.paused
 	}
 	var l []Notice
+	broken := map[string]string{}
 	u.mu.Lock()
-	for id, x := range u.lanes {
+	flying := u.flying()
+	for name, x := range u.lanes {
+		service, _, _ := strings.Cut(name, "/")
+		long := x.fails > 0 && !x.planned && now.Sub(x.since) >= after
 		switch {
-		case x.flying > 0:
-		case !asked[id]:
-			delete(u.lanes, id)
-		case x.fails > 0 && !x.told && now.Sub(x.since) >= after:
-			x.told = true
-			l = append(l, Notice{Event: EventStuck, Project: u.project, Env: u.env, Service: id, Reason: x.reason})
+		case flying[name] > 0:
+		case !asked[name]:
+			delete(u.lanes, name)
+		case long && x.old:
+			broken[name] = x.reason
+			delete(u.lanes, name) // whatever comes later tries again
+		case long && !x.told:
+			for other, y := range u.lanes { // once for the service, whatever versions its runs are in
+				if of, _, _ := strings.Cut(other, "/"); of == service {
+					y.told = true
+				}
+			}
+			l = append(l, Notice{Event: EventStuck, Project: u.project, Env: u.env, Service: service, Reason: x.reason})
 		}
 	}
 	u.mu.Unlock()
 	for _, n := range l {
 		u.e.o.Tell(ctx, n)
+	}
+	for name, why := range broken {
+		if err := u.giveUp(name, why, after); err != nil {
+			u.trouble("stopping the runs of a version that does not start", err)
+		}
 	}
 }

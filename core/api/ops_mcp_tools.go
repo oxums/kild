@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/fixes"
 	"github.com/lu2000luk/kild/core/mcp"
@@ -457,9 +458,9 @@ func (b *mcpBackend) describe() string {
 
 // ---- check-deployment ----
 
-// settled deployments do not move on by themselves.
-func settled(s domain.DeploymentState) bool {
-	return s.Terminal() || s == domain.DeployActive || s == domain.DeploySleeping || s == domain.DeployPaused
+// settled deployments do not move on by themselves, or only in days.
+func settled(d *domain.Deployment) bool {
+	return d.State.Terminal() || d.State == domain.DeployActive || d.State == domain.DeploySleeping || d.State == domain.DeployPaused || deploy.Kept(d)
 }
 
 type depCheck struct {
@@ -507,7 +508,7 @@ func (b *mcpBackend) checkDeployment(ctx context.Context, args json.RawMessage) 
 		if err := json.Unmarshal(body, &detail); err != nil {
 			return toolError("get-deployment answered something unexpected: " + err.Error())
 		}
-		if settled(detail.Deployment.State) || time.Since(start)+interval > wait {
+		if settled(&detail.Deployment) || time.Since(start)+interval > wait {
 			break
 		}
 		select {
@@ -517,7 +518,7 @@ func (b *mcpBackend) checkDeployment(ctx context.Context, args json.RawMessage) 
 		}
 	}
 	d := detail.Deployment
-	out := depCheck{DeploymentID: d.ID, State: d.State, Settled: settled(d.State), Message: d.Message, Step: d.Step, ResourceID: d.ResourceID,
+	out := depCheck{DeploymentID: d.ID, State: d.State, Settled: settled(&d), Message: d.Message, Step: d.Step, ResourceID: d.ResourceID,
 		EnvironmentID: d.EnvironmentID, WaitedSeconds: time.Since(start).Round(100 * time.Millisecond).Seconds()}
 	if n := len(detail.Transitions); n > 0 {
 		out.Transitions = detail.Transitions[max(0, n-6):] // the newest few tell the story
@@ -534,6 +535,8 @@ func (b *mcpBackend) checkDeployment(ctx context.Context, args json.RawMessage) 
 	case !out.Settled:
 		note = fmt.Sprintf("Still %s after %.0fs. Call check-deployment again with waitSeconds to keep waiting.", d.State, out.WaitedSeconds)
 		out.Next = []string{"check-deployment again with waitSeconds", "resource-logs with deploymentId=" + d.ID + " to follow the build"}
+	case deploy.Kept(&d):
+		note = fmt.Sprintf("Deployment %s does not serve any more. It stays for the workflow runs that began in it. They are listed by: kild workflows runs --deployment %[1]s", d.ID)
 	default:
 		note = fmt.Sprintf("Deployment %s is %s.", d.ID, d.State)
 	}

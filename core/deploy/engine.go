@@ -529,6 +529,15 @@ func (e *Engine) openEnv(ctx context.Context, d *domain.Deployment, plain, seale
 		}
 		out[k] = pt
 	}
+	renew, err := e.renewer(ctx, d)
+	if err != nil {
+		return nil, err
+	}
+	if renew != nil {
+		for k, v := range out {
+			out[k] = renew(v)
+		}
+	}
 	return out, nil
 }
 
@@ -619,13 +628,16 @@ func (e *Engine) Teardown(ctx context.Context, tx store.Tx, envID, resID string)
 			if err := e.retire(ctx, tx, d, 0, "Removed with its resource"); err != nil {
 				return err
 			}
-		case domain.DeployDraining:
+		case domain.DeployDraining: // it ends by itself, or stopOld has it rest
 		default:
 			if _, err := e.transitionTx(ctx, tx, d, domain.DeployCancelled, d.Step, "Cancelled: the resource was deleted"); err != nil && !errors.Is(err, store.ErrConflict) {
 				return err
 			}
 			e.cancelLocal(d.ID, errCancelled)
 		}
+	}
+	if err := e.stopOld(ctx, tx, envID, resID, list.Items); err != nil {
+		return err
 	}
 	e.routes.request()
 	if err := tx.DeleteRecord(ctx, recordWakes, resID); err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -636,14 +648,16 @@ func (e *Engine) Teardown(ctx context.Context, tx store.Tx, envID, resID string)
 
 // retire moves a serving deployment to Draining and schedules its stop after overlap (inside tx).
 func (e *Engine) retire(ctx context.Context, tx store.Tx, d *domain.Deployment, overlap time.Duration, msg string) error {
+	if snap := ReadSnapshot(d); d.State != domain.DeployActive || isolate(&snap) && e.keepable(&snap) {
+		overlap = 0 // it is asleep or paused, or its runner has put the new version in its place: nothing of it serves
+	}
 	if _, err := e.transitionTx(ctx, tx, d, domain.DeployDraining, stepOverlap, msg); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			return nil
 		}
 		return err
 	}
-	_, err := jobs.Enqueue(ctx, tx, e.cfg, JobDrain, jobArgs{DeploymentID: d.ID}, jobs.UniqueKey("drain:"+d.ID), jobs.After(overlap))
-	return err
+	return e.enqueueDrain(ctx, tx, d.ID, overlap)
 }
 
 // Abort cancels a deployment that has not gone live.
@@ -1029,6 +1043,10 @@ func (e *Engine) stepQueued(ctx context.Context, d *domain.Deployment, snap *Sna
 		}
 		_, err := e.fail(ctx, d, domain.DeployFailed, text)
 		return true, err
+	}
+	if img := e.pin(ctx, d, snap); img != "" { // hold.go
+		_, err := e.storeImageAndMove(ctx, d, img)
+		return false, err
 	}
 	_, err = e.transition(ctx, d, domain.DeployDeploying, "start", "Deploying")
 	return false, err

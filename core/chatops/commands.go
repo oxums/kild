@@ -834,7 +834,7 @@ func (c *call) rollback(ctx context.Context, t *target, confirmed bool) *reply {
 		}
 	}
 	for _, d := range list[serving+1:] {
-		if d.State == string(domain.DeployRemoved) || d.State == string(domain.DeployActive) || d.State == string(domain.DeploySleeping) {
+		if hasRun(domain.DeploymentState(d.State)) {
 			return c.rollbackTo(ctx, d.ID, confirmed)
 		}
 	}

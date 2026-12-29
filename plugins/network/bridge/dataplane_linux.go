@@ -176,9 +176,22 @@ func (l *linux) linkExists(ctx context.Context, name string) bool {
 	return err == nil
 }
 
+// mac is the hardware address of the card that has this IPv4 address: always the same one. The kernel makes up a new one
+// for each card, but who talked to a workload goes on sending to its card for up to a minute (ARP), and the address of one
+// that ended is given again at once: to the next deployment, or to the same service when it wakes. Nothing reached those
+// until then. The bridge gets one as well: without it the kernel takes the lowest of its workloads', and all the others lose
+// their gateway when that one ends.
+//
+// shortcut: a machine of c/kvm brings a card of its own, so its address is found at once only when it speaks first, as
+// systems do when they start; to flush the entry in Attach is the way if that is not enough.
+func mac(ip netip.Addr) string {
+	b := ip.As16()
+	return fmt.Sprintf("02:4b:%02x:%02x:%02x:%02x", b[12], b[13], b[14], b[15])
+}
+
 func (l *linux) ensureBridge(ctx context.Context, name string, gws []netip.Prefix, mtu int) error {
-	if !l.linkExists(ctx, name) {
-		if _, err := l.run(ctx, "", "ip", "link", "add", name, "type", "bridge"); err != nil {
+	if !l.linkExists(ctx, name) { // never on one that is in use: its workloads know the card it has
+		if _, err := l.run(ctx, "", "ip", "link", "add", name, "address", mac(gws[0].Addr()), "type", "bridge"); err != nil {
 			return err
 		}
 	}
@@ -214,7 +227,8 @@ func (l *linux) ensureWorkload(ctx context.Context, w workloadSpec) (string, err
 	}
 	mtu := fmt.Sprint(w.MTU)
 	if !l.linkExists(ctx, w.Veth) {
-		if _, err := l.run(ctx, "", "ip", "link", "add", w.Veth, "mtu", mtu, "type", "veth", "peer", "name", "eth0", "mtu", mtu, "netns", w.NS); err != nil {
+		if _, err := l.run(ctx, "", "ip", "link", "add", w.Veth, "mtu", mtu, "type", "veth",
+			"peer", "name", "eth0", "address", mac(w.IP4.Addr()), "mtu", mtu, "netns", w.NS); err != nil {
 			return "", err
 		}
 	}

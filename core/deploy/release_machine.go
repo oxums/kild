@@ -301,7 +301,7 @@ func (e *Engine) goLive(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	}
 	if why := releaseBlocker(snap.Resource, RouterCaps{WeightedBackends: true}); why != "" || len(snap.Volumes) > 0 {
 		if why == "" {
-			why = "a service with a volume stops its old version before the new one starts (a volume has one writer)"
+			why = "the traffic of a service with a volume is not split between two versions (a volume has one writer)"
 		}
 		e.logs(d.ResourceID, d.ID, "system", "Warning: deploying rolling instead of "+rc.Strategy+": "+why)
 		return e.cutover(ctx, d, snap, "Running")

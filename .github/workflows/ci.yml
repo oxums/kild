@@ -794,34 +794,46 @@ jobs:
         run: just test-terraform ${{ matrix.part }}
 
   # The SDK of workflows, Kild's end of the conversations both are tested against (sdk/workflows/PROTOCOL.md),
-  # and the two together: a real Kild with an app in Bun.
+  # and the two together: a real Kild with an app in Bun. Then the same with real containers (test/workflows/crash.ts):
+  # 200 runs while Kild and the app are killed again and again, the power is cut and a new version comes.
   workflows:
-    name: workflows
+    name: workflows (${{ matrix.part }})
     needs: changes
     if: needs.changes.outputs.workflows == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [sdk, crash]
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v5
         with:
-          install_args: go node bun
+          install_args: go node bun just
       - name: Cache Go modules and build cache
         uses: actions/cache@v6
         with:
           path: |
             ~/go/pkg/mod
             ~/.cache/go-build
-          key: go-workflows-${{ hashFiles('go.sum') }}
-          restore-keys: go-workflows-
+          key: go-workflows-${{ matrix.part }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-workflows-${{ matrix.part }}-
       - name: Types
+        if: matrix.part == 'sdk'
         run: bunx --package typescript@7.0.2 tsc -p sdk/workflows/ts
       - name: Test
+        if: matrix.part == 'sdk'
         run: cd sdk/workflows/ts && bun test
       - name: Kild's end
+        if: matrix.part == 'sdk'
         run: go test -run TestConversations ./core/workflows/
       - name: Together
-        run: KILD_PARITY=1 go test -count=1 -v -run TestWorkflowInBun ./test/parity/
+        if: matrix.part == 'sdk'
+        run: KILD_PARITY=1 go test -count=1 -v -run TestWorkflow ./test/parity/
+      - name: Crashes and a new version
+        if: matrix.part == 'crash'
+        run: just test-workflows
 
   # A page with the current Sentry SDK in Chromium, against Kild's API: the issue shows the line of TypeScript.
   browser-sdk:

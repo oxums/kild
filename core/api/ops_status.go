@@ -22,6 +22,7 @@ import (
 
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/statuspage"
 	"github.com/lu2000luk/kild/core/store"
@@ -377,7 +378,7 @@ func (s *Server) buildStatusPage(ctx context.Context) (*statuspage.Page, error) 
 			if !sv.Shown || d == nil {
 				continue // hidden, or never deployed
 			}
-			if h, ok := statuspage.FromDeployment(string(d.State)); ok {
+			if h, ok := statuspage.FromDeployment(string(deploy.StateOf(d))); ok {
 				p.Items = append(p.Items, statuspage.Item{Key: sv.Key, Name: sv.Name, Group: e.ProjectName + " · " + e.Name, Kind: sv.Kind, Health: h})
 			}
 		}

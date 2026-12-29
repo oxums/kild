@@ -13,6 +13,7 @@ import (
 	"math/rand/v2"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
@@ -24,21 +25,25 @@ import (
 
 // flight is a request on its way.
 type flight struct {
-	at   time.Time
-	step string        // the app was asked to go on, and says that it does this step
-	sent chan struct{} // closed when the app has the whole request, or will never get it. nil: it is not even made
+	at                  time.Time
+	service, deployment string        // where the run is. Without a deployment it is in none yet
+	step                string        // the app was asked to go on, and says that it does this step
+	sent                chan struct{} // closed when the app has the whole request, or will never get it. nil: it is not even made
 }
 
-// lane is a service, as far as its requests go. It is there while there is something to do.
+// lane is a service, as far as its requests go: the version that runs now. One that was replaced and still
+// has runs has a lane of its own, with its own limit, so that neither holds up the other. A lane is there
+// while there is something to do.
 type lane struct {
-	flying int
 	// While the app cannot be reached, one request at a time finds out whether it is back.
-	fails  int
-	probe  *flight
-	since  time.Time
-	until  time.Time
-	reason string
-	told   bool
+	fails   int
+	probe   *flight
+	since   time.Time
+	until   time.Time
+	reason  string
+	planned bool // it is meant to be so
+	old     bool // a version that was replaced and kept does not start
+	told    bool
 	// Items that were refused or could not be read. The others go first.
 	later map[item]*refusal
 }
@@ -48,23 +53,52 @@ type refusal struct {
 	at time.Time
 }
 
-// lane finds a service's lane. Holds mu.
-func (u *unit) lane(service string) *lane {
-	l := u.lanes[service]
+// rowLane is a lane in the file: of a version, or of a service for runs that are in none yet.
+func rowLane(service, deployment string) string {
+	if deployment == "" {
+		return service
+	}
+	return service + "/" + deployment
+}
+
+// laneName is the lane in memory: the one of the service is also the one of the version that runs now. Holds mu.
+func (u *unit) laneName(service, deployment string) string {
+	if deployment == u.current[service] {
+		return service
+	}
+	return rowLane(service, deployment)
+}
+
+// lane finds a lane by its name. Holds mu.
+func (u *unit) lane(name string) *lane {
+	l := u.lanes[name]
 	if l == nil {
 		l = &lane{later: map[item]*refusal{}}
-		u.lanes[service] = l
+		u.lanes[name] = l
 	}
 	return l
 }
 
-// pick begins what is due for a service, as much as its limits allow. It says when to look again,
+// laneOf is the lane a request is in. Holds mu.
+func (u *unit) laneOf(f *flight) *lane { return u.lane(u.laneName(f.service, f.deployment)) }
+
+// flying counts the requests on their way by lane. Holds mu.
+func (u *unit) flying() map[string]int {
+	n := map[string]int{}
+	for _, f := range u.busy {
+		n[u.laneName(f.service, f.deployment)]++
+	}
+	return n
+}
+
+// pick begins what is due in a lane, as much as its limits allow. It says when to look again,
 // and whether there was more to do than there were places.
 func (u *unit) pick(ctx context.Context, l laneRow, now time.Time) (next time.Time, refused bool) {
 	most := u.limits().concurrency
 	u.mu.Lock()
-	ln := u.lane(l.service)
-	free, n, until := most-ln.flying, ln.flying+len(ln.later), ln.until
+	ln, flying := u.lane(l.name), u.flying()[l.name]
+	free, n, until := most-flying, flying+len(ln.later), ln.until
+	both := []any{l.name, l.name + "/" + u.current[l.name]} // the second is for a service, and finds nothing for a version
 	if ln.fails > 0 {
 		if free = min(free, 1); ln.probe != nil {
 			free = 0
@@ -79,14 +113,15 @@ func (u *unit) pick(ctx context.Context, l laneRow, now time.Time) (next time.Ti
 	}
 	type row struct {
 		item
-		due int64
+		lane string
+		due  int64
 	}
 	var due []row
 	if err := u.read(ctx, func(q projdb.Querier) error {
-		rows, err := q.QueryContext(ctx, `SELECT run, pos, due FROM todo WHERE lane = ? ORDER BY due, run, pos LIMIT ?`, l.service, free+n+1)
+		rows, err := q.QueryContext(ctx, `SELECT run, pos, lane, due FROM todo WHERE lane = ? UNION ALL SELECT run, pos, lane, due FROM todo WHERE lane = ? ORDER BY due, run, pos LIMIT ?`, append(both, free+n+1)...)
 		return each(rows, err, func() error {
 			var r row
-			err := rows.Scan(&r.run, &r.pos, &r.due)
+			err := rows.Scan(&r.run, &r.pos, &r.lane, &r.due)
 			due = append(due, r)
 			return err
 		})
@@ -119,9 +154,10 @@ func (u *unit) pick(ctx context.Context, l laneRow, now time.Time) (next time.Ti
 		}
 		free--
 		f := &flight{at: now}
+		f.service, f.deployment, _ = strings.Cut(r.lane, "/")
 		u.mu.Lock()
 		u.busy[r.item] = f
-		if ln.flying++; ln.fails > 0 {
+		if ln.fails > 0 {
 			ln.probe = f
 		}
 		u.mu.Unlock()
@@ -137,11 +173,11 @@ func (u *unit) work(it item, ln *lane, f *flight) {
 	defer u.e.wg.Done()
 	defer func() {
 		if r := recover(); r != nil {
-			u.broken(it, ln, fmt.Errorf("a mistake in Kild, please report it: %v\n%s", r, debug.Stack()))
+			u.broken(it, f, fmt.Errorf("a mistake in Kild, please report it: %v\n%s", r, debug.Stack()))
 		}
 		u.mu.Lock()
 		delete(u.busy, it)
-		if ln.flying--; ln.probe == f {
+		if ln.probe == f {
 			ln.probe = nil
 		}
 		u.mu.Unlock()
@@ -149,13 +185,13 @@ func (u *unit) work(it item, ln *lane, f *flight) {
 		u.poke()
 	}()
 	if err := u.do(it, f); err != nil {
-		u.broken(it, ln, err)
+		u.broken(it, f, err)
 	}
 }
 
 // broken stops the one run that cannot be read, asked or stored. What is wrong with the disk is
 // no reason to stop anything: it is tried again.
-func (u *unit) broken(it item, ln *lane, err error) {
+func (u *unit) broken(it item, f *flight, err error) {
 	if errors.Is(err, ErrGone) || errors.Is(err, projdb.ErrClosed) || u.e.stops() {
 		return // asked again after the start
 	}
@@ -166,7 +202,7 @@ func (u *unit) broken(it item, ln *lane, err error) {
 	}
 	u.trouble("reading or storing a run", err)
 	u.mu.Lock()
-	u.putOff(ln, it)
+	u.putOff(u.laneOf(f), it)
 	u.mu.Unlock()
 }
 
@@ -302,7 +338,7 @@ func (u *unit) head(ctx context.Context, it item) (h head, err error) {
 		}
 		h.key = it.run
 		if it.pos == 0 {
-			_, h.timeout = u.tries(ctx, q, &run{Service: h.service, Name: h.name}, nil)
+			_, h.timeout = u.tries(ctx, q, &run{Service: h.service, Name: h.name, Deployment: h.deployment}, nil)
 			return nil
 		}
 		var beside int
@@ -317,7 +353,7 @@ func (u *unit) head(ctx context.Context, it item) (h head, err error) {
 }
 
 // build reads what a request needs, all of it as it is now.
-func (u *unit) build(ctx context.Context, it item, h head) (req *Request, s sent, err error) {
+func (u *unit) build(ctx context.Context, it item, h head, bound string) (req *Request, s sent, err error) {
 	if !SetEnabled.Get(u.e.o.Config, instance) {
 		return nil, s, errNothing
 	}
@@ -332,7 +368,7 @@ func (u *unit) build(ctx context.Context, it item, h head) (req *Request, s sent
 		if err != nil {
 			return err
 		}
-		if held || due > now || r.Gen != h.gen {
+		if held || due > now || r.Gen != h.gen || r.Deployment != bound {
 			return errNothing
 		}
 		var ev Event
@@ -385,38 +421,27 @@ func (u *unit) build(ctx context.Context, it item, h head) (req *Request, s sent
 
 // bind ties a run to the version that is about to be asked, before anything of it can run there:
 // whatever happens next, it is not asked in another version as if nothing had been done.
-func (u *unit) bind(id string, gen int, was, deployment string) error {
+func (u *unit) bind(it item, f *flight, gen int, deployment string) error {
 	n := int64(0)
 	err := u.write(func(t *tx) error {
-		res, err := t.ExecContext(t.ctx, `UPDATE runs SET deployment = ? WHERE id = ? AND gen = ? AND deployment = ? AND ended IS NULL`, deployment, id, gen, was)
+		res, err := t.ExecContext(t.ctx, `UPDATE runs SET deployment = ? WHERE id = ? AND gen = ? AND deployment = ? AND ended IS NULL`, deployment, it.run, gen, f.deployment)
 		if err == nil {
 			n, err = res.RowsAffected()
 		}
-		return err
+		if err != nil || n == 0 {
+			return err
+		}
+		return t.exec(`UPDATE todo SET lane = ? WHERE run = ? AND lane <> ''`, rowLane(f.service, deployment), it.run)
 	})
 	if err == nil && n == 0 {
 		err = errNothing
 	}
+	if err == nil {
+		u.mu.Lock()
+		f.deployment = deployment
+		u.mu.Unlock()
+	}
 	return err
-}
-
-const goneReason = "This run began in a version of the app that does not run any more. Move it to the current version: its finished steps stay done, and it stops again if the code asks for other ones. Or run it again from the start."
-
-// gone is for a run whose version does not run any more. It stops, or goes on in the current one, where its
-// function is asked first: so the steps are compared before any of them runs.
-func (t *tx) gone(id string, gen int, move bool) error {
-	r, err := t.run(id)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && (r.Gen != gen || r.Status != Running && r.Status != Waiting) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if move {
-		t.move(r, 0)
-		return t.save(r)
-	}
-	return t.stop(r, goneReason) // where it began is kept: continuing it works when that version is back
 }
 
 // do asks the app for one thing and stores the answer. An error it returns is about storing.
@@ -429,24 +454,27 @@ func (u *unit) do(it item, f *flight) error {
 	if err != nil {
 		return err
 	}
-	to, err := apps.Current(ctx, u.project, u.env, h.service)
-	if err != nil {
-		u.unreached(it, h.service, err)
-		return nil
+	u.mu.Lock()
+	f.service, f.deployment = h.service, h.deployment // it may have changed since it was picked
+	u.mu.Unlock()
+	var to Place
+	if h.deployment == "" {
+		to, err = apps.Current(ctx, u.project, u.env, h.service)
+	} else {
+		to, err = apps.GoesOn(ctx, u.project, u.env, h.service, h.deployment)
 	}
-	if h.deployment != "" && h.deployment != to.Deployment {
-		same, err := apps.SameCode(ctx, h.deployment, to.Deployment)
-		if err != nil {
-			u.unreached(it, h.service, err)
-			return nil
-		}
-		if !same {
-			move := to.Moves || u.limits().onGone == "move"
-			return u.store(it, func(t *tx) error { return t.gone(it.run, h.gen, move) })
-		}
+	switch {
+	case errors.Is(err, ErrVersionGone):
+		move := to.Moves || u.limits().onGone == "move"
+		return u.store(it, func(t *tx) error { return t.gone(it.run, h, move) })
+	case err != nil:
+		u.unreached(it, f, err, false)
+		return nil
+	case h.deployment != "" && h.deployment != to.Deployment:
+		return u.rebind(h.service, h.deployment, to.Deployment) // and all of them are asked there
 	}
 	var s sent
-	bound := false
+	bound := false // by this request
 	c := call{what: h.name, key: h.key, timeout: h.timeout, setting: SetTimeout.Key,
 		open: func() (*Request, *Body, error) {
 			free, small := u.e.hold(h.bytes)
@@ -457,8 +485,8 @@ func (u *unit) do(it item, f *flight) error {
 			u.mu.Unlock()
 			var req *Request
 			var err error
-			if req, s, err = u.build(ctx, it, h); err == nil && h.deployment == "" && !bound {
-				err = u.bind(it.run, h.gen, "", to.Deployment)
+			if req, s, err = u.build(ctx, it, h, f.deployment); err == nil && f.deployment == "" {
+				err = u.bind(it, f, h.gen, to.Deployment)
 				bound = err == nil
 			}
 			if err != nil {
@@ -468,7 +496,7 @@ func (u *unit) do(it item, f *flight) error {
 			s.deployment, s.bound = to.Deployment, bound
 			return req, b, nil
 		},
-		begun: func() { u.reached(it, h.service) },
+		begun: func() { u.reached(it, f) },
 		doing: func(step string) {
 			if step == "" || utf8.RuneCountInString(step) > maxStep || !utf8.ValidString(step) {
 				return
@@ -490,7 +518,7 @@ func (u *unit) do(it item, f *flight) error {
 	var no *Unreached
 	var bad *unsent
 	if bound && (errors.As(err, &no) || errors.As(err, &bad)) { // nothing of it has run there
-		if err := u.bind(it.run, h.gen, to.Deployment, ""); err != nil && !errors.Is(err, errNothing) {
+		if err := u.bind(it, f, h.gen, ""); err != nil && !errors.Is(err, errNothing) {
 			u.trouble("noting that a run has not begun", err)
 		}
 	}
@@ -510,7 +538,7 @@ func (u *unit) do(it item, f *flight) error {
 	case errors.As(err, &bad):
 		return bad.err
 	case errors.As(err, &no):
-		u.unreached(it, h.service, no)
+		u.unreached(it, f, no, to.Old)
 		return nil
 	case ctx.Err() != nil:
 		return nil // Kild stops. The app goes on, and gives the result when it is asked again
@@ -521,12 +549,12 @@ func (u *unit) do(it item, f *flight) error {
 			why = upper(endErr.Error())
 		}
 		if why != "" {
-			u.unreached(it, h.service, &Unreached{Reason: why})
+			u.unreached(it, f, &Unreached{Reason: why}, to.Old)
 			return nil
 		}
 		a = &Answer{Status: 500, Error: &Error{Name: "NoAnswer", Message: err.Error()}}
 	}
-	u.reached(it, h.service)
+	u.reached(it, f)
 	return u.store(it, func(t *tx) error {
 		r, err := t.run(it.run)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -633,8 +661,9 @@ func (u *unit) call(to Place, c *call) (*Answer, error) {
 
 // ---- unreachable apps ----
 
-// unreached: nothing ran, so it costs no try. The whole service waits, since the next request would not be reached either.
-func (u *unit) unreached(it item, service string, err error) {
+// unreached: nothing ran, so it costs no try. The whole lane waits, since the next request would not be reached either.
+// old: it is a version that was replaced and is kept for its runs.
+func (u *unit) unreached(it item, f *flight, err error, old bool) {
 	var no *Unreached
 	if !errors.As(err, &no) {
 		no = &Unreached{Reason: upper(err.Error())}
@@ -642,15 +671,20 @@ func (u *unit) unreached(it item, service string, err error) {
 	now, most := u.e.o.Now(), SetMaxCoolDown.Get(u.e.o.Config, instance)
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	l := u.lane(service)
-	l.reason = no.Reason
+	l := u.laneOf(f)
+	l.reason, l.planned, l.old = no.Reason, no.Planned, old
 	if !now.Before(l.until) { // else others of the same moment have counted already
-		if l.fails++; l.since.IsZero() {
+		l.fails++
+		wait := max(coolDown(l.fails, most), no.Again)
+		switch {
+		case no.Planned && no.Again > 0: // it waits for its turn: if it asks later it loses its place, and what was wrong at its last try still is
+			wait = no.Again
+		case no.Planned || l.since.IsZero():
 			l.since = now
 		}
-		l.until = now.Add(min(max(coolDown(l.fails, most), no.Again), most))
+		l.until = now.Add(min(wait, most))
 	}
-	if it.run != "" {
+	if !no.Planned { // else it has nothing to do with this request
 		u.putOff(l, it)
 	}
 }
@@ -666,10 +700,10 @@ func coolDown(n int, most time.Duration) time.Duration {
 }
 
 // reached: the app has begun to answer, so the others need not wait until it is done.
-func (u *unit) reached(it item, service string) {
+func (u *unit) reached(it item, f *flight) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
-	l := u.lane(service)
+	l := u.laneOf(f)
 	delete(l.later, it)
 	if l.fails > 0 {
 		l.back()
@@ -678,6 +712,4 @@ func (u *unit) reached(it item, service string) {
 }
 
 // back: the app can be reached.
-func (l *lane) back() {
-	l.fails, l.probe, l.since, l.until, l.reason, l.told = 0, nil, time.Time{}, time.Time{}, "", false
-}
+func (l *lane) back() { *l = lane{later: l.later} }

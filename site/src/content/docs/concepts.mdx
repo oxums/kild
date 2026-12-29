@@ -147,7 +147,7 @@ The rules that keep this safe:
 - **One deployment in flight per resource and environment.** A newer one marks older queued ones `skipped`.
 - **Health-gated cutover.** A new deployment receives traffic only after it passes its health check. If it fails, the old one keeps serving.
 - **Restart-safe.** Each step is stored. After a server restart, unfinished deployments continue from the recorded step.
-- **A resource with a volume stops before it starts**, because a volume cannot be mounted twice, so its redeploys have a short gap.
+- **A resource with a volume stops before it starts**, because a volume cannot be mounted twice, so its redeploys have a short gap. The deployment that adds its first volume has none.
 
 <Aside type="tip">
 Every workload is labelled with its deployment id, and workloads are never children of the server or the agent. Restarting or upgrading Kild leaves them running.

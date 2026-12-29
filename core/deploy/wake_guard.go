@@ -20,17 +20,23 @@ var wakeGuards sync.Map // *Engine → WakeGuard
 // SetWakeGuard installs the guard asked before a request wakes a deployment.
 func (e *Engine) SetWakeGuard(g WakeGuard) { wakeGuards.Store(e, g) }
 
-func (e *Engine) wakeAllowed(ctx context.Context, depID string) error {
+func (e *Engine) wakeAllowed(ctx context.Context, d *domain.Deployment) error {
+	if d.State != domain.DeploySleeping && !Kept(d) {
+		return nil // somebody woke it already, or it cannot be woken
+	}
+	if Kept(d) { // also while it is awake, or it would never get to its rest
+		if stop, err := e.down(ctx, d.EnvironmentID, d.ResourceID); err != nil {
+			return err
+		} else if stop != nil {
+			return stop
+		}
+		if f := e.yields(d); f != nil {
+			return f
+		}
+	}
 	g, ok := wakeGuards.Load(e)
 	if !ok {
 		return nil
-	}
-	d, err := e.st.GetDeployment(ctx, depID)
-	if err != nil {
-		return err
-	}
-	if d.State == domain.DeployActive {
-		return nil // somebody woke it already
 	}
 	return g.(WakeGuard)(ctx, d.EnvironmentID, d.ResourceID)
 }

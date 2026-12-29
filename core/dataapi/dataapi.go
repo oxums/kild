@@ -41,6 +41,7 @@ import (
 	"math"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -349,6 +350,9 @@ type Token struct {
 }
 
 const tokenPrefix = "kdt_"
+
+// InText finds the tokens in a text. A signature has a fixed length, so what follows a token in a file is no part of it.
+var InText = regexp.MustCompile(tokenPrefix + `[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}`)
 
 func sign(k Key, payload string) []byte {
 	m := hmac.New(sha256.New, k.Secret)

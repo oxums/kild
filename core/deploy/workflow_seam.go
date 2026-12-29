@@ -46,7 +46,7 @@ func (e *Engine) Current(ctx context.Context, envID, resID string) (*domain.Depl
 // After a rollback, a changed variable, a new secret or a move to another
 // machine they do, and a run that began in one goes on in the other. What
 // cannot be told counts as different: an image named only by its tag may be
-// another one by now.
+// another one by now (so it gets its digest where that can be looked up, pin).
 func SameCode(a, b *domain.Deployment) bool {
 	x := codeOf(a)
 	return x != "" && x == codeOf(b)
@@ -95,15 +95,19 @@ func codeOf(d *domain.Deployment) string {
 func (e *Engine) AddressOf(ctx context.Context, depID string, port int, key string) (string, error) {
 	h := fnv.New64a()
 	_, _ = h.Write([]byte(key))
-	return e.wakeReplica(ctx, activator.Key{Deployment: depID, Port: port, Proto: "http"}, h.Sum64())
+	return e.wakeReplica(ctx, activator.Key{Deployment: depID, Port: port, Proto: "http"}, h.Sum64(), true)
 }
 
 // swapping is the mark of a function whose runner is getting a new version.
 func swapping(resID string) string { return "swap/" + resID }
 
+// resting is the mark of an old version that is being put to rest.
+func resting(depID string) string { return "rest/" + depID }
+
 // Ended says why deployment depID broke off an answer, if that was not the
 // doing of its app. Its state changes before its containers stop, so that is
-// known by then. Only a function's runner is faster, so that is marked before.
+// known by then. Only a function's runner is faster, and an old version is at the
+// same step until all of it has stopped, so both are marked before.
 // Empty: it should be running, so the app itself has failed.
 func (e *Engine) Ended(ctx context.Context, depID string) (string, error) {
 	d, err := e.st.GetDeployment(ctx, depID)
@@ -112,6 +116,16 @@ func (e *Engine) Ended(ctx context.Context, depID string) (string, error) {
 		return "The version of the app that did the step was deleted.", nil
 	case err != nil:
 		return "", err
+	case Kept(d): // an old version that is kept for its runs (hold.go)
+		if stop, err := e.down(ctx, d.EnvironmentID, d.ResourceID); err != nil {
+			return "", err
+		} else if stop != nil {
+			return sentence(stop.Error()) + ".", nil
+		}
+		if d.Step != stepAwake || e.Restarting(resting(d.ID)) {
+			return "The version of the app that did the step was put to sleep.", nil
+		}
+		return "", nil
 	case d.State == domain.DeployDraining || d.State == domain.DeployRemoved || e.Restarting(swapping(d.ResourceID)):
 		return "The version of the app that did the step was replaced.", nil
 	case d.State == domain.DeployPaused:
@@ -143,6 +157,9 @@ func (e *Engine) Busy(depID string) (done func()) {
 		}
 	}
 }
+
+// IsBusy reports whether a step runs in deployment depID.
+func (e *Engine) IsBusy(depID string) bool { return e.sleep.isBusy(depID) }
 
 func (s *sleepState) isBusy(depID string) bool {
 	s.mu.Lock()

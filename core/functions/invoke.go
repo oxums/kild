@@ -224,7 +224,7 @@ func (s *Service) invokeIsolate(ctx context.Context, d *domain.Deployment, snap 
 	if trig == functionv1.Trigger_TRIGGER_UNSPECIFIED {
 		trig = functionv1.Trigger_TRIGGER_HTTP
 	}
-	in := &functionv1.InvokeRequest{FunctionId: d.ResourceID, InvocationId: domain.NewID("inv"), Trigger: trig, Request: hr,
+	in := &functionv1.InvokeRequest{FunctionId: runnerID(d), InvocationId: domain.NewID("inv"), Trigger: trig, Request: hr,
 		TimeoutMs: uint32(timeout.Milliseconds()), WaitMs: uint32(req.wait.Milliseconds()), Traceparent: req.Header.Get("traceparent")} //nolint:gosec // bounded by max_timeout, and minutes
 	wait := req.wait + s.maxWait(ctx, runner)
 	limit := timeout + wait + 5*time.Second

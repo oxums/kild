@@ -143,8 +143,24 @@ type apiWorkflowRunView struct {
 	Held             string
 	Repeats          []string
 	Timeline         []apiWorkflowStep
-	Version, Current *apiIssueDeployment
+	Version, Current *apiWorkflowVersion
 }
+
+type apiWorkflowVersion struct {
+	apiIssueDeployment
+	Kept string
+}
+
+// apiOldVersion is an older version of an app that is kept for its runs.
+type apiOldVersion struct {
+	apiIssueDeployment
+	EnvironmentID, ServiceName, DeploymentID, State, Unreachable string
+	Runs, Undecided                                              int
+	EndsAt                                                       *time.Time
+}
+
+// workflowKept says how a version stands that does not serve any more.
+var workflowKept = map[string]string{"serving": "still serves", "finishing": "ends its steps", "asleep": "asleep, for its runs", "waking": "starts, for its runs", "awake": "awake, for its runs", "gone": "gone"}
 
 // workflowTime writes how long something took: 85 ms, 1.2 s, 12 min.
 func workflowTime(d time.Duration) string {
@@ -257,6 +273,9 @@ func (s *scope) showWorkflowRun(r *apiWorkflowRunView) {
 	stdout.step("from", gNone, from)
 	if v := r.Version; v != nil {
 		on := v.name() + stdout.paint(rDim, stdout.dot()+v.ID)
+		if v.Kept != "" && !r.ended() {
+			on += stdout.dot() + workflowKept[v.Kept]
+		}
 		if c := r.Current; c != nil && c.ID != v.ID && !r.ended() {
 			on += stdout.dot() + "new runs begin in " + c.name()
 		}
@@ -412,6 +431,7 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		Problems  []struct{ EnvironmentID, Problem string }
 		Workflows []struct {
 			EnvironmentID, ServiceName, Name string
+			Old                              bool
 			Events                           []string
 			Schedules                        []struct{ Cron, Timezone string }
 			Counts                           struct{ Running, Waiting, Paused, Stopped, Failed int }
@@ -420,7 +440,8 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		Apps []struct {
 			EnvironmentID, ServiceName, Problem, Unreachable string
 		}
-		Paused []struct {
+		Versions []apiOldVersion
+		Paused   []struct {
 			EnvironmentID, Reason string
 			At                    time.Time
 			ByKild                bool
@@ -461,6 +482,9 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		for _, c := range w.Schedules {
 			starts = append(starts, strings.TrimSpace(c.Cron+" "+c.Timezone))
 		}
+		if w.Old {
+			starts = []string{"only an older version has it"}
+		}
 		last := "never"
 		if len(w.Last) > 0 {
 			last = ago(w.Last[0].CreatedAt)
@@ -472,12 +496,39 @@ func listWorkflows(cmd *cobra.Command, _ []string) error {
 		rows = append(rows, []string{w.Name, s.envName(w.EnvironmentID) + "/" + w.ServiceName, oneLine(strings.Join(starts, ", "), 60),
 			strconv.Itoa(w.Counts.Running + w.Counts.Waiting + w.Counts.Paused + w.Counts.Stopped), stopped, strconv.Itoa(w.Counts.Failed), last})
 	}
-	if len(rows) == 0 {
+	old := slices.DeleteFunc(o.Versions, func(v apiOldVersion) bool { return in != "" && in != v.EnvironmentID })
+	if len(rows) > 0 {
+		table(stdout, []string{"WORKFLOW", "SERVICE", "STARTS WITH", "IN PROGRESS", "STOPPED", "FAILED", "LAST RUN"}, rows)
+	} else if len(old) == 0 {
 		stdout.step("none", gInfo, "No workflows here yet. Write one with @kild/workflows, turn on Workflows in the service's settings and deploy it")
-		return nil
 	}
-	table(stdout, []string{"WORKFLOW", "SERVICE", "STARTS WITH", "IN PROGRESS", "STOPPED", "FAILED", "LAST RUN"}, rows)
+	s.showOldVersions(old)
 	return nil
+}
+
+// showOldVersions lists what is kept for runs that began before the last deployment.
+func (s *scope) showOldVersions(l []apiOldVersion) {
+	if len(l) == 0 {
+		return
+	}
+	rows := make([][]string, 0, len(l))
+	for _, v := range l {
+		if v.Unreachable != "" {
+			stderr.step("problem", gWarn, s.envName(v.EnvironmentID)+"/"+v.ServiceName+stdout.dot()+firstNonEmpty(v.name(), v.DeploymentID)+stdout.dot()+oneLine(v.Unreachable, 600))
+		}
+		state := workflowKept[v.State]
+		if v.EndsAt != nil {
+			state += ", until " + v.EndsAt.Local().Format("Mon Jan 2 15:04")
+		}
+		left := plural(v.Runs, "run")
+		if v.Undecided > 0 {
+			left += fmt.Sprintf(", %d paused or stopped", v.Undecided)
+		}
+		rows = append(rows, []string{firstNonEmpty(v.name(), "deleted"), s.envName(v.EnvironmentID) + "/" + v.ServiceName, left, state, stdout.paint(rDim, v.DeploymentID)})
+	}
+	stdout.blank()
+	table(stdout, []string{"OLDER VERSION", "SERVICE", "IN PROGRESS", "STATE", "ID"}, rows)
+	stdout.note("", "A version stays until its runs are done. To end one now, take them along: kild workflows move --all --deployment <id>")
 }
 
 // workflowPageMost is the largest page of runs the API gives.
@@ -508,32 +559,33 @@ func (s *scope) workflowRuns(ctx context.Context, project string, q url.Values, 
 
 // workflowFilter are the flags that choose runs.
 type workflowFilter struct {
-	workflow, service, search string
-	status                    []string
+	workflow, service, deployment, search string
+	status                                []string
 }
 
 func (f *workflowFilter) register(c *cobra.Command) {
 	c.Flags().StringVarP(&f.workflow, "workflow", "w", "", "only this workflow")
 	c.Flags().StringVarP(&f.service, "service", "s", "", "only this service: name, env/name or id")
+	c.Flags().StringVar(&f.deployment, "deployment", "", "only runs in this version of the app (dep_…)")
 	c.Flags().StringSliceVar(&f.status, "status", nil, "running, waiting, paused, stopped, done, failed or cancelled (repeatable)")
 	c.Flags().StringVarP(&f.search, "query", "q", "", "the beginning of a run's id, or a key")
 	_ = c.RegisterFlagCompletionFunc("service", completeServices)
 }
 
 func (f *workflowFilter) set() bool {
-	return f.workflow != "" || f.service != "" || f.search != "" || len(f.status) > 0
+	return f.workflow != "" || f.service != "" || f.deployment != "" || f.search != "" || len(f.status) > 0
 }
 
-// read turns the flags into the API's fields, and says where the runs are.
+// read turns the flags into the API's fields, and says where the runs are. The id of a service or a deployment is enough
+// to find the project: messages name such commands.
 func (f *workflowFilter) read(cmd *cobra.Command) (s *scope, p apiProject, q map[string]any, where string, err error) {
-	if s, p, err = workflowArgs(cmd); err != nil {
+	if s, err = newScope(cmd); err != nil {
 		return
 	}
-	q = map[string]any{"workflow": f.workflow, "q": f.search}
+	q = map[string]any{"workflow": f.workflow, "deployment": f.deployment, "q": f.search}
 	if len(f.status) > 0 {
 		q["status"] = f.status
 	}
-	where = p.Name
 	var e apiEnv
 	switch {
 	case f.service != "":
@@ -545,6 +597,17 @@ func (f *workflowFilter) read(cmd *cobra.Command) (s *scope, p apiProject, q map
 		if p, e, err = s.env(""); err == nil {
 			q["environment"], where = e.ID, s.envLabel(e)
 		}
+	case f.deployment != "" && flagStr(cmd, "project") == "":
+		var d struct {
+			Deployment struct{ EnvironmentID string }
+		}
+		if err = s.c.do(cmd.Context(), http.MethodGet, "/v1/deployments/"+url.PathEscape(f.deployment), nil, nil, &d); err == nil {
+			p, e, err = s.env(d.Deployment.EnvironmentID)
+			where = s.envLabel(e)
+		}
+	default:
+		p, err = s.project("")
+		where = p.Name
 	}
 	return
 }
@@ -834,7 +897,7 @@ func init() {
 			Example: "  kild workflows " + v.name + " run_01jx\n  kild workflows " + v.name + " --all --workflow signup --env production",
 			RunE: func(cmd *cobra.Command, args []string) error {
 				if all == (len(args) > 0) || f.set() && !all {
-					return &cliError{What: "Which runs?", Why: "Name them, or choose them with --all and the filters --workflow, --service, --env, --status and --query.", Fix: "For example:", Cmd: "kild workflows " + v.name + " --all --workflow signup", Code: "usage"}
+					return &cliError{What: "Which runs?", Why: "Name them, or choose them with --all and the filters --workflow, --service, --deployment, --env, --status and --query.", Fix: "For example:", Cmd: "kild workflows " + v.name + " --all --workflow signup", Code: "usage"}
 				}
 				if len(args) > 0 {
 					if _, _, err := workflowArgs(cmd, args...); err != nil {

@@ -29,7 +29,7 @@ store ^core/(store|dr/dbfile)/
 wake ^plugins/container/docker/|^sdk/go/cutoff/|^core/deploy/(wake|sleep)
 terraform ^sdk/terraform/|^core/iac/|^core/api/ops_iac|^scripts/test-terraform\.sh$
 browsersdk ^core/issues/|^core/api/(ops_issues|testdata/browsersdk)
-workflows ^sdk/workflows/|^core/workflows/|^core/api/ops_workflows|^test/parity/p4b_workflows
+workflows ^sdk/workflows/|^core/workflows/|^core/api/ops_workflows|^core/deploy/hold|^test/(workflows/|parity/p4b_workflows)
 P
 }
 
@@ -63,6 +63,7 @@ if [ "${1:-}" = --self-test ]; then
 	t 'sdk/workflows/ts/src/index.ts\n' 'workflows'
 	t 'core/issues/sourcemap/map.go\n' 'go browsersdk'
 	t 'sdk/go/cutoff/cutoff.go\n' 'go root kvm kubernetes wake'
+	t 'core/deploy/hold.go\n' 'go workflows'
 	[ "$(decide all </dev/null | grep -c '=false')" = 0 ] || { echo "ci-changes: 'all' leaves something out" >&2; exit 1; }
 	echo "ci-changes: ok"
 	exit 0

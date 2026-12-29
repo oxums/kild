@@ -234,7 +234,7 @@ func (s *Service) behindDoor(key string) http.Handler {
 				"This port is how functions reach the data API, through their runner. From anywhere else, use this server's own address with a resource token (KV_TOKEN, QUEUE_TOKEN) or an API token.")
 			return
 		}
-		s.Data.Handler.ServeHTTP(w, r.WithContext(dataapi.FromFunction(r.Context(), strings.TrimSuffix(id, devSuffix))))
+		s.Data.Handler.ServeHTTP(w, r.WithContext(dataapi.FromFunction(r.Context(), strings.TrimSuffix(unversioned(id), devSuffix))))
 	})
 }
 
@@ -277,8 +277,8 @@ func (s *Service) toldDoor(runner string, now bool) (before bool) {
 
 // ---- handing tokens over ----
 
-// tokenFor is a function as its runner knows it: a development copy has the
-// token of the function it is a copy of.
+// tokenFor is a function as its runner knows it: a development copy and an old
+// version (runnerID) have the token of the function they are of.
 type tokenFor struct{ on, envID, projectID string }
 
 // giveTokens gives each function a new token on runner, or takes a fork's away.
@@ -303,7 +303,7 @@ func (s *Service) giveTokens(ctx context.Context, runner string, fns ...tokenFor
 		a := &functionv1.DataAccess{FunctionId: f.on}
 		fork, err := s.fork(ctx, f.envID)
 		if err == nil && !fork {
-			a.Token, err = s.Data.Mint(f.envID, strings.TrimSuffix(f.on, devSuffix), until)
+			a.Token, err = s.Data.Mint(f.envID, strings.TrimSuffix(unversioned(f.on), devSuffix), until)
 			a.EndsAtMs, a.Origin = until.UnixMilli(), s.Data.Origin(f.projectID)
 		}
 		if err != nil { // the others get theirs, and this one keeps what it has until that ends

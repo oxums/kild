@@ -18,7 +18,8 @@
 //   - Nothing is marked as running in the file. After a start whatever is in
 //     todo is asked again, and no lease has to run out.
 //   - A schedule's next time is written in the transaction that starts the run.
-//   - A run is bound to its version before anything of it is asked there.
+//   - A run is bound to its version before anything of it is asked there, and
+//     goes on there (versions.go) for as long as that version is kept (D434).
 //   - A request is made when it is sent (request.go), so that nothing begins
 //     from what was true before it had to wait.
 //   - An app that was not reached costs no try. The service waits as a whole,
@@ -70,15 +71,18 @@ type Place struct {
 	Project, Env, Service, Deployment string
 	// Moves: a run cannot stay on an older deployment, because the service has a volume.
 	Moves bool
+	// Old: it was replaced, and is there for the runs that began in it.
+	Old bool
 }
 
 // Apps is how the engine reaches the apps.
 type Apps interface {
 	// Current is the deployment that answers requests of a service now.
 	Current(ctx context.Context, project, env, service string) (Place, error)
-	// SameCode reports whether two deployments run the same program, as after a rollback,
-	// a changed variable or a move to another machine. An error: that cannot be told now.
-	SameCode(ctx context.Context, a, b string) (bool, error)
+	// GoesOn is where a run goes on that began in a deployment: there, as long as that can be asked, else
+	// in the one that runs now, if it is the same program (after a rollback, a changed variable or a move
+	// to another machine). ErrVersionGone: nowhere by itself. The place is then the one that runs now.
+	GoesOn(ctx context.Context, project, env, service, began string) (Place, error)
 	// Ended says why a deployment broke off its answer, if that was not its own doing: it was
 	// replaced, paused or restarted by hand. Empty: it should be running, so the app has failed.
 	Ended(ctx context.Context, p Place) (why string, err error)
@@ -123,6 +127,7 @@ type DB interface {
 	Write(ctx context.Context, project, name string, fn func(tx *sql.Tx) error) error
 	Snapshot(ctx context.Context, project, name string, fn func(q projdb.Querier) error) error
 	Exists(project, name string) bool
+	Damaged(project, name string) (last time.Time, err error)
 	Delete(ctx context.Context, project, name string) error
 	Files(project, name string) []string
 	Projects(name string) []string
@@ -264,7 +269,7 @@ func (e *Engine) at(project, env string) *unit {
 	u := e.units[k]
 	if u == nil {
 		u = &unit{e: e, project: project, env: env, file: fileOf(env), wake: make(chan struct{}, 1), lanes: map[string]*lane{}, busy: map[item]*flight{},
-			asks: map[string]*asking{}, saidAt: map[string]time.Time{}, problems: map[string]problem{}, dirty: map[string]struct{}{}}
+			current: map[string]string{}, asks: map[string]*asking{}, saidAt: map[string]time.Time{}, problems: map[string]problem{}, dirty: map[string]struct{}{}}
 		e.units[k] = u
 		if !e.stops() {
 			e.wg.Add(1)
@@ -343,30 +348,32 @@ type unit struct {
 	doubt                                time.Time // since when it waits for the clock to become right
 	sweepAt, sleepsAt, timesAt, noticeAt time.Time
 
-	mu       sync.Mutex
-	gone     bool
-	lanes    map[string]*lane
-	busy     map[item]*flight
-	lim      *limits
-	changes  int // of the settings
-	asks     map[string]*asking
-	drops    int // how often services were turned off or deleted
-	saidAt   map[string]time.Time
-	problems map[string]problem  // by what has it
-	dirty    map[string]struct{} // runs that changed and nobody was told
-	many     bool                // more than can be named
-	flushAt  time.Time
-	timer    *time.Timer
-	passes   int // the loop made, for tests that wait for one
+	mu        sync.Mutex
+	gone      bool
+	current   map[string]string // service → the deployment that runs now
+	remembers bool              // which ones ran when Kild was stopped
+	lanes     map[string]*lane
+	busy      map[item]*flight
+	lim       *limits
+	changes   int // of the settings
+	asks      map[string]*asking
+	drops     int // how often services were turned off or deleted
+	saidAt    map[string]time.Time
+	problems  map[string]problem  // by what has it
+	dirty     map[string]struct{} // runs that changed and nobody was told
+	many      bool                // more than can be named
+	flushAt   time.Time
+	timer     *time.Timer
+	passes    int // the loop made, for tests that wait for one
 }
 
 // limits are the settings of an environment.
 type limits struct {
 	concurrency, retries, maxResult, maxState, maxSteps          int
 	timeout, maxTimeout, backoff, backoffMax, patience, maxSleep time.Duration
-	eventKeep, retention                                         time.Duration
+	eventKeep, retention, versionAge                             time.Duration
 	onGone                                                       string
-	traces                                                       bool
+	keepWaiting, traces                                          bool
 }
 
 func (u *unit) limits() *limits {
@@ -379,7 +386,8 @@ func (u *unit) limits() *limits {
 	cfg, c := u.e.o.Config, u.e.o.Chain(u.project, u.env)
 	l = &limits{concurrency: SetConcurrency.Get(cfg, c), retries: SetRetries.Get(cfg, c), maxResult: SetMaxResult.Get(cfg, c), maxState: SetMaxState.Get(cfg, c), maxSteps: SetMaxSteps.Get(cfg, c),
 		timeout: SetTimeout.Get(cfg, c), maxTimeout: SetMaxTimeout.Get(cfg, c), backoff: SetBackoff.Get(cfg, c), backoffMax: SetBackoffMax.Get(cfg, c), patience: SetPatience.Get(cfg, c),
-		maxSleep: SetMaxSleep.Get(cfg, c), eventKeep: SetEventKeep.Get(cfg, c), retention: SetRetention.Get(cfg, c), onGone: SetOnGone.Get(cfg, c), traces: SetTraces.Get(cfg, c)}
+		maxSleep: SetMaxSleep.Get(cfg, c), eventKeep: SetEventKeep.Get(cfg, c), retention: SetRetention.Get(cfg, c), traces: SetTraces.Get(cfg, c),
+		onGone: SetOnGone.Get(cfg, c), versionAge: SetVersionAge.Get(cfg, c), keepWaiting: SetKeepWaiting.Get(cfg, c)}
 	u.mu.Lock()
 	if u.changes == n { // else they may be the ones from before the change
 		u.lim = l
@@ -389,13 +397,14 @@ func (u *unit) limits() *limits {
 }
 
 // tries is how often and how long (ms) a step may try: what its code says, else
-// its workflow, else the settings. Without a step it is about the function itself.
+// its workflow in the version it is in, else the settings. Without a step it is about the function itself.
 func (u *unit) tries(ctx context.Context, q projdb.Querier, r *run, a *Asked) (retries int, timeout int64) {
 	lim := u.limits()
 	retries, timeout = lim.retries, lim.timeout.Milliseconds()
 	var n sql.NullInt64
 	var ms int64
-	if err := q.QueryRowContext(ctx, `SELECT retries, timeout FROM definitions WHERE service = ? AND name = ?`, r.Service, r.Name).Scan(&n, &ms); err == nil {
+	if err := q.QueryRowContext(ctx, `SELECT retries, timeout FROM versions WHERE deployment = ?1 AND name = ?2
+	    UNION ALL SELECT retries, timeout FROM definitions WHERE service = ?3 AND name = ?2 LIMIT 1`, r.Deployment, r.Name, r.Service).Scan(&n, &ms); err == nil {
 		if n.Valid {
 			retries = int(n.Int64)
 		}

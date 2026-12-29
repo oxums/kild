@@ -18,12 +18,18 @@ import (
 	"testing"
 	"time"
 
+	"connectrpc.com/connect"
+
+	"github.com/lu2000luk/kild/core/api"
+	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/router"
 	"github.com/lu2000luk/kild/core/router/edge"
 	"github.com/lu2000luk/kild/core/webhooks/outbound"
 	"github.com/lu2000luk/kild/core/workflows"
+	containerv1 "github.com/lu2000luk/kild/gen/kild/container/v1"
+	"github.com/lu2000luk/kild/gen/kild/container/v1/containerv1connect"
 )
 
 const flowSecret = "sealed-value-of-the-shop"
@@ -38,10 +44,11 @@ type flows struct {
 	res     string // the service "api"
 	mu      sync.Mutex
 	known   []string          // services whose containers it runs in
-	keys    map[string]string // key → service
+	keys    map[string]string // key → deployment
 	code    map[string][]workflows.Asked
 	on      map[string][]workflows.Trigger
-	worked  map[string]int // step → times
+	worked  map[string]int    // step → times
+	at      map[string]string // run/step → the deployment that did it
 	refused int
 	during  func(step string)        // while a step runs
 	dial    func() (net.Conn, error) // instead of a connection to the app
@@ -55,11 +62,17 @@ func newFlows(t *testing.T) *flows {
 
 // emptyFlows is newFlows before anything is deployed.
 func emptyFlows(t *testing.T) *flows {
-	h := newHarness(t)
+	h := newHarness(t, func(o *api.Options) {
+		for k, v := range map[string]any{"deploy.sleep.check_interval": 1000, "deploy.hold.check_interval": 1000, "deploy.hold.idle_timeout": 1000} {
+			if err := o.Config.Set(config.Ref{Scope: config.ScopeInstance}, k, v, ""); err != nil {
+				t.Fatal(k, err)
+			}
+		}
+	})
 	h.fakes()
 	h.set("workflows.live.interval", 50)
 	h.set("workflows.unreachable.max_wait", 1000)
-	f := &flows{h: h, owner: h.setupOwner(), keys: map[string]string{}, worked: map[string]int{}, on: map[string][]workflows.Trigger{"signup": {{Event: "user.created"}}},
+	f := &flows{h: h, owner: h.setupOwner(), keys: map[string]string{}, worked: map[string]int{}, at: map[string]string{}, on: map[string][]workflows.Trigger{"signup": {{Event: "user.created"}}},
 		code: map[string][]workflows.Asked{"signup": {
 			{ID: "load user", Kind: workflows.KindRun, Result: json.RawMessage(`{"mail":"ada@example.com","token":"` + flowSecret + `"}`)},
 			{ID: "confirmed", Kind: workflows.KindWait, Event: "user.confirmed", Match: "ada"},
@@ -109,30 +122,50 @@ func (f *flows) vars(res string) map[string]string {
 	return out
 }
 
-func (f *flows) signed(r *http.Request, body []byte) bool {
-	fits := func() bool {
-		for k := range f.keys {
+// containers are all that the backend has, of every deployment.
+func (h *harness) containers() []*containerv1.Workload {
+	insts, err := h.st.ListComponentInstances(context.Background(), "c")
+	if err != nil || len(insts) != 1 {
+		h.t.Error(insts, err)
+		return nil
+	}
+	conn, err := h.host.Conn(insts[0].ID)
+	if err != nil {
+		h.t.Error(err)
+		return nil
+	}
+	res, err := containerv1connect.NewContainerServiceClient(conn.HTTPClient, conn.BaseURL).List(context.Background(), connect.NewRequest(&containerv1.ListRequest{}))
+	if err != nil {
+		h.t.Error(err)
+		return nil
+	}
+	return res.Msg.Workloads
+}
+
+// signed says which deployment a request is for: the one whose containers have the key it is signed with.
+func (f *flows) signed(r *http.Request, body []byte) (deployment string) {
+	fits := func() string {
+		for k, d := range f.keys {
 			if outbound.Verify(k, r.Header, body, time.Minute, time.Now()) == nil {
-				return true
+				return d
 			}
 		}
-		return false
+		return ""
 	}
 	f.mu.Lock()
-	ok, known := fits(), slices.Clone(f.known)
+	d := fits()
 	f.mu.Unlock()
-	if ok {
-		return true
+	if d != "" {
+		return d
 	}
-	keys := map[string]string{}
-	for _, res := range known { // deployed again: another key
-		if k := f.vars(res)["KILD_WORKFLOW_KEY"]; k != "" {
-			keys[k] = res
-		}
-	}
+	all := f.h.containers() // deployed again: another key
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.keys = keys
+	for _, c := range all {
+		if k := c.Spec.Env["KILD_WORKFLOW_KEY"]; k != "" {
+			f.keys[k] = c.Spec.Labels[deploy.LabelDeployment]
+		}
+	}
 	return fits()
 }
 
@@ -143,8 +176,12 @@ func (f *flows) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set(workflows.Mark, "1")
 	w.Header().Set("Content-Type", "application/json")
 	a, begun := workflows.Answer{Status: 401, Error: &workflows.Error{Code: "signature", Message: "The signature does not fit."}}, false
-	if r.URL.Path == workflows.Path && r.Method == http.MethodPost && f.signed(r, body) {
-		a = f.answer(&req, func(step string) {
+	deployment := ""
+	if r.URL.Path == workflows.Path && r.Method == http.MethodPost {
+		deployment = f.signed(r, body)
+	}
+	if deployment != "" {
+		a = f.answer(&req, deployment, func(step string) {
 			begun = true
 			w.WriteHeader(http.StatusAccepted)
 			_, _ = fmt.Fprintf(w, "{\"doing\":%q}\n", step)
@@ -161,7 +198,7 @@ func (f *flows) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(a)
 }
 
-func (f *flows) answer(r *workflows.Request, doing func(step string)) workflows.Answer {
+func (f *flows) answer(r *workflows.Request, deployment string, doing func(step string)) workflows.Answer {
 	f.mu.Lock()
 	during := f.during
 	f.mu.Unlock()
@@ -172,6 +209,7 @@ func (f *flows) answer(r *workflows.Request, doing func(step string)) workflows.
 		}
 		f.mu.Lock()
 		f.worked[s.ID]++
+		f.at[r.Run.ID+"/"+s.ID] = deployment
 		f.mu.Unlock()
 		s.State = workflows.StepDone
 		return workflows.Answer{Status: 206, Steps: []workflows.Asked{s}}
@@ -207,7 +245,7 @@ type flowRun struct {
 	Attempt                                                                                 int
 	CanAct                                                                                  bool
 	Input, Result                                                                           json.RawMessage
-	Version, Current                                                                        *struct{ ID string }
+	Version, Current                                                                        *struct{ ID, Kept string }
 	Timeline                                                                                []struct {
 		Name, State     string
 		Attempt         int
@@ -216,15 +254,22 @@ type flowRun struct {
 	}
 }
 
+type oldVersion struct {
+	ServiceID, ServiceName, DeploymentID, State, Unreachable, EndsAt string
+	Runs, Undecided                                                  int
+}
+
 type flowList struct {
 	Workflows []struct {
 		ServiceID, ServiceName, Name string
 		Events                       []string
+		Old                          bool
 	}
 	Apps []struct {
 		ServiceID, SDK, Problem, Unreachable string
 	}
-	Paused []struct {
+	Versions []oldVersion
+	Paused   []struct {
 		Reason string
 		ByKild bool
 	}
@@ -670,7 +715,7 @@ func TestAppNotReached(t *testing.T) {
 }
 
 // TestDamagedWorkflows: a file that SQLite finds damaged is replaced. Its owner is told what is lost and
-// how to get it back, and the workflows are known again without a deployment.
+// how to get it back, and the workflows are known again without a deployment. Old versions wait for it.
 func TestDamagedWorkflows(t *testing.T) {
 	f := emptyFlows(t)
 	project, env := f.p.Project.ID, f.p.Environment.ID
@@ -694,7 +739,7 @@ func TestDamagedWorkflows(t *testing.T) {
 			t.Fatalf("told %d times, want %d: %+v", len(in.Items), n, in.Items)
 		}
 		if i := in.Items[0]; i.Title != "The workflow runs of production are gone" || i.Severity != "critical" || !strings.Contains(i.Body, "Kild moved it to ") ||
-			!strings.Contains(i.Body, "from your own backup") || !strings.Contains(i.Body, "' .recover | sqlite3 '") {
+			!strings.Contains(i.Body, "stay for 3 days more (workflows.versions.max_age)") || !strings.Contains(i.Body, "from your own backup") || !strings.Contains(i.Body, "' .recover | sqlite3 '") {
 			t.Errorf("told %+v", i)
 		}
 	}
@@ -702,7 +747,9 @@ func TestDamagedWorkflows(t *testing.T) {
 	f.ready()
 	told(1)
 	id := f.start(map[string]any{})
-	f.until(id, "waiting")
+	old := f.until(id, "waiting").DeploymentID
+	f.update(map[string]any{"startCommand": "node new.js"})
+	f.asleep()
 
 	if err := f.h.api.DamageWorkflows(context.Background(), project, env); err != nil {
 		t.Fatal(err)
@@ -711,6 +758,11 @@ func TestDamagedWorkflows(t *testing.T) {
 	told(2)
 	f.owner.fails(404, "run_not_found", "GET", f.base+"/runs/"+id, nil)
 	f.until(f.start(map[string]any{}), "waiting")
+	time.Sleep(2500 * time.Millisecond) // two looks at who is still needed
+	var out struct{ Deployment struct{ State, Step string } }
+	if f.owner.ok("GET", "/v1/deployments/"+old, nil, &out); out.Deployment.State != "draining" || out.Deployment.Step != "held" {
+		t.Errorf("the version whose run may come back is %+v", out.Deployment)
+	}
 }
 
 // TestDeleteWithRuns: the question before a service, an environment or a

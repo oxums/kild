@@ -62,7 +62,7 @@ One of `steps`:
 
 Check it before anything else, over the bytes as they came, with a comparison that takes the same time for every wrong one. Refuse a request that is unsigned, signed with another key, or whose time is further than `validMs` from now. The path is reachable for everything in the app's network, and Kild closes it to the internet, but the signature is what protects it.
 
-Kild makes a key per deployment, so it changes with every deploy.
+Kild makes a key per deployment, so it changes with every deploy. A run stays in the deployment it began in: Kild starts an old one again for its runs, with its own key, and there `KILD_WORKFLOWS_ONLY` is `true`.
 
 ## Answer
 
@@ -104,8 +104,8 @@ One of `steps` in an answer has `id`, `kind`, `state` and the fields of its kind
 | `run` | The app's own code | `retries`?, `timeoutMs`? | What the code gave |
 | `sleep` | Wait for a time | `ms`, or `until` (RFC 3339) | None |
 | `wait` | Wait for an event | `event`, `match`?, `timeoutMs`? | The event `{ "id", "name", "data", "match"?, "at" }`, or none when the time ran out |
-| `start` | Start another workflow | `workflow`, `service`?, `key`?, `data`? | `{ "id" }` of the run |
-| `call` | Start another workflow and wait for its end | `workflow`, `service`?, `data`? | Its result |
+| `start` | Start another workflow. It begins in the version that serves, or in that of the run if only that one has it | `workflow`, `service`?, `key`?, `data`? | `{ "id" }` of the run |
+| `call` | Start another workflow in the version of the run, and wait for its end | `workflow`, `service`?, `data`? | Its result |
 | `send` | Send an event | `event`, `match`?, `key`? (the event's id), `data`? | `{ "id" }` of the event |
 
 `state` is `new` for a step that is only named. A step of the kind `run` that was done has `done` with `result`, or `failed` with `error`, `final`? (trying again does not help) and `retryAfterMs`?.
@@ -147,7 +147,7 @@ POST $KILD_WORKFLOW_URL/events
 → 200 { "id": "evt_1", "started": ["run_…"], "woken": 1, "again"?: true }
 ```
 
-Make a `key` or an `id` when the caller gives none, so that a request can be repeated after a lost connection, a 429 or a 5xx. `from` is the run whose code makes the call, when the SDK knows it: Kild uses it to end workflows that start each other for ever. Errors are RFC 9457 problems with `code`, `title` and `detail`.
+Make a `key` or an `id` when the caller gives none, so that a request can be repeated after a lost connection, a 429 or a 5xx. `from` is the run whose code makes the call. Send it whenever the SDK knows it, or a run of an older version of the app gets `unknown_workflow` for a workflow that only its version has, and `workflows_off` when Workflows is off by now. Kild also ends workflows by it that start each other for ever. Errors are RFC 9457 problems with `code`, `title` and `detail`.
 
 ## Testing an SDK
 

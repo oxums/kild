@@ -262,7 +262,7 @@ registerActions([
       if (!d) return "Not found";
       if (d.state === "active") return "This deployment is live";
       if (isBuilding(d)) return "Still in progress";
-      if (!d.imageDigest && d.state !== "removed") return "No image to roll back to";
+      if (!d.imageDigest && d.state !== "removed" && d.state !== "draining") return "No image to roll back to";
       return false;
     },
     run: async (c) => {

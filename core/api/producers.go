@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/functions"
 	"github.com/lu2000luk/kild/core/static"
@@ -18,7 +19,7 @@ import (
 // subscribed to the topic, so an unwatched environment costs nothing.
 
 func running(d *domain.Deployment) bool {
-	return d != nil && (d.State == domain.DeployActive || d.State == domain.DeployDraining)
+	return d != nil && (d.State == domain.DeployActive || deploy.StateOf(d) == domain.DeployDraining)
 }
 
 // envState is what samples are computed from: cached per environment and

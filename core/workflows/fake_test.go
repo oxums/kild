@@ -45,6 +45,7 @@ type fakeApp struct {
 	// Which deployment runs, and its code.
 	current map[string]string // service → deployment
 	code    map[string]map[string]*flow
+	kept    map[string]bool // deployments that were replaced and stay for their runs
 	moves   bool
 	key     string
 	// down makes requests fail before the app gets them, lost after it has worked.
@@ -73,10 +74,11 @@ type flow struct {
 	fn      func(c *C) (any, error)
 	on      []Trigger
 	retries *int
+	timeout int64
 }
 
 func newApp(t testing.TB) *fakeApp {
-	return &fakeApp{t: t, current: map[string]string{svc: "dep_1"}, code: map[string]map[string]*flow{"dep_1": {}}, key: outbound.NewSecret(),
+	return &fakeApp{t: t, current: map[string]string{svc: "dep_1"}, code: map[string]map[string]*flow{"dep_1": {}}, kept: map[string]bool{}, key: outbound.NewSecret(),
 		done: map[string]int{}, begun: map[string]int{}, replays: map[string]int{}, ended: map[string]string{}}
 }
 
@@ -90,11 +92,25 @@ func (a *fakeApp) Current(_ context.Context, project, env, service string) (Plac
 	return Place{Project: project, Env: env, Service: service, Deployment: d, Moves: a.moves}, nil
 }
 
-// SameCode: a deployment that got the code of another one, and no copy of it.
-func (a *fakeApp) SameCode(_ context.Context, x, y string) (bool, error) {
+// GoesOn: a run stays in a deployment that is kept, or goes on in one that got the same code, and no copy of it.
+func (a *fakeApp) GoesOn(ctx context.Context, project, env, service, began string) (Place, error) {
+	a.mu.Lock()
+	kept := a.kept[began]
+	a.mu.Unlock()
+	if kept {
+		return Place{Project: project, Env: env, Service: service, Deployment: began, Old: true}, nil
+	}
+	now, err := a.Current(ctx, project, env, service)
+	if err != nil || now.Deployment == began || a.sameCode(began, now.Deployment) {
+		return now, err
+	}
+	return now, ErrVersionGone
+}
+
+func (a *fakeApp) sameCode(x, y string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.code[x] != nil && fmt.Sprintf("%p", a.code[x]) == fmt.Sprintf("%p", a.code[y]), nil
+	return a.code[x] != nil && fmt.Sprintf("%p", a.code[x]) == fmt.Sprintf("%p", a.code[y])
 }
 
 func (a *fakeApp) Ended(_ context.Context, p Place) (string, error) {
@@ -201,7 +217,7 @@ func (a *fakeApp) handle(ctx context.Context, code map[string]*flow, req *Reques
 	if req.Type == "describe" {
 		ans := &Answer{Status: 200, SDK: "fake/1"}
 		for _, n := range slices.Sorted(maps.Keys(code)) {
-			ans.Workflows = append(ans.Workflows, Definition{Name: n, On: code[n].on, Retries: code[n].retries})
+			ans.Workflows = append(ans.Workflows, Definition{Name: n, On: code[n].on, Retries: code[n].retries, TimeoutMs: code[n].timeout})
 		}
 		return ans
 	}
@@ -666,10 +682,11 @@ func (w *world) check() {
 		})
 		return out
 	}
-	have := list(`SELECT run || '/' || pos || ' ' || CASE lane WHEN '' THEN 'kild' ELSE 'app' END || ' ' || due FROM todo ORDER BY 1`)
-	want := list(`SELECT s.run || '/' || s.pos || ' ' || CASE s.kind WHEN 'run' THEN 'app' ELSE 'kild' END || ' ' || s.due FROM steps s JOIN runs r ON r.id = s.run
+	have := list(`SELECT run || '/' || pos || ' "' || lane || '" ' || due FROM todo ORDER BY 1`)
+	lane := `r.service || CASE r.deployment WHEN '' THEN '' ELSE '/' || r.deployment END`
+	want := list(`SELECT s.run || '/' || s.pos || ' "' || CASE s.kind WHEN 'run' THEN ` + lane + ` ELSE '' END || '" ' || s.due FROM steps s JOIN runs r ON r.id = s.run
 	      WHERE s.state = 'open' AND s.due IS NOT NULL AND r.status IN ('running', 'waiting') AND (s.kind <> 'run' OR r.seen >= 0)
-	    UNION ALL SELECT id || '/0 app ' || due FROM runs WHERE status IN ('running', 'waiting') AND seen < seq ORDER BY 1`)
+	    UNION ALL SELECT r.id || '/0 "' || ` + lane + ` || '" ' || r.due FROM runs r WHERE r.status IN ('running', 'waiting') AND r.seen < r.seq ORDER BY 1`)
 	if !slices.Equal(have, want) {
 		w.t.Errorf("planned:\n  %s\nand the runs say:\n  %s", strings.Join(have, "\n  "), strings.Join(want, "\n  "))
 	}

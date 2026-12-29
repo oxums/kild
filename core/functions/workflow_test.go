@@ -233,3 +233,97 @@ func TestWorkflowPathOfFunctions(t *testing.T) {
 		t.Errorf("the function's variables are %v", env)
 	}
 }
+
+// TestOldVersionsOnTheirRunner: an old version that is awake for its workflow
+// runs is on the runner beside the one that serves, under an id of its own. It
+// gets back there when the runner lost it, and leaves when it rests.
+func TestOldVersionsOnTheirRunner(t *testing.T) {
+	w := newDataWorld(t)
+	told := map[string]string{} // deployment → the function it was told to be
+	w.s.WorkflowEnv = func(_, _, resID, depID string, _ *domain.Resource) map[string]string {
+		told[depID] = resID
+		return nil
+	}
+	component := w.upload(fnID, "old")
+	old := w.deployment(function(&Spec{Artifact: component}), domain.DeployActive)
+	w.put(old)
+	w.move(old, domain.DeployActive, domain.DeployDraining)
+	now := w.deployment(function(&Spec{Artifact: w.upload(fnID, "new")}), domain.DeployActive)
+	w.put(now)
+	at := func(step string) *domain.Deployment {
+		t.Helper()
+		err := w.st.Tx(w.ctx, func(tx store.Tx) error {
+			d, err := tx.GetDeployment(w.ctx, old.ID)
+			if err != nil {
+				return err
+			}
+			d.Step = step
+			old = d
+			return tx.UpdateDeploymentProgress(w.ctx, d)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return old
+	}
+	on := func() string {
+		w.r.mu.Lock()
+		defer w.r.mu.Unlock()
+		var l []string
+		for id, m := range w.r.fns {
+			l = append(l, id+" is "+m.Version)
+		}
+		slices.Sort(l)
+		return strings.Join(l, ", ")
+	}
+	own := fnID + "-" + old.ID
+	serves, both := fnID+" is "+now.ID, fnID+" is "+now.ID+", "+own+" is "+old.ID
+	for _, step := range []string{"overlap", "finishing", "held"} {
+		at(step)
+		if w.reconcile(); on() != serves {
+			t.Errorf("%s: on the runner: %s", step, on())
+		}
+	}
+
+	w.put(at("awake"))
+	w.reconcile()
+	if on() != both || told[old.ID] != fnID {
+		t.Fatalf("awake: on the runner: %s, and it was told to be %q", on(), told[old.ID])
+	}
+	if m := w.r.has(own); m.TriggerToken != w.r.has(fnID).TriggerToken || !strings.HasPrefix(m.Artifact.Ref, artifactRepo(fnID)+"@") || m.Artifact.Digest != component.Digest {
+		t.Errorf("it is another function there: %v", m.Artifact)
+	}
+	if a, b := w.r.token(own), w.r.token(fnID); a.GetToken() == "" || b.GetToken() == "" {
+		t.Errorf("tokens for the data API: %v and %v", a, b)
+	}
+	var got []string
+	w.r.invoke = func(_ context.Context, r *functionv1.InvokeRequest) (*functionv1.InvokeResponse, error) {
+		got = append(got, r.FunctionId)
+		return &functionv1.InvokeResponse{Status: 206, Body: []byte(`{}`)}, nil
+	}
+	for _, d := range []*domain.Deployment{old, now} {
+		snap := deploy.ReadSnapshot(d)
+		if _, err := w.s.Workflow(w.ctx, d, &snap, newStepPost().Post, nil); err != nil {
+			t.Error(err)
+		}
+	}
+	if !slices.Equal(got, []string{own, fnID}) {
+		t.Errorf("asked were %v", got)
+	}
+
+	w.r.mu.Lock()
+	clear(w.r.fns)
+	w.r.mu.Unlock()
+	if w.reconcile(); on() != both {
+		t.Errorf("after the runner lost everything it has: %s", on())
+	}
+	at("held")
+	if w.reconcile(); on() != serves {
+		t.Errorf("at rest: on the runner: %s", on())
+	}
+	w.put(at("awake"))
+	w.move(old, domain.DeployDraining, domain.DeployRemoved)
+	if w.reconcile(); on() != serves {
+		t.Errorf("after its end: on the runner: %s", on())
+	}
+}

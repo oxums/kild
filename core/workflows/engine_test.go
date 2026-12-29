@@ -2143,7 +2143,13 @@ func TestPlanMatchesState(t *testing.T) {
 							w.app.ended[w.app.current[svc]] = "The version of the app that did the step was replaced."
 						}
 					})
-					w.deploy(fmt.Sprintf("dep_%d", i+2), next)
+					if id := fmt.Sprintf("dep_%d", i+2); rnd.IntN(3) == 0 {
+						w.deploy(id, next)
+					} else {
+						w.replace(id, next)
+					}
+				case n == 8 && i%3 == 0:
+					w.keep()
 				case n == 7 && i%3 == 0:
 					if err := []func() error{
 						func() error { return w.e.PauseEnvironment(prj, env, "a restore") },
@@ -2180,6 +2186,7 @@ func TestPlanMatchesState(t *testing.T) {
 			}
 			// And everybody who may go on gets to an end.
 			w.app.set(func() { w.app.lost, w.app.down = nil, nil })
+			w.keep()
 			if err := w.e.Release(prj, env, true); err != nil {
 				t.Fatal(err)
 			}

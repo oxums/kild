@@ -80,7 +80,7 @@ func (e *Engine) NeededImages(ctx context.Context) ([]ImageNeed, error) {
 				n := ImageNeed{Image: image, DeploymentID: d.ID, ResourceID: d.ResourceID, EnvironmentID: d.EnvironmentID, ProjectID: snap.ProjectID, Name: resName(&snap), State: d.State}
 				if e.fleet.On() {
 					if n.Nodes = e.nodesOf(d.ID); len(n.Nodes) == 0 {
-						n.Nodes = slept[d.ResourceID].Nodes
+						n.Nodes = slept[wakesKey(d)].Nodes
 					}
 				} else {
 					n.Nodes = []string{placement.Server}

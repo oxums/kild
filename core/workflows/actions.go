@@ -64,12 +64,16 @@ func (e *Engine) Start(in Input) (id string, created bool, err error) {
 		return "", false, invalid("The key has more than %d characters.", maxID)
 	}
 	err = u.write(func(t *tx) error {
-		service, err := t.resolve(in.Self, in.Service, in.Name)
+		b := begin{Name: in.Name, Key: in.Key, After: -1, Event: Event{Name: "start", Data: in.Data, At: time.UnixMilli(t.now).UTC()}}
+		from, err := t.from(in.From)
 		if err != nil {
 			return err
 		}
-		b := begin{Service: service, Name: in.Name, Key: in.Key, After: -1, Event: Event{Name: "start", Data: in.Data, At: time.UnixMilli(t.now).UTC()}}
-		from, err := t.from(in.From)
+		if from != nil && from.Service == in.Self {
+			b.Service, b.Deployment, err = t.begins(from, in.Service, in.Name, false)
+		} else {
+			b.Service, err = t.resolve(in.Self, in.Service, in.Name)
+		}
 		if err != nil {
 			return err
 		}
@@ -83,6 +87,19 @@ func (e *Engine) Start(in Input) (id string, created bool, err error) {
 		return err
 	})
 	return id, created, asked(err)
+}
+
+// InProgress reports whether a run of a service is not over: then its steps start workflows and send events, also when
+// the service has Workflows off by now.
+func (e *Engine) InProgress(ctx context.Context, project, env, service, run string) (yes bool, err error) {
+	u := e.have(project, env)
+	if u == nil || run == "" {
+		return false, nil
+	}
+	err = u.read(ctx, func(q projdb.Querier) error {
+		return q.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE id = ? AND service = ? AND ended IS NULL)`, run, service).Scan(&yes)
+	})
+	return yes, err
 }
 
 // from is the run that starts another one or sends an event from inside a step. nil: nobody says so.
@@ -569,7 +586,7 @@ func (t *tx) forget(service string) error {
 			t.changed[""] = struct{}{}
 		}
 	}
-	return nil
+	return t.dropVersions()
 }
 
 // DropService deletes what belongs to a service that was deleted. Runs of other services that waited for one of its runs go on with an error.

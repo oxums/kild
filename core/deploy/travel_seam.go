@@ -81,9 +81,10 @@ func (e *Engine) beforeStart(ctx context.Context, d *domain.Deployment, snap *Sn
 var ErrSilent = errors.New("its machine does not answer")
 
 // StopPaused stops the replicas a paused deployment still has: a pause changes
-// the state first, and can end with a container that did not stop. An error is
-// store.ErrConflict when it is not paused any more, and ErrSilent when all is
-// stopped but what is on a machine that does not answer.
+// the state first, and can end with a container that did not stop. The same for
+// an old version that is kept for its workflow runs (Kept), which rests then. An
+// error is store.ErrConflict when it is neither any more, and ErrSilent when all
+// is stopped but what is on a machine that does not answer.
 func (e *Engine) StopPaused(ctx context.Context, d *domain.Deployment) error {
 	unlock, err := e.lockAwake(ctx, d.ID) // somebody may be resuming it this very moment
 	if err != nil {
@@ -93,9 +94,11 @@ func (e *Engine) StopPaused(ctx context.Context, d *domain.Deployment) error {
 	if d, err = e.st.GetDeployment(ctx, d.ID); err != nil {
 		return err
 	}
-	if d.State != domain.DeployPaused {
+	if d.State != domain.DeployPaused && !Kept(d) {
 		return fmt.Errorf("%w: its deployment is %s now", store.ErrConflict, d.State)
 	}
+	e.markRestarting(resting(d.ID), 1) // Ended
+	defer e.markRestarting(resting(d.ID), -1)
 	snap := ReadSnapshot(d)
 	e.rememberNodes(ctx, d)
 	silent := ""
@@ -107,6 +110,11 @@ func (e *Engine) StopPaused(ctx context.Context, d *domain.Deployment) error {
 	}); err != nil {
 		return err
 	}
+	if Awake(d) {
+		if err := e.rest(ctx, d, &snap, "Stopped: the environment goes back in time"); err != nil {
+			return err
+		}
+	}
 	if silent != "" {
 		return fmt.Errorf("%w: %s", ErrSilent, silent)
 	}
@@ -115,7 +123,10 @@ func (e *Engine) StopPaused(ctx context.Context, d *domain.Deployment) error {
 
 // Underway is what has to end before an environment can be stopped: a
 // deployment on its way, a release, a restart, a volume that moves, a machine
-// that does not answer. resID "": nothing. skip leaves a resource out.
+// that does not answer. An old version that is kept for its workflow runs, or
+// ends because none needs it any more, is not in the way: it can stay for months,
+// has no volume, and rests as soon as its service does. resID "": nothing. skip
+// leaves a resource out.
 func (e *Engine) Underway(ctx context.Context, st store.Ops, envID string, skip func(resID string) bool) (resID, why, fix string, err error) {
 	const soon = "Wait a moment, then try again."
 	runs := map[string]string{} // deployment → resource
@@ -135,7 +146,16 @@ func (e *Engine) Underway(ctx context.Context, st store.Ops, envID string, skip 
 				}
 				runs[d.ID] = d.ResourceID
 			case domain.DeployDraining:
-				return d.ResourceID, "Its last version still stops.", soon, nil
+				if d.Step == stepFinishing {
+					return d.ResourceID, "A workflow step still runs in its last version.", "Wait until it has ended (at most " + shortDur(setHoldFinish.Get(e.cfg, e.chain(ReadSnapshot(d).ProjectID, envID))) +
+						", deploy.hold.finish_timeout), or cancel its run, then try again. Its runs: kild workflows runs --deployment " + d.ID, nil
+				}
+				if !Kept(d) && d.Step != stepEnding {
+					return d.ResourceID, "Its last version still stops.", soon, nil
+				}
+				if d.Step != stepHeld { // something of it may run
+					runs[d.ID] = d.ResourceID
+				}
 			default:
 				return d.ResourceID, "Its deployment " + d.ID + " is " + string(d.State) + ".", "Wait until it is done, or cancel it in its Deployments.", nil
 			}

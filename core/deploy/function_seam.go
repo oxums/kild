@@ -3,8 +3,10 @@ package deploy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 
+	"github.com/lu2000luk/kild/core/activator"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/logmark"
 	"github.com/lu2000luk/kild/core/store"
@@ -343,6 +345,23 @@ func (e *Engine) deployIsolate(ctx context.Context, d *domain.Deployment, snap *
 	}
 	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Running on the runner: switching triggers to this deployment"))
 	return e.cutover(ctx, d, snap, "Running")
+}
+
+// startIsolate puts an old version of a function that is kept for its workflow
+// runs on its runner, beside the new one (core/functions gives it an id of its own).
+func (e *Engine) startIsolate(ctx context.Context, d *domain.Deployment, snap *Snapshot) *activator.Failure {
+	env, err := e.openEnv(ctx, d, snap.Env, snap.SecretEnv)
+	msg := ""
+	if err == nil {
+		msg, err = DeployIsolate(ctx, d, snap.Resource, env)
+	}
+	if err != nil {
+		msg = connectMsg(err)
+	}
+	if msg == "" {
+		return nil
+	}
+	return &activator.Failure{Reason: "start", Visitor: visitorText("start"), Err: errors.New(msg)}
 }
 
 // RunEnv opens a deployment's run environment (sealed values opened), for

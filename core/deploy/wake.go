@@ -136,8 +136,16 @@ func (e *Engine) rememberNodes(ctx context.Context, d *domain.Deployment) {
 		return
 	}
 	if on := e.nodesOf(d.ID); len(on) > 0 {
-		e.saveWakes(ctx, d.EnvironmentID, d.ResourceID, func(w *wakes) { w.Nodes = on })
+		e.saveWakes(ctx, d.EnvironmentID, wakesKey(d), func(w *wakes) { w.Nodes = on })
 	}
+}
+
+// wakesKey is where that is written down: an old version has an entry of its own (hold.go).
+func wakesKey(d *domain.Deployment) string {
+	if d.State == domain.DeployDraining {
+		return d.ID
+	}
+	return d.ResourceID
 }
 
 // usual is the median, which one slow start does not move.
@@ -341,26 +349,26 @@ func (e *Engine) wakeStep(ctx context.Context, d *domain.Deployment, step string
 func (e *Engine) wakeMessage(ctx context.Context, d *domain.Deployment, step, msg string) {
 	err := e.st.Tx(ctx, func(tx store.Tx) error {
 		cur, err := tx.GetDeployment(ctx, d.ID)
-		if err != nil || cur.State != domain.DeploySleeping {
+		if err != nil || cur.State != domain.DeploySleeping && !Kept(cur) {
 			return err // paused or replaced meanwhile: that says more
 		}
-		cur.Step, cur.Message = step, msg
-		if err := tx.UpdateDeploymentProgress(ctx, cur); err != nil {
-			return err
-		}
 		*d = *cur
-		evs, err := e.eventsFor(ctx, tx, "deployment.updated", cur)
-		if err != nil {
-			return err
-		}
-		return tx.Emit(evs...)
+		return e.setStepTx(ctx, tx, d, step, msg)
 	})
 	if err != nil && ctx.Err() == nil {
 		e.log.Warn("say how far a wake is", "deployment", d.ID, "err", err)
 	}
 }
 
-// wake starts a sleeping deployment's replicas from its snapshot and moves it back to Active.
+// replaced says that a deployment is not the one to ask any more.
+func replaced(d *domain.Deployment) *activator.Failure {
+	return &activator.Failure{Reason: "gone", Visitor: "It is being replaced or was stopped just now.",
+		Err: fmt.Errorf("its deployment is %s now (replaced or removed); retry to reach the current one", d.State)}
+}
+
+// wake starts a sleeping deployment's replicas from its snapshot and moves it
+// back to Active. An old version that is kept for its workflow runs (hold.go)
+// gets one replica and stays out of the routes: it is awake for them alone.
 func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domain.Deployment, error) {
 	l := e.sleep.lock(depID)
 	l.Lock()
@@ -369,15 +377,28 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 	if err != nil {
 		return nil, err
 	}
-	switch d.State {
-	case domain.DeployActive:
-		return nil, nil
-	case domain.DeploySleeping:
-	default:
-		return nil, &activator.Failure{Reason: "gone", Visitor: "It is being replaced or was stopped just now.",
-			Err: fmt.Errorf("its deployment is %s now (replaced or removed); retry to reach the current one", d.State)}
+	kept := Kept(d)
+	switch {
+	case d.State == domain.DeployActive, d.State == domain.DeployDraining && (d.Step == stepOverlap || d.Step == stepFinishing || d.Step == stepAwake):
+		return nil, nil // it runs
+	case d.State != domain.DeploySleeping && !kept:
+		return nil, replaced(d)
 	}
 	snap := ReadSnapshot(d)
+	why := "Waking up: traffic arrived while it slept"
+	if kept {
+		if f := e.takeTurn(d, &snap); f != nil {
+			return nil, f
+		}
+		if stop, err := e.down(ctx, d.EnvironmentID, d.ResourceID); err != nil || stop != nil { // paused or stopped since it was asked for (restOld)
+			e.sleep.forget(d.ID)
+			if err != nil {
+				return nil, err
+			}
+			return nil, stop
+		}
+		why = "Waking up: a run of its workflows goes on in this version"
+	}
 	usual := e.wakesOf(ctx, d.ResourceID).usual()
 	e.sleep.mu.Lock()
 	call.st.Usual = usual
@@ -385,7 +406,7 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 	failedBefore := strings.HasPrefix(d.Message, msgNotAwake)
 	e.sleep.touch(d.ID)
 	e.wakeMessage(ctx, d, stepWaking, msgWaking+stepText(activator.Status{}))
-	e.logs(d.ResourceID, d.ID, "system", logmark.Step("Waking up: traffic arrived while it slept"))
+	e.logs(d.ResourceID, d.ID, "system", logmark.Step(why))
 
 	// Each step ends by itself; this is for a component that never answers.
 	c := e.chain(snap.ProjectID, d.EnvironmentID)
@@ -400,22 +421,36 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 	switch {
 	case f == nil:
 	case context.Cause(ctx) == errWakeStopped: //nolint:errorlint // set by stopWake as it is
-		e.cleanup(context.WithoutCancel(ctx), d, &snap)
-		e.wakeMessage(context.WithoutCancel(ctx), d, "", "Sleeping. The next request wakes it") // in case nothing replaces it after all
+		if ctx := context.WithoutCancel(ctx); kept {
+			if err := e.rest(ctx, d, &snap, "Stopped while it woke up"); err != nil {
+				e.log.Warn("an old version could not be put to rest (tried again soon)", "deployment", d.ID, "err", err)
+			}
+		} else {
+			e.cleanup(ctx, d, &snap)
+			e.wakeMessage(ctx, d, "", "Sleeping. The next request wakes it") // in case nothing replaces it after all
+		}
 		return nil, &activator.Failure{Reason: "gone", Visitor: "It is being replaced or was stopped just now.", Err: errWakeStopped}
 	case ctx.Err() != nil: // the server stops: the next one goes on (resumeWakes)
 		return nil, errServerStops
 	default:
-		e.rememberNodes(ctx, d)
-		e.cleanup(context.WithoutCancel(ctx), d, &snap) // also a replica that failed: the next try would find it as it is
 		f.Again = setWakeAgain.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))
-		if f.Reason == "crash" || f.Reason == "health" {
+		step := ""
+		if kept { // whatever it was: the version that serves is not this one, so nothing is Crashed
+			step = stepHeld
+			if err := e.rest(context.WithoutCancel(ctx), d, &snap, logmark.Step("Stopped: it did not start")); err != nil {
+				step = stepWaking // something of it may run: the next pass stops it (CheckKept)
+			}
+		} else {
+			e.rememberNodes(ctx, d)
+			e.cleanup(context.WithoutCancel(ctx), d, &snap) // also a replica that failed: the next try would find it as it is
+		}
+		if !kept && (f.Reason == "crash" || f.Reason == "health") {
 			_, _ = e.failOn(ctx, d, snap.Node, domain.DeployCrashed, msgNotAwake+f.Error())
 			return nil, f
 		}
 		e.logs(d.ResourceID, d.ID, "stderr", msgNotAwake+f.Error())
-		e.wakeMessage(ctx, d, "", msgNotAwake+f.Error())
-		if !failedBefore { // once, not for every request that tries again
+		e.wakeMessage(ctx, d, step, msgNotAwake+f.Error())
+		if !failedBefore && !kept { // once, not for every request that tries again. About an old version core/workflows tells people
 			if err := e.st.Tx(ctx, func(tx store.Tx) error {
 				return tx.Emit(activity.Event(ctx, snap.ProjectID, activity.Entry{Kind: activity.DeployFailed, EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
 					DeploymentID: d.ID, Revision: d.Revision, ActorID: "system", Text: resName(&snap) + " could not wake up", Message: f.Error()}))
@@ -426,6 +461,12 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 		return nil, f
 	}
 	took := time.Since(call.st.Began).Round(100 * time.Millisecond)
+	if kept {
+		e.wakeMessage(ctx, d, stepAwake, msgAwake)
+		e.logs(d.ResourceID, d.ID, "system", fmt.Sprintf("Awake in %s, for the runs of its workflows that began in this version. Nothing else reaches it", took))
+		e.sleep.touch(d.ID)
+		return nil, nil
+	}
 	d, err = e.transition(ctx, d, domain.DeployActive, "", e.firstListen(ctx, d, &snap, fmt.Sprintf("Running (woke up in %s)", took)))
 	if err != nil {
 		return nil, err
@@ -444,7 +485,10 @@ func (e *Engine) wake(ctx context.Context, depID string, call *wakeCall) (*domai
 // image that is gone and is not for everybody is asked for once more, as a
 // deploy does it.
 func (e *Engine) start(ctx context.Context, d *domain.Deployment, snap *Snapshot) *activator.Failure {
-	n := specOf(snap.Resource).Config.replicas()
+	if isolate(snap) { // only an old version is ever started again: one that serves stays on its runner
+		return e.startIsolate(ctx, d, snap)
+	}
+	n := snap.replicas()
 	for here := !snap.Foreign; ; { // the nodes of a cluster want the login for an image they have too
 		e.mu.Lock()
 		delete(e.pulls, d.ID) // the last start's, or it would tell why this one failed

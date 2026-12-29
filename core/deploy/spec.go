@@ -81,6 +81,7 @@ type Snapshot struct {
 	Error string `json:"error,omitempty"`
 
 	hint string // added to a failed build's message (a function's code fetch, function_seam.go)
+	kept bool   // replaced, and kept for its workflow runs: one replica that nothing else finds (hold.go)
 }
 
 // Mount is one attached volume.
@@ -99,7 +100,16 @@ type Mount struct {
 func ReadSnapshot(d *domain.Deployment) Snapshot {
 	var s Snapshot
 	_ = json.Unmarshal(d.Snapshot, &s) // malformed snapshots read as empty; the step reports what is missing
+	s.kept = Kept(d)
 	return s
+}
+
+// replicas is how many replicas a deployment starts with.
+func (s *Snapshot) replicas() int {
+	if s.kept {
+		return 1
+	}
+	return specOf(s.Resource).Config.replicas()
 }
 
 // settings is the part of a resource's config the engine enforces (docs/20).
@@ -153,6 +163,7 @@ type settings struct {
 	SleepWhenIdle    bool    `json:"sleepWhenIdle"`    // scale to zero after sleepAfter without traffic
 	SleepAfter       float64 `json:"sleepAfter"`       // seconds; 0 = deploy.sleep.idle_timeout
 	StickySessions   bool    `json:"stickySessions"`   // HTTP: a client keeps its replica (cookie)
+	Workflows        bool    `json:"workflows"`        // it has durable workflows (core/workflows): old versions are kept for their runs (hold.go)
 
 	// Volume ownership (D71).
 	RunAsUser   string `json:"runAsUser"`   // the process's user instead of the image's USER: name or uid, optionally :group

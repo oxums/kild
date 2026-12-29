@@ -282,6 +282,7 @@ func (m *Manager) draft(ctx context.Context, a Ask) (*draft, error) {
 
 // waits says what the workflow runs in progress of a service do in place: what
 // the engine will say of the deployment that serves then (core/api, workflowApps).
+// The one they are in now stays beside it if it can (core/deploy/hold.go).
 func (d *draft) waits(row *Row) string {
 	x, cur := d.served[row.Resource], d.today[row.Resource]
 	on, off := d.then.Document.Resources[row.Resource], "it was off then."
@@ -289,15 +290,19 @@ func (d *draft) waits(row *Row) string {
 	if keeps || d.What == OnlyData {
 		x, on, off = cur, d.now.Document.Resources[row.Resource], "it is off now."
 	}
-	if keeps && cur != nil {
-		on = deploy.ReadSnapshot(cur).Resource
+	kept := false
+	if cur != nil {
+		snap := deploy.ReadSnapshot(cur)
+		if kept = deploy.KeepsRuns(&snap); keeps {
+			on = snap.Resource
+		}
 	}
 	switch {
-	case !flows(on): // also when it does not start: that alone would not be enough
+	case !flows(on) && !kept: // also when it does not start: that alone would not be enough
 		return "each waits until you turn Workflows on in its settings and deploy it, because " + off
 	case row.Starts == "stopped", row.Starts == "paused", row.Starts == "" && cur != nil && (pausedAt(cur) || stopped(cur) || crashed(cur)):
 		return "each waits until the service runs again."
-	case !keeps && (x == nil || cur == nil || !deploy.SameCode(cur, x)):
+	case !keeps && !kept && (x == nil || cur == nil || !deploy.SameCode(cur, x)):
 		return "each waits meanwhile. The program of then is another one, or Kild can't tell, so each then stops and asks you, or moves to it (workflows.versions.on_gone)."
 	}
 	return "each waits meanwhile and then goes on with the data of then."

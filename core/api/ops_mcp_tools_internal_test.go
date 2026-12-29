@@ -287,9 +287,27 @@ func TestMCPCheckDeployment(t *testing.T) {
 		t.Fatal("no deploymentId must be a tool error")
 	}
 	for st, want := range map[domain.DeploymentState]bool{domain.DeployActive: true, domain.DeployFailed: true, domain.DeployBuilding: false, domain.DeployQueued: false} {
-		if settled(st) != want {
+		if settled(&domain.Deployment{State: st}) != want {
 			t.Errorf("settled(%s) = %v", st, !want)
 		}
+	}
+	ctx := store.WithActor(t.Context(), "system") // one that is kept for its workflow runs, perhaps for months
+	ws := &domain.Workspace{Name: "Team"}
+	must(t, s.st.CreateWorkspace(ctx, ws, ""))
+	shop := &domain.Project{WorkspaceID: ws.ID, Name: "shop"}
+	must(t, s.st.CreateProject(ctx, shop))
+	doc := domain.NewDocument()
+	doc.Resources["res_api"] = &domain.Resource{Kind: domain.KindService, Name: "api"}
+	e := &domain.Environment{ProjectID: shop.ID, Name: "production"}
+	must(t, s.st.CreateEnvironment(ctx, e, doc))
+	d := &domain.Deployment{EnvironmentID: e.ID, ResourceID: "res_api", Revision: 1, State: domain.DeployDraining, Step: "held"}
+	must(t, s.st.CreateDeployment(ctx, d))
+	res, err = b.Call(ctx, toolCheck, json.RawMessage(`{"deploymentId":"`+d.ID+`","waitSeconds":30}`))
+	if err != nil || res.IsError || !strings.Contains(res.Text, "kild workflows runs --deployment "+d.ID) {
+		t.Errorf("a kept one: %v %+v", err, res)
+	}
+	if settled(&domain.Deployment{State: domain.DeployDraining, Step: "finishing"}) {
+		t.Error("one that ends its steps is settled")
 	}
 	hints := explainAll([]string{"", "write /data/x: no space left on device", "ENOSPC: no space left on device", "all good"})
 	if len(hints) != 1 {

@@ -73,7 +73,6 @@ func (e *Engine) deploy(ctx context.Context, d *domain.Deployment, snap *Snapsho
 	}
 	if len(snap.Volumes) > 0 {
 		// A volume cannot be mounted twice: stop the previous deployment first (docs/03 "Volumes force stop-before-start").
-		e.logs(d.ResourceID, d.ID, "system", logmark.Step("This service has a volume: stopping the previous deployment before starting the new one (a short gap is expected)"))
 		if err := e.stopPrevious(ctx, d, snap); err != nil {
 			return err
 		}
@@ -443,16 +442,22 @@ func (e *Engine) cutover(ctx context.Context, d *domain.Deployment, snap *Snapsh
 }
 
 // stopPrevious drains the resource's serving deployments now, without
-// overlap (for services with volumes).
+// overlap (for services with volumes). One without a volume is not in the way:
+// it serves until the new one does, as for any other service.
 func (e *Engine) stopPrevious(ctx context.Context, d *domain.Deployment, snap *Snapshot) error {
 	list, err := e.st.ListDeployments(ctx, store.DeploymentFilter{EnvironmentID: d.EnvironmentID, ResourceID: d.ResourceID,
 		States: []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployPaused, domain.DeployDraining}}, store.Page{Limit: 100})
 	if err != nil {
 		return err
 	}
+	said := false
 	for _, o := range list.Items {
-		if o.ID == d.ID {
-			continue // a paused deployment being resumed
+		if o.ID == d.ID || len(ReadSnapshot(o).Volumes) == 0 { // the first: a paused deployment being resumed
+			continue
+		}
+		if !said {
+			said = true
+			e.logs(d.ResourceID, d.ID, "system", logmark.Step("This service has a volume: stopping the previous deployment before starting the new one (a short gap is expected)"))
 		}
 		if o.State != domain.DeployDraining {
 			if err := e.st.Tx(ctx, func(tx store.Tx) error { return e.retire(ctx, tx, o, 0, "Stopping before "+d.ID+" (volume)") }); err != nil {
@@ -488,10 +493,17 @@ func (e *Engine) drainJob(ctx context.Context, job *domain.Job) error {
 
 // drain takes d out of the routes, waits for the router to settle, stops
 // its workloads (SIGTERM, then SIGKILL after the grace period), deletes them
-// and marks it Removed. Each part is idempotent.
+// and marks it Removed. Each part is idempotent. One that workflow runs still
+// need is put to rest instead (hold.go).
 func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 	if d.State.Terminal() {
 		return nil
+	}
+	if Kept(d) { // hold.go
+		if stop, err := e.down(ctx, d.EnvironmentID, d.ResourceID); err != nil || stop == nil {
+			return err
+		}
+		return e.restOld(ctx, d.EnvironmentID, d.ResourceID)
 	}
 	if d.State != domain.DeployDraining {
 		var err error
@@ -504,18 +516,25 @@ func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 	if err := e.callHook(ctx, "draining", d.ID); err != nil {
 		return err
 	}
-	if d.Step != stepStopping {
-		cur := *d
-		cur.Step, cur.Message = stepStopping, "Stopping"
-		if err := e.st.UpdateDeploymentProgress(ctx, &cur); err != nil {
-			return err
+	again := d.Step == stepFinishing
+	if d.Step != stepStopping && d.Step != stepEnding && !again {
+		step, msg, said := stepStopping, msgStopping, "Out of the routes: no new requests reach this deployment; stopping it"
+		if e.keepable(&snap) {
+			step, msg, said = stepFinishing, msgFinishing, "Out of the routes: no new requests reach this deployment. The workflow steps that run in it may end"
 		}
-		d = &cur
+		if ok, err := e.setStep(ctx, d, step, msg); err != nil {
+			return err
+		} else if !ok { // another drain of it was faster
+			if d, err = e.st.GetDeployment(ctx, d.ID); err != nil {
+				return err
+			}
+			return e.drain(ctx, d)
+		}
 		if err := e.syncRoutes(ctx, firstOf(snap.Bindings[KindIngress], "-")); err != nil {
 			// Never SIGTERM a deployment the router may still send requests to.
 			return fmt.Errorf("take %s out of the routes: %w", d.ID, err)
 		}
-		e.logs(d.ResourceID, d.ID, "system", logmark.Step("Out of the routes: no new requests reach this deployment; stopping it"))
+		e.logs(d.ResourceID, d.ID, "system", logmark.Step(said))
 		if !sleep(ctx, setSettle.Get(e.cfg, e.chain(snap.ProjectID, d.EnvironmentID))) {
 			return ctx.Err()
 		}
@@ -525,13 +544,23 @@ func (e *Engine) drain(ctx context.Context, d *domain.Deployment) error {
 	if err := e.callHook(ctx, "draining.unrouted", d.ID); err != nil {
 		return err
 	}
+	if d.Step == stepFinishing {
+		if ends, err := e.finish(ctx, d, &snap, again); err != nil || !ends {
+			return err
+		}
+	}
 	if err := e.stopWorkloads(ctx, d, &snap, nil); err != nil {
 		return err
+	}
+	e.dropKept(ctx, d, &snap)
+	said := "Stopped"
+	if d.Step == stepEnding {
+		said = "Removed: no workflow run needs this version any more"
 	}
 	if _, err := e.transition(ctx, d, domain.DeployRemoved, "", "Stopped"); err != nil && !errors.Is(err, store.ErrConflict) {
 		return err
 	}
-	e.logs(d.ResourceID, d.ID, "system", "Stopped")
+	e.logs(d.ResourceID, d.ID, "system", said)
 	e.releaseRemoved(ctx, d)
 	return nil
 }

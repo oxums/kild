@@ -107,7 +107,7 @@ func resourceStatus(latest, serving *domain.Deployment, restarting bool) *Status
 		d = serving
 		out.LastDeployFailed, out.FailedDeploymentID = true, latest.ID
 	}
-	out.State, out.DeploymentID, out.Message, out.Since = d.State, d.ID, d.Message, d.UpdatedAt
+	out.State, out.DeploymentID, out.Message, out.Since = deploy.StateOf(d), d.ID, d.Message, d.UpdatedAt
 	if out.LastDeployFailed {
 		out.Message = "Latest deployment failed (" + or(latest.Message, string(latest.State)) + "); still serving the previous one"
 		if domain.ListenWord(d.State, d.Message) != "" { // the one that should serve does not: said first

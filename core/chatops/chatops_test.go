@@ -793,6 +793,33 @@ func TestRollbackKeepsItsTarget(t *testing.T) {
 	}
 }
 
+// A version that is kept for its workflow runs (D434) is the one to go back to, not the one before it.
+func TestRollbackToKeptVersion(t *testing.T) {
+	w := newWorld(t, map[string]any{"chat.production.confirm": false})
+	w.link("ada", w.ada)
+	var list []*domain.Deployment // newest first
+	for _, d := range []*domain.Deployment{{ID: "dep_1", State: domain.DeployRemoved}, {ID: "dep_2", State: domain.DeployDraining, Step: "held"}, {ID: "dep_3", State: domain.DeployFailed},
+		{ID: "dep_4", State: domain.DeployActive}} {
+		d.EnvironmentID, d.ResourceID = w.prod.ID, w.resID
+		must(t, w.st.Tx(w.ctx, func(tx store.Tx) error { return tx.CreateDeployment(w.ctx, d) }))
+		list = append([]*domain.Deployment{d}, list...)
+	}
+	w.api.h = func(_ *domain.User, m, _ string, _ any) (int, any) {
+		if m == http.MethodGet {
+			return 200, list
+		}
+		return 201, map[string]string{"id": "dep_new", "title": "Rollback"}
+	}
+	if got := w.svc.previous(w.ctx, list[0]); got != "dep_2" {
+		t.Errorf("the button goes back to %q", got)
+	}
+	w.cmd("i1", "ada", "rollback web production")
+	has(t, "rollback", text(w.reply("i1").Message), "Rolling back")
+	if got := w.api.seen("ada POST"); len(got) != 1 || got[0] != "ada POST /v1/deployments/dep_2/rollback" {
+		t.Errorf("the command goes back with %q", got)
+	}
+}
+
 // 16. Log excerpts are masked, private by default, and hidden when masking is impossible.
 func TestLogScrub(t *testing.T) {
 	w := newWorld(t, nil)

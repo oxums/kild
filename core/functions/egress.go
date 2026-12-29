@@ -182,7 +182,7 @@ func (s *Service) keepPaths(ctx context.Context, holder string, path *networkv1.
 // listed is when d was read as the serving deployment, with no newer one being
 // put on the runner.
 func (s *Service) followEgress(ctx context.Context, runner string, caps *functionv1.Capabilities, d *domain.Deployment, snap *deploy.Snapshot, on *functionv1.Deployment, listed time.Time) error {
-	h := holder(runner, d.ResourceID)
+	h := holder(runner, runnerID(d))
 	defer s.lockEgress(h)()
 	old, known := s.egressOf(h)
 	if known && old.version != d.ID && old.at.After(listed) {
@@ -214,7 +214,7 @@ func (s *Service) followEgress(ctx context.Context, runner string, caps *functio
 		if err != nil {
 			return err
 		}
-		if m, path, err = s.manifest(ctx, caps, snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, snap.Resource, env); err != nil {
+		if m, path, err = s.manifest(ctx, caps, snap.ProjectID, d.EnvironmentID, runnerID(d), d.ID, snap.Resource, env); err != nil {
 			return err
 		}
 		if _, err := s.deployLocked(ctx, runner, m, Of(snap.Resource).Artifact, path, false); err != nil {
@@ -242,7 +242,7 @@ func (s *Service) followEgress(ctx context.Context, runner string, caps *functio
 // it: its calls leave through that or fail.
 func (s *Service) shutEgress(ctx context.Context, runner string, d *domain.Deployment, snap *deploy.Snapshot, on *functionv1.Deployment, why error) error {
 	shut := &functionv1.Egress{Allowlist: true}
-	old, _ := s.egressOf(holder(runner, d.ResourceID))
+	old, _ := s.egressOf(holder(runner, runnerID(d)))
 	if on == nil || on.EgressDevice != "" || old.key == egressKey(shut, nil) {
 		return why
 	}
@@ -250,7 +250,7 @@ func (s *Service) shutEgress(ctx context.Context, runner string, d *domain.Deplo
 	if err != nil {
 		return errors.Join(why, err)
 	}
-	m, err := s.bareManifest(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, snap.Resource, env)
+	m, err := s.bareManifest(snap.ProjectID, d.EnvironmentID, runnerID(d), d.ID, snap.Resource, env)
 	if err != nil {
 		return errors.Join(why, err)
 	}

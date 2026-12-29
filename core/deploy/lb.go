@@ -153,7 +153,7 @@ func (e *Engine) trackReady(ctx context.Context, d *domain.Deployment, snap *Sna
 
 // aliasesFor is a replica's names on the private network.
 func aliasesFor(snap *Snapshot, replica int, inRotation bool) []string {
-	if snap.Hostname == "" || replica < 0 {
+	if snap.Hostname == "" || replica < 0 || snap.kept {
 		return []string{}
 	}
 	numbered := strconv.Itoa(replica+1) + "." + snap.Hostname

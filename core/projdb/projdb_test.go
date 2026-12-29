@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/lu2000luk/kild/core/config"
 )
@@ -158,6 +160,17 @@ func TestQuarantineCorrupt(t *testing.T) {
 	if err := os.WriteFile(p, []byte(strings.Repeat("not a database ", 400)), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	damaged := func(project, name string) time.Time {
+		t.Helper()
+		at, err := m.Damaged(project, name)
+		if err != nil {
+			t.Error(err)
+		}
+		return at
+	}
+	if at := damaged("prj_a", "ptest"); !at.IsZero() {
+		t.Errorf("damaged %s, before anybody has looked", at)
+	}
 	if err := put(m, "prj_a", "x", []byte("ok")); err != nil {
 		t.Fatalf("write after quarantine: %v", err)
 	}
@@ -171,6 +184,35 @@ func TestQuarantineCorrupt(t *testing.T) {
 	}
 	if b, err := os.ReadFile(moved[0]); err != nil || !strings.HasPrefix(string(b), "not a database") {
 		t.Fatalf("moved file: %v", err)
+	}
+	if err := os.WriteFile(moved[0]+"-wal", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if at := damaged("prj_a", "ptest"); time.Since(at).Abs() > time.Minute {
+		t.Errorf("damaged %s", at)
+	}
+	if a, b := damaged("prj_a", "ptest_2"), damaged("prj_b", "ptest"); !a.IsZero() || !b.IsZero() {
+		t.Errorf("others were damaged %s and %s", a, b)
+	}
+	if err := os.Remove(moved[0]); err != nil {
+		t.Fatal(err)
+	}
+	if at := damaged("prj_a", "ptest"); !at.IsZero() {
+		t.Errorf("damaged %s, and what was moved is deleted", at)
+	}
+}
+
+// Only a disk that says so means that there is no file. Anything else is no reason to do as if there was none.
+func TestExistsWhenTheDiskDoesNotTell(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows says that there is no file when its folder is none")
+	}
+	m, dir := newTest(t, nil)
+	if err := os.WriteFile(filepath.Join(dir, "prj_a"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if !m.Exists("prj_a", "ptest") || m.Exists("prj_b", "ptest") {
+		t.Errorf("not known: %v, not there: %v", m.Exists("prj_a", "ptest"), m.Exists("prj_b", "ptest"))
 	}
 }
 

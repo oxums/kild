@@ -27,7 +27,7 @@ var (
 	SetMemory = config.NewInt("workflows.memory", 256<<20, inst, section, config.IsAdvanced(), config.Range(16<<20, 64<<30), config.UnitOf("bytes"),
 		config.Desc("Memory for workflow requests", "The results of a run are in memory until its app has taken the request. Past this many bytes for all runs together, the next request waits. A quarter is kept for small ones."))
 	SetConcurrency = config.NewInt("workflows.service.concurrency", 10, scoped, section, config.Range(1, 1024),
-		config.Desc("Workflow requests per service", "How many steps and functions of one service run at the same time. Lower it when workflows take the place of visitors."))
+		config.Desc("Workflow requests per service", "How many steps and functions of one service run at the same time. Lower it when workflows take the place of visitors. A version that was replaced and is kept for its runs has as many again, in a process of its own."))
 	SetTimeout = config.NewDuration("workflows.step.timeout", 5*time.Minute, scoped, section, config.Range(second, day), config.UnitOf("ms"),
 		config.Desc("Time for a step", "A step that takes longer counts as failed and is tried again. A workflow or a step can ask for another time in the code, up to workflows.step.max_timeout."))
 	SetMaxTimeout = config.NewDuration("workflows.step.max_timeout", time.Hour, scoped, section, config.Range(second, 7*day), config.UnitOf("ms"),
@@ -70,6 +70,10 @@ var (
 		config.Desc("Workflows started by workflows", "How long a chain of runs may get in which each started the next. It ends a workflow that starts itself."))
 	SetOnGone = config.NewEnum("workflows.versions.on_gone", "stop", []string{"stop", "move"}, scoped, section, config.ClientVisible(),
 		config.Desc("When a run's version is gone", "stop: the run stops and you decide. move: it goes on in the current version, and stops there only if its steps are not the same any more. A service with a volume always moves, because two versions of it cannot run at once. A new deployment of the same image, such as a rollback or a changed variable, is no other version."))
+	SetVersionAge = config.NewDuration("workflows.versions.max_age", 3*24*time.Hour, scoped, section, config.ClientVisible(), config.Range(hour, 365*day), config.UnitOf("ms"),
+		config.Desc("Keep an old version for runs that wait for you", "A version that was replaced sleeps until the last run that began in it is done. If all that is left are runs that are paused or stopped, it ends this long after the last of them changed. They can still be moved to the current version then. When the file with the runs was found damaged, all old versions stay this long, in case somebody brings it back."))
+	SetKeepWaiting = config.NewBool("workflows.versions.keep_waiting", true, scoped, section, config.ClientVisible(),
+		config.Desc("Keep an old version while its runs sleep", "On: also a run that sleeps, or waits for an event or another run, keeps the version it began in, however long that takes. Off: such a version ends too after workflows.versions.max_age, and workflows.versions.on_gone says what becomes of the run when it goes on."))
 	SetRetention = config.NewDuration("workflows.retention", 30*24*time.Hour, scoped, section, config.Range(hour, 3650*day), config.UnitOf("ms"),
 		config.Desc("Keep ended runs for", "Then a run is deleted with its input and results, sooner only when the file is nearly full (workflows.store.refuse_at). Runs in progress are never deleted."))
 	SetSweep = config.NewDuration("workflows.sweep.interval", 10*time.Minute, inst, section, config.IsAdvanced(), config.Range(minute, day), config.UnitOf("ms"),
@@ -93,7 +97,7 @@ var (
 	SetMaxCoolDown = config.NewDuration("workflows.unreachable.max_wait", time.Minute, inst, section, config.IsAdvanced(), config.Range(second, hour), config.UnitOf("ms"),
 		config.Desc("Ask an unreachable app again after", "The wait doubles up to this. It uses up no tries, and a new deployment ends it at once."))
 	SetStuckAfter = config.NewDuration("workflows.stuck.after", time.Hour, inst, section, config.Range(minute, 30*day), config.UnitOf("ms"),
-		config.Desc("Say that workflows are stuck after", "How long an app may be unreachable for its workflows before you are told."))
+		config.Desc("Say that workflows are stuck after", "How long an app may be unreachable for its workflows before you are told. A version that was replaced and does not start any more for this long stops the runs that wait for it."))
 	SetNotifyEvery = config.NewDuration("workflows.notify.interval", 10*time.Minute, inst, section, config.Range(0, 7*day), config.UnitOf("ms"),
 		config.Desc("Time between two notices", "Per workflow. Runs that fail in between are counted in the next one."))
 	SetLive = config.NewDuration("workflows.live.interval", 250*time.Millisecond, inst, section, config.IsAdvanced(), config.Range(50, minute), config.UnitOf("ms"),

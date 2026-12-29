@@ -772,6 +772,9 @@ func deploymentsCmd() *cobra.Command {
 			var cells [][]string
 			for _, d := range ds {
 				state, g := shownState(d.State, d.Message)
+				if d.kept() {
+					state, g = "kept", gInfo // for the workflow runs that began in it: kild workflows lists them
+				}
 				cells = append(cells, []string{stdout.glyph(g) + " " + state, truncate(d.Title, 50), ago(d.CreatedAt), stdout.paint(rDim, d.ID)})
 			}
 			table(stdout, []string{"  STATE", "DEPLOYMENT", "STARTED", "ID"}, cells)
@@ -856,7 +859,7 @@ func rollbackCmd() *cobra.Command {
 						current = d.ID
 						continue
 					}
-					if d.State == "active" || d.State == "removed" || d.State == "sleeping" {
+					if d.State == "active" || d.State == "removed" || d.State == "sleeping" || d.State == "draining" { // draining: it may be kept for days (D434)
 						cands = append(cands, d)
 					}
 				}

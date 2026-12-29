@@ -10,6 +10,7 @@ import { useDeployments } from "@/api/queries";
 import type { Deployment, Resource } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
+import { isKept, keptDetail } from "@/lib/kept";
 import { isStarting, silentReason, startingStep } from "@/lib/listen";
 import { useReduce, useSpring } from "@/lib/motion";
 import { pullStatusLabel } from "@/lib/pull-format";
@@ -116,8 +117,9 @@ function DeploymentsList({ envId, resource }: { envId: string; resource: Resourc
     );
 
   const list = data.toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  const active = list.filter((d) => ACTIVE.has(d.state));
-  const history = list.filter((d) => !ACTIVE.has(d.state));
+  const current = (d: Deployment) => ACTIVE.has(d.state) && !isKept(d);
+  const active = list.filter(current);
+  const history = list.filter((d) => !current(d));
   const shown = showAll ? history : history.slice(0, limit);
 
   if (!list.length)
@@ -235,7 +237,7 @@ function Card({ d, envId, machine }: { d: Deployment; envId: string; machine: bo
       onClick={(e) => !(e.target as HTMLElement).closest("button") && open()}
       onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && open()}
       tabIndex={0}
-      aria-label={`${d.title}, ${machine && d.state === "paused" ? "Off" : (look?.label ?? stateLabel(d.state))}`}
+      aria-label={`${d.title}, ${machine && d.state === "paused" ? "Off" : isKept(d) ? "Kept" : (look?.label ?? stateLabel(d.state))}`}
       style={{ "--tone": toneVar[tone] } as CSSProperties}
       className={cn(
         "group relative isolate flex min-h-[62px] cursor-default items-center gap-3 overflow-hidden rounded-[14px] px-4 py-2.5 outline-none",
@@ -328,8 +330,9 @@ export function statusDetail(d: Deployment, now: number): string {
       return ago(d.finishedAt ?? d.updatedAt, now);
     case "sleeping":
       return wakeFailure(d.state, d.message) ? d.message! : "";
-    case "queued":
     case "draining":
+      return keptDetail(d);
+    case "queued":
     case "skipped":
       return "";
     case "paused":
@@ -366,7 +369,7 @@ export function statusText(d: Deployment, now: number): string {
     case "skipped":
       return "Skipped";
     case "draining":
-      return "Draining...";
+      return keptDetail(d) ? `${isKept(d) ? "Kept" : "Draining"}, ${keptDetail(d)}` : "Draining...";
     case "sleeping":
       return wakeFailure(d.state, d.message) ? d.message! : "Sleeping";
     case "paused":

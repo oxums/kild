@@ -2163,6 +2163,17 @@
       "issue": "P4b workflows",
       "go": "TestWorkflowInBun",
       "note": "The app is a real one with @kild/workflows in Bun, so it needs bun; CI runs it in the job workflows. Every other moment at which Kild or an app can die is tested in core/workflows."
+    },
+    {
+      "id": "workflows.versions",
+      "title": "Durable workflows: a run that waits when a new version is deployed goes on in the version it began in, which sleeps until then, and new runs use the new one",
+      "row": "Serverless mode, cron jobs, pre-deploy command",
+      "phase": "P4",
+      "area": "runtime",
+      "status": "active",
+      "issue": "P4b workflows",
+      "go": "TestWorkflowKeepsItsVersion",
+      "note": "Needs bun, as workflows.run does. With real containers, 200 runs, crashes and a power cut it is test/workflows/crash.ts (CI job workflows)."
     }
   ]
 }

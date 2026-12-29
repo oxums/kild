@@ -14,6 +14,7 @@ import { PreviewRow } from "@/static/parts";
 import type { ComponentInstance, Deployment } from "@/api/types";
 import { cn } from "@/lib/cn";
 import { ago, duration } from "@/lib/format";
+import { isKept } from "@/lib/kept";
 import { silentReason } from "@/lib/listen";
 import { useTopic } from "@/live/LiveProvider";
 import { useLogLines, type LogEntry } from "@/live/logs";
@@ -125,7 +126,7 @@ function Body({ d, all, initialTab }: { d: Deployment; all: Deployment[]; initia
       <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-[13px]">
         <Row k="Status">
           <span className="flex min-w-0 items-center gap-2">
-            <StatusLine state={d.state} label={d.state === "paused" && resource?.kind === "vm" ? "Off" : look?.label} tone={look?.tone} className="shrink-0" />
+            <StatusLine state={d.state} label={d.state === "paused" && resource?.kind === "vm" ? "Off" : isKept(d) ? "Kept" : look?.label} tone={look?.tone} className="shrink-0" />
             {!why ? (
               <Detail d={d} />
             ) : (

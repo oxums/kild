@@ -8,6 +8,7 @@ import (
 	"connectrpc.com/connect"
 
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/telemetry"
 	buildcachev1 "github.com/lu2000luk/kild/gen/kild/buildcache/v1"
@@ -128,7 +129,7 @@ func (s *Server) countPoints(ctx context.Context, now time.Time, live map[string
 			if d == nil {
 				continue
 			}
-			states[d.State]++
+			states[deploy.StateOf(d)]++
 			if d.State == domain.DeployBuilding {
 				builds++
 			}

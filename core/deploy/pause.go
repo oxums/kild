@@ -104,6 +104,9 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 		if p, _ := e.pausedOf(ctx, envID, resID, ""); p != nil {
 			return nil, fmt.Errorf("%w: it is paused already; resume it to start it again", store.ErrConflict)
 		}
+		if old, _ := e.OldRun(ctx, envID, resID); old { // hold.go
+			return nil, fmt.Errorf("%w: nothing of it serves, and older versions only go on for their workflow runs. Pause those: kild workflows pause --all --service %s", store.ErrConflict, resID)
+		}
 		return nil, fmt.Errorf("%w: it has no running deployment to pause; deploy it first", store.ErrConflict)
 	}
 	d := list.Items[0]
@@ -162,6 +165,9 @@ func (e *Engine) pause(ctx context.Context, envID, resID, by string, force bool,
 	e.rememberNodes(ctx, d)
 	if err := e.stopWorkloads(context.WithoutCancel(ctx), d, &snap, nil); err != nil {
 		return nil, fmt.Errorf("paused, but stopping its replicas failed (the next try stops them): %w", err)
+	}
+	if err := e.restOld(context.WithoutCancel(ctx), envID, resID); err != nil { // no new step begins in them, so they end by themselves too
+		e.log.Warn("an old version of a paused service goes on until it has nothing to do", "resource", resID, "err", err)
 	}
 	if !isVM(&snap) {
 		e.logs(d.ResourceID, d.ID, "system", "Stopped. Resume it to start this deployment again; new deploys stay paused until then")

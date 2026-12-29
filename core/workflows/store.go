@@ -30,7 +30,7 @@ func fileOf(env string) string { return File + "_" + env }
 var durable = "FULL"
 
 func init() {
-	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1}, Options: func(*config.Resolver) projdb.FileOptions {
+	projdb.Register(projdb.Schema{Name: File, Family: true, Migrations: []string{schema1, schema2}, Options: func(*config.Resolver) projdb.FileOptions {
 		return projdb.FileOptions{Synchronous: durable}
 	}})
 }
@@ -124,6 +124,20 @@ CREATE INDEX events_id ON events (id);
 CREATE INDEX events_at ON events (at);
 
 CREATE TABLE pauses (owner TEXT PRIMARY KEY, reason TEXT NOT NULL, at INTEGER NOT NULL) STRICT, WITHOUT ROWID;
+`
+
+// schema2: a run that is in a version is in the lane of that version (rowLane), not in the one of its
+// service. The column ended is in the index so that it answers alone.
+const schema2 = `
+CREATE TABLE versions ( -- the workflows of each version that has a run. definitions are those of the one that serves
+  deployment TEXT NOT NULL, name TEXT NOT NULL,
+  retries INTEGER, timeout INTEGER NOT NULL,
+  PRIMARY KEY (deployment, name)
+) STRICT, WITHOUT ROWID;
+INSERT INTO versions SELECT deployment, name, retries, timeout FROM definitions JOIN apps USING (service) WHERE problem = '';
+CREATE INDEX runs_version ON runs (deployment, status, updated, service, ended) WHERE ended IS NULL AND deployment <> '';
+UPDATE todo SET lane = lane || '/' || (SELECT deployment FROM runs WHERE id = todo.run)
+  WHERE lane <> '' AND (SELECT deployment FROM runs WHERE id = todo.run) <> '';
 `
 
 // Status of a run.
@@ -317,7 +331,7 @@ func (t *tx) plan(r *run) error {
 		`DELETE FROM todo WHERE run = ?1 AND (pos, lane, due) NOT IN (SELECT pos, lane, due FROM want)`,
 		`INSERT INTO todo (run, pos, lane, due) SELECT ?1, pos, lane, due FROM want WHERE (pos, lane, due) NOT IN (SELECT pos, lane, due FROM todo WHERE run = ?1)`,
 	} {
-		if err := t.exec(want+q, r.ID, r.Service, goes, r.Seen >= 0, r.Due, r.Seen < r.Seq); err != nil {
+		if err := t.exec(want+q, r.ID, rowLane(r.Service, r.Deployment), goes, r.Seen >= 0, r.Due, r.Seen < r.Seq); err != nil {
 			return err
 		}
 	}
@@ -402,6 +416,7 @@ func (t *tx) updateStep(s *step) error {
 // begin is a run about to start.
 type begin struct {
 	Service, Name    string
+	Deployment       string // the version it has to begin in. '': the one that serves then
 	Event            Event
 	Key              string
 	Parent           string
@@ -435,7 +450,7 @@ func (t *tx) start(b begin) (id string, created bool, err error) {
 	if err != nil {
 		return "", false, err
 	}
-	r := &run{ID: domain.NewID(PrefixRun), Service: b.Service, Name: b.Name, Status: Running, Key: b.Key, Cause: b.Event.Name, Event: string(ev), After: b.After,
+	r := &run{ID: domain.NewID(PrefixRun), Service: b.Service, Name: b.Name, Deployment: b.Deployment, Status: Running, Key: b.Key, Cause: b.Event.Name, Event: string(ev), After: b.After,
 		Parent: b.Parent, ParentPos: b.ParentPos, Depth: b.Depth, Origin: b.Origin, Seen: -1, Bytes: int64(len(ev)), Due: t.now + b.Wait, Created: t.now, Told: true}
 	if err := t.exec(`INSERT INTO runs (`+runCols+`) VALUES `+in(30),
 		r.ID, r.Service, r.Name, r.Deployment, r.Status, r.Reason, r.Gen, r.Key, r.Cause, r.Event, r.After, r.Parent, r.ParentPos, r.Depth, r.Origin,
@@ -508,18 +523,43 @@ func (t *tx) resolve(self, service, name string) (string, error) {
 	return "", refuse("unknown_workflow", "there is no workflow named `%s` here. It appears when a service that has it was deployed with Workflows turned on", name)
 }
 
+// begins is the service and the version in which a workflow begins that the code of run r asks for. One that the run
+// waits for is part of what its code does, so it begins in the version of the run. One that goes its own way begins in
+// the version that serves, as long as that has it
+// (https://trigger.dev/docs/versioning, https://docs.temporal.io/worker-versioning).
+// Before the list of a version has come, the code that asks is believed.
+func (t *tx) begins(r *run, service, name string, waits bool) (in, deployment string, err error) {
+	own, listed, serves := false, true, false
+	if service == "" || t.u.serviceID(service) == r.Service {
+		if err := t.QueryRowContext(t.ctx, `SELECT EXISTS (SELECT 1 FROM versions WHERE deployment = ?1 AND name = ?2), EXISTS (SELECT 1 FROM versions WHERE deployment = ?1), EXISTS (SELECT 1 FROM definitions WHERE service = ?3 AND name = ?2)`,
+			r.Deployment, name, r.Service).Scan(&own, &listed, &serves); err != nil {
+			return "", "", err
+		}
+	}
+	if own && !serves || waits && (own || serves && !listed) {
+		return r.Service, r.Deployment, nil
+	}
+	in, err = t.resolve(r.Service, service, name)
+	var no *refused
+	if !listed && errors.As(err, &no) && no.e.Code == "unknown_workflow" {
+		return r.Service, r.Deployment, nil
+	}
+	return in, "", err
+}
+
+// child starts the workflow that a step asks for.
 func (t *tx) child(r *run, s *step, a *Asked) (string, error) {
 	if err := t.u.deepest(r.Depth + 1); err != nil {
 		return "", err
 	}
-	service, err := t.resolve(r.Service, a.Service, a.Workflow)
-	if err != nil {
-		return "", err
-	}
-	b := begin{Service: service, Name: a.Workflow, Parent: r.ID, ParentPos: s.Pos, Depth: r.Depth + 1, After: -1, Goes: true,
+	b := begin{Name: a.Workflow, Parent: r.ID, ParentPos: s.Pos, Depth: r.Depth + 1, After: -1, Goes: true,
 		Event: Event{Name: "start", Data: a.Data, At: time.UnixMilli(t.now).UTC()}}
 	if a.Kind == KindStart {
 		b.Key = a.Key
+	}
+	var err error
+	if b.Service, b.Deployment, err = t.begins(r, a.Service, a.Workflow, a.Kind == KindCall); err != nil {
+		return "", err
 	}
 	id, _, err := t.start(b)
 	return id, err
@@ -911,9 +951,6 @@ func (t *tx) answered(r *run, q sent, a *Answer) error {
 			}
 		}
 		r.Seen, r.Attempt, r.Announce, r.Error = q.seq, 0, false, sql.NullString{}
-		if r.Steps > 0 {
-			r.Deployment = q.deployment
-		}
 		return t.save(r)
 	case 404:
 		have := make([]string, 0, len(a.Workflows))
@@ -1048,10 +1085,7 @@ func (t *tx) answeredStep(r *run, pos int, q sent, a *Answer) error {
 	if r.settled {
 		return nil // too large with this result
 	}
-	if r.Gen == q.gen { // else it was moved meanwhile. What the step did counts all the same
-		r.Deployment = q.deployment
-	}
-	return t.save(r)
+	return t.save(r) // also if it was moved meanwhile: what the step did counts
 }
 
 // ---- ends ----

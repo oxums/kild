@@ -109,7 +109,24 @@ try {
 
 ## A new version of the code
 
-A run begins on the deployment that is live, and stays with its code. When that deployment is gone, the setting `workflows.versions.on_gone` decides: `stop` (the default) stops the run until a person decides, `move` lets it go on with the new code. A new deployment of the same image is no new version: after a changed variable or a rollback, runs just go on. An image that is named only by its tag counts as new every time, so name it with its digest (`shop:4@sha256:…`).
+A run begins on the deployment that is live, and stays with its code. When you deploy a new version, the old one stops and is kept asleep. Kild starts it when one of its runs goes on, and removes it after the last one. New runs begin in the new version. A new deployment of the same image is no new version: after a changed variable or a rollback, runs just go on.
+
+What a run calls with `step.call` runs in the same version as itself. What it starts with `step.start` or `start()` begins in the new version, or in its own one if the new one does not have that workflow any more. All this works too when Workflows is turned off in the new version. Tries and times are those of the run's own code.
+
+The old version is your whole app, started once more beside the new one, with the variables it had. Only a token of a key-value store or a queue that you revoked since is replaced by the new one, if the new version has that too. Nobody but Kild reaches it. What only the serving version should do, leave out there:
+
+```ts
+if (!process.env.KILD_WORKFLOWS_ONLY) {
+  await migrate();
+  startQueueWorker();
+}
+```
+
+And a step of last week may meet the database of today: change tables in ways the old code can live with, or move its runs first.
+
+While the service is paused or stopped, its old versions rest as well. Their runs wait, and go on when it runs again.
+
+A service with a volume cannot run twice, so its runs go on in the new code. So does a run you move: `kild workflows move <run>`, or `kild workflows move --all --deployment <id>` for all runs of an old version. When a version is gone (all its runs were paused or stopped for longer than `workflows.versions.max_age`, 3 days), `workflows.versions.on_gone` decides: `stop` (the default) stops the run until a person decides, `move` moves it.
 
 Moving works when the new code asks for the same steps, with the same names, up to where the run is. Kild compares them and stops the run at the first one that is different, before anything runs. New steps after that point are fine. To change something in the middle, make it a new workflow (`signup-2`) and start that one from now on.
 
@@ -180,6 +197,7 @@ Kild sets them on a service with Workflows turned on. The SDK reads them.
 |---|---|
 | `KILD_WORKFLOW_KEY` | Checks that a request comes from Kild. Another one for every deployment. |
 | `KILD_WORKFLOW_URL`, `KILD_WORKFLOW_TOKEN` | For `start` and `send`. The token can do nothing else. `kild workflows rotate-token <service>` makes a new one. |
+| `KILD_WORKFLOWS_ONLY` | `true` in an old version that was started for its runs. Else it is not set. |
 
 Kild answers `/.kild/workflows` with 404 on the service's domains. Whatever still reaches the path is refused without the right signature.
 

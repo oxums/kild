@@ -243,10 +243,17 @@ func (a *Adapter) Deploy(ctx context.Context, m *functionv1.Manifest) (*function
 	a.mu.Unlock()
 	if old != nil {
 		retire := func() { old.stop(); _ = os.RemoveAll(old.dir) }
-		if old.sockets() == 0 {
+		if old.sockets() == 0 && len(old.sem) == 0 {
 			retire()
 		} else {
-			go func() { old.drain(); retire() }() // its WebSocket sessions get their grace, then 1012
+			go func() {
+				old.drain() // its WebSocket sessions get their grace, then 1012
+				// Its calls end too, each within its own time limit, and no other begins.
+				for range cap(old.sem) {
+					old.sem <- struct{}{}
+				}
+				retire()
+			}()
 		}
 	}
 	if err := a.persist(f); err != nil {

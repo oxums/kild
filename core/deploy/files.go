@@ -189,6 +189,10 @@ func (e *Engine) specFiles(ctx context.Context, d *domain.Deployment, snap *Snap
 		return nil, nil
 	}
 	open := vars.NewOpener(e.st.Sealer(), e.st, d.EnvironmentID)
+	renew, err := e.renewer(ctx, d)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*containerv1.FileMount, 0, len(snap.Files))
 	for _, f := range snap.Files {
 		content := f.Content
@@ -198,6 +202,9 @@ func (e *Engine) specFiles(ctx context.Context, d *domain.Deployment, snap *Snap
 				return nil, err
 			}
 			content = []byte(pt)
+		}
+		if renew != nil {
+			content = []byte(renew(string(content)))
 		}
 		out = append(out, &containerv1.FileMount{Path: f.Path, Content: content, Mode: f.Mode})
 	}

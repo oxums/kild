@@ -360,6 +360,48 @@ func TestLiveAlone(t *testing.T) {
 	}
 }
 
+// The next workload gets the address of one that ended, and is reached at once: by the machine (Kild, the ingress), and by a
+// neighbour that talked to the one before. The gateway's card stays the same as well (mac in net/bridge).
+func TestLiveAddressGivenAgain(t *testing.T) {
+	k := newKernel(t, 1)
+	ctx := context.Background()
+	c, err := k.client(nodes.ServerID)
+	must(t, err)
+	end := func(name string) {
+		t.Helper()
+		all, err := c.ListAttachments(ctx, connect.NewRequest(&networkv1.ListAttachmentsRequest{}))
+		must(t, err)
+		for _, a := range all.Msg.Attachments {
+			if a.WorkloadId == name {
+				_, err := c.Detach(ctx, connect.NewRequest(&networkv1.DetachRequest{AttachmentId: a.Id}))
+				must(t, err)
+			}
+		}
+	}
+	gateway := func() string {
+		return k.sh("ip -n kild-tm0 -o link show type bridge | grep -o 'link/ether [^ ]*'")
+	}
+	near, old := k.workload(nodes.ServerID, "env_a", "near"), k.workload(nodes.ServerID, "env_a", "old")
+	from, url, card := []string{"kild-tm0", near.ns}, "http://"+old.ip+"/", gateway()
+	for _, ns := range from {
+		k.opens(ns, url, "saw")
+	}
+	end("old")
+	if next := k.workload(nodes.ServerID, "env_a", "next"); next.ip != old.ip {
+		t.Fatalf("it has %s, not %s: this test needs the same address twice", next.ip, old.ip)
+	}
+	for _, ns := range from {
+		if _, err := k.get(ns, url, ""); err != nil {
+			t.Errorf("not reached at once: %v", err)
+		}
+	}
+	end("near")
+	end("next")
+	if now := gateway(); now != card {
+		t.Errorf("the gateway's card was %s and is %s: workloads that knew it lose their gateway", strings.TrimSpace(card), strings.TrimSpace(now))
+	}
+}
+
 // 8, and the package's exit check: a program on node one opens http://api.internal on node two and gets 50 MB,
 // directly and through the relay, also where the Ethernet is narrower and says so to nobody.
 func TestLargeResponseOverMesh(t *testing.T) {

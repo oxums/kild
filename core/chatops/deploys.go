@@ -168,6 +168,12 @@ func (s *Service) openApproval(ctx context.Context, envID, depID string) string 
 	return ""
 }
 
+// hasRun: a deployment in state s went live once. A replaced one may stay
+// draining for days, for the workflow runs that began in it (D434).
+func hasRun(s domain.DeploymentState) bool {
+	return s == domain.DeployRemoved || s == domain.DeployDraining || s == domain.DeploySleeping || s == domain.DeployActive
+}
+
 // previous is the newest earlier deployment of the same resource that ran (the Roll back target).
 func (s *Service) previous(ctx context.Context, d *domain.Deployment) string {
 	l, err := s.Store.ListDeployments(ctx, store.DeploymentFilter{ResourceID: d.ResourceID}, store.Page{Limit: 20})
@@ -180,7 +186,7 @@ func (s *Service) previous(ctx context.Context, d *domain.Deployment) string {
 			seen = true
 			continue
 		}
-		if seen && (x.State == domain.DeployRemoved || x.State == domain.DeploySleeping || x.State == domain.DeployActive) {
+		if seen && hasRun(x.State) {
 			return x.ID
 		}
 	}

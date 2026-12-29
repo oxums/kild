@@ -61,6 +61,13 @@ type sleepState struct {
 	failed map[string]wakeFailure // deployment → why its last wake failed, for retry_after
 	rr     atomic.Uint64
 	busy   map[string]int // deployment → steps of workflows that run in it (workflow_seam.go)
+
+	// Old versions kept for their workflow runs (hold.go).
+	holder  Holder
+	rests   func(d *domain.Deployment)
+	digest  func(ctx context.Context, projectID, ref string) (string, error)
+	turns   map[string]*turn     // deployment that wakes, is awake, or waits for its turn
+	leaving map[string]time.Time // deployment that finishes its steps → until when it is asked for more
 }
 
 type idleSeen struct {
@@ -127,10 +134,20 @@ func (e *Engine) targetName(k activator.Key) string {
 
 func (e *Engine) idleLoop(ctx context.Context) {
 	e.resumeWakes(store.WithActor(ctx, "system"))
-	for sleep(ctx, setSleepCheck.Get(e.cfg, config.Instance)) {
+	for next := time.Now(); ; {
+		if now := time.Now(); !now.Before(next) {
+			next = now.Add(setHoldCheck.Get(e.cfg, config.Instance))
+			if err := e.CheckKept(ctx); err != nil && ctx.Err() == nil {
+				e.log.Warn("looking after the old versions that are kept (tried again soon)", "err", err)
+			}
+		}
+		if !sleep(ctx, setSleepCheck.Get(e.cfg, config.Instance)) {
+			return
+		}
 		if err := e.CheckIdle(ctx); err != nil && ctx.Err() == nil {
 			e.log.Warn("idle check", "err", err)
 		}
+		e.RestIdle(ctx)
 	}
 }
 
@@ -310,24 +327,31 @@ func (e *Engine) serving(ctx context.Context, envID, resID string, state domain.
 
 // wakeTarget is the activator's WakeFunc: wake once, then pick a ready replica.
 func (e *Engine) wakeTarget(ctx context.Context, k activator.Key) (string, error) {
-	return e.wakeReplica(ctx, k, e.sleep.rr.Add(1))
+	return e.wakeReplica(ctx, k, e.sleep.rr.Add(1), false)
 }
 
 // wakeReplica is wakeTarget for one that chooses the replica: the same turn leads to the same one while none comes or goes.
-func (e *Engine) wakeReplica(ctx context.Context, k activator.Key, turn uint64) (_ string, err error) {
+// run: a workflow run asks, which may also reach a version that is out of the routes.
+func (e *Engine) wakeReplica(ctx context.Context, k activator.Key, turn uint64, run bool) (_ string, err error) {
 	defer func() { // a stranger reads every other error word for word
 		if f := (*activator.Failure)(nil); err != nil && !errors.As(err, &f) && !errors.Is(err, ErrStillWaking) {
 			err = &activator.Failure{Reason: "start", Visitor: visitorText("start"), Err: err}
 		}
 	}()
-	if err := e.wakeAllowed(ctx, k.Deployment); err != nil { // sleep schedules (wake_guard.go)
+	d, err := e.st.GetDeployment(ctx, k.Deployment)
+	if err != nil {
+		return "", err
+	}
+	if !run && d.State == domain.DeployDraining && d.Step != stepOverlap { // a router that has old routes
+		return "", replaced(d)
+	}
+	if err := e.wakeAllowed(ctx, d); err != nil { // sleep schedules (wake_guard.go)
 		return "", err
 	}
 	if err := e.wakeOnce(ctx, k.Deployment, false); err != nil {
 		return "", err
 	}
-	d, err := e.st.GetDeployment(ctx, k.Deployment)
-	if err != nil {
+	if d, err = e.st.GetDeployment(ctx, k.Deployment); err != nil {
 		return "", err
 	}
 	snap := ReadSnapshot(d)
@@ -341,12 +365,15 @@ func (e *Engine) wakeReplica(ctx context.Context, k activator.Key, turn uint64) 
 			return "", err
 		}
 	}
-	idx := e.inRotation(d.ID, specOf(snap.Resource).Config.replicas())
+	idx := e.inRotation(d.ID, snap.replicas())
 	for n := range idx {
 		i := idx[int((turn+uint64(n))%uint64(len(idx)))]
 		if addr := e.address(&snap, addrs, workloadID(d.ID, i), k.Port); addr != "" {
 			return addr, nil
 		}
+	}
+	if d.State == domain.DeployDraining && !Kept(d) { // it slept when it was replaced
+		return "", replaced(d)
 	}
 	return "", errors.New("the service woke but none of its replicas has an address yet")
 }

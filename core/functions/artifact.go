@@ -236,7 +236,7 @@ func checkRunner(caps *functionv1.Capabilities, sp *Spec) error {
 
 // putArtifact sends the component m names to a runner that lacks it.
 func (s *Service) putArtifact(ctx context.Context, c functionv1connect.FunctionServiceClient, m *functionv1.Manifest, a *Artifact) error {
-	_, f, err := s.OpenArtifact(ctx, m.ProjectId, strings.TrimSuffix(m.FunctionId, devSuffix), a)
+	_, f, err := s.OpenArtifact(ctx, m.ProjectId, strings.TrimSuffix(unversioned(m.FunctionId), devSuffix), a)
 	if err != nil {
 		return err
 	}

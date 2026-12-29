@@ -8,6 +8,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 )
 
@@ -18,7 +19,7 @@ type TreeResource struct {
 	Kind          domain.ResourceKind    `json:"kind"`
 	Name          string                 `json:"name"`
 	Hostname      string                 `json:"hostname" doc:"Its DNS label (<hostname>.internal)."`
-	State         domain.DeploymentState `json:"state,omitempty" doc:"Its newest deployment's state; absent when it was never deployed."`
+	State         domain.DeploymentState `json:"state,omitempty" doc:"Its newest deployment's state, and removed when that one is stopped and only kept for its workflow runs; absent when it was never deployed."`
 	Message       string                 `json:"message,omitempty" doc:"What that deployment does now. An active one whose app takes no connections says \"Starting: …\" or \"Not answering: …\"."`
 	DeploymentID  string                 `json:"deploymentId,omitempty"`
 }
@@ -86,7 +87,7 @@ func treeResources(envIDs []string, heads map[string]*domain.Revision, latest ma
 			}
 			tr := TreeResource{ID: id, EnvironmentID: envID, Kind: r.Kind, Name: r.Name, Hostname: hosts[id]}
 			if d := latest[envID][id]; d != nil {
-				tr.State, tr.Message, tr.DeploymentID = d.State, d.Message, d.ID
+				tr.State, tr.Message, tr.DeploymentID = deploy.StateOf(d), d.Message, d.ID
 			}
 			out = append(out, tr)
 		}

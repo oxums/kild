@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -16,11 +17,17 @@ type apiDeployment struct {
 	ID         string     `json:"id"`
 	ResourceID string     `json:"resourceId"`
 	State      string     `json:"state"`
+	Step       string     `json:"step,omitempty"`
 	Title      string     `json:"title"`
 	Message    string     `json:"message,omitempty"`
 	CommitSha  string     `json:"commitSha,omitempty"`
 	CreatedAt  time.Time  `json:"createdAt"`
 	FinishedAt *time.Time `json:"finishedAt,omitempty"`
+}
+
+// kept is deploy.Kept, which the slim CLI does not link: replaced, and here for the workflow runs that began in it.
+func (d *apiDeployment) kept() bool {
+	return d.State == "draining" && slices.Contains([]string{"held", "waking", "awake"}, d.Step)
 }
 
 // stateGlyph is how a deployment state reads at a glance.

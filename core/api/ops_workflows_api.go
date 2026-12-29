@@ -21,6 +21,7 @@ import (
 	"github.com/lu2000luk/kild/core/audit"
 	"github.com/lu2000luk/kild/core/authz"
 	"github.com/lu2000luk/kild/core/config"
+	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
 	"github.com/lu2000luk/kild/core/iac"
 	"github.com/lu2000luk/kild/core/store"
@@ -54,6 +55,7 @@ type WorkflowVersion struct {
 	Title     string    `json:"title"`
 	CommitSha string    `json:"commitSha,omitempty"`
 	State     string    `json:"state"`
+	Kept      string    `json:"kept,omitempty" enum:"finishing,asleep,waking,awake" doc:"Set when it was replaced and stays for the runs that began in it. asleep: it starts when one of them goes on."`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -165,7 +167,45 @@ func workflowVersion(d *domain.Deployment) *WorkflowVersion {
 		return nil
 	}
 	v := deploymentView(d)
-	return &WorkflowVersion{ID: d.ID, Title: v.Title, CommitSha: v.CommitSha, State: string(d.State), CreatedAt: d.CreatedAt}
+	out := &WorkflowVersion{ID: d.ID, Title: v.Title, CommitSha: v.CommitSha, State: string(d.State), CreatedAt: d.CreatedAt}
+	if s := deploy.Standing(d); s != "serving" && s != "gone" {
+		out.Kept = s
+	}
+	return out
+}
+
+// workflowOverview completes what the engine knows with names and deployments, and hides secrets.
+func (s *Server) workflowOverview(ctx context.Context, o *workflows.Overview, names map[string]string) error {
+	for i := range o.Workflows {
+		o.Workflows[i].ServiceName = names[o.Workflows[i].ServiceID]
+	}
+	for i := range o.Apps {
+		a := &o.Apps[i]
+		a.ServiceName = names[a.ServiceID]
+		workflowMask{s.redactorOf(a.EnvironmentID)}.text(&a.Problem, &a.Unreachable)
+	}
+	ids := make([]string, len(o.Versions))
+	for i := range o.Versions {
+		ids[i] = o.Versions[i].DeploymentID
+	}
+	got, err := s.readDeployments(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range o.Versions {
+		v := &o.Versions[i]
+		d := got[v.DeploymentID]
+		v.ServiceName, v.State = names[v.ServiceID], deploy.Standing(d)
+		if d != nil {
+			x := deploymentView(d)
+			v.Title, v.CommitSha, v.CreatedAt = x.Title, x.CommitSha, &d.CreatedAt
+		}
+		if v.State == "gone" {
+			v.EndsAt = nil
+		}
+		workflowMask{s.redactorOf(v.EnvironmentID)}.text(&v.Unreachable)
+	}
+	return nil
 }
 
 // workflowRun is the page of one run.
@@ -211,6 +251,7 @@ type workflowRunsIn struct {
 	ID          string   `path:"id" doc:"Project id."`
 	Environment string   `query:"environment" doc:"Environment id. Empty: every one you may see."`
 	Service     string   `query:"service" doc:"Service id."`
+	Deployment  string   `query:"deployment" doc:"Deployment id: only runs in this version of the app."`
 	Workflow    string   `query:"workflow" doc:"Name of a workflow."`
 	Status      []string `query:"status" enum:"running,waiting,paused,stopped,done,failed,cancelled" doc:"Only these (repeat or comma-separate)."`
 	Search      string   `query:"q" maxLength:"200" doc:"The beginning of a run's id, or a key."`
@@ -242,6 +283,7 @@ type workflowBulkIn struct {
 		IDs         []string           `json:"ids,omitempty" maxItems:"500" doc:"These runs. Without them: all that fit the filters below."`
 		Environment string             `json:"environment,omitempty"`
 		Service     string             `json:"service,omitempty"`
+		Deployment  string             `json:"deployment,omitempty" doc:"Only runs in this version of the app: with move, they go on in the current one, and this one is needed no more."`
 		Workflow    string             `json:"workflow,omitempty"`
 		Status      []workflows.Status `json:"status,omitempty"`
 		Search      string             `json:"q,omitempty"`
@@ -308,14 +350,8 @@ func (s *Server) registerWorkflowsAPI() {
 			if err != nil {
 				return nil, s.failWorkflows(err)
 			}
-			names := s.issueServiceNames(ctx, envs)
-			for i := range o.Workflows {
-				o.Workflows[i].ServiceName = names[o.Workflows[i].ServiceID]
-			}
-			for i := range o.Apps {
-				a := &o.Apps[i]
-				a.ServiceName = names[a.ServiceID]
-				workflowMask{s.redactorOf(a.EnvironmentID)}.text(&a.Problem, &a.Unreachable)
+			if err := s.workflowOverview(ctx, &o, s.issueServiceNames(ctx, envs)); err != nil {
+				return nil, s.fail(err)
 			}
 			out := &WorkflowsView{Overview: o, Enabled: workflows.SetEnabled.Get(s.cfg, config.Instance), CanAct: []string{}}
 			for _, id := range envs {
@@ -333,7 +369,7 @@ func (s *Server) registerWorkflowsAPI() {
 			if err != nil {
 				return nil, s.fail(err)
 			}
-			f := workflows.Filter{Envs: c.ids(), Service: in.Service, Name: in.Workflow, Q: in.Search, Before: in.Before}
+			f := workflows.Filter{Envs: c.ids(), Service: in.Service, Deployment: in.Deployment, Name: in.Workflow, Q: in.Search, Before: in.Before}
 			if in.Environment != "" {
 				if c.envs[in.Environment] == nil {
 					return nil, s.fail(fmt.Errorf("environment %s: %w", in.Environment, store.ErrNotFound))
@@ -449,7 +485,7 @@ func (s *Server) registerWorkflowsAPI() {
 				return nil, s.fail(err)
 			}
 			b := in.Body
-			f := workflows.Filter{Envs: []string{}, IDs: b.IDs, Service: b.Service, Name: b.Workflow, Status: b.Status, Q: b.Search, Action: b.Action, Limit: workflows.SetBulkMax.Get(s.cfg, config.Instance)}
+			f := workflows.Filter{Envs: []string{}, IDs: b.IDs, Service: b.Service, Deployment: b.Deployment, Name: b.Workflow, Status: b.Status, Q: b.Search, Action: b.Action, Limit: workflows.SetBulkMax.Get(s.cfg, config.Instance)}
 			for _, id := range c.ids() {
 				if (b.Environment == "" || b.Environment == id) && c.may(authz.Deploy, id) {
 					f.Envs = append(f.Envs, id)
@@ -474,7 +510,7 @@ func (s *Server) registerWorkflowsAPI() {
 				}
 			}
 			s.auditWorkflows(ctx, c.pr, audit.Entry{Action: "workflow.runs_" + b.Action, TargetKind: "workflow_run", TargetName: fmt.Sprintf("%d runs", out.Changed),
-				Meta: map[string]any{"environment": b.Environment, "service": b.Service, "workflow": b.Workflow, "status": b.Status, "ids": b.IDs}})
+				Meta: map[string]any{"environment": b.Environment, "service": b.Service, "deployment": b.Deployment, "workflow": b.Workflow, "status": b.Status, "ids": b.IDs}})
 			if err != nil {
 				err = s.failWorkflows(err)
 				if p := (*Problem)(nil); errors.As(err, &p) {
@@ -590,15 +626,11 @@ func (s *Server) registerWorkflowsAPI() {
 			if err != nil {
 				return nil, s.failWorkflows(err)
 			}
-			m := workflowMask{s.redactorOf(e.ID)}
-			o.Workflows = slices.DeleteFunc(o.Workflows, func(w workflows.Workflow) bool { return w.ServiceID != in.ID })
+			o.Workflows = slices.DeleteFunc(o.Workflows, func(w workflows.Workflow) bool { return w.ServiceID != in.ID || w.Old })
 			o.Apps = slices.DeleteFunc(o.Apps, func(a workflows.WorkflowApp) bool { return a.ServiceID != in.ID })
-			for i := range o.Workflows {
-				o.Workflows[i].ServiceName = r.Name
-			}
-			for i := range o.Apps {
-				o.Apps[i].ServiceName = r.Name
-				m.text(&o.Apps[i].Problem, &o.Apps[i].Unreachable)
+			o.Versions = slices.DeleteFunc(o.Versions, func(v workflows.WorkflowOldVersion) bool { return v.ServiceID != in.ID })
+			if err := s.workflowOverview(ctx, &o, map[string]string{in.ID: r.Name}); err != nil {
+				return nil, s.fail(err)
 			}
 			return &struct{ Body workflows.Overview }{o}, nil
 		})

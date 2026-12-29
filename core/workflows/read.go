@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ type Workflow struct {
 	ServiceID     string             `json:"serviceId"`
 	ServiceName   string             `json:"serviceName"`
 	Name          string             `json:"name"`
+	Old           bool               `json:"old,omitempty" doc:"The version that serves does not have it: it was renamed or removed, or Workflows were turned off. It is listed as long as it has runs that are not over."`
 	Events        []string           `json:"events" nullable:"false" doc:"Events that start it."`
 	Schedules     []WorkflowSchedule `json:"schedules" nullable:"false"`
 	Counts        WorkflowCounts     `json:"counts"`
@@ -63,12 +65,31 @@ type WorkflowApp struct {
 	Again         *time.Time `json:"again,omitempty" doc:"The next try to reach it."`
 }
 
+// WorkflowOldVersion is a version of a service that does not serve any more and has runs that are not over.
+type WorkflowOldVersion struct {
+	EnvironmentID string     `json:"environmentId"`
+	ServiceID     string     `json:"serviceId"`
+	ServiceName   string     `json:"serviceName"`
+	DeploymentID  string     `json:"deploymentId"`
+	Title         string     `json:"title,omitempty"`
+	CommitSha     string     `json:"commitSha,omitempty"`
+	CreatedAt     *time.Time `json:"createdAt,omitempty" doc:"When it was deployed."`
+	State         string     `json:"state" enum:"serving,finishing,asleep,waking,awake,gone" doc:"serving: it still gets requests, as during a stepwise release. finishing: it was replaced just now and ends the steps that run in it. asleep: it is kept, and starts when one of its runs goes on. gone: its runs stop or move when they go on (workflows.versions.on_gone)."`
+	Runs          int        `json:"runs" doc:"Its runs that are not over."`
+	Undecided     int        `json:"undecided" doc:"Of them, the ones that are paused or stopped."`
+	EndsAt        *time.Time `json:"endsAt,omitempty" doc:"When it stops being kept if nobody goes on with its runs (workflows.versions.max_age). Absent while one of them goes on by itself."`
+	Unreachable   string     `json:"unreachable,omitempty" doc:"Why its runs wait right now, and what to do."`
+	Since         *time.Time `json:"since,omitempty" doc:"Unreachable since."`
+	Again         *time.Time `json:"again,omitempty" doc:"The next try to reach it."`
+}
+
 // Overview is a project's workflows.
 type Overview struct {
-	Workflows []Workflow    `json:"workflows" nullable:"false"`
-	Apps      []WorkflowApp `json:"apps" nullable:"false" doc:"The services that have Workflows turned on."`
-	Paused    []PausedEnv   `json:"paused" nullable:"false" doc:"Environments whose runs wait until someone continues them."`
-	Problems  []EnvProblem  `json:"problems" nullable:"false" doc:"What cannot be stored or read right now, and what to do."`
+	Workflows []Workflow           `json:"workflows" nullable:"false"`
+	Apps      []WorkflowApp        `json:"apps" nullable:"false" doc:"The services that have Workflows turned on."`
+	Versions  []WorkflowOldVersion `json:"versions" nullable:"false" doc:"Older versions that runs still belong to, the newest first."`
+	Paused    []PausedEnv          `json:"paused" nullable:"false" doc:"Environments whose runs wait until someone continues them."`
+	Problems  []EnvProblem         `json:"problems" nullable:"false" doc:"What cannot be stored or read right now, and what to do."`
 }
 
 // PausedEnv is an environment whose workflows are held.
@@ -199,7 +220,7 @@ func each(rows *sql.Rows, err error, fn func() error) error {
 // Overview lists the workflows of these environments, each with its newest runs. A file that cannot be
 // read is a problem of its environment and hides nothing else.
 func (e *Engine) Overview(ctx context.Context, project string, envs []string, last int) (Overview, error) {
-	out := Overview{Workflows: []Workflow{}, Apps: []WorkflowApp{}, Paused: []PausedEnv{}, Problems: []EnvProblem{}}
+	out := Overview{Workflows: []Workflow{}, Apps: []WorkflowApp{}, Versions: []WorkflowOldVersion{}, Paused: []PausedEnv{}, Problems: []EnvProblem{}}
 	for _, env := range envs {
 		u := e.have(project, env)
 		if u == nil {
@@ -230,16 +251,25 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 		}
 		return nil
 	}
-	apps := len(out.Apps)
+	add := func(w Workflow) *Workflow {
+		w.EnvironmentID, w.Events, w.Schedules, w.Last = u.env, []string{}, []WorkflowSchedule{}, []WorkflowGlance{}
+		idx[[2]string{w.ServiceID, w.Name}] = len(out.Workflows)
+		out.Workflows = append(out.Workflows, w)
+		return &out.Workflows[len(out.Workflows)-1]
+	}
+	apps, versions := len(out.Apps), len(out.Versions)
+	lim := u.limits()
 	err := u.read(ctx, func(q projdb.Querier) error {
+		if err := u.remember(ctx, q); err != nil {
+			return err
+		}
 		var a, b, c, d string
 		var n int
 		var x, y sql.NullInt64
 		rows, err := q.QueryContext(ctx, `SELECT service, name FROM definitions`)
 		if err := each(rows, err, func() error {
 			err := rows.Scan(&a, &b)
-			idx[[2]string{a, b}] = len(out.Workflows)
-			out.Workflows = append(out.Workflows, Workflow{EnvironmentID: u.env, ServiceID: a, Name: b, Events: []string{}, Schedules: []WorkflowSchedule{}, Last: []WorkflowGlance{}})
+			add(Workflow{ServiceID: a, Name: b})
 			return err
 		}); err != nil {
 			return err
@@ -262,20 +292,30 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 		}); err != nil {
 			return err
 		}
-		rows, err = q.QueryContext(ctx, `SELECT service, name, status, count(*) FROM runs WHERE status IN ('running', 'waiting', 'paused', 'stopped', 'failed') GROUP BY status, service, name`)
+		rows, err = q.QueryContext(ctx, `SELECT service, name, status, count(*) FROM runs WHERE status IN ('running', 'waiting', 'paused', 'stopped', 'failed')
+		    GROUP BY status, service, name ORDER BY status = 'failed'`)
 		if err := each(rows, err, func() error {
 			if err := rows.Scan(&a, &b, &c, &n); err != nil {
 				return err
 			}
-			if w := find(a, b); w != nil {
+			w := find(a, b)
+			if w == nil && Status(c) != Failed {
+				w = add(Workflow{ServiceID: a, Name: b, Old: true})
+			}
+			if w != nil {
 				*map[Status]*int{Running: &w.Counts.Running, Waiting: &w.Counts.Waiting, Paused: &w.Counts.Paused, Stopped: &w.Counts.Stopped, Failed: &w.Counts.Failed}[Status(c)] = n
 			}
 			return nil
 		}); err != nil {
 			return err
 		}
-		rows, err = q.QueryContext(ctx, `SELECT r.service, r.name, r.id, r.status, r.created, r.ended FROM definitions d
-		    JOIN runs r ON r.id IN (SELECT id FROM runs WHERE service = d.service AND name = d.name ORDER BY id DESC LIMIT ?) ORDER BY r.id DESC`, last)
+		names, err := json.Marshal(slices.Collect(maps.Keys(idx)))
+		if err != nil {
+			return err
+		}
+		// A CROSS JOIN is done in this order: SQLite does not read all runs for each name.
+		rows, err = q.QueryContext(ctx, `SELECT r.service, r.name, r.id, r.status, r.created, r.ended FROM json_each(?) w CROSS JOIN runs r
+		    WHERE r.id IN (SELECT id FROM runs WHERE service = w.value ->> 0 AND name = w.value ->> 1 ORDER BY id DESC LIMIT ?) ORDER BY r.id DESC`, string(names), last)
 		if err := each(rows, err, func() error {
 			if err := rows.Scan(&a, &b, &c, &d, &x, &y); err != nil {
 				return err
@@ -297,6 +337,19 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 		}); err != nil {
 			return err
 		}
+		rows, err = q.QueryContext(ctx, `SELECT service, deployment, count(*), sum(status IN ('paused', 'stopped')), max(updated), sum(status = 'waiting') FROM runs WHERE ended IS NULL AND deployment <> '' GROUP BY deployment ORDER BY deployment DESC`)
+		if err := each(rows, err, func() error {
+			v := WorkflowOldVersion{EnvironmentID: u.env}
+			var last, waiting int64
+			err := rows.Scan(&v.ServiceID, &v.DeploymentID, &v.Runs, &v.Undecided, &last, &waiting)
+			if v.Undecided == v.Runs || !lim.keepWaiting && int64(v.Undecided)+waiting == int64(v.Runs) {
+				v.EndsAt = maybe(last + lim.versionAge.Milliseconds())
+			}
+			out.Versions = append(out.Versions, v)
+			return err
+		}); err != nil {
+			return err
+		}
 		p, err := pausedBy(ctx, q)
 		if p != nil {
 			p.EnvironmentID = u.env
@@ -308,12 +361,27 @@ func (u *unit) overview(ctx context.Context, last int, out *Overview) error {
 	defer u.mu.Unlock()
 	for i := range out.Apps[apps:] {
 		a := &out.Apps[apps+i]
-		if l := u.lanes[a.ServiceID]; l != nil && l.fails > 0 {
-			since, until := l.since.UTC(), l.until.UTC()
-			a.Unreachable, a.Since, a.Again = l.reason, &since, &until
-		}
+		a.Unreachable, a.Since, a.Again = u.lanes[a.ServiceID].trouble()
 	}
+	old := slices.DeleteFunc(out.Versions[versions:], func(v WorkflowOldVersion) bool { return v.DeploymentID == u.current[v.ServiceID] })
+	for i := range old {
+		v := &old[i]
+		v.Unreachable, v.Since, v.Again = u.lanes[u.laneName(v.ServiceID, v.DeploymentID)].trouble()
+	}
+	out.Versions = out.Versions[:versions+len(old)]
 	return err
+}
+
+// trouble is why a lane waits, since when, and when it tries again.
+func (l *lane) trouble() (why string, since, again *time.Time) {
+	if l == nil || l.fails == 0 {
+		return "", nil, nil
+	}
+	from, until := l.since.UTC(), l.until.UTC()
+	if l.planned { // then since is when it was asked last
+		return l.reason, nil, &until
+	}
+	return l.reason, &from, &until
 }
 
 // pausedBy says who holds the environment and why, or nil. If a person and Kild do, it is Kild: that is what has to end first.
@@ -330,14 +398,15 @@ func pausedBy(ctx context.Context, q projdb.Querier) (*PausedEnv, error) {
 
 // Filter chooses runs.
 type Filter struct {
-	Envs    []string // the ones the asker may see
-	IDs     []string // only these. nil: all
-	Service string
-	Name    string
-	Status  []Status
-	Q       string // the beginning of a run's id, or a key
-	Before  string // runs older than this id
-	Limit   int
+	Envs       []string // the ones the asker may see
+	IDs        []string // only these. nil: all
+	Service    string
+	Deployment string // the version they are in
+	Name       string
+	Status     []Status
+	Q          string // the beginning of a run's id, or a key
+	Before     string // runs older than this id
+	Limit      int
 	// Action keeps those it fits, for an action on many.
 	Action string
 }
@@ -350,6 +419,9 @@ func (f *Filter) where() (string, []any) {
 	}
 	if f.Service != "" {
 		add(`service = ?`, f.Service)
+	}
+	if f.Deployment != "" {
+		add(`deployment = ?`, f.Deployment)
 	}
 	if f.Name != "" {
 		add(`name = ?`, f.Name)
@@ -605,12 +677,12 @@ func (e *Engine) Detail(ctx context.Context, project, env, id string) (*Workflow
 			out.Now = now.step
 		}
 	}
-	switch l := u.lanes[out.ServiceID]; {
+	switch why, _, _ := u.lanes[u.laneName(out.ServiceID, out.DeploymentID)].trouble(); {
 	case out.EndedAt != nil:
 	case held != nil:
 		out.Held = "The workflows of this environment are paused (" + held.Reason + ")."
-	case l != nil && l.fails > 0 && out.Status == Running && !out.Busy:
-		out.Held = l.reason
+	case why != "" && out.Status == Running && !out.Busy:
+		out.Held = why
 	case len(wrong) > 0:
 		out.Held = strings.Join(wrong, " ")
 	}

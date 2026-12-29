@@ -75,8 +75,9 @@ const tapPrefix = "kildvm-"
 func tapOf(handle string) string { return tapPrefix + sum(handle)[:8] } // 15 characters, the most Linux takes
 
 // macOf stays the same as long as the machine exists: its system ties its
-// network settings to it. The network's own interface gets another MAC after
-// every start of the server, so it takes this one (net_linux.go).
+// network settings to it. The network's own interface has a MAC that goes with
+// its address, which can be another after the server started again, so it takes
+// this one (net_linux.go).
 func macOf(handle string) string {
 	h := sum(handle)
 	return "02:" + h[0:2] + ":" + h[2:4] + ":" + h[4:6] + ":" + h[6:8] + ":" + h[8:10]

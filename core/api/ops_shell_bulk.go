@@ -209,7 +209,11 @@ func (s *Server) bulkStop(ctx context.Context, p *auth.Principal, e *domain.Envi
 		return err
 	}
 	if serving[id] == nil {
-		return problem(http.StatusConflict, "not_running", "Not running", "It has no running deployment to stop.")
+		if old, err := s.deploy.OldRun(ctx, e.ID, id); err != nil { // D434
+			return err
+		} else if !old {
+			return problem(http.StatusConflict, "not_running", "Not running", "It has no running deployment to stop.")
+		}
 	}
 	if r.Kind == domain.KindVM { // off, and started again with Start (deploy/vm_seam.go)
 		if _, err := s.deploy.StopVM(ctx, e.ID, id, p.User.Name, false, nil); err != nil {

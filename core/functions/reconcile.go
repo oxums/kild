@@ -46,7 +46,8 @@ func (s *Service) Run(ctx context.Context) {
 	}
 }
 
-var live = []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying}
+var live = []domain.DeploymentState{domain.DeployActive, domain.DeploySleeping, domain.DeployQueued, domain.DeployWaiting, domain.DeployBuilding, domain.DeployDeploying,
+	domain.DeployDraining} // only those that run for their workflow runs
 
 // Reconcile makes runners, schedules and queue consumers follow what is
 // deployed: every serving function deployment's schedules are booked and
@@ -59,6 +60,7 @@ func (s *Service) Reconcile(ctx context.Context) error {
 	}
 	listed := time.Now()
 	serving := map[string]fn{} // env/res → newest active or sleeping
+	var old []fn               // versions that were replaced and run for their workflow runs (runnerID)
 	pending := map[string]bool{}
 	moving := map[string]bool{}   // functions whose newer version may be on its runner already
 	var devs []*domain.Deployment // process-tier development copies (devproc.go)
@@ -70,6 +72,16 @@ func (s *Service) Reconcile(ctx context.Context) error {
 		for _, d := range page.Items {
 			snap := deploy.ReadSnapshot(d)
 			if snap.Resource == nil || snap.Resource.Kind != domain.KindFunction {
+				continue
+			}
+			if d.State == domain.DeployDraining {
+				switch {
+				case !deploy.Awake(d) || Of(snap.Resource).Tier != TierIsolate:
+				case s.Engine.Waking(d.ID):
+					pending[runnerID(d)] = true
+				default:
+					old = append(old, fn{d, snap})
+				}
 				continue
 			}
 			if isDevCopy(d.ResourceID, snap.Title) { // no schedules, no queue consumers: they would take the real function's work
@@ -113,6 +125,14 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			}
 		}
 	}
+	for _, f := range old {
+		if runner, err := s.Runner(ctx, nil, nil, f.snap.Resource); err == nil {
+			if onRunner[runner] == nil {
+				onRunner[runner] = map[string]fn{}
+			}
+			onRunner[runner][runnerID(f.d)] = f
+		}
+	}
 	s.syncConsumers(context.WithoutCancel(ctx), consumers)
 	runners, err := s.Runners(ctx)
 	if err != nil {
@@ -140,13 +160,13 @@ func (s *Service) Reconcile(ctx context.Context) error {
 				if _, err := c.Remove(ctx, connect.NewRequest(&functionv1.RemoveRequest{FunctionId: dep.FunctionId})); err != nil {
 					s.Log.Error("a function runs a precompiled component that no admin trusts any more and could not be stopped; trying again at the next reconcile", "runner", ri.ID, "function", dep.FunctionId, "err", err)
 				} else {
-					s.Logs(dep.FunctionId, dep.Version, "system", "Stopped: its precompiled component "+d+" is no longer in "+SetPrecompiled.Key+". Upload the .wasm file it was compiled from, or have an admin add the digest again")
+					s.Logs(unversioned(dep.FunctionId), dep.Version, "system", "Stopped: its precompiled component "+d+" is no longer in "+SetPrecompiled.Key+". Upload the .wasm file it was compiled from, or have an admin add the digest again")
 				}
 				continue // if it is to run, it is put back below, and the runner says why not
 			}
 			has[dep.FunctionId] = dep
 			s.setExports(dep.FunctionId, dep.Exports)
-			if _, want := onRunner[ri.ID][dep.FunctionId]; !want && !pending[dep.FunctionId] && !s.keepDev(dep.FunctionId) { // keepDev: dev.go
+			if _, want := onRunner[ri.ID][dep.FunctionId]; !want && !pending[dep.FunctionId] && !s.keepDev(dep.FunctionId) && !s.keptOn(ctx, dep) { // keepDev: dev.go
 				if caps.EgressPolicy {
 					if ok, err := s.leave(ctx, ri.ID, dep.FunctionId, listed); err != nil {
 						s.Log.Warn("give back a removed function's egress tunnel; trying again at the next reconcile", "runner", ri.ID, "function", dep.FunctionId, "err", err)

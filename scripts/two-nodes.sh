@@ -20,6 +20,8 @@
 #   just two-nodes --builds   the node builds images, from a repository too, and the server runs them (D412 to D414); then
 #                             the other way round, a cut connection, a killed server and a node without power in the middle
 #                             of a build, of which nothing may stay on the node, nor a secret; with --http over the proxy
+#   just two-nodes --run=CMD  no node: only the server, for the test CMD, which gets KILD_URL, KILD_TOKEN and in
+#                             KILD_MACHINE the name of its container (just test-workflows)
 #   just two-nodes --keep     leave the machines running afterwards, to look around
 #   just two-nodes --clean    only remove what an earlier run left
 #
@@ -62,20 +64,21 @@ die() {
 	exit 2
 }
 
-keep=0 clean=0 mesh=0 placement=0 http=0 builds=0
+keep=0 clean=0 mesh=0 placement=0 http=0 builds=0 run=
 for arg in "$@"; do
 	case $arg in
 	--mesh) mesh=1 ;;
 	--placement) placement=1 ;;
 	--http) http=1 ;;
 	--builds) builds=1 ;;
+	--run=*) run=${arg#--run=} ;;
 	--keep) keep=1 ;;
 	--clean) clean=1 ;;
 	-h | --help)
-		sed -n '5,42s/^# \{0,1\}//p' "$0"
+		sed -n '5,44s/^# \{0,1\}//p' "$0"
 		exit 0
 		;;
-	*) die "there is no option '$arg'. Options: --mesh, --placement, --http, --builds, --keep, --clean, --help" ;;
+	*) die "there is no option '$arg'. Options: --mesh, --placement, --http, --builds, --run=COMMAND, --keep, --clean, --help" ;;
 	esac
 done
 case $FACTOR in
@@ -413,6 +416,17 @@ ctr -n two-nodes images tag --force "$1" "$image"
 ctr -n two-nodes images push --plain-http --platform "linux/$(dpkg --print-architecture)" "$image" >/dev/null
 SH
 }
+
+# ---- a test of its own, on the server alone ----
+
+if [ -n "$run" ]; then
+	step 1200 "$run"
+	token=$(a sed -n 's/.*KILD_TOKEN=//p' /run/two-nodes/env) && [ -n "$token" ] || fail "the server has no API token"
+	KILD_URL="http://$(ip_of "$A"):7680" KILD_TOKEN=$token KILD_MACHINE=$A timeout "$(left)" sh -c "$run" || fail "it failed, or its time is up (see above)"
+	echo
+	echo "two-nodes: all $N steps passed in $(($(date +%s) - BEGAN)) s"
+	exit 0
+fi
 
 # ---- the node ----
 

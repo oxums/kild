@@ -164,6 +164,7 @@ func (e *Engine) applyEgress(ctx context.Context, active map[string]*domain.Depl
 	e.egress.running, e.egress.changed = e.egress.changed, false // a change from here on is for the next pass
 	e.egress.next = time.Now().Add(setEgressRecheck.Get(e.cfg, config.Instance))
 	e.egress.mu.Unlock()
+	active = e.withOld(ctx, active) // hold.go
 
 	late := map[string]string{} // machines without the newest rules of their own
 	if e.egress.rules != nil && e.fleet.On() {
@@ -347,12 +348,16 @@ func (e *Engine) attachAgain(ctx context.Context, x egressAt, shut bool) error {
 	}
 	defer l.Unlock()
 	d, err := e.st.GetDeployment(ctx, x.d.ID)
-	if errors.Is(err, store.ErrNotFound) || err == nil && d.State != domain.DeployActive {
+	if errors.Is(err, store.ErrNotFound) || err == nil && d.State != domain.DeployActive && !works(d) {
 		return store.ErrConflict
 	}
 	if err != nil {
 		return err
 	}
-	_, _, err = e.attachAs(ctx, d, x.snap, x.wid, aliasesFor(x.snap, x.i, !e.lb.isOut(x.wid)), shut)
+	names := aliasesFor(x.snap, x.i, !e.lb.isOut(x.wid))
+	if unrouted(d) {
+		names = []string{} // whoever looks its name up gets the new version (unname)
+	}
+	_, _, err = e.attachAs(ctx, d, x.snap, x.wid, names, shut)
 	return err
 }

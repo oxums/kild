@@ -431,11 +431,11 @@ func (s *Service) bareManifest(projectID, envID, resID, version string, r *domai
 		if env == nil {
 			env = map[string]string{}
 		}
-		maps.Copy(env, s.WorkflowEnv(projectID, envID, resID, version, r))
+		maps.Copy(env, s.WorkflowEnv(projectID, envID, unversioned(resID), version, r))
 	}
 	m := &functionv1.Manifest{FunctionId: resID, ProjectId: projectID, EnvironmentId: envID, Name: r.Name, Entry: sp.Entry, Preset: sp.Preset,
 		Env: env, Image: sp.Image, Port: uint32(max(sp.Port, 0)), CompatibilityDate: sp.CompatibilityDate, Version: version, //nolint:gosec // checked range
-		TriggerToken: s.Token(envID, resID),
+		TriggerToken: s.Token(envID, unversioned(resID)),
 		Limits: &functionv1.Limits{TimeoutMs: uint32(max(sp.Limits.TimeoutMs, 0)), MemoryBytes: uint64(max(sp.Limits.MemoryMb, 0)) << 20, Concurrency: uint32(max(sp.Limits.Concurrency, 0)),
 			Fuel: uint64(max(sp.Limits.Fuel, 0)), Reuse: sp.Limits.Reuse}, //nolint:gosec // checked range
 		Permissions: &functionv1.Permissions{Net: sp.Permissions.Net, Env: sp.Permissions.Env, Read: sp.Permissions.Read, Write: sp.Permissions.Write}}
@@ -451,7 +451,7 @@ func (s *Service) bareManifest(projectID, envID, resID, version string, r *domai
 		m.Files = append(m.Files, &functionv1.File{Path: f.Path, Content: b})
 	}
 	if a := sp.Artifact; a != nil {
-		m.Artifact = &functionv1.Artifact{Digest: a.Digest, Size: uint64(max(a.Size, 0)), MediaType: mediaWasm, Ref: artifactRepo(strings.TrimSuffix(resID, devSuffix)) + "@" + a.Manifest,
+		m.Artifact = &functionv1.Artifact{Digest: a.Digest, Size: uint64(max(a.Size, 0)), MediaType: mediaWasm, Ref: artifactRepo(strings.TrimSuffix(unversioned(resID), devSuffix)) + "@" + a.Manifest,
 			Native: slices.Contains(s.trusted(), a.Digest)} //nolint:gosec // not negative
 	}
 	return m, nil
@@ -585,7 +585,7 @@ func (s *Service) deployIsolate(ctx context.Context, d *domain.Deployment, r *do
 	if !caps.GetArtifacts() { // a component has no use for them: the receiver is on this host, where it may not connect
 		env = s.telemetryEnv(snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r.Name, sp, env)
 	}
-	m, path, err := s.manifest(ctx, caps, snap.ProjectID, d.EnvironmentID, d.ResourceID, d.ID, r, env)
+	m, path, err := s.manifest(ctx, caps, snap.ProjectID, d.EnvironmentID, runnerID(d), d.ID, r, env)
 	if err != nil {
 		return sentence(err.Error()), nil
 	}

@@ -430,13 +430,37 @@ func (m *Manager) Size(project, name string) (int64, error) {
 }
 
 // Exists reports whether the file is on disk (a read never creates one: callers check first to skip empty projects).
+// One that the disk does not tell about counts as there: reading it says what is wrong.
 func (m *Manager) Exists(project, name string) bool {
 	p, err := m.Path(project, name)
 	if err != nil {
 		return false
 	}
 	_, err = os.Stat(p)
-	return err == nil
+	return !errors.Is(err, os.ErrNotExist)
+}
+
+// movedAt is the end of the name of a damaged file that was moved aside.
+const movedAt = "20060102T150405.000"
+
+// Damaged is when the file was last found damaged and moved aside. It is zero if that never happened, and once
+// somebody has deleted what was moved.
+func (m *Manager) Damaged(project, name string) (last time.Time, err error) {
+	p, err := m.Path(project, name)
+	if err != nil {
+		return last, err
+	}
+	ents, err := os.ReadDir(filepath.Dir(p))
+	if errors.Is(err, os.ErrNotExist) {
+		return last, nil
+	}
+	for _, e := range ents {
+		s, moved := strings.CutPrefix(e.Name(), filepath.Base(p)+".corrupt-")
+		if at, bad := time.Parse(movedAt, s); moved && bad == nil && at.After(last) { // -wal and -shm are no times
+			last = at
+		}
+	}
+	return last, err
 }
 
 // Files lists the names of a project's files on disk that a schema serves: its
@@ -661,7 +685,7 @@ func (m *Manager) release(f *file) {
 
 // quarantine moves a damaged file (and its WAL and shared memory) aside. Holds m.mu.
 func (m *Manager) quarantine(k key, path string, cause error) {
-	moved := fmt.Sprintf("%s.corrupt-%s", path, m.o.now().UTC().Format("20060102T150405.000"))
+	moved := fmt.Sprintf("%s.corrupt-%s", path, m.o.now().UTC().Format(movedAt))
 	for _, s := range []string{"", "-wal", "-shm"} {
 		if err := os.Rename(path+s, moved+s); err != nil && !errors.Is(err, os.ErrNotExist) {
 			m.o.Log.Error("projdb: could not move a corrupt file aside", "path", path+s, "err", err)

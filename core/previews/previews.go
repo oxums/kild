@@ -1074,7 +1074,7 @@ func CommentBody(p *Preview, doc *domain.Document, latest map[string]*domain.Dep
 	for _, id := range ids {
 		state := "Not deployed"
 		if d := latest[id]; d != nil {
-			state = stateWord(d.State, d.Message)
+			state = stateWord(deploy.StateOf(d), d.Message)
 		}
 		link := "—"
 		if u := urls[id]; u != "" {

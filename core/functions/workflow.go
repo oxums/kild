@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"slices"
+	"strings"
 	"time"
 
 	"connectrpc.com/connect"
@@ -15,9 +16,36 @@ import (
 	"github.com/lu2000luk/kild/core/config"
 	"github.com/lu2000luk/kild/core/deploy"
 	"github.com/lu2000luk/kild/core/domain"
+	"github.com/lu2000luk/kild/core/store"
 	"github.com/lu2000luk/kild/core/workflows"
 	functionv1 "github.com/lu2000luk/kild/gen/kild/function/v1"
 )
+
+// runnerID is what a runner knows deployment d under. An old version that is
+// kept for its workflow runs (deploy.Kept) has an id of its own there, beside
+// the version that serves.
+func runnerID(d *domain.Deployment) string {
+	if deploy.Kept(d) {
+		return d.ResourceID + "-" + d.ID
+	}
+	return d.ResourceID
+}
+
+// unversioned is the id without what runnerID adds.
+func unversioned(id string) string {
+	id, _, _ = strings.Cut(id, "-"+domain.PrefixDeployment+"_")
+	return id
+}
+
+// keptOn reports whether what a runner has is an old version that runs now. It
+// is read anew: it may have been started since the reconciler listed them.
+func (s *Service) keptOn(ctx context.Context, dep *functionv1.Deployment) bool {
+	if unversioned(dep.FunctionId) == dep.FunctionId {
+		return false
+	}
+	d, err := s.Store.GetDeployment(ctx, dep.Version)
+	return err == nil && deploy.Awake(d) || err != nil && !errors.Is(err, store.ErrNotFound)
+}
 
 // notRun are the answers of a runner that did not start the function.
 var notRun = []connect.Code{connect.CodeUnavailable, connect.CodeNotFound, connect.CodeFailedPrecondition, connect.CodeInvalidArgument}

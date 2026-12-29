@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -391,10 +390,6 @@ func (h travelHost) Deploy(ctx context.Context, d timetravel.Deploy, after func(
 	})
 }
 
-// dataToken is a token of a key-value store or a queue in a text. Its signature
-// has a fixed length, so what follows it in a file stays.
-var dataToken = regexp.MustCompile(`kdt_[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{43}`)
-
 // renewed is d with the tokens its key-value stores and queues have now. One
 // that was revoked since is refused everywhere, and what runs again with it
 // would not work. All else stays as it ran.
@@ -406,7 +401,7 @@ func (h travelHost) renewed(ctx context.Context, tx store.Tx, d *domain.Deployme
 	}
 	key, changed := dataapi.EnvKey(s.qr.root, d.EnvironmentID), false
 	renew := func(text string) string {
-		return dataToken.ReplaceAllStringFunc(text, func(old string) string {
+		return dataapi.InText.ReplaceAllStringFunc(text, func(old string) string {
 			t, err := dataapi.Parse(old)
 			if err != nil || t.Function || !t.Verify([]dataapi.Key{key}) || head.Document.Resources[t.Resource] == nil {
 				return old
@@ -486,17 +481,20 @@ func (h travelHost) Stop(ctx context.Context, envID, resID string, forGood bool)
 			return cmp.Or(last, err)
 		}
 		for _, d := range ds.Items {
-			switch d.State {
-			case domain.DeployPaused: // a pause can end with a container that did not stop
+			if deploy.Kept(d) && !deploy.Awake(d) && !s.deploy.Waking(d.ID) {
+				continue // an old version that sleeps, and does not start while its service is stopped
+			}
+			switch {
+			case d.State == domain.DeployPaused, deploy.Kept(d): // a pause can end with a container that did not stop
 				if err = s.deploy.StopPaused(ctx, d); errors.Is(err, deploy.ErrSilent) {
 					silent, err = err.Error(), nil
 				} else if err != nil {
 					left++
 				}
-			case domain.DeployActive, domain.DeploySleeping:
+			case d.State == domain.DeployActive, d.State == domain.DeploySleeping:
 				left++
 				_, err = s.deploy.PauseResource(ctx, envID, resID, travelBy, nil)
-			case domain.DeployDraining:
+			case d.State == domain.DeployDraining:
 				left++
 			default:
 				left++

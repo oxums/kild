@@ -207,6 +207,8 @@ type Raw struct {
 type Unreached struct {
 	Reason string        // what is wrong and what to do, for the page
 	Again  time.Duration // when it knows
+	// Planned: it is meant to be so, as with an app that sleeps at night. Nobody has to be told, however long it takes.
+	Planned bool
 }
 
 func (e *Unreached) Error() string { return e.Reason }

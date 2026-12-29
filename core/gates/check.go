@@ -205,7 +205,7 @@ func (g *Gates) dependencies(ctx context.Context, d *domain.Deployment, snap *de
 		}
 		name := depName(l)
 		ok, why := false, "" // why: the dependency's state, in brackets after "<name> to be healthy"
-		switch l.State {
+		switch deploy.StateOf(l) {
 		case domain.DeployActive:
 			ok = true
 		case domain.DeployRemoved:

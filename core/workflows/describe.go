@@ -25,11 +25,31 @@ type asking struct {
 func (e *Engine) Deployed(project, env, service, deployment string) {
 	u := e.at(project, env)
 	u.mu.Lock()
-	l := u.lane(service)
-	l.back()
-	clear(l.later)
+	u.current[service] = deployment
+	for name, l := range u.lanes { // also the runs whose version is gone wait for the service
+		if of, _, _ := strings.Cut(name, "/"); of == service && (!l.old || l.planned) {
+			l.back()
+			clear(l.later)
+		}
+	}
 	if a := u.asks[service]; a == nil || a.deployment != deployment {
 		u.asks[service] = &asking{deployment: deployment}
+	}
+	u.mu.Unlock()
+	u.poke()
+}
+
+// Rested is told that a version that was replaced has come to rest: it did what it still had to do, and starts again
+// when it is asked. What waits for it goes on.
+func (e *Engine) Rested(project, env, service, deployment string) {
+	u := e.have(project, env)
+	if u == nil {
+		return
+	}
+	u.mu.Lock()
+	if l := u.lanes[u.laneName(service, deployment)]; l != nil {
+		l.back()
+		clear(l.later)
 	}
 	u.mu.Unlock()
 	u.poke()
@@ -80,6 +100,7 @@ func (u *unit) forget(service string) {
 	defer u.mu.Unlock()
 	u.drops++
 	delete(u.asks, service)
+	delete(u.current, service)
 }
 
 func (u *unit) dropped() int {
@@ -110,7 +131,7 @@ func (u *unit) describe(service string, a *asking, force bool) error {
 			open: func() (*Request, *Body, error) {
 				return &Request{Protocol: Protocol, Type: "describe", TimeoutMs: timeout}, &Body{}, nil
 			}}); err == nil {
-			u.reached(item{}, service) // what waits for the app need not wait any longer
+			u.reached(item{}, &flight{service: service}) // what waits for the app need not wait any longer
 			err = ans.describes(u.e.o.Config)
 		}
 	}
@@ -166,6 +187,7 @@ func (a *Answer) describes(cfg *config.Resolver) error {
 }
 
 // define stores what a service has. With a problem, what is known stays: a page that is missing is no order to delete.
+// Of a list that is refused, only what the runs of that version need is taken: they go on all the same.
 func (t *tx) define(service, deployment string, a *Answer, problem string) error {
 	t.changed[""] = struct{}{}
 	sdk := ""
@@ -174,8 +196,25 @@ func (t *tx) define(service, deployment string, a *Answer, problem string) error
 	}
 	if err := t.exec(`INSERT INTO apps (service, deployment, at, sdk, problem) VALUES (?, ?, ?, ?, ?)
 	    ON CONFLICT (service) DO UPDATE SET deployment = excluded.deployment, at = excluded.at, sdk = excluded.sdk, problem = excluded.problem`,
-		service, deployment, t.now, sdk, problem); err != nil || problem != "" {
+		service, deployment, t.now, sdk, problem); err != nil || a == nil || a.Status != 200 {
 		return err
+	}
+	if err := t.exec(`DELETE FROM versions WHERE deployment = ?`, deployment); err != nil {
+		return err
+	}
+	if err := t.dropVersions(); err != nil {
+		return err
+	}
+	for _, d := range a.Workflows[:min(len(a.Workflows), SetMaxWorkflows.Get(t.u.e.o.Config, instance))] {
+		if !nameOK.MatchString(d.Name) {
+			continue
+		}
+		if err := t.exec(`INSERT OR IGNORE INTO versions (deployment, name, retries, timeout) VALUES (?, ?, ?, ?)`, deployment, d.Name, d.Retries, d.TimeoutMs); err != nil {
+			return err
+		}
+	}
+	if problem != "" {
+		return nil
 	}
 	l, err := schedules(t.ctx, t)
 	if err != nil {

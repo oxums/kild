@@ -419,3 +419,64 @@ func TestUnderway(t *testing.T) {
 		must(t, w.st.Tx(w.ctx, func(tx store.Tx) error { return tx.DeleteRecord(w.ctx, rec.Kind, rec.ID) }))
 	}
 }
+
+// TestTravelPastOldVersions (D434): an old version that is kept for its workflow
+// runs, for days perhaps, is not in the way, asleep or awake. One whose steps
+// still end is. A run stops one that is awake as it stops a paused one.
+func TestTravelPastOldVersions(t *testing.T) {
+	t.Parallel()
+	k := newKeeper(t)
+	var ends atomic.Bool
+	ended := make(chan struct{})
+	k.start(func(_ context.Context, step, _ string) error {
+		if step == "draining" && ends.Load() {
+			<-ended
+		}
+		return nil
+	})
+	ask := func() string {
+		t.Helper()
+		_, why, fix, err := k.engine().Underway(k.ctx, k.st, k.env.ID, func(string) bool { return false })
+		must(t, err)
+		return strings.TrimSpace(why + " " + fix)
+	}
+	v1 := k.up("v1")
+	k.needs(v1.ID)
+	step := k.engine().Busy(v1.ID)
+	v2 := k.up("v2")
+	k.at(v1.ID, "finishing")
+	if why := ask(); why != "A workflow step still runs in its last version. Wait until it has ended (at most 5m, deploy.hold.finish_timeout), or cancel its run, then try again. Its runs: kild workflows runs --deployment "+v1.ID {
+		t.Errorf("one that finishes its steps: %q", why)
+	}
+	if err := k.engine().StopPaused(k.ctx, v1); !errors.Is(err, store.ErrConflict) {
+		t.Errorf("one that finishes its steps was stopped: %v", err)
+	}
+	step()
+	k.at(v1.ID, "held")
+	if why := ask(); why != "" {
+		t.Errorf("one that sleeps: %q", why)
+	}
+	must(t, k.ask(v1.ID))
+	if why := ask(); why != "" {
+		t.Errorf("one that is awake: %q", why)
+	}
+	must(t, k.engine().StopPaused(k.ctx, v1))
+	k.at(v1.ID, "held")
+	if n := len(k.workloads(v1.ID)); n != 0 {
+		t.Errorf("%d replicas left", n)
+	}
+	must(t, k.engine().StopPaused(k.ctx, v1)) // and once more
+	must(t, k.ask(v1.ID))
+	ends.Store(true)
+	k.needs()
+	k.check()
+	k.at(v1.ID, "ending")
+	if why := ask(); why != "" {
+		t.Errorf("one that no run needs any more: %q", why)
+	}
+	close(ended)
+	k.converged(v2, v1)
+	if s := k.log.all(); !strings.Contains(s, "Removed: no workflow run needs this version any more") {
+		t.Errorf("the log does not say why it ended:\n%s", s)
+	}
+}

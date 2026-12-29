@@ -542,8 +542,9 @@ func (e *Engine) mayClear(id string) bool {
 }
 
 // ClearNode moves away what can move by itself: services without a volume, with
-// a rolling redeployment. What has a volume there waits for a person, or with
-// force is moved with its data. It returns what it started.
+// a rolling redeployment, and old versions that work for their workflow
+// runs. What has a volume there waits for a person, or with force is moved with
+// its data. It returns what it started.
 func (e *Engine) ClearNode(ctx context.Context, node string, force bool) ([]string, error) {
 	work, err := e.WorkOnNodes(ctx)
 	if err != nil {
@@ -553,6 +554,13 @@ func (e *Engine) ClearNode(ctx context.Context, node string, force bool) ([]stri
 	var errs []error
 	for _, w := range work[node] {
 		switch {
+		case w.Deployment != nil && unrouted(w.Deployment): // hold.go
+			left, err := e.clearOld(ctx, w.Deployment, force)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("stop an old version of %s: %w", resName(w.Snapshot), err))
+			} else if left != "" {
+				did = append(did, "An old version of "+resName(w.Snapshot)+" "+left)
+			}
 		case w.Deployment == nil || w.Deployment.State != domain.DeployActive || specOf(w.Snapshot.Resource).Config.CronSchedule != "":
 			continue // a volume at rest, or a run that ends by itself
 		case w.Bound && !force || !e.mayClear(w.Deployment.ID):

@@ -18,3 +18,11 @@ it("names the machine that builds, once there is more than one", () => {
   expect(says({ node: "server", name: "server", architecture: "amd64", emulated: true })).toEqual(["(12s) Building on the server, emulated...", "(12s) on the server, emulated"]);
   expect(says({ wait: "Waiting for forge: 1st in the queue" })).toEqual(["(12s) Waiting for forge: 1st in the queue", "(12s) Waiting for forge: 1st in the queue"]);
 });
+
+it("says that an old version is kept for its workflow runs", () => {
+  const d = (step?: string) => ({ state: "draining", step }) as Deployment;
+  expect(["overlap", "stopping", undefined].map((s) => statusText(d(s), 0))).toEqual(["Draining...", "Draining...", "Draining..."]);
+  expect(statusText(d("finishing"), 0)).toBe("Draining, finishing its workflow steps");
+  expect(statusText(d("held"), 0)).toBe("Kept, asleep for its workflow runs");
+  expect(statusDetail(d("awake"), 0)).toBe("awake for its workflow runs");
+});

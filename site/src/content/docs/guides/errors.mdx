@@ -38,12 +38,19 @@ Of an error that OpenTelemetry sends, Kild can keep more of the text than the lo
 
 An app that already uses a Sentry SDK needs another `SENTRY_DSN` and nothing else. Its errors land in the same list, with what the logs do not have: the browser, the page, and what happened just before. This is also the way to see **errors in browsers**, which no log has.
 
+1. Open the service's **Metrics, Errors** and press **SDKs**. On the project's Errors page choose the service first, or run **Errors from SDKs…** from the command palette (`Ctrl K`).
+2. Turn on **Take errors from this service's SDK**.
+3. For a program on a server, press **Set SENTRY_DSN** and deploy. For a page, copy the code under **Setup**: a page gets its DSN when it is built.
+4. Press **Send a test error**. It goes from your browser the way an SDK's would, and **It arrived** appears by itself.
+
+Or on the command line:
+
 ```sh
 kild issues key web --on
 # SENTRY_DSN=https://4f1c…@kild.example.com/1482003915
 ```
 
-Give that value to the SDK: as the variable `SENTRY_DSN` for programs on a server, and in `Sentry.init({ dsn: "…" })` for a page. Turning it on needs no deployment, but the variable does. No package of Sentry's is part of Kild, and nothing is sent to Sentry.
+Turning it on needs no deployment, but the variable does. No package of Sentry's is part of Kild, and nothing is sent to Sentry.
 
 What was recorded from the SDKs current in December 2026 and is tested with every version of Kild: browsers and Node 11.29, Python 3.1, Go 0.50, PHP 5.0, Ruby 7.3 and Java 9.0 (alpha 2). Others that send envelopes to `/api/<number>/envelope/` or events to `/api/<number>/store/` should work too.
 
@@ -51,18 +58,20 @@ What was recorded from the SDKs current in December 2026 and is tested with ever
 - **An error that is printed and sent counts once.** Kild matches the two when they are at most two seconds apart (`issues.sdk.same_within`), and keeps what each of them knows.
 - **Your own grouping wins**: a `fingerprint` you set in the SDK decides what is the same.
 - **The right deployment.** Kild finds it from the source map, or from `release` when that is the id of a deployment (`KILD_DEPLOYMENT_ID`) or its commit. Otherwise it is the one that is live, unless `release` names another commit. In the first ten minutes after a deployment (`issues.sdk.settle`) an error that does not say which one it is from stays without one, and opens no resolved error again: somebody may still have the old page open.
-- **Errors of browser extensions** and `Script error.` go into one entry that is ignored from the start.
+- **Errors of browser extensions** and `Script error.` go into one entry that is ignored from the start. The filter **Noise** shows it.
+
+An error from an SDK shows the page or request, the browser and its country, the release, the last things that happened before it, and its tags. With a [source map](#source-maps-your-own-code-instead-of-the-built-one), or from an SDK that sends it, the code stands around each line of yours; **Built** shows the place in the built file. Entries only an SDK reported have the mark **SDK**, and the filter beside the search shows only those, or only the ones from the logs.
 
 ### The key is public
 
 Whoever opens a page with the SDK in it can read the DSN. That is how these SDKs work. So the key can add errors to this one service and do nothing else: it reads nothing, and every other address of Kild refuses it. Somebody can still send made-up errors with it. What limits that:
 
 - A service takes 20 errors a second and 200 at once (`issues.sdk.rate`, `issues.sdk.burst`), and one internet address 5 a second (`issues.sdk.address_rate`). Behind a reverse proxy of your own, turn on `server.http.trust_forwarded`. Without it all visitors look like one address, and have no limit of their own when that address is a private one. Kild believes the last entry of `X-Forwarded-For`, which is the one the proxy added. Several nodes or services behind one public address share its limit too.
-- Errors from SDKs have a queue, a number of new entries per hour, a number of notifications and a share of the file of their own. A flood of them never pushes out an error from the logs, and starts no [automation](/guides/automations/) unless its trigger says so (`sdkErrors`).
-- `kild issues key web --origins https://shop.example.com` lets only pages of these addresses send. A browser obeys it. A program can claim to be any page, so this keeps out nuisance, not attackers.
-- `kild issues key web --renew` makes a new key. The old one works for seven more days (`issues.sdk.key_overlap`), for pages and deployments that still have it. Until then you cannot renew again without ending it first. When it is being abused, end it at once with `--end-old`.
+- Errors from SDKs have a queue, a number of new entries per hour, a number of notifications and a share of the file of their own. A flood of them never pushes out an error from the logs, and starts no [automation](/guides/automations/) unless its trigger says so (**Also errors that only an SDK sent**, `sdkErrors`).
+- **Allowed pages**, or `kild issues key web --origins https://shop.example.com`, lets only pages of these addresses send. A browser obeys it. A program can claim to be any page, so this keeps out nuisance, not attackers.
+- **Renew…**, or `kild issues key web --renew`, makes a new key. The old one works for seven more days (`issues.sdk.key_overlap`), for pages and deployments that still have it. Until then you cannot renew again without ending it first. When it is being abused, end it at once with **End it now…** or `--end-old`.
 
-`kild issues key web --off` closes the address: it answers 404, as if there was no such service.
+The switch, or `kild issues key web --off`, closes the address: it answers 404, as if there was no such service.
 
 **Copies report into the original.** A copied environment or a preview has the same `SENTRY_DSN` as the one it came from, so its errors arrive there. Give the copy the DSN of its own service, or an empty `SENTRY_DSN`, which turns the SDK off.
 
@@ -83,7 +92,7 @@ Your build has to write them. In Vite set `build: { sourcemap: 'hidden' }`, in N
 
 Kild keeps the source maps of a service's newest ten deployments (`issues.sourcemaps.keep`), so that an error of a page that was opened before the last deploy still shows the right line. They go when their deployment does. Whoever may read the environment's logs sees the lines of code around an error, and nobody else.
 
-Does your build delete them, or happen somewhere else? Send them yourself, after the deployment:
+Does your build delete them, or happen somewhere else? Send them yourself, after the deployment: open it, choose the tab **Source maps**, and drop the build's folder there. The tab also lists what Kild has. Or:
 
 ```sh
 kild issues sourcemaps upload dist --service web
@@ -125,7 +134,7 @@ Three notifications can go to your channels, in the group Errors:
 - **Error came back**: a resolved error occurred in a newer deployment, or an ignored one as often as you allowed.
 - **Error suddenly frequent**: at least 50 times in ten minutes (`issues.spike.min`) and ten times as often as in its usual hour (`issues.spike.factor`).
 
-Only channels that subscribe to them get them, and these notifications have the severity **Info**: a new channel starts at **Warning**, so set its **Minimum severity** to **Info**, or nothing arrives. A service announces at most 20 an hour (`issues.alerts.max_per_hour`). The [automation](/guides/automations/) "Look at a new error" can let an agent start on a new error by itself. It starts for errors in the logs, not for those that only an SDK sent.
+Only channels that subscribe to them get them, and these notifications have the severity **Info**: a new channel starts at **Warning**, so set its **Minimum severity** to **Info**, or nothing arrives. A service announces at most 20 an hour (`issues.alerts.max_per_hour`). The [automation](/guides/automations/) "Look at a new error" can let an agent start on a new error by itself. It starts for errors in the logs. For those that only an SDK sent, turn on **Also errors that only an SDK sent** in its trigger, and read first [who can send them](#the-key-is-public).
 
 ## From the command line and the API
 
@@ -145,7 +154,7 @@ kild issues sourcemaps list web      # the source maps of its newest deployment
 
 There are also `kild issues reopen`, `merge`, `split` (**These are different**) and `delete`.
 
-In the API they are `/v1/projects/{id}/issues`, and what a deployment brought is `/v1/deployments/{id}/issues`. The key for SDKs is `/v1/services/{id}/errors-key`, source maps are `/v1/deployments/{id}/sourcemaps`. Assistants connected over MCP have the tools `list-issues` and `get-issue`. Reading errors needs the right to read the environment's logs, changing them needs the right to edit it.
+In the API they are `/v1/projects/{id}/issues`, and what a deployment brought is `/v1/deployments/{id}/issues`. The key for SDKs is `/v1/services/{id}/errors-key`, source maps are `/v1/deployments/{id}/sourcemaps`. Assistants connected over MCP have the tools `list-issues`, `get-issue`, `get-errors-key`, `set-errors-key` and `list-source-maps`. Reading errors needs the right to read the environment's logs, changing them needs the right to edit it.
 
 ## Turn it off, or on again
 
@@ -178,6 +187,9 @@ An admin turns it off for the whole instance with `kild config set issues.enable
 | `issues.sdk.max` | 2000 | Entries per project that only SDKs reported |
 | `issues.sdk.max_age` | 1 day | An error that says it is older counts as of now |
 | `issues.sdk.breadcrumbs` | 30 | What happened before an error. 0: keep none |
+| `ui.issues.code_open` | 3 | Lines of a stack trace that show their code right away |
+| `ui.issues.crumbs` | 6 | Steps before an error that are shown at first |
+| `ui.issues.test_wait` | 15 s | How long **Send a test error** waits before it says what to check |
 | `issues.sourcemaps` | on | Read source maps. For one workspace, project or environment |
 | `issues.sourcemaps.max_bytes` | 50 MB | Source maps per deployment |
 | `issues.sourcemaps.keep` | 10 | Deployments per service that keep theirs |
@@ -255,23 +267,22 @@ You may read the errors of this environment, but not change them. That needs the
 
 ### Nothing arrives from an SDK
 
-Run `kild issues key web`. It says what arrived since Kild started, and warns about what would keep errors away.
+Open **SDKs** on the service's Errors page and press **Send a test error**, or run `kild issues key web`. Both say what arrived since Kild started, and warn about what would keep errors away. When the test arrives, Kild is fine and the SDK does not send.
 
-- **"nothing arrived since Kild started"**: the SDK does not send to Kild. Was the variable deployed? A page gets its DSN when it is **built**, so build it again. Ad blockers stop requests of Sentry's SDKs; try without one. Or let the SDK send to an address of your own site that passes it on (its `tunnel` option). A `Content-Security-Policy` of the page has to allow Kild: `connect-src 'self' https://kild.example.com`. The browser's console names it when it does not.
-- **"… told to wait"**: too many. Fix what floods, or raise `issues.sdk.rate`. SDKs drop most errors that happen while they wait. Behind a reverse proxy, turn on `server.http.trust_forwarded`.
-- **"… refused"**: a wrong key, or a page that is not on the list. Copy the DSN again, or look at the list with `kild issues key web`.
-- **"… no errors"**: the SDK sends traces, sessions or replays. They are not kept.
-- **"… not readable"**: too large, or changed on the way. See the table below.
+- **"Your browser could not send to …"**, on the test error: your ad blocker stopped it, or your browser does not reach that address. Try in a private window without the blocker, and open the address in a tab. If it does not open there either, set `server.public_url` or `issues.sdk.url` to the one visitors can reach.
+  - On an instance that is open over https with a DSN of `http://`, browsers send nothing from the page. Errors of servers arrive anyway.
+  - With a list of allowed pages, Kild's own page has to be on it when you opened Kild at another address than the one in the DSN.
+- **"Not here yet"**, on the test error: Kild took it and did not keep it. Grouping errors is off, then a warning in the sheet says so, or so much arrives that it waits. It still shows when it comes.
+- **"nothing arrived since Kild started"**, or **"Nothing since Kild started"**: the SDK does not send to Kild. Was the variable deployed? A page gets its DSN when it is **built**, so build it again. Ad blockers stop requests of Sentry's SDKs; try without one. Or let the SDK send to an address of your own site that passes it on (its `tunnel` option). A `Content-Security-Policy` of the page has to allow Kild: `connect-src 'self' https://kild.example.com`. The browser's console names it when it does not.
+- **"… told to wait"**, **Too many**: too many. Fix what floods, or raise `issues.sdk.rate`. SDKs drop most errors that happen while they wait. Behind a reverse proxy, turn on `server.http.trust_forwarded`.
+- **"… refused"**, **Refused**: a wrong key, or a page that is not on the list. Copy the DSN again, or look at the list with `kild issues key web`.
+- **"… no errors"**, **Not errors**: the SDK sends traces, sessions or replays. They are not kept.
+- **"… not readable"**, **Unreadable**: too large, or changed on the way. See the table below.
 
 The browser's developer tools show the answer of Kild in the header `X-Sentry-Error`.
 
 | You see | Why | What to do |
 |---|---|---|
-| **"Kild does not know the address it is reached at, so there is no DSN to copy."** | `server.public_url` is empty | `kild config set server.public_url https://kild.example.com` |
-| **"… is reached from this machine only"** | The address is `localhost`. Visitors, and services in containers, mean their own machine by it | Set `server.public_url` or `issues.sdk.url` to the address Kild has from outside |
-| **"… browsers do not let such a page send to … (mixed content)"** | Your page is served over https and Kild over http | Serve Kild over https, and set that address. Errors from the server side arrive anyway |
-| **"… is not an address SDKs can send to"** | The setting is not written like an address | Write it like `https://kild.example.com` |
-| **"Grouping errors is off for this project or for all of Kild"** | See [Turn it off, or on again](#turn-it-off-or-on-again) | Turn on `issues.enabled` and `issues.project` |
 | **Nothing takes errors here** (404, `no_such_key`) | No service has this number, it was turned off, or errors are off for all of Kild (`issues.enabled`) | `kild issues key web --on`, and copy the DSN again |
 | **Wrong key** (403, `wrong_key`) | It was renewed and the old one has ended, or a character is missing | Copy the DSN again |
 | **This page may not send errors** (403, `origin_not_allowed`) | Its address is not on the service's list | Add it with `--origins`, or allow all with `--any-origin` |
@@ -287,14 +298,27 @@ The browser's developer tools show the answer of Kild in the header `X-Sentry-Er
 | **Nothing here sends errors** (`no_code`) | A database or a volume runs none of your code | Turn it on for the service that has the SDK in it |
 | **Not the address of a page** (`bad_origin`) | An origin is scheme and name only | `https://shop.example.com`, without a path and without `*` |
 
+### A warning in Errors from SDKs
+
+The sheet and `kild issues key` say the same.
+
+| You see | Why | What to do |
+|---|---|---|
+| **"Kild does not know the address it is reached at, so there is no DSN to copy."** | `server.public_url` is empty | `kild config set server.public_url https://kild.example.com` |
+| **"… is reached from this machine only"** | The address is `localhost`. Visitors, and services in containers, mean their own machine by it | Set `server.public_url` or `issues.sdk.url` to the address Kild has from outside |
+| **"… browsers do not let such a page send to … (mixed content)"** | Your page is served over https and Kild over http | Serve Kild over https, and set that address. Errors from the server side arrive anyway |
+| **"… is not an address SDKs can send to"** | The setting is not written like an address | Write it like `https://kild.example.com` |
+| **"Grouping errors is off for all of Kild"** | An admin [turned it off](#turn-it-off-or-on-again) | Turn on `issues.enabled` |
+| **"Grouping errors is off for this project"** | An owner of the project turned it off | Turn on `issues.project` |
+
 ### An error in a browser shows the built file
 
-Each line of the stack trace that has no original place says why:
+The error says **"No source map for index-3f2a.js."** and why. In the API each line has the reason as `noMap`:
 
 | Reason | What it means | What to do |
 |---|---|---|
-| `none` | The deployment has no source maps at all | Turn them on in your build, see [above](#source-maps-your-own-code-instead-of-the-built-one). Or it is in a folder that is not in `issues.sourcemaps.paths` |
-| `missing` | It has some, but not for this file | The page may be older than the ten deployments that are kept. Raise `issues.sourcemaps.keep` |
+| `none` | "This service has no source maps." | Turn them on in your build, see [above](#source-maps-your-own-code-instead-of-the-built-one). Or it is in a folder that is not in `issues.sourcemaps.paths` |
+| `missing` | "This service has others, but not this." | The page may be older than the ten deployments that are kept. Raise `issues.sourcemaps.keep` |
 | `elsewhere` | The file is from another server | Its source map is not yours to have |
 | `outside` | The source map does not cover this place | Code the build tool added |
 | `large` | Over `issues.sourcemaps.max_file_bytes` | Raise it |
@@ -313,7 +337,13 @@ Each line of the stack trace that has no original place says why:
 | **Too many uploads at once** (`slow_down`) | Many source maps are arriving right now | Send it again in a few seconds, one after the other |
 | **"They were not read: Kild stopped 2 times while it read this image."** | The server went down each time, perhaps for lack of memory | `kild issues sourcemaps upload`, or deploy again |
 | **The upload broke off** (`body_not_read`) | The connection ended, or it took longer than `issues.sourcemaps.upload_timeout` | Send it again: what is there is replaced |
-| **No source maps in …** | The folder has no `.js.map` file | Turn them on in your build, and pass the folder it writes to |
+| **No source maps in …**, **No source maps in there** | The folder has no `.js.map` file | Turn them on in your build, and pass the folder it writes to |
+| **Not in use**, on the tab Source maps | The service takes no errors from SDKs | Press **Errors from SDKs…** and turn it on. Kild then reads the maps of the running deployment |
+| **Not read yet** | The deployment is not live yet, or Kild is reading it | Wait a moment, or drop the files there |
+| **No source maps** | The deployment has none. Of one that is over, Kild reads none any more | Turn them on in your build and deploy, or drop the files there |
+| **"Kild reads no source maps here: issues.sourcemaps is off."** | An owner or an admin turned it off | Turn on `issues.sourcemaps` |
+| **The files could not be read** | They were moved, deleted or locked while your browser read them | Drop them again |
+| **"3 of 4 were not uploaded: …"** | The reason of the first one stands behind it | See its line in this table. The others are there |
 | **… has no deployment yet** | Source maps belong to a deployment | `kild up` first |
 
 ### Other messages

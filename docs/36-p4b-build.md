@@ -1774,9 +1774,21 @@ In a browser's issue the trace shows the original file, line and code. When a ma
 
 **Exit checks.** A Vite app built by Kild throws in Chromium, and the issue shows its TypeScript line. Changing only `SENTRY_DSN` is enough for a Node app. The switch off means the address answers 404.
 
-**State (2026-12-29): part 1, the server side, is built, reviewed and tested.** Part 2 is the interface: the sheet with the DSN, the trace with code, the test error. The design is in [01-decisions.md](01-decisions.md) D384 and D440 to D444, the guide is `guides/errors.mdx`.
+**State (2026-12-29): built.** Part 1 is the server side, part 2 the interface: the sheet with the DSN and the test error, the trace with code, what happened before, the filter by source, and the source maps of a deployment. The design is in [01-decisions.md](01-decisions.md) D384 and D440 to D444, the guide is `guides/errors.mdx`.
 
-Tests of the edge cases: 1 `TestRecordedEnvelopes`, 2 `TestUnpackLimit` and 3 `TestEnvelopeFraming` in `core/issues/envelope`; 4 `TestSdkFloodKeepsLogs`, `TestSdkQueueIsFair` and `TestFullFileCountsOnly`, 5 `TestCountedOnce`, 7 `TestOldPageOldMap`, 8 `TestBrowserNoise`, 9 `TestBreadcrumbsRedacted` and 12 `TestFutureEvent` in `core/issues`; 6 `TestHostileSourceMap` in `core/issues/sourcemap`; 10 `TestDsnAddress` and 11 `TestDsnMixedContent` in `core/api`. The exit checks are `TestErrorsFromSDK` (Node, and the switch), `TestSourceMapsOfASite` and `TestSourceMapsOfAService`: they send what a Vite app in Chromium sent, byte for byte, together with the source map of that build.
+Tests of the edge cases: 1 `TestRecordedEnvelopes`, 2 `TestUnpackLimit` and 3 `TestEnvelopeFraming` in `core/issues/envelope`; 4 `TestSdkFloodKeepsLogs`, `TestSdkQueueIsFair` and `TestFullFileCountsOnly`, 5 `TestCountedOnce`, 7 `TestOldPageOldMap`, 8 `TestBrowserNoise`, 9 `TestBreadcrumbsRedacted` and 12 `TestFutureEvent` in `core/issues`; 6 `TestHostileSourceMap` in `core/issues/sourcemap`; 10 `TestDsnAddress` and 11 `TestDsnMixedContent` in `core/api`. The exit checks are `TestErrorsFromSDK` (Node, and the switch), `TestSourceMapsOfASite` and `TestSourceMapsOfAService`: they send what a Vite app in Chromium sent, byte for byte, together with the source map of that build. `TestRealBrowserSDK` does the whole way in CI (job `browser-sdk`, when something it tests changed): it builds `core/api/testdata/browsersdk` with Vite and the current `@sentry/browser`, deploys it as a static site, clicks in Chromium, and finds the TypeScript line. `TestErrorsKeyIsLive` pins the event `issues.sdk.changed`.
+
+The interface (`web/src/issues/`), and what was decided there:
+
+- **The test error comes from the person's browser**, through the DSN, as an SDK would send it. So it proves the address, the certificate and the ad blocker too, and needs no operation of its own. Kild's own pages under the DSN's address may always send, whatever the list of allowed pages says. When it is not in the list after `ui.issues.test_wait`, the sheet says what to check.
+- **Counts, keys and source maps are live** through one small event on `project.<id>.issues`, at most once a second per service. Nothing polls.
+- **The sheet opens from the Errors page, the Errors tab and the palette**, not from the card's menu on the canvas, which is long already.
+- **Source maps are the last tab of a deployment**, shown only when its service takes errors from SDKs.
+- **Noise is ignored from the start**, so its filter switches to Ignored.
+- **A server's script without a source map gets no note**: it is mostly the original itself.
+- **Everything a stranger sent is text**: no link, no HTML, no picture.
+
+Tests: `issues/sdk.test.ts`, `issues/SdkSheet.test.tsx`, `issues/ErrorsPage.test.tsx`, `automations/logic.test.ts`. Not done: no picture of a real phone, and no screen reader was heard.
 
 Different from this brief, and why:
 
